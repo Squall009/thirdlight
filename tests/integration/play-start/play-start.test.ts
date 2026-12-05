@@ -9,7 +9,7 @@
  */
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readKtx2Layout, type MaterialVoxel } from '@thirdlight/project-model';
 
 import { FakeEditor } from '../../../packages/backend/src/test-editor';
@@ -83,6 +83,10 @@ describe('Play start: voxel map files and progress', () => {
     const assets = (await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op: 'queryAssets', projectId: PID, args: { limit: 100 } }, token: tb.adminToken, origin: null })).json as { assets: Array<{ assetId: string; sourcePath?: string }> };
     const tex = (name: string): string => assets.assets.find((a) => a.sourcePath === `assets/voxel-textures/${name}.png`)!.assetId;
     const voxel: MaterialVoxel = { id: 14, use: 'terrain', surfaces: { wall: { albedo: tex('stone-albedo'), normal: tex('stone-normal') }, floor: { albedo: tex('timber-albedo'), normal: tex('timber-normal') } } };
+    // The encodes a binding starts in the background held back until the first Play answered: that Play finds no file made.
+    // (The import's own check, which names no set, has run first: a check due then would see the binding.)
+    await vi.waitFor(() => expect(tb.backend._test.voxelMapPrefetch.stats.checks).toBeGreaterThan(0));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await mustCommand(route, 'setMaterial', { material: { materialId: 'clay', name: 'Clay', shader: 'standard', params: { color: '#a0603a' }, textures: {}, voxel } });
     // A voxel world in the scene: its materials' surfaces are what the build assembles arrays for.
     const made = await api(`${tb.authUrl}/api/v1/projects/${PID}/commands`, { body: { op: 'createVoxelWorld', projectId: PID, requestId: mkRequestId(), origin: { kind: 'mcp', clientId: 'play-start-test' }, args: { world: 'ground' } }, token: tb.adminToken, origin: null });
@@ -113,6 +117,8 @@ describe('Play start: voxel map files and progress', () => {
     expect(seen.length, 'no progress reading named a stage while the start ran').toBeGreaterThan(0);
     for (let i = 1; i < seen.length; i++) expect(order.indexOf(seen[i]!), seen.join(' → ')).toBeGreaterThanOrEqual(order.indexOf(seen[i - 1]!));
     const one = await first;
+    vi.advanceTimersByTime(25);
+    vi.useRealTimers();
     expect(one.status, JSON.stringify(one.json)).toBe(200);
     const a = one.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
     // Both maps' files were still to be encoded: the Play did not wait, it lists none and counts the two maps.

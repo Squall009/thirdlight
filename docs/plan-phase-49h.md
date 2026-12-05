@@ -212,9 +212,13 @@ change for the owner.
 - 49h.1 (agent): a texture stored as KTX2 ships as stored even when its albedo's A holds no height (it then reads
   flat); an image (PNG, JPEG, WebP) gets the brightness height in its one encode, as the arrays gave it. Before, the
   array re-encoded such a KTX2 (the second lossy step H1 removes). Default chosen, owner to confirm.
-- 49h.1 (agent): a map file is made at first need (a Play, an export, the view route), not inside the import command:
-  which map a texture is drawn as is known only once a material names it. Cached by the texture's digest, so once.
-  A Play never waits for one (its layers draw flat; `textureStandIns` counts the maps); an export waits. Default
+- 49h.1 (agent, the lead's change): a map file's encode starts as soon as a material binds its set: after a command
+  that can name one (`setMaterial`, `applySurfacePreset`, `importAssets`, `publishAsset`, `batch`) the backend asks, in
+  the background, for every (map, texture) its voxel materials name (`voxel-map-prefetch.ts`); the command's answer
+  never waits, and a Play started after the encodes finds the files made. Not inside the import itself: which map a
+  texture is drawn as is known only once a material names it. Cached by the texture's digest, so once. The first need
+  (a Play, an export, the view route) stays the safety for a file not made yet: a Play never waits for one (its
+  layers draw their map's constant for that whole Play; `textureStandIns` counts the maps); an export waits. Default
   chosen, owner to confirm.
 - 49h.1 (agent): eviction: after each build every assembled array it did not ship leaves the import cache with its mip
   parts (the voxel arrays of before; old generations of layered materials' lists, re-made on demand). Default

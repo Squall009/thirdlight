@@ -139,9 +139,10 @@ describe('voxel material map files: 512 materials built with no join and no seco
     expect(normals).toHaveLength(NORMALS);
     expect(normals.every((r) => r.materials.length === MATERIALS / NORMALS)).toBe(true);
     expect(maps.find((r) => r.texture === assetIdOf.get('m007-albedo'))!.materials).toEqual([7]);
-    // The encoder ran once a PNG; the KTX2 normals ship as stored; nothing joined, no array in the cache.
+    // The encoder ran once a PNG since the backend started (the bindings started the encodes, the export joined or
+    // found them); the KTX2 normals ship as stored; nothing joined, no array in the cache.
     const after = stats();
-    expect(after.encoded - before.encoded).toBe(2 * MATERIALS);
+    expect(after.encoded).toBe(2 * MATERIALS);
     expect(after.asGiven - before.asGiven).toBe(NORMALS);
     expect(tb.backend._test.textureSlots.stats.assembled).toBe(joined);
     expect(cached('texture-slots')).toHaveLength(0);

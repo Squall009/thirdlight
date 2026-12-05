@@ -23,6 +23,7 @@ import { parseStrictJsonBytes, sessionError, statusFor, type SessionError } from
 import { openWorkspaceService, plantWorldDir, readMarker, StructureCommands, UndoTimeline, VoxelQueries, VoxelWorlds, type CommandError, type WorkspaceService } from '@thirdlight/workspace';
 import { mergeTimeouts, parseBackendConfig, type BackendConfig } from './config';
 import { createAssetInspector, createBehaviorCompilerPort, type ContentRoutes } from './content';
+import { createVoxelMapPrefetch, type VoxelMapPrefetch } from './voxel-map-prefetch';
 import type { TextureSlotAssembler } from './texture-slots';
 import { createContentServices } from './content-services';
 import { makeFullState } from './full-state';
@@ -100,6 +101,7 @@ export interface Backend {
     contentRoutes: ContentRoutes;
     playContent: PlayContentStore;
     textureSlots: TextureSlotAssembler;
+    voxelMapPrefetch: VoxelMapPrefetch;
     decalPages: { readonly stats: { composed: number; cached: number; arrays: number } };
     modelBricks: ModelBrickImports;
     voxelWorlds: VoxelWorlds;
@@ -281,6 +283,8 @@ export function createBackend(
   const recordProblem = problemLog.record;
   // Structure objects through the commands (made below, with the voxel worlds and the undo line).
   let structureCommands: StructureCommands | undefined;
+  // A material binding a set starts its files' encodes in the background, so a Play after it finds them made.
+  const voxelMapPrefetch = createVoxelMapPrefetch({ service, file: textureSlots.voxelMap, closed: () => closed, log: logStartup });
   const checks = createProjectChecks({ service, recordProblem, withdrawProblem: problemLog.withdraw, logStartup, closed: () => closed, textureEncoder, heightChecks, assetFiles, structuresDue: (projectId) => structureCommands?.outdated(projectId).length ?? 0, splinesDue: (projectId) => structureCommands?.staleSplines(projectId) ?? Promise.resolve([]) });
   const { missingFiles } = checks;
   const missingFilesRoute = makeMissingFilesRoute({ missingFiles, requireAuth, sendJson, sendError });
@@ -308,6 +312,7 @@ export function createBackend(
   ): void => {
     checks.changed(projectId, change);
     modelBricks.changed(projectId, change);
+    voxelMapPrefetch.changed(projectId, change);
     // A model re-imported (by any path): the stamped objects' cells follow its new file.
     void structureCommands?.assetChanged(projectId, change).then((written) => {
       for (const v of written) voxels.applied(projectId, v, origin);
@@ -490,7 +495,7 @@ export function createBackend(
           });
         });
       }),
-    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, seams: checks.seams },
+    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, voxelMapPrefetch, decalPages, modelBricks, voxelWorlds, seams: checks.seams },
   };
 
   return { ok: true, backend };
