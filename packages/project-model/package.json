@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./png": "./src/png-decode.ts",
+    "./ktx2-levels": "./src/ktx2-levels.ts",
     "./limits": "./src/limits.ts",
     "./voxel-world": "./src/voxel-world.ts",
     "./fluid-flow": "./src/fluid-flow.ts",

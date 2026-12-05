@@ -301,6 +301,8 @@ export const NODE_SIDE_ALLOWED = {
         'voxel-kit-check', // a voxel kit against the world rules' case catalogue and its meshes' files
         'model-occluders', // a model's occluder stand-ins checked against its pieces
         'content-helpers', // a content digest's format is defined once, where the model checks it
+        'ktx2-levels', // a KTX2's header and level index read where the page reads them (sizes, levels, encoding)
+        'voxel-materials', // the voxel texture maps a material's set names
       ],
     },
   },
