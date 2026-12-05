@@ -1,6 +1,6 @@
 /**
  * The page's voxel looks ask the host for each map's array at the quality
- * level's texel density, and an array made at one density (not streamed)
+ * level's texel density read at the next frame (never as the draws are made), and an array made at one density (not streamed)
  * is made again when the level's density changes; the one it replaces is
  * released. The same records at the same density ask for nothing.
  */
@@ -35,6 +35,9 @@ describe('WorldLooks arrays at the level density', () => {
       applied: () => undefined,
     });
     looks.load(RECORDS);
+    expect(asked).toEqual([]);
+    // The first frame reads the level and loads.
+    looks.cap();
     await settle();
     expect(asked).toEqual([
       ['albedo', 128],

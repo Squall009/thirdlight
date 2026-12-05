@@ -79,6 +79,8 @@ export class WorldLooks {
   private arraysWanted = '';
   /** The records the arrays were asked for last (an array made at one density is made again at another). */
   private arraysOf: readonly VoxelLookRecord[] = [];
+  /** Records given that the next frame's `cap` loads the arrays of. */
+  private loadDue = false;
   /** Texture array loads finished, failed, and the ms the last took (diagnostics). */
   textureLoads = 0;
   textureFailures = 0;
@@ -99,15 +101,24 @@ export class WorldLooks {
     return true;
   }
 
-  /** The arrays of the records' surface sets, loaded and drawn when they arrive (the same sets: nothing loaded). */
+  /**
+   * The arrays of the records' surface sets, loaded and drawn when they arrive (the same sets: nothing loaded). With a
+   * residency the load starts at the next frame's `cap`: the level's density is read there, as the page's draws may
+   * be made before the page knows its level.
+   */
   load(materials: readonly VoxelLookRecord[]): void {
+    this.arraysOf = materials;
+    if (this.host.opts.residency === undefined) this.request(materials);
+    else this.loadDue = true;
+  }
+
+  private request(materials: readonly VoxelLookRecord[]): void {
     const opts = this.host.opts;
     const made = opts.textures === undefined ? null : voxelRecordTextures(materials);
     const density = this.levelDensity();
     const key = made === null ? '' : JSON.stringify([VOXEL_TEXTURE_MAPS.map((m) => (made.sets[m] === undefined ? '' : textureSlotSetKey(made.sets[m]))), [...made.layers], density]);
     if (key === this.arraysWanted) return;
     this.arraysWanted = key;
-    this.arraysOf = materials;
     if (made === null) {
       this.draw(null);
       return;
@@ -154,12 +165,16 @@ export class WorldLooks {
    */
   cap(): void {
     const r = this.host.opts.residency;
+    if (this.loadDue) {
+      this.loadDue = false;
+      this.request(this.arraysOf);
+    }
     if (r === undefined || this.arrays === null) return;
     const density = this.levelDensity();
     if (density === this.density) return;
     this.density = density;
     this.tops = capVoxelArrays(this.arrays.textures, density, r.limit);
-    if (Object.values(this.arrays.textures).some((t) => t !== undefined && !isStreamedTexture(t))) this.load(this.arraysOf);
+    if (Object.values(this.arrays.textures).some((t) => t !== undefined && !isStreamedTexture(t))) this.request(this.arraysOf);
   }
 
   /** A surface draws the arrays now (none: its flat colours). */
