@@ -785,3 +785,7 @@ update's throughput, as D835's last take); retaken alone (`pictures-c`) settled.
 - L8 many lamps from 45 m: the same lit streets, the teal glow at the left. Sure: yes.
 - E6 Play with the Profiler: the orbit drawn, timeline and spans readable, light settled at 70 s; Problems 10 (5–6 in
   the earlier takes; not read: unverified what they are).
+
+*Slow list* (third agent): `voxel-light-volume-glow`, `-reference` once in a 10 G scope: GREEN, 23 tests, 52 s.
+*Check* (third agent): the generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 409 s
+(`gate-check-20261205-030809`, load mean 13.8).
