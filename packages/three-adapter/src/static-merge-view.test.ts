@@ -8,12 +8,13 @@
  *
  * What it rules out: a merged cell whose view draw holds nothing while its members stand in view, from the merger's
  * index or the view's cull (a game reported Static props drawing only their shadows in Play; with the merger and the
- * cull as here they draw).
+ * cull as here they draw), nor from a Static model's authored levels of detail switching under that cull.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { BATCH_KEY, createAutoBatcher } from './batching';
+import { LOD_OWNER_KEY } from './lod-switch';
 import { markStatic } from './static-merge';
 import { ViewCuller } from './view-cull';
 
@@ -104,5 +105,67 @@ describe('Static props merged at load and culled for a Play camera', () => {
     const again = frame(eye, at);
     expect(again.view.get(cellOf(stall.meshes[0]!))).toBe(indices(stall.meshes));
     expect(again.view.get(cellOf(crates.meshes[0]!))).toBe(indices(crates.meshes));
+  });
+
+  it("a Static model's authored levels of detail, switched under the view's cull: the view draws the level attached, never nothing", () => {
+    const scene = new THREE.Scene();
+    const material = new THREE.MeshStandardMaterial();
+    // A model of two parts at each of two authored levels (the far level coarser), the host's LOD owning every level.
+    const levels = [[new THREE.SphereGeometry(0.5, 16, 12), new THREE.CylinderGeometry(0.1, 0.1, 2, 12)], [new THREE.BoxGeometry(1, 1, 1), new THREE.BoxGeometry(0.2, 2, 0.2)]];
+    const lod = new THREE.LOD();
+    const parts = levels.map((geoms) => geoms.map((g, k) => {
+      const m = new THREE.Mesh(g, material);
+      m.position.set(-16 + k * 0.8, 0.5, 2);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.userData[BATCH_KEY] = true;
+      m.userData[LOD_OWNER_KEY] = lod;
+      return m;
+    }));
+    parts.forEach((ms, level) => lod.addLevel(new THREE.Group().add(...ms), level * 25));
+    // Every level marked Static (the host marks the model's whole tree).
+    markStatic(lod, 'scene-main');
+    lod.updateMatrixWorld(true);
+    /** In the scene's children without leaving its level (as the host's render graph lists a part). */
+    const attach = (m: THREE.Mesh): void => void scene.children.push(m);
+    const detach = (m: THREE.Mesh): void => void scene.children.splice(scene.children.indexOf(m), 1);
+    for (const m of parts[0]!) attach(m);
+    const culler = new ViewCuller();
+    const batcher = createAutoBatcher(scene, { merging: 'load', viewCull: culler });
+    // The host lists each part of a level on its own (its render graph's gate).
+    for (const m of parts[0]!) batcher.listed(m);
+    const cam = new THREE.PerspectiveCamera(60, 1280 / 720, 0.1, 2000);
+    const view = (eye: readonly [number, number, number]): number => {
+      cam.position.set(...eye);
+      cam.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(...eye), new THREE.Vector3(-16, 0.8, 2), new THREE.Vector3(0, 1, 0)));
+      cam.updateProjectionMatrix();
+      batcher.update(cam);
+      culler.update(cam);
+      cam.updateMatrixWorld();
+      const cell = batcher.drawOf(parts[0]![0]!) ?? batcher.drawOf(parts[1]![0]!);
+      return cell === null ? -1 : drawnFor(cell as THREE.Mesh, cam);
+    };
+    /** The level switch as the host makes it: one level's parts leave the model, the other's come in. */
+    const show = (level: number): void => {
+      for (const m of parts[1 - level]!) {
+        detach(m);
+        batcher.unlisted(m);
+      }
+      for (const m of parts[level]!) {
+        attach(m);
+        batcher.listed(m);
+      }
+    };
+    expect(view([-12, 1.9, 6])).toBe(indices(parts[0]!));
+    // Far off: the coarse level drawn through the same cell, its index rewritten, nothing built again.
+    const builds = batcher.diagnostics().merging!.buildsTotal;
+    show(1);
+    expect(view([-16, 20, 60])).toBe(indices(parts[1]!));
+    expect(batcher.drawOf(parts[1]![0]!)).toBe(batcher.drawOf(parts[0]![0]!) ?? batcher.drawOf(parts[1]![0]!));
+    expect(batcher.diagnostics().merging).toMatchObject({ viewDrawn: 1 });
+    // And near again, frame after frame.
+    show(0);
+    for (let f = 0; f < 3; f += 1) expect(view([-12, 1.9, 6])).toBe(indices(parts[0]!));
+    expect(batcher.diagnostics().merging!.buildsTotal).toBe(builds);
   });
 });

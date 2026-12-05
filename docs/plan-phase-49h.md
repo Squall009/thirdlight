@@ -315,7 +315,7 @@ change for the owner.
 | 49h.1 | DONE 2026-12-05: H1 built: each voxel set's texture one KTX2 a map, made once (KTX2 as stored), encodes started at binding; builds list `voxelMaterialMaps`; pages make arrays from the files (one helper, mip parts); no join, stand-ins gone. 62 × 2048² sets: 1,035 s (was 1,657), 208 MB (was 254). Check GREEN 385 s. §9 |
 | 49h.1r | DONE 2026-12-05: voxel sets KTX2 only (a PNG, short chain or array refused at setMaterial); no voxel encode, prefetch or stand-ins; old image sets flat + one Problems line; one size a map, flat layers counted and named; Play flat, export refuses; Scene view quick first draw; no-alpha albedo mid height; bench sets KTX2. Check GREEN 370 s. §9 |
 | 49h.3 | DONE 2026-12-05: every voxel program within 16 (near 14, +decals 16, kit 13/15, far 15, liquid 1, gas 2, cover 11; was 18/20/15/17/20/2/3/13): see-through one 3D texture, table + cracks and cluster lists read-only storage buffers, far shade without local lights; test a bound; D699 fallback per draw, the surface's flat table colours; L47 new. Check GREEN 398 s. §9 |
-| 49h.4 | DONE 2026-12-05: E92 traced, not reproduced on 49h-a: the merger under the real view culler and Play's frame order (unit test) and Play pictures of neutral Static stamped props (imported or a textured project material, low and medium) draw merged; `batching.merging.viewDrawn` counts cells drawn in view; L48 Static props in Play; E100 no change. Check GREEN 447 s. §9 |
+| 49h.4 | DONE 2026-12-05: E92 not reproduced on 49h-a (merger under the real view culler, authored LOD switch, Play pictures of Static props); 49f-c count: Static's surface-cache read put textured/trim past 16 with see-through (fits now, D1051 with decals), guard falls back plain, so not shown as the cause; `viewDrawn`; L48. §9 |
 | 49h.7a | not started |
 | 49h.11 | not started |
 | 49h-a close | not started |
@@ -686,6 +686,35 @@ reproduce on 49h-a**, so nothing was fixed in the merger.
   commands (one object of each model, Static). Generators changed nothing; build, lint, check-docs by hand; no
   slow-list file touched; `tools/gate.sh check` GREEN at 72346614 in 447 s (1,028 unit files, boot 5).
 
+
+**Second trace: texture units and levels of detail** (2026-12-05 21:33–22:00 UTC, the lead's hypothesis that a view
+program past 16 sampled textures is dropped while the depth-only shadow program draws). Counted on the programs three
+builds (WGSL, no GPU) under `worstScene({ voxel: true })` with see-through armed, each map its own texture, at 49h-a
+and at 49f-c (`3d81468c`, a throwaway worktree with this scene copied in); script and logs in `work/49h.4`
+(`e92-count.test.ts.txt`, `head-count.log`, `old-count.log`). Fragment textures, a Static model reading the surface
+cache (its row has a distance field) against the same material non-Static:
+
+| Material, see-through armed | 49f-c: non-Static / Static / Static + decals | 49h-a: the same |
+|---|---|---|
+| textured project material (colour, normal, ORM, emissive) | 16 / **18** / **20** | 14 / 16 / **18** |
+| `trim` material (colour, normal, ORM) | 15 / **17** / **19** | 13 / 15 / **17** |
+| graph with every slot | 13 / 15 / **17** | 11 / 13 / 15 |
+| the guard's plain fallback | 12 / 14 / 16 | 10 / 12 / 14 |
+
+- (a) On the engine Skyforge ran, with see-through armed, its textured and trim materials fit non-Static and pass 16
+  Static: the surface cache read (two textures) is what Static adds, merged or not, which matches its A/B (a stall made
+  non-Static drawn at once; the well Static with `stamp: false` still unseen). On 49h-a (49h.3's moves) they fit
+  without decals; with decals they still pass (D1051). Not shown: whether Skyforge's run had see-through armed and the
+  cache read live (medium lights the cache live), so this is a fitting candidate, not the cause.
+- (b) The guard wraps `renderObject`, which every draw passes, a merged cell's as any other; no merged or batched draw
+  escapes it. On 49f-c's guard a refused program's object drew its plain fallback from its next draw (the plain copy
+  with the cache read fits, 14 to 16), so a prop past the limit would draw plain white, not vanish; nothing found
+  explains "nothing drawn" by the guard. On 49h-a the guard's draw path is tested (`texture-unit-guard.test.ts`).
+- (c) Authored levels of detail: `static-merge-view.test.ts` now holds a Static model of two parts at two levels, its
+  parts listed one by one as the render graph lists them, switched near → far → near under the real `ViewCuller`: the
+  view draws the attached level's indices through the same cell every frame, no build. Ruled out.
+- Left: Skyforge's count on 49h-a with `?surfaceRead=0` beside it (asked on the answer page); D1051 (decals on a
+  Static textured prop) and `lit-texture-units.test.ts` counting the voxel scene with see-through, not done here.
 **Pictures** (`work/49h.4/pictures` and `pictures-l2`, low, staging's town, far cache current first, r1737 for L2,
 r1753 for L48 after the trace's runs; opened each):
 - L48 Static props in Play (new id, nothing before it). Sees: the crate stack's three crates whole in the checkered

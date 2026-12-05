@@ -44,6 +44,11 @@ owner's word. Items named below are that plan's.
   project material, low and medium) draw them merged. Play's renderer diagnostics now count merged cells whose view
   draw holds triangles (`batching.merging.viewDrawn` against `cells`); please mark the props Static again on the
   next engine and send that count, `?merging=off`'s look beside it, and the material of a prop that stays unseen.
+  One candidate found since, not proven: a Static model whose row has a distance field reads the surface cache (two
+  more textures, merged or not), which on `3d81468c` with see-through armed took your textured and `trim-sheet`
+  materials past the iGPU's 16 textures (18 and 17; non-Static 16 and 15); on 49h-a they fit (16 and 15) unless a
+  projected decal reaches the prop (D1051). So please also send `?surfaceRead=0`'s look, and whether see-through and
+  decals were on in that run.
 - **E97** — every ground-cover species takes a fixed pool: atlases start at what they hold and grow; a pool past the
   device's binding limit is refused with a Problems row naming the cover (49h.5).
 - **E98** — `tl_screenshot` answers a stale or white frame: GPU errors are counted in diagnostics and Problems, and a
