@@ -585,23 +585,6 @@ export async function composeKtx2(sources: readonly Uint8Array[], layer: Compose
 /** The encoder worker's heap and stack limits (MB). */
 export const KTX2_WORKER_LIMITS = { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 64, stackSizeMb: 4 } as const;
 
-/** The side of a solid stand-in layer: one UASTC block, so its encode is microseconds and exact. */
-export const SOLID_LAYER_SIDE = 4;
-
-/**
- * An array (one layer: a texture) whose layers are each one colour (RGBA 0–255), encoded in this thread: a few
- * blocks, so it queues behind no other encode, which is what a Play waiting for nothing needs.
- */
-export async function solidKtx2Array(colours: readonly (readonly number[])[], mode: Ktx2Mode): Promise<{ ok: true; ktx2: Uint8Array } | { ok: false; code: 'texture_encode_failed'; message: string }> {
-  const side = SOLID_LAYER_SIDE;
-  const slices = colours.map((c) => {
-    const s = new Uint8Array(side * side * 4);
-    for (let i = 0; i < s.length; i += 4) s.set([c[0] ?? 0, c[1] ?? 0, c[2] ?? 0, c[3] ?? 255], i);
-    return s;
-  });
-  return encodeSlices(slices, side, side, mode, true, 'preview');
-}
-
 /** In this thread (tests; a busy encode holds the event loop). */
 export function createInlineTextureEncoder(): TextureEncoder {
   return { parallelism: 1, encode: encodeKtx2, pack: (sources, layers, mode, lossless, effort, uastc) => packKtx2(sources, layers, mode, lossless, effort, uastc), compose: (sources, layer, size, mode, lossless, effort) => composeKtx2(sources, layer, size, mode, lossless, effort), thumbnail: (bytes) => makeImageThumbnail(bytes), decode: decodeTextureRgba };

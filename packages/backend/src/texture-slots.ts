@@ -42,7 +42,7 @@ import type { DecalPageRequest, DecalPageResult } from './decal-page-assembly';
 import type { HeightAlphaChecks } from './height-alpha';
 import { sourceFormat } from './image-decode';
 import { readKtx2 } from './ktx2-container';
-import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, solidKtx2Array, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
+import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
 import { MEAN_UNKNOWN } from './texture-mean';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
 import type { VoxelMapFiles } from './voxel-map-files';
@@ -74,8 +74,6 @@ export type SlotArrayResult =
 /** A preview of an array (`TextureSlotAssembler.preview`): its bytes, or that the array itself is made already. */
 export type SlotPreviewResult = { ok: true; final: true } | { ok: true; final: false; ktx2: Uint8Array; ms: number } | { ok: false; code: string; message: string };
 
-/** What a Play draws in an array's place (`TextureSlotAssembler.standIn`). */
-export type SlotStandInResult = { ok: true; final: true } | { ok: true; final: false; preview: Uint8Array | null } | { ok: false; code: string; message: string };
 
 /** Each layer's mean colour (RGBA 0–255; `TextureSlotAssembler.base`), and whether the array itself is made already. */
 export type SlotBaseResult = { ok: true; base: [number, number, number, number][]; final: boolean } | { ok: false; code: string; message: string };
@@ -89,14 +87,6 @@ export interface TextureSlotAssembler {
    * array takes. Never stored: the cache only ever holds the array itself.
    */
   preview?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean }): Promise<SlotPreviewResult>;
-  /**
-   * What a Play draws in the array's place without waiting for any encode: `final` when the array is made (or is
-   * joined from its layers as stored, no encode to wait for), else the newest preview made of it while its array is
-   * being made, else its layers' mean colours as known now (`base` without a decode: a layer not known yet mid grey),
-   * one block a layer encoded in this thread (null: not even that could be encoded). Queues no encode itself. On a
-   * server with no encoder, where the arrays are never made, it tells the project's Problems (once a project).
-   */
-  standIn?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean; readonly unknown?: readonly number[] }): Promise<SlotStandInResult>;
   /**
    * Each layer's mean colour (a constant layer's own; a colour array's sRGB
    * mean, another's plain one; a layer given a brightness height has A 128,
@@ -235,8 +225,6 @@ export function createTextureSlotAssembler(deps: {
   const told = new Set<string>();
   /** The assemblies running now, by project and key: a second request waits for the first. */
   const running = new Map<string, Promise<SlotArrayResult>>();
-  /** The newest preview of each array not made yet, by project and key (a Play's stand-in; dropped when the array is). */
-  const held = new Map<string, Uint8Array>();
 
   /** Per layer: whether its texture has no height in A (a height array; constant layers never). */
   const flatLayers = async (projectId: string, layers: readonly SlotLayer[], resolved: ResolvedLayers): Promise<boolean[]> => {
@@ -311,7 +299,6 @@ export function createTextureSlotAssembler(deps: {
     const file = deps.service.locateImportedArtifact(projectId, key);
     if (file === null || file.digest !== stored.digest) return { ok: false, code: 'internal', message: 'the assembled array is not in the import cache after it was written' };
     stats.assembled += 1;
-    held.delete(`${projectId}\u0000${key.sourceDigest}`);
     return { ok: true, file, cached: false, joined: packed.joined, reencoded: packed.reencoded, ms: Math.round(deps.now() - t0), ...(derived.some(Boolean) ? { derivedHeight: [...derived] } : {}) };
   };
 
@@ -326,8 +313,6 @@ export function createTextureSlotAssembler(deps: {
     const key = slotArrayKey(layers, mode, resolved.originals, derived);
     return { resolved, derived, key, found: deps.service.locateImportedArtifact(projectId, key) };
   };
-  /** Projects told that a Play's stand-ins are never replaced (no encoder on this server). */
-  const toldNoEncoder = new Set<string>();
   /**
    * Each layer's base colour (a constant layer's own; a texture's mean, sRGB for a colour array, plain otherwise; a
    * layer given a brightness height has A at that height's middle). `decode`: a mean not known yet is decoded (and
@@ -383,25 +368,10 @@ export function createTextureSlotAssembler(deps: {
       const run = (async (): Promise<SlotPreviewResult> => {
         const packed = await encoder.pack(p.resolved.sources, packLayersOf(p.resolved, p.derived), mode, p.resolved.lossless, 'preview');
         if (!packed.ok) return { ok: false, code: 'conversion_failed', message: packed.message };
-        // Held for a Play's start until the array itself is made (unless it was made meanwhile).
-        if (deps.service.locateImportedArtifact(projectId, p.key) === null) held.set(id, packed.ktx2);
         return { ok: true, final: false, ktx2: packed.ktx2, ms: Math.round(deps.now() - t0) };
       })().finally(() => previews.delete(id));
       previews.set(id, run);
       return run;
-    },
-    async standIn(projectId, layers, mode, options) {
-      const p = await prepare(projectId, layers, mode, options);
-      if ('ok' in p) return p;
-      if (p.found !== null || wholeKtx2Layers(p.resolved.sources, packLayersOf(p.resolved, p.derived)) !== null) return { ok: true, final: true };
-      if (deps.encoder === undefined && deps.refused !== undefined && !toldNoEncoder.has(projectId)) {
-        toldNoEncoder.add(projectId);
-        deps.refused(projectId, 'converter_unavailable', 'Play draws its voxel textures as stand-ins (previews or the layers\' mean colours) and never at full size: KTX2 encoding is not available on this server, so the texture arrays are never made.');
-      }
-      const preview = held.get(`${projectId}\u0000${p.key.sourceDigest}`);
-      if (preview !== undefined) return { ok: true, final: false, preview };
-      const means = await solidKtx2Array(await baseColours(projectId, layers, mode, p, false, options?.unknown), mode);
-      return { ok: true, final: false, preview: means.ok ? means.ktx2 : null };
     },
     async base(projectId, layers, mode, options) {
       const p = await prepare(projectId, layers, mode, options);

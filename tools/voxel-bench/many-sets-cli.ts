@@ -12,12 +12,13 @@
  *       voxel ids K …, construction) each naming its set as its wall surface, through the commands
  *   node tools/voxel-bench/run.mjs many-sets build --project ID [--materials N] [--maps albedo,normal,orm]
  *       [--origin …] [--token-file …] [--out FILE]
- *       asks the backend for the voxel arrays as a build does (the same slot lists, one a map, all at once) and
- *       records the time each took, its status and its size (JSON to --out and stdout)
+ *       asks the backend for every voxel map file as a build does (one a (map, texture), all at once, through the
+ *       map route a build's files come from) and records the time each map's files took, their statuses and sizes
+ *       (JSON to --out and stdout)
  *
- * The slot lists follow the closure's (project-model voxel-surface-textures.ts): layers in voxel id order, the albedo
- * as colour with its height, the normal maps as normal, the ORM maps as data. Run the backend in a capped scope
- * (staging: tools/staging.sh). Engine-owned test data only; nothing here is shipped or committed.
+ * Binding already starts the files' encodes in the background (the backend's voxel map prefetch): `build` right
+ * after `bind` joins them, so its time is the files' whole making from the binding's end. Run the backend in a capped
+ * scope (staging: tools/staging.sh). Engine-owned test data only; nothing here is shipped or committed.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -126,7 +127,7 @@ function backend(): CommandRoute & { post(path: string, body: unknown): Promise<
   const projectId = opt('project');
   if (projectId === undefined) throw new Error('needs --project');
   const headers = { authorization: `Bearer ${token}`, origin, 'content-type': 'application/json' };
-  // node:http, not fetch: an array build answers after many minutes, past fetch's fixed wait for the headers.
+  // node:http, not fetch: a file waiting behind many encodes answers after minutes, past fetch's fixed wait for the headers.
   const post = (path: string, body: unknown): Promise<Answer> =>
     new Promise((resolve, reject) => {
       const q = request(origin + path, { method: 'POST', headers }, (r) => {
@@ -162,19 +163,20 @@ async function bind(): Promise<void> {
   console.log(JSON.stringify({ step: 'bind', project: be.projectId, materials: count, importMs: imported, ms: Date.now() - t0 }));
 }
 
-/** The closure's slot list of each map (voxel-surface-textures.ts: mode, height). */
-const SLOTS: Readonly<Record<MapName, { mode: string; height?: true }>> = { albedo: { mode: 'color', height: true }, normal: { mode: 'normal' }, orm: { mode: 'data' } };
-
 async function build(): Promise<void> {
   const be = backend();
   const maps = opt('maps', MAPS.join(',')).split(',') as MapName[];
   const t0 = Date.now();
   const results = await Promise.all(
     maps.map(async (m) => {
-      const layers = Array.from({ length: count }, (_, i) => assetId(i, m));
-      const at = Date.now();
-      const r = await be.post(`/api/v1/projects/${be.projectId}/content/textures/slots`, { layers, mode: SLOTS[m].mode, ...(SLOTS[m].height ? { height: true } : {}) });
-      return { map: m, layers: layers.length, status: r.status, ms: Date.now() - at, bytes: r.bytes, ...(r.json !== null ? { answer: r.json } : {}) };
+      const files = await Promise.all(
+        Array.from({ length: count }, async (_, i) => {
+          const r = await be.post(`/api/v1/projects/${be.projectId}/content/textures/voxel-map`, { texture: assetId(i, m), map: m });
+          return { status: r.status, bytes: r.bytes, ms: Date.now() - t0, ...(r.json !== null ? { answer: r.json } : {}) };
+        }),
+      );
+      const refused = files.filter((f) => f.status !== 200);
+      return { map: m, files: files.length, ok: files.length - refused.length, ms: Math.max(...files.map((f) => f.ms)), bytes: files.reduce((n, f) => n + f.bytes, 0), ...(refused.length > 0 ? { refused: refused.slice(0, 3) } : {}) };
     }),
   );
   const out = { step: 'build', project: be.projectId, materials: count, ms: Date.now() - t0, results };

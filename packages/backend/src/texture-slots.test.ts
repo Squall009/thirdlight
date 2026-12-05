@@ -18,7 +18,7 @@
  */
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ktx2LayerTexels, testTempBase } from './testing';
+import { testTempBase } from './testing';
 import { createHeightAlphaChecks } from './height-alpha';
 
 import { readRuntimeContentSync } from '@thirdlight/exporter';
@@ -28,7 +28,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { encodeRgbaPng } from './image-thumbnail';
 import { KTX2_TRANSFER_SRGB, ktx2LevelData, readKtx2 } from './ktx2-container';
-import { createInlineTextureEncoder, encodeKtx2, packKtx2, SLOT_PREVIEW_SIDE, SOLID_LAYER_SIDE, type Ktx2Mode, type PackLayer, type TextureEncoder } from './texture-encode';
+import { createInlineTextureEncoder, encodeKtx2, packKtx2, SLOT_PREVIEW_SIDE, type Ktx2Mode, type PackLayer, type TextureEncoder } from './texture-encode';
 import { createTextureSlotAssembler, overEncodeLimit, type SlotLayer } from './texture-slots';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
@@ -363,42 +363,4 @@ describe('per-layer texture slots: Play and export arrays', () => {
     expect(overEncodeLimit(2048, 2048, 4)).toBe(true);
     expect(overEncodeLimit(2048, 2048, 3)).toBe(false);
   });
-
-  it("a Play's stand-in with no preview held is the layers' mean colours the editor's view shows, one block a layer; with no encoder the Problems hear it once", async () => {
-    const service = tb.backend._test.service;
-    const captured = service.readCapturedV3(PID);
-    if (!captured.ok) throw new Error(captured.error.code);
-    const assets = (captured.read.content as { assets: { assetId: string; currentVersion: number; versions: { version: number; sourceDigest: string }[] }[] }).assets;
-    const layer = (name: string): SlotLayer => {
-      const a = assets.find((x) => x.assetId === ids[name])!;
-      return { assetId: a.assetId, version: a.currentVersion, sourceDigest: a.versions.find((v) => v.version === a.currentVersion)!.sourceDigest };
-    };
-    const fill: SlotLayer = { assetId: '#3366ccff', version: 0, sourceDigest: '#3366ccff' };
-    // An opaque albedo in a height array gets a brightness height: an encode is needed, so nothing is final.
-    const layers = [layer('c-red'), fill];
-    const near = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) <= 2);
-    const inline = createInlineTextureEncoder();
-    const lines: string[] = [];
-    const slots = createTextureSlotAssembler({ service, encoder: inline, now: () => performance.now(), heights: createHeightAlphaChecks({ service, encoder: inline }), refused: (_p, code) => lines.push(code) });
-    const base = await slots.base!(PID, layers, 'color', { height: true });
-    if (!base.ok) throw new Error(base.message);
-    const stand = await slots.standIn!(PID, layers, 'color', { height: true });
-    if (!stand.ok || stand.final || stand.preview === null) throw new Error(`no stand-in: ${JSON.stringify(stand)}`);
-    const k = readKtx2(stand.preview)!;
-    expect([k.width, k.height, k.layerCount]).toEqual([SOLID_LAYER_SIDE, SOLID_LAYER_SIDE, 2]);
-    const texels = await ktx2LayerTexels(stand.preview);
-    expect(texels.every((t, i) => near(t, base.base[i]!)), `${JSON.stringify(texels)} against ${JSON.stringify(base.base)}`).toBe(true);
-    expect(lines).toEqual([]);
-
-    // No encoder on the server and nothing known of the layers' means: a mean not known draws the neutral asked for, and the Problems are told once.
-    const bare = createTextureSlotAssembler({ service, encoder: undefined, now: () => performance.now(), refused: (_p, code) => lines.push(code) });
-    const flat = [128, 128, 255, 255];
-    for (let i = 0; i < 2; i++) {
-      const s = await bare.standIn!(PID, layers, 'color', { height: true, unknown: flat });
-      if (!s.ok || s.final || s.preview === null) throw new Error(`no stand-in: ${JSON.stringify(s)}`);
-      const t = await ktx2LayerTexels(s.preview);
-      expect(near(t[0]!.slice(0, 3), flat.slice(0, 3)) && near(t[1]!, [0x33, 0x66, 0xcc, 0xff]), JSON.stringify(t)).toBe(true);
-    }
-    expect(lines).toEqual(['converter_unavailable']);
-  }, 60_000);
 });
