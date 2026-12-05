@@ -632,3 +632,9 @@ all settled) and `pictures-b/` (L6–L8 settled, E6 UNSETTLED)):
 - L8 many lamps from 45 m: the same lit streets, the teal glow at the left. Sure: yes.
 - E6 Play with the Profiler: the orbit drawn, the timeline and spans readable, Problems 6; **UNSETTLED** ("the light
   volume settling", 582 stale): D835 above.
+
+**Check**: the slow list's light-volume files (`voxel-light-volume-glow`, `-reference`) once in a 10 G scope: GREEN, 23
+tests, 61 s. The generators (no change), build (first reds: a variable named twice, a test's type; check-size: the
+volume's class at 81 members, the scale's bookkeeping moved to `VolumeSunSkyWatch`; the docs rows 443 and 404
+characters, shortened), lint, docs check by hand; `tools/gate.sh check` GREEN, 438 s (`gate-check-20261205-004346`, load
+mean 20.9).
