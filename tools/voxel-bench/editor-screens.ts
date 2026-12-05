@@ -1265,8 +1265,9 @@ interface Staging {
  * The editor opened on staging's project and Play started: settled once Play draws chunks, its streaming counts are
  * unchanged for 3 s and the light volume is settled.
  */
-async function playSettled(page: Page, s: Staging): Promise<{ readonly opened: boolean; readonly wait: Wait }> {
-  const w0 = await editorOpen(page, `${s.origin}/?project=${s.project}&renderer=webgpu#token=${s.token}`);
+/** Play started in the editor on staging's town and settled; `query`: more of the editor page's query (page flags Play is passed). */
+async function playSettled(page: Page, s: Staging, query = ''): Promise<{ readonly opened: boolean; readonly wait: Wait }> {
+  const w0 = await editorOpen(page, `${s.origin}/?project=${s.project}&renderer=webgpu${query}#token=${s.token}`);
   if (!w0.ok) return { opened: false, wait: w0 };
   await page.getByTitle('Start an isolated play preview').click();
   const game = page.frameLocator('iframe.tl-app__preview-frame').locator('canvas').first();
@@ -1426,8 +1427,10 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
       }
       out.set('voxel-world-page', await shoot(page, files('voxel-world-page'), w, facts('voxel-world-page', { look: l }), idOf('voxel-world-page'), 'the page ready and its settle done (kits, streaming, far field, near ring)'));
     }
-    if (want.includes('play-profiler')) {
-      const play = await playSettled(page, s);
+    // E6, and the same with the light volume on at low (the tier draws direct light only; medium and high draw the volume).
+    for (const [name, query] of [['play-profiler', ''], ['play-profiler-volume', '&voxelLight=volume']] as const) {
+      if (!want.includes(name)) continue;
+      const play = await playSettled(page, s, query);
       let w = play.wait;
       if (play.opened) {
         // The Profiler opened on a Play that has run for a while: its first read is then the page's full rings, the
@@ -1444,7 +1447,7 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
         }, 30_000);
         if (w.ok && !bars.ok) w = bars;
       }
-      out.set('play-profiler', await shoot(page, files('play-profiler'), w, facts('play-profiler', { camera: 'the project\'s Perf far camera as its behaviour holds it' }), idOf('play-profiler'), 'Play drawing, its streaming counts still for 3 s and the light volume settled, the Profiler timeline shown with frames and page bars'));
+      out.set(name, await shoot(page, files(name), w, facts(name, { camera: 'the project\'s Perf far camera as its behaviour holds it', query }), idOf(name), 'Play drawing, its streaming counts still for 3 s and the light volume settled, the Profiler timeline shown with frames and page bars'));
       await stopPlay(page);
     }
     if (want.includes('wading')) out.set('wading', await wadingScreen(page, s, files('wading'), idOf('wading'), facts));

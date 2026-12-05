@@ -34,12 +34,21 @@ few engine tools. This keeps the engine usable for any kind of game.
   a character outside the world waits for nothing, and a world that could not
   be opened (a warning says why) holds nothing up.
   The light farther off may still be settling (`ctx.lighting.settled`).
+  Once a scene was ready after its load (or reload), the near field and the
+  light are not waited for again: an edit or a lamp change beside the camera
+  makes the light there settle again, and the flag stays true meanwhile, so a
+  loading screen bound to it does not flash while a player digs (collision
+  under the characters and the far field are still asked each time). A light
+  brick that cannot get a slot in the light volume (its pool full round the
+  camera) is not waited for.
   A load with **`waitReady: true`** is a transition that ends only on a ready
   scene: once the scene is in (its unloads done), `ctx.scenes.transition()`
   shows it as `settling` and the view stays faded out until it is ready, so a
   loading screen lifts on a world that is drawn and lit. It waits at most 30 s
   of game time: past that the view fades back in anyway, and the run reports
-  `scene_ready_timeout` (a warning in the log, a line in Problems).
+  `scene_ready_timeout` (a warning in the log, a line in Problems) naming what
+  it still waited for (the world opening, near chunks drawn round the focus,
+  collision under a player, the far field, the light round the camera).
 - **The start scene behind a loading screen.** The start scene is in at
   Play's start with no load of its own. To hold it the same way, call
   `ctx.scenes.load(startScene, {waitReady: true})` in your director's first

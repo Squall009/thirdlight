@@ -165,7 +165,7 @@ export interface SceneLoadOptions {
    * camera, their light there settled, colliding round the players, their far field in view. Until then it shows as
    * `settling` (the scene is in, its unloads done) and the view stays faded out, so a loading screen lifts on a ready
    * scene; after `SCENE_READY_WAIT_S` (30 s of game time) it ends anyway and says so (a `scene_ready_timeout` problem
-   * and a warning). On a scene already loaded (the start scene at Play's start) it holds the view the same way until
+   * and a warning naming what was still waited for). On a scene already loaded (the start scene at Play's start) it holds the view the same way until
    * the scene is ready. Absent: false (it ends as the scene arrives).
    */
   waitReady?: boolean;
@@ -242,7 +242,9 @@ export interface BehaviorSceneControl {
    * volume), they collide under every character and have their far field in view. A scene that names no voxel world is
    * ready when loaded. Only what can be drawn is waited for: a focus outside a world's box waits for the box's nearest
    * chunk while it is within the load ring, a character outside the world for nothing, and a world that could not be
-   * opened (warned) holds nothing up. The light farther off may still be settling (`ctx.lighting.settled`).
+   * opened (warned) holds nothing up. The light farther off may still be settling (`ctx.lighting.settled`). Once true
+   * after the scene's load (or reload), the near field and the light are not waited for again: it stays true while a
+   * player digs or changes a lamp beside the camera (collision and the far field are still asked each time).
    * @graphPure
    * @graphNode Scene ready
    */

@@ -325,6 +325,24 @@ at low, which 2026-11-18's "no minimum brightness" may not have meant; the cave'
 motion (the settle is still 16–49 s; is it now acceptable?); 49g.2 kept or dropped (cost +25–30 % a brick against a
 smoother model and an unchanged town); ready at medium about 8–9 s from Play (was 2.8 s); the §7 defaults; D835.
 
+- **Close fixes** (default chosen, owner to confirm): (1) **the volume's pictures** are taken at low with the volume on
+  (`--query '&voxelLight=volume'`, the page's switch L1 lays over the tier), not at medium: the same tier, resolution
+  and cap as every picture before 49g.5, so L42–L46 and E27 stand beside 49f-c's L1–L4, L7 and E6 with only 49g.1–49g.4
+  between them; medium's other settings (its shadows, its own volume settings, 60 Hz) would change more than the
+  volume. New ids, never reused: L42–L46 (runs `dayVolume`, `lampsVolume`) and E27 (`play-profiler-volume`); a camera
+  now comes once a run (it came once in the list). (2) **Ready once** (D1002): the near field and the light round the
+  camera are waited for only until the scene is first ready after its load (or reload: a new batch); collision under
+  the characters and the far field are still asked each time (as before 49g.4b), so a player who outruns the collision
+  still reads false. Chosen over "true for good once its transition ended" (a scene loaded without a transition has
+  none). (3) **The pacing** (D1003): a dispatch's bricks take max(share − floor, min(floor, share)) of room: as before
+  while the floor is under half the share; past it the floor's own time of work (at least half of what a dispatch
+  costs is work), the share's at the share and over it. Continuous in the floor; a dispatch then runs over the share by
+  at most the floor, as before past the share (it ran over by the floor there already). (4) **A slotless near brick**
+  (waiting for a pool slot, never updated while the pool is full round the eye) is not waited for by
+  `nearSettled`: it reads its coarse levels meanwhile; holding ready for a slot that may not free while the eye stays
+  would always run into the 30 s bound. (5) **The timeout's message** names each wait still open, per world: the world
+  opening, near chunks drawn round the focus, collision under a player, the far field, the light round the camera.
+
 ## 8. Progress
 
 | Item | Status |
@@ -336,7 +354,7 @@ smoother model and an unchanged town); ready at medium about 8–9 s from Play (
 | 49g.4 | DONE 2026-12-05, partial: start as a blend, coarse cap at the stand-in, settled round a moving eye; stale bricks waiting long take at most half a dispatch so a start's room is lit first (unit): room at Play dark from 4 s (was 8–16 s), its far part at the stand-in 1–2 s; GPU cover traced covered (probes); stand-in 0.2 looks street-shade bright: owner question (D1000 open) |
 | 49g.4b | DONE 2026-12-05: ready waits for the near field (16 m round the focus, level 0) drawn by the page (its `drawn` answers) and a later stats report with the light round the camera settled (`lighting.nearSettled`, 8 m; true with no volume); `waitReady` on a loaded scene holds the start scene. Room at Play: ready 2.8 s, 8 chunks → 8.2–8.9 s, 212 chunks, lit |
 | 49g.5 | DONE 2026-12-05: low draws no volume (tier entry), the flat term at `indoorShare` under the sun field's cover in its place (`voxel-indoor-light.ts`); L1 `voxelLight` (volume \| off) through schema, `setEnvironment`, adapter, Quality panel, export, docs. Low orbit: lighting 5.8 ms → absent, near 5.1 → 2.4, ballast 44 → 176 (B A B). Rooms evenly lit, no settle (D1000 brightness, D1001) |
-| 49g.6 | not started |
+| 49g.6 | IN PROGRESS: review 2026-12-05 (89cbeecb); close fixes 2026-12-05: volume pictures L42–L46, E27 (low + `voxelLight=volume`, all settled, read), ready held once a load (D1002), pacing continuous (D1003), slotless near brick not waited for, timeout names its waits; phase run, read and acceptance next (the lead's) |
 
 ## 9. Results
 
@@ -1012,3 +1030,72 @@ import), lint, docs check by hand. `tools/gate.sh check` RED, 373 s (`gate-check
 new node's builder members not in `docs/three-upgrade-checklist.md` §1 (added). `check --failed` RED, 29 s: the checklist
 counted as prose by `gate-failed.mjs`, so the fix read as "unchanged, order-dependent"; the tool now counts the checklist
 as code (a unit test reads it). `check --failed` GREEN, 29 s (`gate-check-20261205-043453`).
+
+### Close fixes
+
+From the independent review (§7, `89cbeecb`); decisions in §7 ("Close fixes"). Code commit `7349d5cf`, the pictures and
+docs' commit after.
+
+**1. The volume's pictures (MUST).** New ids L42–L46 (runs `dayVolume`, `lampsVolume` in `picture-list.ts`: the day and
+lamps runs' bench data with `--query '&voxelLight=volume'`) and E27 (`play-profiler-volume`: E6's set-up, the editor
+opened with `&voxelLight=volume`); `pictureListProblems` takes a camera once a run (`picture-list.test.ts`: the runs'
+cameras, a camera twice in one run refused). Taken 2026-12-05 04:50–05:00 UTC on staging's town (far cache 1677 = world
+1677), low, WebGPU, 1280 × 720, 30 Hz, each run alone in a 10 G scope, load 1.6–2.8, from `7349d5cf`'s build:
+`run.mjs pictures --only L42,L43,L44,L45` (262 s), `--only L46` (87 s), `--only E27` (63 s); packs
+`~/.cache/thirdlight-phase49g/work/close/pictures/`, `pictures-b/`, `pictures-c/` (JSON and logs in `*.raw/`). All six
+taken and settled; the page's store `volume` at every camera. Light volume lit (`storeLitS`) street 0.8 s, room 16.2 s,
+cave 0.8 s, night 0.8 s, lamps room 0.8 s after the camera; `cells` street 0.138, room 0.299, cave 0.121, night 0.135.
+E27's Play settled round the moving eye at about 50 s (stale 1,358, all in the edge rows; 1,820 at 45 s): D835's race
+did not show in this take (one take: not claimed fixed). Read against 49f-c's pack
+(`~/.cache/thirdlight-pictures/gate-phase-20261203-050829/`), opened side by side:
+- L42 street at noon (`pictures/L42-street-noon.png` against `L01`): Sees the same street, fences, gables, the
+  floating block, the hill's pink patches, the window openings dark. Wrong: nothing new; the white speck at the street's
+  far end in L01 is gone. Sure: yes.
+- L43 room with a window (`L43-room-window.png` against `L02`): Sees the dark room, the five windows bright, the blue
+  box, the stair dark at the right. Wrong: the floor's patches by the windows are still there, a little softer; the
+  round blobs on the left wall between the first two windows and on the back wall are fainter than L02's (the filter);
+  a faint green tint on the back wall over the middle windows. No light through a wall, the corners dark. Sure: the
+  walls' change yes; the floor's change is small.
+- L44 cave (`L44-cave.png` against `L03`): Sees the same tube, its fall-off into the dark from the mouth, the valley
+  and the red roofs. Wrong: nothing new; no ring (D1001 is low's without the volume). Sure: yes.
+- L45 street at night (`L45-night-lamps.png` against `L04`): Sees the lamps' pools on the fronts and the ground, the
+  left gable lit warm, no noon light left on the houses. Wrong: the lit specks on the dark slope top left are white
+  and about eight (L04: three or four, pinkish), as in 49g.1–49g.4's takes. Sure: the rest the same.
+- L46 many lamps, room (`pictures-b/L46-lamps-room.png` against `L07`): Sees the same warm room, the stair, the plank
+  ceiling, the stair's shadow on the wall filled (soft, not low's hard black). Wrong: the back wall and the left wall's
+  upper part a little warmer and patchier near the stair. Sure: yes, a small change.
+- E27 Play with the Profiler (`pictures-c/E27-play-profiler-volume.png` against `E06`): Sees the town from the
+  orbiting Perf camera, low tier at the 30 Hz cap, the timeline with frames and page bars, the frame's rows with
+  `voxel light volume` 0.30 ms. Wrong: nothing; Problems 1 (6 in E06). Sure: yes.
+Motion unverified (stills).
+
+**2. Ready once (D1002).** `RuntimeScenes.ready` keeps `readyOnce` on the scene's batch (a load or reload makes a new
+one); `VoxelWorlds.readyFor(ids, light, once)` / `waitsFor` and `worldWaitAround(…, near)` (`voxel-ready.ts`) leave
+out the near field and the light once it is set. Unit (`world-host.test.ts`, "stays ready once it came after the load
+…", real runtime and streamer, the page's answers by hand): ready, then light reports "not settled" for ten steps:
+ready stays true (with the latch undone: false at the first, red); a `ctx.scenes.reload`: false for six steps while the
+light stays unsettled, then true once it settles.
+
+**3. The pacing (D1003).** `volumeBricksFor` (§7). Unit (`voxel-light-volume-pacing.test.ts`): at the low and 60 Hz
+shares and 0.02–0.1 ms a brick, floors from 0 to 2.5 × the share in 0.01 ms steps move the bricks by one at most,
+never under half the share's bricks, the share's own past it (red without: 2 → 70 at the share); the 2.8 ms floor
+case now asserts the floor's own time of work (about 56 bricks, a frame under share + floor) and never sinking after a
+dear spell; "holds the share" moved to a 1.5 ms floor (the floors fitted after 49g.1: 0–2 ms). The fixed cases: 1.5 ms
+→ 40, 2.5 ms at 0.0625 → 40, 3.2 ms over a 3 ms share → 60.
+
+**4. A slotless near brick; the timeout's message.** `volumeNearSettled` skips a brick with no slot. Unit
+(`voxel-light-volume-near.test.ts`): a stale brick 2 bricks from the eye with no slot: settled; given a slot and still
+stale: not (red without). The `scene_ready_timeout` message names the waits (`waitsFor`): unit `world-host.test.ts`,
+"never opened" names "waiting for the world opening", the light that never settles names "waiting for the light round
+the camera" and not the near chunks.
+
+**5. Docs.** The render spec's L1 row (low draws direct only by its tier; a level's `voxelLight` lays over that switch
+alone); `ctx.scenes.ready`'s and `waitReady`'s doc comments, `nearSettled`'s (the generated reference and typings
+follow), the manual's game flow and debugging pages; docs/pictures.md (L42–L46, E27, the count 73); the roadmap's
+"From 49g" line (the sky jump's scale of lamps' bounce, stale sun records on slot reuse, settled-while-moving at the
+edge rows, bench-sized constants, D1000 and D1001).
+
+**Check**: the slow-list files that test what changed (`world-host`, `relief-ring`, `voxel-light-volume-glow`,
+`-reference`) with `collision-ready` once in a 10 G scope: GREEN, 52 tests, 48 s. The generators (the reference, the
+typings: `ready`'s and `nearSettled`'s text), build (first red: a type, the start batches' new field), lint, docs check
+by hand.

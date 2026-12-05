@@ -711,7 +711,9 @@ export interface BehaviorSceneControl {
    * volume), they collide under every character and have their far field in view. A scene that names no voxel world is
    * ready when loaded. Only what can be drawn is waited for: a focus outside a world's box waits for the box's nearest
    * chunk while it is within the load ring, a character outside the world for nothing, and a world that could not be
-   * opened (warned) holds nothing up. The light farther off may still be settling (`ctx.lighting.settled`).
+   * opened (warned) holds nothing up. The light farther off may still be settling (`ctx.lighting.settled`). Once true
+   * after the scene's load (or reload), the near field and the light are not waited for again: it stays true while a
+   * player digs or changes a lamp beside the camera (collision and the far field are still asked each time).
    * @graphPure
    * @graphNode Scene ready
    */

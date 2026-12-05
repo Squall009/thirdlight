@@ -306,6 +306,13 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   kit pieces when the named material's maps change); E22's framing moved by the yard's earlier screens; a very large
   hall's cut can use the whole read budget; `cellsTruncated` missing from the bench's page stamp; the picture benches'
   refused re-publishes in E6's Problems (bench noise).
+- From 49g (2026-12-05, its close review): a sun or sky jump scales every slot's light, lamps' bounce too, so a
+  lamp-lit room at a noon → night switch goes dark and comes back over its settle (the coarse cap does the same to lamp
+  light read from coarse levels at night); a slot taken anew keeps its last owner's sun records until its first update
+  (a phantom patch for an update, unmeasured); "settled round a moving eye" also passes an edit's or a lamp's stale
+  bricks in the window's edge rows; constants sized to the bench (`VOLUME_SUN_REACH_BRICKS` 2, `SCENE_READY_NEAR_M`
+  16) worth a register line; D1000 (the stand-in at `indoorShare` 0.2 draws an unlit room at the street's shade) and
+  D1001 (the cave's ring at low where the cover turns) are owner questions.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

@@ -10,7 +10,7 @@ describe('the picture list', () => {
     expect(pictureListProblems(PICTURES)).toEqual([]);
     expect(PICTURES.length).toBeGreaterThanOrEqual(25);
     // About 30 is the owner's default; the list's growth past it is accounted for in docs/pictures.md.
-    expect(PICTURES.length).toBeLessThanOrEqual(67);
+    expect(PICTURES.length).toBeLessThanOrEqual(73);
   });
 
   it('names what is wrong with a bad list', () => {
@@ -35,6 +35,10 @@ describe('the picture list', () => {
     expect(camerasOf(PICTURES, 'lamps')).toEqual(['lamps-street', 'lamps-room', 'lamps-high']);
     expect(camerasOf(PICTURES, 'day')[0]).toBe('street-noon');
     expect(camerasOf(PICTURES, 'day')).not.toContain('lamps-room');
+    // The light volume's runs: the lighting cameras again, in their own runs (a camera once a run).
+    expect(camerasOf(PICTURES, 'dayVolume')).toEqual(['street-noon', 'room-window', 'cave', 'night-lamps']);
+    expect(camerasOf(PICTURES, 'lampsVolume')).toEqual(['lamps-room']);
+    expect(pictureListProblems([...PICTURES, { ...(PICTURES.find((p) => p.id === 'L43') as WorldPicture), id: 'L99' }])).toEqual(['L99: camera room-window is in the list twice']);
   });
 });
 

@@ -948,7 +948,7 @@ export interface SceneLoadOptions {
    * camera, their light there settled, colliding round the players, their far field in view. Until then it shows as
    * `settling` (the scene is in, its unloads done) and the view stays faded out, so a loading screen lifts on a ready
    * scene; after `SCENE_READY_WAIT_S` (30 s of game time) it ends anyway and says so (a `scene_ready_timeout` problem
-   * and a warning). On a scene already loaded (the start scene at Play's start) it holds the view the same way until
+   * and a warning naming what was still waited for). On a scene already loaded (the start scene at Play's start) it holds the view the same way until
    * the scene is ready. Absent: false (it ends as the scene arrives).
    */
   waitReady?: boolean;
