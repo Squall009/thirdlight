@@ -55,21 +55,6 @@ export function voxelArrayTopLevel(layerEdge: number, texelsPerMetre: number): n
   return over <= 1 ? 0 : Math.ceil(Math.log2(over) - 1e-9);
 }
 
-/** A voxel material pool's slot edge (texels) at a texel density: one construction tile at that density. */
-export function voxelPoolSlotEdge(texelsPerMetre: number): number {
-  return CONSTRUCTION_TILE_METRES * texelsPerMetre;
-}
-
-/**
- * Slots of a voxel material pool: `budgetBytes` over one set's bytes (each map a slot of `edge`² at `bytesPerTexel`
- * with its mips, a third more), at most `maxLayers` (the device's array layers), at least two (an array).
- */
-export function voxelPoolSlots(budgetBytes: number, edge: number, bytesPerTexel: number, maxLayers: number): number {
-  // The mip chain's third (its block-padded levels under 4 texels, a few blocks, left out).
-  const set = VOXEL_TEXTURE_MAPS.length * Math.floor((edge * edge * bytesPerTexel * 4) / 3);
-  return Math.max(2, Math.min(maxLayers, Math.floor(budgetBytes / set)));
-}
-
 /**
  * What a voxel texture set's ORM reads where it has no map (RGBA 0–1): the material graphs' absent ORM (AO 1,
  * roughness 0.8, no metal) with A = 1. A voxel ORM's A is the glow mask (1: the material's full glow, 0: none), so a set

@@ -687,7 +687,7 @@ export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, res
 export { canonicalVoxelFluid, FLUID_DEFAULTS, FLUID_FIELDS, FLUID_GROUPS, FLUID_PRESET_MAX_LENGTH, mergeVoxelFluid, resolveVoxelFluid, validateVoxelFluid, voxelFluidRefs, waterParamsAsFluid, type FluidGroup, type ResolvedVoxelFluid, type VoxelFluid } from './voxel-fluid';
 export { FLUID_PRESET_NAMES, FLUID_PRESETS, fluidPreset, liquidPresetMaterial, presetIsFull, type FluidPreset, type FluidPresetName } from './fluid-presets';
 export { flowFieldOf, flowScales, fluidSettleRates, fluidSoundsById, fluidWavesById, riverCourse, sceneFlowGuides, sourceWaterBodies, splineFlowGuide, type FlowMaterial, type SettleMaterial, type SourceBodyMetres } from './fluid-flow';
-export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelArrayTopLevel, voxelPoolSlotEdge, voxelPoolSlots, voxelMapAbsentLayer, voxelSurfaceTextures, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
+export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, voxelArrayTopLevel, voxelMapAbsentLayer, voxelSurfaceTextures, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
 export { canonicalVoxelMaterialMaps, VOXEL_MAP_ENCODINGS, VOXEL_MAP_ID_PREFIX, voxelMaterialMapIndex, voxelMaterialMapKey, voxelMaterialMapsProblem, type VoxelMapEncoding, type VoxelMaterialMapRow } from './voxel-material-maps';
 export { seamOverlapPairs, type SeamOverlapPair, type SeamPairKit } from './voxel-seam-pairs';
 export { VOXEL_KIT_ENVELOPE, voxelKitCheck, voxelKitCheckState, worldVoxelKitCheck, voxelKitMeshFacts, voxelKitMeshKey, type VoxelKitAssets, type KitCheckState, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts, type VoxelKitPieceReport } from './voxel-kit-check';
@@ -1204,7 +1204,6 @@ export {
   SUN_FIELD_BUDGET_BYTES,
   memoryBudgetBytes,
   VOXEL_COVER_BUDGET_BYTES_BY_TIER,
-  VOXEL_MATERIAL_POOL_BYTES_BY_TIER,
   VOXEL_COVER_POINT_BYTES,
   VOXEL_WALK_GPU_BUDGET_BYTES,
   REGION_STITCH_BUDGET_BYTES,

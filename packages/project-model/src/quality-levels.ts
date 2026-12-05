@@ -724,14 +724,6 @@ export const REGION_STITCH_BUDGET_BYTES = 8 * MIB;
  * 100,000 clumps in view with three times as many resident round the camera; over it the cover thins evenly (each
  * column keeps the share of its points with the lowest thresholds), it is never cut off by place.
  */
-/**
- * GPU memory of the voxel material pool by tier: the slots holding the texture sets drawn near the camera (three maps
- * a set, their mips). The slot count is this over one set's bytes at the level's slot size (`voxelPoolSlots`), at most
- * the device's array layers; never a count of the project's materials. Low and medium hold 64 sets at 2048², high 32
- * at 4096².
- */
-export const VOXEL_MATERIAL_POOL_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 1024 * MIB, medium: 1024 * MIB, high: 2048 * MIB });
-
 export const VOXEL_COVER_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 32 * MIB, medium: 64 * MIB, high: 96 * MIB });
 
 /** Bytes a resident cover point is counted as: its 16 bytes as it arrived, as many in its rule's point atlas, and its 16 floats as a row of the culled-instance table. */
@@ -819,7 +811,6 @@ function memoryEntries(tier: LightingTier): readonly MemoryBudgetEntry[] {
     sceneObjects: e('sceneObjects', "a scene's objects (each scene)", 'page', SCENE_OBJECT_BUDGET_BYTES, 'SCENE_OBJECT_BUDGET_BYTES'),
     farGpu: e('farGpu', 'far field on the GPU', 'gpu', FAR_GPU_BUDGET_BYTES_BY_TIER[tier], 'FAR_GPU_BUDGET_BYTES_BY_TIER'),
     textures: e('textures', 'streamed textures (the project may set its own)', 'gpu', TEXTURE_BUDGET_DEFAULT_MB * MIB, 'TEXTURE_BUDGET_DEFAULT_MB'),
-    voxelMaterials: e('voxelMaterials', "voxel material pool (the slots of the texture sets drawn near the camera)", 'gpu', VOXEL_MATERIAL_POOL_BYTES_BY_TIER[tier], 'VOXEL_MATERIAL_POOL_BYTES_BY_TIER'),
     surfaceCache: e('surfaceCache', 'surface cache', 'gpu', LIGHTING_TIER_SETTINGS[tier].surfaceCacheMiB * MIB, 'LIGHTING_TIER_SETTINGS.surfaceCacheMiB'),
     probes: e('probes', 'probe tiles', 'gpu', PROBE_RESIDENT_BYTES, 'PROBE_RESIDENT_BYTES'),
     lightVolume: e('lightVolume', 'voxel light volume (its pool of brick slots, index and lamp lists)', 'gpu', LIGHT_VOLUME_BUDGET_BYTES_BY_TIER[tier], 'LIGHT_VOLUME_BUDGET_BYTES_BY_TIER'),

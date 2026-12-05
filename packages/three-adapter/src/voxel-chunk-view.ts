@@ -186,7 +186,7 @@ function placedGeometry(parts: readonly PlacedSurface[], reliefDepthM = 0): THRE
 }
 
 /** What a chunk's (or node's) draw is made of: its joined sections' surfaces, pieces and shader grid (a join, or a batch's copy of one). */
-export type VoxelChunkDraw = Pick<JoinedDraw, 'instances' | 'solid' | 'materials'> & { readonly ground: DrawSurface; readonly base: DrawSurface; readonly caster?: { readonly ground: DrawSurface; readonly base: DrawSurface }; readonly liquid?: LiquidPart | null; readonly gas?: GasPart | null };
+export type VoxelChunkDraw = Pick<JoinedDraw, 'instances' | 'solid'> & { readonly ground: DrawSurface; readonly base: DrawSurface; readonly caster?: { readonly ground: DrawSurface; readonly base: DrawSurface }; readonly liquid?: LiquidPart | null; readonly gas?: GasPart | null };
 
 /** `mesh.userData[VOXEL_CASTER_KEY]`: a chunk's plain shadow caster (drawn only by the shadow cameras, for its relief mesh). */
 export const VOXEL_CASTER_KEY = '__tlVoxelCaster';
@@ -204,9 +204,6 @@ function casterMaterial(): THREE.Material {
 
 /** Where a view reports its static casters' changes: within a sphere (world metres), or anywhere. */
 export type VoxelShadowChanges = Pick<StaticShadowRevision, 'changedWithin' | 'bump'>;
-
-/** A draw whose materials are not known (none listed). */
-const NO_MATERIALS = new Uint16Array(0);
 
 /** Metres a draw's box sphere is grown by for its kit pieces reaching past its cells (a flush cut, a stagger, an eave). */
 const DRAW_REACH_M = 1;
@@ -254,8 +251,6 @@ export interface ChunkDraw extends KitDraw {
   readonly decalSurface: THREE.Mesh | null;
   /** Its surface mesh (null: none), whose program follows its grid ({@link voxelDrawPath}). */
   readonly mesh: THREE.Mesh | null;
-  /** The material ids its grid holds (what the material pool asks texture sets for; empty: unknown or none). */
-  gridMaterials: Uint16Array;
   /** Its liquid faces' mesh (a level-0 chunk's; null: none) and its liquid part (the runs the eye is looked up in), replaced alone when only the liquid part changes. */
   liquid: THREE.Mesh | null;
   liquidPart: LiquidPart | null;
@@ -688,7 +683,7 @@ export class VoxelChunkView {
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
     const liquidPart = level === 0 ? this.liquids.kept(d.liquid) : null;
     const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
-    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, gridMaterials: d.materials ?? NO_MATERIALS, liquid, liquidPart, gas, gasPart };
+    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, liquid, liquidPart, gas, gasPart };
     const runs = this.kitPieces.runs(m);
     // Gas or liquid with no face to draw (closed in, or under the surface) still keeps its chunk's draw: the eye may stand in it.
     const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null && liquidPart === null;
@@ -780,10 +775,9 @@ export class VoxelChunkView {
    * {@link cells}, or its one solid entry passed; no mesh is touched.
    * Returns its bytes now (0: not drawn).
    */
-  setShader(cx: number, cy: number, cz: number, solid: number, level = 0, materials?: Uint16Array): number {
+  setShader(cx: number, cy: number, cz: number, solid: number, level = 0): number {
     const m = this.levels[level]?.get(chunkKey(this.grid, cx, cy, cz));
     if (m === undefined) return 0;
-    if (materials !== undefined) m.gridMaterials = materials;
     this.applyShader(m, solid);
     // Its pieces' wetness from the new data (their kits stay: a kit follows a derive).
     if (m.instances.count > 0) {
@@ -795,20 +789,6 @@ export class VoxelChunkView {
       }
     }
     return m.bytes;
-  }
-
-  /**
-   * Each drawn surface's place and materials (chunks and nodes with a surface mesh): its centre in world metres from
-   * the cell origin, the radius of its box, the material ids of its grid. What the material pool ranks by distance.
-   */
-  *materialUses(): Generator<{ readonly x: number; readonly y: number; readonly z: number; readonly radius: number; readonly materials: Uint16Array }> {
-    for (const level of this.levels) {
-      for (const m of level?.values() ?? []) {
-        if (m.mesh === null || m.gridMaterials.length === 0) continue;
-        const half = (this.grid.edge << m.level) * VOXEL_SIZE_M * 0.5;
-        yield { x: m.cell[0] * VOXEL_SIZE_M + half, y: m.cell[1] * VOXEL_SIZE_M + half, z: m.cell[2] * VOXEL_SIZE_M + half, radius: half * Math.sqrt(3), materials: m.gridMaterials };
-      }
-    }
   }
 
   /** Drawn surfaces (chunks, nodes and seams) by their program's name (diagnostics). */
