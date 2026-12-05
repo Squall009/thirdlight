@@ -239,6 +239,26 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   order before; the volume's diagnostics carry `eyeRound` (round the eye: blocks still queued, bricks kept, stale,
   published), recorded at each arrival shot with `--cover-probe`.
 
+- **49g.4b** (default chosen, owner to confirm): (1) **the near field**: every chunk of the world's box within
+  `SCENE_READY_NEAR_M` = 16 m of the focus (box distance on each axis: the focus's chunk and the ring of 32-cell chunks
+  beside it, 27 chunks), inside the load ring, drawn at level 0 (never past the level-0 ring's radius; while level 0 is
+  held back at speed, any level) and reported drawn back by the page, a chunk with nothing to draw counting as drawn.
+  Chosen over "the near streaming idle round the focus" (the near count was still growing 40 s after Play, past the
+  30 s bound) and over the whole level-0 ring. (2) **"Drawn by the page"** is read from the page's existing answer to
+  each batch (`voxels.drawn`, the chunks' GPU bytes): the batcher keeps the chunks drawn anew and not yet answered
+  (`pageDrew`), handed to the runtime on the world's connection; no new channel. A draw sent again over one shown (an
+  edit, the relief ring) leaves the chunk drawn. (3) **The light**: `lighting.nearSettled` in the page's stats (the
+  existing page→simulation path; a new field of `ctx.stats.lighting` / `$flow.stats.lighting`, not of `ctx.lighting`):
+  the light volume's level-0 bricks within 4 bricks (8 m) of the eye at their settle count and no level-0 block within a
+  block of the eye's still to be looked at; true when the page's store is not the volume (its tier, WebGL 2,
+  `?voxelLight=off`), false while the volume is the store and not made. Only a report the page made after its near field
+  was found drawn is taken (one sent before it drew the chunks would read the volume before they reached it), and only
+  for worlds a page draws (no page, no stats: nothing to wait for). The volume's whole settle (40 s and more at Play) is
+  not waited for: it would always run into the bound. (4) **Play's first scene**: held only when the project asks with
+  the existing opt-in: `ctx.scenes.load(startScene, {waitReady: true})` on a scene already loaded and not ready starts
+  the same `settling` transition (it was a no-op); nothing stored, no automatic hold for projects that do not ask.
+  (5) `SCENE_READY_WAIT_S` unchanged (30 s).
+
 ## 8. Progress
 
 | Item | Status |
@@ -248,7 +268,7 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 | 49g.2 | DONE 2026-12-04 (bound reached): sun-lit faces under cover kept as 3 records a brick; each brick face picks 4 from the 5³ bricks round it; cells under cover cast a 5th ray aimed at them, rays leave picked faces' sun (counted once). Model: spread 0.405→0.270 (8), 0.227→0.193 (64), error not up. Town noon: cells not moved (room .346/.343 off); a brick +25–30 % dearer; settle slower |
 | 49g.3 | DONE 2026-12-04: filter share 1/√(rays held), stops across surface backing and cover, coarse levels filtered (D717). Model: spread .270→.213 (8), .193→.100 (64), error not up. Town low cells room .346→.226–.277, street .137→.117–.124, night .182→.131–.147; L02 not clearly calmer; no leak seen; cost a brick not moved (A/B) |
 | 49g.4 | DONE 2026-12-05, partial: start as a blend, coarse cap at the stand-in, settled round a moving eye; stale bricks waiting long take at most half a dispatch so a start's room is lit first (unit): room at Play dark from 4 s (was 8–16 s), its far part at the stand-in 1–2 s; GPU cover traced covered (probes); stand-in 0.2 looks street-shade bright: owner question (D1000 open) |
-| 49g.4b | not started |
+| 49g.4b | DONE 2026-12-05: ready waits for the near field (16 m round the focus, level 0) drawn by the page (its `drawn` answers) and a later stats report with the light round the camera settled (`lighting.nearSettled`, 8 m; true with no volume); `waitReady` on a loaded scene holds the start scene. Room at Play: ready 2.8 s, 8 chunks → 8.2–8.9 s, 212 chunks, lit |
 | 49g.5 | not started |
 | 49g.6 | not started |
 
@@ -789,3 +809,57 @@ update's throughput, as D835's last take); retaken alone (`pictures-c`) settled.
 *Slow list* (third agent): `voxel-light-volume-glow`, `-reference` once in a 10 G scope: GREEN, 23 tests, 52 s.
 *Check* (third agent): the generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 409 s
 (`gate-check-20261205-030809`, load mean 13.8).
+
+### 49g.4b
+
+**What was built** (commit `2877b919`, docs `35862eb6`). Voxel `chunk-batch.ts`: the batcher keeps the level-0 chunks
+drawn anew and not yet answered by the page (`unseen`, cleared by the page's `drawn` report, by an undraw or a chunk
+left with nothing to draw) and answers `pageDrew`; game-host `voxel-play.ts` hands it to the runtime on the world's
+connection (`VoxelWorldConnection.pageDrew`, `VoxelWorldHost.drawnByPage`). Runtime `voxel-ready.ts`:
+`nearDrawnAround` (every chunk within `SCENE_READY_NEAR_M` of the focus, in the box and the load ring, drawn at level 0
+and shown by the page); `voxel-worlds.ts` `readyFor` takes the light from the stats (`EngineStatsHolder.nearLight`:
+reports counted, `lighting.nearSettled` of the last) and only from a report made after the near field was found drawn;
+`runtime-scenes.ts`: a `waitReady` load of a loaded scene not ready starts `settling`. The page: three-adapter
+`volumeNearSettled` (`voxel-light-volume-eye-round.ts`, read by `VoxelLightVolume.progress().nearSettled`),
+`VoxelWorldDraws.nearLightSettled` (true unless the volume is the store), game-page's adapter lighting state carries it
+(`withNearLight`), `frame-stats.ts` reports it at the frame it changes. `light-shots --ready-trace` records
+`nearSettled` and saves stills at 1, 2, 4, 8, 16 s and at the moment ready turns true. Nothing stored or shipped.
+
+**Tests** (each red with its part undone, run by hand). `tools/voxel-bench/world-host.test.ts` (real runtime, region files,
+real workers, Rapier, the game host's real presentation; the page's answers given by hand): "waits for the page to
+draw the near field …": a `waitReady` load of the start scene shows `settling`; with the near field sent and nothing
+answered, not ready (red with the page's answers ignored); every chunk answered but one beside the focus chunk, after
+a light report: not ready (red with the reach cut to the focus chunk); all answered, the last light report made before:
+not ready, then a report "not settled": not ready for five steps (red with the light not waited for); "settled": ready
+and the transition ends, no timeout (red with the loaded-scene hold taken out: no `settling`). "a waitReady transition
+whose light round the camera never settles …": ends at the bound, not ready, `scene_ready_timeout` (red with the light
+not waited for). `packages/three-adapter/src/voxel-light-volume-near.test.ts`: the measure over a brick map of the
+volume's shape (stale near the eye, a block beside it queued, no eye: false; a stale brick one past the reach, coarse
+bricks, open air: true), and a real `VoxelWorldDraws` (no volume as the store, or none drawn: settled; the volume as the
+store and not made: not). `frame-stats.test.ts`: `nearSettled` reported at the frame it changes, absent read as true.
+The D930 tests and the first ready tests (no page: nothing to wait for from the light) stay green.
+
+**Measured** 2026-12-05 03:37–03:42 UTC, staging's town (far cache 1677 = world 1677), WebGPU, 1280 × 720, low's 30 Hz
+cap, each run alone in a 10 G scope (load 2–4). `light-shots --quality low --only room-window --ready-trace --edits 0`
+(Play's start, the camera sent to the room 0.1 s after the page answers). Raw: `~/.cache/thirdlight-phase49g/work/49g.4b/`
+(`T1`, `T2`, `*.log`, `*.uptime`).
+
+| Play's start in the room | ready true | near chunks drawn then | light round the eye settled | near count still | light settled |
+|---|---|---|---|---|---|
+| before (49g.0, `R-room`) | 2.8 s | 8 | (not read) | 42 s | 42–45 s |
+| after, T1 | 8.2 s | 212 | 8.2 s | 41.6 s | 45.1 s |
+| after, T2 | 8.9 s | 212 | 8.4 s | 39.6 s | 45.0 s |
+
+The light round the eye was the last wait in both runs (ready followed the next stats report, within 0.5 s); the near
+field round the focus was drawn earlier. Ready never turned false again. The volume's whole settle is 36 s later.
+
+**Stills** (opened; motion unverified): `T1/room-window-ready.png` (ready, 8.2 s): the room whole and lit as settled:
+dark walls and floor tiles, the five windows bright with the street, the stair at the right, ceiling black; the floor's
+soft window patches a little stronger than in the settled `T1/room-window.png` and the left wall's blobs a little
+brighter: not street-bright, not half drawn. `T2/room-window-ready.png` (8.9 s): the same. The load before it:
+`T1/room-window-load-1s.png` a dim close view of a wall, floor tiles and a planked ceiling (not the room camera's
+view: the page had not drawn the camera's move yet); `-2s` and `-4s` the room already drawn and dark much as at ready,
+so at this camera ready comes 4–6 s after the room looks right (the light round the eye is held to its settle count).
+
+**Pictures**: not retaken: nothing drawn changed (the change reads the page's state and reports it; the volume's update,
+its order and the read are untouched; `progress()` adds a look-up round the eye).

@@ -624,10 +624,13 @@ const READY_GAUGE = { head: '', intent: `{ const l = ctx.scenes?.loaded?.() ?? [
 /**
  * `--ready-trace`: every quarter second from Play (ms since `playAt`): the scene's ready flag, the page's drawn near chunks
  * and far nodes, the volume's stale and waiting bricks and whether it is settled round the eye; until ready, the near count still for 3 s and the volume settled,
- * or 120 s. The first time each was reached is what the trace reports beside its samples.
+ * or 120 s. The first time each was reached is what the trace reports beside its samples; stills of the load and of
+ * the moment ready turned true go beside the shots.
  */
-async function readyTrace(game: PlayGame, playAt: number): Promise<Record<string, unknown>> {
+async function readyTrace(game: PlayGame, playAt: number, name: string): Promise<Record<string, unknown>> {
   const samples: unknown[][] = [];
+  // The load as stills: at 1, 2, 4, 8 and 16 s from Play, and the moment ready first reads true (`<name>-ready.png`).
+  const stills = [1, 2, 4, 8, 16];
   const first: Record<string, number | null> = { ready: null, notReadyAfterReady: null, chunk: null, nearStill: null, lightSettled: null };
   let lastChunks = -1;
   let changedAt = 0;
@@ -640,7 +643,11 @@ async function readyTrace(game: PlayGame, playAt: number): Promise<Record<string
     const chunks = st?.chunks ?? 0;
     if (chunks !== lastChunks) { lastChunks = chunks; changedAt = t; first['nearStill'] = null; }
     else if (first['nearStill'] === null && chunks > 0 && t - changedAt >= 3000) first['nearStill'] = changedAt;
-    if (first['ready'] === null && ready === 1) first['ready'] = t;
+    if (first['ready'] === null && ready === 1) {
+      first['ready'] = t;
+      await game.screenshot(join(OUT, `${name}-ready.png`));
+    }
+    if (stills.length > 0 && t >= stills[0]! * 1000) await game.screenshot(join(OUT, `${name}-load-${stills.shift()!}s.png`));
     if (first['ready'] !== null && first['notReadyAfterReady'] === null && ready === 0) first['notReadyAfterReady'] = t;
     if (first['chunk'] === null && chunks > 0) first['chunk'] = t;
     if (p?.settled === true) { if (first['lightSettled'] === null) first['lightSettled'] = t; } else first['lightSettled'] = null;
@@ -659,7 +666,7 @@ async function firstShot(game: PlayGame, playAt: number, out: Record<string, unk
   const cam = O.readyTrace ? (CAMERAS.find((c) => ONLY.includes(c.name)) ?? LIGHTING_CAMERAS[0]!) : LIGHTING_CAMERAS[0]!;
   await game.debug(...shotCall(cam));
   if (!O.readyTrace) return;
-  out['readyTrace'] = { camera: cam.name, shotAtS: Number(((Date.now() - playAt) / 1000).toFixed(2)), ...(await readyTrace(game, playAt)) };
+  out['readyTrace'] = { camera: cam.name, shotAtS: Number(((Date.now() - playAt) / 1000).toFixed(2)), ...(await readyTrace(game, playAt, cam.name)) };
   console.log(`ready trace: ${JSON.stringify(out['readyTrace']).slice(0, 1200)}`);
 }
 
