@@ -99,7 +99,8 @@ export interface TextureSlotAssembler {
    * the assembled arrays that were cut into parts (only a voxel array ever was; no slot array is streamed). Every
    * other array stays: another scene's materials, a view's request. One being made now is kept. Answers the folders
    * removed. An older generation of a list (the same textures and encoding, one texture's version since replaced) is
-   * removed as the next one is assembled, unless another list still holds it.
+   * removed as the next one is assembled, unless another list still holds it; arrays of the same versions (a lossless
+   * original came or went) all stay.
    */
   evict?(projectId: string): number;
   /** Arrays assembled and found cached since start (the diagnostics and tests read them). */
@@ -227,17 +228,27 @@ export function createTextureSlotAssembler(deps: {
   const told = new Set<string>();
   /** The assemblies running now, by project and key: a second request waits for the first. */
   const running = new Map<string, Promise<SlotArrayResult>>();
-  /** Each list's array file digest now, by project and list (`slotListId`): the generation a newer one retires. */
-  const generations = new Map<string, string>();
+  /**
+   * Each list's generation now, by project and list (`slotListId`): its textures' versions and the array files made of
+   * them (more than one when a lossless original came or went: same versions, another key).
+   */
+  const generations = new Map<string, { versions: string; digests: Set<string> }>();
   const busyKeys = (projectId: string): Set<string> => new Set([...running.keys()].filter((k) => k.startsWith(`${projectId}\u0000`)).map((k) => k.slice(projectId.length + 1)));
-  /** A list's array is `digest` now: the one it had before leaves the cache unless another list of the project holds it. */
-  const current = (projectId: string, list: string, digest: string): void => {
+  /** A list's array is `digest` now: when its textures' versions changed, the arrays of the versions before leave the cache unless another list of the project holds them. */
+  const current = (projectId: string, layers: readonly SlotLayer[], list: string, digest: string): void => {
     const id = `${projectId}\u0000${list}`;
+    const versions = layers.map((l) => l.version).join(',');
     const before = generations.get(id);
-    generations.set(id, digest);
-    if (before === undefined || before === digest) return;
-    for (const [k, d] of generations) if (d === before && k.startsWith(`${projectId}\u0000`)) return;
-    evictArrays(deps.service, projectId, busyKeys(projectId), (files) => files.includes(before));
+    if (before !== undefined && before.versions === versions) {
+      before.digests.add(digest);
+      return;
+    }
+    generations.set(id, { versions, digests: new Set([digest]) });
+    if (before === undefined) return;
+    const held = new Set<string>();
+    for (const [k, g] of generations) if (k.startsWith(`${projectId}\u0000`)) for (const d of g.digests) held.add(d);
+    const retired = [...before.digests].filter((d) => !held.has(d));
+    if (retired.length > 0) evictArrays(deps.service, projectId, busyKeys(projectId), (files) => files.some((f) => retired.includes(f)));
   };
 
   /** Per layer: whether its texture has no height in A (a height array; constant layers never). */
@@ -360,7 +371,7 @@ export function createTextureSlotAssembler(deps: {
       const list = slotListId(layers, mode, options);
       if (found !== null) {
         stats.cached += 1;
-        current(projectId, list, found.digest);
+        current(projectId, layers, list, found.digest);
         return { ok: true, file: found, cached: true, ms: 0, ...heights };
       }
       const id = `${projectId}\u0000${key.sourceDigest}`;
@@ -369,7 +380,7 @@ export function createTextureSlotAssembler(deps: {
       const run = make(projectId, layers, resolved, mode, key, t0, derived).finally(() => running.delete(id));
       running.set(id, run);
       const made = await run;
-      if (made.ok) current(projectId, list, made.file.digest);
+      if (made.ok) current(projectId, layers, list, made.file.digest);
       return made;
     },
     async preview(projectId, layers, mode, options) {
