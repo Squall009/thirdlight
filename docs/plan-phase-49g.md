@@ -863,3 +863,9 @@ so at this camera ready comes 4–6 s after the room looks right (the light roun
 
 **Pictures**: not retaken: nothing drawn changed (the change reads the page's state and reports it; the volume's update,
 its order and the read are untouched; `progress()` adds a look-up round the eye).
+
+**Check**: the slow-list files that test what changed (`world-host`, `relief-ring`, `voxel-light-volume-glow`,
+`-reference`) once in a 10 G scope: GREEN, 44 tests, 43 s. The generators (the script and graph reference, the
+typings; the reference paged anew, the voxel scripting page relinked), build (first red: check-size, `VoxelWorldHost` at
+81 members: its chunk box moved to a module function; `startGamePage` one line shorter, recorded), lint, docs check by
+hand; `tools/gate.sh check` GREEN, 370 s (`gate-check-20261205-034437`, load mean 9.9).
