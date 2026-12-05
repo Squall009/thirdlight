@@ -21,7 +21,7 @@
  * `voxelMaterialMaps` block.
  */
 import type { WorkspaceService, BlobFile } from '@thirdlight/workspace';
-import { materialTextureSlotSets, parseFillLayer, textureSlotSetKey, type Ktx2Encoding, type ManifestAssetInputV2, type TextureSlotSet, type VoxelMaterialMapRow, type VoxelTextureMap } from '@thirdlight/project-model';
+import { materialTextureSlotSets, parseFillLayer, textureSlotSetKey, type Ktx2Encoding, type ManifestAssetInputV2, type PlayCheck, type TextureSlotSet, type VoxelMaterialMapRow } from '@thirdlight/project-model';
 
 import type { ClosureDecalPages } from './closure-decal-pages';
 import { closureVoxelMaps, type ClosureVoxelMapFile } from './closure-voxel-maps';
@@ -55,8 +55,6 @@ export interface ClosureSlotArrays {
   readonly artifacts: readonly ClosureArtifact[];
   /** The voxel materials' map files (the catalog's `voxelMaterialMaps` block; empty: no voxel material has a texture set). */
   readonly voxelMaps: readonly VoxelMaterialMapRow[];
-  /** With `standIns`: the voxel maps with a file still being made (their layers draw flat until a later Play). */
-  readonly standIns: readonly VoxelTextureMap[];
 }
 
 interface AssetRecordLike {
@@ -79,8 +77,8 @@ export async function closureSlotArrays(o: {
   readonly hash: (bytes: Uint8Array) => string;
   /** Where files shipped as their mip parts in place of their whole file go (the voxel map files a located build cuts). */
   readonly streamed: ClosureStreamedTexture[];
-  /** Play: a voxel map file still to be encoded is not waited for. */
-  readonly standIns?: boolean;
+  /** Play: a voxel texture that cannot ship draws flat and is named here; absent (an export), it refuses the build. */
+  readonly voxelFlat?: PlayCheck[];
   /** The build's clock: the arrays' part of its assets stage is added as `assets.arrays` (not a stage of its own). */
   readonly timings?: { readonly now: () => number; readonly add: (part: string, ms: number) => void };
 }): Promise<{ ok: true; arrays: ClosureSlotArrays } | { ok: false; error: ContentClosureError }> {
@@ -88,12 +86,12 @@ export async function closureSlotArrays(o: {
   const rows: ManifestAssetInputV2[] = [];
   const files: ClosureFileArtifact[] = [];
   const artifacts: ClosureArtifact[] = [];
-  const voxel = await closureVoxelMaps({ file: o.port?.voxelMap, service: o.service, projectId: o.projectId, assets: o.assets, materials: o.materials as never, locate: o.locate, streamed: o.streamed, ...(o.standIns === true ? { noWait: true } : {}), readWhole: (f) => readWhole(o.service, o.projectId, f) });
+  const voxel = await closureVoxelMaps({ file: o.port?.voxelMap, service: o.service, projectId: o.projectId, assets: o.assets, materials: o.materials as never, locate: o.locate, streamed: o.streamed, ...(o.voxelFlat !== undefined ? { flat: o.voxelFlat } : {}), readWhole: (f) => readWhole(o.service, o.projectId, f) });
   if (!voxel.ok) return voxel;
   rows.push(...voxel.maps.rows);
   files.push(...voxel.maps.files);
   artifacts.push(...voxel.maps.artifacts);
-  const done = { ids, rows, files, artifacts, voxelMaps: voxel.maps.block, standIns: voxel.maps.pending };
+  const done = { ids, rows, files, artifacts, voxelMaps: voxel.maps.block };
   const sets = materialTextureSlotSets(o.materials);
   // The arrays this build does not ship (the voxel arrays of before, old generations) leave the import cache.
   const evict = (): void => void o.port?.evict?.(o.projectId, rows.filter((r) => r.assetId.startsWith(SLOT_ARRAY_ID_PREFIX)).map((r) => r.sourceDigest));

@@ -22,6 +22,7 @@ import { createOccluderProblemChecker } from './occluder-problems';
 import { createPaintProblemChecker } from './paint-problems';
 import { createScriptNameChecker } from './script-name-problems';
 import { createVoxelKitProblemChecker } from './voxel-kit-problems';
+import { createVoxelSetProblemChecker } from './voxel-set-problems';
 import { createVoxelSeamProblemChecker, type SeamVoxelEdit } from './voxel-seam-problems';
 import type { TextureEncoder } from './texture-encode';
 
@@ -134,6 +135,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   // The formats the voxel world retired that the project still holds (checked on load and after changes while it holds any).
   const splineProblems = createSplineProblemChecker({ due: deps.splinesDue ?? (() => Promise.resolve([])), recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   const retiredSystems = createRetiredSystemsProblemChecker({ service, recordProblem: as('retired-systems'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
+  // Voxel sets naming a texture that is not a single-image KTX2 with its whole chain (drawn flat; checked on load and after changes).
+  const voxelSets = createVoxelSetProblemChecker({ service, recordProblem: as('import'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Vertex paint a reimport left without its mesh (checked on load and after changes that can matter).
   const paintProblems = createPaintProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // Textures in a layered surface's height slots without height in A (checked on load and after material and texture changes).
@@ -195,6 +198,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       prefabProblems.loaded(projectId);
       migrated2D.loaded(projectId);
       retiredSystems.loaded(projectId);
+      voxelSets.loaded(projectId);
       paintProblems.loaded(projectId);
       heightProblems.loaded(projectId);
       occluderProblems.loaded(projectId);
@@ -231,6 +235,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       prefabProblems.changed(projectId, change);
       migrated2D.changed(projectId);
       retiredSystems.changed(projectId);
+      voxelSets.changed(projectId);
       paintProblems.changed(projectId, change);
       heightProblems.changed(projectId, change);
       occluderProblems.changed(projectId, change);

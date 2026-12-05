@@ -264,10 +264,10 @@ export interface ContentClosureM3Input {
    */
   textureSlots?: ClosureTextureSlots;
   /**
-   * Play: a voxel map file not made yet is left out (its layers draw flat) and goes on being made for the next Play,
-   * so a start does not wait for the encodes. Absent (an export, a build made ahead): every file is waited for.
+   * Play: a voxel texture that cannot ship (not a single-image KTX2 with its whole chain, a file gone) is left out, its
+   * layers drawn flat, and named in the start's checks. Absent (an export): it refuses the build.
    */
-  slotStandIns?: boolean;
+  voxelMapsFlat?: boolean;
   /** The scenes the start loads when they are not only `startScenes` (a Play started in another scene). */
   drawnScenes?: readonly string[];
   /** The voxel worlds an export ships (listed in the catalog; their files are the export's to copy). Play reads its worlds from the backend. */
@@ -288,8 +288,6 @@ export interface ContentClosureM3 {
   placeholders: readonly MissingPlayFile[];
   /** The start's warnings (scene rules checked before a start, not per command; a refusing one fails the build instead). */
   checks: readonly PlayCheck[];
-  /** With `slotStandIns`: the voxel maps (`albedo`, `normal`, …) with a file still being made (their layers draw flat until a later build). */
-  slotStandIns: readonly string[];
   /** The resolved six-key settings (registry order) the composition consumes. */
   settings: GameplaySettings;
   /** The resolved media identity (the animation rows; no cue slots). */
@@ -882,7 +880,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
   //     assembled array (the backend's, cached by the layers' digests) under an id of its own.
   let slotArrays: ClosureSlotArrays | null = null;
   if (allMaterials !== undefined && (hasTextureSlots(resolveMaterialInstances(allMaterials)) || hasVoxelSurfaceTextures(usedMaterialsOf() ?? []))) {
-    const made = await closureSlotArrays({ port: input.textureSlots, service, projectId, assets: ((input.content as { assets?: [] }).assets ?? []) as never, materials: usedMaterialsOf() ?? [], locate, hash, streamed: streamedTextures, ...(input.slotStandIns === true ? { standIns: true } : {}), ...(input.timings !== undefined ? { timings: input.timings } : {}) });
+    const made = await closureSlotArrays({ port: input.textureSlots, service, projectId, assets: ((input.content as { assets?: [] }).assets ?? []) as never, materials: usedMaterialsOf() ?? [], locate, hash, streamed: streamedTextures, ...(input.voxelMapsFlat === true ? { voxelFlat: checks } : {}), ...(input.timings !== undefined ? { timings: input.timings } : {}) });
     if (!made.ok) return made;
     slotArrays = made.arrays;
     // An array that is also a shipped asset's file (the same bytes published) ships once.
@@ -1186,7 +1184,7 @@ export async function buildContentClosureM3(stored: ContentClosureM3Input): Prom
       sceneBytes,
       moduleIds,
       placeholders,
-      checks, slotStandIns: slotArrays?.standIns ?? [],
+      checks,
       settings: view.settings,
       media,
       assetArtifacts,

@@ -1,8 +1,9 @@
 /**
  * The catalog's `voxelMaterialMaps` block: its rows' checks, its canonical
- * order, and a build of 512 materials' maps read back whole through the
- * catalog's parts.
+ * order, and a build of the format's every material id (4,095) with its
+ * three maps read back whole through the catalog's parts.
  */
+import { MATERIAL_ID_MAX } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
 import { captureManifestV5, readRuntimeContentSync, voxelMaterialMapIndex, voxelMaterialMapKey, voxelMaterialMapsProblem, type CaptureManifestV5Input, type VoxelMaterialMapRow } from './index';
@@ -26,7 +27,7 @@ describe('voxelMaterialMaps rows', () => {
     expect(voxelMaterialMapsProblem([row(), row({ id: 'vmap-2' })])).toMatch(/a second time/);
   });
 
-  it('sets of different sizes sit side by side (no one-size rule): each row keeps its own', () => {
+  it('rows of different sizes sit side by side (the page draws a map at one size until the slot pool): each row keeps its own', () => {
     const rows = [row({ texture: 'big', width: 4096, height: 4096, levels: 13 }), row({ texture: 'small', width: 512, height: 512, levels: 10 })];
     expect(voxelMaterialMapsProblem(rows)).toBeNull();
     const index = voxelMaterialMapIndex(rows);
@@ -36,10 +37,10 @@ describe('voxelMaterialMaps rows', () => {
 });
 
 describe('voxelMaterialMaps in a build', () => {
-  it('512 materials\' three maps ship as 1,536 rows, read back in order from the catalog', () => {
+  it('4,095 materials\' three maps ship as 12,285 rows, read back in order from the catalog', () => {
     const maps = ['albedo', 'normal', 'orm'] as const;
     const rows: VoxelMaterialMapRow[] = [];
-    for (let m = 512; m >= 1; m--) for (const map of maps) rows.push(row({ map, texture: `tex-${map}-${String(m).padStart(4, '0')}`, id: `vmap-${map}-${m}`, materials: [m], encoding: map === 'albedo' ? 'etc1s' : 'uastc' }));
+    for (let m = MATERIAL_ID_MAX; m >= 1; m--) for (const map of maps) rows.push(row({ map, texture: `tex-${map}-${String(m).padStart(4, '0')}`, id: `vmap-${map}-${m}`, materials: [m], encoding: map === 'albedo' ? 'etc1s' : 'uastc' }));
     const input = { ...(v2Input() as unknown as CaptureManifestV5Input), scenes: undefined, start: [], dependencies: [], voxelMaterialMaps: rows } as unknown as CaptureManifestV5Input;
     delete (input as { scene?: unknown }).scene;
     const res = captureManifestV5(input);
@@ -47,10 +48,10 @@ describe('voxelMaterialMaps in a build', () => {
     expect(res.root.files.some((f) => f.key === 'voxelMaterialMaps')).toBe(true);
     const files = new Map(res.files.map((f) => [f.path, f.bytes]));
     const read = readRuntimeContentSync(JSON.parse(new TextDecoder().decode(res.bytes)), (p) => files.get(p) ?? null) as unknown as { voxelMaterialMaps: VoxelMaterialMapRow[] };
-    expect(read.voxelMaterialMaps).toHaveLength(1536);
+    expect(read.voxelMaterialMaps).toHaveLength(3 * MATERIAL_ID_MAX);
     expect(voxelMaterialMapsProblem(read.voxelMaterialMaps)).toBeNull();
     // Map, then texture order; the albedo of material 1 first.
     expect(read.voxelMaterialMaps[0]).toEqual(row({ texture: 'tex-albedo-0001', id: 'vmap-albedo-1', materials: [1] }));
-    expect(read.voxelMaterialMaps.map((r) => r.map)).toEqual([...Array(512).fill('albedo'), ...Array(512).fill('normal'), ...Array(512).fill('orm')]);
+    expect(read.voxelMaterialMaps.map((r) => r.map)).toEqual([...Array(MATERIAL_ID_MAX).fill('albedo'), ...Array(MATERIAL_ID_MAX).fill('normal'), ...Array(MATERIAL_ID_MAX).fill('orm')]);
   });
 });

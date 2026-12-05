@@ -74,7 +74,7 @@ describe('manifest-v5: every optional block', () => {
     // The voxel materials' map files (H1): a row a (map, texture), read back in map then texture order.
     const mapRow = (map: 'albedo' | 'normal', texture: string, materials: number[]) => ({ map, texture, id: `vmap-${texture}`, width: 64, height: 64, levels: 7, byteLength: 5000, encoding: 'uastc' as const, materials });
     const maps = [mapRow('normal', 'stone-n', [2, 1]), mapRow('albedo', 'stone-a', [1, 2])];
-    const v5 = capture(v5Of(v4Input, { voxelWorlds: [world], voxelKits: [kit], dressings: [dressing], voxelTextures: { normal: 'slots-n', albedo: 'slots-a' }, voxelMaterialMaps: maps }));
+    const v5 = capture(v5Of(v4Input, { voxelWorlds: [world], voxelKits: [kit], dressings: [dressing], voxelMaterialMaps: maps }));
     expect(Object.keys(v5.manifest)).toEqual([...MANIFEST_KEYS_V5]);
     expect(v5.manifest['start']).toEqual(['scene-a']);
     expect(validateManifestV5(JSON.parse(new TextDecoder().decode(v5.bytes))).ok).toBe(true);
@@ -95,8 +95,6 @@ describe('manifest-v5: every optional block', () => {
     expect(b['voxelWorlds']).toEqual([{ ...world, files: [world.files[1], world.files[0]] }]);
     expect(b['voxelKits']).toEqual([kit]);
     expect(b['dressings']).toEqual([dressing]);
-    // The voxel surfaces' arrays by map, in the maps' order.
-    expect(Object.entries(b['voxelTextures'] as Record<string, string>)).toEqual([['albedo', 'slots-a'], ['normal', 'slots-n']]);
     expect(b['voxelMaterialMaps']).toEqual([mapRow('albedo', 'stone-a', [1, 2]), mapRow('normal', 'stone-n', [1, 2])]);
     // What the simulation reads of each asset, and the names scripts load by.
     expect(b['facts']).toEqual([{ assetId: 'asset-1', kind: 'model' }]);

@@ -94,7 +94,8 @@ import { BackendClient } from '../../../packages/mcp-adapter/src/backend-client'
 import { createMcpServer } from '../../../packages/mcp-adapter/src/server';
 import { caseAt } from '../../../tools/voxel-bench/case-probe';
 import { flatGround, placeWallBeamBanister } from '../../../tools/voxel-bench/scenes';
-import { placeholderLook, placeholderPng, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
+import { placeholderLook, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
+import { placeholderKtx2 } from '../../../tools/voxel-bench/texture-sets-ktx2';
 import { transcodeKtx2Levels } from '../../../tools/voxel-bench/three-basis';
 
 /** Every derived part there is (a geometry change feeds them all, the gas part too, which no derive builds yet). */
@@ -926,19 +927,24 @@ describe('voxel world routes', () => {
     const listed = (await query('queryEntities', { limit: 16_384 })) as { entities: Array<{ id: string; components: Record<string, unknown> }> };
     for (const e of listed.entities) if ((e.components['voxelWorld'] as { world?: string } | undefined)?.world === WORLD) expect((await send('deleteEntity', { entityId: e.id })).status).toBe(200);
 
-    // Texture sets for the clay's surfaces: placeholder images (256², PNG: a level past the mip tail, so the arrays
+    // Texture sets for the clay's surfaces: placeholder sets as KTX2 (256²: a level past the mip tail, so the files
     // stream) imported as every texture is. The timber's albedo is written opaque: an albedo without a height.
     const texDir = join(backend._test.service.projectDir(PROJECT)!, 'assets', 'voxel-textures');
     mkdirSync(texDir, { recursive: true });
     const opaqueTimber = placeholderSet('timber', 256).albedo.slice();
+    const stored = new Map<string, Uint8Array>();
     for (let i = 3; i < opaqueTimber.length; i += 4) opaqueTimber[i] = 255;
     for (const set of ['stone', 'timber'] as const) {
       const maps = placeholderSet(set, 256);
-      for (const map of ['albedo', 'normal'] as const) writeFileSync(join(texDir, `${set}-${map}.png`), placeholderPng(set === 'timber' && map === 'albedo' ? opaqueTimber : maps[map], 256));
+      for (const map of ['albedo', 'normal'] as const) {
+        const bytes = await placeholderKtx2(set === 'timber' && map === 'albedo' ? opaqueTimber : maps[map], 256, map);
+        stored.set(`${set}-${map}`, bytes);
+        writeFileSync(join(texDir, `${set}-${map}.ktx2`), bytes);
+      }
     }
     expect((await send('importAssets', { folder: 'assets/voxel-textures' })).status).toBe(200);
     const texAssets = ((await query('queryAssets', { limit: 100 })) as { assets: Array<{ assetId: string; sourcePath?: string }> }).assets;
-    const tex = (name: string): string => texAssets.find((a) => a.sourcePath === `assets/voxel-textures/${name}.png`)!.assetId;
+    const tex = (name: string): string => texAssets.find((a) => a.sourcePath === `assets/voxel-textures/${name}.ktx2`)!.assetId;
     const clayVoxel: MaterialVoxel = { id: 14, use: 'terrain', surfaces: { wall: { albedo: tex('stone-albedo'), normal: tex('stone-normal') }, floor: { albedo: tex('timber-albedo') } } };
     // A voxel material nothing but the world's cells name ships (any id may be in the files or painted at run time);
     // a mesh material nothing names does not.
@@ -974,7 +980,7 @@ describe('voxel world routes', () => {
     expect(shippedIds).toContain('clay');
     expect(shippedIds).not.toContain('unworn');
     // The voxel materials' map files (H1): one file a (map, texture) of every voxel material's sets (the oak's has none),
-    // made once by the backend, never joined, shipped as textures the game reads without the backend, listed in their
+    // shipped as stored (KTX2 only, never encoded), never joined, as textures the game reads without the backend, listed in their
     // own block with size, levels and encoding, needed project-wide; a map no set names (ORM) has no file. Three files:
     // the stone's albedo and normal, the timber's albedo. Each ships cut into its mip parts (the head with the tail to
     // 128², then 256²), as a streamed texture asset ships, never whole.
@@ -986,7 +992,9 @@ describe('voxel world routes', () => {
       const row = shippedDeps.find((e) => e.assetId === r.id) as { path: string; mipParts?: Array<{ path: string; offset: number; levels: number[] }> } | undefined;
       expect(row, r.texture).toBeDefined();
       expect(row!.mipParts?.map((p) => p.levels), r.texture).toEqual([[1, 2, 3, 4, 5, 6, 7, 8], [0]]);
-      expect(existsSync(join(out, row!.path)), `${r.texture}: the whole file is not shipped beside its parts`).toBe(false);
+      // (The whole file is there too: the texture asset itself ships as every material's texture does, at the same
+      // digest, since a voxel texture ships as stored.)
+      expect(existsSync(join(out, row!.path)), r.texture).toBe(true);
       const bytes = new Uint8Array(Buffer.concat(row!.mipParts!.map((p) => readFileSync(join(out, p.path)))));
       const layout = readKtx2Layout(bytes);
       expect(layout.ok && [layout.layout.layers, layout.layout.width, layout.layout.levels.length], r.texture).toEqual([0, r.width, r.levels]);
@@ -995,6 +1003,9 @@ describe('voxel world routes', () => {
       const viewed = await fetch(`${base()}/api/v1/projects/${PROJECT}/content/textures/voxel-map`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ texture: r.texture, map: r.map }) });
       expect(viewed.status, r.texture).toBe(200);
       expect(Buffer.from(await viewed.arrayBuffer()).equals(Buffer.from(bytes)), r.texture).toBe(true);
+      // The very file imported: byte for byte.
+      const name = ['stone-albedo', 'stone-normal', 'timber-albedo'].find((n) => tex(n) === r.texture)!;
+      expect(Buffer.from(bytes).equals(Buffer.from(stored.get(name)!)), r.texture).toBe(true);
       const top = (await transcodeKtx2Levels(bytes)).levels[0]!;
       const alphas = Array.from({ length: 256 * 256 }, (_, i) => top.data[i * 4 + 3]!);
       if (r.map === 'normal') {
@@ -1003,11 +1014,11 @@ describe('voxel world routes', () => {
         continue;
       }
       if (r.texture === tex('timber-albedo')) {
-        // The timber's albedo has no height (opaque), so its one encode gave it one from its brightness.
-        expect(Math.max(...alphas) - Math.min(...alphas), 'the opaque timber albedo got a brightness height').toBeGreaterThan(60);
+        // The timber's albedo has no height (opaque): it ships as it is, nothing derived for it.
+        expect(Math.min(...alphas), 'the opaque timber albedo ships opaque').toBe(255);
         continue;
       }
-      // The height lives in the albedo's A (texture layout v1 as amended), kept through the import and the one encode
+      // The height lives in the albedo's A (texture layout v1 as amended), kept through the encode
       // and read back by three's transcoder. A colour file this small is ETC1S, coarser in A than UASTC: the bound is
       // what the blend needs, under 1 mm at the stone's depth (a tenth of the height blend's 1 cm contrast).
       const source = placeholderSet('stone', 256).albedo;

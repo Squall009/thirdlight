@@ -317,8 +317,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       );
       return;
     }
-    // `textureStandIns`: the voxel maps with a file still being made: their layers draw flat this Play (the next Play has them).
-    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[]; textureStandIns: number };
+    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[] };
     // The compiled outputs' source maps (kept on the play record, never served).
     let playSourceMaps: ReadonlyMap<string, { behaviorId?: string; libraryId?: string; sourceMap: string }> | undefined;
     let startNotes: string[] = [];
@@ -414,11 +413,9 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         needsBasis: builtM3.built.needsBasis,
         // Any scene of the play may be loaded, so every world a scene names may be read.
         voxelWorlds: referencedVoxelWorlds([snapshot.scene, ...(captured.read.scenes ?? [])]),
-        textureStandIns: builtM3.built.textureStandIns.length,
       };
       playSourceMaps = new Map(builtM3.built.sourceMaps.map((m) => [m.outputDigest, m] as const));
       placeholders = builtM3.built.placeholders;
-      if (builtCore.textureStandIns > 0) logStartup(`play start: ${builtCore.textureStandIns} voxel map(s) drawn flat while their files are made`);
       // The start's warnings (scene rules checked at Play, not per command): one Problems line each.
       for (const c of builtM3.built.checks) recordProblem(projectId, 'play', c.code, c.message);
       if (placeholders.length > 0) recordProblem(projectId, 'play', 'play_placeholders', `Play started with placeholders for ${placeholders.length} missing file${placeholders.length === 1 ? '' : 's'} no start scene draws: ${placeholders.slice(0, 4).map((p) => p.path ?? p.assetId).join(', ')}${placeholders.length > 4 ? ', …' : ''}`);
@@ -487,7 +484,6 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       ...(check !== undefined ? { check } : {}),
       // The backend's part of the start (ms per stage).
       timings: buildTimings,
-      ...(builtCore.textureStandIns > 0 ? { textureStandIns: builtCore.textureStandIns } : {}),
       playContent: {
         contentId: published.contentId,
         buildId: builtCore.buildId,

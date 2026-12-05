@@ -1,21 +1,21 @@
 /**
  * The voxel materials' map files in a build (Play and the export alike).
  *
- * Each texture a voxel material's surface sets name ships as one KTX2 a map
- * (the backend's map file: a KTX2 texture as stored, an image encoded once,
- * cached by its digest), under an id made from the file's digest
- * (`vmap-…`), cut into its mip parts when the build locates its files, as
- * a streamed texture asset ships. The catalog's `voxelMaterialMaps` block
- * lists every file with its size, levels and encoding and the voxel ids
- * naming it; a page builds its arrays from those rows and the shipped
- * material records. Nothing is joined: a changed material ships its own
- * files anew and every other file as it was.
+ * Each texture a voxel material's surface sets name ships as it is stored
+ * (a single-image KTX2 with its whole mip chain: the engine never encodes a
+ * voxel texture), under an id made from the file's digest (`vmap-…`), cut
+ * into its mip parts when the build locates its files, as a streamed texture
+ * asset ships. The catalog's `voxelMaterialMaps` block lists every file with
+ * its size, levels and encoding and the voxel ids naming it; a page builds
+ * its arrays from those rows and the shipped material records. Nothing is
+ * joined: a changed material ships its own files anew and every other file
+ * as it was.
  *
- * Play does not wait for a file still to be encoded (`wait: false`): it ships
- * the files made and lists the maps with one missing (`pending`); the page
- * draws those layers flat until a later Play. An export waits for every file.
+ * A texture that cannot ship (not a KTX2, an array, levels missing, a file
+ * gone) refuses an export, naming it. Play (`flat`) leaves it out and starts:
+ * its layers draw flat, and a check names it in Problems.
  */
-import { isVoxelMaterial, voxelSurfaceSet, VOXEL_MAP_ID_PREFIX, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, type ManifestAssetInputV2, type MaterialVoxel, type VoxelMapEncoding, type VoxelMaterialMapRow, type VoxelTexturedMaterial, type VoxelTextureMap } from '@thirdlight/project-model';
+import { isVoxelMaterial, voxelSurfaceSet, VOXEL_MAP_ID_PREFIX, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, type ManifestAssetInputV2, type MaterialVoxel, type PlayCheck, type VoxelMapEncoding, type VoxelMaterialMapRow, type VoxelTexturedMaterial, type VoxelTextureMap } from '@thirdlight/project-model';
 import type { BlobFile, WorkspaceService } from '@thirdlight/workspace';
 
 import type { ClosureArtifact, ClosureFileArtifact, ClosureStreamedTexture, ContentClosureError } from './content-closure';
@@ -27,13 +27,12 @@ export interface ClosureMapSource {
   readonly sourceDigest: string;
 }
 
-/** The backend's map file of a texture (`wait: false`: never waits on an encode; `file: null` while one runs). */
+/** The backend's map file of a texture: the stored file with its facts, or why it is not a voxel map. */
 export type ClosureVoxelMapFile = (
   projectId: string,
   source: ClosureMapSource,
   map: VoxelTextureMap,
-  options?: { readonly wait?: boolean },
-) => Promise<{ ok: true; file: BlobFile; width: number; height: number; levels: number; encoding: VoxelMapEncoding } | { ok: true; file: null } | { ok: false; code: string; message: string }>;
+) => Promise<{ ok: true; file: BlobFile; width: number; height: number; levels: number; encoding: VoxelMapEncoding } | { ok: false; code: string; message: string }>;
 
 /** What the build ships for the voxel materials' maps. */
 export interface ClosureVoxelMaps {
@@ -42,8 +41,6 @@ export interface ClosureVoxelMaps {
   readonly artifacts: readonly ClosureArtifact[];
   /** The catalog block (H1). */
   readonly block: readonly VoxelMaterialMapRow[];
-  /** The maps with a file still being made (Play only): their layers draw flat until a later Play. */
-  readonly pending: readonly VoxelTextureMap[];
 }
 
 interface AssetRecordLike {
@@ -93,36 +90,35 @@ export async function closureVoxelMaps(o: {
   readonly materials: readonly VoxelTexturedMaterial[];
   readonly locate: boolean;
   readonly streamed: ClosureStreamedTexture[];
-  /** Play: a file still to be encoded is not waited for. */
-  readonly noWait?: boolean;
+  /** Play: a texture that cannot ship is left out (its layers draw flat) and named here, instead of refusing the build. */
+  readonly flat?: PlayCheck[];
   readonly readWhole: (f: BlobFile) => Promise<Uint8Array | string>;
 }): Promise<{ ok: true; maps: ClosureVoxelMaps } | { ok: false; error: ContentClosureError }> {
   const uses = voxelMapUses(o.materials);
-  const empty: ClosureVoxelMaps = { rows: [], files: [], artifacts: [], block: [], pending: [] };
+  const empty: ClosureVoxelMaps = { rows: [], files: [], artifacts: [], block: [] };
   if (uses.length === 0) return { ok: true, maps: empty };
   if (o.file === undefined) return refused('a voxel material names a texture set, and this build has no voxel map files');
   const byId = new Map(o.assets.map((a) => [a.assetId, a]));
-  const sources: ClosureMapSource[] = [];
-  for (const u of uses) {
-    const a = byId.get(u.texture);
-    const v = a?.kind === 'texture' ? a.versions?.find((x) => x.version === a.currentVersion) : undefined;
-    if (v === undefined) return refused(`voxel texture "${u.texture}" names no texture asset of the project with a current version`);
-    sources.push({ assetId: u.texture, version: v.version, sourceDigest: v.sourceDigest });
-  }
-  // Every file is asked for at once: each waits on the encoder's pool, not on the files before it.
-  const answers = await Promise.all(uses.map((u, k) => o.file!(o.projectId, sources[k]!, u.map, { wait: o.noWait !== true })));
+  const answers = await Promise.all(
+    uses.map(async (u) => {
+      const a = byId.get(u.texture);
+      const v = a?.kind === 'texture' ? a.versions?.find((x) => x.version === a.currentVersion) : undefined;
+      if (v === undefined) return { ok: false as const, code: 'asset_not_found', message: `voxel texture "${u.texture}" names no texture asset of the project with a current version` };
+      return o.file!(o.projectId, { assetId: u.texture, version: v.version, sourceDigest: v.sourceDigest }, u.map);
+    }),
+  );
   const rows: ManifestAssetInputV2[] = [];
   const files: ClosureFileArtifact[] = [];
   const artifacts: ClosureArtifact[] = [];
   const block: VoxelMaterialMapRow[] = [];
-  const pending = new Set<VoxelTextureMap>();
   const shipped = new Set<string>();
   for (let k = 0; k < uses.length; k++) {
     const u = uses[k]!;
     const made = answers[k]!;
-    if (!made.ok) return refused(`the ${u.map} file of voxel texture "${u.texture}": ${made.message}`, 'export_scene_invalid', made.code);
-    if (made.file === null) {
-      pending.add(u.map);
+    if (!made.ok) {
+      const message = `the ${u.map} file of voxel texture "${u.texture}": ${made.message}`;
+      if (o.flat === undefined) return refused(message, 'export_scene_invalid', made.code);
+      o.flat.push({ code: 'voxel_map_flat', refuse: false, message: `${message} (its voxel surfaces draw flat in this Play; an export refuses it)` });
       continue;
     }
     const f = made.file;
@@ -145,5 +141,5 @@ export async function closureVoxelMaps(o: {
     }
     rows.push({ assetId: id, kind: 'texture', version: 1, sourceDigest: f.digest, sourceByteLength: f.byteLength, metricsDigest: f.digest, ...(parts !== null ? { mipParts: parts.map((p) => ({ digest: p.digest, byteLength: p.byteLength, offset: p.offset, levels: [...p.levels] })) } : {}) });
   }
-  return { ok: true, maps: { rows, files, artifacts, block, pending: VOXEL_TEXTURE_MAPS.filter((m) => pending.has(m)) } };
+  return { ok: true, maps: { rows, files, artifacts, block } };
 }

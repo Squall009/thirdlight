@@ -428,3 +428,33 @@ retake with the files made:
 - L12 house from above. Sees: the brick roof textured with its courses, the second house's brick slope, the grass
   ground's texture, the fences. Wrong: 49g's picture has a white pool at the left that this one has not (staging's
   state between the two runs, not a texture). Sure: the textures yes; the pool's cause not checked.
+
+### 49h.1r
+
+Run 2026-12-05 from 18:30 UTC, branch `phase-49h-a` (from 906fce14). Work folder
+`~/.cache/thirdlight-phase49h/work/49h.1r/`.
+
+**D-A's checks, reported before building** (read only: the Studio's code in `~/projects/art-factory` at cad6ca9, this
+repo's packs, templates, bench tools and tests).
+1. *The Studio exports KTX2 with a full mip chain and height in the albedo's alpha today, from the Texture Designer
+   only.* `render_texture` with `packing: "thirdlight"` and `ktx2: true` (`studio/service/texdesign/packing.py`
+   `THIRDLIGHT`) writes `{name}_albedo_height` as an ETC1S KTX2 with linear height in A (clamped to at least 1/255 so
+   the encoder keeps the colour), `{name}_normal` and `{name}_orm` as UASTC (RDO, zstd); every file gets its whole
+   chain down to 1×1 (`mip_chain`, made from float values, wrapped, normals renormalised; `ktx create --levels N`).
+   It needs KTX-Software's `ktx` on the designer's host (`ktx_available()`). An image made by the generators
+   (`generate_image`, `edit_image`) leaves only as PNG or lossless WebP (`export_image`): such a set has to go through
+   the Texture Designer (or a person's own `ktx create`/`toktx`) to become KTX2.
+2. *No engine-owned set that ships is an image.* The 3D starter's voxel materials (`templates/starter-3d/setup/pack.json`:
+   grass, gravel) bind no texture set (flat colours); `applySurfacePreset` copies one of three colour rows onto an
+   object's `surface` (`SURFACE_PRESETS`: no textures, and it binds no voxel set: nothing to refuse there); the Basic
+   Kit's textures are KTX2 already and none is a voxel set. Images to replace: the bench generators
+   (`tools/voxel-bench/textures-cli.ts --import`, the town's six placeholder sets on staging; `many-sets-cli.ts`, the
+   62-set bench) and the test fixtures that bind PNG sets over HTTP (`voxel-map-files.test.ts`,
+   `voxel-map-prefetch.test.ts`, `tests/integration/play-start`, `tests/integration/voxel-world`). Tests that build
+   an array from encoder output with no binding (`tests/voxel-texture-residency.test.ts`,
+   `tests/voxel-map-arrays.test.ts`) prepare fixtures, not bindings.
+3. *A KTX2 albedo with no alpha.* Basis keeps whether a file has alpha in its DFD (ETC1S: a second slice, the alpha
+   one; UASTC: the RGBA channel id); transcoded without it, A reads 1.0, the top of the height, so such a material
+   wins every height blend against its neighbours. A transcoded block's alpha cannot be rewritten (BC7's opaque modes
+   have none), so a mid height needs the page to know the layer has none and the shader to read 0.5 for it: derived
+   from the file, nothing stored (the lead's default).

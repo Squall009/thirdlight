@@ -15,7 +15,7 @@
  */
 
 import { canonicalAnimators, canonicalInput, validateAnimatorController, validateInput, type AnimatorController, type InputConfig } from '@thirdlight/project-model';
-import { canonicalEnvironment, canonicalLighting, freeVoxelId, VOXEL_MATERIAL_LIMITS, canonicalSceneEnvironment, GRAPH_KINDS, graphDocumentsContext, sceneEnvironmentIsEmpty, validateEnvironment, validateLightingBake, validateMaterials, validateSceneEnvironment, type EnvironmentConfig, type GraphDocument, type LightingBake, MATERIAL_SLOT_ALL, type MaterialDef, type ModelErrorV2, type SceneEnvironment } from '@thirdlight/project-model';
+import { canonicalEnvironment, canonicalLighting, freeVoxelId, VOXEL_MATERIAL_LIMITS, canonicalSceneEnvironment, GRAPH_KINDS, graphDocumentsContext, sceneEnvironmentIsEmpty, validateEnvironment, validateLightingBake, validateMaterials, validateSceneEnvironment, type EnvironmentConfig, type GraphDocument, type LightingBake, MATERIAL_SLOT_ALL, type MaterialDef, type ModelErrorV2, type SceneEnvironment, VOXEL_SET_KTX2_HOW, voxelSetTextureRefusal, voxelSetTextures, type VoxelSetTextureRecord } from '@thirdlight/project-model';
 
 import { fieldValue, type CommandError } from './errors';
 import { contentOf, type OpInput } from './content-ops';
@@ -93,6 +93,24 @@ function withVoxelId(material: MaterialDef, materials: readonly MaterialDef[], h
   return id === null ? null : ({ ...material, voxel: { ...voxel, id } } as MaterialDef);
 }
 
+/**
+ * A voxel set naming a texture that is not a single-image KTX2 with its whole mip chain is refused, with the reason.
+ * Only a (map, texture) the material did not name before is checked: a project that bound an image before keeps
+ * editing the material (that set draws flat and is named in Problems until the texture is a KTX2). A texture not
+ * imported yet is not checked here: it draws flat until it is, and Problems names it then if it is not a KTX2.
+ */
+function voxelSetRefused(material: MaterialDef, previous: MaterialDef | undefined, catalog: WithMaterials): CommandError | null {
+  const before = new Set(voxelSetTextures(previous?.voxel).map((u) => `${u.map}\u0000${u.texture}`));
+  const assets = (catalog as { assets?: VoxelSetTextureRecord[] }).assets ?? [];
+  for (const u of voxelSetTextures(material.voxel)) {
+    if (before.has(`${u.map}\u0000${u.texture}`)) continue;
+    const record = assets.find((a) => a.assetId === u.texture);
+    const why = record === undefined ? null : voxelSetTextureRefusal(record);
+    if (why !== null) return fieldValue('/args/material/voxel/surfaces', u.texture, 'a single-image KTX2 texture with its whole mip chain', `voxel textures are KTX2 only: the ${u.map} texture "${u.texture}" ${why}; ${VOXEL_SET_KTX2_HOW}`);
+  }
+  return null;
+}
+
 function setMaterialOnly(input: OpInput, args: { material: MaterialDef }): OpOutcome {
   const catalog = contentOf(input.content) as WithMaterials;
   const errors: ModelErrorV2[] = [];
@@ -103,6 +121,8 @@ function setMaterialOnly(input: OpInput, args: { material: MaterialDef }): OpOut
   if (errors.length > 0) return { ok: false, error: modelError(errors[0] as ModelErrorV2, '/args/material') };
   const id = material.materialId;
   const found = (catalog.materials ?? []).find((m) => m.materialId === id);
+  const refused = voxelSetRefused(material, found, catalog);
+  if (refused !== null) return { ok: false, error: refused };
   const previous = found !== undefined ? deepClone(found) : null;
   const out = commit(input, withMaterial(catalog, id, material) as WithMaterials, { type: 'setMaterial', materialId: id, previous, next: null }, { kind: 'setMaterial', materialId: id, restore: previous });
   // The change carries the material as stored (canonical).

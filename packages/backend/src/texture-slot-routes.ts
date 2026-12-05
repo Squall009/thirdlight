@@ -171,6 +171,5 @@ export async function voxelMapRoute(d: TextureSlotRouteDeps, req: IncomingMessag
   if (source === null) return d.sendError(res, sessionError('asset_not_found', 'validation', `no texture asset "${b.texture}" in this project`, { path: '/texture' }));
   const made = await file(projectId, source, b.map as VoxelTextureMap);
   if (!made.ok) return failure(d, res, made);
-  if (made.file === null) return d.sendError(res, sessionError('conversion_failed', 'validation', 'the map file was not made'));
   await sendFile(d, res, projectId, made.file, { 'x-thirdlight-map': JSON.stringify({ width: made.width, height: made.height, levels: made.levels, encoding: made.encoding }) });
 }
