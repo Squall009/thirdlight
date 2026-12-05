@@ -953,4 +953,7 @@ exposure unverified). No settle sequence, no lit-and-dark halves. Motion unverif
 **Check**: slow-list files that test what changed (`voxel-light-volume-glow`, `-reference`, `world-host`,
 `relief-ring`) once in a 10 G scope: GREEN, 44 tests, 45 s. The generators (the reference: the field, its type and
 `VOXEL_LIGHT_MODES`), build (first red: check-boundaries, the backend test's value import of project-model, made a type
-import), lint, docs check by hand.
+import), lint, docs check by hand. `tools/gate.sh check` RED, 373 s (`gate-check-20261205-042729`, load mean 9.8): `tools/three-hooks.test.mjs`, the
+new node's builder members not in `docs/three-upgrade-checklist.md` §1 (added). `check --failed` RED, 29 s: the checklist
+counted as prose by `gate-failed.mjs`, so the fix read as "unchanged, order-dependent"; the tool now counts the checklist
+as code (a unit test reads it). `check --failed` GREEN, 29 s (`gate-check-20261205-043453`).
