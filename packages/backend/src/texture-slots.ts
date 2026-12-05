@@ -30,6 +30,8 @@
  * as the array.
  */
 import { createHash } from 'node:crypto';
+import { readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { imageDimensions } from '@thirdlight/asset-pipeline';
 import { parseFillLayer } from '@thirdlight/project-model/texture-slots';
@@ -102,6 +104,12 @@ export interface TextureSlotAssembler {
    * One decode a texture, shared with the height check and kept.
    */
   base?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean }): Promise<SlotBaseResult>;
+  /**
+   * Remove from the import cache every assembled array whose file is not in `keep` (the digests a build just shipped),
+   * with its mip parts: the voxel arrays of before (voxel sets ship by material now) and older generations of every
+   * list. One being made now is kept. Answers the folders removed.
+   */
+  evict?(projectId: string, keep: readonly string[]): number;
   /** Arrays assembled and found cached since start (the diagnostics and tests read them). */
   readonly stats: { assembled: number; cached: number };
   /** A build's decal pages as texture arrays (`decal-page-assembly.ts`). */
@@ -343,6 +351,7 @@ export function createTextureSlotAssembler(deps: {
 
   return {
     stats,
+    evict: (projectId, keep) => evictArrays(deps.service, projectId, new Set(keep), new Set([...running.keys()].filter((k) => k.startsWith(`${projectId}\u0000`)).map((k) => k.slice(projectId.length + 1)))),
     async assemble(projectId, layers, mode, options) {
       const t0 = deps.now();
       const p = await prepare(projectId, layers, mode, options);
@@ -400,4 +409,31 @@ export function createTextureSlotAssembler(deps: {
       return { ok: true, base: await baseColours(projectId, layers, mode, p, true), final: p.found !== null };
     },
   };
+}
+
+/** The import cache's assembled arrays not in `keep` (by file digest) removed with their mip parts; `busy`: keys being made. */
+function evictArrays(service: WorkspaceService, projectId: string, keep: ReadonlySet<string>, busy: ReadonlySet<string>): number {
+  const root = service.importCacheDir(projectId);
+  if (root === null) return 0;
+  const list = (dir: string): string[] => {
+    try {
+      return readdirSync(dir);
+    } catch {
+      return [];
+    }
+  };
+  let removed = 0;
+  for (const key of list(root)) {
+    if (busy.has(key)) continue;
+    for (const entry of list(join(root, key))) {
+      if (!entry.startsWith(`${SLOT_ARRAY_IMPORTER}-`)) continue;
+      const files = list(join(root, key, entry)).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4));
+      if (files.some((d) => keep.has(d))) continue;
+      rmSync(join(root, key, entry), { recursive: true, force: true });
+      removed += 1;
+      // The array's mip parts are kept under its file's digest.
+      for (const d of files) for (const parts of list(join(root, d))) if (parts.startsWith('ktx2-parts-')) rmSync(join(root, d, parts), { recursive: true, force: true });
+    }
+  }
+  return removed;
 }

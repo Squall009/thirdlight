@@ -40,6 +40,8 @@ export interface ClosureTextureSlots extends ClosureDecalPages {
   assemble(projectId: string, layers: readonly ClosureSlotLayer[], mode: Ktx2Encoding, options?: { readonly height?: boolean }): Promise<{ ok: true; file: BlobFile } | { ok: false; code: string; message: string }>;
   /** A voxel material texture's map file (`closure-voxel-maps.ts`): made once, cached by its digest. */
   voxelMap?: ClosureVoxelMapFile;
+  /** After a build: the arrays it did not ship leave the cache (`keep`: the shipped arrays' file digests). */
+  evict?(projectId: string, keep: readonly string[]): number;
 }
 
 /** The id prefix of an assembled array (then its file digest's first 57 hex digits: 63 characters, within the id syntax). */
@@ -93,7 +95,12 @@ export async function closureSlotArrays(o: {
   artifacts.push(...voxel.maps.artifacts);
   const done = { ids, rows, files, artifacts, voxelMaps: voxel.maps.block, standIns: voxel.maps.pending };
   const sets = materialTextureSlotSets(o.materials);
-  if (sets.length === 0) return { ok: true, arrays: done };
+  // The arrays this build does not ship (the voxel arrays of before, old generations) leave the import cache.
+  const evict = (): void => void o.port?.evict?.(o.projectId, rows.filter((r) => r.assetId.startsWith(SLOT_ARRAY_ID_PREFIX)).map((r) => r.sourceDigest));
+  if (sets.length === 0) {
+    evict();
+    return { ok: true, arrays: done };
+  }
   if (o.port === undefined) return refused('a material names per-layer texture slots, and this build has no texture assembly');
   const port = o.port;
   const byId = new Map(o.assets.map((a) => [a.assetId, a]));
@@ -129,6 +136,7 @@ export async function closureSlotArrays(o: {
     const metricsDigest = o.hash(new TextEncoder().encode(JSON.stringify({ slots: layers.map((l) => l.sourceDigest), mode: set.mode, ...(set.height === true ? { height: true } : {}) })));
     rows.push({ assetId: id, kind: 'texture', version: 1, sourceDigest: f.digest, sourceByteLength: f.byteLength, metricsDigest });
   }
+  evict();
   return { ok: true, arrays: done };
 }
 

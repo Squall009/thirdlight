@@ -25,6 +25,7 @@ import { readKtx2 } from './ktx2-container';
 import { createInlineTextureEncoder, encodeKtx2, type TextureEncoder } from './texture-encode';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 import { testTempBase } from './testing';
+import { slotArrayKey } from './texture-slots';
 import { createVoxelMapFiles, voxelMapRefusalLine, type VoxelMapSource } from './voxel-map-files';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
@@ -121,7 +122,13 @@ describe('voxel material map files: 512 materials built with no join and no seco
     rmSync(exportRoot, { recursive: true, force: true });
   });
 
-  it('the export ships one file a map of each texture, listed with size, levels and encoding; no array joined, each PNG encoded once', async () => {
+  it('the export ships one file a map of each texture, listed with size, levels and encoding; no array joined, each PNG encoded once; old arrays leave the cache', async () => {
+    // A voxel array the backend joined before (as a project built earlier holds one): the export removes it.
+    const old = await encodeKtx2(png(1, 'albedo'), 'color');
+    if (!old.ok) throw new Error(old.message);
+    const stale = tb.backend._test.service.writeImportedArtifact(PID, slotArrayKey([{ assetId: 'm001-albedo', version: 1, sourceDigest: 'a'.repeat(64) }], 'color', [null]), old.ktx2);
+    expect(stale.ok).toBe(true);
+    expect(cached('texture-slots')).toHaveLength(1);
     const before = stats();
     const joined = tb.backend._test.textureSlots.stats.assembled;
     const { out, maps, assets } = await exportNow();
