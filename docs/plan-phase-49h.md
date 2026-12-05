@@ -816,8 +816,9 @@ NOTE. Each fix with its test (unit tests at the boundary; counts, never time):
    `heightmap-import-box.test.ts` reads the import's `voxelsChanged` from the backend's real WebSocket feed (it was
    made by the test before); `bridge.test.ts`, `scene-plants.test.ts`.
 2. MUST 2 (eviction deleted arrays others still need): a build evicts only the slot arrays that were cut into mip
-   parts (the voxel arrays of before); a list's older generation leaves when its next is assembled, unless another
-   list holds it. Test (`texture-slots.test.ts`, a real backend): a view's own array and every material's array
+   parts (the voxel arrays of before); a list's older generation (its textures' versions before) leaves when its next
+   is assembled, unless another list holds it; arrays of the same versions (a lossless original came or went) all
+   stay. Test (`texture-slots.test.ts`, a real backend): a view's own array and every material's array
    survive an export; a cut array of before goes with its parts; a texture's new version retires the view's old
    array at the view's next request and B's old array at the next build, A's arrays untouched. Two scenes' Play was
    not built as a test: the build no longer evicts by "not shipped", which the view's array proves.
@@ -851,6 +852,11 @@ NOTE. Each fix with its test (unit tests at the boundary; counts, never time):
     the bound). The liquid in the worst scene has no normal map (one texture more: 2 of 16); not added (its look
     needs a record with a normal map through the fluid library, more than a small change); the omissions are named
     in `voxel-texture-units.test.ts`'s header. Static props' surface-cache read stays D1051.
+
+Gate: `tools/gate.sh check` RED once in 414 s (`texture-originals.test.ts`: the first generation rule retired a
+same-version array when its lossless original appeared, so it was made again when the original went); fixed (by
+versions), `check --failed` GREEN in 46 s. The slow files the changes reach (`voxel-light-volume-glow`,
+`voxel-fluid-formats`) green once by hand (62 s).
 
 NOTE 12 (the refusal is only at bind: an id not imported yet, or a bound KTX2 re-imported as a PNG, passes and ends
 flat and named) stands as logged in §7 for the owner. NOTE 14 (the bench's default folder name) left. No look changed:
