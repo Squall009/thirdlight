@@ -117,6 +117,9 @@ as a short item right after 49h, and the rest of 53 keeps its place.
 ## 7. Decision log
 
 - 2026-12-05: plan proposed from the survey; no owner decision yet.
+- 2026-12-05 (owner): "I think 53 first is fine but we need to finish the current phase first." 53 starts after
+  49h closes, before 50. Read as 53.0 (the measuring item) first; whether all of 53 goes before 50 is to be
+  confirmed. The plan itself is still not approved.
 
 ## 8. Progress
 
