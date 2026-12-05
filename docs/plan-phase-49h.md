@@ -317,7 +317,7 @@ change for the owner.
 | 49h.3 | DONE 2026-12-05: every voxel program within 16 (near 14, +decals 16, kit 13/15, far 15, liquid 1, gas 2, cover 11; was 18/20/15/17/20/2/3/13): see-through one 3D texture, table + cracks and cluster lists read-only storage buffers, far shade without local lights; test a bound; D699 fallback per draw, the surface's flat table colours; L47 new. Check GREEN 398 s. §9 |
 | 49h.4 | DONE 2026-12-05: E92 not reproduced on 49h-a (merger under the real view culler, authored LOD switch, Play pictures of Static props); 49f-c count: Static's surface-cache read put textured/trim past 16 with see-through (fits now, D1051 with decals), guard falls back plain, so not shown as the cause; `viewDrawn`; L48. §9 |
 | 49h.7a | DONE 2026-12-05: `tools/start.mjs` exits 128 + the signal when the backend dies by one it did not forward (SIGKILL 137), 0 for a forwarded stop; the wrapper logs the child's end, the backend the signal it closes on and an uncaught error's kind (`uncaughtExceptionMonitor`); wrapper test with real child processes; deployment.md. Check GREEN 394 s. §9 |
-| 49h.11 | not started |
+| 49h.11 | DONE 2026-12-05: D1050 traced (8 km, 1 m, 0–600 m): the answer, undo step and feed listed every chunk (9.75 M, a 126 MB answer; heap 1,046 MB, 1,285 MB with the undo); now a box and region files (`reread: 'box'`, 340 KB, heap 87 MB, RSS 795 MB, was 2,403); editors re-read the box; HTTP test counts. Check GREEN 394 s. §9 |
 | 49h-a close | not started |
 | 49h.2a | started 2026-12-05 then moved to 49h-s (D-E): residency policy, pool budget and pool on `phase-49h-s-start` (16bb16b9, 76c6d49b), not wired; reverted on phase-49h-a |
 | 49h-s close | not started |
@@ -748,3 +748,37 @@ its props Static and the plants keep off them. Not run with large plants round t
   stop's reason is logged.
 - Not built (host, owner): moving the headless Play browsers out of the backend's unit (§6); which process the
   01:44 stop killed stays unread (systemd and kernel lines are not readable by this user).
+
+### 49h.11
+
+**Trace** (`node tools/voxel-bench/run.mjs heightmap-import`, new: a generated 8,000² raw 16-bit heightmap of crossed
+waves, 1 m a pixel, black 0 m and white 600 m, imported over HTTP into a real backend (dist/ of each build) run with
+V8's default heap in a systemd scope capped like the service (MemoryMax 8 G: V8's limit 2,096 MB, as production's
+2,032), heap from `--trace-gc`, RSS from VmHWM; `--no-far`, so the far build after the import was not waited for).
+Recorded, not a test bound; the host was shared:
+
+| | answer | chunks listed | heap peak, import | heap peak, undo | RSS peak | import | undo |
+|---|---|---|---|---|---|---|---|
+| before (efc6a00e) | 125.8 MB | 9,750,000 | 1,046 MB | 1,285 MB | 2,403 MB | 1,274 s | 5.7 s, 125.6 MB |
+| after | 0.34 MB (3,000 region files) | 0 | 87 MB | 77 MB | 795 MB | 1,200 s | 0.1 s, 0.13 MB |
+
+- Cause: the write (`heightmap-write.ts`) kept a [cx, cy, cz] array for every chunk of the box (the air above the
+  surface too), and the import carried it into its answer, the answers kept by request id, its undo record (kept for
+  the session), every undo and redo answer, the feed message (one JSON string an editor) and the seam check's map (a
+  string key a chunk). It grows with area × height range: 9.75 M chunks here, about 100 B of heap each held, and a
+  126 MB JSON string per answer. This run survived at 1.3 GB of the 2 GB heap; a second import, a connected editor or
+  a project with seam pairs adds a list (or ten times its size in string keys) each, which fits the production death
+  (Mark-Compact 2,032 → 2,030 MB). Not shown: the owner's own image and session; the far build over the whole world
+  after an import was not measured (noted for after).
+- Fix: the write keeps no per-chunk list; the answer, its undo and redo and `voxelsChanged` carry `chunks: []`,
+  `reread: 'box'`, the box and the region files (one a 256 m tile column and stack). An editor's world (`RangeWorld`,
+  Scene view, voxel world page) reads again the chunks it holds in the box, and the far nodes over the box from one
+  chunk a lowest far node (`farNodeSamples`) once the far cache is current; the seam check scans again whole. The far
+  build stays the follow-up it was (built after the import, as after any change). No stored format changed; the
+  answer's and feed's `reread` documented (answer type, `VoxelsChangedPayload`, the manual's creating page, MCP docs).
+- Tests: `tests/integration/voxel-world/heightmap-import-box.test.ts` (HTTP, real backend, files on disk): a 48 m and
+  a 600 m import (156 × the area, over 50 × the chunks written) answer within 64 bytes of each other but for their
+  region files, `files` ≤ 2 a tile and < 1 % of the chunks, one region file and ≤ 258 image rows held; both undo steps
+  the same; a page holding the world re-reads only its chunks in the box, and the far nodes over it from the samples
+  after the rebuild; the feed message carries `reread`. `voxel-heightmap.test.ts` expects the box answer.
+- Left: an 8 km import still takes about 20 min in one request (the write itself; noted for after).
