@@ -362,6 +362,11 @@ describe('voxel changes forwarded to a play', () => {
     const huge = bridgeVoxelChangeOf({ ...change, chunks: Array.from({ length: 8000 }, (_, i) => [i, 0, 0] as const) });
     expect(huge).toEqual({ world: 'vale', revision: 3, whole: true });
     expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: huge }).ok).toBe(true);
+    // A change that lists no chunks but a box to read again (a heightmap import) keeps `reread`, never `whole`.
+    const box = bridgeVoxelChangeOf({ op: 'importHeightmap', world: 'vale', revision: 3, chunks: [], reread: 'box', box: change.box, parts: 7, materialSwaps: [], files: change.files, requestId: 'req-1', origin: null });
+    expect(box).toEqual({ world: 'vale', revision: 3, chunks: [], reread: 'box', box: change.box, parts: 7, materialSwaps: [], files: change.files });
+    expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: box }).ok).toBe(true);
+    expect(validateBridgeEditorToPreview({ v: 2, type: 'tl.voxels.changed', playSessionId: play, change: { ...box, reread: 'all' } }).ok).toBe(false);
   });
   it('refuses a change of the wrong shape and a streams list that is not world names', () => {
     const ok = bridgeVoxelChangeOf(change) as Record<string, unknown>;

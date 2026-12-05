@@ -4,13 +4,14 @@
  * the backend past V8's heap); and a page that holds the world reads again what it holds in the box, with its far
  * nodes over the box. Over HTTP against a real backend, the files on disk; counts, never time.
  */
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
-import { makeVoxelsChanged } from '@thirdlight/protocol';
 import { chunkGrid, FAR_MIN_LEVEL, type CellBox, type ChunkCoord, type VoxelStreamer } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
 import { farNodeSamples, RangeWorld, residentInBox, type WorldChange } from '../../../packages/editor/src/voxel-world/range-world';
 import { commandEnvelope, newRequestId } from '../../support/commands';
 
@@ -26,6 +27,9 @@ let teardown: () => Promise<void>;
 let root = '';
 let projectDir = '';
 const opened: RangeWorld[] = [];
+let ws: WebSocket;
+/** The editor's feed as the project's registered session hears it. */
+const feed: Array<Record<string, unknown>> = [];
 
 const base = (): string => `http://127.0.0.1:${backend.portAuthoring}`;
 const auth = { authorization: `Bearer ${TOKEN}` };
@@ -73,11 +77,23 @@ beforeAll(async () => {
   teardown = tb.teardown;
   expect(backend._test.service.createProject(PROJECT, 'Boxes').ok).toBe(true);
   projectDir = backend._test.service.projectDir(PROJECT)!;
+  // The project's editor: a registered authoring session and its WebSocket feed.
+  const sessionId = `sess-${randomBytes(16).toString('hex')}`;
+  const est = await fetch(`${base()}/api/v1/sessions`, { method: 'POST', headers: { ...auth, origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: PROJECT, sessionId, clientInfo: { kind: 'browser', label: 'box-feed' } }) });
+  expect(est.status, await est.clone().text()).toBe(200);
+  const { wsToken } = (await est.json()) as { wsToken: string };
+  ws = new WebSocket(`${base().replace('http', 'ws')}/api/v1/ws?sessionId=${sessionId}&wsToken=${wsToken}`, { headers: { Origin: ORIGIN } });
+  ws.on('message', (data: Uint8Array) => feed.push(JSON.parse(new TextDecoder().decode(data)) as Record<string, unknown>));
+  await new Promise<void>((ok, fail) => {
+    ws.on('open', () => ok());
+    ws.on('error', fail);
+  });
   const m = await post(commandEnvelope('setMaterial', PROJECT, await revision(), { material: { materialId: 'turf', name: 'turf', shader: 'standard', params: {}, textures: {}, voxel: { id: GROUND, use: 'terrain' } } }, null));
   expect(m.status, JSON.stringify(m.json)).toBe(200);
 }, 60_000);
 
 afterAll(async () => {
+  ws?.close();
   for (const w of opened) w.pool.close();
   await teardown();
   rmSync(root, { recursive: true, force: true });
@@ -114,9 +130,10 @@ describe('a heightmap import names a box, not its chunks', () => {
     // What the write held at once: one region file, the image rows of one tile row (256 m) and one each side.
     expect((large['heightmap'] as { regions: number }).regions).toBe(1);
     expect((large['heightmap'] as { rows: number }).rows).toBeLessThanOrEqual(258);
-    // The feed message is the answer's fields: a box to read again, no chunks.
-    const feed = JSON.parse(makeVoxelsChanged({ op: 'importHeightmap', world: 'large', revision: large['revision'] as number, chunks: large['chunks'] as [], reread: 'box', box: large['box'] as CellBox, parts: large['parts'] as number, materialSwaps: [], files: large['files'] as [], requestId: null, origin: null })) as Record<string, unknown>;
-    expect(feed).toMatchObject({ type: 'voxelsChanged', chunks: [], reread: 'box', box: large['box'] });
+    // The editor's feed, as its WebSocket heard it: the answer's fields, a box to read again, no chunks.
+    const heard = (): Record<string, unknown> | undefined => feed.find((e) => e['type'] === 'voxelsChanged' && e['op'] === 'importHeightmap' && e['world'] === 'large');
+    for (let i = 0; i < 200 && heard() === undefined; i++) await new Promise((ok) => setTimeout(ok, 25));
+    expect(heard()).toMatchObject({ type: 'voxelsChanged', revision: large['revision'], chunks: [], reread: 'box', box: large['box'], files: large['files'] });
   }, 120_000);
 
   it('the undo steps of both are the same size but for their region files, and put the files back', async () => {

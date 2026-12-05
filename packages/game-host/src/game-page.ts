@@ -922,7 +922,7 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     /** A world changed while the game runs: where it streams reads the named chunks again, the page its plant tiles. */
     changed(c: PlayVoxelChange): void {
       follow(c);
-      if (c.whole === true) plants.changed(c.world, null);
+      if (c.whole === true || c.reread === 'box') plants.changed(c.world, null);
       else if (c.plantTiles !== undefined && c.plantTiles.length > 0) plants.changed(c.world, c.plantTiles);
     },
     /** The worker's batches go to the draws; the drawn bytes go back to it. */
