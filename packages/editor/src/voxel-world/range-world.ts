@@ -19,7 +19,7 @@
  */
 import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, regionFilesColumns, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, regionFilesColumns, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -78,6 +78,29 @@ export interface WorldChange {
   readonly grids?: ReadonlyArray<{ readonly grid: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> }>;
   /** The water a stroke wrote after its edit (absent: none): its chunks, its cells' box and the parts it feeds (the liquid part). */
   readonly water?: { readonly box: CellBox; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> };
+  /** `box`: the chunks are not listed (a heightmap import, its undo or redo): what is held in `box` is read again. */
+  readonly reread?: 'box';
+}
+
+/** The chunks held (`resident`) that lie in a cell box: what a change that lists no chunks reads again. */
+export function residentInBox(resident: Iterable<ChunkCoord>, box: CellBox, grid: ChunkGrid): ChunkCoord[] {
+  const s = grid.shift;
+  const out: ChunkCoord[] = [];
+  for (const c of resident) if (c.cx >= box.minX >> s && c.cx <= box.maxX >> s && c.cy >= box.minY >> s && c.cy <= box.maxY >> s && c.cz >= box.minZ >> s && c.cz <= box.maxZ >> s) out.push(c);
+  return out;
+}
+
+/**
+ * One chunk in each far node of the lowest far level over a cell box: the far field's refresh marks every node over
+ * the box (and their ancestors) from these, a few per node instead of one per chunk.
+ */
+export function farNodeSamples(box: CellBox, grid: ChunkGrid): ChunkCoord[] {
+  const s = grid.shift;
+  const k = FAR_MIN_LEVEL;
+  const out: ChunkCoord[] = [];
+  for (let nx = box.minX >> s >> k; nx <= box.maxX >> s >> k; nx++)
+    for (let ny = box.minY >> s >> k; ny <= box.maxY >> s >> k; ny++) for (let nz = box.minZ >> s >> k; nz <= box.maxZ >> s >> k; nz++) out.push({ cx: nx << k, cy: ny << k, cz: nz << k });
+  return out;
 }
 
 /**
@@ -304,10 +327,11 @@ export class RangeWorld {
 
   /**
    * The files a change rewrote take their new tags (a file gone holds only
-   * air) and the chunks it names are read again; returns the streamer's
-   * edit group (the swap that shows the change names it).
+   * air) and the chunks it names are read again (a change that lists none,
+   * `reread: 'box'`: the `resident` chunks in its box); returns the
+   * streamer's edit group (the swap that shows the change names it).
    */
-  applyChange(streamer: VoxelStreamer, c: WorldChange): number {
+  applyChange(streamer: VoxelStreamer, c: WorldChange, resident: Iterable<ChunkCoord> = []): number {
     this.revision = c.revision;
     for (const f of c.files) {
       // A structure grid's file (`grid-<id>/<name>`) goes to its grid's list (a grid made by the change gets one).
@@ -318,9 +342,11 @@ export class RangeWorld {
       if (f.etag === null) list.delete(name);
       else list.set(name, f.etag);
     }
-    if (c.chunks.length === 0) return 0;
-    const chunks = c.chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }));
-    this.followFar(streamer, chunks);
+    const inBox = c.reread === 'box';
+    const chunks = inBox ? residentInBox(resident, c.box, this.grid) : c.chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }));
+    if (inBox) this.followFar(streamer, farNodeSamples(c.box, this.grid));
+    if (chunks.length === 0) return 0;
+    if (!inBox) this.followFar(streamer, chunks);
     // The water's chunks are among the change's; each rebuilds the water's parts round its cells, apart from the edit's.
     const water = c.water === undefined ? undefined : { chunks: c.water.chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), box: c.water.box, parts: c.water.parts };
     if (water !== undefined) this.followSea(streamer, water.chunks);
@@ -336,7 +362,7 @@ export class RangeWorld {
   async follow(streamer: VoxelStreamer, c: WorldChange | { readonly revision: number; readonly chunks?: undefined }, resident: () => Iterable<ChunkCoord>): Promise<FollowResult> {
     if (c.revision <= this.revision) return { kind: 'old' };
     if (c.revision === this.revision + 1 && c.chunks !== undefined) {
-      this.applyChange(streamer, c);
+      this.applyChange(streamer, c, resident());
       return { kind: 'applied' };
     }
     return { kind: 'again', problem: await this.readAgain(streamer, resident()) };

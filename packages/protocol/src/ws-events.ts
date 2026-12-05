@@ -162,8 +162,10 @@ export interface VoxelsChangedPayload {
   world: string;
   /** The world's revision after the change (a client holding an older one missed nothing else when it is one less). */
   revision: number;
-  /** The chunks whose content changed ([cx, cy, cz]): what a client re-reads. */
+  /** The chunks whose content changed ([cx, cy, cz]): what a client re-reads. Empty with `reread`. */
   chunks: ReadonlyArray<readonly [number, number, number]>;
+  /** `box`: the chunks are not listed (a heightmap import, its undo or redo): a client reads again what it holds in `box`. */
+  reread?: 'box';
   /** The cells the change can have touched (inclusive): what a client derives again around. */
   box: { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number };
   /** The derived parts made stale (the voxel package's DERIVED_PART bits). */
@@ -184,7 +186,7 @@ export interface VoxelsChangedPayload {
 }
 
 export function makeVoxelsChanged(p: VoxelsChangedPayload): string {
-  return emit({ type: 'voxelsChanged', op: p.op, world: p.world, revision: p.revision, chunks: p.chunks, box: p.box, parts: p.parts, materialSwaps: p.materialSwaps, files: p.files, ...(p.grids !== undefined ? { grids: p.grids } : {}), ...(p.water !== undefined ? { water: p.water } : {}), ...(p.plantTiles !== undefined ? { plantTiles: p.plantTiles } : {}), requestId: p.requestId, origin: p.origin });
+  return emit({ type: 'voxelsChanged', op: p.op, world: p.world, revision: p.revision, chunks: p.chunks, ...(p.reread !== undefined ? { reread: p.reread } : {}), box: p.box, parts: p.parts, materialSwaps: p.materialSwaps, files: p.files, ...(p.grids !== undefined ? { grids: p.grids } : {}), ...(p.water !== undefined ? { water: p.water } : {}), ...(p.plantTiles !== undefined ? { plantTiles: p.plantTiles } : {}), requestId: p.requestId, origin: p.origin });
 }
 
 /**

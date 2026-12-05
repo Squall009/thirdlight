@@ -338,8 +338,14 @@ export interface VoxelCommandApplied {
   readonly far: FarRebuilt | { readonly queued: number } | { readonly stale: string } | null;
   /** Cells whose voxel changed. */
   readonly cells: number;
-  /** The world grid's chunks whose content changed ([cx, cy, cz] each): what a client re-reads. */
+  /** The world grid's chunks whose content changed ([cx, cy, cz] each): what a client re-reads. Empty with `reread`. */
   readonly chunks: ReadonlyArray<readonly [number, number, number]>;
+  /**
+   * `box`: the change's chunks are not listed (a heightmap import and its undo or redo: a list per chunk grows with
+   * the area); every chunk in `box` may have changed, so a client reads again the chunks it holds there. Absent: `chunks`
+   * lists them.
+   */
+  readonly reread?: 'box';
   /** The structure grids' chunks that changed, by grid (absent: none). */
   readonly grids?: ReadonlyArray<{ readonly grid: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> }>;
   /** The overlay's write of a step: the plant tiles (tx, tz) whose drawn plants it changed (absent: none), what a page reads again. */

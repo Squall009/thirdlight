@@ -472,7 +472,7 @@ async function main(): Promise<void> {
       notice = step === undefined ? 'undo took back a scene edit (not drawn here)' : `undo took back a stroke in world ${String(step['world'])}`;
       return { ok: true, code: step === undefined ? 'scene' : 'other_world', answerMs: performance.now() - t0 };
     }
-    const body = (step ?? r.body) as { ok: boolean; error?: { code: string }; revision: number; cells: number; chunks: Array<[number, number, number]>; box: CellBox; parts: number; materialSwaps: number[]; files: Array<{ name: string; etag: string | null }>; ms: { apply: number; save: number } };
+    const body = (step ?? r.body) as { ok: boolean; error?: { code: string }; revision: number; cells: number; chunks: Array<[number, number, number]>; box: CellBox; parts: number; materialSwaps: number[]; files: Array<{ name: string; etag: string | null }>; reread?: 'box'; ms: { apply: number; save: number } };
     const answerMs = performance.now() - t0;
     if (!body.ok) {
       const code = body.error?.code ?? String(r.status);
@@ -484,7 +484,7 @@ async function main(): Promise<void> {
     notice = '';
     // The group swaps once every changed chunk has landed again and every section within reach is derived again;
     // a chunk whose new content never lands (a failed read) must not hold the edit forever.
-    const group = world.applyChange(streamer, body);
+    const group = world.applyChange(streamer, body, resident.values());
     const seen = await pending.wait(group, EDIT_VISIBLE_TIMEOUT_MS);
     if (seen === null) return { ok: false, code: 'not_visible', answerMs };
     const timing = await shown(t0, startFrame, seen);
