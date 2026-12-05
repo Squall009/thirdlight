@@ -40,8 +40,8 @@ export interface ClosureTextureSlots extends ClosureDecalPages {
   assemble(projectId: string, layers: readonly ClosureSlotLayer[], mode: Ktx2Encoding, options?: { readonly height?: boolean }): Promise<{ ok: true; file: BlobFile } | { ok: false; code: string; message: string }>;
   /** A voxel material texture's map file (`closure-voxel-maps.ts`): made once, cached by its digest. */
   voxelMap?: ClosureVoxelMapFile;
-  /** After a build: the arrays it did not ship leave the cache (`keep`: the shipped arrays' file digests). */
-  evict?(projectId: string, keep: readonly string[]): number;
+  /** After a build: the voxel arrays of before leave the cache (every array a build or a view may still ask for stays). */
+  evict?(projectId: string): number;
 }
 
 /** The id prefix of an assembled array (then its file digest's first 57 hex digits: 63 characters, within the id syntax). */
@@ -93,8 +93,8 @@ export async function closureSlotArrays(o: {
   artifacts.push(...voxel.maps.artifacts);
   const done = { ids, rows, files, artifacts, voxelMaps: voxel.maps.block };
   const sets = materialTextureSlotSets(o.materials);
-  // The arrays this build does not ship (the voxel arrays of before, old generations) leave the import cache.
-  const evict = (): void => void o.port?.evict?.(o.projectId, rows.filter((r) => r.assetId.startsWith(SLOT_ARRAY_ID_PREFIX)).map((r) => r.sourceDigest));
+  // The voxel arrays of before leave the import cache (old generations of a list leave as their next is assembled).
+  const evict = (): void => void o.port?.evict?.(o.projectId);
   if (sets.length === 0) {
     evict();
     return { ok: true, arrays: done };

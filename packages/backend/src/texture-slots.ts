@@ -36,7 +36,7 @@ import { join } from 'node:path';
 import { imageDimensions } from '@thirdlight/asset-pipeline';
 import { parseFillLayer } from '@thirdlight/project-model/texture-slots';
 
-import type { BlobFile, ImportKey, WorkspaceService } from '@thirdlight/workspace';
+import { MIP_PARTS_IMPORTER, type BlobFile, type ImportKey, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { DecalPageRequest, DecalPageResult } from './decal-page-assembly';
 import type { HeightAlphaChecks } from './height-alpha';
@@ -95,11 +95,13 @@ export interface TextureSlotAssembler {
    */
   base?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean }): Promise<SlotBaseResult>;
   /**
-   * Remove from the import cache every assembled array whose file is not in `keep` (the digests a build just shipped),
-   * with its mip parts: the voxel arrays of before (voxel sets ship by material now) and older generations of every
-   * list. One being made now is kept. Answers the folders removed.
+   * Remove from the import cache the voxel arrays of before (voxel sets ship by material now), with their mip parts:
+   * the assembled arrays that were cut into parts (only a voxel array ever was; no slot array is streamed). Every
+   * other array stays: another scene's materials, a view's request. One being made now is kept. Answers the folders
+   * removed. An older generation of a list (the same textures and encoding, one texture's version since replaced) is
+   * removed as the next one is assembled, unless another list still holds it.
    */
-  evict?(projectId: string, keep: readonly string[]): number;
+  evict?(projectId: string): number;
   /** Arrays assembled and found cached since start (the diagnostics and tests read them). */
   readonly stats: { assembled: number; cached: number };
   /** A build's decal pages as texture arrays (`decal-page-assembly.ts`). */
@@ -225,6 +227,18 @@ export function createTextureSlotAssembler(deps: {
   const told = new Set<string>();
   /** The assemblies running now, by project and key: a second request waits for the first. */
   const running = new Map<string, Promise<SlotArrayResult>>();
+  /** Each list's array file digest now, by project and list (`slotListId`): the generation a newer one retires. */
+  const generations = new Map<string, string>();
+  const busyKeys = (projectId: string): Set<string> => new Set([...running.keys()].filter((k) => k.startsWith(`${projectId}\u0000`)).map((k) => k.slice(projectId.length + 1)));
+  /** A list's array is `digest` now: the one it had before leaves the cache unless another list of the project holds it. */
+  const current = (projectId: string, list: string, digest: string): void => {
+    const id = `${projectId}\u0000${list}`;
+    const before = generations.get(id);
+    generations.set(id, digest);
+    if (before === undefined || before === digest) return;
+    for (const [k, d] of generations) if (d === before && k.startsWith(`${projectId}\u0000`)) return;
+    evictArrays(deps.service, projectId, busyKeys(projectId), (files) => files.includes(before));
+  };
 
   /** Per layer: whether its texture has no height in A (a height array; constant layers never). */
   const flatLayers = async (projectId: string, layers: readonly SlotLayer[], resolved: ResolvedLayers): Promise<boolean[]> => {
@@ -336,15 +350,17 @@ export function createTextureSlotAssembler(deps: {
 
   return {
     stats,
-    evict: (projectId, keep) => evictArrays(deps.service, projectId, new Set(keep), new Set([...running.keys()].filter((k) => k.startsWith(`${projectId}\u0000`)).map((k) => k.slice(projectId.length + 1)))),
+    evict: (projectId) => evictArrays(deps.service, projectId, busyKeys(projectId), (files) => files.some((d) => wasCut(deps.service, projectId, d))),
     async assemble(projectId, layers, mode, options) {
       const t0 = deps.now();
       const p = await prepare(projectId, layers, mode, options);
       if ('ok' in p) return p;
       const { resolved, derived, key, found } = p;
       const heights = derived.some(Boolean) ? { derivedHeight: derived } : {};
+      const list = slotListId(layers, mode, options);
       if (found !== null) {
         stats.cached += 1;
+        current(projectId, list, found.digest);
         return { ok: true, file: found, cached: true, ms: 0, ...heights };
       }
       const id = `${projectId}\u0000${key.sourceDigest}`;
@@ -352,7 +368,9 @@ export function createTextureSlotAssembler(deps: {
       if (busy !== undefined) return busy;
       const run = make(projectId, layers, resolved, mode, key, t0, derived).finally(() => running.delete(id));
       running.set(id, run);
-      return run;
+      const made = await run;
+      if (made.ok) current(projectId, list, made.file.digest);
+      return made;
     },
     async preview(projectId, layers, mode, options) {
       const t0 = deps.now();
@@ -381,8 +399,24 @@ export function createTextureSlotAssembler(deps: {
   };
 }
 
-/** The import cache's assembled arrays not in `keep` (by file digest) removed with their mip parts; `busy`: keys being made. */
-function evictArrays(service: WorkspaceService, projectId: string, keep: ReadonlySet<string>, busy: ReadonlySet<string>): number {
+/** A list of slots apart from its textures' versions: the same textures in the same order, encoding and height option. */
+function slotListId(layers: readonly SlotLayer[], mode: Ktx2Mode, options: { readonly height?: boolean } | undefined): string {
+  return JSON.stringify([mode, options?.height === true, layers.map((l) => l.assetId)]);
+}
+
+/** Whether the file of `digest` was cut into mip parts (a cut leaves its list under the file's digest, parts or none). */
+function wasCut(service: WorkspaceService, projectId: string, digest: string): boolean {
+  const root = service.importCacheDir(projectId);
+  if (root === null) return false;
+  try {
+    return readdirSync(join(root, digest)).some((e) => e.startsWith(`${MIP_PARTS_IMPORTER}-`));
+  } catch {
+    return false;
+  }
+}
+
+/** The import cache's assembled arrays whose files `retired` names removed with their mip parts; `busy`: keys being made. */
+function evictArrays(service: WorkspaceService, projectId: string, busy: ReadonlySet<string>, retired: (files: readonly string[]) => boolean): number {
   const root = service.importCacheDir(projectId);
   if (root === null) return 0;
   const list = (dir: string): string[] => {
@@ -398,11 +432,11 @@ function evictArrays(service: WorkspaceService, projectId: string, keep: Readonl
     for (const entry of list(join(root, key))) {
       if (!entry.startsWith(`${SLOT_ARRAY_IMPORTER}-`)) continue;
       const files = list(join(root, key, entry)).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4));
-      if (files.some((d) => keep.has(d))) continue;
+      if (!retired(files)) continue;
       rmSync(join(root, key, entry), { recursive: true, force: true });
       removed += 1;
       // The array's mip parts are kept under its file's digest.
-      for (const d of files) for (const parts of list(join(root, d))) if (parts.startsWith('ktx2-parts-')) rmSync(join(root, d, parts), { recursive: true, force: true });
+      for (const d of files) for (const parts of list(join(root, d))) if (parts.startsWith(`${MIP_PARTS_IMPORTER}-`)) rmSync(join(root, d, parts), { recursive: true, force: true });
     }
   }
   return removed;

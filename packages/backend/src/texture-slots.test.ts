@@ -29,7 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeRgbaPng } from './image-thumbnail';
 import { KTX2_TRANSFER_SRGB, ktx2LevelData, readKtx2 } from './ktx2-container';
 import { createInlineTextureEncoder, encodeKtx2, packKtx2, SLOT_PREVIEW_SIDE, type Ktx2Mode, type PackLayer, type TextureEncoder } from './texture-encode';
-import { createTextureSlotAssembler, overEncodeLimit, type SlotLayer } from './texture-slots';
+import { createTextureSlotAssembler, overEncodeLimit, slotArrayKey, SLOT_ARRAY_VERSION, type SlotLayer } from './texture-slots';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
@@ -329,6 +329,45 @@ describe('per-layer texture slots: Play and export arrays', () => {
     const told = problems.problems.filter((p) => p.code === 'texture_array_refused');
     expect(told).toHaveLength(1);
     expect(told[0]!.message).toMatch(new RegExp(`^A colour texture array could not be made, so the surface draws a stand-in: every source .* one size.* Its layers: "${big}", "${ids['c-red']}"$`));
+  }, 180_000);
+
+  it("a build evicts only the voxel arrays of before; a list's older generation goes as its next is made; a view's array and other lists stay", async () => {
+    const service = tb.backend._test.service;
+    const imported = game('cache', 'imported');
+    const view = async (layers: string[]): Promise<number> => (await fetch(`${tb.authUrl}/api/v1/projects/${PID}/content/textures/slots`, { method: 'POST', headers: { authorization: `Bearer ${tb.adminToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ layers, mode: 'color' }) })).status;
+    const diff = (a: readonly string[], b: readonly string[]): string[] => a.filter((x) => !b.includes(x));
+    // A view's own list, which no material names.
+    const before = cachedArrays();
+    expect(await view([ids['c-blue']!, ids['c-red']!])).toBe(200);
+    const viewArray = diff(cachedArrays(), before);
+    expect(viewArray).toHaveLength(1);
+    // A voxel array of before: an assembled array cut into its mip parts (no slot array is cut now).
+    const key = slotArrayKey([{ assetId: 'old-voxel', version: 1, sourceDigest: '0'.repeat(64) }], 'color', [null]);
+    expect(service.writeImportedArtifact(PID, key, await ktx2([90, 90, 90, 255], 'color')).ok).toBe(true);
+    const old = service.locateImportedArtifact(PID, key)!;
+    expect(service.locateMipParts(PID, old).ok).toBe(true);
+    const cut = (): string[] => readdirSync(join(imported, old.digest)).filter((e) => e.startsWith('ktx2-parts-'));
+    expect(cut()).toHaveLength(1);
+    const kept = cachedArrays();
+    expect(kept).toHaveLength(before.length + 2);
+    // A build: the voxel array of before goes with its parts; the view's array and every other list's stay.
+    expect((await exportNow()).status).toBe(200);
+    expect(diff(kept, cachedArrays()).map((e) => e.startsWith(`${key.sourceDigest}/texture-slots-${SLOT_ARRAY_VERSION}`))).toEqual([true]);
+    expect(cachedArrays()).toEqual(expect.arrayContaining([...before, ...viewArray]));
+    expect(cut()).toEqual([]);
+    // A new version of a texture two lists name (the view's and B's albedo): the view's next generation retires its
+    // last one; B's last one stays until B's next is made (the build), then goes; A's arrays are never touched.
+    writeFileSync(game('assets', 'slots', 'c-blue.ktx2'), await ktx2([40, 90, 250, 128], 'color'));
+    const check = await api(`${tb.authUrl}/api/v1/projects/${PID}/content/files/check`, { body: {}, token: tb.adminToken, origin: null });
+    expect((check.json as { check: { reimported: { assetId: string }[] } }).check.reimported.map((x) => x.assetId)).toEqual([ids['c-blue']]);
+    const gen1 = cachedArrays();
+    expect(await view([ids['c-blue']!, ids['c-red']!])).toBe(200);
+    expect(diff(gen1, cachedArrays())).toEqual(viewArray);
+    expect(diff(cachedArrays(), gen1)).toHaveLength(1);
+    const gen2 = cachedArrays();
+    expect((await exportNow()).status).toBe(200);
+    expect(diff(gen2, cachedArrays())).toHaveLength(1);
+    expect(diff(cachedArrays(), gen2)).toHaveLength(1);
   }, 180_000);
 
   it('an array past the encoder\'s limit is encoded a layer at a time in UASTC and joined; one within it stays one ETC1S job', async () => {
