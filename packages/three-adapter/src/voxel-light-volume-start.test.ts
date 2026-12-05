@@ -17,6 +17,7 @@ import { VolumeUpdateModel, volumePredicateSource, volumeWriteFace } from './vox
 import { volumeCellHolds, volumeDecode, volumeEncode, volumeReadLevels } from './voxel-light-volume-layout';
 import { VOLUME_LIST_SEEDED, VOLUME_START_BLEND, volumeJumpScale, volumeScaleWgsl, volumeScaleWord, volumeStartSeed, volumeStartSeedCell } from './voxel-light-volume-start';
 import { volumeUpdateWgsl } from './voxel-light-volume-wgsl';
+import { VolumeSunSkyWatch } from './voxel-light-volume-follow';
 
 const RAYS = 4;
 
@@ -132,5 +133,21 @@ describe('a start of the light volume', () => {
     const night = { sky: uniformSky(0.05), sun: Float32Array.from([0, 1, 0, 0, 0, 0, 0]) };
     expect(volumeJumpScale(night, noon)).toEqual([1, 1, 1]);
     expect(volumeJumpScale({ sky: new Float32Array(12), sun: new Float32Array(7) }, noon)).toEqual([1, 1, 1]);
+  });
+
+  it('a sky darkening in followed steps is scaled in once it reaches a tenth; a jump at once; a brightening never', () => {
+    const w = new VolumeSunSkyWatch();
+    const sun = Float32Array.from([0, 1, 0, 0, 0, 0, 0]);
+    const at = (l: number): { sky: Float32Array; sun: Float32Array } => ({ sky: uniformSky(l), sun });
+    expect(w.scale(false, false, at(1))).toBeNull();
+    // 3 % a step: the fourth step's 0.885 is scaled in, as one pass of the darkening since.
+    const got: (number | null)[] = [];
+    for (let k = 1; k <= 6; k++) got.push(w.scale(false, true, at(0.97 ** k))?.[0] ?? null);
+    expect(got.slice(0, 3)).toEqual([null, null, null]);
+    expect(got[3]).toBeCloseTo(0.97 ** 4, 6);
+    expect(got[4]).toBeNull();
+    expect(w.scale(true, false, at(0.5))![0]).toBeCloseTo(0.5 / 0.97 ** 4, 6);
+    expect(w.scale(true, false, at(2))).toBeNull();
+    expect(w.scale(false, true, at(1.9))).toBeNull();
   });
 });

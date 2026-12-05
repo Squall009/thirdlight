@@ -13,7 +13,10 @@
  *   off the ground, colour by colour), in one pass over the pool ({@link volumeScaleWgsl}), so a switch from noon to
  *   night darkens the whole picture with the direct light instead of a front of change crossing it from the eye out.
  *   Only darker: a brightening jump keeps the old light (a lamp's bounce scaled up by a day's ratio would flash), and
- *   the start's blend brings it up as each brick is rewritten.
+ *   the start's blend brings it up as each brick is rewritten. A look's sky can arrive as steps the volume follows (its
+ *   probe projects a blend in a second or two in versions), and a followed light lags by a few refreshes: what the
+ *   steps darkened since the last scale is scaled in once it reaches {@link VOLUME_STEP_SCALE} (a sunset's slow fall
+ *   a pass now and then, a look's night at once).
  */
 import { SH_Y0, BOUNCE_ALBEDO } from './surface-probes';
 import { VOLUME_LEVELS, VOLUME_POOL_WIDTH, volumeBlendWeight, volumeCellM, volumeDecode, volumeEncode, volumeWordsWgsl } from './voxel-light-volume-layout';
@@ -90,6 +93,9 @@ export function volumeJumpScale(was: VolumeLightTerms, now: VolumeLightTerms): [
   const b = termsLight(now);
   return [0, 1, 2].map((c) => (a[c]! > 1e-6 ? Math.min(1, b[c]! / a[c]!) : 1)) as [number, number, number];
 }
+
+/** A followed light's darkening since the last scale is scaled in once some colour's scale falls under this. */
+export const VOLUME_STEP_SCALE = 0.9;
 
 /** A pool word scaled colour by colour (the CPU twin of the scale pass; 0, no light held, stays 0). */
 export function volumeScaleWord(w: number, scale: readonly number[]): number {

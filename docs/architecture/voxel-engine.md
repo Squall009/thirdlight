@@ -626,7 +626,11 @@ page in the same commit.
   4 m cells for open air (a clipmap to ±24, ±48 and ±96 m), all in one pool made once (as many slots as the tier's
   `lightVolume` memory row holds); an edit, a lamp's change or a jump of the sun or sky (a look switched) restarts the
   bricks a ray can reach it from (half history while changes continue; past a changed lamp's reach, which saw only
-  its bounce, to fewer updates), while a sun or sky that moves (a day: no faster than 10° a second) is **followed**:
+  its bounce, to fewer updates; a walk block arriving or leaving, the world streaming or a near node splitting and
+  merging, restarts only its own bricks), and a start shows as a blend: a brick's first update after it blends its
+  estimate in by ½ over its own light from before, a new brick's over the first coarser level's light at the cell (coarse
+  bricks first in each nearest bucket), and a jump (or a followed darkening past 10 %) of the sun or sky scales every
+  slot's light at once by what the known terms give now over then, only darker (`voxel-light-volume-start.ts`), while a sun or sky that moves (a day: no faster than 10° a second) is **followed**:
   nothing restarts, every kept brick is refreshed in turn (near the eye and in front more often) with its estimate
   blended in by at least 1 / the tier's follow window, so the light lags the sun by a few refreshes without
   shimmer, and once it stops the refining converges from there; the update dispatched wide (a workgroup a brick's
@@ -658,7 +662,9 @@ page in the same commit.
   one cell past a distance) drew white, green, magenta and black pixels at gables, ridges and wall feet on the Iris Xe
   with every value it computed sane; its cause was not found (plan-47l §8a 47L.1). Where no level holds light for a pixel (past the windows, or before its bricks are lit) the flat ambient, sky
 and environment term stands in; under a roof (the sun field's near tops over the point taken two columns off its
-surface, read at each vertex: `sunCovered`) it is taken at the tier's `indoorShare` (0.2), so a far house's rooms
+surface, read at each vertex; where the near window does not know the column, its far window's tops, while the eye is
+under a roof and within the level-0 window's half: `sunCoveredStandIn`) it is taken at the tier's `indoorShare` (0.2)
+whatever the bricks' state, so a jump into a room does not read the street's ambient and a far house's rooms
 seen through its windows are not lit as the street is; not a minimum (no light from the volume is changed). Its floor on the Iris Xe is about 2 ms of `near` at a street (the read's presence in the lit program, not its
   loads: one cell costs what eight do); a lower-rate read is not built (D724). Lit particles (an effect output whose
   shading is `lit` or a lit project material) read it in the vertex stage at the particle's centre facing the eye

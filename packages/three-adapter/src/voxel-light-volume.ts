@@ -101,7 +101,7 @@ import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_B
 import { VolumePacing } from './voxel-light-volume-pacing';
 import { VolumeIndexRows, VolumeRefiner, volumeNearestFirst } from './voxel-light-volume-refine';
 import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
-import { VOLUME_LIST_SEEDED, VOLUME_SCALE_WORKGROUP, VOLUME_START_BLEND, volumeJumpScale, volumeScaleWgsl, type VolumeLightTerms } from './voxel-light-volume-start';
+import { VOLUME_LIST_SEEDED, VOLUME_SCALE_WORKGROUP, VOLUME_START_BLEND, volumeScaleWgsl } from './voxel-light-volume-start';
 import { followCutUpdates, followWeight, VolumeFollow, VolumeSunSkyWatch, type VolumeLightChange } from './voxel-light-volume-follow';
 import { VolumeTuning, type VolumeSettings } from './voxel-light-volume-settings';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
@@ -764,9 +764,8 @@ export class VoxelLightVolume {
     const scene = this.deps.scene;
     this.sky.update(this.deps.renderer, scene);
     const followWindow = this.tuning.at(this.deps.level()).followWindow;
-    // The terms the bricks were lit by: a jump scales their light by what the new ones give against these.
-    const litBy: VolumeLightTerms = { sky: this.gpu.sky.slice(), sun: this.gpu.sun.slice() };
     let jumped = false;
+    let stepped = false;
     // A step of a moving sun or sky is followed (nothing restarts; every brick is refreshed in turn); a jump, or any
     // change with the follow off, restarts what it reaches as any change of light.
     const lightChanged = (c: VolumeLightChange): void => {
@@ -774,6 +773,7 @@ export class VoxelLightVolume {
       if (c === 'step' && followWindow > 0) {
         this.lightFollow.change(this.frames);
         this.refiner.changed();
+        stepped = true;
       } else {
         this.markAll(false);
         jumped = true;
@@ -799,13 +799,12 @@ export class VoxelLightVolume {
     const lit = sun === null || !sun.visible ? 0 : sun.intensity * (sun.color.r + sun.color.g + sun.color.b);
     const dir = sun === null ? null : new THREE.Vector3().subVectors(sun.position, sun.target.position).normalize();
     lightChanged(this.sunSky.sun(dir === null ? null : [dir.x, dir.y, dir.z], lit, atS));
-    if (jumped) {
-      // Darker at once everywhere, as the direct light is; each brick's start then blends from there.
-      const scale = volumeJumpScale(litBy, { sky: this.gpu.sky, sun: s });
-      if (scale.some((v) => v < 1)) {
-        this.gpu.scale(scale, this.nextSlot);
-        this.stats.jumpScales++;
-      }
+    // Darker at once everywhere, as the direct light is (a jump, or the steps' darkening once it is worth a pass); each
+    // brick's start, or the follow, then blends from there.
+    const scale = this.sunSky.scale(jumped, stepped, { sky: this.gpu.sky, sun: s });
+    if (scale !== null) {
+      this.gpu.scale(scale, this.nextSlot);
+      this.stats.jumpScales++;
     }
     // The glowing faces' emitters go in the table as soon as they change; the lamps are looked at every few frames.
     const glowChanged = this.looks.takeEmitters();

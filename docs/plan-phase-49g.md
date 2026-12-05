@@ -192,6 +192,23 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   of the brick and its ring (144 words of workgroup memory, 64 more threads walk up in the first phase); `?voxelVolume=
   filterStops:0` takes every neighbour holding light, for a comparison.
 
+- **49g.4** (default chosen, owner to confirm): (1) **the blend**: a brick's first update after a start blends its
+  estimate in by ½ (the history's weight after one update) over its own light from before, so the old light counts as
+  one estimate (under 1 % left at the settle count); chosen over weighting more updates in, which would slow the settle.
+  (2) **the scale**: a jump of the sun or sky scales every slot's light at once, colour by colour, by the light the known
+  terms give now over then (the sky's band-0 irradiance plus the sun's bounce off level ground at `BOUNCE_ALBEDO`), only
+  ever darker (a lamp's bounce scaled up by a day's ratio would flash; a brightening keeps the old light and the blend
+  brings it up); a sky that arrives as followed steps (the night look did, once) is scaled once its darkening since the
+  last scale passes 10 % (`VOLUME_STEP_SCALE`). (3) **the seed**: a new brick's first update starts from the first
+  coarser level holding light at the cell half a coarse cell off toward the face (a cell beside a wall from the open
+  side), coarse bricks first in each nearest bucket so the seed is there. (4) **the stand-in's cover**: where the sun
+  field's near window does not know a column, the far window's 4 m tops, only while the eye is under a roof and within
+  the level-0 window's half (48 m): the far columns cannot tell a wall's two sides apart, so outdoors nothing changes.
+  The enclosed-region flag was not used: the page holds no region per point (the stitch answers see-through subjects
+  only) and it arrives with the same chunks the near window waits for. (5) **D835**: a walk block arriving or leaving
+  marks nothing round it (only an edit of a held block does): a level flip, or the world streaming in, no longer starts
+  the light within the rays' reach again; bricks lit against the coarser blocks are brought on by the refining.
+
 ## 8. Progress
 
 | Item | Status |
@@ -200,7 +217,7 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 | 49g.1 | DONE 2026-12-04 (bound reached): update wide (4 lanes a holding cell, cells compacted) + pacing by a fitted floor and brick cost; floor ~3 ms → 0.2–2 ms, ~0.05–0.09 ms a brick; settle not moved: low street/room/night 16–32 s (room stale at 16 s 2,253 → 1,614; night was 8–16 s); low lighting 4.49 ms (was 5.05, not resolved); look unchanged |
 | 49g.2 | DONE 2026-12-04 (bound reached): sun-lit faces under cover kept as 3 records a brick; each brick face picks 4 from the 5³ bricks round it; cells under cover cast a 5th ray aimed at them, rays leave picked faces' sun (counted once). Model: spread 0.405→0.270 (8), 0.227→0.193 (64), error not up. Town noon: cells not moved (room .346/.343 off); a brick +25–30 % dearer; settle slower |
 | 49g.3 | DONE 2026-12-04: filter share 1/√(rays held), stops across surface backing and cover, coarse levels filtered (D717). Model: spread .270→.213 (8), .193→.100 (64), error not up. Town low cells room .346→.226–.277, street .137→.117–.124, night .182→.131–.147; L02 not clearly calmer; no leak seen; cost a brick not moved (A/B) |
-| 49g.4 | not started |
+| 49g.4 | DONE 2026-12-05 (bound reached): a start blends (first update half over the old light or the coarse seed), a sun/sky darkening scales the pool at once, stand-in cover from the far tops round an eye under a roof (D731 fixed), flips mark nothing (D835 half). Night at the street dark at 1 s (was noon-lit to 4 s); room at Play bright back half 2–8 s, coarse light (D1000); E6 UNSETTLED |
 | 49g.4b | not started |
 | 49g.5 | not started |
 | 49g.6 | not started |
@@ -541,3 +558,77 @@ Motion unverified (stills).
 **Check**: the slow list's light-volume files (`voxel-light-volume-glow`, `-reference`) once in a 10 G scope: GREEN, 23
 tests, 57 s. The generators (no change), build (first red: the STATUS row 521 characters, shortened), lint, docs check
 by hand; `tools/gate.sh check` GREEN, 532 s (`gate-check-20261204-233642`, load mean 27.3: the host's other work).
+
+### 49g.4
+
+**What was built** (commit `8272d448`, the step scale in the docs' commit after). `voxel-light-volume-start.ts`: the start's
+blend (`VOLUME_START_BLEND`, ½), the coarse seed (`volumeStartSeedCell`, `volumeStartSeed` and the update's
+`volume_start_seed`, chosen by a seeded bit in the listed brick's level word for a brick its slot does not hold), the
+jump's scale (`volumeJumpScale`, `volumeScaleWord` and a pass over the pool's rows, `volumeScaleWgsl`, `VolumeGpu.scale`;
+the steps' darkening in `VolumeSunSkyWatch.scale`); `volumeNearestFirst` lists coarse bricks first in each bucket; the
+update model's `restart` (`voxel-light-volume-reference.ts`). The stand-in: `sunCoveredStandIn` (`@thirdlight/voxel`
+sun-heights), `SunField.covered` with the eye and a reach and its twin `coveredAt`, `volumeStandInShare` and
+`VOLUME_STAND_IN_REACH_M` in the read. D835: `volumeWalkChange` (`voxel-light-volume-changes.ts`). Nothing stored.
+
+**Tests** (Node; each red with its part undone). `voxel-light-volume-start.test.ts`: on the bench room's model a noon →
+night switch scales the held light at once (noon 74 × the night's settled light, 3.2 × after the scale; with the scale
+off it stays at noon's), every surface face still holds light (never the flat term), and the first update moves each
+face exactly half as far as a replacing update did (ratio 0.500; with the blend undone, 1); 12 updates on it reads 0.99
+of the night refined at 48 (the night from nothing reads 0.72 at 12). A new brick: the read before its first update
+gives the coarse level's light (weight > 0.5); a cell beside a wall seeds its face away from the wall from the open
+side's coarse cell and its face toward the wall from none; the first write is half way from the seed to its estimate.
+The update's WGSL carries the seeded bit, the seed's cell rule and the scale pass its twin's step; the scale's twin keeps
+a held word held; only darker; a sky darkening by 3 % steps is scaled once at 0.885. `voxel-light-volume-stand-in.test.ts`
+(a real `SunField`, a house in a street): through a jump (near window held), the let-go, the tiles composed with the
+house's column not arrived, the floor reads the indoor share (by the near window alone it read the street's); with the
+eye in the street nothing is taken from the far window; past the reach neither; once the column arrives the near window
+decides (inner wall face covered, outer not). `voxel-light-volume-changes.test.ts`: a block arriving and leaving six
+times (the flip) leaves the settled bricks round it settled; with the old rule the first arrival marks a box (red); a
+hole dug marks over a thousand.
+
+**Measured** 2026-12-05 00:16–00:33 UTC, staging's town (far cache 1677 = world 1677), WebGPU, 1280 × 720, low's 30 Hz
+cap, each run alone in a 10 G scope; load 9–23 (another session's work): not comparable with 49g.3's hours.
+`light-shots --quality low --only room-window,night-lamps --arrival-shots --arrival-at 1,2,4,8,16 --edits 0` (the room
+first: Play's start in a room; then the noon → night switch at the street). Raw: `~/.cache/thirdlight-phase49g/work/49g.4/`
+(`S1` before the step scale: the night's sky came as a followed step and only the sun's ratio was scaled; `S2` the
+built head; `S3` the room with `?surfaceRead=level0`; `*.uptime`).
+
+| Picture mean (low) | 1 s | 2 s | 4 s | 8 s | 16 s | settled |
+|---|---|---|---|---|---|---|
+| night, before (49g.0 B1) | 30.8 | 40.3 | 29.8 | 25.6 | 23.4 (settled) | 23.2 |
+| night, after (S2) | **6.4** | 11.0 | 18.6 | 22.8 | 23.1 (1,961 stale) | 23.1 |
+| room at Play, after (S2) | 74.1 | 24.4 | 25.3 | 8.0 | 7.3 | 9.1 |
+| room at Play, level 0 read alone (S3) | 89.0 | 38.4 | 38.5 | 39.8 | 39.9 | 9.9 |
+
+Settle (stale 0): night 16–32 s [49g.3 16–32 s; 49g.0 8–16 s]; the room from Play's start 49 s (S2), 41 s (S1)
+[49g.0 ready trace 42–45 s]. Not resolved against the load.
+
+**Sequences** (opened; motion unverified). Night, before (`49g.0/B1-low-on/night-lamps-arrive-1s.png`, `-2s`): the
+houses lit as at noon under a black sky; after (`S2/night-lamps-arrive-1s.png`): the street dark at once, the right
+fronts lit by the lamp's own light, the left gable dark; at 4 s (`-4s`) the lamp's bounce on the left gable and the
+grass, as settled by 8 s. The bright noon front crossing the picture is gone; what moves now is the lamps' bounce
+coming in, nearest first. Room at Play, before (`49g.0/R-room/room-window-1s.png`: a dark room, grey walls with blobs;
+49f.6 `M-medium` at 8 s: the back wall lit as outdoors); after (`S2/room-window-arrive-2s.png`, `-4s`, `S1 -4s`, `-8s`):
+the near floor and walls dark, the back wall, its floor and the stair as bright as the street until 4–8 s, then dark
+(`-8s`); at 1–2 s in S1 a pale washed view before the near chunks were drawn. With level 0 read alone (`S3 -8s`) the
+same unlit room is one even, dimmer light (the indoor share): the bright back half is the coarse levels' light, not the
+flat term (D1000).
+
+**D835.** Traced 25 minutes: the flip's marks were one cause (fixed, tested). E6 did not settle in its one take after it
+(582 stale, 0 waiting, Problems 6): the other candidate, the level-0 window following the orbiting eye (a slab of new
+bricks at its edge each 2 m), was not traced (bound); D835 stays open with this.
+
+**Pictures** (opened against 49g.3's retakes and 49f-c's pack; `~/.cache/thirdlight-phase49g/work/49g.4/pictures/` (L1–L5,
+all settled) and `pictures-b/` (L6–L8 settled, E6 UNSETTLED)):
+- L1 street at noon: Sees the same street, fronts, fences, shade, the far hill's pink patches. Wrong: nothing new. Sure: yes.
+- L2 room with a window: Sees the dark room, bright windows, soft patches on the floor and walls. Wrong: as 49g.3's (the
+  wall blob between the first windows fainter, the floor a little lighter near the windows: another draw). Sure: yes.
+- L3 cave: the same tube, mouth, valley and red roofs. Sure: yes.
+- L4 street at night: the lamps' pools on the fronts and the ground as before; the few lit specks on the dark slope top
+  left of 49g.3's take are gone. Sure: the rest the same.
+- L5 far view: the same town and massif, the specks at the frame's bottom edge as before. Sure: yes.
+- L6 many lamps, street: the same lit fronts and strip; the middle gables' soft blobs as before. Sure: yes.
+- L7 many lamps, room: the same warm room, stair and ceiling. Sure: yes.
+- L8 many lamps from 45 m: the same lit streets, the teal glow at the left. Sure: yes.
+- E6 Play with the Profiler: the orbit drawn, the timeline and spans readable, Problems 6; **UNSETTLED** ("the light
+  volume settling", 582 stale): D835 above.

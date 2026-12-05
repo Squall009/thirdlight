@@ -15,6 +15,7 @@
  */
 import { VOLUME_HISTORY_SHARE, VOLUME_WINDOW_BRICKS, volumeCellM } from './voxel-light-volume-layout';
 import { brickGap, type RefineBrick } from './voxel-light-volume-refine';
+import { VOLUME_STEP_SCALE, volumeJumpScale, type VolumeLightTerms } from './voxel-light-volume-start';
 
 /** A brick as the follow reads and writes it: its updates and the frame of its last one. */
 export interface FollowBrick extends RefineBrick {
@@ -282,6 +283,26 @@ export class VolumeSunSkyWatch {
     }
     w[3] = lit;
     return this.told(step);
+  }
+
+  /** The sun and the sky the kept light was last scaled for (null before the first look). */
+  private scaledFrom: VolumeLightTerms | null = null;
+
+  /**
+   * The scale to put on the kept light after this frame's changes (voxel-light-volume-start.ts; null: none): a jump's
+   * darkening at once, the followed steps' once it reaches {@link VOLUME_STEP_SCALE} since the last scale. `now`: the
+   * terms the update lights by now.
+   */
+  scale(jumped: boolean, stepped: boolean, now: VolumeLightTerms): [number, number, number] | null {
+    const from = this.scaledFrom;
+    const keep = (): void => void (this.scaledFrom = { sky: Array.from(now.sky), sun: Array.from(now.sun) });
+    if (from === null) keep();
+    if (from === null || (!jumped && !stepped)) return null;
+    const scale = volumeJumpScale(from, now);
+    const darker = Math.min(...scale) < (jumped ? 1 : VOLUME_STEP_SCALE);
+    // A jump or a scale starts the count again; so does a light no darker anywhere (what it brightened is not undone).
+    if (darker || jumped || scale.every((v) => v >= 1)) keep();
+    return darker ? scale : null;
   }
 
   private told(step: boolean): VolumeLightChange {
