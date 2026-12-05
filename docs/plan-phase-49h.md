@@ -292,7 +292,7 @@ change for the owner.
 |---|---|
 | 49h.0 | DONE 2026-12-05: three 0.187.0 newest; df 20 G free; slow list 29 files 321 tests green; answer pages for Temporal and Skyforge; voxel texture-unit ratchet test (over 16 today: near surface 18, +decals 20, kit +decals 17, far shade 20); 62 × 2048² bench sets build 1,657 s on 1 encoder thread, cache 254 MB. §9 |
 | 49h.1 | DONE 2026-12-05: H1 built: each voxel set's texture one KTX2 a map, made once (KTX2 as stored), encodes started at binding; builds list `voxelMaterialMaps`; pages make arrays from the files (one helper, mip parts); no join, stand-ins gone. 62 × 2048² sets: 1,035 s (was 1,657), 208 MB (was 254). Check GREEN 385 s. §9 |
-| 49h.1r | not started |
+| 49h.1r | DONE 2026-12-05: voxel sets KTX2 only (a PNG, short chain or array refused at setMaterial); no voxel encode, prefetch or stand-ins; old image sets flat + one Problems line; one size a map, flat layers counted and named; Play flat, export refuses; Scene view quick first draw; no-alpha albedo mid height; bench sets KTX2. Check GREEN 370 s. §9 |
 | 49h.3 | not started |
 | 49h.4 | not started |
 | 49h.7a | not started |
@@ -475,3 +475,54 @@ repo's packs, templates, bench tools and tests).
    wins every height blend against its neighbours. A transcoded block's alpha cannot be rewritten (BC7's opaque modes
    have none), so a mid height needs the page to know the layer has none and the shader to read 0.5 for it: derived
    from the file, nothing stored (the lead's default).
+
+**Built** (commits 2c75fba8 … 5440bfd4 on `phase-49h-a`). H1 as changed by D-A (§3), no other format change.
+- *Refused at binding* (commands `material-ops.ts`, project-model `voxel-set-files.ts`): `setMaterial` refuses a set
+  naming a texture that is not a single-image KTX2 with its whole mip chain, read from the texture's recorded facts,
+  with the reason (`/args/material/voxel/surfaces`: "the albedo texture "x" is a PNG image, not a KTX2; re-import it
+  as a single-image KTX2 with every mip level"). Only a (map, texture) new to the material is checked. `setMaterial`
+  is the one binder (`applySurfacePreset` copies colour rows; there is no `batch` op).
+- *Removed*: the image encode and the brightness height in `voxel-map-files.ts` (it now reads a stored file's header:
+  size, levels, encoding, or why it is no voxel map); `voxel-map-prefetch.ts` and its wiring (archived with its test
+  in `archive/removed-49h-1r/`); Play's `textureStandIns`, `slotStandIns`, `noWait`/`pending`; the manifest's
+  `voxelTextures` block; `textureStandIns` in the MCP tool docs.
+- *Old projects* (backend `voxel-set-problems.ts`): a set naming an image (or a texture imported again as one) keeps
+  its data, draws flat and has one Problems line a material and texture (`voxel_texture_not_ktx2`), withdrawn once
+  the texture is a KTX2 again; checked at the load and after changes. No converter.
+- *Play and export* (exporter `closure-voxel-maps.ts`): Play leaves a texture that cannot ship out of the build and
+  names it (`voxel_map_flat`); only an export refuses (`export_scene_invalid`).
+- *The page* (three-adapter `voxel-map-arrays.ts`): one size a map until 49h-s (the size most files have, a tie the
+  larger; the backend names the others in Problems by the same rule, the manual says so again); a layer missing, of
+  another size, unreadable or of another GPU format is flat, listed with why, counted in the worlds' stats
+  (`textureFlat`) and in Play named once a map and list (`voxel_<map>_flat`). The Scene view's first arrays come from
+  the files' smallest levels (16 texels a metre), the level's following (`texturesQuickFirst`); the voxel world page is
+  unchanged (noted for after). A KTX2 albedo with no alpha in its DFD reads mid height (§7).
+- *Bench and staging*: `texture-sets-ktx2.ts` makes the placeholder sets KTX2 once; `textures --import` and
+  `many-sets generate` write KTX2. Staging's town (`voxel-slice`) was given KTX2 sets with `textures --import 1024` (18
+  files encoded in 101 s, 9.5 MB; its 12 voxel materials rebound to them; the old PNG assets stay in the project,
+  unbound). `bench-sets-62` still binds its PNG sets (now flat; regenerate with `many-sets generate` when 49h-s needs
+  it).
+
+**Tests.** `packages/backend/src/voxel-map-files.test.ts` (rewritten, real backend over HTTP: a PNG, a KTX2 with 1 of 5
+levels and a 2-layer KTX2 array refused at binding with the reason; a KTX2 set shipped by the export byte for byte;
+a set whose texture became a PNG opens with its data, one Problems line, the export refuses naming it, a KTX2 again
+withdraws the line); `tests/integration/play-start/play-start.test.ts` (a Play ships the KTX2 sets byte for byte and
+leaves the PNG one out with one `voxel_map_flat` line; the build held by a hook, not by time, so the progress
+readings are checked every run); `tests/integration/voxel-world/voxel-world.test.ts` (fixtures KTX2; the files the
+export ships are the imported ones byte for byte; the opaque albedo ships opaque);
+`packages/project-model/src/voxel-material-maps.test.ts` (the round trip at 4,095 materials, 12,285 rows);
+`packages/project-model/src/voxel-set-files.test.ts` (refusals and Problems entries, one size a map);
+`tests/voxel-map-arrays.test.ts` (one size a map, flat reasons, the DFD's alpha, the marked layer);
+`packages/three-adapter/src/voxel-world-looks.test.ts` (the quick first draw replaced by the level's). Archived:
+`voxel-map-prefetch.test.ts`. The slow-list file the shader change reaches (`voxel-light-volume-glow.test.ts`) run
+once: 16 green. Check GREEN at 5440bfd4: 370 s, 1,026 files, boot 5 (an earlier check at 4ba01854 was red on the
+generated MCP reference alone: regenerated, `--failed` green in 40 s).
+
+**Pictures** (`work/49h.1r/pictures`, L2 and L12 at low, staging's town with its KTX2 sets, against 49g's pack):
+- L2 room with a window. Sees: the plank ceiling, the grey plastered walls and the stone-tile floor textured, the log
+  stair, the windows, the blue box. Wrong: nothing against 49g. Sure: yes.
+- L12 house from above. Sees: the brick roof with its courses, the second house's slope, the grass ground textured,
+  the fences. Wrong: 49g's white pool at the left (the bench fog bank, made only in the full day run) is absent, as
+  expected; the grass reads a shade paler by eye (cause not checked). Sure: the textures yes.
+- Not seen in a picture: an albedo with no alpha (none in the town), a flat layer, the Scene view's quick first draw.
+
