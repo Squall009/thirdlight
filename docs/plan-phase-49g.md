@@ -710,3 +710,5 @@ L6–L8 settled, E6 UNSETTLED):
 - E6 Play with the Profiler: the orbit drawn, timeline and spans readable, Problems 5 (6 before); **UNSETTLED** (above).
 
 *Slow list*: `voxel-light-volume-glow`, `-reference` once in a 10 G scope: GREEN, 23 tests, 46 s.
+*Check* (second agent): the generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 442 s
+(`gate-check-20261205-020710`, load mean 13.6).
