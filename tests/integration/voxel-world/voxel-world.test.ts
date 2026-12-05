@@ -77,7 +77,7 @@ import {
   type ShippedVoxelWorld,
   WORLD_RULES,
 } from '@thirdlight/voxel';
-import { coverPointAt, readKtx2Layout, readRuntimeContentSync, textureSlotSetKey, voxelCoverOfCells, voxelCoverTable, voxelSurfaceTextures, type DressingDef, type MaterialDef, type MaterialVoxel, type VoxelKit, type VoxelKitMesh } from '@thirdlight/project-model';
+import { coverPointAt, readKtx2Layout, readRuntimeContentSync, voxelCoverOfCells, voxelCoverTable, voxelSurfaceTextures, type DressingDef, type MaterialDef, type MaterialVoxel, type VoxelKit, type VoxelKitMesh } from '@thirdlight/project-model';
 import { glbBytes, hexToBytes } from '@thirdlight/shared';
 import { importRead, RegionWorld, writeVoxelWorld } from '@thirdlight/workspace';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -973,56 +973,52 @@ describe('voxel world routes', () => {
     const shippedIds = ((content as unknown as { materials?: Array<Record<string, unknown>> }).materials ?? []).map((m) => m['materialId']);
     expect(shippedIds).toContain('clay');
     expect(shippedIds).not.toContain('unworn');
-    // The voxel surfaces' texture arrays: assembled by the backend from every voxel material's sets (the oak's has
-    // none), shipped as textures the game reads without the backend, named by map in their own block, needed
-    // project-wide; a map no set names (ORM) has no array. Two layers: the stone wall, the timber floor. Each ships cut
-    // into its mip parts (the head with the tail to 128², then 256²), as a streamed texture asset ships, never whole.
-    const voxelTextures = (content as unknown as { voxelTextures?: Record<string, string> }).voxelTextures!;
-    expect(Object.keys(voxelTextures).sort()).toEqual(['albedo', 'normal']);
+    // The voxel materials' map files (H1): one file a (map, texture) of every voxel material's sets (the oak's has none),
+    // made once by the backend, never joined, shipped as textures the game reads without the backend, listed in their
+    // own block with size, levels and encoding, needed project-wide; a map no set names (ORM) has no file. Three files:
+    // the stone's albedo and normal, the timber's albedo. Each ships cut into its mip parts (the head with the tail to
+    // 128², then 256²), as a streamed texture asset ships, never whole.
+    const maps = (content as unknown as { voxelMaterialMaps?: Array<{ map: string; texture: string; id: string; width: number; height: number; levels: number; encoding: string; materials: number[] }> }).voxelMaterialMaps!;
+    expect(maps.map((r) => [r.map, r.texture, r.materials])).toEqual([['albedo', tex('stone-albedo'), [14]], ['albedo', tex('timber-albedo'), [14]], ['normal', tex('stone-normal'), [14]]].sort((x, y) => (x[0]! < y[0]! ? -1 : x[0]! > y[0]! ? 1 : String(x[1]) < String(y[1]) ? -1 : 1)));
     const shippedDeps = ((content as unknown as { dependencies?: Array<{ assetId: string; path: string }> }).dependencies ?? []);
     const sets = voxelSurfaceTextures([{ shader: 'standard', voxel: clayVoxel }])!;
-    for (const [map, id] of Object.entries(voxelTextures)) {
-      const row = shippedDeps.find((e) => e.assetId === id) as { path: string; mipParts?: Array<{ path: string; offset: number; levels: number[] }> } | undefined;
-      expect(row, map).toBeDefined();
-      expect(row!.mipParts?.map((p) => p.levels), map).toEqual([[1, 2, 3, 4, 5, 6, 7, 8], [0]]);
-      expect(existsSync(join(out, row!.path)), `${map}: the whole file is not shipped beside its parts`).toBe(false);
+    for (const r of maps) {
+      const row = shippedDeps.find((e) => e.assetId === r.id) as { path: string; mipParts?: Array<{ path: string; offset: number; levels: number[] }> } | undefined;
+      expect(row, r.texture).toBeDefined();
+      expect(row!.mipParts?.map((p) => p.levels), r.texture).toEqual([[1, 2, 3, 4, 5, 6, 7, 8], [0]]);
+      expect(existsSync(join(out, row!.path)), `${r.texture}: the whole file is not shipped beside its parts`).toBe(false);
       const bytes = new Uint8Array(Buffer.concat(row!.mipParts!.map((p) => readFileSync(join(out, p.path)))));
       const layout = readKtx2Layout(bytes);
-      expect(layout.ok && layout.layout.layers, map).toBe(2);
-      expect(layout.ok && layout.layout.width, map).toBe(256);
-      // The editor's views draw the very array: the backend's route answers the same bytes for the same slot list.
-      const set = sets.sets[map as 'albedo' | 'normal']!;
-      const viewed = await fetch(`${base()}/api/v1/projects/${PROJECT}/content/textures/slots`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ layers: set.layers, mode: set.mode, ...(set.height === true ? { height: true } : {}) }) });
-      expect(viewed.status, `${map}: ${textureSlotSetKey(set)}`).toBe(200);
-      expect(Buffer.from(await viewed.arrayBuffer()).equals(Buffer.from(bytes)), map).toBe(true);
+      expect(layout.ok && [layout.layout.layers, layout.layout.width, layout.layout.levels.length], r.texture).toEqual([0, r.width, r.levels]);
+      expect(r.width).toBe(256);
+      // The editor's views draw the very file: the backend's route answers the same bytes for the same (map, texture).
+      const viewed = await fetch(`${base()}/api/v1/projects/${PROJECT}/content/textures/voxel-map`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ texture: r.texture, map: r.map }) });
+      expect(viewed.status, r.texture).toBe(200);
+      expect(Buffer.from(await viewed.arrayBuffer()).equals(Buffer.from(bytes)), r.texture).toBe(true);
       const top = (await transcodeKtx2Levels(bytes)).levels[0]!;
-      const alphas = (layer: number): number[] => Array.from({ length: 256 * 256 }, (_, i) => top.data[(layer * 256 * 256 + i) * 4 + 3]!);
-      if (map === 'normal') {
-        // The normal map carries no height: its A is opaque in the stone wall's layer and the floor's flat normal.
-        expect(sets.sets.normal!.height).toBeUndefined();
-        for (const layer of [0, 1]) expect(Math.min(...alphas(layer)), `normal layer ${layer}`).toBe(255);
+      const alphas = Array.from({ length: 256 * 256 }, (_, i) => top.data[i * 4 + 3]!);
+      if (r.map === 'normal') {
+        // The normal map carries no height: its A is opaque.
+        expect(Math.min(...alphas), r.texture).toBe(255);
         continue;
       }
-      // The height lives in the albedo's A (texture layout v1 as amended, the layered surfaces' convention), kept
-      // through the import and the assembly and read back by three's transcoder: the stone wall's layer holds the
-      // stone's height; the timber floor's albedo has none (opaque), so the assembly gave it one from its brightness.
-      expect(sets.sets.albedo.height).toBe(true);
+      if (r.texture === tex('timber-albedo')) {
+        // The timber's albedo has no height (opaque), so its one encode gave it one from its brightness.
+        expect(Math.max(...alphas) - Math.min(...alphas), 'the opaque timber albedo got a brightness height').toBeGreaterThan(60);
+        continue;
+      }
+      // The height lives in the albedo's A (texture layout v1 as amended), kept through the import and the one encode
+      // and read back by three's transcoder. A colour file this small is ETC1S, coarser in A than UASTC: the bound is
+      // what the blend needs, under 1 mm at the stone's depth (a tenth of the height blend's 1 cm contrast).
       const source = placeholderSet('stone', 256).albedo;
-      const wall = alphas(0);
       let err = 0;
       let spread = 0;
       for (let i = 0; i < 256 * 256; i++) {
-        err += Math.abs(wall[i]! - source[i * 4 + 3]!);
+        err += Math.abs(alphas[i]! - source[i * 4 + 3]!);
         spread = Math.max(spread, Math.abs(source[i * 4 + 3]! - source[3]!));
       }
       expect(spread, 'the stone has a height range').toBeGreaterThan(60);
-      // A colour array this small is ETC1S (the colour arrays' encoding within the encoder's limit, the layered
-      // surfaces' height arrays' too; an authored 4096² set encodes in UASTC stripes), coarser in A than the UASTC
-      // normal array that held the height before: the bound is what the blend needs, under 1 mm at the stone's
-      // depth (a tenth of the height blend's 1 cm contrast).
       expect(err / (256 * 256), 'mean height error (/255)').toBeLessThan((255 * 0.001) / placeholderLook('stone').depthMetres);
-      const floor = alphas(1);
-      expect(Math.max(...floor) - Math.min(...floor), 'the opaque timber albedo got a brightness height').toBeGreaterThan(60);
     }
     expect([...sets.layers]).toEqual([[14, [0, 1, 0]]]);
     const kitMesh = (shippedKits![0]!['slots'] as Record<string, { meshes: Array<{ mesh: { digest: string } }> }>)['edge-out-top']!.meshes[0]!.mesh;

@@ -38,6 +38,7 @@ export {
   type ContentClosureM3Input,
 } from './content-closure';
 export { SLOT_ARRAY_ID_PREFIX, type ClosureSlotLayer, type ClosureTextureSlots } from './closure-texture-slots';
+export { closureVoxelMaps, voxelMapUses, type ClosureMapSource, type ClosureVoxelMapFile, type ClosureVoxelMaps } from './closure-voxel-maps';
 export { MODEL_BRICKS_IMPORTER, ensureModelBricks, modelBricksBlob, modelBricksKey, staticModelUses, type ModelBricksRow } from './model-bricks';
 // What a build ships and how it plans its decal pages, without making the build (the editor's decal atlas).
 export { shippedMaterialsOfCapture } from './closure-materials';

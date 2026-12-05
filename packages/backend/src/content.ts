@@ -77,7 +77,7 @@ import { KTX2_ENCODER, type Ktx2Mode, type PackLayer, type PackSource, type Text
 import { checkTrimSheetTexture } from './trim-check';
 import { trimSheetErrors, type TrimSheet } from '@thirdlight/project-model/trim-sheet';
 import type { TextureSlotAssembler } from './texture-slots';
-import { slotArrayRoute, slotBaseRoute } from './texture-slot-routes';
+import { slotArrayRoute, slotBaseRoute, voxelMapRoute } from './texture-slot-routes';
 import { modelBricksRoute } from './model-bricks';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
 import type { AssetFileCheck } from './asset-files';
@@ -295,10 +295,11 @@ export class ContentRoutes {
     }
     // POST /api/v1/projects/:projectId/content/textures/slots (the array of per-layer texture slots, assembled or cached, or its preview: the editor's views draw it)
     // POST /api/v1/projects/:projectId/content/textures/slot-base (each layer's mean colour, drawn until the array arrives)
-    if (n === 7 && parts[5] === 'textures' && (parts[6] === 'slots' || parts[6] === 'slot-base')) {
+    // POST /api/v1/projects/:projectId/content/textures/voxel-map (one voxel material texture's map file, made once or cached)
+    if (n === 7 && parts[5] === 'textures' && (parts[6] === 'slots' || parts[6] === 'slot-base' || parts[6] === 'voxel-map')) {
       if (method !== 'POST') return this.methodNotAllowed(res, 'POST');
       const d = { service: this.deps.service, textureSlots: this.deps.textureSlots, requireAuth: this.deps.requireAuth, sendJson: this.deps.sendJson, sendError: this.deps.sendError, readJsonBody: (q: IncomingMessage, r: ServerResponse) => this.readJsonBody(q, r) };
-      await (parts[6] === 'slots' ? slotArrayRoute : slotBaseRoute)(d, req, res, projectId);
+      await (parts[6] === 'slots' ? slotArrayRoute : parts[6] === 'voxel-map' ? voxelMapRoute : slotBaseRoute)(d, req, res, projectId);
       return true;
     }
     // POST /api/v1/projects/:projectId/content/textures/trim-check (a trim sheet's image against its row table)

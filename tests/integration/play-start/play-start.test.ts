@@ -2,31 +2,27 @@
  * A Play start does not wait for texture arrays to be encoded, and says where it is while it is under way (a real
  * backend over HTTP, a fake editor on its socket, textures imported from PNG files on disk, the backend's own encoder).
  *
- * A voxel material's surface sets make the build assemble one texture array a map. A Play never waits for one to be
- * encoded: a map whose array is still to be made draws the preview the backend holds of it (`SLOT_PREVIEW_SIDE`
- * wide; an editor view asked for it), else its layers' mean colours (one block a layer, made with no encode queued);
- * the answer counts those maps (`textureStandIns`), the arrays go on being made, and a later Play ships them
- * whole. An export always waits for them (the voxel-world test's export reads the arrays at their full size).
+ * A voxel material's surface sets ship as one map file a texture (made once by the backend, never joined). A Play never
+ * waits for one to be encoded: a file still to be made is left out (its layers draw flat), the answer counts the maps
+ * with one missing (`textureStandIns`), the files go on being made, and a later Play ships them. An export always waits
+ * for them.
  */
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readKtx2Layout, voxelSurfaceTextures, type MaterialVoxel } from '@thirdlight/project-model';
+import { readKtx2Layout, type MaterialVoxel } from '@thirdlight/project-model';
 
 import { FakeEditor } from '../../../packages/backend/src/test-editor';
 import { mustCommand } from '../../support/commands';
 import { api, establish, mkRequestId, mkSessionId, playContentOf, startBackend, upgrade, type TestBackend } from '../../../packages/backend/src/test-helpers';
 import { playStartStage, PLAY_START_STAGES } from '../../../packages/backend/src/play-start-progress';
 import { placeholderPng, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
-import { SOLID_LAYER_SIDE } from '../../../packages/backend/src/texture-encode';
-import { meanOfRgba } from '../../../packages/backend/src/texture-mean';
-import { ktx2LayerTexels } from '../../../packages/backend/src/testing';
 
 const PID = 'demo-0001';
-/** Wider than the preview's side, so a preview and the array itself differ in width. */
+/** The generated sets' side. */
 const SIDE = 512;
 
-describe('Play start: texture arrays and progress', () => {
+describe('Play start: voxel map files and progress', () => {
   let tb: TestBackend;
   /** The editor on the socket (made by the first Play test, kept for the next). */
   let editor: FakeEditor;
@@ -45,27 +41,21 @@ describe('Play start: texture arrays and progress', () => {
     expect(r.status).toBe(200);
     return (await r.json()) as Record<string, unknown>;
   };
-  /** The widths of the arrays the play's content names for its voxel surfaces, by map (read from the preview origin, parts joined). */
-  const arrayWidths = async (start: { playSessionId: string; playContent: { path: string } }): Promise<Record<string, number>> => {
-    const content = playContentOf(tb, start.playSessionId) as unknown as { voxelTextures?: Record<string, string>; dependencies?: Array<{ assetId: string; path: string; mipParts?: Array<{ path: string }> }> };
-    const out: Record<string, number> = {};
-    for (const [map, id] of Object.entries(content.voxelTextures ?? {})) {
-      const row = (content.dependencies ?? []).find((r) => r.assetId === id);
-      expect(row, map).toBeDefined();
+  /** The map files the play's content lists for its voxel materials (the catalog's `voxelMaterialMaps`): id and width by map and texture. */
+  const mapFiles = async (start: { playSessionId: string; playContent: { path: string } }): Promise<Record<string, { id: string; width: number }>> => {
+    const content = playContentOf(tb, start.playSessionId) as unknown as { voxelMaterialMaps?: Array<{ map: string; texture: string; id: string; width: number }>; dependencies?: Array<{ assetId: string; path: string; mipParts?: Array<{ path: string }> }> };
+    const out: Record<string, { id: string; width: number }> = {};
+    for (const r of content.voxelMaterialMaps ?? []) {
+      const row = (content.dependencies ?? []).find((e) => e.assetId === r.id);
+      expect(row, r.id).toBeDefined();
+      // The file as served from the play's content, parts joined: one image of the listed width.
       const paths = row!.mipParts !== undefined ? row!.mipParts.map((p) => p.path) : [row!.path];
       const bytes = Buffer.concat(await Promise.all(paths.map(async (p) => Buffer.from(await (await fetch(`${tb.prevUrl}${start.playContent.path}${p}`)).arrayBuffer()))));
       const layout = readKtx2Layout(new Uint8Array(bytes));
-      out[map] = layout.ok ? layout.layout.width : 0;
+      expect(layout.ok && [layout.layout.width, layout.layout.layers], r.id).toEqual([r.width, 0]);
+      out[`${r.map}:${r.texture}`] = { id: r.id, width: r.width };
     }
     return out;
-  };
-
-  /** The bytes of the array the play's content names for a voxel map (parts joined). */
-  const arrayBytes = async (start: { playSessionId: string; playContent: { path: string } }, map: string): Promise<Uint8Array> => {
-    const content = playContentOf(tb, start.playSessionId) as unknown as { voxelTextures?: Record<string, string>; dependencies?: Array<{ assetId: string; path: string; mipParts?: Array<{ path: string }> }> };
-    const row = (content.dependencies ?? []).find((r) => r.assetId === content.voxelTextures?.[map])!;
-    const paths = row.mipParts !== undefined ? row.mipParts.map((p) => p.path) : [row.path];
-    return new Uint8Array(Buffer.concat(await Promise.all(paths.map(async (p) => Buffer.from(await (await fetch(`${tb.prevUrl}${start.playContent.path}${p}`)).arrayBuffer())))));
   };
 
   it('names the stage being prepared from the stages ended so far, the closure\'s inside its own', () => {
@@ -78,7 +68,7 @@ describe('Play start: texture arrays and progress', () => {
     expect(playStartStage(Object.fromEntries(PLAY_START_STAGES.map((s) => [s, 1])), {})).toBe('answer');
   });
 
-  it('a Play waits for no array encode: mean colours with no preview, the held previews once a view asked, the arrays once made; progress reads the start under way', async () => {
+  it('a Play waits for no map encode: the files left out and counted, made meanwhile, shipped by the next Play; swapped sets ship the same files; progress reads the start under way', async () => {
     const dir = join(tb.root, 'data', 'projects', PID, 'assets', 'voxel-textures');
     mkdirSync(dir, { recursive: true });
     for (const set of ['stone', 'timber'] as const) {
@@ -125,27 +115,17 @@ describe('Play start: texture arrays and progress', () => {
     const one = await first;
     expect(one.status, JSON.stringify(one.json)).toBe(200);
     const a = one.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
-    // Both maps' arrays were still to be encoded and nothing asked for a preview: each map ships its layers' mean
-    // colours, one block a layer (the albedo's means are known: its height check read the textures; a normal's mean
-    // not read yet draws a flat normal).
+    // Both maps' files were still to be encoded: the Play did not wait, it lists none and counts the two maps.
     expect(a.textureStandIns).toBe(2);
-    expect(await arrayWidths(a)).toEqual({ albedo: SOLID_LAYER_SIDE, normal: SOLID_LAYER_SIDE });
-    const near = (t: readonly number[], want: readonly number[]): boolean => want.every((v, i) => Math.abs(v - t[i]!) <= 2);
-    const albedo = await ktx2LayerTexels(await arrayBytes(a, 'albedo'));
-    const means = (['stone', 'timber'] as const).map((set) => meanOfRgba(placeholderSet(set, SIDE).albedo).srgb.slice(0, 3));
-    expect(albedo.length).toBe(2);
-    expect(means.every((m) => albedo.some((t) => near(t, m))), `${JSON.stringify(albedo)} against ${JSON.stringify(means)}`).toBe(true);
-    const normal = await ktx2LayerTexels(await arrayBytes(a, 'normal'));
-    const normalMeans = (['stone', 'timber'] as const).map((set) => meanOfRgba(placeholderSet(set, SIDE).normal).plain.slice(0, 3));
-    expect(normal.every((t) => near(t, [128, 128, 255]) || normalMeans.some((m) => near(t, m))), JSON.stringify(normal)).toBe(true);
+    expect(await mapFiles(a)).toEqual({});
     expect(await progress()).toEqual({ ok: true, starting: false });
 
-    // The arrays themselves, made meanwhile: the slots route answers each whole (waiting for the one being made).
-    const sets = voxelSurfaceTextures([{ shader: 'standard', voxel }])!;
-    for (const map of ['albedo', 'normal'] as const) {
-      const set = sets.sets[map]!;
-      const r = await fetch(`${tb.authUrl}/api/v1/projects/${PID}/content/textures/slots`, { method: 'POST', headers: { authorization: `Bearer ${tb.authToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ layers: set.layers, mode: set.mode, ...(set.height === true ? { height: true } : {}) }) });
-      expect(r.status, map).toBe(200);
+    // The files themselves, made meanwhile: the route answers each (waiting for the one being made).
+    const textures = ['stone-albedo', 'timber-albedo', 'stone-normal', 'timber-normal'].map((n) => [n.endsWith('albedo') ? 'albedo' : 'normal', tex(n)] as const);
+    for (const [map, texture] of textures) {
+      const r = await fetch(`${tb.authUrl}/api/v1/projects/${PID}/content/textures/voxel-map`, { method: 'POST', headers: { authorization: `Bearer ${tb.authToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ texture, map }) });
+      expect(r.status, texture).toBe(200);
+      expect(JSON.parse(r.headers.get('x-thirdlight-map') ?? '{}'), texture).toMatchObject({ width: SIDE, height: SIDE });
       await r.arrayBuffer();
     }
     const stop = await api(`${tb.authUrl}/api/v1/projects/${PID}/play/${a.playSessionId}/stop`, { body: {}, token: tb.authToken });
@@ -156,27 +136,23 @@ describe('Play start: texture arrays and progress', () => {
     expect(two.status, JSON.stringify(two.json)).toBe(200);
     const b = two.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
     expect(b.textureStandIns).toBeUndefined();
-    expect(await arrayWidths(b)).toEqual({ albedo: SIDE, normal: SIDE });
+    const files = await mapFiles(b);
+    expect(Object.keys(files).sort()).toEqual(textures.map(([map, texture]) => `${map}:${texture}`).sort());
+    expect(Object.values(files).every((f) => f.width === SIDE)).toBe(true);
     const stopTwo = await api(`${tb.authUrl}/api/v1/projects/${PID}/play/${b.playSessionId}/stop`, { body: {}, token: tb.authToken });
     expect(stopTwo.status, JSON.stringify(stopTwo.json)).toBe(200);
     await editor.waitUntil(() => tb.backend._test.plays.activeFor(PID) === undefined);
 
-    // Other surfaces (the floor's and the wall's sets swapped: new arrays), their previews asked for as a view does.
+    // The floor's and the wall's sets swapped: the same textures, so the same files ship and nothing is encoded.
+    const encoded = tb.backend._test.textureSlots.voxelMapStats!.encoded;
     const swapped: MaterialVoxel = { ...voxel, surfaces: { wall: voxel.surfaces!.floor!, floor: voxel.surfaces!.wall! } };
     await mustCommand(route, 'setMaterial', { material: { materialId: 'clay', name: 'Clay', shader: 'standard', params: { color: '#a0603a' }, textures: {}, voxel: swapped } });
-    const swappedSets = voxelSurfaceTextures([{ shader: 'standard', voxel: swapped }])!;
-    for (const map of ['albedo', 'normal'] as const) {
-      const set = swappedSets.sets[map]!;
-      const r = await fetch(`${tb.authUrl}/api/v1/projects/${PID}/content/textures/slots`, { method: 'POST', headers: { authorization: `Bearer ${tb.authToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ layers: set.layers, mode: set.mode, ...(set.height === true ? { height: true } : {}), preview: true }) });
-      expect(r.status, map).toBe(200);
-      expect(r.headers.get('x-thirdlight-preview'), map).toBe('1');
-      await r.arrayBuffer();
-    }
     const three = await api(`${tb.authUrl}/api/v1/projects/${PID}/play`, { body: {}, token: tb.authToken });
     expect(three.status, JSON.stringify(three.json)).toBe(200);
     const c = three.json as { playSessionId: string; textureStandIns?: number; playContent: { path: string } };
-    expect(c.textureStandIns).toBe(2);
-    expect(await arrayWidths(c)).toEqual({ albedo: 256, normal: 256 });
+    expect(c.textureStandIns).toBeUndefined();
+    expect(await mapFiles(c)).toEqual(files);
+    expect(tb.backend._test.textureSlots.voxelMapStats!.encoded).toBe(encoded);
     const stopThree = await api(`${tb.authUrl}/api/v1/projects/${PID}/play/${c.playSessionId}/stop`, { body: {}, token: tb.authToken });
     expect(stopThree.status, JSON.stringify(stopThree.json)).toBe(200);
     await editor.waitUntil(() => tb.backend._test.plays.activeFor(PID) === undefined);

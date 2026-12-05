@@ -264,9 +264,8 @@ export interface ContentClosureM3Input {
    */
   textureSlots?: ClosureTextureSlots;
   /**
-   * Play: a texture array not assembled yet ships as its preview (small, made ahead of every other encode) and the
-   * array itself goes on being made for the next Play, so a start does not wait for the encodes. Absent (an export, a
-   * build made ahead): every array is waited for.
+   * Play: a voxel map file not made yet is left out (its layers draw flat) and goes on being made for the next Play,
+   * so a start does not wait for the encodes. Absent (an export, a build made ahead): every file is waited for.
    */
   slotStandIns?: boolean;
   /** The scenes the start loads when they are not only `startScenes` (a Play started in another scene). */
@@ -289,7 +288,7 @@ export interface ContentClosureM3 {
   placeholders: readonly MissingPlayFile[];
   /** The start's warnings (scene rules checked before a start, not per command; a refusing one fails the build instead). */
   checks: readonly PlayCheck[];
-  /** With `slotStandIns`: the voxel maps (`albedo`, `normal`, …) drawn from stand-ins (previews, mean colours, or plain looks) while their arrays are made. */
+  /** With `slotStandIns`: the voxel maps (`albedo`, `normal`, …) with a file still being made (their layers draw flat until a later build). */
   slotStandIns: readonly string[];
   /** The resolved six-key settings (registry order) the composition consumes. */
   settings: GameplaySettings;

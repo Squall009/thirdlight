@@ -317,7 +317,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       );
       return;
     }
-    // `textureStandIns`: the voxel maps this Play draws from stand-ins while their arrays are made (the next Play has them).
+    // `textureStandIns`: the voxel maps with a file still being made: their layers draw flat this Play (the next Play has them).
     let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[]; textureStandIns: number };
     // The compiled outputs' source maps (kept on the play record, never served).
     let playSourceMaps: ReadonlyMap<string, { behaviorId?: string; libraryId?: string; sourceMap: string }> | undefined;
@@ -418,7 +418,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       };
       playSourceMaps = new Map(builtM3.built.sourceMaps.map((m) => [m.outputDigest, m] as const));
       placeholders = builtM3.built.placeholders;
-      if (builtCore.textureStandIns > 0) logStartup(`play start: ${builtCore.textureStandIns} texture array(s) drawn at preview size while the arrays are made`);
+      if (builtCore.textureStandIns > 0) logStartup(`play start: ${builtCore.textureStandIns} voxel map(s) drawn flat while their files are made`);
       // The start's warnings (scene rules checked at Play, not per command): one Problems line each.
       for (const c of builtM3.built.checks) recordProblem(projectId, 'play', c.code, c.message);
       if (placeholders.length > 0) recordProblem(projectId, 'play', 'play_placeholders', `Play started with placeholders for ${placeholders.length} missing file${placeholders.length === 1 ? '' : 's'} no start scene draws: ${placeholders.slice(0, 4).map((p) => p.path ?? p.assetId).join(', ')}${placeholders.length > 4 ? ', …' : ''}`);

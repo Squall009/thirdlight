@@ -43,6 +43,7 @@ import { readKtx2 } from './ktx2-container';
 import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, solidKtx2Array, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
 import { MEAN_UNKNOWN } from './texture-mean';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
+import type { VoxelMapFiles } from './voxel-map-files';
 
 /** One layer: a texture asset's version and its file's digest; a constant layer (`fillLayerId`) is its id in all three. */
 export interface SlotLayer {
@@ -105,6 +106,9 @@ export interface TextureSlotAssembler {
   readonly stats: { assembled: number; cached: number };
   /** A build's decal pages as texture arrays (`decal-page-assembly.ts`). */
   readonly decalPages?: (projectId: string, request: DecalPageRequest, options?: { readonly preview?: boolean }) => Promise<DecalPageResult>;
+  /** A voxel material texture's map file (`voxel-map-files.ts`), and its counts. */
+  readonly voxelMap?: VoxelMapFiles['file'];
+  readonly voxelMapStats?: VoxelMapFiles['stats'];
 }
 
 /** The import cache's importer name and version for an assembled array (a change to the assembly changes the version). */
