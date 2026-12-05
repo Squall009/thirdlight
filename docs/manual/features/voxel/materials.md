@@ -154,9 +154,8 @@ without sets, draws a flat colour (its stand-in's, or its `color`). A
 material edit rewrites the world's material table only: nothing is derived,
 meshed or uploaded again (the Scene view, Play, an export and the voxel
 world page alike); a changed texture set makes the arrays again, and the
-world keeps drawing the old ones until the new ones are there. The Scene
-view draws a world's first arrays from the files' smallest levels at
-once, the quality level's following. A layer that cannot be drawn (its
+world keeps drawing the old ones until the new ones are there (a new
+world draws flat colours until its arrays are made). A layer that cannot be drawn (its
 file missing, of another size, unreadable) is flat, counted in the
 worlds' diagnostics (`textureFlat`) and, in Play, named in Problems
 (`voxel_albedo_flat`, …). The voxel world page's `?patterns=1` draws the

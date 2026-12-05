@@ -514,8 +514,8 @@ another size in Problems with the same rule. A constant layer (`#rrggbbaa`) is o
 repeated (BC7, BC1, BC3, ASTC 4×4, RGBA; another format makes no array: flat colours); a layer whose file is
 missing, of another size, unreadable or transcoding to another GPU format than the first draws its map's constant
 (flat), listed with why: counted in the worlds' stats (`textureFlat`) and, in Play, one Problems line a map and list
-(`voxel_<map>_flat`). The Scene view draws its first arrays from the files' smallest levels (16 texels a metre:
-heads only), the level's following. Every layer is resident (49h.2a replaces this with a slot pool a map streamed by
+(`voxel_<map>_flat`). The Scene view reads each map file whole through that route, once an array, and draws the
+level's array alone (no smaller first draw: it would need the whole files first). Every layer is resident (49h.2a replaces this with a slot pool a map streamed by
 distance). A KTX2 albedo with no alpha (its DFD has no alpha channel: an RGB image, or one whose A was 255
 everywhere) holds no height: the page lists it (`ktx2HasAlpha`), marks its material's layer in the table with a quarter
 (`VOXEL_LAYER_NO_HEIGHT`, dropped by the layer's rounding) and the surface reads mid height (0.5) for it, in the blend

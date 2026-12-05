@@ -1,7 +1,7 @@
 /**
  * A voxel map's texture array made on the page from the build's per-material
  * map files: a layer a texture of the map's slot list, each read from its own
- * KTX2 (as the backend made it once), transcoded on its own, and its levels
+ * KTX2 (as stored: the engine never encodes one), transcoded on its own, and its levels
  * laid side by side into one compressed array texture.
  *
  * Every host draws voxel sets through this one helper (Play reads the files
@@ -11,8 +11,8 @@
  *
  * One size a map: until the slot pool lays each set in a slot of its own,
  * the files of a map share one array, so they share one size (the manual's
- * one-size rule). The array takes the size most of its files have (a tie:
- * the larger), kept at the level the texel density keeps, so only the parts
+ * one-size rule). The array takes the size most of its files have
+ * (`voxelMapSize`, the rule the backend's Problems name by), kept at the level the texel density keeps, so only the parts
  * holding the levels kept are read. Every layer of the array is resident
  * (the slot pool that streams layers by distance replaces this).
  *
@@ -27,7 +27,7 @@
  * colours.
  */
 import * as THREE from 'three';
-import { buildKtx2Subset, FLAT_NORMAL_TEXEL, ktx2HasAlpha, parseFillLayer, readKtx2Layout, voxelArrayTopLevel, VOXEL_ORM_ABSENT, type Ktx2Layout, type Ktx2Range, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
+import { buildKtx2Subset, FLAT_NORMAL_TEXEL, ktx2HasAlpha, parseFillLayer, readKtx2Layout, voxelArrayTopLevel, voxelMapSize, VOXEL_ORM_ABSENT, type Ktx2Layout, type Ktx2Range, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 
 import { decodeKtx2 } from './ktx2';
 import { VOXEL_LAYER_NO_HEIGHT } from './voxel-surface-sets';
@@ -198,7 +198,7 @@ export async function assembleVoxelMapArray(input: VoxelMapArrayInput): Promise<
     }),
   );
   if (opened.size === 0) return null;
-  const [fw, fh] = mapSize(textures.flatMap((id) => (opened.has(id) ? [opened.get(id)!.layout] : [])));
+  const [fw, fh] = voxelMapSize(textures.flatMap((id) => (opened.has(id) ? [[opened.get(id)!.layout.width, opened.get(id)!.layout.height || 1] as const] : [])))!;
   // The array's size: that size at the level the density keeps.
   const top = Math.min(Math.floor(Math.log2(Math.max(fw, fh))), Number.isFinite(input.texelsPerMetre) ? voxelArrayTopLevel(fw, input.texelsPerMetre) : 0);
   const w = Math.max(1, fw >>> top);
@@ -270,19 +270,6 @@ function made(input: VoxelMapArrayInput, decoded: ReadonlyMap<string, DecodedLev
   texture.flipY = false;
   texture.needsUpdate = true;
   return { texture, flat: [...flat].map(([texture, reason]) => ({ texture, reason })) };
-}
-
-/** A map's one size: the size most of its files have, a tie going to the larger (then the first listed). */
-function mapSize(layouts: readonly Ktx2Layout[]): [number, number] {
-  const counts = new Map<string, { size: [number, number]; n: number }>();
-  for (const l of layouts) {
-    const size: [number, number] = [l.width, l.height || 1];
-    const key = size.join('x');
-    const c = counts.get(key) ?? { size, n: 0 };
-    c.n++;
-    counts.set(key, c);
-  }
-  return [...counts.values()].reduce((a, b) => (b.n > a.n || (b.n === a.n && b.size[0] * b.size[1] > a.size[0] * a.size[1]) ? b : a)).size;
 }
 
 /** The flat layers an array was made with (the looks count them in the page's diagnostics). */

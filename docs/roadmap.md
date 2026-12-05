@@ -328,7 +328,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   (voxel sets no longer do).
 - From 49h.1r: a build ships a voxel texture twice in its catalog (the texture asset itself, whole, as every material
   texture ships, and its `vmap-` row's mip parts, at the same digest), so an export holds the file and its parts; the
-  voxel world page (a bench page) has no quick first draw from the smallest levels (the Scene view has it).
+  no view has a quick first draw from the smallest levels (the Scene view's was removed at the 49h-a close: the map
+  route answers whole files, so it read every file whole first; a head-part route would bring it back).
 - From 49h.11: an 8 km heightmap import (1 m, 600 m of relief) takes about 20 min in one request (the write); the
   far cache's whole build after an import was not measured at that size.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);

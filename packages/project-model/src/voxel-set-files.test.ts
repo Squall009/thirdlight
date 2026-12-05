@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { ktx2FullChainLevels, voxelSetFileProblemLine, voxelSetFileProblems, voxelSetTextureRefusal, type VoxelSetTextureRecord } from './voxel-set-files';
+import { ktx2FullChainLevels, voxelMapSize, voxelSetFileProblemLine, voxelSetFileProblems, voxelSetTextureRefusal, type VoxelSetTextureRecord } from './voxel-set-files';
 
 const tex = (assetId: string, metrics: Record<string, unknown>): VoxelSetTextureRecord => ({ assetId, kind: 'texture', currentVersion: 2, versions: [{ version: 1, metrics: { format: 'png' } }, { version: 2, metrics }] });
 const ktx = (assetId: string, size: number, over: Record<string, unknown> = {}): VoxelSetTextureRecord => tex(assetId, { format: 'ktx2', width: size, height: size, levels: ktx2FullChainLevels(size, size), codec: 'uastc', ...over });
@@ -38,5 +38,21 @@ describe('voxel set files', () => {
     ]);
     expect(voxelSetFileProblemLine(problems[3]!)).toBe('Voxel material "D" (d) draws flat: texture "png" is a PNG image, not a KTX2; re-import it as a single-image KTX2 with every mip level.');
     expect(voxelSetFileProblems({ materials: [mat('a', 's1', 'n2'), mat('b', 's2', 'n2')], assets })).toEqual([]);
+  });
+
+  it('one size a map: most files, a tie the larger area, then the larger width, then height, whatever the order', () => {
+    expect(voxelMapSize([])).toBeNull();
+    expect(voxelMapSize([[256, 256], [512, 512], [256, 256]])).toEqual([256, 256]);
+    expect(voxelMapSize([[256, 256], [512, 512]])).toEqual([512, 512]);
+    // Same area, same count: the wider wins, in either order.
+    expect(voxelMapSize([[512, 256], [256, 512]])).toEqual([512, 256]);
+    expect(voxelMapSize([[256, 512], [512, 256]])).toEqual([512, 256]);
+    // The backend's Problems name by the same pick: of a 512 × 256 and a 256 × 512 albedo, the second draws flat.
+    const wide = tex('wide', { format: 'ktx2', width: 512, height: 256, levels: ktx2FullChainLevels(512, 256), codec: 'uastc' });
+    const tall = tex('tall', { format: 'ktx2', width: 256, height: 512, levels: ktx2FullChainLevels(256, 512), codec: 'uastc' });
+    for (const order of [[tall, wide], [wide, tall]]) {
+      const problems = voxelSetFileProblems({ materials: [mat('t', 'tall'), mat('w', 'wide')], assets: order });
+      expect(problems.map((p) => p.texture)).toEqual(['tall']);
+    }
   });
 });

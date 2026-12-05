@@ -221,9 +221,12 @@ describe('voxel map arrays from per-material files', () => {
 
   it('a host\'s arrays carry their flat layers and tell them once a map and list', async () => {
     const told: string[] = [];
-    const arrays = voxelMapTextures((_map, t) => Promise.resolve(files[t] === undefined ? null : wholeKtx2Source(files[t]!)), { decode: (k) => Promise.resolve(transcode(k)), onFlat: (map, flat) => told.push(`${map}:${flat.map((f) => f.texture).join(',')}`) });
+    const asked: string[] = [];
+    const arrays = voxelMapTextures((_map, t) => (asked.push(t), Promise.resolve(files[t] === undefined ? null : wholeKtx2Source(files[t]!))), { decode: (k) => Promise.resolve(transcode(k)), onFlat: (map, flat) => told.push(`${map}:${flat.map((f) => f.texture).join(',')}`) });
     const set = { layers: ['stone', 'gone'], mode: 'color' as const, height: true };
     const a = await arrays('albedo', set, 64);
+    // An array asks each of its files once (a view's first draw is the level's array alone: each file fetched once).
+    expect(asked).toEqual(['stone', 'gone']);
     const b = await arrays('albedo', set, 32);
     expect(voxelFlatLayersOf(a!)).toEqual([{ texture: 'gone', reason: 'missing' }]);
     expect(voxelFlatLayersOf(b!)).toEqual([{ texture: 'gone', reason: 'missing' }]);
