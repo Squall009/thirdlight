@@ -221,6 +221,23 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   (3) **The order**: stale bricks waiting half that count first (the longest first), then nearest first: nearest first
   alone left level 3's far bricks stale for as long as the eye moved (about 160 in every trace). (4) Comparison switches
   `?voxelVolume=startSeed:0` (no coarse seed) and `arrivalMarks:1` (the old rule: a block arriving marks round it).
+- **49g.4, the third agent** (D1000; default chosen, owner to confirm): (1) **the order's share**: stale bricks waiting
+  half the history count take at most half of each dispatch (`VOLUME_OVERDUE_SHARE`), the longest first; the rest is
+  nearest the eye first over every stale brick, waiting or not. Waiting first alone (the second agent's order) starved
+  the room round the eye at every start and jump: the whole window goes stale at once, all of it waits past the bound
+  within a second, and the room then waited behind the window's ~9,000 bricks in the order they were found (stale for
+  16 s and more, §9). Chosen over resetting the wait at a start (a jump while moving is the same case) and over a share
+  by level. (2) **No change to an unknown cover**: on the GPU the read's cover was traced as "under a roof" over the
+  whole room from 3 s in three runs (the probes, §9); the "open sky" in `F1`/`F2` was the stand-in itself (below), so
+  an unknown cover is left as it was (read open outdoors at a start is the right answer in the street). (3) **Owner
+  question, not changed (§6 sets it)**: the stand-in at `indoorShare` 0.2 draws an unlit room at the street's shade
+  (plaster 82–89 of 255 against the street's shaded walls and grass 64–82; the settled room 3–17), since 0.2 of the
+  light is about half the brightness on screen. `?voxelVolume=indoorShare:0.05` drew the same unlit room at 20–38
+  (`P6`). With the order fixed it shows only in the first 2 s, on bricks farther than about 8 m. (4) Bench switches:
+  `?surfaceRead=cover` / `share` / `weight` draw the read's cover, its ambient share in bands and the volume's weight
+  in place of the light (the GPU's own answer, which a CPU twin can only predict); `?voxelVolume=overdueShare:1` the
+  order before; the volume's diagnostics carry `eyeRound` (round the eye: blocks still queued, bricks kept, stale,
+  published), recorded at each arrival shot with `--cover-probe`.
 
 ## 8. Progress
 
@@ -230,7 +247,7 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 | 49g.1 | DONE 2026-12-04 (bound reached): update wide (4 lanes a holding cell, cells compacted) + pacing by a fitted floor and brick cost; floor ~3 ms → 0.2–2 ms, ~0.05–0.09 ms a brick; settle not moved: low street/room/night 16–32 s (room stale at 16 s 2,253 → 1,614; night was 8–16 s); low lighting 4.49 ms (was 5.05, not resolved); look unchanged |
 | 49g.2 | DONE 2026-12-04 (bound reached): sun-lit faces under cover kept as 3 records a brick; each brick face picks 4 from the 5³ bricks round it; cells under cover cast a 5th ray aimed at them, rays leave picked faces' sun (counted once). Model: spread 0.405→0.270 (8), 0.227→0.193 (64), error not up. Town noon: cells not moved (room .346/.343 off); a brick +25–30 % dearer; settle slower |
 | 49g.3 | DONE 2026-12-04: filter share 1/√(rays held), stops across surface backing and cover, coarse levels filtered (D717). Model: spread .270→.213 (8), .193→.100 (64), error not up. Town low cells room .346→.226–.277, street .137→.117–.124, night .182→.131–.147; L02 not clearly calmer; no leak seen; cost a brick not moved (A/B) |
-| 49g.4 | DONE 2026-12-05, partial: coarse light capped at the stand-in under a roof in the level-0 window (unit); settled round a moving eye = only edge rows stale, stale order never starves (unit); E6 settled 65.5 s once, UNSETTLED in the pack (update a third as fast after the lamps run); room at Play still street-bright 1–8 s: GPU stand-in cover not in effect there (D1000 open) |
+| 49g.4 | DONE 2026-12-05, partial: start as a blend, coarse cap at the stand-in, settled round a moving eye; stale bricks waiting long take at most half a dispatch so a start's room is lit first (unit): room at Play dark from 4 s (was 8–16 s), its far part at the stand-in 1–2 s; GPU cover traced covered (probes); stand-in 0.2 looks street-shade bright: owner question (D1000 open) |
 | 49g.4b | not started |
 | 49g.5 | not started |
 | 49g.6 | not started |
@@ -712,3 +729,59 @@ L6–L8 settled, E6 UNSETTLED):
 *Slow list*: `voxel-light-volume-glow`, `-reference` once in a 10 G scope: GREEN, 23 tests, 46 s.
 *Check* (second agent): the generators (no change), build, lint, docs check by hand; `tools/gate.sh check` GREEN, 442 s
 (`gate-check-20261205-020710`, load mean 13.6).
+
+**The third agent (D1000)**, 2026-12-05 02:15–03:15 UTC, staging's town (far cache 1677 = world 1677), WebGPU, 1280 × 720,
+low's 30 Hz cap, each run alone in a 10 G scope, load 5–8. Raw: `~/.cache/thirdlight-phase49g/work/49g.4-cover/` (`P1`–`P6`
+probe runs, `A1` the room after, `L6A`/`L6B`, `pictures`, `pictures-b`, `pictures-c`, `*.uptime`, `progress.txt`).
+Commit `78817757` (and the docs' commit after).
+
+*What the GPU reads* (the read's own answer drawn in place of the light, opened; `light-shots --only room-window
+--arrival-shots`): `P1` (`?surfaceRead=cover`) the walls and floor "under a roof" with the coarse cap on at 4 and 8 s
+(at 1–2 s this run had not drawn the room yet); `P4`, `P5` (`share`, in bands) every surface under a roof at 3–8 s,
+lit level-0 bricks under 0.1 of the outdoor flat term, every unlit one 0.1–0.25 (the stand-in and the capped coarse
+levels), nothing above 0.25, no level-0 brick street-bright. So the cover did not read open sky in these runs, and
+the bright room is the stand-in's own level: plaster at 0.2 of the light draws at 82–89 of 255 (`P2` at 4–8 s), the
+street's shaded walls and grass at 64–82 (49f-c's L01), the settled room at 3–17. `P6` (`?voxelVolume=indoorShare:0.05`)
+the same unlit parts at 20–38. The level-0 bricks street-bright in 2 m shapes (`R3`–`R5`) were not seen in six runs;
+not traced further.
+
+*The cause of the wait* (`eyeRound` in the volume's diagnostics at each arrival shot, `P6`): the 292 level-0 bricks
+within 8 m of the eye kept from 1 s, all 292 stale and 23 published at 1, 2, 4, 8 and 16 s, the picture unchanged from 4
+to 16 s, while about 9,000 bricks were stale. The second agent's order (waiting half the history count first, longest
+first) takes the whole dispatch once the whole window has waited that long, a second after a start: the room waited
+behind the window's bricks in the order they were found. *Fix*: §7 (the order's share). Unit
+(`voxel-light-volume-following.test.ts`, "a start"): a 48 × 4 × 48 window stale at once, ten bricks a dispatch: every
+brick within 4 of the eye has its first update within 324 × 8 / 5 dispatches, far bricks waiting are taken meanwhile;
+with waiting first alone none of them within 2,000 (red). The moving-eye tests are unchanged and green.
+
+*The room at Play's start after* (`A1`, the F1/S1 command, opened; region means of 255: back wall, floor, left wall):
+- 1 s (`A1/room-window-arrive-1s.png`): the near half dark (14, 14); the back wall, its floor strip and the stair at the
+  stand-in's light (75), with a hard edge where the lit bricks end. Wrong: that back part is as bright as the street's shade.
+- 2 s (`-2s`): the same, the lit front a little farther (back wall 86, near floor 15).
+- 4 s (`-4s`): the whole room dark (1, 16, 20), a pale strip at the stair's opening. Settled-looking.
+- 8 s, 16 s (`-8s`, `-16s`): dark as settled (4, 18, 22); the floor's soft window patches as in the settled picture.
+- Before (`49g.4-fix/F1`): street-bright at 1, 2, 4 s (82–93), 8 s the near floor only dark, 16 s dark. The room settled
+  at 32.6 s (F1 about 50 s). The night camera after it: 13 → 23 over 1–16 s as before (S2).
+D1000 stays open: in the first 2 s the bricks past about 8 m are not lit yet and read the stand-in at 0.2 (§7's owner
+question); the open cover the earlier agents suspected was not found.
+
+*L6 and the order* (`L6A`/`L6B`, `light-shots --lamps 128 --only lamps-street`, back to back): with the order before
+(`?voxelVolume=overdueShare:1`) the volume lit 47.1 s after the camera (0.157 ms a brick); with the new one 0.8 s after it
+(83.5 s from Play, 0.094 ms a brick). One pair: not a claimed difference. The pack's L6 (`pictures-b`) was UNSETTLED (lit
+"never" in 136 s; 7.3 bricks a dispatch at 0.233 ms a brick against 12.2 at 0.168 in the second agent's take: the
+update's throughput, as D835's last take); retaken alone (`pictures-c`) settled.
+
+*Pictures* (opened; against the second agent's `work/49g.4-fix/pictures*` and 49f-c's pack; `pictures/` L1–L5 settled,
+`pictures-b/` L7, L8, E6 settled, `pictures-c/` L6 settled):
+- L1 street at noon: Sees the same street, fences, gables, the far hill's pink patches. Wrong: nothing new. Sure: yes.
+- L2 room with a window: Sees the dark room, bright windows, the blue box, the floor's faint patches. Wrong: the left wall
+  between the first two windows a little lighter than the second agent's take (the same estimator's draw). Sure: the rest the same.
+- L3 cave: the same tube, mouth, valley and red roofs. Sure: yes.
+- L4 street at night: the lamps' pools on the fronts and the ground; a few lit specks top left as in the second agent's
+  take. Sure: yes.
+- L5 far view: the same town and massif; specks at the bottom and right edges as before. Sure: yes.
+- L6 many lamps, street (retake): the same lit fronts, the glowing strip, the gables' soft blobs. Sure: yes.
+- L7 many lamps, room: the same warm room, stair and ceiling. Sure: yes.
+- L8 many lamps from 45 m: the same lit streets, the teal glow at the left. Sure: yes.
+- E6 Play with the Profiler: the orbit drawn, timeline and spans readable, light settled at 70 s; Problems 10 (5–6 in
+  the earlier takes; not read: unverified what they are).

@@ -884,7 +884,7 @@ export class VoxelLightVolume {
     const n = this.pacing.bricks(budget);
     const settings = this.tuning.at(this.deps.level());
     // Nearest first, those waiting half the settle round a moving eye's bound or more before them (never starved).
-    const list: Brick[] = this.stale.size > 0 ? volumeStaleOrder(this.stale, eye, this.stats.updates, settings.historyUpdates / 2, n) : [];
+    const list: Brick[] = this.stale.size > 0 ? volumeStaleOrder(this.stale, eye, this.stats.updates, settings.historyUpdates / 2, n, this.tuning.overdueShare) : [];
     const stale = list.length;
     // A moving light: the live share's room after the stale bricks refreshes kept ones in turn (the light follows).
     if (this.lightFollow.following && list.length < n) this.lightFollow.take(() => this.bricks.values(), (b) => b.slot >= 0 && !this.stale.has(b) && this.bricks.get(volumeBrickKey(b.bx, b.by, b.bz, b.level)) === b, eye, this.light.forward, this.frames, n - list.length, list);

@@ -39,11 +39,11 @@ export const VOLUME_OVERDUE_SHARE = 1 / 2;
 
 /**
  * Up to `n` of the stale bricks with a slot, in the order the update takes them: those stale for `overdue` dispatches
- * or more at `clock` first, the longest waiting first, but no more than {@link VOLUME_OVERDUE_SHARE} of `n`; then
+ * or more at `clock` first, the longest waiting first, but no more than `share` of `n` ({@link VOLUME_OVERDUE_SHARE}); then
  * every other one nearest the eye first (`volumeNearestFirst`, waiting long or not); then, with room left, the rest of
  * those waiting long.
  */
-export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: readonly number[], clock: number, overdue: number, n: number): B[] {
+export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: readonly number[], clock: number, overdue: number, n: number, share = VOLUME_OVERDUE_SHARE): B[] {
   const late: B[] = [];
   const all: B[] = [];
   for (const b of stale) {
@@ -52,7 +52,7 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: 
     if (clock - b.staleAt >= overdue) late.push(b);
   }
   late.sort((a, b) => a.staleAt - b.staleAt);
-  const out = late.slice(0, Math.min(n, Math.ceil(n * VOLUME_OVERDUE_SHARE)));
+  const out = late.slice(0, Math.min(n, Math.ceil(n * share)));
   const taken = new Set<B>(out);
   for (const bucket of volumeNearestFirst(all, eye)) {
     for (const b of bucket) {

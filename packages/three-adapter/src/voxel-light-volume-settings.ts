@@ -5,6 +5,7 @@
  */
 import { levelLighting, type QualityLevelConfig, type VoxelLightVolumeSettings } from '@thirdlight/project-model';
 import { pageSearch } from './renderer-factory';
+import { VOLUME_OVERDUE_SHARE } from './voxel-light-volume-following';
 
 /** What the volume's update does at a level: its tier's (project-model `VoxelLightVolumeSettings`), a switch as 0 or 1. */
 export type VolumeSettings = { readonly [K in keyof VoxelLightVolumeSettings]: number };
@@ -79,6 +80,11 @@ export class VolumeTuning {
   /** A walk block arriving or leaving marks what a ray reaches round it, as an edit does (the flag's `arrivalMarks:1`, for a comparison; absent: off). */
   get arrivalMarks(): boolean {
     return (this.flag ?? '').split(',').includes('arrivalMarks:1');
+  }
+
+  /** Of a dispatch, the most the bricks waiting long take before those nearest the eye (the flag's `overdueShare:1` lets them take all of it, the order before, for a comparison). */
+  get overdueShare(): number {
+    return (this.flag ?? '').split(',').includes('overdueShare:1') ? 1 : VOLUME_OVERDUE_SHARE;
   }
 
   /** The filter's stops across surfaces and cover on (the flag's `filterStops:0` takes every neighbour holding light, for a comparison). */
