@@ -29,7 +29,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { constants as osConstants, homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -161,13 +161,42 @@ function main() {
       );
     }
   });
+  supervise(child);
+}
+
+/**
+ * The wrapper's exit status for the backend child's end. A child that ends by
+ * the signal the wrapper forwarded stopped as asked (0); one killed by any
+ * other signal (an OOM kill, SIGSEGV) exits 128 + the signal's number, as a
+ * shell reports it, so systemd's Restart=on-failure sees a failure, not a
+ * clean stop.
+ */
+export function wrapperExitCode(code, signal, forwarded) {
+  if (code !== null) return code;
+  if (signal === null) return 1;
+  if (signal === forwarded) return 0;
+  return 128 + (osConstants.signals[signal] ?? 0);
+}
+
+/**
+ * Forwards SIGINT/SIGTERM to the child, and on its end logs how it ended (the
+ * one place a hard death such as a V8 heap OOM or a SIGKILL is recorded: the
+ * child cannot log its own) and exits with `wrapperExitCode`.
+ */
+export function supervise(child, log = (line) => process.stderr.write(line)) {
+  let forwarded = null;
   const forward = (signal) => () => {
+    log(`start: ${signal} received; stopping the backend\n`);
+    forwarded = signal;
     if (child.exitCode === null) child.kill(signal);
   };
   process.on('SIGINT', forward('SIGINT'));
   process.on('SIGTERM', forward('SIGTERM'));
   child.on('exit', (code, signal) => {
-    process.exit(code ?? (signal ? 0 : 1));
+    const status = wrapperExitCode(code, signal, forwarded);
+    const how = code !== null ? `exited with code ${code}` : `was killed by ${signal ?? 'an unknown cause'}${signal === forwarded ? ' (forwarded)' : ''}`;
+    log(`start: the backend ${how}; exiting ${status}\n`);
+    process.exit(status);
   });
 }
 

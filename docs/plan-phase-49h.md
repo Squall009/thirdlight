@@ -316,7 +316,7 @@ change for the owner.
 | 49h.1r | DONE 2026-12-05: voxel sets KTX2 only (a PNG, short chain or array refused at setMaterial); no voxel encode, prefetch or stand-ins; old image sets flat + one Problems line; one size a map, flat layers counted and named; Play flat, export refuses; Scene view quick first draw; no-alpha albedo mid height; bench sets KTX2. Check GREEN 370 s. §9 |
 | 49h.3 | DONE 2026-12-05: every voxel program within 16 (near 14, +decals 16, kit 13/15, far 15, liquid 1, gas 2, cover 11; was 18/20/15/17/20/2/3/13): see-through one 3D texture, table + cracks and cluster lists read-only storage buffers, far shade without local lights; test a bound; D699 fallback per draw, the surface's flat table colours; L47 new. Check GREEN 398 s. §9 |
 | 49h.4 | DONE 2026-12-05: E92 not reproduced on 49h-a (merger under the real view culler, authored LOD switch, Play pictures of Static props); 49f-c count: Static's surface-cache read put textured/trim past 16 with see-through (fits now, D1051 with decals), guard falls back plain, so not shown as the cause; `viewDrawn`; L48. §9 |
-| 49h.7a | not started |
+| 49h.7a | DONE 2026-12-05: `tools/start.mjs` exits 128 + the signal when the backend dies by one it did not forward (SIGKILL 137), 0 for a forwarded stop; the wrapper logs the child's end, the backend the signal it closes on and an uncaught error's kind (`uncaughtExceptionMonitor`); wrapper test with real child processes; deployment.md. Check GREEN 394 s. §9 |
 | 49h.11 | not started |
 | 49h-a close | not started |
 | 49h.2a | started 2026-12-05 then moved to 49h-s (D-E): residency policy, pool budget and pool on `phase-49h-s-start` (16bb16b9, 76c6d49b), not wired; reverted on phase-49h-a |
@@ -730,3 +730,21 @@ r1753 for L48 after the trace's runs; opened each):
 **E100** (plants kept off props once props draw): no engine change: a tile's job is handed the hand-placed (stamped,
 Static) props' whole cells (`voxel-plants.ts`), as the manual says; with Static props drawn (above) a game can mark
 its props Static and the plants keep off them. Not run with large plants round the bench props here.
+
+### 49h.7a
+
+- `tools/start.mjs` `supervise(child)`: forwards SIGINT/SIGTERM and records which; on the child's end logs `start: the
+  backend exited with code N` or `was killed by SIG… [(forwarded)]; exiting S` and exits `wrapperExitCode`: the
+  child's code; 0 when it died by the forwarded signal; 128 + the signal's number for any other (SIGKILL 137, a V8
+  heap OOM's SIGABRT 134), so `Restart=on-failure` restarts a hard death; 1 when neither is known. Before: `code ??
+  (signal ? 0 : 1)`, a killed backend was a clean stop to systemd.
+- Backend (`index.ts`): the shutdown handler logs `<SIGNAL> received; closing` and `closed (<SIGNAL>)`; an
+  `uncaughtExceptionMonitor` logs `fatal <origin>: <name>: <message>` (an unhandled rejection too, as Node turns it
+  into one) and leaves Node's default exit unchanged. A V8 heap OOM cannot be caught in the process: the wrapper's line
+  is its record.
+- Test `tests/start-wrapper.test.ts` (real processes: a wrapper running `supervise` over a node child): a child that
+  SIGKILLs itself → status 137 and the log line; a forwarded SIGTERM the child handles → 0, both lines logged; a child
+  killed by the forwarded SIGTERM → 0; a child's code passed on; the rule's table. `docs/deployment.md` says where the
+  stop's reason is logged.
+- Not built (host, owner): moving the headless Play browsers out of the backend's unit (§6); which process the
+  01:44 stop killed stays unread (systemd and kernel lines are not readable by this user).

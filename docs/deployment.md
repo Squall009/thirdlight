@@ -89,6 +89,14 @@ journalctl -u thirdlight -n 50         # the printed editor URL (without the tok
 sudo systemctl restart thirdlight      # after a rebuild
 ```
 
+Why it stopped is in the journal: the backend logs the signal it closes on
+(`SIGTERM received; closing`, `closed (SIGTERM)`) and an uncaught error's
+kind (`fatal uncaughtException: TypeError: …`); the start script logs how the
+backend ended (`the backend was killed by SIGKILL; exiting 137`). A backend
+killed by a signal the start script did not forward (an out-of-memory kill, a
+crash, a V8 heap out of memory) makes it exit 128 + the signal's number, so
+`Restart=on-failure` restarts it; a stop it forwarded exits 0.
+
 Edit `--host` in the unit if the address browsers use changes. The editor
 is then at `http://10.0.10.223:8501/` (token from
 `~/thirdlight/owner-token`). The journal never gets the token. Builds
