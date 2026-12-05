@@ -390,7 +390,7 @@ export { closesMedium, joinMediumQuads, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM
 export { LIQUID_BANK, LIQUID_BANK_RINGS } from './derived-liquid-bank';
 export { joinLiquid, LIQUID_DEPTH_CAP, LIQUID_FACE, LIQUID_FACE_NORMALS, LIQUID_QUAD_BYTES, LIQUID_REACH_CELLS, LIQUID_SHORE_CAP, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidBuffers, liquidBytes, liquidEyeAt, liquidOfNeighbourhood, liquidQuad, liquidVertex, ownLiquid, type LiquidEye, type LiquidPart, type LiquidVertex, type UnitFlow } from './derived-liquid';
 export { LIQUID_EYE_JOIN_STEPS, LIQUID_EYE_REACH_CELLS, liquidEyeIn, liquidSurfaceOver, type LiquidEyeAnswer, type LiquidEyeGrid } from './liquid-eye';
-export { CONSTRUCTION_TILE_METRES, encodeShader, SHADER_BORDER_CELLS, SHADER_CONSTRUCTION_BIT, SHADER_READ_DEPTH_CELLS, TERRAIN_TILE_METRES, shaderBytes, shaderEntry, shaderEntryAt, shaderEntryWetness, shaderGridEntries, shaderGridSide, shaderOfNeighbourhood, shaderSolidEntry, type ShaderOut } from './derived-shader';
+export { CONSTRUCTION_TILE_METRES, encodeShader, SHADER_BORDER_CELLS, SHADER_CONSTRUCTION_BIT, SHADER_READ_DEPTH_CELLS, TERRAIN_TILE_METRES, shaderBytes, shaderEntry, shaderEntryAt, shaderEntryWetness, shaderGridEntries, shaderGridSide, shaderMaterials, shaderOfNeighbourhood, shaderSolidEntry, type ShaderOut } from './derived-shader';
 export {
   applyFold,
   CASE_BASES,

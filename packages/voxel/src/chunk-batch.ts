@@ -38,7 +38,7 @@ import type { DerivedData } from './derived-data';
 import type { InstanceList, SurfaceBuffer } from './derived-mesh';
 import { reliefBytes, type ReliefSurface } from './relief-mesh';
 import { RELIEF_DRAW_PART } from './relief-ring';
-import { shaderGridEntries, shaderGridSide, shaderSolidEntry } from './derived-shader';
+import { shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry } from './derived-shader';
 import type { GasPart } from './derived-gas';
 import { liquidBuffers, ownLiquid, type LiquidPart } from './derived-liquid';
 import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
@@ -84,6 +84,8 @@ export interface ChunkDrawWire {
   /** The grid's one solid entry (0: all air), or −1: its side³ entries are in `cells`. */
   readonly solid?: number;
   readonly cells?: Uint16Array;
+  /** The material ids its grid holds (a `draw` or `shader` entry; ascending): what the page's material pool asks for. */
+  readonly materials?: Uint16Array;
   /** Its liquid faces (a `draw` or a `liquid` entry of a level-0 chunk; absent: none). */
   readonly liquid?: LiquidPart;
   /** Its gas: hull faces and runs (a `draw` or a `gas` entry of a level-0 chunk; absent: none). */
@@ -543,7 +545,7 @@ export class ChunkDrawBatcher {
       return;
     }
     const cells = d.solid < 0 ? this.scratch.slice() : undefined;
-    const grid = { solid: d.solid, ...(cells !== undefined ? { cells } : {}) };
+    const grid = { solid: d.solid, ...(cells !== undefined ? { cells } : {}), ...(d.materials !== undefined ? { materials: d.materials } : {}) };
     const own = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T): T => (this.copy ? (a.slice() as T) : a);
     const liquid = d.liquid === null ? {} : { liquid: ownLiquid(d.liquid, own) };
     const gas = d.gas === null ? {} : { gas: { count: d.gas.count, quads: own(d.gas.quads), runCount: d.gas.runCount, runs: own(d.gas.runs) } };
@@ -589,7 +591,7 @@ export class ChunkDrawBatcher {
     // The streamer keeps the node's result (seams read it): a batch that leaves the thread takes copies.
     const own = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T): T => (this.opts.inPlace === true ? a : (a.slice() as T));
     const surface = (s: SurfaceBuffer): SurfaceBuffer => ({ vertexCount: s.vertexCount, vertices: own(s.vertices), indices: own(s.indices) });
-    this.push({ level, cx: nx, cy: ny, cz: nz, kind: 'draw', ground: surface(d.ground), base: surface(d.base), instances: { count: d.instances.count, data: own(d.instances.data) }, solid, ...(cells !== undefined ? { cells } : {}) });
+    this.push({ level, cx: nx, cy: ny, cz: nz, kind: 'draw', ground: surface(d.ground), base: surface(d.base), instances: { count: d.instances.count, data: own(d.instances.data) }, solid, materials: shaderMaterials([d.shader.palette]), ...(cells !== undefined ? { cells } : {}) });
   }
 
   private seam(level: number, nx: number, ny: number, nz: number, face: NodeFace): void {
