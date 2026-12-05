@@ -265,6 +265,23 @@ change for the owner.
   H4 for 49h.10; three sub-phases 49h-a, 49h-s, 49h-b; the large heightmap crash added. Brief:
   `docs/briefs/49h-plan-changes-2026-12-05.md`. Superseded by D-A: 49h.1's defaults "an image gets the brightness
   height in its one encode" and "a map file's encode starts as soon as a material binds its set" (removed in 49h.1r).
+- 49h.1r (agent, the lead's defaults on D-A's checks): engine-owned voxel sets are made KTX2 once by a tool: the bench
+  generators write KTX2 (`tools/voxel-bench/texture-sets-ktx2.ts`: `textures --import`, `many-sets generate`); test
+  fixtures are encoded in their setup (fixture preparation); no shipped engine set binds a texture (the 3D starter's
+  voxel materials are flat colours, the presets colour rows), so none needed a KTX2 version. A KTX2 albedo with no
+  alpha should read mid height (0.5) derived by the page from the file's DFD, nothing stored: not built in this run
+  (it needs a per-layer flag in the material table and the surface shader's height read; until then it reads 1.0).
+  Default chosen, owner to confirm.
+- 49h.1r (agent): only a (map, texture) the material did not name before is checked at `setMaterial`, so a material
+  bound to an image before stays editable (its set draws flat and is named); `setMaterial` is the one command that
+  binds a set (`applySurfacePreset` copies colour rows onto an object's `surface`, and there is no `batch` op). One
+  size a map until the slot pool: the size most of a map's textures have, a tie the larger; the page draws the others
+  flat and the backend names them in Problems by the same rule. Play: a texture that cannot ship is left out of the
+  build (`voxel_map_flat`), a page layer that cannot be drawn is flat (`voxel_<map>_flat`, the worlds' `textureFlat`
+  counts); only an export refuses. The quick first draw from the smallest levels (16 texels a metre) is the Scene
+  view's only (an option, `texturesQuickFirst`): Play's first draw and the voxel world page are unchanged. The
+  manifest round trip at 4,095 materials is project-model's capture and read (12,285 rows), not 4,095 commands over
+  HTTP (the 4,095-material bench world is 49h-s's). Default chosen, owner to confirm.
 - 2026-12-05 (lead): 49h.2a's first commits (16bb16b9, 76c6d49b: the residency policy, the pool budget, the pool) kept
   on branch `phase-49h-s-start` and reverted on `phase-49h-a` (5e5323dc, 16c90f50), not rewritten; 49h-s starts from
   them. The heightmap crash placed in 49h-a as 49h.11 (D1050). Default chosen, owner to confirm.

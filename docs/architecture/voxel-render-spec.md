@@ -487,29 +487,37 @@ GPU's array limit) layers; a set past it has no layer (`dropped`). Sets may diff
 each array at its smallest layer's size at the level's density, a larger file starting at its level of that size.
 Authored size: 4096² for a 4 m construction tile (1024 px/m), so a 2 m terrain tile carries 2048 px/m.
 
-**Owner note (H1, 49h.1, agreed 2026-12-05): voxel material textures shipped by material.** An add-only step of
-runtime manifest v5; the project's stored texture assets are unchanged. A build ships each texture a voxel set names
-as one KTX2 a map, as the backend made it once (a KTX2 texture as stored, never encoded again; an image encoded once,
-the albedo given a brightness height when its A holds none), cached in the import cache by the texture's digest
-(`backend` `voxel-map-files.ts`), shipped under `vmap-<digest>` with its mip parts like any streamed texture. No
-backend join, no project-wide array: adding or changing a material makes that material's files alone. A material
-binding a set starts its files' encodes in the background (`voxel-map-prefetch.ts`); a Play never waits for one (a
-layer whose file is not made draws its map's constant for that Play), an export waits.
+**Owner note (H1, 49h.1, agreed 2026-12-05; changed by D-A the same day): voxel material textures shipped by
+material, KTX2 only.** An add-only step of runtime manifest v5; the project's stored texture assets are unchanged. A
+voxel set binds only single-image KTX2 textures (Basis Universal ETC1S or UASTC, no array, no cube map) holding their
+whole mip chain down to 1 × 1; `setMaterial` refuses any other with the reason (project-model `voxel-set-files.ts`,
+read from the texture's recorded facts: a (map, texture) the material did not name before is checked, so an old
+binding stays editable). The engine never encodes a voxel texture: a build lists and ships each stored file as it is
+(`backend` `voxel-map-files.ts` reads its header only), under `vmap-<digest>` with its mip parts like any streamed
+texture. No backend join, no project-wide array. A set naming an image bound before (or a texture imported again as
+one) keeps its data, draws flat and has one Problems line a material and texture (`voxel_texture_not_ktx2`,
+`voxel-set-problems.ts`), withdrawn once the texture is a KTX2 again; Play leaves it out of the build and names it
+(`voxel_map_flat`), an export refuses it (`export_scene_invalid`).
 
 **The build's block** `voxelMaterialMaps?: [{map, texture, id, width, height, levels, byteLength, encoding, materials}]`
 (project-model `voxel-material-maps.ts`): a row a (map, texture), the shipped texture's id, its file's size, levels,
 byte length and encoding (`uastc`, `etc1s`), the voxel ids naming it. Absent when no voxel material has a set with an
-albedo. The older block `voxelTextures` (each map's joined array) is no longer written and no page reads it.
+albedo. (The older `voxelTextures` block, each map's joined array, is gone from the manifest.)
 
 **The page's arrays.** Each host makes the arrays itself from the files, through one helper (three-adapter
 `voxel-map-arrays.ts`, `voxelMapTextures`): a map's slot list from the shipped material records
 (`voxelSurfaceTextures`), each layer's file read through its row (Play: the catalog's mip parts, only the parts
 holding the levels kept; the editor's views and the voxel world page: `POST …/content/textures/voxel-map`, the same
-bytes), transcoded on its own, and its levels laid into one compressed array texture. A constant layer
-(`#rrggbbaa`) and a layer whose file is missing are one solid block of the GPU format repeated (BC7, BC1, BC3,
-ASTC 4×4, RGBA; another format makes no array: flat colours); a file transcoding to another GPU format than the
-first draws its constant and is counted. Every layer is resident (49h.2a replaces this with a slot pool a map
-streamed by distance).
+bytes), transcoded on its own, and its levels laid into one compressed array texture. One size a map until the
+slot pool: the array takes the size most of its files have (a tie: the larger); the backend names a set texture of
+another size in Problems with the same rule. A constant layer (`#rrggbbaa`) is one solid block of the GPU format
+repeated (BC7, BC1, BC3, ASTC 4×4, RGBA; another format makes no array: flat colours); a layer whose file is
+missing, of another size, unreadable or transcoding to another GPU format than the first draws its map's constant
+(flat), listed with why: counted in the worlds' stats (`textureFlat`) and, in Play, one Problems line a map and list
+(`voxel_<map>_flat`). The Scene view draws its first arrays from the files' smallest levels (16 texels a metre:
+heads only), the level's following. Every layer is resident (49h.2a replaces this with a slot pool a map streamed by
+distance). A KTX2 albedo with no alpha reads A as 1 (the top of its height); a mid height for it is the page's,
+derived from the file, not built yet (49h.1r).
 
 **The table.** The surface's material table (`voxel-surface.ts`) gains a fourth block of 64 × 64 texels: per
 material id its wall, floor and ceiling layer (r, g, b; −1 none). The arrays and the layers are set together

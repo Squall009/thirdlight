@@ -41,22 +41,45 @@ the same record dresses a prop and a wall, so there is one oak, not an
   soft grass; 0 draws hard cell lines. The Inspector's voxel section has it
   as **blend m**. A change is live and remeshes nothing.
 - **`voxel.surfaces`**: `{wall, floor, ceiling}` texture sets, each
-  `{albedo, normal, orm}` (plain texture assets: the albedo with the
-  **height in its alpha** (white the surface, black `heightDepth` below it;
-  an albedo without one gets a height from its brightness, as on
-  [layered surfaces](../../guides/height-in-alpha.md)); a tangent-space normal
-  map with green up, its alpha unused; occlusion, roughness and metalness in
-  R, G and B, and in its alpha the **glow mask**, below); floor and ceiling use the wall's when left out. A set needs its albedo; a normal or ORM map left out is
-  flat. Sets may be of different sizes: a construction tile is authored at
-  4096 × 4096 for its 4 × 4 m wall, the image's top up the wall, and a
-  smaller set draws at its own size. Each texture is made into its file once
-  (a KTX2 kept as it is, an image encoded once, starting as soon as a
-  material names it) and a build ships it as its own file: adding or
-  changing a material makes only its own files, never a project-wide
-  array. The real bounds are the page's: every set of a world draws from
-  one array a map of at most 256 layers (the GPU's), the quality level's
-  texel density sets how large it is kept, and no project limit counts
-  materials or sets.
+  `{albedo, normal, orm}` (texture assets: the albedo with the **height in
+  its alpha** (white the surface, black `heightDepth` below it); a
+  tangent-space normal map with green up, its alpha unused; occlusion,
+  roughness and metalness in R, G and B, and in its alpha the **glow
+  mask**, below); floor and ceiling use the wall's when left out. A set
+  needs its albedo; a normal or ORM map left out is flat.
+
+  **Voxel textures are KTX2 only.** Each texture a set names must be one
+  image in a KTX2 file (Basis Universal, ETC1S or UASTC; not a texture
+  array or a cube map) holding its **whole mip chain**, down to 1 × 1. The
+  engine never encodes a voxel texture: a build ships the file as it is
+  stored, and a page reads only the levels its quality level keeps.
+  Binding a set to anything else (a PNG, JPEG or WebP, a KTX2 without its
+  levels, an array) is refused by `setMaterial` with the reason. To make
+  them: the Studio's Texture Designer renders a material with the
+  `thirdlight` packing and KTX2 on (the albedo ETC1S with its height in A,
+  normal and ORM UASTC, every level), or KTX-Software's `ktx create` with
+  `--levels` down to 1 × 1 (`--encode basis-lz` for the albedo, `uastc`
+  for the normal and ORM), or an image imported with a KTX2 [texture import
+  encoding](../assets.md#ktx2-textures) (colour for the albedo, normal map,
+  data for the ORM: an encode you ask for once at import, never one the
+  engine makes on its own).
+
+  **One size a map.** The textures a map's sets name (every albedo, every
+  normal, every ORM of the project's voxel materials) are drawn from one
+  array until the slot pool comes, so they share one size: author every
+  set at one size, a construction tile at 4096 × 4096 for its 4 × 4 m
+  wall, the image's top up the wall. A texture of another size than most
+  of its map's draws flat and is named in Problems. The page's bounds: one
+  array a map of at most 256 layers (the GPU's), kept at the quality
+  level's texel density; no project limit counts materials or sets.
+
+  **Projects bound to images before.** A project whose sets name PNG, JPEG
+  or WebP textures (bound before voxel textures were KTX2 only) opens and
+  keeps its data as it is: those materials draw their flat colour, and
+  Problems has one line a material and texture saying so, until the
+  texture is imported again as a KTX2 (the line then goes). Nothing is
+  converted. Play starts with them flat (a `voxel_map_flat` line); an
+  export refuses, naming each.
 
 - **Glow**: the material's **Glow colour** (`params.emissive`) and **Glow
   strength** (`params.emissiveIntensity`, 0–16), the same two fields meshes
@@ -130,10 +153,13 @@ without sets, draws a flat colour (its stand-in's, or its `color`). A
 material edit rewrites the world's material table only: nothing is derived,
 meshed or uploaded again (the Scene view, Play, an export and the voxel
 world page alike); a changed texture set makes the arrays again, and the
-world keeps drawing the old ones until the new ones are there. A Play
-started while a set's file is still being made draws that set's surfaces
-in their flat colour for that Play; the next Play draws it. The voxel
-world page's `?patterns=1` draws the old test patterns instead.
+world keeps drawing the old ones until the new ones are there. The Scene
+view draws a world's first arrays from the files' smallest levels at
+once, the quality level's following. A layer that cannot be drawn (its
+file missing, of another size, unreadable) is flat, counted in the
+worlds' diagnostics (`textureFlat`) and, in Play, named in Problems
+(`voxel_albedo_flat`, …). The voxel world page's `?patterns=1` draws the
+old test patterns instead.
 
 **Texture detail by quality level.** Author one set, at 1024 texels a
 metre (4096 × 4096 for a 4 × 4 m wall). Each quality level keeps the arrays
