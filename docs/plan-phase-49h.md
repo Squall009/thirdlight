@@ -205,6 +205,20 @@ change for the owner.
   approved, stamped props with their own collider stop colliding as cells, kit pieces tinted by their cell's material.
   Acceptance 49g's five questions were not answered: their defaults stand (the owner's review model: an unanswered
   default is approved), recorded on that page. Default chosen, owner to confirm.
+- 49h.1 (agent): H1 as built: the catalog block `voxelMaterialMaps` (add-only in manifest v5, as `dressings` was), a
+  list of rows a (map, texture): shipped id `vmap-<digest>`, width, height, levels, byte length, encoding (uastc,
+  etc1s), the voxel ids naming it; each file ships with its mip parts. The `voxelTextures` block is still read, no
+  longer written. Default chosen, owner to confirm.
+- 49h.1 (agent): a texture stored as KTX2 ships as stored even when its albedo's A holds no height (it then reads
+  flat); an image (PNG, JPEG, WebP) gets the brightness height in its one encode, as the arrays gave it. Before, the
+  array re-encoded such a KTX2 (the second lossy step H1 removes). Default chosen, owner to confirm.
+- 49h.1 (agent): a map file is made at first need (a Play, an export, the view route), not inside the import command:
+  which map a texture is drawn as is known only once a material names it. Cached by the texture's digest, so once.
+  A Play never waits for one (its layers draw flat; `textureStandIns` counts the maps); an export waits. Default
+  chosen, owner to confirm.
+- 49h.1 (agent): eviction: after each build every assembled array it did not ship leaves the import cache with its mip
+  parts (the voxel arrays of before; old generations of layered materials' lists, re-made on demand). Default
+  chosen, owner to confirm.
 
 ## 8. Progress
 
