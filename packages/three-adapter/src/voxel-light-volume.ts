@@ -100,7 +100,7 @@ import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow,
 import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing } from './voxel-light-volume-pacing';
 import { VolumeIndexRows, VolumeRefiner } from './voxel-light-volume-refine';
-import { volumeEyeRound } from './voxel-light-volume-eye-round';
+import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
 import { volumeFollowingOnly, volumeStaleOrder, volumeStaleWaits } from './voxel-light-volume-following';
 import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
 import { VOLUME_LIST_SEEDED, VOLUME_SCALE_WORKGROUP, VOLUME_START_BLEND, volumeScaleWgsl } from './voxel-light-volume-start';
@@ -205,6 +205,8 @@ export interface VoxelVolumeProgress {
   readonly probesStale: number;
   /** Nothing stale: every kept brick past its first settle (the light caught up with every change). */
   readonly settled: boolean;
+  /** Settled round the eye (`volumeNearSettled`): what a scene's readiness waits for. */
+  readonly nearSettled?: boolean;
   /** Settled, and every kept brick refined to its whole history: the update has stopped. */
   readonly refined: boolean;
   /** A moving sun or sky is being followed (kept bricks refreshed in turn; settled may hold meanwhile). */
@@ -947,7 +949,8 @@ export class VoxelLightVolume {
   /** How far the light has caught up (cheap: read every frame by a bench). */
   progress(): VoxelVolumeProgress {
     const settled = (this.stale.size === 0 || this.stats.followingOnly) && this.lookWaiting() === 0 && this.bricks.size > 0;
-    return { texelsWritten: this.stats.texelsWritten, staleUnits: this.stale.size, waiting: this.lookWaiting() + this.waitingSlots.size, probesSettled: settled, probesStale: 0, settled, refined: settled && this.refiner.refined && !this.lightFollow.following, following: this.lightFollow.following, lightChanges: this.sunSky.counts };
+    const nearSettled = volumeNearSettled(this.light.eye, (k) => this.toLook.has(k) || this.walkChanges.has(k), this.bricks, this.stale);
+    return { texelsWritten: this.stats.texelsWritten, staleUnits: this.stale.size, waiting: this.lookWaiting() + this.waitingSlots.size, probesSettled: settled, probesStale: 0, settled, nearSettled, refined: settled && this.refiner.refined && !this.lightFollow.following, following: this.lightFollow.following, lightChanges: this.sunSky.counts };
   }
 
   /** What the volume holds now (diagnostics, benches, checks). */

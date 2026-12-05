@@ -223,6 +223,12 @@ export interface VoxelWorldConnection {
    */
   present?(stream: VoxelStreamer, sectionEdge: number, regions?: OpenRegionStitch, props?: PropLightChannel): void;
   /**
+   * Whether the page shows a level-0 chunk the world grid's near field draws: its draw reported drawn back, or none to
+   * draw (a presentation's, from the page's answers to its batches). Absent: no page answers what it draws (a draw sent
+   * counts as drawn, and no light is waited for).
+   */
+  pageDrew?(cx: number, cy: number, cz: number): boolean;
+  /**
    * Structure grids streamed beside the world grid, each where it stands (a presentation makes them from
    * {@link placements}, or a bench's placements over them). Absent or empty: the world grid alone.
    */
@@ -406,6 +412,12 @@ export interface VoxelHostStats {
 
 /** A cell's record read by `get` (one use at a time, on this thread). */
 const SCRATCH_CELL: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+/** A chunk's box in world metres. */
+function chunkBoxOf(grid: ChunkGrid, cx: number, cy: number, cz: number): VoxelBox {
+  const m = grid.edge * VOXEL_SIZE_M;
+  return Object.freeze({ min: Object.freeze([cx * m, cy * m, cz * m] as const), max: Object.freeze([(cx + 1) * m, (cy + 1) * m, (cz + 1) * m] as const) });
+}
+
 /** The settle's structure lookups (apart from SCRATCH_CELL: a lookup may run while a read holds it). */
 const SETTLE_PROBE: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
 
@@ -683,13 +695,8 @@ export class VoxelWorldHost {
       // A collision-only result: the body stands for the chunk's ground until its full result replaces it (the same surface).
       this.ring?.changed(e.cx, e.cy, e.cz);
     } else if (e.type === 'mismatch') {
-      this.events.mismatch(Object.freeze({ world: this.name, grid: 0, chunk: this.chunkBox(e.cx, e.cy, e.cz), kept: e.applied }));
-    } else if (e.type === 'swap') this.changes.swap(0, e.report, (cx, cy, cz) => this.chunkBox(cx, cy, cz));
-  }
-
-  private chunkBox(cx: number, cy: number, cz: number): VoxelBox {
-    const m = this.conn!.grid.edge * VOXEL_SIZE_M;
-    return Object.freeze({ min: Object.freeze([cx * m, cy * m, cz * m] as const), max: Object.freeze([(cx + 1) * m, (cy + 1) * m, (cz + 1) * m] as const) });
+      this.events.mismatch(Object.freeze({ world: this.name, grid: 0, chunk: chunkBoxOf(this.conn!.grid, e.cx, e.cy, e.cz), kept: e.applied }));
+    } else if (e.type === 'swap') this.changes.swap(0, e.report, (cx, cy, cz) => chunkBoxOf(this.conn!.grid, cx, cy, cz));
   }
 
   /** The step's start: the foci move, streaming plans, bodies enter and leave the ring, waits whose cells arrived resolve. */
@@ -1015,6 +1022,12 @@ export class VoxelWorldHost {
   /** The streamer (null until the world is open): what the presentation joins draws from. */
   get stream(): VoxelStreamer | null {
     return this.streamer;
+  }
+
+  /** Whether a page draws the world and says what it has drawn (`pageDrew`: absent, none does). */
+  get drawnByPage(): ((cx: number, cy: number, cz: number) => boolean) | null {
+    const c = this.conn;
+    return c?.pageDrew === undefined ? null : (cx, cy, cz) => c.pageDrew!(cx, cy, cz);
   }
 
   // ---- ctx.voxels ------------------------------------------------------------

@@ -55,7 +55,7 @@ describe('frame stats', () => {
   });
 
   it('reports the adapter\'s lighting at the frame it changes, not at the window\'s end, in stats the runtime takes', () => {
-    let lighting: BehaviorStatsLighting = { tier: 'medium', live: true, settled: false };
+    let lighting: Omit<BehaviorStatsLighting, 'nearSettled'> & { nearSettled?: boolean } = { tier: 'medium', live: true, settled: false };
     const published: BehaviorStats[] = [];
     const host = createHostStats({ adapter: () => ({ qualityLevel: () => 'medium', lightingState: () => lighting }), entities: () => 0, worker: true, frameRateCap: () => 60, published: (s) => void published.push(s) });
     const frame = (): void => {
@@ -65,7 +65,8 @@ describe('frame stats', () => {
     frame();
     // The first frame reports the lighting at once (before any window ended): nothing measured yet, the level drawn.
     expect(published).toHaveLength(1);
-    expect(published[0]).toMatchObject({ fps: 0, quality: 'medium', frameRateCap: 60, lighting: { tier: 'medium', live: true, settled: false } });
+    // An adapter that says nothing of the light round the camera has none to wait for.
+    expect(published[0]).toMatchObject({ fps: 0, quality: 'medium', frameRateCap: 60, lighting: { tier: 'medium', live: true, settled: false, nearSettled: true } });
     frame();
     expect(published).toHaveLength(1);
     lighting = { tier: 'medium', live: true, settled: true };
@@ -74,6 +75,14 @@ describe('frame stats', () => {
     expect(published[1]!.lighting.settled).toBe(true);
     // What the page publishes, the runtime takes.
     expect(engineStatsOf(published[1])).toEqual(published[1]);
+    // The light round the camera (a page's voxel light volume) going unsettled and settled is reported at its frame too.
+    lighting = { tier: 'medium', live: true, settled: true, nearSettled: false };
+    frame();
+    lighting = { tier: 'medium', live: true, settled: true, nearSettled: true };
+    frame();
+    frame();
+    expect(published.map((p) => p.lighting.nearSettled)).toEqual([true, true, false, true]);
+    expect(engineStatsOf(published[2])!.lighting.nearSettled).toBe(false);
   });
 
   it('reads geometry bytes from the model kinds without their embedded images, and the overlay setting', () => {

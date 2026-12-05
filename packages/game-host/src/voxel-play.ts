@@ -9,7 +9,8 @@
  * simulation as batches, one a streamer task (`ChunkDrawBatcher`): a
  * worker posts each batch to the page in one transferred message, a page
  * simulation hands it straight to the page's draws. The page answers with
- * the drawn chunks' GPU bytes (`drawn`), counted in the world's budget,
+ * the drawn chunks' GPU bytes (`drawn`), counted in the world's budget and
+ * read by a scene's readiness (the connection's `pageDrew`),
  * and with what its far draws were seen at (`farSeen`), for the far field's
  * selection. The batches carry the occupancy walk's blocks only while the
  * page has a reader of its GPU walk (`setWalkFeed`): packing them is the
@@ -193,6 +194,8 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
             batchers.set(world, mine);
             streams.set(world, stream);
           },
+          // What the page has drawn of the world grid's near field (its answers to the batches: `drawn`).
+          pageDrew: (cx, cy, cz) => mine?.pageDrew(cx, cy, cz) ?? false,
           coverClear: (boxes) => {
             clear = boxes;
             growing?.setClear(boxes);

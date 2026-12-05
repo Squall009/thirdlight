@@ -16,6 +16,7 @@ import {
   instantiateRuntime,
   neutralFrame,
   registerSimulationModule,
+  nearDrawnAround,
   SCENE_READY_WAIT_S,
   type BehaviorArtifact,
   type BehaviorVoxels,
@@ -1381,4 +1382,93 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     expect(problems.find((p) => p.code === 'scene_ready_timeout')!.message).toContain('scene "scene-b"');
     expect(h.rt.dispose().ok).toBe(true);
   }, 180_000);
+
+  /** The page's stats as it reports them, with the light round its camera settled or not. */
+  const litStats = (nearSettled: boolean): unknown => ({ ...(pageStats('low') as object), lighting: { tier: 'low', live: true, settled: false, nearSettled } });
+  /** A runtime whose world `a` is presented as Play's page sees it (its batches kept; the page's answers given by hand). */
+  const paged = async (): Promise<{ h: Harness; batches: ChunkDrawBatch[]; drawn: (except?: string) => void; stream: () => VoxelStreamer | null }> => {
+    let streamerA: VoxelStreamer | null = null;
+    let presentation: ReturnType<typeof presentVoxelWorlds> | null = null;
+    const batches: ChunkDrawBatch[] = [];
+    const h = await harness(
+      (ports) => (presentation = presentVoxelWorlds(ports, (b) => batches.push(b), [], 0)).ports,
+      (world, s) => {
+        if (world === 'a') streamerA = s;
+      },
+    );
+    // The page draws every level-0 chunk sent so far and says so (`except`: one chunk "cx,cy,cz" it has not drawn yet).
+    const held: ChunkDrawBatch[] = [];
+    const drawn = (except?: string): void => {
+      held.push(...batches.splice(0));
+      const bytes: number[] = [];
+      for (const b of held) for (const c of b.chunks) if (b.world === 'a' && c.kind === 'draw' && (c.level ?? 0) === 0 && `${c.cx},${c.cy},${c.cz}` !== except) bytes.push(c.cx, c.cy, c.cz, 1);
+      presentation!.drawn('a', bytes, 0, 0);
+    };
+    return { h, batches, drawn, stream: () => streamerA };
+  };
+  const focusM = (): number[] => [0, (groundY + 1) * VOXEL_SIZE_M, 0];
+
+  it('waits for the page to draw the near field round the focus (not only sent, not only the focus chunk) and for the light round its camera in a report made after, holding a waitReady start scene till then', async () => {
+    const { h, batches, drawn, stream } = await paged();
+    // The start scene held behind a loading screen: a waitReady load of it, as a director's first step makes it.
+    expect(h.rt.requestScene!('load', 'scene-main', { waitReady: true }).ok).toBe(true);
+    // The page says the light round its camera is settled before it drew anything (no volume made yet).
+    expect(h.rt.setStats!(litStats(true))).toBe(true);
+    // The near field round the focus drawn and sent (every chunk within the reach at level 0): the page has not drawn it.
+    await h.until(() => stream() !== null && nearDrawnAround(stream()!, focusM(), null), 'the near field round the focus sent');
+    await h.until(() => batches.length > 0, 'a batch');
+    let s = await look(h, ['scene-main'], () => null);
+    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'settling' });
+    // One chunk beside the focus chunk not drawn by the page yet (it was sent a draw): every other one drawn.
+    const fc = focusM().map((m) => Math.floor(m / VOXEL_SIZE_M) >> grid.shift);
+    const beside = batches.flatMap((b) => b.chunks).find((c) => c.kind === 'draw' && (c.level ?? 0) === 0 && Math.max(Math.abs(c.cx - fc[0]!), Math.abs(c.cy - fc[1]!), Math.abs(c.cz - fc[2]!)) === 1);
+    expect(beside).toBeDefined();
+    const key = `${beside!.cx},${beside!.cy},${beside!.cz}`;
+    drawn(key);
+    expect(nearDrawnAround(stream()!, focusM(), (cx, cy, cz) => `${cx},${cy},${cz}` !== key)).toBe(false);
+    s = await look(h, ['scene-main'], () => null);
+    expect(h.rt.setStats!(litStats(true))).toBe(true);
+    s = await look(h, ['scene-main'], () => null);
+    // Light reported settled after the rest was drawn, but the near field is not whole: not ready.
+    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'settling' });
+    // Drawn whole now: still not ready on a light report made before the page drew it.
+    drawn();
+    s = await look(h, ['scene-main'], () => null);
+    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'settling' });
+    // The page's next report: the light round the camera not settled (its volume took the new chunks in).
+    expect(h.rt.setStats!(litStats(false))).toBe(true);
+    for (let i = 0; i < 5; i++) {
+      drawn();
+      expect(await look(h, ['scene-main'], () => null)).toMatchObject({ ready: { 'scene-main': false }, phase: 'settling' });
+    }
+    // Settled: ready, and the start scene's transition ends (the page fades in).
+    expect(h.rt.setStats!(litStats(true))).toBe(true);
+    const seen: Seen[] = [];
+    for (let i = 0; i < 20 && seen.at(-1)?.phase !== null; i++) {
+      drawn();
+      seen.push(await look(h, ['scene-main'], () => null));
+    }
+    expect(seen[0]!.ready['scene-main']).toBe(true);
+    expect(seen.at(-1)).toMatchObject({ ready: { 'scene-main': true }, phase: null });
+    expect(h.rt.takeProblems!().map((p) => p.code)).not.toContain('scene_ready_timeout');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 120_000);
+
+  it('a waitReady transition whose light round the camera never settles ends at its bound with the near field drawn, and says so', async () => {
+    const { h, drawn } = await paged();
+    expect(h.rt.requestScene!('load', 'scene-main', { waitReady: true }).ok).toBe(true);
+    const seen: Seen[] = [];
+    for (let i = 0; i < Math.ceil((SCENE_READY_WAIT_S / DT) * 2); i++) {
+      drawn();
+      // The page reports each half second; its light round the camera never settles.
+      if (i % 30 === 0) h.rt.setStats!(litStats(false));
+      const s = await look(h, ['scene-main'], () => null);
+      seen.push(s);
+      if (s.phase === null && seen.some((x) => x.phase !== null)) break;
+    }
+    expect(seen.some((s) => s.phase === 'settling')).toBe(true);
+    expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-main': false } });
+    expect(h.rt.takeProblems!().map((p) => p.code)).toContain('scene_ready_timeout');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 240_000);
 });

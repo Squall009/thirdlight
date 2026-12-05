@@ -306,6 +306,12 @@ export class RuntimeScenes {
         this.pendingUnloads.delete(op.sceneId); // load after unload in one step: stays loaded
         // A transition to a scene that is in: its unloads go now (nothing to wait for).
         for (const u of op.transition?.unload ?? []) if (u !== op.sceneId && this.opProblem('unload', u) === null) this.enqueue({ op: 'unload', sceneId: u });
+        // With `waitReady` it still waits for the scene to be ready: how a game holds its start scene (in at Play's
+        // start, with no load of its own) behind its loading screen, the view faded out until then.
+        if (op.transition?.waitReady === true && !this.settling.has(op.sceneId) && !this.ready(op.sceneId)) {
+          this.settling.set(op.sceneId, { ...op.transition, since: this.sim.simTime });
+          this.loadingViewCache = null;
+        }
         return;
       }
       // A transition waits for its scene (a later one for the same scene replaces it).

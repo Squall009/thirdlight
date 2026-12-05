@@ -937,6 +937,17 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
   };
 }
 
+/**
+ * The adapter with the light round the camera in its lighting state: the voxel worlds' light volume is held by the
+ * page's draws, not the scene adapter, and a scene's readiness reads it from the stats the page reports.
+ */
+function withNearLight(a: SceneAdapter, draws: VoxelWorldDraws | null): SceneAdapter {
+  const own = a.lightingState;
+  if (draws === null || own === undefined) return a;
+  a.lightingState = () => ({ ...own(), nearSettled: draws.nearLightSettled() });
+  return a;
+}
+
 /** The scene preloader over a catalog's reads, each load timed in the page's start timings (when it keeps them). */
 function timedScenePreloader(read: Parameters<typeof createScenePreloader>[0]['read'], timings: StartTimings | undefined): ReturnType<typeof createScenePreloader> {
   return createScenePreloader({
@@ -1237,8 +1248,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
               }
             : {}),
         });
-        adapterRef.current = a;
-        return a;
+        return (adapterRef.current = withNearLight(a, voxels?.draws ?? null));
       },
       input,
       audio,

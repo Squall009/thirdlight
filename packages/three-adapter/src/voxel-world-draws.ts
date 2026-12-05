@@ -623,6 +623,16 @@ export class VoxelWorldDraws {
     return this.volume;
   }
 
+  /**
+   * Whether the light round the camera has settled, as a scene's readiness waits for it: with the volume as the store,
+   * once it is made and lit round the eye; with any other store (its tier draws none, WebGL 2, `?voxelLight=off`)
+   * there is nothing to wait for.
+   */
+  nearLightSettled(): boolean {
+    if (this.opts.lighting !== true || this.lightStore.current !== 'volume') return true;
+    return this.volume?.progress().nearSettled === true;
+  }
+
   /** Fog drawn by its density (an editor's overlay) or as a game draws it, in every world's views now and those made later. */
   setGasOverlay(on: boolean): void {
     this.shown.gasOverlay = on;

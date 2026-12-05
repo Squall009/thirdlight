@@ -171,6 +171,12 @@ export interface BehaviorStatsLighting {
   readonly live: boolean;
   /** Whether it has caught up: live, nothing left to light again; saved, the saved light read. */
   readonly settled: boolean;
+  /**
+   * Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their
+   * settle count, nothing near still to be looked at); true where no volume is drawn (its tier or the renderer draws
+   * none). What `ctx.scenes.ready` waits for besides the voxels drawn round the focus.
+   */
+  readonly nearSettled: boolean;
 }
 
 /**

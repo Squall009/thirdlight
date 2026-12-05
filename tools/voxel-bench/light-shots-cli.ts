@@ -623,7 +623,7 @@ const READY_GAUGE = { head: '', intent: `{ const l = ctx.scenes?.loaded?.() ?? [
 
 /**
  * `--ready-trace`: every quarter second from Play (ms since `playAt`): the scene's ready flag, the page's drawn near chunks
- * and far nodes, the volume's stale and waiting bricks; until ready, the near count still for 3 s and the volume settled,
+ * and far nodes, the volume's stale and waiting bricks and whether it is settled round the eye; until ready, the near count still for 3 s and the volume settled,
  * or 120 s. The first time each was reached is what the trace reports beside its samples.
  */
 async function readyTrace(game: PlayGame, playAt: number): Promise<Record<string, unknown>> {
@@ -636,7 +636,7 @@ async function readyTrace(game: PlayGame, playAt: number): Promise<Record<string
     const c = (await game.observe().catch(() => null))?.counters ?? {};
     const ready = c['scene_ready'] ?? null;
     const st = await game.frame.evaluate((world) => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.stats().worlds[world] ?? null, O.world).catch(() => null);
-    const p = (await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null)) as { staleUnits?: number; waiting?: number; settled?: boolean } | null;
+    const p = (await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null)) as { staleUnits?: number; waiting?: number; settled?: boolean; nearSettled?: boolean } | null;
     const chunks = st?.chunks ?? 0;
     if (chunks !== lastChunks) { lastChunks = chunks; changedAt = t; first['nearStill'] = null; }
     else if (first['nearStill'] === null && chunks > 0 && t - changedAt >= 3000) first['nearStill'] = changedAt;
@@ -644,11 +644,11 @@ async function readyTrace(game: PlayGame, playAt: number): Promise<Record<string
     if (first['ready'] !== null && first['notReadyAfterReady'] === null && ready === 0) first['notReadyAfterReady'] = t;
     if (first['chunk'] === null && chunks > 0) first['chunk'] = t;
     if (p?.settled === true) { if (first['lightSettled'] === null) first['lightSettled'] = t; } else first['lightSettled'] = null;
-    samples.push([t, ready, chunks, st?.far.nodes ?? 0, p?.staleUnits ?? null, p?.waiting ?? null, p?.settled ?? null]);
+    samples.push([t, ready, chunks, st?.far.nodes ?? 0, p?.staleUnits ?? null, p?.waiting ?? null, p?.settled ?? null, p?.nearSettled ?? null]);
     if ((first['ready'] !== null && first['nearStill'] !== null && first['lightSettled'] !== null) || t > 120_000) break;
     await game.page.waitForTimeout(250);
   }
-  return { firstMs: first, columns: ['ms', 'ready', 'nearChunks', 'farNodes', 'stale', 'waiting', 'settled'], samples };
+  return { firstMs: first, columns: ['ms', 'ready', 'nearChunks', 'farNodes', 'stale', 'waiting', 'settled', 'nearSettled'], samples };
 }
 
 /**
