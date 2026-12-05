@@ -132,7 +132,7 @@ import { texelTexture, texelTexture3D } from './texel-texture-node';
 import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
 import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
-import { addHeaviest, heaviestTwo, NEUTRAL_TEXELS, NODE_OPS, poolLayer, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
+import { addHeaviest, heaviestTwo, NEUTRAL_TEXELS, NODE_OPS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
 import { heightBlend, WET_DARKEN, WET_WATER_ROUGHNESS, wetLook } from './voxel-surface-wetness';
 import { STEADY_SHAPE_KEY } from './shadow-casters';
@@ -1224,7 +1224,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     let colour: N = base;
     if (arrayNodes !== null) {
       // Sampled whatever the layer (uniform control flow), then picked: the coarsest level is the set's mean.
-      const mean = texture(arrayNodes.albedo, vec2(0.5, 0.5)).depth(poolLayer(layer).layer).level(float(FAR_MEAN_LEVEL)).rgb;
+      const mean = texture(arrayNodes.albedo, vec2(0.5, 0.5)).depth(int(max(layer, 0))).level(float(FAR_MEAN_LEVEL)).rgb;
       colour = select(layer.greaterThan(-0.5), base.mul(mean), base);
     }
     return colour.mul(float(1).sub(wet.div(layout.wetnessMax).mul(WET_DARKEN)));
