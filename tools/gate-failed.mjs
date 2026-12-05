@@ -27,10 +27,11 @@ const DIGESTS = 'unit-digests.json';
 /**
  * What a test's outcome cannot depend on: prose. Everything else may be code a test reaches. The manual is not prose
  * here: unit tests read it (its links, the voxel chapter's op headings, the generated reference), so a fix made in it
- * is a real fix.
+ * is a real fix; nor is the three upgrade checklist, which a unit test holds to the hooks the code installs.
  */
+const READ_BY_TESTS = ['docs/three-upgrade-checklist.md'];
 const notCode = (path) =>
-  !path.startsWith('docs/manual/') && (path.startsWith('docs/') || path.startsWith('archive/') || path.endsWith('.md'));
+  !path.startsWith('docs/manual/') && !READ_BY_TESTS.includes(path) && (path.startsWith('docs/') || path.startsWith('archive/') || path.endsWith('.md'));
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
