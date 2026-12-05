@@ -71,6 +71,16 @@ export class VolumeTuning {
     return volumeSunAimFromFlag(this.flag);
   }
 
+  /** A new brick's first update starts from its coarser levels' light (the flag's `startSeed:0` starts it from nothing, for a comparison). */
+  get startSeed(): boolean {
+    return volumeSwitchFromFlag(this.flag, 'startSeed');
+  }
+
+  /** A walk block arriving or leaving marks what a ray reaches round it, as an edit does (the flag's `arrivalMarks:1`, for a comparison; absent: off). */
+  get arrivalMarks(): boolean {
+    return (this.flag ?? '').split(',').includes('arrivalMarks:1');
+  }
+
   /** The filter's stops across surfaces and cover on (the flag's `filterStops:0` takes every neighbour holding light, for a comparison). */
   get filterStops(): boolean {
     return volumeSwitchFromFlag(this.flag, 'filterStops');

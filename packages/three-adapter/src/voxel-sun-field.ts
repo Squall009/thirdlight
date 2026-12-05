@@ -56,6 +56,7 @@ import { CPU_SCALAR_OPS, threadProfiler } from '@thirdlight/shared';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { untransformedTexture } from './texel-texture-node';
+import { VOLUME_STAND_IN_REACH_M } from './voxel-light-volume-layout';
 
 const TSL: N = TSLTyped;
 const { Fn, If, Loop, abs, cameraPosition, exp2, float, floatBitsToUint, instanceIndex, int, ivec2, log2, max, min, mix, sqrt, normalWorldGeometry, positionWorld, renderGroup, select, smoothstep, step, storage, textureStore, uint, uniform, uvec2, varying, vec2, vec3, vec4 } = TSL;
@@ -351,7 +352,7 @@ export class SunField {
    * compute pass writes; nearest columns): the near and far tops there and the lines, and whether a point at `p`'s
    * height sees the sun over the whole line.
    */
-  probe(p: readonly number[]): { readonly near: number; readonly far: number; readonly all: number; readonly farLine: number; readonly lit: number } {
+  probe(p: readonly number[], eye?: readonly number[]): { readonly near: number; readonly far: number; readonly all: number; readonly farLine: number; readonly lit: number; readonly standIn?: number; readonly shown: readonly number[] } {
     const column = (x: number, z: number): SunColumn => {
       const n = this.near.topAt(x, z);
       return n > SUN_HEIGHT_NONE * 0.5 + SUN_HEIGHT_UNKNOWN * 0.5 ? { top: n, cellM: this.near.cellM } : { top: this.far.window.topAt(x, z), cellM: this.far.window.cellM };
@@ -361,7 +362,9 @@ export class SunField {
     const z = (Math.floor(p[2]! / c.cellM) + 0.5) * c.cellM;
     const sun = (this.sun.value as THREE.Vector3).toArray();
     const v = sunShadeAt(column, x, z, sun, { steps: Math.max(1, this.stepsWanted), topMax: Math.max(this.near.topMax, this.far.window.topMax), farFrom: this.farFrom.value as number, ops: CPU_SCALAR_OPS });
-    return { near: this.near.topAt(p[0]!, p[2]!), far: this.far.window.topAt(p[0]!, p[2]!), all: v.all, farLine: v.far, lit: sunLit(CPU_SCALAR_OPS, p[1]! + c.cellM * SUN_NORMAL_OFFSET, v.all, c.cellM) };
+    // With the eye: the light's stand-in cover of a floor at p as the shader reads it (`coveredAt`), and whether each window is shown.
+    const standIn = eye === undefined ? undefined : this.coveredAt(p, [0, 1, 0], eye, VOLUME_STAND_IN_REACH_M);
+    return { near: this.near.topAt(p[0]!, p[2]!), far: this.far.window.topAt(p[0]!, p[2]!), all: v.all, farLine: v.far, lit: sunLit(CPU_SCALAR_OPS, p[1]! + c.cellM * SUN_NORMAL_OFFSET, v.all, c.cellM), ...(standIn === undefined ? {} : { standIn }), shown: [(this.nearRect.value as THREE.Vector4).w, (this.farRect.value as THREE.Vector4).w] };
   }
 
   /** World column (i, j) of a window (`rect`, tiles of `tile`) in its data (sun-heights.ts `sunTileOffset`): its offset, and whether the window holds it. */

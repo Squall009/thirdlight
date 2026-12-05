@@ -1270,26 +1270,40 @@ async function playSettled(page: Page, s: Staging): Promise<{ readonly opened: b
   if (!w0.ok) return { opened: false, wait: w0 };
   await page.getByTitle('Start an isolated play preview').click();
   const game = page.frameLocator('iframe.tl-app__preview-frame').locator('canvas').first();
-  type Play = { stats(): { worlds: Record<string, { chunks: number; far: { bricks: number } }> }; light?: { progress(): { settled?: boolean; waiting: number; staleUnits?: number } | null } };
+  type Play = { stats(): { worlds: Record<string, { chunks: number; far: { bricks: number } }> }; light?: { progress(): { settled?: boolean; waiting: number; staleUnits?: number } | null; volume?(): { newBricks?: number; newCoarse?: number; staleAdds?: number; bricksUpdated?: number; levels?: Array<{ stale: number }> } | null } };
   let last = '';
   let still = 0;
+  // What the light volume made stale over the last 10 s while it settles (new level-0 and coarse bricks as the windows
+  // follow the eye, all stale adds, bricks updated, stale by level): an unsettled Play says what keeps it so.
+  const seen: Array<{ t: number; v: readonly number[] }> = [];
+  let polls = 0;
   const wait = await until(page, async () => {
     const r = await game.evaluate((_c, world) => {
       const h = (window as unknown as { __tlVoxelPlay?: Play }).__tlVoxelPlay;
       if (h === undefined) return null;
       const st = h.stats().worlds[world];
       const p = h.light?.progress() ?? null;
-      return { chunks: st?.chunks ?? 0, bricks: st?.far.bricks ?? 0, lit: p === null ? null : p.settled === true && p.waiting === 0, light: p === null ? '' : `settled ${String(p.settled)}, ${p.staleUnits ?? 0} stale, ${p.waiting} waiting` };
+      const v = h.light?.volume?.() ?? null;
+      const counts = v === null ? null : [v.newBricks ?? 0, v.newCoarse ?? 0, v.staleAdds ?? 0, v.bricksUpdated ?? 0];
+      return { chunks: st?.chunks ?? 0, bricks: st?.far.bricks ?? 0, lit: p === null ? null : p.settled === true && p.waiting === 0, light: p === null ? '' : `settled ${String(p.settled)}, ${p.staleUnits ?? 0} stale, ${p.waiting} waiting`, counts, byLevel: v?.levels?.map((l) => l.stale) ?? null };
     }, s.world).catch(() => null);
     if (r === null) return 'Play not drawing yet';
+    if (r.counts !== null) {
+      seen.push({ t: Date.now(), v: r.counts });
+      while (seen.length > 1 && seen[0]!.t < Date.now() - 10_000) seen.shift();
+    }
+    const d = seen.length < 2 ? null : seen[seen.length - 1]!.v.map((x, i) => x - seen[0]!.v[i]!);
+    polls++;
+    const why = d === null ? '' : `; last 10 s: new level-0 ${d[0]}, new coarse ${d[1]}, stale adds ${d[2]}, updated ${d[3]}; stale by level ${JSON.stringify(r.byLevel)}`;
     if (r.chunks === 0) return 'no chunk drawn in Play';
     const now = `${r.chunks}/${r.bricks}`;
     still = now === last ? still + 1 : 0;
     last = now;
     // Counts unchanged for 3 s (12 polls) and the light volume settled.
-    if (still < 12) return `streaming (chunks/bricks ${now})`;
-    if (r.lit === false) return `the light volume settling (${r.light})`;
-    return null;
+    const state = still < 12 ? `streaming (chunks/bricks ${now}; light ${r.light}${why})` : r.lit === false ? `the light volume settling (${r.light}${why})` : null;
+    // A line every 5 s to the run's log: how the settle went, not only where it stopped.
+    if (polls % 20 === 0) console.log(`play-profiler ${(polls / 4).toFixed(0)} s: ${state ?? 'settled'}`);
+    return state;
   });
   return { opened: true, wait };
 }

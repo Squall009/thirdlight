@@ -60,6 +60,7 @@
  *                 lights as they are (`freshApart`: summed face differences over the summed light; what a change of
  *                 look, sun or lamps on the way left behind)
  *   --arrival-at LIST  with --arrival-shots, the seconds after each move (default 2,10)
+ *   --cover-probe with --arrival-shots, the sun field's near and far tops round the eye at each shot (`cover`)
  *   --ready-trace from Play's start at the first camera of --only: ctx.scenes.ready (counted by the camera's behaviour),
  *                 the page's drawn near chunks and far nodes and the volume's progress every quarter second (`readyTrace`)
  *   --auto-exposure  the camera adapts its exposure (the look's fixed exposure otherwise), set back after
@@ -135,6 +136,38 @@ const ONLY: readonly string[] = SCENE !== null && !process.argv.includes('--only
  * world metres), kept in its shot as `cellsAt`: what a surface's read takes where a picture shows something odd.
  */
 const CELLS_AT = (() => { const i = process.argv.indexOf('--cells-at'); return i < 0 ? null : (JSON.parse(readFileSync(process.argv[i + 1]!, 'utf8')) as Record<string, Array<{ level: number; points: number[][] }>>); })();
+/**
+ * `--cover-probe`: with --arrival-shots, the sun field's near and far tops and the light's stand-in cover of a floor (`standIn`, 1 under a roof; `shown`: the windows drawn) a metre apart over 17 × 17 m round the eye at
+ * each arrival shot (rows of z, columns of x from −8 m; `U` unknown, `N` open sky, else the top's height over the eye's
+ * floor in decimetres), to see which columns the read's stand-in finds under a roof while the world arrives.
+ */
+const COVER_PROBE = process.argv.includes('--cover-probe');
+function coverProbe(eye: number[]): { near: string[]; far: string[]; standIn: string[]; shown: readonly number[] | null } | null {
+  const h = (window as unknown as { __tlVoxelPlay?: { sunProbe?(p: number[], eye?: number[]): { near: number; far: number; standIn?: number; shown: readonly number[] } | null } }).__tlVoxelPlay;
+  if (h?.sunProbe === undefined) return null;
+  const code = (t: number): string => (t < -1e29 ? 'U' : t < -1e26 ? 'N' : String(Math.round((t - (eye[1]! - 1.8)) * 10)));
+  const near: string[] = [];
+  const far: string[] = [];
+  const standIn: string[] = [];
+  let shown: readonly number[] | null = null;
+  for (let dz = -8; dz <= 8; dz++) {
+    const rn: string[] = [];
+    const rf: string[] = [];
+    const rs: string[] = [];
+    for (let dx = -8; dx <= 8; dx++) {
+      // A floor point (the eye stands 1.8 m over its floor), for the stand-in's cover.
+      const r = h.sunProbe([eye[0]! + dx, eye[1]! - 1.79, eye[2]! + dz], eye);
+      rn.push(r === null ? '?' : code(r.near));
+      rf.push(r === null ? '?' : code(r.far));
+      rs.push(r?.standIn === undefined ? '?' : String(r.standIn));
+      shown = r?.shown ?? shown;
+    }
+    near.push(rn.join(' '));
+    far.push(rf.join(' '));
+    standIn.push(rs.join(''));
+  }
+  return { near, far, standIn, shown };
+}
 /** `--walk-check`: the GPU walk against the CPU walk at each camera (`__tlVoxelPlay.walk.check`), kept as `walkCheck`. */
 const WALK_CHECK = process.argv.includes('--walk-check');
 const TURN_ROOM = (() => { const i = process.argv.indexOf('--turn-room'); return i < 0 ? 0 : Number(process.argv[i + 1]); })();
@@ -802,7 +835,7 @@ async function main(): Promise<void> {
           // With the glow: the cells round the glowing parts too (by the fence's block and the night strip; the room's strip).
           const probe = O.glow ? GLOW_PROBES[cam.name] : undefined;
           const glowCells = probe === undefined ? null : await game.frame.evaluate(volumeCellsPlaced, [...probe]).catch(() => null);
-          arrival.push({ at, file: f, mean: meanBrightness(pic), blotch: pictureBlotch(pic), cellBlotch: cellsNow === null ? null : cellBlotch(cellsNow), ...(glowCells !== null ? { glowBlotch: cellBlotch(glowCells) } : {}), progress: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null) });
+          arrival.push({ at, file: f, ...(COVER_PROBE ? { cover: await game.frame.evaluate(coverProbe, [...cam.eye]).catch(() => null) } : {}), mean: meanBrightness(pic), blotch: pictureBlotch(pic), cellBlotch: cellsNow === null ? null : cellBlotch(cellsNow), ...(glowCells !== null ? { glowBlotch: cellBlotch(glowCells) } : {}), progress: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null) });
         }
       }
       const s = await settle(game);

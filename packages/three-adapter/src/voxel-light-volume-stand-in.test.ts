@@ -6,13 +6,18 @@
  * weight 0) its floor takes the indoor share, not the street's ambient, through the hold, the let-go and until the
  * column arrives, and then by the near window's own columns. Outdoors nothing changes: with the eye in the street a
  * point the near window does not know reads as open sky.
+ *
+ * And the read's coarse levels in a room whose level-0 bricks are not lit yet (the bench room, its coarse cells lit as
+ * the street: their rays crossed a world whose walls had not arrived): a surface under the roof inside the level-0
+ * window reads no more than the stand-in, never the street's light.
  */
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 import { SkyColumns, sunCovered } from '@thirdlight/voxel';
 
-import { volumeStandInShare } from './voxel-light-volume-layout';
+import { VOLUME_LEVELS, volumeCellM, volumeReadLevels, volumeSurfaceAmbient, volumeStandInShare } from './voxel-light-volume-layout';
+import { benchRoomSolid } from './voxel-light-volume-room-fixture';
 import { SunField, type SunFieldRenderer } from './voxel-sun-field';
 
 const EDGE = 32;
@@ -97,5 +102,56 @@ describe('the read\'s flat stand-in under a roof', () => {
     expect(share(floor, up, eyeOut)).toBeCloseTo(INDOOR, 12);
     expect(share([8, 1, 4], [1, 0, 0], eyeIn)).toBe(1);
     expect(share([7.9, 1, 4], [-1, 0, 0], eyeIn)).toBeCloseTo(INDOOR, 12);
+  });
+});
+
+describe('the coarse levels standing in for level 0 under a roof', () => {
+  const street = [0.9, 1, 1.1];
+  const sum = street[0]! + street[1]! + street[2]!;
+  /** A coarse cell holds light where none of its level-0 cells is solid (the bench room's coarse cells inside it). */
+  const coarseOpen = (l: number, c: readonly number[]): boolean => {
+    const n = 1 << l;
+    for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) for (let z = 0; z < n; z++) if (benchRoomSolid(c[0]! * n + x, c[1]! * n + y, c[2]! * n + z)) return false;
+    return true;
+  };
+  /** Level 0 as `level0` gives it; every coarse level's open cells holding the street's light on all six faces. */
+  const faces = (level0: (x: number, y: number, z: number) => readonly (readonly number[])[] | null | undefined) => (level: number, x: number, y: number, z: number): readonly (readonly number[])[] | null | undefined => {
+    if (level === 0) return level0(x, y, z);
+    return coarseOpen(level, [x, y, z]) ? Array.from({ length: 6 }, () => street) : null;
+  };
+  // The room's surfaces: its floor, its back wall's inner face, its ceiling (metres; the room is x 0 … 4, y 0 … 2.5, z 0 … 5).
+  const points: Array<[number[], number[]]> = [[[1.3, 0, 2.2], [0, 1, 0]], [[3.1, 0, 4.4], [0, 1, 0]], [[2.2, 1.2, 5], [0, 0, -1]], [[2.6, 2.5, 1.7], [0, -1, 0]], [[4, 1.1, 3.3], [-1, 0, 0]]];
+  const ambient = (p: number[], n: number[], level0: Parameters<typeof faces>[0], covered: number, on: number, capped = true): [number, number, number] => {
+    const k = volumeStandInShare(CPU_SCALAR_OPS, covered, INDOOR);
+    const read = volumeReadLevels(p, n, faces(level0), CPU_SCALAR_OPS, false, n, capped ? { limit: sum * k, on: covered * on } : null);
+    return volumeSurfaceAmbient(read, street, covered, INDOOR, CPU_SCALAR_OPS);
+  };
+  const total = (c: readonly number[]): number => c[0]! + c[1]! + c[2]!;
+
+  it('a room whose level-0 bricks are not lit reads at most the stand-in, never the street; outdoors, past the window and once lit nothing changes', () => {
+    expect(VOLUME_LEVELS).toBeGreaterThan(1);
+    expect(volumeCellM(2)).toBe(2);
+    for (const [p, n] of points) {
+      // Level 0 not in the index yet (its bricks waiting) or kept and not lit: the coarse levels are what is read.
+      for (const level0 of [() => undefined, () => null]) {
+        const before = ambient(p, n, level0, 1, 1, false);
+        // Without the cap the room read the street's light (as bright as outdoors).
+        expect(total(before)).toBeGreaterThan(0.9 * sum);
+        const after = ambient(p, n, level0, 1, 1);
+        expect(total(after)).toBeLessThanOrEqual(INDOOR * sum * (1 + 1e-9));
+        // The colour is kept (scaled, not clipped per channel).
+        expect(after[2]! / after[0]!).toBeCloseTo(street[2]! / street[0]!, 6);
+        // Outdoors (no cover) and past the level-0 window the coarse light stays.
+        expect(ambient(p, n, level0, 0, 1)).toEqual(ambient(p, n, level0, 0, 1, false));
+        expect(ambient(p, n, level0, 1, 0)).toEqual(before);
+      }
+      // Level 0 lit (dark, as the settled room): its light alone, capped or not.
+      const dark = (): number[][] => Array.from({ length: 6 }, () => [0.01, 0.01, 0.01]);
+      expect(ambient(p, n, dark, 1, 1)).toEqual(ambient(p, n, dark, 1, 1, false));
+      expect(total(ambient(p, n, dark, 1, 1))).toBeCloseTo(0.03, 9);
+    }
+    // A coarse level darker than the stand-in is kept as it is (only ever darker).
+    const dim = volumeReadLevels([1.3, 0, 2.2], [0, 1, 0], (l, x, y, z) => (l === 0 ? undefined : coarseOpen(l, [x, y, z]) ? Array.from({ length: 6 }, () => [0.01, 0.02, 0.03]) : null), CPU_SCALAR_OPS, false, [0, 1, 0], { limit: INDOOR * sum, on: 1 });
+    expect(dim.light[2]).toBeCloseTo(0.03, 9);
   });
 });

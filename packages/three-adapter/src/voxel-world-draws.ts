@@ -637,8 +637,8 @@ export class VoxelWorldDraws {
   }
 
   /** The sun field's CPU reference at a world point (null: no field; a check of what the compute pass writes). */
-  sunProbe(p: readonly number[]): ReturnType<SunFieldHost['field']['probe']> | null {
-    return this.sun?.field.probe(p) ?? null;
+  sunProbe(p: readonly number[], eye?: readonly number[]): ReturnType<SunFieldHost['field']['probe']> | null {
+    return this.sun?.field.probe(p, eye) ?? null;
   }
 
   /** The sun field as drawn (null: none on this page). */

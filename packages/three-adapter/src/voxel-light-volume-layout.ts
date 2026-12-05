@@ -376,9 +376,10 @@ export function volumeWeightShare(w: number): number {
  * where it reads some light, a particle's (`nearest`, or no `along`) by its weight — so a point beside a surface reads
  * its 0.5 m cells, a point in open air (a character's head over a field, the middle of a room) the first coarse level
  * holding light round it, and a point no level holds keeps its flat term (weight 0). `faces(level, x, y, z)`: a cell
- * of that level's six faces, null where it holds no light, undefined where the level does not know it.
+ * of that level's six faces, null where it holds no light, undefined where the level does not know it. `cap`: the
+ * coarse levels' light held to the stand-in's ({@link volumeCoarseCap}; null: none).
  */
-export function volumeReadLevels(p: readonly number[], n: readonly number[], faces: (level: number, x: number, y: number, z: number) => readonly (readonly number[])[] | null | undefined, o: ScalarOps<number, boolean>, nearest = false, along: readonly number[] = n): { light: [number, number, number]; weight: number; shares: number[] } {
+export function volumeReadLevels(p: readonly number[], n: readonly number[], faces: (level: number, x: number, y: number, z: number) => readonly (readonly number[])[] | null | undefined, o: ScalarOps<number, boolean>, nearest = false, along: readonly number[] = n, cap: VolumeCoarseCapAt | null = null): { light: [number, number, number]; weight: number; shares: number[] } {
   const surface = !nearest && (along[0] !== 0 || along[1] !== 0 || along[2] !== 0);
   let left = 1;
   const acc = [0, 0, 0];
@@ -393,7 +394,8 @@ export function volumeReadLevels(p: readonly number[], n: readonly number[], fac
     // thin solid most of the eight are solid, and a share by those holding light let the coarse levels, whose cells span
     // the solid, light it from the other side. Elsewhere (a particle) by the cells holding light.
     const a = volumeWeightShare(surface ? (r.weight > 0 ? r.known : 0) : r.weight);
-    for (let k = 0; k < 3; k++) acc[k]! += left * a * r.light[k]!;
+    const kept = level > 0 && cap !== null ? volumeCoarseCap(o, r.light, cap.limit, cap.on) : 1;
+    for (let k = 0; k < 3; k++) acc[k]! += left * a * r.light[k]! * kept;
     shares.push(left * a);
     left *= 1 - a;
   }
@@ -747,6 +749,36 @@ export const VOLUME_STAND_IN_REACH_M = (VOLUME_WINDOW_BRICKS[0] * VOLUME_BRICK_M
  */
 export function volumeStandInShare<F, B>(o: ScalarOps<F, B>, covered: F, indoorShare: F): F {
   return o.add(o.n(1), o.mul(covered, o.sub(indoorShare, o.n(1))));
+}
+
+/**
+ * Where a surface's coarse levels stand in for its level-0 light (`on` 1: a voxel surface or kit piece under a roof,
+ * inside the level-0 window), the share of a coarse level's light (`light`, RGB) it keeps: no more than `limit`, the
+ * flat stand-in's light there (RGB summed; the flat term at the indoor share). Inside the level-0 window every surface
+ * has level-0 bricks, so a coarse read there means they are not lit yet (a start, a jump, the world streaming in), and
+ * the coarse cells (1 to 4 m) were lit by rays over a world whose 0.5 m walls had not arrived or that they span: a room
+ * read them as bright as the street for seconds. Only ever darker; past the window, outdoors and once level 0 holds the
+ * light nothing changes. Props and particles in a room's air read the coarse levels settled, so they are not capped.
+ */
+export function volumeCoarseCap<F, B>(o: ScalarOps<F, B>, light: readonly F[], limit: F, on: F): F {
+  const sum = o.add(o.add(light[0]!, light[1]!), light[2]!);
+  const keep = o.min(o.n(1), o.div(limit, o.max(sum, o.n(1e-6))));
+  return o.add(o.sub(o.n(1), on), o.mul(on, keep));
+}
+
+/** The coarse levels' cap of a surface's read ({@link volumeCoarseCap}): the stand-in's light summed, and where it holds (0 … 1). */
+export interface VolumeCoarseCapAt {
+  readonly limit: number;
+  readonly on: number;
+}
+
+/**
+ * The light a surface's ambient ends with (the CPU twin of the read's mix, RGB): the volume's light `read.light` by its
+ * weight, the flat term `flat` at the stand-in's share (`covered`, the tier's `indoorShare`) for what it leaves.
+ */
+export function volumeSurfaceAmbient(read: { light: readonly number[]; weight: number }, flat: readonly number[], covered: number, indoorShare: number, o: ScalarOps<number, boolean>): [number, number, number] {
+  const k = volumeStandInShare(o, covered, indoorShare);
+  return [0, 1, 2].map((c) => flat[c]! * k * (1 - read.weight) + read.light[c]! * read.weight) as [number, number, number];
 }
 
 /** The squared distance from `p` to brick (bx, by, bz) of `level`'s box (0 inside it). */

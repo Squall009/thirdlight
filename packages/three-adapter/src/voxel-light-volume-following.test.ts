@@ -1,0 +1,113 @@
+/**
+ * The light volume's stale bricks under a moving eye (voxel-light-volume-following.ts), on the volume's own order and
+ * settle rule driven as its update drives them (a dispatch a step: bricks entering the level-0 window stale from nothing,
+ * leaving it dropped, a share taken and each settled after its updates):
+ *
+ * - an eye orbiting without end keeps new bricks entering the window's leading rows, so the stale set is seldom empty;
+ *   with the rule the volume counts as settled round it again and again (only young edge rows stale);
+ * - nearest first alone starved a far coarse brick for as long as new rows came nearer; the order takes it once it has
+ *   waited half the bound;
+ * - what keeps it unsettled: a stale brick nearer the eye than the edge rows, one waiting the bound, the windows still.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { VOLUME_FOLLOW_EDGE_SHARE, volumeAtWindowEdge, volumeFollowingOnly, volumeStaleOrder, type StaleBrick } from './voxel-light-volume-following';
+
+type B = { level: number; bx: number; by: number; bz: number; slot: number; updates: number; staleAt: number };
+
+const BOUND = 64;
+const SETTLE = 8;
+const DIMS = [24, 6, 24];
+
+/** The orbit: a level-0 window following an eye round a circle, a brick a column at y 0, `n` bricks updated a dispatch. */
+function orbit(steps: number, n: number, rule: boolean): { settledSteps: number; emptySteps: number; staleMin: number } {
+  const bricks = new Map<string, B>();
+  const stale = new Set<B>();
+  const origin = [0, 0, 0];
+  let moved = -Infinity;
+  let settledSteps = 0;
+  let emptySteps = 0;
+  let staleMin = Infinity;
+  for (let clock = 0; clock < steps; clock++) {
+    // 2 m bricks, an orbit of 60 m radius at 6 m/s and 30 dispatches a second.
+    const a = (clock * 0.1) / 30;
+    const eye = [30 * Math.cos(a), 0.5, 30 * Math.sin(a)];
+    const o = [Math.floor(eye[0]!) - DIMS[0]! / 2, -1, Math.floor(eye[2]!) - DIMS[2]! / 2];
+    if (o[0] !== origin[0] || o[2] !== origin[2]) {
+      origin[0] = o[0]!;
+      origin[1] = o[1]!;
+      origin[2] = o[2]!;
+      moved = clock;
+      for (const [k, b] of bricks) if (b.bx < o[0]! || b.bx >= o[0]! + DIMS[0]! || b.bz < o[2]! || b.bz >= o[2]! + DIMS[2]!) {
+        bricks.delete(k);
+        stale.delete(b);
+      }
+      for (let x = o[0]!; x < o[0]! + DIMS[0]!; x++) for (let z = o[2]!; z < o[2]! + DIMS[2]!; z++) {
+        const k = `${x},${z}`;
+        if (bricks.has(k)) continue;
+        const b: B = { level: 0, bx: x, by: 0, bz: z, slot: 1, updates: 0, staleAt: clock };
+        bricks.set(k, b);
+        stale.add(b);
+      }
+    }
+    for (const b of volumeStaleOrder(stale, eye.map((v) => v * 2), clock, BOUND / 2, n)) {
+      b.updates++;
+      if (b.updates >= SETTLE) stale.delete(b);
+    }
+    if (clock < 300) continue;
+    staleMin = Math.min(staleMin, stale.size);
+    if (stale.size === 0) emptySteps++;
+    if (stale.size === 0 || (rule && volumeFollowingOnly(stale, clock, moved, BOUND, () => ({ origin, dims: DIMS })))) settledSteps++;
+  }
+  return { settledSteps, emptySteps, staleMin };
+}
+
+describe('the light volume under a moving eye', () => {
+  it('an endless orbit never empties the stale set; round the moving eye it counts as settled once only young edge rows are stale', () => {
+    const steps = 3000;
+    const counted = steps - 300;
+    const withRule = orbit(steps, 25, true);
+    const without = orbit(steps, 25, false);
+    // New rows keep entering: nothing stale is rare (what kept E6 unsettled), and by that alone it is seldom settled.
+    expect(withRule.emptySteps).toBeLessThan(counted / 10);
+    expect(without.settledSteps).toBe(withRule.emptySteps);
+    // With the rule it is settled most of the time the update keeps up.
+    expect(withRule.settledSteps).toBeGreaterThan(counted * 0.8);
+    // An update that cannot keep up (ten bricks a dispatch) is never settled: the rows wait past the bound.
+    expect(orbit(steps, 10, true).settledSteps).toBe(0);
+  });
+
+  it('a far brick waiting is taken once it has waited half the bound, though new bricks keep coming nearer', () => {
+    const far: B = { level: 3, bx: 40, by: 0, bz: 40, slot: 1, updates: 0, staleAt: 0 };
+    const stale = new Set<B>([far]);
+    let takenAt: number | null = null;
+    let nearestTakenAt: number | null = null;
+    for (let clock = 0; clock < 200; clock++) {
+      // Twenty new level-0 bricks next to the eye every dispatch; ten taken a dispatch.
+      for (let k = 0; k < 20; k++) stale.add({ level: 0, bx: k, by: 0, bz: clock, slot: 1, updates: 0, staleAt: clock });
+      const list = volumeStaleOrder(stale, [0, 0, clock * 2], clock, BOUND / 2, 10);
+      if (takenAt === null && list.includes(far)) takenAt = clock;
+      // Nearest first alone (no brick ever counts as waiting long).
+      if (nearestTakenAt === null && volumeStaleOrder(stale, [0, 0, clock * 2], clock, Infinity, 10).includes(far)) nearestTakenAt = clock;
+      for (const b of list) if (b !== far) stale.delete(b);
+    }
+    expect(takenAt).toBe(BOUND / 2);
+    expect(nearestTakenAt).toBeNull();
+    // A brick with no slot is never listed.
+    expect(volumeStaleOrder([{ ...far, slot: -1 }], [0, 0, 0], 1000, 1, 10)).toEqual([]);
+  });
+
+  it('what keeps it unsettled: a stale brick inside the edge rows, one waiting the bound, the windows still', () => {
+    const box = { origin: [10, 0, 10], dims: DIMS };
+    const edge = Math.round(DIMS[0]! * VOLUME_FOLLOW_EDGE_SHARE);
+    const at = (bx: number, bz: number, staleAt: number): StaleBrick => ({ level: 0, bx, by: 0, bz, slot: 1, updates: 0, staleAt });
+    expect(volumeAtWindowEdge(at(10, 20, 0), box)).toBe(true);
+    expect(volumeAtWindowEdge(at(10 + DIMS[0]! - 1, 20, 0), box)).toBe(true);
+    expect(volumeAtWindowEdge(at(10 + edge, 10 + edge, 0), box)).toBe(false);
+    const rows = [at(10, 15, 90), at(33, 20, 95), at(20, 10, 99)];
+    expect(volumeFollowingOnly(rows, 100, 99, BOUND, () => box)).toBe(true);
+    expect(volumeFollowingOnly([...rows, at(22, 22, 99)], 100, 99, BOUND, () => box)).toBe(false);
+    expect(volumeFollowingOnly([...rows, at(10, 16, 100 - BOUND)], 100, 99, BOUND, () => box)).toBe(false);
+    expect(volumeFollowingOnly(rows, 100, 100 - BOUND, BOUND, () => box)).toBe(false);
+  });
+});

@@ -148,9 +148,9 @@ export class VolumeHistory<B extends VolumeHistoryBrick> {
  * is not held, stays and is refined on. Marking round each such step kept bricks stale under an orbiting eye
  * whenever a node flipped faster than the update drained them, so the volume never counted as settled.
  */
-export function volumeWalkChange(before: WalkBlockView | null, after: WalkBlockView | null, block: readonly number[]): { changed: number[]; box: [number[], number[]] | null } {
+export function volumeWalkChange(before: WalkBlockView | null, after: WalkBlockView | null, block: readonly number[], arrivals = false): { changed: number[]; box: [number[], number[]] | null } {
   const changed = volumeChangedBricks(before, after);
-  if (changed.length === 0 || before === null || after === null) return { changed, box: null };
+  if (changed.length === 0 || (!arrivals && (before === null || after === null))) return { changed, box: null };
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const bi of changed) {

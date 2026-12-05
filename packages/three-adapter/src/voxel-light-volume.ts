@@ -99,7 +99,8 @@ import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volum
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
 import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing } from './voxel-light-volume-pacing';
-import { VolumeIndexRows, VolumeRefiner, volumeNearestFirst } from './voxel-light-volume-refine';
+import { VolumeIndexRows, VolumeRefiner } from './voxel-light-volume-refine';
+import { volumeFollowingOnly, volumeStaleOrder } from './voxel-light-volume-following';
 import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
 import { VOLUME_LIST_SEEDED, VOLUME_SCALE_WORKGROUP, VOLUME_START_BLEND, volumeScaleWgsl } from './voxel-light-volume-start';
 import { followCutUpdates, followWeight, VolumeFollow, VolumeSunSkyWatch, type VolumeLightChange } from './voxel-light-volume-follow';
@@ -187,6 +188,8 @@ interface Brick {
   seen: number;
   /** Updates it takes from nothing to settle (the tier's settle; fewer past a changed lamp's reach). */
   target: number;
+  /** The volume's dispatch count when it last went stale (the update's order and the settle round a moving eye read it). */
+  staleAt: number;
 }
 
 /** How far the volume's light has caught up. */
@@ -310,7 +313,7 @@ export class VoxelLightVolume {
   private readonly pacing = new VolumePacing(START_BRICKS);
   /** The last dispatches timed: bricks of each level listed, the pass's ms and the wide reading's (diagnostics). */
   private readonly timings: number[][] = [];
-  readonly stats = { updates: 0, bricksUpdated: 0, idleUpdated: 0, lastIdle: 0, texelsWritten: 0, marks: 0, lookedBlocks: 0, lookedCoarse: 0, frameMs: 0, lastBricks: 0, lastMs: 0, timedBricks: 0, timedMs: 0, shrunk: 0, followUpdated: 0, jumpScales: 0, settledAt: null as number | null, staleSince: performance.now() };
+  readonly stats = { updates: 0, bricksUpdated: 0, idleUpdated: 0, lastIdle: 0, texelsWritten: 0, marks: 0, lookedBlocks: 0, lookedCoarse: 0, frameMs: 0, lastBricks: 0, lastMs: 0, timedBricks: 0, timedMs: 0, shrunk: 0, followUpdated: 0, jumpScales: 0, newBricks: 0, newCoarse: 0, staleAdds: 0, windowMoved: -Infinity, followingOnly: false, settledAt: null as number | null, staleSince: performance.now() };
 
   constructor(private readonly deps: VoxelLightVolumeDeps) {
     const start = this.tuning.at(deps.level());
@@ -441,7 +444,7 @@ export class VoxelLightVolume {
       const [bx, by, bz] = key.split(',').map(Number) as [number, number, number];
       const after = table.view(0, bx, by, bz, 'light');
       this.blocks.delete(key);
-      const { changed, box } = volumeWalkChange(before, after, [bx, by, bz]);
+      const { changed, box } = volumeWalkChange(before, after, [bx, by, bz], this.tuning.arrivalMarks);
       if (changed.length === 0) return;
       // The block and those beside it (their bricks along its faces may be kept or not now).
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 1) this.toLook.set(`${bx + dx},${by + dy},${bz + dz}`, [bx + dx, by + dy, bz + dz]);
@@ -547,8 +550,11 @@ export class VoxelLightVolume {
     this.index.flush((words, rows) => this.gpu.writeIndex(words, rows));
     if (!this.hidden) this.buildLampLists();
     if (!this.hidden && (this.stale.size > 0 || !this.refiner.refined || this.lightFollow.following)) this.update(walk, eye);
-    if (this.stale.size === 0 && this.lookWaiting() === 0 && this.stats.settledAt === null) this.stats.settledAt = performance.now();
-    if (this.stale.size > 0) this.stats.settledAt = null;
+    // Round a moving eye the new rows its windows take in keep it stale: settled once only they are (voxel-light-volume-following.ts).
+    this.stats.followingOnly = this.stale.size > 0 && volumeFollowingOnly(this.stale, this.stats.updates, this.stats.windowMoved, this.tuning.at(this.deps.level()).historyUpdates, (l) => ({ origin: this.origins[l]!, dims: windowDims(this.wins[l]!) }));
+    const quiet = this.stale.size === 0 || this.stats.followingOnly;
+    if (quiet && this.lookWaiting() === 0 && this.stats.settledAt === null) this.stats.settledAt = performance.now();
+    if (!quiet) this.stats.settledAt = null;
     this.stats.frameMs = performance.now() - t0;
     threadProfiler.end(VOLUME_SPAN);
   }
@@ -584,6 +590,7 @@ export class VoxelLightVolume {
     origin[1] = oy;
     origin[2] = oz;
     this.gpu.setOrigin(level, origin);
+    this.stats.windowMoved = this.stats.updates;
     // Bricks that left: their slots go back, their index entries are cleared (the wrapped slot is another place's now).
     for (const [key, b] of this.bricks) if (b.level === level && !this.inWindow(level, b.bx, b.by, b.bz)) this.drop(key, b);
     const inOld = (x0: number, y0: number, z0: number, n: number): boolean => Number.isFinite(was[0]!) && x0 >= was[0]! && x0 + n <= was[0]! + W && y0 >= was[1]! && y0 + n <= was[1]! + H && z0 >= was[2]! && z0 + n <= was[2]! + D;
@@ -674,17 +681,23 @@ export class VoxelLightVolume {
       return;
     }
     if (had !== undefined) return;
-    const b: Brick = { level, bx, by, bz, slot: this.takeSlot(), updates: 0, samples: 0, variance: 1, published: false, seen: -Infinity, target: this.history.settle };
+    const b: Brick = { level, bx, by, bz, slot: this.takeSlot(), updates: 0, samples: 0, variance: 1, published: false, seen: -Infinity, target: this.history.settle, staleAt: 0 };
     if (b.slot >= 0) this.slotTaken(b);
     if (b.slot < 0) this.waitingSlots.add(b);
     // Coarse bricks' bounces read the level-0 cells' colours at their hits: they have none of their own.
     else if (level === 0) this.albedoDirty.add(b);
     this.bricks.set(key, b);
+    if (level === 0) this.stats.newBricks++;
+    else this.stats.newCoarse++;
     this.markStale(b);
   }
 
   /** A brick to be updated toward its settle (nothing is refined while it waits). */
   private markStale(b: Brick): void {
+    if (!this.stale.has(b)) {
+      this.stats.staleAdds++;
+      b.staleAt = this.stats.updates;
+    }
     this.stale.add(b);
     this.refiner.changed();
   }
@@ -868,18 +881,10 @@ export class VoxelLightVolume {
     const budget = fb === null ? 0 : this.tuning.share('liveMs', gpuPassBudgetMs(fb, 'lighting'));
     if (fb === null || budget <= 0) return;
     const n = this.pacing.bricks(budget);
-    const list: Brick[] = [];
-    if (this.stale.size > 0) {
-      for (const bucket of volumeNearestFirst(this.stale, eye)) {
-        for (const b of bucket) {
-          if (list.length >= n) break;
-          list.push(b);
-        }
-        if (list.length >= n) break;
-      }
-    }
-    const stale = list.length;
     const settings = this.tuning.at(this.deps.level());
+    // Nearest first, those waiting half the settle round a moving eye's bound or more before them (never starved).
+    const list: Brick[] = this.stale.size > 0 ? volumeStaleOrder(this.stale, eye, this.stats.updates, settings.historyUpdates / 2, n) : [];
+    const stale = list.length;
     // A moving light: the live share's room after the stale bricks refreshes kept ones in turn (the light follows).
     if (this.lightFollow.following && list.length < n) this.lightFollow.take(() => this.bricks.values(), (b) => b.slot >= 0 && !this.stale.has(b) && this.bricks.get(volumeBrickKey(b.bx, b.by, b.bz, b.level)) === b, eye, this.light.forward, this.frames, n - list.length, list);
     const followed = list.length - stale;
@@ -904,7 +909,7 @@ export class VoxelLightVolume {
       const blend = start ? VOLUME_START_BLEND : this.lightFollow.behind(b) ? followWeight(volumeBlendWeight(b.updates), settings.followWindow) : volumeBlendWeight(b.updates);
       f[o + 4] = blend;
       words[o + 5] = b.samples;
-      words[o + 6] = b.level | (start && !b.published ? VOLUME_LIST_SEEDED : 0);
+      words[o + 6] = b.level | (start && !b.published && this.tuning.startSeed ? VOLUME_LIST_SEEDED : 0);
       // The filter's share by the rays its faces hold after this blend (none at a first update: see the filter). What a
       // brick starts from counts as one estimate where it holds its own light; a new brick's seed may be none.
       if (start) b.variance = 1;
@@ -940,7 +945,7 @@ export class VoxelLightVolume {
 
   /** How far the light has caught up (cheap: read every frame by a bench). */
   progress(): VoxelVolumeProgress {
-    const settled = this.stale.size === 0 && this.lookWaiting() === 0 && this.bricks.size > 0;
+    const settled = (this.stale.size === 0 || this.stats.followingOnly) && this.lookWaiting() === 0 && this.bricks.size > 0;
     return { texelsWritten: this.stats.texelsWritten, staleUnits: this.stale.size, waiting: this.lookWaiting() + this.waitingSlots.size, probesSettled: settled, probesStale: 0, settled, refined: settled && this.refiner.refined && !this.lightFollow.following, following: this.lightFollow.following, lightChanges: this.sunSky.counts };
   }
 
