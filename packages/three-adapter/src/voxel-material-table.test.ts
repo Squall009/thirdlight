@@ -55,4 +55,21 @@ describe('the voxel material table buffer', () => {
     expect(wgsl).toMatch(/var<storage, read>[^\n]*\n?/);
     expect(wgsl).toMatch(/array<\s*vec4<u32>\s*>/);
   });
+
+  it("an upload names the table's words alone as the buffer's update range: not the crack layers after them", () => {
+    // three's WebGPU backend writes only an attribute's update ranges when it has any (`updateRanges`, public since
+    // r159; WebGPUAttributeUtils.updateAttribute in r187), and clears them after the write.
+    const t = new VoxelMaterialTable(ENTRIES);
+    t.setCracks([new Uint8Array(CRACK_TEXELS * CRACK_TEXELS)]);
+    const attribute = (t as unknown as { attribute: THREE.BufferAttribute }).attribute;
+    const version = attribute.version;
+    t.data[5] = 2;
+    t.upload();
+    expect(attribute.updateRanges).toEqual([{ start: 0, count: ENTRIES * 4 }]);
+    expect(attribute.version).toBe(version + 1);
+    expect(attribute.array.length).toBe(ENTRIES * 4 + (2 * CRACK_TEXELS * CRACK_TEXELS) / 4);
+    // Uploaded twice before a draw: still the one range.
+    t.upload();
+    expect(attribute.updateRanges).toEqual([{ start: 0, count: ENTRIES * 4 }]);
+  });
 });

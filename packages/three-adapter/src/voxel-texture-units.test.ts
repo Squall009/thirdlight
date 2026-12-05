@@ -7,6 +7,10 @@
  * programs are drawn by the real views over a real derive: the near surface with texture sets, kit pieces wearing a
  * textured kit material, the liquid and the gas of a chunk, the far shade, and a ground-cover species' draw.
  *
+ * Left out of the worst case: the liquid has no normal map and no graph (its look library's default; a normal map is
+ * one texture more), the kit material has no emissive map (a kit's glow adds one: kit pieces with decals then reach
+ * 16, the edge), and static props' surface-cache read is not among these programs (D1051).
+ *
  * A bound: every voxel program within the budget a stage (the near surface and kit pieces, each with decals and
  * without, named; then the far shade and every other), drawn with the material its object draws (a local-light mode's
  * variant), and its fragment stage within WebGPU's default storage buffers, where the tables read by index went.

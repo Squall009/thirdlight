@@ -10,7 +10,8 @@
  * Layout, in 16-byte entries (`vec4<u32>`): the table's texels first, as the floats' bits (read back as floats), then
  * the crack layers (the engine's, then each kit's own), {@link CRACK_TEXELS}² bytes a layer, four to a word, row by
  * row. The table's floats are kept on the CPU apart from the buffer, so a new crack list (a new buffer) leaves the
- * table's writers' array as it was.
+ * table's writers' array as it was; an edit of the table sends the table's words alone (the crack layers, 256 KiB
+ * each, go up once with their buffer).
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
@@ -83,9 +84,11 @@ export class VoxelMaterialTable {
     old.dispose();
   }
 
-  /** The table's floats to the GPU (the whole buffer at the next draw). */
+  /** The table's floats to the GPU at the next draw: their range alone, never the crack layers after them. */
   upload(): void {
     this.words.set(new Uint32Array(this.data.buffer, this.data.byteOffset, this.data.length));
+    this.attribute.clearUpdateRanges();
+    this.attribute.addUpdateRange(0, this.data.length);
     this.attribute.needsUpdate = true;
   }
 

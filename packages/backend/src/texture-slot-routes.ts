@@ -12,8 +12,8 @@
  *   preview arrives (`final`: the array itself is made already).
  *
  * - `POST …/content/textures/voxel-map` `{ texture, map }`: a voxel
- *   material texture's map file (`voxel-map-files.ts`: a KTX2 as stored, an
- *   image encoded once), its size, levels and encoding in headers; what a
+ *   material texture's map file (`voxel-map-files.ts`: the KTX2 as stored,
+ *   never encoded; an image is refused), its size, levels and encoding in headers; what a
  *   build ships for that (map, texture), so a view draws the same bytes.
  *
  * A layer is a texture asset id (its current version) or a constant layer

@@ -330,6 +330,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   texture ships, and its `vmap-` row's mip parts, at the same digest), so an export holds the file and its parts; the
   no view has a quick first draw from the smallest levels (the Scene view's was removed at the 49h-a close: the map
   route answers whole files, so it read every file whole first; a head-part route would bring it back).
+- From the 49h-a close: a test of the texture-unit guard's fallback ending with three's own `RenderObjects` and the
+  voxel surface's see-through toggled (proven against a fake renderer only); the liquid with a normal map in the
+  worst-scene texture-unit bound; a list's older array generation made before a backend restart stays in the import
+  cache (generations are known per run).
 - From 49h.11: an 8 km heightmap import (1 m, 600 m of relief) takes about 20 min in one request (the write); the
   far cache's whole build after an import was not measured at that size.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);

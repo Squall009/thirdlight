@@ -306,6 +306,26 @@ change for the owner.
   look; its props are stamped (the stand's materials' way, voxel ids 206 and 207) and draw one textured project
   material, and the run reads the far cache after its undo (after one run it was current again within about two
   minutes; after the trace's four runs back to back, about 25 min). Default chosen, owner to confirm.
+- 49h-a close (independent review, a fresh read-only agent at ef8683b0): 4 MUST, 7 SHOULD, 4 NOTE; no runtime →
+  editor import, no file past 2,000 lines, no history comments, no new per-project cap. Findings and what was done:
+  §9 "Close fixes (49h-a)". Not seen in any picture (the owner's eyes): cracks from the storage buffer, D699's flat
+  fallback, the Scene view's textured voxels through the map route, a flat layer, a no-alpha albedo at mid height.
+- 49h-a close (agent): a change that lists no chunks but `reread: 'box'` crosses the Play bridge as it is (not as
+  `whole`): Play reads again what it holds in the box, and every plant tile it holds (the Scene view the same). Default
+  chosen, owner to confirm.
+- 49h-a close (agent): eviction: a build removes only the voxel arrays of before (the assembled arrays that were cut
+  into mip parts; no slot array is now), never "every array this build did not ship"; a list's older generation (the
+  same textures, one replaced by a new version) leaves as its next is assembled unless another list holds it (known
+  per backend run: a generation made before a restart stays). Supersedes 49h.1's eviction entry. Default chosen,
+  owner to confirm.
+- 49h-a close (agent): the Scene view's quick first draw removed (the map route answers whole files, so the quick
+  array waited for every whole file and the level's array fetched each again); it needs a head-part route (noted for
+  after). Supersedes that part of 49h.1r's entry. Default chosen, owner to confirm.
+- 49h-a close (agent): one Problems line for a voxel set texture that is not a single-image KTX2: the backend's set
+  check (a material and texture); Play's start and page add none for it (the page names only an unreadable file or
+  another GPU format). The set check runs on material changes, and on asset changes only while a set is bound. One
+  size a map is one helper (`voxelMapSize`: most files, then the larger area, width, height). Default chosen, owner
+  to confirm.
 
 ## 8. Progress
 
@@ -318,7 +338,7 @@ change for the owner.
 | 49h.4 | DONE 2026-12-05: E92 not reproduced on 49h-a (merger under the real view culler, authored LOD switch, Play pictures of Static props); 49f-c count: Static's surface-cache read put textured/trim past 16 with see-through (fits now, D1051 with decals), guard falls back plain, so not shown as the cause; `viewDrawn`; L48. §9 |
 | 49h.7a | DONE 2026-12-05: `tools/start.mjs` exits 128 + the signal when the backend dies by one it did not forward (SIGKILL 137), 0 for a forwarded stop; the wrapper logs the child's end, the backend the signal it closes on and an uncaught error's kind (`uncaughtExceptionMonitor`); wrapper test with real child processes; deployment.md. Check GREEN 394 s. §9 |
 | 49h.11 | DONE 2026-12-05: D1050 traced (8 km, 1 m, 0–600 m): the answer, undo step and feed listed every chunk (9.75 M, a 126 MB answer; heap 1,046 MB, 1,285 MB with the undo); now a box and region files (`reread: 'box'`, 340 KB, heap 87 MB, RSS 795 MB, was 2,403); editors re-read the box; HTTP test counts. Check GREEN 394 s. §9 |
-| 49h-a close | not started |
+| 49h-a close | review done (4 MUST, 7 SHOULD, 4 NOTE); fixes: Play bridge keeps `reread`, eviction of retired arrays only, quick first draw removed, one-size helper, one Problems line, set check gated, table range upload, checklist and format-versions rows; phase run next. §9 |
 | 49h.2a | started 2026-12-05 then moved to 49h-s (D-E): residency policy, pool budget and pool on `phase-49h-s-start` (16bb16b9, 76c6d49b), not wired; reverted on phase-49h-a |
 | 49h-s close | not started |
 | 49h.5 | not started |
@@ -782,3 +802,56 @@ Recorded, not a test bound; the host was shared:
   the same; a page holding the world re-reads only its chunks in the box, and the far nodes over it from the samples
   after the rebuild; the feed message carries `reread`. `voxel-heightmap.test.ts` expects the box answer.
 - Left: an 8 km import still takes about 20 min in one request (the write itself; noted for after).
+
+### Close fixes (49h-a)
+
+The independent review at ef8683b0 (a fresh read-only agent; its page summarised in §7) found 4 MUST, 7 SHOULD, 4
+NOTE. Each fix with its test (unit tests at the boundary; counts, never time):
+
+1. MUST 1, SHOULD 8 (a heightmap import made during a Play was lost in Play): `reread` is one of the bridge's change
+   fields (`bridge-voxels.ts`, checked as `'box'`); Play's ports read again the chunks they hold in the box
+   (`RangeWorld.follow`, as the editor does), the page and the Scene view read every plant tile they hold again.
+   Tests: `voxel-play-edits.test.ts` sends a box change through both bridge ends to Play's ports over a real
+   backend: it arrives with `reread`, not `whole`, and exactly the held chunks in the box are read again (counts);
+   `heightmap-import-box.test.ts` reads the import's `voxelsChanged` from the backend's real WebSocket feed (it was
+   made by the test before); `bridge.test.ts`, `scene-plants.test.ts`.
+2. MUST 2 (eviction deleted arrays others still need): a build evicts only the slot arrays that were cut into mip
+   parts (the voxel arrays of before); a list's older generation leaves when its next is assembled, unless another
+   list holds it. Test (`texture-slots.test.ts`, a real backend): a view's own array and every material's array
+   survive an export; a cut array of before goes with its parts; a texture's new version retires the view's old
+   array at the view's next request and B's old array at the next build, A's arrays untouched. Two scenes' Play was
+   not built as a test: the build no longer evicts by "not shipped", which the view's array proves.
+3. MUST 3 (the quick first draw was not quick): removed (`texturesQuickFirst`, `VOXEL_QUICK_TEXEL_DENSITY`); 49h.1r's
+   "from the smallest levels" no longer holds; the render spec and the materials manual restated. Test
+   (`voxel-map-arrays.test.ts`): an array asks each of its files once; `voxel-world-looks.test.ts` asks each map once
+   at the level. A head-part route is noted for after.
+4. MUST 4 (the one-size rule copied): `voxelMapSize` in project-model (`voxel-set-files.ts`), used by the backend's
+   Problems and the page's arrays; a tie goes to the larger area, then width, then height. Test: 512 × 256 against
+   256 × 512 in both orders picks 512 × 256, and the Problems name the 256 × 512 texture in both orders.
+5. SHOULD 5 (up to three lines for one image): the start's `voxel_map_flat` leaves out a texture the set check's
+   facts refuse; the page's `voxel_<map>_flat` names only `unreadable` and `format`. Test: `play-start.test.ts`
+   counts the Problems naming the PNG texture: one (`voxel_texture_not_ktx2`), no `voxel_map_flat`;
+   `voxel-map-arrays.test.ts` for the page's line.
+6. SHOULD 6: the three-upgrade-checklist row describes the per-draw fallback, `TEXTURE_UNIT_FALLBACK_KEY` and why the
+   fallback ends (`RenderObjects.get` makes a new render object when a draw's cache key changed, read in r187's
+   source). A test with three's `RenderObjects` and see-through toggled was not added (it needs the voxel surface's
+   see-through variant built on a real renderer: more than a small change); the row says it is proven against a
+   fake renderer only. Noted for after.
+7. SHOULD 9, NOTE 13: format-versions.md says the `voxelTextures` block was removed from v5 (owner, D-A finding 4);
+   the stale comments in `texture-slot-routes.ts` and `voxel-map-arrays.ts` corrected.
+8. SHOULD 10: the material table's upload names its own range (`addUpdateRange(0, table words)`), so a material-look
+   edit no longer sends the crack layers. Test (`voxel-material-table.test.ts`): after an upload, and after two, the
+   buffer's update ranges are the table's words alone (r187's `WebGPUAttributeUtils.updateAttribute` writes only an
+   attribute's ranges when it has any: read in its source; three's src modules cannot be imported past the boundary
+   check).
+9. SHOULD 11: the voxel set check runs on material changes, and on asset changes only while a voxel material names a
+   set. Test (`voxel-set-problems.test.ts`, counts): no check on asset or scene edits with no set bound; one on a
+   material change; asset changes looked at while bound. Its cost at 4,095 materials is 49h-s's bench.
+10. SHOULD 7: kit pieces with decals sit at 15 of 16; 49h.6's kit emissive takes them to 16, the edge (49h.6 reruns
+    the bound). The liquid in the worst scene has no normal map (one texture more: 2 of 16); not added (its look
+    needs a record with a normal map through the fluid library, more than a small change); the omissions are named
+    in `voxel-texture-units.test.ts`'s header. Static props' surface-cache read stays D1051.
+
+NOTE 12 (the refusal is only at bind: an id not imported yet, or a bound KTX2 re-imported as a PNG, passes and ends
+flat and named) stands as logged in §7 for the owner. NOTE 14 (the bench's default folder name) left. No look changed:
+no picture retaken.
