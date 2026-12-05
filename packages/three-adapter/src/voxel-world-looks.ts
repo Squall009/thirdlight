@@ -42,6 +42,9 @@ export function capVoxelArrays(arrays: VoxelSurfaceTextureArrays, texelsPerMetre
   return tops;
 }
 
+/** The texel density a view's quick first arrays are made at: a 4 m tile's 64² levels, within every file's head part. */
+export const VOXEL_QUICK_TEXEL_DENSITY = 16;
+
 /** The texture arrays drawn, the layers with them, and the key of the sets they were made of. */
 export interface VoxelDrawnArrays {
   readonly key: string;
@@ -59,6 +62,8 @@ export interface WorldLooksHost {
   readonly opts: {
     textures?(map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number): Promise<THREE.Texture | null>;
     release?(texture: THREE.Texture): void;
+    /** The first arrays drawn from the smallest levels first ({@link VOXEL_QUICK_TEXEL_DENSITY}), the level's following. */
+    readonly texturesQuickFirst?: boolean;
     readonly residency?: VoxelTextureResidency;
   };
   /** The surfaces of the worlds drawn (a structure grid's is its world's: not listed). */
@@ -86,6 +91,8 @@ export class WorldLooks {
   textureLoads = 0;
   textureFailures = 0;
   textureLoadMs = 0;
+  /** First arrays drawn from the smallest levels before the level's (diagnostics and tests). */
+  quickDraws = 0;
   /** The density the arrays were last capped at and their caps by map. */
   density: number | null = null;
   tops: Partial<Record<VoxelTextureMap, number>> = {};
@@ -125,7 +132,20 @@ export class WorldLooks {
       return;
     }
     const t0 = performance.now();
-    void Promise.all(VOXEL_TEXTURE_MAPS.map(async (map) => [map, made.sets[map] === undefined ? null : await opts.textures!(map, made.sets[map], density)] as const))
+    const loadAt = (d: number) => Promise.all(VOXEL_TEXTURE_MAPS.map(async (map) => [map, made.sets[map] === undefined ? null : await opts.textures!(map, made.sets[map], d)] as const));
+    // A view's first arrays: the smallest levels first (their heads only, quick to read), drawn until the level's arrive.
+    if (opts.texturesQuickFirst === true && this.arrays === null && density > VOXEL_QUICK_TEXEL_DENSITY) {
+      void loadAt(VOXEL_QUICK_TEXEL_DENSITY).then((loaded) => {
+        const arrays: VoxelSurfaceTextureArrays = Object.fromEntries(loaded.filter(([, t]) => t !== null));
+        if (this.host.disposed() || this.arraysWanted !== key || this.arrays !== null) {
+          for (const [, t] of loaded) if (t !== null) this.host.opts.release?.(t);
+          return;
+        }
+        this.quickDraws++;
+        this.draw({ key: `${key}:quick`, textures: arrays, layers: made.layers, count: made.sets.albedo.layers.length });
+      }, () => undefined);
+    }
+    void loadAt(density)
       .then((loaded) => {
         const arrays: VoxelSurfaceTextureArrays = Object.fromEntries(loaded.filter(([, t]) => t !== null));
         if (this.host.disposed() || this.arraysWanted !== key) {

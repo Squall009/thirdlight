@@ -160,6 +160,8 @@ export interface VoxelWorldDrawsOptions {
    */
   textures?(map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number): Promise<THREE.Texture | null>;
   release?(texture: THREE.Texture): void;
+  /** The first arrays are drawn first from the files' smallest levels, the level's arrays following (an editor view). */
+  readonly texturesQuickFirst?: boolean;
   /** How the arrays are kept resident (absent: as loaded): the level's texel density and the streamer's cap. */
   readonly residency?: VoxelTextureResidency;
   /**

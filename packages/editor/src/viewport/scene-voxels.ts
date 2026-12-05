@@ -387,7 +387,7 @@ export class SceneVoxels {
       report: (world, bytes, coarse, kits) => this.post({ t: 'drawn', world, bytes, coarse, kits }),
       applied: () => requestRender(),
       // The view's loader hands each array over to the caller: the draws dispose those they stop drawing.
-      ...(this.host.mapBytes !== undefined ? { textures: this.mapArrays(this.host.mapBytes), release: (t: THREE.Texture) => t.dispose() } : {}),
+      ...(this.host.mapBytes !== undefined ? { textures: this.mapArrays(this.host.mapBytes), release: (t: THREE.Texture) => t.dispose(), texturesQuickFirst: true } : {}),
       residency: { level: () => adapter().qualityLevelSettings?.() ?? null, limit: (t, level) => this.textureStreamer.limit(t, level) },
       // The worlds' answers of the rooms the see-through subjects stand in (the view's previews cut and fade them).
       // The liquid draws with the view's material library (its clock, the waves' wind, the tier's terms, graphs).

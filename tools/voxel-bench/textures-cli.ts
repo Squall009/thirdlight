@@ -15,11 +15,13 @@
  *       of every level-0 stripe edge: ms, bytes, levels, the texel error
  *   node tools/voxel-bench/run.mjs textures --import 1024 [--origin URL] [--token-file F] [--data-root DIR] [--project ID]
  *       every set at that size into the project's `assets/voxel-textures`
- *       folder, imported as every texture is (`importAssets`; regenerated
- *       files imported again by "check files"), and one voxel material a
- *       benchmark id set (`setMaterial`) naming the textures as its
- *       surfaces' sets (staging by default: http://127.0.0.1:4180,
- *       ~/thirdlight-staging-p45, voxel-slice), and the worlds' water
+ *       folder as KTX2 files (voxel textures are KTX2 only: each map encoded
+ *       here once, its whole mip chain, by texture-sets-ktx2.ts), imported as
+ *       every texture is (`importAssets`; regenerated files imported again by
+ *       "check files"), and one voxel material a benchmark id set
+ *       (`setMaterial`) naming the textures as its surfaces' sets (staging by
+ *       default: http://127.0.0.1:4180, ~/thirdlight-staging-p45,
+ *       voxel-slice), and the worlds' water
  *   node tools/voxel-bench/run.mjs textures --water [--origin URL] [--token-file F] [--project ID]
  *       the worlds' water alone (voxel id 5: the town's ponds, the hilly
  *       world's lakes, the caves' pools) as a plain liquid material
@@ -35,6 +37,7 @@ import { starterMedium } from '../../packages/editor/src/session/world-mode';
 import { REPO } from './stream-node';
 import { MAT } from './world-kit';
 import { PLACEHOLDER_MAPS, PLACEHOLDER_SETS, placeholderLook, placeholderPng, placeholderSet, type PlaceholderSet } from './texture-sets';
+import { placeholderKtx2 } from './texture-sets-ktx2';
 
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -70,6 +73,24 @@ const BENCH_MATERIALS: ReadonlyArray<{ id: number; name: string; use: 'construct
 const BENCH_WATER: Readonly<Record<string, unknown>> = Object.freeze(starterMedium('liquid', 'voxel-water', MAT.water));
 
 const fileOf = (set: PlaceholderSet, map: string): string => `voxel-${set}-${map}.png`;
+/** The KTX2 a voxel set binds (the PNGs above stay the measured, written sets). */
+const ktx2FileOf = (set: PlaceholderSet, map: string): string => `voxel-${set}-${map}.ktx2`;
+
+/** Every set at `size`² into `dir` as the KTX2s a voxel set binds: per file its bytes; the ms the whole took. */
+async function writeKtx2Sets(dir: string, size: number): Promise<{ files: Array<{ name: string; bytes: number }>; ms: number }> {
+  mkdirSync(dir, { recursive: true });
+  const t0 = performance.now();
+  const files: Array<{ name: string; bytes: number }> = [];
+  for (const set of PLACEHOLDER_SETS) {
+    const maps = placeholderSet(set, size);
+    for (const map of PLACEHOLDER_MAPS) {
+      const bytes = await placeholderKtx2(maps[map], size, map);
+      writeFileSync(join(dir, ktx2FileOf(set, map)), bytes);
+      files.push({ name: ktx2FileOf(set, map), bytes: bytes.length });
+    }
+  }
+  return { files, ms: performance.now() - t0 };
+}
 
 /** Every set at `size`² into `dir`: per file its bytes; the ms the whole took. */
 function writeSets(dir: string, size: number): { files: Array<{ name: string; bytes: number }>; ms: number } {
@@ -186,8 +207,8 @@ if (encodeSize !== '') {
     process.exit(0);
   }
   const size = Number(importSize);
-  const written = writeSets(join(DATA_ROOT, 'projects', PROJECT, ...FOLDER.split('/')), size);
-  console.log(`[textures] ${written.files.length} PNGs at ${size}² (${(written.files.reduce((n, f) => n + f.bytes, 0) / 1e6).toFixed(1)} MB) in ${(written.ms / 1000).toFixed(1)} s`);
+  const written = await writeKtx2Sets(join(DATA_ROOT, 'projects', PROJECT, ...FOLDER.split('/')), size);
+  console.log(`[textures] ${written.files.length} KTX2s at ${size}² (${(written.files.reduce((n, f) => n + f.bytes, 0) / 1e6).toFixed(1)} MB) encoded in ${(written.ms / 1000).toFixed(1)} s`);
   const imported = await command('importAssets', { folder: FOLDER }, true);
   if (imported.ok !== true && imported.error?.code !== 'no_change') throw new Error(`importAssets: ${JSON.stringify(imported.error)}`);
   const checked = await fetch(`${ORIGIN}/api/v1/projects/${PROJECT}/content/files/check`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: '{}' });
@@ -196,8 +217,8 @@ if (encodeSize !== '') {
   if (listed.ok !== true) throw new Error(`queryAssets: ${JSON.stringify(listed.error)}`);
   const assets = (listed['assets'] ?? []) as Array<{ assetId: string; sourcePath?: string }>;
   const idOf = (set: PlaceholderSet, map: string): string => {
-    const a = assets.find((x) => x.sourcePath === `${FOLDER}/${fileOf(set, map)}`);
-    if (a === undefined) throw new Error(`${fileOf(set, map)} was not imported`);
+    const a = assets.find((x) => x.sourcePath === `${FOLDER}/${ktx2FileOf(set, map)}`);
+    if (a === undefined) throw new Error(`${ktx2FileOf(set, map)} was not imported`);
     return a.assetId;
   };
   const setOf = (s: PlaceholderSet): Record<string, string> => Object.fromEntries(PLACEHOLDER_MAPS.map((m) => [m, idOf(s, m)]));

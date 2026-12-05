@@ -5,10 +5,11 @@
  * from a seed, so two runs with the same arguments write the same bytes.
  *
  *   node tools/voxel-bench/run.mjs many-sets generate --dir DIR [--materials N (62)] [--size PX (2048)] [--seed S (1)]
- *       writes N sets of three PNGs (bench-m001-albedo.png, -normal.png, -orm.png) of PX² into DIR
+ *       writes N sets of three KTX2s (bench-m001-albedo.ktx2, -normal.ktx2, -orm.ktx2) of PX² into DIR, each map
+ *       encoded here once with its whole mip chain (voxel textures are KTX2 only; the engine never encodes one)
  *   node tools/voxel-bench/run.mjs many-sets bind --project ID --folder REL [--materials N] [--first-id K (1)]
  *       [--origin URL (http://127.0.0.1:4180)] [--token-file FILE (~/thirdlight-staging-p45/owner-token)]
- *       imports the folder (REL inside the game folder; PNGs as they are) and sets N voxel materials (bench-m001 …,
+ *       imports the folder (REL inside the game folder; the KTX2s as they are) and sets N voxel materials (bench-m001 …,
  *       voxel ids K …, construction) each naming its set as its wall surface, through the commands
  *   node tools/voxel-bench/run.mjs many-sets build --project ID [--materials N] [--maps albedo,normal,orm]
  *       [--origin …] [--token-file …] [--out FILE]
@@ -16,9 +17,8 @@
  *       map route a build's files come from) and records the time each map's files took, their statuses and sizes
  *       (JSON to --out and stdout)
  *
- * Binding already starts the files' encodes in the background (the backend's voxel map prefetch): `build` right
- * after `bind` joins them, so its time is the files' whole making from the binding's end. Run the backend in a capped
- * scope (staging: tools/staging.sh). Engine-owned test data only; nothing here is shipped or committed.
+ * Run the backend in a capped scope (staging: tools/staging.sh). Engine-owned test data only; nothing here is shipped
+ * or committed.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -26,7 +26,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { mustCommand, type CommandRoute } from '../../tests/support/commands';
-import { placeholderPng } from './texture-sets';
+import { placeholderKtx2 } from './texture-sets-ktx2';
 
 const args = process.argv.slice(2);
 const step = args[0];
@@ -95,7 +95,7 @@ function materialSet(i: number, size: number, seed: number): Record<MapName, Uin
   return { albedo, normal, orm };
 }
 
-function generate(): void {
+async function generate(): Promise<void> {
   const dir = opt('dir');
   if (dir === undefined) throw new Error('generate needs --dir');
   const size = Number(opt('size', '2048'));
@@ -106,9 +106,9 @@ function generate(): void {
   for (let i = 0; i < count; i++) {
     const set = materialSet(i, size, seed);
     for (const m of MAPS) {
-      const file = placeholderPng(set[m], size);
+      const file = await placeholderKtx2(set[m], size, m);
       bytes += file.length;
-      writeFileSync(join(dir, `${name(i)}-${m}.png`), file);
+      writeFileSync(join(dir, `${name(i)}-${m}.ktx2`), file);
     }
   }
   console.log(JSON.stringify({ step: 'generate', dir, materials: count, size, seed, files: count * 3, bytes, ms: Date.now() - t0 }));
