@@ -1,8 +1,85 @@
-# Script API types (from `SplineNearestInfo`)
+# Script API types (from `AudioStingerOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-audio-stinger-options"></a>
+## `AudioStingerOptions`
+
+```ts
+/** Options of `ctx.audio.stinger`. */
+export interface AudioStingerOptions {
+  /** 0–1 (1). */
+  volume?: number;
+  /** The music's level under it, 0–1 (0.3). */
+  duck?: number;
+  /** Seconds to duck and to come back (0.25). */
+  fade?: number;
+  /** How late it may still start, in ms (500; see `AudioPlayOptions.maxLateMs`). */
+  maxLateMs?: number;
+  /** What it belongs to (`object`; see `AudioPlayOptions.owner`). */
+  owner?: 'object' | 'scene' | 'none';
+  /** Seconds it fades out over when its owner stops it (0). */
+  fadeOut?: number;
+}
+```
+
+<a id="script-type-audio-music-state"></a>
+## `AudioMusicState`
+
+```ts
+/** A script's view of the music (`ctx.audio.musicState()`). */
+export interface AudioMusicState {
+  /** Who picks the track: the scripts (after `music`), or the host (`flow`: the engine has no level flow, so nothing plays then). */
+  readonly owner: 'script' | 'flow';
+  /** The scripts' track (null: silence, or the host owns it). */
+  readonly track: string | null;
+  /** The music duck now (1 = not ducked). */
+  readonly duck: number;
+}
+```
+
+<a id="script-type-debug-command-options"></a>
+## `DebugCommandOptions`
+
+```ts
+/** How a script declares a debug command (`ctx.debug.command(name, options)`). */
+export interface DebugCommandOptions {
+  /** One line the console and tools show (at most 120 characters). */
+  readonly description?: string;
+  /** The arguments in order (at most 8; the console also takes them by position). */
+  readonly args?: readonly DebugCommandArgSpec[];
+}
+```
+
+<a id="script-type-debug-command-args"></a>
+## `DebugCommandArgs`
+
+```ts
+/** The arguments of one debug command call. */
+export type DebugCommandArgs = Readonly<Record<string, DebugCommandArg>>;
+```
+
+<a id="script-type-spline-pose"></a>
+## `SplinePose`
+
+```ts
+/** A place on a spline and its cross-section (world metres, unit vectors). */
+export interface SplinePose {
+  /** Metres along the curve from its start (wrapped on a closed curve, clamped on an open one). */
+  readonly distance: number;
+  readonly position: readonly [number, number, number];
+  /** Along the curve. */
+  readonly tangent: readonly [number, number, number];
+  /** Across to the right, turned by the roll. */
+  readonly right: readonly [number, number, number];
+  readonly up: readonly [number, number, number];
+  /** Metres across, and degrees of roll. */
+  readonly width: number;
+  readonly roll: number;
+}
+```
 
 <a id="script-type-spline-nearest-info"></a>
 ## `SplineNearestInfo`
@@ -772,6 +849,12 @@ export interface BehaviorStatsLighting {
   readonly live: boolean;
   /** Whether it has caught up: live, nothing left to light again; saved, the saved light read. */
   readonly settled: boolean;
+  /**
+   * Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their
+   * settle count, nothing near still to be looked at); true where no volume is drawn (its tier or the renderer draws
+   * none). What `ctx.scenes.ready` waits for besides the voxels drawn round the focus.
+   */
+  readonly nearSettled: boolean;
 }
 ```
 
@@ -1184,78 +1267,5 @@ export interface VoxelRayHit {
   readonly grid: number;
   /** The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres). */
   readonly cell: readonly [number, number, number];
-}
-```
-
-<a id="script-type-voxel-region-info"></a>
-## `VoxelRegionInfo`
-
-```ts
-/**
- * The open region a cell is in (`regionAt`): connected open cells (not drawn as a body: air, liquid, rails and
- * posts; joined across cell faces, never by an edge alone), or a portal (the cells of a door or window opening,
- * which separate the regions either side of it).
- */
-export interface VoxelRegionInfo {
-  /** The region's id: the same while the region does not change (it is joined or split by an edit, or grows as chunks load). */
-  readonly id: number;
-  /** The cell is in an opening (a portal between regions), not in a region. */
-  readonly portal: boolean;
-  /**
-   * Nothing of the region is under open sky, it reaches no space that is not loaded yet, and not the world's
-   * edge: a room whose openings are its only ways out. A region reaching a chunk not loaded is never enclosed.
-   */
-  readonly enclosed: boolean;
-  /** The region reaches no space that is not loaded yet (false: it may continue there). */
-  readonly complete: boolean;
-  /** The region's volume in m³ (the loaded part of it while not complete). */
-  readonly volume: number;
-  /** This cell is under open sky: no solid voxel above it in its column (as far as the world is loaded). */
-  readonly sky: boolean;
-  /** Some cell of the region is under open sky. */
-  readonly seesSky: boolean;
-  /** A region: the portals (openings) on its boundary; a portal: the regions it joins. */
-  readonly portals: number;
-  /** A room, the outdoors, a portal, or not known yet ({@link VoxelRegionKind}). */
-  readonly kind: VoxelRegionKind;
-  /**
-   * The structure whose box (of its cells that are not air, in its own turned grid) holds the point: its grid id (0:
-   * none). A room inside a building names the building's grid; the region itself is the world's (the structure is
-   * stamped into the world's regions).
-   */
-  readonly grid: number;
-  /** The box its cells fill (world metres; the loaded part while not complete). */
-  readonly bounds: VoxelBox;
-  /** Its surface against solid voxels in m² (cell faces of 0.25 m²; door and window openings are not surface). */
-  readonly surface: number;
-  /**
-   * Its mean free path in metres, 4 × volume / surface: the mean distance sound travels between two reflections in
-   * it (Sabine's room estimate; 0 with no surface). A 4 × 3 × 5 m room: 2.55 m.
-   */
-  readonly meanFreePath: number;
-}
-```
-
-<a id="script-type-voxel-portal-info"></a>
-## `VoxelPortalInfo`
-
-```ts
-/** A door or window opening (`portalsOf`): its box and the regions it joins. */
-export interface VoxelPortalInfo {
-  /** The portal's id (its cells read as this in `regionAt`, with `portal` true). */
-  readonly id: number;
-  /** The box its opening cells fill (world metres). */
-  readonly bounds: VoxelBox;
-  /** Its opening's area across: the cells it holds × 0.125 m³ (its volume, m³). */
-  readonly volume: number;
-  /** The regions it joins (ids, ascending): a door between a room and the outdoors names both. */
-  readonly regions: readonly number[];
-  /**
-   * The prop standing in it with a `voxelPortal` (a door, a pane), its object's id, and its state: `open`, and what
-   * it `stops` while shut (light, sight, walkers). Absent: nothing stands in it (an open hole).
-   */
-  readonly prop?: string;
-  readonly open?: boolean;
-  readonly stops?: { readonly light: boolean; readonly sight: boolean; readonly walk: boolean };
 }
 ```

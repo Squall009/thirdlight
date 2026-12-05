@@ -1,8 +1,81 @@
-# Script API types (from `VoxelWalkOptions`)
+# Script API types (from `VoxelRegionInfo`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-region-info"></a>
+## `VoxelRegionInfo`
+
+```ts
+/**
+ * The open region a cell is in (`regionAt`): connected open cells (not drawn as a body: air, liquid, rails and
+ * posts; joined across cell faces, never by an edge alone), or a portal (the cells of a door or window opening,
+ * which separate the regions either side of it).
+ */
+export interface VoxelRegionInfo {
+  /** The region's id: the same while the region does not change (it is joined or split by an edit, or grows as chunks load). */
+  readonly id: number;
+  /** The cell is in an opening (a portal between regions), not in a region. */
+  readonly portal: boolean;
+  /**
+   * Nothing of the region is under open sky, it reaches no space that is not loaded yet, and not the world's
+   * edge: a room whose openings are its only ways out. A region reaching a chunk not loaded is never enclosed.
+   */
+  readonly enclosed: boolean;
+  /** The region reaches no space that is not loaded yet (false: it may continue there). */
+  readonly complete: boolean;
+  /** The region's volume in m³ (the loaded part of it while not complete). */
+  readonly volume: number;
+  /** This cell is under open sky: no solid voxel above it in its column (as far as the world is loaded). */
+  readonly sky: boolean;
+  /** Some cell of the region is under open sky. */
+  readonly seesSky: boolean;
+  /** A region: the portals (openings) on its boundary; a portal: the regions it joins. */
+  readonly portals: number;
+  /** A room, the outdoors, a portal, or not known yet ({@link VoxelRegionKind}). */
+  readonly kind: VoxelRegionKind;
+  /**
+   * The structure whose box (of its cells that are not air, in its own turned grid) holds the point: its grid id (0:
+   * none). A room inside a building names the building's grid; the region itself is the world's (the structure is
+   * stamped into the world's regions).
+   */
+  readonly grid: number;
+  /** The box its cells fill (world metres; the loaded part while not complete). */
+  readonly bounds: VoxelBox;
+  /** Its surface against solid voxels in m² (cell faces of 0.25 m²; door and window openings are not surface). */
+  readonly surface: number;
+  /**
+   * Its mean free path in metres, 4 × volume / surface: the mean distance sound travels between two reflections in
+   * it (Sabine's room estimate; 0 with no surface). A 4 × 3 × 5 m room: 2.55 m.
+   */
+  readonly meanFreePath: number;
+}
+```
+
+<a id="script-type-voxel-portal-info"></a>
+## `VoxelPortalInfo`
+
+```ts
+/** A door or window opening (`portalsOf`): its box and the regions it joins. */
+export interface VoxelPortalInfo {
+  /** The portal's id (its cells read as this in `regionAt`, with `portal` true). */
+  readonly id: number;
+  /** The box its opening cells fill (world metres). */
+  readonly bounds: VoxelBox;
+  /** Its opening's area across: the cells it holds × 0.125 m³ (its volume, m³). */
+  readonly volume: number;
+  /** The regions it joins (ids, ascending): a door between a room and the outdoors names both. */
+  readonly regions: readonly number[];
+  /**
+   * The prop standing in it with a `voxelPortal` (a door, a pane), its object's id, and its state: `open`, and what
+   * it `stops` while shut (light, sight, walkers). Absent: nothing stands in it (an open hole).
+   */
+  readonly prop?: string;
+  readonly open?: boolean;
+  readonly stops?: { readonly light: boolean; readonly sight: boolean; readonly walk: boolean };
+}
+```
 
 <a id="script-type-voxel-walk-options"></a>
 ## `VoxelWalkOptions`

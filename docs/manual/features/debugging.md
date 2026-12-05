@@ -312,7 +312,9 @@ written to the console once (`[thirdlight] quality: …`):
 Scripts read the tier and whether the light has
 settled in `ctx.lighting` (`tier`, `live`, `settled`, and `justSettled`, true
 in the one step after it settled — a loading screen can lift then); UI
-documents read `$flow.stats.lighting`.
+documents read `$flow.stats.lighting`, which also says whether the voxel light
+round the camera has settled (`nearSettled`, what `ctx.scenes.ready` waits
+for).
 
 The player's quality setting picks the level: a settings field bound with
 `engine: 'quality'` (an enum of the project's level ids — the project check

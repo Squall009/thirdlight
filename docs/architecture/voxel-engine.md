@@ -697,8 +697,13 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   pool's near lane, ahead of the ring's outer loads and derives and of the mip work, so the first near chunks round
   a start's focus come with its first swap, not after the whole load ring (voxel `stream-seams.ts`).
 - **Ready.** A scene is ready (`ctx.scenes.ready`, runtime `voxel-ready.ts`) once every world its objects name draws
-  the chunk at its focus, collides under every character (`collisionReadyAt`) and has its far field's first nodes
-  drawn; a transition with `waitReady` ends on a ready scene. The light volume's settle is not waited for.
+  every chunk within `SCENE_READY_NEAR_M` (16 m) of its focus at level 0 and the page has reported those draws back
+  (the batcher's `pageDrew`, from the page's existing `drawn` answer), collides under every character
+  (`collisionReadyAt`) and has its far field's first nodes drawn; and, for a world a page draws, a stats report made
+  after that says the light round the camera has settled (`lighting.nearSettled`: the volume's level-0 bricks within
+  4 bricks of the eye at their settle count and no block beside the eye waiting to be looked at; true with no volume).
+  A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
+  the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. When the fine ground replaces it, a body is lifted only out of the
   solid cells its feet are in (climbed from the feet to the first open place, the surface met from there), never

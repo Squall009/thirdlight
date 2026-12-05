@@ -1,8 +1,52 @@
-# Script API types (from `BehaviorDisplay`)
+# Script API types (from `BehaviorStats`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-stats"></a>
+## `BehaviorStats`
+
+```ts
+/**
+ * `ctx.stats` (and `$flow.stats` in UI documents): how the game runs on this
+ * device, measured by the page over its last stats window. Presentation, not
+ * simulation state: not in the digest or a save; a replay on another device
+ * reads that device's. All zero until the first window ends.
+ */
+export interface BehaviorStats {
+  /** Frames drawn per second over the window. */
+  readonly fps: number;
+  /** The time from one frame to the next (ms). */
+  readonly frameMs: BehaviorStatsTime;
+  /** The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission. */
+  readonly cpuMs: BehaviorStatsTime;
+  /** The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured). */
+  readonly gpuMs: BehaviorStatsTime | null;
+  /** Draw calls of the last frame. */
+  readonly drawCalls: number;
+  /** Triangles of the last frame. */
+  readonly triangles: number;
+  /** Texture bytes resident on the GPU (streamed and fixed, images inside models included). */
+  readonly textureBytes: number;
+  /** The texture budget (bytes; the setting texture_budget_mb). */
+  readonly textureBudgetBytes: number;
+  /** Geometry bytes of the loaded models. */
+  readonly geometryBytes: number;
+  /** Objects in the simulation. */
+  readonly entities: number;
+  /** The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels). */
+  readonly quality: string;
+  /** The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate). */
+  readonly frameRateCap: number | null;
+  /** Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's). */
+  readonly occlusion: BehaviorStatsOcclusion;
+  /** The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes). */
+  readonly lighting: BehaviorStatsLighting;
+  /** The window the times are measured over (ms). */
+  readonly windowMs: number;
+}
+```
 
 <a id="script-type-behavior-display"></a>
 ## `BehaviorDisplay`
@@ -900,11 +944,12 @@ export interface SceneLoadOptions {
   /** The fade's colour ("#rrggbb"; absent: black). */
   fadeColor?: string;
   /**
-   * The transition ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds drawn and colliding round
-   * the players, their far field in view. Until then it shows as `settling` (the scene is in, its unloads done) and the
-   * view stays faded out, so a loading screen lifts on a ready scene; after `SCENE_READY_WAIT_S` (30 s of game time)
-   * it ends anyway and says so (a `scene_ready_timeout` problem and a warning). Absent: false (it ends as the scene
-   * arrives).
+   * The transition ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds drawn by the page round the
+   * camera, their light there settled, colliding round the players, their far field in view. Until then it shows as
+   * `settling` (the scene is in, its unloads done) and the view stays faded out, so a loading screen lifts on a ready
+   * scene; after `SCENE_READY_WAIT_S` (30 s of game time) it ends anyway and says so (a `scene_ready_timeout` problem
+   * and a warning). On a scene already loaded (the start scene at Play's start) it holds the view the same way until
+   * the scene is ready. Absent: false (it ends as the scene arrives).
    */
   waitReady?: boolean;
 }
@@ -1319,82 +1364,5 @@ export interface AudioFinishedEvent {
 export interface AudioMusicOptions {
   /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
   owner?: 'object' | 'scene' | 'none';
-}
-```
-
-<a id="script-type-audio-stinger-options"></a>
-## `AudioStingerOptions`
-
-```ts
-/** Options of `ctx.audio.stinger`. */
-export interface AudioStingerOptions {
-  /** 0–1 (1). */
-  volume?: number;
-  /** The music's level under it, 0–1 (0.3). */
-  duck?: number;
-  /** Seconds to duck and to come back (0.25). */
-  fade?: number;
-  /** How late it may still start, in ms (500; see `AudioPlayOptions.maxLateMs`). */
-  maxLateMs?: number;
-  /** What it belongs to (`object`; see `AudioPlayOptions.owner`). */
-  owner?: 'object' | 'scene' | 'none';
-  /** Seconds it fades out over when its owner stops it (0). */
-  fadeOut?: number;
-}
-```
-
-<a id="script-type-audio-music-state"></a>
-## `AudioMusicState`
-
-```ts
-/** A script's view of the music (`ctx.audio.musicState()`). */
-export interface AudioMusicState {
-  /** Who picks the track: the scripts (after `music`), or the host (`flow`: the engine has no level flow, so nothing plays then). */
-  readonly owner: 'script' | 'flow';
-  /** The scripts' track (null: silence, or the host owns it). */
-  readonly track: string | null;
-  /** The music duck now (1 = not ducked). */
-  readonly duck: number;
-}
-```
-
-<a id="script-type-debug-command-options"></a>
-## `DebugCommandOptions`
-
-```ts
-/** How a script declares a debug command (`ctx.debug.command(name, options)`). */
-export interface DebugCommandOptions {
-  /** One line the console and tools show (at most 120 characters). */
-  readonly description?: string;
-  /** The arguments in order (at most 8; the console also takes them by position). */
-  readonly args?: readonly DebugCommandArgSpec[];
-}
-```
-
-<a id="script-type-debug-command-args"></a>
-## `DebugCommandArgs`
-
-```ts
-/** The arguments of one debug command call. */
-export type DebugCommandArgs = Readonly<Record<string, DebugCommandArg>>;
-```
-
-<a id="script-type-spline-pose"></a>
-## `SplinePose`
-
-```ts
-/** A place on a spline and its cross-section (world metres, unit vectors). */
-export interface SplinePose {
-  /** Metres along the curve from its start (wrapped on a closed curve, clamped on an open one). */
-  readonly distance: number;
-  readonly position: readonly [number, number, number];
-  /** Along the curve. */
-  readonly tangent: readonly [number, number, number];
-  /** Across to the right, turned by the roll. */
-  readonly right: readonly [number, number, number];
-  readonly up: readonly [number, number, number];
-  /** Metres across, and degrees of roll. */
-  readonly width: number;
-  readonly roll: number;
 }
 ```

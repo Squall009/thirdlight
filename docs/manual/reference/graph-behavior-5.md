@@ -1275,6 +1275,7 @@ Outputs:
 - `tier` (string)
 - `live` (boolean)
 - `settled` (boolean)
+- `nearSettled` "near settled" (boolean)
 
 <a id="node-behavior--api-stats-window-ms"></a>
 ### Stats window ms (`api.stats.windowMs`)
