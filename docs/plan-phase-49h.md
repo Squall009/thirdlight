@@ -300,6 +300,12 @@ change for the owner.
   of each pixel's two materials' table colours read from the grid alone; any other material falls back to a plain copy
   in its own base colour (a white-tinted textured material still falls back white: none of the voxel programs today).
   The WebGL 2 tests of the clusters' reads removed (owner 2026-11-25). Default chosen, owner to confirm.
+- 49h.4 (agent): E92 did not reproduce on 49h-a, so nothing in the merger changed; the count `viewDrawn` (merged
+  cells whose view draw holds triangles; a cell not culled for the view counts as drawn) stands beside `cells` in
+  Play's diagnostics. L48 is a run of its own (`staticProps`), so the cover run's stand pictures (L27, L28) keep their
+  look; its props are stamped (the stand's materials' way, voxel ids 206 and 207) and draw one textured project
+  material, and the run reads the far cache after its undo (a whole rebuild on staging, about 25 min, as the cover
+  run's). Default chosen, owner to confirm.
 
 ## 8. Progress
 
@@ -309,7 +315,7 @@ change for the owner.
 | 49h.1 | DONE 2026-12-05: H1 built: each voxel set's texture one KTX2 a map, made once (KTX2 as stored), encodes started at binding; builds list `voxelMaterialMaps`; pages make arrays from the files (one helper, mip parts); no join, stand-ins gone. 62 × 2048² sets: 1,035 s (was 1,657), 208 MB (was 254). Check GREEN 385 s. §9 |
 | 49h.1r | DONE 2026-12-05: voxel sets KTX2 only (a PNG, short chain or array refused at setMaterial); no voxel encode, prefetch or stand-ins; old image sets flat + one Problems line; one size a map, flat layers counted and named; Play flat, export refuses; Scene view quick first draw; no-alpha albedo mid height; bench sets KTX2. Check GREEN 370 s. §9 |
 | 49h.3 | DONE 2026-12-05: every voxel program within 16 (near 14, +decals 16, kit 13/15, far 15, liquid 1, gas 2, cover 11; was 18/20/15/17/20/2/3/13): see-through one 3D texture, table + cracks and cluster lists read-only storage buffers, far shade without local lights; test a bound; D699 fallback per draw, the surface's flat table colours; L47 new. Check GREEN 398 s. §9 |
-| 49h.4 | not started |
+| 49h.4 | DONE 2026-12-05: E92 traced, not reproduced on 49h-a: the merger under the real view culler and Play's frame order (unit test) and Play pictures of neutral Static stamped props (imported or a textured project material, low and medium) draw merged; `batching.merging.viewDrawn` counts cells drawn in view; L48 Static props in Play; E100 no change. Check GREEN 447 s. §9 |
 | 49h.7a | not started |
 | 49h.11 | not started |
 | 49h-a close | not started |
@@ -643,7 +649,7 @@ at its close). Recorded, never a bound.
 
 ### 49h.4
 
-Run 2026-12-05 20:40–(see the close of this section) UTC on this host, branch `phase-49h-a` (from 5d98cbdb). Work
+Run 2026-12-05 20:40–21:45 UTC on this host, branch `phase-49h-a` (from 5d98cbdb). Work
 folder `~/.cache/thirdlight-phase49h/work/49h.4`. E92 traced within its bound; **the cause was not found: E92 did not
 reproduce on 49h-a**, so nothing was fixed in the merger.
 
@@ -677,7 +683,20 @@ reproduce on 49h-a**, so nothing was fixed in the merger.
   project material its models draw with, `setAssetOptions` `materials`), taken out by the undo, then the far cache
   read once. The list's bound 75, accounted for in docs/pictures.md.
 - Tests: `static-merge-view.test.ts` (above); `bench-cover.test.ts` places and takes out the props set through the
-  commands (one object of each model, Static).
+  commands (one object of each model, Static). Generators changed nothing; build, lint, check-docs by hand; no
+  slow-list file touched; `tools/gate.sh check` GREEN at 72346614 in 447 s (1,028 unit files, boot 5).
+
+**Pictures** (`work/49h.4/pictures` and `pictures-l2`, low, staging's town, far cache current first, r1737 for L2,
+r1753 for L48 after the trace's runs; opened each):
+- L48 Static props in Play (new id, nothing before it). Sees: the crate stack's three crates whole in the checkered
+  brown material, the stall's four posts, counter, roof board and one melon (the other behind the crates), their
+  shadows on the grass, the town and the massif behind; `merging` {cells 2, viewDrawn 2, merged 11}, `stampedModels`
+  {drawn 2, cut 0}. Wrong: the stall's thin parts and the melon read dark grey-green and silvery, not the crates'
+  checker (likely the code-made parts' UVs on one texel row; not checked). Sure: yes that the props draw.
+- L2 room with a window (retake; this item changes no look). Sees: plank ceiling, plastered walls, tiled floor, the
+  log stair, the windows, the blue box. Wrong: nothing against 49g's pack. Sure: yes.
+- The trace's own shots (`pics-l48-a`, `shots-medium`, `shots-trim-low`, `shots-lod-medium`) were taken while the
+  far cache rebuilt, without a far field: the props drawn in each.
 
 **E100** (plants kept off props once props draw): no engine change: a tile's job is handed the hand-placed (stamped,
 Static) props' whole cells (`voxel-plants.ts`), as the manual says; with Static props drawn (above) a game can mark
