@@ -3,9 +3,12 @@
  * a time, and each step takes in a row of bricks new from nothing at the window's leading side. An eye that never stops
  * (an orbiting camera, a walk) brings new bricks every second, so the stale set is never empty:
  *
- * - **The order** ({@link volumeStaleOrder}): nearest the eye first, as before, but a brick stale for half the bound or
- *   more goes first, the longest waiting first. Nearest first alone starved what lies far (the coarse levels' far
- *   bricks waited behind every new level-0 row for as long as the eye moved).
+ * - **The order** ({@link volumeStaleOrder}): nearest the eye first, as before, but bricks stale for half the bound or
+ *   more take up to half of each dispatch first, the longest waiting first. Nearest first alone starved what lies far
+ *   (the coarse levels' far bricks waited behind every new level-0 row for as long as the eye moved); waiting first alone
+ *   starved what lies round the eye after a start or a jump, when the whole window goes stale at once and all of it
+ *   waits past the bound within a second: the room the eye stands in then waited behind the window's thousands of bricks
+ *   in the order they were found, at the stand-in's light for 16 s and more.
  * - **Settled round a moving eye** ({@link volumeFollowingOnly}): while the windows have moved within the bound, the
  *   volume counts as settled when every brick still stale lies in its windows' edge rows (the rows a step takes in, 18
  *   to 24 m off at level 0); anything stale nearer the eye keeps it unsettled, and an update that falls behind the eye
@@ -31,24 +34,32 @@ export interface VolumeWindowBox {
 /** Of a window's bricks across, the share at each side that a following step's new rows count as. */
 export const VOLUME_FOLLOW_EDGE_SHARE = 1 / 8;
 
+/** Of a dispatch, the most the bricks waiting long take before those nearest the eye (the rest is nearest first). */
+export const VOLUME_OVERDUE_SHARE = 1 / 2;
+
 /**
  * Up to `n` of the stale bricks with a slot, in the order the update takes them: those stale for `overdue` dispatches
- * or more at `clock` first, the longest waiting first; then the rest nearest the eye first (`volumeNearestFirst`).
+ * or more at `clock` first, the longest waiting first, but no more than {@link VOLUME_OVERDUE_SHARE} of `n`; then
+ * every other one nearest the eye first (`volumeNearestFirst`, waiting long or not); then, with room left, the rest of
+ * those waiting long.
  */
 export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eye: readonly number[], clock: number, overdue: number, n: number): B[] {
   const late: B[] = [];
-  const rest: B[] = [];
+  const all: B[] = [];
   for (const b of stale) {
     if (b.slot < 0) continue;
-    (clock - b.staleAt >= overdue ? late : rest).push(b);
+    all.push(b);
+    if (clock - b.staleAt >= overdue) late.push(b);
   }
   late.sort((a, b) => a.staleAt - b.staleAt);
-  const out = late.slice(0, n);
-  if (out.length >= n) return out;
-  for (const bucket of volumeNearestFirst(rest, eye)) {
+  const out = late.slice(0, Math.min(n, Math.ceil(n * VOLUME_OVERDUE_SHARE)));
+  const taken = new Set<B>(out);
+  for (const bucket of volumeNearestFirst(all, eye)) {
     for (const b of bucket) {
       if (out.length >= n) return out;
+      if (taken.has(b)) continue;
       out.push(b);
+      taken.add(b);
     }
   }
   return out;

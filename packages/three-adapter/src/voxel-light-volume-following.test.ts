@@ -7,11 +7,14 @@
  *   with the rule the volume counts as settled round it again and again (only young edge rows stale);
  * - nearest first alone starved a far coarse brick for as long as new rows came nearer; the order takes it once it has
  *   waited half the bound;
- * - what keeps it unsettled: a stale brick nearer the eye than the edge rows, the windows still; an edge row waiting long does not.
+ * - what keeps it unsettled: a stale brick nearer the eye than the edge rows, the windows still; an edge row waiting long does not;
+ * - a start (the whole window stale at once, all of it waiting past the bound within a second): the bricks round the eye
+ *   still have their first update within a few hundred dispatches; with waiting first alone they waited behind the
+ *   window's thousands in the order they were found.
  */
 import { describe, expect, it } from 'vitest';
 
-import { VOLUME_FOLLOW_EDGE_SHARE, volumeAtWindowEdge, volumeFollowingOnly, volumeStaleOrder, type StaleBrick } from './voxel-light-volume-following';
+import { VOLUME_FOLLOW_EDGE_SHARE, VOLUME_OVERDUE_SHARE, volumeAtWindowEdge, volumeFollowingOnly, volumeStaleOrder, type StaleBrick } from './voxel-light-volume-following';
 
 type B = { level: number; bx: number; by: number; bz: number; slot: number; updates: number; staleAt: number };
 
@@ -109,5 +112,34 @@ describe('the light volume under a moving eye', () => {
     expect(volumeFollowingOnly([...rows, at(22, 22, 99)], 100, 99, BOUND, () => box)).toBe(false);
     expect(volumeFollowingOnly([...rows, at(10, 16, 100 - 5 * BOUND)], 100, 99, BOUND, () => box)).toBe(true);
     expect(volumeFollowingOnly(rows, 100, 100 - BOUND, BOUND, () => box)).toBe(false);
+  });
+
+  it('a start: every brick of the window stale at once, the bricks round the eye are lit first, not after the window', () => {
+    // A level-0 window of 48 × 4 × 48 bricks found row by row (as the look queue finds them), all stale from dispatch 0;
+    // the eye in its middle; ten bricks a dispatch (a slow start's share), each settled after its updates.
+    const stale = new Set<B>();
+    for (let x = 0; x < 48; x++) for (let y = 0; y < 4; y++) for (let z = 0; z < 48; z++) stale.add({ level: 0, bx: x, by: y, bz: z, slot: 1, updates: 0, staleAt: 0 });
+    const eye = [24 * 2, 1 * 2, 24 * 2];
+    const round = [...stale].filter((b) => Math.max(Math.abs(b.bx - 24), Math.abs(b.by - 1), Math.abs(b.bz - 24)) <= 4);
+    expect(round.length).toBe(4 * 9 * 9);
+    let allLitAt: number | null = null;
+    let lateTaken = 0;
+    for (let clock = 0; clock < 2000 && allLitAt === null; clock++) {
+      const list = volumeStaleOrder(stale, eye, clock, BOUND / 2, 10);
+      expect(list.length).toBe(10);
+      expect(new Set(list).size).toBe(10);
+      for (const b of list) {
+        if (clock >= BOUND / 2 && Math.max(Math.abs(b.bx - 24), Math.abs(b.bz - 24)) > 20) lateTaken++;
+        b.updates++;
+        if (b.updates >= SETTLE) stale.delete(b);
+      }
+      if (round.every((b) => b.updates > 0)) allLitAt = clock;
+    }
+    // Every brick round the eye has its first update while the window's far bricks still wait their turn: within the
+    // dispatches its share of nearest first takes to settle them in turn (under 324 × 8 / 5).
+    expect(allLitAt).not.toBeNull();
+    expect(allLitAt!).toBeLessThan(Math.ceil((round.length * SETTLE) / (10 * (1 - VOLUME_OVERDUE_SHARE))));
+    // The far bricks waiting are taken meanwhile too (waiting first keeps its share).
+    expect(lateTaken).toBeGreaterThan(0);
   });
 });

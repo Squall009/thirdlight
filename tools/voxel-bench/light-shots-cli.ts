@@ -139,7 +139,8 @@ const CELLS_AT = (() => { const i = process.argv.indexOf('--cells-at'); return i
 /**
  * `--cover-probe`: with --arrival-shots, the sun field's near and far tops and the light's stand-in cover of a floor (`standIn`, 1 under a roof; `shown`: the windows drawn) a metre apart over 17 × 17 m round the eye at
  * each arrival shot (rows of z, columns of x from −8 m; `U` unknown, `N` open sky, else the top's height over the eye's
- * floor in decimetres), to see which columns the read's stand-in finds under a roof while the world arrives.
+ * floor in decimetres), to see which columns the read's stand-in finds under a roof while the world arrives; and the light
+ * volume round the eye (`eyeRound`: level-0 blocks still queued to be looked at, bricks kept, stale and published).
  */
 const COVER_PROBE = process.argv.includes('--cover-probe');
 function coverProbe(eye: number[]): { near: string[]; far: string[]; standIn: string[]; shown: readonly number[] | null } | null {
@@ -835,7 +836,7 @@ async function main(): Promise<void> {
           // With the glow: the cells round the glowing parts too (by the fence's block and the night strip; the room's strip).
           const probe = O.glow ? GLOW_PROBES[cam.name] : undefined;
           const glowCells = probe === undefined ? null : await game.frame.evaluate(volumeCellsPlaced, [...probe]).catch(() => null);
-          arrival.push({ at, file: f, ...(COVER_PROBE ? { cover: await game.frame.evaluate(coverProbe, [...cam.eye]).catch(() => null) } : {}), mean: meanBrightness(pic), blotch: pictureBlotch(pic), cellBlotch: cellsNow === null ? null : cellBlotch(cellsNow), ...(glowCells !== null ? { glowBlotch: cellBlotch(glowCells) } : {}), progress: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null) });
+          arrival.push({ at, file: f, ...(COVER_PROBE ? { cover: await game.frame.evaluate(coverProbe, [...cam.eye]).catch(() => null), eyeRound: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { light?: { volume?(): Record<string, unknown> | null } } }).__tlVoxelPlay?.light?.volume?.()?.['eyeRound'] ?? null).catch(() => null) } : {}), mean: meanBrightness(pic), blotch: pictureBlotch(pic), cellBlotch: cellsNow === null ? null : cellBlotch(cellsNow), ...(glowCells !== null ? { glowBlotch: cellBlotch(glowCells) } : {}), progress: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null) });
         }
       }
       const s = await settle(game);

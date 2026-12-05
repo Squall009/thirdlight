@@ -116,6 +116,16 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
       r = volumeReadLevels(this.pool, this.index, origins, positionWorld, normalWorldGeometry.normalize(), normalWorld, false, flag, cap);
     }
     const w = r.weight;
+    if (flag.probe === 'cover' || flag.probe === 'weight' || flag.probe === 'share') {
+      // The read's decision drawn in place of the light (a comparison; the flag's comment).
+      const c = covered ?? float(0);
+      const got = luminance(mix(replaced.mul(k), r.light, w)).div(max(luminance(replaced), float(1e-4)));
+      const shown = flag.probe === 'weight' ? vec3(w) : flag.probe === 'share' ? shareBands(got, c) : covered === null ? vec3(1, 0, 1) : vec3(covered.oneMinus(), covered, cap === null ? float(0) : cap.on);
+      ctx.radiance.mulAssign(0);
+      ctx.iblIrradiance.mulAssign(0);
+      ctx.irradiance.assign(shown.mul(2));
+      return;
+    }
     const darker = luminance(r.light).div(max(luminance(replaced), float(1e-4))).clamp(0, 1);
     // What the volume leaves (1 − w) keeps the flat term; under a roof only its indoor share of it (a surface lit by the
     // volume is not changed: w is 1 there).
@@ -123,6 +133,15 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
     ctx.irradiance.assign(mix(KEPT_IRRADIANCE.add(ctx.irradiance.sub(KEPT_IRRADIANCE).mul(k)), KEPT_IRRADIANCE.add(r.light), w));
     ctx.iblIrradiance.mulAssign(w.oneMinus().mul(k));
   }
+}
+
+/**
+ * The `share` probe's colour for the ambient light a surface gets as a share of the flat term outdoors (`got`): under
+ * 0.1 blue, under 0.25 green, under 0.5 yellow, else red; darkened by half where the cover reads open (`covered` 0).
+ */
+function shareBands(got: N, covered: N): N {
+  const band = select(got.lessThan(0.1), vec3(0, 0, 1), select(got.lessThan(0.25), vec3(0, 1, 0), select(got.lessThan(0.5), vec3(1, 1, 0), vec3(1, 0, 0))));
+  return band.mul(covered.mul(0.5).add(0.5));
 }
 
 /** A pool word's light (TSL; the CPU twin is `volumeDecode`). */

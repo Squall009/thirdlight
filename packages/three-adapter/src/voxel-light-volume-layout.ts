@@ -81,12 +81,16 @@ export const VOLUME_PARTICLE_CENTRE_KEY = 'tlVoxelLightVolumeParticle';
  * holds no light the flat term stays), `coarse` (the coarse levels alone), `index` (the index read, no face: a cell in a
  * kept brick reads a fixed grey), `nodecode` (the faces loaded, their words taken as plain numbers: the decode left
  * out), the kinds that read (`surface`, `kit`, `prop`, `particle`; none named: all), and `particlepixel` (lit particles read per pixel
- * as other lit draws do, as they did before their read was taken once a vertex).
+ * as other lit draws do, as they did before their read was taken once a vertex). Two probes draw what the read decided
+ * in place of the light, to see on the GPU what a CPU twin can only predict: `cover` (green under a roof, red open, blue
+ * where the coarse cap is on; magenta: the program has no sun field) and `weight` (grey: the share the volume's light
+ * takes over the levels read), `share` (the ambient light a surface gets as a share of the flat term outdoors, in bands:
+ * under 0.1 blue, 0.25 green, 0.5 yellow, else red; half as bright where the cover reads open).
  */
 export interface VolumeReadFlag {
   readonly read: boolean;
   readonly levels: 'all' | 'level0' | 'coarse';
-  readonly probe: 'light' | 'index' | 'nodecode';
+  readonly probe: 'light' | 'index' | 'nodecode' | 'cover' | 'weight' | 'share';
   readonly kinds: number;
   readonly particlePixel: boolean;
 }
@@ -98,7 +102,7 @@ export function volumeReadFlag(flag: string | null): VolumeReadFlag {
   return {
     read: flag !== '0',
     levels: parts.has('level0') ? 'level0' : parts.has('coarse') ? 'coarse' : 'all',
-    probe: parts.has('index') ? 'index' : parts.has('nodecode') ? 'nodecode' : 'light',
+    probe: parts.has('index') ? 'index' : parts.has('nodecode') ? 'nodecode' : parts.has('cover') ? 'cover' : parts.has('weight') ? 'weight' : parts.has('share') ? 'share' : 'light',
     kinds: kinds === 0 ? VOLUME_READ_KINDS.surface | VOLUME_READ_KINDS.kit | VOLUME_READ_KINDS.prop | VOLUME_READ_KINDS.particle : kinds,
     particlePixel: parts.has('particlepixel'),
   };
