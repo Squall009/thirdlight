@@ -207,8 +207,8 @@ change for the owner.
   default is approved), recorded on that page. Default chosen, owner to confirm.
 - 49h.1 (agent): H1 as built: the catalog block `voxelMaterialMaps` (add-only in manifest v5, as `dressings` was), a
   list of rows a (map, texture): shipped id `vmap-<digest>`, width, height, levels, byte length, encoding (uastc,
-  etc1s), the voxel ids naming it; each file ships with its mip parts. The `voxelTextures` block is still read, no
-  longer written. Default chosen, owner to confirm.
+  etc1s), the voxel ids naming it; each file ships with its mip parts. The `voxelTextures` block is still accepted by
+  the manifest's check, no longer written, and no page reads it. Default chosen, owner to confirm.
 - 49h.1 (agent): a texture stored as KTX2 ships as stored even when its albedo's A holds no height (it then reads
   flat); an image (PNG, JPEG, WebP) gets the brightness height in its one encode, as the arrays gave it. Before, the
   array re-encoded such a KTX2 (the second lossy step H1 removes). Default chosen, owner to confirm.
@@ -229,7 +229,7 @@ change for the owner.
 | Item | Status |
 |---|---|
 | 49h.0 | DONE 2026-12-05: three 0.187.0 newest; df 20 G free; slow list 29 files 321 tests green; answer pages for Temporal and Skyforge; voxel texture-unit ratchet test (over 16 today: near surface 18, +decals 20, kit +decals 17, far shade 20); 62 × 2048² bench sets build 1,657 s on 1 encoder thread, cache 254 MB. §9 |
-| 49h.1 | not started |
+| 49h.1 | DONE 2026-12-05: H1 built: each voxel set's texture one KTX2 a map, made once (KTX2 as stored), encodes started at binding; builds list `voxelMaterialMaps`; pages make arrays from the files (one helper, mip parts); no join, stand-ins gone. 62 × 2048² sets: 1,035 s (was 1,657), 208 MB (was 254). Check GREEN 385 s. §9 |
 | 49h.2a | not started |
 | 49h.2b | not started |
 | 49h-a close | not started |
@@ -321,3 +321,62 @@ encoder thread** there (8 GiB / 4 / 1.25 GiB). The three arrays were asked for a
 **Near pictures for later items.** 49g's pack `~/.cache/thirdlight-pictures/gate-phase-20261205-050956/` is present
 (73 pictures, every one settled). Near and town ids there, all at low on the 8 km town: L1–L4, L6, L7, L9–L13, L19–L22
 and L42–L46 (the light volume), and the screens E22–E26 (kit material, seams, see-through). No new picture run.
+
+### 49h.1
+
+Run 2026-12-05 16:38–18:20 UTC (two agents: the first to 8f4daa07, the second from there), branch `phase-49h-a`.
+Work folder `~/.cache/thirdlight-phase49h/work/49h.1/` (`progress.txt`, the bench's `build-62-b.json`, the pictures).
+
+**Built.** H1 as §3 words it, no other format change.
+- *Files made once* (backend `voxel-map-files.ts`): each texture a voxel set names becomes one KTX2 a map: a KTX2
+  texture as stored (never encoded again), an image encoded once (the albedo given a brightness height when its A
+  holds none), cached in the import cache by the texture's digest; the view route `POST …/content/textures/voxel-map`
+  answers the same bytes. A write the disk refuses is named in Problems.
+- *Started at binding* (the lead's change to the third §7 default; `voxel-map-prefetch.ts`): after a command that can
+  name a set, the backend asks in the background for every (map, texture version) its voxel materials name, once a
+  run; the command's answer never waits. The first need (a Play, an export, the route) stays the safety.
+- *Shipped by material* (exporter `closure-voxel-maps.ts`): the catalog's `voxelMaterialMaps` block (manifest v5,
+  add-only) lists a row a (map, texture) with the shipped id `vmap-<digest>`, size, levels, byte length, encoding and
+  the voxel ids; each file ships with its mip parts. No join for voxel sets; `voxelTextures` no longer written. A build
+  evicts from the import cache the assembled arrays it did not ship.
+- *Arrays made on the page* (three-adapter `voxel-map-arrays.ts`, `voxelMapTextures`; one helper for Play's
+  `game-page.ts`, the Scene view's `scene-voxels.ts` and the voxel world page): each layer's file read through its row
+  (Play: the catalog's mip parts, only the parts of the levels kept), transcoded alone, its levels laid into one
+  compressed array at the smallest layer's size at the level's texel density; a constant or missing layer is a solid
+  block of the GPU format (BC7, BC1, BC3, ASTC 4×4, RGBA); every layer resident (49h.2a's pool replaces it). The
+  looks ask at the level's density at the next frame (Play and the editor make their draws before their adapter) and
+  make the arrays again when the density changes.
+- *Gone*: the backend's Play stand-ins for voxel arrays (`standIn`, held previews, `solidKtx2Array`), no caller left.
+  The many-sets bench's `build` asks for the map files.
+
+**Shared foundations it sits on.** The content closure (one for Play and export: the files are closure artifacts);
+mip parts (`planKtx2Parts`, `buildKtx2Subset`: the files are cut and read as any streamed texture); texture streaming's
+source and part reader (`StreamSource`, the catalog's `mipParts`: the page reads only kept levels; the budgeted
+streamer itself no longer holds voxel arrays until 49h.2a); the material table (its fourth block of layers, unchanged).
+
+**Tests.** `packages/project-model/src/voxel-material-maps.test.ts` (the block's round trip);
+`packages/backend/src/voxel-map-files.test.ts` (real backend, 512 materials: no join, each PNG encoded once since
+start, a changed texture alone, a cut build resumes, disk full in Problems); `voxel-map-prefetch.test.ts` (a binding's
+answer comes back with the check held, then one encode a map, then the route finds them made: counts);
+`tests/voxel-map-arrays.test.ts` (real KTX2s from the backend's encoder, transcoded by three's Basis in Node: layers
+of 512² and 256² laid at 256² byte for byte as the files' own levels, the 512² file's level-0 part never read, a lower
+density reads the heads alone, constant and missing layers as solid BC7, an odd-format file drawn as its constant);
+`voxel-world-looks.test.ts` (asked at the level's density at the frame, made again on a change, the old released);
+`play-start.test.ts` and `voxel-world.test.ts` (Play waits for no encode; an export serves the files). Check GREEN at
+195dd1d4: 385 s, 1,026 files.
+
+**Numbers (staging, 8 G cap: 1 encoder thread, as 49h.0's before).** `bench-sets-62` (62 × 2048² PNG sets), the
+bench's build asking every (map, texture) at once: all files made in **1,035 s** (17:38:11–17:55:26; before: 1,657 s).
+166 encodes, not 186: the generator's sets hold 166 distinct images (albedo 62, normal 50, ORM 54) and equal images
+share one file. Files in the import cache **207.7 MB** (before: the three arrays 254 MB; those arrays, 262.7 MB, stay
+until a build evicts them). Staging's peak memory 1.83 GB (before 2.23 GB). All 186 asked again: 613 ms. One measured
+attempt; no perf hunt (better than before).
+
+**Pictures** (`work/49h.1/pictures`, L2 and L12 at low, against 49g's pack). A first take drew every voxel set flat:
+the files were made during that Play (its start does not wait, and the page does not take a file made later); a
+retake with the files made:
+- L2 room with a window. Sees: the plank ceiling, the grey plastered walls and the stone-tile floor textured, the log
+  stair, the windows' daylight, the blue box. Wrong: nothing against 49g. Sure: yes (the same picture by eye).
+- L12 house from above. Sees: the brick roof textured with its courses, the second house's brick slope, the grass
+  ground's texture, the fences. Wrong: 49g's picture has a white pool at the left that this one has not (staging's
+  state between the two runs, not a texture). Sure: the textures yes; the pool's cause not checked.
