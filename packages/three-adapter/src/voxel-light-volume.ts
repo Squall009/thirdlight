@@ -85,7 +85,7 @@ import type { N } from './effects-tsl';
 import { CameraWindow } from './camera-window';
 import { gpuPassHides } from './gpu-pass-hides';
 import { gpuTextureOf, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
-import { isProbeHeld, markProbeHeld } from './probe-lighting';
+import { AmbientHold } from './voxel-indoor-light';
 import { SkyProbe } from './surface-probe-sky';
 import { BOUNCE_ALBEDO, SH_E0, SH_E1 } from './surface-probes';
 import { VolumeBounceSource, VolumeColourCache, volumeCellColour, volumeCellGlow, volumeColourRgb, volumeLookGlow, volumeMaterialBricks, type VolumeBounceMeans } from './voxel-light-volume-colours';
@@ -309,8 +309,8 @@ export class VoxelLightVolume {
   private hidden = false;
   private readonly gpu: VolumeGpu;
   private readonly offs: Array<() => void> = [];
-  private readonly heldHere = new Set<THREE.Light>();
-  private scannedChildren = -1;
+  /** On a page whose voxel worlds the volume lights, the scene's ambient and hemisphere lights are held by it (its sky holds their light). */
+  private readonly ambient: AmbientHold;
   private disposed = false;
   /** Bricks updated a frame, by the measured cost of one. */
   private readonly pacing = new VolumePacing(START_BRICKS);
@@ -329,10 +329,11 @@ export class VoxelLightVolume {
     this.gpu.sunAim = this.tuning.sunAim;
     this.gpu.filterStops = this.tuning.filterStops;
     this.light = new VoxelVolumeLight(this.gpu, deps.readFlag);
+    this.ambient = new AmbientHold(deps.scene);
     // What the looks give the volume now: a later record edit is held against it.
     this.looksChanged();
     // The held lights are marked before the light joins: the programs its joining builds again take them as held.
-    if (this.light.read) this.holdAmbient(true);
+    if (this.light.read) this.ambient.hold(true);
     deps.scene.add(this.light);
     this.offs.push(
       // Present while it exists, as the cache's pass: a moving eye makes bricks stale between windows, so a reading taken
@@ -532,7 +533,7 @@ export class VoxelLightVolume {
       });
     }
     this.look(more);
-    if (this.light.read) this.holdAmbient();
+    if (this.light.read) this.ambient.hold();
     const reading = this.tuning.at(this.deps.level());
     this.light.indoorShare.value = reading.indoorShare;
     this.lights();
@@ -760,19 +761,6 @@ export class VoxelLightVolume {
     if (s !== undefined) return s;
     if (this.nextSlot >= this.gpu.capacity) return -1;
     return this.nextSlot++;
-  }
-
-  /** On a page whose voxel worlds the volume lights, the scene's ambient and hemisphere lights are held by it (its sky holds their light). */
-  private holdAmbient(now = false): void {
-    // Looked at again when the scene's top level changed (lights are placed there), before a new light's programs build.
-    if (!now && this.deps.scene.children.length === this.scannedChildren) return;
-    this.scannedChildren = this.deps.scene.children.length;
-    for (const o of this.deps.scene.children) {
-      const l = o as THREE.Light & { isAmbientLight?: boolean; isHemisphereLight?: boolean };
-      if ((l.isAmbientLight !== true && l.isHemisphereLight !== true) || this.heldHere.has(l) || isProbeHeld(l)) continue;
-      markProbeHeld(l, true);
-      this.heldHere.add(l);
-    }
   }
 
   /** The sun, the sky and the lamps as the update reads them; a change marks what it reaches. */
@@ -1140,8 +1128,7 @@ export class VoxelLightVolume {
     if (this.disposed) return;
     this.disposed = true;
     for (const off of this.offs.splice(0)) off();
-    for (const l of this.heldHere) markProbeHeld(l, false);
-    this.heldHere.clear();
+    this.ambient.release();
     this.light.removeFromParent();
     this.sky.dispose();
     this.gpu.dispose();

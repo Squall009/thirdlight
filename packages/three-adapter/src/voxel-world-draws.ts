@@ -99,6 +99,7 @@ import { pageSearch } from './renderer-factory';
 import { gpuPassHides } from './gpu-pass-hides';
 import { fineDeviceOf } from './voxel-fine-bricks';
 import { VoxelWalkGpu } from './voxel-walk-gpu';
+import { VoxelIndoorTerm } from './voxel-indoor-light';
 import { VoxelLightVolume, type VolumeDevice } from './voxel-light-volume';
 import { volumeReadFlag } from './voxel-light-volume-layout';
 import type { RegionTextureRenderer } from './region-texture';
@@ -349,6 +350,8 @@ export class VoxelWorldDraws {
   private sun: SunFieldHost | null = null;
   /** The voxel light volume when it is the store (made with the first world walked on WebGPU), and that world. */
   private volume: VoxelLightVolume | null = null;
+  /** Without the volume as the store: the flat term's stand-in under a roof (voxel-indoor-light.ts). */
+  private readonly indoor = new VoxelIndoorTerm();
   private volumeWorld: string | null = null;
   /** Readers of the GPU walk ({@link readWalk}), the feed they get (0: none), the store's own read (the volume). */
   private walkReaders = 0;
@@ -577,7 +580,11 @@ export class VoxelWorldDraws {
     // The level's tier decides, each frame (the level may change); a page without a level is lit as the volume's own
     // settings read it (the low tier's).
     const r = this.opts.renderer();
-    if (r !== null) this.setLightStore({ tierOn: levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).voxelLightVolume.enabled, webgpu: fineDeviceOf(r) !== null });
+    const tier = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).voxelLightVolume;
+    if (r !== null) this.setLightStore({ tierOn: tier.enabled, webgpu: fineDeviceOf(r) !== null });
+    // Without the volume, rooms are darkened by the stand-in alone (direct light needs no store); once a voxel world is
+    // drawn, since its sun field is the cover it reads.
+    this.indoor.frame(this.opts.scene(), this.lightStore.current !== 'volume' && this.sun !== null, tier.indoorShare);
     if (this.lightStore.current !== 'volume') return;
     if (this.volume === null) {
       const world = [...this.walks.keys()][0];
@@ -964,6 +971,7 @@ export class VoxelWorldDraws {
     this.groundLink = null;
     this.sun?.dispose();
     this.sun = null;
+    this.indoor.drop();
     this.dropVolume();
     if (this.raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.raf);
     this.kitLoaded?.();

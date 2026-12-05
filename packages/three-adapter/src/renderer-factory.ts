@@ -35,6 +35,7 @@ import { registerScreenSpaceOcclusion } from './post-ao';
 import { registerContactShadows } from './post-contact-shadows';
 import { registerSunField } from './voxel-sun-field';
 import { registerVoxelLightVolume } from './voxel-light-volume-read';
+import { registerVoxelIndoorLight } from './voxel-indoor-light';
 import { registerReflections } from './post-reflections';
 import { registerProbeLighting } from './probe-lighting';
 import { registerClusterHeat } from './cluster-heat';
@@ -363,6 +364,8 @@ const BROWSER_DEPS: RendererFactoryDeps = {
     registerSunField();
     // And the voxel light volume, a light voxel surfaces read their soft light from in place of the flat ambient.
     registerVoxelLightVolume();
+    // And, where no volume is drawn, its flat stand-in under a roof alone.
+    registerVoxelIndoorLight();
     registerReflections();
     // And objects that take no local light (their material's mode variant per draw).
     installLocalLightModes(r as never);

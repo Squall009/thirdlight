@@ -309,6 +309,24 @@ describe('the voxel light volume\'s settings per tier', () => {
     expect(levelLighting({ lighting: 'low', surfaceLightMs: 2 }).voxelLightVolume).toBe(low);
   });
 
+  it('draws no volume at low (direct light, the flat term at the indoor share under a roof), the volume at medium and high; a level\'s voxelLight lays its choice over the tier\'s switch alone', () => {
+    expect(LIGHTING_TIERS.map((t) => LIGHTING_TIER_SETTINGS[t].voxelLightVolume.enabled)).toEqual([false, true, true]);
+    for (const t of LIGHTING_TIERS) expect(LIGHTING_TIER_SETTINGS[t].voxelLightVolume.indoorShare, t).toBe(0.2);
+    // The engine's low level (no voxelLight) is lit without it.
+    expect(levelLighting(DEFAULT_QUALITY_LEVELS[0]!).voxelLightVolume.enabled).toBe(false);
+    for (const t of LIGHTING_TIERS) {
+      const tier = LIGHTING_TIER_SETTINGS[t].voxelLightVolume;
+      const on = levelLighting({ lighting: t, voxelLight: 'volume' }).voxelLightVolume;
+      const off = levelLighting({ lighting: t, voxelLight: 'off' }).voxelLightVolume;
+      expect([on.enabled, off.enabled], t).toEqual([true, false]);
+      // Only the switch: every other setting the tier's.
+      expect({ ...on, enabled: tier.enabled }, t).toEqual(tier);
+      expect({ ...off, enabled: tier.enabled }, t).toEqual(tier);
+      // A choice equal to the tier's is the tier's own settings.
+      expect(levelLighting({ lighting: t, voxelLight: tier.enabled ? 'volume' : 'off' }).voxelLightVolume).toBe(tier);
+    }
+  });
+
   it('names what is wrong with settings that cannot run', () => {
     const ok = LIGHTING_TIER_SETTINGS.low.voxelLightVolume;
     expect(voxelLightVolumeSettingsProblems({ ...ok, rays: 0 })).toEqual(['rays is a whole number of at least 1']);

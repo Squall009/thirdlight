@@ -22,7 +22,7 @@ import { isTextureSlots, textureSlotsError } from './texture-slots';
 import { MAX_TEXTURE_LAYERS } from './content-limits';
 import { MATERIAL_LAYER_MAX } from './material-layers';
 import { LOD_BIAS_MAX, LOD_BIAS_MIN } from './model-lod';
-import { LIGHTING_TIERS, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_LEVEL_ID_RE, QUALITY_POST_EFFECTS, qualityLevelsOf, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES, type QualityLevelConfig } from './quality-levels';
+import { LIGHTING_TIERS, MSAA_SAMPLE_COUNTS, PIXEL_RATIO_CAP_MAX, PIXEL_RATIO_CAP_MIN, QUALITY_LEVEL_ID_RE, QUALITY_POST_EFFECTS, qualityLevelsOf, REFLECTION_QUALITIES, SHADOW_ATLAS_SIZES, SHADOW_MAP_SIZES, SURFACE_CACHE_MIB_MAX, SURFACE_CACHE_MIB_MIN, SURFACE_LIGHT_MS_MAX, SURFACE_LIGHT_MS_MIN, VOXEL_LIGHT_MODES, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, VOXEL_TEXEL_DENSITIES, type QualityLevelConfig } from './quality-levels';
 import { FRAME_RATE_CAPS } from './frame-rate-cap';
 import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, RENDER_SCALE_MIN } from './render-settings';
 import { canonicalTrimSheet, trimSheetErrors, type TrimSheet } from './trim-sheet';
@@ -952,7 +952,7 @@ export function validateEnvironment(value: unknown, path: string, errors: ModelE
 /** `environment.qualityLevels`: at least one level, unique ids, each field in its range (quality-levels.ts). */
 export function validateQualityLevels(value: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!Array.isArray(value) || value.length === 0) {
-    err(errors, 'field_type', path, 'qualityLevels is a list of at least one level { id, name?, post?, renderScale?, pixelRatio?, msaa?, shadowMapSize?, ambientOcclusion?, lodBias?, dynamicResolution?, occlusionCulling?, lighting?, surfaceCacheMiB?, surfaceLightMs?, contactShadows?, reflections?, shadowAtlas?, voxelRings?, voxelTexelDensity?, voxelRelief?, voxelFarField?, voxelFarError?, frameRateCap? }, lowest first', value);
+    err(errors, 'field_type', path, 'qualityLevels is a list of at least one level { id, name?, post?, renderScale?, pixelRatio?, msaa?, shadowMapSize?, ambientOcclusion?, lodBias?, dynamicResolution?, occlusionCulling?, lighting?, surfaceCacheMiB?, surfaceLightMs?, contactShadows?, reflections?, shadowAtlas?, voxelRings?, voxelTexelDensity?, voxelRelief?, voxelLight?, voxelFarField?, voxelFarError?, frameRateCap? }, lowest first', value);
     return;
   }
   const seen = new Set<string>();
@@ -982,6 +982,7 @@ export function validateQualityLevels(value: unknown, path: string, errors: Mode
         voxelRings: { kind: 'num', min: VOXEL_RING_SCALE_MIN, max: VOXEL_RING_SCALE_MAX },
         voxelTexelDensity: { kind: 'other' },
         voxelRelief: { kind: 'other' },
+        voxelLight: { kind: 'enum', values: VOXEL_LIGHT_MODES },
         voxelFarField: { kind: 'enum', values: FAR_FIELD_MODES },
         voxelFarError: { kind: 'num', min: FAR_ERROR_PIXELS_RANGE.min, max: FAR_ERROR_PIXELS_RANGE.max },
         frameRateCap: { kind: 'other' },
