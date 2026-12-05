@@ -237,6 +237,20 @@ interface VertexPaintStroke {
 }
 ```
 
+<a id="type-voxel-light-modes"></a>
+### VOXEL_LIGHT_MODES
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+/**
+ * What lights a level's voxel worlds beside the direct light (a level's `voxelLight`): `volume` the voxel light volume
+ * (sky occlusion, bounce, glow lighting what is beside it), `off` direct light and shadows only, with the flat ambient
+ * taken at the tier's `indoorShare` under a roof. A level without it has its tier's (`voxelLightVolume.enabled`).
+ */
+const VOXEL_LIGHT_MODES: readonly ["volume", "off"];
+```
+
 <a id="type-voxel-material-uses"></a>
 ### VOXEL_MATERIAL_USES
 
@@ -458,6 +472,15 @@ interface VoxelKitSlotMesh {
    */
   mirror?: boolean;
 }
+```
+
+<a id="type-voxel-light-mode"></a>
+### VoxelLightMode
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
 ```
 
 <a id="type-voxel-material-use"></a>

@@ -25,8 +25,11 @@ import { OCCUPANCY, walkRay, walkVoxels, type WalkBlockView, type WalkSource } f
 import { CLUSTER_RECT, CLUSTER_SPOT, CLUSTER_TWO_SIDED } from './cluster-build';
 import { SH_Y0, SH_Y1 } from './surface-probes';
 import { areaLightSteps, spotConeSteps } from './voxel-light-volume-terms';
-import { VOLUME_FACES, VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS, volumeBlendWeight, volumeCellHolds, volumeFilterShare } from './voxel-light-volume-layout';
+import { VOLUME_FACES, VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS, volumeBlendWeight, volumeCellHolds, volumeSolidAt } from './voxel-light-volume-layout';
+import { VOLUME_START_BLEND } from './voxel-light-volume-start';
+import { volumeFaceBack, volumeFilterShare, volumeFilterTakes, volumeFilterWrite, volumeHistoryVariance, volumeRaysHeld, type VolumeFilterSide } from './voxel-light-volume-filter';
 import { volumeGlowBrickKey, volumeGlowFormFactor } from './voxel-light-volume-emitters';
+import { VOLUME_SUN_REACH_BRICKS, volumeSunAimed, volumeSunCovered, volumeSunPicked, volumeSunPicks, volumeSunRecord, type VolumeSunPick, type VolumeSunWorld } from './voxel-light-volume-sun';
 
 type V3 = [number, number, number];
 const O = CPU_SCALAR_OPS;
@@ -94,17 +97,23 @@ function pass(w: VolumeLightWorld, p: readonly number[], d: readonly number[], m
   return res.hit === null ? res.trans : 0;
 }
 
+/** What a sun record's build reads of a light world (its walk, solidity and colours). */
+export function volumeSunWorldOf(w: VolumeLightWorld): VolumeSunWorld {
+  return { solid: (x, y, z) => volumeSolidAt(w.src, x, y, z), pass: (q, d, len) => pass(w, q, d, len), albedo: (air, face) => w.albedo(air, face) };
+}
+
 /**
  * The sun's and the lamps' light on a surface at `p` facing `n` (unit), each behind its walk: the update's
  * `direct_light` over every lamp of the table (the update's lists hold the same lamps, those reaching the brick).
- * `xi` picks an area light's point; `sunReach` how far the walk toward the sun looks.
+ * `xi` picks an area light's point; `sunReach` how far the walk toward the sun looks; `withSun` false leaves the sun
+ * out (a surface whose sun an aimed ray counts).
  */
-export function volumeDirectLight(w: VolumeLightWorld, p: readonly number[], n: readonly number[], xi: readonly [number, number], sunReach: number): V3 {
+export function volumeDirectLight(w: VolumeLightWorld, p: readonly number[], n: readonly number[], xi: readonly [number, number], sunReach: number, withSun = true): V3 {
   const e: V3 = [0, 0, 0];
   const q = [p[0]! + n[0]! * HIT_LIFT_M, p[1]! + n[1]! * HIT_LIFT_M, p[2]! + n[2]! * HIT_LIFT_M];
   const s = w.sun;
   const ns = n[0]! * s[0]! + n[1]! * s[1]! + n[2]! * s[2]!;
-  if (s[3]! > 0.5 && ns > 0) {
+  if (withSun && s[3]! > 0.5 && ns > 0) {
     const tr = pass(w, q, [s[0]!, s[1]!, s[2]!], sunReach);
     for (let k = 0; k < 3; k++) e[k] = e[k]! + s[4 + k]! * ns * tr;
   }
@@ -205,9 +214,10 @@ export type VolumeRayEnd = 'sky' | 'hit' | 'lost';
 
 /**
  * The radiance a ray of the update sees (its WGSL `ray_radiance`): the sky past `reach`, else what the face it meets
- * gives off and its bounce: its glow + its colour × (direct light + the volume's own light there) / π.
+ * gives off and its bounce: its glow + its colour × (direct light + the volume's own light there) / π. `aimed(air,
+ * face)` true: the face's sun is an aimed ray's (a picked sun record's surface), so this ray takes none there.
  */
-export function volumeRayRadiance(w: VolumeLightWorld, p: readonly number[], d: readonly number[], reach: number, held: VolumeHeldLight, xi: readonly [number, number], sunReach: number, ends?: Record<VolumeRayEnd, number>): V3 {
+export function volumeRayRadiance(w: VolumeLightWorld, p: readonly number[], d: readonly number[], reach: number, held: VolumeHeldLight, xi: readonly [number, number], sunReach: number, ends?: Record<VolumeRayEnd, number>, aimed?: (air: readonly number[], face: number) => boolean): V3 {
   const { h, trans } = walkHit(w, p, d, reach);
   if (h === null) {
     if (ends !== undefined) ends.sky++;
@@ -219,7 +229,7 @@ export function volumeRayRadiance(w: VolumeLightWorld, p: readonly number[], d: 
   }
   if (ends !== undefined) ends.hit++;
   const hp = [p[0]! + d[0]! * h.t, p[1]! + d[1]! * h.t, p[2]! + d[2]! * h.t];
-  const e = volumeDirectLight(w, hp, h.n, xi, sunReach);
+  const e = volumeDirectLight(w, hp, h.n, xi, sunReach, aimed?.(h.air, h.face) !== true);
   const v = held(h.air, h.face);
   const a = w.albedo(h.air, h.face);
   const g = w.glow?.(h.air, h.face) ?? null;
@@ -317,25 +327,30 @@ export function volumeFilterNeighbours(c: readonly number[], face: number): V3[]
 }
 
 /**
- * The update's write of one face (channel by channel): its estimate blended into its old light, then filtered with its
- * same-face neighbours' light as held (both are means of the same age, so a field that is the same everywhere stays
- * as it is: the filter moves no energy while bounces build).
+ * The update's write of one face (channel by channel): its estimate blended into its old light by `blend`, then filtered
+ * with its counted same-face neighbours' light as held by `share` (both are means of the same age, so a field that is
+ * the same everywhere stays as it is: the filter moves no energy while bounces build).
  */
-export function volumeWriteFace(est: readonly number[], old: readonly number[] | null, neighbours: readonly (readonly number[])[], updates: number, blendOf: (u: number) => number = volumeBlendWeight): V3 {
-  const a = volumeFilterShare(updates);
-  const blend = blendOf(updates);
+export function volumeWriteFace(est: readonly number[], old: readonly number[] | null, neighbours: readonly (readonly number[])[], blend: number, share: number): V3 {
   const out: V3 = [0, 0, 0];
   for (let k = 0; k < 3; k++) {
     let s = 0;
     for (const n of neighbours) s += n[k]!;
     // A first update (weight 1) replaces what was held: the filter then sets it against its own estimate.
     const was = old === null || blend >= 1 ? est[k]! : old[k]!;
-    const v = was + (est[k]! - was) * blend;
-    // The neighbours' light against the face's own as held (the same age), so a field that is the same everywhere stays.
-    out[k] = Math.max(0, v + (a * (s - neighbours.length * was)) / (1 + a * neighbours.length));
+    out[k] = volumeFilterWrite(was + (est[k]! - was) * blend, was, s, neighbours.length, share);
   }
   return out;
 }
+
+/** The model's filter options: the share by the updates and rays held, and whether it stops across surfaces and cover. */
+export interface VolumeModelFilter {
+  readonly share: (updates: number, raysHeld: number) => number;
+  readonly stops: boolean;
+}
+
+/** The update's filter: its share by the rays a face holds (none at a first update), stopped across surfaces and cover. */
+export const VOLUME_MODEL_FILTER: VolumeModelFilter = Object.freeze({ share: (updates: number, raysHeld: number) => (updates === 0 ? 0 : volumeFilterShare(raysHeld)), stops: true });
 
 const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
@@ -347,6 +362,8 @@ const key = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 export class VolumeUpdateModel {
   readonly cells = new Map<string, { c: V3; faces: (V3 | null)[] }>();
   updates = 0;
+  /** The variance of every face's blended mean in units of one update's (all cells are one brick's weight). */
+  variance = 1;
 
   private readonly w: VolumeLightWorld;
 
@@ -354,7 +371,7 @@ export class VolumeUpdateModel {
     w: VolumeLightWorld,
     lo: readonly number[],
     hi: readonly number[],
-    private readonly opts: { rays: number; reach: number; sunReach: number; filter: boolean; seed?: number; blendOf?: (u: number) => number; emitters?: Float32Array },
+    private readonly opts: { rays: number; reach: number; sunReach: number; filter: boolean | VolumeModelFilter; seed?: number; blendOf?: (u: number) => number; emitters?: Float32Array; sun?: boolean },
   ) {
     // With emitters every cell lists them all: the rays leave out the glow of the open cells of their bricks.
     const e = opts.emitters;
@@ -371,33 +388,127 @@ export class VolumeUpdateModel {
   /** A face's light held (null: not a cell holding light, or not lit yet). */
   held: VolumeHeldLight = (c, f) => this.cells.get(key(c[0]!, c[1]!, c[2]!))?.faces[f] ?? null;
 
+  /** Each level-0 brick's sun records by axis (`brick,axis`), as of the last update (the aimed rays' sources). */
+  readonly sunRecords = new Map<string, Float32Array>();
+
+  /** The picks of level-0 brick `b`'s face `f` from the records as they are (none without the sun's aimed rays). */
+  sunPicks(b: V3, f: number): VolumeSunPick[] {
+    return this.opts.sun === true ? volumeSunPicks(b, f, this.w.sun, (brick, axis) => this.sunRecords.get(`${brick.join(',')},${axis}`) ?? null) : [];
+  }
+
+  /** Whether level-0 cell `c` lies under cover (it aims at its brick's picks); false without the sun's aimed rays. */
+  sunCovered(c: readonly number[]): boolean {
+    return this.opts.sun === true && volumeSunCovered(volumeSunWorldOf(this.w), c, this.opts.reach);
+  }
+
+  /**
+   * One face's estimate (before its blend and filter) from the lights as held: π × the mean of its rays (leaving the
+   * picks' faces' sun out where it has picks), plus the aimed ray's at its picks and the glows' emitters'. `rnd`: the
+   * face's numbers for this update.
+   */
+  faceEstimate(c: V3, f: number, picks: readonly VolumeSunPick[], rnd: () => number): V3 {
+    const { rays, reach, sunReach } = this.opts;
+    const sw = volumeSunWorldOf(this.w);
+    const p = c.map((v) => (v + 0.5) * 0.5);
+    const n = [0, 0, 0];
+    n[f >> 1] = (f & 1) === 1 ? -1 : 1;
+    const sum: V3 = [0, 0, 0];
+    const aimedAt = picks.length > 0 ? (air: readonly number[], face: number): boolean => volumeSunPicked(picks, air, face) : undefined;
+    for (let r = 0; r < rays; r++) {
+      const u = rnd();
+      const v = rnd();
+      const xi: [number, number] = [rnd(), rnd()];
+      const got = volumeRayRadiance(this.w, p, volumeFaceDirection(f, u, v), reach, this.held, xi, sunReach, undefined, aimedAt);
+      for (let ch = 0; ch < 3; ch++) sum[ch] = sum[ch]! + got[ch]!;
+    }
+    // The aimed ray: one more, at the picks.
+    const aimed = picks.length > 0 ? volumeSunAimed(p, n, picks, rnd(), [rnd(), rnd()], sw.pass) : null;
+    const est = sum.map((x, ch) => (Math.PI * x) / rays + (aimed?.[ch] ?? 0)) as V3;
+    if (this.opts.emitters !== undefined) {
+      const g = volumeGlowDirect(this.w, p, n, this.opts.emitters, [rnd(), rnd()]);
+      for (let ch = 0; ch < 3; ch++) est[ch] = est[ch]! + g[ch]!;
+    }
+    return est;
+  }
+
+  private readonly coverOf = new Map<string, boolean>();
+
+  /** What face `f` of level-0 cell `c` is to the filter: a solid behind it, and the cell under cover (the update's). */
+  filterSide(c: readonly number[], f: number): VolumeFilterSide {
+    const k = key(c[0]!, c[1]!, c[2]!);
+    let covered = this.coverOf.get(k);
+    if (covered === undefined) this.coverOf.set(k, (covered = volumeSunCovered(volumeSunWorldOf(this.w), c, this.opts.reach)));
+    const b = volumeFaceBack(c, f);
+    return { backed: volumeSolidAt(this.w.src, b[0], b[1], b[2]), covered };
+  }
+
+  /** A start's state until the next update: what a face holding no light yet starts from (null: none). */
+  private starting: { from: (c: readonly number[], f: number) => readonly number[] | null; blend: number } | null = null;
+
+  /**
+   * A start, as the volume's restart of a brick or a new brick (voxel-light-volume-start.ts): every face's light scaled
+   * by `scale` (a jump of the sun or the sky; absent: kept), the history from nothing, and the next update blending its
+   * estimate in by the start's weight over what each face holds, or for a face holding none over `from` (a new brick's
+   * coarser levels; absent or null: the estimate replaces). `blend`: the first update's weight (absent: the start's; 1
+   * replaces, as the update did before a start blended).
+   */
+  restart(o: { scale?: readonly number[]; from?: (c: readonly number[], f: number) => readonly number[] | null; blend?: number } = {}): void {
+    const k = o.scale;
+    if (k !== undefined) for (const cell of this.cells.values()) cell.faces = cell.faces.map((v) => (v === null ? null : ([v[0]! * k[0]!, v[1]! * k[1]!, v[2]! * k[2]!] as V3)));
+    this.updates = 0;
+    this.variance = 1;
+    this.starting = { from: o.from ?? (() => null), blend: o.blend ?? VOLUME_START_BLEND };
+  }
+
   /** One update of every cell. */
   step(): void {
     const next = new Map<string, (V3 | null)[]>();
-    const { rays, reach, sunReach, filter } = this.opts;
+    const { reach, sunReach } = this.opts;
+    const filter = this.opts.filter === true ? VOLUME_MODEL_FILTER : this.opts.filter === false ? null : this.opts.filter;
+    const start = this.starting;
+    this.starting = null;
+    const blend = start !== null ? start.blend : (this.opts.blendOf ?? volumeBlendWeight)(this.updates);
+    const variance = volumeHistoryVariance(this.variance, blend);
+    const share = filter === null ? 0 : filter.share(this.updates, volumeRaysHeld(this.opts.rays, variance));
+    const picksMemo = new Map<string, VolumeSunPick[]>();
+    const picksOf = (b: V3, f: number): VolumeSunPick[] => {
+      const k = `${b.join(',')},${f}`;
+      let got = picksMemo.get(k);
+      if (got === undefined) picksMemo.set(k, (got = this.sunPicks(b, f)));
+      return got;
+    };
     for (const [k, cell] of this.cells) {
       const faces: (V3 | null)[] = [];
-      const p = cell.c.map((v) => (v + 0.5) * 0.5);
+      const covered = this.sunCovered(cell.c);
       for (let f = 0; f < VOLUME_FACES; f++) {
-        const sum: V3 = [0, 0, 0];
         const rnd = mulberry32(((this.opts.seed ?? 0) * 104729 + this.updates * 7919 + cell.c[0] * 73856093 + cell.c[1] * 19349663 + cell.c[2] * 83492791 + f * 2654435761) >>> 0);
-        for (let r = 0; r < rays; r++) {
-          const c = volumeRayRadiance(this.w, p, volumeFaceDirection(f, rnd(), rnd()), reach, this.held, [rnd(), rnd()], sunReach);
-          for (let ch = 0; ch < 3; ch++) sum[ch] = sum[ch]! + c[ch]!;
+        const est = this.faceEstimate(cell.c, f, covered ? picksOf([cell.c[0] >> 2, cell.c[1] >> 2, cell.c[2] >> 2], f) : [], rnd);
+        const nb: (readonly number[])[] = [];
+        if (share > 0) {
+          const mine = this.filterSide(cell.c, f);
+          for (const n of volumeFilterNeighbours(cell.c, f)) {
+            const v = this.held(n, f);
+            if (v !== null && (!filter!.stops || volumeFilterTakes(mine, this.filterSide(n, f)))) nb.push(v);
+          }
         }
-        const est = sum.map((x) => (Math.PI * x) / rays);
-        if (this.opts.emitters !== undefined) {
-          const n = [0, 0, 0];
-          n[f >> 1] = (f & 1) === 1 ? -1 : 1;
-          const g = volumeGlowDirect(this.w, p, n, this.opts.emitters, [rnd(), rnd()]);
-          for (let ch = 0; ch < 3; ch++) est[ch] = est[ch]! + g[ch]!;
-        }
-        const nb = filter ? volumeFilterNeighbours(cell.c, f).map((n) => this.held(n, f)).filter((v): v is V3 => v !== null) : [];
-        faces.push(volumeWriteFace(est, cell.faces[f] ?? null, nb, this.updates, this.opts.blendOf));
+        faces.push(volumeWriteFace(est, cell.faces[f] ?? start?.from(cell.c, f) ?? null, nb, blend, share));
       }
       next.set(k, faces);
     }
     for (const [k, faces] of next) this.cells.get(k)!.faces = faces;
+    this.variance = variance;
+    // Each brick's sun records, made by its update as the GPU's workgroups make them (read from the next update on).
+    if (this.opts.sun === true) {
+      const sw = volumeSunWorldOf(this.w);
+      // Every brick the box's bricks pick from (a kept brick's neighbours are kept too: the window round the eye).
+      const bricks = new Set<string>();
+      const R = VOLUME_SUN_REACH_BRICKS;
+      for (const cell of this.cells.values()) for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) bricks.add([(cell.c[0] >> 2) + x, (cell.c[1] >> 2) + y, (cell.c[2] >> 2) + z].join(','));
+      for (const b of bricks) {
+        const bc = b.split(',').map(Number);
+        for (let g = 0; g < VOLUME_FACES; g++) if (this.w.sun[g >> 1]! * ((g & 1) === 1 ? -1 : 1) > 0) this.sunRecords.set(`${b},${g >> 1}`, volumeSunRecord(sw, bc, g, this.w.sun, sunReach, reach));
+      }
+    }
     this.updates++;
   }
 }

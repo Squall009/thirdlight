@@ -891,7 +891,7 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     },
     meter: () => true,
   });
-  (globalThis as Record<string, unknown>)[VOXEL_PLAY_HOOK] = { stats: () => draws.stats(), edits: () => [...draws.edits], kits: () => kitMeshes.states(), setRelief: (s: { displace: boolean }) => draws.setRelief(s), showFar: (on: boolean) => draws.showFar(on), checkFarFeedback: () => draws.checkFarFeedback(), farSolidAt: (world: string, x: number, y: number, z: number) => draws.farSolidAt(world, x, y, z), meter: voxelMeter(draws, adapter), walk: walkHooks(draws), skyHeight: (world: string, x: number, z: number) => draws.sky(world)?.heightAt(x, z) ?? null, skyColumns: (world: string) => draws.sky(world)?.count ?? 0, shadowDraws: () => staticShadowDraws(adapter()), sun: () => draws.sunStats(), setSunOff: (off: boolean) => draws.setSunOff(off), sunProbe: (p: number[]) => draws.sunProbe(p), growGrids: () => draws.growGrids(), rooms: () => rooms.state(), light: voxelLightHooks(draws, adapter, materials as readonly VoxelLookRecord[]), cover: () => adapter()?.cover?.()?.diagnostics() ?? null, stampedModels: () => stampedModelsOf(adapter()), plants: () => adapter()?.plants?.()?.stats() ?? null };
+  (globalThis as Record<string, unknown>)[VOXEL_PLAY_HOOK] = { stats: () => draws.stats(), edits: () => [...draws.edits], kits: () => kitMeshes.states(), setRelief: (s: { displace: boolean }) => draws.setRelief(s), showFar: (on: boolean) => draws.showFar(on), checkFarFeedback: () => draws.checkFarFeedback(), farSolidAt: (world: string, x: number, y: number, z: number) => draws.farSolidAt(world, x, y, z), meter: voxelMeter(draws, adapter), walk: walkHooks(draws), skyHeight: (world: string, x: number, z: number) => draws.sky(world)?.heightAt(x, z) ?? null, skyColumns: (world: string) => draws.sky(world)?.count ?? 0, shadowDraws: () => staticShadowDraws(adapter()), sun: () => draws.sunStats(), setSunOff: (off: boolean) => draws.setSunOff(off), sunProbe: (p: number[], eye?: number[]) => draws.sunProbe(p, eye), growGrids: () => draws.growGrids(), rooms: () => rooms.state(), light: voxelLightHooks(draws, adapter, materials as readonly VoxelLookRecord[]), cover: () => adapter()?.cover?.()?.diagnostics() ?? null, stampedModels: () => stampedModelsOf(adapter()), plants: () => adapter()?.plants?.()?.stats() ?? null };
   return {
     draws,
     kitMeshes,
@@ -935,6 +935,17 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
       return p.ports;
     },
   };
+}
+
+/**
+ * The adapter with the light round the camera in its lighting state: the voxel worlds' light volume is held by the
+ * page's draws, not the scene adapter, and a scene's readiness reads it from the stats the page reports.
+ */
+function withNearLight(a: SceneAdapter, draws: VoxelWorldDraws | null): SceneAdapter {
+  const own = a.lightingState;
+  if (draws === null || own === undefined) return a;
+  a.lightingState = () => ({ ...own(), nearSettled: draws.nearLightSettled() });
+  return a;
 }
 
 /** The scene preloader over a catalog's reads, each load timed in the page's start timings (when it keeps them). */
@@ -1237,8 +1248,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
               }
             : {}),
         });
-        adapterRef.current = a;
-        return a;
+        return (adapterRef.current = withNearLight(a, voxels?.draws ?? null));
       },
       input,
       audio,

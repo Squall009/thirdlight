@@ -140,9 +140,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 8b. **49f Fix pass from the game projects** (owner, 2026-12-02; plan `docs/plan-phase-49f.md`, APPROVED 2026-12-02; done 2026-12-03): the demo's
    and Temporal's engine gaps checked against the merged engine: small fixes, bodies and walk graphs in structure
    grids, world delete and rename, Play start under texture encoding, and the larger items the owner takes in.
-8c. **49g Lighting** (after 49f-c; plan `docs/plan-phase-49g.md`, PROPOSED 2026-12-02 from 49f.6's diagnosis
+8c. **49g Lighting** (after 49f-c; plan `docs/plan-phase-49g.md`, APPROVED 2026-12-04 with the defaults, done 2026-12-05, from 49f.6's diagnosis
    `docs/research/lighting-diagnosis-49f.md`): the light volume's settle and blotches fixed, direct light and
-   shadows only at low (G26), with a screen-space hybrid and a bake as options for the owner.
+   shadows only at low (G26), a level's `voxelLight` (L1), and the ready flag waiting for the world and its light
+   (49g.4b); no bake, no screen-space hybrid.
 9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
 10. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
@@ -305,6 +306,13 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   kit pieces when the named material's maps change); E22's framing moved by the yard's earlier screens; a very large
   hall's cut can use the whole read budget; `cellsTruncated` missing from the bench's page stamp; the picture benches'
   refused re-publishes in E6's Problems (bench noise).
+- From 49g (2026-12-05, its close review): a sun or sky jump scales every slot's light, lamps' bounce too, so a
+  lamp-lit room at a noon → night switch goes dark and comes back over its settle (the coarse cap does the same to lamp
+  light read from coarse levels at night); a slot taken anew keeps its last owner's sun records until its first update
+  (a phantom patch for an update, unmeasured); "settled round a moving eye" also passes an edit's or a lamp's stale
+  bricks in the window's edge rows; constants sized to the bench (`VOLUME_SUN_REACH_BRICKS` 2, `SCENE_READY_NEAR_M`
+  16) worth a register line; D1000 (the stand-in at `indoorShare` 0.2 draws an unlit room at the street's shade) and
+  D1001 (the cave's ring at low where the cover turns) are owner questions.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

@@ -17,6 +17,7 @@ on 2026-11-02) is not grown further; the derived steps 28 → 31 are also rows o
 | derived 30 → 31, far cache 1 | 46d.7a | openings closed at coarse levels; the far cache | none (derived, cache) |
 | far serving and modes | 46d.7b, 46d.7c | far routes, catalog `far` rows, `voxelFarField` / `voxelFarError` | manifest v5, schema 8, add-only |
 | emissive, glow mask | 46e.12d, 46e.12e | `params.emissive` × `emissiveIntensity` read by voxel surfaces and the light volume (§1); a texture set's ORM A read as the glow mask (§2) | none (readings of what is stored) |
+| a quality level's voxel light, L1 | 49g.5 | `qualityLevels[].voxelLight`: `volume` \| `off`, optional; absent, the level's tier's (`voxelLightVolume.enabled`: low off, medium and high on): low draws direct light only by its tier (the flat term at `indoorShare` under the sun field's cover), and a level's `voxelLight` lays over that switch alone (owner 2026-12-04, plan 49g §3) | schema 8, add-only |
 
 § numbers name the format spec's sections unless marked as this page's. Kits are on
 [voxel-kit-format.md](voxel-kit-format.md), the role spec on [voxel-role-spec.md](voxel-role-spec.md), the texture

@@ -1,16 +1,16 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49f-c`, made from origin/main
-at c6fdcdb6; 49, 49f-a and 49f-b merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current phase (`phase-49g`, made from origin/main
+at 3d81468c; 49 and all of 49f merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49f-c` and `git push origin phase-49f-c`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49g` and `git push origin phase-49g`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49f-c, kits and see-through on voxels (docs/plan-phase-49f.md, items 49f.13–49f.15; the lead's prompt
-names your item; the "49f", "49f-b" and "49f-c" sections at the very end are your rules, with the "49a" section). The sections before
-are history: read only the ones the 49f section names. NEVER start a close, a merge, or a later sub-phase.
+CURRENT PHASE: 49g, lighting from 49f.6's diagnosis (docs/plan-phase-49g.md, items 49g.0–49g.5 with 49g.4b; the lead's
+prompt names your item; the "49g" section at the very end is your rules, with the "49f" and "49a" sections it names).
+The sections before are history: read only the ones the 49g section names. NEVER start a close, a merge, or a later sub-phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -769,3 +769,45 @@ logged, not built), with these changes:
 - Work folder ~/.cache/thirdlight-phase49f/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows continue at the
   next free number (grep both audit files; block D900–D949).
 - LIGHTING IS NOT CHANGED in 49f-c (49g's).
+
+49g (owner: plan approved 2026-12-04, "All of the defaults are acceptable"; 49f merged and deployed at 3d81468c).
+CURRENT PHASE = 49g: docs/plan-phase-49g.md §4 is the item table (the CONTRACT: NEVER edit §4, nor §3, §5, §6; status
+in §8's row, at most 400 characters; results in §9 under "### 49g.<n>"; decisions in §7 as "default chosen, owner to
+confirm"). Paths chosen (§6): A (the volume fixed) at medium and high, B (direct light and shadows only) at low, the
+indoor term the sun field's cover at the tier's `indoorShare` 0.2; no bake (D), no screen-space hybrid (C). The
+owner's note, item 49g.4b: "make sure voxels are properly loaded and being waited for that flag so loading screens
+work correctly". The diagnosis behind it: docs/research/lighting-diagnosis-49f.md (raw output
+~/.cache/thirdlight-phase49f/work/49f.6/, its bench switches `?voxelLight=`, `?surfaceRead=`, `?voxelVolume=`). The
+"49f", "49f-b" and "49a" sections hold (scope fence, determinism, tests and gate, slow list before the check,
+timeouts, hand off early, pictures, sizes, docs, report, done), with these changes:
+- READ: AGENTS.md in full; docs/plan-phase-49g.md in full; the diagnosis; docs/architecture/voxel-engine.md (§3 the
+  light volume); docs/decisions/owner-decisions.md (2026-11-16 the light volume as the store, 2026-11-18 no minimum
+  brightness, 2026-11-25 D692/D808, 2026-12-04); docs/plan-phase-46e.md and docs/plan-phase-47l.md where your item
+  touches what they built; this brief's "Host rules", the "47a" SCOPE FENCE and HOW YOU WORK, the "46e-b" section on
+  how anything that lights is measured and looked at, the "49a" and "49f" sections; then only what the lead's prompt
+  names.
+- LIGHTING IS THIS PHASE'S SUBJECT; the rest of the engine is not changed (no mesher, far, fluid, kit, see-through,
+  editor-layout or physics work beyond what your row names). Anything that comes up is one line for
+  docs/roadmap.md's "noted for after" list (report it; do not build it).
+- FORMATS: only L1 exactly as §3 words it (a quality level's optional `voxelLight`: `volume` | `off`; absent, the
+  tier's; add-only), built only in 49g.5. L2 (a baked light file) is NOT approved. Tier table entries and derived,
+  run-time state are allowed as "default chosen". Anything else stored, shipped or validated is an OWNER STOP: do not
+  build it, report what you need and why, finish the rest.
+- THE LIGHT WALK AND ITS WGSL/TSL TWIN change together, in one commit, with the test that pairs them (CPU twin equal to
+  the GPU's on a real world's bricks). The estimator's change (49g.2, 49g.3) is proven first in the update's Node model
+  against the path-traced reference on the bench room (neighbours' spread, mean error, no light across a wall).
+- MEASURING (the 46e-b rules): low, WebGPU, 1280 × 720, the tier's own cap (30 Hz at low, 60 Hz at medium and high),
+  never uncapped; each run alone in a capped systemd-run scope; a claimed difference only from same-hour A B A B runs
+  beyond the run-to-run spread; medium and high are shares and scaling, their frame times "unverified on target
+  hardware". Settle and cost tables are recorded in §9, NEVER a test bound. An open-ended perf hunt is bounded: if a
+  number does not move as expected after two measured attempts (or 45 minutes of measuring), stop, write what was
+  measured in §9 and report; do not hunt further (49f's D950 hunt ran two hours and found nothing).
+- PICTURES: the baseline is 49f-c's pack ~/.cache/thirdlight-pictures/gate-phase-20261203-050829/ (L6–L8 there are
+  retakes). An item that changes the look retakes the lighting cameras (L1–L8 and E6; the room, night and lamps-room
+  cameras among them) with `node tools/voxel-bench/run.mjs pictures --only <ids> --out <work folder>`, OPENS each with
+  the Read tool and writes Sees / Wrong / Sure in §9 against the baseline. The settle is shown as a time sequence of
+  stills (the bench's arrival shots); motion is "unverified". Staging's town far cache must be current first
+  (cache/voxel-far/far/far.json revision = voxels/far/world.json revision). A REFUSED or UNSETTLED picture is a red
+  you fix or report; E6's settle race (D835, the light drain under the orbiting camera) is this phase's to fix.
+- Work folder ~/.cache/thirdlight-phase49g/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows from D1000
+  (block D1000–D1049 reserved for phase-49g; grep both audit files first).

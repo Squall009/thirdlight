@@ -60,6 +60,9 @@
  *                 lights as they are (`freshApart`: summed face differences over the summed light; what a change of
  *                 look, sun or lamps on the way left behind)
  *   --arrival-at LIST  with --arrival-shots, the seconds after each move (default 2,10)
+ *   --cover-probe with --arrival-shots, the sun field's near and far tops round the eye at each shot (`cover`)
+ *   --ready-trace from Play's start at the first camera of --only: ctx.scenes.ready (counted by the camera's behaviour),
+ *                 the page's drawn near chunks and far nodes and the volume's progress every quarter second (`readyTrace`)
  *   --auto-exposure  the camera adapts its exposure (the look's fixed exposure otherwise), set back after
  *   --props N     N lit props (bench-props.ts: the reading cart and table, then crates, tables and shelves indoors, carts
  *                 and stalls in the streets, every fifth cart moving) placed before Play and taken out after; with or
@@ -133,6 +136,39 @@ const ONLY: readonly string[] = SCENE !== null && !process.argv.includes('--only
  * world metres), kept in its shot as `cellsAt`: what a surface's read takes where a picture shows something odd.
  */
 const CELLS_AT = (() => { const i = process.argv.indexOf('--cells-at'); return i < 0 ? null : (JSON.parse(readFileSync(process.argv[i + 1]!, 'utf8')) as Record<string, Array<{ level: number; points: number[][] }>>); })();
+/**
+ * `--cover-probe`: with --arrival-shots, the sun field's near and far tops and the light's stand-in cover of a floor (`standIn`, 1 under a roof; `shown`: the windows drawn) a metre apart over 17 × 17 m round the eye at
+ * each arrival shot (rows of z, columns of x from −8 m; `U` unknown, `N` open sky, else the top's height over the eye's
+ * floor in decimetres), to see which columns the read's stand-in finds under a roof while the world arrives; and the light
+ * volume round the eye (`eyeRound`: level-0 blocks still queued to be looked at, bricks kept, stale and published).
+ */
+const COVER_PROBE = process.argv.includes('--cover-probe');
+function coverProbe(eye: number[]): { near: string[]; far: string[]; standIn: string[]; shown: readonly number[] | null } | null {
+  const h = (window as unknown as { __tlVoxelPlay?: { sunProbe?(p: number[], eye?: number[]): { near: number; far: number; standIn?: number; shown: readonly number[] } | null } }).__tlVoxelPlay;
+  if (h?.sunProbe === undefined) return null;
+  const code = (t: number): string => (t < -1e29 ? 'U' : t < -1e26 ? 'N' : String(Math.round((t - (eye[1]! - 1.8)) * 10)));
+  const near: string[] = [];
+  const far: string[] = [];
+  const standIn: string[] = [];
+  let shown: readonly number[] | null = null;
+  for (let dz = -8; dz <= 8; dz++) {
+    const rn: string[] = [];
+    const rf: string[] = [];
+    const rs: string[] = [];
+    for (let dx = -8; dx <= 8; dx++) {
+      // A floor point (the eye stands 1.8 m over its floor), for the stand-in's cover.
+      const r = h.sunProbe([eye[0]! + dx, eye[1]! - 1.79, eye[2]! + dz], eye);
+      rn.push(r === null ? '?' : code(r.near));
+      rf.push(r === null ? '?' : code(r.far));
+      rs.push(r?.standIn === undefined ? '?' : String(r.standIn));
+      shown = r?.shown ?? shown;
+    }
+    near.push(rn.join(' '));
+    far.push(rf.join(' '));
+    standIn.push(rs.join(''));
+  }
+  return { near, far, standIn, shown };
+}
 /** `--walk-check`: the GPU walk against the CPU walk at each camera (`__tlVoxelPlay.walk.check`), kept as `walkCheck`. */
 const WALK_CHECK = process.argv.includes('--walk-check');
 const TURN_ROOM = (() => { const i = process.argv.indexOf('--turn-room'); return i < 0 ? 0 : Number(process.argv[i + 1]); })();
@@ -457,7 +493,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const unparticle = !PARTICLES ? null : await placeBenchParticles(particleEntities(BENCH_PANEL_EFFECT, panels.map(panelPlace), 'panel'), (op, args) => b.command(op, args), sceneEntities);
   const rooms = ROOMS === null ? null : await placeBenchRooms(ROOMS, (op, args) => b.command(op, args), sceneEntities as never);
   const before = cameraBehaviour(PROJECT_DIR);
-  await publishCameraBehaviour(b, PROJECT_DIR, BEHAVIOR, lightShotsSource(CAMERAS, [...(SCENE !== null ? [manyLampsBehaviour(SCENE)] : []), dayBehaviour(), ...(rooms !== null ? [roomsBehaviour(rooms.subject, CAMERAS)] : [])], O.glowMask));
+  await publishCameraBehaviour(b, PROJECT_DIR, BEHAVIOR, lightShotsSource(CAMERAS, [...(SCENE !== null ? [manyLampsBehaviour(SCENE)] : []), dayBehaviour(), ...(rooms !== null ? [roomsBehaviour(rooms.subject, CAMERAS)] : []), ...(O.readyTrace ? [READY_GAUGE] : [])], O.glowMask));
   // The camera's own exposure (as a game runs it), set back after.
   const camEntity = sceneEntities().find((e) => e.name === 'Perf far camera') as { id: string; components?: { virtualCamera?: Record<string, unknown> } } | undefined;
   const camWas = camEntity?.components?.virtualCamera ?? null;
@@ -580,6 +616,58 @@ async function canvasLights(game: PlayGame): Promise<Record<string, unknown> | n
     clusters: c === null ? null : { lights: c[0], packed: c[1], indices: c[2], overflow: c[3], gatherMs: c[4], buildMs: c[5], uploadMs: c[6], uploadBytes: c[7] },
     atlas: a === null ? null : { side: a[0], tiled: a[1], waiting: a[2], drawn: a[3], lights: a[4], meanDrawn: a[5], meanShare: a[6], longestWaitWindow: a[7], longestWait: a[8] },
   };
+}
+
+/** `--ready-trace`'s gauge: the camera's behaviour counts whether every loaded scene is ready (`ctx.scenes.ready`), each step. */
+const READY_GAUGE = { head: '', intent: `{ const l = ctx.scenes?.loaded?.() ?? []; put('scene_ready', l.length > 0 && l.every((id: string) => ctx.scenes.ready(id)) ? 1 : 0); put('scene_count', l.length); }` };
+
+/**
+ * `--ready-trace`: every quarter second from Play (ms since `playAt`): the scene's ready flag, the page's drawn near chunks
+ * and far nodes, the volume's stale and waiting bricks and whether it is settled round the eye; until ready, the near count still for 3 s and the volume settled,
+ * or 120 s. The first time each was reached is what the trace reports beside its samples; stills of the load and of
+ * the moment ready turned true go beside the shots.
+ */
+async function readyTrace(game: PlayGame, playAt: number, name: string): Promise<Record<string, unknown>> {
+  const samples: unknown[][] = [];
+  // The load as stills: at 1, 2, 4, 8 and 16 s from Play, and the moment ready first reads true (`<name>-ready.png`).
+  const stills = [1, 2, 4, 8, 16];
+  const first: Record<string, number | null> = { ready: null, notReadyAfterReady: null, chunk: null, nearStill: null, lightSettled: null };
+  let lastChunks = -1;
+  let changedAt = 0;
+  for (;;) {
+    const t = Date.now() - playAt;
+    const c = (await game.observe().catch(() => null))?.counters ?? {};
+    const ready = c['scene_ready'] ?? null;
+    const st = await game.frame.evaluate((world) => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.stats().worlds[world] ?? null, O.world).catch(() => null);
+    const p = (await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null)) as { staleUnits?: number; waiting?: number; settled?: boolean; nearSettled?: boolean } | null;
+    const chunks = st?.chunks ?? 0;
+    if (chunks !== lastChunks) { lastChunks = chunks; changedAt = t; first['nearStill'] = null; }
+    else if (first['nearStill'] === null && chunks > 0 && t - changedAt >= 3000) first['nearStill'] = changedAt;
+    if (first['ready'] === null && ready === 1) {
+      first['ready'] = t;
+      await game.screenshot(join(OUT, `${name}-ready.png`));
+    }
+    if (stills.length > 0 && t >= stills[0]! * 1000) await game.screenshot(join(OUT, `${name}-load-${stills.shift()!}s.png`));
+    if (first['ready'] !== null && first['notReadyAfterReady'] === null && ready === 0) first['notReadyAfterReady'] = t;
+    if (first['chunk'] === null && chunks > 0) first['chunk'] = t;
+    if (p?.settled === true) { if (first['lightSettled'] === null) first['lightSettled'] = t; } else first['lightSettled'] = null;
+    samples.push([t, ready, chunks, st?.far.nodes ?? 0, p?.staleUnits ?? null, p?.waiting ?? null, p?.settled ?? null, p?.nearSettled ?? null]);
+    if ((first['ready'] !== null && first['nearStill'] !== null && first['lightSettled'] !== null) || t > 120_000) break;
+    await game.page.waitForTimeout(250);
+  }
+  return { firstMs: first, columns: ['ms', 'ready', 'nearChunks', 'farNodes', 'stale', 'waiting', 'settled', 'nearSettled'], samples };
+}
+
+/**
+ * The first camera once Play runs: the street's, or with `--ready-trace` the first of `--only`, traced from Play (what a
+ * loading screen waits for against what is drawn) into `out.readyTrace`.
+ */
+async function firstShot(game: PlayGame, playAt: number, out: Record<string, unknown>): Promise<void> {
+  const cam = O.readyTrace ? (CAMERAS.find((c) => ONLY.includes(c.name)) ?? LIGHTING_CAMERAS[0]!) : LIGHTING_CAMERAS[0]!;
+  await game.debug(...shotCall(cam));
+  if (!O.readyTrace) return;
+  out['readyTrace'] = { camera: cam.name, shotAtS: Number(((Date.now() - playAt) / 1000).toFixed(2)), ...(await readyTrace(game, playAt, cam.name)) };
+  console.log(`ready trace: ${JSON.stringify(out['readyTrace']).slice(0, 1200)}`);
 }
 
 /** After a camera settled: up to `--refine-wait` s for the volume to have refined every brick (its update stopped); the seconds from Play and from the camera's move. */
@@ -708,7 +796,7 @@ async function main(): Promise<void> {
       }, O.textureUnits);
     }
     // While the town streams in (the first camera's view, before anything settles): the regions' spans a frame.
-    await game.debug(...shotCall(LIGHTING_CAMERAS[0]!));
+    await firstShot(game, playAt, out);
     if (O.glow) {
       // The glow scene painted where the world is there to paint (its rays need level-0 chunks): at the night camera,
       // then in the room camera's room, each once streaming there has settled.
@@ -755,7 +843,7 @@ async function main(): Promise<void> {
           // With the glow: the cells round the glowing parts too (by the fence's block and the night strip; the room's strip).
           const probe = O.glow ? GLOW_PROBES[cam.name] : undefined;
           const glowCells = probe === undefined ? null : await game.frame.evaluate(volumeCellsPlaced, [...probe]).catch(() => null);
-          arrival.push({ at, file: f, mean: meanBrightness(pic), blotch: pictureBlotch(pic), cellBlotch: cellsNow === null ? null : cellBlotch(cellsNow), ...(glowCells !== null ? { glowBlotch: cellBlotch(glowCells) } : {}), progress: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null) });
+          arrival.push({ at, file: f, ...(COVER_PROBE ? { cover: await game.frame.evaluate(coverProbe, [...cam.eye]).catch(() => null), eyeRound: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { light?: { volume?(): Record<string, unknown> | null } } }).__tlVoxelPlay?.light?.volume?.()?.['eyeRound'] ?? null).catch(() => null) } : {}), mean: meanBrightness(pic), blotch: pictureBlotch(pic), cellBlotch: cellsNow === null ? null : cellBlotch(cellsNow), ...(glowCells !== null ? { glowBlotch: cellBlotch(glowCells) } : {}), progress: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null) });
         }
       }
       const s = await settle(game);

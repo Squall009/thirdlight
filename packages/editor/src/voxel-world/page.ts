@@ -554,7 +554,9 @@ async function main(): Promise<void> {
     surface.grids.frame();
     gpu.afterFrame(renderer);
     frames++;
-    if (frames % 15 === 0) {
+    // Rewritten on the first frame drawn, then every 15: the line written before the loop says 'streaming…', and
+    // a page whose first frames are long (a far look swapping in) would otherwise keep saying so while at rest.
+    if (frames % 15 === 1) {
       const m = streamer.metrics();
       hud.textContent = `${backendName} · ${worldName} r${world.revision} · ${frameMs.quantile(0.5).toFixed(1)} ms p50 · ${missed} missed\n${notice === '' ? '' : `${notice}\n`}${m.resident} chunks (${meshes.levelCounts().join(' / ')} drawn by level, ${meshes.seamCount} seams), ${(m.bytes.total / 1e6).toFixed(1)} MB · ${meshes.triangles} tris, ${meshes.instances} pieces · far ${meshes.far.nodes} nodes, ${meshes.far.triangles} tris\nclick dig · shift-click add · Z undo · drag orbit · wheel zoom · WASD move`;
     }

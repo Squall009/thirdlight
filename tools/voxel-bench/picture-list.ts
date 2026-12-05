@@ -27,11 +27,15 @@ export const PICTURE_RUNS = Object.freeze({
   // The bench water (bench-water.ts: a lake, a river, a fall, a lava trench and the world's sea at its west edge),
   // placed for its cameras alone.
   water: Object.freeze([] as string[]),
+  // The day and lamps runs again with the light volume on at low (a quality level's `voxelLight`, here the page's
+  // switch): low draws direct light only, so the rest of the set no longer shows the volume medium and high draw.
+  dayVolume: Object.freeze(['--props', '2', '--rooms', 'off', '--query', '&voxelLight=volume']),
+  lampsVolume: Object.freeze(['--lamps', '128', '--query', '&voxelLight=volume']),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -97,6 +101,11 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L39', 'cave-mouth', 'day', 'A cave mouth', 'the dug cave\'s mouth on its hillside from 9 m out: the hillside and the mouth\'s rim rounded, no cell-sized facets on the tube\'s walls, no hard breaks on the slope'),
   world('L40', 'water-river-bank', 'water', 'A river bank close', 'the bench river\'s bank from 4.5 m off its middle, looking downstream along it: the water running up to the soft bank and under it, no square water edge, no gap between water and ground, no cell steps in the waterline'),
   world('L41', 'water-pond', 'water', 'A pond shore close', 'a town pond from over its water, down onto its waterline under the stone rim: the water meeting the ground all round, no square water steps along the round shore, no gap'),
+  world('L42', 'street-noon', 'dayVolume', 'Street at noon, light volume', 'L1 with the light volume on (as medium and high draw it): the fronts\' bounce and the sky\'s occlusion under eaves and in window openings, specks or blotches on walls, no light through a wall'),
+  world('L43', 'room-window', 'dayVolume', 'Room with a window, light volume', 'L2 with the light volume on: the room dark but for the windows\' light, the size and strength of the blotches on floor and walls, corners staying dark, no light through a wall'),
+  world('L44', 'cave', 'dayVolume', 'Cave from inside, light volume', 'L3 with the light volume on: the tube\'s fall-off from the mouth, walls dark without leaks, no ring where the cover turns'),
+  world('L45', 'night-lamps', 'dayVolume', 'Street at night, light volume', 'L4 with the light volume on: the lamps\' bounce on fronts, fences and ground, no noon light left on the houses, no blotches in the pools'),
+  world('L46', 'lamps-room', 'lampsVolume', 'Many lamps: room, light volume', 'L7 with the light volume on: the room lamp\'s bounce filling the stair\'s shadow and the walls, a smooth falloff, no blotches'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
@@ -122,6 +131,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E24', 'see-through-steep', 'See-through from a steep camera', 'the yard\'s house with a box of a person\'s size standing in its ground-floor room, selected, the toolbar\'s see-through preview on, the view orbited to look down at about 55°: the dither round the box cut from the cells between the eye and the box (the roof, the slab of the storey above, the walls over it) in a round soft hole, its edge faded over a cell; the walls beside and behind the box, the floor and what lies outside the circle solid'),
   screen('E25', 'see-through-level', 'See-through from a level camera', 'the same box and house, the view orbited down to about 10° over level from outside the house: the dither cut from the wall between the eye and the box inside the circle only, a round soft hole in the wall; the floor, the walls beside and behind the box and the storey above solid'),
   screen('E26', 'see-through-storeys', 'See-through in a two-storey house', 'the same box on the ground floor of the yard\'s two-storey house, the view as the box is framed and backed off four wheel steps, the see-through preview on and no cut-away: the storey above and the roof thinned only inside the circle over the box; compare E13 (the cut-away of the same room)'),
+  screen('E27', 'play-profiler-volume', 'Play with the Profiler, light volume', 'E6 with the light volume on at low (as medium and high draw it): the orbit\'s light settled while the camera moves (a picture not settled in its bound is the settle race), the timeline and the frame\'s spans readable'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 
@@ -137,9 +147,11 @@ export function pictureListProblems(list: readonly PictureEntry[]): string[] {
     seen.add(p.id);
     if (p.title.trim() === '') out.push(`${p.id}: no title`);
     if (p.look.trim().length < 20) out.push(`${p.id}: no line of what to look for`);
+    // A camera comes once a run (the light volume's runs take lighting cameras again with the volume on).
     const shot = p.kind === 'world' ? `camera ${p.camera}` : `screen ${p.screen}`;
-    if (shots.has(shot)) out.push(`${p.id}: ${shot} is in the list twice`);
-    shots.add(shot);
+    const key = p.kind === 'world' ? `${shot} in ${p.run}` : shot;
+    if (shots.has(key)) out.push(`${p.id}: ${shot} is in the list twice`);
+    shots.add(key);
     if (p.kind === 'world') {
       if (!cameras.includes(p.camera)) out.push(`${p.id}: no camera ${p.camera}`);
       if (!(p.run in PICTURE_RUNS)) out.push(`${p.id}: no run ${p.run}`);

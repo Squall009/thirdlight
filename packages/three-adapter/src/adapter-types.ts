@@ -480,9 +480,11 @@ export interface SceneAdapter {
    * The lighting drawn: the level's tier (`low` on WebGL 2), whether the
    * static surfaces' light runs live, and whether it has settled (live:
    * nothing stale in the cache or the probes; else the saved light read; never
-   * while the renderer or the live light is still starting).
+   * while the renderer or the live light is still starting). `nearSettled`:
+   * the voxel light round the camera settled (absent: none drawn here; a
+   * page that draws voxel worlds adds it from their light volume).
    */
-  lightingState?(): { readonly tier: LightingTier; readonly live: boolean; readonly settled: boolean };
+  lightingState?(): { readonly tier: LightingTier; readonly live: boolean; readonly settled: boolean; readonly nearSettled?: boolean };
   /** The page's local lights as the clusters gathered them last (point, spot, area and effect lights, world space; read, never written). */
   localLights?(): import('./cluster-build').ClusterLights;
   /** The GPU time (ms) and frames measured since the last call; null where nothing is measured (no timestamp queries). */

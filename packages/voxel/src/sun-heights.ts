@@ -88,6 +88,27 @@ export function sunCovered<F, B>(o: ScalarOps<F, B>, y: F, top: F): F {
   return o.select(o.lt(o.n(SUN_HEIGHT_NO_TOP), top), o.select(o.lt(y, top), o.n(1), o.n(0)), o.n(0));
 }
 
+/** Whether a window knows a column whose top it gave (open sky counts; {@link SUN_HEIGHT_UNKNOWN} does not): 1 or 0. */
+export function sunTopKnown<F, B>(o: ScalarOps<F, B>, top: F): F {
+  return o.select(o.lt(o.n(SUN_HEIGHT_NONE * 0.5 + SUN_HEIGHT_UNKNOWN * 0.5), top), o.n(1), o.n(0));
+}
+
+/**
+ * Whether a point is under a roof for the light's flat stand-in term, whatever the near window knows (1 or 0): by the
+ * near window's top over it (`nearTop`, the point taken off its surface first) where that window knows the column;
+ * where it does not (held while the eye travels, its tile not composed yet, the column's chunks not drawn at level 0:
+ * the first seconds after a jump) by the far window's top (`farTop`), but only while the eye is under a roof by the
+ * same rule (`eyeY`, `eyeNearTop`, `eyeFarTop`) and the point lies round it (`inReach` 1): the far window's columns are
+ * too wide to tell a wall's two sides apart, so outdoors nothing is taken from them, and indoors only what is round the
+ * eye (a jump into a room reads the room's indoor share, not the street's light, before its bricks are lit).
+ */
+export function sunCoveredStandIn<F, B>(o: ScalarOps<F, B>, y: F, nearTop: F, farTop: F, eyeY: F, eyeNearTop: F, eyeFarTop: F, inReach: F): F {
+  const eyeKnown = sunTopKnown(o, eyeNearTop);
+  const eye = o.add(o.mul(eyeKnown, sunCovered(o, eyeY, eyeNearTop)), o.mul(o.sub(o.n(1), eyeKnown), sunCovered(o, eyeY, eyeFarTop)));
+  const known = sunTopKnown(o, nearTop);
+  return o.add(o.mul(known, sunCovered(o, y, nearTop)), o.mul(o.sub(o.n(1), known), o.mul(o.mul(eye, inReach), sunCovered(o, y, farTop))));
+}
+
 /** A column's top as a lookup gives it: metres (or {@link SUN_HEIGHT_UNKNOWN} / {@link SUN_HEIGHT_NONE}) and the column's width. */
 export interface SunColumn {
   readonly top: number;

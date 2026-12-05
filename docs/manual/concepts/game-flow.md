@@ -23,20 +23,39 @@ few engine tools. This keeps the engine usable for any kind of game.
 - **Loaded, then ready.** A scene is `loaded` the step its objects are in;
   a voxel world it names then still streams in. **`ctx.scenes.ready(sceneId)`**
   is true once the scene is loaded and every voxel world its objects name is
-  drawn round the camera's focus (the chunks there sent to be drawn), collides
-  under every character, and has its far field in view (a far cache still
-  being built holds this). A scene with no voxel world is ready when loaded.
+  drawn round the camera's focus (every chunk within 16 m at full detail, and
+  drawn by the page, not only sent to it), its light round the camera has
+  settled (the light volume within about 8 m lit; nothing to wait for where
+  the quality level draws no light volume), it collides under every
+  character, and it has its far field in view (a far cache still being built
+  holds this). A scene with no voxel world is ready when loaded.
   Only what can be drawn is waited for: a camera outside a world's box waits
   for the box's nearest chunk only while it is within the world's load ring,
   a character outside the world waits for nothing, and a world that could not
   be opened (a warning says why) holds nothing up.
-  The light does not have to settle: a ready scene may still be lighting up.
+  The light farther off may still be settling (`ctx.lighting.settled`).
+  Once a scene was ready after its load (or reload), the near field and the
+  light are not waited for again: an edit or a lamp change beside the camera
+  makes the light there settle again, and the flag stays true meanwhile, so a
+  loading screen bound to it does not flash while a player digs (collision
+  under the characters and the far field are still asked each time). A light
+  brick that cannot get a slot in the light volume (its pool full round the
+  camera) is not waited for.
   A load with **`waitReady: true`** is a transition that ends only on a ready
   scene: once the scene is in (its unloads done), `ctx.scenes.transition()`
   shows it as `settling` and the view stays faded out until it is ready, so a
-  loading screen lifts on a world that is there. It waits at most 30 s of game
-  time: past that the view fades back in anyway, and the run reports
-  `scene_ready_timeout` (a warning in the log, a line in Problems).
+  loading screen lifts on a world that is drawn and lit. It waits at most 30 s
+  of game time: past that the view fades back in anyway, and the run reports
+  `scene_ready_timeout` (a warning in the log, a line in Problems) naming what
+  it still waited for (the world opening, near chunks drawn round the focus,
+  collision under a player, the far field, the light round the camera).
+- **The start scene behind a loading screen.** The start scene is in at
+  Play's start with no load of its own. To hold it the same way, call
+  `ctx.scenes.load(startScene, {waitReady: true})` in your director's first
+  step: on a scene already loaded and not yet ready it starts the same
+  `settling` transition (the view faded out, `$flow.scenes.transition` set
+  for your loading screen) until the scene is ready, within the same 30 s.
+  On a ready scene it does nothing.
 - **`ctx.scenes.reload(sceneId)`** puts a loaded scene back as it was
   authored, at the next step: its objects return to their places, copies
   its scripts spawned go, its scripts start over and its sounds stop.

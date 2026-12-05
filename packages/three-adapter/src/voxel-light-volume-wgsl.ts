@@ -1,6 +1,8 @@
 /**
  * The voxel light volume's update in WGSL (voxel-light-volume.ts runs it):
- * one invocation a cell and face of each brick listed. A cell that does not
+ * a workgroup a face of each brick listed, a face's rays dealt round the
+ * lanes of each cell and summed in the workgroup (voxel-light-volume-lanes.ts:
+ * the layout and its CPU twin). A cell that does not
  * hold light (solid, or open with nothing solid across a face or an edge) writes 0. One
  * that does casts `rays` rays over the face's hemisphere (cosine-weighted,
  * each update a new set) by the occupancy walk (`voxel_walk`, stop `light`):
@@ -32,24 +34,35 @@
  * to a point of it), and its rays leave out the glow of an open cell whose
  * brick is so listed, so each glow is counted once; a hit is not lit by them.
  *
+ * The sun's first bounce is aimed at too (voxel-light-volume-sun.ts, its
+ * WGSL in voxel-light-volume-sun-wgsl.ts): a level-0 brick's face toward the
+ * sun writes the brick's sun record of that axis (its sun-lit faces under
+ * cover, of one plane), each brick's face picks the strongest of the records
+ * round it, and a holding cell under cover casts one ray more, aimed at the
+ * picks; its rays take no sun at a face a pick counts.
+ *
  * The estimate (π × the rays' mean radiance) is blended into the face's old
  * light with the brick's weight (`volumeBlendWeight`: about the mean of the
  * last quarter of its updates), so a brick settles over its first few
- * updates and keeps converging as it is refined while nothing changes. The
+ * updates and keeps converging as it is refined while nothing changes; a
+ * brick's first update after a start blends into its own light from before,
+ * or a new brick's coarser levels' light (voxel-light-volume-start.ts). The
  * value written is then filtered with the same face of the four cells beside
- * it along the surface that hold light (never across what is solid: those are
- * open cells next to it in the same open space), by a share that falls as
- * its brick's updates grow (`volumeFilterShare`), each neighbour taken
- * against the face's own light as held, so a field the same everywhere stays
- * as it is (a brick's first update after a start takes no neighbours: they
+ * it along the surface that hold light, a solid behind their face where this
+ * one has one and on its side of the cover (voxel-light-volume-filter.ts: one
+ * flat surface, never a room's light against the street's), by a share that
+ * falls with the noise of the rays its brick's faces hold, each neighbour
+ * taken against the face's own light as held, so a field the same everywhere
+ * stays as it is (a brick's first update after a start takes no neighbours: they
  * may still hold a light that went). A face's rays over its updates are consecutive points of one
  * low-discrepancy sequence (the brick's own count of rays cast), so its first
  * settle's rays cover the hemisphere evenly.
  *
  * A brick of a coarse level (1, 2 or 4 m cells) is updated the same way
  * from its cells' centres; such a cell holds light wherever it is open
- * (no level-0 cell in it stops light), and its rays' bounces read the
- * level-0 cells at their hits.
+ * (no level-0 cell in it stops light), its rays' bounces read the
+ * level-0 cells at their hits, and its write is filtered by its own level's
+ * neighbours as level 0's is.
  */
 import { WALK_GPU_MAX_STEPS, voxelWalkWgsl } from './voxel-walk-wgsl';
 import { VOLUME_ALBEDO_WIDTH, VOLUME_BRICK_M, VOLUME_GLOW_EMITTER, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_FACES, VOLUME_HOLD_STEPS, VOLUME_INDEX_ROW_BASE, VOLUME_INDEX_WIDTH, VOLUME_LAMP_LIST_ENTRIES, VOLUME_LAMP_NEGLIGIBLE, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_LAMP_VEC4S, VOLUME_POOL_WIDTH, volumeWordsWgsl } from './voxel-light-volume-layout';
@@ -57,9 +70,11 @@ import { SH_Y0, SH_Y1 } from './surface-probes';
 import { CLUSTER_POINT, CLUSTER_RECT, CLUSTER_SPOT, CLUSTER_TWO_SIDED } from './cluster-build';
 import { volumeLampTermsWgsl, volumeSpotConeWgsl } from './voxel-light-volume-terms';
 import { VOLUME_GLOW_FORM_FACTOR_WGSL } from './voxel-light-volume-emitters';
-
-/** Threads a workgroup: one a cell of a brick. */
-export const VOLUME_WORKGROUP = VOLUME_BRICK_VOLUME;
+import { VOLUME_RAY_LANES, VOLUME_RAY_STEP, VOLUME_WORKGROUP } from './voxel-light-volume-lanes';
+import { VOLUME_SUN_WGSL } from './voxel-light-volume-sun-wgsl';
+import { VOLUME_SUN_AIM_HASH, VOLUME_SUN_PICKS } from './voxel-light-volume-sun';
+import { VOLUME_FILTER_RING, VOLUME_FILTER_TILE, VOLUME_FILTER_WGSL } from './voxel-light-volume-filter';
+import { VOLUME_LIST_SEEDED, VOLUME_START_WGSL } from './voxel-light-volume-start';
 /** u32 words a listed brick takes (its brick and slot; its blend weight, rays' place, level and filter share). */
 export const VOLUME_LIST_WORDS = 8;
 /** f32 words of the pass's parameters. */
@@ -72,7 +87,7 @@ export const VOLUME_PARAM_COARSE = 40;
  * emitter of the brick holding open cell c (its glow is then the emitter's to count, not a ray's), and the light a
  * cell's face at p facing n takes from the emitters on that list, each behind a walk to a point of it xi picks.
  */
-const GLOW_EMITTERS_WGSL = /* wgsl */ `${VOLUME_GLOW_FORM_FACTOR_WGSL}
+const GLOW_EMITTERS_WGSL = /* wgsl */ `
 fn glow_key(c: vec3<i32>) -> f32 {
   let b = vec3<u32>(bitcast<vec3<u32>>(c >> vec3<u32>(2u)) & vec3<u32>(255u));
   return f32(b.x | (b.y << 8u) | (b.z << 16u));
@@ -155,6 +170,7 @@ struct Params {
 @group(0) @binding(8) var<storage, read> lamp_lists: array<u32>;
 @group(0) @binding(9) var<storage, read> lamp_slots: array<u32>;
 @group(0) @binding(10) var glow_tex: texture_2d<u32>;
+@group(0) @binding(11) var<storage, read_write> sun_records: array<vec4<u32>>;
 ${voxelWalkWgsl({ group: 0, table: 3, pages: 4 })}
 ${volumeWordsWgsl()}
 ${areas ? volumeLampTermsWgsl() : volumeSpotConeWgsl()}
@@ -293,13 +309,14 @@ ${Array.from({ length: VOLUME_LEVELS - 1 }, (_, k) => k + 1).map((l) => `  if (v
 /**
  * The light on a surface at p facing n (unit, a face's) from the sun and the lamps, each behind its walk: the lamps
  * listed for the brick holding open cell air (the cell in front of the face), every lamp of the table where no kept
- * brick holds it (\`params.misc.y\` lamps). xi (in [0, 1)²) picks the point of an area light its walk goes to.
+ * brick holds it (\`params.misc.y\` lamps). xi (in [0, 1)²) picks the point of an area light its walk goes to;
+ * with_sun false leaves the sun out (a face whose sun an aimed ray counts).
  */
-fn direct_light(p: vec3<f32>, n: vec3<f32>, air: vec3<i32>, xi: vec2<f32>) -> vec3<f32> {
+fn direct_light(p: vec3<f32>, n: vec3<f32>, air: vec3<i32>, xi: vec2<f32>, with_sun: bool) -> vec3<f32> {
   var e = vec3<f32>(0.0);
   let q = p + n * 0.01;
   let ns = dot(n, params.sun_dir.xyz);
-  if (params.sun_dir.w > 0.5 && ns > 0.0) {
+  if (with_sun && params.sun_dir.w > 0.5 && ns > 0.0) {
     e = e + params.sun_rgb.xyz * (ns * volume_pass(q, params.sun_dir.xyz, params.sun_rgb.w));
   }
   // A hit no kept brick of any level holds (past the windows, a brick not kept or waiting for a slot): the whole table.
@@ -348,7 +365,11 @@ ${areas ? AREA_LIGHT_WGSL : '    {'}
   return e;
 }
 
+${VOLUME_GLOW_FORM_FACTOR_WGSL}
 ${glow ? GLOW_EMITTERS_WGSL : ''}
+${VOLUME_SUN_WGSL}
+${VOLUME_FILTER_WGSL}
+${VOLUME_START_WGSL}
 /**
  * The radiance arriving at q along d from beyond it, as the coarse levels hold it: the light a surface at q facing back
  * along −d would take (its cell's ambient cube with normal d) over π, from the finest level whose window holds q's cell
@@ -379,9 +400,10 @@ ${Array.from({ length: VOLUME_LEVELS - 1 }, (_, k) => k + 1).map((l) => `  {
 /**
  * The radiance a ray from p along d sees: past the reach the coarse levels' light there (the light beyond, where they
  * hold it and \`params.coarse[0].w\` says so) or the sky, else what the surface it meets gives off and its bounce (xi:
- * direct_light's; own: the updated cell's list, whose emitters' glow it leaves out).
+ * direct_light's; own: the updated cell's list, whose emitters' glow it leaves out; aims: the updated cell aims at its
+ * brick's picked sun records, whose faces it takes no sun on).
  */
-fn ray_radiance(p: vec3<f32>, d: vec3<f32>, xi: vec2<f32>, own: u32) -> vec3<f32> {
+fn ray_radiance(p: vec3<f32>, d: vec3<f32>, xi: vec2<f32>, own: u32, aims: bool) -> vec3<f32> {
   var cell: vec3<i32>;
   var frac: vec3<f32>;
   var inv: vec3<f32>;
@@ -402,7 +424,7 @@ fn ray_radiance(p: vec3<f32>, d: vec3<f32>, xi: vec2<f32>, own: u32) -> vec3<f32
   let air = h.cell + toward;
   let hp = p + d * h.t;
   let face = a * 2u + select(0u, 1u, n[a] < 0.0);
-  let e = direct_light(hp, n, air, xi) + volume_light(air, face);
+  let e = direct_light(hp, n, air, xi, !(aims && sun_picked(air, face))) + volume_light(air, face);
   var glow = vec3<f32>(0.0);
   if (params.levels.y != 0u) {
     glow = volume_glow(air);
@@ -418,71 +440,257 @@ fn hash3(c: vec3<i32>, f: u32) -> u32 {
   return h ^ (h >> 12u);
 }
 
+${volumeUpdateMainWgsl(listWords, glow)}`;
+}
+
+/**
+ * The update's entry point (one workgroup a brick's face listed): the brick's cells holding light listed (with their
+ * cover, and on the face toward the sun its sun record built), the sun records it aims at picked, the holding cells'
+ * rays dealt round the lanes and cast (under cover one more, aimed at the picks), summed in the workgroup, and each
+ * holding cell's face written by its own thread.
+ */
+function volumeUpdateMainWgsl(listWords: number, glow: boolean): string {
+  return /* wgsl */ `
+/** Each thread's sum of its rays (a holding cell's lanes side by side; the cell's own thread adds them after the barrier). */
+var<workgroup> lane_sums: array<vec3<f32>, ${VOLUME_WORKGROUP}>;
+/** Whether each cell of the brick holds light, then its place among those that do. */
+var<workgroup> cell_holds: array<u32, ${VOLUME_BRICK_VOLUME}>;
+var<workgroup> cell_rank: array<u32, ${VOLUME_BRICK_VOLUME}>;
+/** The cells holding light in cell order, and how many. */
+var<workgroup> held_cells: array<u32, ${VOLUME_BRICK_VOLUME}>;
+var<workgroup> held_count: u32;
+/** Each cell's cover for the sun's aimed ray: 1 under cover (it aims), 0 open to the sky, 2 none aimed (a coarse brick, no sun). */
+var<workgroup> cell_cover: array<u32, ${VOLUME_BRICK_VOLUME}>;
+/** Each cell's face as part of its brick's sun record (light × area; its plane, -1 none), on the face toward the sun. */
+var<workgroup> sun_faces: array<vec4<f32>, ${VOLUME_BRICK_VOLUME}>;
+/** The picks' packed maxima (one a round), then the picks: brick and axis, the record's words, how many. */
+var<workgroup> sun_best: array<atomic<u32>, ${VOLUME_SUN_PICKS}>;
+var<workgroup> sun_pick_brick: array<vec4<i32>, ${VOLUME_SUN_PICKS}>;
+var<workgroup> sun_pick_rec: array<vec4<u32>, ${VOLUME_SUN_PICKS}>;
+var<workgroup> sun_pick_count: u32;
+/** Each holding cell's aimed ray: its light, w 1 where it was aimed. */
+var<workgroup> aimed: array<vec4<f32>, ${VOLUME_BRICK_VOLUME}>;
+/** The filter's tile: the brick's cells and the ring round it across the face's axis, each its entry (\`filter_entry\`). */
+var<workgroup> filter_tile: array<u32, ${VOLUME_FILTER_TILE}>;
+
+/** Level-0 or coarse cell \`cell\` (0 … 63) of the brick at \`b\`. */
+fn brick_cell(b: vec3<i32>, cell: u32) -> vec3<i32> {
+  return b * 4 + vec3<i32>(i32(cell & 3u), i32((cell >> 2u) & 3u), i32(cell >> 4u));
+}
+
 @compute @workgroup_size(${VOLUME_WORKGROUP})
 fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
+  // The same for the whole workgroup: the barriers below stay in uniform control.
   if (i32(wid.x) >= params.origin.w) { return; }
   let b = bricks[2u * wid.x];
   let info = bricks[2u * wid.x + 1u];
   let face = wid.y;
-  let level = u32(info.z);
-  let l = vec3<i32>(i32(lid & 3u), i32((lid >> 2u) & 3u), i32(lid >> 4u));
-  let c = b.xyz * 4 + l;
-  let at = pool_at(u32(b.w), lid, face);
-  var holds = false;
-  if (level == 0u) { holds = volume_holds(c); } else { holds = !volume_coarse_solid(level, c); }
-  if (!holds) {
-    textureStore(pool, at, vec4<u32>(0u));
-    return;
-  }
+  let level = u32(info.z) & ${VOLUME_LIST_SEEDED - 1}u;
   let axis = face >> 1u;
-  let sgn = select(1.0, -1.0, (face & 1u) == 1u);
+  // A level-0 brick under the sun aims at the sun records round it (unless the page's comparison flag says not); its
+  // face toward the sun (along its axis; the first where the sun lies in the axis's plane) writes that axis's record.
+  let aim = level == 0u && params.sun_dir.w > 0.5 && params.levels.z != 0u;
+  let writes = level == 0u && (face & 1u) == select(0u, 1u, params.sun_dir[axis] < 0.0);
+  if (lid < SUN_PICKS) { atomicStore(&sun_best[lid], 0u); }
+  // The filter's share (none at a brick's first update), and the cell behind a face: where a surface reading it lies.
+  let filtering = bitcast<f32>(info.w) > 0.0;
+  // The stops (off only for the page's comparison flag: every neighbour holding light counts, no cover walked).
+  let stops = params.levels.w != 0u;
+  var back = vec3<i32>(0);
+  back[axis] = select(-1, 1, (face & 1u) == 1u);
+  // Which cells hold light (one thread a cell), their cover, their entry in the filter's tile and their faces' part of
+  // the sun records; the ring round the brick across the face's axis (the next 64 threads) its tile entries; then the
+  // holding ones listed in cell order, so the threads that cast rays are side by side and those past them have
+  // nothing to do (a cell that holds none takes no thread's rays).
+  if (lid < ${VOLUME_BRICK_VOLUME}u) {
+    let c = brick_cell(b.xyz, lid);
+    var holds = false;
+    if (level == 0u) { holds = volume_holds(c); } else { holds = !volume_coarse_solid(level, c); }
+    cell_holds[lid] = select(0u, 1u, holds);
+    var cover = 2u;
+    if (holds && (aim || (filtering && stops))) { cover = select(0u, 1u, sun_covered(level, c)); }
+    cell_cover[lid] = cover;
+    var entry = 0u;
+    if (holds && filtering) { entry = select(1u, filter_entry(volume_level_solid(level, c + back), cover == 1u), stops); }
+    filter_tile[filter_tile_index(c - b.xyz * 4, axis)] = entry;
+    var part = vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    if (writes && holds) { part = sun_face(c, face, cover == 1u); }
+    sun_faces[lid] = part;
+  } else if (lid < ${VOLUME_BRICK_VOLUME + VOLUME_FILTER_RING}u) {
+    let l = filter_ring_cell(lid - ${VOLUME_BRICK_VOLUME}u, axis);
+    let c = b.xyz * 4 + l;
+    var entry = 0u;
+    if (filtering && volume_level_word(level, c, face) != 0u) {
+      entry = 1u;
+      if (stops) { entry = filter_entry(volume_level_solid(level, c + back), sun_covered(level, c)); }
+    }
+    filter_tile[filter_tile_index(l, axis)] = entry;
+  }
+  workgroupBarrier();
+  if (lid < ${VOLUME_BRICK_VOLUME}u) {
+    var rank = 0u;
+    for (var k = 0u; k < lid; k++) { rank = rank + cell_holds[k]; }
+    cell_rank[lid] = rank;
+    if (cell_holds[lid] != 0u) { held_cells[rank] = lid; }
+    if (lid == ${VOLUME_BRICK_VOLUME - 1}u) { held_count = rank + cell_holds[lid]; }
+  }
   let t1 = (axis + 1u) % 3u;
   let t2 = (axis + 2u) % 3u;
-  let origin = (vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level));
+  // The brick's sun record on this axis: the plane whose faces under cover give most, its faces' mask and power.
+  if (writes && lid == 0u) {
+    var power: array<vec3<f32>, 4>;
+    var mask: array<u32, 4>;
+    for (var k = 0u; k < ${VOLUME_BRICK_VOLUME}u; k++) {
+      let part = sun_faces[k];
+      if (part.w < 0.0) { continue; }
+      let pl = u32(part.w);
+      let cc = brick_cell(b.xyz, k);
+      power[pl] = power[pl] + part.xyz;
+      mask[pl] = mask[pl] | (1u << (u32(cc[t1] & 3) + 4u * u32(cc[t2] & 3)));
+    }
+    var best = 4u;
+    for (var pl = 0u; pl < 4u; pl++) {
+      let e = sun_grey(power[pl]);
+      if (e > 0.0 && (best == 4u || e > sun_grey(power[best]))) { best = pl; }
+    }
+    var rec = vec4<u32>(0u);
+    if (best < 4u) { rec = vec4<u32>(mask[best] | (best << 16u) | ((face & 1u) << 18u), bitcast<vec3<u32>>(power[best])); }
+    sun_records[u32(b.w) * SUN_RECORDS + axis] = rec;
+  }
+  // This thread's candidates (two of the box's records), weighed for this face, packed with their numbers.
+  var mine = array<u32, 2>(0u, 0u);
+  var mine_rec: array<vec4<u32>, 2>;
+  var mine_at: array<vec4<i32>, 2>;
+  if (aim) {
+    for (var j = 0u; j < 2u; j++) {
+      let i = lid + j * ${VOLUME_WORKGROUP}u;
+      if (i >= SUN_CANDIDATES) { continue; }
+      let o = sun_candidate(i);
+      let nb = b.xyz + o.xyz;
+      let s = volume_slot(nb * 4);
+      if (s == 0u) { continue; }
+      let rec = sun_records[(s - 1u) * SUN_RECORDS + u32(o.w)];
+      mine_at[j] = vec4<i32>(nb, o.w);
+      mine_rec[j] = rec;
+      mine[j] = sun_pack(sun_weight(rec, nb, u32(o.w), b.xyz, face), i);
+    }
+  }
+  workgroupBarrier();
+  // The picks: the highest packed weight taken a round at a time; the thread holding it writes the pick.
+  for (var k = 0u; k < SUN_PICKS; k++) {
+    let top = max(mine[0], mine[1]);
+    if (top != 0u) { atomicMax(&sun_best[k], top); }
+    workgroupBarrier();
+    let won = atomicLoad(&sun_best[k]);
+    for (var j = 0u; j < 2u; j++) {
+      if (won == 0u || mine[j] != won) { continue; }
+      mine[j] = 0u;
+      sun_pick_brick[k] = mine_at[j];
+      sun_pick_rec[k] = mine_rec[j];
+    }
+  }
+  if (lid == 0u) {
+    var n = 0u;
+    for (var k = 0u; k < SUN_PICKS; k++) { if (atomicLoad(&sun_best[k]) != 0u) { n = k + 1u; } }
+    sun_pick_count = n;
+  }
+  workgroupBarrier();
+  let sgn = select(1.0, -1.0, (face & 1u) == 1u);
   let rays = u32(params.dims.w);
   // This brick's own lamp list (its slot's).
   let own = u32(b.w) * ${listWords}u;
+  // This thread's holding cell and lane: ray r of a face goes to lane r mod the lanes, its number in the brick's
+  // sequence unchanged (the CPU twin is volumeWorkgroupSums).
+  let slot = lid / ${VOLUME_RAY_LANES}u;
+  let lane = lid % ${VOLUME_RAY_LANES}u;
+  var part = vec3<f32>(0.0);
+  if (slot < held_count) {
+    let c = brick_cell(b.xyz, held_cells[slot]);
+    let origin = (vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level));
+    let h = hash3(c, face + 8u * level);
+    let j = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
+    // A cell under cover casts one ray more, aimed at the picks, and its rays leave the picks' faces' sun to it.
+    let aims = cell_cover[held_cells[slot]] == 1u && sun_pick_count > 0u;
+    for (var r = lane; r < rays; r += ${VOLUME_RAY_LANES}u) {
+      let k = f32(u32(info.y) * rays + r);
+      let u = fract(j + k * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]}));
+      // The ray's area-light point: the same sequence turned and offset, so it covers a light over a face's updates.
+      let xi = fract(u.yx + vec2<f32>(0.3819660113, 0.6180339887));
+      let rr = sqrt(u.x);
+      let th = 2.0 * PI * u.y;
+      var d = vec3<f32>(0.0);
+      d[axis] = sgn * sqrt(max(1.0 - u.x, 0.0));
+      d[t1] = rr * cos(th);
+      d[t2] = rr * sin(th);
+      part = part + ray_radiance(origin, normalize(d), xi, own, aims);
+    }
+    // The aimed ray on the lane the face's next ray would take (the twin is volumeWorkgroupEstimates): its own
+    // sequence, one point an update, the pick from its first number.
+    if (lane == rays % ${VOLUME_RAY_LANES}u) {
+      var shot = vec4<f32>(0.0);
+      if (aims) {
+        let ha = hash3(c, face + ${VOLUME_SUN_AIM_HASH}u);
+        let ja = vec2<f32>(f32(ha & 0xffffu), f32(ha >> 16u)) / 65536.0;
+        let ua = fract(ja + f32(u32(info.y)) * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]}));
+        var face_n = vec3<f32>(0.0);
+        face_n[axis] = sgn;
+        shot = sun_aimed(origin, face_n, ua.x, fract(ua.yx + vec2<f32>(0.3819660113, 0.6180339887)));
+      }
+      aimed[slot] = shot;
+    }
+  }
+  lane_sums[lid] = part;
+  workgroupBarrier();
+  // Each cell's own thread writes it: 0 where it holds no light, else its lanes' sums in lane order over the rays cast
+  // as any, its aimed ray's light, blended, filtered.
+  if (lid >= ${VOLUME_BRICK_VOLUME}u) { return; }
+  let cell = lid;
+  let c = brick_cell(b.xyz, cell);
+  let at = pool_at(u32(b.w), cell, face);
+  if (cell_holds[cell] == 0u) {
+    textureStore(pool, at, vec4<u32>(0u));
+    return;
+  }
+  let first = cell_rank[cell] * ${VOLUME_RAY_LANES}u;
+  var sum = lane_sums[first];
+  for (var k = 1u; k < ${VOLUME_RAY_LANES}u; k++) { sum = sum + lane_sums[first + k]; }
+  let origin = (vec3<f32>(c) + 0.5) * (CELL_M * f32(1 << level));
   let h = hash3(c, face + 8u * level);
   let j = vec2<f32>(f32(h & 0xffffu), f32(h >> 16u)) / 65536.0;
-  var sum = vec3<f32>(0.0);
-  for (var r = 0u; r < rays; r++) {
-    let k = f32(u32(info.y) * rays + r);
-    let u = fract(j + k * vec2<f32>(0.7548776662, 0.5698402910));
-    let rr = sqrt(u.x);
-    let th = 2.0 * PI * u.y;
-    var d = vec3<f32>(0.0);
-    d[axis] = sgn * sqrt(max(1.0 - u.x, 0.0));
-    d[t1] = rr * cos(th);
-    d[t2] = rr * sin(th);
-    // The ray's area-light point: the same sequence turned and offset, so it covers a light over a face's updates.
-    sum = sum + ray_radiance(origin, normalize(d), fract(u.yx + vec2<f32>(0.3819660113, 0.6180339887)), own);
-  }
-  var est = sum * (PI / f32(max(rays, 1u)));
+  var est = sum * (PI / f32(max(rays, 1u))) + aimed[cell_rank[cell]].xyz;
 ${glow ? `  if (params.levels.y != 0u) {
     var face_n = vec3<f32>(0.0);
     face_n[axis] = sgn;
     // One point of each emitter an update, the face's own sequence moving it over the emitter's rectangle.
-    est = est + glow_direct(origin, face_n, own, fract(j.yx + f32(u32(info.y)) * vec2<f32>(0.7548776662, 0.5698402910)));
+    est = est + glow_direct(origin, face_n, own, fract(j.yx + f32(u32(info.y)) * vec2<f32>(${VOLUME_RAY_STEP[0]}, ${VOLUME_RAY_STEP[1]})));
   }` : ''}
   let old = textureLoad(pool, at).x;
   let blend = bitcast<f32>(info.x);
-  // A brick's first update replaces what its slot held (a slot's last brick's light, or its own before a restart).
+  // What the estimate is blended into: the face's light as held, and at a brick's first update after a start what it
+  // starts from (voxel-light-volume-start.ts): its own light from before a restart, or, a new brick (its slot holding
+  // another's light), its coarser levels' light at the cell; with neither (a cell newly open), the estimate replaces.
   var was = est;
-  if (old != 0u && blend < 1.0) { was = volume_decode(old); }
+  if ((u32(info.z) & ${VOLUME_LIST_SEEDED}u) != 0u) {
+    let seed = volume_start_seed(level, c, face);
+    if (seed.w > 0.0) { was = seed.xyz; }
+  } else if (old != 0u && blend < 1.0) { was = volume_decode(old); }
   var v = mix(was, est, blend);
-  // The filter (level 0, from a brick's second update): the same face of the four cells beside it along the surface
-  // that hold light, each against this face's own light as held (the same age), with the share its brick's updates
-  // leave it. Their words are this dispatch's or the last one's, whichever the GPU reads first; a brick in its first
-  // update is not in the index yet.
+  // The filter (every level, from a brick's second update; voxel-light-volume-filter.ts): the same face of the four
+  // cells beside it along the surface that hold light with a solid behind their face where this one has one and on
+  // its side of the cover (the tile), each against this face's own light as held (the same age), with the share the
+  // rays its brick's faces hold leave it. Their words are this dispatch's or the last one's, whichever the GPU reads
+  // first; a brick in its first update is not in the index yet.
   let share = bitcast<f32>(info.w);
-  if (level == 0u && share > 0.0) {
+  if (share > 0.0) {
+    let l = c - b.xyz * 4;
+    let mine = filter_tile[filter_tile_index(l, axis)];
     var nsum = vec3<f32>(0.0);
     var nn = 0.0;
     for (var k = 0u; k < 4u; k++) {
-      var nc = c;
-      let ax = select(t1, t2, k >= 2u);
-      nc[ax] = nc[ax] + select(1, -1, (k & 1u) == 1u);
-      let w = volume_word(nc, face);
+      var d = vec3<i32>(0);
+      d[select(t1, t2, k >= 2u)] = select(1, -1, (k & 1u) == 1u);
+      if (filter_tile[filter_tile_index(l + d, axis)] != mine) { continue; }
+      let w = volume_level_word(level, c + d, face);
       if (w != 0u) {
         nsum = nsum + volume_decode(w);
         nn = nn + 1.0;

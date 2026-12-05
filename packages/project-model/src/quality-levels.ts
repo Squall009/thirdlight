@@ -45,6 +45,8 @@
  *   its own per level, `voxelWorld.quality`). Absent: the tier's
  *   (`VOXEL_RING_SCALES`: the area loaded halves or doubles from medium's).
  *   The voxel stream budget is the tier's (`VOXEL_STREAM_BUDGET_BYTES`).
+ * - `voxelLight`: whether the voxel worlds are lit by the light volume or by
+ *   direct light alone (`VOXEL_LIGHT_MODES`; absent: the tier's).
  * - `frameRateCap`: the most frames a second the page draws at the level
  *   (frame-rate-cap.ts). Under a game's own cap the lower of the two paces
  *   the frames; dynamic resolution budgets from it.
@@ -124,6 +126,14 @@ export const REFLECTION_QUALITIES = ['off', 'medium', 'high'] as const;
 export type ReflectionQuality = (typeof REFLECTION_QUALITIES)[number];
 
 /**
+ * What lights a level's voxel worlds beside the direct light (a level's `voxelLight`): `volume` the voxel light volume
+ * (sky occlusion, bounce, glow lighting what is beside it), `off` direct light and shadows only, with the flat ambient
+ * taken at the tier's `indoorShare` under a roof. A level without it has its tier's (`voxelLightVolume.enabled`).
+ */
+export const VOXEL_LIGHT_MODES = ['volume', 'off'] as const;
+export type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
+
+/**
  * Lighting tiers, lowest first: how much of the lighting runs live.
  *
  * - low: the saved light (cache pages and probes from the bake) and the
@@ -147,7 +157,9 @@ export type LightingTier = (typeof LIGHTING_TIERS)[number];
 export interface VoxelLightVolumeSettings {
   /**
    * The volume is the lighting store of the voxel worlds a game page draws at this tier (WebGPU only; WebGL 2 draws
-   * them without it). A page's `?voxelLight=off|volume` overrides it for a comparison.
+   * them without it); without it they are lit by direct light and shadows, the flat ambient at `indoorShare` under a
+   * roof. A level's `voxelLight` lays its own choice over it; a page's `?voxelLight=off|volume` overrides both for a
+   * comparison.
    */
   readonly enabled: boolean;
   /**
@@ -177,10 +189,10 @@ export interface VoxelLightVolumeSettings {
   /** Level 0's window across (2 m bricks; up is half of it): the 0.5 m cells kept round the camera, ±this metres. */
   readonly windowBricks: number;
   /**
-   * Where the volume holds no light for a pixel (past its windows, or before its bricks are lit) the flat ambient,
-   * sky and environment light stand in; under a roof (its column's sky height above it) they are taken at this share
-   * (0 … 1; 1: as outdoors), so a room seen from afar or just arrived in is not lit as the street is. Not a minimum:
-   * once the volume holds light there it alone lights the pixel.
+   * Where the volume holds no light for a pixel (past its windows, before its bricks are lit, or with no volume drawn)
+   * the flat ambient, sky and environment light stand in; under a roof (its column's sky height above it) they are
+   * taken at this share (0 … 1; 1: as outdoors), so a room seen from afar, just arrived in, or lit without the volume
+   * is not lit as the street is. Not a minimum: once the volume holds light there it alone lights the pixel.
    */
   readonly indoorShare: number;
 }
@@ -246,14 +258,17 @@ export interface LightingTierSettings {
 const INDOOR_SHARE = 0.2;
 
 /**
- * The light volume by tier: on at every tier (WebGPU); low measured on its target; medium and high from it (unverified
+ * The light volume by tier: on at medium and high (WebGPU); off at low, which draws direct light and shadows only with
+ * the flat ambient at `indoorShare` under a roof (the update and its read took about 5 and 2 ms of the Iris Xe's 30 Hz
+ * frame, and its settle and noise showed; the owner chose direct light there). Low's other settings stay, measured on
+ * its target, for a level that turns the volume on (`voxelLight: 'volume'`); medium and high from them (unverified
  * on target hardware): high refines twice as far and lists 24 lamps (both cost memory or idle time only); more rays or
  * a longer reach cost every edit's settle and were not measured where they would run, so they stay low's (the Play test
  * runs at high on the integrated GPU). The surfaces' read has no tier setting: every face toward the normal, the eight
  * cells blended at every distance (one cell past a distance drew specks on roofs and by walls).
  */
 const VOXEL_LIGHT_VOLUME_BY_TIER: Readonly<Record<LightingTier, Readonly<VoxelLightVolumeSettings>>> = Object.freeze({
-  low: Object.freeze({ enabled: true, followWindow: 8, outerSettle: 2, listEntries: 16, rays: 4, rayReachM: 24, sunReachM: 48, reachCoarse: false, settleUpdates: 8, historyUpdates: 64, windowBricks: 48, indoorShare: INDOOR_SHARE }),
+  low: Object.freeze({ enabled: false, followWindow: 8, outerSettle: 2, listEntries: 16, rays: 4, rayReachM: 24, sunReachM: 48, reachCoarse: false, settleUpdates: 8, historyUpdates: 64, windowBricks: 48, indoorShare: INDOOR_SHARE }),
   medium: Object.freeze({ enabled: true, followWindow: 8, outerSettle: 2, listEntries: 16, rays: 4, rayReachM: 24, sunReachM: 48, reachCoarse: false, settleUpdates: 8, historyUpdates: 64, windowBricks: 48, indoorShare: INDOOR_SHARE }),
   high: Object.freeze({ enabled: true, followWindow: 8, outerSettle: 2, listEntries: 24, rays: 4, rayReachM: 24, sunReachM: 48, reachCoarse: false, settleUpdates: 8, historyUpdates: 128, windowBricks: 48, indoorShare: INDOOR_SHARE }),
 });
@@ -314,8 +329,14 @@ export function lightingTierRank(tier: LightingTier): number {
   return LIGHTING_TIERS.indexOf(tier);
 }
 
+/** The tier's light volume settings with a level's `voxelLight` laid over its switch (the tier's own object where it changes nothing). */
+function levelVolume(t: Readonly<VoxelLightVolumeSettings>, mode: VoxelLightMode | undefined): Readonly<VoxelLightVolumeSettings> {
+  if (mode === undefined || (mode === 'volume') === t.enabled) return t;
+  return Object.freeze({ ...t, enabled: mode === 'volume' });
+}
+
 /** A level's lighting: its tier's settings with the level's own values laid over them. */
-export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surfaceCacheMiB' | 'surfaceLightMs' | 'contactShadows' | 'reflections' | 'shadowAtlas'>): LightingTierSettings & { readonly tier: LightingTier } {
+export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surfaceCacheMiB' | 'surfaceLightMs' | 'contactShadows' | 'reflections' | 'shadowAtlas' | 'voxelLight'>): LightingTierSettings & { readonly tier: LightingTier } {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
   const t = LIGHTING_TIER_SETTINGS[tier];
   return {
@@ -328,7 +349,7 @@ export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surf
     surfaceReach: t.surfaceReach,
     shadowAtlas: level.shadowAtlas ?? t.shadowAtlas,
     voxelSunSteps: t.voxelSunSteps,
-    voxelLightVolume: t.voxelLightVolume,
+    voxelLightVolume: levelVolume(t.voxelLightVolume, level.voxelLight),
     fluid: t.fluid,
   };
 }
@@ -383,6 +404,8 @@ export interface QualityLevelConfig {
   voxelTexelDensity?: number;
   /** Relief lattice steps a voxel cell in the relief ring, one of `RELIEF_STEPS` (0: no relief mesh; absent: the tier's, `RELIEF_STEPS_BY_TIER`). */
   voxelRelief?: number;
+  /** What lights voxel worlds beside the direct light, one of `VOXEL_LIGHT_MODES` (absent: the tier's, `voxelLightVolume.enabled`). */
+  voxelLight?: VoxelLightMode;
   /** How voxel worlds are drawn past their near rings, one of `FAR_FIELD_MODES` (absent: the tier's, `FAR_FIELD_BY_TIER`). */
   voxelFarField?: FarFieldMode;
   /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */

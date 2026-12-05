@@ -14,7 +14,7 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { KEPT_IRRADIANCE } from './probe-lighting';
 import { texelTexture } from './texel-texture-node';
-import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_WORD, volumeCellM, volumeReadFlag, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
+import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { sunFieldCover } from './voxel-sun-field';
@@ -91,6 +91,15 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
     const kind: VolumeReadKind = own === 'surface' || own === 'particle' ? own : (builder.object as THREE.Object3D | undefined)?.userData?.[VOXEL_KIT_PIECE_KEY] === true ? 'kit' : 'prop';
     if ((flag.kinds & VOLUME_READ_KINDS[kind]) === 0) return;
     const ctx = builder.context;
+    // The flat terms the volume replaces, and their share under a roof where it holds no light (particles read at their
+    // centres and keep the plain term).
+    const replaced = ctx.irradiance.sub(KEPT_IRRADIANCE).add(ctx.iblIrradiance).toVar('tlVolumeReplaced');
+    const covered = kind === 'particle' ? null : sunFieldCover(builder, positionWorld, normalWorldGeometry, VOLUME_STAND_IN_REACH_M);
+    const k = covered === null ? float(1) : volumeStandInShare(TSL_SCALAR_OPS, covered, this.light.indoorShare);
+    // A voxel surface or kit piece under a roof inside the level-0 window reads its coarse levels at most as bright as
+    // the stand-in (volumeCoarseCap): its level-0 bricks are not lit yet there.
+    const origins = this.light.gpu.originNodes;
+    const cap = covered === null || (kind !== 'surface' && kind !== 'kit') ? null : { limit: replaced.x.add(replaced.y).add(replaced.z).mul(k), on: covered.mul(inLevelWindow(origins[0]!, 0, positionWorld)) };
     let r: { light: N; weight: N };
     if (kind === 'particle' && !flag.particlePixel) {
       // A lit particle reads once a vertex at its centre, facing the eye, and its pixels take that (particles overdraw:
@@ -98,25 +107,41 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
       const centre = (m?.userData?.[VOLUME_PARTICLE_CENTRE_KEY] as N | undefined) ?? positionWorld;
       const toEye = cameraPosition.sub(centre).normalize();
       const read = Fn(() => {
-        const v = volumeReadLevels(this.pool, this.index, this.light.gpu.originNodes, centre, vec3(0), toEye, true, flag);
+        const v = volumeReadLevels(this.pool, this.index, origins, centre, vec3(0), toEye, true, flag, null);
         return vec4(v.light, v.weight);
       });
       const at = vertexStage(read());
       r = { light: at.xyz, weight: at.w };
     } else {
-      r = volumeReadLevels(this.pool, this.index, this.light.gpu.originNodes, positionWorld, normalWorldGeometry.normalize(), normalWorld, false, flag);
+      r = volumeReadLevels(this.pool, this.index, origins, positionWorld, normalWorldGeometry.normalize(), normalWorld, false, flag, cap);
     }
     const w = r.weight;
-    const replaced = ctx.irradiance.sub(KEPT_IRRADIANCE).add(ctx.iblIrradiance);
+    if (flag.probe === 'cover' || flag.probe === 'weight' || flag.probe === 'share') {
+      // The read's decision drawn in place of the light (a comparison; the flag's comment).
+      const c = covered ?? float(0);
+      const got = luminance(mix(replaced.mul(k), r.light, w)).div(max(luminance(replaced), float(1e-4)));
+      const shown = flag.probe === 'weight' ? vec3(w) : flag.probe === 'share' ? shareBands(got, c) : covered === null ? vec3(1, 0, 1) : vec3(covered.oneMinus(), covered, cap === null ? float(0) : cap.on);
+      ctx.radiance.mulAssign(0);
+      ctx.iblIrradiance.mulAssign(0);
+      ctx.irradiance.assign(shown.mul(2));
+      return;
+    }
     const darker = luminance(r.light).div(max(luminance(replaced), float(1e-4))).clamp(0, 1);
     // What the volume leaves (1 − w) keeps the flat term; under a roof only its indoor share of it (a surface lit by the
-    // volume is not changed: w is 1 there). Particles read at their centres and keep the plain term.
-    const covered = kind === 'particle' ? null : sunFieldCover(builder, positionWorld, normalWorldGeometry);
-    const k = covered === null ? float(1) : mix(float(1), this.light.indoorShare, covered);
+    // volume is not changed: w is 1 there).
     ctx.radiance.mulAssign(mix(k, darker, w));
     ctx.irradiance.assign(mix(KEPT_IRRADIANCE.add(ctx.irradiance.sub(KEPT_IRRADIANCE).mul(k)), KEPT_IRRADIANCE.add(r.light), w));
     ctx.iblIrradiance.mulAssign(w.oneMinus().mul(k));
   }
+}
+
+/**
+ * The `share` probe's colour for the ambient light a surface gets as a share of the flat term outdoors (`got`): under
+ * 0.1 blue, under 0.25 green, under 0.5 yellow, else red; darkened by half where the cover reads open (`covered` 0).
+ */
+function shareBands(got: N, covered: N): N {
+  const band = select(got.lessThan(0.1), vec3(0, 0, 1), select(got.lessThan(0.25), vec3(0, 1, 0), select(got.lessThan(0.5), vec3(1, 1, 0), vec3(1, 0, 0))));
+  return band.mul(covered.mul(0.5).add(0.5));
 }
 
 /** A pool word's light (TSL; the CPU twin is `volumeDecode`). */
@@ -290,9 +315,10 @@ function reach(held: N, f: N, ng: N, tag: string): N {
  * finer ones left (a level takes the smooth step to {@link VOLUME_FULL_WEIGHT} of what is left: a surface's of the
  * weight of the cells the level knows where it reads some light, a particle's of its weight; a coarse level is not read
  * once less than {@link VOLUME_LEFT_MIN} is left, so a surface beside its 0.5 m cells reads only them).
+ * `cap`: the coarse levels' light held to the stand-in's (`volumeCoarseCap`; null: none).
  * Returns the light and the weight it holds (0: no level holds light here; the flat term stays).
  */
-function volumeReadLevels(pool: N, index: N, origins: readonly N[], p: N, ng: N, n: N, nearest: boolean, flag: VolumeReadFlag): { light: N; weight: N } {
+function volumeReadLevels(pool: N, index: N, origins: readonly N[], p: N, ng: N, n: N, nearest: boolean, flag: VolumeReadFlag, cap: { limit: N; on: N } | null): { light: N; weight: N } {
   const acc = vec3(0).toVar('tlVolumeLight');
   const left = float(1).toVar('tlVolumeLeft');
   const first = flag.levels === 'coarse' ? 1 : 0;
@@ -303,7 +329,8 @@ function volumeReadLevels(pool: N, index: N, origins: readonly N[], p: N, ng: N,
       // A surface's level takes its share by the cells it knows where it reads some light (the CPU twin's rule).
       const by = nearest ? r.weight : select(r.weight.greaterThan(0), r.known, float(0));
       const a = smoothstep(float(0), float(VOLUME_FULL_WEIGHT), by);
-      acc.addAssign(r.light.mul(a.mul(left)));
+      const kept = level > 0 && cap !== null ? volumeCoarseCap(TSL_SCALAR_OPS, [r.light.x, r.light.y, r.light.z], cap.limit, cap.on) : float(1);
+      acc.addAssign(r.light.mul(a.mul(left).mul(kept)));
       left.mulAssign(a.oneMinus());
     };
     if (level === first) read();
@@ -311,6 +338,13 @@ function volumeReadLevels(pool: N, index: N, origins: readonly N[], p: N, ng: N,
   }
   const weight = left.oneMinus().toVar('tlVolumeWeight');
   return { light: acc.div(max(weight, float(1e-4))), weight };
+}
+
+/** 1 where point `p` lies in a brick of `level`'s window (corner `origin`, in its bricks), else 0 (TSL). */
+function inLevelWindow(origin: N, level: number, p: N): N {
+  const win = VOLUME_LEVEL_WINDOWS[level]!;
+  const b = p.div(volumeCellM(level) * VOLUME_BRICK_CELLS).floor();
+  return select(b.greaterThanEqual(origin).all().and(b.lessThan(origin.add(vec3(win[0], win[1], win[2]))).all()), float(1), float(0));
 }
 
 /** Teach a renderer the volume's light. */

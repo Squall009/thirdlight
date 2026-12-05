@@ -1,11 +1,14 @@
 /**
  * Whether a voxel world is ready round where a scene is played: what `ctx.scenes.ready` reads of each world its
- * scene's objects name, from the world's own signals on the simulation's side.
+ * scene's objects name, from the world's own signals on the simulation's side and what the page said it drew.
  *
- * - **Drawn round the focus**: the near field draws the chunk the focus is in (a drawn level covers it, the level-0
- *   ring among the first swap's nodes: `nearFieldDraws`); the draws are sent to the page with the swap, which draws
- *   them in its next frames. Only chunks of the world's box are ever drawn: a focus outside it asks the box's chunk
- *   nearest to it, and nothing when even that lies past the load ring round the focus (the far field is the view).
+ * - **Drawn round the focus**: every chunk of the world's box within `SCENE_READY_NEAR_M` of the focus (the focus's
+ *   chunk and those beside it), inside the load ring, is drawn at level 0 by the near field (the level-0 ring, never
+ *   past its radius; while level 0 is held back at speed, any drawn level), and shown by the page: its draw reported
+ *   drawn back (a chunk with nothing to draw has none to wait for). A world no page answers for (no `pageDrew`)
+ *   counts a draw sent as drawn. Only chunks of the world's box are ever drawn: a focus outside it asks the box's
+ *   chunk nearest to it, and nothing when even that lies past the load ring round the focus (the far field is the
+ *   view).
  * - **Colliding round the players**: every character's column inside the world has its collision in place
  *   (`collisionReadyAt`: the chunks' bodies, or the coarse floor; structure grids' too); a column outside the world
  *   has none to wait for.
@@ -14,30 +17,78 @@
  *
  * A world that could not be opened (its host warned why) holds nothing up: it is ready with nothing in it.
  *
- * The light volume's settle is not waited for: a ready world may still be lighting up.
+ * The light round the focus is the scene's other wait (`voxel-worlds.ts` `readyFor`, from the page's reported stats):
+ * it is asked only of worlds a page draws. The near field and the light are waited for only until the scene is first
+ * ready after its load (or reload): an edit or a lamp change near the camera unsettles the light again, and a loading
+ * screen bound to the flag would flash while a player digs. Collision and the far field are asked every time.
  */
-import { inLoadRing, nearFieldDraws, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { inLoadRing, nearFieldDraws, VOXEL_SIZE_M, type VoxelStreamer } from '@thirdlight/voxel';
 
 import type { VoxelWorldHost } from './voxel-world-host';
 
+/**
+ * How far round the focus the near field must be drawn before a scene is ready (metres, box distance): a room's
+ * width, so a loading screen lifts on the place the camera stands in, not on its own chunk alone. A chunk of 32 cells
+ * is 16 m: the focus's chunk and the ring of chunks beside it.
+ */
+export const SCENE_READY_NEAR_M = 16;
+
+/** What a world not ready round a scene's players still waits for (a scene's `scene_ready_timeout` names it). */
+export type WorldReadyWait = 'the world opening' | 'near chunks drawn round the focus' | 'collision under a player' | 'the far field';
+
 /** Whether a world is ready round `focus` (world metres) and the players at `bodies` (their feet, world metres). */
 export function worldReadyAround(host: VoxelWorldHost, focus: readonly number[], bodies: readonly (readonly number[])[]): boolean {
+  return worldWaitAround(host, focus, bodies) === null;
+}
+
+/**
+ * What a world still waits for round `focus` and `bodies` (null: ready). `near` false leaves the near field out: a
+ * scene that was ready once since its load does not wait for it again (a dig or a fast move redraws round the focus,
+ * and a loading screen bound to the flag would flash).
+ */
+export function worldWaitAround(host: VoxelWorldHost, focus: readonly number[], bodies: readonly (readonly number[])[], near = true): WorldReadyWait | null {
   const s = host.stream;
-  if (s === null) return !host.opening;
+  if (s === null) return host.opening ? 'the world opening' : null;
+  if (near && !nearDrawnAround(s, focus, host.drawnByPage)) return 'near chunks drawn round the focus';
+  const g = s.grid;
+  const sh = g.shift;
+  const inside = (m: number): boolean => {
+    const c = Math.floor(m / VOXEL_SIZE_M) >> sh;
+    return c >= g.chunkMinXZ && c < g.chunkMinXZ + g.chunkSpanXZ;
+  };
+  for (const b of bodies) if (inside(b[0]!) && inside(b[2]!) && !host.collisionReadyAt(b[0]!, b[2]!, b[1]!)) return 'collision under a player';
+  const far = s.far;
+  return far === null || far.firsts.drawn !== null ? null : 'the far field';
+}
+
+/**
+ * Whether the near field round `focus` (world metres) is drawn and, where a page answers (`pageDrew`), shown: every
+ * chunk of the world's box within the near reach (the box's nearest chunk alone when none is), inside the load ring.
+ */
+export function nearDrawnAround(s: VoxelStreamer, focus: readonly number[], pageDrew: ((cx: number, cy: number, cz: number) => boolean) | null): boolean {
   const g = s.grid;
   const sh = g.shift;
   const cell = (m: number): number => Math.floor(m / VOXEL_SIZE_M);
-  const clamp = (c: number, min: number, span: number): number => Math.min(min + span - 1, Math.max(min, c));
   const at = { x: cell(focus[0]!), y: cell(focus[1]!), z: cell(focus[2]!) };
-  const cx = clamp(at.x >> sh, g.chunkMinXZ, g.chunkSpanXZ);
-  const cy = clamp(at.y >> sh, g.chunkMinY, g.chunkSpanY);
-  const cz = clamp(at.z >> sh, g.chunkMinXZ, g.chunkSpanXZ);
-  if (inLoadRing(g, s.ring, at, cx, cy, cz) && !nearFieldDraws(s, cx, cy, cz)) return false;
-  const inside = (m: number): boolean => {
-    const c = cell(m) >> sh;
-    return c >= g.chunkMinXZ && c < g.chunkMinXZ + g.chunkSpanXZ;
+  const lod = s.mips?.lod ?? null;
+  // Level 0 is what is drawn near the focus, within its ring; held back at speed, whatever level stands in.
+  const level0 = lod !== null && lod.detailShown;
+  const reach = Math.min(SCENE_READY_NEAR_M / VOXEL_SIZE_M, lod !== null ? lod.levelRings.radii[0]! : Infinity);
+  const shown = (cx: number, cy: number, cz: number): boolean => {
+    if (!inLoadRing(g, s.ring, at, cx, cy, cz)) return true;
+    const drawn = level0 ? lod.drawn.drawn(0, cx, cy, cz) : nearFieldDraws(s, cx, cy, cz);
+    return drawn && (pageDrew === null || pageDrew(cx, cy, cz));
   };
-  for (const b of bodies) if (inside(b[0]!) && inside(b[2]!) && !host.collisionReadyAt(b[0]!, b[2]!, b[1]!)) return false;
-  const far = s.far;
-  return far === null || far.firsts.drawn !== null;
+  // The chunks whose box comes within the reach (cells) of the focus, on each axis, clipped to the world's box.
+  const span = (f: number, min: number, n: number): [number, number] => [Math.max(min, (f - reach) >> sh), Math.min(min + n - 1, (f + reach - 1) >> sh)];
+  const [x0, x1] = span(at.x, g.chunkMinXZ, g.chunkSpanXZ);
+  const [y0, y1] = span(at.y, g.chunkMinY, g.chunkSpanY);
+  const [z0, z1] = span(at.z, g.chunkMinXZ, g.chunkSpanXZ);
+  if (x0 > x1 || y0 > y1 || z0 > z1) {
+    // Outside the box's reach: its chunk nearest the focus, if the load ring holds it.
+    const clamp = (c: number, min: number, n: number): number => Math.min(min + n - 1, Math.max(min, c));
+    return shown(clamp(at.x >> sh, g.chunkMinXZ, g.chunkSpanXZ), clamp(at.y >> sh, g.chunkMinY, g.chunkSpanY), clamp(at.z >> sh, g.chunkMinXZ, g.chunkSpanXZ));
+  }
+  for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) for (let cz = z0; cz <= z1; cz++) if (!shown(cx, cy, cz)) return false;
+  return true;
 }

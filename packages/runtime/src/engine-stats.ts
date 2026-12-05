@@ -33,18 +33,29 @@ export const ENGINE_STATS_NONE: BehaviorStats = Object.freeze({
   quality: 'high',
   frameRateCap: null,
   occlusion: Object.freeze({ path: 'off' as const, tested: 0, culled: 0 }),
-  lighting: Object.freeze({ tier: 'medium' as const, live: false, settled: false }),
+  lighting: Object.freeze({ tier: 'medium' as const, live: false, settled: false, nearSettled: false }),
   windowMs: 0,
 });
 
-/** The lighting part of reported stats; absent reads as not settled (a host that draws no lighting reports none). */
+/**
+ * The lighting part of reported stats; absent reads as not settled (a host that draws no lighting reports none). A
+ * report without `nearSettled` has nothing round the camera to settle (true).
+ */
 const lightingOf = (v: unknown): BehaviorStatsLighting | null => {
   if (v === undefined) return ENGINE_STATS_NONE.lighting;
   if (typeof v !== 'object' || v === null) return null;
   const o = v as Record<string, unknown>;
   const tier = LIGHTING_TIERS.find((t) => t === o['tier']);
-  return tier !== undefined && typeof o['live'] === 'boolean' && typeof o['settled'] === 'boolean' ? Object.freeze({ tier, live: o['live'], settled: o['settled'] }) : null;
+  const near = o['nearSettled'] ?? true;
+  return tier !== undefined && typeof o['live'] === 'boolean' && typeof o['settled'] === 'boolean' && typeof near === 'boolean' ? Object.freeze({ tier, live: o['live'], settled: o['settled'], nearSettled: near }) : null;
 };
+
+/** What a scene's readiness reads of the page's reports: how many arrived, and the light round the camera in the last. */
+export interface NearLightReport {
+  /** Stats reports taken so far (one more for each). */
+  readonly reports: number;
+  readonly nearSettled: boolean;
+}
 
 /** The occlusion part of reported stats; absent reads as none culled on no path (a host without culling). */
 const occlusionOf = (v: unknown): BehaviorStatsOcclusion | null => {
@@ -110,7 +121,10 @@ export class EngineStatsHolder {
   private current: BehaviorStats = ENGINE_STATS_NONE;
   /** The step index during the step that sees the lighting just settled (null: none waiting). */
   private settledAt: number | null = null;
+  private reports = 0;
   readonly lighting: BehaviorLighting;
+  /** The reports so far and the light round the camera in the last ({@link NearLightReport}). */
+  readonly nearLight: NearLightReport;
 
   /** `stepIndex`: the simulation's last finished step (what a running step reads). */
   constructor(private readonly stepIndex: () => number) {
@@ -130,6 +144,15 @@ export class EngineStatsHolder {
         return justSettled();
       },
     });
+    const reports = (): number => this.reports;
+    this.nearLight = Object.freeze({
+      get reports() {
+        return reports();
+      },
+      get nearSettled() {
+        return now().nearSettled;
+      },
+    });
   }
 
   /** Take reported stats (false: not stats; the last ones stay). */
@@ -138,6 +161,7 @@ export class EngineStatsHolder {
     if (s === null) return false;
     if (s.lighting.settled && !this.current.lighting.settled) this.settledAt = this.stepIndex();
     this.current = s;
+    this.reports++;
     return true;
   }
 

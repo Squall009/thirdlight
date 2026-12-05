@@ -5,6 +5,7 @@
  */
 import { levelLighting, type QualityLevelConfig, type VoxelLightVolumeSettings } from '@thirdlight/project-model';
 import { pageSearch } from './renderer-factory';
+import { VOLUME_OVERDUE_SHARE } from './voxel-light-volume-following';
 
 /** What the volume's update does at a level: its tier's (project-model `VoxelLightVolumeSettings`), a switch as 0 or 1. */
 export type VolumeSettings = { readonly [K in keyof VoxelLightVolumeSettings]: number };
@@ -44,12 +45,51 @@ export function volumeShareFromFlag(flag: string | null, key: 'liveMs' | 'idleMs
   return null;
 }
 
+/** Whether a flag leaves switch `key` on (`key:0` turns it off for a comparison; absent: on). */
+export function volumeSwitchFromFlag(flag: string | null, key: string): boolean {
+  for (const part of (flag ?? '').split(',')) {
+    const [k, v] = part.split(':');
+    if (k === key) return Number(v) !== 0;
+  }
+  return true;
+}
+
+/** Whether a flag leaves the sun's aimed ray on (`sunAim:0` turns it off for a comparison; absent: on). */
+export function volumeSunAimFromFlag(flag: string | null): boolean {
+  return volumeSwitchFromFlag(flag, 'sunAim');
+}
+
 /** The settings a volume runs with at a level: the tier's, with the page's flag (read once) laid over them. */
 export class VolumeTuning {
   private readonly flag = volumeSettingsFlag();
 
   at(level: QualityLevelConfig | null): VolumeSettings {
     return volumeSettingsWithFlag(volumeSettingsOf(levelLighting(level ?? { lighting: 'low' }).voxelLightVolume), this.flag);
+  }
+
+  /** The sun's aimed ray on (the flag's `sunAim:0` turns it off for a comparison). */
+  get sunAim(): boolean {
+    return volumeSunAimFromFlag(this.flag);
+  }
+
+  /** A new brick's first update starts from its coarser levels' light (the flag's `startSeed:0` starts it from nothing, for a comparison). */
+  get startSeed(): boolean {
+    return volumeSwitchFromFlag(this.flag, 'startSeed');
+  }
+
+  /** A walk block arriving or leaving marks what a ray reaches round it, as an edit does (the flag's `arrivalMarks:1`, for a comparison; absent: off). */
+  get arrivalMarks(): boolean {
+    return (this.flag ?? '').split(',').includes('arrivalMarks:1');
+  }
+
+  /** Of a dispatch, the most the bricks waiting long take before those nearest the eye (the flag's `overdueShare:1` lets them take all of it, the order before, for a comparison). */
+  get overdueShare(): number {
+    return (this.flag ?? '').split(',').includes('overdueShare:1') ? 1 : VOLUME_OVERDUE_SHARE;
+  }
+
+  /** The filter's stops across surfaces and cover on (the flag's `filterStops:0` takes every neighbour holding light, for a comparison). */
+  get filterStops(): boolean {
+    return volumeSwitchFromFlag(this.flag, 'filterStops');
   }
 
   /** The update's GPU ms a frame: the live light's share (`table`, the budget's) or the flag's, and the same while it only refines. */

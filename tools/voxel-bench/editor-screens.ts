@@ -1265,31 +1265,46 @@ interface Staging {
  * The editor opened on staging's project and Play started: settled once Play draws chunks, its streaming counts are
  * unchanged for 3 s and the light volume is settled.
  */
-async function playSettled(page: Page, s: Staging): Promise<{ readonly opened: boolean; readonly wait: Wait }> {
-  const w0 = await editorOpen(page, `${s.origin}/?project=${s.project}&renderer=webgpu#token=${s.token}`);
+/** Play started in the editor on staging's town and settled; `query`: more of the editor page's query (page flags Play is passed). */
+async function playSettled(page: Page, s: Staging, query = ''): Promise<{ readonly opened: boolean; readonly wait: Wait }> {
+  const w0 = await editorOpen(page, `${s.origin}/?project=${s.project}&renderer=webgpu${query}#token=${s.token}`);
   if (!w0.ok) return { opened: false, wait: w0 };
   await page.getByTitle('Start an isolated play preview').click();
   const game = page.frameLocator('iframe.tl-app__preview-frame').locator('canvas').first();
-  type Play = { stats(): { worlds: Record<string, { chunks: number; far: { bricks: number } }> }; light?: { progress(): { settled?: boolean; waiting: number; staleUnits?: number } | null } };
+  type Play = { stats(): { worlds: Record<string, { chunks: number; far: { bricks: number } }> }; light?: { progress(): { settled?: boolean; waiting: number; staleUnits?: number } | null; volume?(): { newBricks?: number; newCoarse?: number; staleAdds?: number; bricksUpdated?: number; levels?: Array<{ stale: number }>; staleWaits?: { longest: number; median: number; atEdge: number }; updates?: number } | null } };
   let last = '';
   let still = 0;
+  // What the light volume made stale over the last 10 s while it settles (new level-0 and coarse bricks as the windows
+  // follow the eye, all stale adds, bricks updated, stale by level): an unsettled Play says what keeps it so.
+  const seen: Array<{ t: number; v: readonly number[] }> = [];
+  let polls = 0;
   const wait = await until(page, async () => {
     const r = await game.evaluate((_c, world) => {
       const h = (window as unknown as { __tlVoxelPlay?: Play }).__tlVoxelPlay;
       if (h === undefined) return null;
       const st = h.stats().worlds[world];
       const p = h.light?.progress() ?? null;
-      return { chunks: st?.chunks ?? 0, bricks: st?.far.bricks ?? 0, lit: p === null ? null : p.settled === true && p.waiting === 0, light: p === null ? '' : `settled ${String(p.settled)}, ${p.staleUnits ?? 0} stale, ${p.waiting} waiting` };
+      const v = h.light?.volume?.() ?? null;
+      const counts = v === null ? null : [v.newBricks ?? 0, v.newCoarse ?? 0, v.staleAdds ?? 0, v.bricksUpdated ?? 0];
+      return { chunks: st?.chunks ?? 0, bricks: st?.far.bricks ?? 0, lit: p === null ? null : p.settled === true && p.waiting === 0, light: p === null ? '' : `settled ${String(p.settled)}, ${p.staleUnits ?? 0} stale, ${p.waiting} waiting`, counts, byLevel: v?.levels?.map((l) => l.stale) ?? null, waits: v?.staleWaits ?? null, dispatches: v?.updates ?? null };
     }, s.world).catch(() => null);
     if (r === null) return 'Play not drawing yet';
+    if (r.counts !== null) {
+      seen.push({ t: Date.now(), v: r.counts });
+      while (seen.length > 1 && seen[0]!.t < Date.now() - 10_000) seen.shift();
+    }
+    const d = seen.length < 2 ? null : seen[seen.length - 1]!.v.map((x, i) => x - seen[0]!.v[i]!);
+    polls++;
+    const why = d === null ? '' : `; last 10 s: new level-0 ${d[0]}, new coarse ${d[1]}, stale adds ${d[2]}, updated ${d[3]}; stale by level ${JSON.stringify(r.byLevel)}, waits ${JSON.stringify(r.waits)} at dispatch ${String(r.dispatches)}`;
     if (r.chunks === 0) return 'no chunk drawn in Play';
     const now = `${r.chunks}/${r.bricks}`;
     still = now === last ? still + 1 : 0;
     last = now;
     // Counts unchanged for 3 s (12 polls) and the light volume settled.
-    if (still < 12) return `streaming (chunks/bricks ${now})`;
-    if (r.lit === false) return `the light volume settling (${r.light})`;
-    return null;
+    const state = still < 12 ? `streaming (chunks/bricks ${now}; light ${r.light}${why})` : r.lit === false ? `the light volume settling (${r.light}${why})` : null;
+    // A line every 5 s to the run's log: how the settle went, not only where it stopped.
+    if (polls % 20 === 0) console.log(`play-profiler ${(polls / 4).toFixed(0)} s: ${state ?? 'settled'}`);
+    return state;
   });
   return { opened: true, wait };
 }
@@ -1392,6 +1407,8 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 200))));
+    // An uncaught throw (one that stops a page's frame loop) is no console message: it is listed with them.
+    page.on('pageerror', (e) => void errors.push(`pageerror ${e.message}`.slice(0, 200)));
     const facts = (screen: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ screen, backend: `staging, project ${s.project}, world ${s.world} (the 8 km town)`, viewport: SCREEN_VIEWPORT, consoleErrors: errors.slice(0, 5), ...extra });
     if (want.includes('voxel-world-page')) {
       const l = TOWN_PAGE_LOOK;
@@ -1410,10 +1427,15 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
         w = settled === true ? { ok: true, s: Number((w.s + (Date.now() - t0) / 1000).toFixed(1)) } : { ok: false, what: `the page's settle: ${String(settled)}` };
         await page.waitForTimeout(1000);
       }
-      out.set('voxel-world-page', await shoot(page, files('voxel-world-page'), w, facts('voxel-world-page', { look: l }), idOf('voxel-world-page'), 'the page ready and its settle done (kits, streaming, far field, near ring)'));
+      // The frames the page drew and its status line's first row as the picture is taken: a status that still says
+      // 'streaming…' then shows whether the frame loop ran.
+      const status = await page.evaluate(() => { const h = (window as unknown as { __tlVoxelWorld?: { state?(): Record<string, unknown> } }).__tlVoxelWorld; return { frames: h?.state?.()['frames'] ?? null, status: (document.body.innerText ?? '').split('\n')[0] ?? '' }; }).catch((e: unknown) => ({ frames: null, status: String(e).slice(0, 120) }));
+      out.set('voxel-world-page', await shoot(page, files('voxel-world-page'), w, facts('voxel-world-page', { look: l, ...status }), idOf('voxel-world-page'), 'the page ready and its settle done (kits, streaming, far field, near ring)'));
     }
-    if (want.includes('play-profiler')) {
-      const play = await playSettled(page, s);
+    // E6, and the same with the light volume on at low (the tier draws direct light only; medium and high draw the volume).
+    for (const [name, query] of [['play-profiler', ''], ['play-profiler-volume', '&voxelLight=volume']] as const) {
+      if (!want.includes(name)) continue;
+      const play = await playSettled(page, s, query);
       let w = play.wait;
       if (play.opened) {
         // The Profiler opened on a Play that has run for a while: its first read is then the page's full rings, the
@@ -1430,7 +1452,7 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
         }, 30_000);
         if (w.ok && !bars.ok) w = bars;
       }
-      out.set('play-profiler', await shoot(page, files('play-profiler'), w, facts('play-profiler', { camera: 'the project\'s Perf far camera as its behaviour holds it' }), idOf('play-profiler'), 'Play drawing, its streaming counts still for 3 s and the light volume settled, the Profiler timeline shown with frames and page bars'));
+      out.set(name, await shoot(page, files(name), w, facts(name, { camera: 'the project\'s Perf far camera as its behaviour holds it', query }), idOf(name), 'Play drawing, its streaming counts still for 3 s and the light volume settled, the Profiler timeline shown with frames and page bars'));
       await stopPlay(page);
     }
     if (want.includes('wading')) out.set('wading', await wadingScreen(page, s, files('wading'), idOf('wading'), facts));

@@ -1,8 +1,53 @@
-# Script API types (from `BehaviorRandom`)
+# Script API types (from `BehaviorTimers`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-timers"></a>
+## `BehaviorTimers`
+
+```ts
+/**
+ * `ctx.timers` — named timers of one script instance, counted in
+ * fixed steps (deterministic: `seconds × fixedStepHz` rounded, at least one
+ * step). At most `MAX_TIMERS_PER_INSTANCE` (64) run per instance; a new run
+ * (a restart) clears them.
+ */
+export interface BehaviorTimers {
+  /**
+   * Fire once, `seconds` from this step. Returns `false` (and changes
+   * nothing) when a one-shot timer of that name and length is already
+   * running — a script may call it every step; a different length restarts it.
+   * @graphNode Start timer
+   * @graphLabel name timer
+   * @graphDefault seconds 1
+   */
+  after(name: string, seconds: number): boolean;
+  /**
+   * Fire every `seconds`, the first time `seconds` from this step. Returns
+   * `false` (and changes nothing) when a repeating timer of that name and
+   * period is already running.
+   * @graphNode Start repeating timer
+   * @graphLabel name timer
+   * @graphDefault seconds 1
+   */
+  every(name: string, seconds: number): boolean;
+  /**
+   * True in the step the timer fires (in every phase of that step).
+   * @graphPure
+   * @graphNode Timer fired
+   * @graphLabel name timer
+   */
+  fired(name: string): boolean;
+  /**
+   * Stop a timer; `false` when none of that name was running.
+   * @graphNode Cancel timer
+   * @graphLabel name timer
+   */
+  cancel(name: string): boolean;
+}
+```
 
 <a id="script-type-behavior-random"></a>
 ## `BehaviorRandom`
@@ -1104,49 +1149,5 @@ export interface BehaviorUi {
    * @graphNode UI event
    */
   event(name: string): BehaviorUiEvent | null;
-}
-```
-
-<a id="script-type-behavior-stats"></a>
-## `BehaviorStats`
-
-```ts
-/**
- * `ctx.stats` (and `$flow.stats` in UI documents): how the game runs on this
- * device, measured by the page over its last stats window. Presentation, not
- * simulation state: not in the digest or a save; a replay on another device
- * reads that device's. All zero until the first window ends.
- */
-export interface BehaviorStats {
-  /** Frames drawn per second over the window. */
-  readonly fps: number;
-  /** The time from one frame to the next (ms). */
-  readonly frameMs: BehaviorStatsTime;
-  /** The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission. */
-  readonly cpuMs: BehaviorStatsTime;
-  /** The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured). */
-  readonly gpuMs: BehaviorStatsTime | null;
-  /** Draw calls of the last frame. */
-  readonly drawCalls: number;
-  /** Triangles of the last frame. */
-  readonly triangles: number;
-  /** Texture bytes resident on the GPU (streamed and fixed, images inside models included). */
-  readonly textureBytes: number;
-  /** The texture budget (bytes; the setting texture_budget_mb). */
-  readonly textureBudgetBytes: number;
-  /** Geometry bytes of the loaded models. */
-  readonly geometryBytes: number;
-  /** Objects in the simulation. */
-  readonly entities: number;
-  /** The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels). */
-  readonly quality: string;
-  /** The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate). */
-  readonly frameRateCap: number | null;
-  /** Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's). */
-  readonly occlusion: BehaviorStatsOcclusion;
-  /** The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes). */
-  readonly lighting: BehaviorStatsLighting;
-  /** The window the times are measured over (ms). */
-  readonly windowMs: number;
 }
 ```

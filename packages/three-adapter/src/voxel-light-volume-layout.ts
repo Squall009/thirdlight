@@ -81,12 +81,16 @@ export const VOLUME_PARTICLE_CENTRE_KEY = 'tlVoxelLightVolumeParticle';
  * holds no light the flat term stays), `coarse` (the coarse levels alone), `index` (the index read, no face: a cell in a
  * kept brick reads a fixed grey), `nodecode` (the faces loaded, their words taken as plain numbers: the decode left
  * out), the kinds that read (`surface`, `kit`, `prop`, `particle`; none named: all), and `particlepixel` (lit particles read per pixel
- * as other lit draws do, as they did before their read was taken once a vertex).
+ * as other lit draws do, as they did before their read was taken once a vertex). Two probes draw what the read decided
+ * in place of the light, to see on the GPU what a CPU twin can only predict: `cover` (green under a roof, red open, blue
+ * where the coarse cap is on; magenta: the program has no sun field) and `weight` (grey: the share the volume's light
+ * takes over the levels read), `share` (the ambient light a surface gets as a share of the flat term outdoors, in bands:
+ * under 0.1 blue, 0.25 green, 0.5 yellow, else red; half as bright where the cover reads open).
  */
 export interface VolumeReadFlag {
   readonly read: boolean;
   readonly levels: 'all' | 'level0' | 'coarse';
-  readonly probe: 'light' | 'index' | 'nodecode';
+  readonly probe: 'light' | 'index' | 'nodecode' | 'cover' | 'weight' | 'share';
   readonly kinds: number;
   readonly particlePixel: boolean;
 }
@@ -98,7 +102,7 @@ export function volumeReadFlag(flag: string | null): VolumeReadFlag {
   return {
     read: flag !== '0',
     levels: parts.has('level0') ? 'level0' : parts.has('coarse') ? 'coarse' : 'all',
-    probe: parts.has('index') ? 'index' : parts.has('nodecode') ? 'nodecode' : 'light',
+    probe: parts.has('index') ? 'index' : parts.has('nodecode') ? 'nodecode' : parts.has('cover') ? 'cover' : parts.has('weight') ? 'weight' : parts.has('share') ? 'share' : 'light',
     kinds: kinds === 0 ? VOLUME_READ_KINDS.surface | VOLUME_READ_KINDS.kit | VOLUME_READ_KINDS.prop | VOLUME_READ_KINDS.particle : kinds,
     particlePixel: parts.has('particlepixel'),
   };
@@ -238,22 +242,9 @@ export function ambientCubeSteps<F, B>(o: ScalarOps<F, B>, nx: F, ny: F, nz: F, 
  */
 export const VOLUME_HISTORY_SHARE = 4;
 
-/**
- * The weight a face's same-face neighbours each take against its own light in the update's write, at its brick's
- * second update; it falls as 1 / (updates + 1), so the filter fades out as the face's own mean holds more rays (at 0.5
- * four neighbours hold half of the second write, a third of the fourth, a ninth of the eighth). A brick's first update
- * after a start takes none: its neighbours may still hold a light that went (they start a frame or two later).
- */
-export const VOLUME_FILTER_SHARE = 0.5;
-
 /** The weight a brick's new estimate is blended in by after `updates` updates (1: it replaces what was there). */
 export function volumeBlendWeight(updates: number): number {
   return 1 / (Math.ceil(updates / VOLUME_HISTORY_SHARE) + 1);
-}
-
-/** The weight each same-face neighbour takes in a face's write after `updates` updates of its brick (none at the first). */
-export function volumeFilterShare(updates: number): number {
-  return updates === 0 ? 0 : VOLUME_FILTER_SHARE / (updates + 1);
 }
 
 /** Half a cell off a surface along its normal, where a reader looks for its open cell (metres, of a 0.5 m cell). */
@@ -389,9 +380,10 @@ export function volumeWeightShare(w: number): number {
  * where it reads some light, a particle's (`nearest`, or no `along`) by its weight — so a point beside a surface reads
  * its 0.5 m cells, a point in open air (a character's head over a field, the middle of a room) the first coarse level
  * holding light round it, and a point no level holds keeps its flat term (weight 0). `faces(level, x, y, z)`: a cell
- * of that level's six faces, null where it holds no light, undefined where the level does not know it.
+ * of that level's six faces, null where it holds no light, undefined where the level does not know it. `cap`: the
+ * coarse levels' light held to the stand-in's ({@link volumeCoarseCap}; null: none).
  */
-export function volumeReadLevels(p: readonly number[], n: readonly number[], faces: (level: number, x: number, y: number, z: number) => readonly (readonly number[])[] | null | undefined, o: ScalarOps<number, boolean>, nearest = false, along: readonly number[] = n): { light: [number, number, number]; weight: number; shares: number[] } {
+export function volumeReadLevels(p: readonly number[], n: readonly number[], faces: (level: number, x: number, y: number, z: number) => readonly (readonly number[])[] | null | undefined, o: ScalarOps<number, boolean>, nearest = false, along: readonly number[] = n, cap: VolumeCoarseCapAt | null = null): { light: [number, number, number]; weight: number; shares: number[] } {
   const surface = !nearest && (along[0] !== 0 || along[1] !== 0 || along[2] !== 0);
   let left = 1;
   const acc = [0, 0, 0];
@@ -406,7 +398,8 @@ export function volumeReadLevels(p: readonly number[], n: readonly number[], fac
     // thin solid most of the eight are solid, and a share by those holding light let the coarse levels, whose cells span
     // the solid, light it from the other side. Elsewhere (a particle) by the cells holding light.
     const a = volumeWeightShare(surface ? (r.weight > 0 ? r.known : 0) : r.weight);
-    for (let k = 0; k < 3; k++) acc[k]! += left * a * r.light[k]!;
+    const kept = level > 0 && cap !== null ? volumeCoarseCap(o, r.light, cap.limit, cap.on) : 1;
+    for (let k = 0; k < 3; k++) acc[k]! += left * a * r.light[k]! * kept;
     shares.push(left * a);
     left *= 1 - a;
   }
@@ -744,6 +737,53 @@ export const VOLUME_LAMP_LIST_ENTRIES = 16;
 export const VOLUME_LAMP_LIST_WORDS = VOLUME_LAMP_LIST_ENTRIES + 2;
 /** Metres a level-0 brick spans. */
 export const VOLUME_BRICK_M = VOLUME_BRICK_CELLS * VOXEL_SIZE_M;
+
+/**
+ * Metres round the eye (each way across) within which the flat stand-in's cover may come from the sun field's far
+ * window where its near one does not know a column (`sunCoveredStandIn`): the level-0 window's half, where the bricks
+ * that will light those surfaces are kept.
+ */
+export const VOLUME_STAND_IN_REACH_M = (VOLUME_WINDOW_BRICKS[0] * VOLUME_BRICK_M) / 2;
+
+/**
+ * The share of the flat ambient, sky and environment term a surface keeps where the volume holds no light for it
+ * (before its bricks are lit, past the windows): the tier's `indoorShare` under a roof (`covered` 1), all of it under
+ * the open sky. The read blends it toward the volume's light by the weight the volume holds there, whatever the bricks'
+ * state, so a room arrived at by a jump never reads the street's ambient.
+ */
+export function volumeStandInShare<F, B>(o: ScalarOps<F, B>, covered: F, indoorShare: F): F {
+  return o.add(o.n(1), o.mul(covered, o.sub(indoorShare, o.n(1))));
+}
+
+/**
+ * Where a surface's coarse levels stand in for its level-0 light (`on` 1: a voxel surface or kit piece under a roof,
+ * inside the level-0 window), the share of a coarse level's light (`light`, RGB) it keeps: no more than `limit`, the
+ * flat stand-in's light there (RGB summed; the flat term at the indoor share). Inside the level-0 window every surface
+ * has level-0 bricks, so a coarse read there means they are not lit yet (a start, a jump, the world streaming in), and
+ * the coarse cells (1 to 4 m) were lit by rays over a world whose 0.5 m walls had not arrived or that they span: a room
+ * read them as bright as the street for seconds. Only ever darker; past the window, outdoors and once level 0 holds the
+ * light nothing changes. Props and particles in a room's air read the coarse levels settled, so they are not capped.
+ */
+export function volumeCoarseCap<F, B>(o: ScalarOps<F, B>, light: readonly F[], limit: F, on: F): F {
+  const sum = o.add(o.add(light[0]!, light[1]!), light[2]!);
+  const keep = o.min(o.n(1), o.div(limit, o.max(sum, o.n(1e-6))));
+  return o.add(o.sub(o.n(1), on), o.mul(on, keep));
+}
+
+/** The coarse levels' cap of a surface's read ({@link volumeCoarseCap}): the stand-in's light summed, and where it holds (0 … 1). */
+export interface VolumeCoarseCapAt {
+  readonly limit: number;
+  readonly on: number;
+}
+
+/**
+ * The light a surface's ambient ends with (the CPU twin of the read's mix, RGB): the volume's light `read.light` by its
+ * weight, the flat term `flat` at the stand-in's share (`covered`, the tier's `indoorShare`) for what it leaves.
+ */
+export function volumeSurfaceAmbient(read: { light: readonly number[]; weight: number }, flat: readonly number[], covered: number, indoorShare: number, o: ScalarOps<number, boolean>): [number, number, number] {
+  const k = volumeStandInShare(o, covered, indoorShare);
+  return [0, 1, 2].map((c) => flat[c]! * k * (1 - read.weight) + read.light[c]! * read.weight) as [number, number, number];
+}
 
 /** The squared distance from `p` to brick (bx, by, bz) of `level`'s box (0 inside it). */
 export function volumeLampBrickGap2(px: number, py: number, pz: number, bx: number, by: number, bz: number, level = 0): number {

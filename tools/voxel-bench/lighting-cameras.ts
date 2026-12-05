@@ -523,6 +523,13 @@ export interface LightShotsOptions {
   readonly dayReference: string | null;
   /** `--refine-wait S`: at the first camera, after it settles, up to S s for the light volume to have refined every brick (Play start → fully refined); 0: none. */
   readonly refineWaitS: number;
+  /**
+   * `--ready-trace`: from Play's start at the first camera of `--only`, every quarter second until the scene is ready, the
+   * page's near count is still and the light volume has settled (or 120 s): `ctx.scenes.ready` (the camera's behaviour
+   * counts it), the page's drawn near chunks and far nodes, and the volume's progress; what a loading screen waits for
+   * against what the player then sees.
+   */
+  readonly readyTrace: boolean;
   readonly viewport: { readonly width: number; readonly height: number };
 }
 
@@ -598,6 +605,7 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     dayForS: num('day-for', 90, 10, 600),
     dayReference: arg('day-reference'),
     refineWaitS: num('refine-wait', 0, 0, 600),
+    readyTrace: argv.includes('--ready-trace'),
     viewport: { width: Number(m[1]), height: Number(m[2]) },
   };
 }

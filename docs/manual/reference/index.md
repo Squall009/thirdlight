@@ -31,13 +31,13 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (AcknowledgeBehaviorTrustArgs to GraphData)](types-a-g.md) | 100 sections |
 | [Types (GraphDocument to PublishBehaviorArgs)](types-g-p.md) | 96 sections |
 | [Types (QualityLevelConfig to UiWidgetType)](types-q-u.md) | 83 sections |
-| [Types (UiWorldAnchor to WindOctave)](types-u-w.md) | 29 sections |
+| [Types (UiWorldAnchor to WindOctave)](types-u-w.md) | 31 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
-| [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 19 sections |
-| [Script API types (from `BehaviorRandom`)](script-types-behavior-random.md) | 27 sections |
-| [Script API types (from `BehaviorDisplay`)](script-types-behavior-display.md) | 61 sections |
-| [Script API types (from `SplineNearestInfo`)](script-types-spline-nearest-info.md) | 60 sections |
-| [Script API types (from `VoxelWalkOptions`)](script-types-voxel-walk-options.md) | 41 sections |
+| [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 18 sections |
+| [Script API types (from `BehaviorTimers`)](script-types-behavior-timers.md) | 27 sections |
+| [Script API types (from `BehaviorStats`)](script-types-behavior-stats.md) | 57 sections |
+| [Script API types (from `AudioStingerOptions`)](script-types-audio-stinger-options.md) | 63 sections |
+| [Script API types (from `VoxelRegionInfo`)](script-types-voxel-region-info.md) | 43 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

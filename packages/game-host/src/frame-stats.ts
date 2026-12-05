@@ -8,7 +8,7 @@
  * level, the frame-rate cap and what occlusion culling left out. One snapshot per window feeds `ctx.stats`, `$flow.stats`, the stats
  * overlay and Play diagnostics, so they all read the same numbers.
  *
- * The lighting drawn (its tier, live, settled) rides in the same snapshot,
+ * The lighting drawn (its tier, live, settled, settled round the camera) rides in the same snapshot,
  * but a change of it is reported at the frame it happens, not at the
  * window's end: `ctx.lighting.justSettled` is then the step after the light
  * settled.
@@ -115,7 +115,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
 
 /** What the host gives its stats: the adapter, the runtime and the page's resource views, read when a window ends. */
 export interface HostStatsDeps {
-  readonly adapter: () => { diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false }; takeGpuTime?(): { ms: number; frames: number; worst: number } | null; qualityLevel?(): string; lightingState?(): BehaviorStatsLighting } | null;
+  readonly adapter: () => { diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false }; takeGpuTime?(): { ms: number; frames: number; worst: number } | null; qualityLevel?(): string; lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean } } | null;
   readonly entities: () => number;
   /** The texture streamer's observation (resident and budget bytes). */
   readonly textureStreaming?: () => object;
@@ -184,8 +184,10 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     end() {
       const now = performance.now();
       const l = deps.adapter()?.lightingState?.();
-      const relit = l !== undefined && (lit === undefined || l.tier !== lit.tier || l.live !== lit.live || l.settled !== lit.settled);
-      if (relit) lit = { tier: l.tier, live: l.live, settled: l.settled };
+      // An adapter that lights nothing round the camera that settles (no light volume) has none to wait for.
+      const near = l?.nearSettled ?? true;
+      const relit = l !== undefined && (lit === undefined || l.tier !== lit.tier || l.live !== lit.live || l.settled !== lit.settled || near !== lit.nearSettled);
+      if (relit) lit = { tier: l.tier, live: l.live, settled: l.settled, nearSettled: near };
       const published = stats.frame(now - start, now) ? stats.snapshot()! : relit ? stats.relit(lit!) : null;
       if (published === null) return;
       deps.published(published);

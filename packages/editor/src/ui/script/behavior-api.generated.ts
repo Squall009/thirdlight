@@ -2136,7 +2136,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "load",
       "kind": "method",
       "detail": "(sceneId: string, options?: SceneLoadOptions | undefined): void",
-      "doc": "Request a load; it completes at a later step boundary. Loading or loaded ⇒ no-op."
+      "doc": "Request a load; it completes at a later step boundary. Loading or loaded ⇒ no-op, except that `waitReady` on a loaded scene not yet ready holds the view faded out until it is (a start scene behind a loading screen)."
     },
     {
       "name": "unload",
@@ -2166,7 +2166,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "ready",
       "kind": "method",
       "detail": "(sceneId: string): boolean",
-      "doc": "Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene that names "
+      "doc": "Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (every chunk within 16 m drawn at full detail and shown by the page, not only sent), their light round the camera has settled"
     },
     {
       "name": "loading",
@@ -2514,6 +2514,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "boolean",
       "doc": "Whether it has caught up: live, nothing left to light again; saved, the saved light read."
+    },
+    {
+      "name": "nearSettled",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their settle count, nothing near still to be looked at; a brick waiting for a slot in the volume's pool is not waited for); true where n"
     }
   ],
   "BehaviorStatsOcclusion": [

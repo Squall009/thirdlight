@@ -377,6 +377,11 @@ export class ChunkDrawBatcher {
   private readonly copy: boolean;
   /** Chunks whose draw was sent and not removed since. */
   private readonly sent = new Set<number>();
+  /**
+   * Chunks drawn anew (sent with no draw of theirs on the page before) that the page has not yet said it drew: what a
+   * scene's readiness waits for, since a draw sent is still to be made and shown there.
+   */
+  private readonly unseen = new Set<number>();
   /** Bytes of the relief meshes in each chunk's draw sent (only chunks drawn with relief). */
   private readonly reliefSent = new Map<number, number>();
   /** Mip nodes and seams whose draw was sent and not removed since ("level,nx,ny,nz", "…,face"). */
@@ -503,6 +508,7 @@ export class ChunkDrawBatcher {
   /** A chunk no longer drawn at level 0 (it stays resident): its draw goes, and its parts with it. */
   private undraw(cx: number, cy: number, cz: number): void {
     const key = chunkKey(this.grid, cx, cy, cz);
+    this.unseen.delete(key);
     if (!this.sent.delete(key)) return;
     this.push({ cx, cy, cz, kind: 'remove' });
     this.dropParts(cx, cy, cz, key);
@@ -527,6 +533,7 @@ export class ChunkDrawBatcher {
     onJoined?.(cx, cy, cz, d, shaderOnly || reliefOnly, drawn);
     if (!drawn) return this.undraw(cx, cy, cz);
     if (d === null) {
+      this.unseen.delete(key);
       if (this.sent.delete(key)) {
         this.push({ cx, cy, cz, kind: 'remove' });
         // The chunk stays resident with no draw: the page reports no bytes for a removed draw, so its parts go here.
@@ -549,6 +556,8 @@ export class ChunkDrawBatcher {
     }
     // A draw sent again with the same cells (the relief ring moved) changes nothing that grows on it.
     this.opts.cover?.drawn(cx, cy, cz, reliefOnly && this.sent.has(key) ? 0 : parts);
+    // A draw sent again over one the page shows (an edit, the relief ring) leaves the chunk drawn meanwhile.
+    if (!this.sent.has(key)) this.unseen.add(key);
     this.sent.add(key);
     const surface = (s: SurfaceBuffer): SurfaceBuffer => ({ vertexCount: s.vertexCount, vertices: own(s.vertices), indices: own(s.indices) });
     if (d.relief !== undefined) {
@@ -866,10 +875,19 @@ export class ChunkDrawBatcher {
       const key = chunkKey(this.grid, cx, cy, cz);
       // A chunk unloaded since it was drawn keeps no part (its draw went with it).
       if (!this.sent.has(key)) continue;
+      this.unseen.delete(key);
       const relief = Math.min(this.reliefSent.get(key) ?? 0, bytes[i + 3]!);
       this.feed.setPart(cx, cy, cz, MESH_PART, bytes[i + 3]! - relief);
       if (this.reliefSent.has(key)) this.feed.setPart(cx, cy, cz, RELIEF_DRAW_PART, relief);
     }
+  }
+
+  /**
+   * Whether the page shows a level-0 chunk as the near field draws it: true when its draw sent was reported drawn
+   * ({@link drawn}), or when it has nothing to draw (empty, or not drawn at level 0: the level choice says what is).
+   */
+  pageDrew(cx: number, cy: number, cz: number): boolean {
+    return !this.unseen.has(chunkKey(this.grid, cx, cy, cz));
   }
 
   /** A round of the far field's visibility feedback from the page (far-seen.ts): handed to the far field. */
@@ -890,6 +908,7 @@ export class ChunkDrawBatcher {
     this.farAdded = [];
     this.farRemoved = [];
     this.sent.clear();
+    this.unseen.clear();
     this.reliefSent.clear();
     this.nodesSent.clear();
     this.seamsSent.clear();

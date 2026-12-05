@@ -616,24 +616,47 @@ page in the same commit.
   field's one shade lights every light at its hit. It casts nothing into the maps and carries baked occlusion. Sky
   occlusion and bounce from voxels come only from **the lighting store**, which is the **voxel light volume** (owner's choice
   after the 46e-a A/B; the surface cache's voxel port and the hybrid were removed, code at tag `ab-46e-a`), **on at
-  every lighting tier** on game pages (Play, exports; the tier's `voxelLightVolume.enabled`, looked at each frame;
-  not in the editor's Scene view); `?voxelLight=off|volume` overrides the tier for a comparison,
+  the medium and high lighting tiers** on game pages (Play, exports; the tier's `voxelLightVolume.enabled`, with a
+  quality level's `voxelLight: volume | off` laid over it (L1, absent the tier's), looked at each frame; not in the
+  editor's Scene view). **Low draws no volume** (owner 2026-12-04): direct light and shadows only, and in its place
+  the volume read's stand-in with no cells, the flat ambient, sky and environment term at the tier's `indoorShare`
+  (0.2) where the sun field covers a point (the same cover and share as the read's, below; `voxel-indoor-light.ts`,
+  a light of the scene built where the volume's read is, present only while a voxel world is drawn and the volume is
+  not the store): no pool, update, walk feed or read, rooms evenly dim, `nearSettled` true. `?voxelLight=off|volume`
+  overrides the level and the tier for a comparison,
   `__tlVoxelPlay.light.setStore` changes it at run time, `?surfaceRead=0` lights it without reading it. WebGPU only
   (WebGL 2 never runs it): it
   keeps light in the open cells beside surfaces (a solid across a face or an edge: by a turned wall's staircase the notch cells hold light too, so a surface's read reaches four to six of its eight cells; `voxel-light-volume.ts`): six values a cell (an ambient cube), 2 m
   bricks in a pool texture round the camera, updated in compute by walk rays (the sky past 24 m; at a surface its
-  colour (the look's tint times its albedo texture's mean for the side seen, measured once on the GPU when the arrays arrive) times the sun and lamps seen by walks, the lamps from a list per kept brick built in compute from the clustered lights' record (the hit's level-0 brick, else its finest coarse one, else the whole table) and lit as the per-pixel light lights them: points by three's falloff, spots within their cone (no cookie), area lights (rect and line) by their diffuse form factor on their facing side, walked toward a point of them each ray picks; the ambient and hemisphere lights are in its sky term; glowing materials' glow (each open cell keeps the mean glow of the solid faces it borders, a material's glow × the mean of what it draws, its colour × the glow mask in its ORM map's alpha (the mask draws per pixel; the volume takes its mean, measured with the texture means); and each kept brick's glowing faces are emitters in the lamp table that the cells of the bricks they reach aim at, each glow counted once); and the volume's own light there), and three coarse levels of 1, 2 and
+  colour (the look's tint times its albedo texture's mean for the side seen, measured once on the GPU when the arrays arrive) times the sun and lamps seen by walks, the lamps from a list per kept brick built in compute from the clustered lights' record (the hit's level-0 brick, else its finest coarse one, else the whole table) and lit as the per-pixel light lights them: points by three's falloff, spots within their cone (no cookie), area lights (rect and line) by their diffuse form factor on their facing side, walked toward a point of them each ray picks; the ambient and hemisphere lights are in its sky term; glowing materials' glow (each open cell keeps the mean glow of the solid faces it borders, a material's glow × the mean of what it draws, its colour × the glow mask in its ORM map's alpha (the mask draws per pixel; the volume takes its mean, measured with the texture means); and each kept brick's glowing faces are emitters in the lamp table that the cells of the bricks they reach aim at, each glow counted once); and the volume's own light there; the sun's first bounce under cover aimed at too: each kept level-0 brick keeps a record an axis of its sun-lit faces under cover (one plane, a mask and a power, written by its own update), each brick's face picks four from the bricks two round it, a cell under cover casts one ray more aimed at them and its rays take no sun on a face a pick counts, `voxel-light-volume-sun.ts`), and three coarse levels of 1, 2 and
   4 m cells for open air (a clipmap to ±24, ±48 and ±96 m), all in one pool made once (as many slots as the tier's
   `lightVolume` memory row holds); an edit, a lamp's change or a jump of the sun or sky (a look switched) restarts the
   bricks a ray can reach it from (half history while changes continue; past a changed lamp's reach, which saw only
-  its bounce, to fewer updates), while a sun or sky that moves (a day: no faster than 10° a second) is **followed**:
+  its bounce, to fewer updates; a walk block arriving or leaving, the world streaming or a near node splitting and
+  merging, restarts only its own bricks), and a start shows as a blend: a brick's first update after it blends its
+  estimate in by ½ over its own light from before, a new brick's over the first coarser level's light at the cell (coarse
+  bricks first in each nearest bucket), and a jump (or a followed darkening past 10 %) of the sun or sky scales every
+  slot's light at once by what the known terms give now over then, only darker (`voxel-light-volume-start.ts`), while a sun or sky that moves (a day: no faster than 10° a second) is **followed**:
   nothing restarts, every kept brick is refreshed in turn (near the eye and in front more often) with its estimate
   blended in by at least 1 / the tier's follow window, so the light lags the sun by a few refreshes without
-  shimmer, and once it stops the refining converges from there; the update paced to
-  the live light's share of the GPU frame (`gpuPassBudgetMs`), batches' work in its frame slice; while nothing is
+  shimmer, and once it stops the refining converges from there; the update dispatched wide (a workgroup a brick's
+  face: the cells holding light listed, a face's rays dealt round four lanes of each and summed in the workgroup,
+  `voxel-light-volume-lanes.ts` and its CPU twin) and paced to the live light's share of the GPU frame
+  (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps, never shrunk below
+  the floor's worth, batches' work in its frame slice, stale bricks nearest the eye first but those stale for half the
+  tier's history count take up to half of each dispatch first, the longest waiting first (never starved while a moving
+  eye's windows bring new rows, and the room round the eye not starved after a start or a jump, when the whole window
+  waits that long within a second); round a moving eye (its
+  windows moved within that count) it counts as settled once only bricks in its windows' edge rows (an eighth of a
+  window at each side across) are stale (`voxel-light-volume-following.ts`); while nothing is
   stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`) until
   each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
-  the same face of the cells beside it along the surface (a share that fades as the brick's updates grow). Its rays,
+  the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
+  share of 1 / √(the rays its faces hold: the brick's rays an update over the variance of its blended mean, about 19 at
+  the settle and 117 refined at low), so it keeps smoothing while the cells are noisy, and only from cells with a solid
+  behind their face where the cell has one (one flat surface) on its side of the cover (a walk straight up within the
+  rays' reach: a room's cells never with the street's; the open regions' portals are not read, so a doorway's threshold
+  counts with the room). Its rays,
   reach, settle and history counts, follow window, lamp list size and level-0 window are the lighting tier's
   `voxelLightVolume` settings (project-model `VoxelLightVolumeSettings`); a brick's lamp list holds the lamps that can
   light it (a spot's cone, an area light's front) less those negligible against the rest; read per pixel by
@@ -650,8 +673,14 @@ page in the same commit.
   one cell past a distance) drew white, green, magenta and black pixels at gables, ridges and wall feet on the Iris Xe
   with every value it computed sane; its cause was not found (plan-47l §8a 47L.1). Where no level holds light for a pixel (past the windows, or before its bricks are lit) the flat ambient, sky
 and environment term stands in; under a roof (the sun field's near tops over the point taken two columns off its
-surface, read at each vertex: `sunCovered`) it is taken at the tier's `indoorShare` (0.2), so a far house's rooms
-seen through its windows are not lit as the street is; not a minimum (no light from the volume is changed). Its floor on the Iris Xe is about 2 ms of `near` at a street (the read's presence in the lit program, not its
+surface, read at each vertex; where the near window does not know the column, its far window's tops, while the eye is
+under a roof and within the level-0 window's half: `sunCoveredStandIn`) it is taken at the tier's `indoorShare` (0.2)
+whatever the bricks' state, so a jump into a room does not read the street's ambient and a far house's rooms
+seen through its windows are not lit as the street is; not a minimum (no light from the volume is changed). A voxel
+surface or kit piece under a roof inside the level-0 window reads its coarse levels at most as bright as that stand-in
+(`volumeCoarseCap`): there its level-0 bricks are not lit yet, and the coarse cells, lit over a world whose 0.5 m walls
+had not arrived, read a room as the street (D1000, open: the cap holds only where the sun field's cover reads the
+point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a street (the read's presence in the lit program, not its
   loads: one cell costs what eight do); a lower-rate read is not built (D724). Lit particles (an effect output whose
   shading is `lit` or a lit project material) read it in the vertex stage at the particle's centre facing the eye
   (level 0's one cell there, the coarse levels' eight round it) and their pixels take that: particles overdraw, so a
@@ -674,8 +703,13 @@ seen through its windows are not lit as the street is; not a minimum (no light f
   pool's near lane, ahead of the ring's outer loads and derives and of the mip work, so the first near chunks round
   a start's focus come with its first swap, not after the whole load ring (voxel `stream-seams.ts`).
 - **Ready.** A scene is ready (`ctx.scenes.ready`, runtime `voxel-ready.ts`) once every world its objects name draws
-  the chunk at its focus, collides under every character (`collisionReadyAt`) and has its far field's first nodes
-  drawn; a transition with `waitReady` ends on a ready scene. The light volume's settle is not waited for.
+  every chunk within `SCENE_READY_NEAR_M` (16 m) of its focus at level 0 and the page has reported those draws back
+  (the batcher's `pageDrew`, from the page's existing `drawn` answer), collides under every character
+  (`collisionReadyAt`) and has its far field's first nodes drawn; and, for a world a page draws, a stats report made
+  after that says the light round the camera has settled (`lighting.nearSettled`: the volume's level-0 bricks within
+  4 bricks of the eye at their settle count and no block beside the eye waiting to be looked at; true with no volume).
+  A transition with `waitReady` ends on a ready scene; on a scene already loaded (the start scene) it holds the view
+  the same way. All within `SCENE_READY_WAIT_S`. The volume's whole settle is not waited for.
 - **Collision** is on its own path round moving bodies; a **coarse floor** from the 2 m data stops anything
   falling through when fine collision is late. When the fine ground replaces it, a body is lifted only out of the
   solid cells its feet are in (climbed from the feet to the first open place, the surface met from there), never

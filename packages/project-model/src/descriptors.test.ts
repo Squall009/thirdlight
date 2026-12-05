@@ -657,6 +657,7 @@ const ENV_BASES: J[] = [
         voxelRings: 0.75,
         voxelTexelDensity: 512,
         voxelRelief: 2,
+        voxelLight: 'volume',
         voxelFarField: 'mesh',
         voxelFarError: 2,
         frameRateCap: 30,

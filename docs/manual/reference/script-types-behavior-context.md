@@ -674,7 +674,8 @@ export interface BehaviorWorldView {
 /** The scene API a behavior script reaches as `ctx.scenes`. */
 export interface BehaviorSceneControl {
   /**
-   * Request a load; it completes at a later step boundary. Loading or loaded ⇒ no-op.
+   * Request a load; it completes at a later step boundary. Loading or loaded ⇒ no-op, except that `waitReady` on a
+   * loaded scene not yet ready holds the view faded out until it is (a start scene behind a loading screen).
    * @graphNode Load scene
    */
   load(sceneId: string, options?: SceneLoadOptions): void;
@@ -705,10 +706,14 @@ export interface BehaviorSceneControl {
   loaded(): readonly string[];
   /**
    * Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus
-   * (the near chunks there sent to be drawn), collide under every character and have their far field in view. A scene
-   * that names no voxel world is ready when loaded. Only what can be drawn is waited for: a focus outside a world's box
-   * waits for the box's nearest chunk while it is within the load ring, a character outside the world for nothing,
-   * and a world that could not be opened (warned) holds nothing up. The light settling is not waited for.
+   * (every chunk within 16 m drawn at full detail and shown by the page, not only sent), their light round the camera
+   * has settled (the light volume's bricks within about 8 m lit; nothing to wait for where the quality level draws no
+   * volume), they collide under every character and have their far field in view. A scene that names no voxel world is
+   * ready when loaded. Only what can be drawn is waited for: a focus outside a world's box waits for the box's nearest
+   * chunk while it is within the load ring, a character outside the world for nothing, and a world that could not be
+   * opened (warned) holds nothing up. The light farther off may still be settling (`ctx.lighting.settled`). Once true
+   * after the scene's load (or reload), the near field and the light are not waited for again: it stays true while a
+   * player digs or changes a lamp beside the camera (collision and the far field are still asked each time).
    * @graphPure
    * @graphNode Scene ready
    */
@@ -1012,49 +1017,4 @@ export interface TriggerEventRecord {
 
 ```ts
 export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord;
-```
-
-<a id="script-type-behavior-timers"></a>
-## `BehaviorTimers`
-
-```ts
-/**
- * `ctx.timers` — named timers of one script instance, counted in
- * fixed steps (deterministic: `seconds × fixedStepHz` rounded, at least one
- * step). At most `MAX_TIMERS_PER_INSTANCE` (64) run per instance; a new run
- * (a restart) clears them.
- */
-export interface BehaviorTimers {
-  /**
-   * Fire once, `seconds` from this step. Returns `false` (and changes
-   * nothing) when a one-shot timer of that name and length is already
-   * running — a script may call it every step; a different length restarts it.
-   * @graphNode Start timer
-   * @graphLabel name timer
-   * @graphDefault seconds 1
-   */
-  after(name: string, seconds: number): boolean;
-  /**
-   * Fire every `seconds`, the first time `seconds` from this step. Returns
-   * `false` (and changes nothing) when a repeating timer of that name and
-   * period is already running.
-   * @graphNode Start repeating timer
-   * @graphLabel name timer
-   * @graphDefault seconds 1
-   */
-  every(name: string, seconds: number): boolean;
-  /**
-   * True in the step the timer fires (in every phase of that step).
-   * @graphPure
-   * @graphNode Timer fired
-   * @graphLabel name timer
-   */
-  fired(name: string): boolean;
-  /**
-   * Stop a timer; `false` when none of that name was running.
-   * @graphNode Cancel timer
-   * @graphLabel name timer
-   */
-  cancel(name: string): boolean;
-}
 ```
