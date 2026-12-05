@@ -234,6 +234,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
   Fill panel's one Density slider shared by the fog brush and the fog body; `gate.sh check --failed` calls a failed
   file order-dependent when its own text is unchanged, though the docs it reads were the cause and were fixed.
+- From 49h.3 (2026-12-05): the light tables (LTC tables, cookie atlas) and the decals' records are still textures
+  (the records could be a storage buffer, as the clusters' lists now are); a plain copy fallback of a textured
+  material whose base colour is white still draws white (a material mean colour would need its texture read back).
 - From 47c (2026-11-30): a whole-world plant summary on the plants route, so the map shows plant density everywhere
   (today only the tiles already read); a structure drawn as its outline at whole-world map zoom (a dot today); the far
   brick pool giving bytes back when the view needs fewer, and the Scene view's far-walk copies (about 70 MB on the town)

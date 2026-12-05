@@ -285,6 +285,21 @@ change for the owner.
 - 2026-12-05 (lead): 49h.2a's first commits (16bb16b9, 76c6d49b: the residency policy, the pool budget, the pool) kept
   on branch `phase-49h-s-start` and reverted on `phase-49h-a` (5e5323dc, 16c90f50), not rewritten; 49h-s starts from
   them. The heightmap crash placed in 49h-a as 49h.11 (D1050). Default chosen, owner to confirm.
+- 49h.3 (agent): the 16 textures from D-D's moves, no other: tables read by index are read-only storage buffers in
+  the fragment stage (three 0.187 binds them there on WebGPU, checked first; none counts as a sampled texture): the
+  material table with the crack maps after it in one buffer (D-D's "cracks merged into the material table"), and the
+  light clusters' lists (`LIGHT_PATH_TEXTURE_UNITS` 3 → 2); a fragment stage's storage buffers bounded by WebGPU's
+  default 8 in the same test. See-through's cell mask and cut columns one 3D texture (the columns in slices after the
+  cells'). The far shade takes no clustered local light (its local-light mode `none`: its hits lie past the near
+  rings, beyond a local light's reach), as it takes no volume read. The far shade's page tables were not packed: the
+  shade reads `pages` alone (`pageBounds` only in the visibility march), so the pack frees nothing there. The light
+  tables (the LTC tables and the cookie atlas, filtered) stay a texture. Default chosen, owner to confirm.
+- 49h.3 (agent, D699): the texture-unit guard asks a draw's own material first every draw and draws the fallback in
+  its place only while its program is refused, so the fallback ends when the program fits again (three builds a new
+  program); a material may name its own fallback (`TEXTURE_UNIT_FALLBACK_KEY`): the voxel surface's is a flat program
+  of each pixel's two materials' table colours read from the grid alone; any other material falls back to a plain copy
+  in its own base colour (a white-tinted textured material still falls back white: none of the voxel programs today).
+  The WebGL 2 tests of the clusters' reads removed (owner 2026-11-25). Default chosen, owner to confirm.
 
 ## 8. Progress
 
@@ -293,7 +308,7 @@ change for the owner.
 | 49h.0 | DONE 2026-12-05: three 0.187.0 newest; df 20 G free; slow list 29 files 321 tests green; answer pages for Temporal and Skyforge; voxel texture-unit ratchet test (over 16 today: near surface 18, +decals 20, kit +decals 17, far shade 20); 62 × 2048² bench sets build 1,657 s on 1 encoder thread, cache 254 MB. §9 |
 | 49h.1 | DONE 2026-12-05: H1 built: each voxel set's texture one KTX2 a map, made once (KTX2 as stored), encodes started at binding; builds list `voxelMaterialMaps`; pages make arrays from the files (one helper, mip parts); no join, stand-ins gone. 62 × 2048² sets: 1,035 s (was 1,657), 208 MB (was 254). Check GREEN 385 s. §9 |
 | 49h.1r | DONE 2026-12-05: voxel sets KTX2 only (a PNG, short chain or array refused at setMaterial); no voxel encode, prefetch or stand-ins; old image sets flat + one Problems line; one size a map, flat layers counted and named; Play flat, export refuses; Scene view quick first draw; no-alpha albedo mid height; bench sets KTX2. Check GREEN 370 s. §9 |
-| 49h.3 | not started |
+| 49h.3 | DONE 2026-12-05: every voxel program within 16 (near 14, +decals 16, kit 13/15, far 15, liquid 1, gas 2, cover 11; was 18/20/15/17/20/2/3/13): see-through one 3D texture, table + cracks and cluster lists read-only storage buffers, far shade without local lights; test a bound; D699 fallback per draw, the surface's flat table colours; L47 new. Check GREEN 398 s. §9 |
 | 49h.4 | not started |
 | 49h.7a | not started |
 | 49h.11 | not started |
@@ -526,3 +541,102 @@ generated MCP reference alone: regenerated, `--failed` green in 40 s).
   expected; the grass reads a shade paler by eye (cause not checked). Sure: the textures yes.
 - Not seen in a picture: an albedo with no alpha (none in the town), a flat layer, the Scene view's quick first draw.
 
+### 49h.3
+
+Run 2026-12-05 from 19:40 UTC, branch `phase-49h-a` (from 7116bbb2). Work folder
+`~/.cache/thirdlight-phase49h/work/49h.3/`.
+
+**The binding names first** (the count test prints each program's sampled fragment textures,
+`fragmentTextureNamesOf`; told apart by kind, size and data type). Before, at 7116bbb2, under the worst scene:
+- *near surface (18)*: see-through cut columns (2D 128×512), see-through cell mask (3D 48×48×192), the voxel grid (3D
+  136³), the material table (64×320 float), the three set arrays (albedo, normal, ORM), the crack maps (array 512²),
+  three's BRDF table (DFG_LUT), the sun's shadow map, the AO/reflections history (array), the light clusters' lists
+  (1024 × n u32), the light tables (LTC 128×64), the local-light shadow atlas (depth), the probes' lookup (1024 × n
+  float), the probe atlas (3D), the light volume's pool and index. With decals (20): the decal records and the decal
+  pages besides.
+- *kit pieces (15; + decals 17)*: the two see-through textures, the kit material's colour, normal and ORM, then the
+  lit set from DFG_LUT on (as the near surface's, without the voxel grid, table, sets and cracks).
+- *far shade (20)*: the sun field's shade lines, the visibility target, the brick pages (3D 16³), the distance and
+  colour bricks (3D 36³ each), the material table, the three set arrays, the near cover (3D), the two see-through
+  textures, DFG_LUT, the sun's shadow map, the AO/reflections history, the clusters' lists, the light tables, the
+  shadow atlas, the probes' lookup and atlas. The page bounds are not read by the shade (only by the visibility march).
+- *liquid (2)*: the two see-through textures. *gas (3)*: the two see-through textures and the scene depth.
+  *ground cover (13)*: the two see-through textures, the species' map, then the lit set from DFG_LUT on.
+
+**Three's storage buffers in a fragment stage, checked first.** A tiny build (WGSL, no GPU, the worst scene): a
+`MeshStandardNodeMaterial` whose colour reads `storage(attribute, 'vec4', n).toReadOnly().element(i)` binds a
+`NodeStorageBuffer` with visibility 2 (the fragment stage alone), `var<storage, read>`, an unsized array, and no
+sampled texture: three 0.187 builds it on WebGPU and it does not count against the 16. A buffer swapped on the node
+(a grown table) is bound again: three's `Bindings` compares the binding's attribute each draw and makes the bind
+group again. A stage's storage buffers are bounded by WebGPU's default 8 (`STAGE_STORAGE_BUFFERS`).
+
+**The moves, smallest first, recounted after each** (fragment stage, under the worst scene; near / near + decals /
+kit / kit + decals / far shade / liquid / gas / ground cover):
+
+| Step | Counts |
+|---|---|
+| before (7116bbb2) | 18 / 20 / 15 / 17 / 20 / 2 / 3 / 13 |
+| 1. see-through's cell mask and cut columns one 3D texture (48 × 48 × 224: the columns of a slot's 128² band laid through 8 slices after the 192 of cells, read at texel centres) | 17 / 19 / 14 / 16 / 19 / 1 / 2 / 12 |
+| 2. + 3a. the material table and the crack maps one read-only storage buffer (`voxel-material-table.ts`: the table's texels as float bits, then each crack layer four bytes a word; one read a crack texel, then its byte) | 15 / 17 / 14 / 16 / 18 / 1 / 2 / 12 |
+| 3b. the light clusters' lists a read-only storage buffer (`cluster-gpu.ts`: the frame's written texels sent as one range) | 14 / 16 / 13 / 15 / 17 / 1 / 2 / 11 |
+| 4. the far shade out of the clustered local lights (local-light mode `none`: its light tables and shadow atlas gone, and the lists' buffer) | 14 / 16 / 13 / 15 / 15 / 1 / 2 / 11 |
+The names after: *near surface (14)*: the see-through texture, the voxel grid, the three set arrays, DFG_LUT, the sun's
+shadow map, the AO/reflections history, the light tables, the shadow atlas, the probes' lookup and atlas, the light
+volume's pool and index (+ decals: the decal records and pages, 16). *far shade (15)*: the shade lines, the visibility
+target, the pages, the distance and colour bricks, the three set arrays, the near cover, the see-through texture,
+DFG_LUT, the sun's shadow map, the AO/reflections history, the probes' lookup and atlas.
+Storage buffers a fragment stage binds after: near 2 (table, clusters), kit 1, far shade 1 (the table), cover 1,
+liquid and gas 0. The far shade's page tables were not packed (the shade reads `pages` alone; §7). Every program is
+within 16 with the moves D-D names; no other move was made.
+
+**D699.** The guard asks each draw's own material first, every draw, and draws the fallback in its place only when
+that draw's program was refused (`texture-unit-guard.ts`): once the engine's reads that pushed a program over go
+(see-through off, another lighting store), three builds the program again and it draws as itself; nothing sticks. A
+material names its own fallback with `TEXTURE_UNIT_FALLBACK_KEY`: the voxel surface's (`flatColourProgram`) is each
+pixel's two materials' table colours blended as the full program blends them, read from the grid alone (one texture);
+other materials fall back to a plain copy in their own base colour, never the default white of an untextured copy.
+Today no voxel program goes over, so the fallback is a safety net.
+
+**Tests.** `voxel-texture-units.test.ts` is the bound (`OVER_TODAY` gone): every voxel program, drawn with its object's
+local-light variant, ≤ 16 a stage and ≤ 8 storage buffers a fragment stage, the eight programs named; it prints each
+program's names. `voxel-material-table.test.ts` (the buffer's layout: table floats as bits, a crack texel's entry,
+word and byte as the shader takes it apart, kept through a new crack list; no texture bound); `see-through-cell-mask.test.ts`
+(a change sent as the box of cells and the slices of columns it touched; the GPU's bytes equal the mask's);
+`texture-unit-guard.test.ts` (a program past the limit draws its own fallback every draw while past, a plain copy
+keeps its colour, not white; told once; back to itself when it fits); `voxel-surface.test.ts` (reads and bindings
+recounted: grid and pattern arrays only; the flat fallback binds the grid alone); `region-texture.test.ts` (the
+clusters' buffer: whole once, then the written texels as one range, made again when the packing grows);
+`cluster-lights.test.ts`, `cluster-heat.test.ts` (the lists a storage buffer, no texture unit; their WebGL 2 tests
+removed, owner 2026-11-25); `lit-texture-units.test.ts` (the whole budget with the light path in). Slow-list files
+the shader change reaches run once: `voxel-light-volume-glow`, `voxel-light-volume-reference`, `kit-pieces`,
+`level-materials`: 31 green. Check GREEN 398 s (`gate-check-20261205-203204`), 1,027 files, boot 5.
+
+**Pictures** (`work/49h.3/pictures`, `pictures-st`, `pictures-l4`, at low on staging's town, far cache current r1737,
+against 49g's pack; opened each):
+- L2 room with a window. Sees: plank ceiling, plastered walls, stone-tile floor textured, the log stair, the windows,
+  the blue box. Wrong: nothing against 49g (the grass through the windows a shade paler, known from 49h.1r). Sure: yes.
+- L4 street at night (the clustered lamps, near). Sees: the warm lamps' pools on the fronts, the fence and the grass,
+  falloff as before. Wrong: nothing against 49g. Sure: yes.
+- L5 far view. Sees: the rows of houses textured, the near rings into the far field, the massif. Wrong: the dirt
+  patches on the slopes read pinker than 49g's; a build of 7116bbb2 (this item's three-adapter code taken out) draws
+  them the same pink (`pictures-before`), so it comes from 49h.1r's KTX2 re-import of the town's sets (the far colour
+  is the table colour × the set's mean), not from the moved reads. Sure: yes.
+- L12 house from above. Sees: the brick roof's courses, the neighbour's slope, grass, fences. Wrong: nothing (49g's
+  fog pool absent and the paler grass, both known). Sure: yes.
+- L16 town from 250 m. Sees: the town's houses as the far field draws them, roofs and walls in their colours. Wrong:
+  nothing against 49g by eye. Sure: yes.
+- L17 town from 600 m. Sees: the town a patch on the landscape, paths, massif. Wrong: the dirt pinker, as L5 (the
+  same in the before build). Sure: yes.
+- L47 house from above, see-through (new id, E105's case). Sees: a dithered circle through the roof over the subject,
+  the upper floor's planks, then the ground floor's stone tiles and the blue box; every surface textured (brick
+  courses, grass, fences, the neighbour's walls); nothing white or flat. Wrong: none seen (no baseline). Sure: yes.
+- Not in the list: house-above with `--rooms cut-away` (the cut columns' read), the after build and the before build
+  (`cutaway-after`, `cutaway-before`): identical by eye, the house cut over the subject's head with a straight edge,
+  its tiles and the box shown. Not seen in a picture: cracks (no damaged block on the town), a program falling back.
+
+**Perf** (the near surface's table and the clusters are on its hot path): headroom bench, low, WebGPU, 1280 × 720,
+at the 30 Hz cap, staging 6G, each in a 10G scope, once each. Before (a build of 7116bbb2's three-adapter, load 6.3):
+GPU frame 15.91 ms, near 2.81 ms (spread 0.26), far 3.58 ms; page heap 639 MiB, GPU 969 MiB. After (load 7.4): GPU
+frame 5.89 ms (the ballast's resolution 0.52 ms), near 2.21 ms (spread 0.51), far 3.13 ms; page heap 630 MiB, GPU
+950 MiB. No slowdown seen; the frame's difference is within this shared host's noise (49g's phase run read 11.06 ms
+at its close). Recorded, never a bound.

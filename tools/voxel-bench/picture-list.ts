@@ -31,6 +31,9 @@ export const PICTURE_RUNS = Object.freeze({
   // switch): low draws direct light only, so the rest of the set no longer shows the volume medium and high draw.
   dayVolume: Object.freeze(['--props', '2', '--rooms', 'off', '--query', '&voxelLight=volume']),
   lampsVolume: Object.freeze(['--lamps', '128', '--query', '&voxelLight=volume']),
+  // The day run's bench data with the camera's occlusion see-through round the bench subject (bench-rooms.ts): every
+  // voxel program built with the see-through mask, the textured town drawn through it.
+  seeThrough: Object.freeze(['--props', '2', '--rooms', 'see-through']),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
@@ -106,6 +109,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L44', 'cave', 'dayVolume', 'Cave from inside, light volume', 'L3 with the light volume on: the tube\'s fall-off from the mouth, walls dark without leaks, no ring where the cover turns'),
   world('L45', 'night-lamps', 'dayVolume', 'Street at night, light volume', 'L4 with the light volume on: the lamps\' bounce on fronts, fences and ground, no noon light left on the houses, no blotches in the pools'),
   world('L46', 'lamps-room', 'lampsVolume', 'Many lamps: room, light volume', 'L7 with the light volume on: the room lamp\'s bounce filling the stair\'s shadow and the walls, a smooth falloff, no blotches'),
+  world('L47', 'house-above', 'seeThrough', 'House from above, see-through', 'L12 with see-through on round the bench subject in its ground floor: the roof and upper floor thinned in a circle over the blue box, every voxel surface still textured (bricks, planks, grass; never plain white or flat), the box seen through'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
