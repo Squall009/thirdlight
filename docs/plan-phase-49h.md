@@ -2,10 +2,13 @@
 
 **Status: APPROVED 2026-12-05 by the owner: §6 q1 and q4 answered the same day ("I agree with all of this"), q2,
 q3 and q5 at the handoff ("The default for those three questions are fine": yes to each; H1, H2 and H3 approved).
-49h-a building.** Two sub-phases, each on its own branch
-in the worktree `~/projects/thirdlight-p45` made from `phase-49h` (this plan on main 7f4c8625): **49h-a**, voxel
-material textures streamed by material (the texture cluster, which blocks Play in every game), then **49h-b**, the
-rest; each merged into main and deployed at its close on the owner's word. Phase 50 (vegetation) waits until both are
+**Changed by the owner the same day** (D-A to D-F, `docs/briefs/49h-plan-changes-2026-12-05.md`; confirmed
+in the lead's session: "Yes these are decisions I made"): voxel textures KTX2 only, 4,095 materials, no thumbnail
+atlas, no map packing, H4, and three sub-phases. 49h-a building.** Three sub-phases, each on its own branch in the
+worktree `~/projects/thirdlight-p45`: **49h-a** (from `phase-49h`, this plan on main 7f4c8625), voxel material files
+KTX2 only, every voxel program within 16 textures, Static props in Play, the backend's exits and the large heightmap
+import; then **49h-s** (from main after 49h-a's merge), the slot pool and its streamer; then **49h-b**, the rest; each
+merged into main and deployed at its close on the owner's word. Phase 50 (vegetation) waits until all three are
 done. D-rows from D1050 (block D1050–D1099, reserved at the approval commit; grep both audit files first).
 
 The owner, 2026-12-05, after 49g: "the game projects engine gap files need reviewed. There were several new problems
@@ -122,6 +125,21 @@ texturing and not a larger joined array.
   5. *Within 16 textures*: the three maps packed into two (or another means the item chooses) so the thumbnail atlas
      costs nothing net; the count test of 49h.0 holds every voxel program to 16.
   Temporal may return to 4096² sets: low and medium draw them at 1024² and 2048² anyway, high draws 4096² near.
+- **Changed by the owner 2026-12-05** (D-A to D-D, `docs/briefs/49h-plan-changes-2026-12-05.md`), replacing points 1,
+  4 and 5 and the 512 figure:
+  1. *KTX2 only, never encoded by the engine* (D-A): binding a voxel surface set to a texture that is not a
+     single-image KTX2 with a full mip chain is refused at the command, with the reason; a build lists and ships the
+     stored files only. A project that binds PNG, JPEG or WebP sets opens, keeps its data and draws those materials
+     flat with one Problems line each until they are re-imported as KTX2 (no converter).
+  2. *4,095 materials a world* (D-B, `MATERIAL_ID_MAX`, "the only hard limit"): the target of every test and bench.
+  3. *No thumbnail atlas* (D-C): a material with no slot draws its mean colour from the material table; once slotted,
+     its smallest mips go in first and a per-slot detail limit in the table lets it sharpen as levels arrive. The
+     ready flag waits for the near materials resident at the tier's level, never reports ready over flat near
+     materials, and never hangs on a full pool (its fallbacks count as settled, counted and named).
+  4. *No packing* (D-D): files stay as stored, three pool arrays; the 16 textures come from named moves (the
+     see-through mask and cut columns in one texture, cracks in the material table, tables read as storage buffers
+     where three's node materials allow it in the fragment stage), confirmed against the count test's binding names.
+  5. *The pool is keyed by (map, texture)*, not by material id, so variants share a slot (D-E).
 
 ## 3. Format entries (only those the owner picks, §6)
 
@@ -130,36 +148,48 @@ texturing and not a larger joined array.
 | H1 | Voxel material textures shipped by material (§2f; owner agreed 2026-12-05) | A build ships each voxel material's own KTX2 a map (as imported, never re-encoded) and lists them in its manifest with their sizes and levels, instead of one joined array a map; the page assembles a slot pool. Versioned, add-only step of the build manifest; the project's stored texture assets are unchanged. Any packing of the maps (2f.5) is the page's, derived, not stored. |
 | H2 | A dressing species' optional `piece` (E96) | Names one piece of the species' model file (as scatter rules take `{assetId, piece}`); absent: the whole model. Add-only. |
 | H3 | A dressing species' optional `area` condition (E99) | A list of boxes (world metres), each `inside` or `outside`; read by both classes in the same rule pass. Add-only. A painted mask channel is a later step. |
+| H1 (changed, D-A) | Voxel material textures KTX2 only | A voxel surface set binds only single-image KTX2 textures with a full mip chain; any other is refused at the command with the reason. The build manifest's block lists the stored files as they are; the engine never encodes a voxel texture. Existing bindings of other images are kept, drawn flat and named in Problems. |
+| H4 (D-F) | A stamped object's optional "cells do not collide" boolean (E91) | Off by default (absent: the cells collide as today). On: the object is stamped for light, walk graph, far colour and cover, but its prop cells do not collide (its own collider does). Add-only; the field's name chosen by 49h.10 and logged. Replaces q3's implicit "has a collider" rule. |
 
 None for anything else in §4: they are run-time, derived, docs or tool changes.
 
 ## 4. Items (the contract)
 
 Order inside an item: schema and commands, then runtime/adapter/host, then editor, exporter, tests, docs.
+Changed by the owner 2026-12-05 (D-E): three sub-phases; 49h.2b is dropped (no thumbnail atlas, no packing: D-C, D-D);
+49h.3, 49h.4 and the backend's exits move into 49h-a; the slot pool is its own sub-phase 49h-s.
 
-### 49h-a — voxel material textures streamed by material (branch `phase-49h-a`)
-
-| Item | Builds | Proven by |
-|---|---|---|
-| 49h.0 | **Opening.** three.js check (assess only); `df` (the disk reached 99 % in 49g); the slow list run once; the engine's answer pages for Temporal and Skyforge (§2e, and what 49h will build); a **texture-unit count test** of every voxel program (near surface with sets, the volume, the sun field, clusters, decals and the see-through mask; kit pieces; far shade; liquid; gas; ground cover) under the worst scene, recording today's counts (the over-16 ones are 49h.2b's and 49h.3's targets, not yet a red). The before: Play start and first build time with 62 sets (a neutral bench project of that size), the import cache's disk, the near pictures. | the answer pages; the counts and the before in §9 |
-| 49h.1 | **Material sets encoded once, shipped by material** (H1; G35, E102, G19). The backend encodes each material's maps once at import (KTX2 kept as given, never re-encoded), cached by digest; no join, no project-wide array; a refused write (disk full) named in Problems; old array files evicted from the import cache; the build manifest's H1 step lists each material's files, sizes and levels; the exporter ships them; the materials manual drops the one-size rule and the set limits, naming the real bounds (the tier's pool, 256 layers a pool). | unit (backend, real files): 512 materials' sets import and build with no join and no second encode (encoder jobs counted); a changed material re-encodes itself alone; a restart mid-build resumes; the manifest round trip; an export served statically lists and serves the per-material files (the boot check's export) |
-| 49h.2a | **The slot pool and its streamer.** A GPU slot array a map, its slot count from the tier's texture budget (capped by the device's layers); the material table pointing at a slot (or the thumbnail); requests from the materials the near chunks hold, by distance, prefetched along the travel direction; least-recently-near eviction; layers transcoded in a worker and uploaded a mip at a time; a full pool falls back to thumbnails with a diagnostics count and a Problems note, never a failure; diagnostics: resident, wanted, misses, uploads a second. The Scene view and Play use the same path. | unit (Node): the residency policy over chunk material lists (a world of 512 materials, a moving eye: wanted ⊆ resident within the pool, eviction order, prefetch ahead; counts, no time); the transcode and upload with real files in a worker; a bench world of 512 materials (neutral, generated) plays at low with Play starting and the pool holding the near materials; a 150 m/s travel run recording misses and thumbnail time (recorded, never a gate) |
-| 49h.2b | **Thumbnails and the 16-texture budget.** The 128² colour thumbnail atlas of every material, always resident, drawn while a material streams in or when the pool is full; the maps packed so the voxel programs stay within 16 textures with the atlas (49h.0's count test now a bound for the near voxel and kit programs); D699's fallback no longer sticky and no longer white. | unit: the count test ≤ 16 for near voxel and kit programs in the worst scene (WGSL built, no GPU); the atlas holds 4,095 thumbnails within 8192²; pictures: the town at low and medium, a 512-material world near and at 200 m, a streaming-in sequence of stills (motion unverified) |
-| 49h-a close | Review, fixes, the phase run, the read against 49g's pack, the acceptance page, merged on the owner's word. | as every close |
-
-### 49h-b — the rest (branch `phase-49h-b`, from main after 49h-a's merge)
+### 49h-a — voxel material files, 16 textures, Static props, the backend's exits (branch `phase-49h-a`)
 
 | Item | Builds | Proven by |
 |---|---|---|
-| 49h.3 | **Every other voxel program within 16 textures** (E88, E105). The far shade out of the clustered local lights (its hits lie past their reach) and its page tables packed; the see-through's cell mask and cut columns in one texture; the count test a bound for every voxel program. | unit: the count test green for all voxel programs; pictures: the far field and a see-through camera on the town at low, textured (E105's case) |
+| 49h.0 | **Opening.** three.js check (assess only); `df` (the disk reached 99 % in 49g); the slow list run once; the engine's answer pages for Temporal and Skyforge (§2e, and what 49h will build); a **texture-unit count test** of every voxel program (near surface with sets, the volume, the sun field, clusters, decals and the see-through mask; kit pieces; far shade; liquid; gas; ground cover) under the worst scene, recording today's counts (the over-16 ones are 49h.3's targets, not yet a red). The before: Play start and first build time with 62 sets (a neutral bench project of that size), the import cache's disk, the near pictures. | the answer pages; the counts and the before in §9 |
+| 49h.1 | **Material sets shipped by material** (H1; G35, E102, G19), as built before D-A: per-material files, no join, no project-wide array, the manifest's block, the exporter shipping them, the page making its arrays from the files. | as built (§9) |
+| 49h.1r | **KTX2 only, and 49h.1's review findings** (D-A). Binding a voxel surface set to a texture that is not a single-image KTX2 with a full mip chain refused at the command with the reason; the image encode path, the encode at binding, the brightness height, Play's pending state and `textureStandIns` removed; a build lists and ships the stored files only. A project binding other images opens, keeps its data, draws those materials flat, one Problems line each (no converter). The findings: a flat layer on the page (pending, mismatched, bad file) counted in diagnostics and named in Problems; mixed sizes held by the one-size rule in the manual until 49h-s, a mismatched set drawn flat and named; one bad texture is a flat layer and a Problems line in Play, only an export refuses; the dead `voxelTextures` block and the tool docs' `textureStandIns` gone; the editor's voxel views' quick first draw from the smallest levels. Reported in §9 first (D-A's checks): whether the Studio exports KTX2 with mips and height in the albedo's alpha; which engine-owned sets (3D starter, presets, bench generators, test fixtures) are images and need KTX2 versions; how a KTX2 albedo with no alpha reads height. | unit (backend, real files): a PNG, a KTX2 without mips and a KTX2 array refused at binding with the reason; a valid KTX2 shipped byte for byte; the manifest round trip at 4,095 materials (tiny files); a project binding a PNG opens, its material flat with one Problems line; a bad texture in Play is a flat layer and a Problems line, the same in an export refuses; the boot check's export |
+| 49h.3 | **Every voxel program within 16 textures** (E88, E105, D699; D-D). First the count test prints each program's binding names; then the named moves: the see-through's cell mask and cut columns in one texture; cracks merged into the material table; the material table, cluster and light tables read as storage buffers where three's node materials allow it in the fragment stage (checked first); the far shade out of the clustered local lights (its hits lie past their reach) and its page tables packed. D699's fallback no longer sticky and never white (the material's flat colour). | unit: the count test a bound (≤ 16, no over-list) for near, near + decals, kit, kit + decals, then the far shade and every other voxel program; the fallback clears when the program fits; pictures: the far field and a see-through camera on the town at low, textured (E105's case) |
 | 49h.4 | **Static props drawn in Play** (E92). Traced with a unit test of the static merger driven by the real view culler and a Play camera; the fault fixed; a diagnostics count of merged cells drawn in view against cells; a picture of Static (stamped) props in Play added to the set. E100 checked after. Bound: 90 minutes of tracing. | unit at the merger (the view's draw range covers the members in view; counts); the new picture opened |
+| 49h.7a | **The backend's exits** (E104's engine half): `tools/start.mjs` exits non-zero when the backend dies by a signal it did not forward; the stop's signal (and a fatal error's kind) logged. | the wrapper test with a child that kills itself |
+| 49h.11 | **A large heightmap import does not take the backend down** (D1050; owner 2026-12-05: "Importing a large heightmap over several square km crashes the current backend"; production died of a V8 heap out-of-memory at 16:39:01). Traced on a neutral generated heightmap of the failing size (e.g. 8 km square at 1 m a pixel, 16-bit, made by a tool) through the command over HTTP against a real backend under the production cap, on staging in a capped scope; the import's memory bounded by a window of rows and region tiles, not the world's area (the answer and the undo step name a box and region files, the feed tells editors a box to re-read, the far build runs as the queued follow-up). Bound: 90 minutes of tracing before the fix is chosen. | unit (HTTP, real backend): the answer's and the undo step's size do not grow with the area; retained objects bounded (counts, never time); the 8 km import recorded in §9 |
+| 49h-a close | Review, fixes, the phase run, the read against 49g's pack, the acceptance page, merged and deployed. The close records resident texture bytes and peak Play page memory per tier (every layer is resident until 49h-s; E104 points at that page's memory). | as every close |
+
+### 49h-s — the slot pool and its streamer (branch `phase-49h-s`, from main after 49h-a's merge)
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 49h.2a | **The slot pool and its streamer**, keyed by (map, texture), not material id, so variants share a slot. A GPU slot array a map, its slot count from the tier's memory (capped by the device's 256 layers, never by a material count); the material table pointing at a slot or at the material's mean colour (D-C), with a per-slot detail limit so a slot sharpens as its levels arrive, smallest first; requests from the materials the near chunks hold, by distance, prefetched along the travel direction; least-recently-near eviction; layers transcoded in a worker and uploaded a mip at a time; a full pool degrades to mean colours with a diagnostics count and a Problems note, never a failure; diagnostics: resident, wanted, misses, uploads a second; the ready flag waits for the near materials resident at the tier's level and never hangs on a full pool. The Scene view and Play use the same path. Starts from the work kept on `phase-49h-s-start` (16bb16b9, 76c6d49b), reworked to the (map, texture) key and D-C. | unit (Node): the residency policy over chunk material lists (a world of 4,095 materials, a moving eye: wanted ⊆ resident within the pool, eviction order, prefetch ahead; counts, no time); the transcode and upload with real files in a worker; the ready flag not ready over flat near materials, ready with a full pool; a bench world of 4,095 materials (neutral, generated, tiny KTX2 sets) plays at low with Play starting and the pool holding the near materials; a 150 m/s travel run recording misses and mean-colour time (recorded, never a gate); pictures: the world near and at 200 m, a streaming-in sequence of stills (motion unverified) |
+| 49h-s close | Review, fixes, the phase run, the read against 49h-a's pack, the acceptance page, merged and deployed. | as every close |
+
+### 49h-b — the rest (branch `phase-49h-b`, from main after 49h-s's merge)
+
+| Item | Builds | Proven by |
+|---|---|---|
 | 49h.5 | **GPU failures seen and named** (E97, E98, E103). Ground-cover atlases start at what their first sets need and grow; a pool that would pass the device's binding limit is refused with a Problems row and a diagnostics error naming the cover; the device's uncaptured errors counted with their newest message in diagnostics and Problems; a screenshot answers `screenshot_failed` (or stale, with the frame numbers) after GPU errors or on a blank image; new effect batches built within a per-frame budget; the page reports its last frame phase on a watchdog. Bound: E103's cause hunted 60 minutes at most; the budget lands whatever is found. | unit: an atlas of N points holds less than 2N plus a block; a pool asked past a fake limit errors instead of growing; the error listener with a fake device; a blank capture fails; 19 effect starts in one update build at most the budget's batches (counts); a bench run of 20 species and 19 effects (recorded) |
 | 49h.6 | **Materials reach every drawer** (E106, E91 second half, G34, E94, E95). Effect textures and models found in the catalog as every other reader does, with a Problems line when one can't load; a stamp's colour from the model's mapped project material or extracted texture means before its embedded images; kit pieces' glow from their material's emissive with the ORM alpha as the mask; kit pieces tinted by their cell material's colour (q5); the Blender kit template writing kit format 2 with `material`. | unit: a catalog-only effect texture loads; stamped colours equal the texture means (not white); the kit look carries emissive with the binding count unchanged; the piece colour reads the table; the template's record writer gives `{kitFormat: 2, material}`; pictures: fires in Play, a lit kit strip, day and burnt roof edges |
-| 49h.7 | **Tools, answers and the backend's exits** (E89, E90, E101, E104, E93). `tl_game_observe` and `POST /play/<id>/observe` take `uiValues` fitted in the observation's bound; an opening's dropped `prop` answered with a warning and documented as a child object id; `stepRevision` documented and returned by `tl_command` as the revision to send next; `tools/start.mjs` exits non-zero when the backend dies by a signal it did not forward, the stop's signal logged, a Play lost to a restart answered `play_ended {reason: 'backend_restart'}`; E93's test, a fix only if it fails. | unit and HTTP against a real backend for each; the wrapper test with a child that kills itself |
+| 49h.7 | **Tools and answers** (E89, E90, E101, E104's Play half, E93). `tl_game_observe` and `POST /play/<id>/observe` take `uiValues` fitted in the observation's bound; an opening's dropped `prop` answered with a warning and documented as a child object id; `stepRevision` documented and returned by `tl_command` as the revision to send next; a Play lost to a restart answered `play_ended {reason: 'backend_restart'}`; E93's test, a fix only if it fails. | unit and HTTP against a real backend for each |
 | 49h.8 | **Far-field glow** (G32; owner 2026-12-05: yes). A glow palette by look word (glow × strength × the mask's mean) drawn as an unlit term by fine bricks and the far mesh; coarse bricks carry a glow share; the far bytes recorded in perf-recommendations. Run-time only. | unit at the far palette and the brick bake; a far picture of a glowing structure at night (new id) |
-| 49h.9 | **Dressing fields** (E96, E99, only if q2 approves H2/H3). `piece` on a species (validated, canonicalized field by field, passed to the scatter rule, the large class stamping that piece; the Dressing card lists the file's pieces); `area` boxes (inside/outside) read by both classes, a changed box remaking only its tiles. | project-model round trip; HTTP command tests; rules unit tests (why-not `area`); a picture of a card-kit dressing kept off a box |
-| 49h.10 | **Stamped props with their own collider** (E91 first half, if q3 keeps it): an object with a `collider` is stamped for light, walk graph, far colour and cover, but its prop cells do not collide. | unit with Rapier and a real streamer: a body walks a stamped deck with a collider with no 0.5 m step; one without still rests on the cells |
-| 49h-b close | Review, fixes, the phase run, the read, the acceptance page, the answer pages updated with what was built; merged on the owner's word. | as every close |
+| 49h.9 | **Dressing fields** (E96, E99; H2, H3). `piece` on a species (validated, canonicalized field by field, passed to the scatter rule, the large class stamping that piece; the Dressing card lists the file's pieces); `area` boxes (inside/outside) read by both classes, a changed box remaking only its tiles. | project-model round trip; HTTP command tests; rules unit tests (why-not `area`); a picture of a card-kit dressing kept off a box |
+| 49h.10 | **Stamped props that do not collide as cells** (E91 first half; H4, D-F): an object with the H4 flag on is stamped for light, walk graph, far colour and cover, but its prop cells do not collide; off (the default), as today. | unit with Rapier and a real streamer: a body walks a stamped deck with the flag and its collider with no 0.5 m step; one without the flag still rests on the cells; the field's round trip |
+| 49h-b close | Review, fixes, the phase run, the read against 49h-s's pack, the acceptance page, the answer pages updated with what was built; merged and deployed. | as every close |
 
 ## 5. How this phase is run
 
@@ -176,6 +206,9 @@ built against a game repo: each case is rebuilt as a neutral fixture. Check the 
 **Estimate** (agent time): 49h-a 30–40 h (49h.1 8–10 h, 49h.2a 12–16 h, 49h.2b 6–8 h, opening and close 6–8 h);
 49h-b 40–55 h (49h.3 4–6, 49h.4 4–8, 49h.5 8–12, 49h.6 6–8, 49h.7 4–6, 49h.8 8–14, 49h.9 6–10, 49h.10 4–6, close 6–8).
 49h-a is large: its agents commit at every green build and hand off early through progress.txt.
+**Changed 2026-12-05 (D-E):** three sub-phases, each with its own close and phase run; 49h-s's pictures read against
+49h-a's pack, 49h-b's against 49h-s's. The bench world is 4,095 materials (D-B) with tiny generated KTX2 sets, in
+49h-s; 49h-a's new picture ids are the see-through camera on the town, the far field textured and Static props in Play.
 
 ## 6. Questions for the owner (each with the default that stands if unanswered)
 
@@ -194,6 +227,9 @@ Answered by the owner 2026-12-05 at the handoff ("The default for those three qu
    **yes**.
 5. **Kit pieces tinted by their cell's material** (E94): a burnt material instance burns its edge pieces too; any kit
    whose voxel material's colour is not white changes look. Default: **yes**.
+Changed by the owner 2026-12-05 (D-A to D-F, `docs/briefs/49h-plan-changes-2026-12-05.md`): q1 stands with §2f's
+changes (KTX2 only, 4,095 materials, no thumbnails, no packing, the pool keyed by (map, texture) as 49h-s); q3's
+implicit rule is replaced by an explicit add-only flag (H4, D-F); the order is 49h-a, 49h-s, 49h-b (D-E).
 Noted, not built: moving the headless Play browsers out of the backend's memory unit (E104's likely cause) is a host
 change for the owner.
 
@@ -224,17 +260,29 @@ change for the owner.
   parts (the voxel arrays of before; old generations of layered materials' lists, re-made on demand). Default
   chosen, owner to confirm.
 
+- 2026-12-05 (owner, D-A to D-F, after a review of the plan and 49h.1 in a planning session, confirmed in the lead's
+  session): voxel textures KTX2 only, never encoded by the engine; 4,095 materials; no thumbnail atlas; no packing;
+  H4 for 49h.10; three sub-phases 49h-a, 49h-s, 49h-b; the large heightmap crash added. Brief:
+  `docs/briefs/49h-plan-changes-2026-12-05.md`. Superseded by D-A: 49h.1's defaults "an image gets the brightness
+  height in its one encode" and "a map file's encode starts as soon as a material binds its set" (removed in 49h.1r).
+- 2026-12-05 (lead): 49h.2a's first commits (16bb16b9, 76c6d49b: the residency policy, the pool budget, the pool) kept
+  on branch `phase-49h-s-start` and reverted on `phase-49h-a` (5e5323dc, 16c90f50), not rewritten; 49h-s starts from
+  them. The heightmap crash placed in 49h-a as 49h.11 (D1050). Default chosen, owner to confirm.
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 49h.0 | DONE 2026-12-05: three 0.187.0 newest; df 20 G free; slow list 29 files 321 tests green; answer pages for Temporal and Skyforge; voxel texture-unit ratchet test (over 16 today: near surface 18, +decals 20, kit +decals 17, far shade 20); 62 × 2048² bench sets build 1,657 s on 1 encoder thread, cache 254 MB. §9 |
 | 49h.1 | DONE 2026-12-05: H1 built: each voxel set's texture one KTX2 a map, made once (KTX2 as stored), encodes started at binding; builds list `voxelMaterialMaps`; pages make arrays from the files (one helper, mip parts); no join, stand-ins gone. 62 × 2048² sets: 1,035 s (was 1,657), 208 MB (was 254). Check GREEN 385 s. §9 |
-| 49h.2a | not started |
-| 49h.2b | not started |
-| 49h-a close | not started |
+| 49h.1r | not started |
 | 49h.3 | not started |
 | 49h.4 | not started |
+| 49h.7a | not started |
+| 49h.11 | not started |
+| 49h-a close | not started |
+| 49h.2a | started 2026-12-05 then moved to 49h-s (D-E): residency policy, pool budget and pool on `phase-49h-s-start` (16bb16b9, 76c6d49b), not wired; reverted on phase-49h-a |
+| 49h-s close | not started |
 | 49h.5 | not started |
 | 49h.6 | not started |
 | 49h.7 | not started |

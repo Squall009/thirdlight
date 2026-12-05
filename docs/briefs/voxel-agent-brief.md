@@ -8,8 +8,8 @@ push, merge into or rebase onto `main`, and NEVER build, test, run a gate or wri
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49h-a, voxel material textures streamed by material (docs/plan-phase-49h.md, items 49h.0–49h.2b; the
-lead's prompt names your item; the "49h" section at the very end is your rules, with the sections it names).
+CURRENT PHASE: 49h-a, voxel material files KTX2 only, 16 textures, Static props, the backend's exits
+(docs/plan-phase-49h.md, items 49h.0, 49h.1, 49h.1r, 49h.3, 49h.4, 49h.7a, 49h.11; the lead's prompt names your item; the "49h" section at the very end is your rules, with the sections it names).
 The sections before are history: read only the ones the 49h section names. NEVER start a close, a merge, or a later sub-phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
@@ -813,12 +813,14 @@ timeouts, hand off early, pictures, sizes, docs, report, done), with these chang
   (block D1000–D1049 reserved for phase-49g; grep both audit files first).
 
 49h (owner: plan approved 2026-12-05 with every default; 49g merged and deployed at 7f4c8625).
-CURRENT SUB-PHASE = 49h-a (items 49h.0, 49h.1, 49h.2a, 49h.2b), then 49h-b (49h.3–49h.10) on its own branch after 49h-a's
-merge. docs/plan-phase-49h.md §4 is the item table (the CONTRACT: NEVER edit §4, nor §3, §5, §6; status in §8's row,
+CURRENT SUB-PHASE = 49h-a (items 49h.0, 49h.1, 49h.1r, 49h.3, 49h.4, 49h.7a, 49h.11), then 49h-s (49h.2a, the slot
+pool) and 49h-b (49h.5–49h.10), each on its own branch from main after the one before is merged. CHANGED BY THE OWNER
+2026-12-05 (D-A to D-F): read docs/briefs/49h-plan-changes-2026-12-05.md in full; it decides over anything older in
+this section or the plan's text before the change notes. docs/plan-phase-49h.md §4 is the item table (the CONTRACT: NEVER edit §4, nor §3, §5, §6; status in §8's row,
 at most 400 characters; results in §9 under "### 49h.<n>"; decisions in §7 as "default chosen, owner to confirm").
-Answers (§6): q1 textures virtualized by material (§2f, the design the owner agreed: read it closely), to at least 512
-materials and up to a world's ids; q2 yes (H2, H3); q3 yes; q4 far glow yes in 49h-b, curved construction not in 49h;
-q5 yes. The "49g", "49f", "49f-b" and "49a" sections hold (scope fence, determinism, tests and gate, slow list before
+Answers (§6, as changed): q1 textures virtualized by material (§2f with its change note: KTX2 only and never encoded,
+4,095 materials, no thumbnail atlas, no packing, the pool keyed by (map, texture)); q2 yes (H2, H3); q3 replaced by
+the explicit flag H4; q4 far glow yes in 49h-b, curved construction not in 49h; q5 yes. The "49g", "49f", "49f-b" and "49a" sections hold (scope fence, determinism, tests and gate, slow list before
 the check, timeouts, hand off early, pictures, sizes, docs, report, done), with these changes:
 - READ: AGENTS.md in full; docs/plan-phase-49h.md in full (§2f is the texture design); the surveys
   ~/.cache/thirdlight-fixpass-2/survey-textures.md and survey-other.md (the blocks your item names, with their
@@ -831,21 +833,24 @@ the check, timeouts, hand off early, pictures, sizes, docs, report, done), with 
 - SCOPE: your row only. Lighting is not changed. Anything that comes up is one line for docs/roadmap.md's "noted for
   after" list (report it; do not build it).
 - FORMATS: only the §3 entries, exactly as worded: H1 (a build ships each voxel material's own KTX2 a map, as
-  imported, never re-encoded, listed in the build manifest with sizes and levels; a versioned, add-only step of the
-  manifest; stored texture assets unchanged; any packing of maps is the page's, derived, never stored), built in
-  49h.1; H2 (a dressing species' optional `piece`) and H3 (its optional `area` boxes), built only in 49h.9. Tier table
+  stored, listed in the build manifest with sizes and levels; stored texture assets unchanged), built in 49h.1, and
+  H1 as changed by D-A (a voxel surface set binds only single-image KTX2 with a full mip chain, refused otherwise with
+  the reason; the engine never encodes a voxel texture), built in 49h.1r; H2 (a dressing species' optional `piece`)
+  and H3 (its optional `area` boxes), built only in 49h.9; H4 (a stamped object's optional "cells do not collide"
+  boolean, off by default), built only in 49h.10. Tier table
   entries (slot counts, the texture budget's split) and derived, run-time or cache state are allowed as "default
   chosen". Anything else stored, shipped or validated is an OWNER STOP: do not build it, report what you need and why,
   finish the rest.
 - NO NEW CAPS: the slot pool is bounded by the tier's texture budget and the device's layers (256 an array), never by
-  a material count; a full pool draws thumbnails with a diagnostics count and a Problems note, never a failure. No
+  a material count; a full pool draws mean colours with a diagnostics count and a Problems note, never a failure. The
+  scale target is 4,095 materials a world (MATERIAL_ID_MAX). No
   per-project count limits anywhere (AGENTS.md).
-- BENCH DATA: the 512-material world is a neutral bench project made by a generator (in tools/voxel-bench, its sets
+- BENCH DATA: the 4,095-material world (49h-s) is a neutral bench project made by a generator (in tools/voxel-bench, its sets
   generated, small sizes where the test allows); never a game's sets or files. Each game's case is rebuilt as a neutral
   fixture. Game repos are read only, never edited, never a fixture.
 - TEXTURE UNITS: the count test of 49h.0 builds the WGSL with no GPU (test-wgsl.ts) under the worst scene (sun with
   contact shadows, clusters, the sun field, the volume, decals, AO/SSR, the see-through mask). In 49h-a it records
-  counts; 49h.2b makes it a bound (<= 16) for the near voxel and kit programs, 49h.3 for every voxel program.
+  counts; 49h.3 makes it a bound (<= 16, no over-list) for every voxel program, from the moves D-D names (no packing).
 - MEASURING: low, WebGPU, 1280 x 720, the tier's cap (30 Hz at low), never uncapped; each run alone in a capped
   systemd-run scope; numbers in §9, NEVER a test bound (counts and ratios only in tests). A perf hunt stops after two
   measured attempts (or 45 minutes of measuring): write what was measured and report. A 150 m/s travel run is
@@ -853,8 +858,9 @@ the check, timeouts, hand off early, pictures, sizes, docs, report, done), with 
 - PICTURES: the baseline is 49g's pack ~/.cache/thirdlight-pictures/gate-phase-20261205-050956/ (E5 there is a
   retake). An item that changes the look retakes the affected ids with `node tools/voxel-bench/run.mjs pictures --only
   <ids> --out <work folder>`, OPENS each with the Read tool and writes Sees / Wrong / Sure in §9 against the baseline
-  (deviations only: docs/pictures.md). New ids (the plan's §5): a 512-material world near and at 200 m, a streaming-in
-  sequence of stills (motion unverified). Staging's town far cache must be current first (cache/voxel-far/far/far.json
+  (deviations only: docs/pictures.md). New ids in 49h-a: a see-through camera on the town (textured), the far field
+  textured, Static props in Play; in 49h-s: the 4,095-material world near and at 200 m, a streaming-in sequence of
+  stills (motion unverified). Staging's town far cache must be current first (cache/voxel-far/far/far.json
   revision = voxels/far/world.json revision). A REFUSED or UNSETTLED picture is a red you fix or report.
 - 49h-a IS LARGE: commit and push at every green build (gate.sh check green, or the build, lint and your item's tests
   green for an intermediate commit named as such); keep progress.txt current; hand off EARLY (by about 2 hours of work
