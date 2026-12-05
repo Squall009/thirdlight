@@ -7,9 +7,11 @@
  *   more goes first, the longest waiting first. Nearest first alone starved what lies far (the coarse levels' far
  *   bricks waited behind every new level-0 row for as long as the eye moved).
  * - **Settled round a moving eye** ({@link volumeFollowingOnly}): while the windows have moved within the bound, the
- *   volume counts as settled when every brick still stale lies at its window's edge (the rows a step takes in) and has
- *   waited less than the bound; anything else stale (a brick nearer the eye, one waiting longer) keeps it unsettled.
- *   With the windows still, settled means nothing stale, as before.
+ *   volume counts as settled when every brick still stale lies in its windows' edge rows (the rows a step takes in, 18
+ *   to 24 m off at level 0); anything stale nearer the eye keeps it unsettled, and an update that falls behind the eye
+ *   leaves rows stale that the moving window brings inside the edge. With the windows still, settled means nothing
+ *   stale, as before. (On the town's orbit at low every stale brick lay in the edge rows from about a minute in, waiting
+ *   3 to 10 s: the update only just keeps up with the rows; an age bound never let it count as settled.)
  *
  * The bound is the tier's `historyUpdates`, in the volume's dispatches (one a frame while it has work).
  */
@@ -63,11 +65,24 @@ export function volumeAtWindowEdge(b: Pick<RefineBrick, 'bx' | 'bz'>, box: Volum
 
 /**
  * Whether the stale bricks leave the volume settled round a moving eye: the windows moved within `bound` dispatches of
- * `clock` (`movedAt`), and every stale brick lies in its window's edge rows ({@link volumeAtWindowEdge}; `box(level)`) and
- * has been stale for fewer than `bound` dispatches. False with the windows still (settled is nothing stale).
+ * `clock` (`movedAt`), and every stale brick lies in its window's edge rows ({@link volumeAtWindowEdge}; `box(level)`),
+ * however long it has waited: an update that falls behind leaves rows stale as the window moves on, and they are inside
+ * the edge then. False with the windows still (settled is nothing stale).
  */
 export function volumeFollowingOnly<B extends StaleBrick>(stale: Iterable<B>, clock: number, movedAt: number, bound: number, box: (level: number) => VolumeWindowBox): boolean {
   if (clock - movedAt >= bound) return false;
-  for (const b of stale) if (clock - b.staleAt >= bound || !volumeAtWindowEdge(b, box(b.level))) return false;
+  for (const b of stale) if (!volumeAtWindowEdge(b, box(b.level))) return false;
   return true;
+}
+
+/** The stale bricks' waits at `clock` (dispatches): the longest, the median, and how many lie in their windows' edge rows (diagnostics). */
+export function volumeStaleWaits<B extends StaleBrick>(stale: Iterable<B>, clock: number, box: (level: number) => VolumeWindowBox): { readonly longest: number; readonly median: number; readonly atEdge: number; readonly count: number } {
+  const waits: number[] = [];
+  let atEdge = 0;
+  for (const b of stale) {
+    waits.push(clock - b.staleAt);
+    if (volumeAtWindowEdge(b, box(b.level))) atEdge++;
+  }
+  waits.sort((a, b) => a - b);
+  return { longest: waits.length === 0 ? 0 : waits[waits.length - 1]!, median: waits.length === 0 ? 0 : waits[waits.length >> 1]!, atEdge, count: waits.length };
 }

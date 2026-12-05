@@ -100,7 +100,7 @@ import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow,
 import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing } from './voxel-light-volume-pacing';
 import { VolumeIndexRows, VolumeRefiner } from './voxel-light-volume-refine';
-import { volumeFollowingOnly, volumeStaleOrder } from './voxel-light-volume-following';
+import { volumeFollowingOnly, volumeStaleOrder, volumeStaleWaits } from './voxel-light-volume-following';
 import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
 import { VOLUME_LIST_SEEDED, VOLUME_SCALE_WORKGROUP, VOLUME_START_BLEND, volumeScaleWgsl } from './voxel-light-volume-start';
 import { followCutUpdates, followWeight, VolumeFollow, VolumeSunSkyWatch, type VolumeLightChange } from './voxel-light-volume-follow';
@@ -1002,6 +1002,8 @@ export class VoxelLightVolume {
       meansMeasured: this.bounce.means !== null,
       meansMs: this.bounce.lastMs,
       ...this.stats,
+      // The stale bricks' waits (dispatches) and how many lie in their windows' edge rows: what a moving eye's settle reads.
+      staleWaits: volumeStaleWaits(this.stale, this.stats.updates, (l) => ({ origin: this.origins[l]!, dims: windowDims(this.wins[l]!) })),
     };
   }
 

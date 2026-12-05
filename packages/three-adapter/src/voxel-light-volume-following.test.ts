@@ -7,7 +7,7 @@
  *   with the rule the volume counts as settled round it again and again (only young edge rows stale);
  * - nearest first alone starved a far coarse brick for as long as new rows came nearer; the order takes it once it has
  *   waited half the bound;
- * - what keeps it unsettled: a stale brick nearer the eye than the edge rows, one waiting the bound, the windows still.
+ * - what keeps it unsettled: a stale brick nearer the eye than the edge rows, the windows still; an edge row waiting long does not.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -97,7 +97,7 @@ describe('the light volume under a moving eye', () => {
     expect(volumeStaleOrder([{ ...far, slot: -1 }], [0, 0, 0], 1000, 1, 10)).toEqual([]);
   });
 
-  it('what keeps it unsettled: a stale brick inside the edge rows, one waiting the bound, the windows still', () => {
+  it('what keeps it unsettled: a stale brick inside the edge rows, the windows still; an edge row waiting long does not', () => {
     const box = { origin: [10, 0, 10], dims: DIMS };
     const edge = Math.round(DIMS[0]! * VOLUME_FOLLOW_EDGE_SHARE);
     const at = (bx: number, bz: number, staleAt: number): StaleBrick => ({ level: 0, bx, by: 0, bz, slot: 1, updates: 0, staleAt });
@@ -107,7 +107,7 @@ describe('the light volume under a moving eye', () => {
     const rows = [at(10, 15, 90), at(33, 20, 95), at(20, 10, 99)];
     expect(volumeFollowingOnly(rows, 100, 99, BOUND, () => box)).toBe(true);
     expect(volumeFollowingOnly([...rows, at(22, 22, 99)], 100, 99, BOUND, () => box)).toBe(false);
-    expect(volumeFollowingOnly([...rows, at(10, 16, 100 - BOUND)], 100, 99, BOUND, () => box)).toBe(false);
+    expect(volumeFollowingOnly([...rows, at(10, 16, 100 - 5 * BOUND)], 100, 99, BOUND, () => box)).toBe(true);
     expect(volumeFollowingOnly(rows, 100, 100 - BOUND, BOUND, () => box)).toBe(false);
   });
 });

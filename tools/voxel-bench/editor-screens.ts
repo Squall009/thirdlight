@@ -1270,7 +1270,7 @@ async function playSettled(page: Page, s: Staging): Promise<{ readonly opened: b
   if (!w0.ok) return { opened: false, wait: w0 };
   await page.getByTitle('Start an isolated play preview').click();
   const game = page.frameLocator('iframe.tl-app__preview-frame').locator('canvas').first();
-  type Play = { stats(): { worlds: Record<string, { chunks: number; far: { bricks: number } }> }; light?: { progress(): { settled?: boolean; waiting: number; staleUnits?: number } | null; volume?(): { newBricks?: number; newCoarse?: number; staleAdds?: number; bricksUpdated?: number; levels?: Array<{ stale: number }> } | null } };
+  type Play = { stats(): { worlds: Record<string, { chunks: number; far: { bricks: number } }> }; light?: { progress(): { settled?: boolean; waiting: number; staleUnits?: number } | null; volume?(): { newBricks?: number; newCoarse?: number; staleAdds?: number; bricksUpdated?: number; levels?: Array<{ stale: number }>; staleWaits?: { longest: number; median: number; atEdge: number }; updates?: number } | null } };
   let last = '';
   let still = 0;
   // What the light volume made stale over the last 10 s while it settles (new level-0 and coarse bricks as the windows
@@ -1285,7 +1285,7 @@ async function playSettled(page: Page, s: Staging): Promise<{ readonly opened: b
       const p = h.light?.progress() ?? null;
       const v = h.light?.volume?.() ?? null;
       const counts = v === null ? null : [v.newBricks ?? 0, v.newCoarse ?? 0, v.staleAdds ?? 0, v.bricksUpdated ?? 0];
-      return { chunks: st?.chunks ?? 0, bricks: st?.far.bricks ?? 0, lit: p === null ? null : p.settled === true && p.waiting === 0, light: p === null ? '' : `settled ${String(p.settled)}, ${p.staleUnits ?? 0} stale, ${p.waiting} waiting`, counts, byLevel: v?.levels?.map((l) => l.stale) ?? null };
+      return { chunks: st?.chunks ?? 0, bricks: st?.far.bricks ?? 0, lit: p === null ? null : p.settled === true && p.waiting === 0, light: p === null ? '' : `settled ${String(p.settled)}, ${p.staleUnits ?? 0} stale, ${p.waiting} waiting`, counts, byLevel: v?.levels?.map((l) => l.stale) ?? null, waits: v?.staleWaits ?? null, dispatches: v?.updates ?? null };
     }, s.world).catch(() => null);
     if (r === null) return 'Play not drawing yet';
     if (r.counts !== null) {
@@ -1294,7 +1294,7 @@ async function playSettled(page: Page, s: Staging): Promise<{ readonly opened: b
     }
     const d = seen.length < 2 ? null : seen[seen.length - 1]!.v.map((x, i) => x - seen[0]!.v[i]!);
     polls++;
-    const why = d === null ? '' : `; last 10 s: new level-0 ${d[0]}, new coarse ${d[1]}, stale adds ${d[2]}, updated ${d[3]}; stale by level ${JSON.stringify(r.byLevel)}`;
+    const why = d === null ? '' : `; last 10 s: new level-0 ${d[0]}, new coarse ${d[1]}, stale adds ${d[2]}, updated ${d[3]}; stale by level ${JSON.stringify(r.byLevel)}, waits ${JSON.stringify(r.waits)} at dispatch ${String(r.dispatches)}`;
     if (r.chunks === 0) return 'no chunk drawn in Play';
     const now = `${r.chunks}/${r.bricks}`;
     still = now === last ? still + 1 : 0;
