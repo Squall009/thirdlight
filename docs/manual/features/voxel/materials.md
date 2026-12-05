@@ -47,9 +47,16 @@ the same record dresses a prop and a wall, so there is one oak, not an
   [layered surfaces](../../guides/height-in-alpha.md)); a tangent-space normal
   map with green up, its alpha unused; occlusion, roughness and metalness in
   R, G and B, and in its alpha the **glow mask**, below); floor and ceiling use the wall's when left out. A set needs its albedo; a normal or ORM map left out is
-  flat. All textures of the sets should be one size (the engine joins them
-  into arrays): a construction tile is authored at 4096 × 4096 for its
-  4 × 4 m wall, the image's top up the wall.
+  flat. Sets may be of different sizes: a construction tile is authored at
+  4096 × 4096 for its 4 × 4 m wall, the image's top up the wall, and a
+  smaller set draws at its own size. Each texture is made into its file once
+  (a KTX2 kept as it is, an image encoded once, starting as soon as a
+  material names it) and a build ships it as its own file: adding or
+  changing a material makes only its own files, never a project-wide
+  array. The real bounds are the page's: every set of a world draws from
+  one array a map of at most 256 layers (the GPU's), the quality level's
+  texel density sets how large it is kept, and no project limit counts
+  materials or sets.
 
 - **Glow**: the material's **Glow colour** (`params.emissive`) and **Glow
   strength** (`params.emissiveIntensity`, 0–16), the same two fields meshes
@@ -122,8 +129,10 @@ shader, their normal maps too. An id no material names, or a material
 without sets, draws a flat colour (its stand-in's, or its `color`). A
 material edit rewrites the world's material table only: nothing is derived,
 meshed or uploaded again (the Scene view, Play, an export and the voxel
-world page alike); a changed texture set loads the arrays again, and the
-world keeps drawing the old ones until the new ones are there. The voxel
+world page alike); a changed texture set makes the arrays again, and the
+world keeps drawing the old ones until the new ones are there. A Play
+started while a set's file is still being made draws that set's surfaces
+in their flat colour for that Play; the next Play draws it. The voxel
 world page's `?patterns=1` draws the old test patterns instead.
 
 **Texture detail by quality level.** Author one set, at 1024 texels a
@@ -132,15 +141,13 @@ resident down to its **Voxel texel density** (`voxelTexelDensity` on a
 [quality level](../../reference/content-blocks-environment.md), 64–4096 in
 powers of two; else its lighting tier's: low 256, medium 512, high 1024
 texels a metre), so a 4096² set is drawn from its 1024², 2048² or 4096²
-level. Within that the arrays stream like any large texture: the page's
-[texture budget](../tuning.md) (`texture_budget_mb`) keeps what fits, the
-nearest surfaces' need first, and the smallest levels (128² and below)
-always stay. Changing the level while the game runs drops the levels above
-the new cap at once or streams the finer ones in, drawing the old ones
-until they arrive, without a reload; Play, an export, the Scene view and
-the voxel world page (`?quality=low|medium|high`, `?textureBudget=MiB`)
-keep them the same way. A build ships each array cut into its mip levels,
-as it ships any streamed texture.
+level. The page makes each array at that level from the sets' files,
+reading only the levels it keeps, every layer resident; changing the level
+while the game runs makes them again at the new one, drawing the old ones
+until they are there, without a reload. Play, an export, the Scene view and
+the voxel world page (`?quality=low|medium|high`) make them the same way. A
+build ships each set's files cut into their mip levels, as it ships any
+streamed texture.
 
 **Scripts read the records:** `ctx.voxels.materialAt(x, y, z)` gives the
 material of the voxel at a point and `ctx.voxels.materialOf(id)` the one a
