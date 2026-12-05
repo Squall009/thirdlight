@@ -11,7 +11,7 @@ import { applyEdit, canonicalEditCommand, chunkGrid, createWorldStore, surfaceFi
 import { canonicalDressings, coverPointAt, validateDressings, voxelCoverPoints, voxelCoverTable, type CoverPoint, type VoxelCoverOutput } from '@thirdlight/project-model';
 import { describe, expect, it } from 'vitest';
 
-import { BENCH_STAND, BENCH_STAND_FOLDER, placeBenchStand, placeStandWoods, STAND_WOODS, standWoodsPaint } from './bench-stand';
+import { BENCH_STAND, BENCH_STAND_FOLDER, BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods, STAND_WOODS, standWoodsPaint } from './bench-stand';
 import { BENCH_COVER_PACK, BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING, BENCH_SPECIES, benchCoverDressings, benchCoverModels, coverRoadStroke, coverShelfStroke, placeBenchCover } from './bench-cover';
 import { FAR_TOWN_SHIFT_CELLS } from './far-world';
 import { BENCH_COVER, LIGHT_CHECK_CAMERAS } from './lighting-cameras';
@@ -331,7 +331,7 @@ describe('the bench stand', () => {
         if (op === 'importAssets') {
           // The import writes each file's sidecar with the id it was given.
           const folder = `${dir}/${String(args['folder'])}`;
-          for (const f of readdirSync(folder)) if (f.endsWith('.glb')) writeFileSync(`${folder}/${f}.tlasset`, JSON.stringify({ record: { assetId: `asset-${f.replace('.glb', '')}` } }));
+          for (const f of readdirSync(folder)) if (/\.(glb|png)$/.test(f)) writeFileSync(`${folder}/${f}.tlasset`, JSON.stringify({ record: { assetId: `asset-${f.replace(/\.(glb|png)$/, '')}` } }));
         }
         if (op === 'createEntity') made.push(args);
         return Promise.resolve({ ok: true });
@@ -353,6 +353,19 @@ describe('the bench stand', () => {
     calls.length = 0;
     await expect(placeBenchStand(api, () => undefined)).rejects.toThrow(/there already/);
     expect(calls).toEqual([]);
+    // The Static props (L48) by the same steps, into their own folder: one object of each model (two of one would draw instanced, not merged).
+    rmSync(`${dir}/${BENCH_STAND_FOLDER}`, { recursive: true, force: true });
+    made.length = 0;
+    const props = await placeBenchStand(api, () => undefined, BENCH_STATIC_PROPS);
+    // Its stamp materials, then the textured project material both models draw with, bound to each, then their stamps.
+    expect(calls).toEqual(['importAssets', 'setMaterial', 'setMaterial', 'setMaterial', 'setAssetOptions', 'setAssetOptions', 'setAssetOptions', 'setAssetOptions', 'createEntity', 'createEntity']);
+    expect(new Set(made.map((a) => (a['model'] as { asset: { assetId: string } }).asset.assetId))).toEqual(new Set(['asset-props-stall', 'asset-props-crates']));
+    expect(made.every((a) => a['static'] === true)).toBe(true);
+    for (const m of props.facts['materials'] as Array<{ id: number }>) expect(Object.values(MAT)).not.toContain(m.id);
+    calls.length = 0;
+    await props.undo();
+    expect(calls).toEqual(Array(10).fill('undo'));
+    expect(existsSync(`${dir}/${BENCH_STATIC_PROPS.folder}`)).toBe(false);
     rmSync(dir, { recursive: true, force: true });
   });
 

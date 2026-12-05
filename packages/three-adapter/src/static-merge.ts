@@ -149,6 +149,11 @@ export function mergeRefusal(mesh: THREE.Mesh): string | null {
 export interface StaticMergeDiagnostics {
   /** Merged cells drawn (each one draw per pass). */
   readonly cells: number;
+  /**
+   * Of those, the cells whose draw in the view's pass holds triangles: culled for the view with members in it, or not
+   * culled for it (all drawn). A view looking at merged objects with this at 0 draws only their shadows.
+   */
+  readonly viewDrawn: number;
   /** Meshes drawn through them. */
   readonly merged: number;
   /** Meshes copied into them (every LOD level and member drawn alone or hidden now included). */
@@ -947,6 +952,8 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
     },
     diagnostics() {
       let drawn = 0;
+      let viewDrawn = 0;
+      const viewCamera = options.viewCull?.view.camera ?? null;
       let merged = 0;
       let pendingCells = 0;
       let vertexBytes = 0;
@@ -957,10 +964,14 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
         if (b === null) continue;
         vertexBytes += b.vertexBytes;
         indexBytes += b.index.array.byteLength;
-        if (b.mesh.visible) drawn += 1;
+        if (b.mesh.visible) {
+          drawn += 1;
+          const view = viewCamera === null ? null : (b.viewDraw?.(viewCamera) ?? null);
+          if (view === null || view.count > 0) viewDrawn += 1;
+        }
         for (const s of c.slots) if (s.active) merged += 1;
       }
-      return { cells: drawn, merged, slots: slots.size, pending: pendingCells, vertexBytes, indexBytes, builds, buildsTotal, buildMs };
+      return { cells: drawn, viewDrawn, merged, slots: slots.size, pending: pendingCells, vertexBytes, indexBytes, builds, buildsTotal, buildMs };
     },
     dispose() {
       if (disposed) return;

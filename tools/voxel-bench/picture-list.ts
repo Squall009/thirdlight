@@ -34,6 +34,9 @@ export const PICTURE_RUNS = Object.freeze({
   // The day run's bench data with the camera's occlusion see-through round the bench subject (bench-rooms.ts): every
   // voxel program built with the see-through mask, the textured town drawn through it.
   seeThrough: Object.freeze(['--props', '2', '--rooms', 'see-through']),
+  // Static props (bench-stand.ts `BENCH_STATIC_PROPS`: a stall and a crate stack of several parts in one material,
+  // Static and stamped), placed for their camera alone: static batching merges each into one draw in Play.
+  staticProps: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
@@ -110,6 +113,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L45', 'night-lamps', 'dayVolume', 'Street at night, light volume', 'L4 with the light volume on: the lamps\' bounce on fronts, fences and ground, no noon light left on the houses, no blotches in the pools'),
   world('L46', 'lamps-room', 'lampsVolume', 'Many lamps: room, light volume', 'L7 with the light volume on: the room lamp\'s bounce filling the stair\'s shadow and the walls, a smooth falloff, no blotches'),
   world('L47', 'house-above', 'seeThrough', 'House from above, see-through', 'L12 with see-through on round the bench subject in its ground floor: the roof and upper floor thinned in a circle over the blue box, every voxel surface still textured (bricks, planks, grass; never plain white or flat), the box seen through'),
+  world('L48', 'static-props', 'staticProps', 'Static props in Play', 'a market stall (four round posts, a counter with two melons, a roof board) and a stack of three crates, both in one checkered brown project material with its normal and ORM maps, made Static and stamped on an empty lot, from 5 m off at noon: both drawn whole as models (static batching merges each model\'s parts into one draw in Play), their shadows on the grass, no voxel cells over them'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),

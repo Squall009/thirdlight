@@ -640,3 +640,45 @@ GPU frame 15.91 ms, near 2.81 ms (spread 0.26), far 3.58 ms; page heap 639 MiB, 
 frame 5.89 ms (the ballast's resolution 0.52 ms), near 2.21 ms (spread 0.51), far 3.13 ms; page heap 630 MiB, GPU
 950 MiB. No slowdown seen; the frame's difference is within this shared host's noise (49g's phase run read 11.06 ms
 at its close). Recorded, never a bound.
+
+### 49h.4
+
+Run 2026-12-05 20:40–(see the close of this section) UTC on this host, branch `phase-49h-a` (from 5d98cbdb). Work
+folder `~/.cache/thirdlight-phase49h/work/49h.4`. E92 traced within its bound; **the cause was not found: E92 did not
+reproduce on 49h-a**, so nothing was fixed in the merger.
+
+**Trace (what was ruled out).**
+- The merger and the view's cull: `static-merge-view.test.ts` drives the batcher with `merging: 'load'` and the real
+  `ViewCuller` through Play's frame order (the camera brain's pose without matrices, the projection, the batcher's
+  matrix update, the cull, then the draw with the renderer's camera update and the upscale's sub-pixel view offset),
+  three Static models of several parts in one material each, over six frames and a turn away and back: each model's
+  parts are one merged cell, the view's draw covers exactly the index entries of the members in view (the model
+  behind the eye 0), every shadow pass draws all of them. It passes: no empty view draw from the index, the slot
+  spheres, the frustum or `onBeforeRender`'s camera test.
+- Play in a browser (staging's town, WebGPU on this host, 1280 × 720): Static, stamped neutral props made by code (a
+  stall and a crate stack of several parts) on the stand's lot, in four runs: their imported materials at low and at
+  medium, one shared project material with colour, normal and ORM images (a trim's case) at low, and the same with
+  dense round parts at medium. Every run: `merging` {cells 2, viewDrawn 2, merged 9 (11 with the round parts)},
+  `stampedModels` {drawn 2, cut 0}, the props drawn whole in the picture (opened).
+- Not the stamp cut (the survey's reading; `cut: 0` in every run) nor occlusion (off).
+- What remains, as differences from the game's case: the engine it ran (49f-c 3d81468c: the texture-unit guard's
+  fallback has since changed, 49h.3), its art (models with authored LOD levels: here none were made at import, so
+  no level switch ran), the `trim-sheet` graph shader, and its headless Play on the game's own scene. Skyforge's
+  answer page asks for the new count with the props Static (roadmap "noted for after" names the trace with its case
+  rebuilt as a fixture if the count shows it).
+
+**Built.**
+- The diagnostics count: `StaticMergeDiagnostics.viewDrawn`, the drawn merged cells whose view draw holds
+  triangles (culled for the view with members in it, or not culled for it), beside `cells`; in Play's renderer
+  diagnostics under `batching.merging` and on the page's hook (`__tlVoxelPlay.merging()`), which light-shots keeps in
+  each shot's JSON. The manual's `?merging=off` line says how to read it.
+- The picture L48 (Static props in Play): run `staticProps`, camera `static-props` (`shot48`), the props as a
+  stamped set of the bench stand's placing (`placeBenchStand` takes a set: `BENCH_STATIC_PROPS`, with an optional
+  project material its models draw with, `setAssetOptions` `materials`), taken out by the undo, then the far cache
+  read once. The list's bound 75, accounted for in docs/pictures.md.
+- Tests: `static-merge-view.test.ts` (above); `bench-cover.test.ts` places and takes out the props set through the
+  commands (one object of each model, Static).
+
+**E100** (plants kept off props once props draw): no engine change: a tile's job is handed the hand-placed (stamped,
+Static) props' whole cells (`voxel-plants.ts`), as the manual says; with Static props drawn (above) a game can mark
+its props Static and the plants keep off them. Not run with large plants round the bench props here.

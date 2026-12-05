@@ -191,7 +191,11 @@ on an export's URL they apply directly):
 
 - `?batching=off` — no automatic instancing and no static merging: one draw
   per object;
-- `?merging=off` — instancing kept, static merging off;
+- `?merging=off` — instancing kept, static merging off (Play's renderer
+  diagnostics count the merged cells under `batching.merging`: `cells` drawn,
+  `viewDrawn` those whose view draw holds triangles, `merged` objects; Static
+  objects in view with `viewDrawn` at 0 draw only their shadows, and this
+  switch is the comparison);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
 - `?threads=off` — the simulation on the page's main thread (a debug
   switch; also a play's `threads` and the `sim_thread` setting);

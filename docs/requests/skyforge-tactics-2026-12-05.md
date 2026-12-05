@@ -39,8 +39,11 @@ owner's word. Items named below are that plan's.
 
 49h-b (the rest):
 - **E88** — the far shade samples 17 textures: held to 16 (49h.3).
-- **E92** — Static props not drawn in Play: traced with a test of the static merger under a Play camera and fixed,
-  with a diagnostics count of merged cells drawn (49h.4).
+- **E92** — Static props not drawn in Play: not reproduced on 49h-a (49h.4): a test of the static merger under a
+  Play camera and Play pictures of neutral Static, stamped props (several parts in one imported or one textured
+  project material, low and medium) draw them merged. Play's renderer diagnostics now count merged cells whose view
+  draw holds triangles (`batching.merging.viewDrawn` against `cells`); please mark the props Static again on the
+  next engine and send that count, `?merging=off`'s look beside it, and the material of a prop that stays unseen.
 - **E97** — every ground-cover species takes a fixed pool: atlases start at what they hold and grow; a pool past the
   device's binding limit is refused with a Problems row naming the cover (49h.5).
 - **E98** — `tl_screenshot` answers a stale or white frame: GPU errors are counted in diagnostics and Problems, and a
