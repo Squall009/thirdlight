@@ -258,6 +258,17 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   the existing opt-in: `ctx.scenes.load(startScene, {waitReady: true})` on a scene already loaded and not ready starts
   the same `settling` transition (it was a no-op); nothing stored, no automatic hold for projects that do not ask.
   (5) `SCENE_READY_WAIT_S` unchanged (30 s).
+- **49g.5** (default chosen, owner to confirm): (1) **the stand-in without the volume** is a light of the scene
+  (`VoxelIndoorLight`, `voxel-indoor-light.ts`) built where the volume's read is (after the held ambient and hemisphere
+  lights): the read's own cover (`sunFieldCover`) and share (`volumeStandInShare`) at weight 0, nothing else; present
+  only while a voxel world is drawn (its sun field made) and the volume is not the store, so a page without voxel
+  worlds is unchanged; lit particles keep the plain term and the far shade opts out, as from the volume. The enclosed
+  region flag is not used (49g.4's reason). (2) **`?voxelLight=off`** now draws low's look (with the stand-in), so a
+  comparison against it is against direct-only-with-indoor-share, not 49f.6's A2. (3) **L1** sits on the quality level
+  in project schema 8, add-only; `levelLighting` lays it over the tier's switch alone (every other volume setting the
+  tier's); the editor's Quality panel shows it as a select (*Light volume* / *Direct only*, empty: the tier's). (4) Low's
+  `lightVolume` memory row is kept (a level may turn the volume on there); with it off nothing is allocated (no volume,
+  no walk feed).
 
 ## 8. Progress
 
@@ -269,7 +280,7 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 | 49g.3 | DONE 2026-12-04: filter share 1/√(rays held), stops across surface backing and cover, coarse levels filtered (D717). Model: spread .270→.213 (8), .193→.100 (64), error not up. Town low cells room .346→.226–.277, street .137→.117–.124, night .182→.131–.147; L02 not clearly calmer; no leak seen; cost a brick not moved (A/B) |
 | 49g.4 | DONE 2026-12-05, partial: start as a blend, coarse cap at the stand-in, settled round a moving eye; stale bricks waiting long take at most half a dispatch so a start's room is lit first (unit): room at Play dark from 4 s (was 8–16 s), its far part at the stand-in 1–2 s; GPU cover traced covered (probes); stand-in 0.2 looks street-shade bright: owner question (D1000 open) |
 | 49g.4b | DONE 2026-12-05: ready waits for the near field (16 m round the focus, level 0) drawn by the page (its `drawn` answers) and a later stats report with the light round the camera settled (`lighting.nearSettled`, 8 m; true with no volume); `waitReady` on a loaded scene holds the start scene. Room at Play: ready 2.8 s, 8 chunks → 8.2–8.9 s, 212 chunks, lit |
-| 49g.5 | not started |
+| 49g.5 | DONE 2026-12-05: low draws no volume (tier entry), the flat term at `indoorShare` under the sun field's cover in its place (`voxel-indoor-light.ts`); L1 `voxelLight` (volume \| off) through schema, `setEnvironment`, adapter, Quality panel, export, docs. Low orbit: lighting 5.8 ms → absent, near 5.1 → 2.4, ballast 44 → 176 (B A B). Rooms evenly lit, no settle (D1000 brightness, D1001) |
 | 49g.6 | not started |
 
 ## 9. Results
@@ -869,3 +880,77 @@ its order and the read are untouched; `progress()` adds a look-up round the eye)
 typings; the reference paged anew, the voxel scripting page relinked), build (first red: check-size, `VoxelWorldHost` at
 81 members: its chunk box moved to a module function; `startGamePage` one line shorter, recorded), lint, docs check by
 hand; `tools/gate.sh check` GREEN, 370 s (`gate-check-20261205-034437`, load mean 9.9).
+
+### 49g.5
+
+**What was built** (commits `c5f40692`, docs `131b2eca`). Project-model: `VOXEL_LIGHT_MODES`, a quality level's optional
+`voxelLight` (L1), low's `voxelLightVolume.enabled` false (a tier table entry), `levelLighting` laying a level's choice
+over its tier's switch; `validateQualityLevels` takes it as an enum (refused otherwise, naming the field); the level
+descriptor's select (the editor's Quality panel and the generated reference are built from it); the environment's
+canonical form keeps it (`canonicalObject`), the export carries the environment whole. Three-adapter:
+`voxel-indoor-light.ts` (the stand-in light, its node, `AmbientHold` moved out of the volume, `VoxelIndoorTerm`), held by
+`VoxelWorldDraws` while the volume is not the store and a world is drawn. The volume's update, read and pool are
+untouched; off, none of them exists (dropped with the walk feed, as before). `nearSettled` reads true with no volume
+(`nearLightSettled`, unchanged; its test in `voxel-light-volume-near.test.ts`), so ready at low waits for the near field
+alone. Nothing stored beyond L1.
+
+**Tests** (each red with its part undone). `quality-levels.test.ts`: the tier table (low off, medium and high on, share
+0.2 at each), the engine's low level unlit by the volume, `voxelLight` over each tier changing the switch alone (red with
+low on, or with `levelLighting` ignoring the field). `voxel-indoor-light.test.ts`: the read's twin with no volume
+(`volumeSurfaceAmbient` at weight 0 over `SunField.coveredAt`) on the bench room in a street: floor, walls, ceiling and
+sill take 0.2 of the flat term, the street and the outer walls all of it (red at a share of 1); `VoxelIndoorTerm` puts
+its light in the scene with the share and holds the ambient and hemisphere lights, and takes both out when off;
+`VoxelWorldDraws` on a WebGPU renderer chooses the store from the level each frame (low off, low + `volume` on, medium on,
+medium/high + `off` off) and holds the stand-in only with a world drawn and no volume (red with the tier entry or L1
+undone). `packages/backend/src/quality-voxel-light.test.ts` (real backend over HTTP): `setEnvironment` stores `volume`
+and `off` on two levels, five bad values refused naming `voxelLight`, the same levels again `no_change` (revision kept),
+an export's content carries them, `content.json` on disk holds them, a new backend on the data root reads them back, a
+level without it has none (red with the validator's rule taken out: `field_unexpected`). `descriptors.test.ts` base level
+given `voxelLight`. No test rewritten or archived.
+
+**Measured** 2026-12-05 04:05–04:20 UTC, staging's town (far cache 1677 = world 1677), WebGPU, 1280 × 720, low's 30 Hz
+cap, each run alone in a 10 G scope, load 1.7–3 (`work/49g.5/H1-off`, `H2-on`, `H3-off` `.json`/`.log`/`.uptime`):
+`headroom --quality low --copies none --scales none`, the volume on at low by `--query '&voxelLight=volume'` (the
+before). Same hour, B A B:
+
+| low, town orbit | lighting | near | far | shadows | frame GPU | ballast held (units of 0.125 ms) |
+|---|---|---|---|---|---|---|
+| volume (A, H2) | 5.8 ms (spread 1.71) | 5.1 | 4.07 | below resolution | 16.66 ms | 44 |
+| direct only (B, H1 / H3) | absent / absent | 2.4 / 2.44 | 3.45 / 3.62 | 0.88 / 0.9 | 11.2 / 10.33 ms | 176 / 176 |
+
+49g.0's before: lighting 5.05 ms. The GPU measure ran with the volume off (49f.6's H2 fault did not recur; no bench
+change). The room left by the volume is about 22 ms of the 33.3 ms frame on this host's numbers (ballast).
+
+**Pictures** (opened against 49g.4's third agent's retakes `work/49g.4-cover/pictures*` and 49f-c's pack;
+`work/49g.5/pictures/` L1–L5 and `pictures-b/` L6–L8, E6, all settled; the picture set runs at low):
+- L1 street at noon: Sees the same street, fences, gables and hill. Wrong: the window openings show their rooms grey
+  (the stand-in) where they were near black; the far floating block's underside dark (under itself). Sure: the street
+  near as before.
+- L2 room with a window: Sees the room evenly lit, plaster walls and floor tiles mid grey, the ceiling's planks brown, no
+  patches, no blotches. Wrong: far brighter than the volume's settled room (near black): the stand-in's 0.2 draws at
+  about the street's shade (D1000's owner question, unchanged); the windows' floor light and the corners no different
+  from the middle (expected: no bounce). Sure: yes.
+- L3 cave: Sees the tube one flat dim grey-blue, the mouth's last metre bright. Wrong: a hard ring where the cover turns
+  (D1001); the fall-off into the tube is gone. Sure: yes.
+- L4 street at night: Sees the lamps' pools on the fronts and ground as before. Wrong: nothing; the lit specks top left
+  are gone. Sure: yes.
+- L5 far view: Sees the same town and massif. Wrong: windows read brown (rooms at the stand-in) instead of black; the
+  specks at the frame's edges are gone. Sure: yes.
+- L6 many lamps, street: Sees the same lit fronts and glowing strip; the gables' soft blobs gone (smooth). Wrong: the
+  strip no longer lights the grass beside it (no glow bounce). Sure: yes.
+- L7 many lamps, room: Sees the same warm room. Wrong: the stair's shadow on the wall hard black (the bounce filled it).
+  Sure: yes.
+- L8 many lamps from 45 m: Sees the lit streets and the teal glow. Wrong: roofs a little darker, the back right house's
+  bounce-lit front gone. Sure: yes.
+- E6 Play with the Profiler: the orbit drawn, low tier at the 30 Hz cap, timeline readable, Problems 3, settled (no
+  volume to settle). Sure: yes.
+
+**The room at Play's start** (`light-shots --quality low --only room-window --arrival-shots --arrival-at 1,2,4,8 --edits
+0`, `work/49g.5/A1`, opened): 1 s (`room-window-arrive-1s.png`) the whole room already the even grey of the settled
+picture; 2, 4, 8 s the same (picture means 65, 74, 79, 80: the room unchanged, the window views and exposure brightening;
+exposure unverified). No settle sequence, no lit-and-dark halves. Motion unverified.
+
+**Check**: slow-list files that test what changed (`voxel-light-volume-glow`, `-reference`, `world-host`,
+`relief-ring`) once in a 10 G scope: GREEN, 44 tests, 45 s. The generators (the reference: the field, its type and
+`VOXEL_LIGHT_MODES`), build (first red: check-boundaries, the backend test's value import of project-model, made a type
+import), lint, docs check by hand.
