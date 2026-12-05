@@ -304,8 +304,8 @@ change for the owner.
   cells whose view draw holds triangles; a cell not culled for the view counts as drawn) stands beside `cells` in
   Play's diagnostics. L48 is a run of its own (`staticProps`), so the cover run's stand pictures (L27, L28) keep their
   look; its props are stamped (the stand's materials' way, voxel ids 206 and 207) and draw one textured project
-  material, and the run reads the far cache after its undo (a whole rebuild on staging, about 25 min, as the cover
-  run's). Default chosen, owner to confirm.
+  material, and the run reads the far cache after its undo (after one run it was current again within about two
+  minutes; after the trace's four runs back to back, about 25 min). Default chosen, owner to confirm.
 
 ## 8. Progress
 
