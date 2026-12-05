@@ -23,7 +23,7 @@ import { isVoxelMaterial } from '@thirdlight/project-model/voxel-materials';
 import type { MaterialDef } from '@thirdlight/project-model';
 import { textureSlotSetKey } from '@thirdlight/project-model/texture-slots';
 import { VOXEL_TEXTURE_MAPS } from '@thirdlight/project-model/voxel-materials';
-import { capVoxelArrays, createTextureStreamer, resolveMaterialInstancesLike, voxelMapTextures, voxelTexelDensityAt, wholeFileSource, type TextureStreamer, setKtx2DecoderBase, voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type MaterialDefLike, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceTextureArrays } from '@thirdlight/three-adapter';
+import { capVoxelArrays, createTextureStreamer, resolveMaterialInstancesLike, voxelLayersWithHeights, voxelMapTextures, voxelTexelDensityAt, wholeFileSource, type TextureStreamer, setKtx2DecoderBase, voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type MaterialDefLike, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceTextureArrays } from '@thirdlight/three-adapter';
 import type * as THREE from 'three';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
 
@@ -134,7 +134,7 @@ export class PageMaterials {
       return;
     }
     this.byMap = Object.fromEntries(loaded.filter(([, t]) => t !== null)) as VoxelSurfaceTextureArrays;
-    surface.setTextures(made === null ? null : this.byMap, (m) => made?.layers.get(m) ?? null);
+    surface.setTextures(made === null ? null : this.byMap, voxelLayersWithHeights((m) => made?.layers.get(m) ?? null, made?.sets.albedo.layers ?? [], this.byMap.albedo));
     for (const t of this.arrays) t.dispose();
     this.arrays = fresh;
     this.capArrays();

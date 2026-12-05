@@ -196,6 +196,7 @@ export {
   ktx2IndexBytes,
   ktx2LevelSize,
   planKtx2Parts,
+  ktx2HasAlpha,
   readKtx2Layout,
   type Ktx2Layout,
   type Ktx2LayoutResult,

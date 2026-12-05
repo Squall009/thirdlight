@@ -42,7 +42,8 @@ the same record dresses a prop and a wall, so there is one oak, not an
   as **blend m**. A change is live and remeshes nothing.
 - **`voxel.surfaces`**: `{wall, floor, ceiling}` texture sets, each
   `{albedo, normal, orm}` (texture assets: the albedo with the **height in
-  its alpha** (white the surface, black `heightDepth` below it); a
+  its alpha** (white the surface, black `heightDepth` below it; an albedo
+  with no alpha channel reads mid height); a
   tangent-space normal map with green up, its alpha unused; occlusion,
   roughness and metalness in R, G and B, and in its alpha the **glow
   mask**, below); floor and ceiling use the wall's when left out. A set

@@ -255,3 +255,32 @@ function cutBasisLzImages(layout: Ktx2Layout, sgd: Uint8Array, first: number, co
   out.set(sgd.subarray(descEnd), BASISLZ_HEADER_BYTES + keptLength);
   return out;
 }
+
+/** The Data Format Descriptor's colour models of the Basis Universal files (KHR_DF_MODEL_ETC1S, KHR_DF_MODEL_UASTC). */
+const DF_MODEL_ETC1S = 163;
+const DF_MODEL_UASTC = 166;
+/** Channel ids that carry alpha: ETC1S's AAA slice; UASTC's RGBA and RRRG (two channels, the second alpha). */
+const ETC1S_ALPHA = 15;
+const UASTC_ALPHA = new Set([3, 5]);
+
+/**
+ * Whether a Basis Universal KTX2 holds an alpha channel, read from its DFD (`bytes` must hold it: a file's head does).
+ * Null: not a Basis Universal DFD, or it lies past `bytes`.
+ */
+export function ktx2HasAlpha(layout: Pick<Ktx2Layout, 'dfd'>, bytes: Uint8Array): boolean | null {
+  const { offset, length } = layout.dfd;
+  if (length < 28 || offset + length > bytes.length) return null;
+  const v = new DataView(bytes.buffer, bytes.byteOffset + offset, length);
+  // The DFD's total size, then the basic block: vendor and type, version and the block's size, the colour model.
+  const blockSize = v.getUint16(10, true);
+  const model = v.getUint8(12);
+  if (model !== DF_MODEL_ETC1S && model !== DF_MODEL_UASTC) return null;
+  // Samples of 16 bytes each from the block's 24th byte (after the DFD's own 4-byte size); the channel id in a sample's
+  // fourth byte, its low four bits.
+  const samples = Math.max(0, Math.floor((blockSize - 24) / 16));
+  for (let i = 0; i < samples && 28 + i * 16 + 4 <= length; i++) {
+    const channel = v.getUint8(28 + i * 16 + 3) & 0x0f;
+    if (model === DF_MODEL_ETC1S ? channel === ETC1S_ALPHA : UASTC_ALPHA.has(channel)) return true;
+  }
+  return false;
+}

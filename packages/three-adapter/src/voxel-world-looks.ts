@@ -12,7 +12,7 @@
 import type * as THREE from 'three';
 import { levelVoxels, textureSlotSetKey, voxelArrayTopLevel, VOXEL_TEXTURE_MAPS, type QualityLevelConfig, type TextureSlotSet, type VoxelSurfaceTextures, type VoxelTextureMap } from '@thirdlight/project-model';
 import { isStreamedTexture } from './texture-streaming';
-import { voxelFlatLayersOf } from './voxel-map-arrays';
+import { voxelFlatLayersOf, voxelLayersWithHeights } from './voxel-map-arrays';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type VoxelLookRecord } from './voxel-material-looks';
 import type { VoxelMaterialLook, VoxelSurface, VoxelSurfaceTextureArrays } from './voxel-surface';
@@ -51,6 +51,8 @@ export interface VoxelDrawnArrays {
   readonly textures: VoxelSurfaceTextureArrays;
   readonly layers: VoxelSurfaceTextures['layers'];
   readonly count: number;
+  /** The albedo slot list's ids (a layer's texture; the albedos with no height read mid height). */
+  readonly albedoIds: readonly string[];
 }
 
 /** What the looks read of the page's draws. */
@@ -142,7 +144,7 @@ export class WorldLooks {
           return;
         }
         this.quickDraws++;
-        this.draw({ key: `${key}:quick`, textures: arrays, layers: made.layers, count: made.sets.albedo.layers.length });
+        this.draw({ key: `${key}:quick`, textures: arrays, layers: made.layers, count: made.sets.albedo.layers.length, albedoIds: made.sets.albedo.layers });
       }, () => undefined);
     }
     void loadAt(density)
@@ -154,7 +156,7 @@ export class WorldLooks {
         }
         this.textureLoads++;
         this.textureLoadMs = performance.now() - t0;
-        this.draw({ key, textures: arrays, layers: made.layers, count: made.sets.albedo.layers.length });
+        this.draw({ key, textures: arrays, layers: made.layers, count: made.sets.albedo.layers.length, albedoIds: made.sets.albedo.layers });
       })
       .catch(() => {
         // A failed array leaves the surfaces on their flat colours (the host reports the failure where it loads).
@@ -208,7 +210,7 @@ export class WorldLooks {
   /** A surface draws the arrays now (none: its flat colours). */
   give(surface: VoxelSurface): void {
     const a = this.arrays;
-    surface.setTextures(a === null ? null : a.textures, (m) => a?.layers.get(m) ?? null);
+    surface.setTextures(a === null ? null : a.textures, voxelLayersWithHeights((m) => a?.layers.get(m) ?? null, a?.albedoIds ?? [], a?.textures.albedo));
   }
 
   /** The page's draws went: the arrays are released. */

@@ -72,6 +72,8 @@ interface SetProjection {
   readonly onBuilt: N;
   readonly has: N;
   readonly layer: N;
+  /** Its albedo holds no height (the layer's table value carries {@link VOXEL_LAYER_NO_HEIGHT}): it reads mid height. */
+  readonly noHeight: N;
   readonly gt: N;
   /** Reads a map on the projection's three UVs (`level`: an explicit mip level; absent: the implicit one). */
   read(map: N, level?: N): [N, N, N];
@@ -88,6 +90,14 @@ interface SetProjection {
  * Chosen per draw (`VoxelSurface.materialFor`), never per pixel.
  */
 export type SetProjectionMode = 'blend' | 'axis';
+
+/**
+ * What a material's texture layer adds in the table when its albedo holds no height (a KTX2 with no alpha): a
+ * quarter, which the layer's rounding drops, so the read layer is the same and the shader reads mid height for it.
+ */
+export const VOXEL_LAYER_NO_HEIGHT = 0.25;
+/** The height an albedo with none reads (the middle of its height depth). */
+export const VOXEL_MID_HEIGHT = 0.5;
 
 /**
  * A read's mip level from the material's tile (metres; the construction or the terrain one, as its projection): the
@@ -110,6 +120,7 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
   const picked = select(built.and(n.y.greaterThan(LEVEL_FACE_NORMAL_Y)), ls.y, select(built.and(n.y.lessThan(-LEVEL_FACE_NORMAL_Y)), ls.z, ls.x)).toVar();
   const has = picked.greaterThan(-0.5);
   const layer = int(floor(max(picked, 0).add(0.5)));
+  const noHeight = max(picked, 0).sub(floor(max(picked, 0).add(0.5))).greaterThan(VOXEL_LAYER_NO_HEIGHT / 2);
   const pt = p.div(max(tiles.y, MIN_TILE_METRES));
   const gt = vec2(...tileUv(NODE_OPS, [gu, gv], max(tiles.x, MIN_TILE_METRES)));
   const fixed = lod === undefined ? undefined : lod(max(select(built, tiles.x, tiles.y), MIN_TILE_METRES)).toVar();
@@ -140,6 +151,7 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
       onBuilt,
       has,
       layer,
+      noHeight,
       gt,
       axis: one,
       read: (map, level) => {
@@ -164,6 +176,7 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
     onBuilt,
     has,
     layer,
+    noHeight,
     gt,
     read: (map, level) => uvs.map((uv) => {
       const t = texture(map, uv).depth(layer);
@@ -191,10 +204,10 @@ const NEUTRAL_ORM = (): N => vec3(NEUTRAL_TEXELS.orm[0] / 255, NEUTRAL_TEXELS.or
  */
 export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel, maps: SetMaps = 'full'): { albedo: N; normal: N; orm: N; height: N; glowRB: N; glowMask: N } {
   const { n } = at;
-  const { l, tiles, ls, built, onBuilt, has, gt, read, weighted, axis } = setProjection(src, m, at, mode, lod);
+  const { l, tiles, ls, built, onBuilt, has, noHeight, gt, read, weighted, axis } = setProjection(src, m, at, mode, lod);
   const a = read(src.maps.albedo);
   const textured = select(has, weighted(a).rgb.mul(l.rgb), l.rgb);
-  const height = select(has, weighted(a).a, float(1));
+  const height = select(has, select(noHeight, float(VOXEL_MID_HEIGHT), weighted(a).a), float(1));
   // The glow's r and b ride the a of the tiles and layers texels read here (its g the relief texel's: the caller's).
   const glowRB = vec2(tiles.w, ls.w);
   // The albedo alone (the far shade, which draws no glow): the mask as without an ORM map.
@@ -267,6 +280,6 @@ export function addHeaviest(h: HeaviestTwo, mat: N, w: N): void {
  * (it has no screen derivatives), read on the same layer and projection as the pixel's.
  */
 export function textureHeightAt(src: TextureSetSource, m: N, at: TextureSetPoint, level: N, mode: SetProjectionMode = 'blend'): N {
-  const { has, read, weighted } = setProjection(src, m, at, mode);
-  return select(has, weighted(read(src.maps.albedo, level)).a, float(1));
+  const { has, noHeight, read, weighted } = setProjection(src, m, at, mode);
+  return select(has, select(noHeight, float(VOXEL_MID_HEIGHT), weighted(read(src.maps.albedo, level)).a), float(1));
 }

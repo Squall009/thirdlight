@@ -269,9 +269,9 @@ change for the owner.
   generators write KTX2 (`tools/voxel-bench/texture-sets-ktx2.ts`: `textures --import`, `many-sets generate`); test
   fixtures are encoded in their setup (fixture preparation); no shipped engine set binds a texture (the 3D starter's
   voxel materials are flat colours, the presets colour rows), so none needed a KTX2 version. A KTX2 albedo with no
-  alpha should read mid height (0.5) derived by the page from the file's DFD, nothing stored: not built in this run
-  (it needs a per-layer flag in the material table and the surface shader's height read; until then it reads 1.0).
-  Default chosen, owner to confirm.
+  alpha reads mid height (0.5), derived by the page from the file's DFD (`ktx2HasAlpha`) and marked on its material's
+  layer in the table (a quarter the layer's rounding drops; the surface's blend and relief read 0.5 for it); nothing
+  stored. Default chosen, owner to confirm.
 - 49h.1r (agent): only a (map, texture) the material did not name before is checked at `setMaterial`, so a material
   bound to an image before stays editable (its set draws flat and is named); `setMaterial` is the one command that
   binds a set (`applySurfacePreset` copies colour rows onto an object's `surface`, and there is no `batch` op). One

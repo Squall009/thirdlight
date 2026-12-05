@@ -17,9 +17,11 @@ import * as THREE from 'three';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { createInlineTextureEncoder, type PackLayer } from '../packages/backend/src/texture-encode';
+import { createInlineTextureEncoder, encodeKtx2, type PackLayer } from '../packages/backend/src/texture-encode';
+import { ktx2HasAlpha, readKtx2Layout } from '../packages/project-model/src/ktx2-levels';
+import { VOXEL_LAYER_NO_HEIGHT } from '../packages/three-adapter/src/voxel-surface-sets';
 import { wholeKtx2Source, type StreamSource } from '../packages/three-adapter/src/texture-streaming';
-import { assembleVoxelMapArray, bc7Solid, voxelFlatLayersOf, voxelMapTextures, type DecodedLevels } from '../packages/three-adapter/src/voxel-map-arrays';
+import { assembleVoxelMapArray, bc7Solid, voxelFlatLayersOf, voxelLayersWithHeights, voxelMapTextures, type DecodedLevels } from '../packages/three-adapter/src/voxel-map-arrays';
 
 function rgbaPng(size: number, px: (x: number, y: number) => [number, number, number, number]): Uint8Array {
   const ihdr = Buffer.alloc(13);
@@ -31,6 +33,22 @@ function rgbaPng(size: number, px: (x: number, y: number) => [number, number, nu
   for (let y = 0; y < size; y++) {
     const r = Buffer.alloc(1 + size * 4);
     for (let x = 0; x < size; x++) r.set(px(x, y), 1 + x * 4);
+    rows.push(r);
+  }
+  return new Uint8Array(Buffer.concat([PNG_SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(Buffer.concat(rows))), pngChunk('IEND', new Uint8Array(0))]));
+}
+
+/** An RGB PNG (no alpha channel at all). */
+function rgbPng(size: number, px: (x: number, y: number) => [number, number, number]): Uint8Array {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const rows: Buffer[] = [];
+  for (let y = 0; y < size; y++) {
+    const r = Buffer.alloc(1 + size * 3);
+    for (let x = 0; x < size; x++) r.set(px(x, y), 1 + x * 3);
     rows.push(r);
   }
   return new Uint8Array(Buffer.concat([PNG_SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(Buffer.concat(rows))), pngChunk('IEND', new Uint8Array(0))]));
@@ -176,6 +194,29 @@ describe('voxel map arrays from per-material files', () => {
     // The ORM constant (AO 1, roughness 0.8, no metal, A 1) in the moss's layer.
     expect(Buffer.from(top.data.subarray(half, half + 16)).equals(Buffer.from(bc7Solid([255, 204, 0, 255])))).toBe(true);
     expect(await assembleVoxelMapArray({ map: 'normal', set: { layers: ['gone', '#8080ffff'], mode: 'normal' }, texelsPerMetre: 64, file: () => Promise.resolve(null), decode: (k) => Promise.resolve(transcode(k)) })).toBeNull();
+  });
+
+  it('an albedo file with no alpha holds no height: listed by the array, its material\'s layer marked so the shader reads mid height', async () => {
+    // An RGB image, and the moss (RGBA, every A 255): the encoder writes neither with an alpha channel.
+    const opaque = await encodeKtx2(rgbPng(512, (x, y) => [x & 255, 120, y & 255]), 'color');
+    if (!opaque.ok) throw new Error(opaque.message);
+    const layout = (k: Uint8Array) => {
+      const r = readKtx2Layout(k);
+      if (!r.ok) throw new Error(r.message);
+      return r.layout;
+    };
+    expect([ktx2HasAlpha(layout(opaque.ktx2), opaque.ktx2), ktx2HasAlpha(layout(files['stone']!), files['stone']!), ktx2HasAlpha(layout(files['moss']!), files['moss']!)]).toEqual([false, true, false]);
+    const all: Record<string, Uint8Array> = { ...files, opaque: opaque.ktx2 };
+    const arrays = voxelMapTextures((_map, t) => Promise.resolve(all[t] === undefined ? null : wholeKtx2Source(all[t]!)), { decode: (k) => Promise.resolve(transcode(k)) });
+    const ids = ['stone', 'opaque', 'slate'];
+    const albedo = await arrays('albedo', { layers: ids, mode: 'color', height: true }, 64);
+    expect(albedo!.userData['voxelNoHeight']).toEqual(['opaque']);
+    // Another map's arrays never mark a height.
+    expect((await arrays('normal', { layers: ['opaque'], mode: 'normal' }, 64))!.userData['voxelNoHeight']).toEqual([]);
+    // Material 3 draws the opaque albedo on its wall and the stone on its floor: only the wall's layer is marked.
+    const layers = voxelLayersWithHeights((m) => (m === 3 ? [1, 0, -1] : null), ids, albedo!);
+    expect(layers(3)).toEqual([1 + VOXEL_LAYER_NO_HEIGHT, 0, -1]);
+    expect(layers(4)).toBeNull();
   });
 
   it('a host\'s arrays carry their flat layers and tell them once a map and list', async () => {

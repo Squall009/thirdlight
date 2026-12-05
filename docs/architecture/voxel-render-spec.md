@@ -516,8 +516,10 @@ missing, of another size, unreadable or transcoding to another GPU format than t
 (flat), listed with why: counted in the worlds' stats (`textureFlat`) and, in Play, one Problems line a map and list
 (`voxel_<map>_flat`). The Scene view draws its first arrays from the files' smallest levels (16 texels a metre:
 heads only), the level's following. Every layer is resident (49h.2a replaces this with a slot pool a map streamed by
-distance). A KTX2 albedo with no alpha reads A as 1 (the top of its height); a mid height for it is the page's,
-derived from the file, not built yet (49h.1r).
+distance). A KTX2 albedo with no alpha (its DFD has no alpha channel: an RGB image, or one whose A was 255
+everywhere) holds no height: the page lists it (`ktx2HasAlpha`), marks its material's layer in the table with a quarter
+(`VOXEL_LAYER_NO_HEIGHT`, dropped by the layer's rounding) and the surface reads mid height (0.5) for it, in the blend
+and the relief alike; nothing is stored (default chosen, owner to confirm).
 
 **The table.** The surface's material table (`voxel-surface.ts`) gains a fourth block of 64 × 64 texels: per
 material id its wall, floor and ceiling layer (r, g, b; −1 none). The arrays and the layers are set together

@@ -432,4 +432,4 @@ export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';
 export { BALLAST_MAX, BALLAST_SIZE, BALLAST_STEPS, GpuLoad, HEADROOM_LAYER, type GpuLoadClock, type GpuLoadSettings, type GpuLoadState } from './gpu-headroom';
 export { gpuPassHides, GpuPassHides, type GpuPassHide } from './gpu-pass-hides';
 export type { GpuMeasureTargetLike } from './gpu-measure-target';
-export { assembleVoxelMapArray, VOXEL_FLAT_WORDS, voxelFlatLayersOf, voxelFlatLine, voxelMapTextures, wholeFileSource, type DecodedLevels, type VoxelFlatLayer, type VoxelFlatReason, type VoxelMapArray, type VoxelMapArrayInput } from './voxel-map-arrays';
+export { assembleVoxelMapArray, VOXEL_FLAT_WORDS, voxelFlatLayersOf, voxelFlatLine, voxelLayersWithHeights, voxelMapTextures, wholeFileSource, type DecodedLevels, type VoxelFlatLayer, type VoxelFlatReason, type VoxelMapArray, type VoxelMapArrayInput } from './voxel-map-arrays';

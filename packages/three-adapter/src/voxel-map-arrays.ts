@@ -27,9 +27,10 @@
  * colours.
  */
 import * as THREE from 'three';
-import { buildKtx2Subset, FLAT_NORMAL_TEXEL, parseFillLayer, readKtx2Layout, voxelArrayTopLevel, VOXEL_ORM_ABSENT, type Ktx2Layout, type Ktx2Range, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
+import { buildKtx2Subset, FLAT_NORMAL_TEXEL, ktx2HasAlpha, parseFillLayer, readKtx2Layout, voxelArrayTopLevel, VOXEL_ORM_ABSENT, type Ktx2Layout, type Ktx2Range, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 
 import { decodeKtx2 } from './ktx2';
+import { VOXEL_LAYER_NO_HEIGHT } from './voxel-surface-sets';
 import type { MipPartRef, StreamSource } from './texture-streaming';
 
 /** What a pending albedo layer draws: white (the material's own colour) with a mid height. */
@@ -71,6 +72,8 @@ export interface VoxelFlatLayer {
 export interface VoxelMapArray {
   readonly texture: THREE.CompressedArrayTexture;
   readonly flat: readonly VoxelFlatLayer[];
+  /** An albedo map's drawn textures whose file holds no alpha, so no height (their layers read mid height). */
+  readonly noHeight: readonly string[];
 }
 
 /** The plain words of a reason (Problems lines). */
@@ -220,15 +223,18 @@ export async function assembleVoxelMapArray(input: VoxelMapArrayInput): Promise<
       }
     }),
   );
+  // An albedo whose file has no alpha holds no height: its layer reads mid height, not the opaque A's top.
+  const noHeight = input.map !== 'albedo' ? [] : [...decoded.keys()].filter((id) => ktx2HasAlpha(opened.get(id)!.layout, opened.get(id)!.head) === false);
   try {
-    return made(input, decoded, w, h, count, flat);
+    const out = made(input, decoded, w, h, count, flat);
+    return out === null ? null : { ...out, noHeight: noHeight.filter((id) => !flat.has(id)) };
   } finally {
     for (const t of decoded.values()) t.dispose();
   }
 }
 
 /** The array from the decoded files (one format, the first decoded's) and constant blocks for every other layer. */
-function made(input: VoxelMapArrayInput, decoded: ReadonlyMap<string, DecodedLevels>, w: number, h: number, count: number, flat: Map<string, VoxelFlatReason>): VoxelMapArray | null {
+function made(input: VoxelMapArrayInput, decoded: ReadonlyMap<string, DecodedLevels>, w: number, h: number, count: number, flat: Map<string, VoxelFlatReason>): Omit<VoxelMapArray, 'noHeight'> | null {
   const first = decoded.values().next().value;
   if (first === undefined) return null;
   const format = first.format;
@@ -281,6 +287,22 @@ function mapSize(layouts: readonly Ktx2Layout[]): [number, number] {
 
 /** The flat layers an array was made with (the looks count them in the page's diagnostics). */
 export const VOXEL_FLAT_LAYERS_KEY = 'voxelFlatLayers';
+/** An albedo array's textures with no height (their layers read mid height). */
+export const VOXEL_NO_HEIGHT_KEY = 'voxelNoHeight';
+
+/**
+ * The material table's layers for a surface: each material's albedo layer whose texture holds no height marked with
+ * {@link VOXEL_LAYER_NO_HEIGHT} (the shader reads mid height for it; the layer read is the same).
+ */
+export function voxelLayersWithHeights(layers: (material: number) => readonly [number, number, number] | null, albedoIds: readonly string[], albedo: THREE.Texture | undefined): (material: number) => readonly [number, number, number] | null {
+  const none = new Set((albedo?.userData[VOXEL_NO_HEIGHT_KEY] as readonly string[] | undefined) ?? []);
+  if (none.size === 0) return layers;
+  const mark = (l: number): number => (l >= 0 && none.has(albedoIds[l] ?? '') ? l + VOXEL_LAYER_NO_HEIGHT : l);
+  return (m) => {
+    const l = layers(m);
+    return l === null ? null : [mark(l[0]), mark(l[1]), mark(l[2])];
+  };
+}
 
 /** The flat layers of a texture a host made with {@link voxelMapTextures} (none: every layer drawn). */
 export function voxelFlatLayersOf(texture: THREE.Texture): readonly VoxelFlatLayer[] {
@@ -304,6 +326,7 @@ export function voxelMapTextures(file: (map: VoxelTextureMap, texture: string) =
     const made = await assembleVoxelMapArray({ map, set, texelsPerMetre, file: (t) => file(map, t), ...(opts.decode !== undefined ? { decode: opts.decode } : {}) });
     if (made === null) return null;
     made.texture.userData[VOXEL_FLAT_LAYERS_KEY] = made.flat;
+    made.texture.userData[VOXEL_NO_HEIGHT_KEY] = made.noHeight;
     const key = `${map}\u0000${made.flat.map((f) => `${f.texture}:${f.reason}`).join('|')}`;
     if (made.flat.length > 0 && !told.has(key)) {
       told.add(key);
