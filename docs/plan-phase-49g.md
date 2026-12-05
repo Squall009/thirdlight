@@ -1098,4 +1098,5 @@ edge rows, bench-sized constants, D1000 and D1001).
 **Check**: the slow-list files that test what changed (`world-host`, `relief-ring`, `voxel-light-volume-glow`,
 `-reference`) with `collision-ready` once in a 10 G scope: GREEN, 52 tests, 48 s. The generators (the reference, the
 typings: `ready`'s and `nearSettled`'s text), build (first red: a type, the start batches' new field), lint, docs check
-by hand.
+by hand (first red: the STATUS row 479 characters, shortened); `tools/gate.sh check` GREEN, 393 s
+(`gate-check-20261205-050245`, load mean 11.3).
