@@ -1,7 +1,8 @@
 # Plan — phase 49h: the second fix pass from the game projects
 
-**Status: PROPOSED 2026-12-05, for the owner; §6 q1 and q4 answered by the owner the same day ("I agree with all
-of this"), q2, q3 and q5 wait for the handoff prompt's answers. Not started.** Two sub-phases, each on its own branch
+**Status: APPROVED 2026-12-05 by the owner: §6 q1 and q4 answered the same day ("I agree with all of this"), q2,
+q3 and q5 at the handoff ("The default for those three questions are fine": yes to each; H1, H2 and H3 approved).
+49h-a building.** Two sub-phases, each on its own branch
 in the worktree `~/projects/thirdlight-p45` made from `phase-49h` (this plan on main 7f4c8625): **49h-a**, voxel
 material textures streamed by material (the texture cluster, which blocks Play in every game), then **49h-b**, the
 rest; each merged into main and deployed at its close on the owner's word. Phase 50 (vegetation) waits until both are
@@ -184,7 +185,8 @@ Answered by the owner 2026-12-05 ("I agree with all of this", after §2f and q4 
 4. **Far-field glow** (G32): **yes**, in 49h-b (run-time only; the far bricks' GPU memory grows about a quarter).
    **Curved and tapered construction** (G33): **not in 49h**; planned with the "large stamps" item after it.
 
-Open (answered in the handoff prompt; the default stands if unanswered):
+Answered by the owner 2026-12-05 at the handoff ("The default for those three questions are fine"): the defaults,
+**yes** to q2 (H2 and H3 approved), q3 and q5:
 2. **Dressing fields** (E96, E99): a species may name one `piece` of a model file (H2) and keep in or out of `area`
    boxes (H3). Default: **yes, both**.
 3. **Stamped props with their own collider** (E91): their prop cells stop colliding so a deck or a bridge walks
@@ -199,6 +201,10 @@ change for the owner.
 
 - 2026-12-05 (owner): q1 virtualization by material (§2f, H1) as 49h-a; q4 far glow yes, curved construction not in
   49h. q2, q3, q5 open until the handoff.
+- 2026-12-05 (owner, handoff): q2, q3, q5 the defaults ("The default for those three questions are fine"): H2 and H3
+  approved, stamped props with their own collider stop colliding as cells, kit pieces tinted by their cell's material.
+  Acceptance 49g's five questions were not answered: their defaults stand (the owner's review model: an unanswered
+  default is approved), recorded on that page. Default chosen, owner to confirm.
 
 ## 8. Progress
 
