@@ -26,6 +26,7 @@ import { CLUSTER_RECT, CLUSTER_SPOT, CLUSTER_TWO_SIDED } from './cluster-build';
 import { SH_Y0, SH_Y1 } from './surface-probes';
 import { areaLightSteps, spotConeSteps } from './voxel-light-volume-terms';
 import { VOLUME_FACES, VOLUME_GLOW_EMITTER, VOLUME_LAMP_FLOATS, volumeBlendWeight, volumeCellHolds, volumeSolidAt } from './voxel-light-volume-layout';
+import { VOLUME_START_BLEND } from './voxel-light-volume-start';
 import { volumeFaceBack, volumeFilterShare, volumeFilterTakes, volumeFilterWrite, volumeHistoryVariance, volumeRaysHeld, type VolumeFilterSide } from './voxel-light-volume-filter';
 import { volumeGlowBrickKey, volumeGlowFormFactor } from './voxel-light-volume-emitters';
 import { VOLUME_SUN_REACH_BRICKS, volumeSunAimed, volumeSunCovered, volumeSunPicked, volumeSunPicks, volumeSunRecord, type VolumeSunPick, type VolumeSunWorld } from './voxel-light-volume-sun';
@@ -441,12 +442,32 @@ export class VolumeUpdateModel {
     return { backed: volumeSolidAt(this.w.src, b[0], b[1], b[2]), covered };
   }
 
+  /** A start's state until the next update: what a face holding no light yet starts from (null: none). */
+  private starting: { from: (c: readonly number[], f: number) => readonly number[] | null; blend: number } | null = null;
+
+  /**
+   * A start, as the volume's restart of a brick or a new brick (voxel-light-volume-start.ts): every face's light scaled
+   * by `scale` (a jump of the sun or the sky; absent: kept), the history from nothing, and the next update blending its
+   * estimate in by the start's weight over what each face holds, or for a face holding none over `from` (a new brick's
+   * coarser levels; absent or null: the estimate replaces). `blend`: the first update's weight (absent: the start's; 1
+   * replaces, as the update did before a start blended).
+   */
+  restart(o: { scale?: readonly number[]; from?: (c: readonly number[], f: number) => readonly number[] | null; blend?: number } = {}): void {
+    const k = o.scale;
+    if (k !== undefined) for (const cell of this.cells.values()) cell.faces = cell.faces.map((v) => (v === null ? null : ([v[0]! * k[0]!, v[1]! * k[1]!, v[2]! * k[2]!] as V3)));
+    this.updates = 0;
+    this.variance = 1;
+    this.starting = { from: o.from ?? (() => null), blend: o.blend ?? VOLUME_START_BLEND };
+  }
+
   /** One update of every cell. */
   step(): void {
     const next = new Map<string, (V3 | null)[]>();
     const { reach, sunReach } = this.opts;
     const filter = this.opts.filter === true ? VOLUME_MODEL_FILTER : this.opts.filter === false ? null : this.opts.filter;
-    const blend = (this.opts.blendOf ?? volumeBlendWeight)(this.updates);
+    const start = this.starting;
+    this.starting = null;
+    const blend = start !== null ? start.blend : (this.opts.blendOf ?? volumeBlendWeight)(this.updates);
     const variance = volumeHistoryVariance(this.variance, blend);
     const share = filter === null ? 0 : filter.share(this.updates, volumeRaysHeld(this.opts.rays, variance));
     const picksMemo = new Map<string, VolumeSunPick[]>();
@@ -470,7 +491,7 @@ export class VolumeUpdateModel {
             if (v !== null && (!filter!.stops || volumeFilterTakes(mine, this.filterSide(n, f)))) nb.push(v);
           }
         }
-        faces.push(volumeWriteFace(est, cell.faces[f] ?? null, nb, blend, share));
+        faces.push(volumeWriteFace(est, cell.faces[f] ?? start?.from(cell.c, f) ?? null, nb, blend, share));
       }
       next.set(k, faces);
     }

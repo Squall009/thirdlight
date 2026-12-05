@@ -48,12 +48,22 @@ export function brickGap(b: Pick<RefineBrick, 'level' | 'bx' | 'by' | 'bz'>, e: 
   return Math.max(gap(b.bx * n, n, e[0]!), gap(b.by * n, n, e[1]!), gap(b.bz * n, n, e[2]!));
 }
 
-/** Bricks with a slot by distance from the eye (buckets of {@link brickGap}, to the level-0 window's reach). */
+/**
+ * Bricks with a slot by distance from the eye (buckets of {@link brickGap}, to the level-0 window's reach), the coarse
+ * levels' first in each bucket: a new level-0 brick starts from the coarse light round it (voxel-light-volume-start.ts),
+ * so that light is there first.
+ */
 export function volumeNearestFirst<B extends RefineBrick>(bricks: Iterable<B>, eye: readonly number[]): B[][] {
   const e = eye.map((v) => Math.floor(v / BRICK_M));
   const reach = Math.max(...VOLUME_WINDOW_BRICKS);
   const buckets: B[][] = Array.from({ length: reach + 1 }, () => []);
-  for (const b of bricks) if (b.slot >= 0) buckets[Math.min(reach, brickGap(b, e))]!.push(b);
+  const fine: B[] = [];
+  for (const b of bricks) {
+    if (b.slot < 0) continue;
+    if (b.level === 0) fine.push(b);
+    else buckets[Math.min(reach, brickGap(b, e))]!.push(b);
+  }
+  for (const b of fine) buckets[Math.min(reach, brickGap(b, e))]!.push(b);
   return buckets;
 }
 

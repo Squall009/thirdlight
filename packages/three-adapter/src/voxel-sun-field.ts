@@ -50,7 +50,7 @@
 import * as THREE from 'three/webgpu';
 import { StorageTexture } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { composeSkyTile, FarSunTops, SUN_COVER_OFFSET, STREAM_DETAIL_SPEED, STREAM_STOPPED_MS, SUN_FAR_CELL_M, SUN_HEIGHT_NO_TOP, SUN_HEIGHT_NONE, SUN_HEIGHT_UNKNOWN, SUN_MARCH_FIRST_M, SUN_MARCH_REACH_M, SUN_MIN_RISE, SUN_NORMAL_OFFSET, SUN_WINDOW_TEXELS, SunHeightWindow, sunCovered, sunLit, sunMarchT, sunShadeAt, sunShadeOf, type FarBricks, type FarTopsPlace, type SkyColumns, type SunColumn } from '@thirdlight/voxel';
+import { composeSkyTile, FarSunTops, SUN_COVER_OFFSET, STREAM_DETAIL_SPEED, STREAM_STOPPED_MS, SUN_FAR_CELL_M, SUN_HEIGHT_NO_TOP, SUN_HEIGHT_NONE, SUN_HEIGHT_UNKNOWN, SUN_MARCH_FIRST_M, SUN_MARCH_REACH_M, SUN_MIN_RISE, SUN_NORMAL_OFFSET, SUN_WINDOW_TEXELS, SunHeightWindow, sunCoveredStandIn, sunLit, sunMarchT, sunShadeAt, sunShadeOf, type FarBricks, type FarTopsPlace, type SkyColumns, type SunColumn } from '@thirdlight/voxel';
 import { CPU_SCALAR_OPS, threadProfiler } from '@thirdlight/shared';
 
 import type { N } from './effects-tsl';
@@ -58,7 +58,7 @@ import { TSL_SCALAR_OPS } from './field-ops';
 import { untransformedTexture } from './texel-texture-node';
 
 const TSL: N = TSLTyped;
-const { Fn, If, Loop, abs, exp2, float, floatBitsToUint, instanceIndex, int, ivec2, log2, max, min, mix, sqrt, normalWorldGeometry, positionWorld, renderGroup, select, smoothstep, step, storage, textureStore, uint, uniform, uvec2, varying, vec2, vec3, vec4 } = TSL;
+const { Fn, If, Loop, abs, cameraPosition, exp2, float, floatBitsToUint, instanceIndex, int, ivec2, log2, max, min, mix, sqrt, normalWorldGeometry, positionWorld, renderGroup, select, smoothstep, step, storage, textureStore, uint, uniform, uvec2, varying, vec2, vec3, vec4 } = TSL;
 
 /**
  * The frame's pieces as spans of the page's thread, nested in the voxel draws' `voxel sun heights`: the march's
@@ -506,15 +506,32 @@ export class SunField {
   }
 
   /**
-   * Whether a point (normal `n`) is under a roof: its column's top in the near window (the worlds' sky heights,
-   * 0.5 m columns) is above it, the point taken off its surface along its normal past the eaves (so a wall's
-   * outer face reads the column outside it, its inner face the room's). 1 or 0; 0 where the window does not know
-   * the column (past it the far window's columns are too wide to tell a wall's two sides apart).
+   * Whether a point (normal `n`) is under a roof, for the light's flat stand-in term (`sunCoveredStandIn`): its column's
+   * top in the near window (the worlds' sky heights, 0.5 m columns) above it, the point taken off its surface along its
+   * normal past the eaves (so a wall's outer face reads the column outside it, its inner face the room's); where the near
+   * window does not know the column, the far window's (4 m columns), only while the eye (`eye`) is under a roof by the
+   * same rule and the point within `reachM` of it across. 1 or 0.
    */
-  covered(p: N, n: N): N {
+  covered(p: N, n: N, eye: N, reachM: number): N {
+    const T = SUN_WINDOW_TEXELS;
     const s = p.add(n.mul(this.nearRect.z.mul(SUN_COVER_OFFSET)));
-    const top = this.top(this.nearRect, 0, this.near.tile, s.x.div(this.nearRect.z).floor(), s.z.div(this.nearRect.z).floor());
-    return sunCovered(TSL_SCALAR_OPS, s.y, top);
+    const nearTop = (q: N): N => this.top(this.nearRect, 0, this.near.tile, q.x.div(this.nearRect.z).floor(), q.z.div(this.nearRect.z).floor());
+    const farTop = (q: N): N => this.top(this.farRect, T * T, this.far.window.tile, q.x.div(this.farRect.z).floor(), q.z.div(this.farRect.z).floor());
+    const across = max(s.x.sub(eye.x).abs(), s.z.sub(eye.z).abs());
+    const inReach = select(across.lessThan(reachM), float(1), float(0));
+    return sunCoveredStandIn(TSL_SCALAR_OPS, s.y, nearTop(s), farTop(s), eye.y, nearTop(eye), farTop(eye), inReach);
+  }
+
+  /** The CPU twin of {@link covered} on the windows as composed here (the eye `eye`; metres): 1 or 0. */
+  coveredAt(p: readonly number[], n: readonly number[], eye: readonly number[], reachM: number): number {
+    const o = CPU_SCALAR_OPS;
+    const nearCellM = (this.nearRect.value as THREE.Vector4).z;
+    const s = [0, 1, 2].map((a) => p[a]! + n[a]! * nearCellM * SUN_COVER_OFFSET);
+    // As the shader reads them: a window not shown (the near one held, or none made yet) knows no column.
+    const nearTop = (q: readonly number[]): number => ((this.nearRect.value as THREE.Vector4).w > 0.5 ? this.near.topAt(q[0]!, q[2]!) : SUN_HEIGHT_UNKNOWN);
+    const farTop = (q: readonly number[]): number => ((this.farRect.value as THREE.Vector4).w > 0.5 ? this.far.window.topAt(q[0]!, q[2]!) : SUN_HEIGHT_UNKNOWN);
+    const inReach = Math.max(Math.abs(s[0]! - eye[0]!), Math.abs(s[2]! - eye[2]!)) < reachM ? 1 : 0;
+    return sunCoveredStandIn(o, s[1]!, nearTop(s), farTop(s), eye[1]!, nearTop(eye), farTop(eye), inReach);
   }
 
   dispose(): void {
@@ -560,14 +577,15 @@ function sunFieldOf(builder: N): SunField | null {
 }
 
 /**
- * Whether a lit draw's point is under a roof, by the sun field among the build's lights (`SunField.covered`), read at
- * each vertex and carried to the pixels as the field's lines are (null: no field in this build, WebGL 2 or no voxel
- * world). The light volume's read takes the flat term at its indoor share there.
+ * Whether a lit draw's point is under a roof, by the sun field among the build's lights (`SunField.covered`; the far
+ * window stands in round an eye under a roof within `reachM`), read at each vertex and carried to the pixels as the
+ * field's lines are (null: no field in this build, WebGL 2 or no voxel world). The light volume's read takes the flat
+ * term at its indoor share there.
  */
-export function sunFieldCover(builder: N, p: N, n: N): N | null {
+export function sunFieldCover(builder: N, p: N, n: N, reachM: number): N | null {
   const field = sunFieldOf(builder);
   if (field === null || builder.renderer?.backend?.isWebGPUBackend !== true) return null;
-  return varying(Fn(() => field.covered(vec3(p), vec3(n).normalize()))(), 'tlSunCovered');
+  return varying(Fn(() => field.covered(vec3(p), vec3(n).normalize(), cameraPosition, reachM))(), 'tlSunCovered');
 }
 
 /** The key light's shadow node with the field's march over it, and the map's square it hands over at. */

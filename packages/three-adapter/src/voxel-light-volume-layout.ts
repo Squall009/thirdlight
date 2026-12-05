@@ -732,6 +732,23 @@ export const VOLUME_LAMP_LIST_WORDS = VOLUME_LAMP_LIST_ENTRIES + 2;
 /** Metres a level-0 brick spans. */
 export const VOLUME_BRICK_M = VOLUME_BRICK_CELLS * VOXEL_SIZE_M;
 
+/**
+ * Metres round the eye (each way across) within which the flat stand-in's cover may come from the sun field's far
+ * window where its near one does not know a column (`sunCoveredStandIn`): the level-0 window's half, where the bricks
+ * that will light those surfaces are kept.
+ */
+export const VOLUME_STAND_IN_REACH_M = (VOLUME_WINDOW_BRICKS[0] * VOLUME_BRICK_M) / 2;
+
+/**
+ * The share of the flat ambient, sky and environment term a surface keeps where the volume holds no light for it
+ * (before its bricks are lit, past the windows): the tier's `indoorShare` under a roof (`covered` 1), all of it under
+ * the open sky. The read blends it toward the volume's light by the weight the volume holds there, whatever the bricks'
+ * state, so a room arrived at by a jump never reads the street's ambient.
+ */
+export function volumeStandInShare<F, B>(o: ScalarOps<F, B>, covered: F, indoorShare: F): F {
+  return o.add(o.n(1), o.mul(covered, o.sub(indoorShare, o.n(1))));
+}
+
 /** The squared distance from `p` to brick (bx, by, bz) of `level`'s box (0 inside it). */
 export function volumeLampBrickGap2(px: number, py: number, pz: number, bx: number, by: number, bz: number, level = 0): number {
   const m = VOLUME_BRICK_M * 2 ** level;

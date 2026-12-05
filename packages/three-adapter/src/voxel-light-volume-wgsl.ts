@@ -44,7 +44,9 @@
  * The estimate (π × the rays' mean radiance) is blended into the face's old
  * light with the brick's weight (`volumeBlendWeight`: about the mean of the
  * last quarter of its updates), so a brick settles over its first few
- * updates and keeps converging as it is refined while nothing changes. The
+ * updates and keeps converging as it is refined while nothing changes; a
+ * brick's first update after a start blends into its own light from before,
+ * or a new brick's coarser levels' light (voxel-light-volume-start.ts). The
  * value written is then filtered with the same face of the four cells beside
  * it along the surface that hold light, a solid behind their face where this
  * one has one and on its side of the cover (voxel-light-volume-filter.ts: one
@@ -72,6 +74,7 @@ import { VOLUME_RAY_LANES, VOLUME_RAY_STEP, VOLUME_WORKGROUP } from './voxel-lig
 import { VOLUME_SUN_WGSL } from './voxel-light-volume-sun-wgsl';
 import { VOLUME_SUN_AIM_HASH, VOLUME_SUN_PICKS } from './voxel-light-volume-sun';
 import { VOLUME_FILTER_RING, VOLUME_FILTER_TILE, VOLUME_FILTER_WGSL } from './voxel-light-volume-filter';
+import { VOLUME_LIST_SEEDED, VOLUME_START_WGSL } from './voxel-light-volume-start';
 /** u32 words a listed brick takes (its brick and slot; its blend weight, rays' place, level and filter share). */
 export const VOLUME_LIST_WORDS = 8;
 /** f32 words of the pass's parameters. */
@@ -366,6 +369,7 @@ ${VOLUME_GLOW_FORM_FACTOR_WGSL}
 ${glow ? GLOW_EMITTERS_WGSL : ''}
 ${VOLUME_SUN_WGSL}
 ${VOLUME_FILTER_WGSL}
+${VOLUME_START_WGSL}
 /**
  * The radiance arriving at q along d from beyond it, as the coarse levels hold it: the light a surface at q facing back
  * along −d would take (its cell's ambient cube with normal d) over π, from the finest level whose window holds q's cell
@@ -481,7 +485,7 @@ fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) 
   let b = bricks[2u * wid.x];
   let info = bricks[2u * wid.x + 1u];
   let face = wid.y;
-  let level = u32(info.z);
+  let level = u32(info.z) & ${VOLUME_LIST_SEEDED - 1}u;
   let axis = face >> 1u;
   // A level-0 brick under the sun aims at the sun records round it (unless the page's comparison flag says not); its
   // face toward the sun (along its axis; the first where the sun lies in the axis's plane) writes that axis's record.
@@ -662,9 +666,14 @@ ${glow ? `  if (params.levels.y != 0u) {
   }` : ''}
   let old = textureLoad(pool, at).x;
   let blend = bitcast<f32>(info.x);
-  // A brick's first update replaces what its slot held (a slot's last brick's light, or its own before a restart).
+  // What the estimate is blended into: the face's light as held, and at a brick's first update after a start what it
+  // starts from (voxel-light-volume-start.ts): its own light from before a restart, or, a new brick (its slot holding
+  // another's light), its coarser levels' light at the cell; with neither (a cell newly open), the estimate replaces.
   var was = est;
-  if (old != 0u && blend < 1.0) { was = volume_decode(old); }
+  if ((u32(info.z) & ${VOLUME_LIST_SEEDED}u) != 0u) {
+    let seed = volume_start_seed(level, c, face);
+    if (seed.w > 0.0) { was = seed.xyz; }
+  } else if (old != 0u && blend < 1.0) { was = volume_decode(old); }
   var v = mix(was, est, blend);
   // The filter (every level, from a brick's second update; voxel-light-volume-filter.ts): the same face of the four
   // cells beside it along the surface that hold light with a solid behind their face where this one has one and on

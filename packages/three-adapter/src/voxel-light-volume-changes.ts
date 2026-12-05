@@ -1,3 +1,6 @@
+import type { WalkBlockView } from '@thirdlight/voxel';
+import { VOLUME_BLOCK_BRICKS, volumeBlockBrick, volumeChangedBricks } from './voxel-light-volume-layout';
+
 /**
  * What draw batches ask of the light volume, waiting for its frame slice: a
  * batch shows many chunks and walk blocks at once (a flight's start takes
@@ -133,4 +136,30 @@ export class VolumeHistory<B extends VolumeHistoryBrick> {
   get waiting(): number {
     return this.later.size;
   }
+}
+
+/**
+ * What a walk block's change at block (bx, by, bz) does to the light volume: its bricks whose cells changed (the block
+ * and those beside it are looked at again: their bricks kept or dropped), and the box of them (level-0 bricks, lo … hi)
+ * from which what a ray can reach starts again: only for a block the volume had and still has (an edit, a stamp). A
+ * block arriving where none was held or leaving (the world streaming in or out; a near node split into level-0 chunks
+ * and merged again each time a moving eye crosses the ring's step) is the same world at another resolution: its own
+ * bricks start from nothing or go, and the light round it, lit against the coarser blocks the rays read where level 0
+ * is not held, stays and is refined on. Marking round each such step kept bricks stale under an orbiting eye
+ * whenever a node flipped faster than the update drained them, so the volume never counted as settled.
+ */
+export function volumeWalkChange(before: WalkBlockView | null, after: WalkBlockView | null, block: readonly number[]): { changed: number[]; box: [number[], number[]] | null } {
+  const changed = volumeChangedBricks(before, after);
+  if (changed.length === 0 || before === null || after === null) return { changed, box: null };
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const bi of changed) {
+    const l = volumeBlockBrick(bi);
+    for (let a = 0; a < 3; a++) {
+      const v = block[a]! * VOLUME_BLOCK_BRICKS + l[a]!;
+      if (v < lo[a]!) lo[a] = v;
+      if (v > hi[a]!) hi[a] = v;
+    }
+  }
+  return { changed, box: [lo, hi] };
 }

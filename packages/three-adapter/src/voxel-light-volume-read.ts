@@ -14,7 +14,7 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { KEPT_IRRADIANCE } from './probe-lighting';
 import { texelTexture } from './texel-texture-node';
-import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_WORD, volumeCellM, volumeReadFlag, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
+import { ambientCubeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { sunFieldCover } from './voxel-sun-field';
@@ -111,8 +111,8 @@ class VoxelVolumeLightNode extends (THREE.Node as unknown as new () => { updateT
     const darker = luminance(r.light).div(max(luminance(replaced), float(1e-4))).clamp(0, 1);
     // What the volume leaves (1 − w) keeps the flat term; under a roof only its indoor share of it (a surface lit by the
     // volume is not changed: w is 1 there). Particles read at their centres and keep the plain term.
-    const covered = kind === 'particle' ? null : sunFieldCover(builder, positionWorld, normalWorldGeometry);
-    const k = covered === null ? float(1) : mix(float(1), this.light.indoorShare, covered);
+    const covered = kind === 'particle' ? null : sunFieldCover(builder, positionWorld, normalWorldGeometry, VOLUME_STAND_IN_REACH_M);
+    const k = covered === null ? float(1) : volumeStandInShare(TSL_SCALAR_OPS, covered, this.light.indoorShare);
     ctx.radiance.mulAssign(mix(k, darker, w));
     ctx.irradiance.assign(mix(KEPT_IRRADIANCE.add(ctx.irradiance.sub(KEPT_IRRADIANCE).mul(k)), KEPT_IRRADIANCE.add(r.light), w));
     ctx.iblIrradiance.mulAssign(w.oneMinus().mul(k));

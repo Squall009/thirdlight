@@ -97,10 +97,11 @@ import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type Gp
 import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
-import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBrick, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeChangedBricks, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
+import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumePoolTexel, volumeMarkBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VolumePacing } from './voxel-light-volume-pacing';
 import { VolumeIndexRows, VolumeRefiner, volumeNearestFirst } from './voxel-light-volume-refine';
-import { VolumeHistory, VolumePendingChanges } from './voxel-light-volume-changes';
+import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
+import { VOLUME_LIST_SEEDED, VOLUME_SCALE_WORKGROUP, VOLUME_START_BLEND, volumeJumpScale, volumeScaleWgsl, type VolumeLightTerms } from './voxel-light-volume-start';
 import { followCutUpdates, followWeight, VolumeFollow, VolumeSunSkyWatch, type VolumeLightChange } from './voxel-light-volume-follow';
 import { VolumeTuning, type VolumeSettings } from './voxel-light-volume-settings';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
@@ -309,7 +310,7 @@ export class VoxelLightVolume {
   private readonly pacing = new VolumePacing(START_BRICKS);
   /** The last dispatches timed: bricks of each level listed, the pass's ms and the wide reading's (diagnostics). */
   private readonly timings: number[][] = [];
-  readonly stats = { updates: 0, bricksUpdated: 0, idleUpdated: 0, lastIdle: 0, texelsWritten: 0, marks: 0, lookedBlocks: 0, lookedCoarse: 0, frameMs: 0, lastBricks: 0, lastMs: 0, timedBricks: 0, timedMs: 0, shrunk: 0, followUpdated: 0, settledAt: null as number | null, staleSince: performance.now() };
+  readonly stats = { updates: 0, bricksUpdated: 0, idleUpdated: 0, lastIdle: 0, texelsWritten: 0, marks: 0, lookedBlocks: 0, lookedCoarse: 0, frameMs: 0, lastBricks: 0, lastMs: 0, timedBricks: 0, timedMs: 0, shrunk: 0, followUpdated: 0, jumpScales: 0, settledAt: null as number | null, staleSince: performance.now() };
 
   constructor(private readonly deps: VoxelLightVolumeDeps) {
     const start = this.tuning.at(deps.level());
@@ -433,14 +434,14 @@ export class VoxelLightVolume {
     threadProfiler.end(VOLUME_WALK_SPAN);
   }
 
-  /** Walk blocks that changed, looked at while `more()` says so (one at least): their bricks looked at again and what their changed bricks reach marked. */
+  /** Walk blocks that changed, looked at while `more()` says so (one at least): their bricks looked at again and, for an edit, what their changed bricks reach marked (`volumeWalkChange`). */
   private walkChanged(table: WalkTable, more: () => boolean): void {
     const boxes: Array<readonly [readonly number[], readonly number[]]> = [];
     this.walkChanges.drain(more, (key, before) => {
       const [bx, by, bz] = key.split(',').map(Number) as [number, number, number];
       const after = table.view(0, bx, by, bz, 'light');
       this.blocks.delete(key);
-      const changed = volumeChangedBricks(before, after);
+      const { changed, box } = volumeWalkChange(before, after, [bx, by, bz]);
       if (changed.length === 0) return;
       // The block and those beside it (their bricks along its faces may be kept or not now).
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) <= 1) this.toLook.set(`${bx + dx},${by + dy},${bz + dz}`, [bx + dx, by + dy, bz + dz]);
@@ -450,18 +451,7 @@ export class VoxelLightVolume {
         const c0 = [bx, by, bz].map((v) => Math.floor((v * VOLUME_BLOCK_BRICKS) / (1 << level)) - 1);
         for (let x = 0; x < per + 2; x++) for (let y = 0; y < per + 2; y++) for (let z = 0; z < per + 2; z++) this.lookCoarseLater(level, c0[0]! + x, c0[1]! + y, c0[2]! + z);
       }
-      const lo = [Infinity, Infinity, Infinity];
-      const hi = [-Infinity, -Infinity, -Infinity];
-      const base = [bx * VOLUME_BLOCK_BRICKS, by * VOLUME_BLOCK_BRICKS, bz * VOLUME_BLOCK_BRICKS];
-      for (const bi of changed) {
-        const l = volumeBlockBrick(bi);
-        for (let a = 0; a < 3; a++) {
-          const v = base[a]! + l[a]!;
-          if (v < lo[a]!) lo[a] = v;
-          if (v > hi[a]!) hi[a] = v;
-        }
-      }
-      boxes.push([lo, hi]);
+      if (box !== null) boxes.push(box);
     });
     this.markBoxes(boxes);
   }
@@ -774,6 +764,9 @@ export class VoxelLightVolume {
     const scene = this.deps.scene;
     this.sky.update(this.deps.renderer, scene);
     const followWindow = this.tuning.at(this.deps.level()).followWindow;
+    // The terms the bricks were lit by: a jump scales their light by what the new ones give against these.
+    const litBy: VolumeLightTerms = { sky: this.gpu.sky.slice(), sun: this.gpu.sun.slice() };
+    let jumped = false;
     // A step of a moving sun or sky is followed (nothing restarts; every brick is refreshed in turn); a jump, or any
     // change with the follow off, restarts what it reaches as any change of light.
     const lightChanged = (c: VolumeLightChange): void => {
@@ -781,7 +774,10 @@ export class VoxelLightVolume {
       if (c === 'step' && followWindow > 0) {
         this.lightFollow.change(this.frames);
         this.refiner.changed();
-      } else this.markAll(false);
+      } else {
+        this.markAll(false);
+        jumped = true;
+      }
     };
     const atS = performance.now() / 1000;
     const skyChange = this.sunSky.sky(this.sky.version, this.sky.coefficients, atS);
@@ -803,6 +799,14 @@ export class VoxelLightVolume {
     const lit = sun === null || !sun.visible ? 0 : sun.intensity * (sun.color.r + sun.color.g + sun.color.b);
     const dir = sun === null ? null : new THREE.Vector3().subVectors(sun.position, sun.target.position).normalize();
     lightChanged(this.sunSky.sun(dir === null ? null : [dir.x, dir.y, dir.z], lit, atS));
+    if (jumped) {
+      // Darker at once everywhere, as the direct light is; each brick's start then blends from there.
+      const scale = volumeJumpScale(litBy, { sky: this.gpu.sky, sun: s });
+      if (scale.some((v) => v < 1)) {
+        this.gpu.scale(scale, this.nextSlot);
+        this.stats.jumpScales++;
+      }
+    }
     // The glowing faces' emitters go in the table as soon as they change; the lamps are looked at every few frames.
     const glowChanged = this.looks.takeEmitters();
     if (this.frames % LAMP_LOOK_FRAMES !== 1 && !glowChanged) return;
@@ -894,13 +898,18 @@ export class VoxelLightVolume {
       words[o + 1] = b.by;
       words[o + 2] = b.bz;
       words[o + 3] = b.slot;
-      // A brick last updated before a moving light's step blends its estimate in by at least the follow's window.
-      const blend = this.lightFollow.behind(b) ? followWeight(volumeBlendWeight(b.updates), settings.followWindow) : volumeBlendWeight(b.updates);
+      // A brick last updated before a moving light's step blends its estimate in by at least the follow's window; its
+      // first update after a start blends over what it starts from (voxel-light-volume-start.ts): its own light from
+      // before when its slot holds it (published), else its coarser levels' light (the seeded bit).
+      const start = b.updates === 0;
+      const blend = start ? VOLUME_START_BLEND : this.lightFollow.behind(b) ? followWeight(volumeBlendWeight(b.updates), settings.followWindow) : volumeBlendWeight(b.updates);
       f[o + 4] = blend;
       words[o + 5] = b.samples;
-      words[o + 6] = b.level;
-      // The filter's share by the rays its faces hold after this blend (none at a first update: see the filter).
-      b.variance = volumeHistoryVariance(b.variance, blend);
+      words[o + 6] = b.level | (start && !b.published ? VOLUME_LIST_SEEDED : 0);
+      // The filter's share by the rays its faces hold after this blend (none at a first update: see the filter). What a
+      // brick starts from counts as one estimate where it holds its own light; a new brick's seed may be none.
+      if (start) b.variance = 1;
+      b.variance = volumeHistoryVariance(b.variance, start && !b.published ? 1 : blend);
       f[o + 7] = b.updates === 0 ? 0 : volumeFilterShare(volumeRaysHeld(settings.rays, b.variance));
     });
     const count = list.length;
@@ -1230,6 +1239,9 @@ class VolumeGpu {
   /** The update's pipelines, without and with the area lights' code, each without and with the emitters' (made when first needed). */
   private readonly pipelines: Array<{ getBindGroupLayout(i: number): unknown } | null> = [null, null, null, null];
   private readonly params: GpuBuffer;
+  /** The scale pass's pipeline and parameters (made at the first jump of the sun or the sky). */
+  private scalePipeline: { getBindGroupLayout(i: number): unknown } | null = null;
+  private scaleParams: GpuBuffer | null = null;
   private list: GpuBuffer | null = null;
   private bind: { group: unknown; key: readonly unknown[] } | null = null;
   private readonly query: unknown;
@@ -1293,6 +1305,11 @@ class VolumeGpu {
 
   setSky(c: Float32Array): void {
     this.skyCoefficients.set(c);
+  }
+
+  /** The sky's coefficients the update lights by. */
+  get sky(): Float32Array {
+    return this.skyCoefficients;
   }
 
   writeAlbedo(slot: number, words: Uint32Array): void {
@@ -1392,6 +1409,33 @@ class VolumeGpu {
     return true;
   }
 
+  /**
+   * The light of every slot up to `slots` scaled colour by colour, in one pass (a jump of the sun or the sky:
+   * voxel-light-volume-start.ts). Slots no kept brick holds are scaled too: a brick that takes one starts from its
+   * coarser levels, never from what the slot held.
+   */
+  scale(scale: readonly number[], slots: number): void {
+    const rows = Math.ceil(slots / VOLUME_BRICKS_PER_ROW);
+    const pool = gpuTextureOf(this.renderer, this.pool) as { createView(): unknown } | null;
+    if (rows === 0 || pool === null) return;
+    const d = this.device;
+    const label = 'voxel light volume scale';
+    this.scalePipeline ??= d.createComputePipeline({ layout: 'auto', compute: { module: d.createShaderModule({ code: volumeScaleWgsl(), label }), entryPoint: 'main' }, label });
+    this.scaleParams ??= d.createBuffer({ size: 32, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: `${label} params` });
+    const p = new Float32Array(8);
+    p.set([scale[0]!, scale[1]!, scale[2]!, 0], 0);
+    new Uint32Array(p.buffer).set([rows, 0, 0, 0], 4);
+    d.queue.writeBuffer(this.scaleParams, 0, p);
+    const group = d.createBindGroup({ layout: this.scalePipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.scaleParams } }, { binding: 1, resource: pool.createView() }] });
+    const enc = d.createCommandEncoder();
+    const pass = enc.beginComputePass({ label });
+    pass.setPipeline(this.scalePipeline);
+    pass.setBindGroup(0, group);
+    (pass as unknown as { dispatchWorkgroups(x: number, y: number): void }).dispatchWorkgroups(Math.ceil(VOLUME_POOL_WIDTH / VOLUME_SCALE_WORKGROUP), rows);
+    pass.end();
+    d.queue.submit([enc.finish()]);
+  }
+
   /** Whole pool rows read back (a check of what the pass wrote). */
   async readRows(rows: readonly number[]): Promise<Map<number, Uint32Array>> {
     const out = new Map<number, Uint32Array>();
@@ -1412,7 +1456,7 @@ class VolumeGpu {
   }
 
   dispose(): void {
-    for (const b of [this.params, this.list, this.stamps, this.sunRecords]) b?.destroy();
+    for (const b of [this.params, this.list, this.stamps, this.sunRecords, this.scaleParams]) b?.destroy();
     this.lamps.dispose();
     (this.query as { destroy?(): void } | null)?.destroy?.();
     this.pool.dispose();

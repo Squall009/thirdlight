@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { frameSliceMs } from '@thirdlight/shared';
 
-import { VolumeHistory, VolumePendingChanges } from './voxel-light-volume-changes';
+import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
+import { volumeMarkBoxes } from './voxel-light-volume-layout';
+import { volumePredicateSource } from './voxel-light-volume-reference';
+import { benchRoomSolid } from './voxel-light-volume-room-fixture';
 
 /**
  * A batch's changes taken in the volume's slice of later frames: a stepping clock (each change costs `costMs` of it),
@@ -175,3 +178,52 @@ describe('the light volume past a changed lamp\'s reach', () => {
   });
 });
 
+
+describe('the light volume under a near node that splits and merges (an orbiting eye)', () => {
+  const SETTLE = 8;
+  // The bench room's walk block (level-0 cells 0 … 31): as a level-0 chunk drawn, and with a hole dug in its east wall.
+  const room = volumePredicateSource(benchRoomSolid, [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light');
+  const dug = volumePredicateSource((x, y, z) => (x === 8 && y >= 1 && y < 3 && z >= 2 && z < 4 ? false : benchRoomSolid(x, y, z)), [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light');
+
+  /** Settled bricks round the block (level 0, 2 m) and a history marking them as the volume does (`markBoxes`). */
+  function volume(): { stale: Set<unknown>; change: (before: typeof room, after: typeof room, frame: number) => void } {
+    const stale = new Set<unknown>();
+    const bricks: { level: number; bx: number; by: number; bz: number; updates: number; samples: number; target: number }[] = [];
+    for (let x = -12; x < 20; x++) for (let y = -4; y < 12; y++) for (let z = -12; z < 20; z++) bricks.push({ level: 0, bx: x, by: y, bz: z, updates: SETTLE, samples: SETTLE, target: SETTLE });
+    const h = new VolumeHistory<(typeof bricks)[number]>(SETTLE, 30, (b) => void stale.add(b));
+    return {
+      stale,
+      change: (before, after, frame) => {
+        const { box } = volumeWalkChange(before, after, [0, 0, 0]);
+        if (box === null) return;
+        const continuing = h.change(frame);
+        for (const b of volumeMarkBoxes(bricks, [box], [12, 6, 3, 2], SETTLE)) {
+          if (b.updates === 0) h.restart(b);
+          else h.marked(b, continuing, false);
+        }
+      },
+    };
+  }
+
+  it('a block arriving or leaving (the node split into level-0 chunks and merged) marks nothing round it; an edit does', () => {
+    expect(room).not.toBeNull();
+    const arrived = volumeWalkChange(null, room, [0, 0, 0]);
+    expect(arrived.changed.length).toBeGreaterThan(0);
+    expect(arrived.box).toBeNull();
+    expect(volumeWalkChange(room, null, [0, 0, 0]).box).toBeNull();
+    const edit = volumeWalkChange(room, dug, [0, 0, 0]);
+    expect(edit.box).toEqual([[2, 0, 0], [2, 0, 0]]);
+    // Flips every ~10 s at 30 frames a second, as the town's orbit made them: the settled bricks round stay settled
+    // (each flip made hundreds stale within the rays' reach, drained at ~100–150 a second, so the volume at times never
+    // counted as settled); the block's own bricks start from nothing or go with it (the volume looks at them again).
+    const v = volume();
+    for (let k = 0; k < 6; k++) {
+      v.change(null, room, k * 315);
+      v.change(room, null, k * 315 + 90);
+    }
+    expect(v.stale.size).toBe(0);
+    // A hole dug: what a ray reaches from it starts again.
+    v.change(room, dug, 4000);
+    expect(v.stale.size).toBeGreaterThan(1000);
+  });
+});
