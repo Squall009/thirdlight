@@ -51,9 +51,12 @@ export interface VoxelDrawnArrays {
 
 /** What the looks read of the page's draws. */
 export interface WorldLooksHost {
-  /** The page's options: a map's texture array from its slot list (absent: none loaded), its release, the residency. */
+  /**
+   * The page's options: a map's texture array from its slot list at a texel density (absent: none loaded), its
+   * release, the residency.
+   */
   readonly opts: {
-    textures?(map: VoxelTextureMap, set: TextureSlotSet): Promise<THREE.Texture | null>;
+    textures?(map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number): Promise<THREE.Texture | null>;
     release?(texture: THREE.Texture): void;
     readonly residency?: VoxelTextureResidency;
   };
@@ -74,6 +77,8 @@ export class WorldLooks {
   arrays: VoxelDrawnArrays | null = null;
   /** The key of the sets asked for last (a load that finds another key asked meanwhile is dropped). */
   private arraysWanted = '';
+  /** The records the arrays were asked for last (an array made at one density is made again at another). */
+  private arraysOf: readonly VoxelLookRecord[] = [];
   /** Texture array loads finished, failed, and the ms the last took (diagnostics). */
   textureLoads = 0;
   textureFailures = 0;
@@ -98,15 +103,17 @@ export class WorldLooks {
   load(materials: readonly VoxelLookRecord[]): void {
     const opts = this.host.opts;
     const made = opts.textures === undefined ? null : voxelRecordTextures(materials);
-    const key = made === null ? '' : JSON.stringify([VOXEL_TEXTURE_MAPS.map((m) => (made.sets[m] === undefined ? '' : textureSlotSetKey(made.sets[m]))), [...made.layers]]);
+    const density = this.levelDensity();
+    const key = made === null ? '' : JSON.stringify([VOXEL_TEXTURE_MAPS.map((m) => (made.sets[m] === undefined ? '' : textureSlotSetKey(made.sets[m]))), [...made.layers], density]);
     if (key === this.arraysWanted) return;
     this.arraysWanted = key;
+    this.arraysOf = materials;
     if (made === null) {
       this.draw(null);
       return;
     }
     const t0 = performance.now();
-    void Promise.all(VOXEL_TEXTURE_MAPS.map(async (map) => [map, made.sets[map] === undefined ? null : await opts.textures!(map, made.sets[map])] as const))
+    void Promise.all(VOXEL_TEXTURE_MAPS.map(async (map) => [map, made.sets[map] === undefined ? null : await opts.textures!(map, made.sets[map], density)] as const))
       .then((loaded) => {
         const arrays: VoxelSurfaceTextureArrays = Object.fromEntries(loaded.filter(([, t]) => t !== null));
         if (this.host.disposed() || this.arraysWanted !== key) {
@@ -135,15 +142,24 @@ export class WorldLooks {
     this.host.applied();
   }
 
-  /** Each array capped at the level the quality level's texel density keeps (nothing when unchanged). */
+  /** The quality level's texel density (Infinity: no level known, every level kept). */
+  private levelDensity(): number {
+    const level = this.host.opts.residency?.level() ?? null;
+    return level === null ? Infinity : levelVoxels(level).texelDensity;
+  }
+
+  /**
+   * Each array capped at the level the quality level's texel density keeps (nothing when unchanged). An array made
+   * at a density (not streamed) is made again at the new one.
+   */
   cap(): void {
     const r = this.host.opts.residency;
     if (r === undefined || this.arrays === null) return;
-    const level = r.level();
-    const density = level === null ? Infinity : levelVoxels(level).texelDensity;
+    const density = this.levelDensity();
     if (density === this.density) return;
     this.density = density;
     this.tops = capVoxelArrays(this.arrays.textures, density, r.limit);
+    if (Object.values(this.arrays.textures).some((t) => t !== undefined && !isStreamedTexture(t))) this.load(this.arraysOf);
   }
 
   /** A surface draws the arrays now (none: its flat colours). */

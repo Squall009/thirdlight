@@ -27,19 +27,19 @@
  *
  * The records' surface texture sets draw from three texture arrays (one a
  * map), made of every voxel material's sets (`voxelRecordTextures`), which
- * the host loads (`textures`: Play the build's assembled arrays, the editor
- * the backend's). Until they arrive, and for ids without a set, a surface
+ * the host makes from the materials' own map files (`textures`:
+ * `voxelMapTextures`, Play from the build's files, the editor from the
+ * backend's). Until they arrive, and for ids without a set, a surface
  * draws its flat colour; the arrays and the layers go in together, every
  * world's table rewritten once, no chunk derived or meshed again.
  *
  * Residency: the page's quality level names a texel density
  * (`levelVoxels(...).texelDensity`, the level read each frame through
- * `residency`);
- * each array is capped at the largest level within it
- * (`voxelArrayTopLevel`), and the page's texture streamer keeps what fits
- * its budget under the cap, by what the chunks drawn need. A level change
- * at run time moves the caps (lowered: the levels above go at once;
- * raised: they stream in, the old chain drawn until then).
+ * `residency`); the arrays are made at the largest level within it
+ * (`voxelArrayTopLevel`), every layer resident, and made again when the
+ * level's density changes. An array that streams (a whole KTX2 array) is
+ * capped at that level instead, the page's texture streamer keeping what
+ * fits its budget under the cap.
  *
  * Kit pieces draw from one kit set for every world on the page (the
  * project's kits: every world derives with the engine's world rules, so
@@ -154,10 +154,11 @@ export interface VoxelWorldDrawsOptions {
   /** The liquid keeps the clock running, so the page draws frame after frame while it shows (default true; false: it moves only when the page draws for another reason). */
   readonly fluidAnimated?: boolean;
   /**
-   * A map's texture array, assembled from its slot list (absent, or null back: that map's neutral value). Arrays
-   * replaced by later records are handed to `release` (absent: the host keeps them, e.g. its loader's cache).
+   * A map's texture array, assembled from its slot list at the quality level's texel density (Infinity: every
+   * level; absent, or null back: that map's neutral value). Arrays replaced by later records are handed to `release`
+   * (absent: the host keeps them, e.g. its loader's cache).
    */
-  textures?(map: VoxelTextureMap, set: TextureSlotSet): Promise<THREE.Texture | null>;
+  textures?(map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number): Promise<THREE.Texture | null>;
   release?(texture: THREE.Texture): void;
   /** How the arrays are kept resident (absent: as loaded): the level's texel density and the streamer's cap. */
   readonly residency?: VoxelTextureResidency;

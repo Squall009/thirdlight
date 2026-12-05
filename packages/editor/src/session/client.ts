@@ -950,6 +950,19 @@ export class SessionClient extends SessionClientCore {
     });
   }
 
+  /** A voxel material texture's map file (the backend makes it once; what a build ships for that map and texture). */
+  async voxelMapBytes(texture: string, map: string): Promise<Uint8Array> {
+    return this.slotFetches.run(async () => {
+      const res = await fetch(`${this.cfg.authoringOrigin}/api/v1/projects/${this.cfg.projectId}/content/textures/voxel-map`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.cfg.authoringToken}`, origin: this.cfg.authoringOrigin, 'content-type': 'application/json' },
+        body: JSON.stringify({ texture, map }),
+      });
+      if (!res.ok) throw { status: res.status, body: null };
+      return new Uint8Array(await res.arrayBuffer());
+    });
+  }
+
   /**
    * The slot array at a preview size, made on the backend ahead of the other encodes (never stored), for a view to
    * draw while the array itself is made. Null: the array is made already (ask for it), or no preview could be made.
