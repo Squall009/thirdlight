@@ -7,13 +7,13 @@
  */
 import * as TSLTyped from 'three/tsl';
 
-import { VOXEL_MATERIAL_LIMITS, VOXEL_ORM_ABSENT } from '@thirdlight/project-model';
+import { VOXEL_LAYER_BIAS_STRIDE, VOXEL_MATERIAL_LIMITS, VOXEL_ORM_ABSENT } from '@thirdlight/project-model';
 
 import type { N } from './effects-tsl';
 import { gridFrame, tileUv, type ProjectionOps } from './voxel-surface-projection';
 
 const TSL: N = TSLTyped;
-const { abs, dFdx, dFdy, float, floor, int, max, mix, mod, select, sqrt, step, texture, vec2, vec3 } = TSL;
+const { abs, dFdx, dFdy, exp2, float, floor, int, max, mix, mod, select, sqrt, step, texture, vec2, vec3 } = TSL;
 
 /** The smallest tile a material record may name (metres): the table's tiles are read no smaller. */
 const MIN_TILE_METRES = VOXEL_MATERIAL_LIMITS.tileMetresMin;
@@ -96,6 +96,15 @@ export type SetProjectionMode = 'blend' | 'axis';
  */
 export type TileLevel = (tileMetres: N) => N;
 
+/**
+ * A material table layer value as the pool writes it: its slot (the value modulo `VOXEL_LAYER_BIAS_STRIDE`) and its
+ * set's scale bias (the value over it); a value below zero reads slot 0, bias 0 (its read is not picked).
+ */
+export function poolLayer(value: N): { layer: N; bias: N } {
+  const v = floor(max(value, 0).add(0.5)).toVar();
+  return { layer: int(mod(v, VOXEL_LAYER_BIAS_STRIDE)), bias: floor(v.div(VOXEL_LAYER_BIAS_STRIDE)).toVar() };
+}
+
 function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel): SetProjection {
   const { look, matMask } = src;
   const { n, p, gu, gv, bn } = at;
@@ -108,14 +117,18 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
   // alone, and the uv and frame are read again outside it (the band, the weights).
   const onBuilt = step(float(matMask), m).toVar();
   const picked = select(built.and(n.y.greaterThan(LEVEL_FACE_NORMAL_Y)), ls.y, select(built.and(n.y.lessThan(-LEVEL_FACE_NORMAL_Y)), ls.z, ls.x)).toVar();
+  // Below zero: no set, or one not resident now (both draw the flat colour; the not-resident look is this one branch).
   const has = picked.greaterThan(-0.5);
-  const layer = int(floor(max(picked, 0).add(0.5)));
+  const { layer, bias } = poolLayer(picked);
+  const scale = exp2(bias.negate()).toVar();
   const pt = p.div(max(tiles.y, MIN_TILE_METRES));
   const gt = vec2(...tileUv(NODE_OPS, [gu, gv], max(tiles.x, MIN_TILE_METRES)));
   const fixed = lod === undefined ? undefined : lod(max(select(built, tiles.x, tiles.y), MIN_TILE_METRES)).toVar();
+  // A set smaller than its slot repeats in it 2^bias times a side: read at uv / 2^bias, a level given that much finer.
+  const biased = (level: N): N => max(level.sub(bias), 0);
   // An image's first row is its top (KTX2, no flip on upload): V up reads it bottom to top, so a texture stands
   // upright on a wall and its bottom edge lies on the grid's 0 m line.
-  const up = (uv: N): N => vec2(uv.x, uv.y.negate());
+  const up = (uv: N): N => vec2(uv.x, uv.y.negate()).mul(scale);
   if (mode === 'axis') {
     // One read: the grid's UV on construction, else the largest axis's. Its screen derivatives are taken from the
     // three continuous UVs and picked with it, so the mip level does not jump where the axis changes.
@@ -144,8 +157,8 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
       axis: one,
       read: (map, level) => {
         const t = texture(map, uv).depth(layer);
-        const at = level ?? fixed;
-        const r = (at === undefined ? t.grad(gx, gy) : t.level(at)).toVar();
+        const lv = level ?? fixed;
+        const r = (lv === undefined ? t.grad(gx, gy) : t.level(biased(lv))).toVar();
         return [r, r, r];
       },
       weighted: (r) => r[0],
@@ -167,8 +180,8 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
     gt,
     read: (map, level) => uvs.map((uv) => {
       const t = texture(map, uv).depth(layer);
-      const at = level ?? fixed;
-      return (at === undefined ? t : t.level(at)).toVar();
+      const lv = level ?? fixed;
+      return (lv === undefined ? t : t.level(biased(lv))).toVar();
     }) as [N, N, N],
     weighted: (r) => r[0].mul(wx).add(r[1].mul(wy)).add(r[2].mul(wz)),
   };

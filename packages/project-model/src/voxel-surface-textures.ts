@@ -41,6 +41,19 @@ import { isVoxelMaterial, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelSurfaceSet, t
 /** A layer of the arrays: none (the surface draws its material's flat colour). */
 export const VOXEL_NO_LAYER = -1;
 
+/**
+ * A material table layer whose set is not resident in the page's material pool now (streaming in, or the pool full):
+ * the surface draws its not-resident look (its flat colour today) instead of a slot.
+ */
+export const VOXEL_LAYER_NOT_RESIDENT = -2;
+
+/**
+ * A resident table layer is its pool slot plus this times its set's scale bias (log2 of the slot's edge over the set's:
+ * a set authored smaller than the slot repeats in it and is read at uv / 2^bias): the shader takes the slot as the value
+ * modulo this. Above any device's array layers, and exact in the table's 32-bit floats.
+ */
+export const VOXEL_LAYER_BIAS_STRIDE = 4096;
+
 /** Texels a metre the voxel texture sets are authored at, on a construction tile (4096² for the 4 m tile). */
 export const VOXEL_AUTHORED_TEXEL_DENSITY = 1024;
 
