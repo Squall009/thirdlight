@@ -270,6 +270,61 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   `lightVolume` memory row is kept (a level may turn the volume on there); with it off nothing is allocated (no volume,
   no walk feed).
 
+### Independent review (close)
+
+2026-12-05, a fresh agent that built none of 49g; read only (`git diff 8f7dce97..HEAD`, AGENTS.md, the charter, this
+plan, the register, the brief's 49g section); no tests, gate or pictures run. §3–§6 are unchanged against 8f7dce97 (the
+diff starts in §7). The rows against §4: **49g.1 partly met**: the wide update and the fitted pacing are built and unit
+proven, but the settle the item was for did not move (street/room/night 16–32 s, room from Play 41–49 s; D852 open);
+**49g.2 partly met**: the model's spread fell, the town's cells did not, a brick costs 25–30 % more and the settle is
+slower; **49g.3 met** in the model and the town's cells; **49g.4 partly met** (its own row says so; D1000);
+**49g.4b met** (real streamer and runtime, the page's answers by hand; stills read); **49g.5 met** (five cameras and
+the sequence read). "CPU twin equal to the WGSL" (49g.1, 49g.2) is proven as a one-thread model against a workgroup
+model on the town's bricks plus the WGSL's text (`light-lanes.test.ts:43`, `light-sun.test.ts`): the GPU's own result
+is seen only in pictures and the `?surfaceRead=` probes. Formats: only L1, and whole (validator `materials.ts:985`,
+descriptor and Quality panel, canonical form, export, docs, `quality-voxel-light.test.ts` over HTTP with a reopen).
+Rules: no file past 2,000 lines but the generated ones, the size ratchet only shrank, no eslint-disable, no history in
+source comments, no runtime import of editor/server/MCP, `AmbientHold` and the chunk box moved, not copied; no
+per-project cap.
+
+**MUST (before the phase run)**
+- The picture set runs at low (`docs/pictures.md:14`), and low now draws no volume (`quality-levels.ts:271`): the
+  close's L1–L8 and E6 would show none of 49g.1–49g.4 (all of option A) nor E6's settle race (D835). Take the lighting
+  cameras and E6 once more at medium (or at low with `&voxelLight=volume`) for the read and the acceptance page.
+
+**SHOULD**
+- `ctx.scenes.ready` can turn false after it was true: `voxel-worlds.ts:692` reads the last report's `nearSettled`,
+  which any edit, lamp change or walk change within about 8 m of the camera makes false
+  (`voxel-light-volume-eye-round.ts:55-63`) at medium and high; a loading screen bound to it flashes while a player
+  digs. Not observed (the room trace stood still). D1002.
+- `volumeBricksFor` (`voxel-light-volume-pacing.ts:74-76`) jumps where the fitted floor crosses the share: floor 3.4
+  of 3.5 ms gives 2 bricks, 3.6 gives 70. The fit's floor wanders by a third (the test's own 1.9–3.7 for 2.8), so at
+  60 Hz (3 ms share) a dispatch may swing between the two. D1003.
+- A near brick that waits for a slot stays stale (`markStale` takes it slotless, `volumeStaleOrder` skips it), so ready
+  holds to its 30 s bound when the slot budget is full round the eye; and the timeout's message
+  (`runtime-scenes.ts:393`) still names only "drawn or colliding", not the light.
+
+**NOTE**
+- Tests changed: the pacing bounds loosened (`pacing.test.ts:77` 1.25 → 1.4, `:119` 2.8 → 2.6; the "falls from the
+  fifth frame" check dropped): fair, the probe steps sizes ±25 % on purpose and following within a second is still
+  held. The window room's reference now the mean of four seeds (`reference.test.ts:139`): fair for a bias check, but
+  one seed sits at the ±10 % bounds. `gate-failed.mjs` counting the three checklist as code: fair. No wall-clock assert.
+- A sun or sky jump scales every slot's light, lamps' bounce included (`voxel-light-volume.ts:808`,
+  `voxel-light-volume-start.ts:81-95`): a lamp-lit room at a noon → night switch goes dark and comes back over its
+  settle; the coarse cap does the same to lamp light read from coarse levels at night (the stand-in is near 0 then).
+- Sun records are read across workgroups of one dispatch while others write them, and a slot taken anew holds its
+  last owner's record until its first update: a transient phantom patch for an update, if any; unmeasured.
+- "Settled" round a moving eye (`following.ts:69-83`) also passes an edit's or a lamp's stale bricks in the edge rows,
+  and counts x/z edges only (a vertical move never settles: the safe side).
+- Constants sized to the bench: `VOLUME_SUN_REACH_BRICKS` 2 (a sun patch past 4 m is left to the rays),
+  `SCENE_READY_NEAR_M` 16 ("a room's width"). Algorithm constants, not caps; worth a line in the register.
+- The render spec's L1 row says "a project without it draws as before": at low it now draws without the volume.
+
+**For the owner's eyes**: the low look (rooms evenly lit at 0.2: D1000; a sealed cellar or a deep cave is never dark
+at low, which 2026-11-18's "no minimum brightness" may not have meant; the cave's ring, D1001); option A at medium in
+motion (the settle is still 16–49 s; is it now acceptable?); 49g.2 kept or dropped (cost +25–30 % a brick against a
+smoother model and an unchanged town); ready at medium about 8–9 s from Play (was 2.8 s); the §7 defaults; D835.
+
 ## 8. Progress
 
 | Item | Status |
