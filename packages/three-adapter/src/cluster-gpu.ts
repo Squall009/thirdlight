@@ -1,15 +1,15 @@
 /**
  * The packed light lists on the GPU (`cluster-pack.ts` writes them on the
- * CPU), and their reads in a shader: ONE RGBA32UI texture of light records
- * (floats as their bits), cell headers and index lists, read with
- * `textureLoad` / `texelFetch` only, the same on WebGPU and WebGL 2, so the
- * lists take one of a lit program's texture units (`texture-units.ts`).
+ * CPU), and their reads in a shader: ONE read-only storage buffer of
+ * `vec4<u32>` entries (the packing's texels: light records, floats as their
+ * bits, cell headers and index lists), read by index. A storage buffer takes
+ * none of the sixteen textures a fragment stage samples on the low tier's
+ * GPUs (`texture-units.ts`), which every lit program needs for its own.
  *
- * - **Upload.** A texture whose rows grew (or whose data is another view's)
- *   is made again and uploaded whole; otherwise only the rows this frame
- *   wrote go up: `queue.writeTexture` on WebGPU, `texSubImage2D` (three's
- *   copy from a texture never given to the GPU) on WebGL 2. three's own
- *   update path would send the whole texture every frame.
+ * - **Upload.** A buffer whose data array changed (the packing grew) is made
+ *   again and sent whole; otherwise only the texels this frame wrote go up,
+ *   as one range from the start (three's whole-buffer update would send all
+ *   of it every frame).
  * - **Reads.** `clusterCell` finds a pixel's cell from its place on the
  *   screen (a share of the render size, so the render scale and dynamic
  *   resolution change nothing) and its view depth; `clusterCellAt` takes
@@ -36,29 +36,20 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { ClusterGrid } from './cluster-build';
-import { CLUSTER_COUNT_BITS, CLUSTER_LIGHT_TEXELS, CLUSTER_LONG_LIST, CLUSTER_TEXEL_WORDS, CLUSTER_TEXTURE_WIDTH, type ClusterPackResult, type ClusterTextures } from './cluster-pack';
+import { CLUSTER_COUNT_BITS, CLUSTER_LIGHT_TEXELS, CLUSTER_LONG_LIST, CLUSTER_TEXEL_WORDS, type ClusterPackResult, type ClusterTextures } from './cluster-pack';
 import { ltcTablesTexture } from './cluster-area';
 import type { N } from './effects-tsl';
 import { targetTexture, texelTexture } from './texel-texture-node';
-import { freshTexture, uploadTextureRegion, type RegionUploadRenderer } from './region-texture';
+import type { RegionUploadRenderer } from './region-texture';
 
 const TSL: N = TSLTyped;
-const { If, clamp, float, floor, int, ivec2, log2, max, renderGroup, select, uint, uintBitsToFloat, uniform, vec2, vec4 } = TSL;
+const { If, clamp, float, floor, int, log2, max, renderGroup, select, storage, uint, uintBitsToFloat, uniform, vec2, vec4 } = TSL;
 
 /** What an upload uses of three's renderer (either backend). */
 export type ClusterUploadRenderer = RegionUploadRenderer;
 
 /** Revisions no other `ClusterGpu` had (a renderer's new one must rebind its readers whatever the old one's count was). */
 let gpuRevision = 0;
-
-function dataTexture(data: Uint32Array, rows: number): THREE.DataTexture {
-  const tex = new THREE.DataTexture(data, CLUSTER_TEXTURE_WIDTH, rows, THREE.RGBAIntegerFormat, THREE.UnsignedIntType);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.flipY = false;
-  return freshTexture(tex);
-}
 
 /**
  * A 1 × 1 compare-ready depth texture: what the light loop's atlas reads
@@ -74,48 +65,51 @@ function placeholderAtlas(): THREE.RenderTarget {
   return new THREE.RenderTarget(1, 1, { depthTexture: t, format: THREE.RedFormat });
 }
 
-/** One packed texture on the GPU: made again when its rows or its data array change, else its written rows sent. */
-class ClusterTexture {
-  texture: THREE.DataTexture;
-  /** The data array the texture holds (a grown texture, or another view's, has another). */
+/** The packed lists as a storage buffer: made again when the data array changes, else the texels written sent. */
+class ClusterBuffer {
+  attribute: THREE.StorageBufferAttribute;
+  /** The data array the buffer holds (a grown packing has another). */
   private data: Uint32Array;
-  /** Whether three has made the texture on the GPU (its first upload is whole). */
-  private onGpu = false;
+  /** Whether the buffer was sent whole once. */
+  private sent = false;
 
-  constructor(data: Uint32Array, rows: number) {
+  constructor(data: Uint32Array) {
     this.data = data;
-    this.texture = dataTexture(data, rows);
+    this.attribute = new THREE.StorageBufferAttribute(data, CLUSTER_TEXEL_WORDS);
   }
 
-  /** `data` up to `texels` on the GPU: whether the texture was made again (its readers bind the new one), and the bytes sent. */
-  upload(renderer: ClusterUploadRenderer, data: Uint32Array, rows: number, texels: number): { remade: boolean; bytes: number } {
-    if (data !== this.data || rows !== this.texture.image.height) {
-      this.texture.dispose();
+  /** `data` up to `texels` on the GPU at the next draw: whether the buffer was made again (its readers bind the new one), and the bytes sent. */
+  upload(data: Uint32Array, texels: number): { remade: boolean; bytes: number } {
+    if (data !== this.data) {
+      this.attribute.dispose();
       this.data = data;
-      this.texture = dataTexture(data, rows);
-      renderer.initTexture(this.texture);
-      this.onGpu = true;
+      this.attribute = new THREE.StorageBufferAttribute(data, CLUSTER_TEXEL_WORDS);
+      this.sent = true;
       return { remade: true, bytes: data.byteLength };
     }
-    if (!this.onGpu) {
-      renderer.initTexture(this.texture);
-      this.onGpu = true;
+    if (!this.sent) {
+      this.sent = true;
+      this.attribute.needsUpdate = true;
       return { remade: false, bytes: data.byteLength };
     }
     if (texels <= 0) return { remade: false, bytes: 0 };
-    const sendRows = Math.min(rows, Math.ceil(texels / CLUSTER_TEXTURE_WIDTH));
-    const perTexel = data.BYTES_PER_ELEMENT * CLUSTER_TEXEL_WORDS;
-    return { remade: false, bytes: uploadTextureRegion(renderer, this.texture, data, { x: 0, y: 0, z: 0, width: CLUSTER_TEXTURE_WIDTH, height: sendRows, depth: 1 }, perTexel) };
+    const words = Math.min(data.length, texels * CLUSTER_TEXEL_WORDS);
+    // One range from the start: a frame not drawn keeps the widest range asked since the last draw.
+    const ranges = this.attribute.updateRanges;
+    if (ranges.length > 0) ranges[0]!.count = Math.max(ranges[0]!.count, words);
+    else this.attribute.addUpdateRange(0, words);
+    this.attribute.needsUpdate = true;
+    return { remade: false, bytes: words * data.BYTES_PER_ELEMENT };
   }
 
   dispose(): void {
-    this.texture.dispose();
+    this.attribute.dispose();
   }
 }
 
-/** The packed texture on one renderer, and the grid's uniforms, as the shader reads them. */
+/** The packed lists on one renderer, and the grid's uniforms, as the shader reads them. */
 export class ClusterGpu {
-  readonly lists: ClusterTexture;
+  readonly lists: ClusterBuffer;
   /** tiles x, tiles y, slice scale, slice bias. */
   readonly grid = new THREE.Vector4(1, 1, 0, 0);
   /** slices, cells, the first header's word (past the records), the shadow atlas's texel (1 / its side). */
@@ -129,20 +123,20 @@ export class ClusterGpu {
   readonly tablesShare = new THREE.Vector2(1, 1);
   /** The projection the lists were built with (the camera's, unjittered). */
   readonly projection = new THREE.Matrix4();
-  /** Bumped when the texture was made again (its readers rebind). */
+  /** Bumped when the buffer was made again, or the atlas or tables changed (its readers rebind). */
   revision = 0;
 
   constructor(textures: ClusterTextures) {
-    this.lists = new ClusterTexture(textures.data, textures.rows);
+    this.lists = new ClusterBuffer(textures.data);
     this.atlas = this.placeholder.depthTexture as THREE.DepthTexture;
   }
 
-  /** This frame's grid and packed texture on the GPU; the bytes sent. */
-  upload(renderer: ClusterUploadRenderer, grid: ClusterGrid, textures: ClusterTextures, packed: ClusterPackResult, projection: ArrayLike<number>): number {
+  /** This frame's grid and packed lists on the GPU; the bytes sent. */
+  upload(grid: ClusterGrid, textures: ClusterTextures, packed: ClusterPackResult, projection: ArrayLike<number>): number {
     this.grid.set(grid.tilesX, grid.tilesY, grid.scale, grid.bias);
     this.projection.fromArray(projection);
     this.extent.set(grid.slices, grid.clusters, packed.listWord, 1 / Math.max(1, this.atlas.image.width ?? 1));
-    const a = this.lists.upload(renderer, textures.data, textures.rows, packed.texels);
+    const a = this.lists.upload(textures.data, packed.texels);
     if (a.remade) this.revision = ++gpuRevision;
     return a.bytes;
   }
@@ -186,7 +180,7 @@ export interface ClusterNodes {
 
 export function clusterNodes(gpu: ClusterGpu): ClusterNodes {
   const nodes: ClusterNodes = {
-    lists: texelTexture(gpu.lists.texture),
+    lists: storage(gpu.lists.attribute, 'uvec4', gpu.lists.attribute.count).toReadOnly(),
     // Once a render for every draw (the render group): an object three finds unchanged keeps its own group's
     // values, and the grid changes every frame.
     grid: uniform(new THREE.Vector4()).setGroup(renderGroup),
@@ -196,7 +190,7 @@ export function clusterNodes(gpu: ClusterGpu): ClusterNodes {
     tables: texelTexture(gpu.tables),
     tablesShare: uniform(new THREE.Vector2(1, 1)).setGroup(renderGroup),
     sync(g) {
-      nodes.lists.value = g.lists.texture;
+      nodes.lists.value = g.lists.attribute;
       nodes.atlas.value = g.atlas;
       nodes.tables.value = g.tables;
       nodes.tablesShare.value.copy(g.tablesShare);
@@ -208,14 +202,14 @@ export function clusterNodes(gpu: ClusterGpu): ClusterNodes {
   return nodes;
 }
 
-/** Texel `e` (an int node) of the packed texture. */
+/** Texel `e` (an int node) of the packed lists. */
 function texelAt(t: N, e: N): N {
-  return t.load(ivec2(e.mod(CLUSTER_TEXTURE_WIDTH), e.div(CLUSTER_TEXTURE_WIDTH)));
+  return t.element(e);
 }
 
-/** Word `w` (an int node) of the packed texture: its texel's component `w mod 4`. */
+/** Word `w` (an int node) of the packed lists: its texel's component `w mod 4` (the texel read once). */
 function wordAt(t: N, w: N): N {
-  const texel = texelAt(t, w.div(CLUSTER_TEXEL_WORDS));
+  const texel = texelAt(t, w.div(CLUSTER_TEXEL_WORDS)).toVar();
   const c = w.mod(CLUSTER_TEXEL_WORDS);
   return select(c.equal(0), texel.x, select(c.equal(1), texel.y, select(c.equal(2), texel.z, texel.w)));
 }

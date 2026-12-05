@@ -1,11 +1,10 @@
 /**
- * The packed light lists: ONE data texture every renderer reads with
- * `texelFetch` / `textureLoad` only (no filtering, no sampler), written from
- * a `ClusterBuild` (`cluster-build.ts`) each frame. One texture, not one for
- * the records and one for the lists, because a WebGPU fragment stage may
- * bind only 16 textures on the low tier's GPUs: the lists cost one of them.
+ * The packed light lists: ONE array of 16-byte texels the shader reads by
+ * index from a storage buffer (`cluster-gpu.ts`; no texture unit of the
+ * sixteen a fragment stage has on the low tier's GPUs), written from a
+ * `ClusterBuild` (`cluster-build.ts`) each frame.
  *
- * RGBA32UI, {@link CLUSTER_TEXTURE_WIDTH} texels wide; its words (4 a texel,
+ * Four 32-bit words a texel, grown in rows of {@link CLUSTER_TEXTURE_WIDTH} texels; its words (4 a texel,
  * x y z w) hold, in order:
  * - **Light records**, {@link CLUSTER_LIGHT_TEXELS} texels a light, floats
  *   stored as their bits (the shader bit-casts them back), in the lists'

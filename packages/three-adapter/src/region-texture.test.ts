@@ -160,19 +160,23 @@ describe('region uploads and grows by copy', () => {
     });
   }
 
-  it('the light clusters send only the rows written, through the same upload', () => {
-    const r = cpuRenderer(false, 16);
-    const rows = 4;
+  it('the light clusters send only the texels written, as one range of their storage buffer', () => {
     const width = CLUSTER_TEXTURE_WIDTH;
-    const data = new Uint32Array(width * rows * 4).map((_, i) => i);
-    const lists = new ClusterGpu({ data: new Uint32Array(width * 4), rows: 1 } as unknown as ClusterTextures).lists;
-    // The first upload makes the texture whole; the next sends one row's texels.
-    lists.upload(r, data, rows, width * rows);
-    const before = r.writes;
+    const data = new Uint32Array(width * 4 * 4).map((_, i) => i);
+    const lists = new ClusterGpu({ data, rows: 4 } as unknown as ClusterTextures).lists;
+    // The first upload sends the buffer whole; the next the texels written, one range from the start.
+    expect(lists.upload(data, width * 4)).toEqual({ remade: false, bytes: data.byteLength });
+    expect(lists.attribute.updateRanges).toEqual([]);
+    const v = lists.attribute.version;
     data.fill(9, 0, 4);
-    const sent = lists.upload(r, data, rows, 1);
-    expect(sent).toEqual({ remade: false, bytes: width * 16 });
-    expect(r.writes).toBe(before + 1);
-    expect(texel(r, lists.texture, 0, 0, 0, 16).slice(0, 4)).toEqual([9, 0, 0, 0]);
+    expect(lists.upload(data, 3)).toEqual({ remade: false, bytes: 3 * 16 });
+    expect(lists.attribute.updateRanges).toEqual([{ start: 0, count: 12 }]);
+    expect(lists.attribute.version).toBe(v + 1);
+    // A frame not drawn keeps the widest range asked; a grown packing makes the buffer again with its new array.
+    lists.upload(data, 1);
+    expect(lists.attribute.updateRanges).toEqual([{ start: 0, count: 12 }]);
+    const grown = new Uint32Array(data.length * 2);
+    expect(lists.upload(grown, 1)).toEqual({ remade: true, bytes: grown.byteLength });
+    expect(lists.attribute.array).toBe(grown);
   });
 });

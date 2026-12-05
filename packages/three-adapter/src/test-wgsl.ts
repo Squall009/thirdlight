@@ -77,12 +77,15 @@ export function fragmentWgslOf(renderer: WebGPURenderer, scene: THREE.Scene, mes
 
 /**
  * The textures each stage of `mesh`'s program samples, counted from the program's bindings as the texture-unit guard
- * counts a pipeline's (texture-unit-guard.ts), with the fragment stage's by name.
+ * counts a pipeline's (texture-unit-guard.ts), with the fragment stage's by name, and the storage buffers its
+ * fragment stage binds.
  */
-export function stageTexturesOfMesh(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh): { vertex: number; fragment: number; names: string[] } {
+export function stageTexturesOfMesh(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh): { vertex: number; fragment: number; names: string[]; fragmentBuffers: number } {
   const b = builtFor(renderer, scene, mesh);
   const ro = { getBindings: () => b.getBindings(), getNodeBuilderState: () => ({ fragmentShader: b.fragmentShader }) };
-  return { vertex: stageTexturesOf(ro, VERTEX_STAGE) ?? 0, fragment: stageTexturesOf(ro, FRAGMENT_STAGE) ?? 0, names: fragmentTextureNamesOf(ro) };
+  let fragmentBuffers = 0;
+  for (const g of b.getBindings()) for (const x of g.bindings as readonly { readonly isStorageBuffer?: boolean; readonly visibility: number }[]) if (x.isStorageBuffer === true && (x.visibility & FRAGMENT_STAGE) !== 0) fragmentBuffers += 1;
+  return { vertex: stageTexturesOf(ro, VERTEX_STAGE) ?? 0, fragment: stageTexturesOf(ro, FRAGMENT_STAGE) ?? 0, names: fragmentTextureNamesOf(ro), fragmentBuffers };
 }
 
 /** The observer three decides each frame by whether `mesh`'s draw is refreshed (`needsRefresh`). */

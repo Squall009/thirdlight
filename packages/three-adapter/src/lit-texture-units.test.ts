@@ -19,7 +19,7 @@ import { decalVariant, ProjectedDecals } from './projected-decals';
 import { SURFACE_READ } from './surface-cache-lookup';
 import { SurfaceCacheTextures } from './surface-cache-read';
 import { fragmentWgslOf, graphDef, PLAIN_GRAPHS, settle, SHADER_TYPE_MATERIALS, testTexture, wgslRenderer } from './test-wgsl';
-import { LIGHT_PATH_TEXTURE_UNITS, LIT_TEXTURE_UNITS } from './texture-units';
+import { LIT_TEXTURE_UNITS } from './texture-units';
 import { worstRenderer, worstScene } from './test-worst-scene';
 
 const node = (id: string, type: string, data?: Record<string, unknown>) => ({ id, type, position: [0, 0] as [number, number], ...(data !== undefined ? { data } : {}) });
@@ -102,8 +102,8 @@ async function countUnits(): Promise<Record<string, Record<string, number>>> {
 /** Time the program builds of one count take at most (a loaded host). */
 const BUILD_MS = 60_000;
 
-/** What a lit program may bind with the light path's units (clusters, light tables, shadow atlas) all in: the whole budget. */
-const ROOM = LIT_TEXTURE_UNITS - (LIGHT_PATH_TEXTURE_UNITS - 3);
+/** What a lit program may bind with the light path's units (light tables, shadow atlas; the clusters are a buffer) all in: the whole budget. */
+const ROOM = LIT_TEXTURE_UNITS;
 
 describe('lit programs fit the texture-unit budget', () => {
   it('every lit kind, moving or reading the surface cache, leaves the light path its units', async () => {

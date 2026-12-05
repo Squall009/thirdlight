@@ -17,10 +17,10 @@
  * dimmer; the map wraps at its edges, so the tile repeats without a seam. A
  * kit may replace it with its own image (its red channel read the same
  * way, one image a tile), resampled to {@link CRACK_TEXELS} square. The
- * textures are one array, layer 0 the engine's, a layer a kit with its own;
- * the material table names each material's layer.
+ * layers sit in the material table's storage buffer (voxel-material-table.ts),
+ * layer 0 the engine's, a layer a kit with its own; the table names each
+ * material's layer.
  */
-import * as THREE from 'three/webgpu';
 import { CONSTRUCTION_TILE_METRES, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { mulberry32 } from '@thirdlight/shared';
 
@@ -113,22 +113,3 @@ export const browserCrackDecoder: CrackImageDecoder = async (bytes) => {
     return null;
   }
 };
-
-/** The crack array texture: layer 0 the engine's, then `layers` (each {@link CRACK_TEXELS}² bytes). */
-export function crackArrayTexture(layers: readonly Uint8Array[]): THREE.DataArrayTexture {
-  const n = CRACK_TEXELS;
-  const all = [engineCrackTexels(), ...layers];
-  const data = new Uint8Array(n * n * all.length);
-  all.forEach((l, k) => data.set(l.subarray(0, n * n), k * n * n));
-  const tex = new THREE.DataArrayTexture(data, n, n, all.length);
-  tex.format = THREE.RedFormat;
-  tex.type = THREE.UnsignedByteType;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  // Nearest: a crack is a hard line (a blurred one reads as a smudge), and the overlay draws only near (level 0).
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.unpackAlignment = 1;
-  tex.needsUpdate = true;
-  return tex;
-}

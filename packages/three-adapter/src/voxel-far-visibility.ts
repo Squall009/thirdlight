@@ -47,6 +47,7 @@ import { FAR_PAGE_CELLS, faceOfCode, INSIDE_FACE_CODE, type FarBrickTextures } f
 import { farFragmentDepth, type FarCover } from './voxel-far-common';
 import type { FarFineShade } from './voxel-far-fine-shade';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
+import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { SUN_FIELD_NORMAL_KEY } from './voxel-sun-field';
 
 const TSL: N = TSLTyped;
@@ -260,9 +261,8 @@ export class FarVisibility {
     m.roughnessNode = roughOut;
     m.aoNode = aoOut;
     // Fog at the hit's depth, not the plane's (three's fog reads the context's view depth where given), and every
-    // light lit at the hit: three's analytic lights and the clustered lights (their reach, cluster cell, spot cone and
-    // atlas shadow) read the context's view position, its spot projections the world one; the plane's position lies
-    // at the camera, kilometres from what the pixel shows.
+    // light lit at the hit: three's analytic lights read the context's view position, its spot projections the world
+    // one; the plane's position lies at the camera, kilometres from what the pixel shows.
     m.contextNode = context({ modelViewMatrix: cameraRelativeModelView, getViewZ: () => hitViewZ, positionView: hitView, positionWorld: hitWorld });
     m.userData[OWN_MOTION_KEY] = worldMotion(hitWorld, this.lastFromNow.mul(vec4(hitWorld, 1)).xyz);
     // The sun's shadow at the hit: its maps where they reach, the sun field's march past them (voxel-sun-field.ts),
@@ -272,6 +272,9 @@ export class FarVisibility {
     // Not the voxel light volume's read: it finds cells by the geometry's position (a quad's here), and past the
     // volume's windows it would keep the flat term anyway.
     m.userData[VOLUME_READ_KEY] = false;
+    // Nor the clustered local lights: its hits lie past the near rings, beyond a local light's reach, and their lists,
+    // light tables and shadow atlas would take three of the sixteen textures its fragment stage may sample.
+    m.userData[LOCAL_LIGHTS_KEY] = 'none';
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m);
     quad.name = 'voxel-far shade';
     quad.frustumCulled = false;

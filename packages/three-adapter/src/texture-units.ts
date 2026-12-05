@@ -12,9 +12,15 @@
 export const LIT_TEXTURE_UNITS = 16;
 
 /**
- * Units the local-light path takes in every lit program: the light
- * clusters' texture, the shadow atlas, and the light tables (the area
- * lights' LTC tables, `cluster-area.ts`, with the spot lights' cookies in
- * the same texture).
+ * Units the local-light path takes in every lit program: the shadow atlas
+ * and the light tables (the area lights' LTC tables, `cluster-area.ts`, with
+ * the spot lights' cookies in the same texture). The light clusters' lists
+ * are a storage buffer (`cluster-gpu.ts`): no unit.
  */
-export const LIGHT_PATH_TEXTURE_UNITS = 3;
+export const LIGHT_PATH_TEXTURE_UNITS = 2;
+
+/**
+ * Storage buffers a shader stage may bind: WebGPU's default `maxStorageBuffersPerShaderStage`, what the engine asks
+ * of a device. Tables read by index move out of the sixteen textures into storage buffers; they stay within this.
+ */
+export const STAGE_STORAGE_BUFFERS = 8;

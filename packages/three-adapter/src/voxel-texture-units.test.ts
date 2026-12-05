@@ -7,8 +7,9 @@
  * programs are drawn by the real views over a real derive: the near surface with texture sets, kit pieces wearing a
  * textured kit material, the liquid and the gas of a chunk, the far shade, and a ground-cover species' draw.
  *
- * A ratchet: a program at or under the budget stays there; a program over it today is listed with its count and may
- * not grow, and leaves the list once it fits.
+ * A bound: every voxel program within the budget a stage (the near surface and kit pieces, each with decals and
+ * without, named; then the far shade and every other), drawn with the material its object draws (a local-light mode's
+ * variant), and its fragment stage within WebGPU's default storage buffers, where the tables read by index went.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -44,7 +45,8 @@ import { decalVariant, ProjectedDecals } from './projected-decals';
 import { SeeThroughView } from './see-through';
 import { libraryScene, SHADER_TYPE_MATERIALS, stageTexturesOfMesh } from './test-wgsl';
 import { worstRenderer, worstScene } from './test-worst-scene';
-import { LIT_TEXTURE_UNITS } from './texture-units';
+import { LIT_TEXTURE_UNITS, STAGE_STORAGE_BUFFERS } from './texture-units';
+import { drawMode, isLit, localLightVariant } from './local-lights';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { VoxelFarView } from './voxel-far-mesh';
 import { kitLookMaterial, type VoxelKitLook } from './voxel-kit-look';
@@ -66,18 +68,6 @@ const RECORDS: VoxelLookRecord[] = [
   { materialId: 'water', shader: 'standard', params: {}, voxel: { id: WATER, use: 'liquid' } },
   { materialId: 'mist', shader: 'standard', params: {}, voxel: { id: MIST, use: 'gas', gas: { color: '#808080', density: 0.5 } } },
 ];
-
-/**
- * Programs over the budget today, with the textures their fragment stage binds: each may not grow, and an entry goes
- * once its program fits (the near voxel and kit programs are brought within it with the material thumbnails, the rest
- * with the far shade's and see-through's packing).
- */
-const OVER_TODAY: Readonly<Record<string, number>> = {
-  'near surface': 18,
-  'near surface + decals': 20,
-  'kit pieces + decals': 17,
-  'far shade': 20,
-};
 
 /** A WebGPU-like uploader (the far view takes its visibility pass there). */
 function gpuLike(): VoxelGridRenderer {
@@ -164,16 +154,20 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
 }
 
 /** Each voxel program's sampled textures by stage under the worst scene, with decals on the programs decals reach. */
-async function countUnits(): Promise<Record<string, { vertex: number; fragment: number; names: string[] }>> {
+async function countUnits(): Promise<Record<string, { vertex: number; fragment: number; names: string[]; fragmentBuffers: number }>> {
   const r = worstRenderer();
   const scene = worstScene({ voxel: true });
   // See-through armed on the renderer (a camera's Occlusion "See through"): every program is built with its mask.
   new SeeThroughView({ matrix: () => false, drawn: () => [], components: () => ({}), cameraTarget: () => null }, { ...SEE_THROUGH_DEFAULTS, enabled: true }).update(r, new THREE.PerspectiveCamera(), 0);
   const programs = await voxelPrograms(scene);
   const decals = new ProjectedDecals();
-  const counts: Record<string, { vertex: number; fragment: number; names: string[] }> = {};
+  const counts: Record<string, { vertex: number; fragment: number; names: string[]; fragmentBuffers: number }> = {};
   for (const [name, mesh] of Object.entries(programs)) {
     mesh.receiveShadow = true;
+    // The material the renderer draws the object with: its local-light mode's variant where it sets one.
+    const given = mesh.material as THREE.Material;
+    const mode = isLit(given) ? drawMode(mesh, given) : 'pixel';
+    if (mode !== 'pixel') mesh.material = localLightVariant(given, mode);
     counts[name] = stageTexturesOfMesh(r, scene, mesh);
     if (name === 'near surface' || name === 'kit pieces') {
       const own = mesh.material as THREE.Material;
@@ -186,19 +180,18 @@ async function countUnits(): Promise<Record<string, { vertex: number; fragment: 
 }
 
 describe('voxel programs and the texture-unit budget', () => {
-  it('every voxel program under the worst scene binds at most the budget a stage, or no more than it bound when listed over it', async () => {
+  it('every voxel program under the worst scene binds at most the budget a stage: near, near + decals, kit, kit + decals, then the far shade and every other', async () => {
     const counts = await countUnits();
-    console.log(`voxel program texture units (vertex/fragment): ${Object.entries(counts).map(([k, c]) => `${k} ${c.vertex}/${c.fragment}`).join(', ')}`);
-    for (const name of ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'liquid', 'gas', 'far shade', 'ground cover']) expect(counts[name], `${name} was not built`).toBeDefined();
+    console.log(`voxel program texture units (vertex/fragment, fragment storage buffers): ${Object.entries(counts).map(([k, c]) => `${k} ${c.vertex}/${c.fragment}, ${c.fragmentBuffers}`).join('; ')}`);
+    for (const [k, c] of Object.entries(counts)) console.log(`${k} fragment textures: ${c.names.join(', ')}`);
+    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'liquid', 'gas', 'ground cover'];
+    for (const name of named) expect(counts[name], `${name} was not built`).toBeDefined();
     const wrong: string[] = [];
     for (const [name, c] of Object.entries(counts)) {
-      const listed = OVER_TODAY[name];
       if (c.vertex > LIT_TEXTURE_UNITS) wrong.push(`${name}: its vertex stage binds ${c.vertex}`);
-      if (listed === undefined && c.fragment > LIT_TEXTURE_UNITS) wrong.push(`${name}: binds ${c.fragment} > ${LIT_TEXTURE_UNITS} (${c.names.join(', ')})`);
-      if (listed !== undefined && c.fragment > listed) wrong.push(`${name}: binds ${c.fragment}, listed over the budget at ${listed}: it may not grow (${c.names.join(', ')})`);
-      if (listed !== undefined && c.fragment <= LIT_TEXTURE_UNITS) wrong.push(`${name}: binds ${c.fragment}, within the budget: remove it from OVER_TODAY`);
+      if (c.fragment > LIT_TEXTURE_UNITS) wrong.push(`${name}: binds ${c.fragment} > ${LIT_TEXTURE_UNITS} (${c.names.join(', ')})`);
+      if (c.fragmentBuffers > STAGE_STORAGE_BUFFERS) wrong.push(`${name}: its fragment stage binds ${c.fragmentBuffers} storage buffers > ${STAGE_STORAGE_BUFFERS}`);
     }
-    for (const name of Object.keys(OVER_TODAY)) if (counts[name] === undefined) wrong.push(`${name}: listed in OVER_TODAY but not built`);
     expect(wrong).toEqual([]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);

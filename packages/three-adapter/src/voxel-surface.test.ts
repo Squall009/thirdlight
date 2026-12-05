@@ -1,5 +1,5 @@
 /**
- * The voxel surface program as three builds it (WGSL and GLSL, no GPU):
+ * The voxel surface program as three builds it (WGSL, no GPU):
  * what it reads a pixel and how many texture units it binds, against the
  * lit programs' budget; the grid projection of construction (the program's
  * own math, run on numbers): bands at one height on every wall, floors
@@ -12,6 +12,7 @@ import { CONSTRUCTION_TILE_METRES, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_RE
 
 import { fragmentWgslOf, glslRenderer, settle, wgslRenderer } from './test-wgsl';
 import { LIGHT_PATH_TEXTURE_UNITS, LIT_TEXTURE_UNITS } from './texture-units';
+import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { createVoxelSurface, FULL_PATH, PHASE_CELLS, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelSurfacePath } from './voxel-surface';
 import { gridPhases, gridUv, tileUv, type ProjectionOps } from './voxel-surface-projection';
 import { FarFineShade } from './voxel-far-fine-shade';
@@ -40,27 +41,30 @@ function program(shading: 'blend' | 'flat', bands = false, glsl = false, pattern
 
 /** Texture bindings a WGSL fragment program declares. */
 const bindings = (wgsl: string): number => (wgsl.match(/:\s*texture_(?:2d|3d|cube|depth)\w*(?:<[^>]*>)?\s*;/g) ?? []).length;
+/** Reads of a storage buffer's entries in a WGSL program's text (the material table and the crack maps). */
+const bufferReads = (wgsl: string): number => (wgsl.match(/\bnodeUniform\d+\.value\[/g) ?? []).length;
 /** Texture reads in a WGSL program's text (every load and sample call). */
 const reads = (wgsl: string): number => (wgsl.match(/\btexture(?:Load|Sample\w*)\s*\(/g) ?? []).length;
 
 describe('the voxel surface program', () => {
-  it('reads ten grid texels (the eight round the pixel, the one under them for a pixel above its roof, an owned face\'s owner cell), thirteen table texels (the eight cells\' blend distances among them), six pattern samples and one crack sample a pixel, and binds four textures (the bands: two samples and a texture more)', async () => {
+  it('reads ten grid texels (the eight round the pixel, the one under them for a pixel above its roof, an owned face\'s owner cell), thirteen table entries (the eight cells\' blend distances among them) and one crack entry from the table\'s buffer, six pattern samples a pixel, and binds two textures (the bands: two samples and a texture more)', async () => {
     await settle();
     // Both programs also read three's BRDF table (the standard material's environment term): one read, one binding.
     const flat = program('flat');
     expect(reads(flat)).toBe(1);
     expect(bindings(flat)).toBe(1);
     const blend = program('blend');
-    // The crack overlay (a cracked block's faces): the material's crack layer from the table, one crack read (the
-    // crack texture is nearest-filtered, so three reads it with a load).
+    // The crack overlay (a cracked block's faces): the material's crack layer from the table, one crack entry (the
+    // crack maps sit in the table's storage buffer, read by index: no texture).
     // An owned face (a roof plane, a wall under or beside a roof) reads its owner cell: one grid texel more. Each of the
-    // eight cells' materials says how wide the blend is (the smallest wins): eight table texels.
-    expect(reads(blend) - reads(flat)).toBe(30);
-    expect((blend.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(24);
+    // eight cells' materials says how wide the blend is (the smallest wins): eight table entries.
+    expect(reads(blend) - reads(flat)).toBe(16);
+    expect((blend.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(10);
+    expect(bufferReads(blend) - bufferReads(flat)).toBe(14);
     // The grid is a 3D texture read at whole 3D texel coordinates (no flip, no transform).
     expect(blend).toMatch(/:\s*texture_3d<f32>\s*;/);
     expect((blend.match(/\btextureLoad\(\s*\w+,\s*vec3<i32>\(/g) ?? []).length).toBe(10);
-    expect(bindings(blend) - bindings(flat)).toBe(4);
+    expect(bindings(blend) - bindings(flat)).toBe(2);
     // The engine's lit programs keep the light path's units free; the surface's leave room for them.
     expect(bindings(blend) + LIGHT_PATH_TEXTURE_UNITS).toBeLessThanOrEqual(LIT_TEXTURE_UNITS);
     // Every pattern sample (implicit derivatives) is in the program's top-level flow, outside any branch: WGSL's
@@ -74,26 +78,43 @@ describe('the voxel surface program', () => {
     expect(bindings(banded) + LIGHT_PATH_TEXTURE_UNITS).toBeLessThanOrEqual(LIT_TEXTURE_UNITS);
     const bandBody = banded.slice(banded.indexOf('@fragment'));
     for (const line of bandBody.split('\n').filter((l) => /\btextureSample\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
-    // WebGL 2 builds the same program: the same fetches and samples (texelFetch / texture in GLSL; GLSL samples the
-    // nearest-filtered crack texture with texture()).
-    for (const bandsOn of [false, true]) {
-      const glsl = program('blend', bandsOn, true);
-      expect((glsl.match(/\btexelFetch\s*\(/g) ?? []).length, `bands ${bandsOn}`).toBe(23);
-      expect((glsl.match(/\btexture\s*\(/g) ?? []).length - (program('flat', false, true).match(/\btexture\s*\(/g) ?? []).length, `bands ${bandsOn}`).toBe(bandsOn ? 9 : 7);
-    }
   });
 
-  it('draws texture sets by default: three arrays in place of the pattern array, three samples of each a material, two table texels more (the materials\' layers), six textures bound, room for the light path, the bands and the relief heights', async () => {
+  it('keeps a flat program for the texture-unit guard: each pixel\'s materials\' table colours from the grid alone, never white', () => {
+    const surface = createVoxelSurface(LAYOUT, { look: (m) => ({ colour: 0x806040 + m, pattern: 0 }), blendMetres: 0.5, patterns: false });
+    const fallback = surface.material.userData[TEXTURE_UNIT_FALLBACK_KEY] as THREE.Material;
+    expect(fallback.isMaterial).toBe(true);
+    // Every path's program shares it (the variants share the surface's userData).
+    expect(surface.materialFor({ materials: 1, projection: 'axis' }).userData[TEXTURE_UNIT_FALLBACK_KEY]).toBe(fallback);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1), new THREE.DirectionalLight(0xffffff, 2));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+    const mesh = new THREE.Mesh(geo, fallback);
+    mesh.userData[VOXEL_SURFACE_KEY] = surface.objectValues();
+    scene.add(mesh);
+    const wgsl = fragmentWgslOf(wgslRenderer(), scene, mesh);
+    // The grid (its one texture) besides three's BRDF table; the colours from the table's buffer (two materials).
+    expect(bindings(wgsl)).toBe(2);
+    expect(wgsl).toMatch(/:\s*texture_3d<f32>\s*;/);
+    expect(bufferReads(wgsl)).toBeGreaterThanOrEqual(2);
+    expect(wgsl).not.toMatch(/texture_2d_array/);
+    surface.dispose();
+  });
+
+  it('draws texture sets by default: three arrays in place of the pattern array, three samples of each a material, four table entries more (the materials\' layers and height depths), four textures bound, room for the light path, the bands and the relief heights', async () => {
     await settle();
     const flat = program('flat');
     const patterns = program('blend');
     const sets = program('blend', false, false, false);
     // The arrays: 3 maps × 3 samples × 2 materials, against the patterns' 6; each material's layers one table load,
     // its height depth one more (the height blend and the water in its crevices; the height is the albedo's A).
-    expect(reads(sets) - reads(flat)).toBe(reads(patterns) - reads(flat) - 6 + 18 + 2 + 2);
-    expect((sets.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(28);
-    expect((sets.match(/:\s*texture_2d_array<f32>\s*;/g) ?? []).length).toBe(4);
-    expect(bindings(sets) - bindings(flat)).toBe(6);
+    expect(reads(sets) - reads(flat)).toBe(reads(patterns) - reads(flat) - 6 + 18);
+    expect(bufferReads(sets) - bufferReads(patterns)).toBe(4);
+    expect((sets.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(10);
+    expect((sets.match(/:\s*texture_2d_array<f32>\s*;/g) ?? []).length).toBe(3);
+    expect(bindings(sets) - bindings(flat)).toBe(4);
     // The band test texture draws on construction here too: a binding and a sample a material more. With the relief
     // heights on top they still leave the light path's units.
     const banded = program('blend', true, false, false);
@@ -102,12 +123,6 @@ describe('the voxel surface program', () => {
     expect(bindings(banded) + 1 + LIGHT_PATH_TEXTURE_UNITS).toBeLessThanOrEqual(LIT_TEXTURE_UNITS);
     const body = sets.slice(sets.indexOf('@fragment'));
     for (const line of body.split('\n').filter((l) => /\btextureSample\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
-    // WebGL 2 builds it too: the same fetches, 18 array samples in place of 6 pattern samples.
-    const glsl = program('blend', false, true, false);
-    const glslPatterns = program('blend', false, true);
-    expect((glsl.match(/\btexelFetch\s*\(/g) ?? []).length).toBe(27);
-    expect((glsl.match(/\btexture\s*\(/g) ?? []).length - (glslPatterns.match(/\btexture\s*\(/g) ?? []).length).toBe(12);
-    expect((glsl.match(/uniform\s+(?:highp\s+|mediump\s+|lowp\s+)?sampler2DArray\b/g) ?? []).length).toBe(4);
   });
 
   it("draws a texture set's glow × its glow mask, the A of the ORM sample it takes already (on every path)", async () => {
