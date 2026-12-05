@@ -283,10 +283,12 @@ One table in the engine (`LIGHTING_TIER_SETTINGS`) says what each tier sets:
 | high | 128 MiB | 3 ms | on | high (more steps, more traced rays) | twice | 24 m | 8,192² (192 MiB) |
 
 Voxel worlds are lit by the [voxel light volume](voxel/world.md#light-in-a-voxel-world)
-on WebGPU at every tier; the tier's `voxelLightVolume` settings say how
-(the 0.5 m cells blended within 24 m of the eye on low, 32 m on medium,
-64 m on high, one cell past it; high lists 24 lamps a brick and refines
-twice as long).
+on WebGPU at medium and high; the tier's `voxelLightVolume` settings say how
+(high lists 24 lamps a brick and refines twice as long). Low draws direct
+light and shadows only, the flat ambient at the tier's `indoorShare` (0.2)
+under a roof; a level's `voxelLight` (`volume` or `off`) lays its own choice
+over its tier's, and `ctx.scenes.ready` then has no volume to wait for
+(`nearSettled` reads true).
 
 Fluids take the tier's `fluid` row: low draws no refraction and no light
 shafts under water, a 16 m ripple field and four waves a surface; medium

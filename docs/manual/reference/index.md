@@ -31,7 +31,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (AcknowledgeBehaviorTrustArgs to GraphData)](types-a-g.md) | 100 sections |
 | [Types (GraphDocument to PublishBehaviorArgs)](types-g-p.md) | 96 sections |
 | [Types (QualityLevelConfig to UiWidgetType)](types-q-u.md) | 83 sections |
-| [Types (UiWorldAnchor to WindOctave)](types-u-w.md) | 29 sections |
+| [Types (UiWorldAnchor to WindOctave)](types-u-w.md) | 31 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 18 sections |
 | [Script API types (from `BehaviorTimers`)](script-types-behavior-timers.md) | 27 sections |

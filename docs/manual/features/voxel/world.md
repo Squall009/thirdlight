@@ -88,12 +88,27 @@ moves (`ctx.environment.blend`) is followed without starting over. Nothing
 is saved: the light is worked out on the player's machine as it plays, so
 there is nothing to bake and nothing new in `ctx`.
 
-It runs at every [lighting tier](../debugging.md#lighting-tiers) on WebGPU (the
-tier's `voxelLightVolume` settings: how far round the eye a pixel blends
-the cells round it, how many lamps a cell lists, how long it refines). On
-WebGL 2 there is no volume: worlds keep the flat ambient term. The editor's
-Scene view does not run it; Play and exports do. For a comparison a page's
-query overrides the tier: `?voxelLight=off` or `?voxelLight=volume`.
+It runs at the medium and high [lighting tiers](../debugging.md#lighting-tiers)
+on WebGPU (the tier's `voxelLightVolume` settings: how far round the eye a
+pixel blends the cells round it, how many lamps a cell lists, how long it
+refines). The **low tier draws no volume**: direct light only. The sun,
+lamps, spots and area lights light each pixel with their shadows as at the
+other tiers, and the flat ambient and sky light is taken at the tier's
+`indoorShare` (0.2) wherever the sun field finds a roof over the point, so a
+room is evenly dim (its corners and the floor under a window no different
+from its middle) and the street is lit as before. Lost at low: the sky's
+occlusion beyond "under a roof", every bounce, and glowing materials lighting
+what is beside them (they still draw their own glow). Nothing settles, so
+there is nothing to wait for and no blotches. A game raises its lamps or its
+exposure for brighter rooms; there is no minimum brightness.
+
+A project's quality level chooses for itself with `voxelLight`
+(Project Settings → Quality, *Voxel light*: *Light volume* or *Direct
+only*; absent, the tier's): a game can keep the volume at low, or draw
+direct light only at medium or high. On WebGL 2 there is no volume: worlds
+keep the flat ambient term. The editor's Scene view does not run it; Play and
+exports do. For a comparison a page's query overrides the level and the tier:
+`?voxelLight=off` or `?voxelLight=volume`.
 
 ## Decals
 

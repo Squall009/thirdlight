@@ -616,8 +616,14 @@ page in the same commit.
   field's one shade lights every light at its hit. It casts nothing into the maps and carries baked occlusion. Sky
   occlusion and bounce from voxels come only from **the lighting store**, which is the **voxel light volume** (owner's choice
   after the 46e-a A/B; the surface cache's voxel port and the hybrid were removed, code at tag `ab-46e-a`), **on at
-  every lighting tier** on game pages (Play, exports; the tier's `voxelLightVolume.enabled`, looked at each frame;
-  not in the editor's Scene view); `?voxelLight=off|volume` overrides the tier for a comparison,
+  the medium and high lighting tiers** on game pages (Play, exports; the tier's `voxelLightVolume.enabled`, with a
+  quality level's `voxelLight: volume | off` laid over it (L1, absent the tier's), looked at each frame; not in the
+  editor's Scene view). **Low draws no volume** (owner 2026-12-04): direct light and shadows only, and in its place
+  the volume read's stand-in with no cells, the flat ambient, sky and environment term at the tier's `indoorShare`
+  (0.2) where the sun field covers a point (the same cover and share as the read's, below; `voxel-indoor-light.ts`,
+  a light of the scene built where the volume's read is, present only while a voxel world is drawn and the volume is
+  not the store): no pool, update, walk feed or read, rooms evenly dim, `nearSettled` true. `?voxelLight=off|volume`
+  overrides the level and the tier for a comparison,
   `__tlVoxelPlay.light.setStore` changes it at run time, `?surfaceRead=0` lights it without reading it. WebGPU only
   (WebGL 2 never runs it): it
   keeps light in the open cells beside surfaces (a solid across a face or an edge: by a turned wall's staircase the notch cells hold light too, so a surface's read reaches four to six of its eight cells; `voxel-light-volume.ts`): six values a cell (an ambient cube), 2 m
