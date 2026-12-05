@@ -1407,6 +1407,8 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 200))));
+    // An uncaught throw (one that stops a page's frame loop) is no console message: it is listed with them.
+    page.on('pageerror', (e) => void errors.push(`pageerror ${e.message}`.slice(0, 200)));
     const facts = (screen: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ screen, backend: `staging, project ${s.project}, world ${s.world} (the 8 km town)`, viewport: SCREEN_VIEWPORT, consoleErrors: errors.slice(0, 5), ...extra });
     if (want.includes('voxel-world-page')) {
       const l = TOWN_PAGE_LOOK;
@@ -1425,7 +1427,10 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
         w = settled === true ? { ok: true, s: Number((w.s + (Date.now() - t0) / 1000).toFixed(1)) } : { ok: false, what: `the page's settle: ${String(settled)}` };
         await page.waitForTimeout(1000);
       }
-      out.set('voxel-world-page', await shoot(page, files('voxel-world-page'), w, facts('voxel-world-page', { look: l }), idOf('voxel-world-page'), 'the page ready and its settle done (kits, streaming, far field, near ring)'));
+      // The frames the page drew and its status line's first row as the picture is taken: a status that still says
+      // 'streaming…' then shows whether the frame loop ran.
+      const status = await page.evaluate(() => { const h = (window as unknown as { __tlVoxelWorld?: { state?(): Record<string, unknown> } }).__tlVoxelWorld; return { frames: h?.state?.()['frames'] ?? null, status: (document.body.innerText ?? '').split('\n')[0] ?? '' }; }).catch((e: unknown) => ({ frames: null, status: String(e).slice(0, 120) }));
+      out.set('voxel-world-page', await shoot(page, files('voxel-world-page'), w, facts('voxel-world-page', { look: l, ...status }), idOf('voxel-world-page'), 'the page ready and its settle done (kits, streaming, far field, near ring)'));
     }
     // E6, and the same with the light volume on at low (the tier draws direct light only; medium and high draw the volume).
     for (const [name, query] of [['play-profiler', ''], ['play-profiler-volume', '&voxelLight=volume']] as const) {

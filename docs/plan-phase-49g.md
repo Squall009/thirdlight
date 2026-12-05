@@ -1100,3 +1100,16 @@ edge rows, bench-sized constants, D1000 and D1001).
 typings: `ready`'s and `nearSettled`'s text), build (first red: a type, the start batches' new field), lint, docs check
 by hand (first red: the STATUS row 479 characters, shortened); `tools/gate.sh check` GREEN, 393 s
 (`gate-check-20261205-050245`, load mean 11.3).
+
+**6. D1004 (E5's status line still "streaming…").** Not shown to be a 49g regression: a bench timing the page's own
+rule exposed. The page writes "streaming…" before its loop and rewrote the line only on the 15th frame; the loop starts
+at ready, and E5 is shot after the 90 m look's settle and 1 s. Traced on today's code (staging's far cache current, r1737,
+five retakes of E5): the stats show every time, but the page had drawn only 2 frames at ready and 33–35 when shot; the
+second after the look held 183, 67 and 233 ms frames (the far look swapping in), about 32 frames in all. A phase run on a
+loaded host that halves that leaves fewer than 15 frames and the old line. Ruled out: a throw in the loop or the stats
+read (no page error, now listed in E5's facts with the frames drawn and the status's first row; the 90 m view is drawn,
+which only the loop does), the page's code (unchanged in 49g), the volume (off at low, the line reads no light state).
+Fix: the line is rewritten on the first frame drawn, then every 15. No unit test: the frame loop runs only in a
+browser with WebGPU (the boot check, which has no timing bounds); a helper for `frames % 15 === 1` would only confirm
+itself. E5 retaken (`~/.cache/thirdlight-phase49g/work/D1004/pictures/`), opened: the stats line shows (16.7 ms p50,
+5904 chunks, 781644 tris, far 1034 nodes). The check GREEN, 362 s (`gate-check-20261205-063044`).
