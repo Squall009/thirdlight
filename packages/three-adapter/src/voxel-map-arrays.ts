@@ -84,6 +84,12 @@ export const VOXEL_FLAT_WORDS: Readonly<Record<VoxelFlatReason, string>> = {
   format: 'it transcodes to another GPU format than the map\'s other textures',
 };
 
+/**
+ * The reasons a Play's Problems already name before the page draws: a texture the build left out (the backend's voxel
+ * set check or the start's `voxel_map_flat`) and one of another size (the set check, by the same one-size rule).
+ */
+const VOXEL_FLAT_NAMED_BY_BACKEND: readonly VoxelFlatReason[] = ['missing', 'size'];
+
 /** A layer's file opened: its head read, its layout known. */
 interface OpenFile {
   readonly source: StreamSource;
@@ -297,7 +303,9 @@ export function voxelFlatLayersOf(texture: THREE.Texture): readonly VoxelFlatLay
 }
 
 /** The Problems line of a map's flat layers (null: none). */
-export function voxelFlatLine(map: VoxelTextureMap, flat: readonly VoxelFlatLayer[]): string | null {
+export function voxelFlatLine(map: VoxelTextureMap, all: readonly VoxelFlatLayer[]): string | null {
+  // A texture missing from the build (left out) or of another size is named by the backend's voxel set check already.
+  const flat = all.filter((f) => !VOXEL_FLAT_NAMED_BY_BACKEND.includes(f.reason));
   if (flat.length === 0) return null;
   const named = flat.slice(0, 4).map((f) => `"${f.texture}" (${VOXEL_FLAT_WORDS[f.reason]})`).join(', ');
   return `${flat.length} voxel ${map} texture${flat.length === 1 ? '' : 's'} draw${flat.length === 1 ? 's' : ''} flat: ${named}${flat.length > 4 ? ', …' : ''}`;

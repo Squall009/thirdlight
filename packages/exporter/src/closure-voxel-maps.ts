@@ -13,9 +13,11 @@
  *
  * A texture that cannot ship (not a KTX2, an array, levels missing, a file
  * gone) refuses an export, naming it. Play (`flat`) leaves it out and starts:
- * its layers draw flat, and a check names it in Problems.
+ * its layers draw flat, and a check names it in Problems: the backend's
+ * voxel set check for a texture its recorded facts refuse (one line a
+ * material and texture, so none here), this one for any other cause.
  */
-import { isVoxelMaterial, voxelSurfaceSet, VOXEL_MAP_ID_PREFIX, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, type ManifestAssetInputV2, type MaterialVoxel, type PlayCheck, type VoxelMapEncoding, type VoxelMaterialMapRow, type VoxelTexturedMaterial, type VoxelTextureMap } from '@thirdlight/project-model';
+import { isVoxelMaterial, voxelSurfaceSet, VOXEL_MAP_ID_PREFIX, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelSetTextureRefusal, type ManifestAssetInputV2, type MaterialVoxel, type PlayCheck, type VoxelMapEncoding, type VoxelMaterialMapRow, type VoxelTexturedMaterial, type VoxelTextureMap } from '@thirdlight/project-model';
 import type { BlobFile, WorkspaceService } from '@thirdlight/workspace';
 
 import type { ClosureArtifact, ClosureFileArtifact, ClosureStreamedTexture, ContentClosureError } from './content-closure';
@@ -47,7 +49,7 @@ interface AssetRecordLike {
   readonly assetId: string;
   readonly kind?: string;
   readonly currentVersion?: number;
-  readonly versions?: readonly { readonly version: number; readonly sourceDigest: string }[];
+  readonly versions?: readonly { readonly version: number; readonly sourceDigest: string; readonly metrics?: unknown }[];
 }
 
 const refused = (message: string, code = 'export_scene_invalid', reason = 'voxel_maps'): { ok: false; error: ContentClosureError } => ({ ok: false, error: { code, cls: 'validation', reason, message: message.slice(0, 256) } });
@@ -118,6 +120,8 @@ export async function closureVoxelMaps(o: {
     if (!made.ok) {
       const message = `the ${u.map} file of voxel texture "${u.texture}": ${made.message}`;
       if (o.flat === undefined) return refused(message, 'export_scene_invalid', made.code);
+      const record = byId.get(u.texture);
+      if (record !== undefined && voxelSetTextureRefusal(record) !== null) continue;
       o.flat.push({ code: 'voxel_map_flat', refuse: false, message: `${message} (its voxel surfaces draw flat in this Play; an export refuses it)` });
       continue;
     }

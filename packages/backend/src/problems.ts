@@ -235,7 +235,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       prefabProblems.changed(projectId, change);
       migrated2D.changed(projectId);
       retiredSystems.changed(projectId);
-      voxelSets.changed(projectId);
+      voxelSets.changed(projectId, change);
       paintProblems.changed(projectId, change);
       heightProblems.changed(projectId, change);
       occluderProblems.changed(projectId, change);

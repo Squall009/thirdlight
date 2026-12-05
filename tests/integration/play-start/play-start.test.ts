@@ -4,7 +4,7 @@
  *
  * A voxel material's surface sets ship as stored, one file a texture (KTX2 only, never encoded). A set whose texture
  * is not a single-image KTX2 with its chain (an image a project bound before) does not stop a Play: it is left out (its
- * layers draw flat) and named in Problems (`voxel_map_flat`); an export refuses it (voxel-map-files.test.ts).
+ * layers draw flat) and named once in Problems (the backend's voxel set check); an export refuses it (voxel-map-files.test.ts).
  */
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -147,10 +147,11 @@ describe('Play start: voxel map files and progress', () => {
     expect(Object.keys(files).sort()).toEqual(textures.map(([map, n]) => `${map}:${tex(n)}`).sort());
     for (const [map, n] of textures) expect(files[`${map}:${tex(n)}`]!.bytes.equals(Buffer.from(stored.get(n)!)), n).toBe(true);
     const problems = (await api(`${tb.authUrl}/api/v1/projects/${PID}/problems`, { method: 'GET', token: tb.adminToken, origin: null })).json as { problems: { code: string; message: string }[] };
-    const flat = problems.problems.filter((p) => p.code === 'voxel_map_flat');
-    expect(flat.length).toBe(1);
-    expect(flat[0]!.message).toContain(`voxel texture "${oldId}"`);
-    expect(flat[0]!.message).toContain('is a PNG image, not a KTX2');
+    // One line for the image (the backend's voxel set check, by material and texture); the start adds none of its own.
+    const naming = problems.problems.filter((p) => p.message.includes(`"${oldId}"`));
+    expect(naming.map((p) => p.code)).toEqual(['voxel_texture_not_ktx2']);
+    expect(naming[0]!.message).toContain('is a PNG image, not a KTX2');
+    expect(problems.problems.filter((p) => p.code === 'voxel_map_flat')).toEqual([]);
     const stop = await api(`${tb.authUrl}/api/v1/projects/${PID}/play/${a.playSessionId}/stop`, { body: {}, token: tb.authToken });
     expect(stop.status, JSON.stringify(stop.json)).toBe(200);
     await editor.waitUntil(() => tb.backend._test.plays.activeFor(PID) === undefined);

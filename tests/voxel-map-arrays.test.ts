@@ -21,7 +21,7 @@ import { createInlineTextureEncoder, encodeKtx2, type PackLayer } from '../packa
 import { ktx2HasAlpha, readKtx2Layout } from '../packages/project-model/src/ktx2-levels';
 import { VOXEL_LAYER_NO_HEIGHT } from '../packages/three-adapter/src/voxel-surface-sets';
 import { wholeKtx2Source, type StreamSource } from '../packages/three-adapter/src/texture-streaming';
-import { assembleVoxelMapArray, bc7Solid, voxelFlatLayersOf, voxelLayersWithHeights, voxelMapTextures, type DecodedLevels } from '../packages/three-adapter/src/voxel-map-arrays';
+import { assembleVoxelMapArray, bc7Solid, voxelFlatLayersOf, voxelFlatLine, voxelLayersWithHeights, voxelMapTextures, type DecodedLevels } from '../packages/three-adapter/src/voxel-map-arrays';
 
 function rgbaPng(size: number, px: (x: number, y: number) => [number, number, number, number]): Uint8Array {
   const ihdr = Buffer.alloc(13);
@@ -231,6 +231,10 @@ describe('voxel map arrays from per-material files', () => {
     expect(voxelFlatLayersOf(a!)).toEqual([{ texture: 'gone', reason: 'missing' }]);
     expect(voxelFlatLayersOf(b!)).toEqual([{ texture: 'gone', reason: 'missing' }]);
     expect(told).toEqual(['albedo:gone']);
+    // Its Problems line names only what the backend cannot see: a file left out of the build or of another size is
+    // named there already (one line a material and texture).
+    expect(voxelFlatLine('albedo', voxelFlatLayersOf(a!))).toBeNull();
+    expect(voxelFlatLine('albedo', [{ texture: 'gone', reason: 'missing' }, { texture: 'big', reason: 'size' }, { texture: 'bad', reason: 'unreadable' }])).toBe('1 voxel albedo texture draws flat: "bad" (its file does not read or transcode)');
   });
 
   it('a BC7 solid block decodes to its colour within a step', () => {
