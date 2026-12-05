@@ -143,6 +143,9 @@ describe('the voxel chunk view', () => {
     let grids = 0;
     let solids = 0;
     let pieces = 0;
+    /** Each drawn chunk's materials as its whole-chunk grid holds them (by its centre), against the view's uses. */
+    const materialsAt = new Map<string, number[]>();
+    const centre = (cx: number, cy: number, cz: number): string => [cx, cy, cz].map((c) => (c + 0.5) * 32 * VOXEL_SIZE_M).join(',');
     for (let cx = -1; cx <= 0; cx++) for (let cy = -1; cy <= 0; cy++) for (let cz = -1; cz <= 0; cz++) {
       const at = `chunk (${cx}, ${cy}, ${cz})`;
       const whole = deriveFromStore(s, cx, cy, cz, PLACEHOLDER_RULES);
@@ -168,6 +171,8 @@ describe('the voxel chunk view', () => {
       if (wholeTris === 0) continue;
       const values = surfaces[0]!.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject;
       const solid = shaderSolidEntry(whole.shader);
+      const entries = solid >= 0 ? [solid] : [...shaderGridEntries(whole.shader, new Uint16Array(34 ** 3))];
+      materialsAt.set(centre(cx, cy, cz), [...new Set(entries.map((e) => e & ((1 << MATERIAL_BITS) - 1)).filter((m) => m !== 0))].sort((a, b) => a - b));
       if (solid >= 0) {
         solids++;
         expect(r.uploads.length, at).toBe(uploads);
@@ -188,6 +193,13 @@ describe('the voxel chunk view', () => {
     expect(pieces).toBe(0);
     expect(grids + solids).toBe(view.count);
     expect(view.regions).toBe(grids);
+    // The material pool's uses: every drawn surface once, at its centre, with its grid's materials from the palettes.
+    const uses = [...view.materialUses()];
+    expect(uses.length).toBe(grids + solids);
+    for (const u of uses) {
+      expect(u.radius).toBeCloseTo(8 * Math.sqrt(3));
+      expect([...u.materials]).toEqual(materialsAt.get([u.x, u.y, u.z].join(',')));
+    }
   });
 
   it('uploads only the grid for a shader change, re-places every chunk after a re-base, and frees everything on remove', () => {

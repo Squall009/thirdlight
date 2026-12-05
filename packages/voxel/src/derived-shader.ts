@@ -80,6 +80,23 @@ export function shaderEntryWetness(entry: number): number {
   return (entry >> MATERIAL_BITS) & WETNESS_MAX;
 }
 
+/**
+ * The material ids (ascending, air left out) of shader grids' palettes: the materials a chunk or node draws, what the
+ * page's material pool asks textures for. Read from the palettes alone, never the cells.
+ */
+export function shaderMaterials(palettes: Iterable<ArrayLike<number> | null>): Uint16Array {
+  const found = new Set<number>();
+  const mask = (1 << MATERIAL_BITS) - 1;
+  for (const p of palettes) {
+    if (p === null) continue;
+    for (let i = 0; i < p.length; i++) {
+      const m = p[i]! & mask;
+      if (m !== 0) found.add(m);
+    }
+  }
+  return Uint16Array.from([...found].sort((a, b) => a - b));
+}
+
 export interface ShaderOut {
   /** Cells along the grid's side (the chunk edge plus the border on both sides). */
   readonly side: number;
