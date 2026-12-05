@@ -637,7 +637,10 @@ page in the same commit.
   face: the cells holding light listed, a face's rays dealt round four lanes of each and summed in the workgroup,
   `voxel-light-volume-lanes.ts` and its CPU twin) and paced to the live light's share of the GPU frame
   (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps, never shrunk below
-  the floor's worth, batches' work in its frame slice; while nothing is
+  the floor's worth, batches' work in its frame slice, stale bricks nearest the eye first but those stale for half the
+  tier's history count first (never starved while a moving eye's windows bring new rows); round a moving eye (its
+  windows moved within that count) it counts as settled once only bricks in its windows' edge rows (an eighth of a
+  window at each side across) are stale (`voxel-light-volume-following.ts`); while nothing is
   stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`) until
   each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
   the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
@@ -665,7 +668,11 @@ and environment term stands in; under a roof (the sun field's near tops over the
 surface, read at each vertex; where the near window does not know the column, its far window's tops, while the eye is
 under a roof and within the level-0 window's half: `sunCoveredStandIn`) it is taken at the tier's `indoorShare` (0.2)
 whatever the bricks' state, so a jump into a room does not read the street's ambient and a far house's rooms
-seen through its windows are not lit as the street is; not a minimum (no light from the volume is changed). Its floor on the Iris Xe is about 2 ms of `near` at a street (the read's presence in the lit program, not its
+seen through its windows are not lit as the street is; not a minimum (no light from the volume is changed). A voxel
+surface or kit piece under a roof inside the level-0 window reads its coarse levels at most as bright as that stand-in
+(`volumeCoarseCap`): there its level-0 bricks are not lit yet, and the coarse cells, lit over a world whose 0.5 m walls
+had not arrived, read a room as the street (D1000, open: the cap holds only where the sun field's cover reads the
+point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a street (the read's presence in the lit program, not its
   loads: one cell costs what eight do); a lower-rate read is not built (D724). Lit particles (an effect output whose
   shading is `lit` or a lit project material) read it in the vertex stage at the particle's centre facing the eye
   (level 0's one cell there, the coarse levels' eight round it) and their pixels take that: particles overdraw, so a

@@ -208,6 +208,19 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
   only) and it arrives with the same chunks the near window waits for. (5) **D835**: a walk block arriving or leaving
   marks nothing round it (only an edit of a held block does): a level flip, or the world streaming in, no longer starts
   the light within the rays' reach again; bricks lit against the coarser blocks are brought on by the refining.
+- **49g.4, the second agent** (default chosen, owner to confirm): (1) **the coarse cap**: a voxel surface or kit piece
+  under a roof (the stand-in's cover) inside the level-0 window reads each coarse level at most as bright as the flat
+  stand-in there (its RGB sum held to the flat term's at `indoorShare`, the colour kept), only ever darker; props and
+  particles are left out (in a room's air they read the coarse levels settled, and a lamp-lit room at night would lose
+  their bounce). Chosen over a cap by the bricks' state (the read cannot tell a level-0 brick not lit yet from none) and
+  over clamping the coarse update (it does not know the flat term). (2) **"Settled" round a moving eye**: while the
+  volume's windows moved within the tier's `historyUpdates` dispatches, it counts as settled once every stale brick lies
+  in its window's edge rows (an eighth of the window at each side across: 6 m at level 0), however long they waited; with
+  the windows still, nothing stale, as before. An age bound was tried first and dropped: on the town's orbit every stale
+  brick lay in the edge rows from about a minute in, waiting 3 to 10 s (the update only just keeps up with the rows).
+  (3) **The order**: stale bricks waiting half that count first (the longest first), then nearest first: nearest first
+  alone left level 3's far bricks stale for as long as the eye moved (about 160 in every trace). (4) Comparison switches
+  `?voxelVolume=startSeed:0` (no coarse seed) and `arrivalMarks:1` (the old rule: a block arriving marks round it).
 
 ## 8. Progress
 
@@ -217,7 +230,7 @@ the note: "make sure voxels are properly loaded and being waited for that flag s
 | 49g.1 | DONE 2026-12-04 (bound reached): update wide (4 lanes a holding cell, cells compacted) + pacing by a fitted floor and brick cost; floor ~3 ms → 0.2–2 ms, ~0.05–0.09 ms a brick; settle not moved: low street/room/night 16–32 s (room stale at 16 s 2,253 → 1,614; night was 8–16 s); low lighting 4.49 ms (was 5.05, not resolved); look unchanged |
 | 49g.2 | DONE 2026-12-04 (bound reached): sun-lit faces under cover kept as 3 records a brick; each brick face picks 4 from the 5³ bricks round it; cells under cover cast a 5th ray aimed at them, rays leave picked faces' sun (counted once). Model: spread 0.405→0.270 (8), 0.227→0.193 (64), error not up. Town noon: cells not moved (room .346/.343 off); a brick +25–30 % dearer; settle slower |
 | 49g.3 | DONE 2026-12-04: filter share 1/√(rays held), stops across surface backing and cover, coarse levels filtered (D717). Model: spread .270→.213 (8), .193→.100 (64), error not up. Town low cells room .346→.226–.277, street .137→.117–.124, night .182→.131–.147; L02 not clearly calmer; no leak seen; cost a brick not moved (A/B) |
-| 49g.4 | DONE 2026-12-05 (bound reached): a start blends (first update half over the old light or the coarse seed), a sun/sky darkening scales the pool at once, stand-in cover from the far tops round an eye under a roof (D731 fixed), flips mark nothing (D835 half). Night at the street dark at 1 s (was noon-lit to 4 s); room at Play bright back half 2–8 s, coarse light (D1000); E6 UNSETTLED |
+| 49g.4 | DONE 2026-12-05, partial: coarse light capped at the stand-in under a roof in the level-0 window (unit); settled round a moving eye = only edge rows stale, stale order never starves (unit); E6 settled 65.5 s once, UNSETTLED in the pack (update a third as fast after the lamps run); room at Play still street-bright 1–8 s: GPU stand-in cover not in effect there (D1000 open) |
 | 49g.4b | not started |
 | 49g.5 | not started |
 | 49g.6 | not started |
@@ -638,3 +651,62 @@ tests, 61 s. The generators (no change), build (first reds: a variable named twi
 volume's class at 81 members, the scale's bookkeeping moved to `VolumeSunSkyWatch`; the docs rows 443 and 404
 characters, shortened), lint, docs check by hand; `tools/gate.sh check` GREEN, 438 s (`gate-check-20261205-004346`, load
 mean 20.9).
+
+**The second agent (D1000, D835)**, 2026-12-05 00:55–02:20 UTC, staging's town (far cache 1677 = world 1677), WebGPU,
+1280 × 720, low's 30 Hz cap, each run alone in a 10 G scope, load 5–15. Raw: `~/.cache/thirdlight-phase49g/work/49g.4-fix/`
+(`C1`, `R1`–`R6`, `F1`, `F2` room runs; `T1`–`T5` E6 traces; `pictures`, `pictures-b`; `*.uptime`, `progress.txt`).
+Commits `8a5c15a4`, `9e001fa6` (and the docs' commit after).
+
+*D1000, the cause.* `light-shots --only room-window --arrival-shots --arrival-at 1,2,4,8,16 --edits 0` with
+`?surfaceRead=coarse` (`C1`, opened): the whole room as bright as the street at 1–8 s (mean 69–79), no edge, dark at
+16 s (9.2): the coarse levels hold the street's light in the room for seconds (lit over a world whose walls had not
+arrived), and are read wherever level 0 holds none. The first agent's hard edge (`49g.4/S1 -4s`) is the front of lit
+level-0 bricks (the floor strip and wall within a brick of the back wall), not a window or chunk boundary.
+*The fix built*: the coarse cap (§7). Unit (`voxel-light-volume-stand-in.test.ts`, the read's twin `volumeReadLevels` +
+`volumeSurfaceAmbient` on the bench room, level 0 unknown or unlit, every open coarse cell holding the street's light):
+the floor, back wall, ceiling and a side wall read at most the stand-in (sum ≤ 0.2 of the street's, colour kept), where
+without the cap they read over 0.9 of it (red with the cap undone); outdoors, past the window and with level 0 lit
+nothing changes. The generated WGSL carries it as written (a Node build with a sun field, checked by hand).
+*Not fixed in the pictures.* The room's Play-start sequence after (`F1`, the S1 command, opened): 1 s, 2 s, 4 s
+(`F1/room-window-arrive-1s.png`, `-2s`, `-4s`) the whole room as bright as the street; 8 s (`-8s`) the near floor dark,
+the rest still bright; 16 s (`-16s`) dark, as settled. `F2` (`?surfaceRead=coarse --cover-probe`): still street-bright at
+2–8 s while the sun field's CPU windows are shown and its `coveredAt` reads every floor point of the house covered
+(`--cover-probe`, new: the near and far tops and the stand-in's cover round the eye at each arrival shot). The read's
+indoor share took effect in `R6` (level 0 read alone: the room the stand-in's even dim light, 43–47) and not in
+`F1`/`F2`: on the GPU the cover (or its windows' textures) reads open sky in those runs; not traced further (time).
+Also seen: with level 0 read alone, level-0 bricks themselves street-bright in 2 m brick shapes at 2–4 s in some runs
+(`R3`, `R4`, `R5`; `R4` with `?voxelVolume=startSeed:0`, so not the coarse seed; `R5` with `arrivalMarks:1`, the old
+rule, the same), dark by 8 s. D1000 stays open with both.
+
+*D835, the cause* (traced with stale-cause counters in the diagnostics and E6's settle logged every 5 s, `T2`–`T5`):
+every stale brick added under the Perf camera's orbit is a new brick of a window following the eye (about 190 level-0
+and 30 coarse a second; no marks), the update takes about 1,900 a second and needs 8 each: the stale set is never
+empty, and level 3's far bricks (about 160) were never reached by nearest first. From about a minute in every stale
+brick lay in the windows' edge rows, waiting 3 to 10 s. *Fix*: the order and "settled round a moving eye" (§7). Unit
+(`voxel-light-volume-following.test.ts`, red with either part undone): the volume's order and settle driven through an
+endless orbit of a 24-brick window (2 m bricks, 6 m/s, 25 bricks a dispatch): nothing stale in under 6 % of the steps
+(settled by that alone as often), settled round the moving eye in over 80 %; 10 bricks a dispatch, never; a far brick
+taken after 32 dispatches under 20 new near bricks a dispatch (never by nearest first); what keeps it unsettled.
+E6 after (`pictures --only E6`): `T5` settled at 65.5 s (stale at 55 s 1,034, all in the edge rows). In the pack's take
+(`pictures-b`, right after the lamps' light-shots run) UNSETTLED at 120 s: 3,150 stale, 2,200 in the edge rows, the update
+taking 6–9 thousand bricks in 10 s against 17–21 thousand in `T2`–`T5` (load 5.5, lower than theirs): with a third of the
+throughput the rows fall inside the edge. The Profiler there reads the GPU's render passes at 96 %. Why the update is
+that slow after the lamps run was not traced (bound): D835 stays open with this; 49f's note "once, started right after
+a light-shots run on the same staging, did not" is the same case.
+
+*Pictures* (opened; against 49g.4's retakes and 49f-c's pack; `work/49g.4-fix/pictures/` L1–L5 settled, `pictures-b/`
+L6–L8 settled, E6 UNSETTLED):
+- L1 street at noon: Sees the same street, fences, gables, the far hill's pink patches. Wrong: nothing new. Sure: yes.
+- L2 room with a window: Sees the dark room, bright windows, the blue box, faint floor patches. Wrong: the soft lit blob
+  high on the right wall by the stair (49g.4's take) is gone: another draw of the same estimator or the settle's order;
+  not resolved. Sure: the rest the same.
+- L3 cave: the same tube, mouth, valley and red roofs. Sure: yes.
+- L4 street at night: the lamps' pools on the fronts and ground; a few lit specks on the dark slope top left again
+  (49g.4's take had none, 49g.3's had them). Sure: the rest the same.
+- L5 far view: the same town and massif; specks at the frame's bottom edge and right edge as before. Sure: yes.
+- L6 many lamps, street: the same lit fronts, strip and gables' soft blobs. Sure: yes.
+- L7 many lamps, room: the same warm room, stair and ceiling. Sure: yes.
+- L8 many lamps from 45 m: the same lit streets, the teal glow at the left. Sure: yes.
+- E6 Play with the Profiler: the orbit drawn, timeline and spans readable, Problems 5 (6 before); **UNSETTLED** (above).
+
+*Slow list*: `voxel-light-volume-glow`, `-reference` once in a 10 G scope: GREEN, 23 tests, 46 s.
