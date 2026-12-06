@@ -149,7 +149,7 @@ describe('the voxel surface program', () => {
     for (const path of [{ materials: 1, projection: 'blend' }, { materials: 2, projection: 'axis' }, { materials: 1, projection: 'axis' }] as VoxelSurfacePath[]) expect(ormAlphaRead(program('blend', false, false, false, path)), JSON.stringify(path)).toBe(true);
   });
 
-  it('builds a program a draw path: one material reads one set, one projection one read a map (with the picked axis\'s gradients, a whole slot by them untouched), its implicit samples in uniform control flow, on WGSL', async () => {
+  it('builds a program a draw path: one material reads one set, one projection one read a map (with the picked axis\'s gradients, a whole slot by them untouched), its implicit samples and derivatives in uniform control flow, on WGSL', async () => {
     await settle();
     const samples = (wgsl: string): number => (wgsl.match(/\btextureSample\w*\s*\(/g) ?? []).length;
     const full = program('blend', false, false, false, FULL_PATH);
@@ -167,7 +167,10 @@ describe('the voxel surface program', () => {
       // A whole slot is read by the pixel's own derivatives, passed untouched (no widening in between).
       expect((wgsl.match(/\btextureSampleGrad\([^;]*, (\w+), (\w+) \);/g) ?? []).length, `${materials} ${projection}`).toBe(sets);
       const body = wgsl.slice(wgsl.indexOf('@fragment'));
-      for (const line of body.split('\n').filter((l) => /\btextureSample(?!Grad)\w*\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
+      // Implicit samples and derivatives at the function's top level, never in a branch: a derivative where a quad's
+      // pixels take different arms (a face edge, where the axis changes) is undefined.
+      for (const line of body.split('\n').filter((l) => /\b(?:textureSample(?!Grad)\w*|dpdx\w*|dpdy\w*|fwidth\w*)\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
+      expect((body.match(/\b(?:dpdx|dpdy)\(/g) ?? []).length, `${materials} ${projection}`).toBeGreaterThan(0);
     }
   });
 

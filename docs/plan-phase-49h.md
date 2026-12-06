@@ -177,7 +177,7 @@ Changed by the owner 2026-12-05 (D-E): three sub-phases; 49h.2b is dropped (no t
 | Item | Builds | Proven by |
 |---|---|---|
 | 49h.2a | **The slot pool and its streamer**, keyed by (map, texture), not material id, so variants share a slot. A GPU slot array a map, its slot count from the tier's memory (capped by the device's 256 layers, never by a material count); the material table pointing at a slot or at the material's mean colour (D-C), with a per-slot detail limit so a slot sharpens as its levels arrive, smallest first; requests from the materials the near chunks hold, by distance, prefetched along the travel direction; least-recently-near eviction; layers transcoded in a worker and uploaded a mip at a time; a full pool degrades to mean colours with a diagnostics count and a Problems note, never a failure; diagnostics: resident, wanted, misses, uploads a second; the ready flag waits for the near materials resident at the tier's level and never hangs on a full pool. The Scene view and Play use the same path. Starts from the work kept on `phase-49h-s-start` (16bb16b9, 76c6d49b), reworked to the (map, texture) key and D-C. | unit (Node): the residency policy over chunk material lists (a world of 4,095 materials, a moving eye: wanted ⊆ resident within the pool, eviction order, prefetch ahead; counts, no time); the transcode and upload with real files in a worker; the ready flag not ready over flat near materials, ready with a full pool; a bench world of 4,095 materials (neutral, generated, tiny KTX2 sets) plays at low with Play starting and the pool holding the near materials; a 150 m/s travel run recording misses and mean-colour time (recorded, never a gate); pictures: the world near and at 200 m, a streaming-in sequence of stills (motion unverified) |
-| 49h-s close | Review, fixes, the phase run, the read against 49h-a's pack, the acceptance page, merged and deployed. | as every close |
+| 49h-s close | review fixed (8ab36004, a13a0911); slow test fixed (1e1ff69f); near +0.6 ms (row 56). D1052: whole slots read by their own derivatives, specks gone; axis paths' derivatives out of branches (not the cause, E15); cause not traced, open. Check's red: keep-alive reset after a loop-holding import, one resend helper (tests/support/resend.ts); phase run next |
 
 ### 49h-b — the rest (branch `phase-49h-b`, from main after 49h-s's merge)
 
@@ -1269,3 +1269,33 @@ places opened beside 49h-a's pack and the phase pack (`~/.cache/thirdlight-phase
   change touches no backend code). Not called green: the next session isolates or fixes it.
 - D1052 stays open (cause not proven). Not done: the near pass's cost (a second sample written, one taken) not
   measured; the phase run again next.
+
+**Fourth close fix (49h-s): the check's red, and D1052's derivatives.**
+
+- The red (`heightmap-import-box.test.ts`, fetch ECONNRESET on the undo after the 600 m import and on the redo's
+  revision read; `--failed` passed it alone). The backend runs on the test's own thread: the import's far build holds
+  the loop (3.2 s at most alone, the import 9.8 s; 17.5 s under 15 busy cores), fetch keeps idle keep-alive sockets
+  (three idle at teardown), the server closes one at 5 s, the client at 4 s; after a long hold fetch writes to a
+  socket the server's timer closes before it reads it: a reset before any answer, the kind `voxel-sea` and
+  `voxel-query` met. No backend death, port clash or shared folder (ports 0, own temp root). Fix: one helper,
+  `tests/support/resend.ts` (a query, a GET or a command with a request id sent once more after such a reset), used by
+  this file and by the two files' copies it replaces; `tests/test-support.test.ts` proves it on a real server that
+  resets (once: answered; twice: surfaces; not resendable: surfaces).
+- D1052, the WGSL: the near program's axis paths (construction at every level, terrain from level 1) took `dpdx`
+  and `dpdy` inside per-pixel `if`s (three builds `select` as a branch; it writes `diagnostic(off,
+  derivative_uniformity)`): `if ( ( nodeVar270 > 0.5 ) ) { nodeVar296 = dpdx( nodeVar291 ); } else { if ( nodeVar278 )
+  { nodeVar297 = dpdx( nodeVar280 ); } …` (onBuilt, then the axis); the blend paths took all 38 at the top level.
+  Undefined where a quad's pixels part (face edges). Hoisted: every UV's derivatives taken at the top level and
+  picked by 0/1 weights (`voxel-surface-sets.ts`); `voxel-surface.test.ts` now refuses a derivative or implicit sample
+  in a branch of any path's WGSL (red at 604358e0, green). Not the cause: close-s3's E15 build (`axis15.wgsl`, all ten
+  at the top level) kept the specks with the unguarded widening; the guard stays.
+- Pictures (`~/.cache/thirdlight-phase49h/work/close-s4/pics`, town far cache 1957 = world 1957), opened, crops
+  beside close-s3's HEAD and guard packs:
+  - L14. Sees: the town from 100 m. Wrong: nothing; the plaster wall's end plain (HEAD's white specks absent, as
+    the guard's). Sure: high.
+  - L21. Sees: the reference houses at 100 m. Wrong: nothing on the roofs or the window (HEAD's specks absent); the
+    pond's shore band brighter than the guard pack's (water, animated; not a sets read). Sure: high (roofs), medium (pond).
+  - L50, L53. Sees: the many-sets grid from 200 m and near. Wrong: nothing; the purple pillar plain, as the guard's.
+    Sure: high (stills).
+- D1052 stays open: guarded, its GPU cause not found (the non-uniform derivatives ruled out).
+- Check at this change: GREEN, 368 s (memory peak 11.9 GB, load peak 13.8).

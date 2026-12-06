@@ -1,14 +1,18 @@
 /**
  * The shared test support (tests/support): the static file server over real
- * HTTP and files on disk, and the command envelope a spec sends.
+ * HTTP and files on disk, the command envelope a spec sends, and a request
+ * sent once more when a real server resets its socket before answering.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { mustCommand, sendCommand, type CommandRoute } from './support/commands';
+import { resendable, resendOnSocketGone } from './support/resend';
 import { serveDir } from './support/serve-dir';
 
 const roots: string[] = [];
@@ -90,5 +94,39 @@ describe('the command envelope', () => {
     const refused = { ok: false, error: { code: 'no_change' } };
     await expect(mustCommand(route([refused]), 'setName', {})).rejects.toThrow(/setName refused: .*no_change/);
     await expect(mustCommand(route([refused]), 'setName', {}, { noChangeIsDone: true })).resolves.toEqual(refused);
+  });
+});
+
+describe('resendOnSocketGone', () => {
+  it('sends once more after a reset before any answer, never a third time, and not at all when a second send may apply twice', async () => {
+    let resets = 0;
+    let seen = 0;
+    const server = createServer((req, res) => {
+      seen++;
+      if (resets > 0) {
+        resets--;
+        req.socket.resetAndDestroy();
+        return;
+      }
+      res.end('ok');
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const text = async (): Promise<string> => (await fetch(url)).text();
+    try {
+      resets = 1;
+      expect(await resendOnSocketGone(text)).toBe('ok');
+      expect(seen).toBe(2);
+      resets = 2;
+      await expect(resendOnSocketGone(text)).rejects.toThrow();
+      expect(seen).toBe(4);
+      resets = 1;
+      await expect(resendOnSocketGone(text, false)).rejects.toThrow();
+      expect(seen).toBe(5);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((ok) => server.close(ok));
+    }
+    expect([resendable({ op: 'queryProject' }), resendable({ op: 'undo', requestId: 'req-1' }), resendable({ op: 'undo' })]).toEqual([true, true, false]);
   });
 });

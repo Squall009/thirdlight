@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { farNodeSamples, RangeWorld, residentInBox, type WorldChange } from '../../../packages/editor/src/voxel-world/range-world';
 import { commandEnvelope, newRequestId } from '../../support/commands';
+import { resendable, resendOnSocketGone } from '../../support/resend';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
 const ORIGIN = 'http://127.0.0.1:8557';
@@ -33,11 +34,13 @@ const feed: Array<Record<string, unknown>> = [];
 
 const base = (): string => `http://127.0.0.1:${backend.portAuthoring}`;
 const auth = { authorization: `Bearer ${TOKEN}` };
-const post = async (body: Record<string, unknown>): Promise<{ status: number; bytes: number; json: Record<string, unknown> }> => {
-  const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const text = await r.text();
-  return { status: r.status, bytes: text.length, json: JSON.parse(text) as Record<string, unknown> };
-};
+/** A command over HTTP; the imports and their far builds hold the loop, so a gone socket is sent once more (`resend.ts`). */
+const post = async (body: Record<string, unknown>): Promise<{ status: number; bytes: number; json: Record<string, unknown> }> =>
+  resendOnSocketGone(async () => {
+    const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const text = await r.text();
+    return { status: r.status, bytes: text.length, json: JSON.parse(text) as Record<string, unknown> };
+  }, resendable(body));
 const revision = async (): Promise<number> => (await post({ op: 'queryProject', projectId: PROJECT, args: {} })).json['revision'] as number;
 const voxelOp = (op: string, args: Record<string, unknown>) => post({ op, projectId: PROJECT, requestId: newRequestId(), origin: { kind: 'mcp', clientId: 'vitest' }, args });
 const undo = async () => post(commandEnvelope('undo', PROJECT, await revision(), {}, null));
@@ -154,7 +157,7 @@ describe('a heightmap import names a box, not its chunks', () => {
     const step = redo.json['voxels'] as Record<string, unknown>;
     expect(step).toMatchObject({ op: 'redo', world: 'small', reread: 'box' });
     const url = `${base()}/api/v1/projects/${PROJECT}/voxels/small`;
-    for (let i = 0; i < 600 && (await fetch(`${url}/far`, { headers: auth })).status !== 200; i++) await new Promise((ok) => setTimeout(ok, 100));
+    for (let i = 0; i < 600 && (await resendOnSocketGone(() => fetch(`${url}/far`, { headers: auth }))).status !== 200; i++) await new Promise((ok) => setTimeout(ok, 100));
     // A page that opened the world before the redo (its revision one less) and drew its far field.
     const world = await RangeWorld.open({ url, headers: auth, workerUrl: 'stand-in.js', workers: 1 });
     opened.push(world);

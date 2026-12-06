@@ -219,9 +219,16 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
     const uz = up(pt.xy).toVar();
     const ug = up(gt).toVar();
     const uv = pick(ux, uy, uz, ug).toVar();
-    // With a level given no derivative is taken (the read may lie in a branch that varies per pixel).
-    const gx = fixed === undefined ? pick(dFdx(ux), dFdx(uy), dFdx(uz), dFdx(ug)).toVar() : null;
-    const gy = fixed === undefined ? pick(dFdy(ux), dFdy(uy), dFdy(uz), dFdy(ug)).toVar() : null;
+    // With a level given no derivative is taken (the read may lie in a branch that varies per pixel). Otherwise every
+    // UV's derivatives are taken and picked by arithmetic: `select` builds a branch, the axis and construction vary
+    // per pixel, and a derivative inside such a branch is undefined where a quad's pixels take different arms (a face
+    // edge), which three's WGSL does not report (it turns the uniformity diagnostic off).
+    const wx = step(ax.y, ax.x).mul(step(ax.z, ax.x)).toVar();
+    const wy = wx.oneMinus().mul(step(ax.z, ax.y)).toVar();
+    const wz = wx.oneMinus().mul(wy.oneMinus()).toVar();
+    const pickByWeights = (x: N, y: N, z: N, g: N): N => mix(x.mul(wx).add(y.mul(wy)).add(z.mul(wz)), g, onBuilt);
+    const gx = fixed === undefined ? pickByWeights(dFdx(ux), dFdx(uy), dFdx(uz), dFdx(ug)).toVar() : null;
+    const gy = fixed === undefined ? pickByWeights(dFdy(ux), dFdy(uy), dFdy(uz), dFdy(ug)).toVar() : null;
     const one = vec3(select(isX, float(1), float(0)), select(isY, float(1), float(0)), select(isX.or(isY), float(0), float(1)));
     return {
       l,

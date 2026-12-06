@@ -1,0 +1,27 @@
+/**
+ * Requests to a backend that runs on the test's own thread. Its long work (a far cache build, which tests run on that
+ * thread, or a large import) can hold the event loop past the server's 5 s keep-alive timeout while fetch keeps idle
+ * sockets for 4 s; when the loop comes back, fetch may write to an idle socket whose server timer fires before the
+ * server reads it, and the server resets it before any answer (ECONNRESET, or undici's socket error). A browser sends
+ * such a request again on a new socket; so do these, once, for a request a second send cannot apply twice.
+ */
+
+/** A rejection of fetch for a socket the server reset or closed before answering. */
+export function socketGone(e: unknown): boolean {
+  return ['ECONNRESET', 'UND_ERR_SOCKET'].includes((e as { cause?: { code?: string } }).cause?.code ?? '');
+}
+
+/** A command body a second send cannot apply twice: a query, or a command whose request id the backend answers again. */
+export function resendable(body: Record<string, unknown>): boolean {
+  return typeof body['requestId'] === 'string' || String(body['op']).startsWith('query');
+}
+
+/** `send()`, and once more when its socket was gone, if `again`. */
+export async function resendOnSocketGone<T>(send: () => Promise<T>, again = true): Promise<T> {
+  try {
+    return await send();
+  } catch (e) {
+    if (!again || !socketGone(e)) throw e;
+    return send();
+  }
+}
