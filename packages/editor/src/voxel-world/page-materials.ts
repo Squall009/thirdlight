@@ -21,7 +21,7 @@
  */
 import { isVoxelMaterial } from '@thirdlight/project-model/voxel-materials';
 import type { MaterialDef, VoxelTextureMap } from '@thirdlight/project-model';
-import { resolveMaterialInstancesLike, setKtx2DecoderBase, voxelLooksKey, voxelQualityLevelAt, voxelRecordLooks, voxelTexelDensityAt, VOXEL_POOL_MAX_LAYERS, wholeFileSource, WorldLooks, type LevelCopyRenderer, type MaterialDefLike, type ResidencyUse, type StreamSource, type VoxelLookRecord, type VoxelMaterialLook, type VoxelSurface } from '@thirdlight/three-adapter';
+import { resolveMaterialInstancesLike, setKtx2DecoderBase, voxelLooksKey, voxelQualityLevelAt, voxelRecordLooks, voxelTexelDensityAt, MAP_FILE_UNLISTED, VOXEL_POOL_MAX_LAYERS, wholeFileSource, WorldLooks, type LevelCopyRenderer, type MaterialDefLike, type ResidencyUse, type VoxelMapFile, type VoxelLookRecord, type VoxelMaterialLook, type VoxelSurface } from '@thirdlight/three-adapter';
 
 /** The voxel id the brush adds when the project has no voxel material. */
 const STAND_IN_MATERIAL = 2;
@@ -44,14 +44,16 @@ export function voxelPickerMaterials(materials: readonly MaterialDef[]): PickerM
 }
 
 /** A texture's map file: the backend's per-material map route (the route the editor's views use, what a build ships). */
-export type PageMapFile = (map: VoxelTextureMap, texture: string) => Promise<StreamSource | null>;
+export type PageMapFile = (map: VoxelTextureMap, texture: string) => Promise<VoxelMapFile>;
 
 /** The backend's map files; KTX2 transcodes with three's Basis files next to the page. */
 export function backendMapFiles(api: string, headers: Readonly<Record<string, string>>): PageMapFile {
   setKtx2DecoderBase('./decoders/');
   return async (map, texture) => {
     const res = await fetch(`${api}/content/textures/voxel-map`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ texture, map }) });
-    // Not there (yet): the pool asks again after a back-off.
+    // Refused by the backend (not a texture of the project, not a voxel map: named by its set check): drawn flat,
+    // never asked again; any other failure: asked again after a back-off.
+    if (res.status >= 400 && res.status < 500) return MAP_FILE_UNLISTED;
     if (!res.ok) return null;
     return wholeFileSource(new Uint8Array(await res.arrayBuffer()));
   };

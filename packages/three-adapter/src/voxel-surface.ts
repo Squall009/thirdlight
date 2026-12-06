@@ -581,19 +581,25 @@ function materialTable(): VoxelMaterialTable {
   return t;
 }
 
-/** A material's slot values into the table (null: none: no layer, white means), its glow (the layer block's a) kept. */
-function writeSlotValues(tdata: Float32Array, m: number, v: VoxelSlotValues | null): void {
-  const ly = (LAYER_BLOCK + m) * 4;
-  const a = v?.layers.albedo ?? [-1, -1, -1];
-  tdata[ly] = a[0];
-  tdata[ly + 1] = a[1];
-  tdata[ly + 2] = a[2];
-  tdata.set([...(v?.layers.normal ?? [-1, -1, -1]), 0], (NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4);
-  tdata.set([...(v?.layers.orm ?? [-1, -1, -1]), 0], (ORM_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4);
-  for (let side = 0; side < 3; side++) {
-    const mean = v?.means[side] ?? null;
-    tdata.set(mean === null ? [1, 1, 1, 1] : [mean[0]!, mean[1]!, mean[2]!, 1], ((MEAN_BLOCK + side) * TABLE_BLOCK_ENTRIES + m) * 4);
-  }
+/**
+ * A material's slot values into the table (null: none: no layer, white means), its glow (the layer block's a) kept. A
+ * map with no array bound (`arrays` lacks it) writes no layer; its means are written all the same.
+ */
+function writeSlotValues(tdata: Float32Array, m: number, v: VoxelSlotValues | null, arrays: VoxelSurfaceTextureArrays | null): void {
+  const put = (at: number, x: readonly number[] | null | undefined, none: number, w: number | null): void => {
+    for (let k = 0; k < 3; k++) tdata[at + k] = x?.[k] ?? none;
+    if (w !== null) tdata[at + 3] = w;
+  };
+  put((LAYER_BLOCK + m) * 4, arrays?.albedo === undefined ? null : v?.layers.albedo, -1, null);
+  put((NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4, arrays?.normal === undefined ? null : v?.layers.normal, -1, 0);
+  put((ORM_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4, arrays?.orm === undefined ? null : v?.layers.orm, -1, 0);
+  for (let side = 0; side < 3; side++) put(((MEAN_BLOCK + side) * TABLE_BLOCK_ENTRIES + m) * 4, v?.means[side], 1, 1);
+}
+
+/** The table's entry ranges ([first, end)) holding the slot values of ids `lo` … `hi`: the layer, normal, ORM and mean blocks. */
+function slotValueRanges(lo: number, hi: number): [number, number][] {
+  const bases = [LAYER_BLOCK, NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES, ORM_LAYER_BLOCK * TABLE_BLOCK_ENTRIES, ...[0, 1, 2].map((side) => (MEAN_BLOCK + side) * TABLE_BLOCK_ENTRIES)];
+  return bases.map((b) => [b + lo, b + hi + 1]);
 }
 
 export interface VoxelSurfaceOptions {
@@ -678,10 +684,15 @@ export interface VoxelSurface {
   /**
    * The material pool's arrays and each material's values in them (voxel-material-pool.ts: by map its wall, floor
    * and ceiling slot and detail limit, −1 none; its sides' albedo means): the arrays are bound and the table's slot
-   * blocks rewritten, no program, grid or mesh changes. A map left out reads its neutral value; null arrays: every
-   * material flat again. The surface does not own the arrays (never disposes them). Without effect under `patterns`.
+   * blocks rewritten, no program, grid or mesh changes. A map left out reads its neutral value; null arrays: no layer
+   * drawn, but every material's values are still written (its means: a material with a set draws its colour × its
+   * texture's mean). The surface does not own the arrays (never disposes them). Without effect under `patterns`.
+   * `materials`: the ids whose values changed (null or absent: every id): only theirs are written, and only the
+   * table's ranges holding them sent.
    */
-  setTextures(arrays: VoxelSurfaceTextureArrays | null, values: (material: number) => VoxelSlotValues | null): void;
+  setTextures(arrays: VoxelSurfaceTextureArrays | null, values: (material: number) => VoxelSlotValues | null, materials?: readonly number[] | null): void;
+  /** The last {@link setTextures}: ids written and table entries sent. */
+  readonly slotWrites: { readonly materials: number; readonly entries: number };
   /** Whether the program draws texture sets (false: the test patterns). */
   readonly textured: boolean;
   /**
@@ -1008,6 +1019,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   table.upload();
   let tableUploads = 0;
   let tableMs = 0;
+  let slotWrites = { materials: 0, entries: 0 };
   // The relief test heights: the debug program's only heights (the texture sets carry theirs in the albedos' A).
   const heights = opts.heights === undefined || textured || opts.shading === 'flat' ? null : fresh(reliefHeightTexture(opts.heights.layers, opts.heights.size));
   const patterns = textured ? null : patternTexture();
@@ -1311,17 +1323,35 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     get textured() {
       return textured;
     },
-    setTextures(arrays, values) {
+    setTextures(arrays, values, materials = null) {
       if (arrayNodes === null || neutral === null) return;
       bindArrays(arrayNodes, neutral, arrays);
       const edge = arrays === null ? undefined : VOXEL_TEXTURE_MAPS.map((m) => (arrays[m]?.image as { width?: number } | undefined)?.width).find((w) => w !== undefined);
       heightEdgeU.value = edge ?? 1;
-      for (let m = 1; m < ids; m++) writeSlotValues(tdata, m, arrays === null ? null : values(m));
+      let lo = ids;
+      let hi = 0;
+      let n = 0;
+      const write = (m: number): void => {
+        if (m < 1 || m >= ids) return;
+        writeSlotValues(tdata, m, values(m), arrays);
+        lo = Math.min(lo, m);
+        hi = Math.max(hi, m);
+        n++;
+      };
+      if (materials === null) for (let m = 1; m < ids; m++) write(m);
+      else for (const m of materials) write(m);
       // The pool's arrays stream by distance on their own: none is handed to the page's texture streamer.
       bound = [];
       mapTextures();
-      table.upload();
-      tableUploads++;
+      const ranges = lo <= hi ? slotValueRanges(lo, hi) : [];
+      if (ranges.length > 0) {
+        table.upload(ranges);
+        tableUploads++;
+      }
+      slotWrites = { materials: n, entries: ranges.reduce((e, [a, b]) => e + b - a, 0) };
+    },
+    get slotWrites() {
+      return slotWrites;
     },
     setRelief(r) {
       if (r.n !== undefined) reliefN.value = r.n;

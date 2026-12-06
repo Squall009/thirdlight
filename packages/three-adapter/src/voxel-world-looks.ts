@@ -17,14 +17,13 @@ import { levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type
 import * as THREE from 'three';
 
 import type { LevelCopyRenderer } from './region-texture';
-import type { StreamSource } from './texture-streaming';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
 import { decodeKtx2Rgba } from './ktx2';
 import { VoxelMaterialMeans } from './voxel-material-means';
 import { VoxelMaterialPool, type VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
-import { SLOT_FILE_WORDS, type DecodedLevels } from './voxel-slot-files';
+import { SLOT_FILE_WORDS, type DecodedLevels, type VoxelMapFile } from './voxel-slot-files';
 import type { VoxelMaterialLook, VoxelSurface } from './voxel-surface';
 
 /** The page's say over the pool: the quality level drawn (null: none known: the low tier's). Read every frame. */
@@ -54,7 +53,12 @@ export function placedUse(u: ResidencyUse, root: { readonly position: THREE.Vect
 export interface WorldLooksHost {
   readonly opts: {
     /** A texture's map file (absent: no texture sets drawn: every surface its flat colours). */
-    mapFile?(map: VoxelTextureMap, texture: string): Promise<StreamSource | null>;
+    mapFile?(map: VoxelTextureMap, texture: string): Promise<VoxelMapFile>;
+    /**
+     * A file's edge known before it is read (Play: the build's map rows). Given, the pool's slots are sized from the
+     * named files' edges before anything is written and never made again in the session's pool once a level is.
+     */
+    mapEdge?(map: VoxelTextureMap, texture: string): number | null;
     /** The transcoder (the page's KTX2 decoder when absent). */
     decode?(ktx2: Uint8Array): Promise<DecodedLevels>;
     /** The transcoder to plain RGBA the means read (the page's when absent). */
@@ -136,13 +140,16 @@ export class WorldLooks {
       this.made = key;
       this.pools++;
       const decode = this.host.opts.decode;
+      const mapEdge = this.host.opts.mapEdge;
       const rgba = this.host.opts.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
       this.means ??= new VoxelMaterialMeans({ file: (map, texture) => file(map, texture), decodeRgba: rgba });
-      this.pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: edge, slotsAt: (e) => voxelPoolSlots(budget, e, 1, layers), nearMetres: VOXEL_POOL_NEAR_METRES }, this.means);
+      this.pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: edge, slotsAt: (e) => voxelPoolSlots(budget, e, 1, layers), nearMetres: VOXEL_POOL_NEAR_METRES, ...(mapEdge !== undefined ? { edgeOf: mapEdge, remakeAfterWrite: false } : {}) }, this.means);
       this.pool.setFaces(this.faces);
     }
     const at = this.host.uses();
-    if (at === null) return;
+    // The values go to the surfaces from the pool's first frame, drawn or not: a textured material draws its mean (or
+    // the neutral grey) before any array exists, never white.
+    if (at === null) return this.flush();
     const dt = (now - this.lastAt) / 1000;
     const velocity = this.lastEye === null || dt <= 0 ? [0, 0, 0] : at.eye.map((v, i) => (v - this.lastEye![i]!) / dt);
     this.lastEye = at.eye;
@@ -154,9 +161,16 @@ export class WorldLooks {
       this.host.meansGiven();
     }
     this.tell(this.pool);
-    if (!this.pool.changed) return;
-    this.pool.changed = false;
-    for (const s of this.host.surfaces()) this.give(s);
+    this.flush();
+  }
+
+  /** The materials whose values changed since the last flush written into every surface's table, in one give a frame. */
+  private flush(): void {
+    const p = this.pool;
+    if (p === null || !p.changed) return;
+    p.changed = false;
+    const dirty = p.takeDirty();
+    for (const s of this.host.surfaces()) this.give(s, dirty);
     this.host.applied();
   }
 
@@ -166,7 +180,8 @@ export class WorldLooks {
     if (problem === undefined) return;
     for (const r of pool.refused()) {
       const key = `${r.map}\u0000${r.texture}`;
-      if (this.told.has(key)) continue;
+      // A texture with no file listed is named where it was left out (Play's start, the backend's set check), not here.
+      if (this.told.has(key) || r.reason === 'missing') continue;
       this.told.add(key);
       problem('voxel_map_refused', `voxel ${r.map} texture "${r.texture}" draws its mean colour: ${SLOT_FILE_WORDS[r.reason]}`);
     }
@@ -197,11 +212,14 @@ export class WorldLooks {
     return this.pool?.stats ?? null;
   }
 
-  /** A surface draws the pool's arrays and values now (none: its flat colours). */
-  give(surface: VoxelSurface): void {
+  /**
+   * A surface draws the pool's arrays and the values of `materials` now (null or absent: every id). The values are
+   * written arrays or not: a material whose texture has no slot draws its colour × its texture's mean.
+   */
+  give(surface: VoxelSurface, materials: readonly number[] | null = null): void {
     const p = this.pool;
     const arrays = p === null ? null : p.textures;
-    surface.setTextures(arrays === null || Object.keys(arrays).length === 0 ? null : arrays, (m) => p?.values(m) ?? null);
+    surface.setTextures(arrays === null || Object.keys(arrays).length === 0 ? null : arrays, (m) => p?.values(m) ?? null, materials);
   }
 
   /** The page's draws went: the pool's arrays are released. */

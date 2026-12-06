@@ -6,7 +6,7 @@
  * forms); and a record's glow change finds exactly the cells beside that material and marks what their light reaches.
  */
 import { describe, expect, it } from 'vitest';
-import { Color } from 'three';
+import { Color, DataArrayTexture } from 'three';
 import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 
 import { voxelStandInLook } from './voxel-chunk-view';
@@ -63,7 +63,7 @@ describe('emissive voxel materials: the looks and the table', () => {
     expect(surface.tableEntry(23).glow).toEqual([0, 0, 0]);
     expect(surface.tableEntry(0).glow).toEqual([0, 0, 0]);
     // The texture layers written over the same block keep the glow.
-    surface.setTextures({}, (m) => (m === 20 ? { layers: { albedo: [0, 1, 2], normal: [0, 1, 2], orm: [0, 1, 2] }, means: [null, null, null] } : null));
+    surface.setTextures({ albedo: new DataArrayTexture(new Uint8Array(4 * 4 * 4 * 3), 4, 4, 3) }, (m) => (m === 20 ? { layers: { albedo: [0, 1, 2], normal: [0, 1, 2], orm: [0, 1, 2] }, means: [null, null, null] } : null));
     expect(surface.tableEntry(20).layers).toEqual([0, 1, 2]);
     expect(surface.tableEntry(20).glow.map((v) => Math.fround(v))).toEqual(look(20).glow!.map((v) => Math.fround(v)));
     expect(surface.tableEntry(23).layers).toEqual([-1, -1, -1]);

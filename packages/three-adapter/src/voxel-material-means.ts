@@ -12,8 +12,7 @@
 import { TEXTURE_STREAM_TAIL_PX, type VoxelTextureMap } from '@thirdlight/project-model';
 
 import { layerMeansOfSums } from './voxel-light-volume-colours';
-import type { StreamSource } from './texture-streaming';
-import { openFile, slotFileEdge, subsetOf, type DecodedLevels } from './voxel-slot-files';
+import { MAP_FILE_UNLISTED, openFile, slotFileEdge, subsetOf, type DecodedLevels, type VoxelMapFile } from './voxel-slot-files';
 
 /**
  * The mean a texture draws before its own is known (linear rgb): a neutral mid grey (sRGB 128), never white, so a
@@ -23,6 +22,12 @@ export const MEAN_UNKNOWN: readonly number[] = Object.freeze([0.2158605, 0.21586
 
 /** Texels a side of the level the colour mean is read from (a coarse level holds a texture's mean colour). */
 export const MEANS_LEVEL_TEXELS = 16;
+
+/**
+ * The means of a pair whose albedo has no file listed (it draws flat: the material's colour × white): white colour,
+ * and a glow mask of 1 (colour × mask white too), in `layerMeansOfSums`' form.
+ */
+const FLAT_MEANS: readonly number[] = Object.freeze(layerMeansOfSums([1, 1, 1], [1, 1, 1, 1], [1, 1, 1], (v) => v));
 /**
  * Pairs read at once: their files' fetches overlap the one transcoder worker's queue, which keeps up with this many (a
  * head part each, a few KB), so a world's near means arrive in its first second.
@@ -31,9 +36,9 @@ export const MEANS_IN_FLIGHT = 16;
 /** Ms before a texture whose file was not there is asked again. */
 const MEANS_RETRY_MS = 5000;
 
-/** What the means read of the page: a texture's map file (null: not there yet), and the RGBA transcoder. */
+/** What the means read of the page: a texture's map file (null: not there yet; unlisted: never), and the RGBA transcoder. */
 export interface VoxelMeansSource {
-  file(map: VoxelTextureMap, texture: string): Promise<StreamSource | null>;
+  file(map: VoxelTextureMap, texture: string): Promise<VoxelMapFile>;
   decodeRgba(ktx2: Uint8Array): Promise<DecodedLevels>;
 }
 
@@ -117,8 +122,8 @@ export class VoxelMaterialMeans {
   private readonly failed = new Map<string, number>();
   private inFlight = 0;
   private now = 0;
-  /** Set when a mean arrived (the table and the volume's bounce read them again). */
-  changed = false;
+  /** Albedos a mean of arrived since the pool last took them (the table rewrites their materials, the volume bounces them). */
+  private fresh: string[] = [];
   /** Pairs read, and ms (the page's clock) from the first ask to the queue's last read. */
   read = 0;
   private firstAsk: number | null = null;
@@ -212,7 +217,7 @@ export class VoxelMaterialMeans {
           this.read++;
           this.pairs.set(k, r);
           if (!this.colours.has(p.albedo)) this.colours.set(p.albedo, r.slice(0, 3));
-          this.changed = true;
+          this.fresh.push(p.albedo);
         }
         if (this.waiting === 0 && this.firstAsk !== null) this.doneMs = performance.now() - this.firstAsk;
         this.pump();
@@ -220,10 +225,23 @@ export class VoxelMaterialMeans {
     }
   }
 
-  /** A texture's tail levels as RGBA ('missing': no file yet; null: it does not read). */
-  private async tail(map: VoxelTextureMap, texture: string): Promise<DecodedLevels | 'missing' | null> {
+  /** Whether a mean arrived since the last {@link takeFresh}. */
+  get changed(): boolean {
+    return this.fresh.length > 0;
+  }
+
+  /** The albedos whose mean arrived since the last take (each once). */
+  takeFresh(): string[] {
+    const out = this.fresh;
+    this.fresh = [];
+    return out;
+  }
+
+  /** A texture's tail levels as RGBA ('missing': no file yet; unlisted: none ever; null: it does not read). */
+  private async tail(map: VoxelTextureMap, texture: string): Promise<DecodedLevels | 'missing' | typeof MAP_FILE_UNLISTED | null> {
     const src = await this.source.file(map, texture).catch(() => null);
     if (src === null) return 'missing';
+    if (src === MAP_FILE_UNLISTED) return src;
     const f = await openFile(src).catch(() => null);
     if (f === null) return null;
     if (map === 'albedo') this.widest = Math.max(this.widest, slotFileEdge(f.layout) ?? 0);
@@ -235,14 +253,15 @@ export class VoxelMaterialMeans {
       .catch(() => null);
   }
 
-  private async readPair(p: MeansPair): Promise<number[] | 'missing' | null> {
+  private async readPair(p: MeansPair): Promise<readonly number[] | 'missing' | null> {
     const a = await this.tail('albedo', p.albedo);
+    if (a === MAP_FILE_UNLISTED) return FLAT_MEANS;
     if (a === null || a === 'missing') return a;
     try {
       if (a.mipmaps.length === 0) return null;
       const o = p.orm === undefined ? null : await this.tail('orm', p.orm);
       // An ORM that does not read leaves the mask 1 (the colour's mean glows whole), as a set without one.
-      const mask = o === null || o === 'missing' || o.mipmaps.length === 0 ? null : o;
+      const mask = o === null || typeof o === 'string' || o.mipmaps.length === 0 ? null : o;
       try {
         return rgbaPairMeans(a.mipmaps, mask?.mipmaps ?? null);
       } finally {

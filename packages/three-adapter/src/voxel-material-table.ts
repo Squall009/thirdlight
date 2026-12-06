@@ -84,11 +84,22 @@ export class VoxelMaterialTable {
     old.dispose();
   }
 
-  /** The table's floats to the GPU at the next draw: their range alone, never the crack layers after them. */
-  upload(): void {
-    this.words.set(new Uint32Array(this.data.buffer, this.data.byteOffset, this.data.length));
-    this.attribute.clearUpdateRanges();
-    this.attribute.addUpdateRange(0, this.data.length);
+  /**
+   * The table's floats to the GPU at the next draw: their range alone, never the crack layers after them; or only the
+   * entry ranges given ([first, end) in entries), added to those already waiting for the draw.
+   */
+  upload(ranges?: readonly (readonly [number, number])[]): void {
+    const all = new Uint32Array(this.data.buffer, this.data.byteOffset, this.data.length);
+    if (ranges === undefined) {
+      this.words.set(all);
+      this.attribute.clearUpdateRanges();
+      this.attribute.addUpdateRange(0, this.data.length);
+    } else {
+      for (const [a, b] of ranges) {
+        this.words.set(all.subarray(a * 4, b * 4), a * 4);
+        this.attribute.addUpdateRange(a * 4, (b - a) * 4);
+      }
+    }
     this.attribute.needsUpdate = true;
   }
 

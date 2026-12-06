@@ -75,12 +75,21 @@ export function formatBlock(format: number): TexelBlock | null {
   return null;
 }
 
+/**
+ * What a host answers for a texture's map file it will never have (the build does not list it: Play left it out, or the
+ * backend refuses it as a voxel map): the texture draws flat, settled at once and never asked again.
+ */
+export const MAP_FILE_UNLISTED = 'unlisted';
+
+/** A texture's map file as a host hands it: the file, null (not there yet: asked again after a back-off), or {@link MAP_FILE_UNLISTED}. */
+export type VoxelMapFile = StreamSource | null | typeof MAP_FILE_UNLISTED;
+
 /** Why a file takes no slot. */
 export type SlotFileRefusal = 'missing' | 'unreadable' | 'shape' | 'format';
 
 /** The plain words of a refusal (Problems lines). */
 export const SLOT_FILE_WORDS: Readonly<Record<SlotFileRefusal, string>> = {
-  missing: 'its file is not in the build',
+  missing: 'no file is listed for it (it draws flat)',
   unreadable: 'its file does not read or transcode',
   shape: 'it is not square with a power-of-two side and a whole mip chain',
   format: 'it transcodes to another GPU format than the map\'s other textures',

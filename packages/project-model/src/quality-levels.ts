@@ -719,19 +719,20 @@ export const VOXEL_WALK_GPU_BUDGET_BYTES = 16 * MIB;
 export const REGION_STITCH_BUDGET_BYTES = 8 * MIB;
 
 /**
+ * GPU memory of the voxel material pool by tier: the slots holding the texture sets drawn near the camera (three maps
+ * a set, their mips). The slots are as large as the largest file named (at most the level's slot size), and their
+ * count is this over one set's bytes at that size (`voxelPoolSlots`), at most the device's array layers; never a
+ * count of the project's materials. At the level's own slot size low and medium hold 64 sets of 2048², high 32 of
+ * 4096²; smaller files hold more, up to the layers.
+ */
+export const VOXEL_MATERIAL_POOL_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 1024 * MIB, medium: 1024 * MIB, high: 2048 * MIB });
+
+/**
  * Memory voxel ground cover may take by tier (bytes): the chunk columns' point sets the page holds and their rows of
  * the culled-instance table, {@link VOXEL_COVER_POINT_BYTES} a point. Sized from the low tier's target of about
  * 100,000 clumps in view with three times as many resident round the camera; over it the cover thins evenly (each
  * column keeps the share of its points with the lowest thresholds), it is never cut off by place.
  */
-/**
- * GPU memory of the voxel material pool by tier: the slots holding the texture sets drawn near the camera (three maps
- * a set, their mips). The slot count is this over one set's bytes at the level's slot size (`voxelPoolSlots`), at most
- * the device's array layers; never a count of the project's materials. Low and medium hold 64 sets at 2048², high 32
- * at 4096².
- */
-export const VOXEL_MATERIAL_POOL_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 1024 * MIB, medium: 1024 * MIB, high: 2048 * MIB });
-
 export const VOXEL_COVER_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 32 * MIB, medium: 64 * MIB, high: 96 * MIB });
 
 /** Bytes a resident cover point is counted as: its 16 bytes as it arrived, as many in its rule's point atlas, and its 16 floats as a row of the culled-instance table. */

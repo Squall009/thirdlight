@@ -78,7 +78,7 @@ import { placedUse, VOXEL_POOL_MAX_LAYERS, WorldLooks, type VoxelTextureResidenc
 import type { VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
 import type { LevelCopyRenderer } from './region-texture';
-import type { StreamSource } from './texture-streaming';
+import type { VoxelMapFile } from './voxel-slot-files';
 import { VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 import type { VoxelLookRecord } from './voxel-material-looks';
@@ -151,8 +151,10 @@ export interface VoxelWorldDrawsOptions {
   fluid?(): FluidLibrary | null;
   /** The liquid keeps the clock running, so the page draws frame after frame while it shows (default true; false: it moves only when the page draws for another reason). */
   readonly fluidAnimated?: boolean;
-  /** A texture's map file (one KTX2 a texture, as stored; null: not there yet). Absent: no texture sets drawn. */
-  mapFile?(map: VoxelTextureMap, texture: string): Promise<StreamSource | null>;
+  /** A texture's map file (one KTX2 a texture, as stored; null: not there yet; unlisted: never, it draws flat). Absent: no texture sets drawn. */
+  mapFile?(map: VoxelTextureMap, texture: string): Promise<VoxelMapFile>;
+  /** A file's edge known before it is read (Play: the build's map rows): the pool sized from them, never made again mid-Play. */
+  mapEdge?(map: VoxelTextureMap, texture: string): number | null;
   /** The quality level the pool is sized by (absent: the low tier's). */
   readonly residency?: VoxelTextureResidency;
   /** A Problems line of the material pool (a texture refused a slot; the pool full). */

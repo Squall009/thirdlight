@@ -428,7 +428,7 @@ export { VOXEL_COVER_SOURCE, VoxelCover, type PointCoverPath, type VoxelCoverSta
 export { placedUse, VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_NEAR_METRES, VOXEL_POOL_UPLOAD_BYTES, WorldLooks, type VoxelTextureResidency, type WorldLooksHost } from './voxel-world-looks';
 export { VoxelMaterialPool, type VoxelMaterialPoolSource, type VoxelMaterialPoolStats, type VoxelRefusedTexture, type VoxelSlotValues } from './voxel-material-pool';
 export { MaterialResidency, type ResidencyUse } from './voxel-material-residency';
-export { SLOT_FILE_WORDS, wholeFileSource, type DecodedLevels, type SlotFileRefusal } from './voxel-slot-files';
+export { MAP_FILE_UNLISTED, SLOT_FILE_WORDS, wholeFileSource, type DecodedLevels, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 export { voxelQualityLevelAt, voxelTexelDensityAt, VoxelWorldDraws, type VoxelEditToScreen, type VoxelWorldDrawStats, type VoxelWorldDrawsOptions } from './voxel-world-draws';
 // GPU time per frame from timestamp queries (where the renderer records them).
 export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';

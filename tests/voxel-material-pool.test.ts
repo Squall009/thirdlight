@@ -11,7 +11,12 @@
  * settle, while a near texture still streaming holds it. The slots are as
  * large as the largest file opened (at most the level's), made again when a
  * larger one comes; a texture whose mean is not read yet draws a neutral
- * grey, and the means are read nearest first.
+ * grey, and the means are read nearest first. Through the page's looks: the
+ * means reach the table with no array (a world of refused files draws them,
+ * ready only once known); a texture with no file listed is refused at once,
+ * drawn flat and never fetched again; a Play's slots are sized from the known
+ * edges before the first write and never made again; only the materials whose
+ * textures changed are rewritten; a load that never settles is let go.
  */
 import { PNG_SIGNATURE, pngChunk } from '@thirdlight/shared';
 import { join } from 'node:path';
@@ -27,11 +32,11 @@ import { createInlineTextureEncoder, type PackLayer } from '../packages/backend/
 import { wholeKtx2Source } from '../packages/three-adapter/src/texture-streaming';
 import { volumeLookBounce } from '../packages/three-adapter/src/voxel-light-volume-colours';
 import { MEAN_UNKNOWN, MEANS_IN_FLIGHT } from '../packages/three-adapter/src/voxel-material-means';
-import { VoxelMaterialPool } from '../packages/three-adapter/src/voxel-material-pool';
+import { VOXEL_LOAD_STALL_MS, VoxelMaterialPool } from '../packages/three-adapter/src/voxel-material-pool';
 import { createVoxelSurface } from '../packages/three-adapter/src/voxel-surface';
 import { WorldLooks } from '../packages/three-adapter/src/voxel-world-looks';
 import type { VoxelLookRecord } from '../packages/three-adapter/src/voxel-material-looks';
-import { wholeFileSource, type DecodedLevels } from '../packages/three-adapter/src/voxel-slot-files';
+import { MAP_FILE_UNLISTED, wholeFileSource, type DecodedLevels } from '../packages/three-adapter/src/voxel-slot-files';
 import { VOXEL_SLOT_STRIDE } from '../packages/three-adapter/src/voxel-surface-sets';
 
 function rgbaPng(size: number, px: (x: number, y: number) => [number, number, number, number]): Uint8Array {
@@ -471,5 +476,222 @@ describe('the voxel material pool with real files in a worker', () => {
     expect(order.slice(MEANS_IN_FLIGHT)).toEqual(names.slice(MEANS_IN_FLIGHT).reverse());
     // Read: its own mean, no longer the grey.
     expect(pool.values(1)!.means[0]).not.toEqual(MEAN_UNKNOWN);
+  }, 60_000);
+
+  /** A voxel surface of the shader grids' layout drawing white looks (a textured material's usual tint). */
+  const whiteSurface = () =>
+    createVoxelSurface(
+      { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(32), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS },
+      { look: () => ({ colour: 0xffffff, pattern: 0 }), blendMetres: 0.5 },
+    );
+  /** Records of voxel ids with their wall albedo. */
+  const recordsOf = (albedos: Record<number, string>): VoxelLookRecord[] =>
+    Object.entries(albedos).map(([id, a]) => ({ materialId: `m${id}`, shader: 'standard', params: {}, voxel: { id: Number(id), use: 'construction', surfaces: { wall: { albedo: a } } } })) as unknown as VoxelLookRecord[];
+  const LOW = { id: 'low', lighting: 'low' } as never;
+
+  it('writes the means into the table with no array (through the looks\' give): the grey from the first frame, then the mean; a world whose every file is refused still draws means, and is ready only once they are known', async () => {
+    const held: { go: () => void }[] = [];
+    const holding = (ktx2: Uint8Array): Promise<DecodedLevels> => new Promise((resolve) => held.push({ go: () => void decodeRgba(ktx2).then(resolve) }));
+    const surface = whiteSurface();
+    const written: Written[] = [];
+    // Every named file is refused a slot (96², not a power of two): no array is ever made.
+    const looks = new WorldLooks({
+      opts: { mapFile: () => Promise.resolve(source('odd', {})), decode, decodeRgba: holding, residency: { level: () => LOW } },
+      surfaces: () => [surface],
+      renderer: () => recordingRenderer(written, []),
+      uses: () => ({ eye: [0, 0, 0], uses: [{ x: 0, y: 0, z: 0, radius: 2, materials: [1, 2] }] }),
+      meansGiven: () => undefined,
+      applied: () => undefined,
+    });
+    looks.load(recordsOf({ 1: 'odd#1', 2: 'odd#2' }));
+    looks.frame(0);
+    // The first frame: no array, the textured materials draw the neutral grey, never white.
+    expect(looks.pool!.textures).toEqual({});
+    expect(surface.tableEntry(1).means[0]).toEqual(MEAN_UNKNOWN.map((c) => Math.fround(c)));
+    let now = 0;
+    for (let i = 0; i < 20; i++) {
+      await settle();
+      looks.frame((now += 33));
+    }
+    // Both refused for their shape; the means still held: not ready over the grey.
+    expect(looks.pool!.refused().map((r) => r.reason)).toEqual(['shape', 'shape']);
+    expect(looks.ready()).toBe(false);
+    for (let i = 0; i < 40 && !looks.ready(); i++) {
+      held.shift()?.go();
+      await settle();
+      looks.frame((now += 33));
+    }
+    expect(looks.ready()).toBe(true);
+    expect(written).toEqual([]);
+    const lin = (b: number): number => (b / 255 <= 0.04045 ? b / 255 / 12.92 : ((b / 255 + 0.055) / 1.055) ** 2.4);
+    // The odd file is one colour (10, 20, 30): each refused material draws it as its mean.
+    for (const m of [1, 2]) {
+      const e = surface.tableEntry(m);
+      expect(e.layers).toEqual([-1, -1, -1]);
+      [10, 20, 30].forEach((b, k) => expect(Math.abs(e.means[0]![k]! - lin(b))).toBeLessThan(0.01));
+    }
+  }, 60_000);
+
+  it('refuses a texture with no file listed at once: settled for the ready flag, never fetched again, drawn flat (its mean white), not named by the pool', async () => {
+    const asked: string[] = [];
+    const surface = whiteSurface();
+    const problems: string[] = [];
+    const looks = new WorldLooks({
+      opts: { mapFile: (map, t) => (asked.push(`${map}:${t}`), Promise.resolve(t === 'gone' ? MAP_FILE_UNLISTED : source(t, {}))), decode, decodeRgba, residency: { level: () => LOW } },
+      surfaces: () => [surface],
+      renderer: () => recordingRenderer([], []),
+      uses: () => ({ eye: [0, 0, 0], uses: [{ x: 0, y: 0, z: 0, radius: 2, materials: [1, 2] }] }),
+      meansGiven: () => undefined,
+      problem: (code) => problems.push(code),
+      applied: () => undefined,
+    });
+    looks.load([...recordsOf({ 1: 'gone', 2: 'brick' })]);
+    let now = 0;
+    for (let i = 0; i < 40 && !looks.ready(); i++) {
+      await settle();
+      looks.frame((now += 33));
+    }
+    expect(looks.ready()).toBe(true);
+    // A minute of the page's clock: the slot's back-off (1 s doubling) and the means' (5 s) would have asked again.
+    for (let i = 0; i < 60; i++) {
+      looks.frame((now += 1000));
+      await settle();
+    }
+    expect(asked.filter((a) => a === 'albedo:gone')).toHaveLength(2);
+    expect(looks.pool!.refused()).toEqual([{ map: 'albedo', texture: 'gone', reason: 'missing' }]);
+    expect(looks.ready()).toBe(true);
+    // Flat: no layer, its mean white (the material's colour × its tint); the brick beside it textured.
+    expect(surface.tableEntry(1).layers).toEqual([-1, -1, -1]);
+    expect(surface.tableEntry(1).means[0]).toEqual([1, 1, 1]);
+    expect(surface.tableEntry(2).layers[0]).toBeGreaterThanOrEqual(0);
+    // Named where it was left out (Play's start, the backend's set check), not by the pool.
+    expect(problems).toEqual([]);
+  }, 60_000);
+
+  it('sizes a Play\'s slots from the files\' known edges before the first write, a large file far away included, and never makes them again after one', async () => {
+    const written: Written[] = [];
+    const renderer = recordingRenderer(written, []);
+    // Known edges as the build's map rows give them: the brick (64²) near, the tile (128²) far and never drawn; the
+    // stone (256²) is not known (its row's edge is not asked: it comes into view after the first writes).
+    const edges: Record<string, number> = { brick: 64, tile: 128 };
+    let materials = [1];
+    const looks = new WorldLooks({
+      opts: { mapFile: (_map, t) => Promise.resolve(source(t, {})), mapEdge: (_map, t) => edges[t] ?? null, decode, decodeRgba, residency: { level: () => LOW } },
+      surfaces: () => [],
+      renderer: () => renderer,
+      uses: () => ({ eye: [0, 0, 0], uses: [{ x: 0, y: 0, z: 0, radius: 2, materials }, { x: 5000, y: 0, z: 0, radius: 2, materials: [] }] }),
+      meansGiven: () => undefined,
+      applied: () => undefined,
+    });
+    looks.load(recordsOf({ 1: 'brick', 2: 'tile', 3: 'stone' }));
+    looks.frame(0);
+    // Sized at the first frame, before any file is read: the largest known edge.
+    expect([looks.stats()!.slotEdge, looks.stats()!.uploads]).toEqual([128, 0]);
+    let now = 0;
+    const run = async (): Promise<void> => {
+      for (let i = 0; i < 80; i++) {
+        await settle();
+        looks.frame((now += 33));
+        if (i > 2 && looks.ready() && looks.stats()!.misses === 0 && looks.pool!.means.waiting === 0) break;
+      }
+    };
+    await run();
+    expect(looks.stats()!.uploads).toBeGreaterThan(0);
+    // The brick in its 128² slot from slot level 1; the stone's mean read (its file opened at 256²): no remake.
+    expect(Math.floor(looks.pool!.values(1)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(1);
+    expect(looks.pool!.means.widest).toBe(256);
+    // The stone drawn now: laid in at the slots' size (its level 1 at slot level 0), the arrays kept.
+    materials = [1, 3];
+    await run();
+    const s = looks.stats()!;
+    expect([s.slotEdge, s.remakes]).toEqual([128, 0]);
+    expect(looks.pool!.values(3)!.layers.albedo[0]).toBeGreaterThanOrEqual(0);
+    expect(Math.floor(looks.pool!.values(3)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(0);
+    expect(written.every((w) => w.size.width <= 128)).toBe(true);
+  }, 60_000);
+
+  it('rewrites only the materials whose textures changed and sends only their ranges, one give a frame', async () => {
+    const surface = whiteSurface();
+    const written: Written[] = [];
+    // Fifty materials with sets; 40 and 41 share the tile and are the only ones drawn (once the means are read).
+    const albedos: Record<number, string> = {};
+    for (let m = 1; m <= 50; m++) albedos[m] = m === 40 || m === 41 ? 'tile' : `brick#${m}`;
+    let drawn: number[] = [];
+    const looks = new WorldLooks({
+      opts: { mapFile: (_map, t) => Promise.resolve(source(t.split('#')[0]!, {})), mapEdge: () => 128, decode, decodeRgba, residency: { level: () => LOW } },
+      surfaces: () => [surface],
+      renderer: () => recordingRenderer(written, []),
+      uses: () => ({ eye: [0, 0, 0], uses: [{ x: 0, y: 0, z: 0, radius: 2, materials: drawn }] }),
+      meansGiven: () => undefined,
+      applied: () => undefined,
+    });
+    looks.load(recordsOf(albedos));
+    // The first give writes every id.
+    looks.frame(0);
+    expect(surface.slotWrites.materials).toBe(4095);
+    let now = 0;
+    const gives: { materials: number; entries: number; writes: number }[] = [];
+    for (let i = 0; i < 80 && looks.pool!.means.waiting > 0; i++) {
+      await settle();
+      const uploads = surface.tableUploads;
+      looks.frame((now += 33));
+      if (surface.tableUploads > uploads) gives.push({ ...surface.slotWrites, writes: 0 });
+    }
+    expect(looks.pool!.means.waiting).toBe(0);
+    drawn = [40, 41];
+    for (let i = 0; i < 120; i++) {
+      await settle();
+      const uploads = surface.tableUploads;
+      const before = written.length;
+      looks.frame((now += 33));
+      if (surface.tableUploads > uploads) gives.push({ ...surface.slotWrites, writes: written.length - before });
+      else expect(written.length).toBe(before);
+      if (i > 2 && looks.ready() && looks.stats()!.misses === 0 && looks.pool!.means.waiting === 0) break;
+    }
+    // Each frame with level writes gave once: the two materials of the tile alone, their six ranges of two entries.
+    const levelFrames = gives.filter((g) => g.writes > 0);
+    expect(levelFrames.length).toBeGreaterThan(0);
+    expect(levelFrames.reduce((n, g) => n + g.writes, 0)).toBe(written.length);
+    for (const g of levelFrames) expect([g.materials, g.entries]).toEqual([2, 12]);
+    // Frames with means alone rewrote the materials naming them, never the whole table.
+    expect(gives.length).toBeGreaterThan(levelFrames.length);
+    for (const g of gives) expect(g.materials).toBeLessThanOrEqual(50);
+    expect(surface.tableEntry(40).layers[0]).toBeGreaterThanOrEqual(0);
+    expect(surface.tableEntry(40).layers[0]).toBe(surface.tableEntry(41).layers[0]);
+    // A frame with nothing changed sends nothing.
+    const uploads = surface.tableUploads;
+    looks.frame((now += 33));
+    expect(surface.tableUploads).toBe(uploads);
+  }, 60_000);
+
+  it('lets a load whose read never settles go after the stall time: its slot and in-flight place freed, asked again after a back-off', async () => {
+    const asked: string[] = [];
+    const never = new Promise<never>(() => undefined);
+    const pool = new VoxelMaterialPool({ file: (map, t) => (asked.push(`${map}:${t}`), t === 'stuck' ? never : Promise.resolve(source(t, {}))), decode, decodeRgba }, { slotEdge: 128, slotsAt: () => 4, nearMetres: 64, inFlight: 1 });
+    pool.setFaces(new Map([[1, wall('stuck')], [2, wall('brick')]]));
+    const renderer = recordingRenderer([], []);
+    // The stuck texture is nearer: it takes the one load in flight.
+    const uses = [{ x: 0, y: 0, z: 0, radius: 1, materials: [1] }, { x: 10, y: 0, z: 0, radius: 1, materials: [2] }];
+    pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, 0, 1 << 20);
+    for (let now = 1000; now < VOXEL_LOAD_STALL_MS; now += 1000) {
+      await settle();
+      pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, now, 1 << 20);
+    }
+    // Held the whole time: the brick never started, nothing let go.
+    expect([pool.stats.stalls, asked.filter((a) => a === 'albedo:brick').length]).toEqual([0, 1]);
+    pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, VOXEL_LOAD_STALL_MS + 1, 1 << 20);
+    await settle();
+    pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, VOXEL_LOAD_STALL_MS + 34, 1 << 20);
+    // Let go: the brick's load took the freed place (its slot read: a second ask beside its mean's).
+    expect(pool.stats.stalls).toBe(1);
+    expect(pool.stats.maps.albedo.failures).toBe(1);
+    expect(asked.filter((a) => a === 'albedo:brick')).toHaveLength(2);
+    // Asked again after its back-off.
+    const stuckAsks = asked.filter((a) => a === 'albedo:stuck').length;
+    for (let now = VOXEL_LOAD_STALL_MS + 100; now < VOXEL_LOAD_STALL_MS + 5000; now += 500) {
+      await settle();
+      pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, now, 1 << 20);
+    }
+    expect(asked.filter((a) => a === 'albedo:stuck').length).toBeGreaterThan(stuckAsks);
   }, 60_000);
 });
