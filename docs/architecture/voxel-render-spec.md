@@ -505,11 +505,13 @@ albedo. (The older `voxelTextures` block, each map's joined array, is gone from 
 **The material pool (49h.2a; default chosen, owner to confirm).** Each page draws the voxel surfaces' texture sets
 from one pool (three-adapter `voxel-material-pool.ts`, made by `WorldLooks`: Play, the Scene view and the voxel world
 page alike), keyed by (map, texture), not by material, so variants naming one file share its slot. One compressed
-array texture a map (albedo, normal, ORM: `voxel-map-pool.ts`) of slots as large as the largest file the pool has
-opened (the means read every named albedo's head first), at most one construction tile at the level's texel density
-(`voxelPoolSlotEdge`: 2048² at low and medium, 4096² at high): the town's 1024² files sit in 1024² slots, 16² bench
-files in 16² slots. A larger file found later makes the three arrays again at its edge and the slots refill, smallest
-levels first. The slot count is the tier's memory table entry `voxelMaterials` (low and medium 1,024 MiB, high
+array texture a map (albedo, normal, ORM: `voxel-map-pool.ts`) of slots as large as the largest file named, at most
+one construction tile at the level's texel density (`voxelPoolSlotEdge`: 2048² at low and medium, 4096² at high): the
+town's 1024² files sit in 1024² slots, 16² bench files in 16² slots. Play knows every file's edge from the build's map
+rows (`voxelMaterialMaps`' `width`), so its slots are sized when the records come, before anything is written, and
+never made again in a Play: a larger file found later is laid in from its level of the slots' size. The editor's views
+size them from the files they open (the means read every named albedo's head first); there a larger file found later
+makes the three arrays again at its edge and the slots refill, smallest levels first. The slot count is the tier's memory table entry `voxelMaterials` (low and medium 1,024 MiB, high
 2,048 MiB) over a set's bytes at that edge (a byte a texel: 256 at 1024² or less, 64 at 2048², 32 at 4096²), capped at
 the device's array layers (256), never by a material count; an array starts at 4 layers and doubles by GPU copy as
 slots fill. One edge serves the three maps (the shader measures every read's level in it).
@@ -521,9 +523,15 @@ KTX2 loader in its workers), each level written into its slot within 4 MiB a fra
 slot's size starts at level 0, a larger one gives the slot its levels from the slot's size down (its finer parts never
 read), a smaller one stops at its own size. A file not square with a power-of-two side and a whole chain, unreadable,
 or transcoding to another GPU format than the map's first is refused a slot (named once in Problems,
-`voxel_map_refused`); a file not there yet is asked again after a back-off (1 s doubling to 30 s). A Play's build
-ships only KTX2s (`voxel_map_flat` names one left out); the editor's views and the voxel world page read
-`POST …/content/textures/voxel-map`, the same bytes, whole.
+`voxel_map_refused`; the backend's set check also names a KTX2 not square or with a non-power-of-two side,
+`voxel_texture_shape`, a line, never a refusal); a file not there yet, or a load with no progress for 30 s
+(`VOXEL_LOAD_STALL_MS`), is asked again after a back-off (1 s doubling to 30 s). A texture the host never lists (a
+Play's build ships only KTX2s and leaves the rest out; the editor's map route refuses one) is refused at once, draws
+flat (its material's colour, its mean white) and is never fetched again; it is named where it was left out (the
+backend's set check), not by the pool. The editor's views and the voxel world page read
+`POST …/content/textures/voxel-map`, the same bytes, whole. The table's slot values and means are written whether an
+array exists or not, for the materials whose values changed alone (a level written, a texture come or gone, a mean
+read), and only their entry ranges are sent, once a frame.
 
 **Means, never white.** Every albedo a material names has its mean colour from the first frames, without a slot
 (`voxel-material-means.ts`): its file's head part (the header with the levels of 128² and below) read once a session,

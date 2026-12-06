@@ -162,7 +162,9 @@ has: a place where more textures are near than fit draws the rest in their
 average colours, counted in the worlds' diagnostics (`materialPool`) and
 named once in Problems (`voxel_pool_full`). A texture that cannot be drawn
 (unreadable, not square, another GPU format) draws its average colour and is
-named in Problems (`voxel_map_refused`). A scene's ready flag waits for the
+named in Problems (`voxel_map_refused`; a KTX2 that is not square, or whose
+side is not a power of two, is also named when bound: `voxel_texture_shape`).
+A texture a Play leaves out (not a KTX2) draws its material's flat colour. A scene's ready flag waits for the
 near textures (never ready over flat near surfaces; a full pool's average
 colours count as settled). The voxel world page's `?patterns=1` draws the
 old test patterns instead.

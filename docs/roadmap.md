@@ -332,6 +332,12 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   count reads a flat world's ground as the lowest (807 of 809 frames on `bench-sets-4095`): not a measure there. The editor's views and the voxel world page read
   whole files for the means (no head-part route there). The Scene view's screens do not wait for the pool's near
   textures (Play's pictures do).
+- From the 49h-s close review: one GPU format a map, the first file's (on ASTC or ETC2 devices a project mixing UASTC
+  and ETC1S loses one, by load order); the slot count assumes a byte a texel (a device on the RGBA fallback holds 4×
+  its memory row) and a grow by copy holds both arrays at once; the frame's upload writes at least one level (16 MiB
+  of a 4096² BC7 level 0 at high in one frame); per-frame work in the pool (`writes.shift()` and `filter` on long
+  queues, the residency ranked three times with a sort, `stats` built each frame); the means' reads have no stall
+  timeout (a slot's load has: 30 s).
 - From 49h.1: layered graph materials' slot lists still join arrays in the backend, under the 256 MiB join cap
   (voxel sets no longer do).
 - From 49h.1r: a build ships a voxel texture twice in its catalog (the texture asset itself, whole, as every material
