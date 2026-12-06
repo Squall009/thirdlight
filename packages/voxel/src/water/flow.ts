@@ -308,19 +308,29 @@ const SIDES: ReadonlyArray<readonly [number, number]> = [
 export function fallPointsIn(c: FlowCells, f: FlowField | null, box: CellBox): FallPoint[] {
   const m = VOXEL_SIZE_M;
   const out: FallPoint[] = [];
-  for (const [dx, dz] of SIDES) {
-    // Lips by their plane (the side's coordinate and row) and their place along it.
-    const lips = new Map<string, Array<{ along: number; top: number; foot: number; material: number }>>();
-    for (let x = box.minX; x <= box.maxX; x++) for (let z = box.minZ; z <= box.maxZ; z++) for (let y = box.minY; y <= box.maxY; y++) {
-      const top = liquidTopOf(c, x, y, z);
-      if (top === null || c.kind(x + dx, y, z + dz) !== LIQUID_OPEN) continue;
-      if (groundUnder(c, x + dx, y, z + dz, FALL_SEARCH_CELLS) >= groundUnder(c, x, y, z, FALL_SEARCH_CELLS)) continue;
+  // Lips by side, then by their plane (the side's coordinate and row), with their place along it. Each cell's top is
+  // read once for all four sides: the box is swept a row every simulation step, and most of it holds no liquid.
+  const bySide = SIDES.map(() => new Map<string, Array<{ along: number; top: number; foot: number; material: number }>>());
+  for (let x = box.minX; x <= box.maxX; x++) for (let z = box.minZ; z <= box.maxZ; z++) for (let y = box.minY; y <= box.maxY; y++) {
+    const top = liquidTopOf(c, x, y, z);
+    if (top === null) continue;
+    let own: number | null = null;
+    for (let side = 0; side < SIDES.length; side++) {
+      const [dx, dz] = SIDES[side]!;
+      if (c.kind(x + dx, y, z + dz) !== LIQUID_OPEN) continue;
+      own ??= groundUnder(c, x, y, z, FALL_SEARCH_CELLS);
+      if (groundUnder(c, x + dx, y, z + dz, FALL_SEARCH_CELLS) >= own) continue;
       const plane = dx !== 0 ? x : z;
       const key = `${plane},${y}`;
+      const lips = bySide[side]!;
       let list = lips.get(key);
       if (list === undefined) lips.set(key, (list = []));
       list.push({ along: dx !== 0 ? z : x, top, foot: footUnder(c, x + dx, y, z + dz), material: c.material(x, y, z) });
     }
+  }
+  for (let side = 0; side < SIDES.length; side++) {
+    const [dx, dz] = SIDES[side]!;
+    const lips = bySide[side]!;
     const keys = [...lips.keys()].map((k) => k.split(',').map(Number) as [number, number]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
     for (const [plane, y] of keys) {
       const list = lips.get(`${plane},${y}`)!.sort((a, b) => a.along - b.along);

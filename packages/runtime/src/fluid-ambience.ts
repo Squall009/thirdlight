@@ -115,6 +115,8 @@ export interface FluidAmbienceSource {
   fallsIn(box: CellBox): readonly FallPoint[];
   surfacesIn(box: CellBox, stride: number): readonly SurfaceSoundPoint[];
   readonly sounds: AmbientSounds;
+  /** False: no liquid of the build names a sound, so nothing can sound and no step sweeps (the sweep reads a row of cells every step). */
+  readonly anySound: boolean;
 }
 
 /** Where the ambience's loops go: the audio intent log's engine loops. */
@@ -140,6 +142,7 @@ export class FluidAmbience {
   /** One row of the sweep a step; at its end the nearest emitters are chosen, the new ones started, the rest stopped. */
   step(sink: FluidAmbienceSink): void {
     this.sink = sink;
+    if (!this.src.anySound) return;
     if (this.sweep === null) {
       const c = this.src.listener();
       if (c === null) {
