@@ -20,8 +20,9 @@
  * The material table points at a slot with the slot's detail limit (the
  * finest level written: it sharpens as the levels arrive), or, for a texture
  * not resident, at nothing: the albedo then draws the material's colour times
- * the texture's mean colour (the surface reads no white for a textured
- * material once its mean is known), the normal flat and the ORM neutral.
+ * the texture's mean colour (voxel-material-means.ts: known for every texture
+ * named from its file's smallest levels, without a slot), the normal flat and
+ * the ORM neutral.
  *
  * A pool too small for the near field draws the rest from their means: a
  * count in the stats (`overflow`), never a failure. A file that cannot take
@@ -32,7 +33,9 @@
 import type { VoxelMaterialFaces, VoxelTextureMap } from '@thirdlight/project-model';
 import { VOXEL_TEXTURE_MAPS } from '@thirdlight/project-model';
 
-import { decodeKtx2 } from './ktx2';
+import { decodeKtx2, decodeKtx2Rgba } from './ktx2';
+import type { VolumeBounceMeans } from './voxel-light-volume-colours';
+import { VoxelMaterialMeans, type MeansPair } from './voxel-material-means';
 import type { LevelCopyRenderer } from './region-texture';
 import type { StreamSource } from './texture-streaming';
 import { VoxelMapPool } from './voxel-map-pool';
@@ -46,6 +49,8 @@ export interface VoxelMaterialPoolSource {
   file(map: VoxelTextureMap, texture: string): Promise<StreamSource | null>;
   /** The transcoder (the page's KTX2 decoder when absent). */
   decode?(ktx2: Uint8Array): Promise<DecodedLevels>;
+  /** The transcoder to plain RGBA the means read (the page's when absent). */
+  decodeRgba?(ktx2: Uint8Array): Promise<DecodedLevels>;
 }
 
 export interface VoxelMaterialPoolOptions extends Partial<Omit<ResidencyOptions, 'slots' | 'nearMetres'>> {
@@ -84,6 +89,8 @@ export interface VoxelMaterialPoolStats {
   /** Ms with any wanted texture not resident whole, and with any near albedo drawn from its mean alone. */
   readonly missMs: number;
   readonly meanColourMs: number;
+  /** Albedo means known, waiting, and ms from the first ask until none waited. */
+  readonly means: { readonly known: number; readonly waiting: number; readonly ms: number };
   /** Whether every near texture is resident at its finest level, or settled on its fallback (see {@link VoxelMaterialPool.ready}). */
   readonly ready: boolean;
   readonly maps: Readonly<Record<VoxelTextureMap, VoxelMapPoolStats>>;
@@ -174,8 +181,9 @@ const UPLOAD_WINDOW_MS = 1000;
 export class VoxelMaterialPool {
   private readonly maps: Record<VoxelTextureMap, MapState>;
   private faces: ReadonlyMap<number, VoxelMaterialFaces> = new Map();
-  /** Each albedo texture's mean colour (linear rgb), measured once from its slot. */
-  private readonly means = new Map<string, readonly number[]>();
+  /** Every named albedo's mean colour, read once from its file's smallest levels. */
+  readonly means: VoxelMaterialMeans;
+  private bounce: VolumeBounceMeans | null = null;
   private ask = 0;
   private uploads = 0;
   private uploadBytes = 0;
@@ -185,14 +193,19 @@ export class VoxelMaterialPool {
   private lastNow: number | null = null;
   private now = 0;
   private readyNow = true;
-  /** Set when the table must be written again (a slot's limit changed, a texture came or left, a mean was measured). */
+  /** Set when the table must be written again (a slot's limit changed, a texture came or left, a mean was read). */
   changed = false;
+  /** Set when a mean was read (the light volume's bounce colours follow). */
+  meansChanged = false;
 
   constructor(
     private readonly source: VoxelMaterialPoolSource,
     readonly opts: VoxelMaterialPoolOptions,
+    /** The means to read (absent: the pool's own); a page keeps one for the session across pools. */
+    means?: VoxelMaterialMeans,
   ) {
     const r: ResidencyOptions = { ...RESIDENCY_DEFAULTS, ...opts, slots: opts.slots, nearMetres: opts.nearMetres };
+    this.means = means ?? new VoxelMaterialMeans({ file: (map, t) => source.file(map, t), decodeRgba: source.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>) });
     this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, new VoxelMapPool(map, opts.slotEdge, opts.slots), r)])) as Record<VoxelTextureMap, MapState>;
   }
 
@@ -209,7 +222,37 @@ export class VoxelMaterialPool {
   /** The voxel ids' sets drawn from now (the records changed). Slots stay with their textures: a record edit flushes nothing. */
   setFaces(faces: ReadonlyMap<number, VoxelMaterialFaces>): void {
     this.faces = faces;
+    this.bounce = null;
     this.changed = true;
+    this.means.ask(this.pairsOf(faces.keys()), this.now);
+  }
+
+  /** The (albedo, ORM) pairs the materials' sides name. */
+  private *pairsOf(materials: Iterable<number>): Iterable<MeansPair> {
+    for (const m of materials) {
+      for (const set of this.faces.get(m) ?? []) {
+        if (set?.albedo === undefined) continue;
+        yield set.orm === undefined ? { albedo: set.albedo } : { albedo: set.albedo, orm: set.orm };
+      }
+    }
+  }
+
+  /**
+   * By voxel id, its wall, floor and ceiling sides' means as the light volume bounces them (null: no set there, or its
+   * mean not known yet): the mean colour, then the mean of colour × glow mask.
+   */
+  bounceMeans(): VolumeBounceMeans {
+    if (this.bounce !== null) return this.bounce;
+    const out = new Map<number, [readonly number[] | null, readonly number[] | null, readonly number[] | null]>();
+    for (const [m, f] of this.faces) {
+      const side = (i: number): readonly number[] | null => {
+        const set = f[i];
+        return set?.albedo === undefined ? null : this.means.pair(set.orm === undefined ? { albedo: set.albedo } : { albedo: set.albedo, orm: set.orm });
+      };
+      out.set(m, [side(0), side(1), side(2)]);
+    }
+    this.bounce = out;
+    return out;
   }
 
   /** Whether a voxel id draws from texture sets at all (the table's values are then the pool's). */
@@ -225,27 +268,9 @@ export class VoxelMaterialPool {
     const layers = { albedo: side('albedo'), normal: side('normal'), orm: side('orm') };
     const means = [0, 1, 2].map((i) => {
       const t = f[i]?.albedo;
-      return t === undefined ? null : (this.means.get(t) ?? null);
+      return t === undefined ? null : this.means.colour(t);
     }) as unknown as VoxelSlotValues['means'];
     return { layers, means };
-  }
-
-  /** An albedo texture's mean colour measured (linear rgb): its materials draw it while the texture is not resident. */
-  setMean(texture: string, rgb: readonly number[]): void {
-    this.means.set(texture, rgb);
-    this.changed = true;
-  }
-
-  /** Albedo textures resident at or past `level`'s edge whose mean is not known yet, with their slots (what the host measures). */
-  meanAsks(levelEdge: number): { texture: string; slot: number; level: number }[] {
-    const s = this.maps.albedo;
-    const level = Math.max(0, Math.round(Math.log2(this.opts.slotEdge / levelEdge)));
-    const out: { texture: string; slot: number; level: number }[] = [];
-    for (const [set, slot] of s.residency.resident()) {
-      const t = s.ids[set]!;
-      if (!this.means.has(t) && s.pool.limitOf(slot) <= level) out.push({ texture: t, slot, level });
-    }
-    return out;
   }
 
   /** Textures refused a slot (the page names them in Problems). */
@@ -273,6 +298,14 @@ export class VoxelMaterialPool {
     this.lastNow = now;
     this.now = now;
     if (VOXEL_TEXTURE_MAPS.some((m) => this.maps[m].residency.stats.misses > 0)) this.missMs += dt;
+    // The means the drawn materials name are read before every other waiting.
+    if (this.means.waiting > 0) this.means.ask(this.pairsOf(new Set(uses.flatMap((u) => Array.from(u.materials)))), now, true);
+    if (this.means.changed) {
+      this.means.changed = false;
+      this.bounce = null;
+      this.changed = true;
+      this.meansChanged = true;
+    }
     const albedo = this.maps.albedo;
     if (albedo.residency.near().some((k) => this.maps.albedo.value(albedo.ids[k]) < 0)) this.meanColourMs += dt;
     for (const map of VOXEL_TEXTURE_MAPS) {
@@ -283,7 +316,11 @@ export class VoxelMaterialPool {
       for (const l of plan.load) this.start(s, l.set, l.slot);
     }
     if (renderer !== null) this.upload(renderer, uploadBytes, now);
-    this.readyNow = VOXEL_TEXTURE_MAPS.every((map) => this.maps[map].residency.near().every((k) => this.maps[map].settled(k)));
+    // A near albedo past the slots of a full pool settles once its mean is known: never ready over a white fallback.
+    this.readyNow = VOXEL_TEXTURE_MAPS.every((map) => {
+      const s = this.maps[map];
+      return s.residency.near().every((k) => s.settled(k) && (map !== 'albedo' || s.residency.wanted(k) || s.refused.has(k) || this.means.settled(s.ids[k]!)));
+    });
   }
 
   get stats(): VoxelMaterialPoolStats {
@@ -311,6 +348,7 @@ export class VoxelMaterialPool {
       bytes: sum('bytes'),
       missMs: this.missMs,
       meanColourMs: this.meanColourMs,
+      means: { known: this.means.read, waiting: this.means.waiting, ms: this.means.doneMs },
       ready: this.readyNow,
       maps,
     };

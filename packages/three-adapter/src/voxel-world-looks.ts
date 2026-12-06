@@ -17,6 +17,8 @@ import type { LevelCopyRenderer } from './region-texture';
 import type { StreamSource } from './texture-streaming';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
+import { decodeKtx2Rgba } from './ktx2';
+import { VoxelMaterialMeans } from './voxel-material-means';
 import { VoxelMaterialPool, type VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
 import type { DecodedLevels } from './voxel-slot-files';
@@ -33,6 +35,8 @@ export const VOXEL_POOL_MAX_LAYERS = 256;
 export const VOXEL_POOL_NEAR_METRES = 64;
 /** Bytes of levels the pool writes a frame at most (at least one level). */
 export const VOXEL_POOL_UPLOAD_BYTES = 4 * 1024 * 1024;
+/** Ms between the light volume's bounce colours given again while means still arrive (each relights every brick). */
+export const VOXEL_MEANS_GIVE_MS = 1000;
 
 /** What the looks read of the page's draws. */
 export interface WorldLooksHost {
@@ -41,6 +45,8 @@ export interface WorldLooksHost {
     mapFile?(map: VoxelTextureMap, texture: string): Promise<StreamSource | null>;
     /** The transcoder (the page's KTX2 decoder when absent). */
     decode?(ktx2: Uint8Array): Promise<DecodedLevels>;
+    /** The transcoder to plain RGBA the means read (the page's when absent). */
+    decodeRgba?(ktx2: Uint8Array): Promise<DecodedLevels>;
     readonly residency?: VoxelTextureResidency;
   };
   /** The surfaces of the worlds drawn (a structure grid's is its world's: not listed). */
@@ -51,8 +57,8 @@ export interface WorldLooksHost {
   maxLayers?(): number;
   /** The eye (the streaming focus, world metres) and the drawn surfaces' places and materials (null: nothing drawn yet). */
   uses(): { readonly eye: readonly number[]; readonly uses: readonly ResidencyUse[] } | null;
-  /** The pool's arrays or values changed (the light volume's bounce colours follow them). */
-  arraysGiven(): void;
+  /** The textures' means changed (the light volume's bounce colours follow them). */
+  meansGiven(): void;
   /** Something drawn changed (a view drawing on demand draws a frame). */
   applied(): void;
 }
@@ -70,6 +76,9 @@ export class WorldLooks {
   private lastAt = 0;
   /** Pools made (the first and each remake at another density or budget). */
   pools = 0;
+  /** The textures' means, kept across pools for the session. */
+  private means: VoxelMaterialMeans | null = null;
+  private meansAt = -Infinity;
 
   constructor(private readonly host: WorldLooksHost) {}
 
@@ -110,7 +119,9 @@ export class WorldLooks {
       this.made = key;
       this.pools++;
       const decode = this.host.opts.decode;
-      this.pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: edge, slots, nearMetres: VOXEL_POOL_NEAR_METRES });
+      const rgba = this.host.opts.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
+      this.means ??= new VoxelMaterialMeans({ file: (map, texture) => file(map, texture), decodeRgba: rgba });
+      this.pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: edge, slots, nearMetres: VOXEL_POOL_NEAR_METRES }, this.means);
       this.pool.setFaces(this.faces);
     }
     const at = this.host.uses();
@@ -120,11 +131,20 @@ export class WorldLooks {
     this.lastEye = at.eye;
     this.lastAt = now;
     this.pool.frame(this.host.renderer(), at.eye, velocity, at.uses, now, VOXEL_POOL_UPLOAD_BYTES);
+    if (this.pool.meansChanged && (this.pool.means.waiting === 0 || now - this.meansAt >= VOXEL_MEANS_GIVE_MS)) {
+      this.pool.meansChanged = false;
+      this.meansAt = now;
+      this.host.meansGiven();
+    }
     if (!this.pool.changed) return;
     this.pool.changed = false;
     for (const s of this.host.surfaces()) this.give(s);
-    this.host.arraysGiven();
     this.host.applied();
+  }
+
+  /** By voxel id, its sides' means as the light volume bounces them (null: no pool). */
+  bounceMeans(): ReturnType<VoxelMaterialPool['bounceMeans']> | null {
+    return this.pool?.bounceMeans() ?? null;
   }
 
   /** The pool's counts (null: none). */

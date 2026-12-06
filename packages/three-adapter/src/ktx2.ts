@@ -107,3 +107,27 @@ export function decodeKtx2(bytes: ArrayBuffer | Uint8Array): Promise<CompressedT
     void loader.parse(buffer, (t: CompressedTexture | DataTexture) => resolve(t), (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))));
   });
 }
+
+let rgba: { base: string; loader: KTX2Loader } | null = null;
+
+/**
+ * Decode a KTX2's bytes to plain RGBA (8 bits a channel, every level), whatever GPU formats the page has: what reads
+ * texels on the CPU (a voxel texture's mean colour from its smallest levels) asks. Its own loader, told no compressed
+ * format is there, with one worker: the page's shared loader keeps the GPU format its uploads need.
+ */
+export function decodeKtx2Rgba(bytes: ArrayBuffer | Uint8Array): Promise<CompressedTexture | DataTexture> {
+  if (base === null) return Promise.reject(new Error('a KTX2 texture needs the Basis transcoder, and this page names no decoder path'));
+  if (rgba === null || rgba.base !== base) {
+    rgba?.loader.dispose();
+    const loader = new KTX2Loader();
+    loader.setTranscoderPath(`${base}basis/`);
+    loader.setWorkerLimit(1);
+    loader.detectSupport({ isWebGPURenderer: false, extensions: { has: () => false, get: () => null } } as unknown as Parameters<KTX2Loader['detectSupport']>[0]);
+    rgba = { base, loader };
+  }
+  const loader = rgba.loader;
+  const buffer = (bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).slice().buffer;
+  return new Promise((resolve, reject) => {
+    void loader.parse(buffer, (t: CompressedTexture | DataTexture) => resolve(t), (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))));
+  });
+}

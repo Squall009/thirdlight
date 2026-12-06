@@ -88,7 +88,7 @@ import { gpuTextureOf, uploadTextureRegion, type RegionTextureRenderer } from '.
 import { AmbientHold } from './voxel-indoor-light';
 import { SkyProbe } from './surface-probe-sky';
 import { BOUNCE_ALBEDO, SH_E0, SH_E1 } from './surface-probes';
-import { VolumeBounceSource, VolumeColourCache, volumeCellColour, volumeCellGlow, volumeColourRgb, volumeLookGlow, volumeMaterialBricks, type VolumeBounceMeans } from './voxel-light-volume-colours';
+import { VolumeColourCache, volumeCellColour, volumeCellGlow, volumeColourRgb, volumeLookGlow, volumeMaterialBricks, type VolumeBounceMeans } from './voxel-light-volume-colours';
 import { VolumeLookWatch } from './voxel-light-volume-looks';
 import { volumeReferenceFace, volumeRoomCells, type VolumeCheckCell, type VolumeLightWorld, type VolumeReferenceCounts } from './voxel-light-volume-reference';
 import type { VoxelMaterialLook } from './voxel-surface';
@@ -285,7 +285,8 @@ export class VoxelLightVolume {
   private readonly looks = new VolumeLookWatch(this.chunkCells);
   private readonly sky = new SkyProbe();
   /** The albedo textures' mean colours by voxel id (none until measured). */
-  private readonly bounce = new VolumeBounceSource();
+  /** The textures' means the colours bounce, by voxel id (null: none known: the looks' colours alone). */
+  private bounceMeans: VolumeBounceMeans | null = null;
   /** The sun and the sky as last marked for (a step of theirs followed, a jump restarted for). */
   private readonly sunSky = new VolumeSunSkyWatch();
   private lamps: VolumeLampSet = NO_VOLUME_LAMPS;
@@ -546,7 +547,7 @@ export class VoxelLightVolume {
       this.refiner.changed();
     }
     if (this.albedoDirty.size > 0) {
-      this.looks.write(this.albedoDirty, this.chunkCells, this.deps.look, this.bounce.means, this.gpu, this.tuning.at(this.deps.level()).rayReachM);
+      this.looks.write(this.albedoDirty, this.chunkCells, this.deps.look, this.bounceMeans, this.gpu, this.tuning.at(this.deps.level()).rayReachM);
       this.gpu.glowing = this.looks.glowing;
       this.albedoDirty.clear();
     }
@@ -838,28 +839,25 @@ export class VoxelLightVolume {
    */
   looksChanged(): number {
     const t0 = performance.now();
-    this.looks.changed(this.deps.look, this.bounce.means, this.chunkCells.keys());
+    this.looks.changed(this.deps.look, this.bounceMeans, this.chunkCells.keys());
     // A liquid's glow may have changed with them: the glow grids are made again.
     this.looks.liquid.forgetAll();
     return performance.now() - t0;
   }
 
   /**
-   * The surfaces' albedo array, their ORM array (its A the glow mask; null: none, glowing whole) and each voxel id's
-   * wall, floor and ceiling layer (null: none): its layers' mean colours and means of colour × mask are measured once on
-   * the GPU, and from then on a textured look bounces its tint times its texture's mean and glows by the mean of what it
-   * draws (every brick's colours and glows made again, the light started again as for a change of the sun).
+   * Each voxel id's wall, floor and ceiling texture means (the material pool's, read from each texture's file; null:
+   * none): from then on a textured look bounces its tint times its texture's mean and glows by the mean of what it draws
+   * (every brick's colours and glows made again, the light started again as for a change of the sun).
    */
-  setBounceTextures(albedo: THREE.Texture | null, layers: ReadonlyMap<number, readonly [number, number, number]> | null, orm: THREE.Texture | null = null): void {
-    const mask = albedo === null || orm === null ? null : gpuTextureOf(this.deps.renderer, orm);
-    this.bounce.measure(this.deps.device, albedo === null ? null : gpuTextureOf(this.deps.renderer, albedo), albedo?.colorSpace === THREE.SRGBColorSpace, layers, () => {
-      if (this.disposed) return;
-      // Every brick is written again below: the looks as they read now are the ones held from here.
-      this.looks.forget();
-      this.looksChanged();
-      for (const b of this.bricks.values()) if (b.level === 0 && b.slot >= 0) this.albedoDirty.add(b);
-      if (this.bricks.size > 0) this.markAll(false);
-    }, mask);
+  setBounceMeans(means: VolumeBounceMeans | null): void {
+    if (means === this.bounceMeans) return;
+    this.bounceMeans = means;
+    // Every brick is written again below: the looks as they read now are the ones held from here.
+    this.looks.forget();
+    this.looksChanged();
+    for (const b of this.bricks.values()) if (b.level === 0 && b.slot >= 0) this.albedoDirty.add(b);
+    if (this.bricks.size > 0) this.markAll(false);
   }
 
   /**
@@ -990,10 +988,9 @@ export class VoxelLightVolume {
       // The sun's aimed ray on (off only by the comparison flag): a reading that tells a comparison's two runs apart.
       sunAim: this.gpu.sunAim,
       filterStops: this.gpu.filterStops,
-      // Each glowing material's one value (glow × the mean of what it draws), and the texture means' last pass (ms).
-      glowValues: Object.fromEntries([...this.looks.glowIds].map((m) => [m, volumeLookGlow(this.deps.look(m), this.bounce.means?.get(m) ?? null)])),
-      meansMeasured: this.bounce.means !== null,
-      meansMs: this.bounce.lastMs,
+      // Each glowing material's one value (glow × the mean of what it draws), and whether texture means are known.
+      glowValues: Object.fromEntries([...this.looks.glowIds].map((m) => [m, volumeLookGlow(this.deps.look(m), this.bounceMeans?.get(m) ?? null)])),
+      meansMeasured: this.bounceMeans !== null,
       ...this.stats,
       // The stale bricks' waits (dispatches) and how many lie in their windows' edge rows: what a moving eye's settle reads.
       staleWaits: volumeStaleWaits(this.stale, this.stats.updates, (l) => ({ origin: this.origins[l]!, dims: windowDims(this.wins[l]!) })),
@@ -1087,7 +1084,7 @@ export class VoxelLightVolume {
     for (const [i, c] of cells.entries()) {
       const variants: Record<string, unknown> = {};
       for (const v of o.variants) {
-        const means: VolumeBounceMeans | null = v.colours === 'looks' ? null : v.means === undefined ? this.bounce.means : new Map(Object.entries(v.means).map(([k, m]) => [Number(k), m] as const));
+        const means: VolumeBounceMeans | null = v.colours === 'looks' ? null : v.means === undefined ? this.bounceMeans : new Map(Object.entries(v.means).map(([k, m]) => [Number(k), m] as const));
         const colours = new VolumeColourCache(this.deps.look, means);
         const albedo = (air: readonly number[], face: number): readonly number[] => {
           if (v.albedo === 'cells') {

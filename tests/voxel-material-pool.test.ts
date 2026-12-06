@@ -21,6 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { VoxelMaterialFaces } from '@thirdlight/project-model';
 import { createInlineTextureEncoder, type PackLayer } from '../packages/backend/src/texture-encode';
 import { wholeKtx2Source } from '../packages/three-adapter/src/texture-streaming';
+import { volumeLookBounce } from '../packages/three-adapter/src/voxel-light-volume-colours';
 import { VoxelMaterialPool } from '../packages/three-adapter/src/voxel-material-pool';
 import { wholeFileSource, type DecodedLevels } from '../packages/three-adapter/src/voxel-slot-files';
 import { VOXEL_SLOT_STRIDE } from '../packages/three-adapter/src/voxel-surface-sets';
@@ -40,7 +41,7 @@ function rgbaPng(size: number, px: (x: number, y: number) => [number, number, nu
   return new Uint8Array(Buffer.concat([PNG_SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(Buffer.concat(rows))), pngChunk('IEND', new Uint8Array(0))]));
 }
 
-/** A worker thread transcoding KTX2s to BC7 with three's Basis transcoder (the page's KTX2 loader does this in its workers). */
+/** A worker thread transcoding KTX2s to BC7 (6) or plain RGBA (13) with three's Basis transcoder (the page's KTX2 loaders do this in their workers). */
 const WORKER = `
 const { parentPort, workerData, threadId } = require('node:worker_threads');
 const { readFileSync } = require('node:fs');
@@ -48,14 +49,14 @@ const { join } = require('node:path');
 const dir = workerData.dir;
 const factory = new Function('require', '__filename', '__dirname', readFileSync(join(dir, 'basis_transcoder.js'), 'utf8') + '\\n;return BASIS;');
 const ready = factory(require, join(dir, 'basis_transcoder.js'), dir)({ wasmBinary: new Uint8Array(readFileSync(join(dir, 'basis_transcoder.wasm'))) }).then((m) => (m.initializeBasis(), m));
-parentPort.on('message', async ({ id, ktx2 }) => {
+parentPort.on('message', async ({ id, ktx2, fmt }) => {
   const basis = await ready;
   const f = new basis.KTX2File(ktx2);
   const levels = [];
   if (f.startTranscoding()) {
     for (let l = 0; l < f.getLevels(); l++) {
-      const data = new Uint8Array(f.getImageTranscodedSizeInBytes(l, 0, 0, 6));
-      if (!f.transcodeImage(data, l, 0, 0, 6, 0, -1, -1)) break;
+      const data = new Uint8Array(f.getImageTranscodedSizeInBytes(l, 0, 0, fmt));
+      if (!f.transcodeImage(data, l, 0, 0, fmt, 0, -1, -1)) break;
       levels.push({ data, width: Math.max(1, f.getWidth() >> l), height: Math.max(1, f.getHeight() >> l) });
     }
   }
@@ -110,13 +111,21 @@ describe('the voxel material pool with real files in a worker', () => {
   let decodes = 0;
   let next = 0;
   const waiting = new Map<number, (levels: DecodedLevels['mipmaps']) => void>();
-  const decode = (ktx2: Uint8Array): Promise<DecodedLevels> => {
-    decodes++;
+  const transcode = (ktx2: Uint8Array, fmt: number, format: number): Promise<DecodedLevels> => {
     const id = next++;
     return new Promise((resolve) => {
-      waiting.set(id, (mipmaps) => resolve({ mipmaps, format: THREE.RGBA_BPTC_Format, type: THREE.UnsignedByteType, dispose: () => undefined }));
-      worker.postMessage({ id, ktx2: ktx2.slice() });
+      waiting.set(id, (mipmaps) => resolve({ mipmaps, format, type: THREE.UnsignedByteType, dispose: () => undefined }));
+      worker.postMessage({ id, ktx2: ktx2.slice(), fmt });
     });
+  };
+  const decode = (ktx2: Uint8Array): Promise<DecodedLevels> => {
+    decodes++;
+    return transcode(ktx2, 6, THREE.RGBA_BPTC_Format);
+  };
+  const rgbaBytes: number[] = [];
+  const decodeRgba = (ktx2: Uint8Array): Promise<DecodedLevels> => {
+    rgbaBytes.push(ktx2.byteLength);
+    return transcode(ktx2, 13, THREE.RGBAFormat);
   };
   /** Until no transcode has been waiting for three looks in a row (reads and decodes chain on promises). */
   const settle = async (): Promise<void> => {
@@ -139,6 +148,8 @@ describe('the voxel material pool with real files in a worker', () => {
       ['moss', 128, 'data', (x: number, y: number) => [40, (x * y) & 255, 30, 255]],
       ['tile', 128, 'color', (x: number, y: number) => [(x ^ y) & 255, 120, 20, 255]],
       ['odd', 96, 'color', () => [10, 20, 30, 255]],
+      ['flat', 64, 'color', () => [200, 100, 50, 255]],
+      ['mask', 128, 'data', (x: number) => [255, 128, 0, x < 64 ? 0 : 255]],
     ] as const) {
       const r = await encoder.pack([rgbaPng(size, px as (x: number, y: number) => [number, number, number, number])], [all], mode, [null], 'assembled');
       expect(r.ok).toBe(true);
@@ -159,7 +170,7 @@ describe('the voxel material pool with real files in a worker', () => {
   it('fills a slot smallest level first, the table value sharpening with it; a larger file reads no finer part, a smaller stops at its size; one file a slot for every material naming it', async () => {
     const reads: Record<string, number[]> = {};
     const asked: string[] = [];
-    const pool = new VoxelMaterialPool({ file: (map, t) => (asked.push(`${map}:${t}`), Promise.resolve(files[t] === undefined ? null : source(t, reads))), decode }, { slotEdge: 128, slots: 8, nearMetres: 64, inFlight: 8 });
+    const pool = new VoxelMaterialPool({ file: (map, t) => (asked.push(`${map}:${t}`), Promise.resolve(files[t] === undefined ? null : source(t, reads))), decode, decodeRgba }, { slotEdge: 128, slots: 8, nearMetres: 64, inFlight: 8 });
     // Materials 1 and 2 name the same albedo (a variant): one slot. 3 is smaller than the slot, 4 larger, 5 not square-power-of-two.
     pool.setFaces(new Map([[1, wall('tile', 'moss')], [2, wall('tile')], [3, wall('brick')], [4, wall('stone')], [5, wall('odd')]]));
     const written: Written[] = [];
@@ -175,9 +186,10 @@ describe('the voxel material pool with real files in a worker', () => {
     // The near textures are wanted and none is whole yet: not ready.
     expect(pool.ready()).toBe(false);
     await settle();
-    // One read a (map, texture): the shared tile asked once.
-    expect(asked.filter((a) => a === 'albedo:tile')).toHaveLength(1);
-    expect(asked).toHaveLength(5);
+    // One slot read a (map, texture): the shared tile asked once for its slot, once for its mean (the albedos' means are read apart).
+    expect(asked.filter((a) => a === 'albedo:tile')).toHaveLength(2);
+    expect(asked.filter((a) => a.startsWith('normal:'))).toHaveLength(1);
+    expect(asked).toHaveLength(9);
     expect(pool.refused()).toEqual([{ map: 'albedo', texture: 'odd', reason: 'shape' }]);
     // One write a frame: the tile's slot gets its levels smallest first, its table value's limit falling to 0.
     const limits: number[] = [];
@@ -235,7 +247,7 @@ describe('the voxel material pool with real files in a worker', () => {
   }, 60_000);
 
   it('grows its arrays by copy as slots fill; a full pool draws the rest from their means and is ready; a near texture streaming holds the flag', async () => {
-    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t.split('#')[0]!, {})), decode }, { slotEdge: 128, slots: 6, nearMetres: 64, inFlight: 8 });
+    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t.split('#')[0]!, {})), decode, decodeRgba }, { slotEdge: 128, slots: 6, nearMetres: 64, inFlight: 8 });
     // Eight distinct albedo names over one file (each its own key): more than the six slots, all near.
     const faces = new Map<number, VoxelMaterialFaces>();
     for (let m = 1; m <= 8; m++) faces.set(m, wall(`tile#${m}`));
@@ -263,5 +275,61 @@ describe('the voxel material pool with real files in a worker', () => {
     // Grown from 4 layers to the six slots: the first array's four layers copied, every level.
     expect(pool.textures.albedo!.image.depth).toBe(6);
     expect(copies).toEqual([{ levels: [0, 1, 2, 3, 4, 5, 6, 7], layers: 4 }]);
+  }, 60_000);
+
+  it('knows every named texture\'s mean from its file\'s smallest levels without a slot (never white), and bounces the same means', async () => {
+    const reads: Record<string, number[]> = {};
+    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t, reads)), decode, decodeRgba }, { slotEdge: 128, slots: 4, nearMetres: 64 });
+    // Nothing drawn: no texture is ever wanted or slotted; the means are asked for every set the records name.
+    pool.setFaces(
+      new Map<number, VoxelMaterialFaces>([
+        [1, wall('tile')],
+        [2, wall('flat')],
+        [3, [{ albedo: 'tile', orm: 'mask' }, { albedo: 'stone' }, null]],
+      ]),
+    );
+    for (let i = 0; i < 20 && pool.means.waiting > 0; i++) {
+      await settle();
+      pool.frame(null, [0, 0, 0], [0, 0, 0], [], i * 33, 1 << 20);
+    }
+    expect(pool.stats.resident).toBe(0);
+    expect(pool.stats.means).toMatchObject({ known: 4, waiting: 0 });
+    const lin = (b: number): number => (b / 255 <= 0.04045 ? b / 255 / 12.92 : ((b / 255 + 0.055) / 1.055) ** 2.4);
+    // The file's own level of 16² (transcoded whole, apart from the pool) averaged linear: the table's mean.
+    const level16 = async (t: string): Promise<number[]> => {
+      const whole = await decodeRgba(files[t]!);
+      const m = whole.mipmaps.find((l) => l.width <= 16)!;
+      const d = m.data as Uint8Array;
+      const sum = [0, 0, 0];
+      for (let i = 0; i < m.width * m.height; i++) for (let k = 0; k < 3; k++) sum[k]! += lin(d[i * 4 + k]!);
+      return sum.map((v) => v / (m.width * m.height));
+    };
+    const tile = pool.values(1)!.means[0]!;
+    const expected = await level16('tile');
+    for (let k = 0; k < 3; k++) expect(tile[k]).toBeCloseTo(expected[k]!, 6);
+    expect(tile).not.toEqual([1, 1, 1]);
+    // A flat file's mean is its colour (within the encoder's rounding).
+    const flat = pool.values(2)!.means[0]!;
+    [200, 100, 50].forEach((b, k) => expect(Math.abs(flat[k]! - lin(b))).toBeLessThan(0.02));
+    // Material 3: its floor (the stone, 256²) read from its head part alone; its sides' means as the table holds them.
+    expect(new Set(reads['stone'])).toEqual(new Set([0]));
+    expect(pool.values(3)!.means[0]).toEqual(tile);
+    const stone = await level16('stone');
+    for (let k = 0; k < 3; k++) expect(pool.values(3)!.means[1]![k]).toBeCloseTo(stone[k]!, 6);
+    // The light volume bounces the same means: a white look its texture's mean, a tinted one tint × mean.
+    const bounce = pool.bounceMeans();
+    expect(bounce.get(1)![0]!.slice(0, 3)).toEqual(tile);
+    expect(bounce.get(3)![1]!.slice(0, 3)).toEqual(pool.values(3)!.means[1]);
+    expect(bounce.get(3)![2]).toBeNull();
+    expect(volumeLookBounce({ colour: 0xffffff } as never, bounce.get(1)!, 0)).toEqual(tile.slice(0, 3));
+    const grey = new THREE.Color().setHex(0x808080);
+    volumeLookBounce({ colour: 0x808080 } as never, bounce.get(2)!, 0).forEach((v, k) => expect(v).toBeCloseTo(grey.r * flat[k]!, 9));
+    // With the ORM's glow mask (half the texels 0): what the glow draws is less than the colour, about half; without a mask the same.
+    const glow = bounce.get(3)![0]!;
+    for (let k = 0; k < 3; k++) {
+      expect(glow[3 + k]! / glow[k]!).toBeGreaterThan(0.4);
+      expect(glow[3 + k]! / glow[k]!).toBeLessThan(0.6);
+    }
+    expect(bounce.get(1)![0]!.slice(3, 6)).toEqual(bounce.get(1)![0]!.slice(0, 3));
   }, 60_000);
 });

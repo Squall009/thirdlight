@@ -364,7 +364,7 @@ export class VoxelWorldDraws {
         return d?.limits?.maxTextureArrayLayers ?? VOXEL_POOL_MAX_LAYERS;
       },
       uses: () => this.materialUses(),
-      arraysGiven: () => this.volumeBounce(),
+      meansGiven: () => this.volumeBounce(),
       applied: () => this.opts.applied?.(),
     });
     this.lightStore = new LightStoreChoice(opts.lighting === true ? voxelLightStoreFromUrl(pageSearch()) : null);
@@ -599,9 +599,9 @@ export class VoxelWorldDraws {
     this.volume.frame();
   }
 
-  /** The volume's bounce colours: the looks' colours alone (the pool's slots hold no whole array to measure layers of). */
+  /** The volume's bounce colours: the looks' colours times their textures' means (the pool's, read from the files). */
   private volumeBounce(): void {
-    this.volume?.setBounceTextures(null, null, null);
+    this.volume?.setBounceMeans(this.looks.bounceMeans());
   }
 
   /** The eye (the first world's streaming focus, world metres) and every world's drawn surfaces with their materials (null: none drawn yet). */

@@ -28,7 +28,7 @@ function host(level: () => QualityLevelConfig, files: boolean, asked: string[]):
     surfaces: () => [],
     renderer: () => null,
     uses: () => ({ eye: [0, 0, 0], uses: [{ x: 0, y: 0, z: 0, radius: 8, materials: [15] }] }),
-    arraysGiven: () => undefined,
+    meansGiven: () => undefined,
     applied: () => undefined,
   };
 }
@@ -47,8 +47,8 @@ describe('WorldLooks and the material pool', () => {
     const edge = voxelPoolSlotEdge(128);
     expect(looks.pool!.opts.slotEdge).toBe(edge);
     expect(looks.pool!.opts.slots).toBe(voxelPoolSlots(memoryBudgetBytes(level, 'voxelMaterials'), edge, 1, VOXEL_POOL_MAX_LAYERS));
-    // The near material's albedo and normal asked once each (it has no ORM).
-    expect(asked.sort()).toEqual(['albedo:brick-a', 'normal:brick-n']);
+    // The near material's albedo and normal asked for their slots (it has no ORM), the albedo once more for its mean.
+    expect(asked.sort()).toEqual(['albedo:brick-a', 'albedo:brick-a', 'normal:brick-n']);
     looks.frame(33);
     expect(looks.pools).toBe(1);
     level = { ...level, voxelTexelDensity: 256 } as QualityLevelConfig;
