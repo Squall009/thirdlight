@@ -29,16 +29,18 @@ owner's word. Items named below are that plan's.
 ## What 49h builds
 
 49h-a (voxel material textures):
-- **E102** — the 16 × 4096² (64 × 2048²) array cap and the failed Play: the joined arrays go. Each material's maps
-  are encoded once at import and shipped by material (format entry H1, approved); the page keeps the materials near
-  the camera in a pool sized by the quality level's texture budget, with a colour thumbnail of every material while
-  one streams in (49h.1, 49h.2a, 49h.2b). Meant for at least 512 materials.
-- **E105** — see-through turns the voxel world white on the iGPU: the near voxel and kit programs are held to 16
-  textures under the worst scene, and the plain fallback is no longer sticky or white (49h.2b, with the cell mask's
-  two textures made one in 49h.3).
+- **E102** — the 16 × 4096² (64 × 2048²) array cap and the failed Play: fixed on main (49h-a fef9467b, 49h-s
+  f002b0b9). The joined arrays are gone: voxel surface textures are KTX2 files shipped by material as stored (H1; the
+  engine never encodes them, other images are refused at binding), and the page streams the materials near the camera
+  into a pool sized by the quality level's memory, drawing a material's mean colour until its texture is in, never
+  white. The target is a world's 4,095 material ids.
+- **E105** — see-through turns the voxel world white on the iGPU: fixed on main (49h-a, 49h.3). Every voxel program
+  binds at most 16 textures under the worst scene (the see-through mask and cut columns in one texture, the material
+  table and clusters as storage buffers), and the plain fallback is no longer sticky and draws the material's colour,
+  never white (D699).
 
 49h-b (the rest):
-- **E88** — the far shade samples 17 textures: held to 16 (49h.3).
+- **E88** — the far shade samples 17 textures: fixed on main (49h-a, 49h.3): 16 with the far glow of 49h.8.
 - **E92** — Static props not drawn in Play: not reproduced on 49h-a (49h.4): a test of the static merger under a
   Play camera and Play pictures of neutral Static, stamped props (several parts in one imported or one textured
   project material, low and medium) draw them merged. Play's renderer diagnostics now count merged cells whose view

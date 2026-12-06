@@ -144,7 +144,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    `docs/research/lighting-diagnosis-49f.md`): the light volume's settle and blotches fixed, direct light and
    shadows only at low (G26), a level's `voxelLight` (L1), and the ready flag waiting for the world and its light
    (49g.4b); no bake, no screen-space hybrid.
-8d. **49h Second fix pass from the game projects** (after 49g; plan `docs/plan-phase-49h.md`, APPROVED 2026-12-05 from
+8d. **49h Second fix pass from the game projects** (after 49g; done 2026-12-06; plan `docs/plan-phase-49h.md`, APPROVED 2026-12-05 from
    Temporal's and Skyforge's new gaps, all defaults; changed by the owner the same day): 49h-a voxel material files
    KTX2 only (never encoded), every voxel program within 16 textures, Static props drawn in Play, the backend's exits
    and the large heightmap import (D1050); 49h-s the slot pool and its streamer (4,095 materials, mean colours while

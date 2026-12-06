@@ -4,7 +4,7 @@
 q3 and q5 at the handoff ("The default for those three questions are fine": yes to each; H1, H2 and H3 approved).
 **Changed by the owner the same day** (D-A to D-F, `docs/briefs/49h-plan-changes-2026-12-05.md`; confirmed
 in the lead's session: "Yes these are decisions I made"): voxel textures KTX2 only, 4,095 materials, no thumbnail
-atlas, no map packing, H4, and three sub-phases. 49h-a building.** Three sub-phases, each on its own branch in the
+atlas, no map packing, H4, and three sub-phases. 49h-a, 49h-s and 49h-b DONE and merged 2026-12-06.** Three sub-phases, each on its own branch in the
 worktree `~/projects/thirdlight-p45`: **49h-a** (from `phase-49h`, this plan on main 7f4c8625), voxel material files
 KTX2 only, every voxel program within 16 textures, Static props in Play, the backend's exits and the large heightmap
 import; then **49h-s** (from main after 49h-a's merge), the slot pool and its streamer; then **49h-b**, the rest; each
@@ -490,7 +490,7 @@ change for the owner.
 | 49h.8 | DONE 2026-12-06: far glow: glow palette by material (the volume's rule) drawn unlit by fine bricks and far meshes (storage buffer), coarse bricks baking a glow byte beside their colours (r8 store); far shade 16 textures, 2 buffers; far GPU bytes 80.6 → 95.0 MB (town, low), far pass 3.62 → 3.42 ms; L55 new, L4, L16, L17, L45 as before. Check GREEN 378 s. §9 |
 | 49h.9 | DONE 2026-12-06: H2 `piece` (refused when the file lacks it, reference_missing; large class stamps that piece; card lists the file's pieces) and H3 `area` boxes (11th condition, inside/outside, why-not `area`; a box-only change remakes only its tiles: 1 of 2 in the HTTP test); card edits boxes; L56 new, L25, L26 as before. Check GREEN (--failed 35 s). §9 |
 | 49h.10 | DONE 2026-12-06: H4 as the model's `stampNoCollide` (add-only; null clears; same value no_change); the collision derive leaves out whole prop cells in the object's model bounds (run-time boxes, world and structure grids); walk graph, light, far, cover unchanged; inspector switch. Rapier + streamer bench. Check RED 381 s (script pin), fixed, --failed GREEN 33 s. §9 |
-| 49h-b close | IN PROGRESS 2026-12-06: review done (2 MUST, 6 SHOULD, 8 NOTE); fixes: checklist row, ids out, turned-deck cell test, stamp_pass_no_collider, stale captures, dark far glow floor, lookup refresh rule, L54 build facts (texture a start row), far-shade count; L54, L55 as before; check RED 394 s (socket resets), resend fixed, --failed GREEN 54 s; phase run next. §9 |
+| 49h-b close | DONE 2026-12-06: review fixed; phase run at a8c7c30d 1 RED (the resend helper's own test, fixed dc66e3cf, check GREEN 372 s), boot 5, 85/85 pictures, 3,652 s; read 1 wrong (L51, D1053); answer pages updated; acceptance-49h-b on the review page with 49h-s (49h-a archived); merged and deployed |
 
 ## 9. Results
 
