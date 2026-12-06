@@ -57,9 +57,10 @@ describe('the phase performance report', () => {
         ],
       },
     });
-    // The third round gave no GPU reading (it still counts as a round run).
-    const n = perfNumbers({ ...h, rounds: [round(11, 2.2, 1.4, false, 0.1), round(8, 2.6, 1.1, false, 0.2), { noLoad: h.rounds[0].noLoad, gpu: null }, round(14, 2.4, 0.2, true, 0.3)] });
-    expect(n.rounds).toBe(4);
+    // The third round gave no GPU reading, the fifth found no frame past the cap (every category 0): neither is a reading.
+    const empty = { ...round(Number.NaN, 0, 0, true, 0), gpu: { ...round(0, 0, 0, true, 0).gpu, frameMs: null } };
+    const n = perfNumbers({ ...h, rounds: [round(11, 2.2, 1.4, false, 0.1), round(8, 2.6, 1.1, false, 0.2), { noLoad: h.rounds[0].noLoad, gpu: null }, round(14, 2.4, 0.2, true, 0.3), empty] });
+    expect(n.rounds).toBe(5);
     expect(n.gpuRounds).toBe(3);
     expect(n.gpuFrame).toEqual({ ms: 11, rounds: 3, min: 8, max: 14, ownSpread: null });
     expect(n.gpuFrameMs).toBe(11);
@@ -75,7 +76,7 @@ describe('the phase performance report', () => {
     expect(md).toContain('| GPU post | 1.1 ms (0.2–1.4, 3 rounds) | — |');
     expect(md).toContain('| GPU fluids | below resolution (0.2 ms, 0.1–0.3, 3 rounds) | — |');
     expect(md).toContain("| GPU categories' sum (readable ones) | 3.5 ms | — |");
-    expect(md).toContain('the median over 3 rounds');
+    expect(md).toContain('the median over 3 rounds, with the lowest and highest round (2 of 5 rounds gave no GPU reading)');
   });
 
   it('reads the newest kept report beside the one kept before it, and nothing when none is kept', () => {

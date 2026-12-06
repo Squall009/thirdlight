@@ -408,6 +408,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   liquid skipped whole (a per-chunk liquid flag the streamer keeps) would make them free away from water (53.4's
   streaming item); the profiler keeps 128 spans a frame and drops the outer spans first, so a busy frame's span list
   under-reads (`spans.sim` read against the category rows, which count every span).
+- From 53.0 part B (2026-12-06): the post category leaves the motion target's write out (it is in every scene draw;
+  53.1's share for it needs a scene pass without it, every scene program built again each way); one headroom round
+  in four gave no GPU reading (D923 again); three rounds do not fit one 540 s call, so a later run either goes
+  detached like the phase run or merges one-round runs as 53.0 did.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

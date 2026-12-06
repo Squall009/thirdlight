@@ -48,7 +48,8 @@ export function perfNumbers(h) {
   const rounds = Array.isArray(h.rounds) ? h.rounds : [];
   const round = rounds[0];
   const noLoad = round?.noLoad;
-  const gpus = rounds.map((r) => r?.gpu ?? null).filter((g) => g !== null);
+  // A round whose measurement found no frame (no point past the cap: its windows held no frames) read nothing, not zeros.
+  const gpus = rounds.map((r) => r?.gpu ?? null).filter((g) => g !== null && num(g.frameMs) !== null);
   const cat = (g, c) => g.categories?.find((x) => x.category === c);
   /** Each category over the rounds; below resolution when most rounds that read it found it so (the routine's own verdict). */
   const gpuCats = Object.fromEntries(
@@ -119,7 +120,7 @@ export function perfReport(now, prev, meta = {}) {
     '',
     `The headroom bench on the 8 km world's town, ${show(now.quality)} tier, ${show(now.viewport)}, at its ${show(now.capFps)} fps cap, WebGPU.`,
     'Recorded as a baseline, never a gate: this host is shared, and its load moves these numbers.',
-    `GPU readings: ${now.gpuRounds > 1 ? `the median over ${now.gpuRounds} rounds, with the lowest and highest round` : 'one round, with its repeats\' spread (interquartile range)'}; the frame rate and frame times are the first round's.`,
+    `GPU readings: ${now.gpuRounds > 1 ? `the median over ${now.gpuRounds} rounds, with the lowest and highest round` : 'one round, with its repeats\' spread (interquartile range)'}${now.rounds > now.gpuRounds ? ` (${now.rounds - now.gpuRounds} of ${now.rounds} rounds gave no GPU reading)` : ''}; the frame rate and frame times are the first round's.`,
     `Host load at the start: ${now.load ? now.load.join(' ') : '—'}${prev ? `; previous run: ${prev.load ? prev.load.join(' ') : '—'} (${meta.previous ?? 'earlier'})` : ''}.`,
     ...(now.error ? ['', `The bench reported an error: ${now.error}`] : []),
     '',

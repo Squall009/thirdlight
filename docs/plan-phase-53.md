@@ -135,12 +135,17 @@ features. Plans 50, 51 and 52 are not approved by this.
   only when no liquid names a sound, where nothing could sound). Its before and after are one run each in the same
   hour (the two measured attempts the hunt allows), not A B A B; the difference is about fourteen times the frame,
   far outside any spread this host has shown.
+- 2026-12-06 (53.0 part B; default chosen, owner to confirm): the `post` category is "the stack less its present":
+  hidden, the frame draws the stack's own scene pass and one quad onto the canvas, so the scene pass (and its motion
+  target), the depth pyramid and the present stay out of the number. The motion target's own share is left to 53.1
+  (it needs a scene pass without it: every scene program built again each way). The headroom report reads every
+  round; the phase run stays at one round (`tools/gate.sh`), lead to decide on `--rounds 3`.
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 53.0 | part A done 2026-12-06: slow list 29 files 321 tests green 344 s; the simulation's 77 ms traced to the fluid fall sweeps (mist, ambient sound) reading a row of cells a step: fixed (7d7ad3e3), the town orbit's simulation 87.1 → 6.3 ms a frame; check GREEN 360 s. Parts B–C next. §9 |
+| 53.0 | A done: slow list green; simulation's 77 ms = fluid fall sweeps, fixed (7d7ad3e3), 87.1 → 6.3 ms a frame. B done 2026-12-06: post hide draws only the stack's scene pass + one quad (D661 fixed, 52c57d1d); post's first number at low 0.99 ms (0.80–1.22, 3 rounds); perf report reads every round with min–max and the categories' sum; check GREEN 384 s. Part C next. §9 |
 | 53.1 | not started |
 | 53.2 | not started |
 | 53.3 | not started |
@@ -205,4 +210,61 @@ The page held 30 Hz in both (0/89 missed after, 2/89 before); the ballast the fr
 worker's load had been taking GPU-side room through the job workers. One run each, same hour; not A B A B (§7).
 
 What remains is in roadmap's noted list: the sweeps still read every cell of their row away from water.
+
+#### Post stack (D661)
+
+Work folder `~/.cache/thirdlight-phase53/work/53.0-b/` (the runs' JSON and logs, `rounds.json`, `perf-report.md`,
+`progress.txt`).
+
+**Why it read negative.** The old hide drew the scene into a half-float target of its own with the renderer's plain
+`render` and copied it to the canvas through a quad. That frame did work the stack does not: the copy went through
+the renderer's output pass (tone mapping and sRGB on the canvas take three's frame-buffer target at the display's
+size, then a second quad), and the scene was drawn outside the stack's scene pass (another render context, so other
+programs, and none of the stack's two-pass split). It also left out the motion target. So the hide's frame was not
+"the frame less the stack", and on the town at low it cost more than the stack (−1.6 … −6 ms in every kept report).
+
+**The hide now** (52c57d1d; `environment-nodes.ts` `renderPlain`, `environment.ts` `render(camera, withoutStack)`,
+`gpu-headroom.ts`): the frame draws the stack's own scene pass (its target, size, samples, outputs with the motion
+target, the colour background's clear and the depth pyramid's two-pass split: no scene program is built again), then
+one quad onto the canvas that reads its colour and tone maps it, as the stack's own last quad reads its picture. A
+pipeline of its own, made at the first hidden frame, so the stack's pipeline is never touched; none of the stack's
+per-frame callbacks (the temporal upscale's jitter and motion camera); no exposure-meter read. The hide draws nothing
+of its own: the old target, copy and blit are gone, and `GpuLoad` only holds the flag. The category is present only
+while frames draw through a stack (`drawsStack`). Proven by counts (`post-hide.test.ts`: the hidden frame is one
+quad whose program reads exactly one drawing node, the stack's scene pass, where the stack's reads the scene pass,
+the render-scale copy and the upscale's resolve; `environment-nodes.test.ts`: hidden frames draw the plain frame,
+never the stack or the meter, and nothing is rebuilt; `gpu-headroom.test.ts`: the hide alone draws nothing). No
+shipped frame changes: the plain pipeline does not exist until a measurement hides the stack.
+
+**What `post` measures now**: the stack less the present every frame needs. At low on the town (`passes` render,
+output, taau): the render-scale copy with tone mapping (and a colour or image sky laid under it, where the look
+has one), the temporal upscale's resolve and its history copy at the display's size, and the exposure meter's read
+where a camera adapts. Not in it: the scene pass
+itself and what it writes (the motion target's extra output is part of every scene draw), the depth pyramid (drawn
+in both frames), and one display-size quad (the present). At medium and high bloom, contact shadows, the
+reflections and the rest of the plan join the stack and so the category.
+
+**Readings** (headroom, low, WebGPU, 1280 × 720, its 30 Hz cap, `--copies none --scales none`, staging's 8 km town,
+a 6 G scope, alone, host load 2.3–2.9; four one-round calls of the bench, each its own page load, one round at a
+time to stay inside a 540 s call (a round takes about 3.5 min; three in one call do not fit), merged for the
+report; `rounds.json`):
+
+| Round | post ms (its repeats' spread) | near | far | shadows | fluids | GPU frame | resolution | ballast held |
+|---|---|---|---|---|---|---|---|---|
+| 1 | **0.99** (0.40) | 3.96 | 3.58 | 1.29 | below (0.24) | 10.50 | 0.47 | 52 |
+| 2 | **1.22** (0.55) | 3.58 | 3.82 | 1.74 | below (0.46) | 10.81 | 0.46 | 7 |
+| 3 | no GPU reading (D923's kind: windows from 512 ballast copies on held no frames) | | | | | | | 6 |
+| 4 | **0.80** (0.35) | 3.89 | 3.80 | 1.53 | below (0.00) | 11.82 | 0.20 | 52 |
+| Median (3 rounds) | **0.99 (0.80–1.22)** | 3.89 | 3.80 | 1.53 | below | 10.81 (10.50–11.82) | 0.46 | |
+
+The post stack's first reading on the voxel town: **about 1 ms of GPU a frame at low** (3 % of the 33.3 ms frame,
+a quarter of the `other` row's 4.00 ms), above the resolution in every round. The readable categories sum to
+10.21 ms against the frame's 10.81 ms: about 0.6 ms of the frame is in no category (the scene pass's base: sky,
+clear, what no hide owns; the present). The hide is the first attempt; it read positive, so no second was made.
+
+**The report in rounds** (`tools/perf-report.mjs`, its test extended): every category and the GPU frame as the
+median over the rounds with their lowest and highest (one round: its repeats' spread), the readable categories' sum
+beside the frame, the control's resolution, and the rounds run against the rounds that gave a reading (a round with
+no frame past the cap is not read as zeros). Frame rate and frame times stay the first round's. Reports kept before
+this read as before.
 
