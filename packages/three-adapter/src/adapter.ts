@@ -137,7 +137,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   });
   const effects = new AdapterEffects(scene, resources, opts, materialLibrary);
   const gpuTiming = createGpuTiming();
-  const gpuLoad = new GpuLoad(scene, () => environment.renderer !== null);
+  const gpuLoad = new GpuLoad(scene, () => environment.renderer?.drawsStack() === true);
   // AO kind, render scale and dynamic resolution, applied to the environment renderer.
   const renderControl = createRenderControl(opts.render);
   // Where the view starts (the runtime's camera brain resolved it before the first frame; the shots move it from there).

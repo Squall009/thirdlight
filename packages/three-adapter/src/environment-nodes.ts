@@ -274,6 +274,14 @@ export interface PostPipeline {
   setParams(params: Pick<PostPlan, 'grading' | 'bloom'>): void;
   render(): void;
   /**
+   * The frame without the stack, for a measurement of what the stack costs (the `post` hide of gpu-headroom.ts):
+   * the scene pass drawn exactly as `render` draws it (its target, size, samples, outputs and two-pass split, so
+   * no scene program is built again), then one quad that reads its colour onto the canvas, as the stack's own
+   * last quad reads its picture. Nothing between the two is drawn: the screen stages, fog volumes, the
+   * underwater stage, depth of field, bloom, the render-scale copy, grading, anti-aliasing and the upscale.
+   */
+  renderPlain(): void;
+  /**
    * Build the scene pass's node programs and pipelines ahead of
    * its first draw (`renderer.compileAsync` into the pass's own target and
    * outputs, so the programs are the ones the pass draws with).
@@ -389,7 +397,8 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   // Without AO only the reflections read it: 8 bits a channel.
   if (wantsReflections && !wantsAo) (scenePass.getTexture('normal') as THREE.Texture).type = THREE.UnsignedByteType;
   const depth: N = scenePass.getTextureNode('depth');
-  let color: N = scenePass.getTextureNode('output');
+  const sceneColor: N = scenePass.getTextureNode('output');
+  let color: N = sceneColor;
 
   // Camera matrices of the drawn camera (the pipeline's own quad has another camera).
   const invProjection = uniform(new THREE.Matrix4());
@@ -618,6 +627,9 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   const pipeline = new RenderPipeline(renderer, color);
   // Tone mapping and sRGB happen at the output step above (grading and AA work on the display picture).
   pipeline.outputColorTransform = false;
+  /** The frame without the stack (`renderPlain`), made on its first use: a frame that never hides the stack builds nothing for it. */
+  let plainPipeline: RenderPipeline | null = null;
+  const plain = (): RenderPipeline => (plainPipeline ??= plainFrame(renderer, sceneColor, bgColor));
 
   return {
     passes,
@@ -687,14 +699,18 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     render() {
       screen.beforeFrame(camera);
       try {
-        drawFrame();
+        drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, pipeline);
       } finally {
         screen.afterFrame(camera);
       }
     },
+    renderPlain() {
+      drawFrame(renderer, scene, plan.displayBackground, bgScene, bgColor, plain());
+    },
     dispose() {
       const free = (): void => {
         pipeline.dispose();
+        plainPipeline?.dispose();
         (lutNode.value as THREE.Texture).dispose();
         for (const d of disposables) d.dispose();
         releaseMrtContexts(renderer, sceneMrt);
@@ -707,33 +723,56 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     },
   };
 
-  function drawFrame(): void {
-    if (plan.displayBackground === null) {
-      pipeline.render();
-      return;
-    }
-    // The scene pass draws on transparent black without the background; the background pass (or colour) is only it.
-    const s = scene as THREE.Scene & { backgroundIntensity: number; backgroundBlurriness: number };
-    const background = s.background;
-    const b = bgScene as (THREE.Scene & { backgroundIntensity: number; backgroundBlurriness: number }) | null;
-    if (b !== null) {
-      b.background = background;
-      b.backgroundIntensity = s.backgroundIntensity;
-      b.backgroundBlurriness = s.backgroundBlurriness;
-      b.backgroundRotation.copy(s.backgroundRotation);
-    } else if ((background as THREE.Color | null)?.isColor === true) (bgColor.value as THREE.Color).copy(background as THREE.Color);
-    const clear = renderer.getClearColor(new THREE.Color());
-    const alpha = renderer.getClearAlpha();
-    s.background = null;
-    renderer.setClearColor(0x000000, 0);
-    try {
-      pipeline.render();
-    } finally {
-      s.background = background;
-      if (b !== null) b.background = null;
-      renderer.setClearColor(clear, alpha);
-    }
+}
+
+/**
+ * A frame drawn by `drawn` (the stack, or the frame without it). With a display background the scene pass draws on
+ * transparent black without it, and the background pass (or colour) is only the background.
+ */
+function drawFrame(renderer: WebGPURenderer, scene: THREE.Scene, displayBackground: PostPlan['displayBackground'], bgScene: THREE.Scene | null, bgColor: N, drawn: RenderPipeline): void {
+  if (displayBackground === null) {
+    drawn.render();
+    return;
   }
+  const s = scene as THREE.Scene & { backgroundIntensity: number; backgroundBlurriness: number };
+  const background = s.background;
+  const b = bgScene as (THREE.Scene & { backgroundIntensity: number; backgroundBlurriness: number }) | null;
+  if (b !== null) {
+    b.background = background;
+    b.backgroundIntensity = s.backgroundIntensity;
+    b.backgroundBlurriness = s.backgroundBlurriness;
+    b.backgroundRotation.copy(s.backgroundRotation);
+  } else if ((background as THREE.Color | null)?.isColor === true) (bgColor.value as THREE.Color).copy(background as THREE.Color);
+  const clear = renderer.getClearColor(new THREE.Color());
+  const alpha = renderer.getClearAlpha();
+  s.background = null;
+  renderer.setClearColor(0x000000, 0);
+  try {
+    drawn.render();
+  } finally {
+    s.background = background;
+    if (b !== null) b.background = null;
+    renderer.setClearColor(clear, alpha);
+  }
+}
+
+/**
+ * The frame without the post stack, for a measurement of what the stack costs: one quad onto the canvas that reads
+ * the stack's own scene pass colour (`sceneColor`), as the stack's last quad reads its picture. A pipeline of its
+ * own keeps the stack's untouched (no output swapped and rebuilt each way) and holds none of the stack's per-frame
+ * callbacks (the temporal upscale's jitter and motion camera). A colour background is laid under it as the stack
+ * lays it (a uniform, no pass); an image background's pass belongs to the stack and is not drawn.
+ */
+function plainFrame(renderer: WebGPURenderer, sceneColor: N, bgColor: N): RenderPipeline {
+  let out: N = renderOutput(sceneColor);
+  if (bgColor !== null) {
+    const source: N = vec4(bgColor, 1);
+    const bg: N = renderOutput(vec4(source.rgb.mul(toneMappingExposure), 1), THREE.NoToneMapping);
+    out = vec4(out.rgb.add(bg.rgb.mul(float(1).sub(out.a))), out.a.add(bg.a.mul(float(1).sub(out.a))));
+  }
+  const p = new RenderPipeline(renderer, out);
+  p.outputColorTransform = false;
+  return p;
 }
 
 /** The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader, line by line): its node and the volumes it draws. */

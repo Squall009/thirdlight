@@ -15,7 +15,7 @@ import type { FogVolumeBox, PostPlan } from './environment-nodes';
 
 /** Each PMREM scene bake — into a new target or the one given. */
 const pmremBakes: ('new' | 'reused')[] = [];
-const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: Pick<PostPlan, 'grading' | 'bloom'>[]; scales: number[] }[] = [];
+const built: { plan: PostPlan; updates: FogVolumeBox[][]; renders: number; plainRenders: number; meterAsks: number; disposed: boolean; luts: (THREE.Texture | null)[]; params: Pick<PostPlan, 'grading' | 'bloom'>[]; scales: number[] }[] = [];
 
 vi.mock('three/webgpu', async (importOriginal) => {
   const real = await importOriginal<typeof import('three/webgpu')>();
@@ -39,7 +39,7 @@ vi.mock('./environment-nodes', async (importOriginal) => {
   return {
     ...real,
     buildPostPipeline: (_renderer: unknown, _scene: unknown, _camera: unknown, plan: PostPlan) => {
-      const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as Pick<PostPlan, 'grading' | 'bloom'>[], scales: [] as number[] };
+      const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, plainRenders: 0, meterAsks: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as Pick<PostPlan, 'grading' | 'bloom'>[], scales: [] as number[] };
       built.push(rec);
       const passes = ['render', ...(plan.ao ? [plan.ao.kind] : []), ...(plan.fogVolumes ? ['fogVolumes'] : []), ...(plan.dof ? ['dof'] : []), ...(plan.bloom ? ['bloom'] : []), 'output', ...(plan.grading ? ['grading'] : []), ...(plan.aa !== 'none' ? [plan.aa] : []), ...(plan.upscale ? [plan.upscale.filter] : [])];
       return {
@@ -51,9 +51,10 @@ vi.mock('./environment-nodes', async (importOriginal) => {
         internalSize: () => null,
         temporalHolding: () => (plan.aa === 'taau' ? false : null),
         setTemporalHold: () => undefined,
-        meterSource: () => null,
+        meterSource: () => (rec.meterAsks += 1, null),
         setParams: (p: Pick<PostPlan, 'grading' | 'bloom'>) => rec.params.push(p),
         render: () => (rec.renders += 1),
+        renderPlain: () => (rec.plainRenders += 1),
         dispose: () => (rec.disposed = true),
       };
     },
@@ -437,5 +438,34 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(built).toHaveLength(count);
     expect(renderer.toneMappingExposure).toBe(0.7);
     env.dispose();
+  });
+
+  it('a measurement\'s frame without the stack draws the stack\'s plain frame instead, and reads no exposure meter', () => {
+    const renderer = nodeRenderer();
+    const scene = new THREE.Scene();
+    const env = createEnvironmentRenderer(renderer, scene, { loadTexture: async () => null });
+    const camera = new THREE.PerspectiveCamera();
+    // No stack: the scene drawn straight, the same either way.
+    expect(env.drawsStack()).toBe(false);
+    env.render(camera, true);
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+    expect(built).toHaveLength(0);
+    // A stack with an adapting camera: the meter is asked each frame the stack draws, never in a hidden frame.
+    env.set({ sky: { mode: 'color', color: '#7ec8ff' }, post: { exposure: 0.7 } });
+    env.setExposure({ auto: 1, min: 0.125, max: 2, brighten: 1, darken: 3, center: 1, compensation: 0 }, true);
+    env.render(camera);
+    expect(env.drawsStack()).toBe(true);
+    const rec = built.at(-1)!;
+    expect([rec.renders, rec.plainRenders, rec.meterAsks]).toEqual([1, 0, 1]);
+    env.render(camera, true);
+    env.render(camera, true);
+    expect([rec.renders, rec.plainRenders, rec.meterAsks]).toEqual([1, 2, 1]);
+    // Shown again: the stack, and nothing rebuilt.
+    env.render(camera);
+    expect([rec.renders, rec.plainRenders, rec.meterAsks]).toEqual([2, 2, 2]);
+    expect(built.at(-1)).toBe(rec);
+    expect(renderer.render).toHaveBeenCalledTimes(1);
+    env.dispose();
+    expect(env.drawsStack()).toBe(false);
   });
 });

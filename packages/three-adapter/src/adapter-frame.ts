@@ -498,12 +498,6 @@ export class AdapterFrame {
     return [size.x * s, size.y * s];
   }
 
-  /** A measuring run's frame without the post stack (gpu-headroom.ts), at the stack's size. */
-  private drawPlain(renderer: AnyRenderer, camera: THREE.PerspectiveCamera): void {
-    const [w, h] = this.scenePassSize(renderer);
-    this.p.gpuLoad.drawPlain(renderer as never, this.p.scene, camera, w, h);
-  }
-
   /** The draw, its counts on the canvas, and what follows a drawn frame. */
   private present(renderer: AnyRenderer, camera: THREE.PerspectiveCamera, probing: boolean, frameStart: number, renderStart: number): FrameResult {
     const p = this.p;
@@ -519,8 +513,7 @@ export class AdapterFrame {
         const e = env();
         const view = this.rt.cameraView?.() ?? null;
         e?.setExposure(view?.exposure ?? null, view?.autoExposureLoaded === true);
-        if (p.gpuLoad.bypassesPost) this.drawPlain(renderer, camera);
-        else if (e !== null) e.render(camera);
+        if (e !== null) e.render(camera, p.gpuLoad.bypassesPost);
         else renderer.render(p.scene, camera);
       };
       if (job !== null) job.aside(render);

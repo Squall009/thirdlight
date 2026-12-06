@@ -20,8 +20,15 @@
  * - **shadows** (category `shadows` of gpu-pass-hides.ts): the
  *   shadow-casting lights stop casting (programs are built again once each
  *   way; a run waits for that);
- * - **post** (category `post`): the scene drawn into a target of the size the
- *   post stack draws it at, then copied to the canvas, instead of the stack.
+ * - **post** (category `post`): the frame drawn without its post stack (the
+ *   environment renderer's `render(camera, withoutStack)`): the scene pass as
+ *   the stack draws it, then one quad onto the canvas as the stack's own last
+ *   quad, nothing between them. The hide adds no draw of its own: the scene
+ *   pass is not drawn twice or into another target, and the canvas gets one
+ *   quad as with the stack, so the frame it saves is the stack less the
+ *   present every frame needs (an earlier hide drew the scene into a target of
+ *   its own and copied it through the renderer's output pass, which cost more
+ *   than the low stack and read negative).
  *
  * Frames are timed when the page presents them, or when the GPU finished
  * them (`record(seconds, 'gpu')`: WebGPU's `onSubmittedWorkDone` after each
@@ -39,7 +46,7 @@ import { gpuPassHides, type GpuPassHide } from './gpu-pass-hides';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Fn, Loop, float, fract, instanceIndex, positionGeometry, screenUV, sin, texture, vec3, vec4 } = TSL;
+const { Fn, Loop, float, fract, instanceIndex, positionGeometry, screenUV, sin, vec3, vec4 } = TSL;
 
 /**
  * The three.js layer the copies draw: their roots' drawables and the scene's
@@ -89,7 +96,7 @@ export interface GpuLoadState {
   /** Lights the load stopped casting (0 while shadows are shown). */
   readonly lightsHidden: number;
   readonly bypassPost: boolean;
-  /** The size the copies and the bypass drew at, [width, height] (0, 0: not drawn yet). */
+  /** The size the copies drew at, [width, height] (0, 0: not drawn yet). */
   readonly size: readonly [number, number];
   /** Frames the load was applied to since it was last set. */
   readonly frames: number;
@@ -179,14 +186,11 @@ export class GpuLoad {
   private ballastTarget: THREE.RenderTarget | null = null;
   private readonly ballastCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private copyTarget: THREE.RenderTarget | null = null;
-  private plainTarget: THREE.RenderTarget | null = null;
-  private blit: THREE.QuadMesh | null = null;
-  private blitMaterial: THREE.MeshBasicNodeMaterial | null = null;
 
   /**
    * `scene`: whose shadow-casting lights the `shadows` category stops;
-   * `post`: whether frames draw through the post stack now (the `post`
-   * category is present only then).
+   * `post`: whether frames draw through a post stack now (the `post`
+   * category is present only then: a frame without one has nothing to hide).
    */
   constructor(scene: THREE.Scene | null = null, post: () => boolean = () => false) {
     this.unregister.push(
@@ -288,41 +292,18 @@ export class GpuLoad {
     });
   }
 
-  /** Whether the frame draws without its post stack ({@link drawPlain} instead). */
+  /** Whether the frame draws without its post stack (the host draws it so: the environment renderer's `withoutStack`). */
   get bypassesPost(): boolean {
     return this.bypassPost;
   }
 
   /** Whether {@link afterDraw} has anything to do (a load on, or lights or layers still to give back). */
   get active(): boolean {
-    return this.ballastNow() > 0 || this.copies > 0 || this.hideShadows || this.bypassPost || this.hidden.size > 0 || this.tagged.length > 0;
+    return this.ballastNow() > 0 || this.copies > 0 || this.hideShadows || this.hidden.size > 0 || this.tagged.length > 0;
   }
 
   state(): GpuLoadState {
     return { ballast: this.ballast, copies: this.copies, copyCpuMs: this.copyCpuMs, lightsHidden: this.hidden.size, bypassPost: this.bypassPost, size: [this.size[0], this.size[1]], frames: this.frames, completions: { ...this.completions } };
-  }
-
-  /**
-   * The frame's scene without the post stack: drawn into a target of the
-   * stack's size (`width` × `height`), then copied to the canvas, so the
-   * canvas is still presented every frame (the cap's back-pressure needs it).
-   */
-  drawPlain(renderer: GpuLoadRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number): void {
-    const t = (this.plainTarget = this.sized(this.plainTarget, width, height, true));
-    const before = renderer.getRenderTarget();
-    renderer.setRenderTarget(t);
-    renderer.render(scene, camera);
-    renderer.setRenderTarget(before);
-    if (this.blit === null) {
-      const m = (this.blitMaterial = new THREE.MeshBasicNodeMaterial());
-      m.depthTest = false;
-      m.depthWrite = false;
-      m.toneMapped = false;
-      m.fog = false;
-      this.blit = new THREE.QuadMesh(m);
-    }
-    this.blitMaterial!.colorNode = texture(t.texture);
-    this.blit.render(renderer as unknown as THREE.Renderer);
   }
 
   /** After the frame's draw: the shadows' switch, the ballast and the copies (`width` × `height`: the scene pass's size). */
@@ -428,8 +409,6 @@ export class GpuLoad {
     for (const m of this.ballastScene?.children ?? []) ((m as THREE.Mesh).material as THREE.Material).dispose();
     this.ballastTarget?.dispose();
     this.copyTarget?.dispose();
-    this.plainTarget?.dispose();
-    this.blitMaterial?.dispose();
-    this.ballastScene = this.ballastGeometry = this.ballastTarget = this.copyTarget = this.plainTarget = this.blit = this.blitMaterial = null;
+    this.ballastScene = this.ballastGeometry = this.ballastTarget = this.copyTarget = null;
   }
 }
