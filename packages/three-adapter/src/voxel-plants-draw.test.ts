@@ -11,14 +11,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DressingSpecies, ShippedPlant, VoxelCoverTable, VoxelWorldComponent } from '@thirdlight/project-model';
 
 import { GPU_COPIES_KEY, type GpuCopySet } from './copies-gpu';
-import { StampedDrawCut, stampedDrawReach } from './stamped-draw-cut';
-import { StoredScatter } from './stored-scatter';
-import { plantTileCopies, VoxelPlants, plantSpeciesRules } from './voxel-plants-draw';
+import { gpuPassHides } from './gpu-pass-hides';
+import { LodTuning } from './lod-switch';
+import { createScatterHost } from './scatter-host';
+import { meshRingsReach, StampedDrawCut, stampedDrawReach } from './stamped-draw-cut';
+import { FARTHEST_LEVEL_RULE_SUFFIX, StoredScatter } from './stored-scatter';
+import { CullView, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
+import { plantTileCopies, plantsFarFromUrl, VoxelPlants, plantSpeciesRules, type PlantsFar } from './voxel-plants-draw';
 import type { ModelInstance } from './visual';
 
 // A clock that stands still lets every update make all it can (the page's time per frame is a budget).
 beforeEach(() => void vi.spyOn(performance, 'now').mockReturnValue(0));
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 /** A tree 2 m along x, 4 m high, 1 m along z: its box tells its turn and its size. */
 function template(): ModelInstance {
@@ -151,5 +158,168 @@ describe('the large plants drawn as stored copies', () => {
     stored.update();
     expect(plants.stats()).toMatchObject({ drawn: 0, cut: 40 });
     expect(stored.diagnostics().copies).toBe(0);
+  });
+});
+
+/** A tree of three levels switching at 100 and 200 level units (a box a level, each smaller), and its levels' geometries. */
+function lodTree(): { template: ModelInstance; levels: THREE.BufferGeometry[] } {
+  const root = new THREE.Group();
+  const lod = new THREE.LOD();
+  const levels = [1, 0.8, 0.6].map((k) => new THREE.BoxGeometry(2 * k, 4 * k, k).translate(0, 2 * k, 0));
+  levels.forEach((g, i) => lod.addLevel(new THREE.Mesh(g, new THREE.MeshBasicMaterial()), [0, 100, 200][i]));
+  root.add(lod);
+  return { template: { glbRoot: root } as unknown as ModelInstance, levels };
+}
+
+/** The drawn sets by the rule they draw (a set is named after its source and rule). */
+function setsByRule(stored: StoredScatter): Map<string, GpuCopySet> {
+  const out = new Map<string, GpuCopySet>();
+  for (const m of stored.meshes()) {
+    const set = (m.userData[GPU_COPIES_KEY] as { set: GpuCopySet }).set;
+    out.set(set.name.slice(set.name.lastIndexOf(':') + 1), set);
+  }
+  return out;
+}
+
+/** The levels a set's copies draw at, seen from (150, 20, 100) looking along +x (what the view culler does each frame first). */
+function levelsSeen(set: GpuCopySet): number[] {
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000);
+  cam.position.set(150, 20, 100);
+  cam.lookAt(400, 0, 100);
+  cam.updateMatrixWorld();
+  const v = new CullView();
+  v.set(cam);
+  set.group.updateMatrixWorld(true);
+  for (const g of new Set(set.meshes.map((m) => (m.userData[VIEW_CULL_KEY] as ViewCullable).group!))) g.cull(v);
+  return set.stats().byLevel;
+}
+
+describe('the comparison switch: plants drawn past the detail ring to the mesh rings\' end', () => {
+  const world: VoxelWorldComponent = { world: 'w' } as VoxelWorldComponent;
+  // Forty plants along x, 5 m apart, the camera 50 m short of the first: from inside the detail reach to past the rings.
+  const line = Array.from({ length: 40 }, (_, i) => plant(200 + 5 * i, 100, i * 9, 1));
+  const at = (p: ShippedPlant): number => p.at[0] - 150;
+
+  function farHost(far: PlantsFar | null, impostor: THREE.Mesh | null = null) {
+    const listed = new Set<THREE.Object3D>();
+    const { template, levels } = lodTree();
+    const stored = new StoredScatter({ template: () => template, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined, ...(impostor !== null ? { impostors: { get: () => impostor, update: () => false } } : {}) });
+    const plants = new VoxelPlants(stored, { far });
+    plants.setTable(TABLE);
+    plants.setWorld('w', line);
+    const cut = new StampedDrawCut();
+    cut.realized({ id: 'world', components: { voxelWorld: world } }, 'scene');
+    const update = (): void => {
+      plants.update(150, 100, (w) => cut.reachOf(w, null), (w) => cut.reachOf(w, null, meshRingsReach));
+      stored.update();
+    };
+    return { stored, plants, listed, levels, update, reach: cut.reachOf('w', null)!, rings: cut.reachOf('w', null, meshRingsReach)! };
+  }
+
+  it('is read from the page\'s query only as one of its two ways; absent, nothing past the reach is drawn or read, as before', () => {
+    expect(plantsFarFromUrl('')).toBeNull();
+    expect(plantsFarFromUrl('?plantsFar=cells')).toBeNull();
+    expect(plantsFarFromUrl('?a=1&plantsFar=models')).toBe('models');
+    expect(plantsFarFromUrl('?plantsFar=impostors')).toBe('impostors');
+    const { stored, plants, update, reach, rings } = farHost(null);
+    expect(rings).toBeGreaterThan(reach + 50);
+    const told: Array<number | null> = [];
+    plants.watch((_w, _x, _z, r) => void told.push(r));
+    update();
+    // The same as a page without the far reach given at all: the reach's plants, one rule's set, the reader told the reach.
+    const near = line.filter((p) => at(p) <= reach).length;
+    expect(near).toBeGreaterThan(0);
+    expect(plants.stats()).toEqual({ worlds: 1, plants: 40, drawn: near, cut: 40 - near, far: 0, tilesSent: 1 });
+    expect([...setsByRule(stored).keys()]).toEqual(['woods~1']);
+    expect(stored.diagnostics().copies).toBe(near);
+    expect(told).toEqual([reach]);
+  });
+
+  it('models: the plants past the reach and within the rings are listed at their model\'s last level, whatever their distance', () => {
+    const { stored, plants, update, reach, rings, levels } = farHost('models');
+    const told: Array<number | null> = [];
+    plants.watch((_w, _x, _z, r) => void told.push(r));
+    update();
+    const near = line.filter((p) => at(p) <= reach).length;
+    const past = line.filter((p) => at(p) > reach && at(p) <= rings).length;
+    expect(past).toBeGreaterThan(10);
+    expect(near + past).toBeLessThan(40);
+    // The reader reads the tiles to the rings' end; the plants there drawn, the rest still cut.
+    expect(told).toEqual([rings]);
+    expect(plants.stats()).toMatchObject({ plants: 40, drawn: near, far: past, cut: 40 - near, farWay: 'models' });
+    const sets = setsByRule(stored);
+    expect(sets.get('woods~1')!.count).toBe(near);
+    const farSet = sets.get(`woods~1${FARTHEST_LEVEL_RULE_SUFFIX}`)!;
+    expect(farSet.count).toBe(past);
+    // By the screen-size rule most of them would draw a finer level (the switches lie at 100 and 200 units)…
+    expect(line.filter((p) => at(p) > reach && at(p) <= rings && at(p) < 200).length).toBeGreaterThan(0);
+    // …here every one is listed at the last: no copy at levels 0 or 1, all at 2, drawn by the last level's mesh.
+    expect(levelsSeen(farSet)).toEqual([0, 0, past]);
+    expect(farSet.meshes.some((m) => m.geometry.getAttribute('position') === levels[2]!.getAttribute('position'))).toBe(true);
+    // Their places are the plants past the reach.
+    for (let i = 0; i < farSet.count; i++) {
+      const b = farSet.copyBox(i)!;
+      const d = (b.min.x + b.max.x) / 2 - 150;
+      expect(d).toBeGreaterThan(reach);
+      expect(d).toBeLessThanOrEqual(rings);
+    }
+  });
+
+  it('impostors: the plants past the reach are listed in the impostor\'s level, drawn by its quad', () => {
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial());
+    const { stored, plants, update, reach, rings } = farHost('impostors', quad);
+    update();
+    const past = line.filter((p) => at(p) > reach && at(p) <= rings).length;
+    expect(plants.stats()).toMatchObject({ far: past, farWay: 'impostors' });
+    const farSet = setsByRule(stored).get(`woods~1${FARTHEST_LEVEL_RULE_SUFFIX}`)!;
+    const byLevel = levelsSeen(farSet);
+    // The impostor is the set's last level, and every copy is there.
+    expect(byLevel[byLevel.length - 1]).toBe(past);
+    expect(byLevel.slice(0, -1).every((n) => n === 0)).toBe(true);
+    expect(farSet.meshes.some((m) => m.geometry.getAttribute('position') === quad.geometry.getAttribute('position'))).toBe(true);
+    // The plants within the reach keep their own rule's set, with no impostor in it.
+    const nearSet = setsByRule(stored).get('woods~1')!;
+    expect(nearSet.meshes.some((m) => m.geometry.getAttribute('position') === quad.geometry.getAttribute('position'))).toBe(false);
+  });
+
+  it('the plants register as their own GPU pass: hidden, none of their copies is drawn; shown, the same sets are back', () => {
+    vi.stubGlobal('location', { search: '?plantsFar=models' });
+    const listed = new Set<THREE.Object3D>();
+    const { template } = lodTree();
+    const host = createScatterHost({ template: () => template, dress: () => null, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined, tuning: new LodTuning(), changed: () => undefined, drawn: true });
+    try {
+      // The page's query reached the host's plants.
+      expect(host.plants.stats().farWay).toBe('models');
+      const named = (): string[] => gpuPassHides.present().plants ?? [];
+      expect(named()).toEqual([]);
+      host.plants.setTable(TABLE);
+      host.plants.setWorld('w', line);
+      const cut = new StampedDrawCut();
+      cut.realized({ id: 'world', components: { voxelWorld: world } }, 'scene');
+      const update = (): void => {
+        host.plants.update(150, 100, (w) => cut.reachOf(w, null), (w) => cut.reachOf(w, null, meshRingsReach));
+        host.stored.update();
+      };
+      update();
+      expect(named()).toEqual(['large plants (stored copies)']);
+      const shown = [...listed];
+      expect(shown.length).toBe(1);
+      const meshes = host.stored.meshes();
+      expect(meshes.length).toBeGreaterThan(0);
+      gpuPassHides.set(['plants']);
+      expect(listed.size).toBe(0);
+      // A tile made while hidden stays hidden.
+      host.plants.setWorld('w', [...line, plant(205, 104)]);
+      update();
+      expect(listed.size).toBe(0);
+      gpuPassHides.set([]);
+      expect([...listed]).toEqual(shown);
+      expect(host.stored.diagnostics().copies).toBe(host.plants.stats().drawn + host.plants.stats().far);
+    } finally {
+      gpuPassHides.showAll();
+      host.dispose();
+    }
+    // Gone with the host.
+    expect(gpuPassHides.present().plants).toBeUndefined();
   });
 });

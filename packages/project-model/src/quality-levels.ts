@@ -666,18 +666,20 @@ export function gpuPassIdleBudgetMs(budget: FrameBudget, pass: GpuPassCategory):
  * surfaces (near and far), the ripple compute and the underwater stage of the
  * post output: hidden together, so a frame's fluid share is read on its own
  * (near and far hide whole chunks and nodes, their liquid with them, so their
- * readings hold it too).
+ * readings hold it too). Plants are the voxel worlds' large plants drawn as
+ * stored copies (their models and impostors), apart from the near surfaces
+ * whose cells they stand on.
  */
-export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'] as const;
+export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids', 'plants'] as const;
 export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
 
 /**
  * The GPU budget row (`FrameBudget.gpu`) each measured category is held
  * against: the draws are render, shadows join the lighting (a shadow is direct
  * light, and the lighting choice is judged by both), the post stack is other,
- * the fluids are drawn surfaces (render).
+ * the fluids and plants are drawn surfaces (render).
  */
-export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render' });
+export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render' });
 
 const MIB = 1024 * 1024;
 

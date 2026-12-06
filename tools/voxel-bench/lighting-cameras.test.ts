@@ -259,6 +259,18 @@ describe('the light-shots options', () => {
     expect(() => parseLightShotsArgs(['--extra-lamps', '-1'])).toThrow(/--extra-lamps/);
     expect([parseLightShotsArgs([]).lightTypes, parseLightShotsArgs(['--light-types']).lightTypes]).toEqual([false, true]);
   });
+  it('take several ways in one run, each its own quality level and query, or one way as before', () => {
+    expect(parseLightShotsArgs([]).ways).toBeNull();
+    const o = parseLightShotsArgs(['--ways', 'a-low@low;b-low@low&plantsFar=models;c-medium@medium&plantsFar=impostors&x=1']);
+    expect(o.ways).toEqual([
+      { name: 'a-low', quality: 'low', query: '' },
+      { name: 'b-low', quality: 'low', query: '&plantsFar=models' },
+      { name: 'c-medium', quality: 'medium', query: '&plantsFar=impostors&x=1' },
+    ]);
+    expect(() => parseLightShotsArgs(['--ways', 'a@ultra'])).toThrow(/--ways/);
+    expect(() => parseLightShotsArgs(['--ways', 'a@low;a@medium'])).toThrow(/once/);
+    expect(() => parseLightShotsArgs(['--ways', 'a@low?x=1'])).toThrow(/--ways/);
+  });
   it('place the light types in the night camera\'s view: a spot aimed down at a front, a panel turned to face the street', () => {
     const eye = LIGHTING_CAMERAS.find((c) => c.name === 'night-lamps')!.eye;
     const [spot, panel] = BENCH_LIGHT_TYPES;

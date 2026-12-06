@@ -27,9 +27,12 @@
  *   --world NAME (far)  --quality low|medium|high (default low)  --viewport WxH (default 1280x720)
  *   --only LIST   cameras by name (default all five; also far-lamp-a, far-lamp-b, far-view-1m, street-noon-1m, street-noon-2m, room-window-2m)   --query Q   more of the editor page's query (Play is
  *                 passed its flags: a later item's lighting arrangement), starting with `&`
+ *   --ways LIST   the shots taken once a way, all over one placing of the bench data: `name@quality&query;…`, each its
+ *                 own Play at that quality level with that query (e.g. `a-low@low;b-low@low&plantsFar=models`), its
+ *                 pictures in `<out>/<name>/`, its shots in the report's `ways` (in place of `--quality`'s and `--query`'s)
  *   --hold S (default 3)  --timeout S a camera (default 180)  --edits N (default 3, 0: none)
  *   --gpu         the GPU measurement at each camera (about two minutes each)   --gpu-repeats N (default 5)
- *   --gpu-only LIST  only these categories (near,far,shadows,lighting,post,effects)   --gpu-at LIST  only at these cameras
+ *   --gpu-only LIST  only these categories (near,far,shadows,lighting,post,effects,fluids,plants)   --gpu-at LIST  only at these cameras
  *   --gpu-stale   a second GPU measurement at each camera while the light volume has work (every brick marked
  *                 stale every half second meanwhile: its update at its budget)
  *   --cache-edits the lighting store's edit → light times: a window dug through the room camera's wall, then a wall
@@ -192,8 +195,12 @@ const DATA_ROOT = join(homedir(), 'thirdlight-staging-p45');
 const PROJECT_DIR = join(DATA_ROOT, 'projects', O.project);
 const TOKEN = readFileSync(O.tokenFile ?? join(DATA_ROOT, 'owner-token'), 'utf8').trim();
 const OUT = O.out ?? benchDir('light-shots', `${O.quality}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`);
-const LEVEL = DEFAULT_QUALITY_LEVELS.find((l) => l.id === O.quality);
+const levelOf = (quality: string): (typeof DEFAULT_QUALITY_LEVELS)[number] | undefined => DEFAULT_QUALITY_LEVELS.find((l) => l.id === quality);
+const LEVEL = levelOf(O.quality);
 const TIER_SCALE = LEVEL?.renderScale ?? 1;
+/** The way being taken (`--ways`): where its pictures go and the render scale its level pins. */
+let shotDir = OUT;
+let tierScale = TIER_SCALE;
 const BEHAVIOR = 'light-shots-camera';
 /** How still the counts must be: near counts within 1 % (or 2), the far field's within 2 % (the coverage bench's rule). */
 const NEAR_STILL = { share: 0.01, abs: 2 };
@@ -411,7 +418,7 @@ async function settle(game: PlayGame): Promise<{ settledS: number | null; counts
 }
 
 async function meterSet(game: PlayGame, hide: { near?: boolean; far?: boolean }): Promise<void> {
-  const ok = await game.frame.evaluate((s) => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.meter.set(s) ?? false, { renderScale: TIER_SCALE, dynamicResolution: false, hide });
+  const ok = await game.frame.evaluate((s) => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.meter.set(s) ?? false, { renderScale: tierScale, dynamicResolution: false, hide });
   if (!ok) throw new Error('the page has no meter (WebGPU and a voxel world needed)');
 }
 
@@ -726,9 +733,9 @@ async function readyTrace(game: PlayGame, playAt: number, name: string): Promise
     else if (first['nearStill'] === null && chunks > 0 && t - changedAt >= 3000) first['nearStill'] = changedAt;
     if (first['ready'] === null && ready === 1) {
       first['ready'] = t;
-      await game.screenshot(join(OUT, `${name}-ready.png`));
+      await game.screenshot(join(shotDir, `${name}-ready.png`));
     }
-    if (stills.length > 0 && t >= stills[0]! * 1000) await game.screenshot(join(OUT, `${name}-load-${stills.shift()!}s.png`));
+    if (stills.length > 0 && t >= stills[0]! * 1000) await game.screenshot(join(shotDir, `${name}-load-${stills.shift()!}s.png`));
     if (first['ready'] !== null && first['notReadyAfterReady'] === null && ready === 0) first['notReadyAfterReady'] = t;
     if (first['chunk'] === null && chunks > 0) first['chunk'] = t;
     if (p?.settled === true) { if (first['lightSettled'] === null) first['lightSettled'] = t; } else first['lightSettled'] = null;
@@ -818,9 +825,9 @@ async function dayRuns(game: PlayGame, problems: string[]): Promise<unknown[]> {
         const report = (await game.frame.evaluate(() => (window as unknown as { __tlProfiler?: { read(): unknown } }).__tlProfiler?.read() ?? null)) as ProfileReport | null;
         (rec['profiles'] as unknown[]).push({ t, summary: report === null ? null : profileSummary(report), lightingSpans: lightingSpans(report) });
         const tag = `day-${speed}-${cam.name}-${Math.round(t)}s`;
-        const a = decodePng(await game.screenshot(join(OUT, `${tag}.png`)));
+        const a = decodePng(await game.screenshot(join(shotDir, `${tag}.png`)));
         await game.page.waitForTimeout(1000);
-        const b = decodePng(await game.screenshot(join(OUT, `${tag}-1s.png`)));
+        const b = decodePng(await game.screenshot(join(shotDir, `${tag}-1s.png`)));
         (rec['pairs'] as unknown[]).push({ t, file: `${tag}.png`, changedShare: Number(changedShare(a, b).toFixed(4)), meanLumDiff: meanLumDiff(a, b), mean: meanBrightness(a), blotch: pictureBlotch(a) });
         if (Math.round(t) % 30 < 10) {
           const at = await sample(secs());
@@ -856,13 +863,49 @@ async function main(): Promise<void> {
   const out: Record<string, unknown> = { bench: 'light-shots', lamps: SCENE === null ? 0 : { size: LAMPS, counts: manyLampsCounts(SCENE) }, props: PROPS, day: O.day, extraLamps: O.extraLamps, lightTypes: O.lightTypes, glow: O.glow, autoExposure: O.autoExposure, arrivalAt: O.arrivalAt, quality: O.quality, renderer: 'webgpu', viewport: O.viewport, tierScale: TIER_SCALE, cap: LEVEL?.frameRateCap ?? null, query: O.query, world: O.world, start: host(), shots: [] as unknown[], problems: [] as string[] };
   const problems = out['problems'] as string[];
   const restore = await prepare(b);
+  try {
+    if (O.ways === null) await playWay(b, { quality: O.quality, query: O.query }, out);
+    else {
+      // Each way its own Play over the same bench data: its shots, problems and error in its own record.
+      const ways: Record<string, unknown>[] = [];
+      out['ways'] = ways;
+      for (const way of O.ways) {
+        shotDir = join(OUT, way.name);
+        mkdirSync(shotDir, { recursive: true });
+        const level = levelOf(way.quality);
+        tierScale = level?.renderScale ?? 1;
+        const rec: Record<string, unknown> = { name: way.name, quality: way.quality, query: way.query, tierScale, cap: level?.frameRateCap ?? null, start: host(), shots: [] as unknown[], problems: [] as string[] };
+        ways.push(rec);
+        console.log(`way ${way.name}: ${way.quality}${way.query}`);
+        await playWay(b, way, rec);
+        rec['end'] = host();
+        for (const p of rec['problems'] as string[]) problems.push(`${way.name}: ${p}`);
+        if (rec['error'] !== undefined) problems.push(`${way.name}: ${String(rec['error'])}`);
+        // What is written so far, so a run cut later keeps its finished ways.
+        writeFileSync(join(OUT, 'light-shots.json'), `${JSON.stringify(out, null, 1)}\n`);
+      }
+    }
+  } finally {
+    await restore();
+  }
+  out['end'] = host();
+  const file = join(OUT, 'light-shots.json');
+  writeFileSync(file, `${JSON.stringify(out, null, 1)}\n`);
+  for (const p of problems) console.error(`light-shots: ${p}`);
+  console.log(`light-shots: ${file}`);
+  process.exit(out['error'] === undefined && problems.length === 0 ? 0 : 1);
+}
+
+/** One Play of the shots at a quality level with more of the page's query, its findings into `out` (its shots, problems and error). */
+async function playWay(b: ReturnType<typeof benchApi>, way: { readonly quality: string; readonly query: string }, out: Record<string, unknown>): Promise<void> {
+  const problems = out['problems'] as string[];
   const browser = await launchGpuBrowser({ vsync: true });
   try {
     const context = await browser.newContext({ viewport: O.viewport, deviceScaleFactor: 1 });
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 200))));
-    const game = await openPlay(b, page, { viewport: O.viewport, query: O.query, quality: O.quality, world: O.world });
+    const game = await openPlay(b, page, { viewport: O.viewport, query: way.query, quality: way.quality, world: O.world });
     const playAt = Date.now();
     out['renderer'] = await game.frame.evaluate(() => { const c = document.querySelector('canvas[data-tl-renderer]'); return `${c?.getAttribute('data-tl-renderer')}/${c?.getAttribute('data-tl-renderer-state')}`; });
     // The meter exists once the page draws its voxel world.
@@ -918,7 +961,7 @@ async function main(): Promise<void> {
         // What a player sees before the light has caught up (and as it refines): 2 s and 10 s after the move, or as asked.
         for (const at of O.arrivalAt) {
           await page.waitForTimeout(Math.max(0, arrived + at * 1000 - Date.now()));
-          const f = join(OUT, `${cam.name}-arrive-${at}s.png`);
+          const f = join(shotDir, `${cam.name}-arrive-${at}s.png`);
           const pic = decodePng(await game.screenshot(f));
           const cellsNow = await game.frame.evaluate(volumeCellsPlaced, [...cam.eye]).catch(() => null);
           // With the glow: the cells round the glowing parts too (by the fence's block and the night strip; the room's strip).
@@ -935,12 +978,12 @@ async function main(): Promise<void> {
       const refined = cam === shotCameras[0] && O.refineWaitS > 0 && store === 'volume' ? await refinedAfter(game, playAt, arrived) : null;
       if (lit.state !== null) console.log(`${cam.name}: ${store} lit after ${lit.litS ?? 'never'} s (${sincePlayS} s from Play): ${JSON.stringify(lit.state)}`);
       await page.waitForTimeout(CONVERGE_MS);
-      const file = join(OUT, `${cam.name}.png`);
+      const file = join(shotDir, `${cam.name}.png`);
       const shown = decodePng(await game.screenshot(file));
       const profile = await game.frame.evaluate(() => (window as unknown as { __tlProfiler?: { read(): unknown } }).__tlProfiler?.read() ?? null);
       // The same view a second later: what changes in a still, settled picture (flicker).
       await page.waitForTimeout(1000);
-      const secondShare = changedShare(shown, decodePng(await game.screenshot(join(OUT, `${cam.name}-1s.png`))));
+      const secondShare = changedShare(shown, decodePng(await game.screenshot(join(shotDir, `${cam.name}-1s.png`))));
       const placed = store === 'volume' ? await game.frame.evaluate(volumeCellsPlaced, [...cam.eye]).catch(() => null) : null;
       const probe = O.glow && store === 'volume' ? GLOW_PROBES[cam.name] : undefined;
       const glowPlaced = probe === undefined ? null : await game.frame.evaluate(volumeCellsPlaced, [...probe]).catch(() => null);
@@ -963,7 +1006,7 @@ async function main(): Promise<void> {
       // The same view with the voxel draws hidden: what changes is what the voxels drew.
       await meterSet(game, { near: true, far: true });
       await page.waitForTimeout(CONVERGE_MS);
-      const hiddenFile = join(OUT, `${cam.name}-voxels-hidden.png`);
+      const hiddenFile = join(shotDir, `${cam.name}-voxels-hidden.png`);
       const hidden = decodePng(await game.screenshot(hiddenFile));
       await meterSet(game, {});
       const voxelShare = changedShare(shown, hidden);
@@ -1001,10 +1044,10 @@ async function main(): Promise<void> {
           // The meter's pin again (the measurement let go of its own hold), then the same view once more.
           await meterSet(game, {});
           await page.waitForTimeout(CONVERGE_MS);
-          afterGpuShare = changedShare(shown, decodePng(await game.screenshot(join(OUT, `${cam.name}-after-gpu.png`))));
+          afterGpuShare = changedShare(shown, decodePng(await game.screenshot(join(shotDir, `${cam.name}-after-gpu.png`))));
           // And again later: what a measurement changed that the page gives back by itself (texture residency, history).
           await page.waitForTimeout(AFTER_GPU_LATER_MS);
-          afterGpuLaterShare = changedShare(shown, decodePng(await game.screenshot(join(OUT, `${cam.name}-after-gpu-later.png`))));
+          afterGpuLaterShare = changedShare(shown, decodePng(await game.screenshot(join(shotDir, `${cam.name}-after-gpu-later.png`))));
           if (afterGpuLaterShare > AFTER_GPU_SHARE) problems.push(`${cam.name}: the picture after the GPU measurement differs from before it in ${(afterGpuShare * 100).toFixed(2)} % of its pixels, ${(afterGpuLaterShare * 100).toFixed(2)} % ${AFTER_GPU_LATER_MS / 1000} s later`);
         } catch (e) {
           problems.push(`${cam.name}: GPU measurement: ${String(e).slice(0, 200)}`);
@@ -1159,7 +1202,7 @@ async function main(): Promise<void> {
         await settle(game);
         await storeLit(game, (await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.store() ?? 'off')) as string);
         await page.waitForTimeout(CONVERGE_MS);
-        const before = decodePng(await game.screenshot(join(OUT, `edit-${tag}-before.png`)));
+        const before = decodePng(await game.screenshot(join(shotDir, `edit-${tag}-before.png`)));
         await game.frame.evaluate(() => {
           const w = window as unknown as { __tlVoxelPlay?: Hook; __tlCacheWatch?: CacheWatchFrame[]; __tlCacheWatchOn?: boolean };
           const rec: CacheWatchFrame[] = [];
@@ -1185,14 +1228,14 @@ async function main(): Promise<void> {
           timing = cacheEditTiming(frames, t0);
           if (firstShotMs === null && timing.firstLightMs !== null) {
             const at = (await game.frame.evaluate(() => performance.now())) as number;
-            await game.screenshot(join(OUT, `edit-${tag}-first.png`));
+            await game.screenshot(join(shotDir, `edit-${tag}-first.png`));
             firstShotMs = Number((at - t0).toFixed(0));
           }
           if (timing.settledMs !== null) break;
         }
         await game.frame.evaluate(() => void ((window as unknown as { __tlCacheWatchOn?: boolean }).__tlCacheWatchOn = false));
         await page.waitForTimeout(CONVERGE_MS);
-        const after = decodePng(await game.screenshot(join(OUT, `edit-${tag}-after.png`)));
+        const after = decodePng(await game.screenshot(join(shotDir, `edit-${tag}-after.png`)));
         const counters = (await game.observe().catch(() => null))?.counters ?? {};
         runs.push({ tag, camera: cam.name, command: typeof command === 'string' ? command : 'setMaterials', ...timing, firstShotMs, changedShare: Number(changedShare(before, after).toFixed(4)), counters: Object.fromEntries(['lamp_walls', 'lamp_unwalls', 'lamp_wall_refused', 'lamp_wall_nohit', 'region_dug', 'region_dig_refused', 'ml_lamp_offs', 'ml_glow_blocks', 'ml_edit_refused'].map((k) => [k, counters[k] ?? 0])) });
         console.log(`cache edit ${tag}: ${JSON.stringify(runs[runs.length - 1])}`);
@@ -1236,14 +1279,7 @@ async function main(): Promise<void> {
     console.error(out['error']);
   } finally {
     await browser.close().catch(() => undefined);
-    await restore();
   }
-  out['end'] = host();
-  const file = join(OUT, 'light-shots.json');
-  writeFileSync(file, `${JSON.stringify(out, null, 1)}\n`);
-  for (const p of problems) console.error(`light-shots: ${p}`);
-  console.log(`light-shots: ${file}`);
-  process.exit(out['error'] === undefined && problems.length === 0 ? 0 : 1);
 }
 
 await main();

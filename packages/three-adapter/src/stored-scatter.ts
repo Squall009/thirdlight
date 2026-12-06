@@ -51,6 +51,12 @@ export const SCATTER_GROUP_METRES = 2048;
 export const SCATTER_URL_PARAM = 'scatter';
 
 
+/**
+ * A rule whose id ends so draws every copy at its model's last level (its impostor, with an `impostorSize`): made at
+ * run time only, as a comparison switch for choosing how plants draw past the detail ring (voxel-plants-draw.ts).
+ */
+export const FARTHEST_LEVEL_RULE_SUFFIX = '|farthest';
+
 /** What the view needs from its host. */
 export interface ScatterViewDeps {
   /** A model instance to draw a rule's copies with (one per asset and piece, kept by the host); null while it loads (`onReady` then). */
@@ -526,7 +532,8 @@ export class StoredScatter {
     // A rule that casts near the camera only: its copies there cast into the moving shadow map, the rest never.
     const near = rule.castShadow === true && rule.shadowDistance !== undefined ? { shadowDistance: rule.shadowDistance } : {};
     const bend = rule.bendAway !== undefined ? { bendAway: rule.bendAway } : {};
-    return { density: instanceDensityOf(rule), lodPerCopy: rule.lodPerCopy ?? true, ...far, ...near, ...bend, ...tuning };
+    const farthest = rule.id.endsWith(FARTHEST_LEVEL_RULE_SUFFIX) ? { farthestLevel: true } : {};
+    return { density: instanceDensityOf(rule), lodPerCopy: rule.lodPerCopy ?? true, ...far, ...near, ...bend, ...farthest, ...tuning };
   }
 
   /** Gather a rule's copies in a group (hidden ones shrunk to nothing, removed ones left out) and send them to be prepared. */

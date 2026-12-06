@@ -12,7 +12,9 @@ import { CoverView } from './cover-view';
 import type { LodTuning } from './lod-switch';
 import type { WarmDraw } from './program-warmer';
 import { StoredScatter } from './stored-scatter';
-import { VoxelPlants } from './voxel-plants-draw';
+import { plantsFarFromUrl, VoxelPlants } from './voxel-plants-draw';
+import { gpuPassHides } from './gpu-pass-hides';
+import { pageSearch } from './renderer-factory';
 import type { CullView } from './view-cull';
 import type { ModelInstance } from './visual';
 
@@ -53,7 +55,9 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   // The models' impostors (far copies), baked with the page's renderer when a rule first asks for one.
   const impostors = new ImpostorStore({ renderer: () => deps.renderer?.() ?? null, template: deps.template, dress: deps.dress });
   const stored = new StoredScatter({ template: deps.template, dress: deps.dress, place: deps.place, shapeChanged: deps.shapeChanged, tuning: deps.tuning, changed: deps.changed, impostors, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
-  const plants = new VoxelPlants(stored);
+  const plants = new VoxelPlants(stored, { far: plantsFarFromUrl(pageSearch()), impostors: () => impostors.diagnostics() });
+  // The large plants' own GPU time is read by hiding their copies (their selection pass is the culled table's).
+  const offPlants = gpuPassHides.register({ category: 'plants', name: 'large plants (stored copies)', present: () => plants.stats().drawn + plants.stats().far > 0, hide: (h) => plants.hide(h) });
   const cover = new CoverView({ template: deps.template, dress: deps.dress, place: deps.place, ...(deps.worker !== undefined ? { worker: deps.worker } : {}), tuning: deps.tuning, changed: deps.changed, ...(deps.worldMatrix !== undefined ? { worldMatrix: deps.worldMatrix } : {}), ...(deps.warm !== undefined ? { warm: deps.warm } : {}) });
   return {
     stored,
@@ -65,6 +69,7 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
       if (cover.ids().length > 0) d.cover = cover.diagnostics();
     },
     dispose(): void {
+      offPlants();
       plants.dispose();
       stored.dispose();
       cover.dispose();

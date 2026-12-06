@@ -521,6 +521,25 @@ export default {
 `;
 }
 
+/** One way of a light-shots run: its name (its pictures' folder), the quality level Play draws at and more of its query. */
+export interface LightShotsWay {
+  readonly name: string;
+  readonly quality: 'low' | 'medium' | 'high';
+  readonly query: string;
+}
+
+/** `--ways`'s list: `name@quality` and more of the page's query after it (starting with `&`), `;` between ways. */
+export function parseLightShotsWays(v: string): LightShotsWay[] {
+  const out = v.split(';').filter((x) => x !== '').map((w) => {
+    const m = /^([a-z0-9][a-z0-9-]*)@(low|medium|high)(&.*)?$/.exec(w);
+    if (m === null) throw new Error(`--ways: name@quality followed by more of the page's query (e.g. b-low@low&plantsFar=models), not ${w}`);
+    return { name: m[1]!, quality: m[2] as LightShotsWay['quality'], query: m[3] ?? '' };
+  });
+  if (out.length === 0) throw new Error('--ways: at least one way');
+  if (new Set(out.map((w) => w.name)).size !== out.length) throw new Error(`--ways: each way named once (${v})`);
+  return out;
+}
+
 export interface LightShotsOptions {
   readonly origin: string;
   readonly tokenFile: string | null;
@@ -530,6 +549,11 @@ export interface LightShotsOptions {
   readonly out: string | null;
   /** More of the editor page's query (Play is passed its flags): how a later item picks a lighting arrangement. */
   readonly query: string;
+  /**
+   * `--ways LIST`: the shots taken once a way, each its own Play with its own quality level and query, all in one
+   * placing of the bench data (`name@quality&query;…`; pictures in `<out>/<name>/`); null: one way, `--quality` and `--query`.
+   */
+  readonly ways: readonly LightShotsWay[] | null;
   readonly only: readonly LightShotName[];
   /** Seconds the counts must hold still, and the most a camera waits for that. */
   readonly holdS: number;
@@ -626,6 +650,7 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     quality,
     out: arg('out'),
     query,
+    ways: arg('ways') === null ? null : parseLightShotsWays(arg('ways')!),
     only: only as LightShotName[],
     holdS: num('hold', 3, 0.5, 30),
     timeoutS: num('timeout', 180, 10, 900),

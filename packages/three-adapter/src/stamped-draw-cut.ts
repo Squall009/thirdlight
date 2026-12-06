@@ -39,6 +39,11 @@ export function stampedDrawReach(c: VoxelWorldComponent, level: QualityLevelConf
   return worldLevelRings(w.levels, w.collision.radius).radii[0]! * VOXEL_SIZE_M;
 }
 
+/** Where a world's mesh rings end (metres): its load ring at `level`, past which the far field draws it. */
+export function meshRingsReach(c: VoxelWorldComponent, level: QualityLevelConfig | null): number {
+  return resolveVoxelWorld(c, level).ring.loadRadius;
+}
+
 /** The objects of `objects` (id, x, z, reach) farther than their reach from the camera at (x, z), across the ground. */
 export function cutBeyondReach(objects: Iterable<readonly [string, number, number, number]>, camX: number, camZ: number): Set<string> {
   const out = new Set<string>();
@@ -82,10 +87,10 @@ export class StampedDrawCut {
    * The detail reach of world `world` at `level` (metres): as its stamped objects' (a scene whose voxel world objects
    * name it alone); null: no loaded scene draws it so. The large plants are cut at it too (voxel-plants-draw.ts).
    */
-  reachOf(world: string, level: QualityLevelConfig | null): number | null {
+  reachOf(world: string, level: QualityLevelConfig | null, of: (c: VoxelWorldComponent, level: QualityLevelConfig | null) => number = stampedDrawReach): number | null {
     for (const m of this.worlds.values()) {
       const first = m.values().next().value!;
-      if (first.world === world && [...m.values()].every((c) => c.world === world)) return stampedDrawReach(first, level);
+      if (first.world === world && [...m.values()].every((c) => c.world === world)) return of(first, level);
     }
     return null;
   }

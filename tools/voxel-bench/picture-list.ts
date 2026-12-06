@@ -47,6 +47,9 @@ export const PICTURE_RUNS = Object.freeze({
   farGlow: Object.freeze([] as string[]),
   // A card kit's one piece grown on the town's grass, kept out of a box (bench-card-kit.ts), for its camera alone.
   cards: Object.freeze([] as string[]),
+  // The bench forest (bench-forest.ts: a km² of the Basic Kit's Woodland tree north of the town), placed for its
+  // cameras alone: how plants are drawn from the detail ring's edge out to a kilometre.
+  forest: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
@@ -137,6 +140,11 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L54', 'fires-night', 'fires', 'Fires in Play', 'three bench fires on an empty lot at night from 5 m off: their flames drawn from a flipbook texture (soft rising teardrops, orange, fading), never white squares; the ground round them lit by their flicker'),
   world('L55', 'glow-far', 'farGlow', 'Far glow at night', 'the town from 250 m east and 88 m up at night (L16\'s place), its roof tile material glowing warm orange: the roofs drawn by the far field glowing over the dark houses (the glow unlit, the roofs\' shapes kept), never flat dark colour; L16 is the same view by day'),
   world('L56', 'cards-box', 'cards', 'Card kit kept off a box', 'pink card clumps (one piece of a kit file of three) over an empty lot at noon, a rectangle of bare grass where an outside area box keeps them out, its edges straight; no green or yellow cards (the kit\'s other pieces) anywhere, nothing floating'),
+  world('L57', 'forest-ring', 'forest', 'Forest at the detail ring', 'the bench forest at noon from its south edge at the detail reach (45 m at low): the edge row of the Basic Kit\'s trees and the wood up the valley past it as the far field draws it (blocky cell trees, dark olive): whether they read as trees, holes or floating crowns'),
+  world('L58', 'forest-100m', 'forest', 'Forest from 100 m', 'the bench forest from 100 m south of its edge and 15 m up, every tree past the detail reach: the edge row\'s cell trees and the wood behind them, whether crowns survive as more than specks and their colour is a forest\'s'),
+  world('L59', 'forest-300m', 'forest', 'Forest from 300 m', 'the bench forest from 300 m south, 50 m over the town: the wood on the valley floor and its lower sides in the far field\'s bricks, whether it reads as a forest or as thin specks on the ground'),
+  world('L60', 'forest-1km', 'forest', 'Forest from 1 km', 'the bench forest from 1 km south, 130 m over the valley\'s far side, the town in front: whether the wood shows at all as a darker patch up the valley, nothing floating'),
+  world('L61', 'forest-inside', 'forest', 'Inside the forest', 'inside the bench forest 30 m from its edge, 1.7 m up, looking up the valley: the kit\'s trees as models to the detail reach (trunks, crowns, no floating), the cell trees past it, the change at the reach (a pop line)'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
