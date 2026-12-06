@@ -149,7 +149,13 @@ step rate. The exit status is 0 when every run finished and they agreed.
 overlays) over the frame; `ui: false` (also on the HTTP route) gives the
 frame alone. It always answers: a capture the preview cannot make comes back
 as `relay_failed` with the preview's code in `cause` (`screenshot_failed`,
-`render_failed`, `not_ready`) and its reason in the message. A PNG over the
+`render_failed`, `not_ready`) and its reason in the message. A capture is
+refused (`screenshot_failed`) rather than answered with a picture the GPU did
+not draw: after GPU errors in the frames just drawn (the message names the
+frames: the canvas may still hold the one before them; see
+`renderer.gpuErrors` in [Debugging](debugging.md)) and when the picture is
+blank (every pixel transparent, or every pixel plain white). A frame drawn all
+one other colour (a fade to black) is a picture. A PNG over the
 1 MiB bound is captured again at a smaller width; the reply's `width` says
 which. It works the same on the WebGPU and WebGL 2 renderers. Over MCP the
 PNG comes back as an image block next to the reply's JSON, so an agent can

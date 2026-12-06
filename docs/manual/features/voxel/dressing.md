@@ -314,4 +314,11 @@ about 6,000 clumps and 77,000 triangles in view there. To stay inside:
   under.
 - A model for cover has **no collision node** and one small texture.
 
+Species cost GPU memory by the plants they hold near the camera, not by their
+number: a species holds places for its plants (rounded up to blocks of 256,
+grown as they arrive, given back as they go), times its model's levels. Many
+species are fine; what the device cannot bind is refused by name in Problems
+(`copy_pool_limit`) and that species is not drawn, never a black frame
+([GPU errors, stalled frames and pool limits](../debugging.md#gpu-errors-stalled-frames-and-pool-limits)).
+
 Next: [The world map, cut-aways and views](map-and-views.md).

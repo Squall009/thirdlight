@@ -628,6 +628,8 @@ export const TOOL_DETAILS = {
     'trimmed {logEntries, errorEntries, lists, omitted, merged} names what went, by path, with counts. Its renderer block names the backend ' +
     'that draws (renderer.backend legacy|webgpu|webgl2, renderer.state) and why (renderer.reason); renderer.effects is the ' +
     'visual-effect player: executor webgpu|cpu with its caps, what plays, refused plays, unknown effect ids, per-effect executor and why an effect runs on the CPU on WebGPU. ' +
+    'renderer.gpuErrors {count, newest {type, message} | null, lastFrame, runFrame} counts the GPU\'s uncaptured errors (work it refused and did not draw; each new message is also a Problems line, code gpu_error); renderer.occlusion.instances.poolLimit is the most copies the instance pools may hold on the device (its storage binding limit) and poolRefused names what asked past it and is not drawn by the culled table (a Problems line each, code copy_pool_limit); renderer.effects.waiting counts effect starts waiting for the frame\'s build budget (a few new plays a frame; the rest start the next frames in order). ' +
+    'watchdog {stalls, last {kind slow|stopped, ms, phase, frame} | null, sinceFrameMs}: a frame that took 2 s or more (named by its span of most own time) or 2 s with no frame (named by the spans open then, or between frames); each phase also a Problems line once, code frame_stalled; a page whose own thread never returns from a task reports nothing more. ' +
     'startTimings is where the start went (stages in ms from the page\'s time origin, the first frame, slow frames after it, each scene loaded since) and buildTimings the backend\'s part. ' +
     'resources is what the play holds from assets (as tl_game_observe resources: resident count and bytes per kind, loads, frees, open and not released script handles, textures against the texture budget, textures.embedded the images inside model files counted there); ' +
     'profile (only when named in sections, e.g. sections ["profile"]): the frame profiler\'s digest (≤ 6 KiB) - tier, hz, frameRateCap, intervalMs; ' +
@@ -661,6 +663,7 @@ export const TOOL_DETAILS = {
     'selected connected browser preview. Fails structurally if the play is not presented or the ' +
     'editor browser is not connected; a capture the preview cannot make says why (error.cause and ' +
     'message: e.g. screenshot_failed, bridge_message_refused, render_not_ready). A PNG over the bound comes back smaller (see width). ' +
+    'A capture is refused (screenshot_failed, with the frame numbers) when the GPU reported errors in the frames just drawn (the canvas may still hold an older frame; tl_diagnostics renderer.gpuErrors) and when the picture is blank (every pixel transparent or plain white), never answered with a stale or white image. ' +
     'A capture asked before the play\'s renderer drew its first frame (right after the start) waits for that frame within half the relay timeout; past it the answer is render_not_ready. ' +
     'The game\'s UI documents and overlays (fades, letterbox, menus) are drawn over the frame as the player sees them; ui: false captures the rendered frame alone. ' +
     'The answer is two content blocks: the capture\'s JSON (width, height, snapshotId …; image names the PNG\'s type and base64 length) and the PNG itself as an MCP image, ' +

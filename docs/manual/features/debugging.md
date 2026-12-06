@@ -90,6 +90,39 @@ and the export; **Shift+F3** adds the frame profiler's view under them ([The fra
 environment renderer's post passes, quality, samples and fallback
 (`renderer.environment`).
 
+## GPU errors, stalled frames and pool limits
+
+What the GPU refuses is named, never a silent black or stale frame:
+
+- **GPU errors.** The WebGPU device's uncaptured errors (a binding past a
+  limit, an invalid pipeline: work the GPU refused and did not draw) are
+  counted in Play diagnostics as `renderer.gpuErrors` `{count, newest {type,
+  message}, lastFrame, runFrame}`, and each new message is one Problems line
+  (`gpu_error`). A screenshot after them is refused with the frame numbers
+  ([Play tools](play-tools.md#screenshots)).
+- **Stalled frames.** The page's watchdog (the `watchdog` part of Play
+  diagnostics: `{stalls, last {kind, ms, phase, frame}, sinceFrameMs}`) names a
+  frame that took 2 s or more by its span of most own time (the
+  [frame profiler](profiler.md)'s spans: the host's and the renderer's stages,
+  program and pipeline builds), and 2 s with no frame by the spans open then,
+  or as "between frames" when the next frame was not called (the GPU or the
+  browser holds it) with the last frame's slowest span. Each phase is one
+  Problems line (`frame_stalled`). A page whose own thread never returns from
+  a task runs no timer: it can report nothing more, and its last report stands.
+- **Instance pools.** The culled table's pools (every culled instance copy and
+  ground-cover place) stay within the device's storage binding limit
+  (`renderer.occlusion.instances.poolLimit`, in copies). What asks past it is
+  refused, not grown: it is named in `poolRefused` and once in Problems
+  (`copy_pool_limit`); a ground-cover species or copy set refused is not drawn
+  by the table, an instanced draw is drawn whole, and everything else draws as
+  before. A ground-cover species holds places for the plants it holds (its
+  points rounded up to blocks of 256, doubled as they grow, packed down when
+  they go), not a fixed pool.
+- **Many effects at once.** A few new effect plays are built a frame (their
+  programs and buffers); the rest of a cue's starts wait for the next frames in
+  the order asked (`renderer.effects.waiting`). Every start plays; a finished
+  play kept in the effect's pool starts at once.
+
 ## Frame-rate cap
 
 A game caps how many frames a second Play and the export
