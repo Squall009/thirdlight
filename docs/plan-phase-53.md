@@ -130,12 +130,17 @@ features. Plans 50, 51 and 52 are not approved by this.
   af0d04ef, 49h merged) as the baseline phases 50–52 and the rest of 53 measure against; 53.1–53.8 and the close
   run after phase 52. 53.0 has no format entry: anything stored, shipped or validated is an owner stop. D-rows from
   D1100 (block D1100–D1149).
+- 2026-12-06 (53.0 part A; default chosen, owner to confirm): the simulation thread's fix landed inside 53.0 as a
+  small one (no format, nothing a game sees: the same fall points in the same order, and the ambient sweep skipped
+  only when no liquid names a sound, where nothing could sound). Its before and after are one run each in the same
+  hour (the two measured attempts the hunt allows), not A B A B; the difference is about fourteen times the frame,
+  far outside any spread this host has shown.
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 53.0 | not started |
+| 53.0 | part A done 2026-12-06: slow list 29 files 321 tests green 344 s; the simulation's 77 ms traced to the fluid fall sweeps (mist, ambient sound) reading a row of cells a step: fixed (7d7ad3e3), the town orbit's simulation 87.1 → 6.3 ms a frame; check GREEN 360 s. Parts B–C next. §9 |
 | 53.1 | not started |
 | 53.2 | not started |
 | 53.3 | not started |
@@ -148,4 +153,56 @@ features. Plans 50, 51 and 52 are not approved by this.
 
 ## 9. Results
 
-Nothing yet.
+### 53.0
+
+Work folder `~/.cache/thirdlight-phase53/work/53.0-a/` (logs, the runs' JSON, `progress.txt`).
+
+#### Slow list
+
+`tests/slow-unit-files.json` (29 files) run once in two parts, each in a 10 G scope, 6 workers, `TL_UNIT_SET=slow`:
+part 1 (far-world, stream-levels, derived, voxel-fluid-formats, stream-speed, collision: 6 files, 77 tests) GREEN
+195 s; part 2 (the other 23 files, 244 tests) GREEN 149 s. Whole list 29 files, 321 tests, green, 344 s. No red.
+
+#### Simulation thread
+
+**The cause.** The fluid effects' two fall sweeps, added in 49b (2000deb5, the mist; 18edafcc, the ambient water
+sound), run every simulation step inside `gameplay blocks` (`packages/runtime/src/runtime.ts:1378` →
+`voxel-worlds.ts` `afterPhysics` → `fluid-effects.ts:174` and `fluid-ambience.ts:166` → `fallsIn` →
+`packages/voxel/src/water/flow.ts:308` `fallPointsIn`). Each reads one row of a box round the camera a step, liquid or
+not: the mist a 48 × 48 m box (97 × 97 cells a row), the sound a 64 × 64 m box (129 × 129) plus its surface columns.
+`fallPointsIn` read each cell's liquid top once per side, four times, through the resident cells' lookup: about
+108,000 cell reads a step (37,636 mist, 66,564 + 4,225 sound). The town holds no liquid, and no liquid in the build
+names a sound, so all of it found nothing. 47c and 48 had neither sweep (3.46 and 5.02 ms a frame); every phase run
+since 49b carries it (107.9 at 49b, 105.1 at 49f-c, 77.5 at 49g, 81.4 at 49h-b). It is a cost every game with a voxel
+world and a camera paid, not the bench's orbit (the orbit's own script is `scripts` 0.1–0.4 ms).
+
+**Evidence** (headroom, low, WebGPU, 1280 × 720, its 30 Hz cap, one round, `--copies none --scales none`, staging's
+8 km town, a 6 G scope; the `profile at no load` window, 120 frames):
+
+| Run | Simulation ms a frame (busy) | scripts / gameplay blocks | voxelStream / voxel streaming self | walk graph stitched | Job workers | Page | Ballast held | Host load |
+|---|---|---|---|---|---|---|---|---|
+| 49h-b phase run (`gate-phase-20261206-143200`) | 81.4 (0.90) | 55.6 / 50.2 | 24.5 / 17.1 | 5.5 | 50.4 | 7.63 | 11 | 9 |
+| 1: temporary spans (not committed) | 87.1 (0.90) | 0.3 / — (moved to the spans below) | 7.6 / — | 5.6 | 55.0 | 7.12 | 10 | 4.9 |
+| 2: the fix (7d7ad3e3) | **6.30 (0.19)** | 2.07 / 1.98 | 3.76 / 3.73 | under 0.02 | 10.1 | 6.98 | 22 | 5.8 |
+
+Run 1 wrapped the step's parts in spans of their own (category `other`): `ambience` 17.4 ms a frame, `mist and
+splashes` 9.6, the streamer's `update` 14.0; `water step`, the blocks' own before and after, the feeds, the settle, the
+ring and the waits each under 0.04. The kept spans under-read: the profiler keeps 128 spans a frame and the outer
+ones end last, so a busy frame drops them (the category rows count every span: `other` read 79.2 ms). The scripts
+category fell from 55.6 to 0.3 ms with only those spans moved out of it, which places the 50 ms in the sweeps.
+
+**The fix** (7d7ad3e3; unit tests count reads: `packages/voxel/src/water/fall-points.test.ts`, a dry 20 × 5 × 20 box
+read 2,000 times, 8,000 before; `fluid-ambience.test.ts`, no row swept in 100 steps when no liquid names a sound):
+`fallPointsIn` reads each cell's top once for all four sides (the same points in the same order: lips still grouped
+by side, then row, then along the lip); the ambient sound sweeps nothing when no liquid of the build names a sound
+(`anySound`; nothing could sound). After it the sweeps read 9,409 cells a step on the town (the mist), 16,641 more
+where a liquid names a sound.
+
+**Streaming fell too.** `voxel streaming` 17.1 → 3.7 ms, `walk graph stitched` 5.5 → under 0.02, the job workers
+55 → 10 ms, with no change to streaming: read as the saturated worker (busy 0.90, steps behind the page) keeping the
+world still filling and stitching when the profile was taken. Not traced further (inferred from these two runs).
+The page held 30 Hz in both (0/89 missed after, 2/89 before); the ballast the frame holds doubled (10 → 22): the
+worker's load had been taking GPU-side room through the job workers. One run each, same hour; not A B A B (§7).
+
+What remains is in roadmap's noted list: the sweeps still read every cell of their row away from water.
+

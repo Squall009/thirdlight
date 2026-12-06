@@ -403,6 +403,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   town); the transform gizmo for a plant (its foot is dragged over the ground today); a starter-ground button for
   the Woodland; a rock-heavy dressing (the kit's rock is rare in the Woodland); the kit rock's texture is blocky
   close up (512² over many small UV islands); plants cast no shadow (47p.7).
+- From 53.0 (2026-12-06): the mist's and the ambient sound's fall sweeps still read every cell of a box row a step,
+  liquid or not (9.4 k cells a step for the mist; 16.6 k more for sound where a liquid names one): a chunk with no
+  liquid skipped whole (a per-chunk liquid flag the streamer keeps) would make them free away from water (53.4's
+  streaming item); the profiler keeps 128 spans a frame and drops the outer spans first, so a busy frame's span list
+  under-reads (`spans.sim` read against the category rows, which count every span).
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
