@@ -67,7 +67,8 @@ the same record dresses a prop and a wall, so there is one oak, not an
 
   **Sizes.** A map's textures may differ in size: each is drawn at its
   own, up to the quality level's detail (a construction tile at its texel
-  density). Author square textures with a power-of-two side (4096 × 4096
+  density). The page's texture slots are as large as the largest texture
+  bound, so small textures cost little memory and many of them fit. Author square textures with a power-of-two side (4096 × 4096
   for a 4 × 4 m wall at full detail); one that is not draws its mean colour
   and is named in Problems. No project limit counts materials or sets: a
   world may use all 4,095 material ids.

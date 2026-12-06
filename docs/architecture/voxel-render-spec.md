@@ -505,11 +505,15 @@ albedo. (The older `voxelTextures` block, each map's joined array, is gone from 
 **The material pool (49h.2a; default chosen, owner to confirm).** Each page draws the voxel surfaces' texture sets
 from one pool (three-adapter `voxel-material-pool.ts`, made by `WorldLooks`: Play, the Scene view and the voxel world
 page alike), keyed by (map, texture), not by material, so variants naming one file share its slot. One compressed
-array texture a map (albedo, normal, ORM: `voxel-map-pool.ts`) of slots of one construction tile at the level's texel
-density (`voxelPoolSlotEdge`: 2048² at low and medium, 4096² at high), its slot count from the tier's memory table
-entry `voxelMaterials` (low and medium 1,024 MiB, high 2,048 MiB: 64 / 64 / 32 slots at a byte a texel) capped at the
-device's array layers (256), never by a material count; an array starts at 4 layers and doubles by GPU copy as slots
-fill. Each frame a residency a map (`voxel-material-residency.ts`) ranks the textures the drawn chunks hold (the chunk
+array texture a map (albedo, normal, ORM: `voxel-map-pool.ts`) of slots as large as the largest file the pool has
+opened (the means read every named albedo's head first), at most one construction tile at the level's texel density
+(`voxelPoolSlotEdge`: 2048² at low and medium, 4096² at high): the town's 1024² files sit in 1024² slots, 16² bench
+files in 16² slots. A larger file found later makes the three arrays again at its edge and the slots refill, smallest
+levels first. The slot count is the tier's memory table entry `voxelMaterials` (low and medium 1,024 MiB, high
+2,048 MiB) over a set's bytes at that edge (a byte a texel: 256 at 1024² or less, 64 at 2048², 32 at 4096²), capped at
+the device's array layers (256), never by a material count; an array starts at 4 layers and doubles by GPU copy as
+slots fill. One edge serves the three maps (the shader measures every read's level in it).
+Each frame a residency a map (`voxel-material-residency.ts`) ranks the textures the drawn chunks hold (the chunk
 derive's material lists, `VoxelChunkView.materialUses`; a structure grid's placed by its root) by distance from the
 eye's path over 1 s ahead, wants the nearest that fit, evicts the least recently wanted, and loads 4 at a time. A file
 is read a mip part at a time, smallest first (`voxel-slot-files.ts`: the KTX2 as stored, transcoded by the page's
@@ -523,9 +527,11 @@ ships only KTX2s (`voxel_map_flat` names one left out); the editor's views and t
 
 **Means, never white.** Every albedo a material names has its mean colour from the first frames, without a slot
 (`voxel-material-means.ts`): its file's head part (the header with the levels of 128² and below) read once a session,
-transcoded to plain RGBA by a second KTX2 loader of one worker, averaged on the CPU: the colour from its level of at
+16 at a time (the drawn chunks' albedos first, nearest first: the residency's ranking), transcoded to plain RGBA by a
+second KTX2 loader of one worker, averaged on the CPU: the colour from its level of at
 most 16², and beside it the mean of colour × the ORM's A at the 128² level (the glow mask). A material whose texture
-has no slot (streaming, or past a full pool) draws its colour × that mean, its normal flat and ORM neutral; the light
+has no slot (streaming, or past a full pool) draws its colour × that mean (before its mean is read, × a neutral mid
+grey, sRGB 128: `MEAN_UNKNOWN`, never white), its normal flat and ORM neutral; the light
 volume bounces the same means. A pool too small for the near field (64 m) draws the rest from their means: counted
 (`overflow`) and one Problems line (`voxel_pool_full`), never a failure.
 
@@ -584,7 +590,7 @@ leaves its geometry's bounds (a relief geometry's bounds hold its relief).
 **Residency (46d.4b; default chosen, owner to confirm; 49h.2a as built).** No format change: the files keep every
 level. A quality level field `voxelTexelDensity` (texels a metre on a construction tile, one of 64 … 4096 in powers
 of two; absent: the lighting tier's, `VOXEL_TEXEL_DENSITY_BY_TIER` low 512, medium 512, high 1024) sets the pool's
-slot edge (4 m × density); sets are authored at `VOXEL_AUTHORED_TEXEL_DENSITY` 1024 px/m, so a 4096² file gives a
+largest slot edge (4 m × density); sets are authored at `VOXEL_AUTHORED_TEXEL_DENSITY` 1024 px/m, so a 4096² file gives a
 slot its levels from level 1 / 1 / 0. The pool is made again when the level's density or memory changes; it is not
 streamed by the page's texture budget (its own memory entry, `voxelMaterials`, is in the memory report).
 
