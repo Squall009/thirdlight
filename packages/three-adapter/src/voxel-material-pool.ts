@@ -10,6 +10,12 @@
  * a material's wall, floor and ceiling sets each find their three maps in
  * their own slots.
  *
+ * The slots' edge is the largest edge among the files the pool has opened
+ * (the means read every named albedo's head first), at most the level's:
+ * small files sit in small slots, and the slot count follows from the
+ * tier's memory at that edge. A larger file found later makes the arrays
+ * again at its edge and the slots refill, smallest levels first.
+ *
  * Each frame one residency a map (voxel-material-residency.ts) reads the
  * materials the drawn chunks hold, ranks their textures by distance from the
  * eye's path ahead (travel fetches what lies ahead first), and says which go
@@ -35,12 +41,12 @@ import { VOXEL_TEXTURE_MAPS } from '@thirdlight/project-model';
 
 import { decodeKtx2, decodeKtx2Rgba } from './ktx2';
 import type { VolumeBounceMeans } from './voxel-light-volume-colours';
-import { VoxelMaterialMeans, type MeansPair } from './voxel-material-means';
+import { MEAN_UNKNOWN, VoxelMaterialMeans, type MeansPair } from './voxel-material-means';
 import type { LevelCopyRenderer } from './region-texture';
 import type { StreamSource } from './texture-streaming';
 import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
-import { openFile, slotFilePlan, subsetOf, type DecodedLevels, type SlotFilePlan, type SlotFileRefusal } from './voxel-slot-files';
+import { openFile, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type SlotFilePlan, type SlotFileRefusal } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
 
 /** What the pool reads of the page. */
@@ -54,10 +60,10 @@ export interface VoxelMaterialPoolSource {
 }
 
 export interface VoxelMaterialPoolOptions extends Partial<Omit<ResidencyOptions, 'slots' | 'nearMetres'>> {
-  /** The slot's edge (texels, a power of two: the level's texel density over one construction tile). */
+  /** The largest slot edge (texels, a power of two: the level's texel density over one construction tile). */
   readonly slotEdge: number;
-  /** Slots of each map's array. */
-  readonly slots: number;
+  /** Slots of each map's array at a slot edge (the tier's memory over a set's bytes at it, at most the device's layers). */
+  slotsAt(edge: number): number;
   /** Metres within which a texture's use is near (the ready flag waits for these; past the slots they overflow). */
   readonly nearMetres: number;
 }
@@ -72,8 +78,10 @@ export interface VoxelMapPoolStats extends ResidencyStats {
 
 /** The pool's counts for diagnostics. */
 export interface VoxelMaterialPoolStats {
+  /** Slots a map, and their edge now (0: no file opened yet); the arrays made again at a larger edge since the pool was made. */
   readonly slots: number;
   readonly slotEdge: number;
+  readonly remakes: number;
   /** Summed over the three maps: textures resident, used by the drawn chunks, wanted, wanted and not whole, near past the slots. */
   readonly resident: number;
   readonly used: number;
@@ -135,13 +143,34 @@ class MapState {
   readonly loads = new Map<number, Load>();
   writes: Write[] = [];
   residency: MaterialResidency;
+  pool: VoxelMapPool;
 
   constructor(
     readonly map: VoxelTextureMap,
-    readonly pool: VoxelMapPool,
+    edge: number,
     opts: ResidencyOptions,
   ) {
+    this.pool = new VoxelMapPool(map, Math.max(1, edge), opts.slots);
     this.residency = new MaterialResidency(opts);
+  }
+
+  /**
+   * The slots' edge first known (no load has opened its file, nothing is written): the array made at it, the slots
+   * grown to its count, every slot and load kept.
+   */
+  first(edge: number, slots: number): void {
+    this.pool = new VoxelMapPool(this.map, edge, slots);
+    this.residency.grow(slots);
+  }
+
+  /** The array let go and made again at a larger edge and its slot count: every slot empty, every load and plan dropped (refusals kept). */
+  remake(edge: number, opts: ResidencyOptions): void {
+    this.pool.dispose();
+    this.pool = new VoxelMapPool(this.map, edge, opts.slots);
+    this.residency = new MaterialResidency(opts);
+    this.loads.clear();
+    this.writes = [];
+    this.plans.clear();
   }
 
   key(texture: string): number {
@@ -180,6 +209,11 @@ const UPLOAD_WINDOW_MS = 1000;
 
 export class VoxelMaterialPool {
   private readonly maps: Record<VoxelTextureMap, MapState>;
+  private residencyOpts: ResidencyOptions;
+  /** The slots' edge now (0: no file opened yet) and their count a map. */
+  private edge = 0;
+  private slots: number;
+  private remakes = 0;
   private faces: ReadonlyMap<number, VoxelMaterialFaces> = new Map();
   /** Every named albedo's mean colour, read once from its file's smallest levels. */
   readonly means: VoxelMaterialMeans;
@@ -204,9 +238,35 @@ export class VoxelMaterialPool {
     /** The means to read (absent: the pool's own); a page keeps one for the session across pools. */
     means?: VoxelMaterialMeans,
   ) {
-    const r: ResidencyOptions = { ...RESIDENCY_DEFAULTS, ...opts, slots: opts.slots, nearMetres: opts.nearMetres };
+    // Until a file is opened the slots are counted at the largest edge (the fewest): a pool never holds more than its memory.
+    this.slots = opts.slotsAt(opts.slotEdge);
+    this.residencyOpts = { ...RESIDENCY_DEFAULTS, ...opts, slots: this.slots, nearMetres: opts.nearMetres };
     this.means = means ?? new VoxelMaterialMeans({ file: (map, t) => source.file(map, t), decodeRgba: source.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>) });
-    this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, new VoxelMapPool(map, opts.slotEdge, opts.slots), r)])) as Record<VoxelTextureMap, MapState>;
+    this.maps = Object.fromEntries(VOXEL_TEXTURE_MAPS.map((map) => [map, new MapState(map, opts.slotEdge, this.residencyOpts)])) as Record<VoxelTextureMap, MapState>;
+  }
+
+  /**
+   * The slots fit a file of `fileEdge` texels: the first file sets their edge (at most the level's); a larger one later
+   * makes every map's array again at its edge with the slot count the memory gives there, and the slots refill from
+   * the next frame, smallest levels first. True when the arrays were made again (every load dropped).
+   */
+  private fit(fileEdge: number): boolean {
+    if (fileEdge <= 0) return false;
+    const edge = Math.min(this.opts.slotEdge, 2 ** Math.ceil(Math.log2(fileEdge)));
+    if (edge <= this.edge) return false;
+    const first = this.edge === 0;
+    this.edge = edge;
+    // At the first edge the slots only grow (the count began at the largest edge's): what is assigned stays.
+    this.slots = first ? Math.max(this.slots, this.opts.slotsAt(edge)) : this.opts.slotsAt(edge);
+    this.residencyOpts = { ...this.residencyOpts, slots: this.slots };
+    for (const map of VOXEL_TEXTURE_MAPS) {
+      if (first) this.maps[map].first(edge, this.slots);
+      else this.maps[map].remake(edge, this.residencyOpts);
+    }
+    this.changed = true;
+    if (first) return false;
+    this.remakes++;
+    return true;
   }
 
   /** Each map's array (absent until its first file's format is known). */
@@ -268,7 +328,7 @@ export class VoxelMaterialPool {
     const layers = { albedo: side('albedo'), normal: side('normal'), orm: side('orm') };
     const means = [0, 1, 2].map((i) => {
       const t = f[i]?.albedo;
-      return t === undefined ? null : this.means.colour(t);
+      return t === undefined ? null : (this.means.colour(t) ?? MEAN_UNKNOWN);
     }) as unknown as VoxelSlotValues['means'];
     return { layers, means };
   }
@@ -298,8 +358,8 @@ export class VoxelMaterialPool {
     this.lastNow = now;
     this.now = now;
     if (VOXEL_TEXTURE_MAPS.some((m) => this.maps[m].residency.stats.misses > 0)) this.missMs += dt;
-    // The means the drawn materials name are read before every other waiting.
-    if (this.means.waiting > 0) this.means.ask(this.pairsOf(new Set(uses.flatMap((u) => Array.from(u.materials)))), now, true);
+    // A file opened by the means larger than the slots: the arrays are made at its edge before anything more is written.
+    this.fit(this.means.widest);
     if (this.means.changed) {
       this.means.changed = false;
       this.bounce = null;
@@ -314,6 +374,11 @@ export class VoxelMaterialPool {
       for (const e of plan.evicted) this.drop(s, e.slot);
       if (plan.evicted.length > 0) this.changed = true;
       for (const l of plan.load) this.start(s, l.set, l.slot);
+    }
+    // The means the drawn materials name are read before every other waiting, nearest first (the albedos' ranking).
+    if (this.means.waiting > 0) {
+      this.means.ask(this.pairsOf(new Set(uses.flatMap((u) => Array.from(u.materials)))), now);
+      this.means.rank(albedo.residency.order().map((k) => albedo.ids[k]!), now);
     }
     if (renderer !== null) this.upload(renderer, uploadBytes, now);
     // A near albedo past the slots of a full pool settles once its mean is known: never ready over a white fallback.
@@ -335,8 +400,9 @@ export class VoxelMaterialPool {
     ) as Record<VoxelTextureMap, VoxelMapPoolStats>;
     const sum = (k: 'resident' | 'used' | 'wanted' | 'misses' | 'overflow' | 'bytes'): number => VOXEL_TEXTURE_MAPS.reduce((n, m) => n + maps[m][k], 0);
     return {
-      slots: this.opts.slots,
-      slotEdge: this.opts.slotEdge,
+      slots: this.slots,
+      slotEdge: this.edge,
+      remakes: this.remakes,
       resident: sum('resident'),
       used: sum('used'),
       wanted: sum('wanted'),
@@ -404,7 +470,9 @@ export class VoxelMaterialPool {
       const f = await openFile(src).catch(() => null);
       if (!live()) return;
       if (f === null) return this.refuse(s, key, slot, 'unreadable');
-      const plan = slotFilePlan(f, this.opts.slotEdge, s.map === 'albedo');
+      // A file larger than the slots makes the arrays again (this load with them: it starts again at the new edge).
+      if (this.fit(slotFileEdge(f.layout) ?? 0)) return;
+      const plan = slotFilePlan(f, this.edge, s.map === 'albedo');
       if (plan === 'shape') return this.refuse(s, key, slot, 'shape');
       s.plans.set(key, plan);
       load.groupsLeft = plan.groups.length;

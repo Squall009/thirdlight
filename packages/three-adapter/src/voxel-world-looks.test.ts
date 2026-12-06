@@ -48,7 +48,8 @@ describe('WorldLooks and the material pool', () => {
     expect(looks.pools).toBe(1);
     const edge = voxelPoolSlotEdge(128);
     expect(looks.pool!.opts.slotEdge).toBe(edge);
-    expect(looks.pool!.opts.slots).toBe(voxelPoolSlots(memoryBudgetBytes(level, 'voxelMaterials'), edge, 1, VOXEL_POOL_MAX_LAYERS));
+    // No file opened yet: the slots counted at the level's edge (the fewest).
+    expect(looks.pool!.stats.slots).toBe(voxelPoolSlots(memoryBudgetBytes(level, 'voxelMaterials'), edge, 1, VOXEL_POOL_MAX_LAYERS));
     // The near material's albedo and normal asked for their slots (it has no ORM), the albedo once more for its mean.
     expect(asked.sort()).toEqual(['albedo:brick-a', 'albedo:brick-a', 'normal:brick-n']);
     looks.frame(33);
@@ -85,7 +86,7 @@ describe('WorldLooks and the material pool', () => {
       looks.frame(i * 33);
       await new Promise((r) => setTimeout(r, 1));
     }
-    expect(looks.pool!.opts.slots).toBe(2);
+    expect(looks.pool!.stats.slots).toBe(2);
     const full = problems.filter(([c]) => c === 'voxel_pool_full');
     expect(full).toHaveLength(1);
     expect(full[0]![1]).toMatch(/full: 2 near textures past its 2 slots/);

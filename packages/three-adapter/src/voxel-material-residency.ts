@@ -91,6 +91,7 @@ export class MaterialResidency {
   private last: ResidencyStats;
   /** The sets used within the near distance at the last update, and the sets wanted then. */
   private nearNow: readonly number[] = [];
+  private orderNow: readonly number[] = [];
   private wantedNow: ReadonlySet<number> = new Set();
   private loads = 0;
   private loadedCount = 0;
@@ -117,6 +118,11 @@ export class MaterialResidency {
   /** The sets used within the near distance at the last update (nearest first). */
   near(): readonly number[] {
     return this.nearNow;
+  }
+
+  /** Every set the uses held at the last update, nearest first. */
+  order(): readonly number[] {
+    return this.orderNow;
   }
 
   /** Whether a set was wanted (among the nearest that fit) at the last update. */
@@ -146,12 +152,13 @@ export class MaterialResidency {
     const ahead = [0, 1, 2].map((i) => eye[i]! + (velocity[i] ?? 0) * o.lookAheadSeconds);
     const rank = this.ranked(eye, ahead, uses, setsOf);
     const order = [...rank].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-    const wanted = order.slice(0, o.slots).map(([set]) => set);
+    const wanted = order.slice(0, this.slots.length).map(([set]) => set);
     const nearUsed = order.filter(([, d]) => d <= o.nearMetres).length;
     for (const set of wanted) this.lastWanted.set(set, this.updates);
     const wantedNow = new Set(wanted);
     this.wantedNow = wantedNow;
-    this.nearNow = order.slice(0, nearUsed).map(([set]) => set);
+    this.orderNow = order.map(([set]) => set);
+    this.nearNow = this.orderNow.slice(0, nearUsed);
     const load: ResidencySlot[] = [];
     const evicted: ResidencySlot[] = [];
     let flying = this.slots.filter((s) => s !== null && !s.ready).length;
@@ -170,7 +177,7 @@ export class MaterialResidency {
     }
     let misses = 0;
     for (const set of wanted) if (this.residentSlot(set) === null) misses++;
-    this.last = this.made(rank.size, wanted.length, misses, Math.max(0, nearUsed - o.slots));
+    this.last = this.made(rank.size, wanted.length, misses, Math.max(0, nearUsed - this.slots.length));
     return { load, evicted };
   }
 
@@ -193,6 +200,11 @@ export class MaterialResidency {
     const wait = this.retry.get(set)?.wait ?? this.opts.retryMs;
     this.retry.set(set, { at: now + wait, wait: Math.min(this.opts.retryMaxMs, wait * 2) });
     this.failures++;
+  }
+
+  /** More slots (the pool's arrays made at a smaller slot size before anything was written): every slot kept. */
+  grow(slots: number): void {
+    while (this.slots.length < slots) this.slots.push(null);
   }
 
   /** Every slot let go (the pool made again: another slot size or format). */

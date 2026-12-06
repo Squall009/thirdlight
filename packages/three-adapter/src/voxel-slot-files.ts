@@ -100,12 +100,17 @@ export interface SlotFilePlan {
 
 const isPow2 = (n: number): boolean => n > 0 && (n & (n - 1)) === 0;
 
+/** A file's edge as a slot takes it (texels; null: not square with a power-of-two side and a whole chain: it takes no slot). */
+export function slotFileEdge(layout: Ktx2Layout): number | null {
+  const w = layout.width;
+  const h = layout.height || 1;
+  return w === h && isPow2(w) && layout.levels.length === Math.round(Math.log2(w)) + 1 ? w : null;
+}
+
 /** A file's plan for a slot of `edge` texels (a power of two), or why it takes none. */
 export function slotFilePlan(f: OpenFile, edge: number, albedo: boolean): SlotFilePlan | 'shape' {
-  const w = f.layout.width;
-  const h = f.layout.height || 1;
-  const levels = f.layout.levels.length;
-  if (w !== h || !isPow2(w) || levels !== Math.round(Math.log2(w)) + 1) return 'shape';
+  const w = slotFileEdge(f.layout);
+  if (w === null) return 'shape';
   const offset = Math.round(Math.log2(edge / w));
   const first = Math.max(0, -offset);
   // The parts as stored hold the levels (the head the tail together, then one a level); a whole file is one part.

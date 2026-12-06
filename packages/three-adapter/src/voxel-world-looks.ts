@@ -1,8 +1,9 @@
 /**
  * The looks every voxel world on a page draws with: the material table built
  * from the project's material records, and the material pool (voxel-material-pool.ts)
- * the records' texture sets stream into by distance, sized by the quality
- * level's texel density and memory.
+ * the records' texture sets stream into by distance: its slots no larger than
+ * the quality level's texel density over a tile nor than the largest file
+ * bound, their count from the level's memory at that size.
  *
  * Kept apart from the page's world draws (voxel-world-draws.ts) because it
  * holds nothing of a world: a record changed rewrites every world's table and
@@ -83,7 +84,7 @@ export class WorldLooks {
   /** The pool (null: no map files, or not made yet). */
   pool: VoxelMaterialPool | null = null;
   private faces: ReadonlyMap<number, VoxelMaterialFaces> = new Map();
-  /** The density and budget the pool was made at. */
+  /** The largest slot edge, budget and layers the pool was made at. */
   private made = '';
   private lastEye: readonly number[] | null = null;
   private lastAt = 0;
@@ -127,8 +128,9 @@ export class WorldLooks {
     if (file === undefined || this.faces.size === 0) return;
     const level = this.host.opts.residency?.level() ?? {};
     const edge = voxelPoolSlotEdge(levelVoxels(level).texelDensity);
-    const slots = voxelPoolSlots(memoryBudgetBytes(level, 'voxelMaterials'), edge, 1, Math.min(VOXEL_POOL_MAX_LAYERS, this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS));
-    const key = `${edge}:${slots}`;
+    const budget = memoryBudgetBytes(level, 'voxelMaterials');
+    const layers = Math.min(VOXEL_POOL_MAX_LAYERS, this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS);
+    const key = `${edge}:${budget}:${layers}`;
     if (key !== this.made || this.pool === null) {
       this.pool?.dispose();
       this.made = key;
@@ -136,7 +138,7 @@ export class WorldLooks {
       const decode = this.host.opts.decode;
       const rgba = this.host.opts.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
       this.means ??= new VoxelMaterialMeans({ file: (map, texture) => file(map, texture), decodeRgba: rgba });
-      this.pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: edge, slots, nearMetres: VOXEL_POOL_NEAR_METRES }, this.means);
+      this.pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: edge, slotsAt: (e) => voxelPoolSlots(budget, e, 1, layers), nearMetres: VOXEL_POOL_NEAR_METRES }, this.means);
       this.pool.setFaces(this.faces);
     }
     const at = this.host.uses();

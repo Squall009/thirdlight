@@ -13,12 +13,21 @@ import { TEXTURE_STREAM_TAIL_PX, type VoxelTextureMap } from '@thirdlight/projec
 
 import { layerMeansOfSums } from './voxel-light-volume-colours';
 import type { StreamSource } from './texture-streaming';
-import { openFile, subsetOf, type DecodedLevels } from './voxel-slot-files';
+import { openFile, slotFileEdge, subsetOf, type DecodedLevels } from './voxel-slot-files';
+
+/**
+ * The mean a texture draws before its own is known (linear rgb): a neutral mid grey (sRGB 128), never white, so a
+ * material streaming in shows its colour × tint dimmed to a textured surface's typical brightness, not bright flat.
+ */
+export const MEAN_UNKNOWN: readonly number[] = Object.freeze([0.2158605, 0.2158605, 0.2158605]);
 
 /** Texels a side of the level the colour mean is read from (a coarse level holds a texture's mean colour). */
 export const MEANS_LEVEL_TEXELS = 16;
-/** Pairs read at once. */
-const MEANS_IN_FLIGHT = 4;
+/**
+ * Pairs read at once: their files' fetches overlap the one transcoder worker's queue, which keeps up with this many (a
+ * head part each, a few KB), so a world's near means arrive in its first second.
+ */
+export const MEANS_IN_FLIGHT = 16;
 /** Ms before a texture whose file was not there is asked again. */
 const MEANS_RETRY_MS = 5000;
 
@@ -93,8 +102,17 @@ export class VoxelMaterialMeans {
   private readonly pairs = new Map<string, readonly number[]>();
   /** By albedo texture: its mean linear colour. */
   private readonly colours = new Map<string, readonly number[]>();
+  /** Pairs asked and not started, in the order asked; by albedo too, so the ranked ones are taken first. */
   private readonly queue: MeansPair[] = [];
+  private readonly pending = new Map<string, MeansPair[]>();
+  /** Pairs asked and not finished (waiting or reading). */
   private readonly queued = new Set<string>();
+  private waitingCount = 0;
+  /** The albedos the drawn chunks use, nearest first, and how far down it the taking has gone. */
+  private ranked: readonly string[] = [];
+  private rankAt = 0;
+  /** The largest edge of the albedo files read that a slot takes (texels; 0: none read yet). */
+  widest = 0;
   /** Pairs whose read failed: when (a missing file is asked again after {@link MEANS_RETRY_MS}; −1: never again). */
   private readonly failed = new Map<string, number>();
   private inFlight = 0;
@@ -125,38 +143,64 @@ export class VoxelMaterialMeans {
     return false;
   }
 
-  /** Pairs to know (each once a session); `first` ones are read before every other waiting. */
-  ask(pairs: Iterable<MeansPair>, now: number, first = false): void {
+  /** Pairs to know (each once a session), read in the order asked after the ranked ones ({@link rank}). */
+  ask(pairs: Iterable<MeansPair>, now: number): void {
     this.now = now;
     for (const p of pairs) {
       const k = pairKey(p);
-      if (this.pairs.has(k) || this.queued.has(k)) {
-        if (first && this.queued.has(k)) this.toFront(k);
-        continue;
-      }
+      if (this.pairs.has(k) || this.queued.has(k)) continue;
       const f = this.failed.get(k);
       if (f !== undefined && (f < 0 || now - f < MEANS_RETRY_MS)) continue;
       this.firstAsk ??= performance.now();
       this.queued.add(k);
-      if (first) this.queue.unshift(p);
-      else this.queue.push(p);
+      this.queue.push(p);
+      const list = this.pending.get(p.albedo);
+      if (list === undefined) this.pending.set(p.albedo, [p]);
+      else list.push(p);
+      this.waitingCount++;
     }
+    this.pump();
+  }
+
+  /** The albedos the drawn chunks use, nearest first (the residency's ranking): their pairs are read before any other waiting. */
+  rank(albedos: readonly string[], now: number): void {
+    this.now = now;
+    this.ranked = albedos;
+    this.rankAt = 0;
     this.pump();
   }
 
   /** How many pairs wait to be read. */
   get waiting(): number {
-    return this.queue.length + this.inFlight;
+    return this.waitingCount + this.inFlight;
   }
 
-  private toFront(k: string): void {
-    const i = this.queue.findIndex((p) => pairKey(p) === k);
-    if (i > 0) this.queue.unshift(...this.queue.splice(i, 1));
+  /** The next pair to read: the nearest ranked albedo's, else the longest waiting (null: none waits). */
+  private take(): MeansPair | null {
+    for (; this.rankAt < this.ranked.length; this.rankAt++) {
+      const list = this.pending.get(this.ranked[this.rankAt]!);
+      if (list !== undefined) return this.taken(list.shift()!);
+    }
+    while (this.queue.length > 0) {
+      const p = this.queue.shift()!;
+      if (this.pending.get(p.albedo)?.includes(p) === true) return this.taken(p);
+    }
+    return null;
+  }
+
+  private taken(p: MeansPair): MeansPair {
+    const list = this.pending.get(p.albedo)!;
+    const i = list.indexOf(p);
+    if (i >= 0) list.splice(i, 1);
+    if (list.length === 0) this.pending.delete(p.albedo);
+    this.waitingCount--;
+    return p;
   }
 
   private pump(): void {
-    while (this.inFlight < MEANS_IN_FLIGHT && this.queue.length > 0) {
-      const p = this.queue.shift()!;
+    while (this.inFlight < MEANS_IN_FLIGHT) {
+      const p = this.take();
+      if (p === null) break;
       this.inFlight++;
       void this.readPair(p).catch(() => null).then((r) => {
         this.inFlight--;
@@ -182,6 +226,7 @@ export class VoxelMaterialMeans {
     if (src === null) return 'missing';
     const f = await openFile(src).catch(() => null);
     if (f === null) return null;
+    if (map === 'albedo') this.widest = Math.max(this.widest, slotFileEdge(f.layout) ?? 0);
     const n = f.layout.levels.length;
     let first = 0;
     while (first < n - 1 && Math.max(f.layout.width >> first, (f.layout.height || 1) >> first) > TEXTURE_STREAM_TAIL_PX) first++;

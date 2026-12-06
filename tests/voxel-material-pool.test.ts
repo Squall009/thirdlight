@@ -8,7 +8,10 @@
  * finer part read, a smaller one stops at its own size; materials naming one
  * file share its slot; a file that cannot take a slot is refused with why; a
  * full pool draws the rest from their means and still lets the ready flag
- * settle, while a near texture still streaming holds it.
+ * settle, while a near texture still streaming holds it. The slots are as
+ * large as the largest file opened (at most the level's), made again when a
+ * larger one comes; a texture whose mean is not read yet draws a neutral
+ * grey, and the means are read nearest first.
  */
 import { PNG_SIGNATURE, pngChunk } from '@thirdlight/shared';
 import { join } from 'node:path';
@@ -18,11 +21,14 @@ import * as THREE from 'three';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { VoxelMaterialFaces } from '@thirdlight/project-model';
+import { voxelPoolSlots, type VoxelMaterialFaces } from '@thirdlight/project-model';
+import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 import { createInlineTextureEncoder, type PackLayer } from '../packages/backend/src/texture-encode';
 import { wholeKtx2Source } from '../packages/three-adapter/src/texture-streaming';
 import { volumeLookBounce } from '../packages/three-adapter/src/voxel-light-volume-colours';
+import { MEAN_UNKNOWN, MEANS_IN_FLIGHT } from '../packages/three-adapter/src/voxel-material-means';
 import { VoxelMaterialPool } from '../packages/three-adapter/src/voxel-material-pool';
+import { createVoxelSurface } from '../packages/three-adapter/src/voxel-surface';
 import { WorldLooks } from '../packages/three-adapter/src/voxel-world-looks';
 import type { VoxelLookRecord } from '../packages/three-adapter/src/voxel-material-looks';
 import { wholeFileSource, type DecodedLevels } from '../packages/three-adapter/src/voxel-slot-files';
@@ -172,7 +178,7 @@ describe('the voxel material pool with real files in a worker', () => {
   it('fills a slot smallest level first, the table value sharpening with it; a larger file reads no finer part, a smaller stops at its size; one file a slot for every material naming it', async () => {
     const reads: Record<string, number[]> = {};
     const asked: string[] = [];
-    const pool = new VoxelMaterialPool({ file: (map, t) => (asked.push(`${map}:${t}`), Promise.resolve(files[t] === undefined ? null : source(t, reads))), decode, decodeRgba }, { slotEdge: 128, slots: 8, nearMetres: 64, inFlight: 8 });
+    const pool = new VoxelMaterialPool({ file: (map, t) => (asked.push(`${map}:${t}`), Promise.resolve(files[t] === undefined ? null : source(t, reads))), decode, decodeRgba }, { slotEdge: 128, slotsAt: () => 8, nearMetres: 64, inFlight: 8 });
     // Materials 1 and 2 name the same albedo (a variant): one slot. 3 is smaller than the slot, 4 larger, 5 not square-power-of-two.
     pool.setFaces(new Map([[1, wall('tile', 'moss')], [2, wall('tile')], [3, wall('brick')], [4, wall('stone')], [5, wall('odd')]]));
     const written: Written[] = [];
@@ -249,7 +255,7 @@ describe('the voxel material pool with real files in a worker', () => {
   }, 60_000);
 
   it('grows its arrays by copy as slots fill; a full pool draws the rest from their means and is ready; a near texture streaming holds the flag', async () => {
-    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t.split('#')[0]!, {})), decode, decodeRgba }, { slotEdge: 128, slots: 6, nearMetres: 64, inFlight: 8 });
+    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t.split('#')[0]!, {})), decode, decodeRgba }, { slotEdge: 128, slotsAt: () => 6, nearMetres: 64, inFlight: 8 });
     // Eight distinct albedo names over one file (each its own key): more than the six slots, all near.
     const faces = new Map<number, VoxelMaterialFaces>();
     for (let m = 1; m <= 8; m++) faces.set(m, wall(`tile#${m}`));
@@ -281,7 +287,7 @@ describe('the voxel material pool with real files in a worker', () => {
 
   it('knows every named texture\'s mean from its file\'s smallest levels without a slot (never white), and bounces the same means', async () => {
     const reads: Record<string, number[]> = {};
-    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t, reads)), decode, decodeRgba }, { slotEdge: 128, slots: 4, nearMetres: 64 });
+    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t, reads)), decode, decodeRgba }, { slotEdge: 128, slotsAt: () => 4, nearMetres: 64 });
     // Nothing drawn: no texture is ever wanted or slotted; the means are asked for every set the records name.
     pool.setFaces(
       new Map<number, VoxelMaterialFaces>([
@@ -371,5 +377,99 @@ describe('the voxel material pool with real files in a worker', () => {
     const fallback = [1, 2, 3, 4].map((m) => looks.pool!.values(m)!).filter((v) => v.layers.albedo[0] < 0);
     expect(fallback).toHaveLength(2);
     for (const v of fallback) expect(v.means[0]).not.toBeNull();
+  }, 60_000);
+
+  it('sizes its slots by the largest file opened (at most the level\'s), its slot count from the memory at that size; a larger file makes the arrays again and the slots refill', async () => {
+    // A budget of eight 64² sets: two at 128².
+    const budget = 3 * Math.floor((64 * 64 * 4) / 3) * 8;
+    const slotsAt = (e: number): number => voxelPoolSlots(budget, e, 1, 256);
+    const written: Written[] = [];
+    const renderer = recordingRenderer(written, []);
+    const pool = new VoxelMaterialPool({ file: (_map, t) => Promise.resolve(source(t, {})), decode, decodeRgba }, { slotEdge: 128, slotsAt, nearMetres: 64, inFlight: 8 });
+    let now = 0;
+    const run = async (uses: { x: number; y: number; z: number; radius: number; materials: number[] }[]): Promise<void> => {
+      for (let i = 0; i < 80; i++) {
+        pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, now, 1 << 20);
+        now += 33;
+        if (i > 2 && pool.ready() && pool.stats.misses === 0 && pool.means.waiting === 0) break;
+        await settle();
+      }
+    };
+    // Before any file is opened: the level's edge counts the slots (the fewest).
+    expect([pool.stats.slotEdge, pool.stats.slots]).toEqual([0, slotsAt(128)]);
+    pool.setFaces(new Map([[1, wall('brick')]]));
+    await run([{ x: 0, y: 0, z: 0, radius: 4, materials: [1] }]);
+    // The 64² brick alone: 64² slots, eight of them; it fills its slot to level 0.
+    const chain = (e: number): number => {
+      let n = 0;
+      for (let k = 0; (e >> k) >= 1; k++) n += Math.ceil(Math.max(1, e >> k) / 4) ** 2 * 16;
+      return n;
+    };
+    let s = pool.stats;
+    expect([s.slotEdge, s.slots, s.remakes, pool.textures.albedo!.image.width]).toEqual([64, 8, 0, 64]);
+    expect(Math.floor(pool.values(1)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(0);
+    expect(s.maps.albedo.bytes / pool.textures.albedo!.image.depth).toBe(chain(64));
+    // A 128² tile bound and drawn, a 256² stone bound and not drawn: the arrays made again at 128² (the level's edge
+    // bounds the stone), two slots; the brick refilled from its smallest level, now at slot level 1.
+    const before = written.length;
+    pool.setFaces(new Map([[1, wall('brick')], [2, wall('tile')], [3, wall('stone')]]));
+    await run([{ x: 0, y: 0, z: 0, radius: 4, materials: [1, 2] }]);
+    s = pool.stats;
+    expect([s.slotEdge, s.slots, s.remakes, pool.textures.albedo!.image.width]).toEqual([128, 2, 1, 128]);
+    expect(s.maps.albedo.bytes / pool.textures.albedo!.image.depth).toBe(chain(128));
+    expect(Math.floor(pool.values(1)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(1);
+    expect(Math.floor(pool.values(2)!.layers.albedo[0] / VOXEL_SLOT_STRIDE)).toBe(0);
+    const brickSlot = Math.floor(pool.values(1)!.layers.albedo[0]) % VOXEL_SLOT_STRIDE;
+    const refill = written.slice(before).filter((w) => w.texture.endsWith('albedo') && w.layer === brickSlot).map((w) => w.level);
+    expect(refill).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    // The stone's mean was read (its file opened at 256²): still one remake.
+    expect(pool.means.widest).toBe(256);
+    expect(pool.stats.remakes).toBe(1);
+  }, 60_000);
+
+  it('draws a neutral grey for a texture whose mean is not read yet (never white), and reads the means nearest first', async () => {
+    // A transcoder to RGBA that holds every read until let go: the order asked is the order read.
+    const held: { ktx2: Uint8Array; go: () => void }[] = [];
+    const holding = (ktx2: Uint8Array): Promise<DecodedLevels> => new Promise((resolve) => held.push({ ktx2, go: () => void decodeRgba(ktx2).then(resolve) }));
+    const order: string[] = [];
+    const n = MEANS_IN_FLIGHT + 8;
+    const names = Array.from({ length: n }, (_, i) => `tile#${i + 1}`);
+    const pool = new VoxelMaterialPool(
+      { file: (map, t) => (map === 'albedo' && !order.includes(t) && order.push(t), Promise.resolve(source(t.split('#')[0]!, {}))), decode, decodeRgba: holding },
+      { slotEdge: 128, slotsAt: () => 2, nearMetres: 1000 },
+    );
+    // Asked in id order (1 first) when the records come, before anything is drawn.
+    const faces = new Map<number, VoxelMaterialFaces>(names.map((t, i) => [i + 1, wall(t)]));
+    pool.setFaces(faces);
+    await settle();
+    // The first reads went out in the order asked; drawn now with the eye beside the last ids: the rest nearest first.
+    const uses = names.map((_, i) => ({ x: (n - i) * 10, y: 0, z: 0, radius: 1, materials: [i + 1] }));
+    pool.frame(null, [0, 0, 0], [0, 0, 0], uses, 0, 0);
+    expect(order.slice(0, MEANS_IN_FLIGHT)).toEqual(names.slice(0, MEANS_IN_FLIGHT));
+    // Nothing read yet: every side with a set draws the neutral grey, the side with none white (the look's colour).
+    const v = pool.values(1)!;
+    expect(v.means[0]).toEqual(MEAN_UNKNOWN);
+    expect(v.means[1]).toBeNull();
+    expect(MEAN_UNKNOWN.every((c) => c > 0.1 && c < 0.5)).toBe(true);
+    const surface = createVoxelSurface(
+      { cellMetres: VOXEL_SIZE_M, side: shaderGridSide(32), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS },
+      { look: () => ({ colour: 0xffffff, pattern: 0 }), blendMetres: 0.5 },
+    );
+    surface.setTextures({ albedo: new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4 * 2), 4, 4, 2) }, (m) => pool.values(m));
+    const entry = surface.tableEntry(1);
+    expect(entry.layers[0]).toBe(-1);
+    expect(entry.means[0]).toEqual(MEAN_UNKNOWN.map((c) => Math.fround(c)));
+    expect(entry.means[0]).not.toEqual([1, 1, 1]);
+    expect(entry.means[1]).toEqual([1, 1, 1]);
+    // Let the reads go one at a time: after the first ones, the waiting are read nearest first (the highest ids).
+    for (let i = 0; i < 200 && pool.means.waiting > 0; i++) {
+      held.shift()?.go();
+      await settle();
+      pool.frame(null, [0, 0, 0], [0, 0, 0], uses, i * 33, 0);
+    }
+    expect(pool.means.waiting).toBe(0);
+    expect(order.slice(MEANS_IN_FLIGHT)).toEqual(names.slice(MEANS_IN_FLIGHT).reverse());
+    // Read: its own mean, no longer the grey.
+    expect(pool.values(1)!.means[0]).not.toEqual(MEAN_UNKNOWN);
   }, 60_000);
 });
