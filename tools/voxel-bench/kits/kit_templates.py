@@ -11,6 +11,11 @@ Blender templates for voxel kits, their one-click export, and the recommended sa
         exports an edited template: <id>.voxelkit.json + voxel-kit-<id>.glb (DIR: the .blend's folder)
     ... sample|export --sheet DIR
         puts the kit's sheet (DIR/albedo.png, DIR/normal.png, DIR/orm.png) on the kit's one material first
+    ... sample|export --material MATERIAL_ID
+        names a project material whose texture set (colour, normal, ORM) the pieces draw instead of the GLB's own
+        images: the record is written at kit format 2 with `material` (the recommended route; the scene's `tl_kit`
+        may hold `material` too). Its glow (emissive, masked by the ORM's alpha) and its cell material's colour tint
+        the pieces in the engine. Without it: kit format 1, the GLB's material (--sheet) is the kit's texture set.
     In Blender's UI: open the template, Text editor, kit_templates.py, Run Script: the same export.
 
 Why it is built this way:
@@ -363,9 +368,27 @@ def slot_meshes(bpy, contract):
     return out
 
 
-def export_kit(bpy, contract, out_dir, materials=None):
+def kit_record(kit, slots, jitter_default):
+    """
+    The kit's record (its .voxelkit.json) from its fields and its slots' mesh entries: kit format 2 with `material`
+    when the kit names a project material (its texture set is what the pieces draw), else format 1, the lowest that
+    holds its fields as the engine writes it. Pure: no Blender.
+    """
+    record = {'kitFormat': 2 if kit.get('material') else 1, 'voxelKitId': kit['voxelKitId'], 'name': kit['name'], 'version': kit['version'], 'materialType': kit['materialType']}
+    if kit.get('materials'):
+        record['materials'] = sorted(kit['materials'])
+    record['slots'] = dict(sorted(slots.items()))
+    for key in ('jitter', 'trimLayout', 'sheetLayout', 'damage', 'material', 'gameData'):
+        if key in kit and kit[key] is not None and not (key == 'jitter' and kit[key] == jitter_default):
+            record[key] = kit[key]
+    return record
+
+
+def export_kit(bpy, contract, out_dir, materials=None, material=None):
     """Write the kit's GLB (one node a mesh, at the origin) and its record; return their paths and a report."""
     kit = scene_kit(bpy)
+    if material:
+        kit['material'] = material
     kit_id = kit['voxelKitId']
     slots = slot_meshes(bpy, contract)
     mat = bpy.data.materials.get(f'{kit_id}-sheet') or bpy.data.materials.new(f'{kit_id}-sheet')
@@ -433,13 +456,7 @@ def export_kit(bpy, contract, out_dir, materials=None):
         meshes = entries(source, int(empty.get('tl_rotation', 0))) if source else entries(sid, 0)
         if meshes:
             record_slots[sid] = {'meshes': meshes}
-    record = {'kitFormat': 1, 'voxelKitId': kit_id, 'name': kit['name'], 'version': kit['version'], 'materialType': kit['materialType']}
-    if kit.get('materials'):
-        record['materials'] = sorted(kit['materials'])
-    record['slots'] = dict(sorted(record_slots.items()))
-    for key in ('jitter', 'trimLayout', 'sheetLayout', 'damage', 'gameData'):
-        if key in kit and not (key == 'jitter' and kit[key] == contract['jitter']['default']):
-            record[key] = kit[key]
+    record = kit_record(kit, record_slots, contract['jitter']['default'])
     path = os.path.join(out_dir, f'{kit_id}.voxelkit.json')
     with open(path, 'w') as f:
         json.dump(record, f, indent=1)
@@ -575,7 +592,8 @@ def main():
         raise SystemExit(f'kit_templates: unknown mode {mode} (templates, sample, export)')
     elif sheet is not None:
         use_sheet(bpy, bpy.data.materials[f"{scene_kit(bpy)['voxelKitId']}-sheet"], sheet)
-    glb, record, size, digest, tris = export_kit(bpy, contract, out)
+    material = argv[argv.index('--material') + 1] if '--material' in argv else None
+    glb, record, size, digest, tris = export_kit(bpy, contract, out, material=material)
     print(f'[export] {glb}: {size} bytes, sha256 {digest}')
     print(f'[export] {record}')
     for name, n in sorted(tris.items()):

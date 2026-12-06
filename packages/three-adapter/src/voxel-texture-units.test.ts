@@ -8,8 +8,9 @@
  * textured kit material, the liquid and the gas of a chunk, the far shade, and a ground-cover species' draw.
  *
  * Left out of the worst case: the liquid has no normal map and no graph (its look library's default; a normal map is
- * one texture more), the kit material has no emissive map (a kit's glow adds one: kit pieces with decals then reach
- * 16, the edge), and static props' surface-cache read is not among these programs (D1051).
+ * one texture more). The kit pieces wear a glowing textured kit material (its glow masked by the ORM it already
+ * binds) tinted by their cells' materials (the surface's table, a storage buffer): neither binds a texture. Static
+ * props' surface-cache read is counted with the lit mesh kinds (lit-texture-units.test.ts).
  *
  * A bound: every voxel program within the budget a stage (the near surface and kit pieces, each with decals and
  * without, named; then the far shade and every other), drawn with the material its object draws (a local-light mode's
@@ -97,7 +98,7 @@ function brickNode(): FarNodeDraw {
   return { level: 2, nx: 0, ny: 1, nz: 0, bricks: farBricksFromFaces(grid, s, [0, 1, 0], 1) };
 }
 
-/** A kit's textured look (a kit material's colour, normal and ORM maps: three textures). */
+/** A kit's textured look (a kit material's colour, normal and ORM maps: three textures), glowing. */
 function texturedLook(): VoxelKitLook {
   const tex = (): THREE.DataTexture => {
     const t = new THREE.DataTexture(new Uint8Array([200, 120, 60, 255]), 1, 1);
@@ -107,8 +108,11 @@ function texturedLook(): VoxelKitLook {
     return t;
   };
   const orm = tex();
-  return { map: tex(), normalMap: tex(), roughnessMap: orm, metalnessMap: orm, aoMap: orm, color: new THREE.Color(1, 1, 1), roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1, 1), aoMapIntensity: 1 };
+  return { map: tex(), normalMap: tex(), roughnessMap: orm, metalnessMap: orm, aoMap: orm, color: new THREE.Color(1, 1, 1), roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1, 1), aoMapIntensity: 1, emissive: new THREE.Color(2, 1, 0) };
 }
+
+/** The untinted look a kit piece's program is compared with. */
+const UNTINTED = 'untintedLook';
 
 /** The voxel programs, each a mesh as its view draws it, in one scene. */
 async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.Mesh>> {
@@ -138,8 +142,15 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
     else if (m.name === 'voxel gas') programs['gas'] ??= m;
     else if (m.material === surface.material) programs['near surface'] ??= m;
   });
-  // The pieces wear a kit material's textured look (a kit naming a project material), as a kit with a set draws.
-  if (programs['kit pieces'] !== undefined) programs['kit pieces'].material = kitLookMaterial(texturedLook(), false);
+  // The pieces wear a kit material's textured look (a kit naming a project material), as a kit with a set draws, tinted
+  // by their cells' materials as the view draws them; the untinted look beside it shows what the tint costs.
+  const piece = programs['kit pieces'];
+  if (piece !== undefined) {
+    expect((piece.material as THREE.Material).name).toMatch(/\(cell tint\)$/);
+    const look = kitLookMaterial(texturedLook(), false);
+    piece.material = surface.pieceTint.of(look);
+    piece.userData[UNTINTED] = look;
+  }
   const shade = far.root.children.find((c) => c.name === 'voxel-far shade') as THREE.Mesh | undefined;
   if (shade !== undefined) programs['far shade'] = shade;
   // A ground-cover species: its model's foliage material drawn at the cover's points.
@@ -173,6 +184,13 @@ async function countUnits(): Promise<Record<string, { vertex: number; fragment: 
     const mode = isLit(given) ? drawMode(mesh, given) : 'pixel';
     if (mode !== 'pixel') mesh.material = localLightVariant(given, mode);
     counts[name] = stageTexturesOfMesh(r, scene, mesh);
+    const untinted = mesh.userData[UNTINTED] as THREE.Material | undefined;
+    if (untinted !== undefined) {
+      const tinted = mesh.material;
+      mesh.material = untinted;
+      counts[`${name} (untinted)`] = stageTexturesOfMesh(r, scene, mesh);
+      mesh.material = tinted;
+    }
     if (name === 'near surface' || name === 'kit pieces') {
       const own = mesh.material as THREE.Material;
       mesh.material = decalVariant(own, decals);
@@ -197,6 +215,10 @@ describe('voxel programs and the texture-unit budget', () => {
       if (c.fragmentBuffers > STAGE_STORAGE_BUFFERS) wrong.push(`${name}: its fragment stage binds ${c.fragmentBuffers} storage buffers > ${STAGE_STORAGE_BUFFERS}`);
     }
     expect(wrong).toEqual([]);
+    // The pieces' cell tint reads the surface's table, a storage buffer: no texture more than the untinted look.
+    const tinted = counts['kit pieces']!;
+    const untinted = counts['kit pieces (untinted)']!;
+    expect([tinted.fragment, tinted.fragmentBuffers]).toEqual([untinted.fragment, untinted.fragmentBuffers + 1]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);
 });

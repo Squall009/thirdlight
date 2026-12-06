@@ -33,6 +33,7 @@ import { KIT_MATERIAL_TEXTURE_SLOTS } from '@thirdlight/project-model';
 import { cameraRelative } from './camera-relative';
 import { TEXTURE_ASSET_KEY } from './resource-bytes';
 import { pieceWetLook, trimRunUv } from './voxel-trim-u';
+import type { N as AnyNode } from './effects-tsl';
 
 const { float, materialColor, materialNormal, materialRoughness, mix, normalView, positionView, texture, uniform, vec3 } = TSL;
 
@@ -49,6 +50,11 @@ export interface VoxelKitLook {
   /** As three's GLTFLoader set it (its y negated for a mesh without tangents: glTF's V runs down). */
   readonly normalScale: THREE.Vector2;
   readonly aoMapIntensity: number;
+  /**
+   * Its glow (linear, × its intensity; black: none), masked by the ORM's alpha as a voxel face's glow is: the mask
+   * comes from the ORM already bound, so a glowing look binds no texture more.
+   */
+  readonly emissive: THREE.Color;
 }
 
 /** The textures a look samples (each once). */
@@ -70,6 +76,8 @@ export function kitLookOf(material: THREE.Material): VoxelKitLook | null {
     metalness: m.metalness ?? 0,
     normalScale: m.normalScale?.clone() ?? new THREE.Vector2(1, 1),
     aoMapIntensity: m.aoMapIntensity ?? 1,
+    // A file's glow factor where it has no glow image of its own (an image would need a texture the pieces do not bind).
+    emissive: m.emissive !== undefined && (m.emissiveMap ?? null) === null ? m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0),
   };
   return kitLookTextures(look).length === 0 ? null : look;
 }
@@ -84,7 +92,7 @@ export interface VoxelKitMaterialLike {
 /** A material's texture slots a kit look reads and the number params, as one key: equal keys draw the same look. */
 export function kitMaterialKey(m: VoxelKitMaterialLike): string {
   const p = m.params;
-  return JSON.stringify([m.materialId, KIT_MATERIAL_TEXTURE_SLOTS.map((k) => m.textures[k] ?? ''), p['color'] ?? null, p['roughness'] ?? null, p['metalness'] ?? null, p['normalScale'] ?? null, p['aoIntensity'] ?? null]);
+  return JSON.stringify([m.materialId, KIT_MATERIAL_TEXTURE_SLOTS.map((k) => m.textures[k] ?? ''), p['color'] ?? null, p['roughness'] ?? null, p['metalness'] ?? null, p['normalScale'] ?? null, p['aoIntensity'] ?? null, p['emissive'] ?? null, p['emissiveIntensity'] ?? null]);
 }
 
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -92,8 +100,8 @@ const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.
 /**
  * The look of a project material for a kit's pieces: its texture slots (colour in sRGB, normal and ORM as data,
  * repeating; each a copy of the host's decoded texture, which the caller releases), its colour, roughness, metalness,
- * normal scale (its green turned round, as for any mesh whose frame comes from its UVs: kit pieces carry no tangents)
- * and occlusion strength. Null when no slot's texture could be read and it sets no colour (nothing to draw but the
+ * normal scale (its green turned round, as for any mesh whose frame comes from its UVs: kit pieces carry no tangents),
+ * occlusion strength and glow (its `emissive` × `emissiveIntensity`, masked by the ORM's alpha). Null when no slot's texture could be read and it sets no colour (nothing to draw but the
  * models' own looks).
  */
 export async function kitLookOfMaterial(m: VoxelKitMaterialLike, load: (assetId: string) => Promise<THREE.Texture | null>): Promise<{ readonly look: VoxelKitLook | null; readonly textures: readonly THREE.Texture[] }> {
@@ -130,6 +138,7 @@ export async function kitLookOfMaterial(m: VoxelKitMaterialLike, load: (assetId:
     metalness: num(p['metalness'], 0),
     normalScale: new THREE.Vector2(s, -s),
     aoMapIntensity: num(p['aoIntensity'], 1),
+    emissive: new THREE.Color(typeof p['emissive'] === 'string' ? p['emissive'] : '#000000').multiplyScalar(num(p['emissiveIntensity'], 0)),
   };
   const textures = kitLookTextures(look);
   return { look: textures.length === 0 && typeof p['color'] !== 'string' ? null : look, textures };
@@ -159,6 +168,7 @@ export function kitLookMaterial(look: VoxelKitLook, trim: boolean): THREE.Materi
     m.colorNode = materialColor.mul(wet.albedo);
     m.roughnessNode = materialRoughness.mul(wet.roughness);
     if (look.normalMap !== null) m.normalNode = mix(materialNormal, normalView, wet.flatten).normalize();
+    glow(m, look, look.roughnessMap === null ? null : (texture(look.roughnessMap).a as AnyNode));
     return cameraRelative(m);
   }
   const st = trimRunUv();
@@ -175,6 +185,7 @@ export function kitLookMaterial(look: VoxelKitLook, trim: boolean): THREE.Materi
     m.aoMap = look.aoMap;
     m.aoNode = float(1).add(texture(look.aoMap, st).r.sub(1).mul(look.aoMapIntensity));
   }
+  glow(m, look, look.roughnessMap === null ? null : (texture(look.roughnessMap, st).a as AnyNode));
   if (look.normalMap !== null) {
     m.normalMap = look.normalMap;
     // The tangent frame from the run U's screen derivatives (three's frame for a mesh without tangents, read from
@@ -195,4 +206,11 @@ export function kitLookMaterial(look: VoxelKitLook, trim: boolean): THREE.Materi
     m.normalNode = mix(t.mul(scale).mul(tn.x).add(b.mul(scale).mul(tn.y)).add(n.mul(tn.z)).normalize(), n, wet.flatten).normalize();
   }
   return cameraRelative(m);
+}
+
+/** A look's glow as the material's emission, masked by `mask` (the ORM's alpha where it has one); none when black. */
+function glow(m: MeshStandardNodeMaterial, look: VoxelKitLook, mask: AnyNode | null): void {
+  if (look.emissive.r <= 0 && look.emissive.g <= 0 && look.emissive.b <= 0) return;
+  const e = uniform(look.emissive);
+  m.emissiveNode = mask === null ? e : (e.mul(mask) as unknown as typeof e);
 }

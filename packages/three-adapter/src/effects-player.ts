@@ -807,23 +807,48 @@ export interface EffectAssetRowLike {
 /**
  * The scene adapter's `effects` option from a verified manifest (Play and
  * the export build it the same way): textures decoded and models parsed from
- * the wrapper-verified bytes (never a URL).
+ * the wrapper-verified bytes (never a URL). An asset is found as every other
+ * reader finds it: the manifest's rows known at open, then the build's
+ * catalog (`findRow`: a v5 build lists only what the start needs). One that
+ * cannot be found, read or decoded is named once (`onProblem`,
+ * `effect_asset_missing`): its particles draw untextured (white), its mesh
+ * shapes nothing.
  */
 export function effectsOptionFrom(input: {
   defs: readonly EffectDefLike[];
   wind: { direction: readonly number[]; strength: number; gust: number; gustFrequency: number; turbulence: number } | null;
   assets: readonly EffectAssetRowLike[];
+  /** A row the manifest's assets lack, from the build's catalog (absent: the manifest's alone). */
+  findRow?: (assetId: string) => Promise<EffectAssetRowLike | undefined>;
   /** May read on demand (a promise), checked by the page. */
   bytes: (assetId: string, version: number) => ArrayBuffer | undefined | Promise<ArrayBuffer | undefined>;
   /** The GLB loader port (mesh particles, mesh-surface shapes); absent: those draw nothing. */
   loader?: GlbLoaderPort;
+  /** A texture's decode (default the page's {@link decodeTexture}). */
+  decode?: (bytes: ArrayBuffer) => Promise<THREE.Texture | null>;
+  onProblem?: (code: string, message: string) => void;
 }): { defs: readonly EffectDefLike[]; wind: EffectsPlayerOptions['wind']; loadTexture: (assetId: string) => Promise<THREE.Texture | null>; loadModel?: (assetId: string) => Promise<THREE.Object3D | null> } {
-  const row = (kind: string, assetId: string): EffectAssetRowLike | undefined => input.assets.find((a) => a.kind === kind && a.assetId === assetId);
+  const row = async (kind: string, assetId: string): Promise<EffectAssetRowLike | undefined> => {
+    const r = input.assets.find((a) => a.kind === kind && a.assetId === assetId) ?? (await input.findRow?.(assetId).catch(() => undefined));
+    return r !== undefined && r.kind === kind ? r : undefined;
+  };
+  const named = new Set<string>();
+  const missing = (kind: string, assetId: string, why: string): null => {
+    if (!named.has(`${kind}:${assetId}`)) {
+      named.add(`${kind}:${assetId}`);
+      input.onProblem?.('effect_asset_missing', `effect ${kind} ${assetId}: ${why}; ${kind === 'texture' ? 'its particles draw untextured (white)' : 'its mesh shapes draw nothing'}`);
+    }
+    return null;
+  };
+  const decode = input.decode ?? (async (b: ArrayBuffer) => (await decodeTexture(b)) as unknown as THREE.Texture | null);
   const loader = input.loader;
   const loadTexture = async (assetId: string): Promise<THREE.Texture | null> => {
-    const r = row('texture', assetId);
-    const buf = r !== undefined ? await input.bytes(r.assetId, r.version) : undefined;
-    return buf !== undefined ? ((await decodeTexture(buf)) as unknown as THREE.Texture | null) : null;
+    const r = await row('texture', assetId);
+    if (r === undefined) return missing('texture', assetId, 'not a texture of this build');
+    const buf = await input.bytes(r.assetId, r.version);
+    if (buf === undefined) return missing('texture', assetId, 'its bytes could not be read');
+    const t = await decode(buf).catch(() => null);
+    return t ?? missing('texture', assetId, 'it could not be decoded');
   };
   return {
     defs: input.defs,
@@ -832,9 +857,10 @@ export function effectsOptionFrom(input: {
     ...(loader !== undefined
       ? {
           loadModel: async (assetId: string): Promise<THREE.Object3D | null> => {
-            const r = row('model', assetId);
-            const buf = r !== undefined ? await input.bytes(r.assetId, r.version) : undefined;
-            if (r === undefined || buf === undefined) return null;
+            const r = await row('model', assetId);
+            if (r === undefined) return missing('model', assetId, 'not a model of this build');
+            const buf = await input.bytes(r.assetId, r.version);
+            if (buf === undefined) return missing('model', assetId, 'its bytes could not be read');
             // A mesh whose file had its images extracted draws them from their texture assets.
             const images = r.textures !== undefined ? { images: { map: r.textures, load: loadTexture } } : {};
             const glb = await loader.load(new Uint8Array(buf), { signal: new AbortController().signal, descriptor: { assetId: r.assetId, version: r.version, sourceDigest: r.sourceDigest, sourceByteLength: r.sourceByteLength }, ...images });

@@ -55,13 +55,13 @@ import { DECAL_HASH, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH } from './decal-index
 import type { N } from './effects-tsl';
 import { isLit } from './local-lights';
 import { MaterialVariants, renderCallOf } from './material-variant';
-import { texelTexture, untransformedTexture } from './texel-texture-node';
+import { untransformedTexture } from './texel-texture-node';
 import { decalDrawOf } from './mesh-decals';
 import { freshTexture as fresh } from './region-texture';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Break, If, Loop, abs, sRGBTransferEOTF, cameraPosition, cameraViewMatrix, cross, dFdx, dFdy, dot, float, int, ivec2, length, max, min, normalize, saturate, select, smoothstep, uint, uniform, uvec3, ivec3, vec2, vec3, vec4, positionView, cameraWorldMatrix, renderGroup } = TSL;
+const { Break, If, Loop, abs, sRGBTransferEOTF, cameraPosition, cameraViewMatrix, cross, dFdx, dFdy, dot, float, int, length, max, min, normalize, saturate, select, smoothstep, storage, uint, uniform, uvec3, ivec3, vec2, vec3, vec4, positionView, cameraWorldMatrix, renderGroup } = TSL;
 const { diffuseColor, metalness, roughness, ambientOcclusion, diffuseContribution } = TSL;
 
 /** `object.userData[DECAL_LAYERS_KEY]`: the decal layers a drawable is in (absent: every layer; a skinned mesh none). */
@@ -105,13 +105,13 @@ export function decalLayersOfComponents(components: unknown): number | undefined
   return decalLayersField((c?.['box'] ?? c?.['model'] ?? c?.['instances'] ?? c?.['terrain'])?.decalLayers);
 }
 
-/** A float RGBA data texture read texel by texel (`load`). */
-export function decalDataTexture(data: Float32Array, height: number): THREE.DataTexture {
-  const tex = new THREE.DataTexture(data, DECAL_TEXTURE_WIDTH, height, THREE.RGBAFormat, THREE.FloatType);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  return fresh(tex);
+/**
+ * The decals' data (table, then index), `lines` of {@link DECAL_TEXTURE_WIDTH} float RGBA entries, as a read-only
+ * storage buffer: read by index only, never filtered, so it takes no texture unit of a receiving program (a Static
+ * model reading the surface cache and reached by decals binds sixteen with the voxel world's lights).
+ */
+export function decalDataBuffer(data: Float32Array): THREE.StorageBufferAttribute {
+  return new THREE.StorageBufferAttribute(data, 4);
 }
 
 /** A one-texel page array standing in while no decal has an image (never read: its decals' layers are −1). */
@@ -144,7 +144,7 @@ export interface DecalHitBox {
 let nextId = 1;
 
 /**
- * The projected decals of a scene: the data texture (table, then index), the
+ * The projected decals of a scene: the data buffer (table, then index), the
  * page array (every set's pages in one: project-model `decalPageArrays`, its
  * albedo layers sRGB texels in a linear array) and the grid's placement the receiving materials read, and the
  * decals' boxes the CPU tests objects against. The host
@@ -154,7 +154,7 @@ let nextId = 1;
 export class ProjectedDecals {
   readonly id = nextId++;
   /** The table's lines, then the index's (`indexBase` texels in). */
-  data: THREE.DataTexture = decalDataTexture(new Float32Array(DECAL_TEXTURE_WIDTH * 4), 1);
+  data: THREE.StorageBufferAttribute = decalDataBuffer(new Float32Array(DECAL_TEXTURE_WIDTH * 4));
   pages: THREE.Texture = placeholderPages();
   private readonly placeholder = this.pages;
   /** The grid's corner and (w) the hash table's mask; 1 / its cell size and (w) the longest probe; (x) where the index starts in the data, (y) the pages' side. */
@@ -202,8 +202,8 @@ export class ProjectedDecals {
     this.generation += 1;
   }
 
-  /** Swap in a new data texture (grown); the nodes follow. */
-  setData(data: THREE.DataTexture): void {
+  /** Swap in a new data buffer (grown); the nodes follow. */
+  setData(data: THREE.StorageBufferAttribute): void {
     if (data === this.data) return;
     this.data = data;
     this.generation += 1;
@@ -364,7 +364,7 @@ export class ProjectedDecals {
   nodesOf(): DecalNodes {
     if (this.nodes === null) {
       this.nodes = {
-        data: dataTextureNode(this.data),
+        data: storage(this.data, 'vec4', this.data.count).toReadOnly(),
         pages: pageNode(this.pages),
         origin: uniform(this.origin).setGroup(renderGroup),
         invCell: uniform(this.invCell).setGroup(renderGroup),
@@ -435,17 +435,15 @@ function boundsOf(object: THREE.Object3D): THREE.Sphere | null {
 }
 
 /**
- * The decal textures' nodes leave out three's texture transform (sixty-odd
- * reads of the decal loop made three update them for each reached draw),
- * and the table and index three's WebGL 2 flip (`texel-texture-node.ts`).
+ * The page array's node leaves out three's texture transform (sixty-odd
+ * reads of the decal loop made three update it for each reached draw).
  *
- * Textures stay in each draw's own bind group (three's shared groups take
- * uniforms only), so every texture a decal program binds is checked and bound
- * for every reached draw: the table and the index share one texture, the
- * three page sets another, and pages no decal has an image on are not bound
- * at all.
+ * Bindings stay in each draw's own bind group (three's shared groups take
+ * uniforms only), so everything a decal program binds is checked and bound
+ * for every reached draw: the table and the index share one storage buffer,
+ * the three page sets one texture, and pages no decal has an image on are
+ * not bound at all.
  */
-const dataTextureNode = texelTexture;
 const pageNode = untransformedTexture;
 
 interface DecalNodes {
@@ -505,12 +503,12 @@ const objectLayers: N = uniform(DECAL_LAYERS_ALL).onObjectUpdate(({ object }: { 
 /** Texel `k` of table row `row` (int node). */
 function rowTexel(n: DecalNodes, row: N, k: number): N {
   const e = row.mul(DECAL_ROW_TEXELS).add(k);
-  return n.data.load(ivec2(e.mod(DECAL_TEXTURE_WIDTH), e.div(DECAL_TEXTURE_WIDTH)));
+  return n.data.element(e);
 }
-/** Texel `e` of the index (int node): the index's lines follow the table's in the one data texture. */
+/** Texel `e` of the index (int node): the index's lines follow the table's in the one data buffer. */
 function indexTexel(n: DecalNodes, e: N): N {
   const at = e.add(int(n.layout.x));
-  return n.data.load(ivec2(at.mod(DECAL_TEXTURE_WIDTH), at.div(DECAL_TEXTURE_WIDTH)));
+  return n.data.element(at);
 }
 
 /**

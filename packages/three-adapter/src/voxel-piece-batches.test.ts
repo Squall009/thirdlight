@@ -36,6 +36,7 @@ import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { applyChunkDrawBatch } from './voxel-batch-stage';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { PIECE_ANCHOR_REACH_CELLS, PIECE_SOURCE_KEY } from './voxel-piece-batches';
+import { pieceCellOfRider } from './voxel-trim-u';
 import { createVoxelSurface, type VoxelGridRenderer, type VoxelSurface as VoxelChunkViewSurface } from './voxel-surface';
 
 const grid = chunkGrid(32);
@@ -353,9 +354,11 @@ describe('kit pieces drawn across chunks', () => {
       const spheres = (occ as unknown as { pools: { spheres: THREE.BufferAttribute } }).pools.spheres.array as Float32Array;
       const own = columnsOf(m).array as Float32Array;
       for (let i = 0; i < c.n; i++) {
-        // The copy as drawn, its data riding in its fourth row (wetness 3 of 7 on the wall).
+        // The copy as drawn, its data riding in its fourth row (wetness 3 of 7 on the wall, and the wall's material: the
+        // pieces' tint reads its colour from the surface's table by it).
         expect(Array.from(pool.subarray((c.base + i) * INSTANCE_MATRIX_FLOATS, (c.base + i + 1) * INSTANCE_MATRIX_FLOATS))).toEqual(Array.from(own.subarray(i * INSTANCE_MATRIX_FLOATS, (i + 1) * INSTANCE_MATRIX_FLOATS)));
-        expect(dataAt(m, i)[2]).toBeCloseTo(3 / WETNESS_MAX, 6);
+        expect(pieceCellOfRider(dataAt(m, i)[2]!).wet).toBeCloseTo(3 / WETNESS_MAX, 6);
+        expect(pieceCellOfRider(dataAt(m, i)[2]!).material).toBe(STONE);
         // Its sphere in the world holds the copy's place, and the copy lies in the chunks the view sees (x 16 … 80 m).
         at.setFromMatrixPosition(placed.multiplyMatrices(m.matrixWorld, matrixAt(m, i, new THREE.Matrix4())));
         const o = (c.base + i) * 4;
@@ -389,7 +392,7 @@ describe('kit pieces drawn across chunks', () => {
     const { v, table } = view();
     const dry = derive(world(0), table);
     draw(v, dry, 0);
-    const wetOf = (): number[] => draws(v).flatMap((m) => Array.from({ length: countOf(m) }, (_, i) => dataAt(m, i)[2]!));
+    const wetOf = (): number[] => draws(v).flatMap((m) => Array.from({ length: countOf(m) }, (_, i) => pieceCellOfRider(dataAt(m, i)[2]!).wet));
     expect(wetOf().every((w) => w === 0)).toBe(true);
     const builds = v.meshBuilds;
     // The wall soaked to level 5: only the shader data comes (as a paint's batch does).

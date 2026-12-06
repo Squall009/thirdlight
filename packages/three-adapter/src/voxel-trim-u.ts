@@ -39,15 +39,32 @@ import { wetLook } from './voxel-surface-wetness';
 
 import type { N as AnyNode } from './effects-tsl';
 
-const { attribute, float, texture, uv, varying, vec2 } = TSL;
+const { attribute, float, floor, texture, uv, varying, vec2 } = TSL;
 /** Untyped: a build function's node reads the builder (three's typings take no builder argument). */
 const { Fn } = TSL as unknown as AnyNode;
 
 /** The per-vertex flag (1: the run offset applies). */
 export const TRIM_RUN_ATTRIBUTE = 'trimRun';
-/** Floats a piece's data takes (offset, factor, wetness 0 … 1, unused), as a chunk gives it, and where its wetness is. */
+/**
+ * Floats a piece's data takes (offset, factor, its cell's wetness and material, unused), as a chunk gives it, and
+ * where the cell's rider is ({@link pieceCellRider}).
+ */
 export const PIECE_DATA_FLOATS = 4;
 export const PIECE_WET_FLOAT = 2;
+
+/**
+ * A piece's cell as one float: its wetness (0 … 1) plus twice its material id (an integer below 2^12, so the sum is
+ * exact in a float): the matrix's fourth row has three spare floats and the U takes two of them.
+ */
+export function pieceCellRider(wet: number, material: number): number {
+  return wet + 2 * material;
+}
+
+/** A rider's wetness and material id ({@link pieceCellRider}'s inverse; the shader's {@link pieceMaterialOf} rounds alike). */
+export function pieceCellOfRider(rider: number): { readonly wet: number; readonly material: number } {
+  const material = Math.floor((rider + 0.5) / 2);
+  return { wet: rider - 2 * material, material };
+}
 /**
  * Where a drawn copy carries its data's first three floats among its 16: the matrix's fourth row, which an
  * affine matrix leaves unused and the columns' transform never reads (float 11 is the surface cache's slot).
@@ -68,8 +85,17 @@ const riderOf = (i: number): N => (instanceColumn(i) as unknown as { w: N }).w;
 const pieceUOf = (): ReturnType<typeof vec2> =>
   Fn((builder: B) => (buildHasInstanceColumns(builder as never) ? varying(vec2(riderOf(0), riderOf(1))) : vec2(0, 1)))() as unknown as ReturnType<typeof vec2>;
 
+/** The drawn copy's cell rider ({@link pieceCellRider}; 0 on a geometry without columns: dry, material 0). */
+const pieceCellOf = (): N => Fn((builder: B) => (buildHasInstanceColumns(builder as never) ? varying(riderOf(3)) : float(0)))() as unknown as N;
+
+/**
+ * The drawn copy's cell material id (0: none). The rider is constant over a copy, so its interpolated value is that
+ * constant to a rounding: the half step keeps the id whatever the wetness.
+ */
+export const pieceMaterialOf = (): AnyNode => (floor as unknown as AnyNode)(pieceCellOf().add(0.5).div(2));
+
 /** The drawn copy's wetness, 0 dry … 1 the wettest level (0 on a geometry without columns). */
-const pieceWetOf = (): N => Fn((builder: B) => (buildHasInstanceColumns(builder as never) ? varying(riderOf(3)) : float(0)))() as unknown as N;
+const pieceWetOf = (): N => pieceCellOf().sub(pieceMaterialOf().mul(2)) as N;
 
 /**
  * What its cell's wetness does to a kit piece (the voxel surface's R111 look, `voxel-surface-wetness.ts`): the

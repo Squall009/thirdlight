@@ -541,6 +541,25 @@ function voxelStampedModelsOf(facts: readonly Readonly<Record<string, unknown>>[
   return facts.filter((f) => isStampedModelRow(f) && typeof f['assetId'] === 'string').map((f) => f['assetId'] as string);
 }
 
+/**
+ * The visual effects (textures and models from the verified bytes), their assets found as every reader of the page
+ * finds one: a row the start's assets lack is the catalog's (a v5 build lists only what the start needs).
+ */
+function pageEffectsOption(manifest: GamePageManifest, wind: Parameters<typeof effectsOptionFrom>[0]['wind'], catalog: RuntimeCatalog, reader: VerifiedAssetReader, loader: () => GlbLoaderPort, onProblem: ((code: string, message: string) => void) | undefined): Pick<SceneAdapterOptions, 'effects'> {
+  if (manifest.effects === undefined || manifest.effects.length === 0) return {};
+  return {
+    effects: effectsOptionFrom({
+      defs: manifest.effects,
+      wind,
+      assets: manifest.assets,
+      findRow: (assetId: string) => catalog.lookup(assetId),
+      bytes: (assetId: string, version: number) => reader.bytes(assetId, version).catch(() => undefined),
+      ...(JSON.stringify(manifest.effects).includes('"model"') ? { loader: loader() } : {}),
+      ...(onProblem !== undefined ? { onProblem } : {}),
+    }),
+  };
+}
+
 /** What grows on the build's voxel ground: its dressings (the catalog's `dressings` block) and the voxel materials that name them. */
 function voxelCoverOf(manifest: GamePageManifest): VoxelCoverTable {
   return voxelCoverTable(manifest as unknown as Parameters<typeof voxelCoverTable>[0]);
@@ -1261,17 +1280,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           ...materialsOptionOf(manifest, environment, catalog0 !== null ? { start: firstStart ?? null, look: (sceneId) => sceneLooks.get(sceneId) ?? null } : null, pageTextures, textureStreamer, pageAssetBytes(assetReader, content.catalog), o.onProblem),
           textureStreamer,
           // The visual effects (textures and models from the verified bytes).
-          ...(manifest.effects !== undefined && manifest.effects.length > 0
-            ? {
-                effects: effectsOptionFrom({
-                  defs: manifest.effects,
-                  wind: environment?.wind ?? null,
-                  assets: manifest.assets,
-                  bytes: (assetId: string, version: number) => assetReader.bytes(assetId, version).catch(() => undefined),
-                  ...(JSON.stringify(manifest.effects).includes('"model"') ? { loader: loader() } : {}),
-                }),
-              }
-            : {}),
+          ...pageEffectsOption(manifest, environment?.wind ?? null, content.catalog, assetReader, loader, o.onProblem),
         });
         return (adapterRef.current = withNearLight(a, voxels?.draws ?? null));
       },

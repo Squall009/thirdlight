@@ -21,7 +21,9 @@ import {
   modelStampAlbedo,
   newMaterialId,
   readModelGeometry,
+  resolveMaterialInstances,
   sceneStructures,
+  stampColourPicks,
   stampedObjects,
   stampMaterialRecord,
   structureDefinitionOf,
@@ -30,6 +32,7 @@ import {
   changedPlantTiles,
   tableHasPlants,
   type DressingDef,
+  type MaterialDef,
   type PlacedPlant,
 } from '@thirdlight/project-model';
 import { chunkGrid, type ChunkEdge, type PropStamp, type StructureDefinition, type StructureGenerator } from '@thirdlight/voxel';
@@ -158,7 +161,7 @@ export class PropRecordSource {
       const model = models.get(assetId);
       if (model === undefined || stampMaterialsOf(model.voxelStamp) !== null) continue;
       if ((await records.stamp(assetId, model)) === null) continue;
-      const colours = await this.albedo(projectId, assetId, model);
+      const colours = await this.albedo(projectId, assetId, model, read.content);
       const made: number[] = [];
       for (const [part, colour] of [['solid', colours.solid], ['cover', colours.cover]] as const) {
         if (taken === null) {
@@ -179,21 +182,40 @@ export class PropRecordSource {
     return out;
   }
 
-  /** The mean colour of a model's solid and cover parts (mid grey where its file cannot be read). */
-  private async albedo(projectId: string, assetId: string, model: PropModel): Promise<ReturnType<typeof modelStampAlbedo>> {
+  /**
+   * The mean colour of a model's solid and cover parts (mid grey where its file cannot be read), each of its materials
+   * read as the page draws it (`stampColourPicks`): its mapped project material's colour × its map's mean, else its
+   * extracted texture's mean × its factor, else its own image's.
+   */
+  private async albedo(projectId: string, assetId: string, model: PropModel, content: unknown): Promise<ReturnType<typeof modelStampAlbedo>> {
     const grey = { solid: [0.5, 0.5, 0.5] as [number, number, number], cover: [0.5, 0.5, 0.5] as [number, number, number] };
     const r = this.service.readBlob(projectId, { assetId, version: model.version });
     if (!r.ok) return grey;
     const g = readModelGeometry(r.bytes, { surface: true });
     const sources = modelColourSources(r.bytes);
     if (!g.ok || typeof sources === 'string') return grey;
-    // Each material's factor times its base colour texture's mean texel (a texture that does not decode: the factor).
+    const c = (content ?? {}) as { assets?: unknown; materials?: unknown };
+    const assets = (Array.isArray(c.assets) ? c.assets : []) as AssetLike[];
+    const own = assets.find((a) => a?.assetId === assetId) as (AssetLike & { materials?: Record<string, string>; textures?: Record<string, string> }) | undefined;
+    const materials = resolveMaterialInstances((Array.isArray(c.materials) ? c.materials : []) as MaterialDef[]);
+    const picks = stampColourPicks(sources, { ...(own?.materials !== undefined ? { materials: own.materials } : {}), ...(own?.textures !== undefined ? { textures: own.textures } : {}) }, materials);
+    // Each material's factor times its texture's mean texel (a texture that cannot be read or decoded: the factor).
     const albedos: Array<[number, number, number]> = [];
-    for (const src of sources) {
-      const d = src.image === null ? null : await this.decode(src.image.bytes);
-      albedos.push(materialMeanAlbedo(src, d !== null && d.ok ? d.data : null));
+    for (const p of picks) {
+      const bytes = p.texture === null ? null : p.texture.kind === 'embedded' ? p.texture.bytes : this.textureBytes(projectId, assets, p.texture.assetId);
+      const d = bytes === null ? null : await this.decode(bytes);
+      albedos.push(materialMeanAlbedo(p, d !== null && d.ok ? d.data : null));
     }
     return modelStampAlbedo(g.geometry, albedos);
+  }
+
+  /** A texture asset's current file (null: not a texture of the project, or unreadable). */
+  private textureBytes(projectId: string, assets: readonly AssetLike[], assetId: string): Uint8Array | null {
+    const a = assets.find((x) => x?.assetId === assetId && x.kind === 'texture');
+    const version = a?.currentVersion;
+    if (typeof version !== 'number') return null;
+    const r = this.service.readBlob(projectId, { assetId, version });
+    return r.ok ? r.bytes : null;
   }
 }
 

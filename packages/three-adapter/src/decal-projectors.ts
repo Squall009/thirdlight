@@ -37,7 +37,7 @@ import { DECAL_CELL_BUDGET, DECAL_DEFAULTS, DECAL_FADE, DECAL_LAYERS_ALL, DECAL_
 import { DecalGrid, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, packDecalRow, type DecalRow } from './decal-index';
 import { createDecalViewPages, DECAL_VIEW_PAGE_SIZE, type DecalViewPages } from './decal-view-pages';
 import { decalSourceOf, type DecalSource } from './material-library';
-import { attachProjectedDecals, DECAL_LAYER_TEST_BIT, DECAL_PAGE_BITS, decalDataTexture, ProjectedDecals } from './projected-decals';
+import { attachProjectedDecals, DECAL_LAYER_TEST_BIT, DECAL_PAGE_BITS, decalDataBuffer, ProjectedDecals } from './projected-decals';
 
 /** The decal component as the renderer reads it (project-model `DecalComponent`). */
 export interface ProjectedDecalLike {
@@ -300,7 +300,7 @@ export function createDecalProjectors(o: {
   const writeRow = (e: Entry, s: DecalSource, place: Place): boolean => {
     if (decals === null) return false;
     const r = rowOf(e, s, place);
-    packDecalRow(decals.data.image.data as Float32Array, e.row, r);
+    packDecalRow(decals.data.array as Float32Array, e.row, r);
     if (!grid.set(e.row, r, e.seq)) return false;
     decals.setBox(e.row, r);
     // Channels only ever join until the next build: a decal that comes and goes does not make programs again each time.
@@ -320,10 +320,10 @@ export function createDecalProjectors(o: {
     e.row = -1;
   };
 
-  /** Copy what the index wrote into the data texture's index lines; mark the texture for upload. */
+  /** Copy what the index wrote into the data's index lines; mark the buffer for upload. */
   const flush = (): void => {
     if (decals === null) return;
-    const out = decals.data.image.data as Float32Array;
+    const out = decals.data.array as Float32Array;
     const at = tableLines * DECAL_TEXTURE_WIDTH;
     const d = grid.takeDirty();
     if (d !== null) out.set(grid.data.subarray(d.from * 4, d.to * 4), (at + d.from) * 4);
@@ -406,10 +406,10 @@ export function createDecalProjectors(o: {
       grid.takeDirty();
       tableLines = Math.ceil((rowCap * DECAL_ROW_TEXELS) / DECAL_TEXTURE_WIDTH);
       const lines = tableLines + grid.height;
-      // Made again only when it must grow (three sizes a texture once); else its data is written over.
+      // Made again only when it must grow (three sizes a buffer once); else its data is written over.
       let tex = decals.data;
-      if (tex.image.height < lines) tex = decalDataTexture(new Float32Array(lines * DECAL_TEXTURE_WIDTH * 4), lines);
-      const data = tex.image.data as Float32Array;
+      if (tex.array.length < lines * DECAL_TEXTURE_WIDTH * 4) tex = decalDataBuffer(new Float32Array(lines * DECAL_TEXTURE_WIDTH * 4));
+      const data = tex.array as Float32Array;
       data.fill(0);
       rows.forEach((r, i) => packDecalRow(data, i, r));
       data.set(grid.data, tableLines * DECAL_TEXTURE_WIDTH * 4);
@@ -653,7 +653,7 @@ export function createDecalProjectors(o: {
       }
     },
     observe() {
-      const dataBytes = decals === null ? 0 : decals.data.image.data!.byteLength;
+      const dataBytes = decals === null ? 0 : decals.data.array.byteLength;
       let fading = 0;
       for (const e of spawns) if (e.spawn!.fading !== null) fading += 1;
       const spawned = spawns.size;

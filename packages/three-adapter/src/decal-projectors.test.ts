@@ -38,7 +38,7 @@ const spawnAt = (handle: number, x: number, more: Partial<DecalRequestLike> = {}
 function listedAt(scene: THREE.Scene, x: number): number {
   const d = projectedDecalsOf(scene);
   if (d === null) return 0;
-  const data = d.data.image.data as Float32Array;
+  const data = d.data.array as Float32Array;
   const view: DecalIndex = { origin: [d.origin.x, d.origin.y, d.origin.z], invCell: [d.invCell.x, d.invCell.y, d.invCell.z], mask: d.origin.w, probes: d.invCell.w, data: data.subarray(d.layout.x * 4), height: 0, cells: 0, entries: 0, dropped: 0, droppedDecals: 0 };
   const listed = decalRowsAt(view, { x, y: 0, z: 0 }).length;
   const probe = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.05));
@@ -212,7 +212,7 @@ describe('the channels a projected decal sets', () => {
     });
     h.beforeFrame(renderer);
     expect(h.observe().drawn).toBe(ids.length);
-    const data = projectedDecalsOf(scene)!.data.image.data as Float32Array;
+    const data = projectedDecalsOf(scene)!.data.array as Float32Array;
     // Albedo, normal, roughness, metalness, occlusion, emission (a row's texels 5 and 6).
     const opacity = (k: number): number[] => [...data.subarray(k * DECAL_ROW_TEXELS * 4 + 20, k * DECAL_ROW_TEXELS * 4 + 26)].map((v) => (v > 0 ? 1 : 0));
     expect(opacity(0)).toEqual([0, 1, 0, 0, 0, 0]);
@@ -232,7 +232,7 @@ describe('the normal fade at its largest angle', () => {
     scene.add(node);
     h.set('all', node, { size: [1, 1, 1], material: 'stain', normalFade: 180 });
     h.beforeFrame(renderer);
-    const data = projectedDecalsOf(scene)!.data.image.data as Float32Array;
+    const data = projectedDecalsOf(scene)!.data.array as Float32Array;
     // The shader's smoothstep(fade, full, facing) is 1 for any facing in −1…1.
     expect(data[27]!).toBeLessThan(-1);
     h.dispose();

@@ -39,14 +39,13 @@ import { TRACE_CHUNK } from './tracer-scene';
 import { buildsHighlights, cacheVisibility } from './surface-highlights';
 import { UNCACHED_LIGHT_CONTEXT, type LightSums } from './cluster-lights';
 import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
-import { texelTexture } from './texel-texture-node';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Break, Fn, If, Loop, abs, attribute, bool, clamp, cross, dot, float, floor, int, ivec2, max, mix, normalWorldGeometry, positionWorld, property, select, texture, uint, uintBitsToFloat, uniform, uniformArray, uv: uvOf, varying, vec2, vec3 } = TSL;
+const { Break, Fn, If, Loop, abs, attribute, bool, clamp, cross, dot, float, floor, int, max, mix, normalWorldGeometry, positionWorld, property, select, texture, uint, uintBitsToFloat, uniform, uniformArray, uv: uvOf, varying, vec2, vec3 } = TSL;
 
-/** Rows of the lookup texture at first (it doubles when a scene's lookup outgrows it). */
+/** Rows (of `LOOKUP_WIDTH` entries) the lookup buffer holds at first (it doubles when a scene's lookup outgrows it). */
 const TABLE_ROWS = 16;
 
 /** Every kind's bit (`SurfaceCacheTextures.readKinds`). */
@@ -129,17 +128,23 @@ export class SurfaceCacheTextures {
   readKinds = SURFACE_READ_ALL;
   /** This frame the reading draws write their surfaces' colours (one frame now and then: the writes cost their draws early depth culling). */
   capture = false;
-  table: THREE.DataTexture;
   /**
-   * Tables outgrown: kept until these textures are let go, as three keeps
-   * bind groups made on a disposed texture in some draws (a destroyed
-   * texture in a submit), while a live one is only read stale until the
+   * The lookup's words, four to an entry, as a read-only storage buffer: its
+   * entries are read by index only, never filtered, so it takes no texture
+   * unit of a reading program (a Static model's lit program binds sixteen
+   * textures with decals and the voxel world's lights besides).
+   */
+  table: THREE.StorageBufferAttribute;
+  /**
+   * Tables outgrown: kept until these buffers are let go, as three keeps
+   * bind groups made on a disposed resource in some draws (a destroyed
+   * buffer in a submit), while a live one is only read stale until the
    * draw binds the new one.
    */
-  private readonly retired: THREE.DataTexture[] = [];
+  private readonly retired: THREE.StorageBufferAttribute[] = [];
   /** The sun's colour × intensity, as the light pass counts it. */
   readonly sun = uniform(new THREE.Color(0, 0, 0));
-  /** The lookup's texture node. */
+  /** The lookup's storage node (an entry a `uvec4`). */
   readonly tableNode: N;
   /**
    * Its header as uniforms (`packSurfaceLookup`'s texels 0 and 1): layers and their records, terrains and theirs; the architecture hash's
@@ -176,9 +181,8 @@ export class SurfaceCacheTextures {
       this.albedoNode = TSL.storage(this.albedo, 'uint', words).toAtomic();
     }
     this.albedoRingsAt = pages * ALBEDO_CELLS;
-    this.table = tableTexture(new Uint32Array(LOOKUP_WIDTH * 4 * TABLE_ROWS));
-    // Integer texel loads as stored: no uv transform (three's would turn every index into floats and back, a uniform per read).
-    this.tableNode = texelTexture(this.table);
+    this.table = new THREE.StorageBufferAttribute(new Uint32Array(LOOKUP_WIDTH * 4 * TABLE_ROWS), 4);
+    this.tableNode = TSL.storage(this.table, 'uvec4', this.table.count).toReadOnly();
   }
 
   /** Textures of a bake's saved pages (`pages` × `SURFACE_PAGE_TEXELS`² RGBA half floats) and ring layers (`ringLayers` × `TERRAIN_RING_TEXELS`²), read as saved light. */
@@ -188,23 +192,20 @@ export class SurfaceCacheTextures {
 
   /**
    * New lookup words (a whole number of rows, `packSurfaceLookup`). The
-   * texture keeps its rows while they hold the words; when they do not a
-   * new one twice as tall takes its place in the lookup's node (an image of
-   * another size written into the old one would be lost).
+   * buffer keeps its size while it holds the words; when it does not a new
+   * one twice as large takes its place in the lookup's node (three binds it
+   * at each reading draw's next bind group).
    */
   setTable(words: Uint32Array): void {
-    const img = this.table.image as { data: Uint32Array; width: number; height: number };
-    if (words.length > img.data.length) {
-      let rows = img.height;
+    if (words.length > this.table.array.length) {
+      let rows = this.table.array.length / 4 / LOOKUP_WIDTH;
       while (rows * LOOKUP_WIDTH * 4 < words.length) rows *= 2;
       const old = this.table;
-      this.table = tableTexture(new Uint32Array(rows * LOOKUP_WIDTH * 4));
-      // A binding notices a new texture by its version: the new one's starts past the old one's.
-      while (this.table.version <= old.version) this.table.needsUpdate = true;
-      (this.tableNode as unknown as { value: THREE.Texture }).value = this.table;
+      this.table = new THREE.StorageBufferAttribute(new Uint32Array(rows * LOOKUP_WIDTH * 4), 4);
+      (this.tableNode as unknown as { value: THREE.StorageBufferAttribute }).value = this.table;
       this.retired.push(old);
     }
-    const data = (this.table.image as { data: Uint32Array }).data;
+    const data = this.table.array as Uint32Array;
     data.set(words);
     (this.head.value as THREE.Vector4).set(words[0]!, words[1]!, words[2]!, words[3]!);
     (this.arch.value as THREE.Vector4).set(words[4]!, words[5]!, words[6]!, words[7]!);
@@ -251,7 +252,8 @@ export class SurfaceCacheTextures {
   }
 
   dispose(): void {
-    for (const t of [this.atlas, this.rings, this.table, ...this.retired]) t.dispose();
+    for (const t of [this.atlas, this.rings]) t.dispose();
+    for (const b of [this.table, ...this.retired]) b.dispose();
   }
 }
 
@@ -274,15 +276,6 @@ function arrayTexture(side: number, wrap: THREE.Wrapping, name: string, data?: U
   return t;
 }
 
-function tableTexture(data: Uint32Array): THREE.DataTexture {
-  const t = new THREE.DataTexture(data, LOOKUP_WIDTH, data.length / 4 / LOOKUP_WIDTH, THREE.RGBAIntegerFormat, THREE.UnsignedIntType);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
-  t.flipY = false;
-  t.needsUpdate = true;
-  return t;
-}
 
 /** Whether the cache's light was found at this pixel (0–1: how much of the filtered lookup was lit). */
 export const SURFACE_READ_FOUND = property('float', 'tlSurfaceReadFound');
@@ -292,7 +285,7 @@ const SURFACE_READ_IRRADIANCE = property('vec3', 'tlSurfaceReadIrradiance');
 /** The shader's walk of the lookup's words (`lookupSurfaceCpu`'s twin). */
 function lookupNodes(builder: N, tex: SurfaceCacheTextures, kind: SurfaceReadKind): { layer: N; uv: N; found: N; rings: boolean } {
   const table = tex.tableNode;
-  const texel = (t: N): N => table.load(ivec2(int(t.mod(uint(LOOKUP_WIDTH))), int(t.div(uint(LOOKUP_WIDTH)))));
+  const texel = (t: N): N => table.element(t);
   const word = (w: N): N => texel(w.div(uint(4))).element(w.mod(uint(4)));
   const asF = (v: N): N => uintBitsToFloat(v);
   const p = positionWorld;
