@@ -44,7 +44,7 @@ describe('the Rules rail: what grows at the cursor', () => {
     expect(at([cover('grass')], ground({ material: 4 })).material.name).toBe('Dry grass');
   });
 
-  // Each of the ten conditions alone: the surface that fails it, the reason named, and the value read in the sentence.
+  // Each of the eleven conditions alone: the surface that fails it, the reason named, and the value read in the sentence.
   const NOISE = { min: 0.999, scale: 8, seed: 2 };
   const CASES: readonly [name: (typeof DRESSING_CONDITIONS)[number], c: DressingConditions, p: Partial<SurfacePoint>, says: string][] = [
     ['material', { material: [4, 5] }, {}, 'does not grow: the material here is Grass (3); it grows on Dry grass (4), Road (5)'],
@@ -57,6 +57,7 @@ describe('the Rules rail: what grows at the cursor', () => {
     ['materialEdge', { materialEdge: { max: 1.5 } }, { materialEdge: 8 }, 'does not grow: the distance to another material here is 8 m or more (none within 8 m); it grows where it is at most 1.5 m'],
     ['construction', { construction: { min: 3 } }, { construction: 1.12 }, 'does not grow: the distance to construction here is 1.12 m; it grows where it is at least 3 m'],
     ['noise', { noise: NOISE }, {}, `does not grow: the noise here is ${dressingNoise(NOISE, 10.25, 6.25).toFixed(2).replace(/\.?0+$/, '')}; it grows where it is at least 1 (bumps 8 m apart, seed 2)`],
+    ['area', { area: [{ grow: 'outside', min: [0, -10, 0], max: [16, 10, 16] }] }, {}, 'does not grow: this place is in its area box (0, -10, 0) to (16, 10, 16), which it never grows in'],
   ];
   it.each(CASES)('names a failing %s condition with the value read against what it asks', (name, c, p, says) => {
     const point = ground(p);
@@ -68,7 +69,7 @@ describe('the Rules rail: what grows at the cursor', () => {
     expect(a.species[0]!.grows).toBe(true);
   });
 
-  it('covers all ten conditions', () => {
+  it('covers all eleven conditions', () => {
     expect(CASES.map((c) => c[0])).toEqual([...DRESSING_CONDITIONS]);
   });
 

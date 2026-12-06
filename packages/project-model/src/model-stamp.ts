@@ -26,10 +26,11 @@ export const PROP_STAMP_IMPORTER = 'prop-stamp';
 
 /**
  * The import cache key of the prop stamp of the model file `sourceDigest`: the backend makes and finds the stamp by
- * it, and a build asks by it whether the stamp exists.
+ * it, and a build asks by it whether the stamp exists. `piece`: the stamp of that piece of the file alone (a dressing
+ * species naming one piece stamps its plants with it).
  */
-export function propStampKey(sourceDigest: string): { readonly sourceDigest: string; readonly importer: string; readonly importerVersion: string; readonly settings: Readonly<Record<string, unknown>> } {
-  return { sourceDigest, importer: PROP_STAMP_IMPORTER, importerVersion: String(PROP_STAMP_VERSION), settings: {} };
+export function propStampKey(sourceDigest: string, piece?: string): { readonly sourceDigest: string; readonly importer: string; readonly importerVersion: string; readonly settings: Readonly<Record<string, unknown>> } {
+  return { sourceDigest, importer: PROP_STAMP_IMPORTER, importerVersion: String(PROP_STAMP_VERSION), settings: piece === undefined ? {} : { piece } };
 }
 
 /**

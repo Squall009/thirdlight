@@ -4,7 +4,7 @@
  * fields (surface-fields.ts), read by the page, the derive workers and the
  * tests alike, so a plant stands where the editor says it will.
  *
- * A species' conditions ({@link DressingConditions}) are the ten the dressing
+ * A species' conditions ({@link DressingConditions}) are the eleven the dressing
  * format names, each a set, a yes or no, or a range with soft ends
  * (`FadeRange`: 1 inside, fading to 0 over `fade` past an end):
  * - `material`: the surface cell's voxel material id is one of these;
@@ -16,7 +16,11 @@
  * - `sky`: true grows under open sky only, false only under cover;
  * - `noise`: a range over value noise in [0, 1] across the ground, its bumps
  *   `scale` metres apart, on its own `seed` (the brush mask's noise at one
- *   octave, read flat so sculpting a patch's ground does not move it).
+ *   octave, read flat so sculpting a patch's ground does not move it);
+ * - `area`: boxes in world metres, each `inside` (grows only in its boxes) or
+ *   `outside` (grows nowhere in its box): a point grows where it lies in an
+ *   `inside` box (any point, when none is listed) and in no `outside` box.
+ *   A box is the whole place it names, so the check is a yes or no.
  *
  * The answer is the product of the conditions' values: 0 does not grow, 1
  * grows at the species' full density, between them that share of it. A
@@ -40,7 +44,7 @@ import { ROLE_SLOTS, ROLE_TRAITS } from './role-traits';
 import type { SurfacePoint } from './surface-fields';
 
 /** The conditions a species may carry, in the order they are checked and named. */
-export const DRESSING_CONDITIONS = Object.freeze(['material', 'role', 'slope', 'height', 'sky', 'wetness', 'waterDepth', 'materialEdge', 'construction', 'noise'] as const);
+export const DRESSING_CONDITIONS = Object.freeze(['material', 'role', 'slope', 'height', 'sky', 'wetness', 'waterDepth', 'materialEdge', 'construction', 'noise', 'area'] as const);
 export type DressingConditionName = (typeof DRESSING_CONDITIONS)[number];
 
 /** Why a species does not grow at a point: the condition that failed, or a prop standing there. */
@@ -50,6 +54,17 @@ export type DressingWhyNot = DressingConditionName | 'prop';
 export interface DressingNoise extends FadeRange {
   scale: number;
   seed?: number;
+}
+
+/** Which side of an area box a species grows on. */
+export const DRESSING_AREA_SIDES = Object.freeze(['inside', 'outside'] as const);
+export type DressingAreaSide = (typeof DRESSING_AREA_SIDES)[number];
+
+/** One box of an `area` condition: its least and greatest corners (world metres) and the side the species grows on. */
+export interface DressingAreaBox {
+  readonly grow: DressingAreaSide;
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
 }
 
 /** A species' conditions, as its dressing stores them (each absent: any). */
@@ -64,6 +79,7 @@ export interface DressingConditions {
   materialEdge?: FadeRange;
   construction?: FadeRange;
   noise?: DressingNoise;
+  area?: readonly DressingAreaBox[];
 }
 
 /** The roles a surface can have (the roles drawn as a body near, which the surface fields stand on), by name: what a `role` condition may list. */
@@ -78,6 +94,35 @@ export interface DressingRule {
   readonly roles: number;
   /** The conditions read `materialEdge` or `construction`: the fields must be read with their distances. */
   readonly distances: boolean;
+  /** The `area` condition's `inside` and `outside` boxes, 6 numbers a box (least corner, greatest); null: none of that side. */
+  readonly inside: Float64Array | null;
+  readonly outside: Float64Array | null;
+}
+
+/** An area's boxes of one side as 6 numbers a box (null: none). */
+function areaBoxes(area: readonly DressingAreaBox[] | undefined, side: DressingAreaSide): Float64Array | null {
+  const boxes = (area ?? []).filter((b) => b.grow === side);
+  if (boxes.length === 0) return null;
+  const out = new Float64Array(boxes.length * 6);
+  boxes.forEach((b, i) => {
+    out.set(b.min, i * 6);
+    out.set(b.max, i * 6 + 3);
+  });
+  return out;
+}
+
+/** Whether (x, y, z) lies in one of the boxes (their faces count as in). */
+function inAreaBox(boxes: Float64Array, x: number, y: number, z: number): boolean {
+  for (let o = 0; o + 6 <= boxes.length; o += 6) {
+    if (x >= boxes[o]! && x <= boxes[o + 3]! && y >= boxes[o + 1]! && y <= boxes[o + 4]! && z >= boxes[o + 2]! && z <= boxes[o + 5]!) return true;
+  }
+  return false;
+}
+
+/** The `area` condition at a point (world metres): 1 where the species may grow, 0 where its boxes keep it out. */
+function areaAt(r: DressingRule, x: number, y: number, z: number): number {
+  if (r.inside !== null && !inAreaBox(r.inside, x, y, z)) return 0;
+  return r.outside !== null && inAreaBox(r.outside, x, y, z) ? 0 : 1;
 }
 
 /** A species' conditions ready to check (`undefined`: no condition, grows on every surface). */
@@ -93,7 +138,7 @@ export function dressingRule(c: DressingConditions | undefined): DressingRule {
     roles = 0;
     for (let r = 0; r < ROLE_SLOTS; r++) if (ROLE_TRAITS[r]!.name !== null && conditions.role.includes(ROLE_TRAITS[r]!.name!)) roles |= 1 << r;
   }
-  return { conditions, materials, roles, distances: conditions.materialEdge !== undefined || conditions.construction !== undefined };
+  return { conditions, materials, roles, distances: conditions.materialEdge !== undefined || conditions.construction !== undefined, inside: areaBoxes(conditions.area, 'inside'), outside: areaBoxes(conditions.area, 'outside') };
 }
 
 /** A distance field's value for a range: it must have been read (the fields give NaN without their distances). */
@@ -119,6 +164,7 @@ const CHECKS: { readonly [K in DressingConditionName]: (r: DressingRule, p: Surf
   materialEdge: (r, p) => (r.conditions.materialEdge === undefined ? 1 : fadeRangeAt(r.conditions.materialEdge, distance(p.materialEdge, 'materialEdge'))),
   construction: (r, p) => (r.conditions.construction === undefined ? 1 : fadeRangeAt(r.conditions.construction, distance(p.construction, 'construction'))),
   noise: (r, p, x, z) => (r.conditions.noise === undefined ? 1 : fadeRangeAt(r.conditions.noise, dressingNoise(r.conditions.noise, x, z))),
+  area: (r, p, x, z) => (r.inside === null && r.outside === null ? 1 : areaAt(r, x, p.height, z)),
 };
 
 /**

@@ -8,15 +8,43 @@
  */
 import { describe, expect, it } from 'vitest';
 import { dressingRule, recordValue, SHAPE_FULL, VOXEL_ROLE } from '@thirdlight/voxel';
-import { changedLargeMaterials } from './large-plants';
+import { changedLargeAreaBoxes, changedLargeMaterials } from './large-plants';
 import { voxelPointScatterSurface, type PointSurfaceSource, type VoxelCoverTable } from './voxel-dressing-source';
-import type { DressingSpecies } from './dressing';
+import type { DressingAreaBox, DressingSpecies } from './dressing';
 
 const TREE: DressingSpecies = { model: 'tree', class: 'large', density: 0.02, spacing: 6, scale: [0.5, 1.5] };
 const GRASS: DressingSpecies = { model: 'grass', class: 'cover', density: 4 };
 const table = (woods: DressingSpecies[], meadow: DressingSpecies[] = [GRASS], materials: Array<[number, number]> = [[3, 1], [4, 0]]): VoxelCoverTable => ({
   dressings: [{ dressingId: 'meadow', species: meadow }, { dressingId: 'woods', species: woods }],
   materials,
+});
+
+describe('the area boxes a large table change makes again', () => {
+  const BOARD: DressingAreaBox = { grow: 'outside', min: [10, -5, 10], max: [26, 20, 26] };
+  const PLOT: DressingAreaBox = { grow: 'inside', min: [0, -5, 0], max: [200, 20, 200] };
+  const at = (area: DressingAreaBox[] | undefined): VoxelCoverTable => table([{ ...TREE, ...(area !== undefined ? { conditions: { slope: { max: 30 }, area } } : { conditions: { slope: { max: 30 } } }) }]);
+
+  it('names only the boxes that came or went, and no material, for a change of a large species\' boxes alone', () => {
+    const moved: DressingAreaBox = { ...BOARD, min: [40, -5, 10], max: [56, 20, 26] };
+    expect(changedLargeAreaBoxes(at(undefined), at([BOARD]))).toEqual([BOARD]);
+    expect(changedLargeMaterials(at(undefined), at([BOARD]))).toEqual([]);
+    expect(changedLargeAreaBoxes(at([BOARD]), at([moved]))).toEqual([BOARD, moved]);
+    expect(changedLargeMaterials(at([BOARD]), at([moved]))).toEqual([]);
+    expect(changedLargeAreaBoxes(at([BOARD]), at([BOARD]))).toEqual([]);
+    // Inside boxes changed while one stays listed: only where they differ.
+    expect(changedLargeAreaBoxes(at([PLOT]), at([PLOT, BOARD]))).toEqual([BOARD]);
+  });
+
+  it('makes a material\'s whole ground again when the first inside box comes or the last goes, or anything else changes with the boxes', () => {
+    expect(changedLargeMaterials(at([BOARD]), at([BOARD, PLOT]))).toEqual([3]);
+    expect(changedLargeAreaBoxes(at([BOARD]), at([BOARD, PLOT]))).toEqual([]);
+    expect(changedLargeMaterials(at([PLOT]), at(undefined))).toEqual([3]);
+    const denser = table([{ ...TREE, density: 0.03, conditions: { slope: { max: 30 }, area: [BOARD] } }]);
+    expect(changedLargeMaterials(at(undefined), denser)).toEqual([3]);
+    expect(changedLargeAreaBoxes(at(undefined), denser)).toEqual([]);
+    // A cover species' boxes are the cover's: no large tile is made again for them.
+    expect(changedLargeAreaBoxes(table([TREE], [GRASS]), table([TREE], [{ ...GRASS, conditions: { area: [BOARD] } }]))).toEqual([]);
+  });
 });
 
 describe('the materials a large table change makes again', () => {

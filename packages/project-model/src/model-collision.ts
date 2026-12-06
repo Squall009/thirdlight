@@ -58,6 +58,30 @@ export function isModelHelperNode(name: string): boolean {
   return COL_RE.test(name) || OCC_RE.test(name);
 }
 
+/**
+ * A model file's pieces by name, in node order: its top-level nodes grouped by
+ * base name ({@link modelPieceName}), a group of `_COL` or `_OCC` nodes alone
+ * being no piece (the adapter's `modelPieces` by the same rule). Null: the
+ * bytes are not a GLB.
+ */
+export function modelPieceNames(bytes: Uint8Array): string[] | null {
+  const chunks = readGlb(bytes);
+  if (typeof chunks === 'string') return null;
+  const { json } = chunks;
+  const nodes = Array.isArray(json['nodes']) ? (json['nodes'] as unknown[]) : [];
+  const scenes = Array.isArray(json['scenes']) ? (json['scenes'] as unknown[]) : [];
+  const scene = scenes[typeof json['scene'] === 'number' ? json['scene'] : 0];
+  const top = isPlainObject(scene) && Array.isArray(scene['nodes']) ? (scene['nodes'] as unknown[]) : [];
+  const drawn = new Map<string, boolean>();
+  for (const k of top) {
+    const def = typeof k === 'number' ? nodes[k] : undefined;
+    const name = isPlainObject(def) && typeof def['name'] === 'string' ? sanitizeRigNodeName(def['name']) : '';
+    const base = modelPieceName(name);
+    drawn.set(base, (drawn.get(base) ?? false) || !isModelHelperNode(name));
+  }
+  return [...drawn].filter(([, d]) => d).map(([n]) => n);
+}
+
 /** One mesh primitive of the model, in root space. */
 export interface ModelGeometryPrimitive {
   /** The base name of the top-level node it is under (its piece). */

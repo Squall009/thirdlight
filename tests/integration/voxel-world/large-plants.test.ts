@@ -467,4 +467,65 @@ describe('the large-plant set through the commands', () => {
     await lineStep('undo');
     expect(folderState()).toEqual(s0);
   }, 240_000);
+
+  it('keeps plants out of a species\' area box, a changed box making again only the tiles it meets', async () => {
+    const s0 = folderState();
+    const woods = (area?: unknown[]): Record<string, unknown> => ({ dressing: { ...WOODS, species: [{ ...WOODS.species[0]!, model: treeId, ...(area !== undefined ? { conditions: { area } } : {}) }] } });
+    const inBox = (p: LargePlant, x0: number, x1: number): boolean => p.at[0] >= x0 && p.at[0] <= x1 && p.at[2] >= 16 && p.at[2] <= 24;
+    expect(allPlants().some((p) => inBox(p, 220, 240)), 'plants on the board before').toBe(true);
+    // A board on tile (0, 0), its reach (spacing 6 m, the fields' 8 m) short of tile (1, 0) at 256 m and of the
+    // tiles before z 0.
+    const board = { grow: 'outside', min: [220, -10, 16], max: [240, 20, 24] };
+    const kept = await ok('setDressing', woods([board]));
+    expect(reportOf(kept)).toMatchObject({ tiles: 1, written: ['tile_0_0.json'] });
+    const s1 = folderState();
+    expect(s1['plants/tile_1_0.json']).toBe(s0['plants/tile_1_0.json']);
+    expect(allPlants().filter((p) => inBox(p, 220, 240)).map(keyOf)).toEqual([]);
+    // The board made 3 m deeper: tile (0, 0) again, alone; the plants past its reach stand where they stood.
+    const far = (): string[] => allPlants().filter((p) => p.at[0] > 262).map((p) => `${keyOf(p)}@${p.at.join(',')}`).sort();
+    const beside = far();
+    expect(beside.length).toBeGreaterThan(0);
+    const wider = await ok('setDressing', woods([{ ...board, max: [240, 20, 27] }]));
+    expect(reportOf(wider).tiles).toBe(1);
+    expect(allPlants().filter((p) => p.at[0] >= 220 && p.at[0] <= 240 && p.at[2] >= 16 && p.at[2] <= 27).map(keyOf)).toEqual([]);
+    expect(far()).toEqual(beside);
+    // An inside box (the first) is a change everywhere the material lies: both tiles made again, plants only in it.
+    const plot = await ok('setDressing', woods([{ grow: 'inside', min: [260, -10, 16], max: [300, 20, 24] }]));
+    expect(reportOf(plot).written).toEqual(['tile_0_0.json', 'tile_1_0.json']);
+    expect(allPlants().length).toBeGreaterThan(0);
+    for (const p of allPlants()) expect(inBox(p, 260, 300), keyOf(p)).toBe(true);
+    for (let k = 0; k < 3; k++) await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+  }, 240_000);
+
+  it('stamps a species\' piece alone, and refuses a piece the model\'s file does not hold, naming its pieces', async () => {
+    const s0 = folderState();
+    const species = (piece: string): Record<string, unknown> => ({ dressing: { ...WOODS, species: [{ ...WOODS.species[0]!, model: treeId, piece }] } });
+    const bad = await post(commandEnvelope('setDressing', PROJECT, await revision(), species('branch'), null));
+    expect(bad.status).not.toBe(200);
+    const error = bad.json['error'] as { code: string; path: string; message: string };
+    expect(error).toMatchObject({ code: 'reference_missing', path: '/args/dressing/species/0/piece' });
+    expect(error.message).toContain('"trunk", "crown"');
+    expect(folderState()).toEqual(s0);
+    // The whole tree: its crown's middle (5.5 m up at size 1) is a prop cell over every plant.
+    const crownCell = (p: LargePlant): string => `${Math.floor(p.at[0] / M)},${Math.floor((p.at[1] + 5.5 * p.scale) / M)},${Math.floor(p.at[2] / M)}`;
+    const whole = await overlayCells();
+    for (const p of allPlants()) expect(whole.has(crownCell(p)), `crown of ${keyOf(p)}`).toBe(true);
+    // The trunk alone: the same plants (a piece changes no candidate), each a trunk with no crown over it.
+    const keys = allPlants().map(keyOf).sort();
+    const trunk = await ok('setDressing', species('trunk'));
+    expect(reportOf(trunk).plants).toBe(keys.length);
+    expect(allPlants().map(keyOf).sort()).toEqual(keys);
+    const cells = await overlayCells();
+    for (const p of allPlants()) {
+      expect(isWhole(cells.get(trunkCell(p.at))), `trunk of ${keyOf(p)}`).toBe(true);
+      expect(cells.has(crownCell(p)), `crown of ${keyOf(p)}`).toBe(false);
+    }
+    // Stored as sent, piece and all; its undo takes the trunks back to trees.
+    const captured = backend._test.service.readCapturedV3(PROJECT);
+    if (!captured.ok) throw new Error(captured.error.code);
+    expect((captured.read.content as { dressings: Array<{ species: Array<{ piece?: string }> }> }).dressings[0]!.species[0]!.piece).toBe('trunk');
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+  }, 240_000);
 });

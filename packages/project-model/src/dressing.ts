@@ -7,6 +7,10 @@
  * A dressing is its own file: an **ordered list of species entries**. An
  * entry is
  * - `model`: the model asset placed;
+ * - `piece`: one piece of the model's file (the base name of its top-level
+ *   `<piece>_LOD<n>` nodes, as a model object and a scatter rule name one;
+ *   absent: the whole file), so one kit file of many cards or rocks dresses
+ *   the ground a piece at a time;
  * - `class`: `cover` (grass, flowers, reeds, pebbles: made near the camera
  *   from the voxels, never stored) or `large` (trees, bushes, boulders:
  *   stored here and round-tripped, placed by no engine code yet);
@@ -18,9 +22,10 @@
  * - `align`: how far a copy leans to the ground's normal, 0 upright to 1
  *   along it (absent 0);
  * - `seed`: picks the entry's jitter, sizes and turns (absent 0);
- * - `conditions`: where it grows, the ten the voxel dressing rules read
+ * - `conditions`: where it grows, the eleven the voxel dressing rules read
  *   (`@thirdlight/voxel` dressing-rules.ts): material, role, slope, height,
- *   sky, wetness, waterDepth, materialEdge, construction, noise.
+ *   sky, wetness, waterDepth, materialEdge, construction, noise and area (boxes
+ *   in world metres the species grows only inside or never inside).
  *
  * The placement fields are a scatter rule's own (`scatter.ts`: the same
  * names, forms and bounds), so the rule scatter core places an entry as it
@@ -37,19 +42,21 @@
  *
  * What an entry's `model` names is not checked here (deleting an asset is
  * never refused because a dressing names it): a model that is missing grows
- * nothing.
+ * nothing. Its `piece` is checked against the model's file where the command
+ * is applied (the host reads the file), never here.
  *
  * Pure value validation: no I/O.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { DRESSING_CONDITIONS, DRESSING_ROLE_NAMES, MATERIAL_AIR, MATERIAL_ID_MAX, SURFACE_DISTANCE_CAP_M, WETNESS_MAX, type DressingConditions, type DressingNoise } from '@thirdlight/voxel';
+import { DRESSING_AREA_SIDES, DRESSING_CONDITIONS, DRESSING_ROLE_NAMES, MATERIAL_AIR, MATERIAL_ID_MAX, SURFACE_DISTANCE_CAP_M, WETNESS_MAX, type DressingAreaBox, type DressingConditions, type DressingNoise } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
 import { SCATTER_LIMITS, type ScatterRule } from './scatter';
 import { canonicalRuleRange, SURFACE_RULE_LIMITS, validateRuleRange, type RuleRange } from './surface-rules';
 import { ID_RE, isValidName } from './validate';
+import { validateModelPiece } from './components';
 import { voxelDressingIds, type BindableMaterial } from './voxel-materials';
 
-export type { DressingConditions, DressingNoise } from '@thirdlight/voxel';
+export type { DressingAreaBox, DressingConditions, DressingNoise } from '@thirdlight/voxel';
 
 /** The dressing record format this build writes and reads. */
 export const DRESSING_FORMAT = 1;
@@ -62,6 +69,8 @@ export type DressingClass = (typeof DRESSING_CLASSES)[number];
 export interface DressingSpecies {
   /** The model asset placed. */
   model: string;
+  /** One piece of the model's file (absent: the whole file). */
+  piece?: string;
   class: DressingClass;
   /** Candidates per m². */
   density: number;
@@ -111,7 +120,7 @@ export const DRESSING_LIMITS = Object.freeze({
 });
 
 const DRESSING_FIELDS = ['dressingFormat', 'dressingId', 'name', 'species'];
-const SPECIES_FIELDS = ['model', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'seed', 'conditions'];
+const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'seed', 'conditions'];
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -156,13 +165,32 @@ function validateConditions(c: unknown, path: string, errors: ModelErrorV2[]): v
     if (!(finite(o['scale']) && o['scale'] >= L.noiseScaleMin && o['scale'] <= L.noiseScaleMax)) err(errors, 'field_value', `${q}/scale`, `scale is metres, ${L.noiseScaleMin}-${L.noiseScaleMax}`, o['scale']);
     if (o['seed'] !== undefined && !Number.isSafeInteger(o['seed'])) err(errors, 'field_value', `${q}/seed`, 'seed is a whole number', o['seed']);
   }, ['scale', 'seed']);
+  if (c['area'] !== undefined) validateArea(c['area'], `${path}/area`, errors);
+}
+
+const AREA_BOX_FIELDS = ['grow', 'min', 'max'];
+const corner = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every(finite);
+
+/** An `area` condition: a list of boxes, each {grow: inside | outside, min, max} in world metres, min ≤ max on each axis. */
+function validateArea(area: unknown, path: string, errors: ModelErrorV2[]): void {
+  const shape = `{grow: ${DRESSING_AREA_SIDES.join(' | ')}, min: [x, y, z], max: [x, y, z]} (world metres)`;
+  if (!Array.isArray(area) || area.length === 0) return err(errors, 'field_type', path, `area is a list of boxes ${shape} (leave it out for anywhere)`, area, 'array');
+  area.forEach((b, i) => {
+    const q = `${path}/${i}`;
+    if (!isPlainObject(b)) return err(errors, 'field_type', q, `an area box is ${shape}`, b, 'object');
+    for (const k of Object.keys(b)) if (!AREA_BOX_FIELDS.includes(k)) err(errors, 'field_unexpected', `${q}/${k}`, `unknown area box field "${k}"`, k, AREA_BOX_FIELDS.join(', '));
+    if (!(DRESSING_AREA_SIDES as readonly unknown[]).includes(b['grow'])) err(errors, b['grow'] === undefined ? 'field_missing' : 'field_value', `${q}/grow`, `grow is ${DRESSING_AREA_SIDES.join(' or ')} (the species grows only inside the box, or never inside it)`, b['grow'], DRESSING_AREA_SIDES.join(' | '));
+    for (const k of ['min', 'max'] as const) if (!corner(b[k])) err(errors, b[k] === undefined ? 'field_missing' : 'field_value', `${q}/${k}`, `${k} is a corner [x, y, z] in world metres`, b[k]);
+    if (corner(b['min']) && corner(b['max']) && b['min'].some((v, a) => v > (b['max'] as number[])[a]!)) err(errors, 'field_value', q, 'min is at most max on each axis', b);
+  });
 }
 
 function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, class, density, spacing?, scale?, yaw?, align?, seed?, conditions?}', s, 'object');
+  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, scale?, yaw?, align?, seed?, conditions?}', s, 'object');
   for (const k of Object.keys(s)) if (!SPECIES_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown species field "${k}"`, k, SPECIES_FIELDS.join(', '));
   const L = DRESSING_LIMITS;
   if (typeof s['model'] !== 'string' || !ID_RE.test(s['model'])) err(errors, 'id_invalid', `${path}/model`, 'model names a model asset id', s['model']);
+  validateModelPiece(s['piece'], `${path}/piece`, errors);
   const cls = s['class'];
   if (typeof cls !== 'string' || !(DRESSING_CLASSES as readonly string[]).includes(cls)) err(errors, cls === undefined ? 'field_missing' : 'field_value', `${path}/class`, `class is one of ${DRESSING_CLASSES.join(', ')}`, cls, DRESSING_CLASSES.join(' | '));
   const d = s['density'];
@@ -238,11 +266,13 @@ function canonicalConditions(c: DressingConditions): DressingConditions | undefi
     const n = canonicalRuleRange<DressingNoise>(c.noise, ['scale'])!;
     out.noise = { ...n, ...(c.noise.seed !== undefined && c.noise.seed !== 0 ? { seed: c.noise.seed } : {}) };
   }
+  // The boxes in the order given (each a place of its own; their order means nothing to the rules).
+  if (c.area !== undefined && c.area.length > 0) out.area = c.area.map((b): DressingAreaBox => ({ grow: b.grow, min: [b.min[0], b.min[1], b.min[2]], max: [b.max[0], b.max[1], b.max[2]] }));
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function canonicalSpecies(s: DressingSpecies): DressingSpecies {
-  const out: DressingSpecies = { model: s.model, class: s.class, density: s.density };
+  const out: DressingSpecies = { model: s.model, ...(s.piece !== undefined ? { piece: s.piece } : {}), class: s.class, density: s.density };
   if (s.spacing !== undefined && s.spacing > 0) out.spacing = s.spacing;
   if (s.scale !== undefined && !(s.scale[0] === 1 && s.scale[1] === 1)) out.scale = [s.scale[0], s.scale[1]];
   if (s.yaw !== undefined && s.yaw !== DRESSING_LIMITS.yawMax) out.yaw = s.yaw;
@@ -276,7 +306,7 @@ export function dressingModels(d: Pick<DressingDef, 'species'>): string[] {
 export function dressingSpeciesRule(s: DressingSpecies, index: number): ScatterRule {
   return {
     id: `s${index}`,
-    asset: { assetId: s.model },
+    asset: { assetId: s.model, ...(s.piece !== undefined ? { piece: s.piece } : {}) },
     density: s.density,
     ...(s.spacing !== undefined ? { spacing: s.spacing } : {}),
     ...(s.scale !== undefined ? { scale: [s.scale[0], s.scale[1]] as [number, number] } : {}),

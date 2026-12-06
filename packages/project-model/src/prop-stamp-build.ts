@@ -413,12 +413,14 @@ export interface PropStampBuild {
 /**
  * The prop stamp of a model's geometry (read with `surface` so each primitive
  * names its material), each material's mean alpha by its index in `alphas`
- * (a primitive without one is opaque).
+ * (a primitive without one is opaque); `piece`: of that piece of the file
+ * alone (its render levels and its own `_COL` node, where the file places it),
+ * else of the whole file.
  */
-export function buildPropStamp(g: ModelGeometry, alphas: readonly number[]): PropStampBuild {
+export function buildPropStamp(g: ModelGeometry, alphas: readonly number[], piece: string | null = null): PropStampBuild {
   const notes = [...g.skipped];
-  const render = modelRenderPrimitives(g, null).filter((p) => p.triangles.length > 0);
-  const cols = modelCollisionPrimitives(g, null).filter((p) => p.triangles.length > 0);
+  const render = modelRenderPrimitives(g, piece).filter((p) => p.triangles.length > 0);
+  const cols = modelCollisionPrimitives(g, piece).filter((p) => p.triangles.length > 0);
   const collision = cols.length > 0;
   if (render.length === 0 && !collision) return { stamp: null, collision, notes };
   const min = [Infinity, Infinity, Infinity];

@@ -249,6 +249,7 @@ export function applyMutation<S extends SceneDocument>(
   if (reserved !== undefined) input.reservedIds = reserved;
   if (state.scriptLibraryStages !== undefined) input.scriptLibraryStages = state.scriptLibraryStages;
   if (state.heldVoxelIds !== undefined) input.heldVoxelIds = state.heldVoxelIds;
+  if (state.modelPieces !== undefined) input.modelPieces = state.modelPieces;
 
   // Naming a linked copy's part: stored as overrides (assembled first); naming a prefab stage's objects: the prefab changes.
   const routed = routeLinkedEdit(state, request, va.validated.op, env.args, (s, r) => applyMutation(s, r));

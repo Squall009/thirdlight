@@ -19,9 +19,10 @@ export type StampImageDecode = (bytes: Uint8Array) => Promise<{ ok: true; data: 
 /**
  * The stamp blob of a model file (null bytes: nothing to stamp, no triangles),
  * each material's mean alpha read from its base colour texture as `decode`
- * gives its texels; `notes` says what could not be read.
+ * gives its texels; `notes` says what could not be read. `piece`: of that
+ * piece of the file alone.
  */
-export async function propStampBlob(glb: Uint8Array, decode: StampImageDecode): Promise<{ ok: true; bytes: Uint8Array | null; notes: string[] } | { ok: false; message: string }> {
+export async function propStampBlob(glb: Uint8Array, decode: StampImageDecode, piece?: string): Promise<{ ok: true; bytes: Uint8Array | null; notes: string[] } | { ok: false; message: string }> {
   const g = readModelGeometry(glb, { surface: true });
   if (!g.ok) return { ok: false, message: g.message };
   const sources = modelAlphaSources(glb);
@@ -37,22 +38,22 @@ export async function propStampBlob(glb: Uint8Array, decode: StampImageDecode): 
     }
     alphas.push(materialMeanAlpha(src, rgba));
   }
-  const made = buildPropStamp(g.geometry, alphas);
+  const made = buildPropStamp(g.geometry, alphas, piece ?? null);
   return { ok: true, bytes: made.stamp === null ? null : encodePropStamp(made.stamp), notes: [...notes, ...made.notes] };
 }
 
 /**
- * The cached prop stamp of model file `sourceDigest`, made and stored first
- * when the cache does not hold it (`read` gives the model's bytes then).
- * Null file: the model has nothing to stamp.
+ * The cached prop stamp of model file `sourceDigest` (`piece`: of that piece
+ * of it alone), made and stored first when the cache does not hold it (`read`
+ * gives the model's bytes then). Null file: the model has nothing to stamp.
  */
-export async function ensurePropStamp(service: WorkspaceService, projectId: string, sourceDigest: string, read: () => Uint8Array | null, decode: StampImageDecode): Promise<{ ok: true; file: BlobFile | null; notes: string[] } | { ok: false; message: string }> {
-  const key = propStampKey(sourceDigest);
+export async function ensurePropStamp(service: WorkspaceService, projectId: string, sourceDigest: string, read: () => Uint8Array | null, decode: StampImageDecode, piece?: string): Promise<{ ok: true; file: BlobFile | null; notes: string[] } | { ok: false; message: string }> {
+  const key = propStampKey(sourceDigest, piece);
   const cached = service.locateImportedArtifact(projectId, key);
   if (cached !== null) return { ok: true, file: cached, notes: [] };
   const glb = read();
   if (glb === null) return { ok: false, message: 'the model file could not be read' };
-  const made = await propStampBlob(glb, decode);
+  const made = await propStampBlob(glb, decode, piece);
   if (!made.ok) return made;
   if (made.bytes === null) return { ok: true, file: null, notes: made.notes };
   const stored = service.writeImportedArtifact(projectId, key, made.bytes);

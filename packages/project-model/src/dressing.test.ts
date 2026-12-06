@@ -32,6 +32,7 @@ const MODELS = ['grass-tuft', 'reed', 'oak-tree'].map((assetId) => ({ ...MODEL_A
 /** A species entry with every field of format 1 set to something its canonical form keeps, in canonical order. */
 const FULL: DressingSpecies = {
   model: 'reed',
+  piece: 'reed_tall',
   class: 'cover',
   density: 6,
   spacing: 0.25,
@@ -50,6 +51,10 @@ const FULL: DressingSpecies = {
     materialEdge: { min: 0.5 },
     construction: { min: 1, fade: 0.5 },
     noise: { min: 0.4, scale: 12, fade: 0.1, seed: 5 },
+    area: [
+      { grow: 'inside', min: [-100, -20, -100], max: [100, 80, 100] },
+      { grow: 'outside', min: [10, -20, 10], max: [26, 80, 26] },
+    ],
   },
 };
 const TREE: DressingSpecies = { model: 'oak-tree', class: 'large', density: 0.01, spacing: 9, scale: [0.9, 1.4], conditions: { slope: { max: 25 }, sky: true } };
@@ -92,8 +97,14 @@ describe('the dressing asset (format 1)', () => {
     expect(JSON.stringify(meadow)).toBe(JSON.stringify(MEADOW));
     expect(Object.keys(meadow!)).toEqual(['dressingFormat', 'dressingId', 'name', 'species']);
     // Every field the format has is in the record that came back: the list a field added later must join.
-    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'seed', 'conditions']);
+    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'seed', 'conditions']);
     expect(Object.keys(meadow!.species[0]!.conditions!)).toEqual([...DRESSING_CONDITIONS]);
+    // The area's boxes in the order given, each {grow, min, max}.
+    expect(meadow!.species[0]!.conditions!.area!.map((b) => Object.keys(b))).toEqual([['grow', 'min', 'max'], ['grow', 'min', 'max']]);
+    expect(meadow!.species[0]!.conditions!.area!.map((b) => b.grow)).toEqual(['inside', 'outside']);
+    // Absent stays absent: the oak names no piece and no area, and its record has neither key.
+    expect('piece' in meadow!.species[1]!).toBe(false);
+    expect('area' in meadow!.species[1]!.conditions!).toBe(false);
     expect(Object.keys(meadow!.species[0]!.conditions!.noise!)).toEqual(['min', 'scale', 'fade', 'seed']);
     // The list by id; the species never reordered (the reed before the oak as given, the large one stored as it is).
     expect(sparse!.dressingId).toBe('meadow-sparse');
@@ -105,7 +116,7 @@ describe('the dressing asset (format 1)', () => {
   });
 
   it('leaves defaults and empty conditions out, and an empty species list is a dressing', () => {
-    const d = canonicalDressing({ ...MEADOW, species: [{ model: 'reed', class: 'cover', density: 2, spacing: 0, scale: [1, 1], yaw: 360, align: 0, seed: 0, conditions: { slope: {}, noise: { scale: 4, seed: 0, fade: 0 } } }, { model: 'reed', class: 'cover', density: 1, conditions: {} }] });
+    const d = canonicalDressing({ ...MEADOW, species: [{ model: 'reed', class: 'cover', density: 2, spacing: 0, scale: [1, 1], yaw: 360, align: 0, seed: 0, conditions: { slope: {}, noise: { scale: 4, seed: 0, fade: 0 }, area: [] } }, { model: 'reed', class: 'cover', density: 1, conditions: {} }] });
     expect(d.species[0]).toEqual({ model: 'reed', class: 'cover', density: 2, conditions: { noise: { scale: 4 } } });
     expect(d.species[1]).toEqual({ model: 'reed', class: 'cover', density: 1 });
     expect(load({ dressings: [{ ...MEADOW, species: [] }] }).ok).toBe(true);
@@ -147,7 +158,7 @@ describe('the dressing asset (format 1)', () => {
       [{ ...FULL, align: 1.5 }, 'field_value', `${S}/align`],
       [{ ...FULL, seed: 1.5 }, 'field_value', `${S}/seed`],
       [{ ...FULL, conditions: [] }, 'field_type', `${S}/conditions`],
-      // The ten conditions are the vocabulary: an eleventh is refused, never kept.
+      // The eleven conditions are the vocabulary: a twelfth is refused, never kept.
       [{ ...FULL, conditions: { cavity: { min: 1 } } }, 'field_unexpected', `${S}/conditions/cavity`],
       [{ ...FULL, conditions: { splineDistance: { max: 2 } } }, 'field_unexpected', `${S}/conditions/splineDistance`],
       [{ ...FULL, conditions: { material: [] } }, 'field_type', `${S}/conditions/material`],
@@ -169,6 +180,16 @@ describe('the dressing asset (format 1)', () => {
       [{ ...FULL, conditions: { noise: { min: 1.5, scale: 4 } } }, 'field_value', `${S}/conditions/noise/min`],
       [{ ...FULL, conditions: { noise: { scale: 4, seed: 0.5 } } }, 'field_value', `${S}/conditions/noise/seed`],
       [{ ...FULL, conditions: { noise: { scale: 4, octaves: 3 } } }, 'field_unexpected', `${S}/conditions/noise/octaves`],
+      [{ ...FULL, piece: '' }, 'field_value', `${S}/piece`],
+      [{ ...FULL, piece: 3 }, 'field_type', `${S}/piece`],
+      [{ ...FULL, conditions: { area: [] } }, 'field_type', `${S}/conditions/area`],
+      [{ ...FULL, conditions: { area: { grow: 'inside', min: [0, 0, 0], max: [1, 1, 1] } } }, 'field_type', `${S}/conditions/area`],
+      [{ ...FULL, conditions: { area: [{ grow: 'beside', min: [0, 0, 0], max: [1, 1, 1] }] } }, 'field_value', `${S}/conditions/area/0/grow`],
+      [{ ...FULL, conditions: { area: [{ min: [0, 0, 0], max: [1, 1, 1] }] } }, 'field_missing', `${S}/conditions/area/0/grow`],
+      [{ ...FULL, conditions: { area: [{ grow: 'inside', min: [0, 0], max: [1, 1, 1] }] } }, 'field_value', `${S}/conditions/area/0/min`],
+      [{ ...FULL, conditions: { area: [{ grow: 'inside', min: [0, 0, 0], max: [1, null, 1] }] } }, 'field_value', `${S}/conditions/area/0/max`],
+      [{ ...FULL, conditions: { area: [{ grow: 'inside', min: [0, 5, 0], max: [1, 1, 1] }] } }, 'field_value', `${S}/conditions/area/0`],
+      [{ ...FULL, conditions: { area: [{ grow: 'inside', min: [0, 0, 0], max: [1, 1, 1], soft: 1 }] } }, 'field_unexpected', `${S}/conditions/area/0/soft`],
     ];
     for (const [species, code, path] of bad) expect(refused(one(species)), path).toMatchObject({ code, path });
     // The bounds themselves are values.
@@ -183,7 +204,7 @@ describe('the dressing asset (format 1)', () => {
 
   it('gives the scatter core each species as a ground cover rule it takes: its placement fields are the rule\'s own', () => {
     const rule = dressingSpeciesRule(FULL, 3);
-    expect(rule).toEqual({ id: 's3', asset: { assetId: 'reed' }, density: 6, spacing: 0.25, scale: [0.8, 1.3], yaw: 180, align: 0.5, seed: 7, cover: true });
+    expect(rule).toEqual({ id: 's3', asset: { assetId: 'reed', piece: 'reed_tall' }, density: 6, spacing: 0.25, scale: [0.8, 1.3], yaw: 180, align: 0.5, seed: 7, cover: true });
     const errors: unknown[] = [];
     validateScatterRules([rule, dressingSpeciesRule(TREE, 0)], '/rules', errors as never, false);
     expect(errors).toEqual([]);

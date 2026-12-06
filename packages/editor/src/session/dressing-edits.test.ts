@@ -9,7 +9,7 @@ import { validateMaterialVoxel } from '@thirdlight/project-model/voxel-materials
 import { DRESSING_CONDITIONS } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
-import { CONDITION_RANGE_ROWS, conditionCount, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved } from './dressing-edits';
+import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved } from './dressing-edits';
 
 /** The dressing as `setDressing` stores it; fails on anything the validator refuses. */
 function stored(d: DressingDef | null): DressingDef {
@@ -68,8 +68,9 @@ describe('the dressing card: the dressing', () => {
 });
 
 describe('the dressing card: conditions', () => {
-  it('sets each of the ten and keeps them in the format\'s order whatever order they were set in', () => {
+  it('sets each of the eleven and keeps them in the format\'s order whatever order they were set in', () => {
     let d = MEADOW;
+    d = withCondition(d, 0, 'area', areaWith(undefined, 0, newAreaBox(0, 0, 0)));
     d = withCondition(d, 0, 'noise', noiseWith(undefined, { min: 0.6 }));
     d = withCondition(d, 0, 'construction', rangeWith(undefined, { min: 3 }));
     d = withCondition(d, 0, 'materialEdge', rangeWith(undefined, { max: 1.5, fade: 0.5 }));
@@ -93,8 +94,9 @@ describe('the dressing card: conditions', () => {
       materialEdge: { max: 1.5, fade: 0.5 },
       construction: { min: 3 },
       noise: { min: 0.6, scale: NOISE_SCALE_START },
+      area: [newAreaBox(0, 0, 0)],
     });
-    expect(conditionCount(d.species[0]!)).toBe(10);
+    expect(conditionCount(d.species[0]!)).toBe(11);
     // The other species were not touched.
     expect(stored(d).species[1]).toEqual({ model: 'flower', class: 'cover', density: 1 });
   });
@@ -132,7 +134,7 @@ describe('the dressing card: conditions', () => {
   });
 
   it('offers a row for each of the seven range conditions, every bound one the format takes', () => {
-    expect(CONDITION_RANGE_ROWS.map((r) => r.name)).toEqual(DRESSING_CONDITIONS.filter((c) => c !== 'material' && c !== 'role' && c !== 'sky'));
+    expect(CONDITION_RANGE_ROWS.map((r) => r.name)).toEqual(DRESSING_CONDITIONS.filter((c) => c !== 'material' && c !== 'role' && c !== 'sky' && c !== 'area'));
     for (const row of CONDITION_RANGE_ROWS) {
       const range = { min: row.min, max: row.max };
       const value = row.name === 'noise' ? noiseWith(undefined, range) : range;
@@ -183,5 +185,36 @@ describe('the dressing card: the material', () => {
     expect(dressingUsers([ROAD, dry, grass], 'meadow').map((u) => u.materialId)).toEqual(['grass']);
     expect(dressingUsers([ROAD, dry, grass], 'sparse')).toEqual([{ materialId: 'dry', name: 'Dry grass', voxelId: 4, inherited: false }]);
     expect(dressingUsers([ROAD, dry, grass], 'heath')).toEqual([]);
+  });
+});
+
+describe('the Dressing card: a piece and the area boxes', () => {
+  const valid = (d: DressingDef): void => {
+    const errors: unknown[] = [];
+    validateDressing(d, '', errors as never);
+    expect(errors).toEqual([]);
+  };
+  it('names a piece of the species\' model and takes it off again (the whole file), each a dressing the format takes', () => {
+    const one = withPiece(MEADOW, 1, 'tuft');
+    expect(one.species[1]).toEqual({ model: 'flower', piece: 'tuft', class: 'cover', density: 1 });
+    valid(one);
+    expect('piece' in withPiece(one, 1, undefined).species[1]!).toBe(false);
+    // A new model starts with the whole file.
+    expect('piece' in withSpecies(one, 1, { model: 'reed', piece: undefined }).species[1]!).toBe(false);
+  });
+
+  it('adds, edits and takes off area boxes, a corner moved past the other pushing it along, nothing left meaning anywhere', () => {
+    const box = newAreaBox(100, 4, -20);
+    expect(box).toEqual({ grow: 'outside', min: [92, -28, -28], max: [108, 36, -12] });
+    const two = areaWith(areaWith(undefined, 0, box), 1, { ...box, grow: 'inside' })!;
+    expect(two.map((b) => b.grow)).toEqual(['outside', 'inside']);
+    const d = withCondition(MEADOW, 0, 'area', two);
+    valid(d);
+    expect(Object.keys(d.species[0]!.conditions!)).toEqual(['area']);
+    // The least x typed past the greatest: the two swap, so min ≤ max holds.
+    expect(areaWith(two, 0, { ...box, min: [120, -28, -28] })![0]).toEqual({ grow: 'outside', min: [108, -28, -28], max: [120, 36, -12] });
+    expect(areaWith(areaWith(two, 0, null), 0, null)).toBeUndefined();
+    expect(withCondition(d, 0, 'area', undefined).species[0]!.conditions).toBeUndefined();
+    expect(canonicalDressing(d)).toEqual(d);
   });
 });

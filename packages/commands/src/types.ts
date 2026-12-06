@@ -290,6 +290,8 @@ export interface CommandState<S extends SceneDocument = SceneDocument> {
   reservedIds?: ReadonlySet<string>;
   /** The voxel material ids the project's world cells hold (the host reads them for a `setMaterial` whose voxel part names no id). */
   heldVoxelIds?: ReadonlySet<number>;
+  /** The pieces of the model files a `setDressing`'s species name a piece of, by asset id (the host reads each model's current file). */
+  modelPieces?: ReadonlyMap<string, readonly string[]>;
   content?: ContentDocument;
   manifest?: Manifest;
   history: HistoryState;

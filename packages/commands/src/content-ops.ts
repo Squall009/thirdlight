@@ -114,6 +114,8 @@ export interface OpInput {
   reservedIds?: ReadonlySet<string>;
   /** The voxel material ids the project's world cells hold (never caller input): a new voxel id skips them. */
   heldVoxelIds?: ReadonlySet<number>;
+  /** The pieces of the model files a `setDressing`'s species name a piece of, by asset id, as the host read them (never caller input). */
+  modelPieces?: ReadonlyMap<string, readonly string[]>;
   /** The digest-bound prepared facts the preparer derived (never caller input). */
   preparedBehaviorSources?: ReadonlyMap<string, import('./types').PreparedBehaviorSourceFact>;
   /** The host's staged library edit sets (never caller input). */

@@ -51,10 +51,11 @@ export interface ProjectRecords {
   readonly plants?: ReadonlyMap<string, readonly PlacedPlant[]>;
 }
 
-/** The model a plant's species places (null: its dressing or species is gone). */
-function plantModel(content: unknown, p: Pick<PlacedPlant, 'dressing' | 'species'>): string | null {
+/** The model a plant's species places, and the piece of it (null: its dressing or species is gone). */
+function plantModel(content: unknown, p: Pick<PlacedPlant, 'dressing' | 'species'>): { readonly model: string; readonly piece?: string } | null {
   const dressings = ((content as { dressings?: unknown } | null)?.dressings ?? []) as DressingDef[];
-  return dressings.find((d) => d.dressingId === p.dressing)?.species[p.species]?.model ?? null;
+  const s = dressings.find((d) => d.dressingId === p.dressing)?.species[p.species];
+  return s === undefined ? null : { model: s.model, ...(s.piece !== undefined ? { piece: s.piece } : {}) };
 }
 
 type AssetLike = { assetId?: unknown; kind?: unknown; displayName?: unknown; currentVersion?: unknown; versions?: Array<{ version?: unknown; sourceDigest?: unknown }>; voxelStamp?: PropModel['voxelStamp'] };
@@ -113,8 +114,8 @@ export class PropRecordSource {
       scenes: read.scenes,
       models,
       plants: (world) => (read.plants?.get(world) ?? []).flatMap((p) => {
-        const assetId = plantModel(read.content, p);
-        return assetId === null ? [] : [{ id: p.id, assetId, at: p.at, yaw: p.yaw, scale: p.scale }];
+        const m = plantModel(read.content, p);
+        return m === null ? [] : [{ id: p.id, assetId: m.model, ...(m.piece !== undefined ? { piece: m.piece } : {}), at: p.at, yaw: p.yaw, scale: p.scale }];
       }),
       grids: (world) => {
         const out = new Map<number, PropGrid>();
@@ -128,15 +129,16 @@ export class PropRecordSource {
         }
         return out;
       },
-      stamp: async (assetId, model) => {
-        if (this.stamps.has(model.digest)) return this.stamps.get(model.digest)!;
+      stamp: async (assetId, model, piece) => {
+        const held = piece === undefined ? model.digest : `${model.digest}\u0000${piece}`;
+        if (this.stamps.has(held)) return this.stamps.get(held)!;
         const made = await ensurePropStamp(this.service, projectId, model.digest, () => {
           const r = this.service.readBlob(projectId, { assetId, version: model.version });
           return r.ok ? r.bytes : null;
-        }, this.decode);
+        }, this.decode, piece);
         const stamp = made.ok ? readStampFile(made.file?.real ?? null) : null;
         // A failure is not kept: the file may be readable on the next step.
-        if (made.ok) this.stamps.set(model.digest, stamp);
+        if (made.ok) this.stamps.set(held, stamp);
         return stamp;
       },
     };

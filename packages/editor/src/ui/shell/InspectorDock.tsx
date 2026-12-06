@@ -9,7 +9,8 @@
  * (EntityInspector, with the button of the editor that edits it), and the running Play's
  * script values for it.
  */
-import { useCallback, useMemo, type JSX } from 'react';
+import { useCallback, useMemo, type JSX, type RefObject } from 'react';
+import type { ModelFiles } from '../../viewport/model-files';
 import type { ProjectedEntity } from '../../session/projection';
 import { effectiveFlagsOf } from '../../session/hierarchy';
 import { addEntries } from '../../session/descriptor-fields';
@@ -119,6 +120,8 @@ export interface InspectorDockProps {
   editMode: { label: string; enter: () => void; skips?: Readonly<Record<string, readonly string[]>>; also?: { label: string; enter: () => void } } | null;
   /** The structure editor's commands and reports (a structure's section is drawn from them). */
   structure: StructureTools;
+  /** The editor's model files: the Dressing card lists a model file's pieces from them. */
+  modelFilesRef: RefObject<ModelFiles | null>;
 }
 
 export function InspectorDock(props: InspectorDockProps): JSX.Element {
@@ -135,10 +138,10 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   // What a material's Dressing card reads and sends.
   const { dressings } = props.content;
   const { dressingCommand } = props.docCmds;
-  const { clientRef } = props;
+  const { clientRef, modelFilesRef } = props;
   const dressingHost = useMemo<DressingHost>(
-    () => ({ dressings, command: dressingCommand, newId: (name) => freeItemId(name, 'dressing', (ids) => clientRef.current?.catalog.taken(ids, ['dressing']) ?? Promise.resolve(new Set<string>())) }),
-    [dressings, dressingCommand, clientRef],
+    () => ({ dressings, command: dressingCommand, newId: (name) => freeItemId(name, 'dressing', (ids) => clientRef.current?.catalog.taken(ids, ['dressing']) ?? Promise.resolve(new Set<string>())), pieces: async (assetId) => (await modelFilesRef.current?.prepared(assetId))?.pieces().map((pc) => pc.name) ?? null }),
+    [dressings, dressingCommand, clientRef, modelFilesRef],
   );
   const heldVoxelIds = useCallback(() => clientRef.current?.heldVoxelIds() ?? Promise.resolve(new Set<number>()), [clientRef]);
   return (
