@@ -94,7 +94,9 @@ page in the same commit.
   the Scene view's worker and Play (editor `range-world.ts` `latticeChunkSource`: `props/` beside `regions/`, a grid's
   under `grids/<id>/props/`), the far build and its follow-up (`FarWorldSource`); **an export** ships each region the
   overlay holds cells in written again composed, and no `props/` file. **In the running world** (47p.5; Play, exports
-  and the Scene view alike): the near surface draws no face in a prop cell; whole cells collide as boxes and block
+  and the Scene view alike): the near surface draws no face in a prop cell; whole cells collide as boxes (except
+  inside the model bounds of an object whose model says `stampNoCollide`: the derive's collision alone leaves them
+  out, from run-time boxes the streamer hands its derives, 49h.10) and block
   the walk graph (the world's, and a structure grid's own for one in its overlay); level 0's light stop reads the
   derive's `light.undrawn` cells by their coverage (whole stops, partial passes by the share left; the solid stop
   reads none); a structure grid's stamp takes a cover cell's coverage into the world's light byte, never its class

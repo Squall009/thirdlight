@@ -759,6 +759,16 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   model has stamp materials (`isStampedObject`, `stampedObjects`, project-model `model-stamp.ts`). That such an
   object leaves the prop light channel and the cover keep-clear list (its cells do both) is the running world's,
   47p.5.
+- **Stamped cells that do not collide (H4, approved by the owner 2026-12-05 as D-F; built 49h.10; add-only).** The
+  model component's `"stampNoCollide": true` (a boolean; absent or false: the cells collide as before; carried by
+  `setComponent`, `null` clears it; its name chosen by 49h.10, owner to confirm). Such a stamped object is stamped
+  exactly as any other (the overlay's bytes do not depend on the field: light, walk graph, far colour, cover), and
+  the running world's collision derive leaves out the whole prop cells whose middle lies in its model's recorded
+  bounds at its world transform, grown by half a cell along each of the box's axes (`stampCellsPass`, runtime
+  `collision-passes.ts`, `@thirdlight/voxel` `collision-pass.ts`), in the world grid and every structure grid; its
+  own `collider` is what bodies meet. Nothing else is stored or shipped: the boxes are run-time state made from the
+  shipped scene and the model rows' bounds. Not in it: an exact per-object cell list (another stamped object's cells
+  inside those bounds pass too); a piece of a model file (no recorded bounds: its cells collide, with a warning).
 - **The large-plant set and its overrides (P6, approved by the owner 2026-11-29 with plan 47p §4; built 47p.6;
   `PLANTS_FORMAT` 1).** No new record: the dressings' `large` species on the world's ground, a generated set with
   overrides, never scene objects. Per voxel world, `voxels/<world>/plants/`:

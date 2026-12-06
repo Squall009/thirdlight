@@ -188,6 +188,11 @@ export interface DeriveInput {
    * chunk (`flowFieldNear`). Absent: no guide reaches it (a surface flows by its slope alone).
    */
   readonly flow?: FlowField;
+  /**
+   * The passing boxes that reach the chunk (collision-pass.ts `PASS_BOX_FLOATS` floats each, lattice cells): the
+   * whole prop cells in them give no collision box. Absent: none.
+   */
+  readonly pass?: Float32Array;
 }
 
 /** A chunk-tree node's 8 children (octant order: bit 0 x, bit 1 y, bit 2 z; null: air, or not known). */

@@ -59,6 +59,11 @@ export interface ModelComponent {
    * (`stampedObjects`; absent or true: stamped where the rules say so).
    */
   stamp?: boolean;
+  /**
+   * `true`: stamped as ever (light, walk graph, far colour, cover), but its whole prop cells give no collision: its
+   * own `collider` is what bodies meet (`stampCellsPass`; absent or false: its cells collide).
+   */
+  stampNoCollide?: boolean;
 }
 
 /** Seven-type property value vocabulary. */

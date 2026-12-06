@@ -557,3 +557,4 @@ export { BANK_WET_HEIGHT_M, bankWetness, bankWrites, bodyBank, wetsAsBank, withW
 export { boxMeet, fogBodySpec, fogCellBox, fogCellValue, fogChunks, fogChunkWrites, fogDensityAt, fogRegions, type FogBodySpec } from './fog/body';
 export { floodBox, floodFill, floodSpec, gasSmoothWrites, SMOOTH_READ_MARGIN_CELLS, surfaceWrites, type EachCovered, type ReadCell } from './edit-surface';
 export { PLANT_TILE_M, PLANT_TILE_MARGIN_M, PlantTileReader, plantTileDistance, plantTileKey, plantTileOf, plantTilesWithin, type PlantTileDraw, type PlantTileSink, type PlantTilesRead } from './plant-tiles';
+export { collisionForms, collisionPassBox, CollisionPasses, PASS_BOX_FLOATS, passBoxCells } from './collision-pass';

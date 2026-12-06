@@ -22,7 +22,16 @@ reads them as follows, in Play, in an export and in the Scene view alike:
   a pop, with no fade between the two (a fade is not built yet).
 - **Collided** as rough boxes: each cell its collision parts touch is a whole
   cell, so a body rests on a rock's cells, up to a cell larger than its model.
-  An object with a `collider` keeps its own body as well.
+  An object with a `collider` keeps its own body as well. To have bodies meet
+  only that body (a deck, stairs or a railing that would turn into 0.5 m
+  steps and walls), switch on **Stamped cells do not collide**
+  (`stampNoCollide: true` on the model component, off by default): its cells
+  are still drawn far, walked round, stop light and keep cover off, but its
+  whole cells give no collision. The cells left out are the whole prop cells
+  whose middle lies in its model's recorded bounds where it stands (grown by
+  half a cell), in the world's grid and in a structure's: another stamped
+  object's cells inside those bounds pass too. With no recorded bounds (a
+  piece of a model file) its cells collide, and Play warns once.
 - **Walked round.** The walk graph (`ctx.voxels.findPath`, `reach`) treats whole
   prop cells as blocks: a path goes round a trunk, and in a house the house's own
   walk graph goes round a table standing in it.

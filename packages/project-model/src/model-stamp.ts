@@ -96,6 +96,14 @@ export function isStampedObject(e: { readonly static?: unknown; readonly compone
   return e.static === true && typeof model?.asset?.assetId === 'string' && model.stamp !== false && e.components?.['voxelPortal'] === undefined;
 }
 
+/**
+ * Whether a stamped object's whole prop cells give no collision (its model component's `stampNoCollide`): it is
+ * stamped for light, the walk graph, the far colour and cover as any other, and its own collider is what bodies meet.
+ */
+export function stampCellsPass(e: { readonly static?: unknown; readonly components?: Readonly<Record<string, unknown>> }): boolean {
+  return isStampedObject(e) && (e.components!['model'] as { stampNoCollide?: unknown }).stampNoCollide === true;
+}
+
 /** Every stamped object of the scenes (a scene given twice read once), in scene and entity order. */
 export function stampedObjects(scenes: readonly unknown[]): StampedObject[] {
   const out: StampedObject[] = [];

@@ -48,6 +48,8 @@ function scratchFor(grid: ChunkGrid, pad: number): Scratch {
 export interface ChunkPieces {
   readonly table: PieceTable | null;
   readonly chunk: readonly [number, number, number];
+  /** The passing boxes that reach the chunk (collision-pass.ts; absent: none). */
+  readonly pass?: Float32Array;
 }
 
 /** The pieces of a derive unit whose first cell is (lx, ly, lz) in its chunk. */
@@ -64,7 +66,7 @@ function unitFlow(edge: number, f: ChunkFlow | null, lx = 0, ly = 0, lz = 0): Un
 
 function unitPieces(edge: number, p: ChunkPieces | undefined, lx = 0, ly = 0, lz = 0): DerivePieces | undefined {
   if (p === undefined) return undefined;
-  return { table: p.table, origin: [p.chunk[0] * edge + lx, p.chunk[1] * edge + ly, p.chunk[2] * edge + lz] };
+  return { table: p.table, origin: [p.chunk[0] * edge + lx, p.chunk[1] * edge + ly, p.chunk[2] * edge + lz], ...(p.pass === undefined ? {} : { pass: p.pass }) };
 }
 
 /**

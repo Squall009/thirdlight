@@ -49,6 +49,8 @@ import { MATERIAL_ID_MAX } from './record';
 export interface DerivePieces {
   readonly table: PieceTable | null;
   readonly origin: readonly [number, number, number];
+  /** Passing boxes (collision-pass.ts) that reach the unit: the whole prop cells in them give no collision. */
+  readonly pass?: Float32Array;
 }
 
 export const NO_PIECES: DerivePieces = Object.freeze({ table: null, origin: [0, 0, 0] as const });

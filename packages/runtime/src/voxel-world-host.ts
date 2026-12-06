@@ -133,6 +133,7 @@ import { WorldPaths } from './voxel-world-paths';
 import { surfaceAt } from './voxel-surface-read';
 import type { ObservedWorld } from './voxel-observe';
 import { gridCellsIn, gridChunkBox, gridResident, raycastWithGrids, structureAt, structureBoxAt, VoxelChanges } from './voxel-grid-access';
+import type { TurnedBox } from './prop-light-shape';
 import {
   regionCellList,
   regionCells,
@@ -547,6 +548,7 @@ export class VoxelWorldHost {
     const streamer = worldStreamer(conn, s);
     this.streamer = streamer;
     if (this.flowField !== null) streamer.flow.set(this.flowField);
+    this.props.passes.open({ streamer, frame: null });
     this.settler = new WorldSettle(streamer, (m) => this.water.rateOf(m), (x, y, z) => this.grids.length > 0 && structureAt(this.grids, (x + 0.5) * VOXEL_SIZE_M, (y + 0.5) * VOXEL_SIZE_M, (z + 0.5) * VOXEL_SIZE_M, SETTLE_PROBE) !== null, this.settleSources(), conn.columns ?? null);
     // The memory report reads the streamer's own count against its budget.
     this.unregister.push(residentBytes.register('voxelStream', () => streamer.held.total));
@@ -597,6 +599,7 @@ export class VoxelWorldHost {
       if (g.extent === null) continue;
       const host = new VoxelGridHost(this.name, conn.grid, g, s, { pool: conn.pool, tracker: streamer.tracker, ...(conn.pieces !== undefined ? { pieces: conn.pieces } : {}), ...(conn.budgetBytes !== undefined ? { budgetBytes: conn.budgetBytes } : {}) }, this.physics);
       this.grids.push(host);
+      this.props.passes.open({ streamer: host.streamer, frame: host.frame });
       conn.presentGrid?.(g.place, host.streamer, s.sectionEdge);
       // A change of `ctx.voxels` in the grid is reported once its swap is in, its pieces as world boxes.
       const id = g.place.gridId;
@@ -882,10 +885,13 @@ export class VoxelWorldHost {
    * combined again). `clear`: the boxes of the props ground cover keeps
    * clear of, given once the world is open ({@link lightChannel} is there).
    */
-  stampProps(changes: readonly (readonly [string, PropShape | null])[], portals: readonly (readonly [string, PortalProp | null])[] = [], clear?: CoverClearBoxes): void {
+  stampProps(changes: readonly (readonly [string, PropShape | null])[], portals: readonly (readonly [string, PortalProp | null])[] = [], clear?: CoverClearBoxes, passes: readonly (readonly [string, TurnedBox | null])[] = []): void {
     if (this.disposed) return;
     // The props ground cover keeps clear of (the whole list, when it changed): what makes the world's cover hears of it.
     if (clear !== undefined) this.conn?.coverClear?.(clear);
+    // Stamped objects whose cells do not collide (project-model `stampCellsPass`), each its box where it stands (null:
+    // gone): the world grid's and the structure grids' whole prop cells in it give no collision.
+    if (passes.length > 0) this.props.passes.set(passes, [...(this.streamer === null ? [] : [{ streamer: this.streamer, frame: null }]), ...this.grids.map((g) => ({ streamer: g.streamer, frame: g.frame }))]);
     this.props.stamp(changes, portals);
   }
 

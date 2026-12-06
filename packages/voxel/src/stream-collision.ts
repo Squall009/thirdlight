@@ -68,6 +68,8 @@ export interface CollisionDeriveHost {
   /** The only chunks the streamer reads (a structure grid's; absent or null: any): the foci ask within them alone. */
   readonly extent?: ChunkBox | null;
   pieceTable(): PieceTable | null;
+  /** The passing boxes that reach chunk (cx, cy, cz) (collision-pass.ts; absent, or undefined: none). */
+  passNear?(cx: number, cy: number, cz: number): Float32Array | undefined;
   isResident(cx: number, cy: number, cz: number): boolean;
   /** Whether every section of the chunk has had its full result (or is stranded at the load ring's edge). */
   fullReady(cx: number, cy: number, cz: number): boolean;
@@ -251,6 +253,7 @@ export class CollisionDerives {
     }
     const payload = h.store.chunkPayload(cx, cy, cz);
     const pieces = h.pieceTable();
+    const pass = h.passNear?.(cx, cy, cz);
     const id = h.tracker.beginJob({ grid: h.gridId, key }).id;
     h.tracker.expireJob(id);
     en.job = id;
@@ -263,6 +266,7 @@ export class CollisionDerives {
       rules: rulesRef(h.rules),
       parts: DERIVED_PART.collision,
       ...(pieces === null ? {} : { pieces: pieces.bytes }),
+      ...(pass === undefined ? {} : { pass }),
       sections: { edge: h.sectionEdge, ids },
     };
     void h.pool.submit<DeriveOutput>({ id, kind: 'derive', lane: 'edit', distance: d2, input, transfer: payloadTransfer(payload, apronTransfer(apron)) }).then((o) => {

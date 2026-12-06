@@ -34,7 +34,7 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { type FluidWaves, type WaveAnswer, controllerCapsuleOf, fluidSoundsById, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { type FluidWaves, type WaveAnswer, controllerCapsuleOf, fluidSoundsById, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, stampCellsPass, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type QualityLevelConfig, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { courseIndex, fallPointsIn, PROP_SAMPLES_PER_AXIS, propClearances, surfaceSoundsIn, VOXEL_SIZE_M, type CellBox, type FallPoint, type SurfaceSoundPoint, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
@@ -44,6 +44,7 @@ import { worldWaitAround } from './voxel-ready';
 import { VoxelWorldHost, type VoxelWorldPorts } from './voxel-world-host';
 import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
+import type { TurnedBox } from './prop-light-shape';
 import { WaveWind } from './wave-wind';
 import { FluidEffects } from './fluid-effects';
 import { FluidAmbience, type FluidAmbienceSink } from './fluid-ambience';
@@ -67,6 +68,8 @@ export interface VoxelWorldsView {
   activeScene?(): string | null;
   /** An object's lighting shape where it is (null: it has neither a collider nor recorded model bounds). */
   propShape(entityId: string, components: Readonly<Record<string, unknown>>, world: WorldTransform): PropShape | null;
+  /** The box a stamped object's cells lie in where it is (its model's recorded bounds; null: none recorded). */
+  stampBox?(components: Readonly<Record<string, unknown>>, world: WorldTransform): TurnedBox | null;
   /** A portal's `open` as a script last wrote it (undefined: as authored). */
   portalOpen?(entityId: string): boolean | undefined;
   /** The winds scripts set, their shares this step (absent or null: none). */
@@ -165,6 +168,9 @@ export class RuntimeVoxels {
    */
   private readonly clears = new Map<string, { readonly components: Readonly<Record<string, unknown>>; box: readonly number[] | null }>();
   private clearsDirty = false;
+  /** Stamped objects whose cells do not collide (`stampCellsPass`), with their box once read (null: not yet; undefined: none recorded). */
+  private readonly passes = new Map<string, { readonly components: Readonly<Record<string, unknown>>; box: TurnedBox | null | undefined }>();
+  private passesDirty = false;
   /** The loaded splines that guide flow (a `flow` section, or a river), by object, and the worlds' field made of them. */
   private readonly guides = new Map<string, unknown>();
   private flowField: FlowField | null = null;
@@ -336,6 +342,10 @@ export class RuntimeVoxels {
       const portal = voxelPortalOf(e.components as unknown as Readonly<Record<string, unknown>>);
       // Its cells in the overlay stop light and keep the cover off: neither its light shape nor its box is added.
       const stamped = this.isStamped(e);
+      if (stamped && !this.passes.has(e.id) && stampCellsPass(e as unknown as Parameters<typeof stampCellsPass>[0])) {
+        this.passes.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, box: null });
+        this.passesDirty = true;
+      }
       // A prop with a portal is not stamped by its shape: its opening does the stopping, whatever its thickness.
       if (portal !== null && !this.portals.has(e.id)) this.portals.set(e.id, { authored: portal, components: e.components as unknown as Readonly<Record<string, unknown>>, sent: null, shape: null, pose: null });
       else if (model?.affectsLighting === true && !stamped && !this.props.has(e.id)) this.props.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, pose: null, shape: null });
@@ -381,6 +391,7 @@ export class RuntimeVoxels {
       this.worlds.set(c.world, { host, objects: [e.id] });
       this.watersDirty = true;
       this.clearsDirty ||= this.clears.size > 0;
+      this.passesDirty ||= this.passes.size > 0;
       // Every world reads the loaded scenes' guides (made again at the step's start when one came or went).
       if (this.flowField !== null) host.setFlow(this.flowField);
       else this.flowDirty = true;
@@ -416,6 +427,8 @@ export class RuntimeVoxels {
     const gone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.props.delete(id)) gone.push([id, null]);
     for (const id of ids) if (this.clears.delete(id)) this.clearsDirty = true;
+    const passGone = [...ids].filter((id) => this.passes.delete(id));
+    if (passGone.length > 0) for (const held of this.worlds.values()) held.host.stampProps([], [], undefined, passGone.map((id) => [id, null] as const));
     for (const id of ids) if (this.guides.delete(id)) this.flowDirty = true;
     for (const id of ids) {
       this.riverWorld.delete(id);
@@ -517,6 +530,7 @@ export class RuntimeVoxels {
     this.stampProps();
     this.feedPortals();
     this.feedClears();
+    this.feedPasses();
     this.feedFlow();
     this.feedWater();
     const camera = v.camera();
@@ -579,6 +593,30 @@ export class RuntimeVoxels {
       if (held.host.lightChannel === null) this.clearsDirty = true;
       else held.host.stampProps([], [], list);
     }
+  }
+
+  /**
+   * The stamped objects whose cells do not collide, given every world when one arrived or a world opened: each its
+   * model's bounds where it stood when first read (a static object is not moved while the game runs).
+   */
+  private feedPasses(): void {
+    if (!this.passesDirty) return;
+    this.passesDirty = false;
+    const list: (readonly [string, TurnedBox | null])[] = [];
+    for (const [id, p] of this.passes) {
+      if (p.box === null) {
+        const w = this.view.worldTransform(id);
+        // Not placed yet: read at a later step.
+        if (w === undefined) {
+          this.passesDirty = true;
+          continue;
+        }
+        p.box = this.view.stampBox?.(p.components, w) ?? undefined;
+        if (p.box === undefined) this.view.warn(`"${id}" says its stamped cells do not collide but its model has no recorded bounds; its cells collide`);
+      }
+      if (p.box !== undefined) list.push([id, p.box]);
+    }
+    for (const held of this.worlds.values()) held.host.stampProps([], [], undefined, list);
   }
 
   /**
