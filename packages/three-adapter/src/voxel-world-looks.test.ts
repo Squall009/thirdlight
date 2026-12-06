@@ -7,7 +7,9 @@
 import { describe, expect, it } from 'vitest';
 import { memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type QualityLevelConfig } from '@thirdlight/project-model';
 
-import { VOXEL_POOL_MAX_LAYERS, WorldLooks, type WorldLooksHost } from './voxel-world-looks';
+import * as THREE from 'three';
+
+import { placedUse, VOXEL_POOL_MAX_LAYERS, WorldLooks, type WorldLooksHost } from './voxel-world-looks';
 import type { VoxelLookRecord } from './voxel-material-looks';
 
 const RECORDS = [{ materialId: 'brick', shader: 'standard', params: {}, voxel: { id: 15, use: 'construction', surfaces: { wall: { albedo: 'brick-a', normal: 'brick-n' } } } }] as unknown as VoxelLookRecord[];
@@ -91,5 +93,17 @@ describe('WorldLooks and the material pool', () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(new Set(refused).size).toBe(refused.length);
     expect(refused[0]).toMatch(/voxel albedo texture "t\d" draws its mean colour: its file does not read or transcode/);
+  });
+
+  it('places a structure grid\'s drawn surfaces where its world draws them (its root\'s yaw and place)', () => {
+    const root = new THREE.Object3D();
+    root.position.set(100, 5, -20);
+    root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+    const materials = new Uint16Array([7, 9]);
+    const u = placedUse({ x: 10, y: 1, z: 0, radius: 3, materials }, root);
+    // A quarter turn about up takes +x to −z.
+    expect([u.x, u.y, u.z].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([100, 6, -30]);
+    expect(u.radius).toBe(3);
+    expect(u.materials).toBe(materials);
   });
 });

@@ -107,10 +107,10 @@ import {
   WETNESS_MAX,
 } from '@thirdlight/voxel';
 import { applyChunkDrawBatch, createGpuTiming, createRenderer, createVoxelSurface, fineTextureFromUrl, rendererMemory, resolveRendererPreference, VoxelChunkView, VoxelKitMeshes, type VoxelGridRenderer } from '@thirdlight/three-adapter';
-import { textureBudgetBytesOf, VOXEL_MATERIAL_LIMITS } from '@thirdlight/project-model/limits';
+import { VOXEL_MATERIAL_LIMITS } from '@thirdlight/project-model/limits';
 import { bindViewInput, cellPicker, walkByKeys, pageFar, pageFarHooks, pageFarState, pageLevel, pageOcclusion, pageQualityHook, PageRelief, PageSun, reliefParams } from './page-view';
 import { pageKitPieces, readVoxelKits } from './kit-pieces';
-import { backendArrays, PageMaterials } from './page-materials';
+import { backendMapFiles, PageMaterials, pagePoolView } from './page-materials';
 import { kitSceneHooks } from './kit-scene-labels';
 import { pageToken } from '../config';
 import { PageCollisionRing } from './collision';
@@ -171,10 +171,10 @@ document.body.append(canvas, hud);
 // `?hud=0`: no status line and no picker (pictures compared pixel by pixel).
 const hudShown = params.get('hud') !== '0';
 /**
- * `?quality=low|medium|high`: the engine level whose voxel texel density caps the texture arrays (default low, the
- * floor this page measures); `?textureBudget=MiB`: the texture budget they stream within (default the engine's).
+ * `?quality=low|medium|high`: the engine level the voxel material pool is sized by (its texel density and memory;
+ * default low, the floor this page measures).
  */
-const textureResidency = { quality: params.get('quality') ?? 'low', budgetBytes: textureBudgetBytesOf(params.get('textureBudget') === null ? undefined : { texture_budget_mb: Number(params.get('textureBudget')) }) };
+const textureResidency = { quality: params.get('quality') ?? 'low' };
 if (!hudShown) hud.style.display = 'none';
 
 function fail(message: string): never {
@@ -323,7 +323,7 @@ async function main(): Promise<void> {
   const kits = pageKitPieces(kitRoute, params.get('kits') === '0' ? null : project, new VoxelKitMeshes({ debug: params.get('trimDebug') === '1' }));
   // Each material's look from its record, over the stand-in (and the relief's test layer) for what it leaves out.
   const reliefOptions = relief.surfaceOptions(patterns);
-  const materials = new PageMaterials(async () => (await readVoxelKits(kitRoute)).materials ?? [], reliefOptions.look, patterns ? null : backendArrays(api, headers), textureResidency);
+  const materials = new PageMaterials(async () => (await readVoxelKits(kitRoute)).materials ?? [], reliefOptions.look, patterns ? null : backendMapFiles(api, headers), textureResidency.quality);
   materials.take(project.materials ?? []);
   if (hudShown) document.body.append(materials.select, relief.toggle());
   // Drawn per storage chunk (the sections joined), so the grids are a chunk's.
@@ -335,6 +335,7 @@ async function main(): Promise<void> {
   relief.attach(surface, streamer.relief, level.relief);
   const fineTexture = fineTextureFromUrl(location.search);
   const meshes = new VoxelChunkView({ grid, origin, surface, renderer: renderer as unknown as VoxelGridRenderer, kits: kits.set, shadows, reliefCasters, ...(fineTexture !== null ? { fineTexture } : {}) });
+  materials.view = pagePoolView(renderer, () => [target.x * VOXEL_SIZE_M, target.y * VOXEL_SIZE_M, target.z * VOXEL_SIZE_M], () => meshes.materialUses());
   const gpu = createGpuTiming();
   // `?occlusion=`: drawn through the engine's culler and a scene pass (none: the page draws the scene itself).
   const occlusion = pageOcclusion(renderer, backendName, scene, camera);
@@ -545,7 +546,7 @@ async function main(): Promise<void> {
     placeCamera();
     streamer.update();
     ring?.update();
-    materials.streamer.update(scene, camera, renderer.domElement.height);
+    materials.frame(t);
     const r0 = performance.now();
     if (occlusion !== null) occlusion.render();
     else renderer.render(scene, camera);
@@ -668,7 +669,7 @@ async function main(): Promise<void> {
         far: pageFarState(streamer, meshes.far),
         shadows,
         reliefCasters,
-        textures: { ...materials.textures, current: materials.texturesCurrent, textured: surface.textured },
+        textures: { ...materials.textures, textured: surface.textured },
         liquid: { triangles: meshes.liquids.triangles, sets: meshes.liquids.sets, program: meshes.liquids.looks.built },
         gas: { triangles: meshes.gases.triangles, sets: meshes.gases.sets, program: meshes.gases.look.built, eye: meshes.gases.eyeRun },
         surface: { shading, blendM: surface.blendMetres, tableUploads: surface.tableUploads, tableMs: surface.tableMs, meshBuilds: meshes.meshBuilds, shaderSets: meshes.shaderSets, regions: meshes.regions, gridGpuBytes: surface.grids.gpuBytes, gridUploads: surface.grids.uploads, gridUploadedBytes: surface.grids.uploadedBytes, gridGrown: surface.grids.grown, uploadMs: { p50: q(meshes.uploadMs, 0.5), p95: q(meshes.uploadMs, 0.95), n: meshes.uploadMs.count } },

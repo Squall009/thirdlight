@@ -74,7 +74,7 @@ import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import type { FluidLibrary } from './material-library';
-import { VOXEL_POOL_MAX_LAYERS, WorldLooks, type VoxelTextureResidency } from './voxel-world-looks';
+import { placedUse, VOXEL_POOL_MAX_LAYERS, WorldLooks, type VoxelTextureResidency } from './voxel-world-looks';
 import type { VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
 import type { LevelCopyRenderer } from './region-texture';
@@ -189,6 +189,11 @@ export function volumeChunkArgs(c: Pick<ChunkDrawWire, 'kind' | 'cells' | 'solid
   const gridless = c.kind === 'liquid' || c.kind === 'gas';
   const liquid = c.kind === 'draw' || c.kind === 'liquid' ? (c.liquid ?? null) : undefined;
   return [gridless ? undefined : (c.cells ?? null), c.solid ?? (c.cells !== undefined ? -1 : 0), liquid];
+}
+
+/** The engine quality level `id` names (an unknown id: the default's), as a page with no project levels sizes by it. */
+export function voxelQualityLevelAt(id: string | null, levels: readonly QualityLevelConfig[] = DEFAULT_QUALITY_LEVELS): QualityLevelConfig {
+  return qualityLevelOf(levels, id);
 }
 
 /** The quality level of `levels` (absent: the engine's) named `id` (else the highest) and the voxel texel density it keeps. */
@@ -614,10 +619,13 @@ export class VoxelWorldDraws {
     let eye: number[] | null = null;
     const uses: ResidencyUse[] = [];
     for (const w of this.worlds.values()) {
-      // A structure grid's chunks lie in its own frame: its materials count where its world draws them too.
-      if (w.shared) continue;
       if (eye === null && w.relief !== null) eye = w.relief.focus.map((c) => c * VOXEL_SIZE_M);
-      for (const u of w.view.materialUses()) uses.push(u);
+      if (!w.shared) {
+        for (const u of w.view.materialUses()) uses.push(u);
+        continue;
+      }
+      // A structure grid's chunks lie in its own frame: placed by its root to where its world draws them.
+      for (const u of w.view.materialUses()) uses.push(placedUse(u, w.view.root));
     }
     return eye === null ? null : { eye, uses };
   }

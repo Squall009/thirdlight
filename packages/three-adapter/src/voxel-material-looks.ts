@@ -15,15 +15,15 @@
  * mean colour), and for a gas material its plain look (`voxel.gas`: its colour and full density per metre, the
  * record's defaults where it names none). What a record does not say stays the
  * base look's (by default the per-id stand-in, `voxelStandInLook`), as do
- * ids no record has. A record's surface texture sets draw from the texture
- * arrays (`voxelRecordTextures`: the arrays to assemble and each id's
- * layers), handed to the surface apart from the looks, once they are loaded.
+ * ids no record has. A record's surface texture sets draw from the material
+ * pool (`voxelRecordFaces`: each id's wall, floor and ceiling sets), handed
+ * to the surface apart from the looks.
  *
  * A tile must divide the surface's phase (`PHASE_CELLS` cells), so the phase
  * never moves a texture; a record's tile is drawn at the nearest one that
  * does (e.g. 3 m as 2.994 m over a 512 m phase).
  */
-import { isVoxelMaterial, resolveMaterialInstances, VOXEL_SURFACES, voxelGasLook, voxelMaterialFaces, voxelSurfaceSet, voxelSurfaceTextures, type MaterialDef, type VoxelMaterialFaces, type VoxelSurfaceTextures } from '@thirdlight/project-model';
+import { isVoxelMaterial, resolveMaterialInstances, VOXEL_SURFACES, voxelGasLook, voxelMaterialFaces, voxelSurfaceSet, type MaterialDef, type VoxelMaterialFaces } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { recordGlow } from './material-glow';
 import { voxelStandInLook } from './voxel-chunk-view';
@@ -78,11 +78,6 @@ export function voxelRecordLooks(materials: readonly VoxelLookRecord[], base: (m
 /** A key that changes exactly when the looks {@link voxelRecordLooks} makes of `materials` may (what of the records it reads). */
 export function voxelLooksKey(materials: readonly VoxelLookRecord[]): string {
   return JSON.stringify(materials.map((m) => [m.materialId, m.instanceOf ?? null, m.shader, m.params['color'] ?? null, m.params['emissive'] ?? null, m.params['emissiveIntensity'] ?? null, m.voxel ?? null, m.graph !== undefined]));
-}
-
-/** The whole arrays the records' surface sets make and each voxel id's layers (the voxel world page's until it draws from the pool; null: no set). */
-export function voxelRecordTextures(materials: readonly VoxelLookRecord[]): VoxelSurfaceTextures | null {
-  return voxelSurfaceTextures(resolveMaterialInstances(materials as unknown as MaterialDef[]));
 }
 
 /** Each voxel id's wall, floor and ceiling texture sets as the material pool reads them (instances resolved here). */

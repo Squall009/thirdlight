@@ -79,72 +79,17 @@ export interface VoxelSetFileProblem {
  */
 export function voxelSetFileProblems(content: { readonly materials?: readonly { readonly materialId: string; readonly name?: string; readonly voxel?: MaterialVoxel }[]; readonly assets?: readonly VoxelSetTextureRecord[] } | null | undefined): VoxelSetFileProblem[] {
   const assets = new Map((content?.assets ?? []).map((a) => [a.assetId, a]));
-  const sizes = mapSizes(content?.materials ?? [], assets);
   const out: VoxelSetFileProblem[] = [];
   for (const m of content?.materials ?? []) {
     const seen = new Set<string>();
-    for (const { map, texture } of voxelSetTextures(m.voxel)) {
+    for (const { texture } of voxelSetTextures(m.voxel)) {
       if (seen.has(texture)) continue;
       const record = assets.get(texture);
-      let reason = record === undefined ? null : voxelSetTextureRefusal(record);
-      const own = record === undefined ? null : sizeOf(record);
-      const want = sizes.get(map);
-      if (reason === null && own !== null && want !== undefined && (own[0] !== want[0] || own[1] !== want[1])) reason = `is ${own[0]} × ${own[1]}, not the ${want[0]} × ${want[1]} of the map's other textures (one size a map)`;
+      const reason = record === undefined ? null : voxelSetTextureRefusal(record);
       if (reason === null) continue;
       seen.add(texture);
       out.push({ materialId: m.materialId, name: m.name ?? m.materialId, texture, reason });
     }
-  }
-  return out;
-}
-
-/** A texture record's current size (null: none recorded). */
-function sizeOf(record: VoxelSetTextureRecord): [number, number] | null {
-  const v = record.versions?.find((x) => x.version === record.currentVersion);
-  const m = isPlainObject(v?.metrics) ? (v!.metrics as Record<string, unknown>) : null;
-  return typeof m?.['width'] === 'number' && typeof m['height'] === 'number' ? [m['width'], m['height']] : null;
-}
-
-/**
- * A map's one size (until the slot pool, a map's files share one array): the size most of its files have; a tie goes
- * to the larger area, then the larger width, then the larger height, so the order the files come in never decides.
- * The backend's Problems and the page's arrays both pick by it. Null: no sizes.
- */
-export function voxelMapSize(sizes: Iterable<readonly [number, number]>): [number, number] | null {
-  const counts = new Map<string, { size: [number, number]; n: number }>();
-  for (const [w, h] of sizes) {
-    const key = `${w}x${h}`;
-    const c = counts.get(key) ?? { size: [w, h], n: 0 };
-    c.n++;
-    counts.set(key, c);
-  }
-  const rank = (c: { size: [number, number]; n: number }): number[] => [c.n, c.size[0] * c.size[1], c.size[0], c.size[1]];
-  const better = (a: number[], b: number[]): boolean => {
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
-    return false;
-  };
-  let best: { size: [number, number]; n: number } | null = null;
-  for (const c of counts.values()) if (best === null || better(rank(c), rank(best))) best = c;
-  return best === null ? null : best.size;
-}
-
-/** Each map's one size ({@link voxelMapSize}) over its drawable textures, each counted once. */
-function mapSizes(materials: readonly { readonly voxel?: MaterialVoxel }[], assets: ReadonlyMap<string, VoxelSetTextureRecord>): Map<VoxelTextureMap, [number, number]> {
-  const out = new Map<VoxelTextureMap, [number, number]>();
-  for (const map of VOXEL_TEXTURE_MAPS) {
-    const sizes: [number, number][] = [];
-    const seen = new Set<string>();
-    for (const m of materials) {
-      for (const u of voxelSetTextures(m.voxel)) {
-        const record = assets.get(u.texture);
-        if (u.map !== map || seen.has(u.texture) || record === undefined || voxelSetTextureRefusal(record) !== null) continue;
-        seen.add(u.texture);
-        const size = sizeOf(record);
-        if (size !== null) sizes.push(size);
-      }
-    }
-    const best = voxelMapSize(sizes);
-    if (best !== null) out.set(map, best);
   }
   return out;
 }

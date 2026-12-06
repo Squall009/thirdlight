@@ -13,6 +13,8 @@
  */
 import { levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type QualityLevelConfig, type VoxelMaterialFaces, type VoxelTextureMap } from '@thirdlight/project-model';
 
+import * as THREE from 'three';
+
 import type { LevelCopyRenderer } from './region-texture';
 import type { StreamSource } from './texture-streaming';
 import { voxelStandInLook } from './voxel-chunk-view';
@@ -37,6 +39,15 @@ export const VOXEL_POOL_NEAR_METRES = 64;
 export const VOXEL_POOL_UPLOAD_BYTES = 4 * 1024 * 1024;
 /** Ms between the light volume's bounce colours given again while means still arrive (each relights every brick). */
 export const VOXEL_MEANS_GIVE_MS = 1000;
+
+/**
+ * A structure grid's drawn surface where its world draws it (its chunks lie in the grid's own frame): turned and placed
+ * by the grid's root, so its materials count by their distance from the eye like the world's own.
+ */
+export function placedUse(u: ResidencyUse, root: { readonly position: THREE.Vector3; readonly quaternion: THREE.Quaternion }): ResidencyUse {
+  const at = new THREE.Vector3(u.x, u.y, u.z).applyQuaternion(root.quaternion).add(root.position);
+  return { x: at.x, y: at.y, z: at.z, radius: u.radius, materials: u.materials };
+}
 
 /** What the looks read of the page's draws. */
 export interface WorldLooksHost {
