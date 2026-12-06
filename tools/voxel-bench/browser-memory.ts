@@ -31,6 +31,11 @@ export function rssMiB(pid: number): number {
   return statusMiB(pid, /^VmRSS:\s+(\d+) kB/m, 'status');
 }
 
+/** A process's peak resident set so far (MiB, the kernel's high-water mark). */
+export function peakRssMiB(pid: number): number {
+  return statusMiB(pid, /^VmHWM:\s+(\d+) kB/m, 'status');
+}
+
 /** A process's proportional set (MiB): shared pages split between the processes sharing them, so a tree's sum counts them once. */
 export function pssMiB(pid: number): number {
   return statusMiB(pid, /^Pss:\s+(\d+) kB/m, 'smaps_rollup');
@@ -50,6 +55,8 @@ export interface ProcessMemory {
   gpuMiB: number | null;
   /** The renderer processes' resident sets summed (the page, its workers). */
   rendererRssMiB: number;
+  /** The renderer processes' peak resident sets (each one's high-water mark) summed. */
+  rendererPeakRssMiB: number;
   gpuProcessRssMiB: number | null;
   /** Every process of the browser (browser, GPU, renderers, utilities): resident sets summed, and proportional sets summed. */
   treeRssMiB: number;
@@ -64,6 +71,7 @@ export async function processMemory(cdpBrowser: CDPSession): Promise<ProcessMemo
   return {
     gpuMiB: gpu === undefined ? null : gpuResidentMiB(gpu),
     rendererRssMiB,
+    rendererPeakRssMiB: info.processInfo.filter((p) => p.type === 'renderer').reduce((n, p) => n + peakRssMiB(p.id), 0),
     gpuProcessRssMiB: gpu === undefined ? null : rssMiB(gpu),
     treeRssMiB: info.processInfo.reduce((n, p) => n + rssMiB(p.id), 0),
     treePssMiB: info.processInfo.reduce((n, p) => n + pssMiB(p.id), 0),

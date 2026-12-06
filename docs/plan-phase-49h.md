@@ -884,3 +884,42 @@ After the phase run (cc3fd93d, GREEN), its read's one "wrong" and its open count
     flat-layer line fires. The Project panel's 58–59 items (40–41): the 18 KTX2 texture assets of 49h.1r's re-import
     beside the 24 PNG ones (stored texture assets unchanged); every set binds the KTX2 (`voxel-grass-albedo-2` …), the
     PNGs are bound by nothing, so no line names them. True rows; nothing changed.
+
+### 49h-a close measurements
+
+Staging's town (project `voxel-slice`, world `far`, far cache current: `far.json` revision 1863 = `world.json` 1863),
+in Play (the editor's Play preview), WebGPU, 1280 × 720, each tier at its own cap (low 30 Hz, medium and high 60 Hz),
+each run alone in a capped scope (6G; 7G at high), read once the far field had filled (12–26 s). Two runs a tier,
+2026-12-06 01:24–01:28 UTC; the second set ran while the production backend's own headless Play browser (not this
+bench's) was busy on the same host and GPU. MiB = 2^20 bytes. Medium and high: unverified on target hardware.
+
+| tier | run, load (1 min) | voxel material arrays (albedo + normal + orm) | Play page's GPU textures live / peak | editor page's GPU textures live | page's own texture count | GPU memory (DRM resident) | page JS heap at the read / peak | renderer processes RSS / peak (sum) |
+|---|---|---|---|---|---|---|---|---|
+| low | 1, 9.40 | 25,166,304 B (24.0 MiB) | 345.6 / 399.0 MiB (46 textures) | 87.1 MiB | not read | 953 MiB | 625 / 695 MiB | 2,538 / 2,546 MiB |
+| low | 2, 5.13 | 25,166,304 B | 343.3 / 397.1 MiB (46) | 78.7 MiB | 128.1 MiB (budget 512) | 948 MiB | 628 / 661 MiB | 2,429 / 2,429 MiB |
+| medium | 1, 7.08 | 25,166,304 B | 501.7 / 585.3 MiB (61) | 138.5 MiB | not read | 1,231 MiB | 735 / 850 MiB | 2,804 / 2,850 MiB |
+| medium | 2, 7.71 | 25,166,304 B | 551.4 / 674.7 MiB (55) | 186.4 MiB | 128.1 MiB (budget 512) | 1,399 MiB | 840 / 840 MiB | 3,047 / 3,048 MiB |
+| high | 1, 6.85 | 25,166,304 B | 623.0 / 623.1 MiB (39) | 220.0 MiB | not read | 1,303 MiB | 764 / 764 MiB | 2,594 / 2,595 MiB |
+| high | 2, 8.37 | 25,166,304 B | 817.9 / 1,057.5 MiB (51) | 394.4 MiB | 128.1 MiB (budget 512) | 1,919 MiB | 958 / 958 MiB | 3,269 / 3,270 MiB |
+
+Where each number comes from: the arrays and the GPU textures from a count at the WebGPU device (the bench's new
+`--memory-tally`, `gpu-texture-tally.ts`: an init script wraps `createTexture`/`destroy` and sizes each live texture
+from its format, size, layers, levels and samples; no driver padding); the arrays are its three BC7 1024 × 1024 × 6
+layer × 11 level textures (8,388,768 B each: the town's six materials, every level resident at every tier, the
+page's `textureTops` 0 for all three maps); "page's own texture count" is the frame stats' `textureBytes` (the
+profiler's `textures` row: streamed and fixed textures of the resource manager), which does not count the voxel arrays;
+GPU memory is the GPU process's driver-resident count from its DRM fds (the bench's `memory.gpuMiB`, the editor page's
+textures included); the heap is `performance.memory.usedJSHeapSize` of the Play frame, read once after the fill and
+its peak sampled every 250 ms from the page's start; RSS is `/proc` `VmRSS` and `VmHWM` summed over the browser's
+renderer processes (the editor page, the Play frame and their workers). The run-to-run spread at medium and high
+(the 3D light and sun textures' sizes at the read follow how far the fill had got) is the host's and the timing's.
+Not measured: the `bench-sets-62` project (no voxel world and no bench camera in it to draw; regenerating its sets as
+KTX2 would not give it one), so the many-materials figure waits for 49h-s's 4,095-material world.
+
+Commands (staging started with `TL_STAGING_MEM=6G tools/staging.sh start`):
+
+    sudo -n systemd-run --scope --quiet -p MemoryMax=6G -p MemorySwapMax=0 -- sudo -n -u $USER -- \
+      env HOME=$HOME PATH=$PATH TMPDIR=$HOME/.cache/tmp/close-a3 node tools/voxel-bench/run.mjs headroom \
+      --quality low --rounds 0 --copies none --scales none --memory-tally --tag close-a-low   # medium; high with 7G
+
+The JSON: `~/.cache/tmp/close-a3/out/{low,medium,high}{,-2}.json` (`memory`, `memory.tally`).
