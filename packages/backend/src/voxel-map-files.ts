@@ -35,6 +35,8 @@ export interface VoxelMapFiles {
 
 /** The code of a stored texture that is not a voxel map (not KTX2, an array, a cube map, mip levels missing). */
 export const VOXEL_MAP_NOT_KTX2 = 'voxel_texture_not_ktx2';
+/** The code of a voxel map KTX2 drawn by its mean colour for its shape (not square, or a side not a power of two). */
+export const VOXEL_MAP_SHAPE = 'voxel_texture_shape';
 
 /** Bytes read of a file's start for its KTX2 header and level index (80 bytes and 24 a level). */
 const HEAD_BYTES = 4096;

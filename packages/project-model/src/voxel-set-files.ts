@@ -98,3 +98,42 @@ export function voxelSetFileProblems(content: { readonly materials?: readonly { 
 export function voxelSetFileProblemLine(p: VoxelSetFileProblem): string {
   return `Voxel material "${p.name}" (${p.materialId}) draws flat: texture "${p.texture}" ${p.reason}; ${VOXEL_SET_KTX2_HOW}.`;
 }
+
+const isPow2 = (n: number): boolean => Number.isInteger(n) && n > 0 && (n & (n - 1)) === 0;
+
+/**
+ * Why a voxel set's KTX2 never draws its texels (null: it can): the material pool lays a file in a square slot by its
+ * levels, so a file not square, or whose side is not a power of two, draws its mean colour instead. A line in
+ * Problems, never a refusal: the binding stands, and the project's data is kept.
+ */
+export function voxelSetTextureShape(record: VoxelSetTextureRecord): string | null {
+  if (voxelSetTextureRefusal(record) !== null) return null;
+  const m = record.versions?.find((x) => x.version === record.currentVersion)?.metrics as Record<string, number>;
+  const w = m['width']!;
+  const h = m['height']!;
+  if (w !== h) return `is ${w} × ${h}, not square`;
+  if (!isPow2(w)) return `is ${w} × ${h}, its side not a power of two`;
+  return null;
+}
+
+/** Every voxel material's set KTX2 that draws its mean colour for its shape (one entry a material and texture). */
+export function voxelSetShapeProblems(content: Parameters<typeof voxelSetFileProblems>[0]): VoxelSetFileProblem[] {
+  const assets = new Map((content?.assets ?? []).map((a) => [a.assetId, a]));
+  const out: VoxelSetFileProblem[] = [];
+  for (const m of content?.materials ?? []) {
+    const seen = new Set<string>();
+    for (const { texture } of voxelSetTextures(m.voxel)) {
+      const record = assets.get(texture);
+      const reason = seen.has(texture) || record === undefined ? null : voxelSetTextureShape(record);
+      if (reason === null) continue;
+      seen.add(texture);
+      out.push({ materialId: m.materialId, name: m.name ?? m.materialId, texture, reason });
+    }
+  }
+  return out;
+}
+
+/** The Problems line of a set texture drawn by its mean for its shape. */
+export function voxelSetShapeProblemLine(p: VoxelSetFileProblem): string {
+  return `Voxel material "${p.name}" (${p.materialId}) draws its mean colour, never the texels, of texture "${p.texture}": it ${p.reason}; re-import it square with a power-of-two side.`;
+}
