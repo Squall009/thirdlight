@@ -12,7 +12,8 @@ import { canonicalDressings, coverPointAt, validateDressings, voxelCoverPoints, 
 import { describe, expect, it } from 'vitest';
 
 import { BENCH_STAND, BENCH_STAND_FOLDER, BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods, STAND_WOODS, standWoodsPaint } from './bench-stand';
-import { BENCH_COVER_PACK, BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING, BENCH_SPECIES, benchCoverDressings, benchCoverModels, coverRoadStroke, coverShelfStroke, placeBenchCover } from './bench-cover';
+import { BENCH_COVER_PACK, BENCH_MANY_SPECIES_DRESSING, BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING, BENCH_SPECIES, benchCoverDressings, benchCoverModels, coverRoadStroke, coverShelfStroke, manySpeciesDressing, placeBenchCover } from './bench-cover';
+import { BENCH_FIRE_DARK_EFFECT, BENCH_FIRE_EFFECT, BENCH_PARTICLE_EFFECTS, fireEntities } from './bench-particles';
 import { FAR_TOWN_SHIFT_CELLS } from './far-world';
 import { BENCH_COVER, LIGHT_CHECK_CAMERAS } from './lighting-cameras';
 import { PICTURE_RUNS, PICTURES } from './picture-list';
@@ -422,5 +423,25 @@ describe('the bench stand', () => {
     fail = null;
     expect(existsSync(`${dir}/${W.folder}`)).toBe(false);
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('many species and many fires (bench data for the GPU failures run)', () => {
+  it('the Meadow as 20 species grows the same plants a m², a valid dressing; 19 fires, the first 15 lit', () => {
+    const meadow = benchCoverDressings().find((d) => d.dressingId === BENCH_MEADOW_DRESSING)!;
+    const many = manySpeciesDressing(meadow, 20);
+    expect(many.dressingId).toBe(BENCH_MANY_SPECIES_DRESSING);
+    expect(many.species).toHaveLength(20);
+    const total = (d: typeof meadow): number => d.species.reduce((n, s) => n + s.density, 0);
+    expect(total(many)).toBeCloseTo(total(meadow), 9);
+    const errors: unknown[] = [];
+    validateDressings(canonicalDressings([many]), '/dressings', errors as never);
+    expect(errors).toEqual([]);
+    const fires = fireEntities(19, 15);
+    const effectOf = (e: Record<string, unknown>): string => ((e['components'] as { effect: { effectId: string } }).effect.effectId);
+    expect(fires.filter((e) => effectOf(e) === BENCH_FIRE_EFFECT)).toHaveLength(15);
+    expect(fires.filter((e) => effectOf(e) === BENCH_FIRE_DARK_EFFECT)).toHaveLength(4);
+    expect(new Set(fires.map((e) => e['id'])).size).toBe(19);
+    expect(BENCH_PARTICLE_EFFECTS.map((e) => e['effectId'])).toEqual(expect.arrayContaining([BENCH_FIRE_EFFECT, BENCH_FIRE_DARK_EFFECT]));
   });
 });

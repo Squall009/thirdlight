@@ -353,6 +353,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   refused `publishBehavior` of the flight camera stays a Problems row on staging (one a run).
 - From 49h.11: an 8 km heightmap import (1 m, 600 m of relief) takes about 20 min in one request (the write); the
   far cache's whole build after an import was not measured at that size.
+- From 49h.5: a bench way to start many effects mid-play (a debug command or control action that emits a signal), so
+  E103's cue (19 effects started at once after a settle) can be measured as the game hit it (the bench starts them at
+  load); a watchdog for a page whose own thread never returns from a task (an out-of-page reader: a worker the frame
+  posts its phase to, read by the backend's headless browser); the cover's ring path (pages) still only lengthens
+  when its atlas packs down.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

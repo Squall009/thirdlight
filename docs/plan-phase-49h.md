@@ -384,6 +384,19 @@ change for the owner.
   and reverted: the specks stayed. The second KTX2 loader's warning stays (r187 has no option to silence it; the
   upgrade checklist says it is expected). Default chosen, owner to confirm.
 
+- 49h.5 (agent, run-time only, nothing stored): a cover rule's point atlas starts at one block (256 points), doubles
+  when a set does not fit and packs down to the power of two its sets need once they fill a quarter of it or less
+  (the texture's row is one block wide until four blocks); the instance pools' limit is the device's
+  `maxStorageBufferBindingSize` (and `maxBufferSize`) over a copy's 64 matrix bytes; a copy set asked past it is not
+  drawn by the table (retried each frame it is shown), an instanced draw is drawn whole, a draw tested whole is not
+  tested; each named once (`copy_pool_limit`, `poolRefused`). GPU errors: `uncapturederror` on the probed device beside
+  three's handler, each new message one `gpu_error` Problem; a capture is refused for 2 frames after the newest error
+  (`GPU_ERROR_CAPTURE_FRAMES`); blank = every sampled pixel (16² copy) transparent or plain white (one other colour, a
+  fade to black, is a picture). Effects: 4 new plays a frame (`EFFECT_PLAY_BUILDS_PER_FRAME`, a play not from the
+  pool), the rest wait in order; the watchdog: 2 s (`FRAME_STALL_MS`), a slow frame named by its span of most own
+  time, a stop by the open spans or "between frames", one `frame_stalled` Problem a phase, a diagnostics section
+  `watchdog`. Default chosen, owner to confirm.
+
 ## 8. Progress
 
 | Item | Status |
@@ -398,7 +411,7 @@ change for the owner.
 | 49h-a close | DONE 2026-12-06: review (4 MUST, 7 SHOULD) fixed; phase run GREEN at cc3fd93d (1,060 files, boot 5, 75/75 pictures, 3,844 s, 11.2 GB); read 51 as before, 21 expected, L33 = main's own look; memory per tier in §9; acceptance-49h-a on the review page with 49g (49f-c archived); merged and deployed |
 | 49h.2a | DONE 2026-12-06: pool by (map, texture), slots at the largest file's size within the tier's memory (town 33.6 MB, was 134), smallest mips first, means nearest first (grey, never white), ready flag, Problems through Play's log, one path; 150 m/s run on 4,095 materials: 0 overflow, 5.1 s of 27.6 with a miss; L2, L12, L47 as before, L49–L53 new; D1052 specks. §9 |
 | 49h-s close | DONE 2026-12-06: review fixed; first run RED (slow test, fixed in the test) and its pictures specky (D1052 guard); final run GREEN at f1dde643 (1,062 files, boot 5, 80/80 pictures, 3,488 s); read 0 wrong; acceptance-49h-s on the review page with 49h-a (49g archived); merged and deployed |
-| 49h.5 | building on phase-49h-b (from main f002b0b9) |
+| 49h.5 | DONE 2026-12-06: cover atlases from one block, grown and packed down; pools refused past the binding limit (copy_pool_limit); GPU errors counted (gpu_error); captures refused after GPU errors or blank; 4 new effect plays a frame; frame watchdog (frame_stalled). Bench, low, 20 species, 19 fires: 34,304 places for 8,050 plants, no hang or GPU error. E103 not found. Check GREEN 378 s. §9 |
 | 49h.6 | not started |
 | 49h.7 | not started |
 | 49h.8 | not started |
@@ -1299,3 +1312,46 @@ places opened beside 49h-a's pack and the phase pack (`~/.cache/thirdlight-phase
     Sure: high (stills).
 - D1052 stays open: guarded, its GPU cause not found (the non-uniform derivatives ruled out).
 - Check at this change: GREEN, 368 s (memory peak 11.9 GB, load peak 13.8).
+
+### 49h.5
+
+- **Built** (f63d740b, a157b0df, 91aa1d7c and the bench commit): `cover-points-gpu.ts` (the atlas from one block,
+  `pack()`), `occlusion-instances-rule.ts` (`RangeAllocator.limit`, `poolCopiesLimit`, `PoolRefusals`), `copy-rows.ts`
+  (a set refused, its places given back), `gpu-errors.ts` (the listener, `GpuErrorLog`), `capture.ts` (refusal after GPU
+  errors, `blankPictureReason`), `effects-start-budget.ts` (starts past the budget wait in order), game-host
+  `frame-watchdog.ts` (diagnostics section `watchdog`). Problems: `copy_pool_limit`, `gpu_error`, `frame_stalled`.
+- **Tests** (counts, no time): `cover-points-gpu.test.ts` (N points from 1 to 70,000 hold less than 2N + 256 places;
+  40 chunk sets under twice the blocks used plus one; packed down with every point kept), `copy-pool-limit.test.ts`
+  (an allocator past a fake limit answers -1 and does not grow; a cover set refused, told once, listed again once room
+  is made; the culled table reads a fake device's limit and names the refused cover in Problems and diagnostics),
+  `gpu-errors.test.ts` (the factory's listener on a fake device, released with the renderer; count, newest, runs,
+  once-a-message Problems; a blank capture fails; a capture after GPU errors fails with the frame numbers and is
+  answered after quiet frames), `effects-player.test.ts` (19 starts in one step: at most 4 plays and 4 batches built a
+  frame, every one playing after 5 frames, in order; waiting starts stopped by handle never play; pooled plays start at
+  once), `frame-watchdog.test.ts` (a real span recorder, a fake clock), `bench-cover.test.ts` (the bench data).
+- **Bench** (recorded, never a gate; staging, capped scope, low, WebGPU, 1280 × 720, 30 Hz; `run.mjs headroom
+  --quality low --cap 30 --meadow --cover --species 20 --fires 19 --lit-fires 15`, the town's grass growing the
+  Meadow's plants as 20 species, 19 bench fires (GPU flames, 15 with a light flickering ten times a second) started
+  together at the start; `~/.cache/thirdlight-phase49h/work/49h.5/bench/low-s20f19.json`): 17 species rules drawn by the
+  table, 8,050 points held in 34,304 places (the old fixed start: 17 × 16,384 = 278,528, computed, not run); the
+  instance pools 1,048,576 copies (100.7 MB) against the device's limit of 2,097,152; 0 GPU errors, 0 refused, 0 stalls;
+  19 effects playing in 2 batches, 12 pool lights, none waiting; 3 of 89 frames missed at 30 Hz (mean 33.3 ms, p95
+  39.8 ms); page heap 657 MiB, GPU 1,087 MiB (low's budget: under). Medium and high not run.
+- **E103's hunt** (about 25 minutes of the 60): not reproduced. The bench starts its fires at load (the Play start's
+  precompile builds their programs ahead); the game's cue starts them mid-play after a settle, and the bench has no way
+  to start effects mid-play from outside (no signal control: noted for after). Ruled out by reading and the bench:
+  effect lights build no program (cluster slots; 15 lit fires drew with 12 pool lights and no stall); plays of one
+  effect share a batch (19 plays: 2 batches), so 19 starts do not build 19 sets of compute passes; what a new play
+  builds alone (its draw buffers, gathers and output materials) is what the budget now spreads over frames. A hang
+  from a refused binding (E97's pool past the limit, seen in the same runs) is now refused by name and counted; if
+  E103 recurs, `gpu_error`, `frame_stalled` and the watchdog section say where. Cause: not found.
+- **Pictures** (the cover's code changed; `run.mjs pictures --only L25,L26`, pack
+  `~/.cache/thirdlight-phase49h/work/49h.5/pics`, staging's town far cache current: revision 2025 both), opened beside
+  49h-s's pack (`gate-phase-20261206-083413`):
+  - L25. Sees: the meadow over the empty lots at noon, the gravel road with flowers along its verge, the houses
+    behind. Wrong: nothing; the same clumps, density and fade as the baseline (blades differ only by the wind). Sure: high.
+  - L26. Sees: the pond in its stone rim, reeds in the shallows, grass up to the rim. Wrong: nothing; as the baseline
+    (the water's ripples differ, animated). Sure: high.
+  Not seen in any picture: a refused pool, a GPU error, a stalled frame (no picture makes one).
+- **Check** at 91aa1d7c: GREEN, 378 s (memory peak 11.7 GB, load peak 12.1).
+

@@ -17,6 +17,9 @@ import type { LightingCamera } from './lighting-cameras';
 
 export const BENCH_PANEL_EFFECT = 'bench-lit-panel';
 export const BENCH_SMOKE_EFFECT = 'bench-lit-smoke';
+/** A fire: additive flames on the GPU and, lit, one light that flickers ten times a second (a new one-particle light every 0.1 s). */
+export const BENCH_FIRE_EFFECT = 'bench-fire';
+export const BENCH_FIRE_DARK_EFFECT = 'bench-fire-dark';
 /** Bench particle objects' names start with this (a run's leftovers are found by it). */
 export const BENCH_PARTICLE_PREFIX = 'BFX ';
 /** Metres in front of a camera its panel stands. */
@@ -60,7 +63,34 @@ export const BENCH_PARTICLE_EFFECTS: readonly Record<string, unknown>[] = Object
     bounds: { center: [0, 0, 0], size: [3, 3, 3] },
     systems: [{ systemId: 'smoke', name: 'Smoke', maxParticles: 160, space: 'local', graph: graph({ spawn: [{ type: 'spawn.rate', data: { rate: 30 } }], initialize: [{ type: 'init.position.sphere', data: { radius: 0.8 } }, { type: 'init.lifetime', data: { min: 4, max: 4 } }, { type: 'init.color', data: { color: '#b4b4b4' } }, { type: 'init.size', data: { min: 0.5, max: 0.8 } }], output: [{ type: 'output.billboard', data: { blend: 'alpha', shading: 'lit' } }] }) }],
   },
+  {
+    effectId: BENCH_FIRE_EFFECT,
+    name: 'Bench fire',
+    duration: 2,
+    loop: true,
+    seed: 7,
+    bounds: { center: [0, 1, 0], size: [3, 4, 3] },
+    systems: [
+      { systemId: 'flames', name: 'Flames', maxParticles: 400, space: 'local', graph: graph({ spawn: [{ type: 'spawn.rate', data: { rate: 120 } }], initialize: [{ type: 'init.position.sphere', data: { radius: 0.5 } }, { type: 'init.lifetime', data: { min: 0.6, max: 1.2 } }, { type: 'init.velocity', data: { min: [-0.2, 1, -0.2], max: [0.2, 2.5, 0.2] } }, { type: 'init.color', data: { color: '#ff8a30' } }, { type: 'init.size', data: { min: 0.3, max: 0.6 } }], output: [{ type: 'output.billboard', data: { blend: 'additive' } }] }) },
+      { systemId: 'light', name: 'Flicker', maxParticles: 1, space: 'local', graph: graph({ spawn: [{ type: 'spawn.rate', data: { rate: 10 } }], initialize: [{ type: 'init.lifetime', data: { min: 0.1, max: 0.1 } }, { type: 'init.color', data: { color: '#ff9040' } }], output: [{ type: 'output.light', data: { maxLights: 1, intensity: 20, range: 8 } }] }) },
+    ],
+  },
+  {
+    effectId: BENCH_FIRE_DARK_EFFECT,
+    name: 'Bench fire (no light)',
+    duration: 2,
+    loop: true,
+    seed: 9,
+    bounds: { center: [0, 1, 0], size: [3, 4, 3] },
+    systems: [{ systemId: 'flames', name: 'Flames', maxParticles: 400, space: 'local', graph: graph({ spawn: [{ type: 'spawn.rate', data: { rate: 120 } }], initialize: [{ type: 'init.position.sphere', data: { radius: 0.5 } }, { type: 'init.lifetime', data: { min: 0.6, max: 1.2 } }, { type: 'init.velocity', data: { min: [-0.2, 1, -0.2], max: [0.2, 2.5, 0.2] } }, { type: 'init.color', data: { color: '#ff8a30' } }, { type: 'init.size', data: { min: 0.3, max: 0.6 } }], output: [{ type: 'output.billboard', data: { blend: 'additive' } }] }) }],
+  }
 ]);
+
+/** Headroom's `--fires N`: N fires started together (component plays at the start), the first `lit` with their light. */
+export function fireEntities(n: number, lit: number): Record<string, unknown>[] {
+  const places = smokePlaces(n).map(([x, , z]) => [x * 3, 1, z * 3] as [number, number, number]);
+  return [...particleEntities(BENCH_FIRE_EFFECT, places.slice(0, lit), 'fire'), ...particleEntities(BENCH_FIRE_DARK_EFFECT, places.slice(lit), 'fire-dark')];
+}
 
 /**
  * A red lamp 2 m behind the night camera's panel (bench data, as the street lamps; the night look sets its strength,

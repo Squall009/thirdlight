@@ -47,6 +47,11 @@
  *                        after, its glowing patches painted by the orbit's behaviour where the world is loaded
  *   --particles N        N lit smoke puffs (bench-particles.ts) round the town square 20 m up, in front of the orbit, made
  *                        before Play and deleted after: the `effects` pass's cost with lit particles
+ *   --fires N            N fires (bench-particles.ts: GPU flames, the first `--lit-fires M` (default N) with a light that
+ *                        flickers ten times a second) round the town square, all started together at the start, made
+ *                        before Play and deleted after: many effects started in one step (the build budget a frame)
+ *   --species N          with `--cover`: the town's grass grows the Meadow's plants as N species (the same plants a m²):
+ *                        what many species cost apart from the plants (their places in the instance pools)
  *   --props N            N lit props (bench-props.ts: indoors and in the streets, every fifth cart moving) placed before
  *                        Play and taken out after (the simulation's stamping and walk packing are among `spans.sim`);
  *                        `--props-unlit`: the same objects not marked to affect lighting (what drawing and moving them costs)
@@ -95,7 +100,7 @@ import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, parseLampsOption, 
 import { processMemory } from './browser-memory';
 import { textureTallyScript, type TextureTally } from './gpu-texture-tally';
 import { benchProps, parsePropsOption, placeBenchProps } from './bench-props';
-import { BENCH_SMOKE_EFFECT, particleEntities, placeBenchParticles, smokePlaces } from './bench-particles';
+import { BENCH_SMOKE_EFFECT, fireEntities, particleEntities, placeBenchParticles, smokePlaces } from './bench-particles';
 
 function arg(name: string, fallback: string): string {
   const i = process.argv.indexOf(`--${name}`);
@@ -153,6 +158,9 @@ const SCENE = LAMPS === 0 ? null : manyLampsScene(LAMPS);
 const ML = SCENE === null ? null : manyLampsBehaviour(SCENE);
 const PROPS = parsePropsOption(process.argv);
 const PARTICLES = Number(arg('particles', '0'));
+const FIRES = Number(arg('fires', '0'));
+const LIT_FIRES = Number(arg('lit-fires', String(FIRES)));
+const SPECIES = process.argv.includes('--species') ? Number(arg('species', '0')) : undefined;
 /** `--fog`: the bench fog placed, and the orbit round its hollow. */
 const FOG = process.argv.includes('--fog');
 /** `--meadow`: the orbit over the bench cover's meadow; `--cover`: the bench cover placed. */
@@ -265,17 +273,17 @@ async function main(): Promise<void> {
   if (SCENE !== null) for (const m of BENCH_GLOW_MATERIALS) await command('setMaterial', { material: m });
   const unplace = SCENE === null ? null : await placeManyLamps(SCENE, command, sceneEntities);
   const unprop = PROPS === 0 ? null : await placeBenchProps(benchProps(PROPS), join(homedir(), 'thirdlight-staging-p45', 'projects', PROJECT), command as (op: string, args: Record<string, unknown>) => Promise<void>, sceneEntities, !process.argv.includes('--props-unlit'));
-  const unparticle = PARTICLES > 0 ? await placeBenchParticles(particleEntities(BENCH_SMOKE_EFFECT, smokePlaces(PARTICLES), 'smoke'), command as (op: string, args: Record<string, unknown>) => Promise<void>, sceneEntities) : null;
+  const unparticle = PARTICLES + FIRES > 0 ? await placeBenchParticles([...particleEntities(BENCH_SMOKE_EFFECT, smokePlaces(PARTICLES), 'smoke'), ...fireEntities(FIRES, LIT_FIRES)], command as (op: string, args: Record<string, unknown>) => Promise<void>, sceneEntities) : null;
   await orbitCamera();
   const raw = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await api('commands', { op, projectId: PROJECT, ...(op === 'editVoxels' ? {} : { expectedRevision: await revision() }), requestId: `req-${randomBytes(16).toString('hex')}`, origin: { kind: 'mcp', clientId: 'voxel-bench-headroom' }, args })).json;
   // The bench cover: its strokes are the project's newest undo steps but the fog's.
   // After a bench's undo the far cache is read once, so the backend builds what the undo left before it is stopped.
   const settleFar = (): Promise<unknown> => api(`voxels/${WORLD}/far`, {}, 'GET');
-  const cover = !COVER ? null : await placeBenchCover({ raw, addPack: async (id) => (await api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-headroom' } })).json, settleFar, projectDir: join(homedir(), 'thirdlight-staging-p45', 'projects', PROJECT) }, WORLD);
+  const cover = !COVER ? null : await placeBenchCover({ raw, addPack: async (id) => (await api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-headroom' } })).json, settleFar, projectDir: join(homedir(), 'thirdlight-staging-p45', 'projects', PROJECT) }, WORLD, console.log, SPECIES);
   // The bench fog, placed last and taken out first (its strokes are then the project's newest undo steps).
   const fog = !FOG ? null : await placeBenchFog({ command: command as (op: string, args: Record<string, unknown>) => Promise<void>, raw, settleFar }, WORLD);
   const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))) });
-  const out: Record<string, unknown> = { bench: 'headroom', lamps: SCENE === null ? 0 : { size: LAMPS, counts: manyLampsCounts(SCENE) }, props: PROPS, propsUnlit: process.argv.includes('--props-unlit'), particles: PARTICLES, fog: fog?.facts ?? null, meadow: MEADOW, cover: cover?.facts ?? null, quality: QUALITY, renderer: 'webgpu', viewport: VIEWPORT, tierScale: TIER_SCALE, cap: CAP, window: WINDOW_S, world: WORLD, start: host(), rounds: [] as unknown[] };
+  const out: Record<string, unknown> = { bench: 'headroom', lamps: SCENE === null ? 0 : { size: LAMPS, counts: manyLampsCounts(SCENE) }, props: PROPS, propsUnlit: process.argv.includes('--props-unlit'), particles: PARTICLES, fires: FIRES, litFires: LIT_FIRES, species: SPECIES ?? null, fog: fog?.facts ?? null, meadow: MEADOW, cover: cover?.facts ?? null, quality: QUALITY, renderer: 'webgpu', viewport: VIEWPORT, tierScale: TIER_SCALE, cap: CAP, window: WINDOW_S, world: WORLD, start: host(), rounds: [] as unknown[] };
   const browser = await launchGpuBrowser({ vsync: true });
   const T0 = Date.now();
   try {
@@ -446,6 +454,11 @@ async function main(): Promise<void> {
       (out['rounds'] as unknown[]).push(r);
       console.log(summary(r));
     }
+    // What the page reports of failures: the GPU's errors, the pools' limit and refusals, the effects waiting, stalls.
+    const fail = ((await api(`play/${psid}/diagnostics`, { sections: ['renderer', 'watchdog'] })).json['diagnostics'] ?? {}) as { renderer?: { gpuErrors?: unknown; occlusion?: { instances?: { poolCopies?: number; poolLimit?: number | null; poolRefused?: unknown; bytes?: number } | null }; effects?: { playing?: number; waiting?: number; refused?: number; batches?: number; lights?: number } }; watchdog?: unknown };
+    const inst = fail.renderer?.occlusion?.instances ?? null;
+    out['failures'] = { gpuErrors: fail.renderer?.gpuErrors ?? null, pools: inst === null ? null : { poolCopies: inst.poolCopies, poolLimit: inst.poolLimit, poolRefused: inst.poolRefused, bytes: inst.bytes }, effects: fail.renderer?.effects === undefined ? null : { playing: fail.renderer.effects.playing, waiting: fail.renderer.effects.waiting, refused: fail.renderer.effects.refused, batches: fail.renderer.effects.batches, lights: fail.renderer.effects.lights }, watchdog: fail.watchdog ?? null };
+    console.log(`  failures: ${JSON.stringify(out['failures'])}`);
     const rounds = out['rounds'] as Array<Record<string, unknown>>;
     const gpuOf = (r: Record<string, unknown>): GpuMeasurement | null => (r['gpu'] as GpuMeasurement | null) ?? null;
     out['spread'] = {
