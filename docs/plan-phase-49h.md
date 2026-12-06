@@ -170,7 +170,7 @@ Changed by the owner 2026-12-05 (D-E): three sub-phases; 49h.2b is dropped (no t
 | 49h.4 | **Static props drawn in Play** (E92). Traced with a unit test of the static merger driven by the real view culler and a Play camera; the fault fixed; a diagnostics count of merged cells drawn in view against cells; a picture of Static (stamped) props in Play added to the set. E100 checked after. Bound: 90 minutes of tracing. | unit at the merger (the view's draw range covers the members in view; counts); the new picture opened |
 | 49h.7a | **The backend's exits** (E104's engine half): `tools/start.mjs` exits non-zero when the backend dies by a signal it did not forward; the stop's signal (and a fatal error's kind) logged. | the wrapper test with a child that kills itself |
 | 49h.11 | **A large heightmap import does not take the backend down** (D1050; owner 2026-12-05: "Importing a large heightmap over several square km crashes the current backend"; production died of a V8 heap out-of-memory at 16:39:01). Traced on a neutral generated heightmap of the failing size (e.g. 8 km square at 1 m a pixel, 16-bit, made by a tool) through the command over HTTP against a real backend under the production cap, on staging in a capped scope; the import's memory bounded by a window of rows and region tiles, not the world's area (the answer and the undo step name a box and region files, the feed tells editors a box to re-read, the far build runs as the queued follow-up). Bound: 90 minutes of tracing before the fix is chosen. | unit (HTTP, real backend): the answer's and the undo step's size do not grow with the area; retained objects bounded (counts, never time); the 8 km import recorded in §9 |
-| 49h-a close | Review, fixes, the phase run, the read against 49g's pack, the acceptance page, merged and deployed. The close records resident texture bytes and peak Play page memory per tier (every layer is resident until 49h-s; E104 points at that page's memory). | as every close |
+| 49h-a close | review done (4 MUST, 7 SHOULD, 4 NOTE), fixes 1–10 (§9); phase run GREEN at cc3fd93d; L33's band not a 49h-a regression (main 7f4c8625 draws it with the eye just under a wave: the underwater split); Problems +2 the bench's duplicate publishBehavior of two new runs, +18 items the KTX2 assets; no code changed. §9 |
 
 ### 49h-s — the slot pool and its streamer (branch `phase-49h-s`, from main after 49h-a's merge)
 
@@ -861,3 +861,26 @@ versions), `check --failed` GREEN in 46 s. The slow files the changes reach (`vo
 NOTE 12 (the refusal is only at bind: an id not imported yet, or a bound KTX2 re-imported as a PNG, passes and ends
 flat and named) stands as logged in §7 for the owner. NOTE 14 (the bench's default folder name) left. No look changed:
 no picture retaken.
+
+After the phase run (cc3fd93d, GREEN), its read's one "wrong" and its open count (`~/.cache/thirdlight-phase49h/work/close-a2/`):
+
+11. L33 (an opaque grey band over the hill's foot and the far shore, a hard top edge with a thin dark line) is not a
+    49h-a regression. The camera's eye stands on the lake's still surface (y −0.5, the water seeded half a metre under
+    the rim), so the waves at the eye pick its side each run (49f-c under, 49g over, this pack under). The band is the
+    underwater pass's split as designed (`fluid-underwater.ts`: the near plane under the moving surface shows the
+    water's underside and fog; the dark line is the waterline): main 7f4c8625's own code (a throwaway worktree, its own
+    build, the same staging world and far cache, L29–L33 in order) draws it too, with the band from y ≈ 205–260 down
+    to 360 and the same dark line (`main-L29-33/L33-water-line.png`; its 1 s take has the eye over the water). This
+    branch at cc3fd93d took L33 twice with the eye only just under (alone, and L29–L33 in order): hill down to the
+    shore, the blue strip, the bank (`head-L33/`, `head-L29-33/`). L32 (the eye deep under) matches 49g's. No code
+    changed, no D-row (the look follows the design; which side the eye lands on is the bench camera's). Sees: the
+    hill, the waterline split across the middle, the bed. Wrong: nothing new against main. Sure: high (both codes
+    seen drawing the band; the side is the wave phase, not traced further). The pack's L33 file kept; the takes in
+    `<pack>.raw/close-a2/`.
+12. Problems on staging's town 10–11 (49g 8–9): the two new rows are `behavior_id_duplicate` ("publishBehavior: a
+    behavior record with this id already exists"), the bench's own: every `light-shots` run publishes the flight
+    camera's behaviour (`flight-camera.ts`), refused once it exists and caught, and the refusal stays a command row;
+    49h-a added two runs (L47 `seeThrough`, L48 `staticProps`): 6 rows in 49g's E16, 8 in this pack's. No KTX2 or
+    flat-layer line fires. The Project panel's 58–59 items (40–41): the 18 KTX2 texture assets of 49h.1r's re-import
+    beside the 24 PNG ones (stored texture assets unchanged); every set binds the KTX2 (`voxel-grass-albedo-2` …), the
+    PNGs are bound by nothing, so no line names them. True rows; nothing changed.

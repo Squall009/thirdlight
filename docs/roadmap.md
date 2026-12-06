@@ -334,6 +334,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   voxel surface's see-through toggled (proven against a fake renderer only); the liquid with a normal map in the
   worst-scene texture-unit bound; a list's older array generation made before a backend restart stays in the import
   cache (generations are known per run).
+- From the 49h-a close (L33): the waterline camera's eye stands on the still surface, so the waves pick its side each run;
+  an eye a few centimetres over (or under) it would make the picture the same from phase to phase. Each `light-shots` run's
+  refused `publishBehavior` of the flight camera stays a Problems row on staging (one a run).
 - From 49h.11: an 8 km heightmap import (1 m, 600 m of relief) takes about 20 min in one request (the write); the
   far cache's whole build after an import was not measured at that size.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
