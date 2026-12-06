@@ -1,6 +1,6 @@
 /**
- * See-through's cell mask on the GPU: a change is sent as the box of cells (and the rows of cut columns) it touched,
- * never as the whole texture, and what the GPU holds after each change equals the mask's own bytes. The renderer
+ * See-through's cell mask on the GPU: a change is sent as the box of cells (and the slices holding the rows of cut
+ * columns it touched), never as the whole texture, and what the GPU holds after each change equals the mask's own bytes. The renderer
  * keeps its textures as CPU byte arrays and does what three's WebGPU backend does with the calls: `initTexture` sends
  * the whole image once, `writeTexture` writes packed rows into a box.
  */
@@ -54,29 +54,27 @@ describe('see-through\'s cell mask on the GPU', () => {
   it('sends a change as the box of cells and rows of columns it touched; the GPU then holds the mask\'s own bytes', () => {
     const g = gpu();
     const mask = new SeeThroughCellMask();
-    const whole = E * E * E * SEE_THROUGH_SUBJECTS + C * C * SEE_THROUGH_SUBJECTS;
-    // A wall run of 4 × 3 × 1 cells in slot 1, a room's 10 × 6 columns cut.
+    const whole = (mask.texture.image.data as Uint8Array).length;
+    expect(whole).toBeGreaterThanOrEqual(E * E * E * SEE_THROUGH_SUBJECTS + C * C * SEE_THROUGH_SUBJECTS);
+    // A wall run of 4 × 3 × 1 cells in slot 1, a room's 10 × 6 columns cut (its six rows of columns lie in one slice).
     mask.write(1, cells([at(10, 20, 5), at(13, 22, 5), at(11, 21, 5)], columns(-4, 10, 6)));
     mask.upload(g.renderer);
-    expect(mask.bytesUploaded).toBe(4 * 3 * 1 + C * 6);
+    expect(mask.bytesUploaded).toBe(4 * 3 * 1 + E * E);
     expect(g.bytesOf(mask.texture)).toEqual(mask.texture.image.data);
-    expect(g.bytesOf(mask.cutTexture)).toEqual(mask.cutTexture.image.data);
     // The subject moved: the old cells cleared and the new ones set, the box round both; nothing else sent.
     const before = mask.bytesUploaded;
     mask.write(1, cells([at(12, 20, 6), at(14, 20, 6)], columns(-4, 10, 6)));
     mask.upload(g.renderer);
-    expect(mask.bytesUploaded - before).toBe(5 * 3 * 2 + C * 6);
+    expect(mask.bytesUploaded - before).toBe(5 * 3 * 2 + E * E);
     expect(g.bytesOf(mask.texture)).toEqual(mask.texture.image.data);
-    expect(g.bytesOf(mask.cutTexture)).toEqual(mask.cutTexture.image.data);
     // The slot let go: its cells' box and the cut's rows cleared; then nothing changed, nothing sent. Every change
     // together is a few hundredths of the whole textures.
     const after = mask.bytesUploaded;
     mask.write(1, null);
     mask.upload(g.renderer);
     expect(g.bytesOf(mask.texture).every((v) => v === 0)).toBe(true);
-    expect(g.bytesOf(mask.cutTexture).every((v) => v === 0)).toBe(true);
     mask.upload(g.renderer);
-    expect(mask.bytesUploaded - after).toBe(3 + C * 6);
+    expect(mask.bytesUploaded - after).toBe(3 + E * E);
     expect(mask.bytesUploaded).toBeLessThan(whole / 50);
   });
 });

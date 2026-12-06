@@ -16,7 +16,8 @@ import { stampMaterialRecord } from '@thirdlight/project-model';
 
 import { VOXEL_SIZE_M } from '@thirdlight/voxel';
 
-import { rockGlb, testTreeGlb } from './prop-stamp-models';
+import { makePng } from '../../tests/support/png-make';
+import { boxMesh, cylinderMesh, rockGlb, sphereMesh, testModelGlb, testTreeGlb } from './prop-stamp-models';
 import { MAT } from './world-kit';
 
 /** The folder of the game folder the stand's models are written into and imported from. */
@@ -31,21 +32,26 @@ const MODELS = Object.freeze({
 type StandModel = keyof typeof MODELS;
 
 /**
- * The stand's stamp materials, set on each model before its first object (`setMaterial`, then `setAssetOptions`
- * `voxelStamp`) at voxel ids no cell of the bench's world uses: the town's world holds cells of ids no material
- * record names (its water is 5), which a model's first stamp would otherwise take as free and repaint.
+ * A set of stamped objects the bench places (the stand, the Static props): its models made by code, written into
+ * `folder` and imported; its stamp materials (`setMaterial`, then `setAssetOptions` `voxelStamp`) at voxel ids no cell
+ * of the bench's world uses (the town's world holds cells of ids no material record names, its water is 5, which a
+ * model's first stamp would otherwise take as free and repaint); its objects made Static by `createEntity`, named
+ * from `prefix`.
  */
-const STAND_MATERIALS = Object.freeze([
-  { materialId: 'mat-bench-stand-bark', name: 'Bench stand bark', id: 200, colour: [0.35, 0.22, 0.12] },
-  { materialId: 'mat-bench-stand-leaves', name: 'Bench stand leaves', id: 201, colour: [0.2, 0.5, 0.2] },
-  { materialId: 'mat-bench-stand-stone', name: 'Bench stand stone', id: 202, colour: [0.5, 0.5, 0.5] },
-] as const);
-/** Each model's two stamp materials (voxel ids of {@link STAND_MATERIALS}). */
-const STAMPS: Readonly<Record<StandModel, { readonly solid: number; readonly cover: number }>> = Object.freeze({
-  'stand-tree.glb': { solid: 200, cover: 201 },
-  'stand-leafy.glb': { solid: 200, cover: 201 },
-  'stand-rock.glb': { solid: 202, cover: 202 },
-});
+export interface StampedSet {
+  readonly folder: string;
+  readonly prefix: string;
+  readonly models: Readonly<Record<string, () => Uint8Array>>;
+  readonly materials: ReadonlyArray<{ readonly materialId: string; readonly name: string; readonly id: number; readonly colour: readonly [number, number, number] }>;
+  /** Each model's two stamp materials (voxel ids of `materials`). */
+  readonly stamps: Readonly<Record<string, { readonly solid: number; readonly cover: number }>>;
+  readonly objects: ReadonlyArray<{ readonly model: string; readonly at: readonly [number, number, number]; readonly yaw: number; readonly scale: number }>;
+  /**
+   * A project material every model of the set draws with (`setAssetOptions` `materials` `*`), its textures images
+   * made by code and imported with the models (absent: each model draws its own imported materials).
+   */
+  readonly material?: { readonly materialId: string; readonly name: string; readonly textures: Readonly<Record<string, { readonly file: string; readonly make: () => Uint8Array }>> };
+}
 
 /**
  * The stand on lot (5, 6) of the town (x −28 … −8 m, z −8 … 12 m: its house is turned, so the world grid holds
@@ -70,6 +76,64 @@ export const BENCH_STAND = Object.freeze({
 /** The name each stand object is made with (a stopped run's leftovers are found by it). */
 export const BENCH_STAND_PREFIX = 'Bench stand ';
 
+/** The stand as a stamped set: the stamp materials bark and leaves for the trees, stone for the rocks. */
+const STAND_SET: StampedSet = {
+  folder: BENCH_STAND_FOLDER,
+  prefix: BENCH_STAND_PREFIX,
+  models: MODELS,
+  materials: [
+    { materialId: 'mat-bench-stand-bark', name: 'Bench stand bark', id: 200, colour: [0.35, 0.22, 0.12] },
+    { materialId: 'mat-bench-stand-leaves', name: 'Bench stand leaves', id: 201, colour: [0.2, 0.5, 0.2] },
+    { materialId: 'mat-bench-stand-stone', name: 'Bench stand stone', id: 202, colour: [0.5, 0.5, 0.5] },
+  ],
+  stamps: { 'stand-tree.glb': { solid: 200, cover: 201 }, 'stand-leafy.glb': { solid: 200, cover: 201 }, 'stand-rock.glb': { solid: 202, cover: 202 } },
+  objects: BENCH_STAND.objects,
+};
+
+/**
+ * A model of several parts in one material (a stack of three crates; a stall of four posts, a counter and a roof
+ * board): each part its own node, so the page draws them as several meshes of one material, which static batching
+ * merges into one draw when the object is Static. `_COL` its box.
+ */
+function partsGlb(name: string, colour: readonly [number, number, number], parts: ReadonlyArray<{ readonly mesh: ReturnType<typeof boxMesh> }>, col: { readonly min: readonly number[]; readonly max: readonly number[] }): Uint8Array {
+  return testModelGlb([...parts.map((p, k) => ({ name: `${name}${k + 1}_LOD0`, mesh: p.mesh, material: 0 })), { name: `${name}_COL`, mesh: boxMesh(col.min, col.max) }], [{ name, colour }]);
+}
+
+/**
+ * The Static props (the `static-props` camera's bench data, a run of its own): a crate stack and a market stall made
+ * by code, each of several parts in one material, one object of each, Static and stamped, on the stand's lot (the
+ * stand is not placed in that run). One object of a model each: two objects of one model would be drawn instanced,
+ * not merged.
+ */
+export const BENCH_STATIC_PROPS: StampedSet = {
+  folder: 'assets/bench-static-props',
+  prefix: 'Bench static props ',
+  models: {
+    'props-crates.glb': () => partsGlb('crate', [0.55, 0.38, 0.2], [{ mesh: boxMesh([-1, 0, -0.5], [0, 1, 0.5]) }, { mesh: boxMesh([0.05, 0, -0.45], [0.95, 0.9, 0.45]) }, { mesh: boxMesh([-0.6, 1, -0.4], [0.2, 1.8, 0.4]) }], { min: [-1, 0, -0.5], max: [0.95, 1.8, 0.5] }),
+    // Round posts and two melons on the counter dense enough that the import makes their levels of detail.
+    'props-stall.glb': () => partsGlb('stall', [0.3, 0.42, 0.6], [...[[-1.4, -0.7], [1.4, -0.7], [-1.4, 0.7], [1.4, 0.7]].map(([x, z]) => ({ mesh: cylinderMesh(x!, z!, 0.08, 0, 2.4, 64) })), { mesh: boxMesh([-1.5, 0.9, -0.8], [1.5, 1.05, 0.8]) }, { mesh: boxMesh([-1.6, 2.4, -0.9], [1.6, 2.5, 0.9]) }, { mesh: sphereMesh([-0.6, 1.3, 0], 0.25, 24, 48) }, { mesh: sphereMesh([0.4, 1.28, 0.2], 0.22, 24, 48) }], { min: [-1.5, 0, -0.8], max: [1.5, 2.5, 0.8] }),
+  },
+  materials: [
+    { materialId: 'mat-bench-props-crate', name: 'Bench props crate', id: 206, colour: [0.55, 0.38, 0.2] },
+    { materialId: 'mat-bench-props-stall', name: 'Bench props stall', id: 207, colour: [0.3, 0.42, 0.6] },
+  ],
+  stamps: { 'props-crates.glb': { solid: 206, cover: 206 }, 'props-stall.glb': { solid: 207, cover: 207 } },
+  // One textured project material for both (a shared trim's case: both models' parts in one merged draw).
+  material: {
+    materialId: 'mat-bench-props-trim',
+    name: 'Bench props trim',
+    textures: {
+      map: { file: 'props-trim-colour.png', make: () => makePng(64, 64, (x, y) => (((x >> 3) + (y >> 3)) % 2 === 0 ? [150, 105, 60, 255] : [110, 80, 50, 255])) },
+      normalMap: { file: 'props-trim-normal.png', make: () => makePng(64, 64, () => [128, 128, 255, 255]) },
+      ormMap: { file: 'props-trim-orm.png', make: () => makePng(64, 64, () => [255, 200, 0, 255]) },
+    },
+  },
+  objects: [
+    { model: 'props-stall.glb', at: [-18, 0, 1], yaw: 15, scale: 1 },
+    { model: 'props-crates.glb', at: [-15, 0, 3.5], yaw: 200, scale: 1 },
+  ],
+};
+
 /** What the bench's backend calls answer (bench-cover.ts's api, less the pack). */
 export interface BenchStandApi {
   raw(op: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -82,23 +146,25 @@ const codeOf = (r: Record<string, unknown>): string | undefined => (r['error'] a
 const yawQuat = (deg: number): [number, number, number, number] => [0, Math.sin((deg * Math.PI) / 360), 0, Math.cos((deg * Math.PI) / 360)];
 
 /** The asset id an imported file was given (its sidecar's record). */
-function assetIdOf(projectDir: string, file: string): string {
-  const side = JSON.parse(readFileSync(join(projectDir, ...BENCH_STAND_FOLDER.split('/'), `${file}.tlasset`), 'utf8')) as { record?: { assetId?: string } };
+function assetIdOf(projectDir: string, folder: string, file: string): string {
+  const side = JSON.parse(readFileSync(join(projectDir, ...folder.split('/'), `${file}.tlasset`), 'utf8')) as { record?: { assetId?: string } };
   const id = side.record?.assetId;
-  if (typeof id !== 'string') throw new Error(`the bench stand's ${file} has no asset id after its import`);
+  if (typeof id !== 'string') throw new Error(`the bench's ${file} has no asset id after its import`);
   return id;
 }
 
 /**
- * Places the bench stand; returns what was placed and the undo. A run before this one that left its folder is
- * refused (its files may be another run's assets): the folder is the stand's alone.
+ * Places a stamped set (the bench stand by default); returns what was placed and the undo. A run before this one that
+ * left its folder is refused (its files may be another run's assets): the folder is the set's alone.
  */
-export async function placeBenchStand(b: BenchStandApi, log: (s: string) => void = console.log): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
-  const folder = join(b.projectDir, ...BENCH_STAND_FOLDER.split('/'));
-  if (existsSync(folder)) throw new Error(`the bench stand's folder ${BENCH_STAND_FOLDER} is there already (a stopped run's?): take it out first`);
+export async function placeBenchStand(b: BenchStandApi, log: (s: string) => void = console.log, set: StampedSet = STAND_SET): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
+  const folder = join(b.projectDir, ...set.folder.split('/'));
+  const what = set.prefix.trim().toLowerCase();
+  if (existsSync(folder)) throw new Error(`the ${what}'s folder ${set.folder} is there already (a stopped run's?): take it out first`);
   mkdirSync(folder, { recursive: true });
   const sizes: Record<string, number> = {};
-  for (const [file, make] of Object.entries(MODELS)) {
+  const files: Array<[string, () => Uint8Array]> = [...Object.entries(set.models), ...Object.values(set.material?.textures ?? {}).map((t): [string, () => Uint8Array] => [t.file, t.make])];
+  for (const [file, make] of files) {
     const bytes = make();
     writeFileSync(join(folder, file), bytes);
     sizes[file] = bytes.byteLength;
@@ -108,37 +174,48 @@ export async function placeBenchStand(b: BenchStandApi, log: (s: string) => void
     for (let k = steps.length - 1; k >= 0; k--) {
       const r = await b.raw('undo', {});
       if (r['ok'] !== true) {
-        log(`bench stand: NOT TAKEN OUT: undo of ${steps[k]!} ${k + 1} of ${steps.length} (${JSON.stringify(r).slice(0, 300)}); ${steps.slice(0, k + 1).join(', ')} still in the project`);
+        log(`${what}: NOT TAKEN OUT: undo of ${steps[k]!} ${k + 1} of ${steps.length} (${JSON.stringify(r).slice(0, 300)}); ${steps.slice(0, k + 1).join(', ')} still in the project`);
         return;
       }
     }
     rmSync(folder, { recursive: true, force: true });
-    log('bench stand: taken out');
+    log(`${what}: taken out`);
   };
   try {
-    const imp = await b.raw('importAssets', { folder: BENCH_STAND_FOLDER });
-    if (imp['ok'] !== true) throw new Error(`the bench stand's import: ${JSON.stringify(imp).slice(0, 400)}`);
+    const imp = await b.raw('importAssets', { folder: set.folder });
+    if (imp['ok'] !== true) throw new Error(`the ${what}'s import: ${JSON.stringify(imp).slice(0, 400)}`);
     steps.push('import');
-    const ids = Object.fromEntries(Object.keys(MODELS).map((f) => [f, assetIdOf(b.projectDir, f)])) as Record<StandModel, string>;
-    for (const m of STAND_MATERIALS) {
+    const ids = Object.fromEntries(Object.keys(set.models).map((f) => [f, assetIdOf(b.projectDir, set.folder, f)])) as Record<string, string>;
+    for (const m of set.materials) {
       const r = await b.raw('setMaterial', { material: stampMaterialRecord(m.materialId, m.name, m.id, m.colour) });
-      if (r['ok'] !== true) throw new Error(`the bench stand's ${m.materialId}: ${JSON.stringify(r).slice(0, 400)}`);
+      if (r['ok'] !== true) throw new Error(`the ${what}'s ${m.materialId}: ${JSON.stringify(r).slice(0, 400)}`);
       steps.push('material');
     }
-    for (const [file, stamp] of Object.entries(STAMPS)) {
-      const r = await b.raw('setAssetOptions', { assetId: ids[file as StandModel], voxelStamp: stamp });
-      if (r['ok'] !== true) throw new Error(`the bench stand's ${file} stamp materials: ${JSON.stringify(r).slice(0, 400)}`);
+    if (set.material !== undefined) {
+      const textures = Object.fromEntries(Object.entries(set.material.textures).map(([slot, t]) => [slot, assetIdOf(b.projectDir, set.folder, t.file)]));
+      const r = await b.raw('setMaterial', { material: { materialId: set.material.materialId, name: set.material.name, shader: 'standard', params: {}, textures } });
+      if (r['ok'] !== true) throw new Error(`the ${what}'s ${set.material.materialId}: ${JSON.stringify(r).slice(0, 400)}`);
+      steps.push('material');
+      for (const file of Object.keys(set.models)) {
+        const o = await b.raw('setAssetOptions', { assetId: ids[file], materials: { '*': set.material.materialId } });
+        if (o['ok'] !== true) throw new Error(`the ${what}'s ${file} material: ${JSON.stringify(o).slice(0, 400)}`);
+        steps.push('options');
+      }
+    }
+    for (const [file, stamp] of Object.entries(set.stamps)) {
+      const r = await b.raw('setAssetOptions', { assetId: ids[file], voxelStamp: stamp });
+      if (r['ok'] !== true) throw new Error(`the ${what}'s ${file} stamp materials: ${JSON.stringify(r).slice(0, 400)}`);
       steps.push('options');
     }
     const stamped: Record<string, unknown>[] = [];
-    for (const [n, o] of BENCH_STAND.objects.entries()) {
-      const r = await b.raw('createEntity', { sceneId: 'scene-main', kind: 'model', name: `${BENCH_STAND_PREFIX}${n + 1}`, static: true, transform: { position: [...o.at], rotation: yawQuat(o.yaw), scale: [o.scale, o.scale, o.scale] }, model: { asset: { assetId: ids[o.model] } } });
-      if (r['ok'] !== true) throw new Error(`the bench stand's object ${n + 1}: ${codeOf(r) ?? ''} ${JSON.stringify(r).slice(0, 400)}`);
+    for (const [n, o] of set.objects.entries()) {
+      const r = await b.raw('createEntity', { sceneId: 'scene-main', kind: 'model', name: `${set.prefix}${n + 1}`, static: true, transform: { position: [...o.at], rotation: yawQuat(o.yaw), scale: [o.scale, o.scale, o.scale] }, model: { asset: { assetId: ids[o.model] } } });
+      if (r['ok'] !== true) throw new Error(`the ${what}'s object ${n + 1}: ${codeOf(r) ?? ''} ${JSON.stringify(r).slice(0, 400)}`);
       steps.push('object');
       stamped.push({ model: o.model, props: r['props'] ?? null, followed: Array.isArray(r['followed']) ? (r['followed'] as unknown[]).length : 0 });
     }
-    log(`bench stand: ${BENCH_STAND.objects.length} objects placed (${Object.keys(MODELS).length} models imported)`);
-    return { facts: { lot: BENCH_STAND.lot, models: sizes, materials: STAND_MATERIALS, stamps: STAMPS, objects: BENCH_STAND.objects, stamped }, undo: out };
+    log(`${what}: ${set.objects.length} objects placed (${Object.keys(set.models).length} models imported)`);
+    return { facts: { models: sizes, materials: set.materials, stamps: set.stamps, objects: set.objects, stamped }, undo: out };
   } catch (e) {
     await out();
     throw e;

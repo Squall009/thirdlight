@@ -30,19 +30,22 @@
  * as the array.
  */
 import { createHash } from 'node:crypto';
+import { readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { imageDimensions } from '@thirdlight/asset-pipeline';
 import { parseFillLayer } from '@thirdlight/project-model/texture-slots';
 
-import type { BlobFile, ImportKey, WorkspaceService } from '@thirdlight/workspace';
+import { MIP_PARTS_IMPORTER, type BlobFile, type ImportKey, type WorkspaceService } from '@thirdlight/workspace';
 
 import type { DecalPageRequest, DecalPageResult } from './decal-page-assembly';
 import type { HeightAlphaChecks } from './height-alpha';
 import { sourceFormat } from './image-decode';
 import { readKtx2 } from './ktx2-container';
-import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, solidKtx2Array, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
+import { KTX2_ENCODER, KTX2_SOURCE_PIXELS_MAX, wholeKtx2Layers, type Ktx2Mode, type Ktx2PackResult, type PackLayer, type TextureEncoder } from './texture-encode';
 import { MEAN_UNKNOWN } from './texture-mean';
 import { losslessOriginal, textureVersionsOf } from './texture-originals';
+import type { VoxelMapFiles } from './voxel-map-files';
 
 /** One layer: a texture asset's version and its file's digest; a constant layer (`fillLayerId`) is its id in all three. */
 export interface SlotLayer {
@@ -71,8 +74,6 @@ export type SlotArrayResult =
 /** A preview of an array (`TextureSlotAssembler.preview`): its bytes, or that the array itself is made already. */
 export type SlotPreviewResult = { ok: true; final: true } | { ok: true; final: false; ktx2: Uint8Array; ms: number } | { ok: false; code: string; message: string };
 
-/** What a Play draws in an array's place (`TextureSlotAssembler.standIn`). */
-export type SlotStandInResult = { ok: true; final: true } | { ok: true; final: false; preview: Uint8Array | null } | { ok: false; code: string; message: string };
 
 /** Each layer's mean colour (RGBA 0–255; `TextureSlotAssembler.base`), and whether the array itself is made already. */
 export type SlotBaseResult = { ok: true; base: [number, number, number, number][]; final: boolean } | { ok: false; code: string; message: string };
@@ -87,24 +88,28 @@ export interface TextureSlotAssembler {
    */
   preview?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean }): Promise<SlotPreviewResult>;
   /**
-   * What a Play draws in the array's place without waiting for any encode: `final` when the array is made (or is
-   * joined from its layers as stored, no encode to wait for), else the newest preview made of it while its array is
-   * being made, else its layers' mean colours as known now (`base` without a decode: a layer not known yet mid grey),
-   * one block a layer encoded in this thread (null: not even that could be encoded). Queues no encode itself. On a
-   * server with no encoder, where the arrays are never made, it tells the project's Problems (once a project).
-   */
-  standIn?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean; readonly unknown?: readonly number[] }): Promise<SlotStandInResult>;
-  /**
    * Each layer's mean colour (a constant layer's own; a colour array's sRGB
    * mean, another's plain one; a layer given a brightness height has A 128,
    * that height's middle): what a view draws before even a preview arrives.
    * One decode a texture, shared with the height check and kept.
    */
   base?(projectId: string, layers: readonly SlotLayer[], mode: Ktx2Mode, options?: { readonly height?: boolean }): Promise<SlotBaseResult>;
+  /**
+   * Remove from the import cache the voxel arrays of before (voxel sets ship by material now), with their mip parts:
+   * the assembled arrays that were cut into parts (only a voxel array ever was; no slot array is streamed). Every
+   * other array stays: another scene's materials, a view's request. One being made now is kept. Answers the folders
+   * removed. An older generation of a list (the same textures and encoding, one texture's version since replaced) is
+   * removed as the next one is assembled, unless another list still holds it; arrays of the same versions (a lossless
+   * original came or went) all stay.
+   */
+  evict?(projectId: string): number;
   /** Arrays assembled and found cached since start (the diagnostics and tests read them). */
   readonly stats: { assembled: number; cached: number };
   /** A build's decal pages as texture arrays (`decal-page-assembly.ts`). */
   readonly decalPages?: (projectId: string, request: DecalPageRequest, options?: { readonly preview?: boolean }) => Promise<DecalPageResult>;
+  /** A voxel material texture's map file (`voxel-map-files.ts`), and its counts. */
+  readonly voxelMap?: VoxelMapFiles['file'];
+  readonly voxelMapStats?: VoxelMapFiles['stats'];
 }
 
 /** The import cache's importer name and version for an assembled array (a change to the assembly changes the version). */
@@ -223,8 +228,28 @@ export function createTextureSlotAssembler(deps: {
   const told = new Set<string>();
   /** The assemblies running now, by project and key: a second request waits for the first. */
   const running = new Map<string, Promise<SlotArrayResult>>();
-  /** The newest preview of each array not made yet, by project and key (a Play's stand-in; dropped when the array is). */
-  const held = new Map<string, Uint8Array>();
+  /**
+   * Each list's generation now, by project and list (`slotListId`): its textures' versions and the array files made of
+   * them (more than one when a lossless original came or went: same versions, another key).
+   */
+  const generations = new Map<string, { versions: string; digests: Set<string> }>();
+  const busyKeys = (projectId: string): Set<string> => new Set([...running.keys()].filter((k) => k.startsWith(`${projectId}\u0000`)).map((k) => k.slice(projectId.length + 1)));
+  /** A list's array is `digest` now: when its textures' versions changed, the arrays of the versions before leave the cache unless another list of the project holds them. */
+  const current = (projectId: string, layers: readonly SlotLayer[], list: string, digest: string): void => {
+    const id = `${projectId}\u0000${list}`;
+    const versions = layers.map((l) => l.version).join(',');
+    const before = generations.get(id);
+    if (before !== undefined && before.versions === versions) {
+      before.digests.add(digest);
+      return;
+    }
+    generations.set(id, { versions, digests: new Set([digest]) });
+    if (before === undefined) return;
+    const held = new Set<string>();
+    for (const [k, g] of generations) if (k.startsWith(`${projectId}\u0000`)) for (const d of g.digests) held.add(d);
+    const retired = [...before.digests].filter((d) => !held.has(d));
+    if (retired.length > 0) evictArrays(deps.service, projectId, busyKeys(projectId), (files) => files.some((f) => retired.includes(f)));
+  };
 
   /** Per layer: whether its texture has no height in A (a height array; constant layers never). */
   const flatLayers = async (projectId: string, layers: readonly SlotLayer[], resolved: ResolvedLayers): Promise<boolean[]> => {
@@ -299,7 +324,6 @@ export function createTextureSlotAssembler(deps: {
     const file = deps.service.locateImportedArtifact(projectId, key);
     if (file === null || file.digest !== stored.digest) return { ok: false, code: 'internal', message: 'the assembled array is not in the import cache after it was written' };
     stats.assembled += 1;
-    held.delete(`${projectId}\u0000${key.sourceDigest}`);
     return { ok: true, file, cached: false, joined: packed.joined, reencoded: packed.reencoded, ms: Math.round(deps.now() - t0), ...(derived.some(Boolean) ? { derivedHeight: [...derived] } : {}) };
   };
 
@@ -314,8 +338,6 @@ export function createTextureSlotAssembler(deps: {
     const key = slotArrayKey(layers, mode, resolved.originals, derived);
     return { resolved, derived, key, found: deps.service.locateImportedArtifact(projectId, key) };
   };
-  /** Projects told that a Play's stand-ins are never replaced (no encoder on this server). */
-  const toldNoEncoder = new Set<string>();
   /**
    * Each layer's base colour (a constant layer's own; a texture's mean, sRGB for a colour array, plain otherwise; a
    * layer given a brightness height has A at that height's middle). `decode`: a mean not known yet is decoded (and
@@ -339,14 +361,17 @@ export function createTextureSlotAssembler(deps: {
 
   return {
     stats,
+    evict: (projectId) => evictArrays(deps.service, projectId, busyKeys(projectId), (files) => files.some((d) => wasCut(deps.service, projectId, d))),
     async assemble(projectId, layers, mode, options) {
       const t0 = deps.now();
       const p = await prepare(projectId, layers, mode, options);
       if ('ok' in p) return p;
       const { resolved, derived, key, found } = p;
       const heights = derived.some(Boolean) ? { derivedHeight: derived } : {};
+      const list = slotListId(layers, mode, options);
       if (found !== null) {
         stats.cached += 1;
+        current(projectId, layers, list, found.digest);
         return { ok: true, file: found, cached: true, ms: 0, ...heights };
       }
       const id = `${projectId}\u0000${key.sourceDigest}`;
@@ -354,7 +379,9 @@ export function createTextureSlotAssembler(deps: {
       if (busy !== undefined) return busy;
       const run = make(projectId, layers, resolved, mode, key, t0, derived).finally(() => running.delete(id));
       running.set(id, run);
-      return run;
+      const made = await run;
+      if (made.ok) current(projectId, layers, list, made.file.digest);
+      return made;
     },
     async preview(projectId, layers, mode, options) {
       const t0 = deps.now();
@@ -370,25 +397,10 @@ export function createTextureSlotAssembler(deps: {
       const run = (async (): Promise<SlotPreviewResult> => {
         const packed = await encoder.pack(p.resolved.sources, packLayersOf(p.resolved, p.derived), mode, p.resolved.lossless, 'preview');
         if (!packed.ok) return { ok: false, code: 'conversion_failed', message: packed.message };
-        // Held for a Play's start until the array itself is made (unless it was made meanwhile).
-        if (deps.service.locateImportedArtifact(projectId, p.key) === null) held.set(id, packed.ktx2);
         return { ok: true, final: false, ktx2: packed.ktx2, ms: Math.round(deps.now() - t0) };
       })().finally(() => previews.delete(id));
       previews.set(id, run);
       return run;
-    },
-    async standIn(projectId, layers, mode, options) {
-      const p = await prepare(projectId, layers, mode, options);
-      if ('ok' in p) return p;
-      if (p.found !== null || wholeKtx2Layers(p.resolved.sources, packLayersOf(p.resolved, p.derived)) !== null) return { ok: true, final: true };
-      if (deps.encoder === undefined && deps.refused !== undefined && !toldNoEncoder.has(projectId)) {
-        toldNoEncoder.add(projectId);
-        deps.refused(projectId, 'converter_unavailable', 'Play draws its voxel textures as stand-ins (previews or the layers\' mean colours) and never at full size: KTX2 encoding is not available on this server, so the texture arrays are never made.');
-      }
-      const preview = held.get(`${projectId}\u0000${p.key.sourceDigest}`);
-      if (preview !== undefined) return { ok: true, final: false, preview };
-      const means = await solidKtx2Array(await baseColours(projectId, layers, mode, p, false, options?.unknown), mode);
-      return { ok: true, final: false, preview: means.ok ? means.ktx2 : null };
     },
     async base(projectId, layers, mode, options) {
       const p = await prepare(projectId, layers, mode, options);
@@ -396,4 +408,47 @@ export function createTextureSlotAssembler(deps: {
       return { ok: true, base: await baseColours(projectId, layers, mode, p, true), final: p.found !== null };
     },
   };
+}
+
+/** A list of slots apart from its textures' versions: the same textures in the same order, encoding and height option. */
+function slotListId(layers: readonly SlotLayer[], mode: Ktx2Mode, options: { readonly height?: boolean } | undefined): string {
+  return JSON.stringify([mode, options?.height === true, layers.map((l) => l.assetId)]);
+}
+
+/** Whether the file of `digest` was cut into mip parts (a cut leaves its list under the file's digest, parts or none). */
+function wasCut(service: WorkspaceService, projectId: string, digest: string): boolean {
+  const root = service.importCacheDir(projectId);
+  if (root === null) return false;
+  try {
+    return readdirSync(join(root, digest)).some((e) => e.startsWith(`${MIP_PARTS_IMPORTER}-`));
+  } catch {
+    return false;
+  }
+}
+
+/** The import cache's assembled arrays whose files `retired` names removed with their mip parts; `busy`: keys being made. */
+function evictArrays(service: WorkspaceService, projectId: string, busy: ReadonlySet<string>, retired: (files: readonly string[]) => boolean): number {
+  const root = service.importCacheDir(projectId);
+  if (root === null) return 0;
+  const list = (dir: string): string[] => {
+    try {
+      return readdirSync(dir);
+    } catch {
+      return [];
+    }
+  };
+  let removed = 0;
+  for (const key of list(root)) {
+    if (busy.has(key)) continue;
+    for (const entry of list(join(root, key))) {
+      if (!entry.startsWith(`${SLOT_ARRAY_IMPORTER}-`)) continue;
+      const files = list(join(root, key, entry)).filter((f) => f.endsWith('.bin')).map((f) => f.slice(0, -4));
+      if (!retired(files)) continue;
+      rmSync(join(root, key, entry), { recursive: true, force: true });
+      removed += 1;
+      // The array's mip parts are kept under its file's digest.
+      for (const d of files) for (const parts of list(join(root, d))) if (parts.startsWith(`${MIP_PARTS_IMPORTER}-`)) rmSync(join(root, d, parts), { recursive: true, force: true });
+    }
+  }
+  return removed;
 }

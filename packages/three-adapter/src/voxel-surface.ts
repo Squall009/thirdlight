@@ -71,10 +71,11 @@
  * normal and the absent ORM. The test patterns (grey value noise, planks,
  * cobbles) replace the arrays under the `patterns` option.
  *
- * Texture units: the grid texture, the material table, the three texture
- * arrays and the crack array, six of a lit program's sixteen
- * (`texture-units.ts`; the pattern array in place of the three under
- * `patterns`: four); the band test texture one more when it is on, the
+ * Texture units: the grid texture and the three texture arrays, four of a
+ * lit program's sixteen (`texture-units.ts`; the pattern array in place of
+ * the three under `patterns`: two); the material table and the crack maps
+ * are one storage buffer (voxel-material-table.ts), no texture unit; the
+ * band test texture one more when it is on, the
  * relief test heights one more under `patterns`. Reads a pixel: nine grid texels (ten
  * with the owner cell's), seven table texels (look, tiles and layers of two
  * materials, the crack layer of the first; two more, the materials' height
@@ -97,7 +98,7 @@ import * as TSLTyped from 'three/tsl';
 
 import { VOXEL_MATERIAL_LIMITS, VOXEL_TEXTURE_MAPS, type VoxelTextureMap } from '@thirdlight/project-model';
 import { CONSTRUCTION_TILE_METRES, SHADER_CONSTRUCTION_BIT, SURFACE_OWNER_STEPS_PER_CELL, TERRAIN_TILE_METRES } from '@thirdlight/voxel';
-import { crackArrayTexture } from './voxel-crack-texture';
+import { VoxelMaterialTable } from './voxel-material-table';
 import { reliefHeightTexture } from './voxel-relief';
 
 /**
@@ -128,7 +129,8 @@ const CRACK_DARKEN = 0.7;
 import { cameraRelative } from './camera-relative';
 import { WORLD_MAPPED_TEXTURES_KEY, type WorldMappedTextures } from './texture-streaming';
 import type { N } from './effects-tsl';
-import { texelTexture, texelTexture3D } from './texel-texture-node';
+import { texelTexture3D } from './texel-texture-node';
+import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
 import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
@@ -557,7 +559,7 @@ function bandTexture(): THREE.DataTexture {
 }
 
 /**
- * The material table: a texel a material id, linear colour in rgb, pattern
+ * The material table (a storage buffer's texels, voxel-material-table.ts): a texel a material id, linear colour in rgb, pattern
  * index in a; a second block of rows below it the tiles (construction
  * metres in r, terrain metres in g) and its crack layer in b (0: the
  * engine's; voxel-crack-texture.ts); a third its relief (height layer in r,
@@ -569,17 +571,12 @@ function bandTexture(): THREE.DataTexture {
  * block is its look as a gas (linear colour in rgb, its full density per
  * metre in a), read by the gas draw alone.
  */
-function tableTexture(): THREE.DataTexture {
-  const rows = 5 * TABLE_ROWS;
-  const data = new Float32Array(TABLE_WIDTH * rows * 4);
+function materialTable(): VoxelMaterialTable {
+  const t = new VoxelMaterialTable(TABLE_WIDTH * 5 * TABLE_ROWS);
   // No material has a texture layer until the arrays are set, and none glows (the layer block's a).
-  data.fill(-1, LAYER_BLOCK * 4);
-  for (let m = 0; m < TABLE_ROWS * TABLE_WIDTH; m++) data[(LAYER_BLOCK + m) * 4 + 3] = 0;
-  const tex = new THREE.DataTexture(data, TABLE_WIDTH, rows, THREE.RGBAFormat, THREE.FloatType);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  return fresh(tex);
+  t.data.fill(-1, LAYER_BLOCK * 4);
+  for (let m = 0; m < TABLE_ROWS * TABLE_WIDTH; m++) t.data[(LAYER_BLOCK + m) * 4 + 3] = 0;
+  return t;
 }
 
 export interface VoxelSurfaceOptions {
@@ -955,11 +952,30 @@ function writeMaterialLooks(tdata: Float32Array, ids: number, layout: VoxelSurfa
   return deepest;
 }
 
+/**
+ * The surface's flat program: a pixel's two heaviest materials' table colours blended as the full program blends
+ * them, reading the grid alone (one texture): what the texture-unit guard draws where a program of the surface would
+ * pass the device's limit.
+ */
+function flatColourProgram(ctx: BlendInputs, look: (m: N, block: number) => N, matMask: number): THREE.MeshStandardNodeMaterial {
+  const m = cameraRelative(new THREE.MeshStandardNodeMaterial());
+  m.name = 'voxel surface (flat fallback)';
+  m.metalness = 0;
+  m.shadowSide = THREE.FrontSide;
+  m.colorNode = Fn(() => {
+    const b = surfaceBlend(ctx, positionLocal, normalLocal.normalize());
+    const colour = mix(look(mod(b.mA, matMask), 0).rgb, look(mod(b.mB, matMask), 0).rgb, b.share);
+    return vec4(select(b.seen, colour, vec3(0.5)), 1);
+  })();
+  declareVertexReach(m, () => 0);
+  return m;
+}
+
 /** The surface material over a set of shader grids. */
 export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfaceOptions): VoxelSurface {
   const grids = new VoxelShaderGrids(layout);
-  const table = tableTexture();
-  const tdata = table.image.data as Float32Array;
+  const table = materialTable();
+  const tdata = table.data;
   let reliefDepthM = 0;
   const c = new THREE.Color();
   const ids = Math.min(4096, 2 ** layout.materialBits);
@@ -972,6 +988,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     reliefDepthM = opts.relief === true ? deepest : 0;
   };
   fill(opts.look);
+  table.upload();
   let tableUploads = 0;
   let tableMs = 0;
   // The relief test heights: the debug program's only heights (the texture sets carry theirs in the albedos' A).
@@ -980,8 +997,6 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   const neutral = textured ? neutralArrays() : null;
   const arrayNodes = neutral === null ? null : { albedo: texture(neutral.albedo), normal: texture(neutral.normal), orm: texture(neutral.orm) };
   const bands = opts.bands === true ? bandTexture() : null;
-  let cracks = crackArrayTexture([]);
-  const cracksNode = texture(cracks);
   // Placed relative to the camera in 64 bits: a voxel world may lie kilometres from the origin.
   const material = cameraRelative(new THREE.MeshStandardNodeMaterial());
   material.metalness = 0;
@@ -1000,7 +1015,6 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   grids.onTexture = (tex) => {
     (gridNode as unknown as { value: THREE.Texture }).value = tex;
   };
-  const tableNode = texelTexture(table);
   const slotOf = (o: THREE.Object3D): VoxelSurfaceObject | undefined => o.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject | undefined;
   const slotU = uniform(new THREE.Vector4(0, 0, 0, -1));
   slotU.onObjectUpdate(({ object }: { object: THREE.Object3D }) => slotOf(object)?.slot ?? (slotU.value as THREE.Vector4).set(0, 0, 0, -1));
@@ -1033,7 +1047,14 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     mat: mod(entry, matMask).add(select(entry.greaterThanEqual(SHADER_CONSTRUCTION_BIT), float(matMask), float(0))),
     wet: mod(floor(entry.div(matMask)), layout.wetnessMax + 1),
   });
-  const look = (m: N, block: number): N => tableNode.load(ivec2(int(mod(m, TABLE_WIDTH)), int(floor(m.div(TABLE_WIDTH))).add(block * TABLE_ROWS)));
+  // Texel (m mod 64, m / 64 + the block's first row) of the table's 64-wide rows: entry m of the block.
+  const look = (m: N, block: number): N => table.look(int(m).add(block * TABLE_ROWS * TABLE_WIDTH));
+  const blendOf = (m: N): N => look(mod(m, matMask), 2).z;
+  const blendCtx: BlendInputs = { layout, cellU, blendM, blendOf, gridNode, slotU, phaseU, slopePhaseU, slope5PhaseU, decode };
+  // What a program of this surface draws with where it would pass the device's texture units: each pixel's materials'
+  // flat colours from the table, never the white of an untextured copy.
+  const fallback = flatColourProgram(blendCtx, look, matMask);
+  material.userData[TEXTURE_UNIT_FALLBACK_KEY] = fallback;
 
   /** Builds the surface's program for a draw's path into `material` (every path reads the same grids, table and arrays). */
   const program = (material: THREE.MeshStandardNodeMaterial, path: VoxelSurfacePath): void => {
@@ -1045,8 +1066,6 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       material.colorNode = vec4(0.55, 0.52, 0.47, 1);
       material.roughnessNode = float(0.85);
     } else {
-      const blendOf = (m: N): N => look(mod(m, matMask), 2).z;
-      const blendCtx: BlendInputs = { layout, cellU, blendM, blendOf, gridNode, slotU, phaseU, slopePhaseU, slope5PhaseU, decode };
       const blendAt = (pos: N, n: N): Blend => surfaceBlend(blendCtx, pos, n);
       /** A point's materials as the texture sets read them (the projection's inputs from the blend). */
       const setPoint = (b: Blend, n: N) => ({ n, p: b.p, gu: b.gu, gv: b.gv, bn: b.bn });
@@ -1156,7 +1175,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         // a texel shows once the face's strength reaches it (bright cracks first). Sampled outside any branch, as above.
         const crackLook = look(mod(mA, matMask), 1).toVar();
         const crackLayer = int(floor(crackLook.z.add(0.5)));
-        const crackTexel = cracksNode.sample(vec2(...tileUv(NODE_OPS, [gu, gv], crackLook.x))).depth(crackLayer).r.toVar();
+        const crackTexel = table.crack(vec2(...tileUv(NODE_OPS, [gu, gv], crackLook.x)), crackLayer).toVar();
         const strength = crackStrength();
         const cracked = select(strength.greaterThan(0.002).and(crackTexel.greaterThan(0.002)).and(crackTexel.greaterThanEqual(float(1).sub(strength))), float(CRACK_DARKEN), float(0));
         const colour = mix(vec3(0.5), blended.mul(wet.albedo).mul(float(1).sub(cracked)), select(seen, float(1), float(0)));
@@ -1268,7 +1287,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       const t0 = performance.now();
       fill(look);
       mapTextures();
-      fresh(table);
+      table.upload();
       tableUploads++;
       tableMs = performance.now() - t0;
       return tableMs;
@@ -1290,7 +1309,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       for (let m = 1; m < ids; m++) tdata.set((arrays === null ? null : layers(m)) ?? [-1, -1, -1], (LAYER_BLOCK + m) * 4);
       bound = arrays === null ? [] : VOXEL_TEXTURE_MAPS.flatMap((map) => (arrays[map] !== undefined ? [arrays[map]] : []));
       mapTextures();
-      fresh(table);
+      table.upload();
       tableUploads++;
     },
     setRelief(r) {
@@ -1302,12 +1321,9 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       if (r.fadeEndM !== undefined) fadeEndU.value = Math.max(r.fadeEndM, (r.fadeStartM ?? (fadeStartU.value as number)) + 1e-3);
     },
     setCracks(layers, materialLayer) {
-      const old = cracks;
-      cracks = crackArrayTexture(layers);
-      (cracksNode as unknown as { value: THREE.Texture }).value = cracks;
-      old.dispose();
+      table.setCracks(layers);
       for (let m = 1; m < ids; m++) tdata[(TABLE_ROWS * TABLE_WIDTH + m) * 4 + 2] = Math.max(0, Math.min(layers.length, materialLayer(m)));
-      fresh(table);
+      table.upload();
     },
     objectValues: (cellMetres = layout.cellMetres) => ({ slot: new THREE.Vector4(0, 0, 0, -1), phase: new THREE.Vector3(), slopePhase: new THREE.Vector3(), slope5Phase: new THREE.Vector3(), cellMetres }),
     farSurface: (at, maps) => farSurfaceRead({ layout, arrays: arrayNodes, look, matMask, decode, heightEdge: heightEdgeU, farColour }, at, maps),
@@ -1318,10 +1334,10 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       table.dispose();
       patterns?.dispose();
       if (neutral !== null) for (const map of VOXEL_TEXTURE_MAPS) neutral[map].dispose();
-      cracks.dispose();
       bands?.dispose();
       heights?.dispose();
       for (const m of variants.values()) m.dispose();
+      fallback.dispose();
     },
   };
 }

@@ -52,9 +52,14 @@ pixels keep what they held). The write goes a 256 m region tile at a time,
 holding only the image rows one row of tiles needs, so a 4 km map takes the
 same memory as a small one; PNG, JPEG, WebP, ASCII PGM and EXR are decoded
 whole first (up to 8192 × 8192 pixels; use TIFF, PGM, PFM or raw for
-larger). An import closes the world in the backend: strokes made on it
-before are skipped (and named) at the next undo, as after a rename; its undo
-puts every region file back as it was. Water and fog bodies are not written
+larger). An import's answer, its undo and redo and the editor's
+`voxelsChanged` name the box written and the region files, never its chunks
+(`chunks` is empty and `reread` is `"box"`: an 8 km map writes millions of
+chunks): an editor reads again the chunks it holds in the box and the far
+nodes over it once the far cache is built again. An import closes the world
+in the backend: strokes made on it before are skipped (and named) at the
+next undo, as after a rename; its undo puts every region file back as it
+was. Water and fog bodies are not written
 again by an import: an edit near them, or setting them again, does.
 
 Over MCP: `{"op": "createVoxelWorld", "args": {"world": "valley", "start":

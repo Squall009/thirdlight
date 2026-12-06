@@ -7,12 +7,12 @@
  * the project the brush adds voxel id 2 (its stand-in look), as before
  * material records.
  *
- * The records' surface texture sets draw from texture arrays the backend
- * assembles (the route the editor's views use), loaded once the sets change
- * and handed to the surface with each id's layers; until they arrive the
- * surfaces draw their flat colours. With a texture streamer the arrays
- * stream from their whole file into the GPU, capped at the page's texel
- * density (`setTexelDensity`) as Play caps them.
+ * The records' surface texture sets draw from texture arrays made on the
+ * page from the backend's per-material map files (the route the editor's
+ * views use), loaded once the sets change and handed to the surface with
+ * each id's layers; until they arrive the surfaces draw their flat colours.
+ * The arrays are made at the page's quality level's texel density
+ * (`setQuality`), as Play makes them, and made again at a new one.
  *
  * The page has no change feed: it reads the records again when the window
  * gets the focus back (a material edited in the editor meanwhile) and on
@@ -21,9 +21,9 @@
  */
 import { isVoxelMaterial } from '@thirdlight/project-model/voxel-materials';
 import type { MaterialDef } from '@thirdlight/project-model';
-import { textureSlotSetKey, type TextureSlotSet } from '@thirdlight/project-model/texture-slots';
+import { textureSlotSetKey } from '@thirdlight/project-model/texture-slots';
 import { VOXEL_TEXTURE_MAPS } from '@thirdlight/project-model/voxel-materials';
-import { capVoxelArrays, createTextureStreamer, decodeTexture, resolveMaterialInstancesLike, voxelTexelDensityAt, wholeKtx2Source, type TextureStreamer, setKtx2DecoderBase, voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type MaterialDefLike, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceTextureArrays } from '@thirdlight/three-adapter';
+import { capVoxelArrays, createTextureStreamer, resolveMaterialInstancesLike, voxelLayersWithHeights, voxelMapTextures, voxelTexelDensityAt, wholeFileSource, type TextureStreamer, setKtx2DecoderBase, voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type MaterialDefLike, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceTextureArrays } from '@thirdlight/three-adapter';
 import type * as THREE from 'three';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
 
@@ -48,18 +48,16 @@ export function voxelPickerMaterials(materials: readonly MaterialDef[]): PickerM
 }
 
 /**
- * A slot list's texture array from the backend's slot assembly (the route the editor's views use); KTX2 transcodes
- * with three's Basis files next to the page.
+ * The voxel map arrays made from the backend's per-material map files (the route the editor's views use, what a
+ * build ships), as Play makes them; KTX2 transcodes with three's Basis files next to the page.
  */
-export function backendArrays(api: string, headers: Readonly<Record<string, string>>): (set: TextureSlotSet, streamer?: TextureStreamer) => Promise<THREE.Texture> {
+export function backendArrays(api: string, headers: Readonly<Record<string, string>>): ReturnType<typeof voxelMapTextures> {
   setKtx2DecoderBase('./decoders/');
-  return async (set, streamer) => {
-    const res = await fetch(`${api}/content/textures/slots`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ layers: set.layers, mode: set.mode, ...(set.height === true ? { height: true } : {}) }) });
-    if (!res.ok) throw new Error(`texture array (${set.mode}, ${set.layers.length} layers): HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    const source = streamer === undefined ? null : wholeKtx2Source(bytes);
-    return source !== null ? streamer!.open(textureSlotSetKey(set), source) : decodeTexture(bytes);
-  };
+  return voxelMapTextures(async (map, texture) => {
+    const res = await fetch(`${api}/content/textures/voxel-map`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ texture, map }) });
+    if (!res.ok) throw new Error(`voxel map file (${map}, ${texture}): HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+    return wholeFileSource(new Uint8Array(await res.arrayBuffer()));
+  });
 }
 
 export class PageMaterials {
@@ -83,8 +81,8 @@ export class PageMaterials {
   constructor(
     private readonly read: () => Promise<readonly MaterialDef[]>,
     private readonly base: (material: number) => VoxelMaterialLook,
-    /** A slot list's texture array, streamed through the streamer it is given (null: none: the page draws flat colours). */
-    private readonly loadArray: ((set: TextureSlotSet, streamer: TextureStreamer) => Promise<THREE.Texture>) | null = null,
+    /** A map's texture array from its slot list at a texel density (null: none: the page draws flat colours). */
+    private readonly loadArray: ReturnType<typeof voxelMapTextures> | null = null,
     residency: { readonly quality: string; readonly budgetBytes: number } = { quality: 'low', budgetBytes: textureBudgetBytesOf(undefined) },
   ) {
     this.streamer = createTextureStreamer({ budgetBytes: residency.budgetBytes });
@@ -117,13 +115,14 @@ export class PageMaterials {
     const surface = this.surface;
     if (surface === null || this.loadArray === null) return;
     const made = voxelRecordTextures(this.records);
-    const key = made === null ? '' : JSON.stringify([VOXEL_TEXTURE_MAPS.map((m) => (made.sets[m] === undefined ? '' : textureSlotSetKey(made.sets[m]))), [...made.layers]]);
+    const density = voxelTexelDensityAt(this.quality).texelDensity;
+    const key = made === null ? '' : JSON.stringify([VOXEL_TEXTURE_MAPS.map((m) => (made.sets[m] === undefined ? '' : textureSlotSetKey(made.sets[m]))), [...made.layers], density]);
     if (key === this.arraysWanted) return;
     this.arraysWanted = key;
     const t0 = performance.now();
     let loaded: [string, THREE.Texture | null][] = [];
     try {
-      loaded = made === null ? [] : await Promise.all(VOXEL_TEXTURE_MAPS.map(async (m) => [m, made.sets[m] === undefined ? null : await this.loadArray!(made.sets[m], this.streamer)] as [string, THREE.Texture | null]));
+      loaded = made === null ? [] : await Promise.all(VOXEL_TEXTURE_MAPS.map(async (m) => [m, made.sets[m] === undefined ? null : await this.loadArray!(m, made.sets[m], density)] as [string, THREE.Texture | null]));
     } catch (e) {
       this.textures.failures++;
       this.textures.problem = e instanceof Error ? e.message : String(e);
@@ -135,7 +134,7 @@ export class PageMaterials {
       return;
     }
     this.byMap = Object.fromEntries(loaded.filter(([, t]) => t !== null)) as VoxelSurfaceTextureArrays;
-    surface.setTextures(made === null ? null : this.byMap, (m) => made?.layers.get(m) ?? null);
+    surface.setTextures(made === null ? null : this.byMap, voxelLayersWithHeights((m) => made?.layers.get(m) ?? null, made?.sets.albedo.layers ?? [], this.byMap.albedo));
     for (const t of this.arrays) t.dispose();
     this.arrays = fresh;
     this.capArrays();
@@ -160,10 +159,11 @@ export class PageMaterials {
     return {
       pickMaterial: (id: number) => this.pick(id),
       readMaterials: () => this.readAgain(),
-      /** The engine quality level whose texel density caps the arrays (no reload: levels above the cap go, below stream in). */
+      /** The engine quality level whose texel density the arrays are made at (made again at a new one). */
       setQuality: (id: string) => {
         this.quality = voxelTexelDensityAt(id).level;
         this.capArrays();
+        void this.loadTextures();
         return { level: this.quality, texelDensity: voxelTexelDensityAt(this.quality).texelDensity };
       },
       /** Texture streaming: the budget, resident bytes and each array's levels (resident, cap, wanted). */

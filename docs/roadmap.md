@@ -144,6 +144,12 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    `docs/research/lighting-diagnosis-49f.md`): the light volume's settle and blotches fixed, direct light and
    shadows only at low (G26), a level's `voxelLight` (L1), and the ready flag waiting for the world and its light
    (49g.4b); no bake, no screen-space hybrid.
+8d. **49h Second fix pass from the game projects** (after 49g; plan `docs/plan-phase-49h.md`, APPROVED 2026-12-05 from
+   Temporal's and Skyforge's new gaps, all defaults; changed by the owner the same day): 49h-a voxel material files
+   KTX2 only (never encoded), every voxel program within 16 textures, Static props drawn in Play, the backend's exits
+   and the large heightmap import (D1050); 49h-s the slot pool and its streamer (4,095 materials, mean colours while
+   streaming); 49h-b GPU failures named, materials reaching every drawer, tools and answers, far-field glow,
+   dressing `piece` and `area`; curved construction left for large stamps.
 9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
 10. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
@@ -228,6 +234,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
   Fill panel's one Density slider shared by the fog brush and the fog body; `gate.sh check --failed` calls a failed
   file order-dependent when its own text is unchanged, though the docs it reads were the cause and were fixed.
+- From 49h.4 (2026-12-05): E92 (Static props unseen in Play) not reproduced with neutral fixtures; if Skyforge's
+  `viewDrawn` count shows it on 49h-a, trace with its case rebuilt as a fixture (its models' LOD levels, `trim-sheet`).
+- From 49h.3 (2026-12-05): the light tables (LTC tables, cookie atlas) and the decals' records are still textures
+  (the records could be a storage buffer, as the clusters' lists now are); a plain copy fallback of a textured
+  material whose base colour is white still draws white (a material mean colour would need its texture read back).
 - From 47c (2026-11-30): a whole-world plant summary on the plants route, so the map shows plant density everywhere
   (today only the tiles already read); a structure drawn as its outline at whole-world map zoom (a dot today); the far
   brick pool giving bytes back when the view needs fewer, and the Scene view's far-walk copies (about 70 MB on the town)
@@ -313,6 +324,22 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   bricks in the window's edge rows; constants sized to the bench (`VOLUME_SUN_REACH_BRICKS` 2, `SCENE_READY_NEAR_M`
   16) worth a register line; D1000 (the stand-in at `indoorShare` 0.2 draws an unlit room at the street's shade) and
   D1001 (the cave's ring at low where the cover turns) are owner questions.
+- From the 49h-a close: the profiler's memory report leaves out the voxel material arrays (the page's texture count misses them); 49h-s's pool counts them.
+- From 49h.1: layered graph materials' slot lists still join arrays in the backend, under the 256 MiB join cap
+  (voxel sets no longer do).
+- From 49h.1r: a build ships a voxel texture twice in its catalog (the texture asset itself, whole, as every material
+  texture ships, and its `vmap-` row's mip parts, at the same digest), so an export holds the file and its parts; the
+  no view has a quick first draw from the smallest levels (the Scene view's was removed at the 49h-a close: the map
+  route answers whole files, so it read every file whole first; a head-part route would bring it back).
+- From the 49h-a close: a test of the texture-unit guard's fallback ending with three's own `RenderObjects` and the
+  voxel surface's see-through toggled (proven against a fake renderer only); the liquid with a normal map in the
+  worst-scene texture-unit bound; a list's older array generation made before a backend restart stays in the import
+  cache (generations are known per run).
+- From the 49h-a close (L33): the waterline camera's eye stands on the still surface, so the waves pick its side each run;
+  an eye a few centimetres over (or under) it would make the picture the same from phase to phase. Each `light-shots` run's
+  refused `publishBehavior` of the flight camera stays a Problems row on staging (one a run).
+- From 49h.11: an 8 km heightmap import (1 m, 600 m of relief) takes about 20 min in one request (the write); the
+  far cache's whole build after an import was not measured at that size.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

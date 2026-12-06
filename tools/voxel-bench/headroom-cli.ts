@@ -58,6 +58,9 @@
  *                        with or without the cover; `--cover`: the bench cover (bench-cover.ts: a meadow, a painted
  *                        road, a pond's reed shore) placed before Play and taken out after. `--meadow` alone against
  *                        `--meadow --cover` is what the cover costs at one camera
+ *   --memory-tally       also counts the page's GPU textures at the device (gpu-texture-tally.ts: every live
+ *                        texture's bytes, the voxel material arrays among them), the page heap's peak (sampled every
+ *                        250 ms) and the renderer processes' resident set and its peak (`memory.tally`)
  *   --viewport WxH       (default 1280x720)   --tag NAME   --out FILE (default ~/.cache/thirdlight-voxel-bench/headroom/<quality>-<tag>.json)
  *
  * How to (staging running, the 8 km world in it, nothing else on the GPU):
@@ -89,6 +92,8 @@ import { placeBenchCover } from './bench-cover';
 import { placeBenchFog } from './bench-fog';
 import { BENCH_COVER, BENCH_GLOW_MATERIALS, FOG_HOLLOW } from './lighting-cameras';
 import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, parseLampsOption, placeManyLamps } from './many-lamps';
+import { processMemory } from './browser-memory';
+import { textureTallyScript, type TextureTally } from './gpu-texture-tally';
 import { benchProps, parsePropsOption, placeBenchProps } from './bench-props';
 import { BENCH_SMOKE_EFFECT, particleEntities, placeBenchParticles, smokePlaces } from './bench-particles';
 
@@ -112,6 +117,7 @@ const GPU_WINDOW_S = Number(arg('gpu-window', '1.5'));
 const SCALES = list(arg('scales', QUALITY === 'high' ? '0.9,0.8,0.667' : QUALITY === 'medium' ? '0.75,0.833,0.917,1' : QUALITY === 'low' ? '0.833,1' : 'none')).map(Number);
 const VIEWPORT = parseViewport(arg('viewport', '1280x720'));
 const QUERY = arg('query', '');
+const MEMORY_TALLY = process.argv.includes('--memory-tally');
 const TAG = arg('tag', new Date().toISOString().slice(0, 16).replace(/[:T]/g, ''));
 const OUT = arg('out', join(benchDir('headroom'), `${QUALITY}-${TAG}.json`));
 const LEVEL = DEFAULT_QUALITY_LEVELS.find((l) => l.id === QUALITY);
@@ -274,6 +280,7 @@ async function main(): Promise<void> {
   const T0 = Date.now();
   try {
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    if (MEMORY_TALLY) await context.addInitScript(textureTallyScript);
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 200))));
@@ -331,6 +338,19 @@ async function main(): Promise<void> {
     const pageHeapMiB = await canvas.evaluate(() => Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 2 ** 20));
     const gpuMiB = Object.entries(drm).filter(([k]) => k.startsWith('drm-resident-')).reduce((n, [, v]) => n + v, 0);
     out['memory'] = { pageHeapMiB, gpuMiB, drm, ...(QUALITY === 'low' ? { budget: LOW_MEMORY_BUDGET_MIB, over: { pageHeap: pageHeapMiB > LOW_MEMORY_BUDGET_MIB.pageHeap, gpu: gpuMiB > LOW_MEMORY_BUDGET_MIB.gpu } } : {}) };
+    if (MEMORY_TALLY) {
+      const tally = await canvas.evaluate(() => (window as unknown as { __tlTextureTally?: () => TextureTally }).__tlTextureTally?.() ?? null);
+      const frames: Array<{ url: string; tally: TextureTally | null }> = [];
+      for (const f of page.frames()) frames.push({ url: f.url().slice(0, 120), tally: await f.evaluate(() => (window as unknown as { __tlTextureTally?: () => TextureTally }).__tlTextureTally?.() ?? null).catch(() => null) });
+      const processes = await processMemory(cdp);
+      // The page's own counts beside the device's: the frame stats' texture bytes and the profiler's memory rows.
+      const engine = await canvas.evaluate(() => {
+        const r = (window as unknown as { __tlProfiler?: { read(): { counters?: { stats?: { textureBytes?: number; textureBudgetBytes?: number } | null; memory?: unknown } } } }).__tlProfiler?.read().counters;
+        return r === undefined ? null : { textureBytes: r.stats?.textureBytes ?? null, textureBudgetBytes: r.stats?.textureBudgetBytes ?? null, memory: r.memory ?? null };
+      });
+      (out['memory'] as Record<string, unknown>)['tally'] = { engine, canvasFrame: tally === null ? null : { ...tally, textures: tally.textures.slice(0, 40) }, frames: frames.map((f) => ({ url: f.url, liveBytes: f.tally?.liveBytes ?? null, peakLiveBytes: f.tally?.peakLiveBytes ?? null, live: f.tally?.live ?? null, peakHeapBytes: f.tally?.peakHeapBytes ?? null })), processes };
+      console.log(`memory tally: canvas frame textures ${tally === null ? 'none' : `${(tally.liveBytes / 2 ** 20).toFixed(1)} MiB live (${tally.live}), peak ${(tally.peakLiveBytes / 2 ** 20).toFixed(1)} MiB, heap peak ${(tally.peakHeapBytes / 2 ** 20).toFixed(0)} MiB`}; renderers RSS ${processes.rendererRssMiB} MiB, peak ${processes.rendererPeakRssMiB} MiB`);
+    }
     console.log(`memory at the town: page heap ${pageHeapMiB} MiB, GPU ${gpuMiB} MiB${QUALITY === 'low' ? ` (low's budget ${LOW_MEMORY_BUDGET_MIB.pageHeap} / ${LOW_MEMORY_BUDGET_MIB.gpu} MiB${pageHeapMiB > LOW_MEMORY_BUDGET_MIB.pageHeap || gpuMiB > LOW_MEMORY_BUDGET_MIB.gpu ? ': OVER' : ': under'})` : ''}`);
 
     let current: MeterSettings = {};

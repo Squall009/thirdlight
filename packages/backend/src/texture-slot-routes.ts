@@ -11,12 +11,19 @@
  *   mean colour as JSON, which a view draws the layers in before even the
  *   preview arrives (`final`: the array itself is made already).
  *
+ * - `POST …/content/textures/voxel-map` `{ texture, map }`: a voxel
+ *   material texture's map file (`voxel-map-files.ts`: the KTX2 as stored,
+ *   never encoded; an image is refused), its size, levels and encoding in headers; what a
+ *   build ships for that (map, texture), so a view draws the same bytes.
+ *
  * A layer is a texture asset id (its current version) or a constant layer
  * (`#rrggbbaa`).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { ID_RE, MAX_TEXTURE_LAYERS } from '@thirdlight/project-model/limits';
+import type { VoxelTextureMap } from '@thirdlight/project-model';
+import { VOXEL_TEXTURE_MAPS } from '@thirdlight/project-model/voxel-materials';
 import { parseFillLayer } from '@thirdlight/project-model/texture-slots';
 import { sessionError, type SessionError } from '@thirdlight/protocol';
 import type { WorkspaceService } from '@thirdlight/workspace';
@@ -65,13 +72,19 @@ async function parse(d: TextureSlotRouteDeps, req: IncomingMessage, res: ServerR
       layers.push({ assetId, version: 0, sourceDigest: assetId });
       continue;
     }
-    const q = d.service.query({ op: 'queryAssets', projectId, args: { assetId, includeVersions: true, limit: 1, offset: 0 } }) as { ok: boolean; assets?: { kind: string; currentVersion: number; versions?: { version: number; sourceDigest: string }[] }[] };
-    const a = q.assets?.[0];
-    const v = a?.versions?.find((x) => x.version === a.currentVersion);
-    if (!q.ok || a === undefined || a.kind !== 'texture' || v === undefined) return refuse(sessionError('asset_not_found', 'validation', `no texture asset "${assetId}" in this project`, { path: '/layers' }));
-    layers.push({ assetId, version: v.version, sourceDigest: v.sourceDigest });
+    const layer = currentTexture(d, projectId, assetId);
+    if (layer === null) return refuse(sessionError('asset_not_found', 'validation', `no texture asset "${assetId}" in this project`, { path: '/layers' }));
+    layers.push(layer);
   }
   return { layers, mode: b.mode as Ktx2Mode, height: b.height === true, preview: b.preview === true, assembler };
+}
+
+/** A texture asset's current version (null: none, or not a texture). */
+function currentTexture(d: TextureSlotRouteDeps, projectId: string, assetId: string): SlotLayer | null {
+  const q = d.service.query({ op: 'queryAssets', projectId, args: { assetId, includeVersions: true, limit: 1, offset: 0 } }) as { ok: boolean; assets?: { kind: string; currentVersion: number; versions?: { version: number; sourceDigest: string }[] }[] };
+  const a = q.assets?.[0];
+  const v = a?.versions?.find((x) => x.version === a.currentVersion);
+  return !q.ok || a === undefined || a.kind !== 'texture' || v === undefined ? null : { assetId, version: v.version, sourceDigest: v.sourceDigest };
 }
 
 const failure = (d: TextureSlotRouteDeps, res: ServerResponse, made: { code: string; message: string }): void =>
@@ -123,4 +136,40 @@ export async function slotBaseRoute(d: TextureSlotRouteDeps, req: IncomingMessag
   const made = await p.assembler.base(projectId, p.layers, p.mode, { height: p.height });
   if (!made.ok) return failure(d, res, made);
   d.sendJson(res, 200, { ok: true, base: made.base, final: made.final });
+}
+
+/** A located file's bytes as an answer (a file changed while read: the caller is told to ask again). */
+async function sendFile(d: TextureSlotRouteDeps, res: ServerResponse, projectId: string, file: { digest: string; byteLength: number; real: string }, headers: Readonly<Record<string, string>>): Promise<void> {
+  const opened = d.service.openBlobFile(projectId, file);
+  if (!opened.ok) return d.sendError(res, sessionError('asset_source_changed', 'conflict', 'the file changed while it was read; ask again'));
+  const parts: Uint8Array[] = [];
+  try {
+    for await (const c of opened.blob.chunks()) parts.push(c);
+  } catch {
+    return d.sendError(res, sessionError('asset_source_changed', 'conflict', 'the file changed while it was read; ask again'));
+  }
+  res.setHeader('content-type', 'application/octet-stream');
+  res.setHeader('content-length', String(file.byteLength));
+  res.setHeader('x-thirdlight-digest', file.digest);
+  for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+  res.statusCode = 200;
+  res.end(Buffer.concat(parts));
+}
+
+/** `POST …/textures/voxel-map` `{ texture, map }`: the map file (`x-thirdlight-map`: width, height, levels, encoding as JSON). */
+export async function voxelMapRoute(d: TextureSlotRouteDeps, req: IncomingMessage, res: ServerResponse, projectId: string): Promise<void> {
+  const auth = d.requireAuth(req, projectId, false);
+  if (auth !== null) return d.sendError(res, auth);
+  const body = await d.readJsonBody(req, res);
+  if (body === null) return;
+  const b = body as { texture?: unknown; map?: unknown };
+  if (typeof b.texture !== 'string' || !ID_RE.test(b.texture)) return d.sendError(res, sessionError('field_value', 'validation', 'texture is a texture asset id', { path: '/texture' }));
+  if (typeof b.map !== 'string' || !(VOXEL_TEXTURE_MAPS as readonly string[]).includes(b.map)) return d.sendError(res, sessionError('field_value', 'validation', `map is one of ${VOXEL_TEXTURE_MAPS.join(', ')}`, { path: '/map' }));
+  const file = d.textureSlots?.voxelMap;
+  if (file === undefined) return d.sendError(res, sessionError('converter_unavailable', 'unavailable', 'voxel map files are not available on this server'));
+  const source = currentTexture(d, projectId, b.texture);
+  if (source === null) return d.sendError(res, sessionError('asset_not_found', 'validation', `no texture asset "${b.texture}" in this project`, { path: '/texture' }));
+  const made = await file(projectId, source, b.map as VoxelTextureMap);
+  if (!made.ok) return failure(d, res, made);
+  await sendFile(d, res, projectId, made.file, { 'x-thirdlight-map': JSON.stringify({ width: made.width, height: made.height, levels: made.levels, encoding: made.encoding }) });
 }

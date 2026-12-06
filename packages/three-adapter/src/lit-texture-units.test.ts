@@ -8,69 +8,19 @@
  * binds at most what a WebGPU fragment stage may on the low tier's GPUs.
  */
 import * as THREE from 'three';
-import * as TSL from 'three/tsl';
 import { SkinnedMesh } from 'three';
 import { describe, expect, it } from 'vitest';
-import { WebGPURenderer } from 'three/webgpu';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
-import { ClusterGpu } from './cluster-gpu';
-import { ClusteredLights, registerClusteredLights } from './cluster-lights';
-import { ClusterTextures } from './cluster-pack';
 import { lightmappedMaterial } from './lightmaps';
 import { localLightVariant } from './local-lights';
 import { createMaterialLibrary, GRAPH_SURFACE_KEY, type MaterialDefLike } from './material-library';
-import { ScreenSpaceOcclusion, registerScreenSpaceOcclusion } from './post-ao';
-import { ContactShadowsLight, registerContactShadows, withContactShadows } from './post-contact-shadows';
-import { ReflectionsLight, registerReflections } from './post-reflections';
-import { ProbeLighting, registerProbeLighting } from './probe-lighting';
-import { decalVariant, installProjectedDecalSteps, ProjectedDecals } from './projected-decals';
+import { decalVariant, ProjectedDecals } from './projected-decals';
 import { SURFACE_READ } from './surface-cache-lookup';
 import { SurfaceCacheTextures } from './surface-cache-read';
 import { fragmentWgslOf, graphDef, PLAIN_GRAPHS, settle, SHADER_TYPE_MATERIALS, testTexture, wgslRenderer } from './test-wgsl';
-import { LIGHT_PATH_TEXTURE_UNITS, LIT_TEXTURE_UNITS } from './texture-units';
-
-function renderer(): WebGPURenderer {
-  const r = wgslRenderer();
-  r.shadowMap.enabled = true;
-  registerProbeLighting(r as never);
-  registerClusteredLights();
-  registerScreenSpaceOcclusion();
-  registerContactShadows();
-  registerReflections();
-  installProjectedDecalSteps();
-  // Skinning sizes its bone matrices by the device's uniform buffer limit (WebGPU's guaranteed one here).
-  (r as unknown as { backend: { device: unknown } }).backend.device = { limits: { maxUniformBufferBindingSize: 65536 } };
-  // A shadow asks the device what it can do (no device: the plain answer, as `hasFeature`).
-  (r as unknown as { hasCompatibility: () => boolean }).hasCompatibility = () => false;
-  return r;
-}
-
-/** The scene with every light-side feature that adds a texture to a lit program. */
-function worstScene(): THREE.Scene {
-  const scene = new THREE.Scene();
-  const sun = new THREE.DirectionalLight('#ffffff', 2);
-  sun.castShadow = true;
-  (sun.shadow as { shadowNode?: unknown }).shadowNode = withContactShadows(TSL.shadow(sun as never, sun.shadow as never));
-  scene.add(sun, sun.target, new THREE.AmbientLight('#ffffff', 0.2));
-  // With all three drawn, the occlusion's history carries the contact shadows and is the reflections' history's
-  // first layer (as the environment keeps them).
-  const reflections = new ReflectionsLight();
-  const ao = new ScreenSpaceOcclusion(reflections);
-  scene.add(ao, new ContactShadowsLight(ao), reflections, new ProbeLighting());
-  // The local lights' loop, layered (its layer and room test reads no texture, but the worst case is the widest build).
-  const clustered = new ClusteredLights(new ClusterGpu(new ClusterTextures()));
-  clustered.layered = true;
-  clustered.areas = true;
-  clustered.uncached = true;
-  clustered.shadows = true;
-  // Spot cookies: the cookie atlas is the light tables' texture (the area lights' unit).
-  clustered.cookies = true;
-  scene.add(clustered);
-  const env = new THREE.CubeTexture();
-  scene.environment = env;
-  return scene;
-}
+import { LIT_TEXTURE_UNITS } from './texture-units';
+import { worstRenderer, worstScene } from './test-worst-scene';
 
 const node = (id: string, type: string, data?: Record<string, unknown>) => ({ id, type, position: [0, 0] as [number, number], ...(data !== undefined ? { data } : {}) });
 const edge = (id: string, from: string, fp: string, to: string, tp: string) => ({ id, from: { node: from, port: fp }, to: { node: to, port: tp } });
@@ -98,7 +48,7 @@ function arrayTexture(): THREE.DataArrayTexture {
 
 /** The units each lit kind's program binds per variant (the clusters' one included), under the worst-case settings. */
 async function countUnits(): Promise<Record<string, Record<string, number>>> {
-  const r = renderer();
+  const r = worstRenderer();
   const scene = worstScene();
   // A texture of its own for every slot (one shared asset would bind once and count once).
   const loaded = new Map<string, THREE.Texture>();
@@ -152,8 +102,8 @@ async function countUnits(): Promise<Record<string, Record<string, number>>> {
 /** Time the program builds of one count take at most (a loaded host). */
 const BUILD_MS = 60_000;
 
-/** What a lit program may bind with the light path's units (clusters, light tables, shadow atlas) all in: the whole budget. */
-const ROOM = LIT_TEXTURE_UNITS - (LIGHT_PATH_TEXTURE_UNITS - 3);
+/** What a lit program may bind with the light path's units (light tables, shadow atlas; the clusters are a buffer) all in: the whole budget. */
+const ROOM = LIT_TEXTURE_UNITS;
 
 describe('lit programs fit the texture-unit budget', () => {
   it('every lit kind, moving or reading the surface cache, leaves the light path its units', async () => {

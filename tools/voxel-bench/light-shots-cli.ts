@@ -109,7 +109,7 @@ import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, MANY_LAMPS_COMMAND
 import { dayBehaviour, DAY_ARC_DEG, DAY_COMMANDS, DAY_SPEEDS } from './day-cycle';
 import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
 import { placeBenchCover } from './bench-cover';
-import { placeBenchStand, placeStandWoods } from './bench-stand';
+import { BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
 import { LAVA_LAMP, placeBenchWater } from './bench-water';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
@@ -509,6 +509,9 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // The bench stand (the stand cameras' bench data) after the cover, so its steps are undone before the cover's.
   const stand = !ONLY.some((n) => n.startsWith('cover-stand-')) ? null : await placeBenchStand({ raw, projectDir: PROJECT_DIR });
   if (benchCover !== null && stand !== null) benchCover = { ...benchCover, stand: stand.facts };
+  // The Static props (the static-props camera's bench data): a set of their own, on the stand's lot (no stand in that run).
+  const staticProps = !ONLY.includes('static-props') ? null : await placeBenchStand({ raw, projectDir: PROJECT_DIR }, console.log, BENCH_STATIC_PROPS);
+  if (staticProps !== null) benchCover = { ...(benchCover ?? {}), staticProps: staticProps.facts };
   // The fog bank (the fog cameras' bench data), placed last and taken out first: its strokes are then the project's
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
@@ -519,6 +522,9 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   return async () => {
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
+    await staticProps?.undo().catch((err: unknown) => console.error(`bench static props not taken out: ${String(err)}`));
+    // Their stamps wrote the world's prop cells and the undo wrote them back: the far cache is read once so its rebuild lands (the woods' removal does it when they ran).
+    if (staticProps !== null && woods === null) await settleFar().catch((err: unknown) => console.error(`the far cache was not read after the static props: ${String(err)}`));
     await stand?.undo().catch((err: unknown) => console.error(`bench stand not taken out: ${String(err)}`));
     await cover?.undo().catch((err: unknown) => console.error(`bench cover not taken out: ${String(err)}`));
     await woods?.remove().catch((err: unknown) => console.error(`stand woods not taken out: ${String(err)}`));
@@ -555,6 +561,8 @@ function regionSpans(r: ProfileReport | null): Record<string, number> | null {
 /** The stamped objects' models the page drew and cut at its view (the bench stand's: stamped-draw-cut.ts; null: none). */
 const stampedModelsNow = (game: PlayGame): Promise<unknown> => game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { stampedModels?(): unknown } }).__tlVoxelPlay?.stampedModels?.() ?? null).catch(() => null);
 /** The large plants the page drew and cut at its view (voxel-plants-draw.ts; null: none held). */
+/** The page's static batching: merged cells, their members, and the cells whose view draw holds triangles (static-merge.ts; null: off). */
+const mergingNow = (game: PlayGame): Promise<unknown> => game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { merging?(): unknown } }).__tlVoxelPlay?.merging?.() ?? null).catch(() => null);
 const plantsNow = (game: PlayGame): Promise<unknown> => game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { plants?(): unknown } }).__tlVoxelPlay?.plants?.() ?? null).catch(() => null);
 
 /** The simulation's spans of the lit props: own ms a frame (mean, worst) of their stamping and of the walk's packing. */
@@ -1000,7 +1008,7 @@ async function main(): Promise<void> {
         storeState: lit.state,
         storeLitS: lit.litS,
         sincePlayS,
-        volumeCells, stampedModels: await stampedModelsNow(game), plants: await plantsNow(game),
+        volumeCells, stampedModels: await stampedModelsNow(game), merging: await mergingNow(game), plants: await plantsNow(game),
         ...(O.freshCells ? { freshCells: fresh } : {}),
         ...(O.textureUnits !== null ? { textureUnits: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay: { light: { textureUnits(): unknown } } }).__tlVoxelPlay.light.textureUnits()) } : {}),
         ...(O.arrivalShots ? { arrival, arrivedToLitS: lit.litS === null ? null : Number(((Date.now() - arrived) / 1000).toFixed(1)) } : {}),

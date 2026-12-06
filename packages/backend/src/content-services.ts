@@ -25,6 +25,7 @@ import { createPackInstaller } from './packs';
 import type { RecordProblem } from './problems';
 import { createInlineTextureEncoder, createWorkerTextureEncoder } from './texture-encode';
 import { createTextureSlotAssembler, type TextureSlotAssembler } from './texture-slots';
+import { createVoxelMapFiles } from './voxel-map-files';
 import { createThumbnailCache } from './thumbnails';
 import type { OriginDoc } from './util';
 
@@ -59,7 +60,9 @@ export function createContentServices(deps: ContentServicesDeps) {
   const decalPages = createDecalPageAssembler({ service, encoder: textureEncoder, now: nowMs });
   // Height in alpha: the albedos layered surfaces blend by height are checked, and an array gives a layer without one a brightness height.
   const heightChecks = createHeightAlphaChecks({ service, encoder: textureEncoder });
-  const textureSlots: TextureSlotAssembler = { ...createTextureSlotAssembler({ service, encoder: textureEncoder, now: nowMs, heights: heightChecks, refused: (projectId, code, message) => recordProblem(projectId, 'import', code, message) }), decalPages: decalPages.assemble };
+  // The voxel materials' map files ride on it too: each texture of a voxel set shipped as stored (KTX2 only, never encoded).
+  const voxelMaps = createVoxelMapFiles({ service });
+  const textureSlots: TextureSlotAssembler = { ...createTextureSlotAssembler({ service, encoder: textureEncoder, now: nowMs, heights: heightChecks, refused: (projectId, code, message) => recordProblem(projectId, 'import', code, message) }), decalPages: decalPages.assemble, voxelMap: voxelMaps.file, voxelMapStats: voxelMaps.stats };
   // A model's "extract textures" import setting: its images become texture assets.
   const textures = createTextureExtraction({ service, inspector: assetInspector, textureEncoder, now: nowMs });
   // The game folder is the truth for assets: moved and changed files, the import cache.

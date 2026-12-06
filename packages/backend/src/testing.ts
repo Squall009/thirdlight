@@ -65,27 +65,4 @@ export async function createTestBackend(
     },
   };
 }
-/** Each layer's first texel of a KTX2 (one layer: a texture) as the pinned Basis module transcodes it to RGBA. */
-export async function ktx2LayerTexels(bytes: Uint8Array): Promise<number[][]> {
-  const { NodeBasisEncoder } = (await import('ktx2-encoder')) as unknown as { NodeBasisEncoder: new () => { init(): Promise<unknown> } };
-  const mod = (await new NodeBasisEncoder().init()) as {
-    KTX2File: new (b: Uint8Array) => { isValid(): boolean; getLayers(): number; startTranscoding(): boolean; getImageTranscodedSizeInBytes(level: number, layer: number, face: number, format: number): number; transcodeImage(dst: Uint8Array, level: number, layer: number, face: number, format: number, alpha: number, c0: number, c1: number): boolean; close(): void; delete(): void };
-    transcoder_texture_format: { cTFRGBA32: { value: number } };
-  };
-  const f = new mod.KTX2File(bytes);
-  try {
-    if (!f.isValid() || !f.startTranscoding()) throw new Error('not a readable Basis Universal KTX2');
-    const format = mod.transcoder_texture_format.cTFRGBA32.value;
-    const out: number[][] = [];
-    for (let l = 0; l < Math.max(1, f.getLayers()); l++) {
-      const data = new Uint8Array(f.getImageTranscodedSizeInBytes(0, l, 0, format));
-      if (!f.transcodeImage(data, 0, l, 0, format, 0, -1, -1)) throw new Error(`layer ${l} could not be transcoded`);
-      out.push([...data.subarray(0, 4)]);
-    }
-    return out;
-  } finally {
-    f.close();
-    f.delete();
-  }
-}
 export { bmpOf, exrOf, jpegOf, neutralField, pfmOf, pgmOf, png16Units, pngOf, r16Of, tiffOf, tiffValues, webpOf, type HeightField } from './heightmap-fixtures';

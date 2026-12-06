@@ -19,6 +19,7 @@ import { RegionWorld, readVoxelWorldManifest, writeVoxelWorld } from '@thirdligh
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Bridge } from '../../../packages/editor/src/preview/bridge';
 import { playVoxelPlantTiles, playVoxelPorts } from '../../../packages/editor/src/preview/voxel-ports';
+import { residentInBox } from '../../../packages/editor/src/voxel-world/range-world';
 import { flatGround } from '../../../tools/voxel-bench/scenes';
 import { bundleWorker, REPO } from '../../../tools/voxel-bench/stream-node';
 
@@ -225,6 +226,22 @@ describe('Play hears the edits made while it runs', () => {
     expect((sent.at(-1) as { change: Record<string, unknown> }).change).toEqual({ world: 'ground', revision: 2, whole: true });
     await until(() => reads.length >= again + held.length, 'the world read again');
     await streamer.settle();
+    disk = await onDisk('ground');
+    for (const c of held) expect(hashOf(streamer.store, c), keyOf(c)).toBe(hashOf(disk, c));
+
+    // A change that names a box to read again and no chunks (as a heightmap import's does) crosses the bridge as it is,
+    // never as `whole`; the play reads again exactly the chunks it holds in the box, once each.
+    const stroke = await dig('ground', 40, 40);
+    const boxed: VoxelsChangedPayload = { ...stroke, chunks: [], reread: 'box' };
+    const inBox = residentInBox(held, boxed.box, grid).map(keyOf).sort();
+    expect(inBox.length).toBeGreaterThan(0);
+    expect(inBox.length).toBeLessThan(held.length);
+    const boxReads = reads.length;
+    expect(editor.sendVoxelsChanged(boxed)).toBe(true);
+    expect((sent.at(-1) as { change: Record<string, unknown> }).change).toMatchObject({ world: 'ground', revision: stroke.revision, chunks: [], reread: 'box' });
+    await until(() => reads.length >= boxReads + inBox.length, 'the box read again');
+    await streamer.settle();
+    expect(reads.slice(boxReads).map(keyOf).sort()).toEqual(inBox);
     disk = await onDisk('ground');
     for (const c of held) expect(hashOf(streamer.store, c), keyOf(c)).toBe(hashOf(disk, c));
 

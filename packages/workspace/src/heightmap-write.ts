@@ -12,7 +12,10 @@
  * held ({@link RowWindow}: the tile's 256 m in pixels, plus one row each
  * side for the mix), with one tile's column heights (512 × 512 floats) and
  * one region file of it (its bytes as read, the entries being written) at a
- * time. Counted in {@link HeightmapWriteCounts}, never timed.
+ * time. Counted in {@link HeightmapWriteCounts}, never timed. Nothing is
+ * kept per chunk written: what changed is the box and the region files (a
+ * list per chunk grows with the area, millions over a few km, and took the
+ * backend past V8's heap).
  *
  * Chunks are classified before any cell is touched: a chunk wholly under
  * the surface of every column is a uniform entry, one wholly over it (with
@@ -98,7 +101,7 @@ export type HeightmapFileWrite = (name: string, before: Uint8Array | null, after
  * grid's region files now (names), which are read and kept outside the columns. Each file the write replaces is handed
  * to `put` (which writes it); returns the cells written and the files' names after.
  */
-export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, source: HeightSource, spec: HeightmapSpec, box: CellBox, existing: ReadonlySet<string>, put: HeightmapFileWrite, counts: HeightmapWriteCounts): Promise<{ cells: number; regions: Set<string>; chunks: Array<readonly [number, number, number]>; top: number }> {
+export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, source: HeightSource, spec: HeightmapSpec, box: CellBox, existing: ReadonlySet<string>, put: HeightmapFileWrite, counts: HeightmapWriteCounts): Promise<{ cells: number; regions: Set<string>; top: number }> {
   const E = g.grid.edge;
   const side = chunksPerRegionSide(g.grid, g.footprint);
   const tileCells = side * E;
@@ -113,8 +116,6 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
   const cyHi = Math.floor(box.maxY / E);
   let cells = 0;
   let top = box.maxY;
-  /** The chunks whose cells the write changed (or may have: a chunk built over what it held). */
-  const chunks: Array<readonly [number, number, number]> = [];
   const [rx0, rx1, rz0, rz1] = [Math.floor(box.minX / tileCells), Math.floor(box.maxX / tileCells), Math.floor(box.minZ / tileCells), Math.floor(box.maxZ / tileCells)];
   for (let rz = rz0; rz <= rz1; rz++) {
     const z0 = Math.max(box.minZ, rz * tileCells);
@@ -178,7 +179,6 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
             out.push(index!.entry(i, before!)!);
             return;
           }
-          chunks.push([cx, cy, cz]);
           if (had !== null) top = Math.max(top, y0 + E - 1);
           if (whole && lowest >= y0 + E) {
             out.push({ cx, cy, cz, uniform: full });
@@ -190,10 +190,7 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
             cells += had === null ? 0 : E * E * E;
             return;
           }
-          if (had === null && highest <= y0) {
-            chunks.pop();
-            return;
-          }
+          if (had === null && highest <= y0) return;
           // Built cell by cell over what the chunk held.
           if (typeof had === 'function') {
             had();
@@ -243,7 +240,7 @@ export async function writeHeightmapTiles(gridDir: string, g: HeightmapGrid, sou
     }
   }
   window.release();
-  return { cells, regions, chunks, top };
+  return { cells, regions, top };
 }
 
 function fillDense(d: DenseChunk, v: number): void {

@@ -75,6 +75,11 @@ describe("the Scene view's large plants by tile", () => {
     await settle();
     expect(asked[2]).toEqual(['8,0']);
     expect(asked).toHaveLength(3);
+    // A change that names a box to read again (a heightmap import, no tiles listed): every tile held is read again.
+    sp.feed({ world: 'town', revision: 3, chunks: [], reread: 'box' } as never);
+    await settle();
+    expect(asked[3]).toEqual(['8,0']);
+    expect(asked).toHaveLength(4);
     // The world is no longer drawn (null reach): its tiles go; closed, nothing more is asked.
     a.tell('town', null);
     await settle();
@@ -83,6 +88,6 @@ describe("the Scene view's large plants by tile", () => {
     sp.focus(0, 0);
     a.tell('town', 64);
     await settle();
-    expect(asked).toHaveLength(3);
+    expect(asked).toHaveLength(4);
   });
 });

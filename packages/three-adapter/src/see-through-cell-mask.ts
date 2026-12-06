@@ -2,9 +2,11 @@
  * See-through's cell mask: per subject slot, a box of voxel cells round the subject (`@thirdlight/voxel`
  * see-through-cells.ts chooses them where the world's open regions are stitched) holding which cells the dither thins,
  * as one small 3D texture the near voxel draws and their kit pieces read (one slot a slice of its depth), and the
- * columns cut-away leaves out over the subject's room from its head up, as one small 2D texture of columns (one slot a
- * band of its rows) any draw reads (a voxel world's, and placed models: a lamp or a bed on a storey above is cut with
- * its floor). A pixel reads the cell its point lies in (moved a quarter cell into its face), filtered across its face's
+ * columns cut-away leaves out over the subject's room from its head up (one slot a band of columns) any draw reads (a
+ * voxel world's, and placed models: a lamp or a bed on a storey above is cut with its floor). Both live in the one
+ * texture, the columns in slices past the cells' (a slot's band laid texel after texel through whole slices, read at
+ * texel centres so the filter returns the texel), so a program reading both binds one texture of the sixteen a
+ * fragment stage has, not two. A pixel reads the cell its point lies in (moved a quarter cell into its face), filtered across its face's
  * plane and never across the face (so a cell's edge on a wall fades over a cell, with no hard squares, and a face never
  * takes the air's nothing in front of it); a cut ends at a cell's edge. The rest of the fade (the circle, the depth along
  * the ray, half the subject's height) is see-through.ts's, unchanged. A change goes to the GPU as the box of cells (and
@@ -20,8 +22,8 @@ import { uploadTextureRegion, type RegionUploadRenderer } from './region-texture
 
 /** TSL untyped: three's typings lag the node API used here. */
 type N2 = (...a: unknown[]) => N;
-const TSL = TSLTyped as unknown as { abs: N2; all: N2; floor: N2; float: N2; select: N2; texture: N2; texture3D: N2; vec2: N2; vec3: N2 };
-const { abs, all, floor, float, select, texture, texture3D, vec2, vec3 } = TSL;
+const TSL = TSLTyped as unknown as { abs: N2; all: N2; floor: N2; float: N2; mod: N2; select: N2; texture3D: N2; vec2: N2; vec3: N2 };
+const { abs, all, floor, float, mod, select, texture3D, vec2, vec3 } = TSL;
 
 const E = SEE_THROUGH_MASK_EDGE;
 
@@ -32,6 +34,16 @@ const E = SEE_THROUGH_MASK_EDGE;
  */
 export const SEE_THROUGH_CUT_EDGE = 128;
 const C = SEE_THROUGH_CUT_EDGE;
+/** Texels a slice of the texture holds. */
+const SLICE = E * E;
+/** Slices one slot's band of cut columns takes (its C² texels laid in order through whole slices). */
+const CUT_SLICES = Math.ceil((C * C) / SLICE);
+/** The first slice of the cut columns: after every slot's cells. */
+const CUT_FIRST_SLICE = E * SEE_THROUGH_SUBJECTS;
+/** Slices of the whole texture. */
+const SLICES = CUT_FIRST_SLICE + CUT_SLICES * SEE_THROUGH_SUBJECTS;
+/** The first texel of slot `k`'s band of cut columns. */
+const cutBase = (k: number): number => (CUT_FIRST_SLICE + k * CUT_SLICES) * SLICE;
 
 /** One slot's cells as a page holds them (the world's answer): the box's corner (world cells), the cells thinned, the columns cut. */
 export interface SeeThroughCellSet {
@@ -46,10 +58,8 @@ export interface SeeThroughCellSet {
 }
 
 export class SeeThroughCellMask {
-  /** E × E × (E × slots) cells, one channel: thinned. */
+  /** E × E × (E × slots) cells, one channel: thinned; then each slot's C² columns, one channel: cut. */
   readonly texture: THREE.Data3DTexture;
-  /** C × (C × slots) columns, one channel: cut. */
-  readonly cutTexture: THREE.DataTexture;
   /** Each slot's box corner (metres) and whether it holds any thinned cell (1) or none (0). */
   readonly origins: THREE.Vector4[] = Array.from({ length: SEE_THROUGH_SUBJECTS }, () => new THREE.Vector4(0, 0, 0, 0));
   /** Each slot's cut: its first column's corner (x, z metres), the head's height (metres) and a texel's span (metres; 0: no cut). */
@@ -67,7 +77,7 @@ export class SeeThroughCellMask {
   private readonly cutDirty: (number[] | null)[] = new Array<number[] | null>(SEE_THROUGH_SUBJECTS).fill(null);
 
   constructor() {
-    this.texture = new THREE.Data3DTexture(new Uint8Array(E * E * E * SEE_THROUGH_SUBJECTS), E, E, E * SEE_THROUGH_SUBJECTS);
+    this.texture = new THREE.Data3DTexture(new Uint8Array(SLICE * SLICES), E, E, SLICES);
     this.texture.format = THREE.RedFormat;
     this.texture.type = THREE.UnsignedByteType;
     this.texture.minFilter = THREE.LinearFilter;
@@ -76,15 +86,6 @@ export class SeeThroughCellMask {
     this.texture.generateMipmaps = false;
     this.texture.unpackAlignment = 1;
     this.texture.needsUpdate = true;
-    this.cutTexture = new THREE.DataTexture(new Uint8Array(C * C * SEE_THROUGH_SUBJECTS), C, C * SEE_THROUGH_SUBJECTS);
-    this.cutTexture.format = THREE.RedFormat;
-    this.cutTexture.type = THREE.UnsignedByteType;
-    this.cutTexture.minFilter = THREE.NearestFilter;
-    this.cutTexture.magFilter = THREE.NearestFilter;
-    this.cutTexture.wrapS = this.cutTexture.wrapT = THREE.ClampToEdgeWrapping;
-    this.cutTexture.generateMipmaps = false;
-    this.cutTexture.unpackAlignment = 1;
-    this.cutTexture.needsUpdate = true;
   }
 
   /** Slot `k` holds `cells` from now on (null: none); true when that changed what the textures hold. */
@@ -136,8 +137,8 @@ export class SeeThroughCellMask {
   private writeCut(k: number, had: SeeThroughCut | null, cut: SeeThroughCut | null): boolean {
     if (had === cut) return false;
     if (had === null && cut === null) return false;
-    const data = this.cutTexture.image.data as Uint8Array;
-    const band = data.subarray(k * C * C, (k + 1) * C * C);
+    const data = this.texture.image.data as Uint8Array;
+    const band = data.subarray(cutBase(k), cutBase(k) + C * C);
     // The rows the old cut held are cleared, the new one's written: those rows go to the GPU.
     const rows = (this.cutDirty[k] ??= [C, -1]);
     const o = this.cutOrigins[k]!;
@@ -175,7 +176,7 @@ export class SeeThroughCellMask {
       if (b !== null && b !== undefined && b[3]! >= 0) {
         if (!regions) {
           this.texture.needsUpdate = true;
-          this.bytesUploaded += E * E * E * SEE_THROUGH_SUBJECTS;
+          this.bytesUploaded += SLICE * SLICES;
         } else {
           const w = b[3]! - b[0]! + 1;
           const h = b[4]! - b[1]! + 1;
@@ -193,13 +194,15 @@ export class SeeThroughCellMask {
       this.cutDirty[k] = null;
       if (rows !== null && rows !== undefined && rows[1]! >= rows[0]!) {
         if (!regions) {
-          this.cutTexture.needsUpdate = true;
-          this.bytesUploaded += C * C * SEE_THROUGH_SUBJECTS;
+          this.texture.needsUpdate = true;
+          this.bytesUploaded += SLICE * SLICES;
         } else {
-          const first = k * C + rows[0]!;
-          const n = rows[1]! - rows[0]! + 1;
-          const data = this.cutTexture.image.data as Uint8Array;
-          this.bytesUploaded += uploadTextureRegion(r as RegionUploadRenderer, this.cutTexture, data.subarray(first * C, (first + n) * C), { x: 0, y: first, z: 0, width: C, height: n, depth: 1 }, 1);
+          // The rows' texels are a run of the band: sent as the whole slices it lies in.
+          const s0 = Math.floor((rows[0]! * C) / SLICE);
+          const s1 = Math.floor(((rows[1]! + 1) * C - 1) / SLICE);
+          const z = CUT_FIRST_SLICE + k * CUT_SLICES + s0;
+          const data = this.texture.image.data as Uint8Array;
+          this.bytesUploaded += uploadTextureRegion(r as RegionUploadRenderer, this.texture, data.subarray(z * SLICE, (z + s1 - s0 + 1) * SLICE), { x: 0, y: 0, z, width: E, height: E, depth: s1 - s0 + 1 }, 1);
         }
       }
     }
@@ -276,7 +279,7 @@ export class SeeThroughCellMask {
     const tx = Math.floor((q[0]! - o.x) / o.w);
     const tz = Math.floor((q[2]! - o.y) / o.w);
     if (tx < 0 || tz < 0 || tx >= C || tz >= C) return 0;
-    return (this.cutTexture.image.data as Uint8Array)[k * C * C + tx + C * tz]! >= 128 ? 1 : 0;
+    return (this.texture.image.data as Uint8Array)[cutBase(k) + tx + C * tz]! >= 128 ? 1 : 0;
   }
 
   /** The node reading slot `k`'s thinned cells at world point `wp` on a face whose world normal toward the camera is `wn` (0 … 1). */
@@ -291,7 +294,7 @@ export class SeeThroughCellMask {
     const c = vec3(select(ax, snapped.x, p.x), select(ay, snapped.y, p.y), select(az, snapped.z, p.z)).toVar(`seeThroughCell${k}`);
     const inside = all(c.greaterThanEqual(vec3(0, 0, 0))).and(all(c.lessThan(vec3(E, E, E))));
     // The slot's slice of the depth, its edge cells kept off the next slot's by the clamp; the thinning fades over a cell.
-    const z = c.z.clamp(0.5, E - 0.5).add(k * E).div(E * SEE_THROUGH_SUBJECTS);
+    const z = c.z.clamp(0.5, E - 0.5).add(k * E).div(SLICES);
     const v = texture3D(this.texture).sample(vec3(c.x.div(E), c.y.div(E), z)).level(float(0));
     return select(inside.and(origin.w.greaterThan(0)), v.x, float(0));
   }
@@ -302,13 +305,17 @@ export class SeeThroughCellMask {
     // The column's texel (a cut ends at the head cell's edge, so a cut wall's top runs straight).
     const t = floor(vec2(p.x, p.z).sub(vec2(origin.x, origin.y)).div(origin.w.max(float(1e-6)))).toVar(`seeThroughCutTexel${k}`);
     const inside = all(t.greaterThanEqual(vec2(0, 0))).and(all(t.lessThan(vec2(C, C)))).and(p.y.greaterThanEqual(origin.z)).and(origin.w.greaterThan(0));
-    const v = texture(this.cutTexture, vec2(t.x.add(0.5).div(C), t.y.add(0.5 + k * C).div(C * SEE_THROUGH_SUBJECTS))).level(float(0));
+    // The column's place in the slot's band, at its texel's centre (the filter then returns that texel alone).
+    const i = t.y.clamp(0, C - 1).mul(C).add(t.x.clamp(0, C - 1));
+    const sx = mod(i, float(E));
+    const sy = mod(floor(i.div(E)), float(E));
+    const sz = floor(i.div(SLICE)).add(CUT_FIRST_SLICE + k * CUT_SLICES);
+    const v = texture3D(this.texture).sample(vec3(sx.add(0.5).div(E), sy.add(0.5).div(E), sz.add(0.5).div(SLICES))).level(float(0));
     return select(inside.and(v.x.greaterThanEqual(0.5)), float(1), float(0));
   }
 
   dispose(): void {
     this.texture.dispose();
-    this.cutTexture.dispose();
   }
 }
 

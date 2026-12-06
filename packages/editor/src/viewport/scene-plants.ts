@@ -112,10 +112,11 @@ export class ScenePlants {
     for (const world of this.open) this.follow(world);
   }
 
-  /** A change from the feed: the tiles it names, of those held, read again. */
+  /** A change from the feed: the tiles it names, of those held, read again (every tile held for one that names a box to read again). */
   feed(c: VoxelsChangedPayload): void {
-    if (!this.open.has(c.world) || c.plantTiles === undefined || c.plantTiles.length === 0) return;
-    this.reader.changed(c.world, c.plantTiles);
+    if (!this.open.has(c.world)) return;
+    if (c.reread === 'box') this.reader.changed(c.world, this.reader.tiles(c.world).map((k) => k.split(',').map(Number) as [number, number]));
+    else if (c.plantTiles !== undefined && c.plantTiles.length > 0) this.reader.changed(c.world, c.plantTiles);
   }
 
   /** The tiles held, with their counts (every open world's). */

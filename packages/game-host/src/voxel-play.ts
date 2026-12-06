@@ -54,6 +54,8 @@ export interface PlayVoxelChange {
   readonly world: string;
   readonly revision: number;
   readonly plantTiles?: ReadonlyArray<readonly [number, number]>;
+  /** The change lists no chunks: what is held in its box is read again, and its plants with it. */
+  readonly reread?: 'box';
   /** Only the world and its revision: the world is read again whole (its chunks, grids and plants). */
   readonly whole?: true;
 }

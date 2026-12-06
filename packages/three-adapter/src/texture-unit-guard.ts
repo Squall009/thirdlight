@@ -14,20 +14,27 @@
  *
  * So the program's sampled textures are counted from its bindings when three
  * asks for its pipeline (three has built the program by then, not the
- * pipeline). Past the limit no pipeline is made and that draw is skipped; the
- * object draws from then on with a plain fallback of its material (its
- * colour, side and transparency: none of its own textures), and the scene's
- * host hears a problem naming the material and the object, once a material
- * ({@link TEXTURE_UNIT_PROBLEM_KEY}; the console when none listens). The
- * fallback is per object and material, so the same material keeps its look on
- * objects whose programs fit (fewer engine reads reach them).
+ * pipeline). Past the limit no pipeline is made and that draw is made again
+ * with a fallback of its material: the material's own (a program its owner
+ * keeps under {@link TEXTURE_UNIT_FALLBACK_KEY}, e.g. the voxel surface's flat
+ * table colours), else a plain copy (its colour, side and transparency: none
+ * of its own textures); and the scene's host hears a problem naming the
+ * material and the object, once a material ({@link TEXTURE_UNIT_PROBLEM_KEY};
+ * the console when none listens). Each draw asks its own material first, so
+ * the fallback lasts only while the program is past the limit: once the
+ * engine's reads that pushed it over go (see-through switched off, another
+ * lighting store), three builds the program again and it draws as itself.
+ * The same material keeps its look on objects whose programs fit.
  */
 import * as THREE from 'three/webgpu';
 
-/** The fragment stage's bit in a binding's visibility (WebGPU's `GPUShaderStage.FRAGMENT`, three's on both backends). */
-const FRAGMENT_STAGE = 2;
+/** A shader stage's bit in a binding's visibility (WebGPU's `GPUShaderStage`, three's on both backends). */
+export const VERTEX_STAGE = 1;
+export const FRAGMENT_STAGE = 2;
 /** A scene's `userData` key for who hears of a material past the limit drawn in it (absent: the console). */
 export const TEXTURE_UNIT_PROBLEM_KEY = 'tlTextureUnitProblem';
+/** A material's `userData` key for the material it draws with where its program passes the limit (absent: a plain copy). */
+export const TEXTURE_UNIT_FALLBACK_KEY = 'tlTextureUnitFallback';
 
 type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, lightsNode: unknown, clippingContext: unknown, passId: unknown) => void;
 
@@ -67,29 +74,38 @@ const GLSL_SAMPLER = /\buniform\s+(?:(?:lowp|mediump|highp)\s+)?[iu]?sampler\w*\
  * none, so there the samplers its fragment shader declares.
  */
 export function fragmentTexturesOf(ro: Pick<RenderObjectLike, 'getBindings' | 'getNodeBuilderState'>): number {
+  const n = stageTexturesOf(ro, FRAGMENT_STAGE);
+  return n ?? ro.getNodeBuilderState().fragmentShader?.match(GLSL_SAMPLER)?.length ?? 0;
+}
+
+/**
+ * The textures a program samples in one stage (`stage`: {@link VERTEX_STAGE}, {@link FRAGMENT_STAGE}), from its
+ * bindings' stage marks; null when its builder marks no stages (GLSL).
+ */
+export function stageTexturesOf(ro: Pick<RenderObjectLike, 'getBindings'>, stage: number): number | null {
   let n = 0;
   let staged = false;
   for (const g of ro.getBindings()) {
     for (const b of g.bindings) {
       if (b.visibility !== 0) staged = true;
-      if (b.isSampledTexture === true && (b.visibility & FRAGMENT_STAGE) !== 0) n += 1;
+      if (b.isSampledTexture === true && (b.visibility & stage) !== 0) n += 1;
     }
   }
-  if (staged) return n;
-  return ro.getNodeBuilderState().fragmentShader?.match(GLSL_SAMPLER)?.length ?? 0;
+  return staged ? n : null;
 }
 
 /**
- * A program's sampled fragment textures by name (a diagnostic): each binding's name with its texture's name where
- * it has one; GLSL's builder marks no stages, so there the samplers its fragment shader declares.
+ * A program's sampled fragment textures (or another stage's, `stage`) by name (a diagnostic): each binding's name
+ * with its texture's name where it has one; GLSL's builder marks no stages, so there the samplers its fragment shader
+ * declares.
  */
-export function fragmentTextureNamesOf(ro: Pick<RenderObjectLike, 'getBindings' | 'getNodeBuilderState'>): string[] {
+export function fragmentTextureNamesOf(ro: Pick<RenderObjectLike, 'getBindings' | 'getNodeBuilderState'>, stage = FRAGMENT_STAGE): string[] {
   const names: string[] = [];
   let staged = false;
   for (const g of ro.getBindings()) {
     for (const b of g.bindings as readonly { readonly isSampledTexture?: boolean; readonly visibility: number; readonly name?: string; readonly texture?: TextureLike | null }[]) {
       if (b.visibility !== 0) staged = true;
-      if (b.isSampledTexture === true && (b.visibility & FRAGMENT_STAGE) !== 0) names.push(b.texture ? `${b.name ?? '?'} (${textureLabel(b.texture)})` : (b.name ?? '?'));
+      if (b.isSampledTexture === true && (b.visibility & stage) !== 0) names.push(b.texture ? `${b.name ?? '?'} (${textureLabel(b.texture)})` : (b.name ?? '?'));
     }
   }
   if (staged) return names;
@@ -128,13 +144,14 @@ export interface GuardedProgram {
 export class TextureUnitGuard {
   /** A test or a diagnostic run may lower the device's limit (null: the device's). */
   limitOverride: number | null = null;
-  /** Materials reported, and each object's fallbacks by the material it was given. */
+  /** Materials reported, and the plain copies made. */
   private readonly told = new WeakSet<THREE.Material>();
-  private readonly fallbacks = new WeakMap<THREE.Object3D, Map<THREE.Material, THREE.Material>>();
   private readonly made = new WeakMap<THREE.Material, THREE.Material>();
   private deviceLimit: number | null = null;
   /** Programs found past the limit (a diagnostic). */
   over = 0;
+  /** Draws made with a fallback (a diagnostic). */
+  fallbackDraws = 0;
   /** A diagnostic asked for each program's textures from now on (off: nothing is kept). */
   recording = false;
   /** The programs seen while recording, by material and texture list. */
@@ -154,19 +171,13 @@ export class TextureUnitGuard {
     return this.deviceLimit;
   }
 
-  /** The material `object` draws with instead of `material` (itself unless its program was past the limit). */
-  materialFor(object: THREE.Object3D, material: THREE.Material): THREE.Material {
-    return this.fallbacks.get(object)?.get(material) ?? material;
-  }
-
-  /** Whether `ro`'s program may get a pipeline; past the limit, its object's fallback is set and the problem told. */
+  /** Whether `ro`'s program may get a pipeline; past the limit, the problem told (once a material). */
   admit(ro: RenderObjectLike, given: THREE.Material, scene: THREE.Scene): boolean {
     const used = fragmentTexturesOf(ro);
     const limit = this.limit();
     if (this.recording) this.record(ro, given, used, used <= limit);
     if (used <= limit) return true;
     this.over += 1;
-    this.fallBack(ro.object, given);
     if (!this.told.has(given)) {
       this.told.add(given);
       const message = `Material ${given.name === '' ? '(unnamed)' : given.name} on ${ro.object.name === '' ? 'an object' : ro.object.name} samples ${used} textures in one shader where this GPU allows ${limit}; it draws with a plain fallback there (its own textures left out). Sample fewer textures in the material (combine maps into one texture's channels).`;
@@ -185,15 +196,10 @@ export class TextureUnitGuard {
     else this.programs.set(key, { material: given.name, used, names, admitted, objects: 1 });
   }
 
-  /** `object` draws `given`'s fallback from now on. */
-  fallBack(object: THREE.Object3D, given: THREE.Material): void {
-    let byMaterial = this.fallbacks.get(object);
-    if (byMaterial === undefined) this.fallbacks.set(object, (byMaterial = new Map()));
-    if (!byMaterial.has(given)) byMaterial.set(given, this.fallbackOf(given));
-  }
-
-  /** A plain lit material in `m`'s colour, side and transparency (shared by every object `m` falls back on). */
-  private fallbackOf(m: THREE.Material): THREE.Material {
+  /** What a draw of `m` past the limit draws with: `m`'s own fallback, else a plain copy (shared by every object `m` falls back on). */
+  fallbackOf(m: THREE.Material): THREE.Material {
+    const own = m.userData[TEXTURE_UNIT_FALLBACK_KEY] as THREE.Material | undefined;
+    if (own?.isMaterial === true) return own;
     let f = this.made.get(m);
     if (f === undefined) {
       const s = new THREE.MeshStandardNodeMaterial();
@@ -228,17 +234,19 @@ export function installTextureUnitGuard(renderer: GuardedRenderer): TextureUnitG
   guards.set(renderer, guard);
   const base = renderer.renderObject;
   /**
-   * The material the scene gave the draw under way (variants are made from it further down). three's precompile asks
-   * for bindings and pipelines after the draw calls it collected have returned: there a refused program's object gets
-   * its fallback the next time it is drawn (the same render object, refused again).
+   * The material the scene gave the draw under way (variants are made from it further down), and whether a program
+   * of that draw was refused. three's precompile asks for bindings and pipelines after the draw calls it collected
+   * have returned: there a refused program's object gets its fallback the next time it is drawn (the same render
+   * object, refused again).
    */
   let given: THREE.Material | null = null;
+  let refused = false;
   const admitted = new WeakMap<RenderObjectLike, boolean>();
   /** Counted once a render object (three makes a new one when its program changes): asked every draw. */
   const admits = (ro: RenderObjectLike): boolean => {
     let ok = admitted.get(ro);
     if (ok === undefined) admitted.set(ro, (ok = guard.admit(ro, given ?? ro.material, ro.scene)));
-    else if (!ok && given !== null) guard.fallBack(ro.object, given);
+    if (!ok) refused = true;
     return ok;
   };
   let hooked: unknown = null;
@@ -258,17 +266,25 @@ export function installTextureUnitGuard(renderer: GuardedRenderer): TextureUnitG
         return admits(ro) ? pipelineFor.call(this, ro, promises) : null;
       };
     }
-    // Every draw comes here: nothing but two assignments unless some program was refused.
+    // Every draw comes here: nothing but a few assignments unless its program was refused.
     if (scene.overrideMaterial !== null) {
       base.call(this, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
       return;
     }
     const before = given;
+    const refusedBefore = refused;
     given = material;
+    refused = false;
     try {
-      base.call(this, object, scene, camera, geometry, guard.over > 0 ? guard.materialFor(object, material) : material, group, lightsNode, clippingContext, passId);
+      base.call(this, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+      // Refused this draw (its own material is asked first every time): the fallback in its place, this draw only.
+      if (refused) {
+        guard.fallbackDraws += 1;
+        base.call(this, object, scene, camera, geometry, guard.fallbackOf(material), group, lightsNode, clippingContext, passId);
+      }
     } finally {
       given = before;
+      refused = refusedBefore;
     }
   };
   return guard;

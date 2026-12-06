@@ -27,19 +27,19 @@
  *
  * The records' surface texture sets draw from three texture arrays (one a
  * map), made of every voxel material's sets (`voxelRecordTextures`), which
- * the host loads (`textures`: Play the build's assembled arrays, the editor
- * the backend's). Until they arrive, and for ids without a set, a surface
+ * the host makes from the materials' own map files (`textures`:
+ * `voxelMapTextures`, Play from the build's files, the editor from the
+ * backend's). Until they arrive, and for ids without a set, a surface
  * draws its flat colour; the arrays and the layers go in together, every
  * world's table rewritten once, no chunk derived or meshed again.
  *
  * Residency: the page's quality level names a texel density
  * (`levelVoxels(...).texelDensity`, the level read each frame through
- * `residency`);
- * each array is capped at the largest level within it
- * (`voxelArrayTopLevel`), and the page's texture streamer keeps what fits
- * its budget under the cap, by what the chunks drawn need. A level change
- * at run time moves the caps (lowered: the levels above go at once;
- * raised: they stream in, the old chain drawn until then).
+ * `residency`); the arrays are made at the largest level within it
+ * (`voxelArrayTopLevel`), every layer resident, and made again when the
+ * level's density changes. An array that streams (a whole KTX2 array) is
+ * capped at that level instead, the page's texture streamer keeping what
+ * fits its budget under the cap.
  *
  * Kit pieces draw from one kit set for every world on the page (the
  * project's kits: every world derives with the engine's world rules, so
@@ -154,10 +154,11 @@ export interface VoxelWorldDrawsOptions {
   /** The liquid keeps the clock running, so the page draws frame after frame while it shows (default true; false: it moves only when the page draws for another reason). */
   readonly fluidAnimated?: boolean;
   /**
-   * A map's texture array, assembled from its slot list (absent, or null back: that map's neutral value). Arrays
-   * replaced by later records are handed to `release` (absent: the host keeps them, e.g. its loader's cache).
+   * A map's texture array, assembled from its slot list at the quality level's texel density (Infinity: every
+   * level; absent, or null back: that map's neutral value). Arrays replaced by later records are handed to `release`
+   * (absent: the host keeps them, e.g. its loader's cache).
    */
-  textures?(map: VoxelTextureMap, set: TextureSlotSet): Promise<THREE.Texture | null>;
+  textures?(map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number): Promise<THREE.Texture | null>;
   release?(texture: THREE.Texture): void;
   /** How the arrays are kept resident (absent: as loaded): the level's texel density and the streamer's cap. */
   readonly residency?: VoxelTextureResidency;
@@ -232,6 +233,8 @@ export interface VoxelWorldDrawStats {
   readonly blendM: number;
   /** Layers of the texture arrays drawn (0: none yet), and whether the program draws texture sets. */
   readonly textureLayers: number;
+  /** Layers of the texture arrays drawn flat, by why (a file missing, of another size, unreadable, of another format). */
+  readonly textureFlat: Readonly<Record<string, number>>;
   readonly textured: boolean;
   /** The texel density the arrays are capped at (null: no residency) and each array's cap (largest level kept). */
   readonly texelDensity: number | null;
@@ -935,7 +938,7 @@ export class VoxelWorldDraws {
   /** What is drawn (diagnostics and tests). */
   stats(): { worlds: Record<string, VoxelWorldDrawStats>; batches: number; applied: number; replaced: number; waiting: number; staging: VoxelWorldDraws['staging'] } {
     const worlds: Record<string, VoxelWorldDrawStats> = {};
-    for (const [name, { view, surface, relief }] of this.worlds) worlds[name] = { chunks: view.count, levels: view.levelCounts(), seams: view.seamCount, triangles: view.triangles, seamTriangles: view.seamTriangles, gas: { triangles: view.gases.triangles, program: view.gases.look.built, eyeInside: view.gases.eyeRun !== null, overlay: view.gases.look.overlay }, liquid: { triangles: view.liquids.triangles, quads: view.liquids.quads }, instances: view.instances, kitInstances: view.piecesDrawn.kit, shutCasters: this.worlds.get(name)?.casters?.count ?? 0, pieceDraws: view.pieceDraws, pieceDrawsInView: view.pieceDraws === 0 ? 0 : view.pieces.drawsInView, piecesInView: view.pieceDraws === 0 ? 0 : view.pieces.instancesInView, meshBuilds: view.meshBuilds, shaderSets: view.shaderSets, paths: view.pathCounts(), tableUploads: surface.tableUploads, tableMs: surface.tableMs, blendM: surface.blendMetres, textureLayers: this.looks.arrays?.count ?? 0, textured: surface.textured, texelDensity: this.looks.density !== null && Number.isFinite(this.looks.density) ? this.looks.density : null, textureTops: { ...this.looks.tops }, relief: relief === null ? null : { n: relief.n, radiusM: relief.radius * VOXEL_SIZE_M, displace: this.shown.displace, vertices: view.reliefVertices }, far: { nodes: view.far.nodes, bricks: view.far.bricks, water: view.far.liquid === null ? null : { nodes: view.far.liquid.nodes, quads: view.far.liquid.quads }, triangles: view.far.triangles, draws: view.far.draws, gpuBytes: view.far.bytes, trims: view.far.trims, covered: view.far.coveredNodes, cover: { hidden: view.far.coverState.covered, edge: view.far.coverState.edge }, pass: view.far.brickPass, visibilityBytes: view.far.visibilityBytes, feedback: view.far.feedbackStats, fine: view.far.fineState, fineBaked: { drawn: [...view.far.fineDrawn], read: view.far.fineBakedIn } } };
+    for (const [name, { view, surface, relief }] of this.worlds) worlds[name] = { chunks: view.count, levels: view.levelCounts(), seams: view.seamCount, triangles: view.triangles, seamTriangles: view.seamTriangles, gas: { triangles: view.gases.triangles, program: view.gases.look.built, eyeInside: view.gases.eyeRun !== null, overlay: view.gases.look.overlay }, liquid: { triangles: view.liquids.triangles, quads: view.liquids.quads }, instances: view.instances, kitInstances: view.piecesDrawn.kit, shutCasters: this.worlds.get(name)?.casters?.count ?? 0, pieceDraws: view.pieceDraws, pieceDrawsInView: view.pieceDraws === 0 ? 0 : view.pieces.drawsInView, piecesInView: view.pieceDraws === 0 ? 0 : view.pieces.instancesInView, meshBuilds: view.meshBuilds, shaderSets: view.shaderSets, paths: view.pathCounts(), tableUploads: surface.tableUploads, tableMs: surface.tableMs, blendM: surface.blendMetres, textureLayers: this.looks.arrays?.count ?? 0, textureFlat: this.looks.flatCounts(), textured: surface.textured, texelDensity: this.looks.density !== null && Number.isFinite(this.looks.density) ? this.looks.density : null, textureTops: { ...this.looks.tops }, relief: relief === null ? null : { n: relief.n, radiusM: relief.radius * VOXEL_SIZE_M, displace: this.shown.displace, vertices: view.reliefVertices }, far: { nodes: view.far.nodes, bricks: view.far.bricks, water: view.far.liquid === null ? null : { nodes: view.far.liquid.nodes, quads: view.far.liquid.quads }, triangles: view.far.triangles, draws: view.far.draws, gpuBytes: view.far.bytes, trims: view.far.trims, covered: view.far.coveredNodes, cover: { hidden: view.far.coverState.covered, edge: view.far.coverState.edge }, pass: view.far.brickPass, visibilityBytes: view.far.visibilityBytes, feedback: view.far.feedbackStats, fine: view.far.fineState, fineBaked: { drawn: [...view.far.fineDrawn], read: view.far.fineBakedIn } } };
     return { worlds, batches: this.batches, applied: this.applied, replaced: this.replaced, waiting: this.waiting.length, staging: { ...this.staging } };
   }
 

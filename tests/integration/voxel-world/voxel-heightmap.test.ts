@@ -210,7 +210,8 @@ describe('importHeightmap', () => {
     const r = await voxelOp('importHeightmap', { world: 'plain', image: path, metresPerPixel: 1, heights: { metresPerUnit: 1 }, origin: [-8, -8], material: GROUND });
     expect(r.status, JSON.stringify(r.json).slice(0, 400)).toBe(200);
     expect(r.json).toMatchObject({ op: 'importHeightmap', world: 'plain', revision: revBefore + 1 });
-    expect((r.json['chunks'] as unknown[]).length).toBeGreaterThan(0);
+    // A box to read again, not its chunks (heightmap-import-box.test.ts).
+    expect(r.json).toMatchObject({ chunks: [], reread: 'box' });
     const after = gridHashes('plain');
     expect(after).not.toEqual(before);
     const at = await cellsOf('plain');

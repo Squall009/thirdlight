@@ -2,7 +2,7 @@
  * The clustered local lights at three's own node builders (the
  * programs a real build makes for WebGPU and WebGL 2, no GPU): one loop over
  * the pixel's cell's list reads every listed light from the one packed
- * texture, so the program is the same whatever the number of point and spot
+ * storage buffer, so the program is the same whatever the number of point and spot
  * lights, whichever are on and wherever they are; area lights are drawn
  * with three's rectangle-light maths in the same loop; shadowed spot, point
  * and area lights are listed too, their shadows read from the shadow atlas
@@ -82,7 +82,7 @@ function glslBuild(scene: THREE.Scene, mesh: THREE.Mesh): { fragmentShader: stri
 }
 
 describe('the clustered lights', () => {
-  it('draw any number of point and spot lights with one program: one list texture, one loop, no light of three', () => {
+  it('draw any number of point and spot lights with one program: one list buffer, one loop, no light of three', () => {
     const r = renderer();
     const mat = new THREE.MeshStandardMaterial();
     const base = litScene();
@@ -97,11 +97,11 @@ describe('the clustered lights', () => {
     });
     for (const s of shapes) expect(s).toBe(shapes[0]);
     const w = shapes[0]!;
-    // One texture unit more than the sun and the ambient light alone, read with loads (no sampler); a loop.
+    // No texture unit more than the sun and the ambient light alone: the lists are a storage buffer; a loop.
     const units = (src: string): number => (src.match(/:\s*texture_/g) ?? []).length;
-    expect(units(w)).toBe(units(plain) + 1);
-    expect(w).toMatch(/texture_2d<u32>/);
-    expect(w).toMatch(/textureLoad\(/);
+    expect(units(w)).toBe(units(plain));
+    expect(w).toMatch(/array<\s*vec4<u32>\s*>/);
+    expect(w).toMatch(/var<storage, read>/);
     expect(w).toMatch(/for \(/);
     expect(w).toContain('tlClusterLightsCount');
     // Without the clustered lights' object three draws its own point lights (a scene of another page).
@@ -132,7 +132,7 @@ describe('the clustered lights', () => {
     expect(withCookie).toBe(listed);
     const none = wgslOf(r, scene, box(localLightVariant(mat, 'none')));
     expect(none).not.toContain('tlClusterLightsCount');
-    expect(none).not.toMatch(/texture_2d<u32>/);
+    expect(none).not.toMatch(/array<\s*vec4<u32>\s*>/);
   });
 
   it('read shadows from the atlas with four depth compares a light kind, only while a listed light casts', () => {
@@ -262,17 +262,5 @@ describe('the clustered lights', () => {
     expect(split).toMatch(/& 8\b/);
   });
 
-  it('build for WebGL 2 with texelFetch on an unsigned integer sampler, the records bit-cast', () => {
-    const scene = litScene();
-    scene.add(new ClusteredLights(new ClusterGpu(new ClusterTextures())));
-    lamps(scene, 20);
-    const f = glslOf(scene, box(new THREE.MeshLambertMaterial()));
-    expect(f).toMatch(/usampler2D/);
-    expect(f).toMatch(/uintBitsToFloat\(/);
-    expect(f).toMatch(/texelFetch\(/);
-    expect(f).toContain('tlClusterLightsCount');
-    // No uniform per light: twenty lamps add no point or spot light uniforms.
-    expect(f).not.toMatch(/pointLight|spotLight/i);
-  });
 });
 

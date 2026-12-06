@@ -34,8 +34,8 @@
 import type { GraphData, GraphDocument, GraphNode } from './graph';
 import { MATERIAL_DECLARATIONS, MATERIAL_DECLARATION_KEYS, MATERIAL_PARAMS, resolveMaterial, type MaterialDeclaration, type MaterialDeclarationKey, type MaterialDef, type MaterialParamValue } from './materials';
 
-// The table, the shader types' on-screen names and the instance resolver, for packages that may read only this subpath (the editor).
-export { MATERIAL_DECLARATIONS, MATERIAL_DECLARATION_KEYS, MATERIAL_SHADER_LABELS, resolveMaterial, type MaterialDeclaration, type MaterialDeclarationKey, type MaterialDeclarationWhen } from './materials';
+// The table, the shader types' on-screen names and the instance resolvers, for packages that may read only this subpath (the editor).
+export { MATERIAL_DECLARATIONS, MATERIAL_DECLARATION_KEYS, MATERIAL_SHADER_LABELS, resolveMaterial, resolveMaterialInstances, type MaterialDeclaration, type MaterialDeclarationKey, type MaterialDeclarationWhen } from './materials';
 
 /** The outputs a graph draws through (a node upstream of none of them is not compiled). */
 const OUTPUT_TYPES: ReadonlySet<string> = new Set(['pbr', 'unlit', 'customLit', 'vertexOffset']);

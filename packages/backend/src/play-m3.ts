@@ -101,8 +101,6 @@ export interface BuiltPlayContentM3 {
   placeholders: readonly MissingPlayFile[];
   /** The start's warnings (scene rules checked at Play). */
   checks: readonly PlayCheck[];
-  /** The voxel maps (`albedo`, `normal`, …) this Play draws from stand-ins (previews or mean colours) while their arrays are made. */
-  textureStandIns: readonly string[];
 }
 
 export type BuildPlayContentM3Result = { ok: true; built: BuiltPlayContentM3 } | { ok: false; error: SessionError };
@@ -162,9 +160,8 @@ export async function buildPlayContentM3(input: BuildPlayContentM3Input): Promis
     placeholders: placeholderBytes,
     ...(input.drawnScenes !== undefined ? { drawnScenes: input.drawnScenes } : {}),
     ...(input.textureSlots !== undefined ? { textureSlots: input.textureSlots } : {}),
-    // A Play (and a build made ahead of one) does not wait for texture arrays to be encoded: their previews stand in
-    // while the assembler makes them for the next Play. An export always waits.
-    slotStandIns: true,
+    // A Play draws a voxel texture that cannot ship flat and names it in its checks; an export refuses it.
+    voxelMapsFlat: true,
   });
   if (!built.ok) {
     return { ok: false, error: sessionErrorFromM3Closure(built.error) };
@@ -233,7 +230,6 @@ export async function buildPlayContentM3(input: BuildPlayContentM3Input): Promis
       sourceMaps: closure.sourceMaps,
       placeholders: closure.placeholders,
       checks: closure.checks,
-      textureStandIns: closure.slotStandIns,
     },
   };
 }

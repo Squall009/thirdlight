@@ -45,7 +45,6 @@ export interface HeightmapWritten {
   readonly box: CellBox;
   readonly cells: number;
   readonly regions: ReadonlySet<string>;
-  readonly chunks: ReadonlyArray<readonly [number, number, number]>;
   readonly format: string;
   readonly counts: HeightmapWriteCounts;
 }
@@ -80,7 +79,7 @@ export async function writeHeightmapGround(projectDir: string, gridDir: string, 
     if (box.minY < WORLD_CELL_MIN_Y || box.maxY > WORLD_CELL_MAX_Y) return refuse('invalid_request', 'validation', `the heights ${range.min.toFixed(2)} … ${range.max.toFixed(2)} m (with the ground under them) leave the world's cells (y ${WORLD_CELL_MIN_Y * 0.5} … ${(WORLD_CELL_MAX_Y + 1) * 0.5} m)`, `${at}/heights`);
     if (box.minX > box.maxX || box.minZ > box.maxZ) return refuse('no_change', 'validation', 'the image covers no cell centre: nothing to write', `${at}/metresPerPixel`);
     const w = await writeHeightmapTiles(gridDir, g, source, spec, box, existing, put, counts);
-    return { ok: true, written: { box: { ...box, maxY: w.top }, cells: w.cells, regions: w.regions, chunks: w.chunks, format: source.format, counts } };
+    return { ok: true, written: { box: { ...box, maxY: w.top }, cells: w.cells, regions: w.regions, format: source.format, counts } };
   } finally {
     await source.close();
   }
@@ -94,7 +93,6 @@ export interface ImportedHeightmap {
   readonly names: readonly string[];
   readonly box: CellBox;
   readonly cells: number;
-  readonly chunks: ReadonlyArray<readonly [number, number, number]>;
   /** The world's manifest before the import and after it (its regions; the revision moves on at every step). */
   readonly before: VoxelWorldManifest;
   readonly after: VoxelWorldManifest;
@@ -195,7 +193,7 @@ export class HeightmapImports {
       return { result: left };
     }
     this.deps.written?.(projectId, world);
-    const made: ImportedHeightmap = { world, aside, names, box: out.written.box, cells: out.written.cells, chunks: out.written.chunks, before: m, after, left: left.hash };
+    const made: ImportedHeightmap = { world, aside, names, box: out.written.box, cells: out.written.cells, before: m, after, left: left.hash };
     const result: VoxelCommandApplied = {
       ...answer(IMPORT_HEIGHTMAP_OP, typeof rid === 'string' ? rid : null, made, after.revision, files, performance.now() - t0),
       heightmap: { format: out.written.format, rows: out.written.counts.rows.most, regions: out.written.counts.regionsMost, tiles: out.written.counts.tiles, built: out.written.counts.built, uniform: out.written.counts.uniform },
@@ -260,7 +258,10 @@ export class HeightmapImports {
   }
 }
 
-/** An import's (or its step's) answer: the box written and its chunks; every derived part made stale. */
-function answer(op: VoxelCommandApplied['op'], requestId: string | null, made: Pick<ImportedHeightmap, 'world' | 'box' | 'cells' | 'chunks'>, revision: number, files: ReadonlyArray<{ name: string; etag: string | null }>, ms: number): VoxelCommandApplied {
-  return { ok: true, op, requestId, world: made.world, revision, far: null, cells: made.cells, chunks: made.chunks, box: made.box, parts: ALL_DERIVED_PARTS, materialSwaps: [], files, undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: ms } };
+/**
+ * An import's (or its step's) answer: the box written and the region files, never its chunks (millions over a few km):
+ * `reread: 'box'` tells a client to read again what it holds in the box. Every derived part made stale.
+ */
+function answer(op: VoxelCommandApplied['op'], requestId: string | null, made: Pick<ImportedHeightmap, 'world' | 'box' | 'cells'>, revision: number, files: ReadonlyArray<{ name: string; etag: string | null }>, ms: number): VoxelCommandApplied {
+  return { ok: true, op, requestId, world: made.world, revision, far: null, cells: made.cells, chunks: [], reread: 'box', box: made.box, parts: ALL_DERIVED_PARTS, materialSwaps: [], files, undoable: 0, redoable: 0, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: ms } };
 }

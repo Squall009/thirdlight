@@ -38,6 +38,8 @@ export function seamOverlapLine(pair: SeamOverlapPair, place: SeamOverlapPlace):
 export interface SeamVoxelEdit {
   readonly world: string;
   readonly chunks: ReadonlyArray<readonly [number, number, number]>;
+  /** `box`: the chunks are not listed (every chunk of the change's box may have changed). */
+  readonly reread?: 'box';
   readonly grids?: ReadonlyArray<{ readonly grid: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> }>;
 }
 
@@ -156,6 +158,8 @@ export function createVoxelSeamProblemChecker(deps: {
     voxelsChanged(projectId, edit) {
       const st = projects.get(projectId);
       if (st === undefined || st.pairs.length === 0) return;
+      // A change that lists no chunks (a box re-read): the seams are scanned again whole, as after a load.
+      if (edit.reread === 'box') return schedule(projectId, 'reread', (id) => void refresh(id, true));
       const add = (grid: number, chunks: ReadonlyArray<readonly [number, number, number]>): void => {
         const k = `${edit.world}|${grid}`;
         let e = st.edits.get(k);

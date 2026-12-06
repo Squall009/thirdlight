@@ -98,10 +98,19 @@ void backend.ready
     fail(`listen failed: ${err.message}`);
   });
 
+// A fatal error's kind reaches the log before Node's default handling ends the
+// process (the monitor changes nothing else). A V8 heap OOM never gets here:
+// the wrapper logs that death from outside.
+process.on('uncaughtExceptionMonitor', (err: unknown, origin: string) => {
+  const kind = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  process.stderr.write(`thirdlight-backend: fatal ${origin}: ${kind}\n`);
+});
+
 let stopping = false;
-const shutdown = (): void => {
+const shutdown = (signal: NodeJS.Signals): void => {
   if (stopping) return;
   stopping = true;
+  process.stderr.write(`thirdlight-backend: ${signal} received; closing\n`);
   // Close the listeners and release the projects, then leave: an operator
   // process must not linger on a stray handle after it has said "closed".
   setTimeout(() => {
@@ -109,7 +118,7 @@ const shutdown = (): void => {
     process.exit(1);
   }, 10_000);
   void backend.close().then(() => {
-    process.stderr.write('thirdlight-backend: closed\n');
+    process.stderr.write(`thirdlight-backend: closed (${signal})\n`);
     process.exit(0);
   });
 };

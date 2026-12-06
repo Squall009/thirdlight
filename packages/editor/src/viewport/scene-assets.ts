@@ -35,6 +35,8 @@ export interface SceneViewAssets {
   readonly previewTexture: (key: string, show: (t: THREE.Texture) => void) => THREE.Texture | null;
   /** A texture asset's stored bytes, or a slot list's assembled array's (its `slotTextureKey`). */
   readonly loadBytes: (assetId: string) => Promise<Uint8Array>;
+  /** A voxel material texture's map file (the backend's, as a build ships it). */
+  readonly mapBytes: (map: string, texture: string) => Promise<Uint8Array>;
   readonly materialLibrary: MaterialLibrary;
   /** The model rows and bytes the scene adapter realizes placements from (rows follow reimports). */
   readonly models: SceneAdapterModels;
@@ -243,6 +245,7 @@ export function createSceneViewAssets(o: {
     loadTexture,
     previewTexture,
     loadBytes,
+    mapBytes: (map, texture) => client.voxelMapBytes(texture, map),
     materialLibrary,
     models,
     files,

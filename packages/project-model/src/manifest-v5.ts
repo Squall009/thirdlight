@@ -68,6 +68,7 @@ import {
 } from './manifest-v2';
 import { compact, deepFreeze, listFile, listParts, listText, mapParts, shardEntries, type MadeFile, type Part } from './catalog-files';
 import { ID_RE, isPlainObject } from './validate';
+import { canonicalVoxelMaterialMaps, voxelMaterialMapsProblem, type VoxelMaterialMapRow } from './voxel-material-maps';
 import { isAddress, loadableRowsProblem, type LoadableRow } from './loadable';
 import { isAssetLabel } from './content-assets';
 import type { GameplaySettings } from './types-v2';
@@ -75,7 +76,6 @@ import { isDigest } from './content-helpers';
 import { canonicalShippedVoxelWorld, shippedVoxelWorldsProblem, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { canonicalDressings, validateDressings, type DressingDef } from './dressing';
 import { canonicalVoxelKits, validateVoxelKits, type VoxelKit } from './voxel-kit';
-import { VOXEL_TEXTURE_MAPS, type VoxelTextureMap } from './voxel-materials';
 import type { ModelErrorV2 } from './errors';
 
 export const RUNTIME_CONTENT_MANIFEST_VERSION_5 = 5 as const;
@@ -182,8 +182,8 @@ export const CATALOG_BLOCK_KEYS = [
   'voxelKits',
   // The dressings the shipped voxel materials name (each its record as authored): the worlds' cover grows by them.
   'dressings',
-  // The voxel surfaces' texture arrays (a map's assembled array id each): the worlds draw the materials' texture sets from them.
-  'voxelTextures',
+  // The voxel materials' map files, one KTX2 a (map, texture) as made once, each shipped with its mip parts: H1, add-only.
+  'voxelMaterialMaps',
 ] as const;
 export type CatalogBlockKey = (typeof CATALOG_BLOCK_KEYS)[number];
 
@@ -265,8 +265,8 @@ export type CaptureManifestV5Input = Omit<CaptureManifestV2Input, 'assets' | 'sc
   voxelKits?: readonly VoxelKit[];
   /** The dressings the shipped voxel materials name (absent or empty: none). */
   dressings?: readonly DressingDef[];
-  /** The voxel surfaces' texture arrays by map (`albedo`, `normal`, `orm`: shipped texture ids; absent or empty: none). */
-  voxelTextures?: Readonly<Partial<Record<VoxelTextureMap, string>>>;
+  /** The voxel materials' map files (absent or empty: none; the page draws flat colours for the sets). */
+  voxelMaterialMaps?: readonly VoxelMaterialMapRow[];
   /** SHA-256 (lowercase hex) of the files' bytes (default: project-model's portable one). */
   sha256?: (bytes: Uint8Array) => string;
 };
@@ -401,8 +401,7 @@ export function captureManifestV5(input: CaptureManifestV5Input): CaptureManifes
   if (shared.length > 0) blocks.dependencies = shared;
   if (input.voxelKits !== undefined && input.voxelKits.length > 0) blocks.voxelKits = canonicalVoxelKits(input.voxelKits);
   if (input.dressings !== undefined && input.dressings.length > 0) blocks.dressings = canonicalDressings(input.dressings);
-  const voxelTextures = Object.fromEntries(VOXEL_TEXTURE_MAPS.flatMap((m) => (input.voxelTextures?.[m] !== undefined ? [[m, input.voxelTextures[m]]] : [])));
-  if (Object.keys(voxelTextures).length > 0) blocks.voxelTextures = voxelTextures;
+  if (input.voxelMaterialMaps !== undefined && input.voxelMaterialMaps.length > 0) blocks.voxelMaterialMaps = canonicalVoxelMaterialMaps(input.voxelMaterialMaps);
   if (input.voxelWorlds !== undefined && input.voxelWorlds.length > 0) blocks.voxelWorlds = [...input.voxelWorlds].sort((a, b) => (a.world < b.world ? -1 : a.world > b.world ? 1 : 0)).map(canonicalShippedVoxelWorld);
   const fileRows: CatalogBlockRow[] = [];
   for (const key of CATALOG_BLOCK_KEYS) {
@@ -610,7 +609,7 @@ export function catalogRootProblem(doc: unknown): string | null {
 }
 
 /** The blocks that are lists (their parts concatenate). */
-const LIST_BLOCKS: ReadonlySet<string> = new Set(['tags', 'effects', 'animators', 'prefabs', 'collisionLayers', 'uiThemes', 'modes', 'timelines', 'eventCues', 'materials', 'materialFunctions', 'uiDocuments', 'buffers', 'media', 'behaviors', 'loadable', 'facts', 'dependencies', 'voxelWorlds', 'voxelKits', 'dressings']);
+const LIST_BLOCKS: ReadonlySet<string> = new Set(['tags', 'effects', 'animators', 'prefabs', 'collisionLayers', 'uiThemes', 'modes', 'timelines', 'eventCues', 'materials', 'materialFunctions', 'uiDocuments', 'buffers', 'media', 'behaviors', 'loadable', 'facts', 'dependencies', 'voxelWorlds', 'voxelKits', 'dressings', 'voxelMaterialMaps']);
 
 /** Why a list of catalog entries is not one (null: it is): shape, ascending ids. */
 export function catalogEntriesProblem(v: unknown): string | null {
@@ -656,8 +655,8 @@ export function catalogBlockProblem(key: CatalogBlockKey, value: unknown, contex
       return catalogEntriesProblem(value);
     case 'voxelWorlds':
       return shippedVoxelWorldsProblem(value);
-    case 'voxelTextures':
-      return voxelTexturesProblem(value);
+    case 'voxelMaterialMaps':
+      return voxelMaterialMapsProblem(value);
     case 'dressings': {
       const errors: ModelErrorV2[] = [];
       validateDressings(value, '/dressings', errors);
@@ -673,19 +672,6 @@ export function catalogBlockProblem(key: CatalogBlockKey, value: unknown, contex
       return e === null ? null : `${key}: ${e.message}`;
     }
   }
-}
-
-/** Why a `voxelTextures` block is not one (null: it is): an object of texture ids by map, at least one. */
-function voxelTexturesProblem(v: unknown): string | null {
-  if (!isPlainObject(v)) return 'voxelTextures is an object of texture ids by map';
-  const keys = Object.keys(v);
-  if (keys.length === 0) return 'voxelTextures names at least one map';
-  for (const k of keys) {
-    if (!(VOXEL_TEXTURE_MAPS as readonly string[]).includes(k)) return `voxelTextures: "${k}" is not a map (${VOXEL_TEXTURE_MAPS.join(', ')})`;
-    const id = (v as Record<string, unknown>)[k];
-    if (typeof id !== 'string' || !ID_RE.test(id)) return `voxelTextures.${k} is a texture id`;
-  }
-  return null;
 }
 
 /** Put a block's parts together (a list's parts concatenate, a map's merge; a single part is itself). */

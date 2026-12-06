@@ -7,7 +7,9 @@
  * read (the op, the request id, the origin), or, when that would pass the
  * bridge's message bound (a very large copy), only the world and its
  * revision with `whole`: the play then reads the world again whole, as it
- * does after a change it missed. Pure: no I/O.
+ * does after a change it missed. A change that lists no chunks but
+ * `reread: 'box'` (a heightmap import) keeps it: the play reads again what it
+ * holds in the box, as the editor does. Pure: no I/O.
  */
 import { isPlainObject } from '@thirdlight/shared';
 import { VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
@@ -18,7 +20,7 @@ import type { VoxelsChangedPayload } from './ws-events';
 export const BRIDGE_VOXEL_CHANGE_MAX_BYTES = BRIDGE_MESSAGE_MAX_BYTES - 1024;
 
 /** The change fields a play reads (the feed's, without op, requestId and origin). */
-const CHANGE_KEYS = ['world', 'revision', 'chunks', 'box', 'parts', 'materialSwaps', 'files', 'grids', 'water', 'plantTiles'] as const;
+const CHANGE_KEYS = ['world', 'revision', 'chunks', 'reread', 'box', 'parts', 'materialSwaps', 'files', 'grids', 'water', 'plantTiles'] as const;
 const BOX_KEYS = ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'] as const;
 
 /** A change as the bridge carries it (`whole`: only its world and revision; read the world again). */
@@ -50,6 +52,7 @@ export function bridgeVoxelChangeProblem(v: unknown): string | null {
   }
   for (const k of Object.keys(v)) if (!(CHANGE_KEYS as readonly string[]).includes(k)) return `unknown change field "${k}"`;
   if (!chunksOk(v['chunks'])) return 'change.chunks must be [cx, cy, cz] lists';
+  if (v['reread'] !== undefined && v['reread'] !== 'box') return 'change.reread must be "box"';
   if (!boxOk(v['box'])) return 'change.box must be a cell box';
   if (!int(v['parts'], 0)) return 'change.parts must be an integer ≥ 0';
   if (!list(v['materialSwaps'], (x) => int(x, 0))) return 'change.materialSwaps must be integers';
