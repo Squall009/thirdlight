@@ -3,7 +3,7 @@
  * (4 × 4 frames of a soft flame shrinking as it rises, white on black, drawn additively and tinted by the particle's
  * colour) imported into the project as a texture asset of its own, a fire effect whose billboards read it frame by
  * frame over each flame's life, and three fires on the empty lot east of the static props' camera. A v5 build lists
- * an effect's texture only in its catalog, so the picture is E106's case: the flames drawn textured, never white
+ * an effect's texture only in its catalog, so the picture shows a texture found through the catalog alone: the flames drawn textured, never white
  * squares. Placed through the commands before Play and taken out after by the project's undo (the folder removed).
  *
  * Engine-owned test data for the picture set, not a product feature.

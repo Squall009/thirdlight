@@ -1,7 +1,7 @@
 /**
  * A glowing structure seen from far at night as bench data (the `glow-far` camera's, run `farGlow`): the town's roof
  * tile material made to glow (a warm emissive on its record, its texture set kept), so every roof the far field draws
- * carries the material's far glow, G32's case of a night town seen from afar. A record edit only: no voxel is written
+ * carries the material's far glow: a night town's lit roofs seen from afar. A record edit only: no voxel is written
  * and the far cache is not rebuilt (its look words are the same), so what the picture shows is the far draws' glow.
  * Set through the commands before Play and taken out after by the project's undo.
  *

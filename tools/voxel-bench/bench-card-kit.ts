@@ -3,7 +3,7 @@
  * foliage card pieces made by code (`fern`, `tuft` and `bloom`: upright cards, a low wide green clump, a small yellow
  * one and a tall pink one, each at the file's origin, opaque so each shows its own colour), imported into the project, a dressing whose one cover species names the `bloom` piece
  * alone and an `outside` area box over a patch of an empty lot, and the town's grass naming that dressing. The
- * picture is E96's and E99's case: only the pink cards grow (never the kit's other pieces planted on the same spot),
+ * picture shows a species naming one piece of a many-piece file and an area box: only the pink cards grow (never the kit's other pieces planted on the same spot),
  * and none inside the box. Placed through the commands before Play and taken out after by the project's undo (the
  * folder removed).
  *
