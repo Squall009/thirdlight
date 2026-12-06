@@ -412,6 +412,17 @@ change for the owner.
 - 49h.6 (agent, q5's look change): the town's kits take their materials' colours: the stone kit on brick (`#d08a70`)
   reads brick red (the window frames and corner strips white before: L12, L47, L48 seen), the log kit on plank
   (`#e8d8c0`) a shade warmer; kits on white materials (stone, timber) unchanged. Default chosen, owner to confirm.
+- 49h.7 (agent, answers and tool parameters, nothing a project stores): `uiValues` takes 1-16 top-level view model
+  keys (64 characters each), no dotted paths; the asked values are kept whole and the rest of the observation is
+  trimmed round them, the largest asked value left out (`too_large`) only when it alone passes the room beside the
+  header. A dropped opening `prop` is a warning (`opening_prop_dropped` in a new optional `warnings` list on a
+  command's answer), never a refusal (a refusal is a validation change: the owner's). MCP `tl_command` adds
+  `nextExpectedRevision` (stepRevision, else revision; none for a voxel world op, whose revision is its world's);
+  `revision` keeps its meaning. A Play lost to a restart: the backend writes its live plays' ids to
+  `<dataRoot>/.live-plays.json` (the backend's own run-time state, never a project's) whenever one starts, is
+  presented or ends (a kill leaves it as it was); the next run reads it once, empties it and answers those ids
+  `play_ended` (a new error code, 404, `ended {reason: backend_restart, presented, at}`) for an hour, as long as an
+  ended play's record is kept; other ended plays keep `play_not_found`. Default chosen, owner to confirm.
 
 ## 8. Progress
 
@@ -429,7 +440,7 @@ change for the owner.
 | 49h-s close | DONE 2026-12-06: review fixed; first run RED (slow test, fixed in the test) and its pictures specky (D1052 guard); final run GREEN at f1dde643 (1,062 files, boot 5, 80/80 pictures, 3,488 s); read 0 wrong; acceptance-49h-s on the review page with 49h-a (49g archived); merged and deployed |
 | 49h.5 | DONE 2026-12-06: cover atlases from one block, grown and packed down; pools refused past the binding limit (copy_pool_limit); GPU errors counted (gpu_error); captures refused after GPU errors or blank; 4 new effect plays a frame; frame watchdog (frame_stalled). Bench, low, 20 species, 19 fires: 34,304 places for 8,050 plants, no hang or GPU error. E103 not found. Check GREEN 378 s. §9 |
 | 49h.6 | DONE 2026-12-06: effect assets found in the catalog (effect_asset_missing); stamp colours from mapped material or extracted texture means (white before); kit glow (emissive × ORM alpha, no texture more); pieces tinted by their cell material (table); template kit format 2 + material; D1051 fixed (cache lookup, decal data storage: 18 → 16); L54, E28, E29 new. Check GREEN 372 s. §9 |
-| 49h.7 | not started |
+| 49h.7 | DONE 2026-12-06: uiValues on tl_game_observe/observe (keys whole, the rest trimmed round them, valuesLeftOut); a dropped opening prop warns opening_prop_dropped, documented as a portal child's id; stepRevision documented, tl_command answers nextExpectedRevision; a Play lost to a restart answers play_ended (.live-plays.json); E93's test passes, no fix. Check GREEN __ s. §9 |
 | 49h.8 | not started |
 | 49h.9 | not started |
 | 49h.10 | not started |
@@ -1450,3 +1461,55 @@ current first, revision 2029 both, 2033 after the runs; opened each, against 49h
   this near), a kit's glow in Play (E28 is the Scene view).
 
 **Check** at 585c7fe0: GREEN, 372 s (1,041 unit files, boot 5; memory peak 10.7 GB, load peak 13.8).
+
+### 49h.7
+
+**Tools and answers** (E89, E90, E101, E104's Play half, E93). Answers and tool parameters only; nothing a project
+stores, ships or validates changed. No pictures (nothing drawn changed).
+- **E89 UI values by name.** `tl_game_observe` and `POST /play/<id>/observe` take `uiValues` (1-16 top-level keys of
+  the UI view model, `GAME_OBSERVE_UI_VALUES_MAX`, 64 characters each), checked at the HTTP body and at the bridge,
+  carried by the WS request and the editor's relay to the Play page. The page answers through one protocol helper,
+  `fitGameObservationUiValues`: the asked keys in `ui.values` whatever the model's size, `ui.valueKeys` beside them,
+  the other parts trimmed round them as `fitGameObservation` trims (its `trimmed` note), and `ui.valuesLeftOut
+  [{key, reason absent|too_large, bytes?}]`. Without `uiValues` the 4 KiB whole-model rule is unchanged. Tests:
+  `packages/protocol/src/observe-ui-values.test.ts` (a five-screen model of about 10 KiB: `battle` returned whole;
+  a 1,200-row debug list trimmed round two asked screens within 16 KiB, the header kept, the bridge passing it; an
+  absent key and a too-large value named; the request's refusals at `/uiValues` at the body and the bridge) and
+  `tests/integration/m3-content/game-relay.test.ts` (the real stdio MCP over a real backend process: the keys reach
+  the editor's WS request and the answer comes back; four malformed lists refused 400 `field_value` at
+  `/uiValues` before anything is sent).
+- **E90 a dropped opening prop.** `planStructurePropFollows` returns the follow-ups and the `prop` values the command
+  itself wrote that named no portal child and were cleared; the command's answer carries them in a new optional
+  `warnings` list (`opening_prop_dropped {entityId, openingId, prop, message}`), the command still applied. Type doc
+  (`StructureOpening.prop`), `features/voxel/structures` and the tool docs say `prop` is the id of a child object with
+  a `voxelPortal` standing in the opening and how one is added. Test: `voxel-structures.test.ts` over HTTP against a
+  real backend: a structure made with `prop: "sf-door"` answers the warning and stores no prop; a later edit and the
+  copy that names its own leaf answer none.
+- **E101 the revision to send next.** `followed` and `stepRevision` documented (`concepts/editor-and-api`,
+  `features/voxel/dressing`, the `tl_command` tool docs); MCP `tl_command` answers `nextExpectedRevision`
+  (`stepRevision` when the step ran follow-ups, else `revision`; none for a voxel world op). Test:
+  `large-plants.test.ts` through MCP (in-memory transport, real backend): the `setMaterial` naming a dressing with a
+  new large species answers `followed` setMaterial, setMaterial, setAssetOptions, `stepRevision` = revision + 3 =
+  `nextExpectedRevision` = the project's revision; a command at `revision` is refused `revision_conflict`, and the
+  test's undo sent at `nextExpectedRevision` is accepted. Seen while testing: the follow-ups come with the material
+  naming the dressing (a `setDressing` before any material names it runs none).
+- **E104 a Play lost to a restart.** `play-restart.ts`: the backend writes its live plays (id, project, presented)
+  to `<dataRoot>/.live-plays.json` from the play manager's start, present and stop (not after its close, so a stop
+  of the backend keeps the list; a kill leaves the last one); the next run reads it once at start, empties it, logs
+  how many, and `livePlay` (every play route) answers those ids, for their project, `play_ended` (404) with `ended
+  {reason: backend_restart, presented, at}` for an hour. Test: `packages/backend/src/play-restart.test.ts`, HTTP
+  against real backends on one data folder: the list on disk while a presented play runs; after the backend's close
+  the next run answers it `play_ended` on observe, diagnostics, control, screenshot and stop; an unknown id stays
+  `play_not_found`; a run after one that held no play no longer answers it as lost; a play not yet presented says
+  so, and another project's route does not answer it.
+- **E93 a script paint of a structure's cells.** Test first (`tools/voxel-bench/world-host-grids.test.ts`, "a
+  script's paint of a structure's cells"): a real runtime with a house grid streamed in real workers and the game
+  host's presentation capturing the batches; a script paints the whole house (ball of 4.5 m, material 13) as soon as
+  its cells are in; at the batch carrying the paint's swap, every storage chunk of the house's grid drawn holds the
+  new material and none the old, and once the grid sends nothing more no draw of it holds the old. **It passes: no
+  fix.** Not covered: the house drawn through level nodes (Skyforge's `levels: nodes`): with the focus 21-39 m off,
+  `level0: 4` and a 1 m collision ring, this Node run (no page) still drew every chunk, the world's and the grid's,
+  at level 0 (levelChanges 0); not hunted further (noted for after).
+- Size: `livePlay` moved out of `makePlayRoutes` (831 → 815 lines, ratchet updated), the observe bounding out of
+  `bootstrapPreviewM3`, the relay's list reading into one helper in `usePlaySession`.
+

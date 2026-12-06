@@ -63,18 +63,32 @@ owner's word. Items named below are that plan's.
   colour (the owner's yes, 49h.6). Any kit whose voxel material's colour is not white will look different.
 - **E95** — the Blender kit template writes kit format 1 without `material`: it writes kit format 2 with `material`
   (49h.6).
-- **E89** — `tl_game_observe` withholds UI values past 4 KiB: `uiValues` names the keys to return (49h.7).
-- **E90** — an opening's `prop` given a model id is dropped silently: the answer carries a warning, and the docs say
-  it is the id of a child object with a `voxelPortal` (49h.7).
-- **E101** — `setDressing`'s follow-up commands and `revision_conflict`: `stepRevision` documented and returned by
-  `tl_command` as the revision to send next (49h.7).
+- **E89** — `tl_game_observe` withholds UI values past 4 KiB: built in 49h.7. `uiValues: ["battle"]` (1-16 top-level
+  keys; also on `POST /play/<id>/observe`) returns those keys in `ui.values` whatever the whole model's size, with
+  `ui.valueKeys` beside them; the rest of the observation is trimmed round them (the `trimmed` note says what went), and
+  `ui.valuesLeftOut [{key, reason: absent|too_large, bytes?}]` names any key not returned. Your bots can read
+  `ui.values.battle` again by asking for it.
+- **E90** — an opening's `prop` given a model id is dropped silently: built in 49h.7. The command still applies and
+  its answer carries `warnings: [{code: "opening_prop_dropped", entityId, openingId, prop, message}]`; the type doc,
+  the component reference and `features/voxel/structures` say `prop` is the id of a child object of the structure
+  with a `voxelPortal` standing in the opening (an opening without a prop names a new such child by itself). Your
+  builder's way (model children with a `voxelPortal`) is the documented one.
+- **E101** — `setDressing`'s follow-up commands and `revision_conflict`: built in 49h.7. The answer's `followed`
+  `[{op, ok, requestId, revision}]` and `stepRevision` are documented (`concepts/editor-and-api`,
+  `features/voxel/dressing`): send the next command at `stepRevision`. MCP `tl_command` answers
+  `nextExpectedRevision` (the step's revision when it ran follow-ups, else the command's). The stamp materials stay
+  their own commands in the same undo step, as before.
 - **E104** — the backend restarts: the start script reports a backend killed by a signal as a failure and logs the
-  stop's signal, and a Play lost to a restart is answered `play_ended` with the reason (49h.7). What stopped the
+  stop's signal (49h.7a). Built in 49h.7: a Play lost to a restart answers `play_ended` (404) with
+  `ended {reason: "backend_restart", presented, at}` for an hour after the restart, on every play tool, instead of
+  `play_not_found` (the backend keeps its live plays' ids in its data folder, so a kill counts too). What stopped the
   backend was not found in the logs we can read; an out-of-memory kill of a headless Play browser inside the
   backend's 8 GiB cap fits best. Moving those browsers out of the cap is a host change for the owner, not in 49h.
-- **E93** — a script `paint` of a structure's cells drew the old material: your own recheck of 2026-12-05 drew the
-  paint. 49h.7 adds a test of that case and fixes it only if the test fails. Please retake your picture once after
-  49h-b and tell us if it still happens.
+- **E93** — a script `paint` of a structure's cells drew the old material: 49h.7's test (a script paints a whole
+  house in Play; the draws sent to the page read) passes: the batch carrying the paint's swap draws the house in the
+  new material and no draw of it keeps the old one after, so nothing was changed. The test draws the house at full
+  detail only; your report had the houses' level nodes still building (`levels: nodes`), which it does not reach.
+  Please retake your picture once after 49h-b and tell us if it still happens.
 - **E96** — a dressing species naming one piece of a kit file: an optional `piece` (format entry H2, approved; 49h.9).
 - **E99** — an area condition for dressing: an optional `area` list of boxes, each `inside` or `outside` (format
   entry H3, approved; 49h.9). A painted mask is a later step.

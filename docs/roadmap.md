@@ -362,6 +362,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   or textures change (a colour change draws at once, through the table); a stamp's partial cover (a cut-out's mean alpha)
   still reads the model file's own image, which a model imported with its images extracted holds as a one-texel stand-in
   (its cards stamp opaque).
+- From 49h.7: E93's level-node case: a Node world run with no page draws structure grids (and the world) at level 0
+  only, so no test reaches a paint while a grid's level nodes build (Skyforge's report); a plain `play_not_found` for
+  plays that ended normally and `play_ended` only for a restart (one code for both would be clearer, a breaking answer
+  change); the stamp materials a large species' model gets still made as follow-up commands (Skyforge asked for one
+  revision; `stepRevision`/`nextExpectedRevision` answer it).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);
