@@ -10,7 +10,7 @@ describe('the picture list', () => {
     expect(pictureListProblems(PICTURES)).toEqual([]);
     expect(PICTURES.length).toBeGreaterThanOrEqual(25);
     // About 30 is the owner's default; the list's growth past it is accounted for in docs/pictures.md.
-    expect(PICTURES.length).toBeLessThanOrEqual(75);
+    expect(PICTURES.length).toBeLessThanOrEqual(80);
   });
 
   it('names what is wrong with a bad list', () => {
@@ -39,6 +39,10 @@ describe('the picture list', () => {
     expect(camerasOf(PICTURES, 'dayVolume')).toEqual(['street-noon', 'room-window', 'cave', 'night-lamps']);
     expect(camerasOf(PICTURES, 'lampsVolume')).toEqual(['lamps-room']);
     expect(pictureListProblems([...PICTURES, { ...(PICTURES.find((p) => p.id === 'L43') as WorldPicture), id: 'L99' }])).toEqual(['L99: camera room-window is in the list twice']);
+    // The many-sets run: its two cameras once each (the stills share the near one), stills only at the seconds it takes them.
+    expect(camerasOf(PICTURES, 'sets')).toEqual(['sets-near', 'sets-200m']);
+    expect(PICTURES.filter((p) => p.kind === 'world' && p.run === 'sets' && p.arrive !== undefined).map((p) => (p as WorldPicture).arrive)).toEqual([1, 2, 4]);
+    expect(pictureListProblems([...PICTURES, { ...(PICTURES.find((p) => p.id === 'L51') as WorldPicture), id: 'L98', arrive: 3 }])).toEqual(['L98: run sets takes no still at 3 s']);
   });
 });
 
@@ -68,6 +72,13 @@ describe('the picture pack', () => {
     expect(r[2]).toMatchObject({ source: null, settled: false, settle: 'not taken: the bench took no shot of this camera' });
     expect(worldResults(three, 'day', null, 'staging did not start')[0]!.settle).toBe('not taken: staging did not start');
     expect(worldResults(three, 'lamps', shots, '')).toEqual([]);
+    // A streaming-in still: its arrival file, taken before the view settles (that is what it shows).
+    const sets = PICTURES.filter((p): p is WorldPicture => p.kind === 'world' && p.run === 'sets');
+    const near = { name: 'sets-near', file: '/raw/sets-near.png', settledS: 4.2, arrival: [1, 2, 4].map((at) => ({ at, file: `/raw/sets-near-arrive-${at}s.png` })) };
+    const stills = worldResults(sets, 'sets', { shots: [near] }, '');
+    expect(stills.map((r) => r.source)).toEqual(['/raw/sets-near.png', null, '/raw/sets-near-arrive-1s.png', '/raw/sets-near-arrive-2s.png', '/raw/sets-near-arrive-4s.png']);
+    expect(stills[2]).toMatchObject({ id: 'L51', settled: true, facts: { arrive: 1 } });
+    expect(worldResults(sets, 'sets', { shots: [{ ...near, arrival: [] }] }, '')[2]!.settle).toBe('not taken: the bench took no still 1 s after the move');
     const high = worldResults([street], 'day', { shots: [{ ...shots.shots[0]!, storeLitS: 1, storeState: { kept: 0 } }] }, '');
     expect(high[0]).toMatchObject({ settled: true, settle: 'streaming still after 3 s, no texture level loading, the light volume keeps no brick in its windows (nothing to light) after 1 s' });
   });

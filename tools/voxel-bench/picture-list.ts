@@ -37,6 +37,9 @@ export const PICTURE_RUNS = Object.freeze({
   // Static props (bench-stand.ts `BENCH_STATIC_PROPS`: a stall and a crate stack of several parts in one material,
   // Static and stamped), placed for their camera alone: static batching merges each into one draw in Play.
   staticProps: Object.freeze([] as string[]),
+  // The many-sets bench project (many-sets-cli.ts: 4,095 voxel materials, each its own tiny KTX2 set, on a pillar
+  // grid): its world, and stills taken while the camera's near materials stream in.
+  sets: Object.freeze(['--project', 'bench-sets-4095', '--world', 'sets', '--arrival-shots', '--arrival-at', '1,2,4']),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
@@ -55,6 +58,11 @@ export interface WorldPicture extends PictureBase {
   readonly kind: 'world';
   readonly camera: LightShotName;
   readonly run: PictureRun;
+  /**
+   * A still this many seconds after the camera's move (its run's `--arrival-at` takes it): what the view shows while
+   * it streams in, before it settles (absent: the settled picture). A still shows no motion.
+   */
+  readonly arrive?: number;
 }
 export interface ScreenPicture extends PictureBase {
   readonly kind: 'screen';
@@ -62,7 +70,7 @@ export interface ScreenPicture extends PictureBase {
 }
 export type PictureEntry = WorldPicture | ScreenPicture;
 
-const world = (id: string, camera: LightShotName, run: PictureRun, title: string, look: string): WorldPicture => Object.freeze({ kind: 'world', id, camera, run, title, look });
+const world = (id: string, camera: LightShotName, run: PictureRun, title: string, look: string, arrive?: number): WorldPicture => Object.freeze({ kind: 'world', id, camera, run, title, look, ...(arrive !== undefined ? { arrive } : {}) });
 const screen = (id: string, name: ScreenName, title: string, look: string): ScreenPicture => Object.freeze({ kind: 'screen', id, screen: name, title, look });
 
 export const PICTURES: readonly PictureEntry[] = Object.freeze([
@@ -114,6 +122,11 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L46', 'lamps-room', 'lampsVolume', 'Many lamps: room, light volume', 'L7 with the light volume on: the room lamp\'s bounce filling the stair\'s shadow and the walls, a smooth falloff, no blotches'),
   world('L47', 'house-above', 'seeThrough', 'House from above, see-through', 'L12 with see-through on round the bench subject in its ground floor: the roof and upper floor thinned in a circle over the blue box, every voxel surface still textured (bricks, planks, grass; never plain white or flat), the box seen through'),
   world('L48', 'static-props', 'staticProps', 'Static props in Play', 'a market stall (four round posts, a counter with two melons, a roof board) and a stack of three crates, both in one checkered brown project material with its normal and ORM maps, made Static and stamped on an empty lot, from 5 m off at noon: both drawn whole as models (static batching merges each model\'s parts into one draw in Play), their shadows on the grass, no voxel cells over them'),
+  world('L49', 'sets-near', 'sets', 'Many materials near', 'the 4,095-material bench world at noon from among its pillars, settled: every pillar its own material, each textured with its own pattern and hue (its texture, or past a full pool its mean colour; never white), the ground textured, no black'),
+  world('L50', 'sets-200m', 'sets', 'Many materials from 200 m', 'the same world from 200 m south and 70 m up, settled: the 64 × 64 pillar grid, near pillars textured, farther ones in their own mean colours (many hues, never white or one grey)'),
+  world('L51', 'sets-near', 'sets', 'Many materials streaming in, 1 s', 'L49 one second after the camera\'s move, before it settles: pillars not yet slotted in their mean colours or, before their mean is read, a neutral mid grey (never white); a still shows no motion', 1),
+  world('L52', 'sets-near', 'sets', 'Many materials streaming in, 2 s', 'L49 two seconds after the move: more pillars sharpened to their textures, the rest in their mean colours', 2),
+  world('L53', 'sets-near', 'sets', 'Many materials streaming in, 4 s', 'L49 four seconds after the move: the near pillars textured, as L49 or nearly', 4),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
@@ -157,12 +170,13 @@ export function pictureListProblems(list: readonly PictureEntry[]): string[] {
     if (p.look.trim().length < 20) out.push(`${p.id}: no line of what to look for`);
     // A camera comes once a run (the light volume's runs take lighting cameras again with the volume on).
     const shot = p.kind === 'world' ? `camera ${p.camera}` : `screen ${p.screen}`;
-    const key = p.kind === 'world' ? `${shot} in ${p.run}` : shot;
+    const key = p.kind === 'world' ? `${shot}${p.arrive !== undefined ? ` at ${p.arrive} s` : ''} in ${p.run}` : shot;
     if (shots.has(key)) out.push(`${p.id}: ${shot} is in the list twice`);
     shots.add(key);
     if (p.kind === 'world') {
       if (!cameras.includes(p.camera)) out.push(`${p.id}: no camera ${p.camera}`);
       if (!(p.run in PICTURE_RUNS)) out.push(`${p.id}: no run ${p.run}`);
+      else if (p.arrive !== undefined && !arrivalsOf(p.run).includes(p.arrive)) out.push(`${p.id}: run ${p.run} takes no still at ${p.arrive} s`);
     } else if (!(SCREEN_NAMES as readonly string[]).includes(p.screen)) out.push(`${p.id}: no screen ${p.screen}`);
   }
   return out;
@@ -170,5 +184,13 @@ export function pictureListProblems(list: readonly PictureEntry[]): string[] {
 
 /** The world pictures of one run, in the list's order (the cameras its light-shots run is asked for). */
 export function camerasOf(list: readonly PictureEntry[], run: PictureRun): LightShotName[] {
-  return list.filter((p): p is WorldPicture => p.kind === 'world' && p.run === run).map((p) => p.camera);
+  return [...new Set(list.filter((p): p is WorldPicture => p.kind === 'world' && p.run === run).map((p) => p.camera))];
+}
+
+/** The seconds after each move a run takes its stills at (its `--arrival-at`; none without `--arrival-shots`). */
+export function arrivalsOf(run: PictureRun): number[] {
+  const a = PICTURE_RUNS[run] as readonly string[];
+  if (!a.includes('--arrival-shots')) return [];
+  const i = a.indexOf('--arrival-at');
+  return (i >= 0 ? a[i + 1]! : '2,10').split(',').map(Number);
 }

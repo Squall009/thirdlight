@@ -55,6 +55,8 @@ interface LightShot {
   /** The world's gas as drawn at the camera, and what the bench fog wrote (the fog cameras). */
   readonly gas?: unknown;
   readonly benchFog?: unknown;
+  /** The stills after the camera's move (`--arrival-shots`). */
+  readonly arrival?: readonly { readonly at: number; readonly file: string }[];
 }
 
 /**
@@ -65,6 +67,12 @@ export function worldResults(pictures: readonly WorldPicture[], run: PictureRun,
   return pictures.filter((p) => p.run === run).map((p): PictureResult => {
     const s = json?.shots?.find((x) => x.name === p.camera);
     if (s === undefined) return { id: p.id, source: null, settled: false, settle: `not taken: ${json === null ? why : (json.error ?? 'the bench took no shot of this camera')}`, specks: null, facts: { camera: p.camera, run } };
+    if (p.arrive !== undefined) {
+      // A still before the view settles is what it exists to show: taken is all it needs.
+      const still = s.arrival?.find((a) => a.at === p.arrive);
+      if (still === undefined) return { id: p.id, source: null, settled: false, settle: `not taken: the bench took no still ${p.arrive} s after the move`, specks: null, facts: { camera: p.camera, run, arrive: p.arrive } };
+      return { id: p.id, source: still.file, settled: true, settle: `a still ${p.arrive} s after the camera's move, before it settles (the settled view settled after ${s.settledS ?? 'no'} s)`, specks: null, facts: { camera: p.camera, run, arrive: p.arrive, world: json?.world ?? null, quality: json?.quality ?? null, renderer: json?.renderer ?? null, viewport: json?.viewport ?? null } };
+    }
     const waits: string[] = [];
     if (s.settledS === null) waits.push(`streaming (${(s.waiting ?? []).join(', ') || 'still moving'})`);
     if (s.store === 'volume' && (s.storeLitS ?? null) === null) waits.push('the light volume');

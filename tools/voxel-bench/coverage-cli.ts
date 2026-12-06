@@ -31,6 +31,7 @@
  * the far field's pending work, the streaming counters.
  *
  *   --origin URL  --token-file FILE  --data-root DIR (default ~/thirdlight-staging-p45)  --project ID (voxel-slice)
+ *   --world NAME (far)  --line X,Z;X,Z;…  another world and the flight's waypoints over it (metres)
  *   --quality LEVEL (default low)   --speed M/S (default 150)   --altitude high|hug (default high)
  *   --export   prepare, export, stop staging, fly in the export, remove it   --keep-export  export only, kept, folder printed
  *   --dir DIR  fly in an export made earlier (never removed)
@@ -55,7 +56,8 @@
  *   flights: `… --export --keep-export`, then staging stopped, `<capped> … coverage --dir <folder> --quality low --speed 150`)
  *
  * Read `travel` (flight frames, stop settle times, falls), `spikes`, `holes`, `bottomDark`, `viewInStandIn`,
- * `memory*`, `far`. Not part of `npm test`.
+ * `memory*`, `far`, `materialPool` (the voxel material pool's counts twice a second: resident, misses, overflow,
+ * level writes a second, ms with a wanted texture not whole and with a near albedo on its mean). Not part of `npm test`.
  */
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
@@ -87,7 +89,7 @@ const list = (name: string): string[] => arg(name, '').split(',').filter((s) => 
 const ORIGIN = arg('origin', 'http://127.0.0.1:4180');
 const DATA_ROOT = arg('data-root', join(homedir(), 'thirdlight-staging-p45'));
 const PROJECT = arg('project', 'voxel-slice');
-const WORLD = 'far';
+const WORLD = arg('world', 'far');
 const PROJECT_DIR = join(DATA_ROOT, 'projects', PROJECT);
 const QUALITY = arg('quality', 'low');
 const SPEED = Number(arg('speed', '150'));
@@ -114,8 +116,11 @@ const OUT = arg('out', join(benchDir('coverage'), `${WHERE}-${QUALITY}-${SPEED}-
 const LEVEL = DEFAULT_QUALITY_LEVELS.find((l) => l.id === QUALITY);
 const CAP = frameCap(LEVEL?.frameRateCap ?? 60);
 const VIEWPORT = { width: 1280, height: 720 };
-/** The flight's line (metres x, z): east lowland → town → the massif → the west valleys → the eastern mountains. */
-const WAYPOINTS: Array<[number, number]> = [[2400, -400], [0, 0], [-2000, 0], [-2000, 2400], [1000, 2600]];
+/**
+ * The flight's line (metres x, z): by default east lowland → town → the massif → the west valleys → the eastern
+ * mountains; `--line x,z;x,z;…` another world's.
+ */
+const WAYPOINTS: Array<[number, number]> = arg('line', '') === '' ? [[2400, -400], [0, 0], [-2000, 0], [-2000, 2400], [1000, 2600]] : arg('line', '').split(';').map((p) => p.split(',').map(Number) as [number, number]);
 const PITCH = 0.08;
 const FOV_Y = Math.PI / 3;
 /** The world's lowest ground (metres): a ray falling to it inside the world meets the ground on the way. */
@@ -259,6 +264,23 @@ interface FlightRecord {
   sun: unknown[];
   strip: Array<{ at: string; file: string }>;
   shots: Array<{ s: number; file: string; stats: unknown }>;
+  /** The material pool's counts twice a second (seconds since the flight began; null: the world has no pool). */
+  pool: Array<{ t: number; s: PoolCounts | null }>;
+}
+
+/** What the coverage run keeps of the voxel material pool's stats (voxel-material-pool.ts). */
+interface PoolCounts {
+  slots: number;
+  slotEdge: number;
+  resident: number;
+  wanted: number;
+  misses: number;
+  overflow: number;
+  uploadsPerSecond: number;
+  uploads: number;
+  missMs: number;
+  meanColourMs: number;
+  means: { known: number; waiting: number; ms: number };
 }
 
 /** The camera at `m` metres along the line (the flight behaviour's own place for it). */
@@ -272,7 +294,7 @@ function cameraAt(path: CoveragePath, m: number): { x: number; y: number; z: num
 
 async function fly(game: Game, cdp: CDPSession, path: CoveragePath, stopAt: number): Promise<FlightRecord> {
   const flightS = stopAt / SPEED;
-  const rec: FlightRecord = { flyAt: Number.POSITIVE_INFINITY, flightS, intervals: [], checks: [], polls: [], obs: [], sims: [], recorded: null, profileSpikes: [], profileFrames: { page: [], sim: [], jobs: [] }, sun: [], strip: [], shots: [] };
+  const rec: FlightRecord = { flyAt: Number.POSITIVE_INFINITY, flightS, intervals: [], checks: [], polls: [], obs: [], sims: [], recorded: null, profileSpikes: [], profileFrames: { page: [], sim: [], jobs: [] }, sun: [], strip: [], shots: [], pool: [] };
   const strip = new Map(STRIP.map((s) => [s, s.startsWith('a') ? flightS + Number(s.slice(1)) : Number(s)] as const));
   const castName = (at: string) => join(SHOT_DIR, `${WHERE}-${QUALITY}-${SPEED}-${ALTITUDE}-${TAG}-strip-${at.startsWith('a') ? `after${at.slice(1)}` : `t${at}`}.png`);
   cdp.on('Page.screencastFrame', (f: { data: string; sessionId: number; metadata: { timestamp?: number } }) => {
@@ -341,6 +363,20 @@ async function fly(game: Game, cdp: CDPSession, path: CoveragePath, stopAt: numb
       await game.page.waitForTimeout(500);
     }
   })();
+  const poolPoll = (async () => {
+    while (polling) {
+      if (Number.isFinite(rec.flyAt)) {
+        const s = await game.frame
+          .evaluate((w) => {
+            const p = (window as unknown as { __tlVoxelPlay?: { stats(): { worlds: Record<string, { materialPool?: PoolCounts | null }> } } }).__tlVoxelPlay?.stats().worlds[w]?.materialPool ?? null;
+            return p === null ? null : { slots: p.slots, slotEdge: p.slotEdge, resident: p.resident, wanted: p.wanted, misses: p.misses, overflow: p.overflow, uploadsPerSecond: p.uploadsPerSecond, uploads: p.uploads, missMs: p.missMs, meanColourMs: p.meanColourMs, means: p.means };
+          }, WORLD)
+          .catch(() => null);
+        rec.pool.push({ t: Number(((Date.now() - rec.flyAt) / 1000).toFixed(2)), s });
+      }
+      await game.page.waitForTimeout(500);
+    }
+  })();
   let cursor: object | null = null;
   const seen = new Set<string>();
   const profilePoll = (async () => {
@@ -389,10 +425,36 @@ async function fly(game: Game, cdp: CDPSession, path: CoveragePath, stopAt: numb
   rec.sun.push(await sunNow());
   await cdp.send('Page.stopScreencast');
   polling = false;
-  await Promise.all([poll, simPoll, profilePoll]);
+  await Promise.all([poll, simPoll, profilePoll, poolPoll]);
   rec.recorded = (await game.frame.evaluate(takeRecorded)) as Recorded | null;
   if (WHERE === 'export') rec.obs = rec.recorded?.obs ?? [];
   return rec;
+}
+
+/**
+ * The material pool over the flight: its counts at the start, the stop and the hold's end, the most misses, overflow
+ * and writes a second seen in flight, and the ms (the page's) with a wanted texture not whole and with a near albedo
+ * on its mean during the flight and the hold (null: the world has no pool).
+ */
+function poolMeasures(rec: FlightRecord): Record<string, unknown> | null {
+  const got = rec.pool.filter((p): p is { t: number; s: PoolCounts } => p.s !== null);
+  if (got.length === 0) return null;
+  const first = got[0]!.s;
+  const atStop = got.find((p) => p.t >= rec.flightS) ?? got.at(-1)!;
+  const last = got.at(-1)!.s;
+  const inFlight = got.filter((p) => p.t <= rec.flightS);
+  const most = (k: 'misses' | 'overflow' | 'uploadsPerSecond'): number => Math.max(0, ...inFlight.map((p) => p.s[k]));
+  return {
+    slots: last.slots,
+    slotEdge: last.slotEdge,
+    start: first,
+    stop: atStop.s,
+    end: last,
+    inFlight: { mostMisses: most('misses'), mostOverflow: most('overflow'), mostUploadsPerSecond: most('uploadsPerSecond'), meanUploadsPerSecond: Number(((atStop.s.uploads - first.uploads) / Math.max(0.5, atStop.t - got[0]!.t)).toFixed(1)) },
+    missMs: { flight: Math.round(atStop.s.missMs - first.missMs), hold: Math.round(last.missMs - atStop.s.missMs) },
+    meanColourMs: { flight: Math.round(atStop.s.meanColourMs - first.meanColourMs), hold: Math.round(last.meanColourMs - atStop.s.meanColourMs) },
+    samples: got.map((p) => ({ t: p.t, resident: p.s.resident, misses: p.s.misses, overflow: p.s.overflow, ups: p.s.uploadsPerSecond, missMs: Math.round(p.s.missMs), meanMs: Math.round(p.s.meanColourMs), meansWaiting: p.s.means.waiting })),
+  };
 }
 
 /** The owner's measures from a flight's record. */
@@ -710,6 +772,7 @@ async function run(path: CoveragePath, stopAt: number): Promise<Record<string, u
       out['drawnReturn'] = await stats();
     }
     out['travel'] = travelMeasures(rec);
+    out['materialPool'] = poolMeasures(rec);
     out['spikes'] = spikes(rec);
     out['spanTotals'] = spanTotals(rec);
     out['sunField'] = rec.sun;

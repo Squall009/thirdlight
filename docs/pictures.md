@@ -9,7 +9,7 @@ read, never measured against a threshold.
 `tools/voxel-bench/picture-list.ts` is the one list: each picture's id (the same from phase to phase), title and
 one line of what to look for.
 
-- **L1–L47, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
+- **L1–L53, world pictures**: the lighting bench's reference cameras and rooms (`lighting-cameras.ts`) on the
   8 km town of staging's `voxel-slice` project (world `far`, staged once by `run.mjs far-world`; nothing is
   generated per run), low tier, WebGPU, 1280 × 720, at the tier's cap. Four `light-shots` runs: the day run
   (two lit props, the L-shaped room) and the lamps run (128 lamps). **L23 and L24** are the fog bank
@@ -77,6 +77,13 @@ one line of what to look for.
   stand's lot by `createEntity`, so static batching merges each model's parts into one draw; taken out by the
   project's undo, then the far cache read so its rebuild lands. The shot's JSON holds the page's `merging` (cells, `viewDrawn`: cells whose view
   draw holds triangles, merged members) beside `stampedModels`.
+  **L49–L53 are many materials** (a run of its own, `sets`, on staging's `bench-sets-4095` project, world `sets`,
+  made once by `run.mjs many-sets` generate, bind and world: 4,095 voxel materials, each its own 16² KTX2 set, a
+  pillar each on a 64 × 64 grid 16 m apart): L49 among the pillars and L50 from 200 m, settled (the pool's near
+  textures in); L51–L52–L53 the near camera 1, 2 and 4 s after its move (`--arrival-shots --arrival-at 1,2,4`),
+  stills of the streaming-in before the view settles (taken is all they need; a still shows no motion). The shots'
+  JSON holds the pool's counts (`materialPool`). The project stays on staging for the phase run; it is engine-owned
+  bench data, never a game's.
 - **E1–E27, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
@@ -175,7 +182,7 @@ settled (world pictures); the Scene view's worlds and grids settled
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close, 63 with 49f.13's E22, a kit textured by a project material, 64 with 49f.14's E23, material seams on a wainscot wall, 67 with 49f.15's E24–E26, see-through from a steep and a level camera and in a two-storey house, 73 with the 49g close's L42–L46 and E27, the lighting cameras and E6 with the light volume on, since low draws none, 74 with 49h.3's L47, see-through on the textured town, 75 with 49h.4's L48, Static props in Play),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close, 63 with 49f.13's E22, a kit textured by a project material, 64 with 49f.14's E23, material seams on a wainscot wall, 67 with 49f.15's E24–E26, see-through from a steep and a level camera and in a two-storey house, 73 with the 49g close's L42–L46 and E27, the lighting cameras and E6 with the light volume on, since low draws none, 74 with 49h.3's L47, see-through on the textured town, 75 with 49h.4's L48, Static props in Play, 80 with 49h.2a's L49–L53, the 4,095-material world near, from 200 m and three stills of it streaming in),
 and say in the phase's results what was added or dropped.
 
 ## Running it
