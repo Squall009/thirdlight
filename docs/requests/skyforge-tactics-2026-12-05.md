@@ -101,9 +101,12 @@ owner's word. Items named below are that plan's.
   `keep_clear()`'s erases; changing only the boxes makes again only the plant tiles they reach. Your old erase keys
   stay in `plants/overrides.json`, kept and reported as misfits once the box keeps their plants out. A painted mask
   is a later step.
-- **E91, first half** — a stamped prop with its own `collider` stops colliding as cells (its collider does; the light,
-  walk graph, far colour and cover keep the stamp), so a deck walks smoothly (the owner's yes; 49h.10). A prop without
-  a collider keeps colliding as cells.
+- **E91, first half** — built on branch `phase-49h-b` (49h.10, not yet on main): switch on **Stamped cells do not
+  collide** on a Static prop's model (`stampNoCollide: true`, off by default) and give it its own `collider`: its
+  cells stop colliding (the cells inside its model's bounds), its collider is what bodies meet, and the light, walk
+  graph, far colour and cover keep the stamp, so a deck walks smoothly. An explicit switch, not "has a collider" (the
+  owner's change, D-F); without it a prop keeps colliding as cells. A prop drawn as a piece of a model file has no
+  recorded bounds and keeps colliding.
 
 ## Please recheck yourselves
 

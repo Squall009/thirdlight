@@ -444,6 +444,14 @@ change for the owner.
   species makes again the tiles of the boxes that came or went; the first inside box or the last one going, the
   material's whole ground. Cover columns are made again whole on any dressing change, as before. Default chosen, owner
   to confirm.
+- 49h.10 (agent, within H4 as worded, add-only in project schema 8): the field is the model component's
+  `stampNoCollide` (beside `stamp`; true: its cells do not collide; absent or false: as before; `null` clears it). The
+  cells left out are the whole prop cells whose middle lies in the object's model's recorded bounds at its world
+  transform, grown by half a cell along the box's axes, in the world grid and every structure grid (the cells carry no
+  owner, and an export flattens the overlay, so the run time names them by place): another stamped object's cells in
+  those bounds pass too; a piece of a model file (no recorded bounds) keeps colliding, with a warning. Read once when
+  the object arrives (a static object is not moved while the game runs). The Scene view has no physics: nothing there.
+  Default chosen, owner to confirm.
 
 ## 8. Progress
 
@@ -464,7 +472,7 @@ change for the owner.
 | 49h.7 | DONE 2026-12-06: uiValues on tl_game_observe/observe (keys whole, the rest trimmed round them, valuesLeftOut); a dropped opening prop warns opening_prop_dropped, documented as a portal child's id; stepRevision documented, tl_command answers nextExpectedRevision; a Play lost to a restart answers play_ended (.live-plays.json); E93's test passes, no fix. Check GREEN 374 s. §9 |
 | 49h.8 | DONE 2026-12-06: far glow: glow palette by material (the volume's rule) drawn unlit by fine bricks and far meshes (storage buffer), coarse bricks baking a glow byte beside their colours (r8 store); far shade 16 textures, 2 buffers; far GPU bytes 80.6 → 95.0 MB (town, low), far pass 3.62 → 3.42 ms; L55 new, L4, L16, L17, L45 as before. Check GREEN 378 s. §9 |
 | 49h.9 | DONE 2026-12-06: H2 `piece` (refused when the file lacks it, reference_missing; large class stamps that piece; card lists the file's pieces) and H3 `area` boxes (11th condition, inside/outside, why-not `area`; a box-only change remakes only its tiles: 1 of 2 in the HTTP test); card edits boxes; L56 new, L25, L26 as before. Check GREEN (--failed 35 s). §9 |
-| 49h.10 | not started |
+| 49h.10 | DONE 2026-12-06: H4 as the model's `stampNoCollide` (add-only; null clears; same value no_change); the collision derive leaves out whole prop cells in the object's model bounds (run-time boxes, world and structure grids); walk graph, light, far, cover unchanged; inspector switch. Rapier + streamer bench. Check RED 381 s (script pin), fixed, --failed GREEN 33 s. §9 |
 | 49h-b close | not started |
 
 ## 9. Results
@@ -1650,3 +1658,46 @@ Defaults in §7.
 descriptor's new `piece` not reached by a test base, and a manual link the reference's re-split moved; boot 5); both
 fixed, `check --failed` GREEN, 35 s. The slow-list file the change reaches ran before it, green: `large-plants-km`
 (41 s).
+
+### 49h.10
+
+**Stamped props that do not collide as cells** (E91 first half; H4 exactly as worded, add-only in project schema 8;
+nothing else stored or shipped). Defaults in §7.
+- **Schema** (project-model): the model component's `stampNoCollide?: boolean` beside `stamp` (`types-v2.ts`,
+  validated a boolean in `components.ts`; the model component is stored as sent, so absent stays absent);
+  `stampCellsPass` in `model-stamp.ts` (a stamped object with it on). The scripts' read table re-pinned (a new
+  optional field, same schema version).
+- **Commands**: `setComponent` carries it (`v3.ts` field order; `null` removes it, `content-ops.ts`); the same value
+  answers `no_change`; the prop overlay's writer reads nothing of it (its bytes do not move).
+- **Voxel** (`collision-pass.ts`): a passing box (a turned box in lattice cells, grown by half a cell along its axes)
+  and `collisionForms`, which gives a derive unit's whole prop cells inside a box no form for collision alone;
+  `deriveChunk` and `deriveCollision` call it at level 0 from the unit's pieces (`DerivePieces.pass`, carried by the
+  derive job's `pass` from the section and collision-only derives' hosts). `VoxelStreamer.setCollisionPass(id, box)`
+  derives the resident chunks the old and new box reach again in one group.
+- **Runtime**: `RuntimeVoxels` gathers the stamped objects with the flag as they arrive, reads each one's box once
+  (`modelBoundsBox`: its model's recorded bounds at its world transform) and hands the list to each world through
+  `stampProps`; `WorldPasses` (`collision-passes.ts`) gives it to the world grid's streamer and every structure grid's
+  (turned into the grid's frame), and to streamers made later; an object leaving takes its box back.
+- **Editor**: the model component's Inspector shows **Stamped cells do not collide** below **Stamped** (the
+  descriptor; off by default, omitted when off). No browser test beyond the boot check; nothing drawn changes, so no
+  picture.
+- **Exporter**: nothing changed: scenes ship their components as stored, and the model rows' bounds already ship.
+- **Tests**: `tools/voxel-bench/stamp-pass-collision.test.ts` (region files on disk, a streamer deriving in
+  `worker_threads` workers, Rapier through physics-rapier's port, the deck's own 0.2 m box collider): without the flag
+  a walker (autostep 0.3 m) is stopped short of the deck by the cells' 0.5 m step and a dropped capsule rests at
+  0.5 m on a chunk body; with it, handed before the world streamed or after (the chunks derived again), the walker
+  crosses onto the collider and stands at 0.2 m on `deck`, a drop rests at 0.2 m, the ground off the deck as before;
+  the sections' navigation and light bytes are the same with and without the flag, the same count of blocking cells
+  (over 64), the collision boxes differ. `model-stamp.test.ts` (round trip as stored, absent stays absent, canonical
+  twice the same bytes; a non-boolean refused; only stamped objects with it on pass). `voxel-props.test.ts` over HTTP
+  against a real backend (set: stored as sent and the world folder's files the same; the same value `no_change`; `1`
+  refused; `null` clears it: absent again, the folder the same). `voxel-worlds.test.ts` (each world given the flagged
+  Static object's box once, its centre and half extents from its scaled, turned bounds; a plain or non-Static one
+  none; taken back when it leaves). `descriptors.test.ts` (the descriptor's field reached).
+- **Not built** (noted): an exact per-object cell list (cells of another stamped object inside the bounds pass too,
+  documented); a piece of a model file keeps colliding (no recorded bounds).
+
+**Check** at e29ba871 with this item's docs and tests uncommitted: RED, 381 s (1,052 unit files: the scripts' read
+table's pinned digest moved with the new optional field; boot 5); re-pinned, `check --failed` GREEN, 33 s. The
+slow-list file the change reaches ran before it, green: `tools/voxel-bench/collision.test.ts` (with the item's tests,
+53 s).

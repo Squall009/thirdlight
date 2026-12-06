@@ -373,6 +373,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   nowhere); the near cover made again only round a changed area box (today any dressing change remakes every near
   column); a box drawn and dragged in the Scene view (the card types corners); a painted mask channel (H3's later
   step); the dressings descriptor's and render spec's stale "large: placed by no engine code yet".
+- From 49h.10: a stamped object's own cells exactly (today the cells in its model's bounds pass, another object's
+  cells inside them too), and bounds for a piece of a model file (it keeps colliding as cells).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);
