@@ -397,7 +397,7 @@ change for the owner.
 | 49h.11 | DONE 2026-12-05: D1050 traced (8 km, 1 m, 0–600 m): the answer, undo step and feed listed every chunk (9.75 M, a 126 MB answer; heap 1,046 MB, 1,285 MB with the undo); now a box and region files (`reread: 'box'`, 340 KB, heap 87 MB, RSS 795 MB, was 2,403); editors re-read the box; HTTP test counts. Check GREEN 394 s. §9 |
 | 49h-a close | DONE 2026-12-06: review (4 MUST, 7 SHOULD) fixed; phase run GREEN at cc3fd93d (1,060 files, boot 5, 75/75 pictures, 3,844 s, 11.2 GB); read 51 as before, 21 expected, L33 = main's own look; memory per tier in §9; acceptance-49h-a on the review page with 49g (49f-c archived); merged and deployed |
 | 49h.2a | DONE 2026-12-06: pool by (map, texture), slots at the largest file's size within the tier's memory (town 33.6 MB, was 134), smallest mips first, means nearest first (grey, never white), ready flag, Problems through Play's log, one path; 150 m/s run on 4,095 materials: 0 overflow, 5.1 s of 27.6 with a miss; L2, L12, L47 as before, L49–L53 new; D1052 specks. §9 |
-| 49h-s close | review done (1 MUST, 7 SHOULD, 6 NOTE), fixes 8ab36004, a13a0911 + docs: means with no array, unlisted flat and never refetched, Play's slots sized before the first write, dirty-range table writes, stalled loads let go, shape line, checklist rows; margin tried, D1052 open; L2, L12, L47, L49–L53 retaken; phase run next |
+| 49h-s close | review fixed (8ab36004, a13a0911 + docs); phase run at 4c39af82 RED on kit-pieces' paint test (30 s timeout): 12.8 s alone at both 4c39af82 and main, slow by itself; byte compares, instances by cell: 2.0 s (1e1ff69f), check GREEN. Near A B A B: 2.69–3.30 against 2.17–2.48 ms, far +0.5–0.8: holds, perf row 56 (table reads, limitedGrad); D1052 open |
 | 49h.5 | not started |
 | 49h.6 | not started |
 | 49h.7 | not started |
@@ -1181,3 +1181,36 @@ through the real path (real KTX2s from the backend's encoder, three's Basis tran
   The `sets` run's pool counts at the near shot: 256 slots of 16², 0 remakes, 0 stalls, 0 overflow, every mean known
   after 24.2 s (38.7 s in 49h.2a's run), 6.3 s with a miss (11.0), 3.2 s with a near albedo on its mean (5.8); one
   run each, recorded, never a gate.
+
+**The phase run's red and the near pass (second close fix, after the phase run at 4c39af82,
+`~/.cache/thirdlight-logs/gate-phase-20261206-051106/`).**
+
+- **Red: `tools/voxel-bench/kit-pieces.test.ts`, the paint test timed out at 30 s** (file 44.5 s, host load peak 23).
+  Alone, one worker, capped scope, each once: the test 12,839 ms at 4c39af82 against 12,668 ms at main fef9467b (a
+  throwaway worktree), so not 49h-s's per-chunk material lists: the test was slow by itself. Timed by parts: the five
+  derives of 16 town chunks 1.9 s, a deep equal (`toEqual`) of every chunk's encoded result 6.4 s, the last step's
+  scan of a chunk's whole instance list for each cell 4.2 s. Fixed in the test (1e1ff69f): bytes compared with
+  `Buffer.compare` (the chunk named in the message), instances grouped by cell once, repeated instances asserted once.
+  Both checks still catch a fault (a shader-data swap left out, a repeated instance planted: red). After: the test
+  2,042 ms alone, the file 8.3 s (19.5 s before); its 30 s timeout and the slow list entry kept (the town's
+  real-scale derive). Check GREEN 367 s.
+- **Near pass, one A B A B set** (low, WebGPU, 1280 × 720, the 30 Hz cap, the gate's headroom bench at HEAD,
+  `--rounds 1 --copies none --scales none`, staging's town, far cache revision 1927 = world 1927; staging served from
+  4c39af82's dist (A) and fef9467b's (B), each run alone in a capped scope, 06:29–06:44, load 7.3 at the first start,
+  1.4–2.0 after; logs `~/.cache/thirdlight-phase49h/work/close-s2/perf-*.log`):
+
+  | run | GPU near (spread) | GPU far (spread) | shadows | frame GPU | resolution |
+  |---|---|---|---|---|---|
+  | A1 4c39af82 | 3.30 (0.63) | 3.68 (0.37) | 0.68 | 11.09 | 0.34 |
+  | B1 fef9467b | 2.17 (0.45) | 2.90 (0.42) | 0.63 | 9.23 | 0.26 |
+  | A2 4c39af82 | 2.69 (0.50) | 3.42 (0.76) | 0.98 | 12.86 | 0.15 |
+  | B2 fef9467b | 2.48 (0.67) | 2.85 (0.58) | 0.67 | 8.34 | 0.10 |
+
+  The rise holds, smaller than the phase run read: `near` +0.2 to +1.1 ms (A 2.69–3.30, B 2.17–2.48; the ten
+  repeats' medians 2.89 against 2.29, about +0.6 ms, +26 %), `far` +0.5 to +0.8 ms (both A over both B), frame GPU
+  +1.9 to +4.5 ms; the phase run's 3.18 against 2.01 was read at a resolution of 2.46 ms (load 10.8). Likely cause,
+  from the code, not split or fixed: per material read, three more table reads (the normal and ORM layer blocks and
+  the side's mean, which the albedo's select reads even where a slot is held), and every near read sampled by
+  explicit gradients widened in `limitedGrad` (a determinant, lengths, `log2`, `exp2`), the terrain's nine triplanar
+  reads a material were implicit before; the far shade pays the table reads for its two materials. Row 56 of
+  `docs/perf-recommendations.md`. One set, recorded, never a gate.
