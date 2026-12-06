@@ -1,16 +1,16 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-53-0`, made from
-origin/main af0d04ef, 49h merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-50`, made from
+origin/main d0cd9c0e, 49h and 53.0 merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-53-0` and `git push origin phase-53-0`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-50` and `git push origin phase-50`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 53.0, the measuring item of the performance pass (docs/plan-phase-53.md, §4 row 53.0 only; the
-"53" section at the very end is your rules, with the sections it names).
-The sections before are history: read only the ones the 53 section names. NEVER start a close, a merge, or a later item.
+CURRENT PHASE: 50, vegetation rendering (docs/plan-phase-50.md; the lead's prompt names your item; the "50" section at
+the very end is your rules, with the sections it names).
+The sections before are history: read only the ones the 50 section names. NEVER start a close, a merge, or a later item.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -943,3 +943,48 @@ report, done), with these changes:
   about 2 hours of work or when your context grows heavy) through progress.txt.
 - Work folder ~/.cache/thirdlight-phase53/work/<part>/progress.txt; TMPDIR ~/.cache/tmp/<part>. D-rows from D1100
   (block D1100–D1149 reserved for phase-53-0; grep both audit files first).
+
+50 (owner: plan 50 approved 2026-12-06 with every §6 default, "Continue with phase 50"; 53.0 merged and deployed at
+d0cd9c0e). Branch `phase-50` from main d0cd9c0e.
+CURRENT PHASE = 50: docs/plan-phase-50.md §4 is the item table (the CONTRACT: NEVER edit §3, §4, §5 or §6; §2f says
+what 49h changed and is read WITH §4; status in §8's row, at most 400 characters; results in §9 under "### 50.<n>";
+decisions in §7 as "default chosen, owner to confirm"). Answers (§6 defaults): q1 50 makes levels, shadows and
+impostors selectable, budgeted and pictured, 52 carries models past the detail ring and fades the cut; q2 impostors
+opt-in, 50.4 built only if 50.1's pictures show cells failing at 100–300 m; q3 large-plant shadows a species switch,
+off, near only, no cover shadows; q4 the neutral bench forest decides now; q5 no hierarchical tree wind. The "53",
+"49h", "49g", "49f" and "49a" sections hold (scope fence, determinism, tests and gate, slow list before the check,
+timeouts, hand off early, sizes, docs, report, done), with these changes:
+- READ: AGENTS.md in full; docs/plan-phase-50.md in full; its survey
+  ~/.cache/thirdlight-plans-50-53/survey-50-vegetation.md (the blocks your item names, with their file:line evidence
+  at 7f4c8625: lines have moved, read the code); docs/architecture/voxel-engine.md §2 and §3 on ground cover, large
+  plants and the prop overlay, and §6 (rows 6 and 7: the culled table and its copy rows, the budget table and frame
+  arbiter); docs/decisions/owner-decisions.md (2026-11-12 vegetation, 2026-11-26, 2026-11-27 dressing, 2026-12-06);
+  docs/plan-phase-53.md §9 "53.0" (the before table: the baseline); docs/pictures.md; this brief's "Host rules", the
+  "47a" SCOPE FENCE and HOW YOU WORK, the "49h" and "53" sections; then only what the lead's prompt names.
+- SCOPE: your row only. Plants past the detail ring, the soft cut and draw rings are 52's; edit-time costs of plants are
+  53.7's; lighting is not changed. Anything that comes up is one line for docs/roadmap.md's "noted for after" list.
+- FORMATS: V1 (a species' optional drawing fields, plan §3) is built ONLY in 50.2 and only after the owner confirms it
+  at 50.1's stop; V2 only on the owner's word. Bench generators, tier and budget table entries, and derived, run-time or
+  cache state are allowed as "default chosen". Anything else stored, shipped or validated is an OWNER STOP: do not
+  build it, report what you need and why, finish the rest.
+- NO NEW CAPS: no per-project or per-species count limits (AGENTS.md); budgets come from the tier's memory and frame
+  tables.
+- BENCH DATA: the bench forest is neutral (the Basic Kit's woodland models, or models made by code), made by a
+  generator in tools/voxel-bench with seed and density as arguments; never a game's or the demo's files. Game repos are
+  read only, never fixtures.
+- MEASURING: as "53": WebGPU, 1280 × 720, low at its 30 Hz cap, medium at 60 Hz, never uncapped, each run alone in a
+  capped systemd-run scope (medium needs 7G, high 9G); rounds with their spread; a difference only from same-hour
+  A B A B runs; medium and high shares and scaling, "unverified on target hardware"; two measured attempts per hunt;
+  numbers in §9, NEVER in a test.
+- PICTURES: the baseline is 49h-b's pack ~/.cache/thirdlight-pictures/gate-phase-20261206-143200/ (its read.md says
+  what is expected). New ids for the bench forest at its four distances (never a reused id). Take with
+  `node tools/voxel-bench/run.mjs pictures --only <ids> --out <work folder>`, OPEN each with the Read tool and write
+  Sees / Wrong / Sure in §9 (deviations only: docs/pictures.md). Staging's town far cache must be current first.
+- PLAN ROWS — READ THIS: §4 (the contract) and §8 (progress) have rows with the SAME first cell ("| 50.0 |", …,
+  "| 50 close |"). A search-and-replace on the first match edits §4. Edit ONLY the row that comes AFTER the line
+  "## 8. Progress"; after editing, diff §1–§6 against the approval commit the lead names: they must be identical.
+- TIMEOUTS: every command one blocking call under 10 minutes (`timeout 540 ...`, the tool's timeout 600000); never
+  run_in_background; no timers. Commit and push at every green build; keep progress.txt current; hand off EARLY (by
+  about 2 hours of work or when your context grows heavy).
+- Work folder ~/.cache/thirdlight-phase50/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows from D1150
+  (block D1150–D1199 reserved for phase-50; grep both audit files first).

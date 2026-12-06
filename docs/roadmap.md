@@ -153,7 +153,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 9. **53.0 Measure first** (owner, 2026-12-06; plan `docs/plan-phase-53.md`, APPROVED 2026-12-06 with its
    defaults): the simulation thread's 77 ms traced, the post stack made readable (D661), the report in rounds with
    its spread, a travel run, a Play start and a memory table by entry as the baseline 10–13 measure against.
-10. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
+10. **50 Vegetation rendering** (plan `docs/plan-phase-50.md`, APPROVED 2026-12-06 with its defaults): LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
 11. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
     painted fog seen at distance (the far channel of 49); froxels last.

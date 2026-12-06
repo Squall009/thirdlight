@@ -1,7 +1,8 @@
 # Plan — phase 50: vegetation rendering
 
-**Status: PROPOSED 2026-12-05, waiting for the owner.** Written from a read-only survey of main 7f4c8625 (49g
-merged); 49h is still building on its branch, so this plan is checked against 49h's result before it starts. Nothing
+**Status: APPROVED 2026-12-06 by the owner ("Continue with phase 50"): §6 q1–q5 stand at their defaults; V1 is
+confirmed at 50.1's owner stop before 50.2 builds it, V2 only on the owner's word.** Written from a read-only survey of
+main 7f4c8625 (49g merged); re-read against main d0cd9c0e (49h and 53.0 merged) at approval: §2f lists what changed. Nothing
 here is built. Roadmap item 9: "LODs; impostors only if 47p's bricks do not carry the middle distance (decided from
 pictures of the demo scene)."
 
@@ -52,6 +53,28 @@ all.
 
 E97 (the 16,384-place pool a species) is 49h.5; E96 and E99 (a species' `piece` and `area`) are 49h.9; E100 goes with
 49h.4. Edit-time costs of plants (D857, D860, D858) are phase 53's (53.7).
+
+### 2f. What 49h and 53.0 changed (re-read at approval, main d0cd9c0e; read §4 with it)
+
+- Species fields: a species now has `piece` (H2) and `area` (H3), added within dressing format 1 as add-only fields
+  (`project-model/src/dressing.ts`, `SPECIES_FIELDS` at :123); V1's fields go the same way.
+- E97 is built (49h.5): the cover's point atlas starts at one block and grows or shrinks by copy; a set past the
+  device's limit is refused with `copy_pool_limit` in Problems. The 16,384-place pool is gone. E96 and E99 are built
+  (49h.9: H2, H3; a missing `piece` is refused at `setDressing`, a missing model still is not: D843 stands). E100 was
+  closed by 49h as needing no engine change.
+- D844's 949 ms is from before 49h.5's growing atlas; no travel run with cover exists since (53.0's was plain), so
+  50.6 records a fresh before.
+- The cover program's textures were counted by 49h.3: 11 of 16, held by a test (50.0 does not count them again). The
+  far shade's 16 textures are full since 49h.8's glow: nothing in 50 adds a texture to it (storage buffers instead).
+- A stamp's far colour now comes from the mapped material, the extracted texture, then the file's image (49h.6,
+  `project-model/src/prop-stamp-build.ts` `materialMeanAlbedo`), still a mean over every texel whatever its alpha:
+  50.5's opaque-texel colour builds on that function.
+- 53.0's before table (plan-53 §9) is the baseline; 50.0's before adds only what is plants' own. Pictures: the
+  baseline is 49h-b's pack `~/.cache/thirdlight-pictures/gate-phase-20261206-143200/`.
+- Not covered by V1: `stampNoCollide` (H4) is a scene object's model field, and rule-grown large plants are not scene
+  objects, so a species cannot stop its stamped cells colliding. A species field for it would be a format entry: asked
+  at 50.1's stop, not built otherwise.
+- KTX2-only voxel textures and kit tint and glow do not touch plants (model and impostor textures are not voxel sets).
 
 ## 3. Format entries (only those the owner approves, §6)
 
@@ -107,6 +130,10 @@ the bench forest at four distances.
 ## 7. Decision log
 
 - 2026-12-05: plan proposed from the survey; no owner decision yet.
+- 2026-12-06 (owner): "Continue with phase 50" after the lead's report of q1–q5 and the stale lines: plan APPROVED,
+  every §6 default stands. Read by the lead: V1 is confirmed by the owner at 50.1's stop (it holds q1 and q2), before
+  50.2; V2 only on the owner's word; §2f added for what 49h changed (§3–§6 untouched). Branch `phase-50` from main
+  d0cd9c0e; D-rows from D1150 (block D1150–D1199).
 
 ## 8. Progress
 
