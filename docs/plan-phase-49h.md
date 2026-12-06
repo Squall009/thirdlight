@@ -440,7 +440,7 @@ change for the owner.
 | 49h-s close | DONE 2026-12-06: review fixed; first run RED (slow test, fixed in the test) and its pictures specky (D1052 guard); final run GREEN at f1dde643 (1,062 files, boot 5, 80/80 pictures, 3,488 s); read 0 wrong; acceptance-49h-s on the review page with 49h-a (49g archived); merged and deployed |
 | 49h.5 | DONE 2026-12-06: cover atlases from one block, grown and packed down; pools refused past the binding limit (copy_pool_limit); GPU errors counted (gpu_error); captures refused after GPU errors or blank; 4 new effect plays a frame; frame watchdog (frame_stalled). Bench, low, 20 species, 19 fires: 34,304 places for 8,050 plants, no hang or GPU error. E103 not found. Check GREEN 378 s. §9 |
 | 49h.6 | DONE 2026-12-06: effect assets found in the catalog (effect_asset_missing); stamp colours from mapped material or extracted texture means (white before); kit glow (emissive × ORM alpha, no texture more); pieces tinted by their cell material (table); template kit format 2 + material; D1051 fixed (cache lookup, decal data storage: 18 → 16); L54, E28, E29 new. Check GREEN 372 s. §9 |
-| 49h.7 | DONE 2026-12-06: uiValues on tl_game_observe/observe (keys whole, the rest trimmed round them, valuesLeftOut); a dropped opening prop warns opening_prop_dropped, documented as a portal child's id; stepRevision documented, tl_command answers nextExpectedRevision; a Play lost to a restart answers play_ended (.live-plays.json); E93's test passes, no fix. Check GREEN __ s. §9 |
+| 49h.7 | DONE 2026-12-06: uiValues on tl_game_observe/observe (keys whole, the rest trimmed round them, valuesLeftOut); a dropped opening prop warns opening_prop_dropped, documented as a portal child's id; stepRevision documented, tl_command answers nextExpectedRevision; a Play lost to a restart answers play_ended (.live-plays.json); E93's test passes, no fix. Check GREEN 374 s. §9 |
 | 49h.8 | not started |
 | 49h.9 | not started |
 | 49h.10 | not started |
@@ -1513,3 +1513,5 @@ stores, ships or validates changed. No pictures (nothing drawn changed).
 - Size: `livePlay` moved out of `makePlayRoutes` (831 → 815 lines, ratchet updated), the observe bounding out of
   `bootstrapPreviewM3`, the relay's list reading into one helper in `usePlaySession`.
 
+
+**Check** at 239152ca: GREEN, 374 s (1,043 unit files, boot 5; memory peak 10.4 GB, load peak 15.3).
