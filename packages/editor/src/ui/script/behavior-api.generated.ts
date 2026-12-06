@@ -2519,7 +2519,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "nearSettled",
       "kind": "property",
       "detail": "boolean",
-      "doc": "Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their settle count, nothing near still to be looked at; a brick waiting for a slot in the volume's pool is not waited for); true where n"
+      "doc": "Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their settle count, nothing near still to be looked at; a brick waiting for a slot in the volume's pool is not waited for), and the near"
     }
   ],
   "BehaviorStatsOcclusion": [

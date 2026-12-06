@@ -327,10 +327,11 @@ describe('the far view', () => {
     expect(shade, 'the frame\'s depth goes behind the near field in its edge ring').toContain(BEHIND_NEAR_NAME);
     // The march shading in the frame (no target of its own) writes the frame's depth, so it keeps the push.
     expect(lit).toContain(BEHIND_NEAR_NAME);
-    // A fine brick's hit (its own branch, only its pixels): the occlusion, the two words' far colours (each set's
-    // mean), and, nearer than the fade's end, the two materials' albedo, normal and ORM at an explicit level, on the
-    // three triplanar axes (a fine field's normal flips its largest axis on a slope); its eight words are loads.
-    expect(samples(shade) - samplesTop(shade), 'the fine hits\' reads').toBe(1 + 2 + 2 * 3 * 3);
+    // A fine brick's hit (its own branch, only its pixels): the occlusion and, nearer than the fade's end, the two
+    // materials' albedo, normal and ORM at an explicit level, on the three triplanar axes (a fine field's normal flips its
+    // largest axis on a slope); the two words' far colours are their sets' means from the material table (no texture
+    // read: a texture with no slot has its mean too); its eight words are loads.
+    expect(samples(shade) - samplesTop(shade), 'the fine hits\' reads').toBe(1 + 2 * 3 * 3);
     // Under the temporal upscale's motion target the shade writes the hit's motion from its own fragment (the texel's
     // place), not the full-screen quad's vertices: no motion varying in its vertex stage.
     installMotionVectors();
