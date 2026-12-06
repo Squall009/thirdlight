@@ -13,12 +13,18 @@
  *
  * The first draw writes each texel's own word, read back once, so where a
  * word lands (a renderer's row order) is measured, never assumed.
+ *
+ * Beside the colours, the far glows by material (voxel-far-glow.ts), taken
+ * from their source at each draw: a coarse brick bakes both, and a word
+ * whose glow changed is baked again as one whose colour did.
  */
 import * as THREE from 'three';
 import { NodeMaterial, QuadMesh } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { FAR_PALETTE_WORDS, MATERIAL_BITS, type FarPalette } from '@thirdlight/voxel';
+import { FAR_GLOW_MATERIALS, FAR_PALETTE_WORDS, MATERIAL_BITS, type FarGlowPalette, type FarPalette } from '@thirdlight/voxel';
 import type { N } from './effects-tsl';
+import type { FarBake } from './voxel-far-bricks';
+import { FarGlowTable } from './voxel-far-glow';
 import type { VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
@@ -43,12 +49,24 @@ export class FarBrickPalette {
   private order: Uint32Array | null = null;
   /** The palette now (null until first drawn): RGBA bytes by word. */
   palette: FarPalette | null = null;
+  /** The far glows by material as of the last draw (none glowing before it, or without a source). */
+  glow: FarGlowPalette = new Float32Array(FAR_GLOW_MATERIALS * 3);
   /** The surface's table uploads the palette was drawn at (−1: never). */
   drawnAt = -1;
+  /** A draw asked for by {@link invalidate} and not begun yet. */
+  private asked = false;
   /** Draws made. */
   draws = 0;
+  /** A draw and its read-back under way. */
+  busy = false;
+  /** The glows on the GPU as of the last draw, by material (fine bricks and far meshes read them). */
+  readonly glowTable = new FarGlowTable();
 
-  constructor(private readonly surface: VoxelSurface) {
+  constructor(
+    private readonly surface: VoxelSurface,
+    /** Where the far glows come from (absent: nothing glows far off). */
+    private readonly glows?: () => FarGlowPalette,
+  ) {
     this.target.texture.colorSpace = THREE.NoColorSpace;
     const word = floor(screenCoordinate.x).add(floor(screenCoordinate.y).mul(SIDE));
     this.words = new NodeMaterial();
@@ -62,14 +80,25 @@ export class FarBrickPalette {
     }
   }
 
-  /** Whether the surface's looks changed since the palette was drawn. */
+  /** Whether the surface's looks changed since the palette was drawn (or {@link invalidate} asked for a draw). */
   get stale(): boolean {
-    return this.drawnAt !== this.surface.tableUploads;
+    return this.asked || this.drawnAt !== this.surface.tableUploads;
   }
 
-  /** Draws the palette again and reads it back; the words whose colour changed (every word the first time). */
+  /** What a coarse brick bakes from now (null: not drawn yet). */
+  get bake(): FarBake | null {
+    return this.palette === null ? null : { palette: this.palette, glow: this.glow };
+  }
+
+  /** Asks for a draw although the table did not change (what the glows read changed: the texture means). */
+  invalidate(): void {
+    this.asked = true;
+  }
+
+  /** Draws the palette again and reads it back, the glows taken again; the words whose colour or glow changed (every word the first time). */
   async update(renderer: FarPaletteRenderer): Promise<Uint8Array> {
     const at = this.surface.tableUploads;
+    this.asked = false;
     if (this.order === null) {
       const raw = await this.draw(renderer, this.words);
       const order = new Uint32Array(FAR_PALETTE_WORDS);
@@ -79,13 +108,21 @@ export class FarBrickPalette {
     const raw = await this.draw(renderer, this.colours);
     const next = new Uint8Array(FAR_PALETTE_WORDS * 4);
     for (let t = 0; t < FAR_PALETTE_WORDS; t++) next.set(raw.subarray(t * 4, t * 4 + 4), this.order[t]! * 4);
+    const glow = this.glows?.() ?? this.glow;
+    const glowChanged = new Uint8Array(FAR_GLOW_MATERIALS);
+    for (let m = 0; m < FAR_GLOW_MATERIALS; m++) {
+      const i = m * 3;
+      if (glow[i] !== this.glow[i] || glow[i + 1] !== this.glow[i + 1] || glow[i + 2] !== this.glow[i + 2]) glowChanged[m] = 1;
+    }
     const changed = new Uint8Array(FAR_PALETTE_WORDS);
     const old = this.palette;
     for (let w = 0; w < FAR_PALETTE_WORDS; w++) {
       const i = w * 4;
-      if (old === null || old[i] !== next[i] || old[i + 1] !== next[i + 1] || old[i + 2] !== next[i + 2]) changed[w] = 1;
+      if (old === null || old[i] !== next[i] || old[i + 1] !== next[i + 1] || old[i + 2] !== next[i + 2] || glowChanged[w & (FAR_GLOW_MATERIALS - 1)] === 1) changed[w] = 1;
     }
     this.palette = next;
+    this.glow = glow;
+    this.glowTable.set(glow);
     this.drawnAt = at;
     return changed;
   }
@@ -110,6 +147,7 @@ export class FarBrickPalette {
   }
 
   dispose(): void {
+    this.glowTable.dispose();
     this.target.dispose();
     this.words.dispose();
     this.colours.dispose();

@@ -216,6 +216,7 @@ export class FarVisibility {
     m.vertexNode = vec4(positionGeometry.xy, 0, 1);
     const vis = texelTexture(this.target.texture);
     const colourOut = property('vec3', 'farShadeColour');
+    const glowOut = property('vec3', 'farShadeGlow');
     const normalOut = property('vec3', 'farShadeNormal');
     const hitViewZ = property('float', 'farShadeViewZ');
     const roughOut = property('float', 'farShadeRoughness');
@@ -242,12 +243,14 @@ export class FarVisibility {
       const shaded = textures.shade(region, p, hit.face, hit.inside, hit.page.toVar(), hit.cell.toVar());
       const normal = vec3(shaded.normal).toVar();
       colourOut.assign(shaded.colour);
+      glowOut.assign(shaded.glow);
       roughOut.assign(1);
       aoOut.assign(1);
       // A fine brick's samples hold look words: its hit is textured (only these pixels read the texture sets).
       If(hit.fine, () => {
         const look = fineShade.shade({ region, p, n: normal, view, inside: hit.inside });
         colourOut.assign(look.colour);
+        glowOut.assign(look.glow);
         normal.assign(look.normal);
         roughOut.assign(look.roughness);
         aoOut.assign(look.ao);
@@ -257,6 +260,8 @@ export class FarVisibility {
       return farFragmentDepth(cover.behindNear(hitWorld, hitViewZ));
     })();
     m.colorNode = vec4(colourOut, 1);
+    // The far glow, unlit (three adds the emissive after the light, so it reads what the depth stage wrote).
+    m.emissiveNode = glowOut;
     m.normalNode = normalOut;
     m.roughnessNode = roughOut;
     m.aoNode = aoOut;

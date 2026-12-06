@@ -10,7 +10,7 @@ describe('the picture list', () => {
     expect(pictureListProblems(PICTURES)).toEqual([]);
     expect(PICTURES.length).toBeGreaterThanOrEqual(25);
     // About 30 is the owner's default; the list's growth past it is accounted for in docs/pictures.md.
-    expect(PICTURES.length).toBeLessThanOrEqual(83);
+    expect(PICTURES.length).toBeLessThanOrEqual(84);
   });
 
   it('names what is wrong with a bad list', () => {

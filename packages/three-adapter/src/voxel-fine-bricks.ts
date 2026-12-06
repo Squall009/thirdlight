@@ -307,12 +307,7 @@ export class FineBrickBuilder {
     }
     const r = this.renderer;
     const regions: THREE.Vector3[] = [];
-    for (let k = 0; k < stored.length; k++) {
-      const at = this.atlas.distance.allocate(r);
-      const twin = this.atlas.colours.allocate(r);
-      if (!at.equals(twin)) throw new Error('far brick atlas: the two region stores parted');
-      regions.push(at);
-    }
+    for (let k = 0; k < stored.length; k++) regions.push(this.atlas.allocate(r));
     // After every allocation: a growth replaces the textures, and the copies go into the textures as they are now.
     r.initTexture(this.atlas.distance.texture);
     r.initTexture(this.atlas.colours.texture);

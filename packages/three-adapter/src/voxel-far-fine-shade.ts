@@ -30,6 +30,9 @@
  * - **Live colours.** A word's far colour and textures are read from the
  *   surface's table and arrays when shaded: a material record's change
  *   reaches fine bricks with no rebuild.
+ * - **Glow.** The two words' far glows (voxel-far-glow.ts), blended as
+ *   their colours are, drawn unlit: the mean of what a glow draws, not the
+ *   mask per pixel, at every distance a fine brick is drawn.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
@@ -37,6 +40,7 @@ import { FAR_FINE_TOP_LEVEL, MATERIAL_BITS, VOXEL_SIZE_M, WETNESS_BITS, type Flo
 
 import type { N } from './effects-tsl';
 import type { FarBrickTextures } from './voxel-far-brick-field';
+import type { FarGlowTable } from './voxel-far-glow';
 import { PHASE_CELLS, type VoxelSurface } from './voxel-surface';
 import { gridPhases } from './voxel-surface-projection';
 import type { SetMaps } from './voxel-surface-sets';
@@ -71,9 +75,10 @@ export interface FineHit {
   readonly inside: N;
 }
 
-/** A fine hit's look: linear colour (occlusion applied), normal (cell axes), roughness and ambient occlusion. */
+/** A fine hit's look: linear colour (occlusion applied), its glow (unlit), normal (cell axes), roughness and ambient occlusion. */
 export interface FineLook {
   readonly colour: N;
+  readonly glow: N;
   readonly normal: N;
   readonly roughness: N;
   readonly ao: N;
@@ -97,6 +102,7 @@ export class FarFineShade {
     private readonly surface: VoxelSurface,
     private readonly textures: FarBrickTextures,
     readonly texture: FarFineTexture,
+    private readonly glows: FarGlowTable,
   ) {}
 
   /** Where the textures fade to the palette's colour (metres from the eye). */
@@ -142,11 +148,17 @@ export class FarFineShade {
     return this.surface.farColour(mod(word, top), mod(floor(word.div(top)), 2 ** WETNESS_BITS));
   }
 
-  /** The palette's colour of a fine hit (its two heaviest words' far colours blended, the occlusion applied): what the direct march draws. */
-  palette(region: N, p: N, inside: N): N {
+  /** Two words' far glows blended by the second's share. */
+  private glowOf(a: N, b: N, share: N): N {
+    const top = 2 ** MATERIAL_BITS;
+    return mix(this.glows.glow(mod(a, top)), this.glows.glow(mod(b, top)), share);
+  }
+
+  /** The palette's colour of a fine hit (its two heaviest words' far colours blended, the occlusion applied) and its glow: what the direct march draws. */
+  palette(region: N, p: N, inside: N): { colour: N; glow: N } {
     const w = this.textures.fineLooks(region, p);
     const occ = select(inside, float(1), this.textures.occlusion(region, p));
-    return mix(this.farColour(w.a), this.farColour(w.b), w.share).mul(occ);
+    return { colour: mix(this.farColour(w.a), this.farColour(w.b), w.share).mul(occ), glow: this.glowOf(w.a, w.b, w.share) };
   }
 
   /** A fine hit's look (TSL, inside the shade's program): textured near, the palette's colour past the fade. */
@@ -161,7 +173,8 @@ export class FarFineShade {
     const normal = vec3(h.n).toVar();
     const roughness = float(1).toVar();
     const ao = float(1).toVar();
-    if (this.texture === 'off') return { colour, normal, roughness, ao };
+    const glow = this.glowOf(a, b, share).toVar();
+    if (this.texture === 'off') return { colour, glow, normal, roughness, ao };
     const dist = length(h.view).toVar();
     const t = float(1).sub(smoothstep(this.fade.x, this.fade.y, dist)).mul(this.on).toVar();
     If(t.greaterThan(0), () => {
@@ -176,6 +189,6 @@ export class FarFineShade {
       roughness.assign(mix(float(1), s.roughness, t));
       ao.assign(mix(float(1), s.ao, t));
     });
-    return { colour, normal, roughness, ao };
+    return { colour, glow, normal, roughness, ao };
   }
 }

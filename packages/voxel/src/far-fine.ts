@@ -30,7 +30,7 @@
  */
 import { VOXEL_SIZE_M, type ChunkGrid } from './coords';
 import { DISTANCE_BRICK_SAMPLES } from './distance-brick-format';
-import { FAR_BRICK_BAKED_BYTES, FAR_BRICK_TABLE_GPU_BYTES } from './far-bricks-shade';
+import { FAR_BRICK_SAMPLE_BYTES, FAR_BRICK_TABLE_GPU_BYTES } from './far-bricks-shade';
 import { farCellApron, type ChunkCells, type FarCellBlock } from './far-bricks-faces';
 import type { FarRoofColumns } from './far-bricks-roofs';
 import { FAR_MIN_LEVEL, type FarNodeIndex } from './far-tree';
@@ -54,7 +54,7 @@ export function farFineScale(level: number): number {
  * GPU bytes a fine node is foreseen to hold before it is built (the page builds it; the far field never sees its
  * bricks): 16 stored bricks and its brick table, about what a level-1 node of the 8 km world's town holds.
  */
-export const FAR_FINE_GPU_FORESEEN_BYTES = 16 * DISTANCE_BRICK_SAMPLES * (1 + FAR_BRICK_BAKED_BYTES) + 64 * FAR_BRICK_TABLE_GPU_BYTES;
+export const FAR_FINE_GPU_FORESEEN_BYTES = 16 * DISTANCE_BRICK_SAMPLES * FAR_BRICK_SAMPLE_BYTES + 64 * FAR_BRICK_TABLE_GPU_BYTES;
 
 /**
  * Chunks short of the load ring where level 2 begins in the main: a level-2 node opens into those of its level-1

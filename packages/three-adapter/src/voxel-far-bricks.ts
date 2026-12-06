@@ -7,8 +7,9 @@
  *
  * - **Atlas.** Every drawn brick's 9³ samples are a region of one shared
  *   3D texture (the distances, r8, filtered, so one read is the trilinear
- *   sample) and of a twin (each sample's baked colour and occlusion, RGBA8,
- *   filtered, so one read is the eight samples' blend), the voxel surface's
+ *   sample) and of two twins (each sample's baked colour and occlusion,
+ *   RGBA8, and its glow over that colour, r8; filtered, so one read is the
+ *   eight samples' blend), the voxel surface's
  *   region store (`VoxelShaderGrids`): a node's bricks are uploaded alone
  *   when it arrives (`queue.writeTexture` on WebGPU, `texSubImage3D` on
  *   WebGL 2) and their regions given back when it goes; the atlas grows by
@@ -39,7 +40,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial, NodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { bakeFarBrick, bakeFineFarBrick, farBrickOctant, BRICK_HIT_VOXELS, FAR_DEEP_CELLS, FAR_FINE_DEEP_CELLS, FAR_INSIDE_LOOK_M, FAR_BRICK_BAKED_BYTES, type FarPalette, BRICK_MIN_STEP_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BLOCK_BYTES, FAR_BRICK_BOUNDS_BYTES, FAR_BRICK_LIP_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_STEPS, farBrickCount, farNodeMarchedBox, VOXEL_SIZE_M, type FarBricks, type FarCellBox, type FarNodeDraw } from '@thirdlight/voxel';
+import { bakeFarBrick, bakeFarBrickGlow, bakeFineFarBrick, farBrickOctant, BRICK_HIT_VOXELS, FAR_DEEP_CELLS, FAR_FINE_DEEP_CELLS, FAR_INSIDE_LOOK_M, FAR_BRICK_BAKED_BYTES, type FarGlowPalette, type FarPalette, BRICK_MIN_STEP_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BLOCK_BYTES, FAR_BRICK_BOUNDS_BYTES, FAR_BRICK_LIP_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_STEPS, farBrickCount, farNodeMarchedBox, VOXEL_SIZE_M, type FarBricks, type FarCellBox, type FarNodeDraw } from '@thirdlight/voxel';
 
 import { culledCopyVec4, culledDepthAt } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
@@ -71,6 +72,12 @@ function unpackCorner(v: N): N {
 export const FAR_BRICK_HIT_PIXELS = 0.5;
 
 
+/** What a coarse brick's samples are baked from: the far colours and the far glows, by look word. */
+export interface FarBake {
+  readonly palette: FarPalette;
+  readonly glow: FarGlowPalette;
+}
+
 /**
  * The far bricks on the GPU: the distances and, beside them in step, each
  * sample's baked colour and occlusion (from the palette), a brick a region
@@ -81,6 +88,11 @@ export class FarBrickAtlas {
   /** The baked samples: linear colour and occlusion, filtered so one read is the eight samples' blend. */
   readonly colours = new VoxelShaderGrids({ side: DISTANCE_BRICK_SIDE }, { format: THREE.RGBAFormat, bytes: 4, filter: THREE.LinearFilter });
   /**
+   * The baked samples' glow over their colour (`farGlowShare`), filtered as the colours are; a fine brick's region is
+   * held in step and not read (its hits take their words' glows).
+   */
+  readonly glows = new VoxelShaderGrids({ side: DISTANCE_BRICK_SIDE }, { format: THREE.RedFormat, bytes: 1, filter: THREE.LinearFilter });
+  /**
    * Each node's brick table for the node march, a region of a node's bricks a side: a stored brick's region (in
    * regions, RGB) and 255 in A, else 0; and beside it the brick's bounds (low + 16 × high a byte an axis) and its node
    * faces.
@@ -88,6 +100,7 @@ export class FarBrickAtlas {
   readonly pages: VoxelShaderGrids;
   readonly pageBounds: VoxelShaderGrids;
   private readonly scratch = new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES);
+  private readonly glowScratch = new Uint8Array(DISTANCE_BRICK_SAMPLES);
 
   constructor(nodeBricks = 4) {
     const page: RegionTexels = { format: THREE.RGBAFormat, bytes: 4, filter: THREE.NearestFilter };
@@ -101,7 +114,7 @@ export class FarBrickAtlas {
   }
 
   get gpuBytes(): number {
-    return this.distance.gpuBytes + this.colours.gpuBytes + this.pages.gpuBytes + this.pageBounds.gpuBytes;
+    return this.distance.gpuBytes + this.colours.gpuBytes + this.glows.gpuBytes + this.pages.gpuBytes + this.pageBounds.gpuBytes;
   }
 
   /** A node's brick table (its bricks' regions as {@link add} gave them); its page's origin (null: no brick stored). */
@@ -162,34 +175,51 @@ export class FarBrickAtlas {
   }
 
   /**
-   * Uploads a node's bricks, one region each (baked from `palette`; `'words'`: a fine node's, its samples' look words as
+   * A brick's region in every sample store (the distances, the baked colours, the glows): they hand out and grow alike,
+   * so a brick's three regions share an origin.
+   */
+  allocate(renderer: VoxelGridRenderer): THREE.Vector3 {
+    const at = this.distance.allocate(renderer);
+    for (const twin of [this.colours.allocate(renderer), this.glows.allocate(renderer)]) if (!at.equals(twin)) throw new Error('far brick atlas: the region stores parted');
+    return at;
+  }
+
+  /**
+   * Uploads a node's bricks, one region each (baked from `bake`; `'words'`: a fine node's, its samples' look words as
    * the GPU build writes them); their regions (texel origins), in block order.
    */
-  add(renderer: VoxelGridRenderer, b: FarBricks, palette: FarPalette | null | 'words' = null): THREE.Vector3[] {
+  add(renderer: VoxelGridRenderer, b: FarBricks, bake: FarBake | null | 'words' = null): THREE.Vector3[] {
     const out: THREE.Vector3[] = [];
     const n = farBrickCount(b);
     for (let i = 0; i < n; i++) {
-      const at = this.distance.allocate(renderer);
-      const twin = this.colours.allocate(renderer);
-      // Both stores hand out and grow alike, so a brick's two regions share an origin.
-      if (!at.equals(twin)) throw new Error('far brick atlas: the two region stores parted');
+      const at = this.allocate(renderer);
       this.distance.upload(renderer, at, b.samples.subarray(i * DISTANCE_BRICK_SAMPLES, (i + 1) * DISTANCE_BRICK_SAMPLES));
-      this.bake(renderer, b, i, at, palette);
+      this.bake(renderer, b, i, at, bake);
       out.push(at);
     }
     return out;
   }
 
   /** A node's baked samples again from a new palette (its regions as {@link add} gave them). */
-  recolour(renderer: VoxelGridRenderer, b: FarBricks, regions: readonly THREE.Vector3[], palette: FarPalette): void {
-    for (let i = 0; i < regions.length; i++) this.bake(renderer, b, i, regions[i]!, palette);
+  recolour(renderer: VoxelGridRenderer, b: FarBricks, regions: readonly THREE.Vector3[], bake: FarBake): void {
+    for (let i = 0; i < regions.length; i++) this.bake(renderer, b, i, regions[i]!, bake);
   }
 
-  private bake(renderer: VoxelGridRenderer, b: FarBricks, i: number, at: THREE.Vector3, palette: FarPalette | null | 'words'): void {
-    if (palette === null) this.scratch.fill(0);
-    else if (palette === 'words') bakeFineFarBrick(b, i, this.scratch);
-    else bakeFarBrick(b, i, palette, this.scratch);
+  private bake(renderer: VoxelGridRenderer, b: FarBricks, i: number, at: THREE.Vector3, bake: FarBake | null | 'words'): void {
+    if (bake === 'words') {
+      // A fine brick's glow region is not read: only its colours are written.
+      this.colours.upload(renderer, at, bakeFineFarBrick(b, i, this.scratch));
+      return;
+    }
+    if (bake === null) {
+      this.scratch.fill(0);
+      this.glowScratch.fill(0);
+    } else {
+      bakeFarBrick(b, i, bake.palette, this.scratch);
+      bakeFarBrickGlow(b, i, bake.palette, bake.glow, this.glowScratch);
+    }
     this.colours.upload(renderer, at, this.scratch);
+    this.glows.upload(renderer, at, this.glowScratch);
   }
 
   /** Gives a node's regions back. */
@@ -197,6 +227,7 @@ export class FarBrickAtlas {
     for (const r of regions) {
       this.distance.release(r);
       this.colours.release(r);
+      this.glows.release(r);
     }
   }
 
@@ -206,7 +237,7 @@ export class FarBrickAtlas {
    */
   trim(renderer: VoxelGridRenderer): boolean {
     const bricks = this.distance.trim(renderer);
-    if (this.colours.trim(renderer) !== bricks || this.colours.capacity !== this.distance.capacity) throw new Error('far brick atlas: the two region stores parted');
+    for (const twin of [this.colours, this.glows]) if (twin.trim(renderer) !== bricks || twin.capacity !== this.distance.capacity) throw new Error('far brick atlas: the region stores parted');
     const pages = this.pages.trim(renderer);
     if (this.pageBounds.trim(renderer) !== pages || this.pageBounds.capacity !== this.pages.capacity) throw new Error('far brick atlas: the two page stores parted');
     return bricks || pages;
@@ -216,6 +247,7 @@ export class FarBrickAtlas {
   frame(): void {
     this.distance.frame();
     this.colours.frame();
+    this.glows.frame();
     this.pages.frame();
     this.pageBounds.frame();
   }
@@ -223,6 +255,7 @@ export class FarBrickAtlas {
   dispose(): void {
     this.distance.dispose();
     this.colours.dispose();
+    this.glows.dispose();
     this.pages.dispose();
     this.pageBounds.dispose();
   }
@@ -340,6 +373,7 @@ export class FarBrickMaterial {
     const modelView: N = cameraRelativeModelView;
     const hitNormal = property('vec3', 'farBrickNormal');
     const hitColour = property('vec3', 'farBrickColour');
+    const hitGlow = property('vec3', 'farBrickGlow');
     const hitViewZ = property('float', 'farBrickViewZ');
     const hitPayload = property('vec4', 'farBrickTexel');
     // Radians a pixel covers at the screen's centre: how big a pixel is at a distance.
@@ -540,9 +574,12 @@ export class FarBrickMaterial {
       const shaded = textures.shade(region, p, face, look, nodePage, brick.div(C));
       hitNormal.assign(normalize(modelView.mul(vec4(shaded.normal, 0)).xyz));
       hitColour.assign(shaded.colour);
+      hitGlow.assign(shaded.glow);
       // Here a fine hit takes its palette's colour (the visibility pass's shade textures it); only its fragments read it.
       If(isFine, () => {
-        hitColour.assign(fine.palette(region, p, look));
+        const flat = fine.palette(region, p, look);
+        hitColour.assign(flat.colour);
+        hitGlow.assign(flat.glow);
       });
       hitViewZ.assign(cover.behindNear(world, view.z));
       return farFragmentDepth(hitViewZ);
@@ -551,6 +588,7 @@ export class FarBrickMaterial {
       m.outputNode = hitPayload;
     } else {
       m.colorNode = vec4(hitColour, 1);
+      m.emissiveNode = hitGlow;
       m.normalNode = hitNormal;
     }
     // The boxes reach past the camera's far plane: placed with the far depth, never clipped there (the fragment writes its own).

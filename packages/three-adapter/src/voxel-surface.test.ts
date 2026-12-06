@@ -388,7 +388,7 @@ describe('the grid projection of construction', () => {
 describe('the far shade\'s projection of fine bricks', () => {
   it('reads a fine brick\'s textures where the near surface reads them: the same (U, V) in the tile at a world point, from the floating origin\'s phase as from the chunk\'s, any origin, root or view', () => {
     const surface = createVoxelSurface(LAYOUT, { look: (m) => ({ colour: 0x808080 + m, pattern: 0 }), blendMetres: 0.25 });
-    const shade = new FarFineShade(surface, null as never, 'full');
+    const shade = new FarFineShade(surface, null as never, 'full', null as never);
     // The far view's root at the world's origin cell less the floating origin (its cells' world place), a camera anywhere.
     for (const origin of [[0, 0, 0], [2048, 64, -1024], [-96, 0, 1056], [16384, 3200, -16384]]) {
       const root = new THREE.Group();

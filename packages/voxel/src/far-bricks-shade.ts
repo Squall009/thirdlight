@@ -16,6 +16,7 @@
  */
 import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, distanceOfSample } from './distance-brick-format';
 import { FAR_BRICK_SKIRT_SLOPE, farBrickCount, type FarBricks } from './far-bricks';
+import { MATERIAL_BITS } from './record';
 
 /** The gradient (cells a cell) below which a hit's normal is not the field's (samples clamped to the band). */
 export const FAR_BRICK_GRADIENT_MIN = 0.05;
@@ -36,10 +37,16 @@ export const FAR_BRICK_AO_FLOOR = 0.5;
 export const FAR_BRICK_BAKED_BYTES = 4;
 
 /**
- * GPU bytes a drawn brick holds: its samples' distances (a byte each) and their baked colour and occlusion
- * ({@link FAR_BRICK_BAKED_BYTES}), the two regions the far view's atlas keeps a brick in.
+ * Bytes a baked sample's glow takes ({@link farGlowShare}), in a store of its own beside the baked colours: the colour's
+ * four bytes are all used, and a fifth channel is not a texture format.
  */
-export const FAR_BRICK_GPU_BYTES = DISTANCE_BRICK_SAMPLES * (1 + FAR_BRICK_BAKED_BYTES);
+export const FAR_BRICK_GLOW_BYTES = 1;
+
+/** GPU bytes a sample of a drawn brick takes: its distance (a byte), its baked colour and occlusion, and its glow. */
+export const FAR_BRICK_SAMPLE_BYTES = 1 + FAR_BRICK_BAKED_BYTES + FAR_BRICK_GLOW_BYTES;
+
+/** GPU bytes a drawn brick holds: its samples in the three regions the far view's atlas keeps a brick in. */
+export const FAR_BRICK_GPU_BYTES = DISTANCE_BRICK_SAMPLES * FAR_BRICK_SAMPLE_BYTES;
 
 /** GPU bytes an entry of a drawn node's brick table holds (its region and its bounds, a 4-byte texel each). */
 export const FAR_BRICK_TABLE_GPU_BYTES = 8;
@@ -55,6 +62,56 @@ export type FarPalette = Uint8Array;
 
 /** Look words a far palette holds (every material and wetness the word can carry). */
 export const FAR_PALETTE_WORDS = 1 << 16;
+
+/**
+ * Far glows by material id (a look word's low {@link MATERIAL_BITS}): linear radiance, three floats a material, the
+ * light volume's rule (its glow colour × strength × the mean of what its glow draws); 0 where it does not glow. One
+ * value a material, as the volume's: a wet cell glows as a dry one.
+ */
+export type FarGlowPalette = Float32Array;
+
+/** Materials a far glow palette holds. */
+export const FAR_GLOW_MATERIALS = 1 << MATERIAL_BITS;
+
+/**
+ * The most glow a coarse sample carries over its colour (a brighter one is drawn this bright): a lamp's strength of a
+ * few to ten times its colour fits with room.
+ */
+export const FAR_GLOW_RATIO_MAX = 16;
+
+/** A look word's glow (linear rgb) from a glow palette. */
+export function farGlowOf(glow: FarGlowPalette, word: number): [number, number, number] {
+  const i = (word & (FAR_GLOW_MATERIALS - 1)) * 3;
+  return [glow[i]!, glow[i + 1]!, glow[i + 2]!];
+}
+
+/**
+ * A coarse sample's glow byte for a look word: its glow over its far colour (the sums of their channels), as the
+ * square root of its share of {@link FAR_GLOW_RATIO_MAX} (dim glows keep their steps); 0 where the word does not glow.
+ * A coarse brick holds no look words, so its glow is drawn as its baked colour times this ratio: the glow's strength
+ * exactly, its hue the surface colour's (a glow colour unlike its surface's reads in the surface's hue there).
+ */
+export function farGlowShare(palette: FarPalette, glow: FarGlowPalette, word: number): number {
+  const [r, g, b] = farGlowOf(glow, word);
+  const sum = r + g + b;
+  if (!(sum > 0)) return 0;
+  const w = word * 4;
+  const colour = (palette[w]! + palette[w + 1]! + palette[w + 2]!) / 255;
+  const ratio = colour > 0 ? Math.min(FAR_GLOW_RATIO_MAX, sum / colour) : FAR_GLOW_RATIO_MAX;
+  return Math.max(1, Math.round(255 * Math.sqrt(ratio / FAR_GLOW_RATIO_MAX)));
+}
+
+/** A glow byte's read (0–1, filtered as the draw reads it) back to its glow over colour (the draw's decode). */
+export function farGlowRatio(read: number): number {
+  return read * read * FAR_GLOW_RATIO_MAX;
+}
+
+/** A block's glow bytes (`DISTANCE_BRICK_SAMPLES`, sample order) into `out`: each sample's {@link farGlowShare}. */
+export function bakeFarBrickGlow(b: FarBricks, block: number, palette: FarPalette, glow: FarGlowPalette, out: Uint8Array): Uint8Array {
+  const o = block * DISTANCE_BRICK_SAMPLES;
+  for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) out[i] = farGlowShare(palette, glow, b.looks[o + i]!);
+  return out;
+}
 
 const C = DISTANCE_BRICK_CELLS;
 const S = DISTANCE_BRICK_SIDE;
@@ -173,6 +230,26 @@ export function farBakedAt(baked: Uint8Array, p: readonly number[]): { colour: [
     for (let c = 0; c < 4; c++) sum[c]! += (w * baked[t + c]!) / 255;
   }
   return { colour: [sum[0]!, sum[1]!, sum[2]!], occlusion: sum[3]! };
+}
+
+/**
+ * A baked block's glow at a point (cells 0–8 an axis) as the shade draws it: the filtered colour (unoccluded: a glow
+ * casts no occlusion on itself) times the filtered glow byte's ratio.
+ */
+export function farBakedGlowAt(baked: Uint8Array, glows: Uint8Array, p: readonly number[]): [number, number, number] {
+  const q = [0, 1, 2].map((a) => Math.min(C, Math.max(0, p[a]!)));
+  const i = q.map((c) => Math.min(C - 1, Math.floor(c)));
+  const f = q.map((c, a) => c - i[a]!);
+  const sum = [0, 0, 0];
+  let g = 0;
+  for (let dz = 0; dz <= 1; dz++) for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) {
+    const w = (dx ? f[0]! : 1 - f[0]!) * (dy ? f[1]! : 1 - f[1]!) * (dz ? f[2]! : 1 - f[2]!);
+    const s = ((i[2]! + dz) * S + i[1]! + dy) * S + i[0]! + dx;
+    for (let c = 0; c < 3; c++) sum[c]! += (w * baked[s * FAR_BRICK_BAKED_BYTES + c]!) / 255;
+    g += (w * glows[s]!) / 255;
+  }
+  const ratio = farGlowRatio(g);
+  return [sum[0]! * ratio, sum[1]! * ratio, sum[2]! * ratio];
 }
 
 /**
