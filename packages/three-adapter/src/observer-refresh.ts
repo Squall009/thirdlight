@@ -1,7 +1,8 @@
 /**
  * The one hook on three's `NodeMaterial.setupObserver`: the features whose
  * draws read what three's refresh check does not know of (an instance set's
- * GPU copies, copies culled on the GPU, the see-through mask's subject bits)
+ * GPU copies, copies culled on the GPU, the surface cache's lookup buffer
+ * made anew when it grows, the see-through mask's subject bits)
  * each add a rule that answers a full refresh when their own state changed.
  *
  * three updates an object's own uniforms and bindings only when the
@@ -27,7 +28,7 @@ export type NeedsRefresh = (renderObject: RefreshDraw, frame: unknown) => number
 export type RefreshRule = (needs: NeedsRefresh, builder: NodeBuilder, material: THREE.Material) => NeedsRefresh | null;
 
 /** The rules' order, innermost first. */
-const RULE_ORDER = ['culled-copies', 'gpu-copies', 'copy-rows', 'see-through'] as const;
+const RULE_ORDER = ['culled-copies', 'gpu-copies', 'copy-rows', 'surface-table', 'see-through'] as const;
 
 const rules: (RefreshRule | undefined)[] = RULE_ORDER.map(() => undefined);
 /** Whether three's observer step was there to hook (null: not looked yet). */

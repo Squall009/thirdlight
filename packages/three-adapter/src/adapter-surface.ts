@@ -63,7 +63,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
   const projectWorld: number[] = [0, 0, 0];
   const projectScratch2 = new THREE.Vector3();
   let measureTarget: GpuMeasureTargetLike | undefined;
-  const { captureScreenshot, captureThumbnail } = createFrameCapture({ canvas: p.renderer.canvas, drawFrame: () => frame.draw(true), skipped: () => frame.skipped, gpuRefusal: () => p.renderer.gpuErrors.captureRefusal() });
+  const { captureScreenshot, captureThumbnail } = createFrameCapture({ canvas: p.renderer.canvas, drawFrame: () => frame.draw(true), skipped: () => frame.skipped, gpuCheck: () => p.renderer.gpuErrors.captureCheck() });
 
   function dispose(): { ok: true; alreadyDisposed?: true } {
     if (state.disposed) return { ok: true, alreadyDisposed: true };

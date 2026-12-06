@@ -40,6 +40,7 @@ import { buildsHighlights, cacheVisibility } from './surface-highlights';
 import { UNCACHED_LIGHT_CONTEXT, type LightSums } from './cluster-lights';
 import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
+import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -96,6 +97,35 @@ export function surfaceSlotOf(mesh: THREE.Object3D): number {
 /** The kind a material build reads the cache for (0: none). */
 export function buildSurfaceRead(builder: { material?: unknown }): number {
   return ((builder.material as Record<string, unknown> | undefined)?.[SURFACE_READ_VARIANT] as number | undefined) ?? 0;
+}
+
+/** Per reading draw: the lookup buffer its bindings were last refreshed with. */
+const tableSeen = new WeakMap<object, THREE.StorageBufferAttribute>();
+let tableRefreshInstalled = false;
+
+/**
+ * A reading draw's refresh: three rebinds a storage node whose `value` was swapped only on a full refresh, which an
+ * unchanged Static draw does not get, so a draw that last bound a lookup buffer the table has since outgrown is
+ * refreshed fully once (else it reads the old, smaller buffer and misses every row added after it).
+ */
+export function refreshOnTableGrowth(needs: NeedsRefresh, tex: SurfaceCacheTextures): NeedsRefresh {
+  return (renderObject, frame) => {
+    const refresh = needs(renderObject, frame);
+    const was = tableSeen.get(renderObject);
+    if (was === tex.table) return refresh;
+    tableSeen.set(renderObject, tex.table);
+    return THREE.RenderObjectRefreshType.FULL;
+  };
+}
+
+/** Teach the node materials to refresh a reading draw when the lookup buffer it binds was replaced (idempotent). */
+function installTableRefresh(): void {
+  if (tableRefreshInstalled) return;
+  tableRefreshInstalled = true;
+  addRefreshRule('surface-table', (needs, _builder, material) => {
+    const tex = (material as unknown as Record<string, unknown>)[SURFACE_READ_TEXTURES] as SurfaceCacheTextures | null | undefined;
+    return tex instanceof SurfaceCacheTextures ? refreshOnTableGrowth(needs, tex) : null;
+  });
 }
 
 /**
@@ -166,6 +196,7 @@ export class SurfaceCacheTextures {
    * (`ringLayers` of them).
    */
   constructor(readonly pages: number, readonly ringLayers: number, savedTexels?: Uint16Array, savedRings?: Uint16Array) {
+    installTableRefresh();
     this.saved = savedTexels !== undefined;
     if (savedTexels !== undefined) {
       this.atlas = arrayTexture(SURFACE_PAGE_TEXELS, THREE.ClampToEdgeWrapping, 'surface cache saved atlas', savedTexels, pages);
@@ -193,8 +224,9 @@ export class SurfaceCacheTextures {
   /**
    * New lookup words (a whole number of rows, `packSurfaceLookup`). The
    * buffer keeps its size while it holds the words; when it does not a new
-   * one twice as large takes its place in the lookup's node (three binds it
-   * at each reading draw's next bind group).
+   * one twice as large takes its place in the lookup's node, and each reading
+   * draw is refreshed fully once (the `surface-table` refresh rule) so three
+   * binds it.
    */
   setTable(words: Uint32Array): void {
     if (words.length > this.table.array.length) {

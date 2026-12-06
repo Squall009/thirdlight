@@ -3,10 +3,11 @@
  * pipeline) as an `uncapturederror` event and goes on, drawing nothing for that work. Without a listener such a
  * frame is black or stale with no error anywhere. The log counts them, keeps the newest message, names each new
  * message once as a Problem, and knows which frames came after an error, so a capture can refuse a picture the GPU
- * did not draw.
+ * did not draw. Only the first capture of a run of errors is refused: a refused binding repeats every frame, and a
+ * picture marked stale (with the frames) still shows more than no picture while it lasts.
  */
 
-/** Frames after the newest GPU error during which a capture is refused (the error event arrives a frame or two late). */
+/** Frames after the newest GPU error during which a capture is refused or marked stale (the error event arrives a frame or two late). */
 export const GPU_ERROR_CAPTURE_FRAMES = 2;
 /** The longest message kept (a WGSL validation error quotes its source). */
 const MESSAGE_MAX = 300;
@@ -52,6 +53,8 @@ export class GpuErrorLog {
   private frame = 0;
   private lastFrame = -1;
   private runFrame = -1;
+  /** The run of errors whose first capture was refused (-1: none yet). */
+  private refusedRun = -1;
   private readonly told = new Set<string>();
 
   constructor(private readonly problem?: (code: string, message: string) => void) {}
@@ -79,14 +82,18 @@ export class GpuErrorLog {
   }
 
   /**
-   * Why a capture of the frame drawn now is not the picture it claims (null: no GPU error came near it): errors
-   * in the last {@link GPU_ERROR_CAPTURE_FRAMES} frames, with the frame their run began (the canvas may still
-   * hold the frame before it).
+   * What a capture of the frame drawn now may claim (null: no GPU error came near it): errors in the last
+   * {@link GPU_ERROR_CAPTURE_FRAMES} frames, with the frame their run began (the canvas may still hold the frame
+   * before it). The first capture in a run of errors is refused (`refuse`); every later one in the same run is
+   * answered with the picture marked `stale` by the same words, so errors that persist do not refuse every capture.
    */
-  captureRefusal(): string | null {
+  captureCheck(): { readonly refuse: string } | { readonly stale: string } | null {
     if (this.lastFrame < 0 || this.frame - this.lastFrame > GPU_ERROR_CAPTURE_FRAMES) return null;
     const held = Math.max(0, this.runFrame - 1);
-    return `the GPU reported errors from frame ${this.runFrame} to frame ${this.lastFrame} (the page is at frame ${this.frame}; ${this.n} in all), so the canvas may still hold frame ${held}; newest: ${this.last!.type}: ${this.last!.message}`;
+    const why = `the GPU reported errors from frame ${this.runFrame} to frame ${this.lastFrame} (the page is at frame ${this.frame}; ${this.n} in all), so the canvas may still hold frame ${held}; newest: ${this.last!.type}: ${this.last!.message}`;
+    if (this.refusedRun === this.runFrame) return { stale: why };
+    this.refusedRun = this.runFrame;
+    return { refuse: why };
   }
 
   diagnostics(): GpuErrorsDiagnostics {

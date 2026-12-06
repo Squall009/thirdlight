@@ -16,18 +16,19 @@
  * capture asked right after Play starts gets that frame.
  */
 
-import { SCREENSHOT_DATA_URL_MAX, SCREENSHOT_MAX_WIDTH_MIN } from '@thirdlight/protocol';
+import { SCREENSHOT_DATA_URL_MAX, SCREENSHOT_MAX_WIDTH_MIN, SCREENSHOT_STALE_MAX } from '@thirdlight/protocol';
 import { RENDER_NOT_READY } from '@thirdlight/three-adapter';
 
 /** The bridge's error message bound. */
 const MESSAGE_MAX = 256;
 
 export type CaptureOutcome =
-  | { ok: true; result: { dataUrl: string; width: number; height: number } }
+  | { ok: true; result: { dataUrl: string; width: number; height: number; stale?: string } }
   | { ok: false; error: { code: string; message: string } };
 
+/** `stale`: the canvas may hold an older frame (GPU errors going on), with the frame numbers; absent: drawn clean. */
 export type ScreenshotAnswer =
-  | { ok: true; dataUrl: string; width: number; height: number }
+  | { ok: true; dataUrl: string; width: number; height: number; stale?: string }
   | { ok: false; error: { code: string; message: string } };
 
 function clip(message: string): string {
@@ -53,8 +54,8 @@ export function answerScreenshot(capture: ((maxWidth: number) => CaptureOutcome)
       return failed('screenshot_failed', `the capture threw: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
     }
     if (!shot.ok) return failed(shot.error.code, shot.error.message);
-    const { dataUrl, width: w, height: h } = shot.result;
-    if (dataUrl.length <= dataUrlMax) return { ok: true, dataUrl, width: w, height: h };
+    const { dataUrl, width: w, height: h, stale } = shot.result;
+    if (dataUrl.length <= dataUrlMax) return { ok: true, dataUrl, width: w, height: h, ...(stale !== undefined ? { stale: stale.length > SCREENSHOT_STALE_MAX ? `${stale.slice(0, SCREENSHOT_STALE_MAX - 1)}…` : stale } : {}) };
     if (w <= SCREENSHOT_MAX_WIDTH_MIN) {
       return failed('screenshot_failed', `the PNG is ${dataUrl.length} characters at ${w} pixels wide, over the ${dataUrlMax}-character bound`);
     }
@@ -99,7 +100,7 @@ export async function answerScreenshotWithOverlay(capture: ((maxWidth: number) =
     } catch (e) {
       return failed('screenshot_failed', `the UI over the frame could not be drawn: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
     }
-    if (dataUrl.length <= dataUrlMax) return { ok: true, dataUrl, width: frame.width, height: frame.height };
+    if (dataUrl.length <= dataUrlMax) return { ok: true, dataUrl, width: frame.width, height: frame.height, ...(frame.stale !== undefined ? { stale: frame.stale } : {}) };
     if (frame.width <= SCREENSHOT_MAX_WIDTH_MIN) return failed('screenshot_failed', `the PNG with its UI is ${dataUrl.length} characters at ${frame.width} pixels wide, over the ${dataUrlMax}-character bound`);
     const next = Math.max(SCREENSHOT_MAX_WIDTH_MIN, Math.floor(frame.width * Math.sqrt(dataUrlMax / dataUrl.length) * 0.9));
     frame = answerScreenshot(capture, Math.min(next, frame.width - 1), dataUrlMax);

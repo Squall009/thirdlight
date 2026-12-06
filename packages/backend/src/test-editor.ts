@@ -21,7 +21,7 @@ export class FakeEditor {
   presentedFlag = false;
   presentOnStart = true;
   ackStops = true;
-  screenshotReply: { ok: boolean; dataUrl?: string; width?: number; height?: number; error?: { code: string; message?: string } } | null = {
+  screenshotReply: { ok: boolean; dataUrl?: string; width?: number; height?: number; stale?: string; error?: { code: string; message?: string } } | null = {
     ok: true,
     dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
     width: 256,
@@ -116,6 +116,7 @@ export class FakeEditor {
             dataUrl: reply.dataUrl,
             width: reply.width,
             height: reply.height,
+            ...(reply.stale !== undefined ? { stale: reply.stale } : {}),
           });
         } else {
           this.ws.send({ type: 'screenshot.ack', relayId: ev.relayId, ok: false, error: reply.error });

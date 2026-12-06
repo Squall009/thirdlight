@@ -298,7 +298,7 @@ export function usePlaySession(
     };
     bridge.on('tl.screenshot.result', (m) => {
       const r = m as Record<string, unknown>;
-      ack({ type: 'screenshot.ack', relayId: r.relayId, ...outcome(r, ['dataUrl', 'width', 'height']) });
+      ack({ type: 'screenshot.ack', relayId: r.relayId, ...outcome(r, ['dataUrl', 'width', 'height', 'stale']) });
     });
     bridge.on('tl.diagnostics.result', (m) => {
       const r = m as Record<string, unknown>;

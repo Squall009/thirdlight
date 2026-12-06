@@ -373,7 +373,7 @@ export class Bridge {
   sendScreenshotResult(
     playSessionId: string,
     relayId: string,
-    result: { ok: true; dataUrl: string; width: number; height: number } | { ok: false; error: { code: string; message?: string } },
+    result: { ok: true; dataUrl: string; width: number; height: number; stale?: string } | { ok: false; error: { code: string; message?: string } },
   ): void {
     if (this.direction !== 'preview') throw new Error('sendScreenshotResult is preview-side only');
     this.postLocal({ v: 2, type: 'tl.screenshot.result', playSessionId, relayId, ...result });

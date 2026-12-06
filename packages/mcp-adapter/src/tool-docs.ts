@@ -670,7 +670,7 @@ export const TOOL_DETAILS = {
     'selected connected browser preview. Fails structurally if the play is not presented or the ' +
     'editor browser is not connected; a capture the preview cannot make says why (error.cause and ' +
     'message: e.g. screenshot_failed, bridge_message_refused, render_not_ready). A PNG over the bound comes back smaller (see width). ' +
-    'A capture is refused (screenshot_failed, with the frame numbers) when the GPU reported errors in the frames just drawn (the canvas may still hold an older frame; tl_diagnostics renderer.gpuErrors) and when the picture is blank (every pixel transparent or plain white), never answered with a stale or white image. ' +
+    'The first capture after the GPU reported errors in the frames just drawn is refused (screenshot_failed, with the frame numbers: the canvas may still hold an older frame; tl_diagnostics renderer.gpuErrors); while the same errors go on, later captures answer the picture with stale (why, with the frame numbers). A blank picture is refused (every pixel transparent, or plain white while GPU errors are near; an all-white frame without errors, a fade to white, is a picture). ' +
     'A capture asked before the play\'s renderer drew its first frame (right after the start) waits for that frame within half the relay timeout; past it the answer is render_not_ready. ' +
     'The game\'s UI documents and overlays (fades, letterbox, menus) are drawn over the frame as the player sees them; ui: false captures the rendered frame alone. ' +
     'The answer is two content blocks: the capture\'s JSON (width, height, snapshotId …; image names the PNG\'s type and base64 length) and the PNG itself as an MCP image, ' +

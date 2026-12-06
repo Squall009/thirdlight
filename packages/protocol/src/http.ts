@@ -233,6 +233,8 @@ export const SCREENSHOT_MAX_WIDTH_DEFAULT = 1024;
  * the preview sends is never refused further along.
  */
 export const SCREENSHOT_DATA_URL_MAX = 1024 * 1024;
+/** The longest `stale` note a screenshot answer carries (why the canvas may hold an older frame, with the frames). */
+export const SCREENSHOT_STALE_MAX = 256;
 
 export interface ScreenshotRequest {
   maxWidth: number;

@@ -79,6 +79,14 @@ export const FAR_GLOW_MATERIALS = 1 << MATERIAL_BITS;
  */
 export const FAR_GLOW_RATIO_MAX = 16;
 
+/**
+ * The least a far colour channel counts as when a coarse sample's glow is coded over it and drawn back: a black or
+ * near-black glowing material (an ember, a dark lamp housing) would otherwise carry a ratio over nothing and draw no
+ * glow at all. Over this floor the glow's strength is kept exactly up to {@link FAR_GLOW_RATIO_MAX} times it (in a grey
+ * where the colour is black); channels above it are untouched.
+ */
+export const FAR_GLOW_COLOUR_FLOOR = 1 / 16;
+
 /** A look word's glow (linear rgb) from a glow palette. */
 export function farGlowOf(glow: FarGlowPalette, word: number): [number, number, number] {
   const i = (word & (FAR_GLOW_MATERIALS - 1)) * 3;
@@ -86,7 +94,8 @@ export function farGlowOf(glow: FarGlowPalette, word: number): [number, number, 
 }
 
 /**
- * A coarse sample's glow byte for a look word: its glow over its far colour (the sums of their channels), as the
+ * A coarse sample's glow byte for a look word: its glow over its far colour (the sums of their channels, each at
+ * least {@link FAR_GLOW_COLOUR_FLOOR}), as the
  * square root of its share of {@link FAR_GLOW_RATIO_MAX} (dim glows keep their steps); 0 where the word does not glow.
  * A coarse brick holds no look words, so its glow is drawn as its baked colour times this ratio: the glow's strength
  * exactly, its hue the surface colour's (a glow colour unlike its surface's reads in the surface's hue there).
@@ -96,8 +105,8 @@ export function farGlowShare(palette: FarPalette, glow: FarGlowPalette, word: nu
   const sum = r + g + b;
   if (!(sum > 0)) return 0;
   const w = word * 4;
-  const colour = (palette[w]! + palette[w + 1]! + palette[w + 2]!) / 255;
-  const ratio = colour > 0 ? Math.min(FAR_GLOW_RATIO_MAX, sum / colour) : FAR_GLOW_RATIO_MAX;
+  const colour = [0, 1, 2].reduce((s, k) => s + Math.max(FAR_GLOW_COLOUR_FLOOR, palette[w + k]! / 255), 0);
+  const ratio = Math.min(FAR_GLOW_RATIO_MAX, sum / colour);
   return Math.max(1, Math.round(255 * Math.sqrt(ratio / FAR_GLOW_RATIO_MAX)));
 }
 
@@ -249,7 +258,7 @@ export function farBakedGlowAt(baked: Uint8Array, glows: Uint8Array, p: readonly
     g += (w * glows[s]!) / 255;
   }
   const ratio = farGlowRatio(g);
-  return [sum[0]! * ratio, sum[1]! * ratio, sum[2]! * ratio];
+  return [0, 1, 2].map((c) => Math.max(FAR_GLOW_COLOUR_FLOOR, sum[c]!) * ratio) as [number, number, number];
 }
 
 /**

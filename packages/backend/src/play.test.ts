@@ -727,6 +727,13 @@ describe('screenshot / diagnostics relay', () => {
       expect(typeof j.dataUrl).toBe('string');
       expect(editor.screenshotRequests.length).toBe(1);
       expect(editor.screenshotRequests[0]?.maxWidth).toBe(256);
+      expect('stale' in j).toBe(false);
+      // A picture the preview marks stale (GPU errors going on): answered, with why and the frames, over HTTP.
+      const note = 'the GPU reported errors from frame 11 to frame 40 (the page is at frame 41; 30 in all), so the canvas may still hold frame 10';
+      editor.screenshotReply = { ...editor.screenshotReply!, stale: note };
+      const stale = await api(`${tb.authUrl}/api/v1/projects/demo-0001/play/${psid}/screenshot`, { body: { maxWidth: 256 }, token: tb.authToken });
+      expect(stale.status).toBe(200);
+      expect(stale.json).toMatchObject({ ok: true, stale: note, width: 256 });
       editor.close();
       void ws;
     } finally {

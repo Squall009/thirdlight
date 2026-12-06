@@ -11,7 +11,7 @@ import { chunkGrid } from './coords';
 import { BRICK_HIT_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE } from './distance-brick-format';
 import { FAR_BRICK_BUILD, farBrickCount, farBrickField, type FarBricks } from './far-bricks';
 import { brickFarNodeBy, farBricksFromFaces } from './far-bricks-faces';
-import { bakeFarBrick, bakeFarBrickGlow, FAR_BRICK_AO_FLOOR, FAR_BRICK_BAKED_BYTES, FAR_GLOW_MATERIALS, FAR_GLOW_RATIO_MAX, FAR_PALETTE_WORDS, farBakedAt, farBakedGlowAt, farGlowOf, farGlowRatio, farGlowShare, farBrickFineShade, farBrickOcclusion, farBrickOcclusionAt } from './far-bricks-shade';
+import { bakeFarBrick, bakeFarBrickGlow, FAR_BRICK_AO_FLOOR, FAR_BRICK_BAKED_BYTES, FAR_GLOW_COLOUR_FLOOR, FAR_GLOW_MATERIALS, FAR_GLOW_RATIO_MAX, FAR_PALETTE_WORDS, farBakedAt, farBakedGlowAt, farGlowOf, farGlowRatio, farGlowShare, farBrickFineShade, farBrickOcclusion, farBrickOcclusionAt } from './far-bricks-shade';
 import { farNeighbourIndex } from './far-mesh';
 import { createWorldStore } from './palette-store';
 import { MATERIAL_BITS, recordValue, SHAPE_FULL, VOXEL_ROLE } from './record';
@@ -195,5 +195,30 @@ describe('far bricks baked shading', () => {
     expect(sum(half)).toBeGreaterThan(0);
     expect(sum(half)).toBeLessThan(sum(full));
     expect(sum(farBakedGlowAt(baked, glows, edge!.q))).toBe(0);
+  });
+
+  it('keeps a black or near-black glowing material\'s coarse glow: its strength over the colour floor, as the bake codes it and the shade reads it', () => {
+    const palette = testPalette();
+    const glow = new Float32Array(FAR_GLOW_MATERIALS * 3);
+    glow.set([0.9, 0.5, 0.1], LAMP * 3);
+    const strength = Math.fround(0.9) + Math.fround(0.5) + Math.fround(0.1);
+    for (const rgb of [[0, 0, 0], [3, 2, 1]]) {
+      palette.set([...rgb, 255], LAMP * 4);
+      const byte = farGlowShare(palette, glow, LAMP);
+      expect(byte).toBeGreaterThan(0);
+      // A brick of that material alone: every sample its colour and glow, so the shade's read is exact.
+      const baked = new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES);
+      for (let i = 0; i < DISTANCE_BRICK_SAMPLES; i++) baked.set([...rgb, 255], i * FAR_BRICK_BAKED_BYTES);
+      const glows = new Uint8Array(DISTANCE_BRICK_SAMPLES).fill(byte);
+      const drawn = farBakedGlowAt(baked, glows, [4, 4, 4]);
+      // The glow's whole strength comes back within the byte's step, where the colour alone would give none.
+      const total = drawn[0] + drawn[1] + drawn[2];
+      expect(Math.abs(total - strength) / strength).toBeLessThan(0.03);
+      for (let k = 0; k < 3; k++) expect(drawn[k]).toBeGreaterThanOrEqual(FAR_GLOW_COLOUR_FLOOR * farGlowRatio(byte / 255) - 1e-9);
+    }
+    // A colour above the floor is untouched: a bright material's glow is its colour times the ratio, as before.
+    palette.set([200, 120, 60, 255], LAMP * 4);
+    const bright = farGlowShare(palette, glow, LAMP);
+    expect(Math.abs(farGlowRatio(bright / 255) - strength / (380 / 255)) / (strength / (380 / 255))).toBeLessThan(0.03);
   });
 });

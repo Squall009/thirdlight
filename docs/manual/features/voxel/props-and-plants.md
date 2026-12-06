@@ -28,10 +28,12 @@ reads them as follows, in Play, in an export and in the Scene view alike:
   (`stampNoCollide: true` on the model component, off by default): its cells
   are still drawn far, walked round, stop light and keep cover off, but its
   whole cells give no collision. The cells left out are the whole prop cells
-  whose middle lies in its model's recorded bounds where it stands (grown by
-  half a cell), in the world's grid and in a structure's: another stamped
-  object's cells inside those bounds pass too. With no recorded bounds (a
-  piece of a model file) its cells collide, and Play warns once.
+  that meet its model's recorded bounds where it stands, turned or not, in the
+  world's grid and in a structure's: another stamped object's cells inside
+  those bounds pass too. With no recorded bounds (a piece of a model file) its
+  cells collide, and Play warns once. Switched on for an object with no
+  `collider`, bodies fall through it: Problems lists it
+  (`stamp_pass_no_collider`) until it has one.
 - **Walked round.** The walk graph (`ctx.voxels.findPath`, `reach`) treats whole
   prop cells as blocks: a path goes round a trunk, and in a house the house's own
   walk graph goes round a table standing in it.

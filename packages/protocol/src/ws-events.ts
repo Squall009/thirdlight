@@ -22,7 +22,7 @@ import {
 } from './strict';
 import { validateGameControlResult, validateGameObservation } from './m3';
 import type { SessionError } from './errors';
-import { SCREENSHOT_DATA_URL_MAX } from './http';
+import { SCREENSHOT_DATA_URL_MAX, SCREENSHOT_STALE_MAX } from './http';
 import { PLAY_DIAGNOSTICS_MAX_BYTES, playDiagnosticsBytes } from './diagnostics-bound';
 import { PLAY_PROBLEM_MESSAGE_MAX, playProblemProblem } from './play-problems';
 
@@ -345,6 +345,8 @@ export type InboundEvent =
       dataUrl?: string;
       width?: number;
       height?: number;
+      /** The canvas may hold an older frame (GPU errors going on), with the frame numbers. */
+      stale?: string;
       error?: { code: string; message?: string };
     }
   | {
@@ -531,6 +533,7 @@ export function parseInboundEvent(value: unknown):
           ['dataUrl', 'data: URL (base64 PNG, ≤ 1 MiB decoded) — when ok'],
           ['width', 'integer ≥ 1 — when ok'],
           ['height', 'integer ≥ 1 — when ok'],
+          ['stale', `string of 1–${SCREENSHOT_STALE_MAX} characters — when ok, the canvas may hold an older frame`],
           ['error', '{ code, message? } — when not ok'],
         ]),
         ['type', 'relayId', 'ok'],
@@ -555,7 +558,7 @@ export function parseInboundEvent(value: unknown):
       // validation — data: URL prefix, dimensions).
       if (event.ok) {
         const v = s.value as Record<string, unknown>;
-        const ev = event as { dataUrl?: string; width?: number; height?: number };
+        const ev = event as { dataUrl?: string; width?: number; height?: number; stale?: string };
         if (v.dataUrl !== undefined) {
           if (typeof v.dataUrl !== 'string' || v.dataUrl.length < 1) {
             return { ok: false, kind: 'protocol_error', error: { code: 'protocol_error', cls: 'validation', message: 'dataUrl must be a non-empty string', path: '/dataUrl' } };
@@ -570,6 +573,14 @@ export function parseInboundEvent(value: unknown):
         }
         if (typeof v.width === 'number') ev.width = v.width;
         if (typeof v.height === 'number') ev.height = v.height;
+        if (v.stale !== undefined) {
+          if (typeof v.stale !== 'string' || v.stale.length < 1 || v.stale.length > SCREENSHOT_STALE_MAX) {
+            return { ok: false, kind: 'protocol_error', error: { code: 'protocol_error', cls: 'validation', message: `stale must be a string of 1–${SCREENSHOT_STALE_MAX} characters`, path: '/stale' } };
+          }
+          ev.stale = v.stale;
+        }
+      } else if ((s.value as Record<string, unknown>).stale !== undefined) {
+        return { ok: false, kind: 'protocol_error', error: { code: 'protocol_error', cls: 'validation', message: 'stale must be absent when ok is false', path: '/stale' } };
       }
       return { ok: true, event };
     }

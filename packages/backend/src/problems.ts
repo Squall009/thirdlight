@@ -2,7 +2,8 @@
  * The project problems log (the editor's Problems tab and MCP read it) and the
  * checks that fill it: what the project's open reported, its materials'
  * graphs, missing files, scripts naming unloadable assets, kits, voxel kits,
- * retired systems, vertex paint, height slots, occluders and held model images. Each
+ * retired systems, vertex paint, height slots, occluders, held model images and
+ * stamped objects whose cells pass with no collider. Each
  * check runs when an editor loads the project and again after a change that
  * can matter to it.
  */
@@ -13,6 +14,7 @@ import type { AssetFileCheck } from './asset-files';
 import { createPrefabProblemChecker } from './prefab-problems';
 import { createMigrated2DProblemChecker } from './migrated-2d-problems';
 import { createSplineProblemChecker } from './spline-problems';
+import { createStampPassProblemChecker } from './stamp-pass-problems';
 import { createRetiredSystemsProblemChecker } from './retired-systems-problems';
 import { createHeightAlphaProblems, type HeightAlphaChecks } from './height-alpha';
 import { createHeldImagesChecker } from './held-images';
@@ -143,6 +145,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const heightProblems = createHeightAlphaProblems({ service, checks: deps.heightChecks, recordProblem: as('import'), logStartup, closed });
   // Models' `_OCC` stand-ins that are ignored, being outside their piece (checked on load and after imports).
   const occluderProblems = createOccluderProblemChecker({ service, recordProblem: as('import'), logStartup, closed });
+  // Stamped objects whose cells do not collide with no collider of their own (checked on load and after changes).
+  const stampPasses = createStampPassProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Models still holding images when the project extracts every model's: extracted where their files are, the rest listed.
   const heldImages = createHeldImagesChecker({ service, extract: deps.assetFiles.extractModels, recordProblem: as('import'), logStartup, closed });
 
@@ -202,6 +206,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       paintProblems.loaded(projectId);
       heightProblems.loaded(projectId);
       occluderProblems.loaded(projectId);
+      stampPasses.loaded(projectId);
       // A diagnostic only: regenerating is a command the designer sends (one undoable step), never done on open.
       const due = deps.structuresDue?.(projectId) ?? 0;
       splineProblems.loaded(projectId);
@@ -239,6 +244,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       paintProblems.changed(projectId, change);
       heightProblems.changed(projectId, change);
       occluderProblems.changed(projectId, change);
+      stampPasses.changed(projectId);
       for (const line of audioPlaybackProblems(change)) recordProblem(projectId, 'import', 'audio_browser_support', line);
     },
     /** No material check after close (it would open the project again). */

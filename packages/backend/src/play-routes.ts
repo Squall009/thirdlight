@@ -602,7 +602,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         snapshotId: rec.snapshotId,
         revision: rec.revision,
         width: outcome.width,
-        height: outcome.height,
+        height: outcome.height, ...(outcome.stale !== undefined ? { stale: outcome.stale } : {}),
         dataUrl: outcome.dataUrl,
       });
       return;

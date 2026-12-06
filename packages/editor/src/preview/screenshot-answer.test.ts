@@ -4,7 +4,7 @@
  * every hop refuses a data URL over the screenshot bound), and an answer it
  * sends is one the bridge carries.
  */
-import { validateBridgePreviewToEditor } from '@thirdlight/protocol';
+import { parseInboundEvent, SCREENSHOT_STALE_MAX, validateBridgePreviewToEditor } from '@thirdlight/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { answerScreenshot, answerScreenshotRequest, answerScreenshotWhenDrawn, answerScreenshotWithOverlay, type CaptureOutcome } from './screenshot-answer';
@@ -22,6 +22,24 @@ describe('answerScreenshot', () => {
     const a = answerScreenshot(() => ({ ok: true, result: { dataUrl: png(100), width: 512, height: 288 } }), 512);
     expect(a).toEqual({ ok: true, dataUrl: png(100), width: 512, height: 288 });
     expect(bridged(a).ok).toBe(true);
+  });
+
+  it('a picture marked stale (GPU errors going on) is answered with its note, bounded, through the bridge and the editor\'s ack; never on a failure', async () => {
+    const note = `the GPU reported errors from frame 11 to frame 40 (the page is at frame 41; 30 in all), so the canvas may still hold frame 10; newest: GPUValidationError: ${'y'.repeat(400)}`;
+    const capture = (): CaptureOutcome => ({ ok: true, result: { dataUrl: png(100), width: 512, height: 288, stale: note } });
+    const a = answerScreenshot(capture, 512);
+    expect(a).toMatchObject({ ok: true, dataUrl: png(100), stale: expect.stringMatching(/^the GPU reported errors from frame 11 to frame 40 /) });
+    expect(a.ok && a.stale!.length).toBe(SCREENSHOT_STALE_MAX);
+    expect(bridged(a).ok).toBe(true);
+    // With the UI drawn over it, the note stays.
+    const withUi = await answerScreenshotWithOverlay(capture, async (f) => f.dataUrl, 512, 0, () => true);
+    expect(withUi.ok && withUi.stale).toBe(a.ok && a.stale);
+    // The editor hands the same fields to the backend as a screenshot.ack, which the socket's parser keeps.
+    const parsed = parseInboundEvent({ type: 'screenshot.ack', relayId: RELAY, ...a });
+    expect(parsed).toMatchObject({ ok: true, event: { ok: true, stale: a.ok && a.stale } });
+    // A note on a failed answer is refused at both hops.
+    expect(validateBridgePreviewToEditor({ v: 2, type: 'tl.screenshot.result', playSessionId: PLAY, relayId: RELAY, ok: false, error: { code: 'screenshot_failed' }, stale: 'x' }).ok).toBe(false);
+    expect(parseInboundEvent({ type: 'screenshot.ack', relayId: RELAY, ok: false, error: { code: 'screenshot_failed' }, stale: 'x' }).ok).toBe(false);
   });
 
   it('a capture that throws answers screenshot_failed with the reason, bounded for the bridge', () => {

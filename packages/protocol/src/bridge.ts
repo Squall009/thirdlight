@@ -23,7 +23,7 @@ import {
   relayFrameEnd,
   validateInputRelayResult,
 } from './delivery';
-import { SCREENSHOT_DATA_URL_MAX, SCREENSHOT_MAX_WIDTH_MAX, SCREENSHOT_MAX_WIDTH_MIN } from './http';
+import { SCREENSHOT_DATA_URL_MAX, SCREENSHOT_MAX_WIDTH_MAX, SCREENSHOT_MAX_WIDTH_MIN, SCREENSHOT_STALE_MAX } from './http';
 import { PLAY_DIAGNOSTICS_MAX_BYTES, playDiagnosticsBytes } from './diagnostics-bound';
 import { GAME_OBSERVATION_SECTIONS, PLAY_DIAGNOSTICS_SECTIONS, playSectionsProblem, uiValuesProblem } from './play-sections';
 import { playProblemProblem } from './play-problems';
@@ -423,7 +423,7 @@ export function validateBridgePreviewToEditor(value: unknown): Verdict {
       return { ok: true };
     }
     case 'tl.screenshot.result': {
-      const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'relayId', 'ok', 'dataUrl', 'width', 'height', 'error']);
+      const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'relayId', 'ok', 'dataUrl', 'width', 'height', 'stale', 'error']);
       if (bad) return { ok: false, reason: bad.reason, path: bad.path };
       if (!isPlaySessionId(m['playSessionId'])) return { ok: false, reason: 'playSessionId must be play- + 32 hex', path: '/playSessionId' };
       if (!isRelayId(m['relayId'])) return { ok: false, reason: 'relayId must be relay- + 32 hex', path: '/relayId' };
@@ -439,7 +439,9 @@ export function validateBridgePreviewToEditor(value: unknown): Verdict {
         if (!int(m['width'], 1, SCREENSHOT_MAX_WIDTH_MAX)) return { ok: false, reason: `width must be an integer 1–${SCREENSHOT_MAX_WIDTH_MAX} when ok`, path: '/width' };
         if (!int(m['height'], 1, 100_000)) return { ok: false, reason: 'height must be an integer ≥ 1 when ok', path: '/height' };
         if (m['error'] !== undefined) return { ok: false, reason: 'error must be absent when ok', path: '/error' };
+        if (m['stale'] !== undefined && (typeof m['stale'] !== 'string' || m['stale'].length < 1 || m['stale'].length > SCREENSHOT_STALE_MAX)) return { ok: false, reason: `stale must be a string of 1–${SCREENSHOT_STALE_MAX} characters`, path: '/stale' };
       } else {
+        if (m['stale'] !== undefined) return { ok: false, reason: 'stale must be absent when not ok', path: '/stale' };
         const e = m['error'];
         if (!isPlainObject(e)) return { ok: false, reason: 'error required when not ok', path: '/error' };
         if (typeof e['code'] !== 'string' || e['code'].length < 1 || e['code'].length > 128) {

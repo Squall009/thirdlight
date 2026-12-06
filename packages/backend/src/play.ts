@@ -37,6 +37,8 @@ export interface ScreenshotAckDoc {
   dataUrl?: string;
   width?: number;
   height?: number;
+  /** The canvas may hold an older frame (GPU errors going on), with the frame numbers. */
+  stale?: string;
   error?: { code: string; message?: string };
 }
 export interface DiagnosticsAckDoc {
@@ -68,7 +70,7 @@ export type PlayState = 'active' | 'presented' | 'stopping' | 'stopped';
 export type PlayStopReason = 'request' | 'preview_failed' | 'preview_timeout' | 'expired' | 'session_lost';
 
 export type RelayOutcome =
-  | { ok: true; kind: 'screenshot'; dataUrl: string; width: number; height: number }
+  | { ok: true; kind: 'screenshot'; dataUrl: string; width: number; height: number; stale?: string }
   | { ok: true; kind: 'diagnostics'; diagnostics: unknown }
   | {
       ok: false;
@@ -540,7 +542,7 @@ export class PlayManager {
           typeof width === 'number' && width >= 1 &&
           typeof height === 'number' && height >= 1
         ) {
-          pending.resolve({ ok: true, kind: 'screenshot', dataUrl, width, height });
+          pending.resolve({ ok: true, kind: 'screenshot', dataUrl, width, height, ...(typeof a.stale === 'string' ? { stale: a.stale } : {}) });
         } else {
           pending.resolve({
             ok: false,
