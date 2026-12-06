@@ -21,7 +21,7 @@ import { decodeKtx2Rgba } from './ktx2';
 import { VoxelMaterialMeans } from './voxel-material-means';
 import { VoxelMaterialPool, type VoxelMaterialPoolStats } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
-import type { DecodedLevels } from './voxel-slot-files';
+import { SLOT_FILE_WORDS, type DecodedLevels } from './voxel-slot-files';
 import type { VoxelMaterialLook, VoxelSurface } from './voxel-surface';
 
 /** The page's say over the pool: the quality level drawn (null: none known: the low tier's). Read every frame. */
@@ -59,6 +59,8 @@ export interface WorldLooksHost {
   uses(): { readonly eye: readonly number[]; readonly uses: readonly ResidencyUse[] } | null;
   /** The textures' means changed (the light volume's bounce colours follow them). */
   meansGiven(): void;
+  /** A Problems line (a texture refused a slot, once each; a full pool, once, with its count). */
+  problem?(code: string, message: string): void;
   /** Something drawn changed (a view drawing on demand draws a frame). */
   applied(): void;
 }
@@ -79,6 +81,8 @@ export class WorldLooks {
   /** The textures' means, kept across pools for the session. */
   private means: VoxelMaterialMeans | null = null;
   private meansAt = -Infinity;
+  /** Refusals and the full pool already named in Problems. */
+  private readonly told = new Set<string>();
 
   constructor(private readonly host: WorldLooksHost) {}
 
@@ -136,15 +140,43 @@ export class WorldLooks {
       this.meansAt = now;
       this.host.meansGiven();
     }
+    this.tell(this.pool);
     if (!this.pool.changed) return;
     this.pool.changed = false;
     for (const s of this.host.surfaces()) this.give(s);
     this.host.applied();
   }
 
+  /** New refusals named, and a full pool once (a page's Problems; never a failure: those draw their mean colours). */
+  private tell(pool: VoxelMaterialPool): void {
+    const problem = this.host.problem;
+    if (problem === undefined) return;
+    for (const r of pool.refused()) {
+      const key = `${r.map}\u0000${r.texture}`;
+      if (this.told.has(key)) continue;
+      this.told.add(key);
+      problem('voxel_map_refused', `voxel ${r.map} texture "${r.texture}" draws its mean colour: ${SLOT_FILE_WORDS[r.reason]}`);
+    }
+    const s = pool.stats;
+    if (s.overflow > 0 && !this.told.has('full')) {
+      this.told.add('full');
+      problem('voxel_pool_full', `the voxel material pool is full: ${s.overflow} near texture${s.overflow === 1 ? '' : 's'} past its ${s.slots} slots of ${s.slotEdge}² draw${s.overflow === 1 ? 's' : ''} its mean colour (the quality level's voxelMaterials memory)`);
+    }
+  }
+
   /** By voxel id, its sides' means as the light volume bounces them (null: no pool). */
   bounceMeans(): ReturnType<VoxelMaterialPool['bounceMeans']> | null {
     return this.pool?.bounceMeans() ?? null;
+  }
+
+  /**
+   * Whether the near materials' textures are settled (the scene's ready waits for it): true with no map files or no
+   * record with a set; false until the pool is made and has looked at a frame's near textures, then the pool's flag
+   * (each near texture resident at its finest level, or on its named or counted fallback with its mean known).
+   */
+  ready(): boolean {
+    if (this.host.opts.mapFile === undefined || this.faces.size === 0) return true;
+    return this.pool?.ready() ?? false;
   }
 
   /** The pool's counts (null: none). */

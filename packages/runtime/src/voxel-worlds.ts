@@ -699,7 +699,7 @@ export class RuntimeVoxels {
       held.drawnAt ??= light.reports;
       since = Math.max(since, held.drawnAt);
     }
-    if (waits.size === 0 && since >= 0 && !(light.reports > since && light.nearSettled)) waits.add('the light round the camera');
+    if (waits.size === 0 && since >= 0 && !(light.reports > since && light.nearSettled)) waits.add('the light round the camera and its near textures');
     return [...waits];
   }
 

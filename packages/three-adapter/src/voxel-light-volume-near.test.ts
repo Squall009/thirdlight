@@ -92,4 +92,18 @@ describe('the light round the camera (a scene ready waits for it)', () => {
     lit.dispose();
     unlit.dispose();
   });
+
+  it("the page's draws: not settled over flat near materials (a set named, its pool not made or not filled); settled with no texture sets", () => {
+    const scene = new THREE.Scene();
+    const records = [{ materialId: 'brick', shader: 'standard', params: {}, voxel: { id: 15, use: 'construction', surfaces: { wall: { albedo: 'brick-a' } } } }] as unknown as NonNullable<ConstructorParameters<typeof VoxelWorldDraws>[0]['materials']>;
+    // No light volume to wait for (an editor view): the textures alone decide.
+    const textured = new VoxelWorldDraws({ scene: () => scene, renderer: () => null, report: () => undefined, materials: records, mapFile: () => Promise.resolve(null) });
+    const flat = new VoxelWorldDraws({ scene: () => scene, renderer: () => null, report: () => undefined, materials: records });
+    expect(textured.nearLightSettled()).toBe(true);
+    expect(textured.nearSettled()).toBe(false);
+    // No map files: every surface its flat colours, nothing streams: settled.
+    expect(flat.nearSettled()).toBe(true);
+    textured.dispose();
+    flat.dispose();
+  });
 });

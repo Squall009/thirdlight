@@ -23,6 +23,8 @@ import { createInlineTextureEncoder, type PackLayer } from '../packages/backend/
 import { wholeKtx2Source } from '../packages/three-adapter/src/texture-streaming';
 import { volumeLookBounce } from '../packages/three-adapter/src/voxel-light-volume-colours';
 import { VoxelMaterialPool } from '../packages/three-adapter/src/voxel-material-pool';
+import { WorldLooks } from '../packages/three-adapter/src/voxel-world-looks';
+import type { VoxelLookRecord } from '../packages/three-adapter/src/voxel-material-looks';
 import { wholeFileSource, type DecodedLevels } from '../packages/three-adapter/src/voxel-slot-files';
 import { VOXEL_SLOT_STRIDE } from '../packages/three-adapter/src/voxel-surface-sets';
 
@@ -331,5 +333,43 @@ describe('the voxel material pool with real files in a worker', () => {
       expect(glow[3 + k]! / glow[k]!).toBeLessThan(0.6);
     }
     expect(bounce.get(1)![0]!.slice(3, 6)).toEqual(bounce.get(1)![0]!.slice(0, 3));
+  }, 60_000);
+
+  it('a page\'s looks: not ready over flat near materials, ready on a full pool once the rest draw their means (the flag a scene\'s ready reads)', async () => {
+    const records = [1, 2, 3, 4].map((i) => ({ materialId: `m${i}`, shader: 'standard', params: {}, voxel: { id: i, use: 'construction', surfaces: { wall: { albedo: `tile#${i}` } } } })) as unknown as VoxelLookRecord[];
+    const written: Written[] = [];
+    const renderer = recordingRenderer(written, []);
+    const level = { id: 'low', lighting: 'low' } as never;
+    const looks = new WorldLooks({
+      opts: { mapFile: (_map, t) => Promise.resolve(source(t.split('#')[0]!, {})), decode, decodeRgba, residency: { level: () => level } },
+      surfaces: () => [],
+      renderer: () => renderer,
+      // A device of two array layers: two slots for four near textures.
+      maxLayers: () => 2,
+      uses: () => ({ eye: [0, 0, 0], uses: [1, 2, 3, 4].map((m) => ({ x: m * 4, y: 0, z: 0, radius: 2, materials: [m] })) }),
+      meansGiven: () => undefined,
+      applied: () => undefined,
+    });
+    looks.load(records);
+    // Records with sets and no pool yet: the near materials draw flat: not ready.
+    expect(looks.ready()).toBe(false);
+    looks.frame(0);
+    expect(looks.ready()).toBe(false);
+    let now = 0;
+    for (let i = 0; i < 80 && !looks.ready(); i++) {
+      await settle();
+      now += 33;
+      looks.frame(now);
+    }
+    expect(looks.ready()).toBe(true);
+    // The counts of the next frame (a frame's misses are counted before its writes).
+    looks.frame(now + 33);
+    expect(looks.ready()).toBe(true);
+    const s = looks.stats()!;
+    expect([s.slots, s.maps.albedo.resident, s.maps.albedo.overflow, s.misses]).toEqual([2, 2, 2, 0]);
+    // The two past the slots draw their means (known), never white.
+    const fallback = [1, 2, 3, 4].map((m) => looks.pool!.values(m)!).filter((v) => v.layers.albedo[0] < 0);
+    expect(fallback).toHaveLength(2);
+    for (const v of fallback) expect(v.means[0]).not.toBeNull();
   }, 60_000);
 });

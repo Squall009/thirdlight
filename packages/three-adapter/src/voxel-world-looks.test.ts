@@ -64,4 +64,32 @@ describe('WorldLooks and the material pool', () => {
     expect(looks.pool).toBeNull();
     expect(looks.stats()).toBeNull();
   });
+
+  it('names a refused texture once and a full pool once, with its count, in Problems', async () => {
+    const records = [1, 2, 3, 4].map((i) => ({ materialId: `m${i}`, shader: 'standard', params: {}, voxel: { id: i, use: 'construction', surfaces: { wall: { albedo: `t${i}` } } } })) as unknown as VoxelLookRecord[];
+    const problems: [string, string][] = [];
+    const level = { id: 'low', lighting: 'low' } as unknown as QualityLevelConfig;
+    const bad = new Uint8Array([1, 2, 3, 4]);
+    const looks = new WorldLooks({
+      ...host(() => level, false, []),
+      // Every file reads, and none is a KTX2: each refused as unreadable once its slot asks.
+      opts: { mapFile: () => Promise.resolve({ parts: [{ offset: 0, byteLength: 4, levels: [0] }], read: () => Promise.resolve(bad) }), residency: { level: () => level } },
+      maxLayers: () => 2,
+      uses: () => ({ eye: [0, 0, 0], uses: [1, 2, 3, 4].map((m) => ({ x: m * 4, y: 0, z: 0, radius: 2, materials: [m] })) }),
+      problem: (code, message) => problems.push([code, message]),
+    });
+    looks.load(records);
+    for (let i = 0; i < 10; i++) {
+      looks.frame(i * 33);
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    expect(looks.pool!.opts.slots).toBe(2);
+    const full = problems.filter(([c]) => c === 'voxel_pool_full');
+    expect(full).toHaveLength(1);
+    expect(full[0]![1]).toMatch(/full: 2 near textures past its 2 slots/);
+    const refused = problems.filter(([c]) => c === 'voxel_map_refused').map(([, m]) => m);
+    expect(refused.length).toBeGreaterThan(0);
+    expect(new Set(refused).size).toBe(refused.length);
+    expect(refused[0]).toMatch(/voxel albedo texture "t\d" draws its mean colour: its file does not read or transcode/);
+  });
 });

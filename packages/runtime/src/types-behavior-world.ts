@@ -174,7 +174,8 @@ export interface BehaviorStatsLighting {
   /**
    * Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their
    * settle count, nothing near still to be looked at; a brick waiting for a slot in the volume's pool is not waited
-   * for); true where no volume is drawn (its tier or the renderer draws none). What `ctx.scenes.ready` waits for besides
+   * for), and the near voxel materials' textures resident (or on a full pool's mean-colour fallback, counted); true where
+   * no volume is drawn and no texture set streams. What `ctx.scenes.ready` waits for besides
    * the voxels drawn round the focus, until the scene was first ready after its load.
    */
   readonly nearSettled: boolean;

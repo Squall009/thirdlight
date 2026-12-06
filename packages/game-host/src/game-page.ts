@@ -494,10 +494,11 @@ function pageTextureLoader(reader: VerifiedAssetReader, catalog: RuntimeCatalog,
 }
 
 /**
- * The voxel surfaces' texture arrays: each map's array made on the page from the build's per-material map files (its
- * `voxelMaterialMaps` block), each file read through its catalog row (its mip parts: only the levels kept). A texture
- * the block does not list (Play left it out: not a KTX2 the engine ships) or that cannot be drawn (another size, a bad
- * file) draws its map's constant, counted in the worlds' diagnostics and named in Problems (`voxel_map_flat`).
+ * The voxel material pool's map files: the build's per-material map files (its `voxelMaterialMaps` block), each read
+ * through its catalog row by its mip parts (the head with the smallest levels first, finer parts as a slot asks). A
+ * texture the block does not list (Play left it out: not a KTX2 the engine ships; named by the start's
+ * `voxel_map_flat`) draws its material's flat colour; one the pool cannot slot draws its mean colour and is named by
+ * the pool (`voxel_map_refused`).
  */
 function voxelTexturesOf(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog): (map: VoxelTextureMap, texture: string) => Promise<StreamSource | null> {
   const rows = voxelMaterialMapIndex((manifest as { voxelMaterialMaps?: readonly VoxelMaterialMapRow[] }).voxelMaterialMaps ?? []);
@@ -836,7 +837,7 @@ interface PageVoxelKits {
  * chunk drawn before its kit's meshes are there builds those pieces when
  * they arrive.
  */
-function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter: () => SceneAdapter | null, kits: PageVoxelKits, qualityLevels: readonly QualityLevelConfig[], materials: VoxelMaterialSources, cover: VoxelCoverTable, stampedModels: readonly string[], textures: ReturnType<typeof voxelTexturesOf>, streamer: TextureStreamer, startLevel: string | undefined) {
+function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter: () => SceneAdapter | null, kits: PageVoxelKits, qualityLevels: readonly QualityLevelConfig[], materials: VoxelMaterialSources, cover: VoxelCoverTable, stampedModels: readonly string[], textures: ReturnType<typeof voxelTexturesOf>, streamer: TextureStreamer, startLevel: string | undefined, onProblem: ((code: string, message: string) => void) | undefined) {
   let report: (world: string, bytes: number[], coarse: number, kits: number) => void = () => undefined;
   let farSeen: NonNullable<ConstructorParameters<typeof VoxelWorldDraws>[0]['farSeen']> = () => undefined;
   // Fine far bricks asked for on a page that cannot build them (WebGL 2): the simulation turns them off once.
@@ -867,6 +868,7 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     materials: materials as readonly VoxelLookRecord[],
     // The voxel material pool streams the build's per-material map files by distance, sized by the level drawn.
     mapFile: textures,
+    ...(onProblem !== undefined ? { onProblem } : {}),
     residency: { level: () => adapter()?.qualityLevelSettings?.() ?? qualityLevelOf(qualityLevels, startLevel) },
     scene: () => adapter()?.threeScene?.() ?? null,
     // Ground cover arrives with the draws and is drawn by the scene's point-set cover path.
@@ -952,13 +954,14 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
 }
 
 /**
- * The adapter with the light round the camera in its lighting state: the voxel worlds' light volume is held by the
- * page's draws, not the scene adapter, and a scene's readiness reads it from the stats the page reports.
+ * The adapter with the light and textures round the camera in its lighting state: the voxel worlds' light volume and
+ * material pool are held by the page's draws, not the scene adapter, and a scene's readiness reads them from the stats
+ * the page reports.
  */
 function withNearLight(a: SceneAdapter, draws: VoxelWorldDraws | null): SceneAdapter {
   const own = a.lightingState;
   if (draws === null || own === undefined) return a;
-  a.lightingState = () => ({ ...own(), nearSettled: draws.nearLightSettled() });
+  a.lightingState = () => ({ ...own(), nearSettled: draws.nearSettled() });
   return a;
 }
 
@@ -1062,7 +1065,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     let threadReason = threading.reason;
     const isolated = (globalThis as { crossOriginIsolated?: unknown }).crossOriginIsolated === true;
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
-    const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, o.decoderBase, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality) : null;
+    const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, o.decoderBase, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality, o.onProblem) : null;
     if (voxels !== null) releases.push(() => (voxels.draws.dispose(), voxels.kitMeshes.dispose()));
     if (threadMode === 'worker') {
       const worker = voxels === null ? createBrowserSimWorker(o.workerUrl) : voxels.worker(createBrowserSimWorker(o.workerUrl));

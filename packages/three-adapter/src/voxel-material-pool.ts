@@ -192,7 +192,7 @@ export class VoxelMaterialPool {
   private meanColourMs = 0;
   private lastNow: number | null = null;
   private now = 0;
-  private readyNow = true;
+  private readyNow = false;
   /** Set when the table must be written again (a slot's limit changed, a texture came or left, a mean was read). */
   changed = false;
   /** Set when a mean was read (the light volume's bounce colours follow). */

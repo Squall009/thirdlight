@@ -155,6 +155,8 @@ export interface VoxelWorldDrawsOptions {
   mapFile?(map: VoxelTextureMap, texture: string): Promise<StreamSource | null>;
   /** The quality level the pool is sized by (absent: the low tier's). */
   readonly residency?: VoxelTextureResidency;
+  /** A Problems line of the material pool (a texture refused a slot; the pool full). */
+  onProblem?(code: string, message: string): void;
   /**
    * The worlds' surfaces and kit pieces cast and receive shadows (default false: the editor's Scene view): as static
    * casters of the scene's cached maps where its adapter keeps them, each draw's change reported where it stands;
@@ -365,6 +367,7 @@ export class VoxelWorldDraws {
       },
       uses: () => this.materialUses(),
       meansGiven: () => this.volumeBounce(),
+      problem: (code, message) => this.opts.onProblem?.(code, message),
       applied: () => this.opts.applied?.(),
     });
     this.lightStore = new LightStoreChoice(opts.lighting === true ? voxelLightStoreFromUrl(pageSearch()) : null);
@@ -381,6 +384,8 @@ export class VoxelWorldDraws {
         for (const k of this.skies.values()) n += k.bytes;
         return n;
       }),
+      // The material pool's three arrays on the GPU: the memory report's voxelMaterials row.
+      residentBytes.register('voxelMaterials', () => this.looks.stats()?.bytes ?? 0),
       residentBytes.register('voxelWalk', () => {
         let n = 0;
         for (const g of this.walks.values()) n += g.gpuBytes;
@@ -646,6 +651,15 @@ export class VoxelWorldDraws {
   nearLightSettled(): boolean {
     if (this.opts.lighting !== true || this.lightStore.current !== 'volume') return true;
     return this.volume?.progress().nearSettled === true;
+  }
+
+  /**
+   * Whether what is drawn round the camera is settled, as a scene's ready waits for it: the light ({@link
+   * nearLightSettled}) and the near materials' textures (never ready over flat near materials; a full pool's fallbacks
+   * count as settled).
+   */
+  nearSettled(): boolean {
+    return this.nearLightSettled() && this.looks.ready();
   }
 
   /** Fog drawn by its density (an editor's overlay) or as a game draws it, in every world's views now and those made later. */
