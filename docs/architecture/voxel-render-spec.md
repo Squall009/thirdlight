@@ -482,10 +482,8 @@ to its wall, two materials on the same textures). A set without an albedo has no
 material's flat colour); a set leaving out a normal or ORM map takes that map's neutral constant layer (a flat
 normal; AO 1, roughness 0.8, no metal, glow mask 1: `VOXEL_ORM_ABSENT`); a map no set names has no array (the surface
 reads its neutral value).
-Every array has at least two layers (a single-layer KTX2 is not an array). At most `MAX_TEXTURE_LAYERS` (256, the
-GPU's array limit) layers; a set past it has no layer (`dropped`). Sets may differ in size (49h.1): the page makes
-each array at its smallest layer's size at the level's density, a larger file starting at its level of that size.
-Authored size: 4096² for a 4 m construction tile (1024 px/m), so a 2 m terrain tile carries 2048 px/m.
+The page draws them from its material pool (below, 49h.2a), never as whole arrays: sets may differ in size, each
+file laid in its slot by its own. Authored size: 4096² for a 4 m construction tile (1024 px/m), so a 2 m terrain tile carries 2048 px/m.
 
 **Owner note (H1, 49h.1, agreed 2026-12-05; changed by D-A the same day): voxel material textures shipped by
 material, KTX2 only.** An add-only step of runtime manifest v5; the project's stored texture assets are unchanged. A
@@ -504,26 +502,45 @@ one) keeps its data, draws flat and has one Problems line a material and texture
 byte length and encoding (`uastc`, `etc1s`), the voxel ids naming it. Absent when no voxel material has a set with an
 albedo. (The older `voxelTextures` block, each map's joined array, is gone from the manifest.)
 
-**The page's arrays.** Each host makes the arrays itself from the files, through one helper (three-adapter
-`voxel-map-arrays.ts`, `voxelMapTextures`): a map's slot list from the shipped material records
-(`voxelSurfaceTextures`), each layer's file read through its row (Play: the catalog's mip parts, only the parts
-holding the levels kept; the editor's views and the voxel world page: `POST …/content/textures/voxel-map`, the same
-bytes), transcoded on its own, and its levels laid into one compressed array texture. One size a map until the
-slot pool: the array takes the size most of its files have (a tie: the larger); the backend names a set texture of
-another size in Problems with the same rule. A constant layer (`#rrggbbaa`) is one solid block of the GPU format
-repeated (BC7, BC1, BC3, ASTC 4×4, RGBA; another format makes no array: flat colours); a layer whose file is
-missing, of another size, unreadable or transcoding to another GPU format than the first draws its map's constant
-(flat), listed with why: counted in the worlds' stats (`textureFlat`) and, in Play, one Problems line a map and list
-(`voxel_<map>_flat`). The Scene view reads each map file whole through that route, once an array, and draws the
-level's array alone (no smaller first draw: it would need the whole files first). Every layer is resident (49h.2a replaces this with a slot pool a map streamed by
-distance). A KTX2 albedo with no alpha (its DFD has no alpha channel: an RGB image, or one whose A was 255
+**The material pool (49h.2a; default chosen, owner to confirm).** Each page draws the voxel surfaces' texture sets
+from one pool (three-adapter `voxel-material-pool.ts`, made by `WorldLooks`: Play, the Scene view and the voxel world
+page alike), keyed by (map, texture), not by material, so variants naming one file share its slot. One compressed
+array texture a map (albedo, normal, ORM: `voxel-map-pool.ts`) of slots of one construction tile at the level's texel
+density (`voxelPoolSlotEdge`: 2048² at low and medium, 4096² at high), its slot count from the tier's memory table
+entry `voxelMaterials` (low and medium 1,024 MiB, high 2,048 MiB: 64 / 64 / 32 slots at a byte a texel) capped at the
+device's array layers (256), never by a material count; an array starts at 4 layers and doubles by GPU copy as slots
+fill. Each frame a residency a map (`voxel-material-residency.ts`) ranks the textures the drawn chunks hold (the chunk
+derive's material lists, `VoxelChunkView.materialUses`; a structure grid's placed by its root) by distance from the
+eye's path over 1 s ahead, wants the nearest that fit, evicts the least recently wanted, and loads 4 at a time. A file
+is read a mip part at a time, smallest first (`voxel-slot-files.ts`: the KTX2 as stored, transcoded by the page's
+KTX2 loader in its workers), each level written into its slot within 4 MiB a frame (`region-texture.ts`); a file the
+slot's size starts at level 0, a larger one gives the slot its levels from the slot's size down (its finer parts never
+read), a smaller one stops at its own size. A file not square with a power-of-two side and a whole chain, unreadable,
+or transcoding to another GPU format than the map's first is refused a slot (named once in Problems,
+`voxel_map_refused`); a file not there yet is asked again after a back-off (1 s doubling to 30 s). A Play's build
+ships only KTX2s (`voxel_map_flat` names one left out); the editor's views and the voxel world page read
+`POST …/content/textures/voxel-map`, the same bytes, whole.
+
+**Means, never white.** Every albedo a material names has its mean colour from the first frames, without a slot
+(`voxel-material-means.ts`): its file's head part (the header with the levels of 128² and below) read once a session,
+transcoded to plain RGBA by a second KTX2 loader of one worker, averaged on the CPU: the colour from its level of at
+most 16², and beside it the mean of colour × the ORM's A at the 128² level (the glow mask). A material whose texture
+has no slot (streaming, or past a full pool) draws its colour × that mean, its normal flat and ORM neutral; the light
+volume bounces the same means. A pool too small for the near field (64 m) draws the rest from their means: counted
+(`overflow`) and one Problems line (`voxel_pool_full`), never a failure.
+
+A KTX2 albedo with no alpha (its DFD has no alpha channel: an RGB image, or one whose A was 255
 everywhere) holds no height: the page lists it (`ktx2HasAlpha`), marks its material's layer in the table with a quarter
 (`VOXEL_LAYER_NO_HEIGHT`, dropped by the layer's rounding) and the surface reads mid height (0.5) for it, in the blend
 and the relief alike; nothing is stored (default chosen, owner to confirm).
 
-**The table.** The surface's material table (`voxel-surface.ts`) gains a fourth block of 64 × 64 texels: per
-material id its wall, floor and ceiling layer (r, g, b; −1 none). The arrays and the layers are set together
-(`VoxelSurface.setTextures`): the table is rewritten and uploaded, no program, grid or mesh changes.
+**The table.** The surface's material table (`voxel-surface.ts`, `TABLE_BLOCKS` 10 blocks of 64 × 64 texels) holds per
+material id its wall, floor and ceiling slot values of each map (albedo block 3, normal 5, ORM 6) and each side's
+albedo mean (blocks 7 to 9, linear rgb). A slot value is the slot plus `VOXEL_SLOT_STRIDE` (1024) × its detail limit
+(the finest level written: reads are held at or coarser than it, so a slot sharpens as its levels arrive), plus a
+quarter for an albedo with no height; −1: no set, or not resident (the mean then). The pool's arrays and values are set
+together (`VoxelSurface.setTextures`) when a slot's limit changes, a texture comes or goes, or a mean arrives: the
+table is rewritten and uploaded, no program, grid or mesh changes. The far shade reads the means alone.
 
 **Drawing.** Construction (a cell of a construction role) picks the floor layer on a face whose normal points up
 (y > 0.95), the ceiling layer on one pointing down, the wall layer on every other (roof planes included), mapped on
@@ -544,8 +561,8 @@ without alpha, a set without an ORM map and a material without a set glow whole 
 layered surfaces', decals' and graphs' own absent ORM keeps A = 0). Drawn: a near voxel surface's glow is glow × the
 pixel's colour × the mask (the same ORM read, its fourth channel), blended as the colour is; so bloom follows the mask.
 Lit: the light volume uses one value a material, glow × the mean of what it draws over its wall set (the tint × the
-mean of texture colour × mask), measured by the engine with the texture means when the arrays arrive, never set by
-hand; the emitters' power is the same value. Nothing else changes: the arrays, their encoding (UASTC, linear) and their
+mean of texture colour × mask), read by the engine with the texture means from the files (49h.2a; before, measured on
+the GPU from the arrays), never set by hand; the emitters' power is the same value. Nothing else changes: the arrays, their encoding (UASTC, linear) and their
 GPU format and bytes are as they are; a mask costs file bytes of an ORM layer (3.4 % on a smooth 4096² mask, 18.7 % on
 the bench's sharp 1024² crack mask). Not read by the far field (no glow there in 46e-b). **As built, where it differs
 from the proposed text:** the volume's value is the mean of the product (colour × mask), not mean colour × mask mean:
@@ -564,14 +581,12 @@ WebGL 2 draws every surface with the full program. Near surfaces are occlusion c
 the GPU (frustum and depth pyramid) and drawn through its indirect draw; the surface programs declare that no vertex
 leaves its geometry's bounds (a relief geometry's bounds hold its relief).
 
-**Residency (46d.4b; default chosen, owner to confirm; 49h.1 as built).** No format change: the files keep every
+**Residency (46d.4b; default chosen, owner to confirm; 49h.2a as built).** No format change: the files keep every
 level. A quality level field `voxelTexelDensity` (texels a metre on a construction tile, one of 64 … 4096 in powers
-of two; absent: the lighting tier's, `VOXEL_TEXEL_DENSITY_BY_TIER` low 256, medium 512, high 1024) picks the largest
-level kept (`voxelArrayTopLevel`: a file of edge E keeps level ⌈log2(E / (4 m × density))⌉, 0 when authored
-smaller; sets are authored at `VOXEL_AUTHORED_TEXEL_DENSITY` 1024 px/m, so 4096² keeps level 2 / 1 / 0). The page
-makes the arrays at that level, reading only those levels' parts, and makes them again when the level's density
-changes (`WorldLooks`: the load starts at the next frame, where the level is known); the arrays are not streamed by
-the page's texture budget. Before 49h.1 the joined arrays streamed under the cap within `texture_budget_mb`.
+of two; absent: the lighting tier's, `VOXEL_TEXEL_DENSITY_BY_TIER` low 512, medium 512, high 1024) sets the pool's
+slot edge (4 m × density); sets are authored at `VOXEL_AUTHORED_TEXEL_DENSITY` 1024 px/m, so a 4096² file gives a
+slot its levels from level 1 / 1 / 0. The pool is made again when the level's density or memory changes; it is not
+streamed by the page's texture budget (its own memory entry, `voxelMaterials`, is in the memory report).
 
 **Authored size (46d.4c, D532; default chosen, owner to confirm).** No format change. One encode of the pinned
 KTX2 encoder takes 12 Mpix (`KTX2_SOURCE_PIXELS_MAX`); a larger image, up to `KTX2_IMAGE_PIXELS_MAX` (32 Mpix,
@@ -1146,14 +1161,14 @@ Where each requirement 46d answers is built, where it is tested, and what is sti
 | R88 displacement (superseded "no displacement tessellation": shader displacement of worker topology) | 46d.1a/1b spike, 46d.5a/5b product: `@thirdlight/voxel` `relief-mesh.ts`, `relief-ring.ts`, `stream-relief.ts`; three-adapter `voxel-relief.ts`, `voxel-surface-sets.ts` (`textureHeightAt`); derived 29 (§3) | `relief-mesh.test.ts`, `tools/voxel-bench/relief.test.ts`, both `relief-ring.test.ts`, `voxel-relief.test.ts`, `voxel-world.e2e.ts` (Play and export: displaced vs flat pixels) | served; per-tier verdict (low off, medium 2 steps to 16 m, high 4 to 24 m, 8 rejected) awaits the owner |
 | R89 subdivision LOD separate from voxel shape LOD; displacement never touches collision/occupancy | relief ring `levels.relief` beside the level rings; relief only recesses; collision, occupancy, nav and light from the plain derive; shadows from plain casters (46d.6d) | `relief.test.ts` (every other output byte-equal relief on/off), `relief-ring.test.ts` (canonical bytes equal, `reliefOnly` swaps keep bodies), `voxel-relief.test.ts` (plain caster) | served |
 | R111 wetness beyond darkening | 46d.4d `voxel-surface-wetness.ts` (`wetLook`: darker, smoother, flatter normals, water in the low parts by height); 46d.6a pieces wear their cell's wetness | `voxel-surface-wetness.test.ts` (levels 0–7 ordered), `voxel-piece-batches.test.ts` (wetness rider, no mesh) | served; seen (acc46d `wet0…7`); water reads dark, not mirror-like, until 46e's environment light |
-| R112 no trim sheet for terrain/construction voxels; wall/floor/ceiling arrays, triplanar | 46d.4a `voxel-surface-textures.ts`, `voxel-surface-sets.ts` (floor y > 0.95, ceiling < −0.95, wall else; terrain its wall set triplanar), Play/export `closure-voxel-maps.ts`, the page's `voxel-map-arrays.ts` | `voxel-surface-textures.test.ts`, `voxel-surface.test.ts`, `tests/voxel-map-arrays.test.ts`, integration export (`voxelMaterialMaps` block) | served; trim layout only for kit sheets |
+| R112 no trim sheet for terrain/construction voxels; wall/floor/ceiling arrays, triplanar | 46d.4a `voxel-surface-textures.ts`, `voxel-surface-sets.ts` (floor y > 0.95, ceiling < −0.95, wall else; terrain its wall set triplanar), Play/export `closure-voxel-maps.ts`, the page's material pool `voxel-material-pool.ts` | `voxel-surface-textures.test.ts`, `voxel-surface.test.ts`, `tests/voxel-material-pool.test.ts`, integration export (`voxelMaterialMaps` block) | served; trim layout only for kit sheets |
 | R27, R28 material id space and the material record | 46d.3a `voxel-materials.ts` (`voxel.id` 1–4,095 on the material record, `voxel_id_taken`) | `voxel-materials.test.ts`, `material-profile-ops.test.ts`, integration voxel-world | served |
-| R64 textures inside the memory budget | 46d.4b `voxelTexelDensity` cap + the page's `texture_budget_mb` (`StreamedArrayTexture`, `texture-budget.ts`); from 49h.1 the arrays made at the cap, all resident, until 49h.2a's slot pool | `tests/voxel-texture-residency.test.ts` | served: 24 / 96 / 96–384 MiB by tier (46d.8a) |
+| R64 textures inside the memory budget | 46d.4b `voxelTexelDensity` slot size; 49h.2a the material pool within the tier's `voxelMaterials` memory (slots capped by the device's layers), streamed by distance | `tests/voxel-material-pool.test.ts`, `voxel-material-residency.test.ts` | served: 24 / 96 / 96–384 MiB by tier (46d.8a) |
 | Owner 2026-11-06: near-ring denser mesh for displacement, measured first | 46d.1a (topology, measured), 46d.1b (displacement, verdict) | as R88 | done; numbers plan 46d §8 |
 | Owner 2026-11-04 (6): far field, no draw cut-off, mountains from several km, cheap stand-ins | 46d.7a far tree + far cache (`far-tree.ts`, workspace `voxel-far-cache.ts`, derived 31), 46d.7b meshes (`far-field.ts`, `far-mesh.ts`, `voxel-far-mesh.ts`), 46d.7c bricks (`far-bricks.ts`, `voxel-far-bricks.ts`) | `far-tree.test.ts`, `tools/voxel-bench/far-world.test.ts`, `far-bricks*.test.ts`, `far-looks.test.ts`, `voxel-far-view.test.ts`, `voxel-world.e2e.ts` (bricks on the slice page, the mesh fallback, bricks past the near field in Play both renderers and the export with the backend stopped) | served (D463, D516, D555, D556, D558, D569, D577 fixed); open D550, D551, D553, D557, D573, D574 |
 | Owner 2026-11-08: build both far modes behind a switch, the owner picks | `voxelFarField` `bricks` \| `mesh` \| `off`, runtime switch; owner 2026-11-09: the brick way | as above | bricks v3 the default everywhere, meshes the fallback (46d.13c-1, after the 46d.13b bake-off); default chosen, owner to confirm |
 | Owner 2026-11-04: construction tile 4 × 4 m, grid-anchored | `voxel-surface-projection.ts` (grid U/V in metres), `tileMetres` | `voxel-surface.test.ts`, `voxel-material-looks.test.ts` | served; seen (courses line up round corners, 46d.4a) |
-| Owner B1: author 4096² at 1024 px/m; resident mip by tier and budget | 46d.4b residency; 46d.4c D532 (4096² in UASTC stripes, `ktx2-striped.ts`); D535 (import bound 65.3 MiB) | `voxel-texture-residency.test.ts`, `ktx2-striped.test.ts`, `folder-import.test.ts` | served |
+| Owner B1: author 4096² at 1024 px/m; resident mip by tier and budget | 46d.4b residency; 46d.4c D532 (4096² in UASTC stripes, `ktx2-striped.ts`); D535 (import bound 65.3 MiB) | `tests/voxel-material-pool.test.ts`, `ktx2-striped.test.ts`, `folder-import.test.ts` | served |
 | Owner 2026-11-02: tileable arrays wall/floor/ceiling, terrain triplanar 2 m | as R112 | as R112 | served |
 | Owner B8: per-material height depth in metres, blend in metres | `voxel.heightDepth` (46d.3a), `heightBlend` (46d.4d), relief depth | `voxel-surface-wetness.test.ts`, `voxel-material-looks.test.ts` | served; seen (grass/rock seam) |
 | Owner B5: one texture set per kit | kit check (46c); 46d.4c pieces draw the kit's GLB material (`voxel-kit-look.ts`), debug set only under `?trimDebug=1` | `voxel-kit-look.test.ts`, `voxel-world.e2e.ts` (sheet pixels on page, Play, export) | served |

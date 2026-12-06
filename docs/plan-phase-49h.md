@@ -327,6 +327,34 @@ change for the owner.
   size a map is one helper (`voxelMapSize`: most files, then the larger area, width, height). Default chosen, owner
   to confirm.
 
+- 49h.2a (agents, as built on `phase-49h-s`): the pool's budget a memory-table entry `voxelMaterials` (gpu: low and
+  medium 1,024 MiB, high 2,048 MiB), its slot one construction tile at the level's texel density (2048² at low and
+  medium, 4096² at high: 64 / 64 / 32 slots, counted at a byte a texel), at most the device's array layers (256); the
+  arrays start at 4 layers and double by GPU copy as slots fill, so a world of few materials holds few slots' bytes.
+  Files laid by their size, no tiling or re-encode: a larger file gives its slot its levels from the slot's size down,
+  a smaller one stops at its own (the table's detail limit); one GPU format a map (the first file's), another refused
+  `format`; a file not square with a power-of-two side refused `shape` (named in Problems, not refused at binding: a
+  binding rule would be a validated field, an owner stop). Table value slot + 1024 × the detail limit (+ a quarter for
+  an albedo with no height), −1 none or not resident; normal and ORM slots and each side's albedo mean in their own
+  table blocks (10 blocks). Ranking by distance from the eye's path over 1 s ahead; near = 64 m (the ready flag and
+  the overflow count); eviction the least recently wanted, never one wanted now; 4 loads in flight; retry 1 s
+  doubling to 30 s; 4 MiB of level writes a frame (at least one). Default chosen, owner to confirm.
+- 49h.2a (agent, the lead's default for D-C's means): every albedo a material names has its mean at once, without a
+  slot: the file's head part (header and the levels of 128² and below) read once a session, transcoded to plain RGBA
+  by a second KTX2 loader of one worker (the page's shared loader keeps the GPU format its uploads need; three logs one
+  "multiple loaders" warning), averaged on the CPU: the colour at the ≤ 16² level, the glow share (colour × the ORM's
+  A) at the 128² level, as the light volume's GPU pass read them from the arrays before (that pass is removed). No
+  slot measure refines it (the file's own levels are the same texels). A pair whose ORM does not read keeps a mask of
+  1. The editor's views and the voxel world page read whole files for it (no head-part route there; noted for after).
+  The volume's bounce colours are given again at most once a second while means arrive (each relights every brick).
+  Default chosen, owner to confirm.
+- 49h.2a (agent): the ready flag a scene waits for (`nearSettled`) includes the pool: false until the pool is made and
+  has looked at a frame's near textures; a near texture settles resident at its finest level, refused, waiting a
+  retry, or past a full pool's slots with its mean known. The runtime's wait reason reads "the light round the camera
+  and its near textures". Problems: `voxel_map_refused` once a (map, texture) with why, `voxel_pool_full` once a page
+  with the count. The one-size rule is gone (`voxelMapSize` and the set check's size line). Default chosen, owner to
+  confirm.
+
 ## 8. Progress
 
 | Item | Status |
@@ -339,7 +367,7 @@ change for the owner.
 | 49h.7a | DONE 2026-12-05: `tools/start.mjs` exits 128 + the signal when the backend dies by one it did not forward (SIGKILL 137), 0 for a forwarded stop; the wrapper logs the child's end, the backend the signal it closes on and an uncaught error's kind (`uncaughtExceptionMonitor`); wrapper test with real child processes; deployment.md. Check GREEN 394 s. §9 |
 | 49h.11 | DONE 2026-12-05: D1050 traced (8 km, 1 m, 0–600 m): the answer, undo step and feed listed every chunk (9.75 M, a 126 MB answer; heap 1,046 MB, 1,285 MB with the undo); now a box and region files (`reread: 'box'`, 340 KB, heap 87 MB, RSS 795 MB, was 2,403); editors re-read the box; HTTP test counts. Check GREEN 394 s. §9 |
 | 49h-a close | DONE 2026-12-06: review (4 MUST, 7 SHOULD) fixed; phase run GREEN at cc3fd93d (1,060 files, boot 5, 75/75 pictures, 3,844 s, 11.2 GB); read 51 as before, 21 expected, L33 = main's own look; memory per tier in §9; acceptance-49h-a on the review page with 49g (49f-c archived); merged and deployed |
-| 49h.2a | building on phase-49h-s (from main fef9467b); the first agent's pool work on `phase-49h-s-start` (16bb16b9, 76c6d49b) is its start |
+| 49h.2a | building on phase-49h-s: pool keyed by (map, texture), grown by copy within the tier's voxelMaterials memory, smallest mips first with a per-slot detail limit; every named texture's mean from its file at once (never white), the volume bounces it; Problems, memory row, ready flag with the pool; one path for every page; assembler archived. Bench, pictures, perf next. §9 |
 | 49h-s close | not started |
 | 49h.5 | not started |
 | 49h.6 | not started |
@@ -923,3 +951,26 @@ Commands (staging started with `TL_STAGING_MEM=6G tools/staging.sh start`):
       --quality low --rounds 0 --copies none --scales none --memory-tally --tag close-a-low   # medium; high with 7G
 
 The JSON: `~/.cache/tmp/close-a3/out/{low,medium,high}{,-2}.json` (`memory`, `memory.tally`).
+
+### 49h.2a
+
+Built on `phase-49h-s` from main fef9467b (the first agent's 16bb16b9 cherry-picked as 2d9feb40; 76c6d49b rebuilt by
+hand to the (map, texture) key: d859c8a5), then 22e5dc25 (means), 737532fb (Problems, memory, ready), 775dfe18 (the
+voxel world page, the assembler archived, structure grids). Defaults in §7.
+
+- **The pool.** `voxel-material-pool.ts` (three maps, a `MaterialResidency` each, texture keys interned), `voxel-map-pool.ts`
+  (one array a map, grown by copy), `voxel-slot-files.ts` (open, plan, subset), `voxel-material-means.ts` (means),
+  `voxel-world-looks.ts` (made at the level's slot size and memory, remade on change; one for Play, the Scene view and
+  the voxel world page). 49h-a's `voxel-map-arrays.ts` and its tests (`voxel-map-arrays.test.ts`,
+  `voxel-texture-residency.test.ts`: whole arrays under the density cap) archived in `archive/removed-49h-s/`.
+- **Tests** (Node, real KTX2 files from the backend's encoder, three's Basis transcoder in a real worker thread, a
+  recording GPU queue): `tests/voxel-material-pool.test.ts` (a slot fills smallest level first, its limit 7 → 0; a
+  larger file's level-0 part never read, a smaller one stops at its size; variants share a slot; a refused file with
+  why; growth by copy; a full pool ready on its fallbacks while a streaming near texture holds the flag; a never-slotted
+  texture's table mean equals its file's own 16² level averaged (not white), a flat file's mean its colour, the
+  stone's head part alone read; the bounce means equal the table's, a tinted look tint × mean, the glow share about a
+  half under a half mask; a page's looks not ready over flat near materials and ready on a full pool with the rest's
+  means known); `voxel-world-looks.test.ts` (slot size and memory, a refused texture and a full pool named once,
+  a structure grid's uses placed by its root); `voxel-light-volume-near.test.ts` (the draws' `nearSettled` false over
+  a set with no pool yet, true with no map files); `voxel-material-residency.test.ts` (4,095 materials, a moving eye).
+
