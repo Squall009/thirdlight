@@ -26,10 +26,10 @@
  * so the same records give the same arrays and table on every host.
  *
  * Residency: sets are authored at {@link VOXEL_AUTHORED_TEXEL_DENSITY} on a
- * construction tile (4096² for 4 m) and the arrays keep every level. A
- * quality level's texel density decides the largest level a page keeps
- * resident ({@link voxelArrayTopLevel}); the page's texture budget may keep
- * less (the mip tail always stays).
+ * construction tile (4096² for 4 m). A page draws them from its material
+ * pool, whose slot is one construction tile at the quality level's texel
+ * density ({@link voxelPoolSlotEdge}): a larger file gives a slot its levels
+ * from the slot's size down.
  */
 import { CONSTRUCTION_TILE_METRES } from '@thirdlight/voxel';
 
@@ -44,15 +44,19 @@ export const VOXEL_NO_LAYER = -1;
 /** Texels a metre the voxel texture sets are authored at, on a construction tile (4096² for the 4 m tile). */
 export const VOXEL_AUTHORED_TEXEL_DENSITY = 1024;
 
+/** A voxel material pool's slot edge (texels) at a texel density: one construction tile at that density. */
+export function voxelPoolSlotEdge(texelsPerMetre: number): number {
+  return CONSTRUCTION_TILE_METRES * texelsPerMetre;
+}
+
 /**
- * The largest mip level (0: full size) an array whose layers are `layerEdge` texels a side keeps resident at a
- * texel density of `texelsPerMetre` on a construction tile: the first level at or below the density. An array
- * authored smaller than the density keeps level 0.
+ * Slots of a voxel material pool: `budgetBytes` over one set's bytes (each map a slot of `edge`² at `bytesPerTexel`
+ * with its mips, a third more), at most `maxLayers` (the device's array layers), at least two (an array).
  */
-export function voxelArrayTopLevel(layerEdge: number, texelsPerMetre: number): number {
-  if (!(layerEdge > 0) || !(texelsPerMetre > 0)) return 0;
-  const over = layerEdge / CONSTRUCTION_TILE_METRES / texelsPerMetre;
-  return over <= 1 ? 0 : Math.ceil(Math.log2(over) - 1e-9);
+export function voxelPoolSlots(budgetBytes: number, edge: number, bytesPerTexel: number, maxLayers: number): number {
+  // The mip chain's third (its block-padded levels under 4 texels, a few blocks, left out).
+  const set = VOXEL_TEXTURE_MAPS.length * Math.floor((edge * edge * bytesPerTexel * 4) / 3);
+  return Math.max(2, Math.min(maxLayers, Math.floor(budgetBytes / set)));
 }
 
 /**
@@ -154,6 +158,28 @@ export function voxelSurfaceTextures(materials: readonly VoxelTexturedMaterial[]
     }),
   ) as unknown as VoxelSurfaceTextures['sets'];
   return { sets, layers, dropped };
+}
+
+/** A voxel id's wall, floor and ceiling sets (null: that side has none with an albedo: it draws flat). */
+export type VoxelMaterialFaces = readonly [VoxelTextureSet | null, VoxelTextureSet | null, VoxelTextureSet | null];
+
+/**
+ * Each voxel id's wall, floor and ceiling sets as the material pool reads them (`materials` resolved; the first voxel
+ * material naming an id decides for it): no layer list and no count bound, a set is its textures. Ids with no set
+ * with an albedo are left out.
+ */
+export function voxelMaterialFaces(materials: readonly VoxelTexturedMaterial[]): ReadonlyMap<number, VoxelMaterialFaces> {
+  const out = new Map<number, VoxelMaterialFaces>();
+  for (const m of materials) {
+    if (!isVoxelMaterial(m) || out.has(m.voxel!.id)) continue;
+    const v = m.voxel!;
+    const per = VOXEL_SURFACES.map((surface) => {
+      const s = voxelSurfaceSet(v, surface);
+      return s === null || s.albedo === undefined ? null : s;
+    }) as unknown as VoxelMaterialFaces;
+    if (per.some((s) => s !== null)) out.set(v.id, per);
+  }
+  return out;
 }
 
 /** Whether any voxel material (resolved) names a surface set with an albedo: the build ships voxel arrays. */

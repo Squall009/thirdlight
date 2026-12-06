@@ -34,7 +34,7 @@ import { pageFlagOn, sha256HexAsync } from '@thirdlight/shared';
 import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, voxelFlatLine, voxelMapTextures, wholeFileSource } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { fineBricksFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
@@ -494,24 +494,28 @@ function pageTextureLoader(reader: VerifiedAssetReader, catalog: RuntimeCatalog,
 }
 
 /**
- * The voxel surfaces' texture arrays: each map's array made on the page from the build's per-material map files (its
- * `voxelMaterialMaps` block), each file read through its catalog row (its mip parts: only the levels kept). A texture
- * the block does not list (Play left it out: not a KTX2 the engine ships) or that cannot be drawn (another size, a bad
- * file) draws its map's constant, counted in the worlds' diagnostics and named in Problems (`voxel_map_flat`).
+ * The voxel material pool's map files: the build's per-material map files (its `voxelMaterialMaps` block), each read
+ * through its catalog row by its mip parts (the head with the smallest levels first, finer parts as a slot asks), and
+ * their edges from the block's rows (the pool's slots are sized from them before anything is read). A texture the
+ * block does not list (Play left it out: not a KTX2 the engine ships; named by the start's `voxel_map_flat`) is
+ * unlisted: it draws its material's flat colour, settled at once and never fetched; one the pool cannot slot draws
+ * its mean colour and is named by the pool (`voxel_map_refused`).
  */
-function voxelTexturesOf(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog, onProblem: ((code: string, message: string) => void) | undefined): ReturnType<typeof voxelMapTextures> {
+function voxelTexturesOf(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog): { file(map: VoxelTextureMap, texture: string): Promise<VoxelMapFile>; edge(map: VoxelTextureMap, texture: string): number | null } {
   const rows = voxelMaterialMapIndex((manifest as { voxelMaterialMaps?: readonly VoxelMaterialMapRow[] }).voxelMaterialMaps ?? []);
-  return voxelMapTextures(async (map, texture) => {
+  const edge = (map: VoxelTextureMap, texture: string): number | null => {
+    const r = rows.get(voxelMaterialMapKey(map, texture));
+    return r === undefined ? null : Math.max(r.width, r.height);
+  };
+  const file = async (map: VoxelTextureMap, texture: string): Promise<VoxelMapFile> => {
     const shipped = rows.get(voxelMaterialMapKey(map, texture));
     const row = shipped === undefined ? undefined : await catalog.lookup(shipped.id);
-    if (row === undefined || row.kind !== 'texture') return null;
+    if (row === undefined || row.kind !== 'texture') return MAP_FILE_UNLISTED;
     const parts = mipPartsOf(row);
     if (parts !== null) return { parts, read: (index) => reader.part(row, index) };
     return wholeFileSource(new Uint8Array(await reader.bytes(row.assetId, row.version)));
-  }, { onFlat: (map, flat) => {
-    const line = voxelFlatLine(map, flat);
-    if (line !== null) onProblem?.(`voxel_${map}_flat`, line);
-  } });
+  };
+  return { file, edge };
 }
 
 /** The build's voxel kits (none: every world draws plain voxel edges). */
@@ -839,7 +843,7 @@ interface PageVoxelKits {
  * chunk drawn before its kit's meshes are there builds those pieces when
  * they arrive.
  */
-function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter: () => SceneAdapter | null, kits: PageVoxelKits, qualityLevels: readonly QualityLevelConfig[], materials: VoxelMaterialSources, cover: VoxelCoverTable, stampedModels: readonly string[], textures: ReturnType<typeof voxelTexturesOf>, streamer: TextureStreamer, startLevel: string | undefined) {
+function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter: () => SceneAdapter | null, kits: PageVoxelKits, qualityLevels: readonly QualityLevelConfig[], materials: VoxelMaterialSources, cover: VoxelCoverTable, stampedModels: readonly string[], textures: ReturnType<typeof voxelTexturesOf>, streamer: TextureStreamer, startLevel: string | undefined, onProblem: ((code: string, message: string) => void) | undefined) {
   let report: (world: string, bytes: number[], coarse: number, kits: number) => void = () => undefined;
   let farSeen: NonNullable<ConstructorParameters<typeof VoxelWorldDraws>[0]['farSeen']> = () => undefined;
   // Fine far bricks asked for on a page that cannot build them (WebGL 2): the simulation turns them off once.
@@ -868,14 +872,12 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     kits: kitMeshes.world(kits.records, kits.seed),
     // The worlds' material tables from the build's material records.
     materials: materials as readonly VoxelLookRecord[],
-    // The voxel surfaces' texture arrays, made from the build's per-material map files at the level's density.
-    textures: (map, set, texelsPerMetre) => textures(map, set, texelsPerMetre),
-    release: (t) => t.dispose(),
-    // The level drawn caps the arrays' resident levels; the streamer keeps what the budget holds under the caps.
-    residency: {
-      level: () => adapter()?.qualityLevelSettings?.() ?? qualityLevelOf(qualityLevels, startLevel),
-      limit: (t, level) => streamer.limit(t, level),
-    },
+    // The voxel material pool streams the build's per-material map files by distance, sized by the level drawn.
+    mapFile: textures.file,
+    mapEdge: textures.edge,
+    ...(onProblem !== undefined ? { onProblem } : {}),
+    eye: () => adapter()?.cameraEye?.() ?? null,
+    residency: { level: () => adapter()?.qualityLevelSettings?.() ?? qualityLevelOf(qualityLevels, startLevel) },
     scene: () => adapter()?.threeScene?.() ?? null,
     // Ground cover arrives with the draws and is drawn by the scene's point-set cover path.
     cover: () => adapter()?.cover?.()?.voxels ?? null,
@@ -960,13 +962,14 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
 }
 
 /**
- * The adapter with the light round the camera in its lighting state: the voxel worlds' light volume is held by the
- * page's draws, not the scene adapter, and a scene's readiness reads it from the stats the page reports.
+ * The adapter with the light and textures round the camera in its lighting state: the voxel worlds' light volume and
+ * material pool are held by the page's draws, not the scene adapter, and a scene's readiness reads them from the stats
+ * the page reports.
  */
 function withNearLight(a: SceneAdapter, draws: VoxelWorldDraws | null): SceneAdapter {
   const own = a.lightingState;
   if (draws === null || own === undefined) return a;
-  a.lightingState = () => ({ ...own(), nearSettled: draws.nearLightSettled() });
+  a.lightingState = () => ({ ...own(), nearSettled: draws.nearSettled() });
   return a;
 }
 
@@ -1070,7 +1073,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     let threadReason = threading.reason;
     const isolated = (globalThis as { crossOriginIsolated?: unknown }).crossOriginIsolated === true;
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
-    const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, o.decoderBase, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog, o.onProblem), textureStreamer, pinnedQuality ?? manifest.environment?.quality) : null;
+    const voxels = o.voxels !== undefined ? pageVoxelWorlds(o.voxels, () => adapterRef.current, pageVoxelKitsOf(manifest, assetReader, content.catalog, o.decoderBase, pageTextureLoader(assetReader, content.catalog, textureStreamer)), qualityLevels, voxelMaterialsOf(manifest), voxelCoverOf(manifest), voxelStampedModelsOf(content.facts), voxelTexturesOf(manifest, assetReader, content.catalog), textureStreamer, pinnedQuality ?? manifest.environment?.quality, o.onProblem) : null;
     if (voxels !== null) releases.push(() => (voxels.draws.dispose(), voxels.kitMeshes.dispose()));
     if (threadMode === 'worker') {
       const worker = voxels === null ? createBrowserSimWorker(o.workerUrl) : voxels.worker(createBrowserSimWorker(o.workerUrl));

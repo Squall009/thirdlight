@@ -25,21 +25,15 @@
  * rewrites every world's table and nothing else (looks are shader data, so
  * no chunk is derived, meshed or uploaded again).
  *
- * The records' surface texture sets draw from three texture arrays (one a
- * map), made of every voxel material's sets (`voxelRecordTextures`), which
- * the host makes from the materials' own map files (`textures`:
- * `voxelMapTextures`, Play from the build's files, the editor from the
- * backend's). Until they arrive, and for ids without a set, a surface
- * draws its flat colour; the arrays and the layers go in together, every
- * world's table rewritten once, no chunk derived or meshed again.
- *
- * Residency: the page's quality level names a texel density
- * (`levelVoxels(...).texelDensity`, the level read each frame through
- * `residency`); the arrays are made at the largest level within it
- * (`voxelArrayTopLevel`), every layer resident, and made again when the
- * level's density changes. An array that streams (a whole KTX2 array) is
- * capped at that level instead, the page's texture streamer keeping what
- * fits its budget under the cap.
+ * The records' surface texture sets draw from the material pool
+ * (voxel-world-looks.ts, voxel-material-pool.ts): three arrays of slots
+ * (one a map) that the textures the drawn chunks hold stream into by
+ * distance from their own map files (`mapFile`: Play from the build's files,
+ * the editor from the backend's), sized by the quality level's texel
+ * density and memory (read each frame through `residency`). A material
+ * whose texture is not resident draws its colour times the texture's mean;
+ * ids without a set draw their flat colour; no chunk is derived or meshed
+ * again when a texture arrives or leaves (only the tables are rewritten).
  *
  * Kit pieces draw from one kit set for every world on the page (the
  * project's kits: every world derives with the engine's world rules, so
@@ -80,7 +74,11 @@ import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
 import type { FluidLibrary } from './material-library';
-import { WorldLooks, type VoxelTextureResidency } from './voxel-world-looks';
+import { placedUse, VOXEL_POOL_MAX_LAYERS, WorldLooks, type VoxelTextureResidency } from './voxel-world-looks';
+import type { VoxelMaterialPoolStats } from './voxel-material-pool';
+import type { ResidencyUse } from './voxel-material-residency';
+import type { LevelCopyRenderer } from './region-texture';
+import type { VoxelMapFile } from './voxel-slot-files';
 import { VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 import type { VoxelLookRecord } from './voxel-material-looks';
@@ -153,15 +151,16 @@ export interface VoxelWorldDrawsOptions {
   fluid?(): FluidLibrary | null;
   /** The liquid keeps the clock running, so the page draws frame after frame while it shows (default true; false: it moves only when the page draws for another reason). */
   readonly fluidAnimated?: boolean;
-  /**
-   * A map's texture array, assembled from its slot list at the quality level's texel density (Infinity: every
-   * level; absent, or null back: that map's neutral value). Arrays replaced by later records are handed to `release`
-   * (absent: the host keeps them, e.g. its loader's cache).
-   */
-  textures?(map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number): Promise<THREE.Texture | null>;
-  release?(texture: THREE.Texture): void;
-  /** How the arrays are kept resident (absent: as loaded): the level's texel density and the streamer's cap. */
+  /** A texture's map file (one KTX2 a texture, as stored; null: not there yet; unlisted: never, it draws flat). Absent: no texture sets drawn. */
+  mapFile?(map: VoxelTextureMap, texture: string): Promise<VoxelMapFile>;
+  /** A file's edge known before it is read (Play: the build's map rows): the pool sized from them, never made again mid-Play. */
+  mapEdge?(map: VoxelTextureMap, texture: string): number | null;
+  /** The quality level the pool is sized by (absent: the low tier's). */
   readonly residency?: VoxelTextureResidency;
+  /** A Problems line of the material pool (a texture refused a slot; the pool full). */
+  onProblem?(code: string, message: string): void;
+  /** The camera's place (world metres; null: none yet): the material pool ranks textures by distance from it (absent: the relief ring's focus). */
+  eye?(): readonly number[] | null;
   /**
    * The worlds' surfaces and kit pieces cast and receive shadows (default false: the editor's Scene view): as static
    * casters of the scene's cached maps where its adapter keeps them, each draw's change reported where it stands;
@@ -194,6 +193,11 @@ export function volumeChunkArgs(c: Pick<ChunkDrawWire, 'kind' | 'cells' | 'solid
   const gridless = c.kind === 'liquid' || c.kind === 'gas';
   const liquid = c.kind === 'draw' || c.kind === 'liquid' ? (c.liquid ?? null) : undefined;
   return [gridless ? undefined : (c.cells ?? null), c.solid ?? (c.cells !== undefined ? -1 : 0), liquid];
+}
+
+/** The engine quality level `id` names (an unknown id: the default's), as a page with no project levels sizes by it. */
+export function voxelQualityLevelAt(id: string | null, levels: readonly QualityLevelConfig[] = DEFAULT_QUALITY_LEVELS): QualityLevelConfig {
+  return qualityLevelOf(levels, id);
 }
 
 /** The quality level of `levels` (absent: the engine's) named `id` (else the highest) and the voxel texel density it keeps. */
@@ -231,14 +235,11 @@ export interface VoxelWorldDrawStats {
   readonly tableMs: number;
   /** Metres its materials blend over where none sets its own (its `voxelWorld` object's, else the default). */
   readonly blendM: number;
-  /** Layers of the texture arrays drawn (0: none yet), and whether the program draws texture sets. */
-  readonly textureLayers: number;
-  /** Layers of the texture arrays drawn flat, by why (a file missing, of another size, unreadable, of another format). */
-  readonly textureFlat: Readonly<Record<string, number>>;
+  /** Whether the program draws texture sets, and the material pool's counts (null: no pool on this page). */
   readonly textured: boolean;
-  /** The texel density the arrays are capped at (null: no residency) and each array's cap (largest level kept). */
-  readonly texelDensity: number | null;
-  readonly textureTops: Readonly<Partial<Record<VoxelTextureMap, number>>>;
+  readonly materialPool: VoxelMaterialPoolStats | null;
+  /** The texel density the pool is sized at. */
+  readonly texelDensity: number;
   /** The relief ring as last told (null: not yet): steps, where it displaces (metres), whether it moves; the vertices drawn displaceable. */
   readonly relief: { readonly n: number; readonly radiusM: number; readonly displace: boolean; readonly vertices: number } | null;
   /** The far field as drawn: nodes, bricks and triangles (bricks draw none), draws, GPU bytes and the times the brick atlas gave space back. */
@@ -368,8 +369,14 @@ export class VoxelWorldDraws {
       *surfaces() {
         for (const w of worlds.values()) if (!w.shared) yield w.surface;
       },
-      disposed: () => this.disposed,
-      arraysGiven: () => this.volumeBounce(),
+      renderer: () => this.opts.renderer() as unknown as LevelCopyRenderer | null,
+      maxLayers: () => {
+        const d = (this.opts.renderer() as unknown as { backend?: { device?: { limits?: { maxTextureArrayLayers?: number } } } } | null)?.backend?.device;
+        return d?.limits?.maxTextureArrayLayers ?? VOXEL_POOL_MAX_LAYERS;
+      },
+      uses: () => this.materialUses(),
+      meansGiven: () => this.volumeBounce(),
+      problem: (code, message) => this.opts.onProblem?.(code, message),
       applied: () => this.opts.applied?.(),
     });
     this.lightStore = new LightStoreChoice(opts.lighting === true ? voxelLightStoreFromUrl(pageSearch()) : null);
@@ -386,6 +393,8 @@ export class VoxelWorldDraws {
         for (const k of this.skies.values()) n += k.bytes;
         return n;
       }),
+      // The material pool's three arrays on the GPU: the memory report's voxelMaterials row.
+      residentBytes.register('voxelMaterials', () => this.looks.stats()?.bytes ?? 0),
       residentBytes.register('voxelWalk', () => {
         let n = 0;
         for (const g of this.walks.values()) n += g.gpuBytes;
@@ -558,7 +567,7 @@ export class VoxelWorldDraws {
       this.volumeFrame();
       // Cover keeps to the memory the drawn level's tier gives it (the memory budget table's `voxelCover` entry).
       this.opts.cover?.()?.setBudget(memoryBudgetBytes(this.opts.residency?.level() ?? {}, 'voxelCover'));
-      this.looks.cap();
+      this.looks.frame(now);
       if (this.worlds.size > 0 || this.waiting.length > 0) this.loop();
     };
     this.raf = requestAnimationFrame(tick);
@@ -604,12 +613,25 @@ export class VoxelWorldDraws {
     this.volume.frame();
   }
 
-  /** The volume's bounce colours and glows from the surfaces' albedo array and ORM's glow mask (their layers' means), as the arrays are drawn. */
+  /** The volume's bounce colours: the looks' colours times their textures' means (the pool's, read from the files). */
   private volumeBounce(): void {
-    const a = this.looks.arrays;
-    // `?voxelBounceMeans=0` keeps the looks' colours alone (a comparison of what the texture means change).
-    const off = new URLSearchParams(pageSearch()).get('voxelBounceMeans') === '0';
-    this.volume?.setBounceTextures(off ? null : (a?.textures.albedo ?? null), off ? null : (a?.layers ?? null), off ? null : (a?.textures.orm ?? null));
+    this.volume?.setBounceMeans(this.looks.bounceMeans());
+  }
+
+  /** The eye (the camera, else the first world's relief focus; world metres) and every world's drawn surfaces with their materials (null: no eye yet). */
+  private materialUses(): { eye: readonly number[]; uses: ResidencyUse[] } | null {
+    let eye: readonly number[] | null = this.opts.eye?.() ?? null;
+    const uses: ResidencyUse[] = [];
+    for (const w of this.worlds.values()) {
+      if (eye === null && w.relief !== null) eye = w.relief.focus.map((c) => c * VOXEL_SIZE_M);
+      if (!w.shared) {
+        for (const u of w.view.materialUses()) uses.push(u);
+        continue;
+      }
+      // A structure grid's chunks lie in its own frame: placed by its root to where its world draws them.
+      for (const u of w.view.materialUses()) uses.push(placedUse(u, w.view.root));
+    }
+    return eye === null ? null : { eye, uses };
   }
 
   /**
@@ -641,6 +663,15 @@ export class VoxelWorldDraws {
   nearLightSettled(): boolean {
     if (this.opts.lighting !== true || this.lightStore.current !== 'volume') return true;
     return this.volume?.progress().nearSettled === true;
+  }
+
+  /**
+   * Whether what is drawn round the camera is settled, as a scene's ready waits for it: the light ({@link
+   * nearLightSettled}) and the near materials' textures (never ready over flat near materials; a full pool's fallbacks
+   * count as settled).
+   */
+  nearSettled(): boolean {
+    return this.nearLightSettled() && this.looks.ready();
   }
 
   /** Fog drawn by its density (an editor's overlay) or as a game draws it, in every world's views now and those made later. */
@@ -710,7 +741,7 @@ export class VoxelWorldDraws {
     const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: this.looks.look, blendMetres: voxelWorldDecalsOf(scene)?.blendOf(name) ?? voxelWorldBlendMetres(null), relief: true });
     // Nothing is displaced until the ring is told (a relief mesh arrives only with or after it).
     surface.setRelief({ displace: this.shown.displace, fadeStartM: 0, fadeEndM: 0 });
-    if (this.looks.arrays !== null) this.looks.give(surface);
+    this.looks.give(surface);
     // Per-draw programs on WebGPU only: WebGL 2 keeps the one program it drew with.
     const webgpu = (renderer as unknown as { backend?: { isWebGPUBackend?: boolean } }).backend?.isWebGPUBackend === true;
     const shadows = this.opts.shadows === true && voxelShadowsFromUrl(pageSearch());
@@ -938,7 +969,7 @@ export class VoxelWorldDraws {
   /** What is drawn (diagnostics and tests). */
   stats(): { worlds: Record<string, VoxelWorldDrawStats>; batches: number; applied: number; replaced: number; waiting: number; staging: VoxelWorldDraws['staging'] } {
     const worlds: Record<string, VoxelWorldDrawStats> = {};
-    for (const [name, { view, surface, relief }] of this.worlds) worlds[name] = { chunks: view.count, levels: view.levelCounts(), seams: view.seamCount, triangles: view.triangles, seamTriangles: view.seamTriangles, gas: { triangles: view.gases.triangles, program: view.gases.look.built, eyeInside: view.gases.eyeRun !== null, overlay: view.gases.look.overlay }, liquid: { triangles: view.liquids.triangles, quads: view.liquids.quads }, instances: view.instances, kitInstances: view.piecesDrawn.kit, shutCasters: this.worlds.get(name)?.casters?.count ?? 0, pieceDraws: view.pieceDraws, pieceDrawsInView: view.pieceDraws === 0 ? 0 : view.pieces.drawsInView, piecesInView: view.pieceDraws === 0 ? 0 : view.pieces.instancesInView, meshBuilds: view.meshBuilds, shaderSets: view.shaderSets, paths: view.pathCounts(), tableUploads: surface.tableUploads, tableMs: surface.tableMs, blendM: surface.blendMetres, textureLayers: this.looks.arrays?.count ?? 0, textureFlat: this.looks.flatCounts(), textured: surface.textured, texelDensity: this.looks.density !== null && Number.isFinite(this.looks.density) ? this.looks.density : null, textureTops: { ...this.looks.tops }, relief: relief === null ? null : { n: relief.n, radiusM: relief.radius * VOXEL_SIZE_M, displace: this.shown.displace, vertices: view.reliefVertices }, far: { nodes: view.far.nodes, bricks: view.far.bricks, water: view.far.liquid === null ? null : { nodes: view.far.liquid.nodes, quads: view.far.liquid.quads }, triangles: view.far.triangles, draws: view.far.draws, gpuBytes: view.far.bytes, trims: view.far.trims, covered: view.far.coveredNodes, cover: { hidden: view.far.coverState.covered, edge: view.far.coverState.edge }, pass: view.far.brickPass, visibilityBytes: view.far.visibilityBytes, feedback: view.far.feedbackStats, fine: view.far.fineState, fineBaked: { drawn: [...view.far.fineDrawn], read: view.far.fineBakedIn } } };
+    for (const [name, { view, surface, relief }] of this.worlds) worlds[name] = { chunks: view.count, levels: view.levelCounts(), seams: view.seamCount, triangles: view.triangles, seamTriangles: view.seamTriangles, gas: { triangles: view.gases.triangles, program: view.gases.look.built, eyeInside: view.gases.eyeRun !== null, overlay: view.gases.look.overlay }, liquid: { triangles: view.liquids.triangles, quads: view.liquids.quads }, instances: view.instances, kitInstances: view.piecesDrawn.kit, shutCasters: this.worlds.get(name)?.casters?.count ?? 0, pieceDraws: view.pieceDraws, pieceDrawsInView: view.pieceDraws === 0 ? 0 : view.pieces.drawsInView, piecesInView: view.pieceDraws === 0 ? 0 : view.pieces.instancesInView, meshBuilds: view.meshBuilds, shaderSets: view.shaderSets, paths: view.pathCounts(), tableUploads: surface.tableUploads, tableMs: surface.tableMs, blendM: surface.blendMetres, textured: surface.textured, materialPool: this.looks.stats(), texelDensity: this.looks.density, relief: relief === null ? null : { n: relief.n, radiusM: relief.radius * VOXEL_SIZE_M, displace: this.shown.displace, vertices: view.reliefVertices }, far: { nodes: view.far.nodes, bricks: view.far.bricks, water: view.far.liquid === null ? null : { nodes: view.far.liquid.nodes, quads: view.far.liquid.quads }, triangles: view.far.triangles, draws: view.far.draws, gpuBytes: view.far.bytes, trims: view.far.trims, covered: view.far.coveredNodes, cover: { hidden: view.far.coverState.covered, edge: view.far.coverState.edge }, pass: view.far.brickPass, visibilityBytes: view.far.visibilityBytes, feedback: view.far.feedbackStats, fine: view.far.fineState, fineBaked: { drawn: [...view.far.fineDrawn], read: view.far.fineBakedIn } } };
     return { worlds, batches: this.batches, applied: this.applied, replaced: this.replaced, waiting: this.waiting.length, staging: { ...this.staging } };
   }
 

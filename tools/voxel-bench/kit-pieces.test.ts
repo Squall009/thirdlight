@@ -72,13 +72,16 @@ function instancesOf(d: DerivedData): Map<string, Inst> {
   const e = d.edge;
   const b = d.instances.data;
   expect(b.length).toBe(d.instances.count * INSTANCE_BYTES);
+  // One expect for every repeat, not one an instance: the paint test reads the town's instances many times.
+  const twice: string[] = [];
   for (let k = 0; k < d.instances.count; k++) {
     const o = k * INSTANCE_BYTES;
     const piece = b[o + 4]! | (b[o + 5]! << 8);
     const key = instKey((b[o]! * e + b[o + 2]!) * e + b[o + 1]!, b[o + 3]!, piece);
-    expect(out.has(key), `instance ${key} twice`).toBe(false);
+    if (out.has(key)) twice.push(key);
     out.set(key, { piece, flags: b[o + 3]!, variant: b[o + 6]! | (b[o + 7]! << 8) });
   }
+  expect(twice, 'instances listed twice').toEqual([]);
   return out;
 }
 
@@ -328,8 +331,10 @@ describe('material and wetness feed the shader data, kits bound', () => {
       const after = derive();
       let shaderChanged = 0;
       after.forEach((d, k) => {
-        expect(withShader(before[k]!, d), `${what}: chunk ${chunks[k]!.join(',')}`).toEqual(encodeDerived(d));
-        if (Buffer.compare(Buffer.from(encodeDerived(before[k]!)), Buffer.from(encodeDerived(d))) !== 0) shaderChanged++;
+        // Bytes compared by Buffer.compare: a deep equal over each chunk's encoded result took most of the test's time.
+        const bytes = encodeDerived(d);
+        expect(Buffer.compare(withShader(before[k]!, d), bytes), `${what}: chunk ${chunks[k]!.join(',')}`).toBe(0);
+        if (Buffer.compare(encodeDerived(before[k]!), bytes) !== 0) shaderChanged++;
       });
       expect(shaderChanged, what).toBeGreaterThan(0);
       before = after;
@@ -341,11 +346,21 @@ describe('material and wetness feed the shader data, kits bound', () => {
     let moved = 0;
     after.forEach((d, k) => {
       const [cx, cy, cz] = chunks[k]!;
-      const was = instancesOf(before[k]!);
-      const now = instancesOf(d);
       // By cell (the kits number alike, so a cell's pieces keep their keys and the variant tells the kits apart).
-      const listed = (m: Map<string, Inst>, i: number): string => JSON.stringify([...m].filter(([k]) => cellOfKey(k) === i));
-      for (const i of new Set([...was.keys(), ...now.keys()].map(cellOfKey))) {
+      const byCell = (m: Map<string, Inst>): Map<number, Array<[string, Inst]>> => {
+        const out = new Map<number, Array<[string, Inst]>>();
+        for (const e of m) {
+          const i = cellOfKey(e[0]);
+          const list = out.get(i);
+          if (list === undefined) out.set(i, [e]);
+          else list.push(e);
+        }
+        return out;
+      };
+      const was = byCell(instancesOf(before[k]!));
+      const now = byCell(instancesOf(d));
+      const listed = (m: Map<number, Array<[string, Inst]>>, i: number): string => JSON.stringify(m.get(i) ?? []);
+      for (const i of new Set([...was.keys(), ...now.keys()])) {
         const [lx, lz, ly] = [Math.floor(i / (E * E)), Math.floor(i / E) % E, i % E];
         // A piece takes its kit from its own cell or one beside it (where roles meet): within one cell of a painted one.
         const [wx, wy, wz] = [cx * E + lx, cy * E + ly, cz * E + lz];
@@ -356,10 +371,10 @@ describe('material and wetness feed the shader data, kits bound', () => {
         } else expect(listed(now, i), `cell ${lx},${ly},${lz} of ${cx},${cy},${cz}`).toBe(listed(was, i));
       }
       // Everything but the instances and the shader data stays.
-      expect(encodeDerived({ ...before[k]!, shader: d.shader, instances: d.instances })).toEqual(encodeDerived(d));
+      expect(Buffer.compare(encodeDerived({ ...before[k]!, shader: d.shader, instances: d.instances }), encodeDerived(d)), `chunk ${cx},${cy},${cz}`).toBe(0);
     });
     expect(moved).toBeGreaterThan(50);
-    // Five derives of 16 town chunks and four passes over their cells: past vitest's 5 s default on a loaded host.
+    // Five derives of 16 town chunks and four passes over their cells: about 2 s alone, past vitest's 5 s default on a loaded host.
   }, 30_000);
 });
 

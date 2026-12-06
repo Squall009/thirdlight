@@ -327,6 +327,63 @@ change for the owner.
   size a map is one helper (`voxelMapSize`: most files, then the larger area, width, height). Default chosen, owner
   to confirm.
 
+- 49h.2a (agents, as built on `phase-49h-s`; the slot size and count superseded by the slot-edge entry below, Play's
+  sizing by the 49h-s close's): the pool's budget a memory-table entry `voxelMaterials` (gpu: low and
+  medium 1,024 MiB, high 2,048 MiB), its slot one construction tile at the level's texel density (2048² at low and
+  medium, 4096² at high: 64 / 64 / 32 slots, counted at a byte a texel), at most the device's array layers (256); the
+  arrays start at 4 layers and double by GPU copy as slots fill, so a world of few materials holds few slots' bytes.
+  Files laid by their size, no tiling or re-encode: a larger file gives its slot its levels from the slot's size down,
+  a smaller one stops at its own (the table's detail limit); one GPU format a map (the first file's), another refused
+  `format`; a file not square with a power-of-two side refused `shape` (named in Problems, not refused at binding: a
+  binding rule would be a validated field, an owner stop). Table value slot + 1024 × the detail limit (+ a quarter for
+  an albedo with no height), −1 none or not resident; normal and ORM slots and each side's albedo mean in their own
+  table blocks (10 blocks). Ranking by distance from the eye's path over 1 s ahead; near = 64 m (the ready flag and
+  the overflow count); eviction the least recently wanted, never one wanted now; 4 loads in flight; retry 1 s
+  doubling to 30 s; 4 MiB of level writes a frame (at least one). Default chosen, owner to confirm.
+- 49h.2a (agent, the lead's default for D-C's means): every albedo a material names has its mean at once, without a
+  slot: the file's head part (header and the levels of 128² and below) read once a session, transcoded to plain RGBA
+  by a second KTX2 loader of one worker (the page's shared loader keeps the GPU format its uploads need; three logs one
+  "multiple loaders" warning), averaged on the CPU: the colour at the ≤ 16² level, the glow share (colour × the ORM's
+  A) at the 128² level, as the light volume's GPU pass read them from the arrays before (that pass is removed). No
+  slot measure refines it (the file's own levels are the same texels). A pair whose ORM does not read keeps a mask of
+  1. The editor's views and the voxel world page read whole files for it (no head-part route there; noted for after).
+  The volume's bounce colours are given again at most once a second while means arrive (each relights every brick).
+  Default chosen, owner to confirm.
+- 49h.2a (agent): the ready flag a scene waits for (`nearSettled`) includes the pool: false until the pool is made and
+  has looked at a frame's near textures; a near texture settles resident at its finest level, refused, waiting a
+  retry, or past a full pool's slots with its mean known. The runtime's wait reason reads "the light round the camera
+  and its near textures". Problems: `voxel_map_refused` once a (map, texture) with why, `voxel_pool_full` once a page
+  with the count. The one-size rule is gone (`voxelMapSize` and the set check's size line). Default chosen, owner to
+  confirm.
+- 49h.2a (agent, the lead's defaults; run-time only, nothing stored): the slots' edge is the largest edge of the files
+  the pool has opened (the means open every named albedo's head first; a slot load opens its own), rounded to a power
+  of two, at most the level's (a construction tile at its texel density), one edge for the three maps (the shader
+  measures every read's level in one edge; a map of smaller files leaves its slots' finest levels unwritten). Until a
+  file is opened the slots are counted at the level's edge (the fewest); the first file's edge grows them in place; a
+  larger file later makes the three arrays again at its edge, every slot refilled smallest levels first. The slot count
+  is the tier's `voxelMaterials` memory over a set's bytes at that edge, at most 256 (the town's 1024² files: 256
+  slots, 33.6 MB of arrays for its 6 sets; 16² bench files: 256 slots, 0.28 MB). Means are read 16 at a time
+  (`MEANS_IN_FLIGHT`; the one RGBA worker bounds them at about 120 a second, 4 gave about 100), the drawn chunks'
+  albedos first in the residency's ranking (nearest first), the rest in the order asked; until a texture's mean is
+  read its material draws colour × tint × a neutral mid grey (`MEAN_UNKNOWN`, sRGB 128, linear 0.216), never white (a
+  side with no set keeps white: its look's colour). Default chosen, owner to confirm.
+
+- 49h-s close review (an independent agent, read only, at 8f4271cd; `~/.cache/thirdlight-phase49h/work/close-s/review.md`):
+  1 MUST, 7 SHOULD, 6 NOTE; clean on imports, sizes, history comments, caps, the pool's keying and stored fields.
+  Fixed: MUST 1 (means without an array), SHOULD 2–6, 8, NOTE 13, 14 (§9 "Close fixes (49h-s)"); SHOULD 7 tried and
+  reverted (D1052 open); NOTES 9–12 noted for after in the roadmap. Owner items: streaming-in seen in motion, D1052,
+  the near GPU share at low, the defaults below.
+- 49h-s close (agent, run-time only, nothing stored): a texture a host never lists (Play's build left it out; the
+  editor's map route answers 4xx) is answered `unlisted`: refused at once (`missing`), drawn flat (mean white), never
+  fetched again, named where it was left out, not by the pool (in the editor a texture imported as KTX2 after that is
+  drawn once the view opens again). Play sizes the slots from the build's map rows before the first write and never
+  makes them again in a Play (a larger file is laid in from its level of the slots' size); the editor's views keep
+  sizing from the files opened and may remake. A load with no progress for 30 s is let go and retried after the back-off
+  (`VOXEL_LOAD_STALL_MS`, counted as `stalls`). The table rewrites only the ids whose values changed and sends their
+  six entry ranges; a map with no array writes no layer. The half-level margin in `limitedGrad` (SHOULD 7) was tried
+  and reverted: the specks stayed. The second KTX2 loader's warning stays (r187 has no option to silence it; the
+  upgrade checklist says it is expected). Default chosen, owner to confirm.
+
 ## 8. Progress
 
 | Item | Status |
@@ -339,8 +396,8 @@ change for the owner.
 | 49h.7a | DONE 2026-12-05: `tools/start.mjs` exits 128 + the signal when the backend dies by one it did not forward (SIGKILL 137), 0 for a forwarded stop; the wrapper logs the child's end, the backend the signal it closes on and an uncaught error's kind (`uncaughtExceptionMonitor`); wrapper test with real child processes; deployment.md. Check GREEN 394 s. §9 |
 | 49h.11 | DONE 2026-12-05: D1050 traced (8 km, 1 m, 0–600 m): the answer, undo step and feed listed every chunk (9.75 M, a 126 MB answer; heap 1,046 MB, 1,285 MB with the undo); now a box and region files (`reread: 'box'`, 340 KB, heap 87 MB, RSS 795 MB, was 2,403); editors re-read the box; HTTP test counts. Check GREEN 394 s. §9 |
 | 49h-a close | DONE 2026-12-06: review (4 MUST, 7 SHOULD) fixed; phase run GREEN at cc3fd93d (1,060 files, boot 5, 75/75 pictures, 3,844 s, 11.2 GB); read 51 as before, 21 expected, L33 = main's own look; memory per tier in §9; acceptance-49h-a on the review page with 49g (49f-c archived); merged and deployed |
-| 49h.2a | started 2026-12-05 then moved to 49h-s (D-E): residency policy, pool budget and pool on `phase-49h-s-start` (16bb16b9, 76c6d49b), not wired; reverted on phase-49h-a |
-| 49h-s close | not started |
+| 49h.2a | DONE 2026-12-06: pool by (map, texture), slots at the largest file's size within the tier's memory (town 33.6 MB, was 134), smallest mips first, means nearest first (grey, never white), ready flag, Problems through Play's log, one path; 150 m/s run on 4,095 materials: 0 overflow, 5.1 s of 27.6 with a miss; L2, L12, L47 as before, L49–L53 new; D1052 specks. §9 |
+| 49h-s close | DONE 2026-12-06: review fixed; first run RED (slow test, fixed in the test) and its pictures specky (D1052 guard); final run GREEN at f1dde643 (1,062 files, boot 5, 80/80 pictures, 3,488 s); read 0 wrong; acceptance-49h-s on the review page with 49h-a (49g archived); merged and deployed |
 | 49h.5 | not started |
 | 49h.6 | not started |
 | 49h.7 | not started |
@@ -923,3 +980,322 @@ Commands (staging started with `TL_STAGING_MEM=6G tools/staging.sh start`):
       --quality low --rounds 0 --copies none --scales none --memory-tally --tag close-a-low   # medium; high with 7G
 
 The JSON: `~/.cache/tmp/close-a3/out/{low,medium,high}{,-2}.json` (`memory`, `memory.tally`).
+
+### 49h.2a
+
+Built on `phase-49h-s` from main fef9467b (the first agent's 16bb16b9 cherry-picked as 2d9feb40; 76c6d49b rebuilt by
+hand to the (map, texture) key: d859c8a5), then 22e5dc25 (means), 737532fb (Problems, memory, ready), 775dfe18 (the
+voxel world page, the assembler archived, structure grids). Defaults in §7.
+
+- **The pool.** `voxel-material-pool.ts` (three maps, a `MaterialResidency` each, texture keys interned), `voxel-map-pool.ts`
+  (one array a map, grown by copy), `voxel-slot-files.ts` (open, plan, subset), `voxel-material-means.ts` (means),
+  `voxel-world-looks.ts` (made at the level's slot size and memory, remade on change; one for Play, the Scene view and
+  the voxel world page). 49h-a's `voxel-map-arrays.ts` and its tests (`voxel-map-arrays.test.ts`,
+  `voxel-texture-residency.test.ts`: whole arrays under the density cap) archived in `archive/removed-49h-s/`.
+- **Tests** (Node, real KTX2 files from the backend's encoder, three's Basis transcoder in a real worker thread, a
+  recording GPU queue): `tests/voxel-material-pool.test.ts` (a slot fills smallest level first, its limit 7 → 0; a
+  larger file's level-0 part never read, a smaller one stops at its size; variants share a slot; a refused file with
+  why; growth by copy; a full pool ready on its fallbacks while a streaming near texture holds the flag; a never-slotted
+  texture's table mean equals its file's own 16² level averaged (not white), a flat file's mean its colour, the
+  stone's head part alone read; the bounce means equal the table's, a tinted look tint × mean, the glow share about a
+  half under a half mask; a page's looks not ready over flat near materials and ready on a full pool with the rest's
+  means known); `voxel-world-looks.test.ts` (slot size and memory, a refused texture and a full pool named once,
+  a structure grid's uses placed by its root); `voxel-light-volume-near.test.ts` (the draws' `nearSettled` false over
+  a set with no pool yet, true with no map files); `voxel-material-residency.test.ts` (4,095 materials, a moving eye).
+- **Found by the pictures, fixed (552718a9):** the pool ranked by the relief ring's focus alone, so on a page with no
+  relief ring (the town at low) it never framed: Play drew every textured surface flat (L2's first retake: plain
+  blue-grey walls, a grey ceiling), while the pictures still settled. Now the draws read the camera's place
+  (`SceneAdapter.cameraEye`, the draws' `eye`; Play and the Scene view), and a world picture waits for the pool's near
+  textures (`materialPool.ready`) and records its counts.
+- **Pictures** (low, WebGPU, 1280 × 720; `node tools/voxel-bench/run.mjs pictures --only L2,L12,L47`, pack
+  `~/.cache/thirdlight-phase49h/work/49h.2a/pics3/`, staging's town far cache current: revision 1863 both), read
+  against 49h-a's pack (gate-phase-20261205-235012):
+  - L2 room window. Sees: the plaster walls, the plank ceiling, the stone floor tiles, the log stair, the blue box,
+    textured as in 49h-a's. Wrong: nothing. Sure: high. As before.
+  - L12 house from above. Sees: the brick roof's courses, the neighbour's slope and windows, the fences, the grass.
+    Wrong: nothing; the bench fog bank's white pool is absent (an `--only` run places no fog). Sure: high. As before.
+  - L47 house from above, see-through. Sees: the circle thinned over the blue box, the floor below it, every surface
+    textured. Wrong: nothing. Sure: high. As before.
+  The pool's counts at those shots: 64 slots of 2048², 18 textures resident (6 sets × 3 maps), 6 means, 0 misses,
+  0 overflow, 198 level writes (25.2 MB), arrays 134.2 MB; 2.2 s with a wanted texture not whole and 1.6 s with a
+  near albedo on its mean after Play started (the day run).
+- **Perf at low, at the cap** (headroom, `--rounds 1`, as the phase run; two attempts, recorded, never a gate): the
+  first read no GPU time (its timestamp calibration took no samples); the second: 30 fps, 1 / 89 missed, p50 / p95
+  33.1 / 37.8 ms, GPU frame 13.85 ms (49h-a 8.28), near 4.58 (2.01), far 2.85 (3.71), shadows 2.53 (0.69), post 6.1
+  (not readable), fluids 0.40 (0.43); page heap 621 MiB (625), GPU memory 1,194 MiB (958; the first attempt 1,228).
+  Loads 1.3–2.4 against 9.9 at 49h-a's. Not settled: shadows and post moved as much as near, which the pool does not
+  touch, so the near share's rise (the per-map slot reads, the widened derivatives) is unconfirmed. The GPU memory
+  rise is in part the slots: the town's files are 1024², laid in 2048² slots at low, so each slot's level 0 (4 MiB a
+  layer in BC7) holds nothing: 8 layers × 3 maps grown for 6 sets is 134 MB where 49h-a's 1024² arrays of 6 layers
+  were about 25 MB.
+- **The 4,095-material bench world (first run, staging; not finished).** Project `bench-sets-4095` on staging (left
+  there for the rest of 49h.2a: delete `projects/bench-sets-4095` when done), made by `run.mjs many-sets`:
+  `generate --materials 4095 --size 16` (12,285 KTX2s, 7.2 MB, 35 s), `bind` (import 5.5 s, 4,095 `setMaterial`
+  270 s), `world` (new: the last material terrain and a flat ground of 1,088 m, 4,094 pillars of 4 × 4 m on a 64 × 64
+  grid 16 m apart, 98 s; the world's object and a "Perf far camera"; far cache current at revision 4094). Play at low
+  through `light-shots --project bench-sets-4095 --world sets --only sets-near,sets-200m --arrival-shots --arrival-at
+  1,2,4` (two new cameras in `lighting-cameras.ts`; pictures in `~/.cache/thirdlight-phase49h/work/49h.2a/sets1/`):
+  Play started, both settled (20.3 s, 3 s). Pool at `sets-near`: 64 slots a map of 2048², all resident, 405
+  textures a map used by the drawn chunks, 33 near ones past the slots (overflow), 0 misses, 1,950 level writes,
+  arrays 1,073.7 MB (the whole low budget: 16² files in 2048² slots), means 1,935 known and 2,160 waiting after
+  20 s (about 100 pairs a second: 4 in flight, one RGBA worker), 6.3 s with a wanted texture not whole, 29 s with a
+  near albedo on its mean.
+  - sets-near. Sees: pillars of many materials, each textured with its own pattern and hue, the near ones crisp, the
+    far row in their colours. Wrong: the ground within about 30 m draws black (not traced: the far ground past it is
+    brown, the pillars on it are right; the 200 m view's level-0 ground is textured, so the near terrain read at a
+    fine footprint is the suspect). Sure: medium.
+  - sets-near at 1 s after the move: as at rest, but one pillar at the right edge white (its mean not read yet:
+    D-C's "never white" holds only once the near means are read). Sure: high.
+  - sets-200m (and at 1 s): the 64 × 64 grid on brown ground, near pillars textured, the rest in their mean colours,
+    no white; at 1 s fewer textured. Sure: high.
+  Not run yet: the 150 m/s travel, the new ids in the picture list, Problems' `voxel_pool_full` line (not in the
+  run's facts).
+- **Found by the bench, fixed (the slot reads' level bound):** the near ground's black was the slot reads' detail limit
+  bounding the footprint's major axis only: an anisotropic sampler (4×, `TEXTURE_ANISOTROPY`, now owned by
+  `voxel-surface-sets.ts`) picks the level of the minor axis (the parallelogram's height) or of the major over 4, so a
+  grazing surface read the slot's unwritten finer levels (a 16² file starts at level 7 of a 2048² slot; the town's
+  1024² files at level 1, too little to show at its cameras). `limitedGrad` now widens both derivatives alike until the
+  sampler's own level is the limit (anisotropy kept). Retaken: `sets-near` (`.../49h.2a/sets4/`): the ground textured
+  (its 16² ripples, blurred as such a file is), no black; L1, L2, L12 (`.../49h.2a/pics5/`) as in 49h-a's pack (L1 and
+  L2 opened beside the baseline: the same). The white pillar at 1 s was not seen again in this run's 1 s still.
+
+- **Slots at the files' size, means nearest first (06a0b620).** The slots' edge follows the largest file opened, at
+  most the level's (§7); a larger file makes the arrays again and the slots refill smallest first. The means are read
+  in the residency's ranking, 16 at a time, and a texture with no mean yet draws a neutral mid grey, not white.
+  Tests: `tests/voxel-material-pool.test.ts` (a 64² file alone: 64² slots, 8 of them, a 64² chain a layer; a 128² file
+  bound and drawn: the arrays made again at 128², 2 slots, the brick refilled levels 7 → 1; a 256² file named: its mean
+  read, no second remake; a texture with no mean: the pool's value and the surface table's mean block hold the grey,
+  a side with no set white; the first reads in the order asked, the rest nearest first); the Play Problems path
+  `tests/voxel-pool-play-problems.test.ts` (a real backend: the page's looks with two slots for four near textures and
+  unreadable files say `voxel_pool_full` and `voxel_map_refused`, each line passes the preview bridge's
+  `tl.play.problem` check, the editor's relay over the real WebSocket lands both in the Problems log read over HTTP;
+  the log keeps one line a kind and play, so one refusal is named there).
+- **The 150 m/s travel run** (recorded, never a gate; `run.mjs coverage --project bench-sets-4095 --world sets --line
+  "-540,-540;540,540;540,-540;-540,540" --altitude hug --hold 20`, Play at low, WebGPU, 1280 × 720, the 30 Hz cap;
+  `~/.cache/thirdlight-phase49h/work/49h.2a/travel/sets4095-hug.json`): 4.13 km in 27.6 s across the 64 × 64 pillar
+  grid 5 m over the ground. Pool: 256 slots of 16² a map, 0 remakes, 0 overflow; resident 27 at the start, 623 at the
+  stop, 768 after the hold; misses at most 36 in flight (0 at the stop and after); level writes 109 a second on
+  average in flight, at most 325; 5.1 s of the 27.6 s with a wanted texture not whole, 1.3 s in the 20 s hold; 3.5 s
+  with a near albedo on its mean in flight, 0.5 s in the hold; means 714 known at the start, all 4,095 after 33.6 s
+  (about 120 a second). Frames: 809, longest 260 ms, 2 over 100 ms, 109 missed (237 a minute), p95 47 ms (the
+  simulation's spikes: gameplay blocks, physics, streaming). Strips at 5, 10, 20 s and 1, 5 s after the stop: the
+  ground and the far pillars, no white; far pillars grey-blue in flight (their means not read yet: the grey), each its
+  own hue after the stop. The bench's hole count (807 / 809) does not apply here (a flat world's ground is its lowest;
+  roadmap note).
+- **Pictures at the final code** (staging's town far cache current: revision 1863 both), against 49h-a's pack
+  (gate-phase-20261205-235012), opened each with the baseline beside it:
+  - L2 room window (`.../49h.2a/pics-final/`). Sees: plaster walls, plank ceiling, stone floor tiles, the log stair,
+    the blue box, the windows' view. Wrong: nothing. Sure: high. As before.
+  - L12 house from above. Sees: the brick roof's courses, the neighbour's roof and windows, the fences, the grass.
+    Wrong: nothing; the fog bank's white pool absent (an `--only` run places none). Sure: high. As before.
+  - L47 see-through. Sees: the circle thinned over the blue box, the floor below, every surface textured. Wrong:
+    nothing. Sure: high. As before.
+  The town's pool there: 256 slots of 1024² (was 64 of 2048²), 18 textures resident, 0 misses, arrays 33.6 MB (was
+  134.2 MB), 6 means in 0.41 s.
+  New ids (`.../49h.2a/pics-sets/`, the `sets` run, 58 s):
+  - L49 many materials near (settled 23.3 s after the move). Sees: pillars each in its own hue and pattern, textured,
+    the ground's ripples, no black, no white. Wrong: nothing. Sure: high.
+  - L50 from 200 m (settled 3.4 s). Sees: the 64 × 64 grid, the near ten rows textured (stripes; at 2048² slots only
+    the nearest few were), the rest in their own mean colours, many hues, no white. Wrong: a few bright specks on two
+    near pillars (D1052). Sure: high.
+  - L51, L52, L53 streaming in, 1, 2, 4 s after the move. Sees: at 1 s the near pillars textured and a far right one
+    in its mean colour, a few far ones not drawn yet; at 2 and 4 s more of the far row, the same near look. Wrong: no
+    white; specks on the green pillar's edge at 2 and 4 s (D1052). Sure: medium (stills, no motion seen).
+  D1052: the same specks appear with the slot size forced back to 2048² (an experiment, `.../pics-exp2048/`, code
+  reverted), so they are not the slot size; not traced.
+- **Perf at low, at the cap** (headroom `--rounds 1`, as the phase run; one run, recorded, never a gate; host load
+  4.1): 30 fps, 5 / 89 missed, p50 / p95 33.6 / 41.7 ms; GPU frame 8.73 ms (49h-a 8.28, the previous attempt 13.85),
+  near 3.27 (2.01, 4.58), far 4.12 (3.71, 2.85), shadows 0.91 (0.69, 2.53), fluids 0.49 (0.43, 0.40), post not
+  readable; page heap 554 MiB (625, 621), GPU memory 980 MiB (958, 1,194), fill 10.7 s. The near share stays above
+  49h-a's (the per-map slot reads and widened derivatives; unconfirmed on one run), the GPU memory back near 49h-a's.
+- **Staging**: `projects/bench-sets-4095` stays for the close's phase run (the `sets` pictures); delete it after.
+
+### Close fixes (49h-s)
+
+The independent review's list (`~/.cache/thirdlight-phase49h/work/close-s/review.md`), each fix tested at its boundary
+through the real path (real KTX2s from the backend's encoder, three's Basis transcoder in a worker thread, the page's
+`WorldLooks` and a real voxel surface's table; HTTP against a real backend):
+
+- **MUST 1, means with no array (a13a0911).** `WorldLooks.give` hands the values whether arrays exist or not, from the
+  pool's first frame (drawn or not); the surface writes every material's means and writes no layer for a map without
+  an array. The ready flag needs a near albedo drawn from its slot or its mean known (refused ones included, which the
+  residency never ranks). Test: a world whose every file is refused (96², not a power of two) through the looks' give:
+  the first frame's table holds the grey, never white; ready stays false while the means are held and turns true once
+  read; each material's table mean is its file's colour; no level written. §9's "no white" lines for 49h.2a hold now
+  from the first frame, array or not.
+- **SHOULD 2 + 3, a texture with no file listed (a13a0911).** Play's source answers `unlisted` for a texture its build
+  does not list (and the editor's map routes for a 4xx); the pool refuses it at once (`missing`, settled), the means
+  give it a white mean (flat: its material's colour × tint), and neither asks again. Test: a minute of the page's clock
+  after ready: the file asked twice (the slot's read and the mean's), ready true, the table's entry layers −1 and mean
+  [1, 1, 1], no pool Problems line (named where it was left out).
+- **SHOULD 4, no remake mid-Play (a13a0911).** `mapEdge` (Play: the build's map rows' edges) sizes the slots when the
+  records come; known edges alone size them, and none is made again after a level is written (`remakeAfterWrite:
+  false`). Test: a 64² file near, a 128² far and never drawn, a 256² with no known edge: 128² slots at the first frame
+  with nothing written, the 64² at slot level 1, the 256² mean read (its file opened) and later drawn: laid in at slot
+  level 0 from its own level 1, 0 remakes, no write wider than 128.
+- **SHOULD 5, the table's writes (a13a0911).** The pool lists the ids whose values changed (a level written, a texture
+  come or gone, a mean read; every id after `setFaces` or a remake) through a reverse index a map; the surface writes
+  those alone and sends the six entry ranges holding them (`VoxelMaterialTable.upload(ranges)`), once a frame; no
+  whole-table array is made a frame. Test: 50 materials, two sharing the drawn file: every frame with level writes
+  gave once, 2 materials and 12 entries; mean frames at most the 50 named; a frame with nothing changed sends nothing.
+- **SHOULD 6, checklist.** `docs/three-upgrade-checklist.md` has rows for `decodeKtx2Rgba`'s stand-in renderer in
+  `detectSupport`, `queue.writeTexture` with `mipLevel` into a `CompressedArrayTexture` made with `dataReady = false`, and
+  `copyTextureToTexture` a level at a time on compressed arrays; the "multiple active KTX2 loaders" warning is
+  documented as expected (r187 counts loaders in a module variable, with no option).
+- **SHOULD 7, a margin under the limit (tried, reverted).** `limitedGrad` with half a level kept above the limit where
+  the slot is not whole; L50 and L53 retaken on staging's `bench-sets-4095` (`.../close-s/pics-sets-margin/`, crops
+  `cmp-L50.png`, `cmp-L53.png`, `cmp-L50-final.png` beside 49h.2a's): the specks stay (fewer on L50's two pillars, as
+  many on L53's green one, a different pattern each run), so reverted. Seen once in that run's L52: a pillar still on
+  its grey (mean not read, no albedo slot) carrying yellow specks, which points at the normal or ORM slots rather than
+  the albedo's levels. D1052 stays open with this.
+- **SHOULD 8, shape in Problems (8ab36004).** The backend's set check adds `voxel_texture_shape` for a set KTX2 not
+  square or with a non-power-of-two side (a line, the binding kept); the Scene view passes the pool's Problems
+  (`onProblem`). HTTP test `tests/integration/play-start/voxel-set-shape.test.ts`: a 128 × 64 and a 96² KTX2 bound,
+  one line each with the size and why, none for 64²; both withdrawn when the set names a square file.
+- **NOTE 13, a load that never settles (a13a0911).** A slot's load with no progress (file read, a part decoded) for
+  30 s is let go: its slot and in-flight place free, the texture retried after its back-off (`stalls` counted). Test:
+  one load in flight on a never-resolving file: held 29 s, let go after 30 s, the next texture's load started, the
+  stuck one asked again after its back-off. The means' reads have no such timeout (roadmap note).
+- **NOTE 14, docs.** `quality-levels.ts`'s pool memory block back above its constant (the cover's block before its
+  own), the slot sizes as they are now; §7's first 49h.2a slot entry marked superseded.
+- **NOTES 9–12** are noted for after in the roadmap (one GPU format a map, a byte a texel, at least one level a
+  frame, per-frame work).
+- **Pictures** (build at a13a0911 without the margin; staging's town far cache current, revision 1863 both;
+  `.../close-s/pics-town/`, `.../close-s/pics-sets/`, both runs every picture taken and settled), opened beside
+  49h.2a's `pics-final` and `pics-sets`:
+  - L2 room window. Sees: plaster walls, plank ceiling, stone floor tiles, the log stair, the blue box, the windows'
+    view. Wrong: nothing. Sure: high. As before.
+  - L12 house from above. Sees: the brick roof's courses, the neighbour's roof and windows, the fences, the grass.
+    Wrong: nothing (no fog bank: an `--only` run places none). Sure: high. As before.
+  - L47 see-through. Sees: the dithered circle over the blue box and floor, every surface textured. Wrong: nothing.
+    Sure: high. As before.
+  - L49 many materials near. Sees: the pillars in their own hues and patterns, the ground's ripples. Wrong: nothing.
+    Sure: high. As before.
+  - L50 from 200 m. Sees: the grid, the near rows striped, farther ones in their mean colours. Wrong: specks on the
+    two near pillars as before (D1052). Sure: high.
+  - L51, L52 (1 and 2 s after the move). Sees: the near pillars textured, no white anywhere. Wrong: the pillars at the
+    right edge (green, blue) are not drawn yet at 1 s and the green one not at 2 s (their chunks; the last run had
+    them): world streaming's timing from run to run, not the pool (the margin run's 2 s still had them). Sure: medium.
+  - L53 (4 s). Sees: as L49, the green pillar textured; no specks visible at this size in this run. Wrong: nothing.
+    Sure: medium (stills).
+  The `sets` run's pool counts at the near shot: 256 slots of 16², 0 remakes, 0 stalls, 0 overflow, every mean known
+  after 24.2 s (38.7 s in 49h.2a's run), 6.3 s with a miss (11.0), 3.2 s with a near albedo on its mean (5.8); one
+  run each, recorded, never a gate.
+
+**The phase run's red and the near pass (second close fix, after the phase run at 4c39af82,
+`~/.cache/thirdlight-logs/gate-phase-20261206-051106/`).**
+
+- **Red: `tools/voxel-bench/kit-pieces.test.ts`, the paint test timed out at 30 s** (file 44.5 s, host load peak 23).
+  Alone, one worker, capped scope, each once: the test 12,839 ms at 4c39af82 against 12,668 ms at main fef9467b (a
+  throwaway worktree), so not 49h-s's per-chunk material lists: the test was slow by itself. Timed by parts: the five
+  derives of 16 town chunks 1.9 s, a deep equal (`toEqual`) of every chunk's encoded result 6.4 s, the last step's
+  scan of a chunk's whole instance list for each cell 4.2 s. Fixed in the test (1e1ff69f): bytes compared with
+  `Buffer.compare` (the chunk named in the message), instances grouped by cell once, repeated instances asserted once.
+  Both checks still catch a fault (a shader-data swap left out, a repeated instance planted: red). After: the test
+  2,042 ms alone, the file 8.3 s (19.5 s before); its 30 s timeout and the slow list entry kept (the town's
+  real-scale derive). Check GREEN 367 s.
+- **Near pass, one A B A B set** (low, WebGPU, 1280 × 720, the 30 Hz cap, the gate's headroom bench at HEAD,
+  `--rounds 1 --copies none --scales none`, staging's town, far cache revision 1927 = world 1927; staging served from
+  4c39af82's dist (A) and fef9467b's (B), each run alone in a capped scope, 06:29–06:44, load 7.3 at the first start,
+  1.4–2.0 after; logs `~/.cache/thirdlight-phase49h/work/close-s2/perf-*.log`):
+
+  | run | GPU near (spread) | GPU far (spread) | shadows | frame GPU | resolution |
+  |---|---|---|---|---|---|
+  | A1 4c39af82 | 3.30 (0.63) | 3.68 (0.37) | 0.68 | 11.09 | 0.34 |
+  | B1 fef9467b | 2.17 (0.45) | 2.90 (0.42) | 0.63 | 9.23 | 0.26 |
+  | A2 4c39af82 | 2.69 (0.50) | 3.42 (0.76) | 0.98 | 12.86 | 0.15 |
+  | B2 fef9467b | 2.48 (0.67) | 2.85 (0.58) | 0.67 | 8.34 | 0.10 |
+
+  The rise holds, smaller than the phase run read: `near` +0.2 to +1.1 ms (A 2.69–3.30, B 2.17–2.48; the ten
+  repeats' medians 2.89 against 2.29, about +0.6 ms, +26 %), `far` +0.5 to +0.8 ms (both A over both B), frame GPU
+  +1.9 to +4.5 ms; the phase run's 3.18 against 2.01 was read at a resolution of 2.46 ms (load 10.8). Likely cause,
+  from the code, not split or fixed: per material read, three more table reads (the normal and ORM layer blocks and
+  the side's mean, which the albedo's select reads even where a slot is held), and every near read sampled by
+  explicit gradients widened in `limitedGrad` (a determinant, lengths, `log2`, `exp2`), the terrain's nine triplanar
+  reads a material were implicit before; the far shade pays the table reads for its two materials. Row 56 of
+  `docs/perf-recommendations.md`. One set, recorded, never a gate.
+
+**Third close fix: D1052's specks (on the town since 49h-s, the phase run's read: L4, L11, L13, L14, L19–L23, L25,
+L29, L37, L50, L51, L53).** Traced on staging (town far cache 1927 = world 1927; `bench-sets-4095`), each switch one
+build and a retake of L14 and L21 (`node tools/voxel-bench/run.mjs pictures --only L14,L21`), crops of the speck
+places opened beside 49h-a's pack and the phase pack (`~/.cache/thirdlight-phase49h/work/close-s3/crop-*.png`):
+
+| switch | specks |
+|---|---|
+| HEAD 474bfadf, twice | yes (both) |
+| normal and ORM drawn neutral | none |
+| ORM alone neutral (normal read) | none |
+| implicit samples in place of `limitedGrad` | none |
+| `textureSampleGrad` by the derivatives, no widening | none |
+| widening with the table's limit forced to 0 | yes |
+| widening only where the estimated level is under the limit | yes |
+| the axis projection's derivatives taken before the pick (uniform flow) | yes |
+| widened pixels painted magenta | none painted, no specks |
+
+- What this rules out: (a) a read finer than written: the town's slots are whole (18 textures, 198 level writes =
+  18 × 11 levels, 1024² files in 1024² slots: every limit 0) and the specks stay with the limit forced to 0; (b) stale
+  or unwritten texels and (c) BC7 small levels: the same slots read by the plain derivatives draw clean; (d) the table:
+  the limit plays no part (forced 0), and the layers read clean without the widening. The specks are the ORM's
+  roughness (bright: white, yellow, blue glints) read through derivatives that passed the widening, at face edges and
+  seams (roof ridges, wall ends, window bottoms, lines on far grass). A first guard (the factor picked as 1 on whole
+  slots, the read still multiplied) turned the same specks black at the same places: the GPU's result there depends
+  on the code's shape, not on the values the widening computes (1 at every pixel the magenta switch tested). Why
+  (a derivative or driver fault at those pixels) is not traced: the root cause is not proven.
+- **Guard (this commit):** `limitedGrad` reads a slot with limit 0 by its own derivatives in a read of its own (a
+  second `textureSampleGrad`, the widened one kept for slots not whole; TSL builds the pick as a branch: one sample a
+  pixel). Test: `voxel-surface.test.ts` (each path's WGSL holds one read a map by the derivatives untouched; the
+  read counts doubled in text; implicit samples still in uniform flow); red at 474bfadf.
+- **Pictures** (`.../close-s3/pictures.raw/`, `.../close-s3/pictures-sets/`; the 15-id run was cut by its 560 s
+  bound in the sets run, which was then retaken alone; all taken and settled), each crop opened beside 49h-a's and
+  the phase pack's; bench speck counts (white/green/black, clusters) beside the phase pack's:
+  - L11 (0/0/0, 0; phase 0). Sees: the fronts from 40 m up, the grass between. Wrong: nothing; the white line across
+    the grass gone. Sure: high.
+  - L13 (0; phase 0). Sees: the L room and hut from above. Wrong: nothing; the white-yellow-blue patch at the wall
+    foot gone. Sure: high.
+  - L14 (0/0/0, 0; phase 6/0/0, 1). Sees: the town from 100 m. Wrong: nothing; the plaster wall's end plain. Sure: high.
+  - L19 (0). Sees: the reference house at 30 m. Wrong: no specks in the window; through the door a far house's
+    wall now shows where 49h-a's showed grass (a chunk drawn there; not traced, not a speck). Sure: medium.
+  - L20, L23 (0). Sees: the grass by the house fronts. Wrong: nothing; the dark-green and white dots gone. Sure: high.
+  - L21, L22 (0). Sees: the roofs at 100 m and 150 m. Wrong: nothing; the ridges plain. Sure: high.
+  - L25, L29, L37 (0). Sees: the stone house's windows, the far shore's grass, the far hill ground. Wrong: nothing;
+    the window bottoms and grass rows plain. Sure: high.
+  - L4 (0/0/6, 4, as the phase pack). Sees: the lamps' pools at night. Wrong: the far-left speck not found again in
+    a crop (dark). Sure: low.
+  - L50 (0/0/0, 0). Sees: the grid from 200 m, near pillars striped. Wrong: nothing; the two near pillars plain.
+    Sure: high. L51, L53 (1 s, 4 s): the purple pillar plain where the phase pack's carried yellow, blue and red
+    specks. Sure: high (stills).
+- Check at this commit: RED on `tests/integration/voxel-world/heightmap-import-box.test.ts` alone (fetch ECONNRESET
+  from its backend, memory peak 11.2 GB); `--failed`: passed alone, failed in the shared pool (order-dependent; this
+  change touches no backend code). Not called green: the next session isolates or fixes it.
+- D1052 stays open (cause not proven). Not done: the near pass's cost (a second sample written, one taken) not
+  measured; the phase run again next.
+
+**Fourth close fix (49h-s): the check's red, and D1052's derivatives.**
+
+- The red (`heightmap-import-box.test.ts`, fetch ECONNRESET on the undo after the 600 m import and on the redo's
+  revision read; `--failed` passed it alone). The backend runs on the test's own thread: the import's far build holds
+  the loop (3.2 s at most alone, the import 9.8 s; 17.5 s under 15 busy cores), fetch keeps idle keep-alive sockets
+  (three idle at teardown), the server closes one at 5 s, the client at 4 s; after a long hold fetch writes to a
+  socket the server's timer closes before it reads it: a reset before any answer, the kind `voxel-sea` and
+  `voxel-query` met. No backend death, port clash or shared folder (ports 0, own temp root). Fix: one helper,
+  `tests/support/resend.ts` (a query, a GET or a command with a request id sent once more after such a reset), used by
+  this file and by the two files' copies it replaces; `tests/test-support.test.ts` proves it on a real server that
+  resets (once: answered; twice: surfaces; not resendable: surfaces).
+- D1052, the WGSL: the near program's axis paths (construction at every level, terrain from level 1) took `dpdx`
+  and `dpdy` inside per-pixel `if`s (three builds `select` as a branch; it writes `diagnostic(off,
+  derivative_uniformity)`): `if ( ( nodeVar270 > 0.5 ) ) { nodeVar296 = dpdx( nodeVar291 ); } else { if ( nodeVar278 )
+  { nodeVar297 = dpdx( nodeVar280 ); } …` (onBuilt, then the axis); the blend paths took all 38 at the top level.
+  Undefined where a quad's pixels part (face edges). Hoisted: every UV's derivatives taken at the top level and
+  picked by 0/1 weights (`voxel-surface-sets.ts`); `voxel-surface.test.ts` now refuses a derivative or implicit sample
+  in a branch of any path's WGSL (red at 604358e0, green). Not the cause: close-s3's E15 build (`axis15.wgsl`, all ten
+  at the top level) kept the specks with the unguarded widening; the guard stays.
+- Pictures (`~/.cache/thirdlight-phase49h/work/close-s4/pics`, town far cache 1957 = world 1957), opened, crops
+  beside close-s3's HEAD and guard packs:
+  - L14. Sees: the town from 100 m. Wrong: nothing; the plaster wall's end plain (HEAD's white specks absent, as
+    the guard's). Sure: high.
+  - L21. Sees: the reference houses at 100 m. Wrong: nothing on the roofs or the window (HEAD's specks absent); the
+    pond's shore band brighter than the guard pack's (water, animated; not a sets read). Sure: high (roofs), medium (pond).
+  - L50, L53. Sees: the many-sets grid from 200 m and near. Wrong: nothing; the purple pillar plain, as the guard's.
+    Sure: high (stills).
+- D1052 stays open: guarded, its GPU cause not found (the non-uniform derivatives ruled out).
+- Check at this change: GREEN, 368 s (memory peak 11.9 GB, load peak 13.8).

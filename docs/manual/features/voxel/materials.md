@@ -65,14 +65,13 @@ the same record dresses a prop and a wall, so there is one oak, not an
   data for the ORM: an encode you ask for once at import, never one the
   engine makes on its own).
 
-  **One size a map.** The textures a map's sets name (every albedo, every
-  normal, every ORM of the project's voxel materials) are drawn from one
-  array until the slot pool comes, so they share one size: author every
-  set at one size, a construction tile at 4096 × 4096 for its 4 × 4 m
-  wall, the image's top up the wall. A texture of another size than most
-  of its map's draws flat and is named in Problems. The page's bounds: one
-  array a map of at most 256 layers (the GPU's), kept at the quality
-  level's texel density; no project limit counts materials or sets.
+  **Sizes.** A map's textures may differ in size: each is drawn at its
+  own, up to the quality level's detail (a construction tile at its texel
+  density). The page's texture slots are as large as the largest texture
+  bound, so small textures cost little memory and many of them fit. Author square textures with a power-of-two side (4096 × 4096
+  for a 4 × 4 m wall at full detail); one that is not draws its mean colour
+  and is named in Problems. No project limit counts materials or sets: a
+  world may use all 4,095 material ids.
 
   **Projects bound to images before.** A project whose sets name PNG, JPEG
   or WebP textures (bound before voxel textures were KTX2 only) opens and
@@ -153,27 +152,35 @@ shader, their normal maps too. An id no material names, or a material
 without sets, draws a flat colour (its stand-in's, or its `color`). A
 material edit rewrites the world's material table only: nothing is derived,
 meshed or uploaded again (the Scene view, Play, an export and the voxel
-world page alike); a changed texture set makes the arrays again, and the
-world keeps drawing the old ones until the new ones are there (a new
-world draws flat colours until its arrays are made). A layer that cannot be drawn (its
-file missing, of another size, unreadable) is flat, counted in the
-worlds' diagnostics (`textureFlat`) and, in Play, named in Problems
-(`voxel_albedo_flat`, …). The voxel world page's `?patterns=1` draws the
+world page alike). **Textures stream in by distance**: the textures of the
+materials near the camera (and ahead of it when it moves) are loaded into a
+pool of slots, smallest mip levels first, so a surface first shows its
+material's colour times its texture's average colour, then sharpens; a
+texture far away leaves its slot for a nearer one. The pool's size comes
+from the quality level's memory, never from how many materials a project
+has: a place where more textures are near than fit draws the rest in their
+average colours, counted in the worlds' diagnostics (`materialPool`) and
+named once in Problems (`voxel_pool_full`). A texture that cannot be drawn
+(unreadable, not square, another GPU format) draws its average colour and is
+named in Problems (`voxel_map_refused`; a KTX2 that is not square, or whose
+side is not a power of two, is also named when bound: `voxel_texture_shape`).
+A texture a Play leaves out (not a KTX2) draws its material's flat colour. A scene's ready flag waits for the
+near textures (never ready over flat near surfaces; a full pool's average
+colours count as settled). The voxel world page's `?patterns=1` draws the
 old test patterns instead.
 
 **Texture detail by quality level.** Author one set, at 1024 texels a
-metre (4096 × 4096 for a 4 × 4 m wall). Each quality level keeps the arrays
-resident down to its **Voxel texel density** (`voxelTexelDensity` on a
+metre (4096 × 4096 for a 4 × 4 m wall). Each quality level draws the
+textures near the camera down to its **Voxel texel density**
+(`voxelTexelDensity` on a
 [quality level](../../reference/content-blocks-environment.md), 64–4096 in
-powers of two; else its lighting tier's: low 256, medium 512, high 1024
-texels a metre), so a 4096² set is drawn from its 1024², 2048² or 4096²
-level. The page makes each array at that level from the sets' files,
-reading only the levels it keeps, every layer resident; changing the level
-while the game runs makes them again at the new one, drawing the old ones
-until they are there, without a reload. Play, an export, the Scene view and
-the voxel world page (`?quality=low|medium|high`) make them the same way. A
-build ships each set's files cut into their mip levels, as it ships any
-streamed texture.
+powers of two; else its lighting tier's: low and medium 512, high 1024
+texels a metre), so a 4096² set is drawn from its 2048² level at low and
+medium and whole at high, reading only the levels it draws. Changing the
+level while the game runs remakes the pool at the new size, without a
+reload. Play, an export, the Scene view and the voxel world page
+(`?quality=low|medium|high`) draw the same way. A build ships each set's
+files cut into their mip levels, as it ships any streamed texture.
 
 **Scripts read the records:** `ctx.voxels.materialAt(x, y, z)` gives the
 material of the voxel at a point and `ctx.voxels.materialOf(id)` the one a

@@ -324,7 +324,20 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   bricks in the window's edge rows; constants sized to the bench (`VOLUME_SUN_REACH_BRICKS` 2, `SCENE_READY_NEAR_M`
   16) worth a register line; D1000 (the stand-in at `indoorShare` 0.2 draws an unlit room at the street's shade) and
   D1001 (the cave's ring at low where the cover turns) are owner questions.
-- From the 49h-a close: the profiler's memory report leaves out the voxel material arrays (the page's texture count misses them); 49h-s's pool counts them.
+- From the 49h-a close: the profiler's memory report leaves out the voxel material arrays (the page's texture count misses them); done in 49h.2a (the pool's arrays are the report's `voxelMaterials` row).
+- From 49h.2a: (the slots at the largest file's edge: done in 49h.2a, the town 33.6 MB of arrays.) The backend's
+  Problems log keeps one line a kind and play, so a second refused voxel texture is not named there (the first is,
+  and diagnostics count them all). The means come about 120 pairs a second (one RGBA worker; 16 in flight barely
+  helped): a 4,095-material world knows every mean after about 34 s, the near ones first. The coverage bench's hole
+  count reads a flat world's ground as the lowest (807 of 809 frames on `bench-sets-4095`): not a measure there. The editor's views and the voxel world page read
+  whole files for the means (no head-part route there). The Scene view's screens do not wait for the pool's near
+  textures (Play's pictures do).
+- From the 49h-s close review: one GPU format a map, the first file's (on ASTC or ETC2 devices a project mixing UASTC
+  and ETC1S loses one, by load order); the slot count assumes a byte a texel (a device on the RGBA fallback holds 4×
+  its memory row) and a grow by copy holds both arrays at once; the frame's upload writes at least one level (16 MiB
+  of a 4096² BC7 level 0 at high in one frame); per-frame work in the pool (`writes.shift()` and `filter` on long
+  queues, the residency ranked three times with a sort, `stats` built each frame); the means' reads have no stall
+  timeout (a slot's load has: 30 s).
 - From 49h.1: layered graph materials' slot lists still join arrays in the backend, under the 256 MiB join cap
   (voxel sets no longer do).
 - From 49h.1r: a build ships a voxel texture twice in its catalog (the texture asset itself, whole, as every material

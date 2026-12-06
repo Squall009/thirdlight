@@ -3,18 +3,19 @@
  * single-image KTX2 with its whole mip chain (bound before voxel textures
  * were KTX2 only, or a texture imported again as an image): one Problems
  * line a material and texture, saying it draws flat and to import the
- * texture again as KTX2. The project's data is kept as it is; nothing is
- * converted.
+ * texture again as KTX2. A KTX2 not square, or whose side is not a power of
+ * two, gets a line of its own (it draws its mean colour): the binding
+ * stands. The project's data is kept as it is; nothing is converted.
  *
  * Checked when the project loads (once a backend run), then after a change
  * that can bind a set (a material's) or change a bound texture (an asset's,
  * and only while some voxel material names a set); a line whose cause is
  * gone (the texture imported again as KTX2, the set changed) is withdrawn.
  */
-import { voxelSetFileProblemLine, voxelSetFileProblems, voxelSetTextures } from '@thirdlight/project-model/voxel-set-files';
+import { voxelSetFileProblemLine, voxelSetFileProblems, voxelSetShapeProblemLine, voxelSetShapeProblems, voxelSetTextures } from '@thirdlight/project-model/voxel-set-files';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
-import { VOXEL_MAP_NOT_KTX2 as VOXEL_SET_NOT_KTX2 } from './voxel-map-files';
+import { VOXEL_MAP_NOT_KTX2 as VOXEL_SET_NOT_KTX2, VOXEL_MAP_SHAPE } from './voxel-map-files';
 
 export interface VoxelSetProblemChecker {
   loaded(projectId: string): void;
@@ -35,8 +36,8 @@ export function createVoxelSetProblemChecker(deps: {
   logStartup: (line: string) => void;
   closed: () => boolean;
 }): VoxelSetProblemChecker {
-  /** Per project: the lines last logged. */
-  const last = new Map<string, Set<string>>();
+  /** Per project: the lines last logged, with their codes. */
+  const last = new Map<string, Map<string, string>>();
   /** Per project: whether a voxel material named a set at the last check. */
   const withSets = new Map<string, boolean>();
   const stats = { checks: 0 };
@@ -48,9 +49,10 @@ export function createVoxelSetProblemChecker(deps: {
       const materials = (captured.read.content as { materials?: readonly { voxel?: Parameters<typeof voxelSetTextures>[0] }[] } | null)?.materials ?? [];
       withSets.set(projectId, materials.some((m) => voxelSetTextures(m.voxel).length > 0));
       const before = last.get(projectId);
-      const now = new Set(voxelSetFileProblems(captured.read.content as never).map(voxelSetFileProblemLine));
-      for (const line of before ?? []) if (!now.has(line)) deps.withdrawProblem(projectId, VOXEL_SET_NOT_KTX2, line);
-      for (const line of now) if (before?.has(line) !== true) deps.recordProblem(projectId, VOXEL_SET_NOT_KTX2, line);
+      const content = captured.read.content as never;
+      const now = new Map<string, string>([...voxelSetFileProblems(content).map((p) => [voxelSetFileProblemLine(p), VOXEL_SET_NOT_KTX2] as const), ...voxelSetShapeProblems(content).map((p) => [voxelSetShapeProblemLine(p), VOXEL_MAP_SHAPE] as const)]);
+      for (const [line, code] of before ?? []) if (now.get(line) !== code) deps.withdrawProblem(projectId, code, line);
+      for (const [line, code] of now) if (before?.get(line) !== code) deps.recordProblem(projectId, code, line);
       last.set(projectId, now);
     } catch (e) {
       deps.logStartup(`voxel set check of ${projectId} failed: ${e instanceof Error ? e.message : String(e)}`);

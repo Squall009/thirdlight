@@ -1,60 +1,110 @@
 /**
- * The page's voxel looks ask the host for each map's array at the quality
- * level's texel density read at the next frame (never as the draws are made), and an array made at one density (not streamed)
- * is made again when the level's density changes; the one it replaces is
- * released. The same records at the same density ask for nothing.
+ * The page's voxel looks make the material pool at the quality level's slot
+ * size and memory, read at the frame (never as the draws are made), and make
+ * it again when the level's density or budget changes; a page with no map
+ * files, or no record with a set, makes none. Counts: no GPU, no clock.
  */
-import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import type { QualityLevelConfig, TextureSlotSet, VoxelTextureMap } from '@thirdlight/project-model';
+import { memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type QualityLevelConfig } from '@thirdlight/project-model';
 
-import { WorldLooks } from './voxel-world-looks';
+import * as THREE from 'three';
+
+import { placedUse, VOXEL_POOL_MAX_LAYERS, WorldLooks, type WorldLooksHost } from './voxel-world-looks';
 import type { VoxelLookRecord } from './voxel-material-looks';
 
 const RECORDS = [{ materialId: 'brick', shader: 'standard', params: {}, voxel: { id: 15, use: 'construction', surfaces: { wall: { albedo: 'brick-a', normal: 'brick-n' } } } }] as unknown as VoxelLookRecord[];
 
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+function host(level: () => QualityLevelConfig, files: boolean, asked: string[]): WorldLooksHost {
+  return {
+    opts: {
+      ...(files
+        ? {
+            mapFile: (map: string, texture: string) => {
+              asked.push(`${map}:${texture}`);
+              return Promise.resolve(null);
+            },
+          }
+        : {}),
+      residency: { level },
+    },
+    surfaces: () => [],
+    renderer: () => null,
+    uses: () => ({ eye: [0, 0, 0], uses: [{ x: 0, y: 0, z: 0, radius: 8, materials: [15] }] }),
+    meansGiven: () => undefined,
+    applied: () => undefined,
+  };
+}
 
-describe('WorldLooks arrays at the level density', () => {
-  it('asks at the level density and makes the arrays again when it changes', async () => {
-    const asked: [VoxelTextureMap, number][] = [];
-    const released: THREE.Texture[] = [];
-    let level: QualityLevelConfig = { id: 'low', lighting: 'low', voxelTexelDensity: 128 } as unknown as QualityLevelConfig;
-    const looks = new WorldLooks({
-      opts: {
-        textures: (map: VoxelTextureMap, _set: TextureSlotSet, density: number) => {
-          asked.push([map, density]);
-          return Promise.resolve(new THREE.CompressedArrayTexture([], 4, 4, 2, THREE.RGBA_BPTC_Format));
-        },
-        release: (t) => void released.push(t),
-        residency: { level: () => level, limit: () => undefined },
-      },
-      surfaces: () => [],
-      disposed: () => false,
-      arraysGiven: () => undefined,
-      applied: () => undefined,
-    });
+describe('WorldLooks and the material pool', () => {
+  it('makes the pool at the level\'s slot size and memory, again when the density changes, and asks each texture of the near materials', () => {
+    let level = { id: 'low', lighting: 'low', voxelTexelDensity: 128 } as unknown as QualityLevelConfig;
+    const asked: string[] = [];
+    const looks = new WorldLooks(host(() => level, true, asked));
+    looks.frame(0);
+    // No records yet: nothing made.
+    expect(looks.pool).toBeNull();
     looks.load(RECORDS);
-    expect(asked).toEqual([]);
-    // The first frame reads the level and loads.
-    looks.cap();
-    await settle();
-    expect(asked).toEqual([
-      ['albedo', 128],
-      ['normal', 128],
-    ]);
-    looks.load(RECORDS);
-    looks.cap();
-    await settle();
-    expect(asked).toHaveLength(2);
+    looks.frame(16);
+    expect(looks.pools).toBe(1);
+    const edge = voxelPoolSlotEdge(128);
+    expect(looks.pool!.opts.slotEdge).toBe(edge);
+    // No file opened yet: the slots counted at the level's edge (the fewest).
+    expect(looks.pool!.stats.slots).toBe(voxelPoolSlots(memoryBudgetBytes(level, 'voxelMaterials'), edge, 1, VOXEL_POOL_MAX_LAYERS));
+    // The near material's albedo and normal asked for their slots (it has no ORM), the albedo once more for its mean.
+    expect(asked.sort()).toEqual(['albedo:brick-a', 'albedo:brick-a', 'normal:brick-n']);
+    looks.frame(33);
+    expect(looks.pools).toBe(1);
     level = { ...level, voxelTexelDensity: 256 } as QualityLevelConfig;
-    looks.cap();
-    await settle();
-    expect(asked.slice(2)).toEqual([
-      ['albedo', 256],
-      ['normal', 256],
-    ]);
-    expect(released).toHaveLength(2);
-    expect(looks.arrays?.textures.albedo).not.toBe(released[0]);
+    looks.frame(50);
+    expect(looks.pools).toBe(2);
+    expect(looks.pool!.opts.slotEdge).toBe(voxelPoolSlotEdge(256));
+  });
+
+  it('makes no pool on a page with no map files', () => {
+    const looks = new WorldLooks(host(() => ({ id: 'low', lighting: 'low' }) as unknown as QualityLevelConfig, false, []));
+    looks.load(RECORDS);
+    looks.frame(0);
+    expect(looks.pool).toBeNull();
+    expect(looks.stats()).toBeNull();
+  });
+
+  it('names a refused texture once and a full pool once, with its count, in Problems', async () => {
+    const records = [1, 2, 3, 4].map((i) => ({ materialId: `m${i}`, shader: 'standard', params: {}, voxel: { id: i, use: 'construction', surfaces: { wall: { albedo: `t${i}` } } } })) as unknown as VoxelLookRecord[];
+    const problems: [string, string][] = [];
+    const level = { id: 'low', lighting: 'low' } as unknown as QualityLevelConfig;
+    const bad = new Uint8Array([1, 2, 3, 4]);
+    const looks = new WorldLooks({
+      ...host(() => level, false, []),
+      // Every file reads, and none is a KTX2: each refused as unreadable once its slot asks.
+      opts: { mapFile: () => Promise.resolve({ parts: [{ offset: 0, byteLength: 4, levels: [0] }], read: () => Promise.resolve(bad) }), residency: { level: () => level } },
+      maxLayers: () => 2,
+      uses: () => ({ eye: [0, 0, 0], uses: [1, 2, 3, 4].map((m) => ({ x: m * 4, y: 0, z: 0, radius: 2, materials: [m] })) }),
+      problem: (code, message) => problems.push([code, message]),
+    });
+    looks.load(records);
+    for (let i = 0; i < 10; i++) {
+      looks.frame(i * 33);
+      await new Promise((r) => setTimeout(r, 1));
+    }
+    expect(looks.pool!.stats.slots).toBe(2);
+    const full = problems.filter(([c]) => c === 'voxel_pool_full');
+    expect(full).toHaveLength(1);
+    expect(full[0]![1]).toMatch(/full: 2 near textures past its 2 slots/);
+    const refused = problems.filter(([c]) => c === 'voxel_map_refused').map(([, m]) => m);
+    expect(refused.length).toBeGreaterThan(0);
+    expect(new Set(refused).size).toBe(refused.length);
+    expect(refused[0]).toMatch(/voxel albedo texture "t\d" draws its mean colour: its file does not read or transcode/);
+  });
+
+  it('places a structure grid\'s drawn surfaces where its world draws them (its root\'s yaw and place)', () => {
+    const root = new THREE.Object3D();
+    root.position.set(100, 5, -20);
+    root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+    const materials = new Uint16Array([7, 9]);
+    const u = placedUse({ x: 10, y: 1, z: 0, radius: 3, materials }, root);
+    // A quarter turn about up takes +x to −z.
+    expect([u.x, u.y, u.z].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([100, 6, -30]);
+    expect(u.radius).toBe(3);
+    expect(u.materials).toBe(materials);
   });
 });

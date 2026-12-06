@@ -1,0 +1,173 @@
+/**
+ * The material pool's residency over the chunks' material lists: a world of
+ * 512 materials crossed by a moving eye keeps the wanted sets resident within
+ * the slots, evicts the least recently wanted, fetches ahead of the travel,
+ * retries a missing file after a back-off and counts a full near field.
+ * Counts only: the clock is the test's.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_TEXEL_DENSITY_BY_TIER, voxelPoolSlotEdge, voxelPoolSlots } from '@thirdlight/project-model';
+
+import { MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyUse } from './voxel-material-residency';
+
+const CHUNK_M = 16;
+const MATERIALS = 512;
+
+/**
+ * A strip of chunks 16 m wide along x, 4 chunks across z: chunk column i holds materials 4i … 4i + 3 (one a chunk
+ * across), wrapping through the 512, so a walk along x crosses every material and the near rings hold many at once.
+ */
+function stripUses(eyeX: number, ringM: number): ResidencyUse[] {
+  const out: ResidencyUse[] = [];
+  const first = Math.floor((eyeX - ringM) / CHUNK_M);
+  const last = Math.floor((eyeX + ringM) / CHUNK_M);
+  for (let i = first; i <= last; i++) {
+    for (let k = 0; k < 4; k++) {
+      const m = 1 + ((((i * 4 + k) % MATERIALS) + MATERIALS) % MATERIALS);
+      out.push({ x: (i + 0.5) * CHUNK_M, y: 0, z: (k - 1.5) * CHUNK_M, radius: CHUNK_M * 0.87, materials: [m] });
+    }
+  }
+  return out;
+}
+
+/** Material m's one set (id m − 1); every eighth material also names a floor and a ceiling set of its own. */
+const setsOf = (m: number): readonly number[] => (m % 8 === 0 ? [m - 1, 1000 + m, 2000 + m] : [m - 1]);
+
+function pool(slots: number, more: Partial<typeof RESIDENCY_DEFAULTS> = {}): MaterialResidency {
+  return new MaterialResidency({ ...RESIDENCY_DEFAULTS, ...more, slots, nearMetres: 48 });
+}
+
+/** Every load of a plan finished at once. */
+function finish(r: MaterialResidency, plan: ReturnType<MaterialResidency['update']>): void {
+  for (const l of plan.load) expect(r.loaded(l.set, l.slot)).toBe(true);
+}
+
+describe('voxel material residency', () => {
+  it('a moving eye over 512 materials keeps the wanted sets resident within the pool', () => {
+    const slots = 64;
+    const r = pool(slots, { inFlight: 1000 });
+    const seen = new Set<number>();
+    let loads = 0;
+    let evictions = 0;
+    // 150 m/s at 30 updates a second, across the whole strip and back to where it started.
+    const step = 150 / 30;
+    const span = (MATERIALS / 4) * CHUNK_M;
+    for (let x = 0, n = 0; x <= span; x += step, n++) {
+      const uses = stripUses(x, 96);
+      const plan = r.update([x, 0, 0], [150, 0, 0], uses, setsOf, n * 33);
+      loads += plan.load.length;
+      evictions += plan.evicted.length;
+      finish(r, plan);
+      // Settled (every load finished): the wanted sets are all resident, and never more than the slots.
+      r.update([x, 0, 0], [150, 0, 0], uses, setsOf, n * 33);
+      const s = r.stats;
+      expect(s.wanted).toBe(Math.min(slots, s.used));
+      expect(s.misses).toBe(0);
+      expect(s.resident).toBeLessThanOrEqual(slots);
+      for (const [set] of r.resident()) seen.add(set);
+    }
+    // Every material's wall set was resident at some point of the crossing.
+    for (let m = 1; m <= MATERIALS; m++) expect(seen.has(m - 1)).toBe(true);
+    expect(loads).toBe(r.stats.loads);
+    expect(evictions).toBe(r.stats.evictions);
+    // Each set is loaded about once on a one-way crossing: what leaves behind is not asked again.
+    expect(loads).toBeLessThan(MATERIALS * 1.25 + slots);
+  });
+
+  it('evicts the set least recently wanted, never one wanted now', () => {
+    const r = pool(3, { inFlight: 10 });
+    const at = (x: number, m: number): ResidencyUse => ({ x, y: 0, z: 0, radius: 1, materials: [m] });
+    const one = (m: number) => [m];
+    // Sets 1, 2, 3 wanted in that order of last want: 1 alone first, then 2 and 3 together, then 3 alone.
+    finish(r, r.update([0, 0, 0], [0, 0, 0], [at(0, 1)], one, 0));
+    finish(r, r.update([0, 0, 0], [0, 0, 0], [at(0, 2), at(0, 3)], one, 0));
+    finish(r, r.update([0, 0, 0], [0, 0, 0], [at(0, 3)], one, 0));
+    expect([...r.resident().keys()].sort()).toEqual([1, 2, 3]);
+    // Set 4 and 3 wanted: 1 (last wanted first) goes, 2 stays.
+    const p = r.update([0, 0, 0], [0, 0, 0], [at(0, 4), at(0, 3)], one, 0);
+    expect(p.evicted.map((e) => e.set)).toEqual([1]);
+    expect(p.load.map((l) => l.set)).toEqual([4]);
+    finish(r, p);
+    // Sets 3 to 6 at rising distances: the nearest three are wanted (6 does not fit), 2 alone may go, for 5.
+    const q = r.update([0, 0, 0], [0, 0, 0], [at(0, 3), at(1, 4), at(2, 5), at(3, 6)], one, 0);
+    expect(q.evicted.map((e) => e.set)).toEqual([2]);
+    expect(q.load.map((l) => l.set)).toEqual([5]);
+    expect(r.stats.wanted).toBe(3);
+  });
+
+  it('fetches what lies ahead of the travel first', () => {
+    // Two sets at the same distance, one ahead and one behind: the lower id is behind, so only the look-ahead picks.
+    const uses: ResidencyUse[] = [
+      { x: -60, y: 0, z: 0, radius: 8, materials: [1] },
+      { x: 60, y: 0, z: 0, radius: 8, materials: [2] },
+    ];
+    const one = (m: number) => [m];
+    const still = pool(1).update([0, 0, 0], [0, 0, 0], uses, one, 0);
+    expect(still.load.map((l) => l.set)).toEqual([1]);
+    const moving = pool(1).update([0, 0, 0], [150, 0, 0], uses, one, 0);
+    expect(moving.load.map((l) => l.set)).toEqual([2]);
+    // A set used only 150 m ahead (past the near distance) is loaded before one 40 m behind.
+    const far = pool(1).update([0, 0, 0], [150, 0, 0], [{ x: -40, y: 0, z: 0, radius: 0, materials: [1] }, { x: 150, y: 0, z: 0, radius: 0, materials: [2] }], one, 0);
+    expect(far.load.map((l) => l.set)).toEqual([2]);
+  });
+
+  it('asks a missing file again after a back-off that doubles, through the same requests', () => {
+    const r = pool(4, { retryMs: 1000, retryMaxMs: 4000 });
+    const uses: ResidencyUse[] = [{ x: 0, y: 0, z: 0, radius: 8, materials: [7] }];
+    const one = (m: number) => [m];
+    const asked: number[] = [];
+    for (let now = 0; now <= 12_000; now += 250) {
+      const p = r.update([0, 0, 0], [0, 0, 0], uses, one, now);
+      for (const l of p.load) {
+        asked.push(now);
+        // Missing until 9 s: then the file is there.
+        if (now < 9000) r.failed(l.set, l.slot, now);
+        else r.loaded(l.set, l.slot);
+      }
+    }
+    expect(asked).toEqual([0, 1000, 3000, 7000, 11_000]);
+    expect(r.residentSlot(7)).not.toBeNull();
+    expect(r.stats.failures).toBe(4);
+    expect(r.stats.misses).toBe(0);
+  });
+
+  it('a near field holding more sets than slots is counted full, the nearest kept', () => {
+    const r = pool(8, { inFlight: 100 });
+    const uses = stripUses(0, 64);
+    const p = r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0);
+    finish(r, p);
+    r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0);
+    const s = r.stats;
+    expect(s.resident).toBe(8);
+    expect(s.misses).toBe(0);
+    expect(s.overflow).toBeGreaterThan(0);
+    // The kept ones are the nearest: every resident set's use is no farther than any set left out.
+    const d = new Map<number, number>();
+    for (const u of uses) for (const m of Array.from(u.materials)) for (const set of setsOf(m)) d.set(set, Math.min(d.get(set) ?? Infinity, Math.max(0, Math.hypot(u.x, u.z) - u.radius)));
+    const kept = [...r.resident().keys()].map((set) => d.get(set)!);
+    const left = [...d].filter(([set]) => r.residentSlot(set) === null).map(([, v]) => v);
+    expect(Math.max(...kept)).toBeLessThanOrEqual(Math.min(...left));
+  });
+
+  it('keeps to its pace of loads in flight', () => {
+    const r = pool(64, { inFlight: 4 });
+    const uses = stripUses(0, 96);
+    const p = r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0);
+    expect(p.load.length).toBe(4);
+    expect(r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0).load.length).toBe(0);
+    finish(r, p);
+    expect(r.update([0, 0, 0], [0, 0, 0], uses, setsOf, 0).load.length).toBe(4);
+  });
+
+  it("sizes the pool from the tier's budget and slot edge, at most the device's layers, never from a material count", () => {
+    const slots = (t: 'low' | 'medium' | 'high', bytesPerTexel = 1, layers = 256) => voxelPoolSlots(VOXEL_MATERIAL_POOL_BYTES_BY_TIER[t], voxelPoolSlotEdge(VOXEL_TEXEL_DENSITY_BY_TIER[t]), bytesPerTexel, layers);
+    // BC7 / ASTC 4×4: a byte a texel.
+    expect([slots('low'), slots('medium'), slots('high')]).toEqual([64, 64, 32]);
+    expect([voxelPoolSlotEdge(VOXEL_TEXEL_DENSITY_BY_TIER.low), voxelPoolSlotEdge(VOXEL_TEXEL_DENSITY_BY_TIER.high)]).toEqual([2048, 4096]);
+    // Uncompressed RGBA holds a quarter; a device with fewer layers bounds it; a quarter of the edge would be 16 times.
+    expect(slots('low', 4)).toBe(16);
+    expect(slots('low', 1, 40)).toBe(40);
+    expect(voxelPoolSlots(VOXEL_MATERIAL_POOL_BYTES_BY_TIER.low, 512, 1, 256)).toBe(256);
+  });
+});

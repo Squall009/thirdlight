@@ -508,6 +508,8 @@ export interface SceneAdapter {
    * host places world-anchored UI widgets with it.
    */
   projectToScreen?(target: { readonly entityId?: string; readonly point?: readonly number[]; readonly offset?: readonly number[] }, out: number[]): boolean;
+  /** The place of the camera of the last rendered frame (world metres; null: none yet): what streams by distance from the eye reads it. */
+  cameraEye?(): readonly number[] | null;
   /**
    * Prepare a scene before it loads — its model files read
    * and parsed, instance buffers decoded and the textures `textures` names

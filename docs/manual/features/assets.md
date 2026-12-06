@@ -215,9 +215,12 @@ JPEG or WebP. The encoder is the pinned `ktx2-encoder` package.
 occlusion/roughness/metalness (MCP `ktx2: "data"`).
 
 **Voxel materials' texture sets take KTX2 only**: one image with its whole
-mip chain (down to 1 × 1), never an array, shipped as stored; a set naming
-anything else is refused when it is bound, and one bound before draws flat
-with a Problems line ([voxel materials](voxel/materials.md#voxel-materials)).
+mip chain (down to 1 × 1), never an array, shipped as stored, of any square
+power-of-two size; a set naming anything else is refused when it is bound,
+and one bound before draws flat with a Problems line. A page streams them
+into its voxel material pool by distance, smallest levels first, within the
+quality level's `voxelMaterials` memory, not the texture budget below
+([voxel materials](voxel/materials.md#voxel-materials)).
 
 ## Texture streaming
 

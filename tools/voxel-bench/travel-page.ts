@@ -192,7 +192,7 @@ export interface PlayGame {
   /** The editor's page (the preview pinned over it at the viewport's size, so its screencast shows the game). */
   readonly page: Page;
   readonly psid: string;
-  /** A play control command (retried while the preview has not presented yet). */
+  /** A play control command (retried while the preview has not presented yet, or another relay is pending). */
   control(body: unknown): Promise<void>;
   /** A debug command of the game's scripts, with its arguments. */
   debug(name: string, args?: Readonly<Record<string, number | string | boolean>>): Promise<void>;
@@ -222,7 +222,9 @@ export async function openPlay(b: BenchApi, page: Page, o: { viewport: { width: 
     for (let i = 0; ; i++) {
       const r = await b.api(`play/${psid}/control`, body);
       if (r.status === 200) return;
-      if ((r.json['error'] as { reason?: string } | undefined)?.reason !== 'not_presented' || i > 240) throw new Error(JSON.stringify(r.json));
+      // Not presented yet, or another relay (an observe poll) still pending: asked again.
+      const e = r.json['error'] as { reason?: string; code?: string } | undefined;
+      if ((e?.reason !== 'not_presented' && e?.code !== 'input_relay_conflict') || i > 240) throw new Error(JSON.stringify(r.json));
       await page.waitForTimeout(250);
     }
   };

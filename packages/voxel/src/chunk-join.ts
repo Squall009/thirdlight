@@ -36,7 +36,7 @@
  */
 import { COLLISION_STEPS_PER_CELL, type CollisionOut, type CollisionPart, type DerivedData } from './derived-data';
 import { INSTANCE_BYTES, POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, type InstanceList, type SurfaceBuffer } from './derived-mesh';
-import { shaderGridEntries, shaderGridSide, shaderSolidEntry, SHADER_BORDER_CELLS, type ShaderOut } from './derived-shader';
+import { shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry, SHADER_BORDER_CELLS, type ShaderOut } from './derived-shader';
 import { sectionLocalOrigin } from './derive-assembly';
 import { packedWidth } from './packed-width';
 import type { ReliefSurface } from './relief-mesh';
@@ -73,6 +73,8 @@ export interface JoinedDraw {
   readonly solid: number;
   /** The grid's side (edge + 2 · border). */
   readonly side: number;
+  /** The material ids its grid holds (ascending; `shaderMaterials`). */
+  readonly materials?: Uint16Array;
   /**
    * The relief meshes of its sections joined as the surfaces are (a section
    * without one gives its plain surfaces, every crease weight 0), when any
@@ -347,7 +349,7 @@ export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sect
     if (times !== undefined) times.shaderUs += (performance.now() - t0) * 1000;
     const liquid = d.liquid != null && d.liquid.count > 0 ? d.liquid : null;
     const gas = d.gas != null && d.gas.runCount > 0 ? d.gas : null;
-    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, liquid, gas, ...(d.relief === undefined ? {} : { relief: { ground: d.relief.ground, base: d.relief.base } }) };
+    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, liquid, gas, materials: shaderMaterials([d.shader.palette]), ...(d.relief === undefined ? {} : { relief: { ground: d.relief.ground, base: d.relief.base } }) };
   }
   const t0 = performance.now();
   const ground = joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.ground ?? null));
@@ -363,7 +365,8 @@ export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sect
     times.surfacesUs += (t1 - t0) * 1000;
     times.shaderUs += (performance.now() - t1) * 1000;
   }
-  return { edge: chunkEdge, ground, base, instances, collision, solid, side, liquid, gas, ...(relief === undefined ? {} : { relief }) };
+  const materials = shaderMaterials(sections.map((s) => s?.shader.palette ?? null));
+  return { edge: chunkEdge, ground, base, instances, collision, solid, side, liquid, gas, materials, ...(relief === undefined ? {} : { relief }) };
 }
 
 /** The sections' relief meshes joined (see {@link JoinedDraw.relief}); undefined when no section has one. */

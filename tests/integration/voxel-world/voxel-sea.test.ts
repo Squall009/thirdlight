@@ -30,6 +30,7 @@ import { latticeChunkSource } from '../../../packages/editor/src/voxel-world/ran
 import { flatGround } from '../../../tools/voxel-bench/scenes';
 import { bundleWorker, nodePoolWorker } from '../../../tools/voxel-bench/stream-node';
 import { commandEnvelope } from '../../support/commands';
+import { resendable, resendOnSocketGone } from '../../support/resend';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
 const ORIGIN = 'http://127.0.0.1:8571';
@@ -61,42 +62,19 @@ const changes = (): Array<Record<string, unknown>> => feed.filter((e) => e['type
 const base = (): string => `http://127.0.0.1:${backend.portAuthoring}`;
 const headers = { authorization: `Bearer ${TOKEN}` };
 const worlds = (): VoxelWorlds => (backend._test as unknown as { voxelWorlds: VoxelWorlds }).voxelWorlds;
-/** A reused idle keep-alive socket the server had closed (see `getJson`): reset or closed before any answer. */
-const socketGone = (e: unknown): boolean => ['ECONNRESET', 'UND_ERR_SOCKET'].includes((e as { cause?: { code?: string } }).cause?.code ?? '');
-/**
- * A command over HTTP. After a long wait (a far build) the idle socket fetch reuses may have been closed by the server
- * (as for `getJson`): sent once more on a new socket, which is harmless here, since every mutation carries a request
- * id (its kept answer is given again) and a query changes nothing, as the backend client does.
- */
-const post = async (body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => {
-  const again = typeof body['requestId'] === 'string' || String(body['op']).startsWith('query');
-  for (let k = 0; ; k++) {
-    try {
-      const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      return { status: r.status, json: (await r.json()) as Record<string, unknown> };
-    } catch (e) {
-      if (k > 0 || !again || !socketGone(e)) throw e;
-    }
-  }
-};
+/** A command over HTTP (sent once more if its socket was gone and a second send cannot apply it twice). */
+const post = async (body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> =>
+  resendOnSocketGone(async () => {
+    const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/commands`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+  }, resendable(body));
 const revision = async (): Promise<number> => (await post({ op: 'queryProject', projectId: PROJECT, args: {} })).json['revision'] as number;
 const cmd = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post(commandEnvelope(op, PROJECT, await revision(), args, null));
 const worldUrl = (): string => `${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}`;
 
-/**
- * A GET of the backend's JSON. Node's fetch reuses an idle keep-alive socket; the backend's server closes one after
- * 5 s idle (Node's default) and the client lets it go after 4 s, but on a loaded host the client's timer can fire
- * late, after a long wait (a far build), and the reused socket is reset before any answer (ECONNRESET, nothing sent
- * back). A GET is idempotent: such a reset is sent once more, on a new socket, as a browser does.
- */
+/** A GET of the backend's JSON (idempotent: sent once more if its socket was gone). */
 async function getJson(url: string): Promise<Record<string, unknown>> {
-  for (let k = 0; ; k++) {
-    try {
-      return (await (await fetch(url, { headers })).json()) as Record<string, unknown>;
-    } catch (e) {
-      if (k > 0 || (e as { cause?: { code?: string } }).cause?.code !== 'ECONNRESET') throw e;
-    }
-  }
+  return resendOnSocketGone(async () => (await (await fetch(url, { headers })).json()) as Record<string, unknown>);
 }
 
 /** The far info once the cache is built (the route builds it when asked). */

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 import { fragmentWgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
-import { phaseTileMetres, voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type VoxelLookRecord } from './voxel-material-looks';
+import { phaseTileMetres, voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
 import { createVoxelSurface, PHASE_CELLS, VOXEL_SURFACE_KEY } from './voxel-surface';
 import { CRACK_TEXELS } from './voxel-crack-texture';
 
@@ -56,14 +56,15 @@ describe('voxel looks from material records', () => {
     expect(look(16).colour).toBe(0xd08a70);
     expect(look(10).colour).toBe(0x808070);
     expect(look(2)).toEqual(voxelStandInLook(2));
-    const t = voxelRecordTextures(textured)!;
-    expect(t.sets.albedo.layers).toEqual(['brick-a', 'tile-a']);
-    expect([...t.layers]).toEqual([
-      [15, [0, 0, 0]],
-      [16, [0, 0, 0]],
-      [17, [0, 1, 0]],
-    ]);
-    expect(voxelRecordTextures(records)).toBeNull();
+    // Each id's wall, floor and ceiling sets by their textures (a variant shares its textures: one slot in the pool).
+    const faces = voxelRecordFaces(textured);
+    const albedos = (id: number): (string | undefined)[] => faces.get(id)!.map((f) => f?.albedo);
+    expect([...faces.keys()]).toEqual([15, 16, 17]);
+    expect(albedos(15)).toEqual(['brick-a', 'brick-a', 'brick-a']);
+    expect(albedos(16)).toEqual(['brick-a', 'brick-a', 'brick-a']);
+    expect(albedos(17)).toEqual(['brick-a', 'tile-a', 'brick-a']);
+    expect(faces.get(15)![0]!.normal).toBe('brick-n');
+    expect(voxelRecordFaces(records).size).toBe(0);
   });
 
   it('rewrites the table alone when a record changes: the program stays, the crack layers stay', () => {

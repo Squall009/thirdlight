@@ -1,15 +1,15 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49h-a`, made from
-origin/phase-49h, which is main 7f4c8625 with 49g merged, plus the plan) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49h-s`, made from
+origin/main fef9467b, 49h-a merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49h-a` and `git push origin phase-49h-a`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49h-s` and `git push origin phase-49h-s`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49h-a, voxel material files KTX2 only, 16 textures, Static props, the backend's exits
-(docs/plan-phase-49h.md, items 49h.0, 49h.1, 49h.1r, 49h.3, 49h.4, 49h.7a, 49h.11; the lead's prompt names your item; the "49h" section at the very end is your rules, with the sections it names).
+CURRENT PHASE: 49h-s, the voxel material slot pool and its streamer (docs/plan-phase-49h.md, item 49h.2a; the
+lead's prompt names your item; the "49h" section at the very end is your rules, with the sections it names).
 The sections before are history: read only the ones the 49h section names. NEVER start a close, a merge, or a later sub-phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
@@ -870,3 +870,16 @@ the check, timeouts, hand off early, pictures, sizes, docs, report, done), with 
   run_in_background; no timers.
 - Work folder ~/.cache/thirdlight-phase49h/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows from D1050
   (block D1050–D1099 reserved for phase-49h-a and phase-49h-b; grep both audit files first).
+
+49h-s (49h-a merged and deployed at fef9467b on 2026-12-06; the "49h" section above holds, with these changes):
+- CURRENT SUB-PHASE = 49h-s: item 49h.2a only (plan §4's 49h-s table). Branch `phase-49h-s` from main fef9467b. The
+  first agent's pool work (16bb16b9 residency policy and tier budget, 76c6d49b the pool) is kept on branch
+  `phase-49h-s-start`, made BEFORE 49h-a's rework: bring it over by cherry-pick or by hand, reworked to the plan's
+  49h-s row (keyed by (map, texture), not material id; KTX2 files as stored; mean colour when not resident, no
+  thumbnails; smallest mips first with a per-slot detail limit; the ready flag; 4,095 materials). 49h-a's page
+  assembly (voxel-map-arrays.ts, one size a map, flat layers counted) is what the pool replaces: one path left.
+- PLAN ROWS: §4 and §8 both have a row named "49h.2a" and "49h-s close": write status ONLY in §8's row (after
+  "## 8. Progress"); §4 is the contract, NEVER edited (a 49h-a agent wrote into §4's close row by mistake).
+- PICTURES: the baseline is 49h-a's pack ~/.cache/thirdlight-pictures/gate-phase-20261205-235012/ (its read.md names
+  what is expected there). New ids: the 4,095-material world near and at 200 m, a streaming-in sequence of stills.
+- Work folder ~/.cache/thirdlight-phase49h/work/<item>/progress.txt (49h-s items as named); D-rows from D1052.
