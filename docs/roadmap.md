@@ -418,6 +418,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   high 377.9 of its 384 MiB on the town (53.6's); the bench's `play-start --quality` only labels its result (the
   page draws the project's quality, which `headroom` sets and leaves), and medium and high headroom need 7 G and
   9 G scopes; post at high reads nothing past its resolution (53.1's).
+- From 50.0 (2026-12-06): stored copies (plants, stamped models) have no GPU pass hide, so their cost sits in the
+  frame's remainder, not in `near`; painting a large species' ground costs about 19 s a stroke of 341 chunks (the bench
+  forest's km²: 30 strokes, 9.6 min to place, 8.9 min to undo); light-shots' after-measurement picture check flags a
+  camera whose trees sway (0.93 % at `forest-inside`).
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

@@ -20,7 +20,7 @@ import { settleAfter, type CountSample, type Stillness } from './travel';
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -133,14 +133,15 @@ function forestCamera(name: LightShotName, command: string, back: number, ground
 
 /**
  * The bench forest seen from its four distances (the near edge of the wood that far from the eye): the detail reach at
- * low, 100 m, 300 m (over the town's middle, above its roofs) and 1 km (from the far side of the town's valley); the
- * ground heights are the 8 km world's at those places.
+ * low, 100 m, 300 m (over the town's middle, above its roofs) and 1 km (from the far side of the town's valley); and
+ * from 30 m inside it, where its nearest trees are drawn as models. The ground heights are the 8 km world's there.
  */
 export const FOREST_CAMERAS: readonly LightingCamera[] = Object.freeze([
   forestCamera('forest-ring', 'shot54', FOREST_RING_M, 2.9, 3.5, 80, 15, 5, true, 'at noon, the bench forest from its south edge at the detail reach (45 m at low): the Basic Kit\'s trees up the valley floor, the nearest at the ring\'s edge, the rest past it as the far field draws them'),
   forestCamera('forest-100m', 'shot55', 100, 0.5, 15, 150, 31.8, 5, true, 'at noon, the bench forest from 100 m south of its edge and 15 m up: its trees from the edge up the valley, every one past the detail reach'),
   forestCamera('forest-300m', 'shot56', 300, 0, 50, 350, 89, 5, false, 'at noon, the bench forest from 300 m south of its edge, 50 m over the town\'s middle: the wood filling the valley floor and its lower sides'),
   forestCamera('forest-1km', 'shot57', 1000, 72.2, 130, 500, 100.8, 0, false, 'at noon, the bench forest from 1 km south of its edge, 130 m over the far side of the valley: the town in front, the wood a patch up the valley beyond it'),
+  forestCamera('forest-inside', 'shot58', -30, 9.4, 1.7, 130, 26.7, 4, true, 'at noon, inside the bench forest 30 m from its south edge, 1.7 m up, looking up the valley: the nearest trees drawn as models to the detail reach, the rest as the far field draws them'),
 ]);
 
 /**

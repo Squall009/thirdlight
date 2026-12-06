@@ -131,12 +131,12 @@ describe('the bench forest', () => {
     expect(dabs.size).toBe(n * n - left);
   });
 
-  it('is looked at from its four distances: south of the square on its middle line, the near edge at the detail reach, 100 m, 300 m and 1 km, looking north into it', () => {
+  it('is looked at from its four distances and from inside: on the square\'s middle line, the near edge at the detail reach, 100 m, 300 m and 1 km, and 30 m in, looking north into it', () => {
     const s = BENCH_FOREST_SQUARE;
-    expect(FOREST_CAMERAS.map((c) => c.name)).toEqual(['forest-ring', 'forest-100m', 'forest-300m', 'forest-1km']);
+    expect(FOREST_CAMERAS.map((c) => c.name)).toEqual(['forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside']);
     expect(FOREST_RING_M).toBeGreaterThan(30);
     const back = FOREST_CAMERAS.map((c) => c.eye[2] - (s.z0 + s.side));
-    [FOREST_RING_M, 100, 300, 1000].forEach((d, i) => expect(back[i]).toBeCloseTo(d, 6));
+    [FOREST_RING_M, 100, 300, 1000, -30].forEach((d, i) => expect(back[i]).toBeCloseTo(d, 6));
     for (const c of FOREST_CAMERAS) {
       expect(c.eye[0]).toBe(s.x0 + s.side / 2);
       // Heading north (−z): yaw 0 looks along −z.

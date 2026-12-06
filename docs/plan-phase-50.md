@@ -134,12 +134,19 @@ the bench forest at four distances.
   every §6 default stands. Read by the lead: V1 is confirmed by the owner at 50.1's stop (it holds q1 and q2), before
   50.2; V2 only on the owner's word; §2f added for what 49h changed (§3–§6 untouched). Branch `phase-50` from main
   d0cd9c0e; D-rows from D1150 (block D1150–D1199).
+- 2026-12-06 (50.0, default chosen, owner to confirm): the bench forest is the Basic Kit's Woodland tree alone (its
+  conditions, seed 1, the kit's 0.012 a m²; bushes and its grass left out) on a km² of the valley north of the town
+  (x −500…500 m, z −1350…−350 m, the floor rising 10 → 120 m), its ground painted by surface-following box strokes from
+  `queryVoxels` heights (split to the edit's undo budget) and taken out by the undo, not painted back (the ground under
+  it is of several materials); the tree's far colours left to its first stamp, as for any model; a fifth camera,
+  `forest-inside` (30 m in), added to the four so the before has models in view; the copy rows' read-back counts
+  copies and triangles by level (a diagnostics field, no measure beside it).
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 50.0 | not started |
+| 50.0 | done: slow list green (29 files, 321 tests, 381 s); bench forest generator (bench-forest.ts, `run.mjs bench-forest`, light-shots `forest-*`: 6,993 trees on a km², undo leaves the files as they were); before at low in §9 (models only inside the 45 m reach, all LOD0; near 3.42 ms at 100 m, 0.97 ms inside; plants have no pass hide) |
 | 50.1 | not started |
 | 50.2 | not started |
 | 50.3 | not started |
@@ -151,4 +158,65 @@ the bench forest at four distances.
 
 ## 9. Results
 
-Nothing yet.
+### 50.0
+
+Work folder `~/.cache/thirdlight-phase50/work/50.0/` (logs, `light-shots.json`, the pictures, `progress.txt`).
+
+**Slow list.** `tests/slow-unit-files.json` (29 files) once, two calls in 10 G scopes, 6 workers, `TL_UNIT_SET=slow`:
+part 1 (the six largest: 6 files, 77 tests) green 205 s; part 2 (23 files, 244 tests) green 176 s. 321 tests, no red.
+
+**The bench forest** (`tools/voxel-bench/bench-forest.ts`; its unit test `bench-forest.test.ts`). A dressing whose one
+large species is the Basic Kit's Woodland tree (`basic-tree`, its conditions, seed and density as arguments), an
+instance of the world's grass (voxel id 4020) naming it, and that instance painted over the top cells of a km² of
+staging's `voxel-slice` world `far` (the valley north of the town, `BENCH_FOREST_SQUARE` in `lighting-cameras.ts`):
+heights read with `queryVoxels` at 8 m (16 reads), one box dab a column centred on its top cell, dabs grouped by the
+half height their slope needs (3, 6, 12, 24 cells; steeper ground left), strokes split by 128 m blocks within one
+edit's undo budget by the engine's own count (`editChunks`). Placed and taken out:
+- by hand: `node tools/voxel-bench/run.mjs bench-forest [--seed N] [--density D] [--out FILE]` (staging running, a
+  4 G scope): places, reads the plants of its tiles back, takes it out by the undo and compares the project's files
+  (JSON without its revision and command log); light-shots places it for any `forest-*` camera
+  (`--forest-seed`, `--forest-density`) and takes it out first after the shots.
+- at seed 1, 0.012 a m²: 30 strokes, 23.6 M cells painted, **6,993 trees**; placed in 578 s (about 19 s a stroke), far
+  cache 7 s, undo 533 s; after the undo only `content.json` and `voxels/far/world.json` differ, by their revision and
+  command log (the kit's files the add wrote are removed, as the bench cover does).
+- the test: the dressing through the engine's own tile job on a world written to disk (same seed same plants, seed 8
+  others, a quarter of the density 15–45 % of the trees); strokes from a made heights grid of the whole square (each
+  accepted whole by `editChunks`, under 1 MiB, every read column painted once, a cliff's columns and an unread one
+  left, the same strokes again); the heights reads cover the square within `QUERY_POINTS_MAX`; the cameras' places.
+
+**The cameras** (`FOREST_CAMERAS`, in `LIGHT_CHECK_CAMERAS`; data 50.1's pictures reuse): on the square's middle line
+(x 0) looking north, the wood's south edge (z −350 m) at `forest-ring` 45.25 m (the detail reach at low,
+`stampedDrawReach`; at medium 64 m, so medium draws its first 19 m as models), `forest-100m`, `forest-300m` (50 m over
+the town's middle), `forest-1km` (130 m over the valley's far side), and `forest-inside` (30 m in, 1.7 m up: models in
+view). Take them with `light-shots --only forest-ring,forest-100m,forest-300m,forest-1km,forest-inside` (about 32 min:
+the forest's placing and undo are 18 of them). **Three ways for 50.1:** the cameras and the forest are fixed, so
+"cells only" is today's run as it is; the other two need a run-time switch on the page (the models' last level kept to
+the mesh rings' end; impostors) passed by `--query`, and the before here is the "cells only" column.
+
+**Pictures** (opened; one round, low, WebGPU, 1280 × 720, 30 Hz): ring and 100 m: the edge row as blocky cell trees
+(dark olive), specks up the valley past it; 300 m: specks only, thin; 1 km: the town in front and no tree told apart
+past it; inside: the kit's trees as models to the reach, blocky cell trees past it, the change at 45 m plain. Sure:
+yes for what is drawn; whether specks read as a forest is 50.1's question.
+
+**The before at low** (one round; `light-shots.json`):
+
+| Camera | Plants held / drawn / cut | Copies in view (LOD0 / 1 / 2) | Triangles in view | Settled |
+|---|---|---|---|---|
+| forest-ring | 601 / 0 / 601 | 0 | 0 | 16.6 s |
+| forest-100m | 601 / 0 / 601 | 0 | 0 | 6.1 s |
+| forest-300m | 0 (tiles past the page's read) | 0 | 0 | 8.7 s |
+| forest-1km | 0 | 0 | 0 | 5.9 s |
+| forest-inside | 601 / 36 / 565 | 20 (20 / 0 / 0) | 14,360 | 13.4 s |
+
+- Every tree drawn as a model is at LOD0 (the reach, 45 m, ends before the tree's first switch); levels 1 and 2 are
+  never drawn today. The copy rows' table is 640–704 B (selection data and counters; the copies' places are the
+  pools', no memory entry of their own); 2 sets, 36 copies, 12 rows, 6 lists inside.
+- GPU at low (light-shots `--gpu`, 5 repeats each): `forest-100m` frame 10.26 ms, near 3.42 ms (33 %, spread 0.18),
+  far 2.59, shadows 1.08, post 1.31; `forest-inside` frame 7.21 ms, near 0.97 ms (13.5 %, spread 0.07), far 1.23,
+  shadows 0.91, post 1.34. **The plants' own draw is in no category** (stored copies have no pass hide): at
+  `forest-inside` the frame's remainder past the four is 2.76 ms, at 100 m 1.86 ms. 50.1 prices models against cells
+  only once a hide (`plants`) is registered for the copy rows.
+- The run lists one problem: at `forest-inside` the picture after the GPU measurement differs by 0.93 % (0.92 % 10 s
+  later), most likely the trees' sway (not checked by eye).
+- Medium not run: each forest run is 32 min, 18 of them placing and taking out; 50.1 takes medium with its pictures.
+
