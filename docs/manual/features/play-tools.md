@@ -118,6 +118,18 @@ may have a script switched off.
   log lines live in `runtime`), `tl_game_observe {playSessionId, sections:
   ["player", "scenes"]}` (the header always comes too). An unknown name is
   refused with the list of valid ones.
+- **UI values by name.** An observation's `ui.values` is the UI view model
+  only while the whole model's JSON fits 4 KiB; past that it gives
+  `ui.valueKeys` (the model's top-level keys) instead. A test bot that
+  reads one screen names it: `tl_game_observe {playSessionId, uiValues:
+  ["battle"]}` (or `POST /play/<id>/observe` with `uiValues`; 1-16
+  top-level keys) gets those keys in `ui.values` whatever the model's size,
+  with `valueKeys` beside them; the rest of the observation is trimmed
+  round them (the `trimmed` note says what went). `ui.valuesLeftOut`
+  `[{key, reason, bytes?}]` names each key not returned: `absent` (the
+  model has no such key) or `too_large` (that value alone passes the room
+  the 16 KiB bound leaves). With `sections` too, only those parts come
+  besides the header and the `ui` part carrying the asked values.
 
 ## Headless play-tests
 
@@ -182,10 +194,18 @@ closed, reloaded or lost its connection, or the owner's browser took the
 project over from the headless editor) and the reason in the message. A play
 that ended before it was presented (other than by a Stop or a reported
 preview failure) is also listed in the project's problems
-(`tl_diagnostics` without a play id). An id the backend never had (for
-example after a backend restart) stays a plain `play_not_found`. The
-backend keeps the last 64 ended plays for an hour (their end, not their
-scene); an older one answers a plain `play_not_found` too.
+(`tl_diagnostics` without a play id). The backend keeps the last 64 ended
+plays for an hour (their end, not their scene); an older one answers a
+plain `play_not_found`, as does an id the backend never had.
+
+**A play lost to a backend restart** answers `play_ended` (404) with
+`ended {reason: "backend_restart", presented, at}` (`at`: when the backend
+started again) and a message saying so, on the same tools, for an hour
+after the restart: the play is gone (start a new one), and it was not the
+game that ended it. The backend writes the ids of its live plays to
+`.live-plays.json` in its data folder whenever one starts, is presented or
+ends, so the next run knows them however the last one ended (a stop, a
+crash or a kill); it reads the file once at start and empties it.
 
 ## How long a play lives
 

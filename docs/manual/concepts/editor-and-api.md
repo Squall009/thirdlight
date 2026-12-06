@@ -21,6 +21,18 @@ A command names an **op** (`createEntity`, `setComponent`, `publishBehavior`,
 - A command with an old revision is refused (`revision_conflict`): someone
   else changed the project first. Read it again and resend. Nothing is
   overwritten by accident.
+- The answer names the new `revision`. A few commands run more commands
+  after themselves in the same undo step (a dressing or a material naming a
+  model new to the world's stamps makes that model's two stamp materials
+  and its stamp settings): the answer then lists them in `followed`
+  `[{op, ok, requestId, revision}]` and gives `stepRevision`, the
+  project's revision after the last of them. **Send the next command at
+  `stepRevision` when the answer has one**, else at `revision`; MCP's
+  `tl_command` answers `nextExpectedRevision`, the one to send, either way.
+- An answer may carry `warnings` `[{code, message, …}]`: something the
+  command wrote was not kept as written, though the command was applied
+  (an opening's `prop` that names no portal child,
+  [Openings](../features/voxel/structures.md#openings-doors-and-windows)).
 - A command resent with the same request id is not applied twice: the
   answer says `duplicated: true`.
 - Undo and redo are commands too (`undo`, `redo`).

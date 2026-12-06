@@ -872,6 +872,14 @@ export interface MutationSuccess {
   /** undo/redo only: the origin of that original command (or null). */
   originOfApplied?: Origin | null;
   history: HistoryDepths;
+  /** What the command did otherwise than written, though it was applied (e.g. an opening's prop it named, dropped). */
+  warnings?: readonly CommandWarning[];
+}
+
+/** A note in a command's answer: something it wrote was not kept as written (a code's own fields beside these). */
+export interface CommandWarning {
+  readonly code: string;
+  readonly message: string;
 }
 
 /**

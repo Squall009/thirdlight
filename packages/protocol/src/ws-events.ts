@@ -315,8 +315,8 @@ export function makeLightingBakeRequest(relayId: string, sceneId: string): strin
 }
 
 /** Game observation request forwarded to the owner editor. */
-export function makeGameObserveRequest(relayId: string, timeoutMs: number, entityId?: string, sections?: readonly string[]): string {
-  return emit({ type: 'game.observe.request', relayId, timeoutMs, ...(entityId !== undefined ? { entityId } : {}), ...(sections !== undefined ? { sections: [...sections] } : {}) });
+export function makeGameObserveRequest(relayId: string, timeoutMs: number, entityId?: string, sections?: readonly string[], uiValues?: readonly string[]): string {
+  return emit({ type: 'game.observe.request', relayId, timeoutMs, ...(entityId !== undefined ? { entityId } : {}), ...(sections !== undefined ? { sections: [...sections] } : {}), ...(uiValues !== undefined ? { uiValues: [...uiValues] } : {}) });
 }
 
 export function makeErrorEvent(

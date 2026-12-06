@@ -261,11 +261,13 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     madeBlobs = [...madeBlobs, ...followed.blobs];
     // The props standing in structures' openings: moved with their openings, named by them, in the same transaction.
     const props = planStructurePropFollows(carrier, outcome.state.scene, typeof rid === 'string' ? rid : '');
-    if (props.length > 0) {
-      const applied = applyFollows(outcome.state, outcome.result, props);
+    if (props.follows.length > 0) {
+      const applied = applyFollows(outcome.state, outcome.result, props.follows);
       if (!applied.ok) return failRequest(request, applied.error);
       outcome = { ...outcome, state: applied.state, result: applied.result };
     }
+    // A prop the command wrote that the follow-up cleared: the answer says so (the command itself stands).
+    if (props.dropped.length > 0) outcome = { ...outcome, result: { ...outcome.result, warnings: [...(outcome.result.warnings ?? []), ...props.dropped] } };
   }
   // A move (or its undo or redo) puts resource and scene files elsewhere; an undo or redo first checks its targets are free.
   const moveChange = outcome.result.change.type === 'moveResources' ? (outcome.result.change as MoveResourcesChange) : null;

@@ -101,9 +101,18 @@ that runs toward −x or −z the opening's cells run that way too), on storey
 cells have the opening role: open like air, the edge pieces round them cut
 flush, and they separate rooms. A hole dug through a wall is not an opening.
 
-- **`prop`**: the model that fills it (a door, a window), a child of the
-  structure object standing in the opening. The backend keeps it with its
-  opening when the opening moves or the building changes.
+- **`prop`**: the **id of a child object** of the structure that stands in
+  the opening and has a
+  [`voxelPortal`](../../reference/components-rendering-2.md#component-voxelPortal)
+  (a door leaf, a window pane; its model is that object's), never a model's
+  id. To add one over the API, `createEntity` the child (`parentId` the
+  structure, placed in the opening, with a `voxelPortal`): an opening
+  without a prop names a new portal child standing in it by itself, in the
+  same step. A `prop` that names no such child is dropped: the opening is
+  left an open hole and the command's answer carries a warning
+  `{code: "opening_prop_dropped", entityId, openingId, prop, message}` in
+  `warnings` (the rest of the command stands). The backend keeps the prop
+  with its opening when the opening moves or the building changes.
 - **Open and shut**: a prop with a
   [`voxelPortal`](../../reference/components-rendering-2.md#component-voxelPortal)
   component closes its opening while shut, exactly, whatever the prop's

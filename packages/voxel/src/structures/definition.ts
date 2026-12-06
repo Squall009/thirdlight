@@ -80,7 +80,7 @@ export interface StructureOpening {
   readonly height: number;
   /** Cells between the storey's floor and the opening's bottom (0: a door). */
   readonly sill: number;
-  /** The prop that fills it (a door, a window), when one is chosen. */
+  /** The id of the child object of the structure that fills it (a door leaf, a window pane, with a `voxelPortal`), never a model id; one naming no such child is dropped with an `opening_prop_dropped` warning. */
   readonly prop?: string;
 }
 

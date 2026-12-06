@@ -27,6 +27,9 @@
  * dropped on a rock resting on its cells, a table in the 30° house's grid that the grid's own walk graph routes round
  * (and through the room without it), and a stamped object that is neither a lit prop nor a keep-clear box: cover
  * grows under its crown and not at its trunk's foot.
+ *
+ * And a script's paint of a house's cells as the page gets it: the batch carrying the paint's swap draws the house in
+ * the new material, and no draw of its grid keeps the old one once the grid has nothing more to send.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,6 +49,7 @@ import {
   BUILDING_GENERATOR,
   BUILDING_GENERATOR_VERSION,
   boxChunks,
+  chunkDrawBatchTransfer,
   chunkGrid,
   composePropValue,
   createDenseChunk,
@@ -206,7 +210,7 @@ const TABLE_MATERIAL = 21;
 type Ctx = { voxels: BehaviorVoxels; entity(id: string): { set(component: string, patch: Record<string, unknown>): { ok: boolean; message: string } } | null };
 
 /** A running game over the test world with the houses `grids` names (each grid's folder, by its id): `inStep` runs a function in the script's next step. */
-async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string; ring?: { loadRadius: number; loadHeight: number } } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): { propChannelBytes?: number } | undefined; observe(): readonly VoxelWorldObservation[] }> {
+async function game(grids: ReadonlyArray<{ readonly id: number; readonly folder: string }>, extra: readonly Record<string, unknown>[] = [], play: { wrap?(ports: VoxelWorldPorts): VoxelWorldPorts; modelBounds?: Record<string, { min: number[]; max: number[] }>; world?: string; ring?: { loadRadius: number; loadHeight: number }; } = {}): Promise<{ inStep<R>(fn: (v: BehaviorVoxels, ctx: Ctx) => R | undefined, what: string): Promise<R>; changes: BehaviorVoxels['changes'][number][]; mismatches: BehaviorVoxels['mismatches'][number][]; walk(): { pending: boolean; grids?: { pending: number; links: number } } | undefined; stats(): { propChannelBytes?: number } | undefined; observe(): readonly VoxelWorldObservation[] }> {
   const r = await createPhysicsPort3D({ character: { position: { x: 0, y: 0, z: 0 }, radius: 0.3, halfHeight: 0.5, offset: { x: 0, y: 0.8, z: 0 } }, noCharacter: true, statics: [], solver: { hz: 60, gravityY: -9.81 }, controller: { offsetSkin: 0.01, groundSnap: 0.1, maxSlopeClimbRad: 0.8, minSlopeSlideRad: 0.9, autostep: false } });
   if (!r.ok) throw new Error(r.error.message);
   const ports = {
@@ -1073,5 +1077,52 @@ describe('the Scene view\'s rooms, as Play\'s', () => {
     overlays.poke(ow);
     expect(sent.length).toBe(before + 3);
     scene.close();
+  }, 120_000);
+});
+
+describe("a script's paint of a structure's cells", () => {
+  it('draws the new material in the swap that reports it, and no draw of the house keeps the old one after', async () => {
+    const batches: ChunkDrawBatch[] = [];
+    const g = await game([{ id: 1, folder: 'grid-1' }], [], { wrap: (ports) => presentVoxelWorlds(ports as never, (b) => batches.push(structuredClone(b, { transfer: chunkDrawBatchTransfer(b) })), [], 0).ports as never });
+    const BURNT = 13;
+    // The whole 0° house (and the ground round it), painted as soon as its cells are in, while its derives still run.
+    const ball = { center: [HOUSES[0].centre[0], 2, HOUSES[0].centre[2]] as [number, number, number], radius: 4.5 };
+    await g.inStep((v) => (v.isResident(ball) && v.get(...cellAt(1, 3, 2, 0))?.material === STONE ? true : undefined), 'the house loaded');
+    const painted = await g.inStep((v) => v.paint(ball, { material: BURNT }), 'the paint');
+    expect(painted.ok).toBe(true);
+    const edit = (painted as { edit: number }).edit;
+    const read = await g.inStep((v) => v.get(...cellAt(1, 3, 2, 0)), 'the read');
+    expect(read).toMatchObject({ material: BURNT, role: VOXEL_ROLE.wall });
+    // What the page holds of the house's grid, by level and node, applying the batches in order.
+    const drawn = new Map<string, readonly number[]>();
+    const apply = (upTo: number): void => {
+      for (const b of batches.splice(0, upTo)) {
+        if (b.place?.grid !== 1) continue;
+        for (const c of b.chunks) {
+          const k = `${c.level ?? 0}:${c.cx},${c.cy},${c.cz}`;
+          if (c.kind === 'remove') drawn.delete(k);
+          else if ((c.kind === 'draw' || c.kind === 'shader') && c.materials !== undefined) drawn.set(k, [...c.materials]);
+        }
+      }
+    };
+    const holding = (m: number, level?: (l: number) => boolean): string[] => [...drawn].filter(([k, ms]) => (level === undefined || level(Number(k.split(':')[0]))) && ms.includes(m)).map(([k]) => k);
+    await g.inStep(() => g.changes.find((c) => c.edit === edit), 'the paint swapped in');
+    // At once: the batch that carries the paint's swap leaves no storage chunk of the house drawn in its old material.
+    const swapAt = batches.findIndex((b) => b.place?.grid === 1 && b.swaps.length > 0);
+    expect(swapAt).toBeGreaterThanOrEqual(0);
+    apply(swapAt + 1);
+    expect(holding(BURNT, (l) => l === 0).length).toBeGreaterThan(0);
+    expect(holding(STONE)).toEqual([]);
+    // And once the grid has nothing more to send: every draw of it (whatever level) made from the painted cells.
+    let quiet = 0;
+    let seen = -1;
+    await g.inStep(() => {
+      quiet = batches.length === seen ? quiet + 1 : 0;
+      seen = batches.length;
+      return quiet >= 60 ? true : undefined;
+    }, 'the grid settled');
+    apply(batches.length);
+    expect(holding(STONE)).toEqual([]);
+    expect(holding(BURNT).length).toBeGreaterThan(0);
   }, 120_000);
 });

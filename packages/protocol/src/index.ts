@@ -37,9 +37,9 @@ export {
 } from './ids';
 
 // Play diagnostics: one bound, and the trim that keeps a long run's report inside it.
-export { GAME_OBSERVATION_HEADER, PLAY_DIAGNOSTICS_MAX_BYTES, fitGameObservation, fitPlayDiagnostics, playDiagnosticsBytes, type PlayDiagnosticsTrim } from './diagnostics-bound';
+export { GAME_OBSERVATION_HEADER, PLAY_DIAGNOSTICS_MAX_BYTES, fitGameObservation, fitGameObservationUiValues, fitPlayDiagnostics, playDiagnosticsBytes, type PlayDiagnosticsTrim, type UiValueLeftOut } from './diagnostics-bound';
 // The parts of a Play answer a tool can ask for alone.
-export { GAME_OBSERVATION_SECTIONS, PLAY_DIAGNOSTICS_SECTIONS, pickPlaySections, playSectionsProblem } from './play-sections';
+export { GAME_OBSERVATION_SECTIONS, GAME_OBSERVE_UI_KEY_MAX_CHARS, GAME_OBSERVE_UI_VALUES_MAX, PLAY_DIAGNOSTICS_SECTIONS, pickPlaySections, playSectionsProblem, uiValuesProblem } from './play-sections';
 export { parseDiagnosticsRequest, type DiagnosticsRequest } from './play-sections';
 export { PLAY_PROBLEM_CODE_RE, PLAY_PROBLEM_KINDS_MAX, PLAY_PROBLEM_MESSAGE_MAX, playProblemProblem } from './play-problems';
 

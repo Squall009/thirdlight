@@ -440,11 +440,27 @@ describe('openings and their props through the commands', () => {
     const r = await cmd('pasteEntities', { entities: [{ id: shop, components: value['components'] }, { id: leaf, parentId: shop, name: 'Door', components: child['components'] }], offset: [12, 0, 0], sceneId: 'scene-main' });
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     const copy = r.json['createdId'] as string;
+    // The copy's opening names the copy's own leaf: nothing was dropped, so nothing is said.
+    expect(r.json['warnings']).toBeUndefined();
     const copied = await prop(copy);
     expect(copied).toBeDefined();
     expect(copied).not.toBe(leaf);
     expect(((await query('queryEntity', { entityId: copied! }))['entity'] as { parentId?: string }).parentId).toBe(copy);
     expect(await prop(shop)).toBe(leaf);
+    expect((await lineStep('undo')).status).toBe(200);
+  });
+
+  it('answers a prop that names no portal child (a model id) with a warning and keeps the opening without it', async () => {
+    const made = await cmd('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Cottage', transform: { position: [12, 3, 12], rotation: yawQ(0) }, components: { voxelStructure: { ...SMALL, openings: [{ ...SMALL.openings[0]!, prop: 'sf-door' }] } } });
+    expect(made.status, JSON.stringify(made.json)).toBe(200);
+    const cottage = made.json['createdId'] as string;
+    expect(made.json['warnings']).toEqual([{ code: 'opening_prop_dropped', entityId: cottage, openingId: 'door', prop: 'sf-door', message: expect.stringContaining('voxelPortal') }]);
+    expect(await prop(cottage)).toBeUndefined();
+    // A command that leaves a dropped or kept prop as it was says nothing.
+    const turned = await cmd('setComponent', { entityId: cottage, component: 'voxelStructure', value: { storeyHeight: 7 } });
+    expect(turned.status, JSON.stringify(turned.json)).toBe(200);
+    expect(turned.json['warnings']).toBeUndefined();
+    expect((await lineStep('undo')).status).toBe(200);
     expect((await lineStep('undo')).status).toBe(200);
   });
 

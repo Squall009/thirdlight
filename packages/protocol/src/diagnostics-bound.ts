@@ -175,3 +175,44 @@ export const GAME_OBSERVATION_HEADER = ['ok', 'playSessionId', 'snapshotId', 'bu
 export function fitGameObservation(observation: Record<string, unknown>, maxBytes: number = GAME_OBSERVATION_MAX_BYTES): Record<string, unknown> {
   return fitAnswer(observation, maxBytes, { keep: GAME_OBSERVATION_HEADER });
 }
+
+/** A UI view model key an observation asked for by name and did not return: the model has no such key, or its value would not fit. */
+export interface UiValueLeftOut {
+  readonly key: string;
+  readonly reason: 'absent' | 'too_large';
+  /** `too_large`: the value's JSON bytes. */
+  readonly bytes?: number;
+}
+
+/**
+ * A game observation whose `ui.values` holds the view model's keys named by
+ * `keys` (the whole model's size does not matter), fitted in the
+ * observation's bound. The asked values come first: the other parts are
+ * trimmed around them as {@link fitGameObservation} trims (with its
+ * `trimmed` note), and only when the values alone pass the room the bound
+ * leaves beside the header do the largest of them go. `ui.valuesLeftOut`
+ * names each key not returned and why; `ui.valueKeys` lists the model's
+ * top-level keys.
+ */
+export function fitGameObservationUiValues(observation: Record<string, unknown>, model: Readonly<Record<string, unknown>>, keys: readonly string[], maxBytes: number = GAME_OBSERVATION_MAX_BYTES): Record<string, unknown> {
+  const { ui: given, ...others } = observation;
+  const { values: _values, valueKeys: _keys, ...uiParts } = isPlainObject(given) ? given : {};
+  const values: Record<string, unknown> = {};
+  const leftOut: UiValueLeftOut[] = [];
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(model, key)) values[key] = model[key];
+    else leftOut.push({ key, reason: 'absent' });
+  }
+  const uiOf = (): Record<string, unknown> => ({ ...uiParts, values, valueKeys: Object.keys(model).slice(0, 64), ...(leftOut.length > 0 ? { valuesLeftOut: [...leftOut] } : {}) });
+  const header = Object.fromEntries(GAME_OBSERVATION_HEADER.filter((k) => k in others).map((k) => [k, others[k]]));
+  const room = maxBytes - bytesOf(header) - NOTE_ROOM;
+  let ui = uiOf();
+  while (bytesOf({ ui }) > room) {
+    const largest = Object.keys(values).sort((a, b) => bytesOf(values[b]) - bytesOf(values[a]))[0];
+    if (largest === undefined) break;
+    leftOut.push({ key: largest, reason: 'too_large', bytes: bytesOf(values[largest]) });
+    delete values[largest];
+    ui = uiOf();
+  }
+  return { ...fitGameObservation(others, maxBytes - bytesOf({ ui })), ui };
+}

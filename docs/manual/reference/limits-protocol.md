@@ -101,6 +101,14 @@ The limits and defaults `@thirdlight/protocol` defines, by source file. Values a
 | <a id="limit-play-problem-kinds-max"></a>`PLAY_PROBLEM_KINDS_MAX` | `32` | The distinct kinds one Play writes at most: each kind is one line, so this bounds a page that reports a new code over and over, not a game. |
 | <a id="limit-play-problem-message-max"></a>`PLAY_PROBLEM_MESSAGE_MAX` | `512` | The longest problem line (characters). |
 
+<a id="limits-protocol--play-sections"></a>
+## `play-sections.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-game-observe-ui-key-max-chars"></a>`GAME_OBSERVE_UI_KEY_MAX_CHARS` | `64` | The longest UI view model key an observation may ask for by name (characters). |
+| <a id="limit-game-observe-ui-values-max"></a>`GAME_OBSERVE_UI_VALUES_MAX` | `16` | The most UI view model keys an observation may ask for by name (`uiValues`). |
+
 <a id="limits-protocol--wire-change"></a>
 ## `wire-change.ts`
 

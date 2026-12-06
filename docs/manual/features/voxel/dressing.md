@@ -222,6 +222,16 @@ The same commands, with `tl_command` over MCP:
   `"voxel": {"id": 3, "use": "terrain", "dressing": "heath"}`. A dressing
   the project lacks is refused (`dressing_missing`), and so is one on a
   liquid or a gas.
+- **The first time a large species' model is named** (by `setDressing`, or
+  by `setMaterial` naming a dressing that holds it), the backend makes its
+  two stamp materials (`mat-<model>-solid` and `-cover`, voxel materials
+  with the next free ids, flat colours from the model) and its stamp
+  settings (`setAssetOptions` with `voxelStamp`), each a command of its
+  own run after yours in the same undo step. The answer lists them in
+  `followed` and gives `stepRevision`, the revision after them: **send your
+  next command at `stepRevision`** (MCP's `tl_command` answers it as
+  `nextExpectedRevision`); one sent at the answer's `revision` is refused
+  `revision_conflict`.
 - [`deleteDressing`](../../reference/ops-detail-a-s.md#op-deleteDressing)
   `{dressingId}`: refused while a material names it; clear the material's
   field first.

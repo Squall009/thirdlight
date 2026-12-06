@@ -85,6 +85,17 @@ export function playSectionsProblem(value: unknown, valid: readonly string[]): s
   return null;
 }
 
+/** The most UI view model keys an observation may ask for by name (`uiValues`). */
+export const GAME_OBSERVE_UI_VALUES_MAX = 16;
+/** The longest UI view model key an observation may ask for by name (characters). */
+export const GAME_OBSERVE_UI_KEY_MAX_CHARS = 64;
+
+/** Why a `uiValues` value is refused, or null: a list of 1-16 top-level view model keys (1-64 characters each). */
+export function uiValuesProblem(value: unknown): string | null {
+  const ok = Array.isArray(value) && value.length >= 1 && value.length <= GAME_OBSERVE_UI_VALUES_MAX && value.every((k) => typeof k === 'string' && k.length >= 1 && k.length <= GAME_OBSERVE_UI_KEY_MAX_CHARS);
+  return ok ? null : `uiValues must be a list of 1-${GAME_OBSERVE_UI_VALUES_MAX} keys of the UI view model (top-level names, 1-${GAME_OBSERVE_UI_KEY_MAX_CHARS} characters each)`;
+}
+
 /** The answer with only the `header` parts and the asked `sections` (the whole answer without `sections`). */
 export function pickPlaySections(answer: Record<string, unknown>, sections: readonly string[] | undefined, header: readonly string[] = []): Record<string, unknown> {
   if (sections === undefined) return answer;

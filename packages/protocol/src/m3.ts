@@ -31,7 +31,7 @@ import { V3_MUTATION_OPS, type V3MutationOp } from '@thirdlight/commands/mutatio
 export { V3_MUTATION_OPS, type V3MutationOp };
 import type { AuthoringEnvelopeV3, ContentCatalogV3, SceneV3, SignalDebugCommandName } from '@thirdlight/project-model';
 import { containsBinaryValue } from './content';
-import { GAME_OBSERVATION_SECTIONS, sectionsField } from './play-sections';
+import { GAME_OBSERVATION_SECTIONS, sectionsField, uiValuesProblem } from './play-sections';
 import { sessionError, type SessionError } from './errors';
 import { isPlaySessionId, isProjectId, isRelayId } from './ids';
 import {
@@ -625,15 +625,18 @@ export interface GameObserveRequest {
   entityId?: string;
   /** Only these parts besides the header (`GAME_OBSERVATION_SECTIONS`; all of them when absent). */
   sections?: string[];
+  /** These keys of the UI view model in `ui.values`, fitted in the observation's bound (what did not fit is named). */
+  uiValues?: string[];
 }
 
 /**
- * Parse the observation request body `{ timeoutMs?, entityId?, sections? }`
+ * Parse the observation request body `{ timeoutMs?, entityId?, sections?, uiValues? }`
  * (250–15 000, default 5 000; `entityId` adds the entity's
- * script property values, public and private, read-only).
+ * script property values, public and private, read-only; `uiValues` names
+ * keys of the UI view model to return whatever the whole model's size).
  */
 export function parseGameObserveRequest(value: unknown): { ok: true; request: GameObserveRequest } | { ok: false; error: SessionError } {
-  const shape = checkShape(value ?? {}, '', new Map([['timeoutMs', `integer ${GAME_OBSERVE_TIMEOUT_MIN_MS}–${GAME_OBSERVE_TIMEOUT_MAX_MS}`], ['entityId', 'an entity id (optional)'], ['sections', 'a list of section names (optional)']]), []);
+  const shape = checkShape(value ?? {}, '', new Map([['timeoutMs', `integer ${GAME_OBSERVE_TIMEOUT_MIN_MS}–${GAME_OBSERVE_TIMEOUT_MAX_MS}`], ['entityId', 'an entity id (optional)'], ['sections', 'a list of section names (optional)'], ['uiValues', 'a list of UI view model keys (optional)']]), []);
   if (!shape.ok) return { ok: false, error: shape.error };
   const parts = sectionsField(shape.value, GAME_OBSERVATION_SECTIONS, (s) => ({ ok: true, request: s }));
   if (!parts.ok) return parts;
@@ -644,7 +647,13 @@ export function parseGameObserveRequest(value: unknown): { ok: true; request: Ga
     if (!e.ok) return { ok: false, error: e.error };
     entityId = e.value as string;
   }
-  const withEntity = (r: GameObserveRequest): GameObserveRequest => ({ ...r, ...(entityId !== undefined ? { entityId } : {}), ...(sections !== undefined ? { sections } : {}) });
+  let uiValues: string[] | undefined;
+  if (shape.value.uiValues !== undefined) {
+    const problem = uiValuesProblem(shape.value.uiValues);
+    if (problem !== null) return { ok: false, error: sessionError('field_value', 'validation', problem, { path: '/uiValues' }) };
+    uiValues = [...new Set(shape.value.uiValues as string[])];
+  }
+  const withEntity = (r: GameObserveRequest): GameObserveRequest => ({ ...r, ...(entityId !== undefined ? { entityId } : {}), ...(sections !== undefined ? { sections } : {}), ...(uiValues !== undefined ? { uiValues } : {}) });
   if (shape.value.timeoutMs === undefined) return { ok: true, request: withEntity({ timeoutMs: GAME_OBSERVE_TIMEOUT_DEFAULT_MS }) };
   const t = checkField(shape.value, 'timeoutMs', '', `integer ${GAME_OBSERVE_TIMEOUT_MIN_MS}–${GAME_OBSERVE_TIMEOUT_MAX_MS}`, (v) => {
     if (typeof v !== 'number' || !Number.isInteger(v)) return { problem: 'timeoutMs must be an integer', kind: 'type' };

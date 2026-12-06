@@ -29,6 +29,10 @@ import { testTreeGlb } from '../../../tools/voxel-bench/prop-stamp-models';
 import { cellsOf, MATS, placeAt, rotation, stampOf, wholeOf } from '../../../tools/voxel-bench/prop-world';
 import { putVoxel } from '../../../tools/voxel-bench/scenes';
 import { commandEnvelope } from '../../support/commands';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { BackendClient } from '../../../packages/mcp-adapter/src/backend-client';
+import { createMcpServer } from '../../../packages/mcp-adapter/src/server';
 
 const ORIGIN = 'http://127.0.0.1:8531';
 const TOKEN = 'plants-token';
@@ -173,7 +177,26 @@ describe('the large-plant set through the commands', () => {
     const before = folderState();
     const entities0 = sceneEntities();
     const t0 = performance.now();
-    const made = await ok('setMaterial', { material: { materialId: 'grass', name: 'Grass', shader: 'standard', params: {}, textures: {}, voxel: { id: GRASS, use: 'terrain', dressing: 'woods' } } });
+    // Through MCP's tl_command: the material names a dressing whose large species' model is new to the stamps, so the
+    // step makes its stamp materials and settings after it, listed in `followed`; the revision to send next is the
+    // step's (the undo below is sent at it), and a command sent at the material's own revision is refused.
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ client: new BackendClient({ authoringOrigin: base(), token: TOKEN }), projectId: PROJECT, clientId: 'plants-test' });
+    await server.connect(st);
+    const client = new Client({ name: 'plants-test', version: '1' });
+    await client.connect(ct);
+    const grass = { material: { materialId: 'grass', name: 'Grass', shader: 'standard', params: {}, textures: {}, voxel: { id: GRASS, use: 'terrain', dressing: 'woods' } } };
+    const made = JSON.parse(((await client.callTool({ name: 'tl_command', arguments: { op: 'setMaterial', expectedRevision: await revision(), args: grass } })) as { content: Array<{ text: string }> }).content[0]!.text) as Record<string, unknown> & { ok: boolean; revision: number; followed: Array<{ op: string; ok: boolean; revision: number }>; stepRevision: number; nextExpectedRevision: number };
+    await client.close();
+    expect(made.ok, JSON.stringify(made).slice(0, 600)).toBe(true);
+    expect(made.followed.map((f) => f.op)).toEqual(['setMaterial', 'setMaterial', 'setAssetOptions']);
+    expect(made.stepRevision).toBe(made.followed.at(-1)!.revision);
+    expect(made.stepRevision).toBe(made.revision + 3);
+    expect(made.nextExpectedRevision).toBe(made.stepRevision);
+    expect(await revision()).toBe(made.stepRevision);
+    const stale = await post(commandEnvelope('undo', PROJECT, made.revision, {}, null));
+    expect(stale.status).toBe(409);
+    expect((stale.json['error'] as { code: string }).code).toBe('revision_conflict');
     const r = reportOf(made);
     console.info(`[plants] grown: ${r.plants} plants over ${r.tiles} tiles in ${r.ms.toFixed(0)} ms (command ${(performance.now() - t0).toFixed(0)} ms)`);
     expect(r.written).toEqual(['tile_0_0.json', 'tile_1_0.json']);
@@ -205,7 +228,8 @@ describe('the large-plant set through the commands', () => {
       if (Math.abs(p.scale - 1) > 0.25) expect(own.length === unit.length && own.every((k, i) => k === unit[i])).toBe(false);
     }
     const after = folderState();
-    await lineStep('undo');
+    const undone = await post(commandEnvelope('undo', PROJECT, made.nextExpectedRevision, {}, null));
+    expect(undone.status, JSON.stringify(undone.json).slice(0, 400)).toBe(200);
     expect(folderState()).toEqual(before);
     await lineStep('redo');
     expect(folderState()).toEqual(after);

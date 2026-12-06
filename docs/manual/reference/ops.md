@@ -47,6 +47,8 @@ interface MutationSuccess {
   /** undo/redo only: the origin of that original command (or null). */
   originOfApplied?: Origin | null;
   history: HistoryDepths;
+  /** What the command did otherwise than written, though it was applied (e.g. an opening's prop it named, dropped). */
+  warnings?: readonly CommandWarning[];
 }
 
 /**

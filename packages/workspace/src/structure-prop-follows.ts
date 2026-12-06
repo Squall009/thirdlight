@@ -25,6 +25,11 @@
  *   as its follow-up ({@link queueStructureFollow}), so the prop goes in the
  *   same step.
  *
+ * - **A `prop` the command itself wrote that names no such child** (a model's
+ *   id, say): the opening is left without a prop, and the command's answer
+ *   carries an `opening_prop_dropped` warning naming the opening and the
+ *   value (the write is kept, never refused).
+ *
  * Nothing here reads a prop's model: whether a prop still fits its opening
  * after a resize is the structure mode's to show (a prop that no longer fits
  * is kept, never deleted silently).
@@ -77,16 +82,27 @@ export function standsInOpening(p: readonly number[], f: OpeningFrame): boolean 
 const sameFrame = (a: OpeningFrame | null, b: OpeningFrame | null): boolean =>
   a !== null && b !== null && a.yawRad === b.yawRad && a.position.every((v, i) => v === b.position[i]) && a.size.every((v, i) => v === b.size[i]);
 
+/** An opening's `prop` a command wrote that named no child of its structure with a `voxelPortal`, so it was cleared. */
+export interface OpeningPropDropped {
+  readonly code: 'opening_prop_dropped';
+  readonly entityId: string;
+  readonly openingId: string;
+  readonly prop: string;
+  readonly message: string;
+}
+
 /**
  * The follow-ups of a command from the scene before it to the scene after it (and any the structure commands queued
- * for its request): transforms of props whose openings moved, structures whose openings' `prop` changed.
+ * for its request): transforms of props whose openings moved, structures whose openings' `prop` changed; and the
+ * `prop` values the command wrote that were dropped.
  */
-export function planStructurePropFollows(before: SceneDocument, after: SceneDocument, requestId: string): ComponentFollow[] {
+export function planStructurePropFollows(before: SceneDocument, after: SceneDocument, requestId: string): { follows: ComponentFollow[]; dropped: OpeningPropDropped[] } {
   const own = queued.get(requestId) ?? [];
   queued.delete(requestId);
   const was = new Map((before.entities as unknown as Ent[]).map((e) => [e.id, e]));
   const now = new Map((after.entities as unknown as Ent[]).map((e) => [e.id, e]));
   const follows: ComponentFollow[] = [];
+  const dropped: OpeningPropDropped[] = [];
   const children = new Map<string, Ent[]>();
   for (const e of now.values()) {
     if (e.parentId === undefined || e.parentId === null || e.components['voxelPortal'] === undefined) continue;
@@ -130,10 +146,14 @@ export function planStructurePropFollows(before: SceneDocument, after: SceneDocu
       }
       if (prop === o.prop) return o;
       changed = true;
+      // Written by this command (the opening is new, or its prop changed) and no child stood in for it.
+      if (prop === undefined && o.prop !== undefined && before?.prop !== o.prop) {
+        dropped.push({ code: 'opening_prop_dropped', entityId: s.id, openingId: o.id, prop: o.prop, message: `opening "${o.id}": prop "${o.prop}" names no child object of the structure with a voxelPortal standing in it, so the opening has no prop (a prop is that child's id: create the child and the opening names it)`.slice(0, 256) });
+      }
       const { prop: _p, ...rest } = o;
       return prop === undefined ? rest : { ...rest, prop };
     });
     if (changed && !own.some((f) => f.entityId === s.id && f.component === 'voxelStructure')) follows.push({ entityId: s.id, component: 'voxelStructure', restore: comp, next: { ...comp, openings } });
   }
-  return [...own, ...follows];
+  return { follows: [...own, ...follows], dropped };
 }

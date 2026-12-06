@@ -53,6 +53,7 @@ import { badOriginError, bearerToken, parseQuery, readBody, sendError, sendJson,
 import { PlayContentStore } from './play-content';
 import { SessionRegistry, type SessionRecord } from './sessions';
 import { PlayManager, type PlayRecord } from './play';
+import { playsLostToRestart } from './play-restart';
 import { makeSessionRoutes } from './session-routes';
 import { makeVoxelRoutes } from './voxel-routes';
 import { createHeadlessEditors } from './headless';
@@ -176,7 +177,10 @@ export function createBackend(
   // The immutable play-content artifact store.
   const playContent = new PlayContentStore({ now: nowMs, ttlMs: timeouts.playContentTtlSeconds * 1000, graceMs: timeouts.playContentGraceSeconds * 1000 });
 
+  // The plays the last run held live when it ended: answered as lost to the restart.
+  const lostPlays = playsLostToRestart(config.dataRoot, nowMs, logStartup);
   const plays = new PlayManager({
+    onLive: (rows) => lostPlays.live(rows),
     sendToOwner: (ownerSessionId, payload) => channel.sendToOwner(ownerSessionId, payload),
     logPlay: (ownerSessionId, ref, code) => {
       const s = sessions.sessionForSessionId(ownerSessionId);
@@ -326,7 +330,7 @@ export function createBackend(
   // ---------- routes ----------
   // The prebuilt play scripts (bundle, worker, physics), read once per build, at digest-keyed URLs.
   const playBuild = createPlayBuildCache(config.previewStaticDir);
-  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots });
+  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots });
   warmPlay = warmPlayBuild;
   const lightingBake = makeLightingBakeRoute({
     sessions,
