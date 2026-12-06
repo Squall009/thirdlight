@@ -742,6 +742,7 @@
 "limit.SCREENSHOT_MAX_WIDTH_DEFAULT": {"page":"limits-protocol.md","section":"limits-protocol--http"},
 "limit.SCREENSHOT_MAX_WIDTH_MAX": {"page":"limits-protocol.md","section":"limits-protocol--http"},
 "limit.SCREENSHOT_MAX_WIDTH_MIN": {"page":"limits-protocol.md","section":"limits-protocol--http"},
+"limit.SCREENSHOT_STALE_MAX": {"page":"limits-protocol.md","section":"limits-protocol--http"},
 "limit.SCRIPT_LIBRARY_LIMITS": {"page":"limits-project-model-2.md","section":"limits-project-model--script-libraries"},
 "limit.SCRIPT_SAVE_LIMITS": {"page":"limits-project-model-2.md","section":"limits-project-model--save-schema"},
 "limit.SEE_THROUGH_DEFAULTS": {"page":"limits-project-model-2.md","section":"limits-project-model--see-through"},

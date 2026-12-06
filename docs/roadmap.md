@@ -375,6 +375,14 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   step); the dressings descriptor's and render spec's stale "large: placed by no engine code yet".
 - From 49h.10: a stamped object's own cells exactly (today the cells in its model's bounds pass, another object's
   cells inside them too), and bounds for a piece of a model file (it keeps colliding as cells).
+- From the 49h-b close: every world is given every stamped object's pass box, so two voxel worlds that overlap in
+  space would let one world's deck pass the other's cells (a box given only to the world its scene names);
+  `.live-plays.json` is written synchronously through one fixed `.tmp` name, which two backends sharing a data folder
+  would race (a unique temporary name); game-page's `pageEffectsOption` hands the effects both the start's rows and
+  the catalog's lookup, which already holds those rows (one lookup, as `pageAssetBytes` reads); E106's catalog-only
+  effect texture is not built by any project effect in a v5 build (every effect is a project-wide root, so its
+  textures are start rows, L54's `fireSheetBuild`): a picture of that path needs a case that reaches it, else the
+  lookup's unit test stands for it.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

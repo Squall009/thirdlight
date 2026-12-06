@@ -70,6 +70,7 @@ The limits and defaults `@thirdlight/protocol` defines, by source file. Values a
 | <a id="limit-screenshot-max-width-default"></a>`SCREENSHOT_MAX_WIDTH_DEFAULT` | `1024` |  |
 | <a id="limit-screenshot-max-width-max"></a>`SCREENSHOT_MAX_WIDTH_MAX` | `2048` |  |
 | <a id="limit-screenshot-max-width-min"></a>`SCREENSHOT_MAX_WIDTH_MIN` | `256` | Screenshot width bounds (default 1024, max 2048, min 256). |
+| <a id="limit-screenshot-stale-max"></a>`SCREENSHOT_STALE_MAX` | `256` | The longest `stale` note a screenshot answer carries (why the canvas may hold an older frame, with the frames). |
 
 <a id="limits-protocol--job-export"></a>
 ## `job-export.ts`

@@ -453,6 +453,23 @@ change for the owner.
   the object arrives (a static object is not moved while the game runs). The Scene view has no physics: nothing there.
   Default chosen, owner to confirm.
 
+- 49h-b close review (an independent agent, read only, f002b0b9..a4413be7;
+  `~/.cache/thirdlight-phase49h/work/close-b/review.md`): 2 MUST, 6 SHOULD, 8 NOTE; clean on formats (H2–H4 as
+  worded, add-only, canonicalized), sizes, imports and caps. Fixed: both MUSTs, SHOULD 1–6, the far-shade count, the
+  all-white rule (§9 "Close fixes (49h-b)"); NOTES on overlapping worlds, the `.tmp` name, the effects' lookup helper
+  noted for after in the roadmap; the owner's items stay on the acceptance page.
+- 49h-b close (agent, run-time only, nothing stored): a capture after GPU errors: the first in a run of errors is
+  refused (`screenshot_failed`, the frames named); later ones while the same run goes on answer the picture with
+  `stale` (why, with the frame numbers; carried by the bridge, the editor's ack and the HTTP answer, bounded at 256
+  characters). An all-white frame is blank only while GPU errors are near (chosen over "a frame not drawn", which the
+  capture cannot see); all transparent stays blank. A coarse far glow is coded and drawn over the colour with grey
+  added up to a channel sum of 3/32 (linear) where the colour is darker, so a black glowing material keeps its glow
+  (up to 16 × that floor); a per-channel floor was tried and turned L55's roofs grey-pink (their dark channels × the
+  ratio). A stamped object with `stampNoCollide` and no `collider` gets one Problems line
+  (`stamp_pass_no_collider`, a check after any change, withdrawn when fixed): a line, not a refusal. The surface
+  cache's reading draws get a `surface-table` refresh rule (one full refresh when the lookup's buffer is replaced).
+  Default chosen, owner to confirm.
+
 ## 8. Progress
 
 | Item | Status |
@@ -473,7 +490,7 @@ change for the owner.
 | 49h.8 | DONE 2026-12-06: far glow: glow palette by material (the volume's rule) drawn unlit by fine bricks and far meshes (storage buffer), coarse bricks baking a glow byte beside their colours (r8 store); far shade 16 textures, 2 buffers; far GPU bytes 80.6 → 95.0 MB (town, low), far pass 3.62 → 3.42 ms; L55 new, L4, L16, L17, L45 as before. Check GREEN 378 s. §9 |
 | 49h.9 | DONE 2026-12-06: H2 `piece` (refused when the file lacks it, reference_missing; large class stamps that piece; card lists the file's pieces) and H3 `area` boxes (11th condition, inside/outside, why-not `area`; a box-only change remakes only its tiles: 1 of 2 in the HTTP test); card edits boxes; L56 new, L25, L26 as before. Check GREEN (--failed 35 s). §9 |
 | 49h.10 | DONE 2026-12-06: H4 as the model's `stampNoCollide` (add-only; null clears; same value no_change); the collision derive leaves out whole prop cells in the object's model bounds (run-time boxes, world and structure grids); walk graph, light, far, cover unchanged; inspector switch. Rapier + streamer bench. Check RED 381 s (script pin), fixed, --failed GREEN 33 s. §9 |
-| 49h-b close | not started |
+| 49h-b close | IN PROGRESS 2026-12-06: review done (2 MUST, 6 SHOULD, 8 NOTE); fixes: checklist row, ids out, turned-deck cell test, stamp_pass_no_collider, stale captures, dark far glow floor, lookup refresh rule, L54 build facts (texture a start row), far-shade count; L54, L55 as before; check RED 394 s (socket resets), resend fixed, --failed GREEN 54 s; phase run next. §9 |
 
 ## 9. Results
 
@@ -1701,3 +1718,63 @@ nothing else stored or shipped). Defaults in §7.
 table's pinned digest moved with the new optional field; boot 5); re-pinned, `check --failed` GREEN, 33 s. The
 slow-list file the change reaches ran before it, green: `tools/voxel-bench/collision.test.ts` (with the item's tests,
 53 s).
+
+### Close fixes (49h-b)
+
+The independent review's list (`~/.cache/thirdlight-phase49h/work/close-b/review.md`), each fix tested at its boundary:
+
+- **MUST 1 (e4afdf23).** The three checklist's culled-copies row names `renderer.backend.device.limits` (the copy
+  pools' limit) and what breaks if it moves: the limit reads Infinity and a pool past the binding size stops drawing
+  with no Problems note.
+- **MUST 2 (e4afdf23).** The request ids are out of the three bench headers (the case described); the rest of the
+  diff's comments name only picture ids.
+- **SHOULD 1 (c0bb995f).** `packages/runtime/src/collision-passes.test.ts`: a deck turned 30° through
+  `modelBoundsBox` → `latticePassBox` → `collisionForms`, in the world grid and in a structure grid yawed 20° and
+  moved: the cells giving no collision box are exactly those whose cube meets the turned bounds (judged in world
+  metres from each cell's corners on the deck's axes; dozens each side, rounding decides under 5 %). It passed as
+  built (§9 49h.10's claim holds); with the grid's turn left out of `latticePassBox` it fails.
+- **SHOULD 2 (c0bb995f).** `stamp_pass_no_collider`: one Problems line an object whose cells do not collide and that
+  has no `collider` (backend `stamp-pass-problems.ts`, after any change, withdrawn when it gets one, the flag goes or
+  the object goes). Over HTTP in `voxel-props.test.ts`: the line once; gone with a collider; back with its undo; gone
+  when the flag is cleared. The backend may import project-model's `model-stamp` (4c579599, its own commit).
+- **SHOULD 3 + the all-white NOTE (c0bb995f).** `GpuErrorLog.captureCheck`: refuse the first capture of a run of
+  errors, then `stale`. Tests: `gpu-errors.test.ts` (the log's runs; a capture refused, then the picture marked stale
+  with frames 1 to 2, an all-white one in the run refused, quiet frames clean; all white without errors a picture),
+  `screenshot-answer.test.ts` (the note through the answer, the UI overlay, the bridge validator and the socket's
+  parser; refused on a failed answer at both hops), `play.test.ts` (over HTTP the route answers `stale`).
+- **SHOULD 4 (c0bb995f, 06a92245).** `far-bricks-shade.test.ts`: a black and a near-black glowing material's brick
+  gives its glow's whole strength back (within the byte's step) where it gave none; colours over the floor, a
+  saturated red too, keep their ratio and their colour exactly. The bake (`farGlowShare`, `farBakedGlowAt`) and the
+  draw (`voxel-far-brick-field.ts`) share `farGlowColour`'s rule. §7.
+- **SHOULD 5 (c0bb995f).** `surface-table-refresh.test.ts`: three's own observer (through `setupObserver` with the
+  rules) of an unchanged draw reading the cache: one full refresh when the table outgrows its first 16 rows (a new
+  buffer in the lookup's node, twice the rows), none while the buffer is kept; a draw not reading the cache keeps
+  three's answers. Without the rule it fails. Checklist row for `surface-cache-read.ts`.
+- **SHOULD 6 (06a92245).** The fires run opens the Play build in Node as the page does (`openRuntimeContent` over the
+  build's files fetched in the game's frame) and reads the Problems list: v5, the flame texture found by the
+  catalog's lookup as a texture, no `effect_asset_missing`; a problem of the run otherwise. Found: the texture is
+  **among the start's rows** (every project effect is a project-wide root of a v5 build), so L54 is not E106's
+  catalog-only case; that path stays proven by `effects-option.test.ts` only (roadmap note). The bench's and the
+  picture list's words that said "only in its catalog" corrected.
+- **NOTE, the far-shade bound.** `voxel-texture-units.test.ts` also counts the bricks' direct march (a far view with
+  the visibility pass off) and the far meshes: far shade 0/16 (vertex/fragment), 2 buffers; direct march 1/16, 3;
+  far meshes 2/11, 1. All within 16.
+- **NOTES left** (roadmap, "From the 49h-b close"): overlapping worlds' pass boxes, the fixed `.tmp` name, one lookup
+  for the effects. The NOTE on refusing a bad `piece` and the "Needs the owner" items go to the acceptance page.
+- **Pictures** (staging's town far cache current, revision 2037 both; `.../close-b/pics54/`, `.../close-b/pics55/`,
+  each taken and settled), opened beside 49h.6's `pics-l54` and 49h.8's `pics-l55b`:
+  - L54 fires in Play. Sees: two fire clusters of soft orange teardrops, points up, fading toward their tips, the
+    ground round them lit warm by their flicker, the dark lot and hills behind. Wrong: the third fire is not seen
+    as its own cluster (behind or merged with the right one, as in 49h.6's picture). Sure: high. As before; the run's
+    build facts: v5, the texture a start row and in the catalog, no `effect_asset_missing`.
+  - L55 far glow at night. Sees: the town's roofs glowing orange in rows on black, gables with eaves' grey rims as
+    before. Wrong: what 49h.8's read named (the roof's hue, not `#ffb060`; grey eave rims). Sure: high. As before
+    (mean colour of the lit pixels 185, 116, 77 in both). The first take with a per-channel floor showed the roofs
+    grey-pink (mean 159, 127, 125): seen, the floor changed, retaken.
+
+**Check** with the fixes and docs uncommitted (at 06a92245): RED, 394 s (1,054 unit files, boot 5):
+`heightmap-import-box.test.ts`'s undo after the large import failed with ECONNRESET on its send and on its one send
+again (the request after the far build held the test's loop; the next test then found the redo stack empty). Not shown
+to come from these fixes (the Problems check after a change reads the content held in memory); `tests/support/resend.ts`
+now sends again up to four times while the socket is gone (each reset socket leaves fetch's pool, so a stale second
+one is passed over). `check --failed` GREEN, 54 s. No slow-list file was touched.
