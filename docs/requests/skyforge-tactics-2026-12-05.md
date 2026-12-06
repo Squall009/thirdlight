@@ -89,9 +89,18 @@ owner's word. Items named below are that plan's.
   new material and no draw of it keeps the old one after, so nothing was changed. The test draws the house at full
   detail only; your report had the houses' level nodes still building (`levels: nodes`), which it does not reach.
   Please retake your picture once after 49h-b and tell us if it still happens.
-- **E96** — a dressing species naming one piece of a kit file: an optional `piece` (format entry H2, approved; 49h.9).
-- **E99** — an area condition for dressing: an optional `area` list of boxes, each `inside` or `outside` (format
-  entry H3, approved; 49h.9). A painted mask is a later step.
+- **E96** — a dressing species naming one piece of a kit file: built in 49h.9 (H2). A species takes `piece` (the
+  base name of the file's top-level `<piece>_LOD<n>` nodes, as model objects and scatter rules name one; left out:
+  the whole file). The cover draws that piece alone and a large plant is stamped from it alone; `setDressing` refuses
+  a piece the file does not hold (`reference_missing`, the file's pieces named), and the Dressing card lists the
+  file's pieces. Your split card GLBs (`pieces/<card>.glb`) can go: name `env_foliage_thistledown` and its card.
+- **E99** — an area condition for dressing: built in 49h.9 (H3). `conditions.area` is a list of boxes in world
+  metres, `{grow: "inside" | "outside", min: [x, y, z], max: [x, y, z]}`: a species grows only in its `inside`
+  boxes (when it lists any) and never in an `outside` box, read by cover and large species alike. One `outside` box
+  over Battle 1's board (a metre past its edge, from under the ground to over the tallest plant) replaces
+  `keep_clear()`'s erases; changing only the boxes makes again only the plant tiles they reach. Your old erase keys
+  stay in `plants/overrides.json`, kept and reported as misfits once the box keeps their plants out. A painted mask
+  is a later step.
 - **E91, first half** — a stamped prop with its own `collider` stops colliding as cells (its collider does; the light,
   walk graph, far colour and cover keep the stamp), so a deck walks smoothly (the owner's yes; 49h.10). A prop without
   a collider keeps colliding as cells.

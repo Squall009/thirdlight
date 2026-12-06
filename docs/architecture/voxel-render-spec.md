@@ -314,6 +314,13 @@ species}`, in that order: `dressingFormat` 1 (`DRESSING_FORMAT`; any other is re
 entries** (it may be empty). Unknown fields are refused at every level. A species entry is, in canonical order:
 - `model`: a model asset id (the model placed). Not checked against the project's assets: deleting an asset is
   never refused for it, and a model the project lacks grows nothing.
+- `piece?` (H2, 49h.9; owner 2026-12-05; add-only within format 1): one piece of the model's file, 1–128
+  characters: the base name of its top-level `<piece>_LOD<n>` (`_COL`, `_OCC`) nodes, as a model object and a
+  scatter rule name a piece. Absent: the whole file. The cover draws that piece alone and a large plant is stamped
+  from that piece alone (its render levels and its own `_COL`, where the file places them; the stamp cached by the
+  file's digest and the piece). `setDressing` refuses a piece the model's current file does not hold
+  (`reference_missing`, the file's pieces named), checking only a (model, piece) the dressing did not name before;
+  a model not imported yet is not checked; a model imported again without the piece grows nothing of that species.
 - `class`: `cover` | `large`. **Cover** (grass, flowers, reeds, pebbles) is made near the camera from the voxels
   and never stored. **Large** (trees, bushes, boulders) is stored, round-tripped and shipped, and **placed by no
   engine code** until 47p.
@@ -324,7 +331,7 @@ entries** (it may be empty). Unknown fields are refused at every level. A specie
 - `yaw?`: a random turn about up, 0 to this many degrees, 0–360. Absent: 360.
 - `align?`: 0 upright to 1 along the ground's normal. Absent: 0.
 - `seed?`: a whole number; with the entry's place in the list it picks its jitter, sizes and turns. Absent: 0.
-- `conditions?`: where it grows. **Exactly these ten** (`DRESSING_CONDITIONS`), each left out meaning any, read
+- `conditions?`: where it grows. **Exactly these eleven** (`DRESSING_CONDITIONS`), each left out meaning any, read
   from the surface fields of the surface a candidate stands on (format spec §3.7; `voxel-engine.md` §6 row 1):
   - `material`: a set of voxel material ids, 1–4,095 (the surface cell's is one of them);
   - `role`: a set of role names a surface can have (`terrain`, `wall`, `floor`, `roof`, `foundation`, `stair`,
@@ -338,13 +345,23 @@ entries** (it may be empty). Unknown fields are refused at every level. A specie
   - `construction`: a range in metres to the nearest built cell (a block role, or a structure's stamp), 0–8.
     Both distances are the surface fields', searched 8 m out: 8 also means "none nearer";
   - `noise`: a range, 0–1, over value noise across the ground, with the noise's own `scale` (metres between its
-    bumps, 0.01–100,000; required) and `seed?` (a whole number; absent 0).
+    bumps, 0.01–100,000; required) and `seed?` (a whole number; absent 0);
+  - `area` (H3, 49h.9; owner 2026-12-05; add-only within format 1): a list of boxes, at least one, each
+    `{grow: "inside" | "outside", min: [x, y, z], max: [x, y, z]}` in that order, in world metres, min ≤ max on
+    each axis (faces count as in). A point (the surface's x, height and z) passes where it lies in one of the
+    `inside` boxes (any point, when none is listed) and in no `outside` box: 1 or 0, never a fade. No count of
+    boxes is bounded. Read in the same rule pass by both classes (the cover's points and the large set's
+    candidates). A change of a large species' boxes alone (its other fields, and whether it lists any `inside`
+    box, unchanged) makes again only the plant tiles each box that came or went meets, grown by the plants'
+    reach; the first `inside` box or the last one going is a change of the whole ground of the materials naming
+    the dressing. A painted mask channel is a later step.
   **A range** is `{min?, max?, fade?}` (the engine's rule range, `@thirdlight/shared` `FadeRange`): 1 inside
   `[min, max]`, an absent end open, falling to 0 over `fade` past an end (absent or 0: a hard edge). **A species
   grows at the product of its conditions** as a share of its density (`@thirdlight/voxel` `dressing-rules.ts`,
   `dressingShare`; `dressingWhyNot` names the first condition, in the order above, whose value is 0).
 Canonical form: fields in the orders above, defaults left out (a 0 spacing, `[1, 1]`, 360, 0, a 0 seed, an empty
-range, an empty `conditions`), the two sets ascending, **the species in the order given** (an entry's place is
+range, an empty `conditions`), the two sets ascending, the area's boxes in the order given, **the species in the
+order given** (an entry's place is
 part of its seed: moving an entry moves its plants). The placement fields (`density` … `seed`) are a scatter
 rule's own, with its bounds (`SCATTER_LIMITS`), so the rule scatter core places an entry as it places any ground
 cover rule. **Nothing else is stored**: no per-plant list, no painted density (the two reserved record bits stay

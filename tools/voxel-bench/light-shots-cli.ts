@@ -113,6 +113,7 @@ import { BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods } from './bench-st
 import { placeBenchFog } from './bench-fog';
 import { placeBenchFireSheet } from './bench-fire-sheet';
 import { placeBenchFarGlow } from './bench-far-glow';
+import { placeBenchCardKit } from './bench-card-kit';
 import { LAVA_LAMP, placeBenchWater } from './bench-water';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
 import { L_ROOM_COMMAND, parseRoomsOption, placeBenchRooms, roomsBehaviour } from './bench-rooms';
@@ -530,6 +531,9 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // The roofs glowing (the glow-far camera's bench data): a record edit, no voxel written.
   const farGlow = !ONLY.includes('glow-far') ? null : await placeBenchFarGlow({ raw, projectDir: PROJECT_DIR });
   if (farGlow !== null) benchCover = { ...(benchCover ?? {}), farGlow: farGlow.facts };
+  // The card kit kept off a box (the cards-box camera's bench data): a model file, a dressing and the grass naming it.
+  const cards = !ONLY.includes('cards-box') ? null : await placeBenchCardKit({ raw, projectDir: PROJECT_DIR });
+  if (cards !== null) benchCover = { ...(benchCover ?? {}), cardKit: cards.facts };
   // The fog bank (the fog cameras' bench data), placed last and taken out first: its strokes are then the project's
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
@@ -540,6 +544,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   return async () => {
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
+    await cards?.undo().catch((err: unknown) => console.error(`bench card kit not taken out: ${String(err)}`));
     await farGlow?.undo().catch((err: unknown) => console.error(`bench far glow not taken out: ${String(err)}`));
     await fires?.undo().catch((err: unknown) => console.error(`bench fire sheet not taken out: ${String(err)}`));
     await staticProps?.undo().catch((err: unknown) => console.error(`bench static props not taken out: ${String(err)}`));

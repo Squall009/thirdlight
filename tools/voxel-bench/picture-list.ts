@@ -45,6 +45,8 @@ export const PICTURE_RUNS = Object.freeze({
   fires: Object.freeze([] as string[]),
   // The town's roof tile glowing (bench-far-glow.ts: a record edit), set for its far night camera alone.
   farGlow: Object.freeze([] as string[]),
+  // A card kit's one piece grown on the town's grass, kept out of a box (bench-card-kit.ts), for its camera alone.
+  cards: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
@@ -134,6 +136,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L53', 'sets-near', 'sets', 'Many materials streaming in, 4 s', 'L49 four seconds after the move: the near pillars textured, as L49 or nearly', 4),
   world('L54', 'fires-night', 'fires', 'Fires in Play', 'three bench fires on an empty lot at night from 5 m off: their flames drawn from a flipbook texture the build lists only in its catalog (soft rising teardrops, orange, fading), never white squares; the ground round them lit by their flicker'),
   world('L55', 'glow-far', 'farGlow', 'Far glow at night', 'the town from 250 m east and 88 m up at night (L16\'s place), its roof tile material glowing warm orange: the roofs drawn by the far field glowing over the dark houses (the glow unlit, the roofs\' shapes kept), never flat dark colour; L16 is the same view by day'),
+  world('L56', 'cards-box', 'cards', 'Card kit kept off a box', 'pink card clumps (one piece of a kit file of three) over an empty lot at noon, a rectangle of bare grass where an outside area box keeps them out, its edges straight; no green or yellow cards (the kit\'s other pieces) anywhere, nothing floating'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),

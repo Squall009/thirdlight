@@ -28,8 +28,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to setUiDocument)](ops-detail-a-s.md) | 98 sections |
 | [Command op arguments (setUiTheme to writeKitTestScene)](ops-detail-s-w.md) | setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
-| [Types (AcknowledgeBehaviorTrustArgs to GraphData)](types-a-g.md) | 100 sections |
-| [Types (GraphDocument to PublishBehaviorArgs)](types-g-p.md) | 96 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to GasMode)](types-a-g.md) | 100 sections |
+| [Types (GltfGlbRecipeV3 to PublishBehaviorArgs)](types-g-p.md) | 99 sections |
 | [Types (QualityLevelConfig to UiWidgetType)](types-q-u.md) | 83 sections |
 | [Types (UiWorldAnchor to WindOctave)](types-u-w.md) | 31 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |

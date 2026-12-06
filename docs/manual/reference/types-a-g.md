@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to GraphData)
+# Types (AcknowledgeBehaviorTrustArgs to GasMode)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -907,6 +907,16 @@ interface DigEdit extends EditBase {
 }
 ```
 
+<a id="type-dressing-area-sides"></a>
+### DRESSING_AREA_SIDES
+
+Declared in `packages/voxel/src/dressing-rules.ts`.
+
+```ts
+/** Which side of an area box a species grows on. */
+const DRESSING_AREA_SIDES: readonly ["inside", "outside"];
+```
+
 <a id="type-dressing-classes"></a>
 ### DRESSING_CLASSES
 
@@ -925,6 +935,29 @@ Declared in `packages/project-model/src/dressing.ts`.
 ```ts
 /** The dressing record format this build writes and reads. */
 const DRESSING_FORMAT: 1;
+```
+
+<a id="type-dressing-area-box"></a>
+### DressingAreaBox
+
+Declared in `packages/voxel/src/dressing-rules.ts`.
+
+```ts
+/** One box of an `area` condition: its least and greatest corners (world metres) and the side the species grows on. */
+interface DressingAreaBox {
+  readonly grow: DressingAreaSide;
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+```
+
+<a id="type-dressing-area-side"></a>
+### DressingAreaSide
+
+Declared in `packages/voxel/src/dressing-rules.ts`.
+
+```ts
+type DressingAreaSide = (typeof DRESSING_AREA_SIDES)[number];
 ```
 
 <a id="type-dressing-class"></a>
@@ -954,6 +987,7 @@ interface DressingConditions {
   materialEdge?: FadeRange;
   construction?: FadeRange;
   noise?: DressingNoise;
+  area?: readonly DressingAreaBox[];
 }
 ```
 
@@ -995,6 +1029,8 @@ Declared in `packages/project-model/src/dressing.ts`.
 interface DressingSpecies {
   /** The model asset placed. */
   model: string;
+  /** One piece of the model's file (absent: the whole file). */
+  piece?: string;
   class: DressingClass;
   /** Candidates per m². */
   density: number;
@@ -1583,50 +1619,4 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * The coverage is the soft rim's when `smooth`, else 1 inside the brush.
  */
 type GasMode = 'gas' | 'degas';
-```
-
-<a id="type-gltf-glb-recipe-v3"></a>
-### GltfGlbRecipeV3
-
-Declared in `packages/project-model/src/types-v3.ts`.
-
-```ts
-/**
- * The `gltf-glb` recipe member (the v2 shape). `extensions` is present iff `profile === 'gltf-glb'`.
- */
-interface GltfGlbRecipeV3 {
-  profile: 'gltf-glb';
-  recipeVersion: 1;
-  toolchain: Record<string, string>;
-  extensions: string[];
-}
-```
-
-<a id="type-graph-comment"></a>
-### GraphComment
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-interface GraphComment {
-  id: string;
-  text: string;
-  position: GraphPoint;
-  /** width, height in graph units (absent = sized to the text). */
-  size?: [number, number];
-}
-```
-
-<a id="type-graph-data"></a>
-### GraphData
-
-Declared in `packages/project-model/src/graph.ts`.
-
-```ts
-interface GraphData {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  groups?: GraphGroup[];
-  comments?: GraphComment[];
-}
 ```

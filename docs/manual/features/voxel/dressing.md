@@ -61,6 +61,7 @@ species:
 | Field | What it is |
 |---|---|
 | `model` | the model asset placed |
+| `piece` | one piece of the model's file (the name of its `<piece>_LOD0` node without the suffix); left out: the whole file. One kit file of fifteen foliage cards dresses the ground a card at a time, a species a card |
 | `class` | `cover`: small plants made near the camera (this page). `large`: trees, bushes, boulders, placed by the editor and stamped into the world ([Large species](#large-species)) |
 | `density` | candidates a square metre (0.0001–100). Each is kept where every condition holds; where a condition fades, that share of them |
 | `spacing` | metres kept between this species' own plants (0: none; a cover species at most 8, a large one at most 100) |
@@ -86,7 +87,7 @@ list picks where its candidates fall, so moving an entry up or down, or
 removing one before it, moves its plants. No species gives way to another:
 each keeps only its own spacing.
 
-## The ten conditions
+## The eleven conditions
 
 Each is checked against the surface under a candidate: the top of ground, a
 cave's floor, a storey's floor, a roof. A condition left out is "any".
@@ -103,6 +104,7 @@ cave's floor, a storey's floor, a roof. A condition left out is "any".
 | `materialEdge` | a range, metres, 0–8 | distance to the nearest surface of another material |
 | `construction` | a range, metres, 0–8 | distance to the nearest wall, floor or building |
 | `noise` | a range over 0–1, with `scale` (m) and `seed` | a patchy pattern across the ground; it stays put when the ground is sculpted |
+| `area` | a list of boxes `{grow, min, max}` in world metres, `grow` `inside` or `outside` | where the surface is: it grows only in its `inside` boxes (when it has any) and never in an `outside` box |
 
 A **range** is `{min?, max?, fade?}`. Inside it the condition holds fully.
 With a `fade`, it falls off over that many units past an end instead of
@@ -118,6 +120,20 @@ Three things to know:
   puts half the reeds on the dry bank.
 - The distances are measured along the surface the plant stands on, not
   through the air: a cave's floor does not read the meadow over it.
+- **An `area` box is a place, not a fade**: a point is in it or not (its
+  faces count as in), at the surface's own height, so a box over a hill's
+  top leaves its foot growing. Keep a tactics board, a farm plot or a quest
+  clearing free of trees with one `outside` box over it (a metre past its
+  edge), instead of erasing plants one by one:
+
+  ```json
+  "conditions": {"area": [{"grow": "outside", "min": [96, -10, 40], "max": [114, 40, 58]}]}
+  ```
+
+  Changing only a large species' boxes makes again only the 256 m plant
+  tiles the old and new boxes reach; giving a species its first `inside`
+  box (or taking its last) changes where it grows everywhere, so every tile
+  of its ground is made again. A painted mask is not there yet: boxes only.
 
 ## Recipes
 
@@ -186,11 +202,15 @@ construction materials, not for a liquid or a gas.
 - **name**, and under it who shares the dressing.
 - **Each species** is a folded line (its model, class, density and how many
   conditions it has) with **↑**, **↓** and **remove**. Unfolded: its model,
-  class, density, spacing, scale, turn, lean and seed, then **Where it
-  grows**: ticks for materials and roles, a choice for the sky, and a row of
-  **min, max, fade** for each range (the noise also has its scale and seed).
-  An emptied field is an open end; a condition with every field empty is
-  off.
+  its **piece** (shown when the model's file holds several pieces: one of
+  them, or the whole file; picking another model goes back to the whole
+  file), class, density, spacing, scale, turn, lean and seed, then **Where
+  it grows**: ticks for materials and roles, a choice for the sky, a row of
+  **min, max, fade** for each range (the noise also has its scale and seed),
+  and **Area**: **add box** adds a 16 m box round the world's origin, kept
+  out of; type its corners (x, y, z in metres) and choose **kept out of** or
+  **grows only in**; **remove** takes it off. An emptied field is an open
+  end; a condition with every field empty is off.
 - **add species**: pick a model.
 - A dressing is **deleted** in the Project window (select it, **delete**).
   It is refused while a material still names it: clear that material's
@@ -269,7 +289,10 @@ from data.
   interactors ([Wind](../environment.md#wind), [Foliage gives way to
   interactors](../environment.md#foliage-gives-way-to-interactors)).
 - A species' `model` is not checked: a model that is missing grows nothing
-  and reports nothing.
+  and reports nothing. Its `piece` is checked when it is set: a piece the
+  model's file does not hold is refused, naming the file's pieces. A model
+  imported again without that piece keeps the dressing as it is and grows
+  nothing of that species until another piece is chosen.
 - **A blade seen from behind is shaded darker** than one seen from the
   front, so a clump has light and dark blades whatever its colours. This is
   how the foliage material lights a two-sided face today.
@@ -280,7 +303,7 @@ from data.
 ## Large species
 
 A species of class `large` (a tree, a bush, a boulder) grows by the same
-fields and the same ten conditions as cover, but it is not made near the
+fields and the same eleven conditions as cover, but it is not made near the
 camera: the editor **places** its plants on the world's ground and
 **stamps** each one into the world's cells, as a static prop is stamped
 ([Stamped props](props-and-plants.md#stamped-props)). Walkers go round a trunk,
@@ -305,6 +328,9 @@ object**: a large world holds them by the hundred thousand.
   later regeneration (an edit whose plant is gone is kept and reported).
 - **Drawn** within the world's detail reach (about 45 m on the low tier) as
   models, by their levels of detail; beyond it their cells are drawn.
+- **A piece**: a species naming one piece of a file is stamped from that
+  piece alone (its levels and its own `_COL`), standing where the file
+  places it: model each piece of a kit at the file's origin.
 - **Its model** wants `_COL` collision parts (the trunk, the stems, the
   rock): those are its whole cells; the rest (leaves) are partly covered
   cells. The Basic Kit's tree, bush and rock are made so; its **Woodland**

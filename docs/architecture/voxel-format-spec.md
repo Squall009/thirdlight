@@ -771,7 +771,7 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
     (`bakeScatterCell`) as it places any stored rule: the species is the core's rule (`dressingSpeciesRule`), one
     candidate a cell of `1 / density` m² at its jittered point, kept where the species grows on the column's
     highest surface (the voxel source's answer read point by point, `voxelPointScatterSurface`: the material names
-    the species' dressing, no whole prop cell stands on it, the share of its ten conditions picked by the
+    the species' dressing, no whole prop cell stands on it, the share of its eleven conditions picked by the
     candidate's own point and floor; the surface fields' per-point form, `gatherSurfaceCells`) and no wanted
     neighbour within the spacing ranks higher; `key` the candidate cell; `at` its point on the surface; `scale` and
     `yaw` (degrees) from the species' ranges by the candidate's own hash (`scatterCandidateTurn`); a plant stands
@@ -794,8 +794,9 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
     refused `plant_not_found`, a step that changes nothing `no_change`.
   - **Made again** (workspace `plant-commands.ts`, after the voxels a step writes and before the overlays), in the
     step of what caused it, forward or by undo and redo: every tile of every world when the large species the
-    worlds' materials grow change (`largePlantTable`: a dressing's large species, a material's dressing); else the
-    tiles a step's world cells meet once grown by the reach (`plantReachM`: the largest large spacing, the fields'
+    worlds' materials grow change (`largePlantTable`: a dressing's large species, a material's dressing); the
+    tiles an `area` box that came or went meets, grown by the reach, when a large species' boxes alone changed
+    (`changedLargeAreaBoxes`, H3, 49h.9); else the tiles a step's world cells meet once grown by the reach (`plantReachM`: the largest large spacing, the fields'
     8 m and a cell more): a stroke's box, the structures it wrote, moved or deleted, the splines', water's and fog's
     writes, a hand-placed stamped object made, moved or gone. An override changes no list.
   - **Stamped** as a hand-placed prop is: each plant a placement of the overlay writer (the lattice rule, its

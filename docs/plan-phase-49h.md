@@ -434,6 +434,16 @@ change for the owner.
   shade binds 16 textures (was 15) and 2 storage buffers; the far budget (`FAR_GPU_BUDGET_BYTES_BY_TIER`, 384 MiB)
   kept: the town at low holds about 95 MB with it. L55 at 250 m (L16's place): from 600 m and 400 m the glowing roofs
   were under the picture's 5 % voxel share and refused. Default chosen, owner to confirm.
+- 49h.9 (agent, within H2 and H3 as worded, add-only in dressing format 1): `area` is the eleventh condition
+  (`conditions.area`, named `area` by why-not, checked last), a list of 3D boxes `{grow: inside | outside, min, max}` in
+  world metres read at the surface's height, faces in, 1 or 0 (no fade); a point grows where it is in an inside box
+  (any, when none is listed) and in no outside box; no box count bound. A bad `piece` is refused by `setDressing`
+  (`reference_missing`, the file's pieces named) from the model's current file, only for a (model, piece) the dressing
+  did not name before, no Problems line (a re-import without the piece grows nothing of it). A large species' piece is
+  stamped alone (cached by digest and piece); its stamp materials stay the model's. A box-only change of a large
+  species makes again the tiles of the boxes that came or went; the first inside box or the last one going, the
+  material's whole ground. Cover columns are made again whole on any dressing change, as before. Default chosen, owner
+  to confirm.
 
 ## 8. Progress
 
@@ -453,7 +463,7 @@ change for the owner.
 | 49h.6 | DONE 2026-12-06: effect assets found in the catalog (effect_asset_missing); stamp colours from mapped material or extracted texture means (white before); kit glow (emissive × ORM alpha, no texture more); pieces tinted by their cell material (table); template kit format 2 + material; D1051 fixed (cache lookup, decal data storage: 18 → 16); L54, E28, E29 new. Check GREEN 372 s. §9 |
 | 49h.7 | DONE 2026-12-06: uiValues on tl_game_observe/observe (keys whole, the rest trimmed round them, valuesLeftOut); a dropped opening prop warns opening_prop_dropped, documented as a portal child's id; stepRevision documented, tl_command answers nextExpectedRevision; a Play lost to a restart answers play_ended (.live-plays.json); E93's test passes, no fix. Check GREEN 374 s. §9 |
 | 49h.8 | DONE 2026-12-06: far glow: glow palette by material (the volume's rule) drawn unlit by fine bricks and far meshes (storage buffer), coarse bricks baking a glow byte beside their colours (r8 store); far shade 16 textures, 2 buffers; far GPU bytes 80.6 → 95.0 MB (town, low), far pass 3.62 → 3.42 ms; L55 new, L4, L16, L17, L45 as before. Check GREEN 378 s. §9 |
-| 49h.9 | not started |
+| 49h.9 | DONE 2026-12-06: H2 `piece` (refused when the file lacks it, reference_missing; large class stamps that piece; card lists the file's pieces) and H3 `area` boxes (11th condition, inside/outside, why-not `area`; a box-only change remakes only its tiles: 1 of 2 in the HTTP test); card edits boxes; L56 new, L25, L26 as before. Check GREEN (--failed 35 s). §9 |
 | 49h.10 | not started |
 | 49h-b close | not started |
 
@@ -1589,3 +1599,54 @@ and baked files as they were; the glow is baked at upload). Defaults in §7.
 **Check** at 881f7430 with this item's docs and bench camera uncommitted: GREEN, 378 s (1,045 unit files, boot 5;
 memory peak 11.8 GB, load peak 13.5). The slow-list files the change reaches run before it, green: `far-fine` (the
 foreseen fine bytes), `voxel-far-fine`, `voxel-light-volume-glow` (42 s together), `far-world` (147 s).
+
+### 49h.9
+
+**Dressing fields** (E96, E99; H2 and H3 exactly as worded, add-only within dressing format 1; nothing else stored).
+Defaults in §7.
+- **Schema** (project-model `dressing.ts`): a species' `piece?` (validated as a model object's piece, 1–128
+  characters; canonical order `model, piece, class, …`; passed to the scatter rule as `asset: {assetId, piece}`) and
+  the condition `area?` (`@thirdlight/voxel` `dressing-rules.ts`: `DressingAreaBox {grow, min, max}`, the eleventh of
+  `DRESSING_CONDITIONS`, checked last; `dressingRule` keeps the inside and outside boxes as flat lists; validation
+  refuses an empty list, a bad `grow`, a corner not three finite numbers, min past max, an unknown key). Both rebuilt
+  field by field by the canonicalizer (boxes in the order given).
+- **Commands**: `setDressing` refuses a piece the model's current file does not hold (`reference_missing` at
+  `/args/dressing/species/<i>/piece`, the file's pieces named), from the pieces the host reads of each model a species
+  names a piece of (workspace `dressing-pieces.ts`, project-model `modelPieceNames`: the adapter's piece rule on the
+  GLB's top-level nodes); only a new (model, piece) pair is checked.
+- **Runtime**: the large class stamps the piece alone (`buildPropStamp` and `propStampKey` take the piece; the stamp
+  cached by the file's digest and the piece; a placement's key names it); the cover and the plants' draws already take
+  `{assetId, piece}`. A large species whose boxes alone changed makes again only the tiles of the boxes that came or
+  went (`changedLargeAreaBoxes`, grown by the reach); the first inside box or the last one going is the material path.
+- **Editor**: the Dressing card's species show a **piece** choice when the model's file holds two or more pieces (from
+  the editor's loaded model file; a new model goes back to the whole file) and an **Area** row (add a box, its grow
+  side, six corner numbers, remove); the Rules rail names `area` with the box that keeps a point out.
+- **Exporter**: nothing changed: the dressings block ships each record as stored.
+- **Tests**: `dressing.test.ts` (the round trip keeps both, canonical order, absent stays absent; ten bad forms
+  refused; the rule carries the piece), `dressing-rules.test.ts` (eleven conditions; an outside box gives why-not
+  `area`, faces in, a box over the ground keeps nothing out, inside boxes, an outside box within one, named after
+  material), `large-plants-regrow.test.ts` (a box-only change names its boxes and no material; the first inside box,
+  the last one going or any other change is the material's), `large-plants.test.ts` over HTTP against a real backend
+  (an outside box on tile (0, 0): one tile made, `tile_0_0.json` alone written, no plant in the box; the box made 3 m
+  deeper: one tile, the plants past its reach where they stood; a first inside box: both tiles written, every plant in
+  it; three undos give the folder back; a piece `branch` refused naming `"trunk", "crown"`; piece `trunk`: the same 35
+  candidate keys, every trunk cell whole, no crown cell over any plant, the record stored with its piece, the undo
+  giving the folder back), `dressing-edits.test.ts`, `world-rules.test.ts`, `bench-card-kit.test.ts`,
+  `descriptors.test.ts` (the descriptor's `piece` reached).
+- **Pictures** (`run.mjs pictures --only …`, staging's town far cache current: revision 2033 both before, 2037 both
+  after), opened beside 49h-s's pack (`gate-phase-20261206-083413`):
+  - L56 a card kit kept off a box (new id, run `cards`; `~/.cache/thirdlight-phase49h/work/49h.9/pictures2`). Sees:
+    the empty lots at noon covered in tall mauve-pink card clumps (the kit's bloom piece), a bare rectangle of grass in
+    the middle of the view where the box is, its sides straight, cards on every side of it and nearer the camera; no
+    low green or small yellow clumps anywhere (the kit's other two pieces). Wrong: the pink reads mauve under the noon
+    light; the first take (`pictures`) drew the cards' cut-out texture (the bench model maker's fixed green mask) and
+    hid the pieces' colours, so the kit's cards are opaque in the final take. Sure: yes.
+  - L25 the meadow. Sees: grass clumps over the lots, the gravel road with flowers on its verge, the houses. Wrong:
+    nothing; the same picture as the pack. Sure: yes.
+  - L26 the reeds. Sees: the pond's reeds inside the stone rim, open water in its middle, grass round it. Wrong:
+    nothing; as the pack but the water's ripples (its time). Sure: yes.
+
+**Check** at 5bdf8374 with this item's docs, bench and fixes uncommitted: RED, 385 s (1,050 unit files: the
+descriptor's new `piece` not reached by a test base, and a manual link the reference's re-split moved; boot 5); both
+fixed, `check --failed` GREEN, 35 s. The slow-list file the change reaches ran before it, green: `large-plants-km`
+(41 s).

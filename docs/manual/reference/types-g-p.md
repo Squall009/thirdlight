@@ -1,8 +1,54 @@
-# Types (GraphDocument to PublishBehaviorArgs)
+# Types (GltfGlbRecipeV3 to PublishBehaviorArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-gltf-glb-recipe-v3"></a>
+### GltfGlbRecipeV3
+
+Declared in `packages/project-model/src/types-v3.ts`.
+
+```ts
+/**
+ * The `gltf-glb` recipe member (the v2 shape). `extensions` is present iff `profile === 'gltf-glb'`.
+ */
+interface GltfGlbRecipeV3 {
+  profile: 'gltf-glb';
+  recipeVersion: 1;
+  toolchain: Record<string, string>;
+  extensions: string[];
+}
+```
+
+<a id="type-graph-comment"></a>
+### GraphComment
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphComment {
+  id: string;
+  text: string;
+  position: GraphPoint;
+  /** width, height in graph units (absent = sized to the text). */
+  size?: [number, number];
+}
+```
+
+<a id="type-graph-data"></a>
+### GraphData
+
+Declared in `packages/project-model/src/graph.ts`.
+
+```ts
+interface GraphData {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  groups?: GraphGroup[];
+  comments?: GraphComment[];
+}
+```
 
 <a id="type-graph-document"></a>
 ### GraphDocument
