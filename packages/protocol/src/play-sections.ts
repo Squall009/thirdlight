@@ -23,6 +23,8 @@ export const PLAY_DIAGNOSTICS_SECTIONS = [
   'resources',
   'audio',
   'frameTimes',
+  // The frame watchdog: frames that took seconds or stopped coming, and the phase each was in.
+  'watchdog',
   'saves',
   // The frame profile's digest (each thread's ms a frame by category against the tier's budget, counters, the worst
   // spike's spans): only when named, as reading it makes the profile's frames into objects.

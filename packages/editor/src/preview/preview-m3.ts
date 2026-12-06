@@ -526,6 +526,8 @@ export function bootstrapPreviewM3(): void {
           audio: h.audio(),
           // The frame times (fps, frame, CPU, GPU or null where not measured; average and worst over the window), as ctx.stats reads them.
           frameTimes: h.host.frameStats?.() ?? null,
+          // Frames that took seconds or stopped coming, and the phase each was in (the page's watchdog).
+          watchdog: h.host.watchdog?.() ?? null,
           // Where the project saves go, whether the browser keeps them under disk pressure (asked at the first save), usage and quota.
           saves: savesStorageOf(h.host.projectSaves ?? null),
           // The frame profile's digest, only when asked by name (the read makes the profile's frames into objects).
