@@ -397,6 +397,22 @@ change for the owner.
   time, a stop by the open spans or "between frames", one `frame_stalled` Problem a phase, a diagnostics section
   `watchdog`. Default chosen, owner to confirm.
 
+- 49h.6 (agent, run-time only, nothing stored): an effect's texture or model found as every page reader finds an
+  asset (the start's rows, then the catalog's `lookup`); one not found, read or decoded draws as before (untextured,
+  white; mesh shapes nothing) and is one Problems line (`effect_asset_missing`). A first stamp's colour a material
+  slot: the asset's mapping (its name, else `*`) to a project material: its colour × its `map`'s mean; else the texture
+  asset its image was extracted into × the file's factor; else the file's own image (a graph material reads its
+  shader part's colour and map). Kit glow: the material's `emissive` × `emissiveIntensity` masked by the ORM's alpha
+  (a GLB look: its emissive factor only when it has no emissive image); the key holds both. The cell tint: a piece's
+  colour × its cell material's table colour (block 0; material 0 untinted), the cell id riding with the wetness in one
+  float (wetness + 2 × id), one tinted copy a piece material a surface. The template: `--material` (or `tl_kit`'s
+  `material`) writes format 2, else 1. D1051: the surface cache's lookup and the decals' data read-only storage
+  buffers (no other move). Pictures: E28/E29 change the kit before the editor opens (a Scene view keeps a piece's
+  built look), E22 the day picture beside E29. Default chosen, owner to confirm.
+- 49h.6 (agent, q5's look change): the town's kits take their materials' colours: the stone kit on brick (`#d08a70`)
+  reads brick red (the window frames and corner strips white before: L12, L47, L48 seen), the log kit on plank
+  (`#e8d8c0`) a shade warmer; kits on white materials (stone, timber) unchanged. Default chosen, owner to confirm.
+
 ## 8. Progress
 
 | Item | Status |
@@ -412,7 +428,7 @@ change for the owner.
 | 49h.2a | DONE 2026-12-06: pool by (map, texture), slots at the largest file's size within the tier's memory (town 33.6 MB, was 134), smallest mips first, means nearest first (grey, never white), ready flag, Problems through Play's log, one path; 150 m/s run on 4,095 materials: 0 overflow, 5.1 s of 27.6 with a miss; L2, L12, L47 as before, L49–L53 new; D1052 specks. §9 |
 | 49h-s close | DONE 2026-12-06: review fixed; first run RED (slow test, fixed in the test) and its pictures specky (D1052 guard); final run GREEN at f1dde643 (1,062 files, boot 5, 80/80 pictures, 3,488 s); read 0 wrong; acceptance-49h-s on the review page with 49h-a (49g archived); merged and deployed |
 | 49h.5 | DONE 2026-12-06: cover atlases from one block, grown and packed down; pools refused past the binding limit (copy_pool_limit); GPU errors counted (gpu_error); captures refused after GPU errors or blank; 4 new effect plays a frame; frame watchdog (frame_stalled). Bench, low, 20 species, 19 fires: 34,304 places for 8,050 plants, no hang or GPU error. E103 not found. Check GREEN 378 s. §9 |
-| 49h.6 | not started |
+| 49h.6 | DONE 2026-12-06: effect assets found in the catalog (effect_asset_missing); stamp colours from mapped material or extracted texture means (white before); kit glow (emissive × ORM alpha, no texture more); pieces tinted by their cell material (table); template kit format 2 + material; D1051 fixed (cache lookup, decal data storage: 18 → 16); L54, E28, E29 new. Check GREEN 372 s. §9 |
 | 49h.7 | not started |
 | 49h.8 | not started |
 | 49h.9 | not started |
@@ -1355,3 +1371,82 @@ places opened beside 49h-a's pack and the phase pack (`~/.cache/thirdlight-phase
   Not seen in any picture: a refused pool, a GPU error, a stalled frame (no picture makes one).
 - **Check** at 91aa1d7c: GREEN, 378 s (memory peak 11.7 GB, load peak 12.1).
 
+### 49h.6
+
+Run 2026-12-06 10:21–11:30 UTC, branch `phase-49h-b` (from 13e1c279). Work folder
+`~/.cache/thirdlight-phase49h/work/49h.6/` (progress, pictures).
+
+**Built.**
+- *Effect textures and models (E106)*: `effectsOptionFrom` takes the page's catalog lookup (`findRow`; game-page
+  `pageEffectsOption`, moved out of `startGamePage`, which shrank 466 → 453 lines) and names an asset it cannot find,
+  read or decode once (`effect_asset_missing`). Test: `effects-option.test.ts` (a texture only the catalog lists read
+  at the catalog's version and decoded; one in neither, a model's id, unreadable bytes and a failed decode each one
+  Problems line, none twice).
+- *Stamp colours (E91, second half)*: project-model `stampColourPicks` (the GLB's material name and image index now
+  read with its colour) and workspace `PropRecordSource.albedo` reading the mapped material, the extracted texture
+  asset, then the file's image. Test: `tests/integration/prop-stamps/stamp-colours.test.ts` (HTTP, real backend and
+  files): a crate imported with `extractTextures` stamps its texture's (60, 140, 60), a barrel mapped to a grey
+  material with a blue map stamps grey × blue, each within 6 of 255; at the old code both stamped `#ffffff` (run once
+  with the old `prop-commands.ts`).
+- *Kit glow (G34)*: `VoxelKitLook.emissive`, `kitMaterialKey` with `emissive` and `emissiveIntensity`, the look's
+  emission read through the ORM it binds on both paths (authored UV, trim U). Test: `voxel-kit-look.test.ts` (emissive
+  = colour × intensity, the key changes with either; each path's fragment textures equal with and without the glow).
+- *Cell tint (E94, q5)*: the copy's cell material rides with its wetness (`pieceCellRider`: wetness + 2 × id, exact in
+  a float), `pieceMaterialOf` reads it, `voxel-piece-tint.ts` makes one tinted copy of a piece material a surface
+  (colour node × the table's block-0 colour), `ChunkKits` draws with it. Tests: `voxel-piece-batches.test.ts` (every
+  copy's rider gives the wall's wetness and its material id), `voxel-texture-units.test.ts` (the view's pieces wear the
+  tint; tinted and untinted kit programs bind the same textures and the tinted one storage buffer more, the table).
+- *Kit template (E95)*: `kit_templates.py` `kit_record` (pure) writes `kitFormat` 2 with `material` when the kit names
+  one (`--material`, or `tl_kit`), else 1; the help names the route. Test: `tools/voxel-bench/kit-record-writer.test.ts`
+  runs it with the host's Python, no Blender (`python3 -I -B`): format 2 with `material`, valid and canonical to the
+  engine's validator; format 1 without.
+- *D1051*: the surface cache's lookup (`SurfaceCacheTextures.table`, was an RGBA32UI texture) and the projected decals'
+  data (`ProjectedDecals.data`, was a float texture) are read-only storage buffers (no texture unit; grown buffers swap
+  the node's value, the old kept as before). `lit-texture-units.test.ts` counts every lit kind under
+  `worstScene({ voxel: true })` with see-through armed, moving and Static (the cache read), with decals and without, as a
+  bound ≤ 16. Fragment textures (dynamic / cache / decals / cache + decals), before (the four files restored) and after:
+
+| Kind | Before | After |
+|---|---|---|
+| textured project material (colour, normal, ORM, emissive) | 14 / 16 / 16 / **18** | 14 / 15 / 15 / 16 |
+| `trim` | 13 / 15 / 15 / **17** | 13 / 14 / 14 / 15 |
+| graph with every slot | 11 / 13 / 13 / 15 | 11 / 12 / 12 / 13 |
+| water, skinned, instanced | 14 / 16 / 16 / **18** | 14 / 15 / 15 / 16 |
+| layered, lightmapped | 13 / 15 / 15 / **17** | 13 / 14 / 14 / 15 |
+
+  The voxel programs after (fragment textures, storage buffers): near 14, 2; near + decals 15, 3 (was 16); kit
+  pieces glowing and tinted 13, 2; kit + decals 14, 3 (was 15); far shade 15, 1; liquid 1; gas 2; ground cover 11.
+- Slow-list files the change reaches run once: `kit-pieces`, `kit-cases`, `level-materials` (13 tests) green.
+
+**Pictures** (`work/49h.6/pics-world` L2, L12, L47, L48, L54; `pics-kits2` E22, E28, E29; staging's town far cache
+current first, revision 2029 both, 2033 after the runs; opened each, against 49h-s's pack
+`gate-phase-20261206-083413`):
+- L2 room with a window. Sees: plank ceiling, plastered walls, tiled floor, the log stair, the windows, the blue box.
+  Wrong: nothing against the pack. Sure: yes.
+- L12 house from above. Sees: the brick roof's courses, the fences, the grass, the neighbour's slope. Wrong: the
+  neighbour's window frames, white stone-kit pieces in the pack, now brick red (the stone kit takes its brick's
+  `#d08a70`: q5's look change, expected); the pack's white fog pool absent (the phase run's fog, as in earlier item
+  retakes). Sure: yes.
+- L47 see-through over the house. Sees: the dithered circle, the floor's tiles and the blue box through it, every
+  surface textured. Wrong: only the neighbour's frames red, as L12. Sure: yes.
+- L48 Static props. Sees: the crate stack and the stall whole in their checkered material, the houses behind. Wrong:
+  the tall brick house's window frames and corner strip, white in the pack, now brick (q5, as L12). Sure: yes.
+- L54 fires in Play (new id). Sees: two fires of three in view (the third left of the frame) at night, their flames
+  soft orange teardrops rising and thinning from the flame sheet, the gravel round them lit warm by the flicker; no
+  white squares; the run's problems empty. Wrong: none against a baseline (none); a first take drew the teardrops
+  upside down (the sheet's rows read unflipped), fixed before this take. Not checked whether this build listed the
+  texture only in its catalog (the unit test holds that case). Sure: yes.
+- E22 kit textured by a project material (retake alone). Sees: the yard house's wall top and window reveals dressed by
+  the timber sheet's pieces, now darker and reddish (timber × the brick's colour). Wrong: the view is framed otherwise
+  than the pack's (taken without the yard's earlier screens, so the editor opened on a smaller yard); compare it with
+  E28 and E29 of the same run. Sure: yes.
+- E28 a lit kit strip (new id). Sees: every kit piece (the wall-top strip and the window reveals) glowing a pale
+  orange over the red brick, the faces between them unlit. Wrong: nothing; every piece glows because the sheet's ORM
+  alpha is opaque. A first take showed no glow: the Scene view had built its pieces before the glow was set (noted
+  for after); the screen now sets it before the editor opens. Sure: yes.
+- E29 burnt kit edges (new id). Sees: E22's view with the walls and the kit pieces on them the same charred grey, the
+  pieces' grain still faintly read. Wrong: nothing. Sure: yes.
+- Not seen in any picture: an `effect_asset_missing` line, a first stamp's colours (L48's props are drawn as models
+  this near), a kit's glow in Play (E28 is the Scene view).
+
+**Check** at 585c7fe0: GREEN, 372 s (1,041 unit files, boot 5; memory peak 10.7 GB, load peak 13.8).
