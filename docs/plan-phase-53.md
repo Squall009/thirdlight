@@ -149,7 +149,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 
 | Item | Status |
 |---|---|
-| 53.0 | Parts A–C done; close next. A: simulation 87.1 → 6.3 ms (7d7ad3e3). B: post read, 0.99 ms at low (D661 fixed). C 2026-12-06: before table (GPU by tier, threads, memory by entry, 150 m/s travel, Play start, 49h's costs); phase run's perf step `--rounds 3`; check GREEN 380 s. §9 |
+| 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
 | 53.1 | not started |
 | 53.2 | not started |
 | 53.3 | not started |
@@ -398,3 +398,15 @@ followed a low headroom run (`t-low2.json`), which left staging at low.
   1,024² (the cap of 256; the town's sets are 1,024² files), 18 textures resident (6 sets × 3 maps), arrays of 8
   layers × 11 levels, **33,555,072 B (32.0 MiB)**, against the `voxelMaterials` entry's 1,024 MiB at low and medium
   and 2,048 MiB at high (3 % and 1.6 %). 49h-a's whole arrays were 25,166,304 B at every tier.
+
+#### Close
+
+three.js: npm's newest is 0.187.0, the version pinned; nothing to assess, no update. `df`: 17 G free (74 %) at the
+start. Review by a fresh agent of `2eed18ce..HEAD` (packages and tools): no MUST. SHOULD, fixed in f1e06dea: the
+report's sum counted a negative reading (now left out, tested); the post hide's comments and the design page now say
+the hidden scene pass also skips the lit materials' reads of the screen stages (AO, contact shadows, reflections:
+medium and high only, so at those tiers `post` includes those reads) and an image background's pass; a history
+sentence left a source comment. Not done (noted): a test of the hidden frame over a colour or image background;
+`anySound`'s wiring is proven by the code read (`sounds` is built once a Play), not by a test. NOTE: the first real
+frame after a measurement's hide reprojects the temporal history from before it (measurement runs only). Check at
+f1e06dea GREEN 363 s (four checks in 53.0).
