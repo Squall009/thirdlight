@@ -140,22 +140,25 @@ describe('GpuLoad: the headroom meter’s load on a frame', () => {
     expect(gpuPassHides.present().shadows).toBeUndefined();
   });
 
-  it('draws the frame without the post stack into a target of the stack’s size and copies it to the canvas', () => {
+  it('hides the post stack by a flag the host draws by, drawing nothing of its own for it', () => {
     const { scene, camera } = testScene();
     const r = recordingRenderer();
-    const load = new GpuLoad(scene, () => true);
+    let stack = false;
+    const load = new GpuLoad(scene, () => stack);
+    // A frame with no stack has nothing to hide: the category is absent.
+    expect(gpuPassHides.present().post).toBeUndefined();
+    stack = true;
     expect(gpuPassHides.present().post).toEqual(['post stack']);
     gpuPassHides.set(['post']);
     expect(load.bypassesPost).toBe(true);
-    // The canvas copy is a three QuadMesh: its render goes through the same renderer.
-    load.drawPlain(r, scene, camera, 853, 480);
-    expect(r.calls).toHaveLength(2);
-    expect(r.calls[0]!.scene).toBe(scene);
-    expect([r.calls[0]!.target!.width, r.calls[0]!.target!.height]).toEqual([853, 480]);
-    expect(r.calls[1]!.target).toBeNull();
-    gpuPassHides.set([]);
-    load.dispose();
+    expect(load.state().bypassPost).toBe(true);
+    // No target, no copy, no draw: the hide alone leaves the load with nothing to do after the frame.
     expect(load.active).toBe(false);
+    load.afterDraw(r, scene, camera, 853, 480);
+    expect(r.calls).toHaveLength(0);
+    gpuPassHides.set([]);
+    expect(load.bypassesPost).toBe(false);
+    load.dispose();
   });
 
   it('draws a known pass’s ballast under its category only while that category is shown', () => {

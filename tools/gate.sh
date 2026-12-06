@@ -15,7 +15,8 @@
 #                                  failure.
 #   tools/gate.sh phase            once, at a phase's close: the full build, full lint (no cache), every unit test
 #                                  (the slow list too), the boot check, the performance report (frame rate, frame
-#                                  time, GPU time, memory beside the previous phase run's; recorded, never gating),
+#                                  time, GPU time over three rounds, memory beside the previous phase run's;
+#                                  recorded, never gating),
 #                                  then the picture set.
 #   tools/gate.sh pictures         the picture set alone (docs/pictures.md): the fixed list's world pictures and
 #                                  editor screens, settled, as a pack for an agent's read in
@@ -244,7 +245,9 @@ pictures() {
 
 # Frame rate, frame time, GPU time and memory from the headroom bench on staging's 8 km world (low tier, at its cap),
 # after the tests so it runs alone (the pictures come after it, so their pack carries this run's report); written
-# beside the previous phase run's. Never gating: whatever happens here, the run's result is the other steps'.
+# beside the previous phase run's. Never gating: whatever happens here, the run's result is the other steps'. Three
+# rounds in one page (about 11 minutes): one round's GPU frame moved 7.6–23.3 ms with nothing changed, so the report
+# gives each reading as the median over the rounds with the lowest and highest.
 perf() {
   local t=$(date +%s) started='' reports=$LOGS/perf-reports
   if ! node -e "import('./tests/e2e/browser-env.mjs').then((m) => process.exit(m.gpuAvailable() ? 0 : 1))"; then
@@ -254,7 +257,7 @@ perf() {
     TL_STAGING_MEM=6G tools/staging.sh start > "$L/staging.log" 2>&1 || { say "perf: not recorded (staging did not start: staging.log)"; return 0; }
     started=1
   fi
-  node tools/voxel-bench/run.mjs headroom --quality low --rounds 1 --copies none --scales none --tag phase --out "$L/perf-headroom.json" > "$L/perf.log" 2>&1
+  node tools/voxel-bench/run.mjs headroom --quality low --rounds 3 --copies none --scales none --tag phase --out "$L/perf-headroom.json" > "$L/perf.log" 2>&1
   [ -n "$started" ] && tools/staging.sh stop >> "$L/staging.log" 2>&1
   if [ -s "$L/perf-headroom.json" ] && node tools/perf-report.mjs "$L/perf-headroom.json" "$reports" "$(git rev-parse --short HEAD)" > "$L/perf-report.md" 2>> "$L/perf.log"; then
     say "perf: $(grep -E '^\| (frame rate|GPU frame|page heap)' "$L/perf-report.md" | awk -F' *\\| *' '{printf "%s %s; ", $2, $3}')report $L/perf-report.md ($(secs "$t"); recorded, never gating)"

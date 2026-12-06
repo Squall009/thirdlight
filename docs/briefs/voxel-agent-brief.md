@@ -1,16 +1,16 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49h-b`, made from
-origin/main f002b0b9, 49h-a and 49h-s merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-53-0`, made from
+origin/main af0d04ef, 49h merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49h-b` and `git push origin phase-49h-b`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-53-0` and `git push origin phase-53-0`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49h-b, the rest of the second fix pass (docs/plan-phase-49h.md, items 49h.5–49h.10; the
-lead's prompt names your item; the "49h" section at the very end is your rules, with the sections it names).
-The sections before are history: read only the ones the 49h section names. NEVER start a close, a merge, or a later sub-phase.
+CURRENT PHASE: 53.0, the measuring item of the performance pass (docs/plan-phase-53.md, §4 row 53.0 only; the
+"53" section at the very end is your rules, with the sections it names).
+The sections before are history: read only the ones the 53 section names. NEVER start a close, a merge, or a later item.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -899,3 +899,47 @@ changes):
   what is expected). L49–L53 need staging's `bench-sets-4095` (keep it). New ids as §5 names (a far glowing structure
   at night, a card-kit dressing kept off a box, fires in Play, a lit kit strip, day and burnt roof edges).
 - Work folder ~/.cache/thirdlight-phase49h/work/<item>/progress.txt; D-rows from D1053.
+
+53 (owner: plan 53 approved 2026-12-06 with its five §6 defaults; 49h merged and deployed at af0d04ef). The order is
+53.0 now, as the baseline; then phases 50, 51, 52; the rest of 53 (53.1–53.8, the close) last.
+CURRENT ITEM = 53.0 "Measure first" only, on branch `phase-53-0` from main af0d04ef. docs/plan-phase-53.md §4 is the
+item table (the CONTRACT: NEVER edit §3, §4, §5 or §6; status in §8's row, at most 400 characters; results in §9
+under "### 53.0"; decisions in §7 as "default chosen, owner to confirm"). The "49h", "49g", "49f" and "49a" sections
+hold (scope fence, determinism, tests and gate, slow list before the check, timeouts, hand off early, sizes, docs,
+report, done), with these changes:
+- READ: AGENTS.md in full; docs/plan-phase-53.md in full; its survey
+  ~/.cache/thirdlight-plans-50-53/survey-53-performance.md (§1 the numbers and where they came from, §3 the
+  foundations with file:line); docs/perf-recommendations.md (rows 50, 56, 57 and the rows your part names);
+  docs/architecture/voxel-engine.md §5 (measuring) and §6 row 7 (budget table, profiler, frame arbiter);
+  docs/decisions/owner-decisions.md (2026-11-10, 2026-11-11, 2026-12-06 rows); this brief's "Host rules", the "47a"
+  SCOPE FENCE and HOW YOU WORK, the "49g" MEASURING line and the "49h" section; then only what the lead's prompt names.
+- SCOPE: 53.0's row only: the three.js check (assess against docs/three-upgrade-checklist.md, record it in the plan,
+  NEVER update); `df`; the slow list run once; the simulation thread's 77 ms traced to its cause (bounded to 90
+  minutes; a fix lands inside 53.0 only if it is small, otherwise it is written up as its own item for the owner);
+  the post stack made readable (D661: measured without the hide costing more than the stack itself); the phase
+  report run in rounds with the spread shown; a 150 m/s travel run and a Play start recorded as the before; a fresh
+  memory table by entry, with 49h's new costs (the slot pool's near pass, perf row 56; the far glow, row 57; the
+  pool's bytes per tier). No tuning of anything else: what comes up is one line for docs/roadmap.md's "noted for
+  after" list (report it; do not build it).
+- FOUNDATIONS: the profiler and its spans, the GPU pass list and its hides (`gpu-pass-hides.ts`, `gpu-measure.ts`),
+  the budget and memory tables (`quality-levels.ts`), the frame arbiter. A new reading extends these (a span, a
+  registered pass hide, a memory entry, a report column); no item adds a measure of its own beside them.
+- FORMATS: plan 53 has NO format entries. Anything stored, shipped or validated is an OWNER STOP: do not build it,
+  report what you need and why, finish the rest. Bench tools, report scripts and run-time diagnostics are allowed.
+- MEASURING: WebGPU, 1280 × 720; low at its 30 Hz cap, medium and high at 60 Hz, NEVER uncapped; each run alone in a
+  capped systemd-run scope, one bench at a time on this host. Rounds with their spread; a result inside the spread is
+  "no change measured", never a gain. A claimed difference counts only from same-hour A B A B runs. Medium and high
+  are pass shares and scaling, their frame times "unverified on target hardware". A perf hunt stops after two
+  measured attempts: write what was measured in §9 and report. Numbers go in §9, NEVER into a test (tests assert
+  counts, bytes or ratios).
+- PICTURES: 53.0 changes no look. If a code change could touch a picture (the post hide does not draw a shipped
+  frame), retake only the ids it touches against 49h-b's pack ~/.cache/thirdlight-pictures/gate-phase-20261206-143200/,
+  OPEN each and write Sees / Wrong / Sure in §9 (deviations only: docs/pictures.md).
+- PLAN ROWS — READ THIS: §4 (the contract) and §8 (progress) both have a row whose first cell is "| 53.0 |". A
+  search-and-replace on the first match edits §4. Edit ONLY the row that comes AFTER the line "## 8. Progress"; after
+  editing, diff §3–§6 against the approval commit (the lead names it): it must be identical.
+- TIMEOUTS: every command one blocking call under 10 minutes (`timeout 540 ...`, the tool's timeout 600000); never
+  run_in_background; no timers. Commit and push at every green build; keep progress.txt current; hand off EARLY (by
+  about 2 hours of work or when your context grows heavy) through progress.txt.
+- Work folder ~/.cache/thirdlight-phase53/work/<part>/progress.txt; TMPDIR ~/.cache/tmp/<part>. D-rows from D1100
+  (block D1100–D1149 reserved for phase-53-0; grep both audit files first).

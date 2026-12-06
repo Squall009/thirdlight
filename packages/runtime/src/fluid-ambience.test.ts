@@ -38,7 +38,7 @@ describe('ambient water sound', () => {
     const mixer = new AudioMixer(60, {}, () => 0);
     let listener: number[] | null = [0, 0, 0];
     let found: SurfaceSoundPoint[] = [surface([2, 0, 2], 'shore'), surface([12, 0, 2], 'flowing')];
-    const a = new FluidAmbience({ listener: () => listener, fallsIn: () => [], surfacesIn: (box) => (box.minY === box.maxY && box.minY === 0 ? found : []), sounds: SOUNDS });
+    const a = new FluidAmbience({ listener: () => listener, fallsIn: () => [], surfacesIn: (box) => (box.minY === box.maxY && box.minY === 0 ? found : []), sounds: SOUNDS, anySound: true });
     const sweep = (): void => {
       for (let i = 0; i < 49; i++) a.step(mixer);
     };
@@ -65,5 +65,18 @@ describe('ambient water sound', () => {
     expect(mixer.take().map((c) => c.op)).toEqual(['stop']);
     // A script's first handle is still 1.
     expect(mixer.play('click')).toBe(1);
+  });
+
+  it('sweeps no cells when no liquid of the build names a sound, and a row a step when one does', () => {
+    const mixer = new AudioMixer(60, {}, () => 0);
+    const rows = { falls: 0, surfaces: 0 };
+    const source = (anySound: boolean) => ({ listener: () => [0, 0, 0], fallsIn: () => (rows.falls++, []), surfacesIn: () => (rows.surfaces++, []), sounds: SOUNDS, anySound });
+    const silent = new FluidAmbience(source(false));
+    for (let i = 0; i < 100; i++) silent.step(mixer);
+    expect(rows).toEqual({ falls: 0, surfaces: 0 });
+    expect(mixer.take()).toEqual([]);
+    const audible = new FluidAmbience(source(true));
+    for (let i = 0; i < 100; i++) audible.step(mixer);
+    expect(rows).toEqual({ falls: 100, surfaces: 100 });
   });
 });

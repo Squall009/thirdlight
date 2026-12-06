@@ -255,6 +255,7 @@ export class RuntimeVoxels {
       fallsIn: (box) => this.fallsIn(box),
       surfacesIn: (box, stride) => this.surfacesIn(box, stride),
       sounds: (id) => sounds.get(id),
+      anySound: sounds.size > 0,
     });
     const voxels = this;
     this.api = Object.freeze({

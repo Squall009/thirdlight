@@ -755,7 +755,13 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   `gpu-pass-hides.ts`; a pass registers how to hide itself) are hidden in windows interleaved with windows that
   hide nothing, frames are timed by the GPU's own completions, and each category is a median with its spread or
   "below resolution" against a control that hides nothing (resolution about 0.2 ms on the low tier's 8 km town,
-  §4b of plan-46e). One routine for the Profiler's **Measure GPU**, the overlay, `tl_diagnostics` (`gpu`,
+  §4b of plan-46e). **Post** is the stack less its present: hidden, the frame draws the stack's own scene pass
+  (motion target and depth pyramid included) and one quad onto the canvas (`PostPipeline.renderPlain`), so the
+  number is everything between the two (render-scale copy, grading, bloom, the temporal upscale and its history,
+  the screen stages and, where they are on, the lit materials' reads of them, an image background's pass, the
+  exposure meter's read), never the scene pass's own drawing or the present (0.99 ms at low on the town,
+  plan-53 §9). `tools/perf-report.mjs` gives each category and the frame as the median over a run's rounds with
+  the lowest and highest (the phase run takes three). One routine for the Profiler's **Measure GPU**, the overlay, `tl_diagnostics` (`gpu`,
   `gpuMeasure`) and the benches (`run.mjs headroom`, `light-shots --gpu`, perf `village --gpu-measure`); about
   80–130 s a run. The **headroom meter** loads the frame until it misses and gives the room (`run.mjs headroom`,
   the routine's reading beside it); the **coverage bench** gives

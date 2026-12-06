@@ -150,16 +150,20 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    and the large heightmap import (D1050); 49h-s the slot pool and its streamer (4,095 materials, mean colours while
    streaming); 49h-b GPU failures named, materials reaching every drawer, tools and answers, far-field glow,
    dressing `piece` and `area`; curved construction left for large stamps.
-9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
+9. **53.0 Measure first** (owner, 2026-12-06; plan `docs/plan-phase-53.md`, APPROVED 2026-12-06 with its
+   defaults): the simulation thread's 77 ms traced, the post stack made readable (D661), the report in rounds with
+   its spread, a travel run, a Play start and a memory table by entry as the baseline 10–13 measure against.
+10. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
-10. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
+11. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
     painted fog seen at distance (the far channel of 49); froxels last.
-11. **Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
+12. **52 Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
     mesh ring and brick for terrain, props and plants; ground cover past the detail ring; tuned on the demo
     scene's real assets.
-12. **Post-stack performance**, then the performance pass over the whole voxel world from the numbers every
-    phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the measured
-    list in `docs/perf-recommendations.md`.
+13. **The rest of 53: post-stack performance**, then the performance pass over the whole voxel world from the
+    numbers every phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the
+    measured list in `docs/perf-recommendations.md` and 53.0's baseline; last, so it covers 50–52's features
+    (owner, 2026-12-06).
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
@@ -399,6 +403,21 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   town); the transform gizmo for a plant (its foot is dragged over the ground today); a starter-ground button for
   the Woodland; a rock-heavy dressing (the kit's rock is rare in the Woodland); the kit rock's texture is blocky
   close up (512² over many small UV islands); plants cast no shadow (47p.7).
+- From 53.0 (2026-12-06): the mist's and the ambient sound's fall sweeps still read every cell of a box row a step,
+  liquid or not (9.4 k cells a step for the mist; 16.6 k more for sound where a liquid names one): a chunk with no
+  liquid skipped whole (a per-chunk liquid flag the streamer keeps) would make them free away from water (53.4's
+  streaming item); the profiler keeps 128 spans a frame and drops the outer spans first, so a busy frame's span list
+  under-reads (`spans.sim` read against the category rows, which count every span).
+- From 53.0 part B (2026-12-06): the post category leaves the motion target's write out (it is in every scene draw;
+  53.1's share for it needs a scene pass without it, every scene program built again each way); one headroom round
+  in four gave no GPU reading (D923 again); three rounds do not fit one 540 s call, so a later run either goes
+  detached like the phase run or merges one-round runs as 53.0 did.
+- From 53.0 part C (2026-12-06): the simulation thread at high is 95–102 ms a frame again, all in the streamer
+  (`voxel streaming` 46–58 ms, the workers saturated over 4,392 far nodes), medium 21–65 ms (53.4's); at 150 m/s
+  low misses 58–60 frames a minute against 13.7 at 47a.13, full detail 6.3–7.0 s against 4.9 (53.4's); far GPU at
+  high 377.9 of its 384 MiB on the town (53.6's); the bench's `play-start --quality` only labels its result (the
+  page draws the project's quality, which `headroom` sets and leaves), and medium and high headroom need 7 G and
+  9 G scopes; post at high reads nothing past its resolution (53.1's).
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

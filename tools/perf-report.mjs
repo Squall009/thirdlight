@@ -20,13 +20,49 @@ import process from 'node:process';
 
 const CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'];
 
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const round2 = (x) => Math.round(x * 100) / 100;
+
+/** The median of numbers (null: none). */
+export function median(values) {
+  const v = values.filter((x) => num(x) !== null).sort((a, b) => a - b);
+  if (v.length === 0) return null;
+  const mid = v.length >> 1;
+  return round2(v.length % 2 === 1 ? v[mid] : (v[mid - 1] + v[mid]) / 2);
+}
+
+/**
+ * One reading over the rounds: the median of the rounds' values with their lowest and highest, or, from one round,
+ * the measurement's own spread (`own`: the interquartile range of its repeats). Null when no round has a value.
+ */
+export function overRounds(values, own = null) {
+  const v = values.filter((x) => num(x) !== null);
+  const ms = median(v);
+  if (ms === null) return null;
+  if (v.length === 1) return { ms, rounds: 1, min: ms, max: ms, ownSpread: num(own) };
+  return { ms, rounds: v.length, min: Math.min(...v), max: Math.max(...v), ownSpread: null };
+}
+
 /** The numbers the report shows, from a headroom result (null where the run did not produce one). */
 export function perfNumbers(h) {
-  const round = Array.isArray(h.rounds) ? h.rounds[0] : undefined;
+  const rounds = Array.isArray(h.rounds) ? h.rounds : [];
+  const round = rounds[0];
   const noLoad = round?.noLoad;
-  const gpu = round?.gpu ?? null;
-  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  const cats = Object.fromEntries(CATEGORIES.map((c) => [c, num(gpu?.categories?.find((x) => x.category === c)?.medianMs)]));
+  // A round whose measurement found no frame (no point past the cap: its windows held no frames) read nothing, not zeros.
+  const gpus = rounds.map((r) => r?.gpu ?? null).filter((g) => g !== null && num(g.frameMs) !== null);
+  const cat = (g, c) => g.categories?.find((x) => x.category === c);
+  /** Each category over the rounds; below resolution when most rounds that read it found it so (the routine's own verdict). */
+  const gpuCats = Object.fromEntries(
+    CATEGORIES.map((c) => {
+      const readings = gpus.map((g) => cat(g, c)).filter((x) => x !== undefined && num(x.medianMs) !== null);
+      const r = overRounds(readings.map((x) => x.medianMs), readings.length === 1 ? readings[0].spreadMs : null);
+      const below = readings.filter((x) => x.belowResolution === true).length * 2 > readings.length;
+      return [c, r === null ? null : { ...r, belowResolution: below }];
+    }),
+  );
+  const frame = overRounds(gpus.map((g) => g.frameMs));
+  // A negative reading (a hide that cost more than what it hid) is no reading of the category, so it is not summed.
+  const readable = CATEGORIES.map((c) => gpuCats[c]).filter((r) => r !== null && !r.belowResolution && r.ms >= 0);
   return {
     quality: h.quality ?? null,
     viewport: h.viewport ? `${h.viewport.width}x${h.viewport.height}` : null,
@@ -36,8 +72,15 @@ export function perfNumbers(h) {
     frames: num(noLoad?.frames),
     frameP50Ms: num(noLoad?.p50),
     frameP95Ms: num(noLoad?.p95),
-    gpuFrameMs: num(gpu?.frameMs),
-    gpuMs: cats,
+    rounds: rounds.length,
+    gpuRounds: gpus.length,
+    gpuFrameMs: frame?.ms ?? null,
+    gpuFrame: frame,
+    gpuMs: Object.fromEntries(CATEGORIES.map((c) => [c, gpuCats[c]?.ms ?? null])),
+    gpu: gpuCats,
+    /** The readable categories' medians summed (what of the GPU frame the registered passes account for). */
+    gpuSumMs: readable.length === 0 ? null : round2(readable.reduce((a, r) => a + r.ms, 0)),
+    resolution: overRounds(gpus.map((g) => g.resolutionMs)),
     pageHeapMiB: num(h.memory?.pageHeapMiB),
     gpuMiB: num(h.memory?.gpuMiB),
     fillS: num(h.fillS),
@@ -47,8 +90,17 @@ export function perfNumbers(h) {
 }
 
 const show = (v, unit = '') => (v === null || v === undefined ? '—' : `${v}${unit}`);
-/** A pass's GPU ms: the measurement's difference can come out below zero for a pass it cannot isolate (post). */
+/** A pass's GPU ms: the measurement's difference can come out below zero for a pass it cannot isolate. */
 const showMs = (v) => (typeof v === 'number' && v < 0 ? `not readable (${v} ms)` : show(v, ' ms'));
+/** A reading with its spread: over rounds the lowest and highest, from one round its repeats' spread; a kept report from before rounds has the bare number. */
+function showReading(r, bare) {
+  if (r === null || r === undefined) return showMs(bare);
+  const spread = r.rounds > 1 ? `${r.min}–${r.max}, ${r.rounds} rounds` : r.ownSpread !== null && r.ownSpread !== undefined ? `spread ${r.ownSpread}` : null;
+  const inner = [`${r.ms} ms`, spread].filter((x) => x !== null).join(', ');
+  if (r.ms < 0) return `not readable (${inner})`;
+  if (r.belowResolution === true) return `below resolution (${inner})`;
+  return `${r.ms} ms${spread !== null ? ` (${spread})` : ''}`;
+}
 
 /** The report's Markdown: this run beside the previous one (or a dash where there is none). */
 export function perfReport(now, prev, meta = {}) {
@@ -56,8 +108,10 @@ export function perfReport(now, prev, meta = {}) {
     ['frame rate (no load)', show(now.fps, ' fps'), show(prev?.fps, ' fps')],
     ['frames missed / drawn', `${show(now.missed)} / ${show(now.frames)}`, prev ? `${show(prev.missed)} / ${show(prev.frames)}` : '—'],
     ['frame time p50 / p95', `${show(now.frameP50Ms)} / ${show(now.frameP95Ms)} ms`, prev ? `${show(prev.frameP50Ms)} / ${show(prev.frameP95Ms)} ms` : '—'],
-    ['GPU frame', show(now.gpuFrameMs, ' ms'), show(prev?.gpuFrameMs, ' ms')],
-    ...CATEGORIES.map((c) => [`GPU ${c}`, showMs(now.gpuMs[c]), showMs(prev?.gpuMs?.[c])]),
+    ['GPU frame (the ballast line\'s intercept)', showReading(now.gpuFrame, now.gpuFrameMs), showReading(prev?.gpuFrame, prev?.gpuFrameMs)],
+    ['GPU categories\' sum (readable ones)', show(now.gpuSumMs, ' ms'), show(prev?.gpuSumMs, ' ms')],
+    ...CATEGORIES.map((c) => [`GPU ${c}`, showReading(now.gpu?.[c], now.gpuMs[c]), showReading(prev?.gpu?.[c], prev?.gpuMs?.[c])]),
+    ['GPU resolution (the control\'s noise)', showReading(now.resolution, null), showReading(prev?.resolution, null)],
     ['page heap', show(now.pageHeapMiB, ' MiB'), show(prev?.pageHeapMiB, ' MiB')],
     ['GPU memory', show(now.gpuMiB, ' MiB'), show(prev?.gpuMiB, ' MiB')],
     ['world fill', show(now.fillS, ' s'), show(prev?.fillS, ' s')],
@@ -67,6 +121,7 @@ export function perfReport(now, prev, meta = {}) {
     '',
     `The headroom bench on the 8 km world's town, ${show(now.quality)} tier, ${show(now.viewport)}, at its ${show(now.capFps)} fps cap, WebGPU.`,
     'Recorded as a baseline, never a gate: this host is shared, and its load moves these numbers.',
+    `GPU readings: ${now.gpuRounds > 1 ? `the median over ${now.gpuRounds} rounds, with the lowest and highest round` : 'one round, with its repeats\' spread (interquartile range)'}${now.rounds > now.gpuRounds ? ` (${now.rounds - now.gpuRounds} of ${now.rounds} rounds gave no GPU reading)` : ''}; the frame rate and frame times are the first round's.`,
     `Host load at the start: ${now.load ? now.load.join(' ') : '—'}${prev ? `; previous run: ${prev.load ? prev.load.join(' ') : '—'} (${meta.previous ?? 'earlier'})` : ''}.`,
     ...(now.error ? ['', `The bench reported an error: ${now.error}`] : []),
     '',

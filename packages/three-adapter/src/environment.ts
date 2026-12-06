@@ -264,7 +264,14 @@ export interface EnvironmentRenderer {
   setRender(options: Partial<RenderOptions>): void;
   /** Whether frames go through the post pipeline for the render scale or the two-pass frame alone (a host draws through this renderer then). */
   needsPipeline(): boolean;
-  render(camera: THREE.Camera): void;
+  /**
+   * `withoutStack`: a measurement's frame without the post stack (gpu-headroom.ts's `post` hide): the scene pass as
+   * the stack draws it and one quad onto the canvas, nothing between them, and no exposure meter read (the exposure
+   * held stays). A frame drawn with no stack is the same either way.
+   */
+  render(camera: THREE.Camera, withoutStack?: boolean): void;
+  /** Whether frames draw through a post stack now (what a `withoutStack` frame leaves out). */
+  drawsStack(): boolean;
   /**
    * Build the node programs and pipelines the next `render`
    * draws the scene with (its post stack's scene pass, or the canvas), ahead
@@ -559,6 +566,14 @@ function setSkyUniforms(mesh: THREE.Mesh, p: SkyParams): void {
   m.cloudDensity.value = p.cloudDensity;
 }
 
+/** Toward the sun: away from the key light when the sky follows it, else the sky's own elevation and azimuth. */
+function sunDirectionOf(sky: SkyLike, keyLight: readonly [number, number, number] | null): THREE.Vector3 {
+  if (sky.sunFromLight !== false && keyLight !== null) return new THREE.Vector3(-keyLight[0], -keyLight[1], -keyLight[2]).normalize();
+  const phi = THREE.MathUtils.degToRad(90 - (sky.sunElevation ?? 35));
+  const theta = THREE.MathUtils.degToRad(sky.sunAzimuth ?? 160);
+  return new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+}
+
 export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE.Scene, options: EnvironmentRendererOptions): EnvironmentRenderer {
   /** The post stack (a RenderPipeline). */
   let pipeline: PostPipeline | null = null;
@@ -656,14 +671,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     if (sky === undefined) return 'null';
     return JSON.stringify(sky, (k, v: unknown) => (k === 'rotation' || k === 'cloudTime' ? undefined : v)) + (sky.sunFromLight !== false ? JSON.stringify(keyLight) : '');
   };
-  const sunDirection = (sky: SkyLike): THREE.Vector3 => {
-    if (sky.sunFromLight !== false && keyLight !== null) {
-      return new THREE.Vector3(-keyLight[0], -keyLight[1], -keyLight[2]).normalize();
-    }
-    const phi = THREE.MathUtils.degToRad(90 - (sky.sunElevation ?? 35));
-    const theta = THREE.MathUtils.degToRad(sky.sunAzimuth ?? 160);
-    return new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
-  };
+  const sunDirection = (sky: SkyLike): THREE.Vector3 => sunDirectionOf(sky, keyLight);
   const clearSky = (): void => {
     if (skyMesh !== null) {
       scene.remove(skyMesh);
@@ -1184,7 +1192,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       else if (render.scale !== was.scale) pipeline?.setScale(render.scale);
     },
     needsPipeline: () => render.scale < 1 || render.dynamic || (options.scenePasses?.() ?? null) !== null,
-    render(camera) {
+    render(camera, withoutStack = false) {
       if (disposed) return;
       // The lighting of a sky a blend changed, at most every 30th frame (a PMREM bake is not free: a cube render and blur passes);
       // Only once the sky moved past SKY_REBAKE_THRESHOLD from the last bake.
@@ -1199,9 +1207,11 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       }
       pipeline.update(camera, volumeBoxes(), keyLight);
       pipeline.setTemporalHold(!animating);
+      if (withoutStack) return pipeline.renderPlain();
       pipeline.render();
       exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
     },
+    drawsStack: () => !disposed && pipeline !== null,
     compileAsync(camera) {
       if (disposed) return settledPrecompile;
       buildPipeline(camera);
