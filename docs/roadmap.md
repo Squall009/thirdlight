@@ -358,6 +358,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   load); a watchdog for a page whose own thread never returns from a task (an out-of-page reader: a worker the frame
   posts its phase to, read by the backend's headless browser); the cover's ring path (pages) still only lengthens
   when its atlas packs down.
+- From 49h.6: a Scene view keeps drawing a kit's pieces with the look they were built with when the kit's material's glow
+  or textures change (a colour change draws at once, through the table); a stamp's partial cover (a cut-out's mean alpha)
+  still reads the model file's own image, which a model imported with its images extracted holds as a one-texel stand-in
+  (its cards stamp opaque).
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

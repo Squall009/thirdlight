@@ -40,11 +40,14 @@ export const PICTURE_RUNS = Object.freeze({
   // The many-sets bench project (many-sets-cli.ts: 4,095 voxel materials, each its own tiny KTX2 set, on a pillar
   // grid): its world, and stills taken while the camera's near materials stream in.
   sets: Object.freeze(['--project', 'bench-sets-4095', '--world', 'sets', '--arrival-shots', '--arrival-at', '1,2,4']),
+  // Fires whose flames read a flipbook texture only the build's catalog lists (bench-fire-sheet.ts), placed for their
+  // camera alone.
+  fires: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -127,6 +130,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L51', 'sets-near', 'sets', 'Many materials streaming in, 1 s', 'L49 one second after the camera\'s move, before it settles: pillars not yet slotted in their mean colours or, before their mean is read, a neutral mid grey (never white); a still shows no motion', 1),
   world('L52', 'sets-near', 'sets', 'Many materials streaming in, 2 s', 'L49 two seconds after the move: more pillars sharpened to their textures, the rest in their mean colours', 2),
   world('L53', 'sets-near', 'sets', 'Many materials streaming in, 4 s', 'L49 four seconds after the move: the near pillars textured, as L49 or nearly', 4),
+  world('L54', 'fires-night', 'fires', 'Fires in Play', 'three bench fires on an empty lot at night from 5 m off: their flames drawn from a flipbook texture the build lists only in its catalog (soft rising teardrops, orange, fading), never white squares; the ground round them lit by their flicker'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
@@ -153,6 +157,8 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E25', 'see-through-level', 'See-through from a level camera', 'the same box and house, the view orbited down to about 10° over level from outside the house: the dither cut from the wall between the eye and the box inside the circle only, a round soft hole in the wall; the floor, the walls beside and behind the box and the storey above solid'),
   screen('E26', 'see-through-storeys', 'See-through in a two-storey house', 'the same box on the ground floor of the yard\'s two-storey house, the view as the box is framed and backed off four wheel steps, the see-through preview on and no cut-away: the storey above and the roof thinned only inside the circle over the box; compare E13 (the cut-away of the same room)'),
   screen('E27', 'play-profiler-volume', 'Play with the Profiler, light volume', 'E6 with the light volume on at low (as medium and high draw it): the orbit\'s light settled while the camera moves (a picture not settled in its bound is the settle race), the timeline and the frame\'s spans readable'),
+  screen('E28', 'kit-glow', 'A lit kit strip', 'E22\'s view with the kit\'s project material glowing (an orange emissive × 3, masked by its sheet\'s ORM alpha, opaque here, so every piece): the edge and corner pieces bright orange over their timber grain, the voxel faces between them unlit'),
+  screen('E29', 'kit-burnt', 'Burnt kit edges', 'E22\'s view with the house\'s kit-dressed materials\' colour charred (a dark grey): the edge and corner pieces darkened with the faces they dress, as a burnt material instance burns its edges; E22 is the same view by day'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 

@@ -58,7 +58,10 @@ the tab:
     gradient), Speed limit over life (a curve); kills (behind a plane,
     inside/outside a sphere or box, when slower than a speed).
   - *Output*: Billboard (facing the camera, along the velocity or around a
-    fixed axis; texture, flipbook over the life or at a frame rate,
+    fixed axis; texture (a texture asset, found in Play and an export as any
+    asset is, the build's catalog included; one that cannot be found, read or
+    decoded draws its particles untextured, white, and is one Problems line,
+    `effect_asset_missing`; a Mesh particles model the same), flipbook over the life or at a frame rate,
     blending alpha/additive/premultiplied/multiply/opaque, soft particles,
     unlit/lit or a project material; in a voxel world a lit particle takes
     the [light volume's](voxel/world.md#light-in-a-voxel-world) light once

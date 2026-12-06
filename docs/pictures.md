@@ -84,6 +84,11 @@ one line of what to look for.
   stills of the streaming-in before the view settles (taken is all they need; a still shows no motion). The shots'
   JSON holds the pool's counts (`materialPool`). The project stays on staging for the phase run; it is engine-owned
   bench data, never a game's.
+  **L54 is fires in Play** (a run of its own, `fires`: bench-fire-sheet.ts): a flame sheet made by code (4 × 4 frames)
+  imported as a texture asset, a fire effect whose additive billboards read it over each flame's life, three fires on
+  the static props' empty lot, at night from L48's place; taken out by the project's undo (the folder removed). The
+  shot's JSON holds what was placed (`benchCover.fireSheet`) and the page's problems (an effect texture not found is
+  `effect_asset_missing`).
 - **E1–E27, editor screens**, 1600 × 900: the editor with a scene, structure mode, a water body, a spline road (a
   fresh backend's made yard), the voxel world page and Play with the Profiler (staging's town), and the world mode
   (E7, on the yard: a hill raised, smoothed and painted there by the strokes the mode's brush sends, then one
@@ -171,7 +176,11 @@ one line of what to look for.
   real left drags to look down at about 55° (E24) and about 10° (E25); each taken once the box's fade eased in with
   cells chosen for it (the facts hold the pitch and the cell counts). E27 is E6 with the light volume on at low (the
   editor opened with `&voxelLight=volume`, which Play is passed): the orbiting Perf camera's light settled while it
-  moves, where the volume's settle race showed (D835); not settled in its bound is that race. E7, E8, E9, E10, E11,
+  moves, where the volume's settle race showed (D835); not settled in its bound is that race. E28 and E29 are E22's
+  view with the kit's look changed for the picture and set back after (`kitLookScreen`, kit-material-screen.ts
+  `benchKitLook`, the change made before the editor opens): E28 the kit's material glowing (emissive `#ff8a30` × 3,
+  its sheet's ORM alpha opaque, so every piece), E29 the house's three kit-dressed materials' colour charred
+  (`#3a3430`, as a burnt instance's): the pieces darken with the faces they dress. E22 is the day picture beside it. E7, E8, E9, E10, E11,
   E22 and E23 each open the editor anew (a browser context of their own), so each frames its view
   from the editor's opening view whichever screens were taken before it; E1–E4 share one page, each framed from
   the one before.
@@ -182,7 +191,7 @@ settled (world pictures); the Scene view's worlds and grids settled
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close, 63 with 49f.13's E22, a kit textured by a project material, 64 with 49f.14's E23, material seams on a wainscot wall, 67 with 49f.15's E24–E26, see-through from a steep and a level camera and in a two-storey house, 73 with the 49g close's L42–L46 and E27, the lighting cameras and E6 with the light volume on, since low draws none, 74 with 49h.3's L47, see-through on the textured town, 75 with 49h.4's L48, Static props in Play, 80 with 49h.2a's L49–L53, the 4,095-material world near, from 200 m and three stills of it streaming in),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close, 63 with 49f.13's E22, a kit textured by a project material, 64 with 49f.14's E23, material seams on a wainscot wall, 67 with 49f.15's E24–E26, see-through from a steep and a level camera and in a two-storey house, 73 with the 49g close's L42–L46 and E27, the lighting cameras and E6 with the light volume on, since low draws none, 74 with 49h.3's L47, see-through on the textured town, 75 with 49h.4's L48, Static props in Play, 80 with 49h.2a's L49–L53, the 4,095-material world near, from 200 m and three stills of it streaming in, 83 with 49h.6's L54, E28 and E29, fires in Play, a lit kit strip and burnt kit edges),
 and say in the phase's results what was added or dropped.
 
 ## Running it

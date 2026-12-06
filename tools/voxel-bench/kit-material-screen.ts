@@ -62,3 +62,32 @@ export async function makeBenchKitMaterial(be: E2EBackend): Promise<Record<strin
   }
   return { kit: k.kit, material: k.material, model: model.assetId, modelImages: Object.keys(model.textures ?? {}).length, textures, dressed: DRESSED, slots: Object.keys(stone.slots).length };
 }
+
+/** What a kit look screen changes on the kit-dressed house for its picture: the kit's material glowing, or the house's dressed materials charred. */
+export type BenchKitLook = 'glow' | 'burnt';
+
+/** The kit material's glow for its picture (sRGB colour, intensity). */
+const GLOW = Object.freeze({ emissive: '#ff8a30', emissiveIntensity: 3 });
+/** The colour a charred material takes for its picture (as a burnt material instance's). */
+const CHARRED = '#3a3430';
+
+/**
+ * Changes the yard's kit-dressed house for a kit look picture (the kit made first when E22 did not run): `glow` sets
+ * the kit's material's emissive, `burnt` the dressed materials' colour; gives back what it changed and the restore
+ * (the records as they were, by `setMaterial`).
+ */
+export async function benchKitLook(be: E2EBackend, look: BenchKitLook): Promise<{ readonly facts: Record<string, unknown>; restore(): Promise<void> }> {
+  const cmd = (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => mustCommand(be, op, args, { clientId: 'pictures' });
+  const materials = async (): Promise<Array<Record<string, unknown> & { materialId: string; params?: Record<string, unknown> }>> => ((await be.command({ op: 'queryGameConfig', projectId: be.projectId, args: { omit: ['dialogues'] } })) as { materials?: Array<Record<string, unknown> & { materialId: string; params?: Record<string, unknown> }> }).materials ?? [];
+  let made: Record<string, unknown> | null = null;
+  if (!(await materials()).some((m) => m.materialId === BENCH_KIT_MATERIAL.material)) made = await makeBenchKitMaterial(be);
+  const ids = look === 'glow' ? [BENCH_KIT_MATERIAL.material] : DRESSED;
+  const was = (await materials()).filter((m) => ids.includes(m.materialId));
+  for (const m of was) await cmd('setMaterial', { material: { ...m, params: { ...(m.params ?? {}), ...(look === 'glow' ? GLOW : { color: CHARRED }) } } });
+  return {
+    facts: { look, materials: ids, ...(look === 'glow' ? GLOW : { color: CHARRED }), ...(made !== null ? { made } : {}) },
+    restore: async () => {
+      for (const m of was) await cmd('setMaterial', { material: m });
+    },
+  };
+}

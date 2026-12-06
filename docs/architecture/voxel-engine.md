@@ -344,8 +344,9 @@ page in the same commit.
 - **Every voxel program within 16 textures** (the low tier's GPUs sample 16 a fragment stage; 49h.3,
   `voxel-texture-units.test.ts` holds it as a bound under the worst scene: near, near + decals, kit, kit + decals,
   far shade, liquid, gas, ground cover). Tables read by index are read-only storage buffers, not textures: the
-  material table with the crack maps after it (`voxel-material-table.ts`) and the light clusters' lists
-  (`cluster-gpu.ts`); see-through's thinned cells and cut columns are one 3D texture; the far shade takes no
+  material table with the crack maps after it (`voxel-material-table.ts`), the light clusters' lists
+  (`cluster-gpu.ts`), and on mesh programs the surface cache's lookup and the projected decals' data (49h.6, D1051:
+  `lit-texture-units.test.ts` holds every lit kind ≤ 16 in the voxel scene with see-through); see-through's thinned cells and cut columns are one 3D texture; the far shade takes no
   clustered local light (its hits lie past their reach). A program still past the device's limit draws its
   material's own fallback while it is past (the voxel surface's: each pixel's table colours from the grid alone),
   asked again every draw (`texture-unit-guard.ts`).
@@ -601,7 +602,9 @@ page in the same commit.
   damage, seams), every slot is optional (an unfilled one draws plain), a slot the table lacks is kept in the kit and
   reported by the kit check, never refused; a new slot is a row appended with its finder, no kit file rewritten. A
   kit draws its GLBs' own material, or the texture set of a project material it names (kit format 2, `material`:
-  three-adapter `kitLookOfMaterial`), so a kit's models may be image-free.
+  three-adapter `kitLookOfMaterial`), so a kit's models may be image-free; its glow is the material's emissive masked
+  by the ORM's alpha. Every piece is tinted by its cell material's colour from its world's surface table (the cell id
+  rides with the wetness in the copy's fourth row; `voxel-piece-tint.ts`), as the faces beside it are.
   **Material seams** (X7, table v4, `seam-cases.ts`): where two construction materials of one role meet on a flat
   wall (one over the other, one beside the other), the seam slots `seam-horizontal` / `seam-vertical` dress the line
   with 0.5 m pieces from each of the two materials' kits that fills them (no winner: both draw where both fill it);

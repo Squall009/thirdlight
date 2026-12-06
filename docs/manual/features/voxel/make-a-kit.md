@@ -355,7 +355,9 @@ images; the pieces then draw a stand-in colour). Or keep the models
 image-free and the sheet as texture assets of its own: import the three
 maps, make a project material wearing them (`map`, `normalMap`, `ormMap`)
 and name it in the kit's `material` ([Voxel kits](kits.md)); the pieces
-draw that material's set. The record names every mesh by the GLB's SHA-256,
+draw that material's set. The export writes it: `--material <materialId>`
+(or `material` in the scene's `tl_kit`) gives a record of kit format 2 with
+`material`; without one the record is format 1. The record names every mesh by the GLB's SHA-256,
 with each borrowing slot's rotation, each mesh's weight and mirror, and the
 `tl_kit` fields. It prints triangles a mesh and in all.
 
