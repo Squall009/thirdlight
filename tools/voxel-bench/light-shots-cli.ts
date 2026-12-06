@@ -75,6 +75,8 @@
  *   --particles   a lit particle panel (bench-particles.ts) 2.5 m in front of each of the four near cameras and a red
  *                 lamp 2 m behind the night camera's panel, made before Play and deleted after; each shot keeps the
  *                 picture's middle colour (`panel`): the panel as it is lit
+ *   --forest-seed N  --forest-density D  the bench forest's (bench-forest.ts, placed for the forest-* cameras) seed and
+ *                 trees a m² (default its own: the Basic Kit's Woodland tree's)
  *   --cells-at FILE  the light volume's cells read back at points at each camera (`{ <camera>: [{ level, points }] }`)
  *   --walk-check  at each camera the page's GPU walk against the CPU walk over the same blocks, 1,200 rays from the eye
  *                 (hit, distance and the transmittance partly covered cells leave), kept in its shot as `walkCheck`
@@ -109,6 +111,7 @@ import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, MANY_LAMPS_COMMAND
 import { dayBehaviour, DAY_ARC_DEG, DAY_COMMANDS, DAY_SPEEDS } from './day-cycle';
 import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
 import { placeBenchCover } from './bench-cover';
+import { placeBenchForest } from './bench-forest';
 import { BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
 import { fireSheetBuildFacts, fireSheetBuildProblems, placeBenchFireSheet } from './bench-fire-sheet';
@@ -468,8 +471,12 @@ let benchCover: Record<string, unknown> | null = null;
 async function coverFacts(game: PlayGame): Promise<Record<string, unknown>> {
   if (benchCover === null) return {};
   const cover = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { cover?(): unknown } }).__tlVoxelPlay?.cover?.() ?? null).catch(() => null);
-  const drawn = await game.frame.evaluate(() => (window as unknown as { __tlProfiler?: { read(): { counters?: { coverRows?: unknown } } } }).__tlProfiler?.read().counters?.coverRows ?? null).catch(() => null);
-  return { cover, coverRows: drawn, benchCover };
+  const counters = await game.frame.evaluate(() => {
+    const c = (window as unknown as { __tlProfiler?: { read(): { counters?: { coverRows?: unknown; copyRows?: unknown } } } }).__tlProfiler?.read().counters;
+    return { coverRows: c?.coverRows ?? null, copyRows: c?.copyRows ?? null };
+  }).catch(() => ({ coverRows: null, copyRows: null }));
+  // The stored copies' rows (the large plants' and stamped models'): in view, triangles by level, the table's bytes.
+  return { cover, coverRows: counters.coverRows, copyRows: counters.copyRows, benchCover };
 }
 
 /** What the bench water wrote (null: not placed). */
@@ -541,7 +548,11 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
   const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
   benchWater = water?.facts ?? null;
+  // The bench forest (the forest cameras' bench data) last, so its many strokes are undone first.
+  const forest = !ONLY.some((n) => n.startsWith('forest-')) ? null : await placeBenchForest({ raw, settleFar, projectDir: PROJECT_DIR, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world, { ...(O.forestSeed !== null ? { seed: O.forestSeed } : {}), ...(O.forestDensity !== null ? { density: O.forestDensity } : {}) });
+  if (forest !== null) benchCover = { ...(benchCover ?? {}), forest: forest.facts };
   return async () => {
+    await forest?.undo().catch((err: unknown) => console.error(`bench forest not taken out: ${String(err)}`));
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
     await cards?.undo().catch((err: unknown) => console.error(`bench card kit not taken out: ${String(err)}`));

@@ -7,6 +7,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { join } from 'node:path';
 import { chunkGrid, createDenseChunk, decodeDenseChunk, regionChunkCodecBytes } from '@thirdlight/voxel';
 import { FarCacheReader, openShippedWorld, VOXEL_WORLDS_FOLDER, zstdDecompress } from '@thirdlight/workspace';
@@ -259,10 +260,28 @@ export interface BenchApi {
 /** The backend's project API for a bench (`clientId` names it in the command log). */
 export function benchApi(o: { origin: string; token: string; project: string; clientId: string }): BenchApi {
   const headers = { authorization: `Bearer ${o.token}`, 'content-type': 'application/json', origin: o.origin };
-  const api = async (path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> => {
-    const r = await fetch(`${o.origin}/api/v1/${path.startsWith('admin/') ? path : `projects/${o.project}/${path}`}`, { method, headers, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }) });
-    return { status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> };
-  };
+  // Over node:http, not fetch: a command that makes plant tiles or far nodes again sends no response headers until it
+  // is done, which can pass fetch's five-minute wait for them.
+  const api = (path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> =>
+    new Promise((ok, fail) => {
+      const req = request(`${o.origin}/api/v1/${path.startsWith('admin/') ? path : `projects/${o.project}/${path}`}`, { method, headers }, (res) => {
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', (d: string) => (text += d));
+        res.on('end', () => {
+          let json: Record<string, unknown> = {};
+          try {
+            json = JSON.parse(text) as Record<string, unknown>;
+          } catch {
+            // Not JSON (an error page): the status says what happened.
+          }
+          ok({ status: res.statusCode ?? 0, json });
+        });
+      });
+      req.on('error', fail);
+      if (method !== 'GET') req.write(JSON.stringify(body));
+      req.end();
+    });
   const revision = async (): Promise<number> => Number((await api('commands', { op: 'queryProject', projectId: o.project, args: {} })).json['revision']);
   const send = async (op: string, args: unknown): Promise<void> => {
     const r = await api('commands', commandEnvelope(op, o.project, await revision(), args as Record<string, unknown>, o.clientId));

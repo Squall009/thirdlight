@@ -7,11 +7,11 @@
  * Engine-owned test data for pictures, not a product feature.
  */
 import { readFileSync } from 'node:fs';
-import { request } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
 
+import { commandEnvelope } from '../../tests/support/commands';
+import { benchApi } from './flight-camera';
 import { placeStandWoods, removeStandWoods } from './bench-stand';
 
 const arg = (name: string, fallback: string): string => {
@@ -27,29 +27,9 @@ async function main(): Promise<void> {
   const project = arg('project', 'voxel-slice');
   const world = arg('world', 'far');
   const projectDir = arg('project-dir', join(homedir(), 'thirdlight-staging-p45', 'projects', project));
-  // Over node:http: a command that makes tiles again answers when it is done (no response headers until then).
-  const call = (method: string, path: string, body?: unknown): Promise<Record<string, unknown>> =>
-    new Promise((ok, fail) => {
-      const data = body === undefined ? undefined : JSON.stringify(body);
-      const req = request(`${origin}/api/v1/projects/${project}/${path}`, { method, headers: { authorization: `Bearer ${token}`, origin, 'content-type': 'application/json' } }, (res) => {
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', (d: string) => (text += d));
-        res.on('end', () => {
-          try {
-            ok(JSON.parse(text) as Record<string, unknown>);
-          } catch {
-            ok({ status: res.statusCode, text: text.slice(0, 200) });
-          }
-        });
-      });
-      req.on('error', fail);
-      if (data !== undefined) req.write(data);
-      req.end();
-    });
-  const revision = async (): Promise<number> => (await call('POST', 'commands', { op: 'queryProject', projectId: project, args: {} }))['revision'] as number;
-  const raw = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => call('POST', 'commands', { op, projectId: project, requestId: `req-${randomBytes(16).toString('hex')}`, ...(op === 'editVoxels' ? {} : { expectedRevision: await revision() }), origin: { kind: 'mcp', clientId: 'voxel-bench-stand-woods' }, args });
-  const api = { raw, projectDir, settleFar: () => call('GET', `voxels/${world}/far`) };
+  const b = benchApi({ origin, token, project, clientId: 'voxel-bench-stand-woods' });
+  const raw = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await b.api('commands', commandEnvelope(op, project, op === 'editVoxels' ? undefined : await b.revision(), args, 'voxel-bench-stand-woods'))).json;
+  const api = { raw, projectDir, settleFar: () => b.api(`voxels/${world}/far`, {}, 'GET') };
   if (what === 'place') {
     await placeStandWoods(api, world);
     // The far cache read once, so the backend builds what changed before it is stopped.

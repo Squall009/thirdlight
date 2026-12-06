@@ -113,6 +113,8 @@ export interface ProfileCopyRows {
   readonly listed: number;
   readonly drawn: number;
   readonly triangles: number;
+  /** Copies in view and their triangles by the level they draw (index: the level). */
+  readonly levels: ReadonlyArray<{ readonly inView: number; readonly triangles: number }>;
   readonly bytes: number;
 }
 
@@ -512,7 +514,7 @@ export class PageProfile {
         voxels,
         queues: this.queues,
         interaction: field !== undefined ? { stamps: field.stamps, live: field.live, bytes: field.bytes } : null,
-        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, bytes: rows.bytes } : null,
+        copyRows: rows !== undefined && rows !== null ? { sets: rows.sets, copies: rows.copies, rows: rows.rows, lists: rows.lists, inView: rows.inView, listed: rows.listed, drawn: rows.drawn, triangles: rows.triangles, levels: rows.levels, bytes: rows.bytes } : null,
         memory,
         coverRows: rows?.cover !== undefined ? { sets: rows.cover.sets, points: rows.cover.copies, rows: rows.cover.rows, lists: rows.cover.lists, inView: rows.cover.inView, drawn: rows.cover.drawn, triangles: rows.cover.triangles } : null,
       },

@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 
 import { COPY_FADE_FULL, COPY_LEVEL_FADE_S, copyFadeStep, copySphereCentre, modelSphereOf, nextCopyState, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
-import { CopyRowsTable, type CopyRow, type CopyRowsHost, type CopyRowsSource } from './copy-rows';
+import { CopyRowsTable, tallyCopyCounts, type CopyRow, type CopyRowsHost, type CopyRowsSource } from './copy-rows';
 import { NO_OUTPUT, SELECT_COVER, SELECTION_U32 } from './copy-rows-select';
 import { LodTuning } from './lod-switch';
 import { RangeAllocator } from './occlusion-instances-rule';
@@ -314,5 +314,29 @@ describe('a set of copies as the table rows', () => {
     occ.dispose();
     expect(computeWgsl(k.outputs)).toMatch(/atomicStore/);
     expect(computeWgsl(k.rows)).toMatch(/fn main/);
+  });
+});
+
+describe('the lists\' counts as the diagnostics read them', () => {
+  it('sums stored copies in view and their triangles by the level each list draws, ground cover apart, near-shadow lists only as listed', () => {
+    const out = (key: string, front: number, back: number, rows: Array<[number, number]>, cover = false) => ({ key, cover, front, back, rows: rows.map(([level, triangles]) => ({ level, triangles })) });
+    const r = tallyCopyCounts([
+      out('tree/0', 10, 2, [[0, 900], [0, 100]]),
+      out('tree/1', 40, 0, [[1, 360]]),
+      out('tree/2', 200, 5, [[2, 120]]),
+      out('rock/ungrouped', 3, 0, [[-1, 50]]),
+      out('near/tree', 0, 7, [[-1, 900]]),
+      out('cover/grass', 1000, 0, [[0, 12]], true),
+    ]);
+    expect(r.levels).toEqual([
+      { inView: 13, triangles: 10 * 1000 + 3 * 50 },
+      { inView: 40, triangles: 40 * 360 },
+      { inView: 200, triangles: 200 * 120 },
+    ]);
+    expect(r.inView).toBe(253);
+    expect(r.triangles).toBe(r.levels.reduce((n, l) => n + l.triangles, 0));
+    expect(r.listed).toBe(10 + 2 + 40 + 200 + 5 + 3 + 7);
+    expect(r).toMatchObject({ coverInView: 1000, coverTriangles: 12_000 });
+    expect(tallyCopyCounts([])).toEqual({ inView: 0, listed: 0, triangles: 0, levels: [], coverInView: 0, coverTriangles: 0 });
   });
 });

@@ -150,6 +150,48 @@ export interface CopyRow extends CulledCopies {
   readonly triangles: number;
 }
 
+/** One read-back of the lists' counts, summed ({@link CopyRowsDiagnostics} says what each is). */
+export interface CopyCountsRead {
+  readonly inView: number;
+  readonly listed: number;
+  readonly triangles: number;
+  readonly levels: ReadonlyArray<{ readonly inView: number; readonly triangles: number }>;
+  readonly coverInView: number;
+  readonly coverTriangles: number;
+}
+
+/**
+ * The lists' counts as the diagnostics sum them: each list's copies in view (`front`) and those only shadow cameras
+ * hold (`back`), times its rows' triangles. Ground cover apart; a near-shadow list is counted as listed, never in view.
+ */
+export function tallyCopyCounts(outputs: ReadonlyArray<{ readonly key: string; readonly cover: boolean; readonly front: number; readonly back: number; readonly rows: ReadonlyArray<{ readonly level: number; readonly triangles: number }> }>): CopyCountsRead {
+  let inView = 0;
+  let listed = 0;
+  let triangles = 0;
+  let coverInView = 0;
+  let coverTriangles = 0;
+  const levels: Array<{ inView: number; triangles: number }> = [];
+  for (const o of outputs) {
+    let tris = 0;
+    for (const r of o.rows) tris += o.front * r.triangles;
+    if (o.cover) {
+      coverInView += o.front;
+      coverTriangles += tris;
+      continue;
+    }
+    if (!o.key.startsWith('near')) {
+      inView += o.front;
+      triangles += tris;
+      const level = Math.max(0, o.rows[0]?.level ?? 0);
+      while (levels.length <= level) levels.push({ inView: 0, triangles: 0 });
+      levels[level]!.inView += o.front;
+      levels[level]!.triangles += tris;
+    }
+    listed += o.front + o.back;
+  }
+  return { inView, listed, triangles, levels, coverInView, coverTriangles };
+}
+
 /** The pools and the allocator the table lends its copy sets. */
 export interface CopyRowsHost {
   /** A range of `n` places (-1: the pools cannot grow to it within the device's binding limit). */
@@ -190,6 +232,8 @@ export interface CopyRowsDiagnostics {
   readonly listed: number;
   /** Triangles the view's lists hold (before the pyramid's tests). */
   readonly triangles: number;
+  /** The view's stored copies and their triangles by the level they draw (index: the level; ungrouped and models without levels: 0). */
+  readonly levels: ReadonlyArray<{ readonly inView: number; readonly triangles: number }>;
   /** Ground cover's point sets as rows (their places are points, held or free). */
   readonly cover: CopyRowsKindDiagnostics;
   /** GPU memory of the selection data and the counters (the copies' places are the pools'). */
@@ -249,7 +293,7 @@ export class CopyRowsTable {
   /** A pick ran since the counts were last read. */
   private unread = false;
   private readback: ReadbackBuffer | null = null;
-  private read = { inView: 0, listed: 0, triangles: 0, coverInView: 0, coverTriangles: 0 };
+  private read: CopyCountsRead = tallyCopyCounts([]);
 
   constructor(
     private readonly renderer: WebGPURenderer,
@@ -692,7 +736,7 @@ export class CopyRowsTable {
     }
     const bytes = (this.data.count + this.floats.count + this.tally.count + this.counts.count) * 4 + (this.readback?.maxByteLength ?? 0);
     const r = this.read;
-    return { ...n, inView: r.inView, listed: r.listed, triangles: r.triangles, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped };
+    return { ...n, inView: r.inView, listed: r.listed, triangles: r.triangles, levels: r.levels, cover: { ...c, inView: r.coverInView, triangles: r.coverTriangles }, bytes, runs: this.runs, skipped: this.skipped };
   }
 
   /** The lists' counts, read back now and then (one read at a time). */
@@ -708,24 +752,11 @@ export class CopyRowsTable {
       .then(() => {
         if (target.buffer === null) return;
         const a = new Uint32Array(target.buffer, 0, outputs.length * 2);
-        const read = { inView: 0, listed: 0, triangles: 0, coverInView: 0, coverTriangles: 0 };
         outputs.forEach((o, i) => {
           o.front = a[i * 2]!;
           o.back = a[i * 2 + 1]!;
-          let tris = 0;
-          for (const r of o.rows) tris += o.front * r.triangles;
-          if (o.cover) {
-            read.coverInView += o.front;
-            read.coverTriangles += tris;
-            return;
-          }
-          if (!o.key.startsWith('near')) {
-            read.inView += o.front;
-            read.triangles += tris;
-          }
-          read.listed += o.front + o.back;
         });
-        this.read = read;
+        this.read = tallyCopyCounts(outputs);
       })
       .catch(() => undefined)
       .finally(() => {

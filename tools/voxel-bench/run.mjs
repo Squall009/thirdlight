@@ -33,6 +33,7 @@
  *   node tools/voxel-bench/run.mjs connectivity [options]  # connectivity culling measured: the flood's units and chunks against the frustum, rays and the page's lists (connectivity-cli.ts)
  *   node tools/voxel-bench/run.mjs town-grids --variant w|g0|g30|g45|restore  # the 8 km world's town houses in the world grid or each in its own grid at 0°, 30°, 45°: bench data, staging stopped (town-grids-cli.ts)
  *   node tools/voxel-bench/run.mjs stand-woods place|remove # the bench stand's rule-grown woods on staging by hand (the cover run places and removes them itself; stand-woods-cli.ts)
+ *   node tools/voxel-bench/run.mjs bench-forest [--seed N] [--density D] # the bench forest (bench-forest.ts) placed on staging, read back and taken out again, the project's files compared (bench-forest-cli.ts)
  *   node tools/voxel-bench/run.mjs bench-water remove # what a cut picture run left of the bench water taken out on staging (bench-water-cli.ts)
  *   node tools/voxel-bench/run.mjs heightmap-import [--size N] # a generated N × N heightmap imported over HTTP into a real backend at V8's default heap: peak heap, RSS, answer bytes (heightmap-import-cli.ts)
  *   node tools/voxel-bench/run.mjs pictures [--out DIR] # the phase's picture set: the fixed list's world pictures and editor screens, settled, as a pack an agent reads (pictures-cli.ts; docs/pictures.md)
@@ -61,7 +62,7 @@ if (why !== null) {
   console.error(`voxel-bench: not started: ${why}. Start it in a capped scope:\n  ${CAPPED_COMMAND.replace('tools/perf/run.mjs', 'tools/voxel-bench/run.mjs')}\nor pass ${NO_MEMORY_CAP_FLAG} on a host where nothing else runs.`);
   process.exit(2);
 }
-const mode = ['decode', 'play-start', 'costs', 'region', 'edits', 'stream', 'stream-page', 'derive', 'join', 'collision', 'mesher', 'cases', 'mips', 'seams', 'relief', 'slice-world', 'far-world', 'slice', 'kits', 'textures', 'headroom', 'coverage', 'export-memory', 'light-shots', 'walk', 'props', 'connectivity', 'cull-page', 'paths', 'town-grids', 'pictures', 'stand-woods', 'bench-water', 'many-sets', 'heightmap-import'].includes(args[0]) ? args[0] : null;
+const mode = ['decode', 'play-start', 'costs', 'region', 'edits', 'stream', 'stream-page', 'derive', 'join', 'collision', 'mesher', 'cases', 'mips', 'seams', 'relief', 'slice-world', 'far-world', 'slice', 'kits', 'textures', 'headroom', 'coverage', 'export-memory', 'light-shots', 'walk', 'props', 'connectivity', 'cull-page', 'paths', 'town-grids', 'pictures', 'stand-woods', 'bench-forest', 'bench-water', 'many-sets', 'heightmap-import'].includes(args[0]) ? args[0] : null;
 const entry = mode === null ? 'cli' : `${mode}-cli`;
 const rest = (mode === null ? args : args.slice(1)).filter((a) => a !== NO_MEMORY_CAP_FLAG);
 const out = join(REPO, 'dist', 'voxel-bench', `${entry}.mjs`);
