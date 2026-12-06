@@ -367,7 +367,7 @@ change for the owner.
 | 49h.7a | DONE 2026-12-05: `tools/start.mjs` exits 128 + the signal when the backend dies by one it did not forward (SIGKILL 137), 0 for a forwarded stop; the wrapper logs the child's end, the backend the signal it closes on and an uncaught error's kind (`uncaughtExceptionMonitor`); wrapper test with real child processes; deployment.md. Check GREEN 394 s. §9 |
 | 49h.11 | DONE 2026-12-05: D1050 traced (8 km, 1 m, 0–600 m): the answer, undo step and feed listed every chunk (9.75 M, a 126 MB answer; heap 1,046 MB, 1,285 MB with the undo); now a box and region files (`reread: 'box'`, 340 KB, heap 87 MB, RSS 795 MB, was 2,403); editors re-read the box; HTTP test counts. Check GREEN 394 s. §9 |
 | 49h-a close | DONE 2026-12-06: review (4 MUST, 7 SHOULD) fixed; phase run GREEN at cc3fd93d (1,060 files, boot 5, 75/75 pictures, 3,844 s, 11.2 GB); read 51 as before, 21 expected, L33 = main's own look; memory per tier in §9; acceptance-49h-a on the review page with 49g (49f-c archived); merged and deployed |
-| 49h.2a | building on phase-49h-s: pool keyed by (map, texture), grown by copy within the tier's voxelMaterials memory, smallest mips first with a per-slot detail limit; every named texture's mean from its file at once (never white), the volume bounces it; Problems, memory row, ready flag with the pool; one path for every page; assembler archived. Bench, pictures, perf next. §9 |
+| 49h.2a | building on phase-49h-s: pool by (map, texture) within the tier's memory, smallest mips first, means of every texture from its file, ready flag, Problems, one path; L1, L2, L12, L47 as in 49h-a; 4,095-material bench world plays at low (two fixes found by it). Travel run, picture list, docs pass left. §9 |
 | 49h-s close | not started |
 | 49h.5 | not started |
 | 49h.6 | not started |
@@ -1021,4 +1021,12 @@ voxel world page, the assembler archived, structure grids). Defaults in §7.
     no white; at 1 s fewer textured. Sure: high.
   Not run yet: the 150 m/s travel, the new ids in the picture list, Problems' `voxel_pool_full` line (not in the
   run's facts).
+- **Found by the bench, fixed (the slot reads' level bound):** the near ground's black was the slot reads' detail limit
+  bounding the footprint's major axis only: an anisotropic sampler (4×, `TEXTURE_ANISOTROPY`, now owned by
+  `voxel-surface-sets.ts`) picks the level of the minor axis (the parallelogram's height) or of the major over 4, so a
+  grazing surface read the slot's unwritten finer levels (a 16² file starts at level 7 of a 2048² slot; the town's
+  1024² files at level 1, too little to show at its cameras). `limitedGrad` now widens both derivatives alike until the
+  sampler's own level is the limit (anisotropy kept). Retaken: `sets-near` (`.../49h.2a/sets4/`): the ground textured
+  (its 16² ripples, blurred as such a file is), no black; L1, L2, L12 (`.../49h.2a/pics5/`) as in 49h-a's pack (L1 and
+  L2 opened beside the baseline: the same). The white pillar at 1 s was not seen again in this run's 1 s still.
 

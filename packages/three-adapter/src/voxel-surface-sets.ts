@@ -144,13 +144,21 @@ export type TileLevel = (tileMetres: N) => N;
 /** Entries of one block of the table (material ids 0 … 4,095): a side's mean is `side` blocks' entries on. */
 export const TABLE_BLOCK_ENTRIES = 4096;
 
+/** Anisotropic filtering of the pool arrays (floors and walls are seen at grazing angles); the slot reads bound it. */
+export const TEXTURE_ANISOTROPY = 4;
+
 /**
- * A read by its screen derivatives, never finer than `limit`: where the footprint would pick a finer level than the
- * slot holds, the derivatives are widened to that level (anisotropy kept where the slot is whole).
+ * A read by its screen derivatives, never finer than `limit`: where the sampler would pick a finer level than the slot
+ * holds, both derivatives are widened alike (their ratio, so the anisotropy, kept) until it picks that level. The level
+ * an anisotropic sampler picks is the footprint's minor axis's (the parallelogram's height), or its major axis's over
+ * the anisotropy where it is longer: bounding the major axis alone let a grazing surface (ground seen from standing
+ * height) read the slot's unwritten finer levels.
  */
 function limitedGrad(t: N, gx: N, gy: N, limit: N, edge: N | undefined): N {
   if (edge === undefined) return t.grad(gx, gy);
-  const lod = log2(max(max(gx.length(), gy.length()).mul(edge), 1e-6));
+  const major = max(gx.length(), gy.length()).toVar();
+  const minor = abs(gx.x.mul(gy.y).sub(gx.y.mul(gy.x))).div(max(major, 1e-12));
+  const lod = log2(max(max(minor, major.div(TEXTURE_ANISOTROPY)).mul(edge), 1e-6));
   const widen = exp2(max(limit.sub(lod), 0)).toVar();
   return t.grad(gx.mul(widen), gy.mul(widen));
 }

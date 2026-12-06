@@ -131,7 +131,7 @@ import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
 import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
-import { addHeaviest, heaviestTwo, MEAN_BLOCK, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
+import { addHeaviest, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
 import type { VoxelSlotValues } from './voxel-material-pool';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
 import { heightBlend, WET_DARKEN, WET_WATER_ROUGHNESS, wetLook } from './voxel-surface-wetness';
@@ -158,8 +158,6 @@ const GAS_BLOCK = 4 * TABLE_ROWS * TABLE_WIDTH;
 /** Texels along a test pattern's side, and how many patterns there are. */
 const PATTERN_SIZE = 64;
 export const VOXEL_PATTERNS = 4;
-/** Anisotropic filtering of the texture arrays: floors and walls are seen at grazing angles. */
-const TEXTURE_ANISOTROPY = 4;
 /** The texture arrays the surfaces draw from, one a map of a texture set (a map left out: its neutral value). */
 export type VoxelSurfaceTextureArrays = Partial<Record<VoxelTextureMap, THREE.Texture>>;
 
