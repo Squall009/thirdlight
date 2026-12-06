@@ -27,25 +27,22 @@
  * colours.
  */
 import * as THREE from 'three';
-import { buildKtx2Subset, FLAT_NORMAL_TEXEL, ktx2HasAlpha, parseFillLayer, readKtx2Layout, voxelArrayTopLevel, voxelMapSize, VOXEL_ORM_ABSENT, type Ktx2Layout, type Ktx2Range, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
+import { FLAT_NORMAL_TEXEL, ktx2HasAlpha, parseFillLayer, voxelArrayTopLevel, voxelMapSize, VOXEL_ORM_ABSENT, VOXEL_TEXTURE_MAPS, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 
 import { decodeKtx2 } from './ktx2';
 import { VOXEL_LAYER_NO_HEIGHT } from './voxel-surface-sets';
-import type { MipPartRef, StreamSource } from './texture-streaming';
+import { isStreamedTexture, type StreamSource } from './texture-streaming';
+import type { VoxelSlotValues } from './voxel-material-pool';
+import type { VoxelSurfaceTextureArrays } from './voxel-surface';
+import { openFile, subsetOf, type DecodedLevels, type OpenFile } from './voxel-slot-files';
+
+export { wholeFileSource, type DecodedLevels } from './voxel-slot-files';
 
 /** What a pending albedo layer draws: white (the material's own colour) with a mid height. */
 const ALBEDO_PENDING = [1, 1, 1, 0.5] as const;
 
 /** What a layer of `map` draws while its file is not there (RGBA 0–1). */
 const PENDING: Readonly<Record<VoxelTextureMap, readonly number[]>> = { albedo: ALBEDO_PENDING, normal: FLAT_NORMAL_TEXEL, orm: VOXEL_ORM_ABSENT };
-
-/** A decoded texture as the transcoder hands it: its levels' GPU data, largest first. */
-export interface DecodedLevels {
-  readonly mipmaps: readonly { readonly data: ArrayBufferView; readonly width: number; readonly height: number }[];
-  readonly format: number;
-  readonly type: number;
-  dispose(): void;
-}
 
 export interface VoxelMapArrayInput {
   readonly map: VoxelTextureMap;
@@ -89,46 +86,6 @@ export const VOXEL_FLAT_WORDS: Readonly<Record<VoxelFlatReason, string>> = {
  * set check or the start's `voxel_map_flat`) and one of another size (the set check, by the same one-size rule).
  */
 const VOXEL_FLAT_NAMED_BY_BACKEND: readonly VoxelFlatReason[] = ['missing', 'size'];
-
-/** A layer's file opened: its head read, its layout known. */
-interface OpenFile {
-  readonly source: StreamSource;
-  readonly layout: Ktx2Layout;
-  readonly head: Uint8Array;
-}
-
-/** A source over a whole KTX2 in memory (one part holding every level): what a host that fetched a file whole hands over. */
-export function wholeFileSource(bytes: Uint8Array): StreamSource | null {
-  const r = readKtx2Layout(bytes);
-  if (!r.ok) return null;
-  const part: MipPartRef = { offset: 0, byteLength: bytes.length, levels: r.layout.levels.map((_, i) => i) };
-  return { parts: [part], read: () => Promise.resolve(bytes) };
-}
-
-async function openFile(source: StreamSource): Promise<OpenFile | null> {
-  const last = source.parts[source.parts.length - 1];
-  if (last === undefined) return null;
-  const head = await source.read(0);
-  const r = readKtx2Layout(head, last.offset + last.byteLength);
-  return r.ok ? { source, layout: r.layout, head } : null;
-}
-
-/** Levels `first..last` of a file as one KTX2, reading only the parts that hold them. */
-async function subsetOf(f: OpenFile, first: number, last: number): Promise<Uint8Array> {
-  const read = new Map<number, Uint8Array>([[0, f.head]]);
-  for (let i = 1; i < f.source.parts.length; i++) {
-    const p = f.source.parts[i]!;
-    if (p.levels.some((l) => l >= first && l <= last)) read.set(i, await f.source.read(i));
-  }
-  const at = (range: Ktx2Range): Uint8Array => {
-    for (const [i, bytes] of read) {
-      const p = f.source.parts[i]!;
-      if (range.offset >= p.offset && range.offset + range.length <= p.offset + bytes.length) return bytes.subarray(range.offset - p.offset, range.offset - p.offset + range.length);
-    }
-    throw new RangeError(`bytes ${range.offset}+${range.length} are in no part read`);
-  };
-  return buildKtx2Subset(f.layout, first, last, at);
-}
 
 /** Bytes of one 4×4 block of a GPU format (texels for an uncompressed one), and a solid block of a colour (RGBA 0–255). */
 const SOLID: ReadonlyMap<number, (c: readonly number[]) => Uint8Array> = new Map([
@@ -284,17 +241,35 @@ export const VOXEL_FLAT_LAYERS_KEY = 'voxelFlatLayers';
 export const VOXEL_NO_HEIGHT_KEY = 'voxelNoHeight';
 
 /**
- * The material table's layers for a surface: each material's albedo layer whose texture holds no height marked with
- * {@link VOXEL_LAYER_NO_HEIGHT} (the shader reads mid height for it; the layer read is the same).
+ * The material table's values for a surface drawing whole arrays (every layer resident at every level): each map's
+ * layer is the set's, an albedo whose texture holds no height marked with {@link VOXEL_LAYER_NO_HEIGHT} (the shader
+ * reads mid height for it), no mean (the arrays draw every layer).
  */
-export function voxelLayersWithHeights(layers: (material: number) => readonly [number, number, number] | null, albedoIds: readonly string[], albedo: THREE.Texture | undefined): (material: number) => readonly [number, number, number] | null {
+export function voxelLayersWithHeights(layers: (material: number) => readonly [number, number, number] | null, albedoIds: readonly string[], albedo: THREE.Texture | undefined): (material: number) => VoxelSlotValues | null {
   const none = new Set((albedo?.userData[VOXEL_NO_HEIGHT_KEY] as readonly string[] | undefined) ?? []);
-  if (none.size === 0) return layers;
   const mark = (l: number): number => (l >= 0 && none.has(albedoIds[l] ?? '') ? l + VOXEL_LAYER_NO_HEIGHT : l);
   return (m) => {
     const l = layers(m);
-    return l === null ? null : [mark(l[0]), mark(l[1]), mark(l[2])];
+    if (l === null) return null;
+    return { layers: { albedo: [mark(l[0]), mark(l[1]), mark(l[2])], normal: l, orm: l }, means: [null, null, null] };
   };
+}
+
+/**
+ * Caps each voxel texture array at the largest level `texelsPerMetre` keeps (Infinity: uncapped) through `limit`;
+ * the caps by map.
+ */
+export function capVoxelArrays(arrays: VoxelSurfaceTextureArrays, texelsPerMetre: number, limit: (texture: THREE.Texture, level: number) => void): Partial<Record<VoxelTextureMap, number>> {
+  const tops: Partial<Record<VoxelTextureMap, number>> = {};
+  for (const map of VOXEL_TEXTURE_MAPS) {
+    const t = arrays[map];
+    if (t === undefined) continue;
+    // The authored size: a streamed texture's file, else what was uploaded.
+    const edge = isStreamedTexture(t) && t.stream !== null ? t.stream.layout.width : ((t.image as { width?: number } | null)?.width ?? 0);
+    tops[map] = Number.isFinite(texelsPerMetre) ? voxelArrayTopLevel(edge, texelsPerMetre) : 0;
+    limit(t, tops[map]);
+  }
+  return tops;
 }
 
 /** The flat layers of a texture a host made with {@link voxelMapTextures} (none: every layer drawn). */

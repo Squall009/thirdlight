@@ -14,6 +14,7 @@ import { fragmentWgslOf, glslRenderer, settle, wgslRenderer } from './test-wgsl'
 import { LIGHT_PATH_TEXTURE_UNITS, LIT_TEXTURE_UNITS } from './texture-units';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { createVoxelSurface, FULL_PATH, PHASE_CELLS, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelSurfacePath } from './voxel-surface';
+import type { VoxelSlotValues } from './voxel-material-pool';
 import { gridPhases, gridUv, tileUv, type ProjectionOps } from './voxel-surface-projection';
 import { FarFineShade } from './voxel-far-fine-shade';
 import { CRACK_TEXELS, engineCrackTexels } from './voxel-crack-texture';
@@ -103,15 +104,16 @@ describe('the voxel surface program', () => {
     surface.dispose();
   });
 
-  it('draws texture sets by default: three arrays in place of the pattern array, three samples of each a material, four table entries more (the materials\' layers and height depths), four textures bound, room for the light path, the bands and the relief heights', async () => {
+  it('draws texture sets by default: three arrays in place of the pattern array, three samples of each a material, ten table entries more (the materials\' three maps\' layers, the side\'s mean and height depths), four textures bound, room for the light path, the bands and the relief heights', async () => {
     await settle();
     const flat = program('flat');
     const patterns = program('blend');
     const sets = program('blend', false, false, false);
-    // The arrays: 3 maps × 3 samples × 2 materials, against the patterns' 6; each material's layers one table load,
-    // its height depth one more (the height blend and the water in its crevices; the height is the albedo's A).
+    // The arrays: 3 maps × 3 samples × 2 materials, against the patterns' 6; each material's albedo layers one table
+    // load, its normal and ORM layers (each map its own pool slot) and its side's mean (drawn while not resident) three
+    // more, its height depth one more (the height blend and the water in its crevices; the height is the albedo's A).
     expect(reads(sets) - reads(flat)).toBe(reads(patterns) - reads(flat) - 6 + 18);
-    expect(bufferReads(sets) - bufferReads(patterns)).toBe(4);
+    expect(bufferReads(sets) - bufferReads(patterns)).toBe(10);
     expect((sets.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(10);
     expect((sets.match(/:\s*texture_2d_array<f32>\s*;/g) ?? []).length).toBe(3);
     expect(bindings(sets) - bindings(flat)).toBe(4);
@@ -188,24 +190,25 @@ describe('the voxel surface program', () => {
   });
 
   it('binds the arrays it is given and writes each material\'s wall, floor and ceiling layer into the table (none: −1), and binds the neutral texels again without arrays', () => {
+    const slots = (l: readonly [number, number, number]): VoxelSlotValues => ({ layers: { albedo: l, normal: l, orm: l }, means: [null, null, null] });
     const surface = createVoxelSurface(LAYOUT, { look: () => ({ colour: 0, pattern: 0 }), blendMetres: 0.5 });
     expect(surface.textured).toBe(true);
     expect(surface.tableEntry(7).layers).toEqual([-1, -1, -1]);
     const arr = new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4 * 3), 4, 4, 3);
     const uploads = surface.tableUploads;
-    surface.setTextures({ albedo: arr }, (m) => (m === 7 ? [0, 2, 1] : null));
+    surface.setTextures({ albedo: arr }, (m) => (m === 7 ? slots([0, 2, 1]) : null));
     expect(surface.tableEntry(7).layers).toEqual([0, 2, 1]);
     expect(surface.tableEntry(8).layers).toEqual([-1, -1, -1]);
     expect(surface.tableUploads).toBe(uploads + 1);
     expect(arr.anisotropy).toBe(4);
     // Tiles repeat: a loaded KTX2 comes clamped.
     expect([arr.wrapS, arr.wrapT]).toEqual([THREE.RepeatWrapping, THREE.RepeatWrapping]);
-    surface.setTextures(null, () => [0, 0, 0]);
+    surface.setTextures(null, () => slots([0, 0, 0]));
     expect(surface.tableEntry(7).layers).toEqual([-1, -1, -1]);
     // The debug patterns' program takes no arrays.
     const debug = createVoxelSurface(LAYOUT, { look: () => ({ colour: 0, pattern: 0 }), blendMetres: 0.5, patterns: true });
     expect(debug.textured).toBe(false);
-    debug.setTextures({ albedo: arr }, () => [0, 0, 0]);
+    debug.setTextures({ albedo: arr }, () => slots([0, 0, 0]));
     expect(debug.tableEntry(7).layers).toEqual([-1, -1, -1]);
   });
 

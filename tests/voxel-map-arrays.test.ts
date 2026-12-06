@@ -215,7 +215,8 @@ describe('voxel map arrays from per-material files', () => {
     expect((await arrays('normal', { layers: ['opaque'], mode: 'normal' }, 64))!.userData['voxelNoHeight']).toEqual([]);
     // Material 3 draws the opaque albedo on its wall and the stone on its floor: only the wall's layer is marked.
     const layers = voxelLayersWithHeights((m) => (m === 3 ? [1, 0, -1] : null), ids, albedo!);
-    expect(layers(3)).toEqual([1 + VOXEL_LAYER_NO_HEIGHT, 0, -1]);
+    expect(layers(3)!.layers.albedo).toEqual([1 + VOXEL_LAYER_NO_HEIGHT, 0, -1]);
+    expect(layers(3)!.layers.normal).toEqual([1, 0, -1]);
     expect(layers(4)).toBeNull();
   });
 

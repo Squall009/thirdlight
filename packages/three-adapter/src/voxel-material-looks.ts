@@ -23,7 +23,7 @@
  * never moves a texture; a record's tile is drawn at the nearest one that
  * does (e.g. 3 m as 2.994 m over a 512 m phase).
  */
-import { isVoxelMaterial, resolveMaterialInstances, VOXEL_SURFACES, voxelGasLook, voxelSurfaceSet, voxelSurfaceTextures, type MaterialDef, type VoxelSurfaceTextures } from '@thirdlight/project-model';
+import { isVoxelMaterial, resolveMaterialInstances, VOXEL_SURFACES, voxelGasLook, voxelMaterialFaces, voxelSurfaceSet, voxelSurfaceTextures, type MaterialDef, type VoxelMaterialFaces, type VoxelSurfaceTextures } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { recordGlow } from './material-glow';
 import { voxelStandInLook } from './voxel-chunk-view';
@@ -80,7 +80,12 @@ export function voxelLooksKey(materials: readonly VoxelLookRecord[]): string {
   return JSON.stringify(materials.map((m) => [m.materialId, m.instanceOf ?? null, m.shader, m.params['color'] ?? null, m.params['emissive'] ?? null, m.params['emissiveIntensity'] ?? null, m.voxel ?? null, m.graph !== undefined]));
 }
 
-/** The texture arrays the records' surface sets make and each voxel id's layers (instances resolved here; null: no record has a set with an albedo). */
+/** The whole arrays the records' surface sets make and each voxel id's layers (the voxel world page's until it draws from the pool; null: no set). */
 export function voxelRecordTextures(materials: readonly VoxelLookRecord[]): VoxelSurfaceTextures | null {
   return voxelSurfaceTextures(resolveMaterialInstances(materials as unknown as MaterialDef[]));
+}
+
+/** Each voxel id's wall, floor and ceiling texture sets as the material pool reads them (instances resolved here). */
+export function voxelRecordFaces(materials: readonly VoxelLookRecord[]): ReadonlyMap<number, VoxelMaterialFaces> {
+  return voxelMaterialFaces(resolveMaterialInstances(materials as unknown as MaterialDef[]));
 }

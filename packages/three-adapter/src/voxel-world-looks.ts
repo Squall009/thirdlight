@@ -1,73 +1,57 @@
 /**
  * The looks every voxel world on a page draws with: the material table built
- * from the project's material records, and the surface texture arrays made
- * of the records' texture sets, loaded by the host and capped at the level
- * the quality level's texel density keeps.
+ * from the project's material records, and the material pool (voxel-material-pool.ts)
+ * the records' texture sets stream into by distance, sized by the quality
+ * level's texel density and memory.
  *
  * Kept apart from the page's world draws (voxel-world-draws.ts) because it
  * holds nothing of a world: a record changed rewrites every world's table and
  * nothing else (looks are shader data, so no chunk is derived, meshed or
- * uploaded again), and the arrays go to every world's surface together.
+ * uploaded again), and the pool's arrays and slot values go to every world's
+ * surface together. Play, the Scene view and the voxel world page draw
+ * through this one path: each hands over a texture's map file.
  */
-import type * as THREE from 'three';
-import { levelVoxels, textureSlotSetKey, voxelArrayTopLevel, VOXEL_TEXTURE_MAPS, type QualityLevelConfig, type TextureSlotSet, type VoxelSurfaceTextures, type VoxelTextureMap } from '@thirdlight/project-model';
-import { isStreamedTexture } from './texture-streaming';
-import { voxelFlatLayersOf, voxelLayersWithHeights } from './voxel-map-arrays';
+import { levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, voxelPoolSlots, type QualityLevelConfig, type VoxelMaterialFaces, type VoxelTextureMap } from '@thirdlight/project-model';
+
+import type { LevelCopyRenderer } from './region-texture';
+import type { StreamSource } from './texture-streaming';
 import { voxelStandInLook } from './voxel-chunk-view';
-import { voxelLooksKey, voxelRecordLooks, voxelRecordTextures, type VoxelLookRecord } from './voxel-material-looks';
-import type { VoxelMaterialLook, VoxelSurface, VoxelSurfaceTextureArrays } from './voxel-surface';
+import { voxelLooksKey, voxelRecordFaces, voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
+import { VoxelMaterialPool, type VoxelMaterialPoolStats } from './voxel-material-pool';
+import type { ResidencyUse } from './voxel-material-residency';
+import type { DecodedLevels } from './voxel-slot-files';
+import type { VoxelMaterialLook, VoxelSurface } from './voxel-surface';
 
-/** The page's say over the voxel texture arrays' resident levels. */
+/** The page's say over the pool: the quality level drawn (null: none known: the low tier's). Read every frame. */
 export interface VoxelTextureResidency {
-  /** The quality level drawn (null: none known, the arrays uncapped): read every frame, a change applies at once. */
   level(): QualityLevelConfig | null;
-  /** Cap a streamed texture at a level (`TextureStreamer.limit`); a texture that does not stream ignores it. */
-  limit(texture: THREE.Texture, level: number): void;
 }
 
-/**
- * Caps each voxel texture array at the largest level `texelsPerMetre` keeps (Infinity: uncapped) through `limit`;
- * the caps by map. Every host drawing voxel arrays caps them this way.
- */
-export function capVoxelArrays(arrays: VoxelSurfaceTextureArrays, texelsPerMetre: number, limit: (texture: THREE.Texture, level: number) => void): Partial<Record<VoxelTextureMap, number>> {
-  const tops: Partial<Record<VoxelTextureMap, number>> = {};
-  for (const map of VOXEL_TEXTURE_MAPS) {
-    const t = arrays[map];
-    if (t === undefined) continue;
-    // The authored size: a streamed texture's file, else what was uploaded.
-    const edge = isStreamedTexture(t) && t.stream !== null ? t.stream.layout.width : ((t.image as { width?: number } | null)?.width ?? 0);
-    tops[map] = Number.isFinite(texelsPerMetre) ? voxelArrayTopLevel(edge, texelsPerMetre) : 0;
-    limit(t, tops[map]);
-  }
-  return tops;
-}
-
-/** The texture arrays drawn, the layers with them, and the key of the sets they were made of. */
-export interface VoxelDrawnArrays {
-  readonly key: string;
-  readonly textures: VoxelSurfaceTextureArrays;
-  readonly layers: VoxelSurfaceTextures['layers'];
-  readonly count: number;
-  /** The albedo slot list's ids (a layer's texture; the albedos with no height read mid height). */
-  readonly albedoIds: readonly string[];
-}
+/** The array layers a pool asks for at most (WebGPU's default limit; a device may allow more, the pool never needs it). */
+export const VOXEL_POOL_MAX_LAYERS = 256;
+/** Metres within which a texture's use counts as near: the ready flag waits for these, past the slots they overflow. */
+export const VOXEL_POOL_NEAR_METRES = 64;
+/** Bytes of levels the pool writes a frame at most (at least one level). */
+export const VOXEL_POOL_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 /** What the looks read of the page's draws. */
 export interface WorldLooksHost {
-  /**
-   * The page's options: a map's texture array from its slot list at a texel density (absent: none loaded), its
-   * release, the residency.
-   */
   readonly opts: {
-    textures?(map: VoxelTextureMap, set: TextureSlotSet, texelsPerMetre: number): Promise<THREE.Texture | null>;
-    release?(texture: THREE.Texture): void;
+    /** A texture's map file (absent: no texture sets drawn: every surface its flat colours). */
+    mapFile?(map: VoxelTextureMap, texture: string): Promise<StreamSource | null>;
+    /** The transcoder (the page's KTX2 decoder when absent). */
+    decode?(ktx2: Uint8Array): Promise<DecodedLevels>;
     readonly residency?: VoxelTextureResidency;
   };
   /** The surfaces of the worlds drawn (a structure grid's is its world's: not listed). */
   surfaces(): Iterable<VoxelSurface>;
-  /** The page's draws went (a load arriving after is released). */
-  disposed(): boolean;
-  /** New arrays were given to the surfaces (the light volume's bounce colours follow them). */
+  /** The page's renderer (null: none yet: nothing is written). */
+  renderer(): LevelCopyRenderer | null;
+  /** The device's array layers (absent: {@link VOXEL_POOL_MAX_LAYERS}). */
+  maxLayers?(): number;
+  /** The eye (the streaming focus, world metres) and the drawn surfaces' places and materials (null: nothing drawn yet). */
+  uses(): { readonly eye: readonly number[]; readonly uses: readonly ResidencyUse[] } | null;
+  /** The pool's arrays or values changed (the light volume's bounce colours follow them). */
   arraysGiven(): void;
   /** Something drawn changed (a view drawing on demand draws a frame). */
   applied(): void;
@@ -77,20 +61,15 @@ export class WorldLooks {
   /** The material table's looks by id (ids without a record: their stand-in). */
   look: (material: number) => VoxelMaterialLook = voxelStandInLook;
   private looksKey = '';
-  arrays: VoxelDrawnArrays | null = null;
-  /** The key of the sets asked for last (a load that finds another key asked meanwhile is dropped). */
-  private arraysWanted = '';
-  /** The records the arrays were asked for last (an array made at one density is made again at another). */
-  private arraysOf: readonly VoxelLookRecord[] = [];
-  /** Records given that the next frame's `cap` loads the arrays of. */
-  private loadDue = false;
-  /** Texture array loads finished, failed, and the ms the last took (diagnostics). */
-  textureLoads = 0;
-  textureFailures = 0;
-  textureLoadMs = 0;
-  /** The density the arrays were last capped at and their caps by map. */
-  density: number | null = null;
-  tops: Partial<Record<VoxelTextureMap, number>> = {};
+  /** The pool (null: no map files, or not made yet). */
+  pool: VoxelMaterialPool | null = null;
+  private faces: ReadonlyMap<number, VoxelMaterialFaces> = new Map();
+  /** The density and budget the pool was made at. */
+  private made = '';
+  private lastEye: readonly number[] | null = null;
+  private lastAt = 0;
+  /** Pools made (the first and each remake at another density or budget). */
+  pools = 0;
 
   constructor(private readonly host: WorldLooksHost) {}
 
@@ -104,99 +83,65 @@ export class WorldLooks {
     return true;
   }
 
-  /**
-   * The arrays of the records' surface sets, loaded and drawn when they arrive (the same sets: nothing loaded). With a
-   * residency the load starts at the next frame's `cap`: the level's density is read there, as the page's draws may
-   * be made before the page knows its level.
-   */
+  /** The records' texture sets drawn from now on (the pool keeps its slots: a texture still named stays resident). */
   load(materials: readonly VoxelLookRecord[]): void {
-    this.arraysOf = materials;
-    if (this.host.opts.residency === undefined) this.request(materials);
-    else this.loadDue = true;
+    this.faces = voxelRecordFaces(materials);
+    this.pool?.setFaces(this.faces);
   }
 
-  private request(materials: readonly VoxelLookRecord[]): void {
-    const opts = this.host.opts;
-    const made = opts.textures === undefined ? null : voxelRecordTextures(materials);
-    const density = this.levelDensity();
-    const key = made === null ? '' : JSON.stringify([VOXEL_TEXTURE_MAPS.map((m) => (made.sets[m] === undefined ? '' : textureSlotSetKey(made.sets[m]))), [...made.layers], density]);
-    if (key === this.arraysWanted) return;
-    this.arraysWanted = key;
-    if (made === null) {
-      this.draw(null);
-      return;
+  /** The texel density the pool is made at (the level's; none known: the low tier's). */
+  get density(): number {
+    return levelVoxels(this.host.opts.residency?.level() ?? {}).texelDensity;
+  }
+
+  /**
+   * One frame: the pool made (again when the level's density or memory changed), its residency updated from the drawn
+   * uses, its levels written; every surface given its arrays and values when they changed.
+   */
+  frame(now: number): void {
+    const file = this.host.opts.mapFile;
+    if (file === undefined || this.faces.size === 0) return;
+    const level = this.host.opts.residency?.level() ?? {};
+    const edge = voxelPoolSlotEdge(levelVoxels(level).texelDensity);
+    const slots = voxelPoolSlots(memoryBudgetBytes(level, 'voxelMaterials'), edge, 1, Math.min(VOXEL_POOL_MAX_LAYERS, this.host.maxLayers?.() ?? VOXEL_POOL_MAX_LAYERS));
+    const key = `${edge}:${slots}`;
+    if (key !== this.made || this.pool === null) {
+      this.pool?.dispose();
+      this.made = key;
+      this.pools++;
+      const decode = this.host.opts.decode;
+      this.pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: edge, slots, nearMetres: VOXEL_POOL_NEAR_METRES });
+      this.pool.setFaces(this.faces);
     }
-    const t0 = performance.now();
-    const loadAt = (d: number) => Promise.all(VOXEL_TEXTURE_MAPS.map(async (map) => [map, made.sets[map] === undefined ? null : await opts.textures!(map, made.sets[map], d)] as const));
-    void loadAt(density)
-      .then((loaded) => {
-        const arrays: VoxelSurfaceTextureArrays = Object.fromEntries(loaded.filter(([, t]) => t !== null));
-        if (this.host.disposed() || this.arraysWanted !== key) {
-          for (const [, t] of loaded) if (t !== null) this.host.opts.release?.(t);
-          return;
-        }
-        this.textureLoads++;
-        this.textureLoadMs = performance.now() - t0;
-        this.draw({ key, textures: arrays, layers: made.layers, count: made.sets.albedo.layers.length, albedoIds: made.sets.albedo.layers });
-      })
-      .catch(() => {
-        // A failed array leaves the surfaces on their flat colours (the host reports the failure where it loads).
-        if (this.arraysWanted === key) this.textureFailures++;
-      });
-  }
-
-  /** Every world draws these arrays (null: none) from now on; the arrays they replace are released. */
-  private draw(next: VoxelDrawnArrays | null): void {
-    const old = this.arrays;
-    this.arrays = next;
+    const at = this.host.uses();
+    if (at === null) return;
+    const dt = (now - this.lastAt) / 1000;
+    const velocity = this.lastEye === null || dt <= 0 ? [0, 0, 0] : at.eye.map((v, i) => (v - this.lastEye![i]!) / dt);
+    this.lastEye = at.eye;
+    this.lastAt = now;
+    this.pool.frame(this.host.renderer(), at.eye, velocity, at.uses, now, VOXEL_POOL_UPLOAD_BYTES);
+    if (!this.pool.changed) return;
+    this.pool.changed = false;
     for (const s of this.host.surfaces()) this.give(s);
     this.host.arraysGiven();
-    if (old !== null) for (const t of Object.values(old.textures)) if (t !== undefined && !Object.values(next?.textures ?? {}).includes(t)) this.host.opts.release?.(t);
-    this.density = null;
-    this.cap();
     this.host.applied();
   }
 
-  /** The quality level's texel density (Infinity: no level known, every level kept). */
-  private levelDensity(): number {
-    const level = this.host.opts.residency?.level() ?? null;
-    return level === null ? Infinity : levelVoxels(level).texelDensity;
+  /** The pool's counts (null: none). */
+  stats(): VoxelMaterialPoolStats | null {
+    return this.pool?.stats ?? null;
   }
 
-  /**
-   * Each array capped at the level the quality level's texel density keeps (nothing when unchanged). An array made
-   * at a density (not streamed) is made again at the new one.
-   */
-  cap(): void {
-    const r = this.host.opts.residency;
-    if (this.loadDue) {
-      this.loadDue = false;
-      this.request(this.arraysOf);
-    }
-    if (r === undefined || this.arrays === null) return;
-    const density = this.levelDensity();
-    if (density === this.density) return;
-    this.density = density;
-    this.tops = capVoxelArrays(this.arrays.textures, density, r.limit);
-    if (Object.values(this.arrays.textures).some((t) => t !== undefined && !isStreamedTexture(t))) this.request(this.arraysOf);
-  }
-
-  /** The arrays' flat layers by why (diagnostics; empty: every layer drawn). */
-  flatCounts(): Record<string, number> {
-    const out: Record<string, number> = {};
-    for (const t of Object.values(this.arrays?.textures ?? {})) if (t !== undefined) for (const f of voxelFlatLayersOf(t)) out[f.reason] = (out[f.reason] ?? 0) + 1;
-    return out;
-  }
-
-  /** A surface draws the arrays now (none: its flat colours). */
+  /** A surface draws the pool's arrays and values now (none: its flat colours). */
   give(surface: VoxelSurface): void {
-    const a = this.arrays;
-    surface.setTextures(a === null ? null : a.textures, voxelLayersWithHeights((m) => a?.layers.get(m) ?? null, a?.albedoIds ?? [], a?.textures.albedo));
+    const p = this.pool;
+    const arrays = p === null ? null : p.textures;
+    surface.setTextures(arrays === null || Object.keys(arrays).length === 0 ? null : arrays, (m) => p?.values(m) ?? null);
   }
 
-  /** The page's draws went: the arrays are released. */
+  /** The page's draws went: the pool's arrays are released. */
   dispose(): void {
-    if (this.arrays !== null) for (const t of Object.values(this.arrays.textures)) if (t !== undefined) this.host.opts.release?.(t);
-    this.arrays = null;
+    this.pool?.dispose();
+    this.pool = null;
   }
 }

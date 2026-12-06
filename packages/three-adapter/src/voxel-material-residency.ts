@@ -89,6 +89,9 @@ export class MaterialResidency {
   private readonly retry = new Map<number, { at: number; wait: number }>();
   private updates = 0;
   private last: ResidencyStats;
+  /** The sets used within the near distance at the last update, and the sets wanted then. */
+  private nearNow: readonly number[] = [];
+  private wantedNow: ReadonlySet<number> = new Set();
   private loads = 0;
   private loadedCount = 0;
   private failures = 0;
@@ -104,6 +107,26 @@ export class MaterialResidency {
   residentSlot(set: number): number | null {
     const s = this.slotOf.get(set);
     return s !== undefined && this.slots[s]!.ready ? s : null;
+  }
+
+  /** The slot a set holds or is loading into (null: none). */
+  slotFor(set: number): number | null {
+    return this.slotOf.get(set) ?? null;
+  }
+
+  /** The sets used within the near distance at the last update (nearest first). */
+  near(): readonly number[] {
+    return this.nearNow;
+  }
+
+  /** Whether a set was wanted (among the nearest that fit) at the last update. */
+  wanted(set: number): boolean {
+    return this.wantedNow.has(set);
+  }
+
+  /** Whether a set's last load failed and it waits for its back-off (its materials draw their fallback meanwhile). */
+  waiting(set: number): boolean {
+    return this.retry.has(set) && !this.slotOf.has(set);
   }
 
   /** The sets resident, by slot. */
@@ -127,6 +150,8 @@ export class MaterialResidency {
     const nearUsed = order.filter(([, d]) => d <= o.nearMetres).length;
     for (const set of wanted) this.lastWanted.set(set, this.updates);
     const wantedNow = new Set(wanted);
+    this.wantedNow = wantedNow;
+    this.nearNow = order.slice(0, nearUsed).map(([set]) => set);
     const load: ResidencySlot[] = [];
     const evicted: ResidencySlot[] = [];
     let flying = this.slots.filter((s) => s !== null && !s.ready).length;

@@ -28,9 +28,9 @@
  * change by any client): a record's colour, tile or depth changed rewrites
  * the tables only, with no chunk derived or meshed again.
  *
- * Their texture arrays are made from the backend's per-material map files
- * (`voxelMapTextures`, as Play makes them from the build's), at the view's
- * quality level's texel density.
+ * Their texture sets stream into the material pool from the backend's
+ * per-material map files, as Play's stream from the build's, sized by the
+ * view's quality level.
  *
  * Relief is the view's quality level's, as in Play: its lattice steps and
  * the world's relief distance scaled by it (the other distances stay the
@@ -61,7 +61,7 @@ import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
 import { BUILDING_GENERATOR, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, parseStructureDefinition, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
-import { createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, voxelMapTextures, wholeFileSource, type SceneAdapter, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
+import { createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, wholeFileSource, type SceneAdapter, type StreamSource, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
 import { pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
 import * as THREE from 'three';
@@ -387,8 +387,8 @@ export class SceneVoxels {
       report: (world, bytes, coarse, kits) => this.post({ t: 'drawn', world, bytes, coarse, kits }),
       applied: () => requestRender(),
       // The view's loader hands each array over to the caller: the draws dispose those they stop drawing.
-      ...(this.host.mapBytes !== undefined ? { textures: this.mapArrays(this.host.mapBytes), release: (t: THREE.Texture) => t.dispose() } : {}),
-      residency: { level: () => adapter().qualityLevelSettings?.() ?? null, limit: (t, level) => this.textureStreamer.limit(t, level) },
+      ...(this.host.mapBytes !== undefined ? { mapFile: this.mapFiles(this.host.mapBytes) } : {}),
+      residency: { level: () => adapter().qualityLevelSettings?.() ?? null },
       // The worlds' answers of the rooms the see-through subjects stand in (the view's previews cut and fade them).
       // The liquid draws with the view's material library (its clock, the waves' wind, the tier's terms, graphs).
       fluid: () => adapter().materialLibrary?.()?.fluid ?? null,
@@ -399,9 +399,9 @@ export class SceneVoxels {
     });
   }
 
-  /** The voxel map arrays made from the backend's map files, as Play makes them from the build's (a file not made: its constant). */
-  private mapArrays(bytes: (map: VoxelTextureMap, texture: string) => Promise<Uint8Array>): ReturnType<typeof voxelMapTextures> {
-    return voxelMapTextures(async (map, texture) => wholeFileSource(await bytes(map, texture)));
+  /** The voxel material pool's map files from the backend's map route, as Play reads the build's (whole files). */
+  private mapFiles(bytes: (map: VoxelTextureMap, texture: string) => Promise<Uint8Array>): (map: VoxelTextureMap, texture: string) => Promise<StreamSource | null> {
+    return async (map, texture) => wholeFileSource(await bytes(map, texture));
   }
 
   /** A world's relief ring at the view's quality level now: its steps, the scene's relief distance scaled by the level (never past level 0). */

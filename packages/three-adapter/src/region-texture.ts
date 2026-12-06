@@ -41,7 +41,7 @@ export interface TexelBox {
 }
 
 type GpuQueue = {
-  writeTexture(dst: { texture: unknown; origin: { x: number; y: number; z: number } }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, size: { width: number; height: number; depthOrArrayLayers: number }): void;
+  writeTexture(dst: { texture: unknown; mipLevel?: number; origin: { x: number; y: number; z: number } }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, size: { width: number; height: number; depthOrArrayLayers: number }): void;
 };
 
 /**
@@ -75,27 +75,39 @@ function stagingFor(texture: THREE.Texture, data: ArrayBufferView, box: TexelBox
   return t;
 }
 
+/** A block-compressed format's block: texels a side and bytes a block (BC7: 4 × 4, 16 bytes). */
+export interface TexelBlock {
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: number;
+}
+
 /**
  * Writes `data` (the box's texels in row order, `bytesPerTexel` each, rows and
  * layers packed with no padding; a longer array is read from its start) into
- * `texture` at `box`. Returns the bytes the box holds.
+ * `texture` at `box`. Returns the bytes the box holds. With `level`, into that
+ * mip level; with `block`, the data is a compressed format's blocks in row
+ * order (the box's corner on a block's, its size whole blocks or the level's
+ * edge): WebGPU only, for a texture made with no data on the CPU and written a
+ * level and a layer at a time.
  */
-export function uploadTextureRegion(renderer: RegionUploadRenderer, texture: THREE.Texture, data: ArrayBufferView, box: TexelBox, bytesPerTexel: number): number {
+export function uploadTextureRegion(renderer: RegionUploadRenderer, texture: THREE.Texture, data: ArrayBufferView, box: TexelBox, bytesPerTexel: number, level = 0, block: TexelBlock | null = null): number {
   renderer.initTexture(texture);
+  const bw = block === null ? box.width : Math.ceil(box.width / block.width);
+  const bh = block === null ? box.height : Math.ceil(box.height / block.height);
+  const rowBytes = block === null ? box.width * bytesPerTexel : bw * block.bytes;
   if (renderer.backend.isWebGLBackend === true) {
+    if (level !== 0 || block !== null) throw new Error('a mip level or compressed region upload is WebGPU only');
     renderer.backend.copyTextureToTexture(stagingFor(texture, data, box), texture, null, new THREE.Vector3(box.x, box.y, box.z));
   } else {
     const device = renderer.backend.device as { queue: GpuQueue } | undefined;
     const gpu = renderer.backend.get(texture).texture;
     if (device === undefined || gpu === undefined) throw new Error(`texture ${texture.name || texture.uuid} is not on the GPU`);
-    device.queue.writeTexture(
-      { texture: gpu, origin: { x: box.x, y: box.y, z: box.z } },
-      data,
-      { bytesPerRow: box.width * bytesPerTexel, rowsPerImage: box.height },
-      { width: box.width, height: box.height, depthOrArrayLayers: box.depth },
-    );
+    // A compressed level smaller than a block is written as one whole block (WebGPU's copy size of such a level).
+    const size = block === null ? { width: box.width, height: box.height } : { width: bw * block.width, height: bh * block.height };
+    device.queue.writeTexture({ texture: gpu, mipLevel: level, origin: { x: box.x, y: box.y, z: box.z } }, data, { bytesPerRow: rowBytes, rowsPerImage: bh }, { ...size, depthOrArrayLayers: box.depth });
   }
-  return box.width * box.height * box.depth * bytesPerTexel;
+  return rowBytes * bh * box.depth;
 }
 
 /**
@@ -117,4 +129,24 @@ export function copyTextureInto(renderer: RegionTextureRenderer, from: THREE.Tex
   renderer.initTexture(next);
   if (keep.width <= 0 || keep.height <= 0 || keep.depth <= 0) return;
   renderer.copyTextureToTexture(from, next, new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(keep.width, keep.height, keep.depth)), new THREE.Vector3(0, 0, 0));
+}
+
+/** What a copy of an array's levels calls on three's renderer (WebGPU). */
+export interface LevelCopyRenderer extends RegionUploadRenderer {
+  copyTextureToTexture(src: THREE.Texture, dst: THREE.Texture, region: THREE.Box3 | null, at: THREE.Vector3 | null, srcLevel?: number, dstLevel?: number): void;
+}
+
+/**
+ * Makes the array `next` on the GPU and copies the first `layers` layers of `from` into it, every level of both
+ * (`levels`, the larger side `edge` at level 0, a compressed level's size rounded up to whole `block`s): an array of
+ * slots grown with nothing sent from the CPU again.
+ */
+export function copyArrayLayers(renderer: LevelCopyRenderer, from: THREE.Texture, next: THREE.Texture, layers: number, edge: number, levels: number, block: TexelBlock | null): void {
+  renderer.initTexture(next);
+  if (layers <= 0) return;
+  for (let k = 0; k < levels; k++) {
+    const e = Math.max(1, edge >>> k);
+    const side = block === null ? e : Math.ceil(e / block.width) * block.width;
+    renderer.copyTextureToTexture(from, next, new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(side, side, layers)), new THREE.Vector3(0, 0, 0), k, k);
+  }
 }

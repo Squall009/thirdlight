@@ -120,9 +120,6 @@ export const VOXEL_OWNER_ATTRIBUTE = 'voxelOwner';
  */
 export const VOXEL_CREASE_ATTRIBUTE = 'voxelCrease';
 
-/** A level past any texture array's last (a 4096² set has 13): sampled there, a far draw reads a set's mean colour. */
-const FAR_MEAN_LEVEL = 16;
-
 /** How much a crack darkens the face under it (0 … 1). */
 const CRACK_DARKEN = 0.7;
 
@@ -134,7 +131,8 @@ import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
 import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
-import { addHeaviest, heaviestTwo, NEUTRAL_TEXELS, NODE_OPS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
+import { addHeaviest, heaviestTwo, MEAN_BLOCK, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
+import type { VoxelSlotValues } from './voxel-material-pool';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
 import { heightBlend, WET_DARKEN, WET_WATER_ROUGHNESS, wetLook } from './voxel-surface-wetness';
 import { STEADY_SHAPE_KEY } from './shadow-casters';
@@ -152,7 +150,7 @@ export const VOXEL_GRID_MAX_EDGE = 2048;
 /** Entries the material table holds (material ids 0 … 4,095), 64 a row. */
 const TABLE_WIDTH = 64;
 /** Rows of one block of the table: looks in the first block, tiles in the second, heights in the third, texture layers in the fourth. */
-const TABLE_ROWS = 4096 / TABLE_WIDTH;
+const TABLE_ROWS = TABLE_BLOCK_ENTRIES / TABLE_WIDTH;
 /** The first texel of the table's layer block. */
 const LAYER_BLOCK = 3 * TABLE_ROWS * TABLE_WIDTH;
 /** The table's fifth block: a material's look as a gas. */
@@ -572,11 +570,29 @@ function bandTexture(): THREE.DataTexture {
  * metre in a), read by the gas draw alone.
  */
 function materialTable(): VoxelMaterialTable {
-  const t = new VoxelMaterialTable(TABLE_WIDTH * 5 * TABLE_ROWS);
-  // No material has a texture layer until the arrays are set, and none glows (the layer block's a).
-  t.data.fill(-1, LAYER_BLOCK * 4);
-  for (let m = 0; m < TABLE_ROWS * TABLE_WIDTH; m++) t.data[(LAYER_BLOCK + m) * 4 + 3] = 0;
+  const t = new VoxelMaterialTable(TABLE_BLOCK_ENTRIES * TABLE_BLOCKS);
+  // No material has a texture layer until the pool gives one, and none glows (the layer block's a).
+  t.data.fill(-1, LAYER_BLOCK * 4, GAS_BLOCK * 4);
+  for (let m = 0; m < TABLE_BLOCK_ENTRIES; m++) t.data[(LAYER_BLOCK + m) * 4 + 3] = 0;
+  t.data.fill(-1, NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES * 4, MEAN_BLOCK * TABLE_BLOCK_ENTRIES * 4);
+  // No mean known: white, the material's own colour.
+  t.data.fill(1, MEAN_BLOCK * TABLE_BLOCK_ENTRIES * 4);
   return t;
+}
+
+/** A material's slot values into the table (null: none: no layer, white means), its glow (the layer block's a) kept. */
+function writeSlotValues(tdata: Float32Array, m: number, v: VoxelSlotValues | null): void {
+  const ly = (LAYER_BLOCK + m) * 4;
+  const a = v?.layers.albedo ?? [-1, -1, -1];
+  tdata[ly] = a[0];
+  tdata[ly + 1] = a[1];
+  tdata[ly + 2] = a[2];
+  tdata.set([...(v?.layers.normal ?? [-1, -1, -1]), 0], (NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4);
+  tdata.set([...(v?.layers.orm ?? [-1, -1, -1]), 0], (ORM_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4);
+  for (let side = 0; side < 3; side++) {
+    const mean = v?.means[side] ?? null;
+    tdata.set(mean === null ? [1, 1, 1, 1] : [mean[0]!, mean[1]!, mean[2]!, 1], ((MEAN_BLOCK + side) * TABLE_BLOCK_ENTRIES + m) * 4);
+  }
 }
 
 export interface VoxelSurfaceOptions {
@@ -659,12 +675,12 @@ export interface VoxelSurface {
   /** Sets what the relief draws with (no new program); a no-op without heights. */
   setRelief(s: VoxelReliefSettings): void;
   /**
-   * The texture arrays and each material's wall, floor and ceiling layer in them (null or −1: none, its flat colour):
-   * the arrays are bound and the table's layers rewritten, no program, grid or mesh changes. A map left out reads its
-   * neutral value; null arrays: every material flat again. The surface does not own the arrays (never disposes them).
-   * Without effect under `patterns`.
+   * The material pool's arrays and each material's values in them (voxel-material-pool.ts: by map its wall, floor
+   * and ceiling slot and detail limit, −1 none; its sides' albedo means): the arrays are bound and the table's slot
+   * blocks rewritten, no program, grid or mesh changes. A map left out reads its neutral value; null arrays: every
+   * material flat again. The surface does not own the arrays (never disposes them). Without effect under `patterns`.
    */
-  setTextures(arrays: VoxelSurfaceTextureArrays | null, layers: (material: number) => readonly [number, number, number] | null): void;
+  setTextures(arrays: VoxelSurfaceTextureArrays | null, values: (material: number) => VoxelSlotValues | null): void;
   /** Whether the program draws texture sets (false: the test patterns). */
   readonly textured: boolean;
   /**
@@ -1096,7 +1112,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
         return select(r.x.lessThan(-0.5), float(1), h);
       };
       // The texture sets' maps, the table and the bands, as both stages read them.
-      const sets = textured ? { maps: arrayNodes!, look, matMask, bands } : null;
+      const sets = textured ? { maps: arrayNodes!, look, matMask, bands, edge: heightEdgeU } : null;
       // The colour is built before the roughness, metalness, occlusion and normal in a program, so they read what the
       // colour found: the texture sets' ORM and normal, the recess, and what the wetness does.
       const normalOut = property('vec3', 'tlVoxelNormal');
@@ -1237,17 +1253,9 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     }
   };
   program(material, FULL_PATH);
-  const farColour = (m: N, wet: N): N => {
-    const base = look(m, 0).rgb.toVar();
-    const layer = look(m, 3).x.toVar();
-    let colour: N = base;
-    if (arrayNodes !== null) {
-      // Sampled whatever the layer (uniform control flow), then picked: the coarsest level is the set's mean.
-      const mean = texture(arrayNodes.albedo, vec2(0.5, 0.5)).depth(int(max(layer, 0))).level(float(FAR_MEAN_LEVEL)).rgb;
-      colour = select(layer.greaterThan(-0.5), base.mul(mean), base);
-    }
-    return colour.mul(float(1).sub(wet.div(layout.wetnessMax).mul(WET_DARKEN)));
-  };
+  // A far draw's colour: the table colour times the wall set's mean (white: none), measured once from its file, so a
+  // material far off draws the same whether its texture is resident or not.
+  const farColour = (m: N, wet: N): N => look(m, 0).rgb.mul(look(m, MEAN_BLOCK).rgb).mul(float(1).sub(wet.div(layout.wetnessMax).mul(WET_DARKEN)));
   // The position node moves only relief vertices, and a relief geometry's bounds already hold its deepest relief
   // (voxel-chunk-view.ts): no vertex leaves its geometry's bounds, so occlusion culling may test a draw whole.
   declareVertexReach(material, () => 0);
@@ -1302,12 +1310,14 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     get textured() {
       return textured;
     },
-    setTextures(arrays, layers) {
+    setTextures(arrays, values) {
       if (arrayNodes === null || neutral === null) return;
       bindArrays(arrayNodes, neutral, arrays);
-      heightEdgeU.value = (arrays?.albedo?.image as { width?: number } | undefined)?.width ?? 1;
-      for (let m = 1; m < ids; m++) tdata.set((arrays === null ? null : layers(m)) ?? [-1, -1, -1], (LAYER_BLOCK + m) * 4);
-      bound = arrays === null ? [] : VOXEL_TEXTURE_MAPS.flatMap((map) => (arrays[map] !== undefined ? [arrays[map]] : []));
+      const edge = arrays === null ? undefined : VOXEL_TEXTURE_MAPS.map((m) => (arrays[m]?.image as { width?: number } | undefined)?.width).find((w) => w !== undefined);
+      heightEdgeU.value = edge ?? 1;
+      for (let m = 1; m < ids; m++) writeSlotValues(tdata, m, arrays === null ? null : values(m));
+      // The pool's arrays stream by distance on their own: none is handed to the page's texture streamer.
+      bound = [];
       mapTextures();
       table.upload();
       tableUploads++;

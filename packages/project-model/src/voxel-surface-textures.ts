@@ -171,6 +171,28 @@ export function voxelSurfaceTextures(materials: readonly VoxelTexturedMaterial[]
   return { sets, layers, dropped };
 }
 
+/** A voxel id's wall, floor and ceiling sets (null: that side has none with an albedo: it draws flat). */
+export type VoxelMaterialFaces = readonly [VoxelTextureSet | null, VoxelTextureSet | null, VoxelTextureSet | null];
+
+/**
+ * Each voxel id's wall, floor and ceiling sets as the material pool reads them (`materials` resolved; the first voxel
+ * material naming an id decides for it): no layer list and no count bound, a set is its textures. Ids with no set
+ * with an albedo are left out.
+ */
+export function voxelMaterialFaces(materials: readonly VoxelTexturedMaterial[]): ReadonlyMap<number, VoxelMaterialFaces> {
+  const out = new Map<number, VoxelMaterialFaces>();
+  for (const m of materials) {
+    if (!isVoxelMaterial(m) || out.has(m.voxel!.id)) continue;
+    const v = m.voxel!;
+    const per = VOXEL_SURFACES.map((surface) => {
+      const s = voxelSurfaceSet(v, surface);
+      return s === null || s.albedo === undefined ? null : s;
+    }) as unknown as VoxelMaterialFaces;
+    if (per.some((s) => s !== null)) out.set(v.id, per);
+  }
+  return out;
+}
+
 /** Whether any voxel material (resolved) names a surface set with an albedo: the build ships voxel arrays. */
 export function hasVoxelSurfaceTextures(materials: readonly VoxelTexturedMaterial[]): boolean {
   return voxelSurfaceTextures(materials) !== null;

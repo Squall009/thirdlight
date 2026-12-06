@@ -1,0 +1,119 @@
+/**
+ * A voxel material's map file (one KTX2 a texture, as stored: the engine
+ * never encodes one) read for a slot of the material pool: its head opened,
+ * its shape checked against the slot, and its levels decoded a part at a
+ * time, smallest first, so a slot sharpens as its larger levels arrive.
+ *
+ * A file is laid in a slot of `edge` texels at the slot level of its own
+ * size: a file the slot's size starts at level 0, a larger one gives the
+ * slot its levels from the slot's size down (its finer parts are never
+ * read), a smaller one starts at a coarser level of the slot and reads
+ * finer than its own level 0 nowhere (the slot's detail limit stops there).
+ * A file that is not square, not a power of two a side, or whose chain does
+ * not reach a level a block wide, takes no slot.
+ */
+import * as THREE from 'three';
+import { buildKtx2Subset, ktx2HasAlpha, readKtx2Layout, type Ktx2Layout, type Ktx2Range } from '@thirdlight/project-model';
+
+import type { TexelBlock } from './region-texture';
+import type { MipPartRef, StreamSource } from './texture-streaming';
+
+/** A decoded texture as the transcoder hands it: its levels' GPU data, largest first. */
+export interface DecodedLevels {
+  readonly mipmaps: readonly { readonly data: ArrayBufferView; readonly width: number; readonly height: number }[];
+  readonly format: number;
+  readonly type: number;
+  dispose(): void;
+}
+
+/** A layer's file opened: its head read, its layout known. */
+export interface OpenFile {
+  readonly source: StreamSource;
+  readonly layout: Ktx2Layout;
+  readonly head: Uint8Array;
+}
+
+/** A source over a whole KTX2 in memory (one part holding every level): what a host that fetched a file whole hands over. */
+export function wholeFileSource(bytes: Uint8Array): StreamSource | null {
+  const r = readKtx2Layout(bytes);
+  if (!r.ok) return null;
+  const part: MipPartRef = { offset: 0, byteLength: bytes.length, levels: r.layout.levels.map((_, i) => i) };
+  return { parts: [part], read: () => Promise.resolve(bytes) };
+}
+
+/** A file's head read and its layout parsed (null: no parts, or not a KTX2). */
+export async function openFile(source: StreamSource): Promise<OpenFile | null> {
+  const last = source.parts[source.parts.length - 1];
+  if (last === undefined) return null;
+  const head = await source.read(0);
+  const r = readKtx2Layout(head, last.offset + last.byteLength);
+  return r.ok ? { source, layout: r.layout, head } : null;
+}
+
+/** Levels `first..last` of a file as one KTX2, reading only the parts that hold them. */
+export async function subsetOf(f: OpenFile, first: number, last: number): Promise<Uint8Array> {
+  const read = new Map<number, Uint8Array>([[0, f.head]]);
+  for (let i = 1; i < f.source.parts.length; i++) {
+    const p = f.source.parts[i]!;
+    if (p.levels.some((l) => l >= first && l <= last)) read.set(i, await f.source.read(i));
+  }
+  const at = (range: Ktx2Range): Uint8Array => {
+    for (const [i, bytes] of read) {
+      const p = f.source.parts[i]!;
+      if (range.offset >= p.offset && range.offset + range.length <= p.offset + bytes.length) return bytes.subarray(range.offset - p.offset, range.offset - p.offset + range.length);
+    }
+    throw new RangeError(`bytes ${range.offset}+${range.length} are in no part read`);
+  };
+  return buildKtx2Subset(f.layout, first, last, at);
+}
+
+/** A GPU format's unit: a 4×4 block (its bytes), or one texel of an uncompressed RGBA (null: a format not known here). */
+export function formatBlock(format: number): TexelBlock | null {
+  if (format === (THREE.RGBAFormat as number)) return { width: 1, height: 1, bytes: 4 };
+  if (format === (THREE.RGB_S3TC_DXT1_Format as number) || format === (THREE.RGBA_S3TC_DXT1_Format as number)) return { width: 4, height: 4, bytes: 8 };
+  if (format === (THREE.RGBA_BPTC_Format as number) || format === (THREE.RGBA_S3TC_DXT5_Format as number) || format === (THREE.RGBA_ASTC_4x4_Format as number)) return { width: 4, height: 4, bytes: 16 };
+  return null;
+}
+
+/** Why a file takes no slot. */
+export type SlotFileRefusal = 'missing' | 'unreadable' | 'shape' | 'format';
+
+/** The plain words of a refusal (Problems lines). */
+export const SLOT_FILE_WORDS: Readonly<Record<SlotFileRefusal, string>> = {
+  missing: 'its file is not in the build',
+  unreadable: 'its file does not read or transcode',
+  shape: 'it is not square with a power-of-two side and a whole mip chain',
+  format: 'it transcodes to another GPU format than the map\'s other textures',
+};
+
+/** How a file is laid in a slot. */
+export interface SlotFilePlan {
+  /** The slot level of the file's level 0 (negative: the file is larger; its levels before `-offset` are never read). */
+  readonly offset: number;
+  /** The file's levels read, by part, smallest first (each part's levels largest first). */
+  readonly groups: readonly (readonly number[])[];
+  /** The finest slot level the file fills (the slot's detail limit once every group is written). */
+  readonly finest: number;
+  /** An albedo whose file holds no alpha: no height (its reads take mid height). */
+  readonly noHeight: boolean;
+}
+
+const isPow2 = (n: number): boolean => n > 0 && (n & (n - 1)) === 0;
+
+/** A file's plan for a slot of `edge` texels (a power of two), or why it takes none. */
+export function slotFilePlan(f: OpenFile, edge: number, albedo: boolean): SlotFilePlan | 'shape' {
+  const w = f.layout.width;
+  const h = f.layout.height || 1;
+  const levels = f.layout.levels.length;
+  if (w !== h || !isPow2(w) || levels !== Math.round(Math.log2(w)) + 1) return 'shape';
+  const offset = Math.round(Math.log2(edge / w));
+  const first = Math.max(0, -offset);
+  // The parts as stored hold the levels (the head the tail together, then one a level); a whole file is one part.
+  const groups: number[][] = [];
+  for (const p of f.source.parts) {
+    const kept = p.levels.filter((l) => l >= first).sort((a, b) => a - b);
+    if (kept.length > 0) groups.push(kept);
+  }
+  groups.sort((a, b) => b[0]! - a[0]!);
+  return { offset, groups, finest: first + offset, noHeight: albedo && ktx2HasAlpha(f.layout, f.head) === false };
+}

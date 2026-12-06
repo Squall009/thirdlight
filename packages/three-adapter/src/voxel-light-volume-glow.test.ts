@@ -63,7 +63,7 @@ describe('emissive voxel materials: the looks and the table', () => {
     expect(surface.tableEntry(23).glow).toEqual([0, 0, 0]);
     expect(surface.tableEntry(0).glow).toEqual([0, 0, 0]);
     // The texture layers written over the same block keep the glow.
-    surface.setTextures({}, (m) => (m === 20 ? [0, 1, 2] : null));
+    surface.setTextures({}, (m) => (m === 20 ? { layers: { albedo: [0, 1, 2], normal: [0, 1, 2], orm: [0, 1, 2] }, means: [null, null, null] } : null));
     expect(surface.tableEntry(20).layers).toEqual([0, 1, 2]);
     expect(surface.tableEntry(20).glow.map((v) => Math.fround(v))).toEqual(look(20).glow!.map((v) => Math.fround(v)));
     expect(surface.tableEntry(23).layers).toEqual([-1, -1, -1]);
