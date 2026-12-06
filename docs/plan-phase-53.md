@@ -1,6 +1,8 @@
 # Plan — phase 53: the performance pass
 
-**Status: PROPOSED 2026-12-05, waiting for the owner.** Written from a read-only survey of main 7f4c8625 (49g
+**Status: APPROVED 2026-12-06 by the owner: §6 q1–q5 with their defaults; order 53.0 first (the baseline), then
+phases 50, 51 and 52, then the rest of 53 (53.1–53.8 and the close) last, so the pass covers their features
+(§6, §7).** Written from a read-only survey of main 7f4c8625 (49g
 merged). Nothing here is built. Roadmap item 12, numbered 53 here: "Post-stack performance, then the performance pass
 over the whole voxel world from the numbers every phase recorded (it also revisits occlusion culling on WebGPU: D282,
 D286), starting from the measured list in `docs/perf-recommendations.md`", with the roadmap's edit-time costs of
@@ -114,12 +116,20 @@ One more, about order rather than this plan: **53.0 could run now, before phase 
 and the unread post stack are facts every later phase measures against, and 53.0 changes no look. Default: 53.0 runs
 as a short item right after 49h, and the rest of 53 keeps its place.
 
+**Answers (owner, 2026-12-06):** "the defaults are accepted" for q1–q5. Order: 53.0 first, as the baseline; then 50
+(vegetation), 51 (fog), 52 (draw rings and LODs); the rest of 53 last, so the performance pass covers those new
+features. Plans 50, 51 and 52 are not approved by this.
+
 ## 7. Decision log
 
 - 2026-12-05: plan proposed from the survey; no owner decision yet.
 - 2026-12-05 (owner): "I think 53 first is fine but we need to finish the current phase first." 53 starts after
   49h closes, before 50. Read as 53.0 (the measuring item) first; whether all of 53 goes before 50 is to be
   confirmed. The plan itself is still not approved.
+- 2026-12-06 (owner): plan APPROVED; q1–q5 defaults accepted. 53.0 runs now on branch `phase-53-0` (from main
+  af0d04ef, 49h merged) as the baseline phases 50–52 and the rest of 53 measure against; 53.1–53.8 and the close
+  run after phase 52. 53.0 has no format entry: anything stored, shipped or validated is an owner stop. D-rows from
+  D1100 (block D1100–D1149).
 
 ## 8. Progress
 

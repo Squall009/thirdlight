@@ -150,16 +150,20 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    and the large heightmap import (D1050); 49h-s the slot pool and its streamer (4,095 materials, mean colours while
    streaming); 49h-b GPU failures named, materials reaching every drawer, tools and answers, far-field glow,
    dressing `piece` and `area`; curved construction left for large stamps.
-9. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
+9. **53.0 Measure first** (owner, 2026-12-06; plan `docs/plan-phase-53.md`, APPROVED 2026-12-06 with its
+   defaults): the simulation thread's 77 ms traced, the post stack made readable (D661), the report in rounds with
+   its spread, a travel run, a Play start and a memory table by entry as the baseline 10–13 measure against.
+10. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
-10. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
+11. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
     painted fog seen at distance (the far channel of 49); froxels last.
-11. **Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
+12. **52 Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
     mesh ring and brick for terrain, props and plants; ground cover past the detail ring; tuned on the demo
     scene's real assets.
-12. **Post-stack performance**, then the performance pass over the whole voxel world from the numbers every
-    phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the measured
-    list in `docs/perf-recommendations.md`.
+13. **The rest of 53: post-stack performance**, then the performance pass over the whole voxel world from the
+    numbers every phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the
+    measured list in `docs/perf-recommendations.md` and 53.0's baseline; last, so it covers 50–52's features
+    (owner, 2026-12-06).
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
