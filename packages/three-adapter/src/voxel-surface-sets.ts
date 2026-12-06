@@ -152,7 +152,10 @@ export const TEXTURE_ANISOTROPY = 4;
  * holds, both derivatives are widened alike (their ratio, so the anisotropy, kept) until it picks that level. The level
  * an anisotropic sampler picks is the footprint's minor axis's (the parallelogram's height), or its major axis's over
  * the anisotropy where it is longer: bounding the major axis alone let a grazing surface (ground seen from standing
- * height) read the slot's unwritten finer levels.
+ * height) read the slot's unwritten finer levels. A slot whose level 0 is written (limit 0) is read by its own
+ * derivatives in a read of its own: no level is too fine there, and reads by derivatives that passed through the
+ * widening (even times one) drew specks of other colours at face edges and seams, white and blue on the town's roofs,
+ * black when the factor was picked rather than the read (D1052; why the GPU differs there is not traced).
  */
 function limitedGrad(t: N, gx: N, gy: N, limit: N, edge: N | undefined): N {
   if (edge === undefined) return t.grad(gx, gy);
@@ -160,7 +163,7 @@ function limitedGrad(t: N, gx: N, gy: N, limit: N, edge: N | undefined): N {
   const minor = abs(gx.x.mul(gy.y).sub(gx.y.mul(gy.x))).div(max(major, 1e-12));
   const lod = log2(max(max(minor, major.div(TEXTURE_ANISOTROPY)).mul(edge), 1e-6));
   const widen = exp2(max(limit.sub(lod), 0)).toVar();
-  return t.grad(gx.mul(widen), gy.mul(widen));
+  return select(limit.greaterThan(0.5), t.grad(gx.mul(widen), gy.mul(widen)), t.grad(gx, gy));
 }
 
 function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel): SetProjection {

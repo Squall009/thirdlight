@@ -397,7 +397,7 @@ change for the owner.
 | 49h.11 | DONE 2026-12-05: D1050 traced (8 km, 1 m, 0–600 m): the answer, undo step and feed listed every chunk (9.75 M, a 126 MB answer; heap 1,046 MB, 1,285 MB with the undo); now a box and region files (`reread: 'box'`, 340 KB, heap 87 MB, RSS 795 MB, was 2,403); editors re-read the box; HTTP test counts. Check GREEN 394 s. §9 |
 | 49h-a close | DONE 2026-12-06: review (4 MUST, 7 SHOULD) fixed; phase run GREEN at cc3fd93d (1,060 files, boot 5, 75/75 pictures, 3,844 s, 11.2 GB); read 51 as before, 21 expected, L33 = main's own look; memory per tier in §9; acceptance-49h-a on the review page with 49g (49f-c archived); merged and deployed |
 | 49h.2a | DONE 2026-12-06: pool by (map, texture), slots at the largest file's size within the tier's memory (town 33.6 MB, was 134), smallest mips first, means nearest first (grey, never white), ready flag, Problems through Play's log, one path; 150 m/s run on 4,095 materials: 0 overflow, 5.1 s of 27.6 with a miss; L2, L12, L47 as before, L49–L53 new; D1052 specks. §9 |
-| 49h-s close | review fixed (8ab36004, a13a0911 + docs); phase run at 4c39af82 RED on kit-pieces' paint test (30 s timeout): 12.8 s alone at both 4c39af82 and main, slow by itself; byte compares, instances by cell: 2.0 s (1e1ff69f), check GREEN. Near A B A B: 2.69–3.30 against 2.17–2.48 ms, far +0.5–0.8: holds, perf row 56 (table reads, limitedGrad); D1052 open |
+| 49h-s close | review fixed (8ab36004, a13a0911); kit-pieces' slow test fixed (1e1ff69f); near +0.6 ms (perf row 56). D1052 (specks, town and sets): ORM reads by widened gradients; whole slots now read by their own derivatives, 15 ids retaken clean; GPU cause not traced, D1052 open; phase run again next |
 | 49h.5 | not started |
 | 49h.6 | not started |
 | 49h.7 | not started |
@@ -1214,3 +1214,58 @@ through the real path (real KTX2s from the backend's encoder, three's Basis tran
   explicit gradients widened in `limitedGrad` (a determinant, lengths, `log2`, `exp2`), the terrain's nine triplanar
   reads a material were implicit before; the far shade pays the table reads for its two materials. Row 56 of
   `docs/perf-recommendations.md`. One set, recorded, never a gate.
+
+**Third close fix: D1052's specks (on the town since 49h-s, the phase run's read: L4, L11, L13, L14, L19–L23, L25,
+L29, L37, L50, L51, L53).** Traced on staging (town far cache 1927 = world 1927; `bench-sets-4095`), each switch one
+build and a retake of L14 and L21 (`node tools/voxel-bench/run.mjs pictures --only L14,L21`), crops of the speck
+places opened beside 49h-a's pack and the phase pack (`~/.cache/thirdlight-phase49h/work/close-s3/crop-*.png`):
+
+| switch | specks |
+|---|---|
+| HEAD 474bfadf, twice | yes (both) |
+| normal and ORM drawn neutral | none |
+| ORM alone neutral (normal read) | none |
+| implicit samples in place of `limitedGrad` | none |
+| `textureSampleGrad` by the derivatives, no widening | none |
+| widening with the table's limit forced to 0 | yes |
+| widening only where the estimated level is under the limit | yes |
+| the axis projection's derivatives taken before the pick (uniform flow) | yes |
+| widened pixels painted magenta | none painted, no specks |
+
+- What this rules out: (a) a read finer than written: the town's slots are whole (18 textures, 198 level writes =
+  18 × 11 levels, 1024² files in 1024² slots: every limit 0) and the specks stay with the limit forced to 0; (b) stale
+  or unwritten texels and (c) BC7 small levels: the same slots read by the plain derivatives draw clean; (d) the table:
+  the limit plays no part (forced 0), and the layers read clean without the widening. The specks are the ORM's
+  roughness (bright: white, yellow, blue glints) read through derivatives that passed the widening, at face edges and
+  seams (roof ridges, wall ends, window bottoms, lines on far grass). A first guard (the factor picked as 1 on whole
+  slots, the read still multiplied) turned the same specks black at the same places: the GPU's result there depends
+  on the code's shape, not on the values the widening computes (1 at every pixel the magenta switch tested). Why
+  (a derivative or driver fault at those pixels) is not traced: the root cause is not proven.
+- **Guard (this commit):** `limitedGrad` reads a slot with limit 0 by its own derivatives in a read of its own (a
+  second `textureSampleGrad`, the widened one kept for slots not whole; TSL builds the pick as a branch: one sample a
+  pixel). Test: `voxel-surface.test.ts` (each path's WGSL holds one read a map by the derivatives untouched; the
+  read counts doubled in text; implicit samples still in uniform flow); red at 474bfadf.
+- **Pictures** (`.../close-s3/pictures.raw/`, `.../close-s3/pictures-sets/`; the 15-id run was cut by its 560 s
+  bound in the sets run, which was then retaken alone; all taken and settled), each crop opened beside 49h-a's and
+  the phase pack's; bench speck counts (white/green/black, clusters) beside the phase pack's:
+  - L11 (0/0/0, 0; phase 0). Sees: the fronts from 40 m up, the grass between. Wrong: nothing; the white line across
+    the grass gone. Sure: high.
+  - L13 (0; phase 0). Sees: the L room and hut from above. Wrong: nothing; the white-yellow-blue patch at the wall
+    foot gone. Sure: high.
+  - L14 (0/0/0, 0; phase 6/0/0, 1). Sees: the town from 100 m. Wrong: nothing; the plaster wall's end plain. Sure: high.
+  - L19 (0). Sees: the reference house at 30 m. Wrong: no specks in the window; through the door a far house's
+    wall now shows where 49h-a's showed grass (a chunk drawn there; not traced, not a speck). Sure: medium.
+  - L20, L23 (0). Sees: the grass by the house fronts. Wrong: nothing; the dark-green and white dots gone. Sure: high.
+  - L21, L22 (0). Sees: the roofs at 100 m and 150 m. Wrong: nothing; the ridges plain. Sure: high.
+  - L25, L29, L37 (0). Sees: the stone house's windows, the far shore's grass, the far hill ground. Wrong: nothing;
+    the window bottoms and grass rows plain. Sure: high.
+  - L4 (0/0/6, 4, as the phase pack). Sees: the lamps' pools at night. Wrong: the far-left speck not found again in
+    a crop (dark). Sure: low.
+  - L50 (0/0/0, 0). Sees: the grid from 200 m, near pillars striped. Wrong: nothing; the two near pillars plain.
+    Sure: high. L51, L53 (1 s, 4 s): the purple pillar plain where the phase pack's carried yellow, blue and red
+    specks. Sure: high (stills).
+- Check at this commit: RED on `tests/integration/voxel-world/heightmap-import-box.test.ts` alone (fetch ECONNRESET
+  from its backend, memory peak 11.2 GB); `--failed`: passed alone, failed in the shared pool (order-dependent; this
+  change touches no backend code). Not called green: the next session isolates or fixes it.
+- D1052 stays open (cause not proven). Not done: the near pass's cost (a second sample written, one taken) not
+  measured; the phase run again next.

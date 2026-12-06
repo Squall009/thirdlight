@@ -112,7 +112,8 @@ describe('the voxel surface program', () => {
     // The arrays: 3 maps × 3 samples × 2 materials, against the patterns' 6; each material's albedo layers one table
     // load, its normal and ORM layers (each map its own pool slot) and its side's mean (drawn while not resident) three
     // more, its height depth one more (the height blend and the water in its crevices; the height is the albedo's A).
-    expect(reads(sets) - reads(flat)).toBe(reads(patterns) - reads(flat) - 6 + 18);
+    // Each slot read is written twice (a whole slot's by its own derivatives, a partial one's widened), one taken a pixel.
+    expect(reads(sets) - reads(flat)).toBe(reads(patterns) - reads(flat) - 6 + 2 * 18);
     expect(bufferReads(sets) - bufferReads(patterns)).toBe(10);
     expect((sets.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(10);
     expect((sets.match(/:\s*texture_2d_array<f32>\s*;/g) ?? []).length).toBe(3);
@@ -148,7 +149,7 @@ describe('the voxel surface program', () => {
     for (const path of [{ materials: 1, projection: 'blend' }, { materials: 2, projection: 'axis' }, { materials: 1, projection: 'axis' }] as VoxelSurfacePath[]) expect(ormAlphaRead(program('blend', false, false, false, path)), JSON.stringify(path)).toBe(true);
   });
 
-  it('builds a program a draw path: one material reads one set, one projection one sample a map (with the picked axis\'s gradients), every one in uniform control flow, on WGSL', async () => {
+  it('builds a program a draw path: one material reads one set, one projection one read a map (with the picked axis\'s gradients, a whole slot by them untouched), its implicit samples in uniform control flow, on WGSL', async () => {
     await settle();
     const samples = (wgsl: string): number => (wgsl.match(/\btextureSample\w*\s*\(/g) ?? []).length;
     const full = program('blend', false, false, false, FULL_PATH);
@@ -156,12 +157,17 @@ describe('the voxel surface program', () => {
     const of = (materials: 1 | 2, projection: 'blend' | 'axis'): string => program('blend', false, false, false, { materials, projection });
     // 3 maps × 3 projections × 2 materials in the full program; a path drops whole sets or projections.
     const expected: [1 | 2, 'blend' | 'axis', number][] = [[1, 'blend', 9], [2, 'axis', 6], [1, 'axis', 3]];
+    // A read by explicit gradients may sit in a branch (one of its two forms taken a pixel); every other sample stays in
+    // uniform control flow.
+    const grads = (wgsl: string): number => (wgsl.match(/\btextureSampleGrad\s*\(/g) ?? []).length;
     for (const [materials, projection, sets] of expected) {
       const wgsl = of(materials, projection);
-      expect(samples(full) - samples(wgsl), `${materials} ${projection}`).toBe(18 - sets);
-      if (projection === 'axis') expect((wgsl.match(/\btextureSampleGrad\s*\(/g) ?? []).length).toBe(sets);
+      expect(samples(full) - samples(wgsl), `${materials} ${projection}`).toBe(2 * (18 - sets));
+      if (projection === 'axis') expect(grads(wgsl)).toBe(2 * sets);
+      // A whole slot is read by the pixel's own derivatives, passed untouched (no widening in between).
+      expect((wgsl.match(/\btextureSampleGrad\([^;]*, (\w+), (\w+) \);/g) ?? []).length, `${materials} ${projection}`).toBe(sets);
       const body = wgsl.slice(wgsl.indexOf('@fragment'));
-      for (const line of body.split('\n').filter((l) => /\btextureSample\w*\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
+      for (const line of body.split('\n').filter((l) => /\btextureSample(?!Grad)\w*\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
     }
   });
 
