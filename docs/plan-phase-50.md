@@ -220,3 +220,6 @@ yes for what is drawn; whether specks read as a forest is 50.1's question.
   later), most likely the trees' sway (not checked by eye).
 - Medium not run: each forest run is 32 min, 18 of them placing and taking out; 50.1 takes medium with its pictures.
 
+**Gate.** The three generators, build and lint green; `tools/gate.sh check` GREEN at 88a38904 (363 s; 1,053 unit files,
+boot 5 of 5; log `~/.cache/thirdlight-logs/gate-check-20261206-222920`).
+
