@@ -973,4 +973,30 @@ voxel world page, the assembler archived, structure grids). Defaults in §7.
   means known); `voxel-world-looks.test.ts` (slot size and memory, a refused texture and a full pool named once,
   a structure grid's uses placed by its root); `voxel-light-volume-near.test.ts` (the draws' `nearSettled` false over
   a set with no pool yet, true with no map files); `voxel-material-residency.test.ts` (4,095 materials, a moving eye).
+- **Found by the pictures, fixed (552718a9):** the pool ranked by the relief ring's focus alone, so on a page with no
+  relief ring (the town at low) it never framed: Play drew every textured surface flat (L2's first retake: plain
+  blue-grey walls, a grey ceiling), while the pictures still settled. Now the draws read the camera's place
+  (`SceneAdapter.cameraEye`, the draws' `eye`; Play and the Scene view), and a world picture waits for the pool's near
+  textures (`materialPool.ready`) and records its counts.
+- **Pictures** (low, WebGPU, 1280 × 720; `node tools/voxel-bench/run.mjs pictures --only L2,L12,L47`, pack
+  `~/.cache/thirdlight-phase49h/work/49h.2a/pics3/`, staging's town far cache current: revision 1863 both), read
+  against 49h-a's pack (gate-phase-20261205-235012):
+  - L2 room window. Sees: the plaster walls, the plank ceiling, the stone floor tiles, the log stair, the blue box,
+    textured as in 49h-a's. Wrong: nothing. Sure: high. As before.
+  - L12 house from above. Sees: the brick roof's courses, the neighbour's slope and windows, the fences, the grass.
+    Wrong: nothing; the bench fog bank's white pool is absent (an `--only` run places no fog). Sure: high. As before.
+  - L47 house from above, see-through. Sees: the circle thinned over the blue box, the floor below it, every surface
+    textured. Wrong: nothing. Sure: high. As before.
+  The pool's counts at those shots: 64 slots of 2048², 18 textures resident (6 sets × 3 maps), 6 means, 0 misses,
+  0 overflow, 198 level writes (25.2 MB), arrays 134.2 MB; 2.2 s with a wanted texture not whole and 1.6 s with a
+  near albedo on its mean after Play started (the day run).
+- **Perf at low, at the cap** (headroom, `--rounds 1`, as the phase run; two attempts, recorded, never a gate): the
+  first read no GPU time (its timestamp calibration took no samples); the second: 30 fps, 1 / 89 missed, p50 / p95
+  33.1 / 37.8 ms, GPU frame 13.85 ms (49h-a 8.28), near 4.58 (2.01), far 2.85 (3.71), shadows 2.53 (0.69), post 6.1
+  (not readable), fluids 0.40 (0.43); page heap 621 MiB (625), GPU memory 1,194 MiB (958; the first attempt 1,228).
+  Loads 1.3–2.4 against 9.9 at 49h-a's. Not settled: shadows and post moved as much as near, which the pool does not
+  touch, so the near share's rise (the per-map slot reads, the widened derivatives) is unconfirmed. The GPU memory
+  rise is in part the slots: the town's files are 1024², laid in 2048² slots at low, so each slot's level 0 (4 MiB a
+  layer in BC7) holds nothing: 8 layers × 3 maps grown for 6 sets is 134 MB where 49h-a's 1024² arrays of 6 layers
+  were about 25 MB.
 
