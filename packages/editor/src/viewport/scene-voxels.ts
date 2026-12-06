@@ -389,6 +389,8 @@ export class SceneVoxels {
       // The view's loader hands each array over to the caller: the draws dispose those they stop drawing.
       ...(this.host.mapBytes !== undefined ? { mapFile: this.mapFiles(this.host.mapBytes) } : {}),
       residency: { level: () => adapter().qualityLevelSettings?.() ?? null },
+      // The material pool streams textures by distance from the view's camera.
+      eye: () => adapter().cameraEye?.() ?? null,
       // The worlds' answers of the rooms the see-through subjects stand in (the view's previews cut and fade them).
       // The liquid draws with the view's material library (its clock, the waves' wind, the tier's terms, graphs).
       fluid: () => adapter().materialLibrary?.()?.fluid ?? null,

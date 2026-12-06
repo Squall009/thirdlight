@@ -170,7 +170,8 @@ one line of what to look for.
   the one before.
 
 Every picture waits for the engine's own settle signals: streaming still, nothing pending in the simulation, no
-texture level loading and the light volume settled (world pictures); the Scene view's worlds and grids settled
+texture level loading, the voxel material pool's near textures resident (or on their means) and the light volume
+settled (world pictures); the Scene view's worlds and grids settled
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 

@@ -140,6 +140,12 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     gpuPasses: () => p.gpuTiming.lastPasses(),
     gpuLoad: () => p.gpuLoad,
     gpuMeasure: () => (measureTarget ??= gpuMeasureTarget(p.gpuLoad, gpuPassHides, p.renderControl, () => p.renderer.current(), () => state.disposed || p.renderer.starting())),
+    cameraEye(): readonly number[] | null {
+      const camera = state.camera;
+      if (state.disposed || camera === null) return null;
+      const e = camera.matrixWorld.elements;
+      return [e[12]!, e[13]!, e[14]!];
+    },
     projectToScreen(target, out): boolean {
       const camera = state.camera;
       if (state.disposed || camera === null) return false;

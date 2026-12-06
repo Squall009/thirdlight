@@ -101,7 +101,7 @@ export class VoxelMaterialMeans {
   private now = 0;
   /** Set when a mean arrived (the table and the volume's bounce read them again). */
   changed = false;
-  /** Pairs read, and ms from the first ask to the queue's last read. */
+  /** Pairs read, and ms (the page's clock) from the first ask to the queue's last read. */
   read = 0;
   private firstAsk: number | null = null;
   doneMs = 0;
@@ -136,7 +136,7 @@ export class VoxelMaterialMeans {
       }
       const f = this.failed.get(k);
       if (f !== undefined && (f < 0 || now - f < MEANS_RETRY_MS)) continue;
-      this.firstAsk ??= now;
+      this.firstAsk ??= performance.now();
       this.queued.add(k);
       if (first) this.queue.unshift(p);
       else this.queue.push(p);
@@ -170,7 +170,7 @@ export class VoxelMaterialMeans {
           if (!this.colours.has(p.albedo)) this.colours.set(p.albedo, r.slice(0, 3));
           this.changed = true;
         }
-        if (this.waiting === 0 && this.firstAsk !== null) this.doneMs = this.now - this.firstAsk;
+        if (this.waiting === 0 && this.firstAsk !== null) this.doneMs = performance.now() - this.firstAsk;
         this.pump();
       });
     }

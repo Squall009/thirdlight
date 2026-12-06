@@ -157,6 +157,8 @@ export interface VoxelWorldDrawsOptions {
   readonly residency?: VoxelTextureResidency;
   /** A Problems line of the material pool (a texture refused a slot; the pool full). */
   onProblem?(code: string, message: string): void;
+  /** The camera's place (world metres; null: none yet): the material pool ranks textures by distance from it (absent: the relief ring's focus). */
+  eye?(): readonly number[] | null;
   /**
    * The worlds' surfaces and kit pieces cast and receive shadows (default false: the editor's Scene view): as static
    * casters of the scene's cached maps where its adapter keeps them, each draw's change reported where it stands;
@@ -614,9 +616,9 @@ export class VoxelWorldDraws {
     this.volume?.setBounceMeans(this.looks.bounceMeans());
   }
 
-  /** The eye (the first world's streaming focus, world metres) and every world's drawn surfaces with their materials (null: none drawn yet). */
+  /** The eye (the camera, else the first world's relief focus; world metres) and every world's drawn surfaces with their materials (null: no eye yet). */
   private materialUses(): { eye: readonly number[]; uses: ResidencyUse[] } | null {
-    let eye: number[] | null = null;
+    let eye: readonly number[] | null = this.opts.eye?.() ?? null;
     const uses: ResidencyUse[] = [];
     for (const w of this.worlds.values()) {
       if (eye === null && w.relief !== null) eye = w.relief.focus.map((c) => c * VOXEL_SIZE_M);

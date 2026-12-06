@@ -869,6 +869,7 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
     // The voxel material pool streams the build's per-material map files by distance, sized by the level drawn.
     mapFile: textures,
     ...(onProblem !== undefined ? { onProblem } : {}),
+    eye: () => adapter()?.cameraEye?.() ?? null,
     residency: { level: () => adapter()?.qualityLevelSettings?.() ?? qualityLevelOf(qualityLevels, startLevel) },
     scene: () => adapter()?.threeScene?.() ?? null,
     // Ground cover arrives with the draws and is drawn by the scene's point-set cover path.

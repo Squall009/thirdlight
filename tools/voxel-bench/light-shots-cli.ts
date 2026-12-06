@@ -209,6 +209,8 @@ interface WorldStats {
   levels: number[];
   kitInstances: number;
   far: { nodes: number; bricks: number; water: { nodes: number; quads: number } | null };
+  /** The voxel material pool's counts (null: no texture sets drawn). */
+  materialPool?: { ready: boolean; resident: number; wanted: number; misses: number; overflow: number; uploads: number; means: { known: number; waiting: number } } | null;
 }
 interface Hook {
   stats(): { worlds: Record<string, WorldStats> };
@@ -356,7 +358,12 @@ async function counts(game: PlayGame): Promise<Record<(typeof COUNTS)[number], n
  * timeout. `waiting` says what it still waited for at the end: the simulation's state not read, pending work, or the
  * counts that moved over the last hold (each with its least and most), so a shot refused as unsettled names its cause.
  */
-async function settle(game: PlayGame): Promise<{ settledS: number | null; counts: Record<string, number> | null; pending: number[]; waiting: string[]; texturesLoading: number | null }> {
+/** The voxel material pool's counts as the page has them now (null: none, or not read). */
+async function materialPool(game: PlayGame): Promise<WorldStats['materialPool'] | null> {
+  return game.frame.evaluate((world) => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.stats().worlds[world]?.materialPool ?? null, O.world).catch(() => null);
+}
+
+async function settle(game: PlayGame): Promise<{ settledS: number | null; counts: Record<string, number> | null; pending: number[]; waiting: string[]; texturesLoading: number | null; materialPool: WorldStats['materialPool'] | null }> {
   const t0 = Date.now();
   const series: CountSample[] = [];
   let last: Record<(typeof COUNTS)[number], number> | null = null;
@@ -372,8 +379,10 @@ async function settle(game: PlayGame): Promise<{ settledS: number | null; counts
     // Texture levels still loading (the page's streamer, in its observation): a picture before they arrive shows blurred or missing surfaces.
     const loading = (await game.observe().catch(() => null) as { resources?: { textures?: { loading?: unknown } } } | null)?.resources?.textures?.loading;
     texturesLoading = typeof loading === 'number' ? loading : null;
+    // The voxel material pool's near textures resident (or settled on their means): a picture before shows flat surfaces.
+    const pool = await materialPool(game);
     const still = shotSettledAfter(series, stillness, O.holdS);
-    if (still !== null && sim !== null && pending.every((x) => x === 0) && (texturesLoading === null || texturesLoading === 0)) return { settledS: Number(t.toFixed(1)), counts: last, pending, waiting: [], texturesLoading };
+    if (still !== null && sim !== null && pending.every((x) => x === 0) && (texturesLoading === null || texturesLoading === 0) && (pool == null || pool.ready)) return { settledS: Number(t.toFixed(1)), counts: last, pending, waiting: [], texturesLoading, materialPool: pool ?? null };
     if (t > O.timeoutS) {
       const waiting: string[] = [];
       if (sim === null) waiting.push('simulation state not read');
@@ -381,6 +390,7 @@ async function settle(game: PlayGame): Promise<{ settledS: number | null; counts
       if (last === null) waiting.push('draw counts not read');
       else if (last.chunks + last.farNodes === 0) waiting.push('nothing drawn yet');
       if (texturesLoading !== null && texturesLoading > 0) waiting.push(`textures loading ${texturesLoading}`);
+      if (pool != null && !pool.ready) waiting.push(`voxel material textures streaming (${pool.misses} missing)`);
       const recent = series.filter((x) => x.t >= t - O.holdS);
       COUNTS.forEach((k, i) => {
         const v = recent.map((x) => x.v[i]!);
@@ -388,7 +398,7 @@ async function settle(game: PlayGame): Promise<{ settledS: number | null; counts
         const lo = Math.min(...v), hi = Math.max(...v);
         if (hi - lo > Math.max(stillness[i]!.abs, stillness[i]!.share * hi)) waiting.push(`${k} ${lo}–${hi}`);
       });
-      return { settledS: null, counts: last, pending, waiting, texturesLoading };
+      return { settledS: null, counts: last, pending, waiting, texturesLoading, materialPool: pool ?? null };
     }
     await game.page.waitForTimeout(250);
   }
@@ -994,7 +1004,7 @@ async function main(): Promise<void> {
         settledS: s.settledS,
         pending: s.pending,
         waiting: s.waiting,
-        texturesLoading: s.texturesLoading,
+        ...{ texturesLoading: s.texturesLoading, materialPool: s.materialPool },
         counts: s.counts,
         voxelShare: Number(voxelShare.toFixed(3)),
         secondShare: Number(secondShare.toFixed(4)),
