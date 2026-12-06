@@ -140,12 +140,16 @@ features. Plans 50, 51 and 52 are not approved by this.
   target), the depth pyramid and the present stay out of the number. The motion target's own share is left to 53.1
   (it needs a scene pass without it: every scene program built again each way). The headroom report reads every
   round; the phase run stays at one round (`tools/gate.sh`), lead to decide on `--rounds 3`.
+- 2026-12-06 (53.0 part C; default chosen by the lead, owner to confirm): the phase run's performance step runs the
+  headroom bench with `--rounds 3` (`tools/gate.sh`), one page and one file with three rounds, so the report gives
+  each reading as a median with its range; it adds about 7 minutes to a phase run. Medium and high headroom runs
+  take a 7 G and a 9 G scope (6 G and 7 G were killed).
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 53.0 | A done: slow list green; simulation's 77 ms = fluid fall sweeps, fixed (7d7ad3e3), 87.1 → 6.3 ms a frame. B done 2026-12-06: post hide draws only the stack's scene pass + one quad (D661 fixed, 52c57d1d); post's first number at low 0.99 ms (0.80–1.22, 3 rounds); perf report reads every round with min–max and the categories' sum; check GREEN 384 s. Part C next. §9 |
+| 53.0 | Parts A–C done; close next. A: simulation 87.1 → 6.3 ms (7d7ad3e3). B: post read, 0.99 ms at low (D661 fixed). C 2026-12-06: before table (GPU by tier, threads, memory by entry, 150 m/s travel, Play start, 49h's costs); phase run's perf step `--rounds 3`; check GREEN 380 s. §9 |
 | 53.1 | not started |
 | 53.2 | not started |
 | 53.3 | not started |
@@ -268,3 +272,129 @@ beside the frame, the control's resolution, and the rounds run against the round
 no frame past the cap is not read as zeros). Frame rate and frame times stay the first round's. Reports kept before
 this read as before.
 
+
+#### The before table
+
+What phases 50–52 and 53.1–53.8 measure against. Built at 52c57d1d (the post hide) and 7d7ad3e3 (the simulation's
+fix); low's rounds are part B's (52c57d1d, 19:39–19:53 UTC), the rest at abb9aea2 (no code change between), 2026-12-06
+20:03–20:44 UTC, uptime 15.7 d, 1-minute load 3.6–9.0 at the runs' starts (`*.uptime` beside each raw file). WebGPU,
+1280 × 720, staging's 8 km town orbit (`run.mjs headroom --copies none --scales none`); low at its 30 Hz cap, medium
+and high at 60 Hz; each run alone in its own capped scope (low 6 G; **medium needs 7 G and high 9 G**: at 6 G and 7 G
+the scope killed them about a minute in). Rounds are one-round calls merged for `tools/perf-report.mjs` (a round
+takes about 3.5 min). Work folder `~/.cache/thirdlight-phase53/work/53.0-c/` (`m3–m5`, `h2–h4`, `t-*`, `G1`, `G2`,
+`ps-town.json`, the merged `{medium,high}-rounds.json` and their `perf-report-*.md`, `progress.txt`). Medium and
+high frame times are **unverified on target hardware**: what they give is shares and scaling against low. Older
+numbers are the survey's (§1 of `survey-53-performance.md`), one round each, a different hour: beside, never a
+difference.
+
+**GPU by tier** (median of 3 rounds, lowest–highest; scaling = this tier ÷ low; share = of the tier's frame at its
+cap, 33.3 or 16.7 ms):
+
+| ms | low (3 rounds) | share | medium (3) | × low | share | high (3) | × low | share | older (low: 49g 146476af; medium: 49g.0) |
+|---|---|---|---|---|---|---|---|---|---|
+| near | 3.89 (3.58–3.96) | 12 % | 8.34 (6.02–8.65) | 2.1 | 50 % | 16.90 (15.23–17.01) | 4.3 | 101 % | 2.24; medium below resolution |
+| far | 3.80 (3.58–3.82) | 11 % | 4.54 (4.18–4.77) | 1.2 | 27 % | 8.94 (8.74–9.10) | 2.4 | 54 % | 3.46; 0.90 |
+| shadows | 1.53 (1.29–1.74) | 5 % | 1.27 (1.22–1.32) | 0.8 | 8 % | 2.15 (1.51–2.55) | 1.4 | 13 % | 0.73; 0.59 |
+| lighting | absent (direct only) | — | 2.87 (2.47–3.18) | — | 17 % | 3.44 (3.20–3.72) | — | 21 % | absent; 1.85 |
+| post | 0.99 (0.80–1.22) | 3 % | 0.98 (0.83–1.11) | 1.0 | 6 % | not readable (−0.12; −0.24–0.27) | — | — | never read |
+| fluids; effects | below resolution; absent | | below; absent | | | below; absent | | | below; absent |
+| GPU frame (intercept) | 10.81 (10.50–11.82) | 32 % | 15.94 (15.54–16.87) | 1.5 | 96 % | 31.23 (29.92–40.63) | 2.9 | 187 % | 11.06; 31.09 |
+| categories' sum | 10.21 | | 18.00 | | | 31.43 | | | |
+| resolution | 0.46 (0.20–0.47) | | 0.33 (0.19–0.43) | | | 0.96 (0.28–1.22) | | | — |
+| missed at no load | 1–3 of 89 | | 37–47 of 119–148 | | | 41–43 of 96–101; 18 of 20 | | | 4 of 89; 40 of 154 |
+
+Medium and high do not hold 60 Hz on this host at no load (ballast held −1 in every round), so their categories
+are read past the cap at a lower clock. High's post reads nothing past its resolution in all three rounds (bloom,
+contact shadows and reflections sit in the stack there): not resolved, not looked into. h4's ballast line sloped
+below zero (−0.08 ms a copy), so its 40.63 ms frame is the high end only; its far selection was smaller (2,428 nodes
+against 4,392: the fill had not reached it), as was medium's first round (1,445 against 2,594).
+
+**Threads** (the profile at no load, 120 frames, ms a frame; median, lowest–highest; low over all four of part B's
+rounds):
+
+| ms a frame | low | medium | high | older (low, 49g; part A's fix) |
+|---|---|---|---|---|
+| page | 8.39 (8.05–8.66), busy 0.25 | 12.61 (12.46–15.34) | 16.15 (15.12–29.45) | 7.79 |
+| page render / draw submit | 7.11 / 5.77 (5.68–5.85) | 9.22 / 6.88 (6.25–7.13) | 11.78 / 7.81 (6.70–7.96) | 6.30 / 4.73 |
+| simulation | 9.32 (6.35–10.40), busy 0.19–0.31 | 23.46 (21.25–65.13) | 98.53 (94.88–102.20), busy 0.41–0.78 | 77.5; 6.30 |
+| gameplay blocks | 2.14 (2.07–2.21) | 2.66 (2.38–3.23) | 3.77 (3.45–3.81) | 48.3; 1.98 |
+| voxel streaming (self); walk graph stitched | 5.72 (3.57–6.24); 0–1.17 | 13.67 (12.55–25.00); 4.1–5.9 | 55.40 (45.57–58.17); 3.8–4.6 | 17.1; 3.73 |
+| job workers | 24.2 (6.5–25.2) | 59.9 (58.3–188.5) | 102.7 (102.4–162.9) | 11.5; 10.1 |
+
+The simulation thread at high is a frame and more again (98.5 ms), all of it the streamer (`voxelStream` 84–90 ms,
+its own `voxel streaming` span 46–58 ms) with the workers saturated: the far selection at high (4,392 nodes, 72,725
+bricks) is four times low's. Not traced (noted for after: 53.4's).
+
+**Memory by entry at low** (`--rounds 0 --memory-tally`, the page's memory report `counters.memory`,
+`page-memory.ts`, every entry of `MEMORY_BUDGET_BY_TIER`; one reading after the fill, `t-low.json`; MiB):
+
+| Entry | side | measured | budget | use | 46e.19 (2026-11-20) |
+|---|---|---|---|---|---|
+| voxelStream | page | 87.1 | 768 | 11 % | 98.6–144.7 |
+| regionStitch | page | 2.1 | 8 | 27 % | 2.0–4.3 |
+| walkGraph | page | 5.4 | 16 | 33 % | 5.1–10.0 |
+| physics; farSelection; sceneObjects | page | no count on the page | 512; 48; 32 | — | — |
+| voxelCover | page | 0 (no cover on the town) | 32 | 0 | — |
+| farGpu | gpu | 90.6 (95,036,082 B) | 384 | 24 % | 76.9–92.2 |
+| textures | gpu | 128.1 | 512 | 25 % | — |
+| voxelMaterials | gpu | 32.0 | 1,024 | 3 % | (new in 49h) |
+| sunField | gpu | 40.0 | 64 | 63 % | 40.0 |
+| voxelWalk | gpu | 0 (no light volume at low) | 16 | 0 | 8.1 (volume on then) |
+| lightVolume; surfaceCache; probes; sceneColour | gpu | no count (none at low) | 36; 32; 128; 0 | — | 34.8–35.0 (volume on then) |
+| fluidRipples | gpu | 0 | 0.3 | 0 | — |
+| undo | backend | not on the page | 64 | — | — |
+| rows that count: page; GPU | | 94.6; 290.7 | 1,416; 2,196 | | |
+| page heap; GPU process (target 1,536; 2,560) | | 636; 1,077 (part B's rounds 603–624; 1,024–1,088) | | 41 %; 42 % | 609; 958 (49g) |
+
+At medium and high (one tally each, the rows the tiers add): voxelStream 135.4 / 231.8 of 768 / 1,024; **farGpu
+195.6 of 384 at medium and 377.9 of 384 at high** (4,392 nodes); lightVolume 34.8 of 36 / 46.8 of 48; voxelWalk 4.1
+/ 8.1 of 16; page heap and GPU process 719 / 1,624 MiB (medium; rounds 670–776 / 1,277–1,587) and 1,035 / 2,201 MiB
+(high; rounds 809–1,056 / 1,731–2,002), renderers' resident set 2,796 and 3,587 MiB (low 2,521). Medium and high
+have no hardware target of their own in the table.
+
+**150 m/s travel** (`run.mjs coverage --export --keep-export --quality low`, then staging stopped, `coverage --dir
+<export> --quality low --speed 150`, two flights of the same export, the export deleted after: 47a.13's route and
+commands; plain run only, no cover or grids):
+
+| | G1 | G2 | 47a.13 (6c1dec96, 2026-11-24) | 46e.19 |
+|---|---|---|---|---|
+| longest page frame; frames over 100 ms | 109.8; 1 | 92.6; 0 | 59.1; 0 | 48.6, 57.9; 0 |
+| longest simulation frame (its top span) | 53.1 (voxel streaming 38.9) | 69.4 (voxel streaming 53.6) | — | — |
+| missed a minute; flight p95 | **57.6**; 39.8 ms | **59.5**; 39.5 ms | 13.7 | 16.5, 11.0 |
+| ground; full detail; nothing pending after the stop (s) | 0.03; 6.97; 11.91 | 0.02; 6.27; 12.17 | 0.03; 4.87; 9.27 | 0.03; 4.21–4.37; 8.45–8.59 |
+| falls (of 34 drops); holes | through 0; 0 of 1,970 | through 0, one `lower`; 1 of 1,969 (one frame at 4,436 m) | through 0; 0 | through 0; 0 |
+
+Ground and fall-throughs are as before. Missed frames a minute are about four times 47a.13's, and full detail and
+nothing pending 1.4–2.9 s later: a different hour and twelve days of phases (47b–49h), so this is the before, not a
+regression measured; where it went is 53.4's to read.
+
+**Play start** (`run.mjs play-start --plays 3 --quality low`, the town warm, one page, `ps-town.json`; ms from the
+press; cold first play not run: it needs the town's texture caches moved aside and back):
+
+| | plays 1, 2, 3 | 49f.5 "Measured after", town warm (5 plays) |
+|---|---|---|
+| start answer | 370, 66, 70 | 78–1,486 |
+| first frame | 1,569, 1,007, 549 | 487–2,396 |
+| first near chunk in view | 2,394, 1,562, 1,034 | 1,434–3,662 |
+| first far node in view | 2,639, 1,945, 1,425 | 1,944–4,077 |
+| near and far counts still 3 s | **23,773, 22,238, 21,836** | 25,519–35,931 |
+
+**The bench sets no tier**: `play-start --quality` only names one in its result; the page draws at the project's
+quality, which the headroom bench sets and leaves. The first play-start run followed the high tally and so ran at
+high (`ps-town-HIGH-by-mistake.json`: first near chunk 1.4–2.2 s, counts not still in 120 s); the run above
+followed a low headroom run (`t-low2.json`), which left staging at low.
+
+**49h's costs:**
+
+- **The slot pool's near pass** (perf row 56): no run-time switch takes the pool's reads out. `limitedGrad`
+  (`voxel-surface-sets.ts`) is always in the surface programs; `?surfaceRead` is the light volume's read, not the
+  pool's; nothing draws means only. So `near` above (3.89 ms at low) includes the pool, unsplit. To split it a page
+  flag would have to build the surface programs with plain `grad` reads (no widening), and one with the mean read
+  only where no slot is held, as row 56 says; not built (53.0 measures only).
+- **The far glow** (row 57): at low every reading of this item (part B's four rounds, `t-low`, `t-low2`) drew the
+  same selection as row 57 (1,037 nodes, 17,953 bricks) and **95,036,082 far GPU bytes: row 57's 95.0 MB exactly**;
+  `far` 3.80 ms (3.58–3.82, 3 rounds) against 3.42 at 49h.8 (a different hour, inside this host's run-to-run moves).
+- **The pool's bytes per tier** (`fill.materialPool`, the device's tally): the same at all three, 256 slots of
+  1,024² (the cap of 256; the town's sets are 1,024² files), 18 textures resident (6 sets × 3 maps), arrays of 8
+  layers × 11 levels, **33,555,072 B (32.0 MiB)**, against the `voxelMaterials` entry's 1,024 MiB at low and medium
+  and 2,048 MiB at high (3 % and 1.6 %). 49h-a's whole arrays were 25,166,304 B at every tier.

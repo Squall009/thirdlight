@@ -412,6 +412,12 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   53.1's share for it needs a scene pass without it, every scene program built again each way); one headroom round
   in four gave no GPU reading (D923 again); three rounds do not fit one 540 s call, so a later run either goes
   detached like the phase run or merges one-round runs as 53.0 did.
+- From 53.0 part C (2026-12-06): the simulation thread at high is 95–102 ms a frame again, all in the streamer
+  (`voxel streaming` 46–58 ms, the workers saturated over 4,392 far nodes), medium 21–65 ms (53.4's); at 150 m/s
+  low misses 58–60 frames a minute against 13.7 at 47a.13, full detail 6.3–7.0 s against 4.9 (53.4's); far GPU at
+  high 377.9 of its 384 MiB on the town (53.6's); the bench's `play-start --quality` only labels its result (the
+  page draws the project's quality, which `headroom` sets and leaves), and medium and high headroom need 7 G and
+  9 G scopes; post at high reads nothing past its resolution (53.1's).
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

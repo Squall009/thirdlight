@@ -760,7 +760,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   number is everything between the two (render-scale copy, grading, bloom, the temporal upscale and its history,
   the screen stages, the exposure meter's read), never the scene pass or the present (0.99 ms at low on the town,
   plan-53 §9). `tools/perf-report.mjs` gives each category and the frame as the median over a run's rounds with
-  the lowest and highest. One routine for the Profiler's **Measure GPU**, the overlay, `tl_diagnostics` (`gpu`,
+  the lowest and highest (the phase run takes three). One routine for the Profiler's **Measure GPU**, the overlay, `tl_diagnostics` (`gpu`,
   `gpuMeasure`) and the benches (`run.mjs headroom`, `light-shots --gpu`, perf `village --gpu-measure`); about
   80–130 s a run. The **headroom meter** loads the frame until it misses and gives the room (`run.mjs headroom`,
   the routine's reading beside it); the **coverage bench** gives
