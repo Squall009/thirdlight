@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { mustCommand, sendCommand, type CommandRoute } from './support/commands';
-import { resendable, resendOnSocketGone } from './support/resend';
+import { resendable, resendOnSocketGone, SOCKET_GONE_SENDS } from './support/resend';
 import { serveDir } from './support/serve-dir';
 
 const roots: string[] = [];
@@ -98,7 +98,7 @@ describe('the command envelope', () => {
 });
 
 describe('resendOnSocketGone', () => {
-  it('sends once more after a reset before any answer, never a third time, and not at all when a second send may apply twice', async () => {
+  it('sends again after resets before any answer, at most SOCKET_GONE_SENDS more times, and not at all when a second send may apply twice', async () => {
     let resets = 0;
     let seen = 0;
     const server = createServer((req, res) => {
@@ -114,15 +114,19 @@ describe('resendOnSocketGone', () => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     const text = async (): Promise<string> => (await fetch(url)).text();
     try {
+      const most = SOCKET_GONE_SENDS + 1;
       resets = 1;
       expect(await resendOnSocketGone(text)).toBe('ok');
       expect(seen).toBe(2);
-      resets = 2;
+      resets = SOCKET_GONE_SENDS;
+      expect(await resendOnSocketGone(text)).toBe('ok');
+      expect(seen).toBe(2 + most);
+      resets = most;
       await expect(resendOnSocketGone(text)).rejects.toThrow();
-      expect(seen).toBe(4);
+      expect(seen).toBe(2 + 2 * most);
       resets = 1;
       await expect(resendOnSocketGone(text, false)).rejects.toThrow();
-      expect(seen).toBe(5);
+      expect(seen).toBe(3 + 2 * most);
     } finally {
       server.closeAllConnections();
       await new Promise((ok) => server.close(ok));

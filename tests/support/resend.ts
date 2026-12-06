@@ -9,7 +9,7 @@
  */
 
 /** Sends after the first while the socket was gone (more than the idle sockets one test's requests keep open). */
-const SOCKET_GONE_SENDS = 4;
+export const SOCKET_GONE_SENDS = 4;
 
 /** A rejection of fetch for a socket the server reset or closed before answering. */
 export function socketGone(e: unknown): boolean {
