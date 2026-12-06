@@ -339,7 +339,7 @@ change for the owner.
 | 49h.7a | DONE 2026-12-05: `tools/start.mjs` exits 128 + the signal when the backend dies by one it did not forward (SIGKILL 137), 0 for a forwarded stop; the wrapper logs the child's end, the backend the signal it closes on and an uncaught error's kind (`uncaughtExceptionMonitor`); wrapper test with real child processes; deployment.md. Check GREEN 394 s. §9 |
 | 49h.11 | DONE 2026-12-05: D1050 traced (8 km, 1 m, 0–600 m): the answer, undo step and feed listed every chunk (9.75 M, a 126 MB answer; heap 1,046 MB, 1,285 MB with the undo); now a box and region files (`reread: 'box'`, 340 KB, heap 87 MB, RSS 795 MB, was 2,403); editors re-read the box; HTTP test counts. Check GREEN 394 s. §9 |
 | 49h-a close | DONE 2026-12-06: review (4 MUST, 7 SHOULD) fixed; phase run GREEN at cc3fd93d (1,060 files, boot 5, 75/75 pictures, 3,844 s, 11.2 GB); read 51 as before, 21 expected, L33 = main's own look; memory per tier in §9; acceptance-49h-a on the review page with 49g (49f-c archived); merged and deployed |
-| 49h.2a | started 2026-12-05 then moved to 49h-s (D-E): residency policy, pool budget and pool on `phase-49h-s-start` (16bb16b9, 76c6d49b), not wired; reverted on phase-49h-a |
+| 49h.2a | building on phase-49h-s (from main fef9467b); the first agent's pool work on `phase-49h-s-start` (16bb16b9, 76c6d49b) is its start |
 | 49h-s close | not started |
 | 49h.5 | not started |
 | 49h.6 | not started |
