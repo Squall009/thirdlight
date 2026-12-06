@@ -26,9 +26,9 @@
  *   quad, nothing between them. The hide adds no draw of its own: the scene
  *   pass is not drawn twice or into another target, and the canvas gets one
  *   quad as with the stack, so the frame it saves is the stack less the
- *   present every frame needs (an earlier hide drew the scene into a target of
- *   its own and copied it through the renderer's output pass, which cost more
- *   than the low stack and read negative).
+ *   present every frame needs. With screen stages on (AO, contact shadows,
+ *   reflections) the hidden scene pass also skips the lit materials' reads of
+ *   them, so at medium and high the number includes those reads.
  *
  * Frames are timed when the page presents them, or when the GPU finished
  * them (`record(seconds, 'gpu')`: WebGPU's `onSubmittedWorkDone` after each

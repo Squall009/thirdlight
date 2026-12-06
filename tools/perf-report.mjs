@@ -61,7 +61,8 @@ export function perfNumbers(h) {
     }),
   );
   const frame = overRounds(gpus.map((g) => g.frameMs));
-  const readable = CATEGORIES.map((c) => gpuCats[c]).filter((r) => r !== null && !r.belowResolution);
+  // A negative reading (a hide that cost more than what it hid) is no reading of the category, so it is not summed.
+  const readable = CATEGORIES.map((c) => gpuCats[c]).filter((r) => r !== null && !r.belowResolution && r.ms >= 0);
   return {
     quality: h.quality ?? null,
     viewport: h.viewport ? `${h.viewport.width}x${h.viewport.height}` : null,

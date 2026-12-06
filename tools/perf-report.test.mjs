@@ -77,6 +77,10 @@ describe('the phase performance report', () => {
     expect(md).toContain('| GPU fluids | below resolution (0.2 ms, 0.1–0.3, 3 rounds) | — |');
     expect(md).toContain("| GPU categories' sum (readable ones) | 3.5 ms | — |");
     expect(md).toContain('the median over 3 rounds, with the lowest and highest round (2 of 5 rounds gave no GPU reading)');
+    // A category reading negative above resolution is left out of the sum.
+    const neg = perfNumbers({ ...h, rounds: [round(11, 2.2, -1.6, false, 0.1)] });
+    expect(neg.gpu.post).toMatchObject({ ms: -1.6, belowResolution: false });
+    expect(neg.gpuSumMs).toBe(2.2);
   });
 
   it('reads the newest kept report beside the one kept before it, and nothing when none is kept', () => {

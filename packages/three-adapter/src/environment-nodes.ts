@@ -275,8 +275,9 @@ export interface PostPipeline {
   render(): void;
   /**
    * The frame without the stack, for a measurement of what the stack costs (the `post` hide of gpu-headroom.ts):
-   * the scene pass drawn exactly as `render` draws it (its target, size, samples, outputs and two-pass split, so
-   * no scene program is built again), then one quad that reads its colour onto the canvas, as the stack's own
+   * the scene pass drawn into the target `render` draws it into (its size, samples, outputs and two-pass split, so
+   * no scene program is built again; the screen stages are not armed, so lit materials skip their reads of them,
+   * and an image background's pass is not drawn), then one quad that reads its colour onto the canvas, as the stack's own
    * last quad reads its picture. Nothing between the two is drawn: the screen stages, fog volumes, the
    * underwater stage, depth of field, bloom, the render-scale copy, grading, anti-aliasing and the upscale.
    */
