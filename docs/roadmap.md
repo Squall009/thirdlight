@@ -324,6 +324,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   bricks in the window's edge rows; constants sized to the bench (`VOLUME_SUN_REACH_BRICKS` 2, `SCENE_READY_NEAR_M`
   16) worth a register line; D1000 (the stand-in at `indoorShare` 0.2 draws an unlit room at the street's shade) and
   D1001 (the cave's ring at low where the cover turns) are owner questions.
+- From the 49h-a close: the profiler's memory report leaves out the voxel material arrays (the page's texture count misses them); 49h-s's pool counts them.
 - From 49h.1: layered graph materials' slot lists still join arrays in the backend, under the 256 MiB join cap
   (voxel sets no longer do).
 - From 49h.1r: a build ships a voxel texture twice in its catalog (the texture asset itself, whole, as every material
