@@ -347,9 +347,16 @@ page in the same commit.
   material table with the crack maps after it (`voxel-material-table.ts`), the light clusters' lists
   (`cluster-gpu.ts`), and on mesh programs the surface cache's lookup and the projected decals' data (49h.6, D1051:
   `lit-texture-units.test.ts` holds every lit kind ≤ 16 in the voxel scene with see-through); see-through's thinned cells and cut columns are one 3D texture; the far shade takes no
-  clustered local light (its hits lie past their reach). A program still past the device's limit draws its
+  clustered local light (its hits lie past their reach), and binds 16 with the far glow's store (below). A program still past the device's limit draws its
   material's own fallback while it is past (the voxel surface's: each pixel's table colours from the grid alone),
   asked again every draw (`texture-unit-guard.ts`).
+- **Glow past the rings** (49h.8, G32; run time only): every far draw adds a glowing material's glow unlit, the
+  light volume's one value a material (glow × the mean of what its glow draws), so a lit town shows at night from
+  afar. It sits on the far palette and the brick bake (row 3's far channel is not used: nothing is stored): fine
+  bricks and far meshes read it by material from a storage buffer, coarse bricks bake each sample's glow over its
+  colour into a byte of their own beside the baked colours (their regions in step), so a coarse glow has its
+  surface's hue and spreads about a sample as the colours do (`voxel-far-glow.ts`, `farGlowShare`; the far bricks'
+  GPU bytes a sixth more).
 - **Natural ground is drawn soft** (`terrain-mesher.ts`, `terrain-soft.ts`, 49f.9): no crease split, step or
   dual-contouring placement. Ground that is a height function round a dual cube, no steeper than about 39°, keeps
   the column lattice (one vertex a column at the columns' mean fill height, normals from the 4 × 4 column slope),

@@ -424,6 +424,17 @@ change for the owner.
   `play_ended` (a new error code, 404, `ended {reason: backend_restart, presented, at}`) for an hour, as long as an
   ended play's record is kept; other ended plays keep `play_not_found`. Default chosen, owner to confirm.
 
+- 49h.8 (agent, run time only, nothing stored or cached on disk changed): the far glow is the light volume's one value
+  a material (`volumeLookGlow`, glow × the mean of what its glow draws; one value for every wetness of a word), taken
+  at each far palette draw and again when the texture means arrive. Coarse bricks: a fifth baked byte in a separate r8
+  store (a fifth channel is not a texture format) holding the glow over the sample's far colour (the channels' sums,
+  square-root coded, at most 16 ×, a glow too dim for a step kept at 1), drawn as the filtered colour × the filtered
+  ratio, so a coarse glow has its surface colour's hue and spreads about one sample as the colours do; fine bricks and
+  the far meshes read their words' glow from a read-only storage buffer (4,096 vec4, 64 KiB a far view). The far
+  shade binds 16 textures (was 15) and 2 storage buffers; the far budget (`FAR_GPU_BUDGET_BYTES_BY_TIER`, 384 MiB)
+  kept: the town at low holds about 95 MB with it. L55 at 250 m (L16's place): from 600 m and 400 m the glowing roofs
+  were under the picture's 5 % voxel share and refused. Default chosen, owner to confirm.
+
 ## 8. Progress
 
 | Item | Status |
@@ -441,7 +452,7 @@ change for the owner.
 | 49h.5 | DONE 2026-12-06: cover atlases from one block, grown and packed down; pools refused past the binding limit (copy_pool_limit); GPU errors counted (gpu_error); captures refused after GPU errors or blank; 4 new effect plays a frame; frame watchdog (frame_stalled). Bench, low, 20 species, 19 fires: 34,304 places for 8,050 plants, no hang or GPU error. E103 not found. Check GREEN 378 s. §9 |
 | 49h.6 | DONE 2026-12-06: effect assets found in the catalog (effect_asset_missing); stamp colours from mapped material or extracted texture means (white before); kit glow (emissive × ORM alpha, no texture more); pieces tinted by their cell material (table); template kit format 2 + material; D1051 fixed (cache lookup, decal data storage: 18 → 16); L54, E28, E29 new. Check GREEN 372 s. §9 |
 | 49h.7 | DONE 2026-12-06: uiValues on tl_game_observe/observe (keys whole, the rest trimmed round them, valuesLeftOut); a dropped opening prop warns opening_prop_dropped, documented as a portal child's id; stepRevision documented, tl_command answers nextExpectedRevision; a Play lost to a restart answers play_ended (.live-plays.json); E93's test passes, no fix. Check GREEN 374 s. §9 |
-| 49h.8 | not started |
+| 49h.8 | DONE 2026-12-06: far glow: glow palette by material (the volume's rule) drawn unlit by fine bricks and far meshes (storage buffer), coarse bricks baking a glow byte beside their colours (r8 store); far shade 16 textures, 2 buffers; far GPU bytes 80.6 → 95.0 MB (town, low), far pass 3.62 → 3.42 ms; L55 new, L4, L16, L17, L45 as before. Check GREEN 378 s. §9 |
 | 49h.9 | not started |
 | 49h.10 | not started |
 | 49h-b close | not started |
@@ -1515,3 +1526,66 @@ stores, ships or validates changed. No pictures (nothing drawn changed).
 
 
 **Check** at 239152ca: GREEN, 374 s (1,043 unit files, boot 5; memory peak 10.4 GB, load peak 15.3).
+
+### 49h.8
+
+**Far-field glow** (G32). Run time only: no stored, shipped or cached-on-disk format changed (the far cache's look words
+and baked files as they were; the glow is baked at upload). Defaults in §7.
+- **The palette.** `voxel-far-glow.ts`: `farGlowPalette(look, means)` gives every material's far glow by the light
+  volume's own rule (`volumeLookGlow`: glow colour × strength × the mean of what its glow draws, the tint alone before
+  the means are known), 0 where it does not glow; `FarBrickPalette` takes it at each draw beside the colours and marks
+  a word changed when its colour or its material's glow changed, so resident coarse bricks holding it are baked again;
+  the world's draws ask for a draw again when the texture means arrive (`glowChanged`, beside the volume's bounce).
+- **Coarse bricks** (`@thirdlight/voxel` far-bricks-shade.ts): `farGlowShare` (the glow over the word's far colour,
+  the channels' sums, square-root coded up to `FAR_GLOW_RATIO_MAX` 16), `bakeFarBrickGlow`, `farBakedGlowAt` (the
+  shade's read on the CPU); `FAR_BRICK_GLOW_BYTES` 1, `FAR_BRICK_SAMPLE_BYTES` 6, `FAR_BRICK_GPU_BYTES` 3,645 →
+  4,374. The atlas's third sample store `glows` (r8, filtered) in step with the distances and colours (one
+  `allocate` for the three, the fine builder's too); `FarBrickTextures.glow` = the filtered colour × the filtered
+  ratio, returned by `shade` from the same colour read.
+- **Fine bricks and far meshes** read their words' glow from `FarGlowTable` (a read-only storage buffer, a vec4 a
+  material, sent only when a value changed): `FarFineShade` blends the two heaviest words' glows by their share, the
+  far meshes read it a vertex at a time as their colour. The visibility shade, the direct march and the far meshes set
+  it as their emissive (unlit, after the light). At low the town draws no fine bricks (`fine` null in the headroom
+  run), so only the coarse path is seen in a picture.
+- **Texture units** (`voxel-texture-units.test.ts`, the bound unchanged): far shade 0/16 textures, 2 fragment storage
+  buffers (was 0/15, 1); every other program as 49h.6.
+- **Tests**: `far-bricks-shade.test.ts` (a lamp material's word gives its glow at any wetness, rock 0; a glowing
+  word's byte reads back as its glow over its colour within 3 %, past the top 255, a dim glow 1; a brick of rock with
+  a lamp strip: every sample's byte its word's share, the lamp samples carrying it, the rock ones 0; the filtered read
+  at a lamp sample = colour × ratio, halfway to a rock sample a part of it, at the rock sample none),
+  `voxel-far-glow.test.ts` (a glowing record gives glow × strength × its flat colour, a dark and a zero-strength one 0,
+  a masked mean scales it; the table sends a palette only when a value changed; the far mesh material carries the
+  emissive and `glowChanged` makes the palette stale), `voxel-far-view.test.ts` (the atlas's three regions are
+  `FAR_BRICK_GPU_BYTES`; the shade's top-level reads 13 → 14), `bench-far-glow.test.ts`, `picture-list.test.ts`.
+- **Far bytes and the far pass** (recorded, never a gate; staging, capped scope, low, WebGPU, 1280 × 720, 30 Hz;
+  `run.mjs headroom --quality low --cap 30 --rounds 1 --copies none --scales none`, before at c20609a8 and after at
+  881f7430, `~/.cache/thirdlight-phase49h/work/49h.8/perf/low-{before,after}.json`): the same selection both times
+  (1,037 nodes, 17,953 bricks at the fill's end); far GPU bytes 80,621,639 → 95,036,082 (+14.4 MB, +17.9 %; the
+  visibility target's 8.2 MB unchanged, so the atlas and draws +19.9 %); GPU `far` 3.62 ms (spread 0.43) → 3.42
+  (spread 0.31), frame GPU 10.00 → 10.27 ms: no change resolved. Row 57 of `perf-recommendations.md`.
+- **Pictures** (`run.mjs pictures --only …`, staging's town far cache current: revision 2033 both), opened beside 49h-s's
+  pack (`gate-phase-20261206-083413`):
+  - L55 the far glow at night (new id; `~/.cache/thirdlight-phase49h/work/49h.8/pics-l55b`). Sees: the whole town as
+    far bricks (no chunk drawn, 1,137 far nodes), every house's roof glowing a warm salmon orange (the roof tile's
+    colour, brightened) on a black night, the rows of houses readable by their roofs. Wrong: the glow reaches the top
+    of the gable walls under the roofs (stone and plaster gables read a greyer orange, their windows as dark slits),
+    and the eaves have a thin grey-white rim: a coarse sample is 2 m, and the glow's ratio is filtered across it onto
+    the walls' colours (the coarse glow's documented spread); the hue is the roof's colour, not the glow's own
+    `#ffb060` (the coarse glow's documented hue). Takes from 600 m and 400 m were refused (3.9 % voxel share: only the
+    glow shows at night), so the camera stands at L16's place. Sure: yes.
+  - L4 street at night. Sees: the street at night, the five warm lamps on the fronts, fences and ground. Wrong:
+    nothing; as the pack. Sure: yes.
+  - L16 town from 250 m. Sees: the town as far bricks by day, roofs, walls and the valley behind. Wrong: nothing; the
+    same picture but a few houses at the frame's edges outlined a node level otherwise (the far selection). Sure: yes.
+  - L17 town from 600 m. Sees: the town a coherent patch in the valley. Wrong: nothing; as the pack. Sure: yes.
+  - L45 street at night, light volume (`pics-vol2`). Sees: L4's street with the volume's bounce, no blotch in the
+    pools. Wrong: nothing; as the pack. The first take (`pics-vol`) had two faint blobs on the right house's roof
+    slope (a dull red and a dull green, pixel values about 30 of 255) that no earlier pack and the second take have:
+    the volume's run-to-run spread, not this item (no glowing material in that run; the far glow is the far field's
+    alone). Sure: yes (the blobs: not certain of their cause).
+  Not seen in any picture: the fine bricks' glow (no fine bricks at low on the town), a far mesh's glow (the town
+  draws bricks), a glow edited live in Play.
+
+**Check** at 881f7430 with this item's docs and bench camera uncommitted: GREEN, 378 s (1,045 unit files, boot 5;
+memory peak 11.8 GB, load peak 13.5). The slow-list files the change reaches run before it, green: `far-fine` (the
+foreseen fine bytes), `voxel-far-fine`, `voxel-light-volume-glow` (42 s together), `far-world` (147 s).

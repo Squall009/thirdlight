@@ -448,8 +448,8 @@ cache; every project, build and export stays byte for byte as it was.
   pixel reads for its materials already: no new read, no new binding); a near voxel surface (level 0 and the level
   1–2 mesh rings, every draw path) adds glow × the pixel's colour (its texture set's albedo × the tint, or its flat
   colour without a set) to its emissive, blended between neighbouring materials as the colour is, so a glowing block
-  keeps its texture. The test patterns' debug program draws none; past the mesh rings (the far field's meshes or
-  bricks, the baked fine bricks) nothing glows.
+  keeps its texture. The test patterns' debug program draws none. Past the mesh rings the far field draws the
+  material's one value (below, "Lit") unlit since 49h.8: *Far glow* under the far field's bricks.
 - **Lit**: the voxel light volume keeps, for each kept level-0 open cell, beside its bounce colour, the mean glow of
   the solid cells across its faces, each solid cell's glow being its material's one value: glow × its mean colour (the
   tint × its wall set's texture mean, measured once on the GPU as for the bounce colour; the tint alone without a set
@@ -880,7 +880,15 @@ back when its node goes, the atlas grown by a GPU copy (the voxel surface's regi
 look word's far colour from a palette the GPU draws with the surface's own `farColour` (`voxel-far-palette.ts`,
 256² RGBA8, read back once and again when the material table uploads; resident bricks holding a changed word are
 baked again) and its occlusion. Each node's brick table is a page of two more stores (a stored brick's region, its
-bounds and node faces). One instanced box draw per group (as the meshes' groups), an instance a node (corner, cell
+bounds and node faces). **Far glow** (49h.8, G32; run time only, the far cache unchanged): beside the palette, each
+material's far glow by the light volume's rule (glow × the mean of what its glow draws, `voxel-far-glow.ts`
+`farGlowPalette`), taken again at each palette draw (and when the texture means arrive); a word whose glow changed is
+baked again as one whose colour did. A coarse brick's sample carries its glow over its far colour (the channels'
+sums, square-root coded up to 16 ×, `farGlowShare`) in a third r8 (filtered) store in step with the other two, read
+by the shade as the filtered colour × the filtered ratio: the glow's strength, its surface colour's hue, spread as
+the colours are. Fine bricks and the far meshes read their words' glow from a read-only storage buffer (a vec4 a
+material). Every far draw adds it as its emissive. GPU: a sixth byte a sample (`FAR_BRICK_GPU_BYTES` 3,645 →
+4,374 a brick) and 64 KiB a far view; the far shade samples 16 textures (was 15). One instanced box draw per group (as the meshes' groups), an instance a node (corner, cell
 size, page, box = the union of its stored bricks' marched boxes), one material for all. Each box's back faces are
 drawn; the fragment enters the node's box, walks its 4³ bricks in ray order (a 3D DDA over the page, at most
 3 × 4 steps, `marchFarNode`) and marches each stored brick over its own box (its bounds, grown by

@@ -367,6 +367,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   plays that ended normally and `play_ended` only for a restart (one code for both would be clearer, a breaking answer
   change); the stamp materials a large species' model gets still made as follow-up commands (Skyforge asked for one
   revision; `stepRevision`/`nextExpectedRevision` answer it).
+- From 49h.8: a coarse far brick's glow in the glow's own hue (a second byte or a glow colour a brick) and kept off
+  the faces beside it, if the owner finds the 2 m spread or the surface's hue wrong at a distance.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);
