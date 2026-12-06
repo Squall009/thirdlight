@@ -69,6 +69,8 @@ export interface SceneAdapterOptions {
   occlusionPyramid?: number | null;
   /** A problem for the game's author from occlusion culling (its setting on a renderer that cannot cull), once. */
   occlusionProblem?: (code: string, message: string) => void;
+  /** A problem for the game's author from the GPU: work it refused (an uncaptured WebGPU error), once a message. */
+  gpuErrorProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from a material whose shader samples more textures than the GPU allows (it draws a plain fallback), once a material. */
   textureUnitProblem?: (code: string, message: string) => void;
   /**
@@ -307,6 +309,8 @@ export interface SceneAdapterDiagnostics {
    *  backend that draws, its state and why (absent until a renderer was
    *  asked for, i.e. before the first render). */
   renderer?: RendererInfo;
+  /** The GPU's uncaptured errors (work it refused and did not draw): count, the newest, the frames they came at. */
+  gpuErrors?: import('./gpu-errors').GpuErrorsDiagnostics;
   /** Renderer identity string, ≤ 128 chars (null until a backend exists). */
   rendererInfo: string | null;
   canvasSize: [number, number];

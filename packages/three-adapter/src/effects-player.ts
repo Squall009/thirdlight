@@ -32,6 +32,7 @@ import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type
 import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource, LightPool, outputSorted, type DrawContext, type FrameInfo, type OutputRenderer } from './effects-draw';
 import { cpuSystemReasons, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
 import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
+import { EffectStartBudget } from './effects-start-budget';
 import { decodeTexture } from './material-library';
 import type { GlbLoaderPort } from './visual';
 
@@ -88,6 +89,7 @@ const CPU_MEAN_WEIGHT = 1 / 60;
 
 /** Finished plays kept per effect for reuse. */
 export const POOL_PER_EFFECT = 4;
+
 /** The longest simulation step (s): a slower frame is split into up to MAX_SUBSTEPS steps (then time slows). */
 const MAX_STEP = 1 / 30;
 const MAX_SUBSTEPS = 4;
@@ -110,6 +112,9 @@ export interface EffectsDiagnostics {
   lights: number;
   /** Point-light slots the pool holds (0 until an effect of the game emits light; it grows with the lights asked for, never a cap). */
   lightPool: number;
+  /** Starts waiting for the build budget (`EFFECT_PLAY_BUILDS_PER_FRAME`), and the GPU batches of passes held. */
+  waiting: number;
+  batches: number;
 }
 
 /** Which executor simulates one system of a playing effect, and why the CPU when its effect runs on the GPU. */
@@ -229,6 +234,8 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   let batches = new GpuEffectBatches();
   const attached = new Map<string, { object: THREE.Object3D; component: EffectComponentLike; play: Playing | null }>();
   const lights = new LightPool(scene);
+  /** Starts past this frame's build budget, in the order asked: each starts its play when its turn comes. */
+  const waiting = new EffectStartBudget<Playing, Readonly<Record<string, number | readonly number[] | string>> | null>();
   // Before the first frame: a light added mid-play would recompile every lit material.
   if (options.defs.some(emitsLight)) lights.reserve(options.defs);
   let refused = 0;
@@ -318,11 +325,21 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       restart(rec);
     } else {
       rec = create(def, params);
+      if (rec !== null) waiting.counted();
     }
     if (rec === null) return null;
     playing.push(rec);
     scene.add(Object.assign(rec.group, { visible: shown }));
     return rec;
+  }
+
+  /** Whether a finished play of `effectId` with these parameters waits in the pool (its start builds nothing). */
+  const pooled = (effectId: string, params: Readonly<Record<string, number | readonly number[] | string>> | null): boolean => pool.get(effectId)?.some((r) => r.params === paramsKey(params)) ?? false;
+
+  /** Start a play now, or queue it behind the build budget (`begin` gets the play once it starts). */
+  function startOrWait(effectId: string, params: Readonly<Record<string, number | readonly number[] | string>> | null, who: { entityId: string | null; handle: number; component: boolean }, begin: (p: Playing) => void): void {
+    if (!defs.has(effectId)) start(effectId, params);
+    else waiting.startOrWait({ effectId, params, ...who, begin }, pooled(effectId, params), () => start(effectId, params));
   }
 
   function restart(rec: Playing): void {
@@ -405,6 +422,9 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
 
   function updatePlays(frameSeconds: number, camera: THREE.Camera, worldTime?: number): void {
     if (renderer === null) return;
+    waiting.startWaiting((w) => pooled(w.effectId, w.params), (w) => start(w.effectId, w.params));
+    // The next frame's budget counts from here (its requests arrive before its update).
+    waiting.frameEnd();
     const dtAll = Math.max(0, Math.min(frameSeconds, MAX_STEP * MAX_SUBSTEPS));
     clock += dtAll;
     camera.updateMatrixWorld();
@@ -489,6 +509,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       pool.clear();
       batches.dispose(renderer);
       batches = new GpuEffectBatches();
+      waiting.drop((w) => w.component); // components start again below; scripts' waiting starts are kept
       renderer = r;
       api = backend;
       for (const [id, a] of attached) {
@@ -522,18 +543,20 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       if (prev?.play) release(prev.play, false);
       const rec: { object: THREE.Object3D; component: EffectComponentLike; play: Playing | null } = { object, component, play: null };
       attached.set(entityId, rec);
+      waiting.drop((w) => w.component && w.entityId === entityId);
       if (!play || renderer === null) return;
-      const p = start(component.effectId, component.params ?? null);
-      if (p === null) return;
-      p.object = object;
-      p.entityId = entityId;
-      p.component = true;
-      rec.play = p;
+      startOrWait(component.effectId, component.params ?? null, { entityId, handle: 0, component: true }, (p) => {
+        p.object = object;
+        p.entityId = entityId;
+        p.component = true;
+        rec.play = p;
+      });
     },
     detach(entityId) {
       const a = attached.get(entityId);
       if (a?.play) release(a.play, false);
       attached.delete(entityId);
+      waiting.drop((w) => w.entityId === entityId);
       for (const rec of [...playing]) if (rec.entityId === entityId) release(rec, false);
     },
     setAttachedActive(entityId, active) {
@@ -552,6 +575,8 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       if (req.op === 'stop') {
         // No handle and no entity: a run restart stops every script play, and forgets its handle (the new run counts from 1 again).
         const all = req.handle === 0 && req.entityId === null;
+        // A start still waiting for the budget is dropped as a play would stop.
+        waiting.drop((w) => !w.component && (all ? w.handle > 0 : (req.handle > 0 && w.handle === req.handle) || (req.handle === 0 && req.entityId !== null && w.entityId === req.entityId)));
         for (const rec of playing) {
           if (all ? rec.handle > 0 : (req.handle > 0 && rec.handle === req.handle) || (req.handle === 0 && req.entityId !== null && rec.entityId === req.entityId)) stopSpawning(rec);
           if (all) rec.handle = 0;
@@ -571,42 +596,22 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       }
       const object = req.entityId !== null ? objectOf(req.entityId) : undefined;
       if (req.entityId !== null && object === undefined) return;
-      const p = start(req.effectId, req.params);
-      if (p === null) return;
-      p.handle = req.handle;
-      p.entityId = req.entityId;
-      p.object = object ?? null;
-      p.offset.set(req.position[0] ?? 0, req.position[1] ?? 0, req.position[2] ?? 0);
-      p.position.set(req.position[0] ?? 0, req.position[1] ?? 0, req.position[2] ?? 0);
+      startOrWait(req.effectId, req.params, { entityId: req.entityId, handle: req.handle, component: false }, (p) => {
+        p.handle = req.handle;
+        p.entityId = req.entityId;
+        p.object = object ?? null;
+        p.offset.set(req.position[0] ?? 0, req.position[1] ?? 0, req.position[2] ?? 0);
+        p.position.set(req.position[0] ?? 0, req.position[1] ?? 0, req.position[2] ?? 0);
+      });
     },
     update,
     setShown: (on) => void ((shown = on), playing.forEach((rec) => void (rec.group.visible = on))),
     get active(): boolean {
-      return playing.length > 0;
+      return playing.length > 0 || waiting.count > 0;
     },
-    diagnostics(): EffectsDiagnostics {
-      const c = caps();
-      let particles = 0;
-      const instances: EffectsDiagnostics['instances'] = [];
-      for (const rec of playing) {
-        const n = rec.cpu !== null ? rec.cpu.systems.reduce((a, s) => a + s.count, 0) : rec.gpuLiving;
-        particles += n;
-        if (instances.length < 16) instances.push({ effectId: rec.effectId, executor: rec.executor, particles: n, ...(rec.reason !== undefined ? { reason: rec.reason } : {}), systems: rec.systems });
-      }
-      return {
-        executor: api === null ? null : api === 'webgpu' ? 'webgpu' : 'cpu',
-        caps: { particlesPerSystem: c.particlesPerSystem, particlesTotal: c.particlesTotal, instances: c.instances, sortLimit: api === 'webgpu' ? GPU_SORT_LIMIT : null },
-        playing: playing.length,
-        particles,
-        refused,
-        unknownEffects: [...unknown],
-        instances,
-        problems: [...problems].slice(0, 16),
-        lights: lights.active,
-        lightPool: lights.size,
-      };
-    },
+    diagnostics: () => effectsDiagnostics({ api, caps: caps(), playing, refused, unknown, problems, lights, waiting: waiting.count, batches: batches.batchCount }),
     dispose() {
+      waiting.clear();
       for (const rec of [...playing]) release(rec, false);
       for (const list of pool.values()) for (const rec of list) destroy(rec);
       pool.clear();
@@ -655,6 +660,32 @@ export interface EffectPlayParts {
   renderers: { system: number; renderer: OutputRenderer; source: CpuParticleSource | GpuParticleSource }[];
   group: THREE.Group;
   capacity: number;
+}
+
+/** What the player reports (its state at the call). */
+function effectsDiagnostics(o: { api: 'webgpu' | 'webgl2' | null; caps: EffectCaps; playing: readonly Playing[]; refused: number; unknown: ReadonlySet<string>; problems: ReadonlySet<string>; lights: LightPool; waiting: number; batches: number }): EffectsDiagnostics {
+  const c = o.caps;
+  let particles = 0;
+  const instances: EffectsDiagnostics['instances'] = [];
+  for (const rec of o.playing) {
+    const n = rec.cpu !== null ? rec.cpu.systems.reduce((a, s) => a + s.count, 0) : rec.gpuLiving;
+    particles += n;
+    if (instances.length < 16) instances.push({ effectId: rec.effectId, executor: rec.executor, particles: n, ...(rec.reason !== undefined ? { reason: rec.reason } : {}), systems: rec.systems });
+  }
+  return {
+    executor: o.api === null ? null : o.api === 'webgpu' ? 'webgpu' : 'cpu',
+    caps: { particlesPerSystem: c.particlesPerSystem, particlesTotal: c.particlesTotal, instances: c.instances, sortLimit: o.api === 'webgpu' ? GPU_SORT_LIMIT : null },
+    playing: o.playing.length,
+    particles,
+    refused: o.refused,
+    unknownEffects: [...o.unknown],
+    instances,
+    problems: [...o.problems].slice(0, 16),
+    lights: o.lights.active,
+    lightPool: o.lights.size,
+    waiting: o.waiting,
+    batches: o.batches,
+  };
 }
 
 /** Build a play of `def` on the chosen executor: the simulation and an Output renderer per output block (under `group`). */

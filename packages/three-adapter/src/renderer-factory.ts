@@ -44,6 +44,7 @@ import { registerProjectedDecals } from './projected-decals';
 import { installLocalLightModes } from './local-lights';
 import { installTextureUnitGuard } from './texture-unit-guard';
 import { installBindingRelease, trackRenderer } from './dispose';
+import { listenGpuErrors, type GpuErrorSource } from './gpu-errors';
 import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, type BuildReuse } from './node-builds';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
@@ -324,6 +325,8 @@ export interface CreateRendererOptions {
   trackTimestamp?: boolean;
   /** The depth buffer (the `depth_buffer` setting): standard (absent), logarithmic or reversed Z. */
   depthBuffer?: 'standard' | 'logarithmic' | 'reversed';
+  /** Each uncaptured error of the WebGPU device (`uncapturederror`: work the GPU refused and did not draw). */
+  onGpuError?: (type: string, message: string) => void;
   /** Tests inject stubs; the browser uses three and `navigator.gpu`. */
   deps?: Partial<RendererFactoryDeps>;
 }
@@ -430,6 +433,8 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
    * device and every buffer on it until the collector found them.
    */
   let nodeDevice: GpuDeviceLike | null = null;
+  /** Stops listening to `nodeDevice`'s uncaptured errors. */
+  let unlistenErrors: (() => void) | null = null;
   /** The live-renderer registration of `node` (dispose.ts releases per-object buffers in live renderers). */
   let untrackNode: (() => void) | null = null;
   /** The released node builds the renderer keeps for a while (null: none installed). */
@@ -458,6 +463,8 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
     const oldDevice = nodeDevice;
     untrackNode?.();
     untrackNode = null;
+    unlistenErrors?.();
+    unlistenErrors = null;
     buildReuse?.releaseAll();
     buildReuse = null;
     node = null;
@@ -521,6 +528,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
     }
     node = r;
     nodeDevice = device;
+    if (device !== null && o.onGpuError !== undefined) unlistenErrors = listenGpuErrors(device as GpuErrorSource, o.onGpuError);
     untrackNode = trackRenderer(r);
     renderer = r as unknown as AnyRenderer;
     generation += 1;

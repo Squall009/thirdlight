@@ -9,6 +9,7 @@
 import { setDecalDepthMode } from './mesh-decals';
 import { renderPixelRatio } from './environment';
 import { adapterError, type AdapterError } from './errors';
+import { GpuErrorLog } from './gpu-errors';
 import { createRenderer, DEFAULT_RENDERER_PREFERENCE, type AnyRenderer, type RendererHandle, type RendererInfo } from './renderer-factory';
 import type { SceneAdapterOptions } from './adapter-types';
 
@@ -50,14 +51,17 @@ export class AdapterRenderer {
   contextLost = false;
   /** The renderer generation the parts were set up for. */
   private generation = 0;
+  /** The GPU's uncaptured errors (counted, the newest kept, each new message a Problem; captures read it). */
+  readonly gpuErrors: GpuErrorLog;
   /** Releases of the WebGL context listeners this adapter owns. */
   private readonly releases: Array<() => void> = [];
 
   constructor(
     readonly canvas: CanvasLike | null,
-    private readonly opts: Pick<SceneAdapterOptions, 'renderer' | 'antialias'>,
+    private readonly opts: Pick<SceneAdapterOptions, 'renderer' | 'antialias' | 'gpuErrorProblem'>,
     private readonly host: AdapterRendererHost,
   ) {
+    this.gpuErrors = new GpuErrorLog(opts.gpuErrorProblem);
     // Loss is reported as a structured `render_context_lost` (no render into a dead context); three.js
     // re-initializes its own GL state on restoration and this clears the flag. Exactly these two listeners are
     // owned, released in dispose().
@@ -117,6 +121,7 @@ export class AdapterRenderer {
         loseContextOnDispose: true,
         ...(opts.renderer?.depthBuffer !== undefined ? { depthBuffer: opts.renderer.depthBuffer } : {}),
         ...(opts.renderer?.trackTimestamp === true ? { trackTimestamp: true } : {}),
+        onGpuError: (type, message) => this.gpuErrors.record(type, message),
         ...(opts.renderer?.deps !== undefined ? { deps: opts.renderer.deps } : {}),
       });
       this.handle = handle;

@@ -1,8 +1,13 @@
 /**
- * The point sets of a block layer's cover rule as the GPU reads them
+ * The point sets of a cover rule (a dressing's species) as the GPU reads them
  * (`cover-gpu.ts` draws them): one float texture per rule holding every
  * chunk's points that the view reaches, in blocks of
  * {@link COVER_POINT_BLOCK}, and the blocks each ring lists per frame.
+ *
+ * The texture holds what the sets need, not a fixed start: it starts at one
+ * block, doubles when a set does not fit, and is packed down to the power of
+ * two its sets need once they fill a quarter of it or less (so a species of
+ * few plants holds few places, here and in the pools its places size).
  *
  * A chunk's set is asked for when the view's reach first meets the chunk,
  * baked off the main thread, and asked again when its ground changes (the
@@ -21,8 +26,8 @@ import type { CoverRing } from './cover-placement';
 export const COVER_POINT_BLOCK = 256;
 /** Texels a row of the point texture holds. */
 export const COVER_POINT_ROW = 1024;
-/** Blocks a rule's point texture starts with (doubled when full). */
-const BLOCKS_START = 64;
+/** Packed down once the blocks held are at most this share of the texture's. */
+const BLOCKS_PACK_SHARE = 0.25;
 /** Frames a chunk's set is kept after the view's reach last met it. */
 const POINTS_KEEP_FRAMES = 300;
 
@@ -58,10 +63,10 @@ export class CoverPointAtlas {
   version = 0;
 
   constructor() {
-    this.blocks = BLOCKS_START;
-    this.texture = pointTexture(new Float32Array(BLOCKS_START * COVER_POINT_BLOCK * COVER_POINT_FLOATS));
-    for (let b = BLOCKS_START - 1; b >= 0; b--) this.free.push(b);
-    this.sizeOwners(BLOCKS_START);
+    this.blocks = 1;
+    this.texture = pointTexture(new Float32Array(COVER_POINT_BLOCK * COVER_POINT_FLOATS));
+    this.free.push(0);
+    this.sizeOwners(1);
   }
 
   private sizeOwners(blocks: number): void {
@@ -85,6 +90,44 @@ export class CoverPointAtlas {
   /** Blocks the texture holds (a ring's list is no longer). */
   get capacity(): number {
     return this.blocks;
+  }
+
+  /** Blocks holding points. */
+  get used(): number {
+    return this.blocks - this.free.length;
+  }
+
+  /**
+   * Sets went and the rest fill a quarter of the texture or less: the sets packed into the smallest power of two
+   * of blocks that holds them (every block's version bumped: rows write them again). True: a new texture.
+   */
+  private pack(): boolean {
+    const used = this.used;
+    if (this.blocks <= 1 || used > this.blocks * BLOCKS_PACK_SHARE) return false;
+    const blocks = grownCapacity(1, used);
+    const per = COVER_POINT_BLOCK * COVER_POINT_FLOATS;
+    const from = this.texture.image.data as Float32Array;
+    const data = new Float32Array(blocks * per);
+    this.version += 1;
+    this.owners = [];
+    this.firsts = new Int32Array(0);
+    this.versions = new Uint32Array(0);
+    this.sizeOwners(blocks);
+    let next = 0;
+    for (const e of this.entries.values()) {
+      e.slots = e.slots.map((slot, k) => {
+        data.set(from.subarray(slot * per, (slot + 1) * per), next * per);
+        this.own(next, e, k * COVER_POINT_BLOCK);
+        return next++;
+      });
+    }
+    this.free.length = 0;
+    for (let b = blocks - 1; b >= next; b--) this.free.push(b);
+    for (let b = next; b < blocks; b++) this.own(b, null, 0);
+    this.blocks = blocks;
+    this.texture.dispose();
+    this.texture = pointTexture(data);
+    return true;
   }
 
   /** The entry of chunk (cx, cz), made when first asked for. */
@@ -136,7 +179,7 @@ export class CoverPointAtlas {
     e.token += 1;
   }
 
-  /** Chunk (cx, cz)'s set is let go now (its blocks freed); false: none was held. */
+  /** Chunk (cx, cz)'s set is let go now (its blocks freed, the texture packed down when it emptied enough); false: none was held. */
   drop(cx: number, cz: number): boolean {
     const key = `${cx},${cz}`;
     const e = this.entries.get(key);
@@ -146,10 +189,11 @@ export class CoverPointAtlas {
     // An answer on its way is for an entry that is gone.
     e.token += 1;
     this.entries.delete(key);
+    this.pack();
     return true;
   }
 
-  /** Let go of the sets of chunks the view's reach has not met for a while. */
+  /** Let go of the sets of chunks the view's reach has not met for a while (the texture packed down when it emptied enough). */
   forget(frame: number): void {
     for (const [key, e] of this.entries) {
       if (frame - e.used <= POINTS_KEEP_FRAMES) continue;
@@ -157,6 +201,7 @@ export class CoverPointAtlas {
       for (const s of e.slots) this.freeSlot(s);
       this.entries.delete(key);
     }
+    this.pack();
   }
 
   dispose(): void {
@@ -164,9 +209,11 @@ export class CoverPointAtlas {
   }
 }
 
+/** A texture of whole blocks: rows of {@link COVER_POINT_ROW} points, one shorter row while fewer blocks than a row fill it (the draws read point `i` at (i mod row, i div row), the same there). */
 function pointTexture(data: Float32Array): THREE.DataTexture {
-  const rows = data.length / COVER_POINT_FLOATS / COVER_POINT_ROW;
-  const tex = new THREE.DataTexture(data, COVER_POINT_ROW, rows, THREE.RGBAFormat, THREE.FloatType);
+  const points = data.length / COVER_POINT_FLOATS;
+  const width = Math.min(COVER_POINT_ROW, points);
+  const tex = new THREE.DataTexture(data, width, points / width, THREE.RGBAFormat, THREE.FloatType);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;

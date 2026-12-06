@@ -11,6 +11,7 @@ import { compileEffect, EffectInstance } from '@thirdlight/effects';
 
 import { EffectLights } from './effect-lights';
 import { createEffectsPlayer, EFFECT_CAPS, type EffectDefLike } from './effects-player';
+import { EFFECT_PLAY_BUILDS_PER_FRAME } from './effects-start-budget';
 import { cpuSystemReason, cpuSystemReasons, cpuSystemsOf, gpuUnsupportedReason } from './effects-gpu';
 import { batchOptionsKey, GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
 
@@ -186,6 +187,8 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     const per = EFFECT_CAPS.cpu.particlesPerSystem;
     const fit = Math.floor(EFFECT_CAPS.cpu.particlesTotal / per);
     for (let k = 0; k <= fit; k++) p.request(play('big', k + 1), () => undefined);
+    // Started over a few frames (the build budget).
+    for (let f = 0; f <= fit; f++) p.update(1 / 30, camera());
     const d = p.diagnostics();
     expect(d.playing).toBe(fit);
     expect(d.refused).toBe(1);
@@ -236,6 +239,8 @@ describe('effect light pool: layers', () => {
     expect(pool.abilities).toEqual({ layered: true });
     p.setRenderer(stubRenderer().r, 'webgl2');
     for (const [k, d] of defs.entries()) p.request(play(d.effectId, k + 1), () => undefined);
+    // The fifth starts a frame later (the build budget).
+    p.update(1 / 30, camera());
     p.update(1 / 30, camera());
     expect(pool.count).toBe(4);
     expect(pool.slots.slice(0, 4).map((s) => s.mask)).toEqual([2, 255, 255, 5]);
@@ -394,6 +399,8 @@ describe('WebGPU executor plumbing', () => {
       const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [SMOKE], loadTexture: async () => null });
       p.setRenderer(r, 'webgpu');
       for (let k = 1; k <= plays; k++) p.request(play('smoke', k), () => undefined);
+      // Every play started (the build budget spreads them over frames).
+      while (p.diagnostics().waiting > 0) p.update(1 / 60, camera());
       p.update(1 / 60, camera());
       computes.length = 0;
       p.update(1 / 60, camera());
@@ -409,5 +416,62 @@ describe('WebGPU executor plumbing', () => {
     // The sort's passes are the batch's (64 slots of 48: a 64-slot segment each): 1 fill + 21 steps; one gather per play.
     expect(one.passes).toBe(2 + 1 + 21 + 1);
     expect(many.passes).toBe(2 + 1 + 21 + 16);
+  });
+});
+
+describe('new plays built within a budget a frame', () => {
+  /** A burning village's cue: 15 fires with a flickering light, embers, and 3 small fires, started in one step. */
+  const EMBERS = fx('embers', { spawn: [{ type: 'spawn.rate', data: { rate: 60 } }], output: [{ type: 'output.billboard', data: { blend: 'additive' } }] }, { loop: true, maxParticles: 360 });
+  const GROUND = fx('ground-fire', { spawn: [{ type: 'spawn.rate', data: { rate: 30 } }], output: [{ type: 'output.billboard' }] }, { loop: true, maxParticles: 2000 });
+  const cue = (): ReturnType<typeof play>[] => [...Array.from({ length: 15 }, (_, i) => play('fire', i + 1, [i * 4, 0, 0])), play('embers', 16), ...[17, 18, 19].map((h) => play('ground-fire', h, [h, 0, 4]))];
+
+  it('19 starts in one step build at most the budget a frame (plays and GPU batches), in the order asked, until every one plays', () => {
+    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [FIRE, EMBERS, GROUND], loadTexture: async () => null });
+    p.setRenderer(stubRenderer().r, 'webgpu');
+    for (const r of cue()) p.request(r, () => undefined);
+    const cam = camera();
+    const steps: { playing: number; batches: number }[] = [{ playing: p.diagnostics().playing, batches: p.diagnostics().batches }];
+    for (let frame = 0; frame < 10 && p.diagnostics().waiting > 0; frame += 1) {
+      p.update(1 / 30, cam);
+      steps.push({ playing: p.diagnostics().playing, batches: p.diagnostics().batches });
+    }
+    expect(steps[0]!.playing).toBe(EFFECT_PLAY_BUILDS_PER_FRAME);
+    for (let k = 1; k < steps.length; k += 1) {
+      expect(steps[k]!.playing - steps[k - 1]!.playing).toBeLessThanOrEqual(EFFECT_PLAY_BUILDS_PER_FRAME);
+      expect(steps[k]!.batches - steps[k - 1]!.batches).toBeLessThanOrEqual(EFFECT_PLAY_BUILDS_PER_FRAME);
+    }
+    const d = p.diagnostics();
+    expect(d.waiting).toBe(0);
+    expect(d.playing).toBe(19);
+    expect(d.refused).toBe(0);
+    // The requests' own frame builds the first; its update finds the budget spent.
+    expect(steps.length - 1).toBe(Math.ceil(19 / EFFECT_PLAY_BUILDS_PER_FRAME));
+    // In the order asked: the fires first, the ground fires last.
+    expect(d.instances.slice(0, 15).every((i) => i.effectId === 'fire')).toBe(true);
+    p.dispose();
+  });
+
+  it('a waiting start stopped by its handle (or by its entity going) never plays; finished plays in the pool start at once', () => {
+    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [FIRE, EMBERS, GROUND], loadTexture: async () => null });
+    p.setRenderer(stubRenderer().r, 'webgpu');
+    for (const r of cue()) p.request(r, () => undefined);
+    expect(p.diagnostics().waiting).toBe(19 - EFFECT_PLAY_BUILDS_PER_FRAME);
+    p.request({ ...play('fire', 9), op: 'stop' }, () => undefined);
+    p.request({ ...play('ground-fire', 19), op: 'stop' }, () => undefined);
+    expect(p.diagnostics().waiting).toBe(19 - EFFECT_PLAY_BUILDS_PER_FRAME - 2);
+    const cam = camera();
+    for (let frame = 0; frame < 10; frame += 1) p.update(1 / 30, cam);
+    expect(p.diagnostics()).toMatchObject({ waiting: 0, playing: 17 });
+    p.dispose();
+    // The pool: a one-shot burst's finished plays start again with no build, past a spent budget.
+    const q = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST], loadTexture: async () => null });
+    q.setRenderer(stubRenderer().r, 'webgl2');
+    for (let h = 1; h <= EFFECT_PLAY_BUILDS_PER_FRAME; h += 1) q.request(play('burst', h), () => undefined);
+    for (let frame = 0; frame < 90; frame += 1) q.update(1 / 30, cam);
+    expect(q.diagnostics().playing).toBe(0);
+    for (let h = 1; h <= EFFECT_PLAY_BUILDS_PER_FRAME + 2; h += 1) q.request(play('burst', 100 + h), () => undefined);
+    // The pool's four restart with no build, so the two new ones fit this frame's budget.
+    expect(q.diagnostics()).toMatchObject({ playing: EFFECT_PLAY_BUILDS_PER_FRAME + 2, waiting: 0 });
+    q.dispose();
   });
 });

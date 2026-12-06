@@ -425,7 +425,7 @@ export class OcclusionCuller implements OcclusionSwitch {
         return self.frame?.drawing ?? 0;
       },
       firstPass: (o) => self.frame === null || !self.frame.secondPass(o),
-    }, () => this.deps.changed?.());
+    }, () => this.deps.changed?.(), this.deps.onProblem);
     this.tableRenderer = gpu;
     return this.table;
   }
