@@ -11,6 +11,13 @@
  *       [--origin URL (http://127.0.0.1:4180)] [--token-file FILE (~/thirdlight-staging-p45/owner-token)]
  *       imports the folder (REL inside the game folder; the KTX2s as they are) and sets N voxel materials (bench-m001 …,
  *       voxel ids K …, construction) each naming its set as its wall surface, through the commands
+ *   node tools/voxel-bench/run.mjs many-sets world --project ID [--materials N] [--first-id K] [--world NAME (sets)]
+ *       [--spacing M (16)] [--origin …] [--token-file …]
+ *       lays a neutral voxel world for the sets (after bind): the last material made terrain and the world's flat ground,
+ *       every other one a pillar of 4 × 4 m, 2 to 6 m high, on a square grid `spacing` apart round the origin (4,095
+ *       materials: 64 × 64 pillars over about 1 km), so the near rings hold a few dozen and a flight crosses them all;
+ *       a pillar already there is left as it is (a run that stopped goes on); the scene gets the world's object and the
+ *       "Perf far camera" the Play benches drive (light-shots: its `sets-near` and `sets-200m` cameras), when it has none
  *   node tools/voxel-bench/run.mjs many-sets build --project ID [--materials N] [--maps albedo,normal,orm]
  *       [--origin …] [--token-file …] [--out FILE]
  *       asks the backend for every voxel map file as a build does (one a (map, texture), all at once, through the
@@ -25,7 +32,7 @@ import { request } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { mustCommand, type CommandRoute } from '../../tests/support/commands';
+import { commandEnvelope, mustCommand, type CommandRoute } from '../../tests/support/commands';
 import { placeholderKtx2 } from './texture-sets-ktx2';
 
 const args = process.argv.slice(2);
@@ -185,10 +192,55 @@ async function build(): Promise<void> {
   console.log(JSON.stringify(out));
 }
 
-const steps: Record<string, () => void | Promise<void>> = { generate, bind, build };
+/** Metres a cell (the world grid's). */
+const CELL_M = 0.5;
+/** The voxel role the pillars are laid as (a wall: drawn with the material's wall set on every side). */
+const PILLAR_ROLE = 3;
+
+async function world(): Promise<void> {
+  const be = backend();
+  const firstId = Number(opt('first-id', '1'));
+  const spacing = Number(opt('spacing', '16'));
+  const worldName = opt('world', 'sets');
+  const side = Math.ceil(Math.sqrt(count));
+  const half = (side * spacing) / 2;
+  const t0 = Date.now();
+  const g = count - 1;
+  const set = (i: number): Record<string, string> => ({ albedo: assetId(i, 'albedo'), normal: assetId(i, 'normal'), orm: assetId(i, 'orm') });
+  await mustCommand(be, 'setMaterial', { material: { materialId: name(g), name: name(g), shader: 'standard', params: {}, textures: {}, voxel: { id: firstId + g, use: 'terrain', surfaces: { wall: set(g) } } } }, { clientId: 'bench', noChangeIsDone: true });
+  const edge = half + 32;
+  // A world there already (a run that stopped) is refused and used as it is.
+  // World ops name no project revision (a stroke is checked against the world's own when one is given).
+  const voxelOp = (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => be.command(commandEnvelope(op, be.projectId, undefined, args, 'bench'));
+  const made = await voxelOp('createVoxelWorld', { world: worldName, start: { kind: 'flat', height: 0, material: firstId + g, min: [-edge, -edge], max: [edge, edge] } });
+  const created = made['ok'] === true;
+  if (!created && (made['error'] as { code?: string } | undefined)?.code !== 'world_exists') throw new Error(`createVoxelWorld refused: ${JSON.stringify(made).slice(0, 600)}`);
+  let laid = 0;
+  let there = 0;
+  for (let i = 0; i < g; i++) {
+    const x = Math.round(((i % side) * spacing - half + spacing / 2) / CELL_M);
+    const z = Math.round((Math.floor(i / side) * spacing - half + spacing / 2) / CELL_M);
+    const h = Math.round((2 + 4 * unit(i, 9)) / CELL_M);
+    const command = { v: 3, grid: 0, kind: 'fill', min: [x - 4, 0, z - 4], max: [x + 3, h - 1, z + 3], mode: 'place', voxel: { material: firstId + i, role: PILLAR_ROLE, wetness: 0 } };
+    const r = await voxelOp('editVoxels', { world: worldName, command });
+    if (r['ok'] === true) laid++;
+    else if ((r['error'] as { code?: string } | undefined)?.code === 'no_change') there++;
+    else throw new Error(`pillar ${i}: ${JSON.stringify(r).slice(0, 400)}`);
+    if ((i + 1) % 512 === 0) console.log(JSON.stringify({ step: 'world', pillars: i + 1, ms: Date.now() - t0 }));
+  }
+  // The world's object and the benches' camera in the start scene (read from the project's folder: none twice).
+  const sceneFile = join(opt('data-root', join(homedir(), 'thirdlight-staging-p45')), 'projects', be.projectId, 'scenes', 'scene-main.json');
+  const names = new Set((JSON.parse(readFileSync(sceneFile, 'utf8')) as { scene: { entities: { name: string }[] } }).scene.entities.map((e) => e.name));
+  const place = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+  if (!names.has('Sets world')) await mustCommand(be, 'createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Sets world', transform: place, components: { voxelWorld: { world: worldName } } }, { clientId: 'bench' });
+  if (!names.has('Perf far camera')) await mustCommand(be, 'createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Perf far camera', transform: { ...place, position: [0, 20, 40] }, components: { virtualCamera: { rig: 'fixed', priority: 50, fovY: 60, near: 0.1, far: 1500, blend: 'cut', occlusion: 'none', autoExposure: true } } }, { clientId: 'bench' });
+  console.log(JSON.stringify({ step: 'world', project: be.projectId, world: worldName, created, side, spacing, metres: 2 * edge, pillars: laid, alreadyThere: there, ms: Date.now() - t0 }));
+}
+
+const steps: Record<string, () => void | Promise<void>> = { generate, bind, world, build };
 const run = step === undefined ? undefined : steps[step];
 if (run === undefined) {
-  console.error('usage: run.mjs many-sets generate|bind|build … (see many-sets-cli.ts)');
+  console.error('usage: run.mjs many-sets generate|bind|world|build … (see many-sets-cli.ts)');
   process.exit(2);
 }
 await run();

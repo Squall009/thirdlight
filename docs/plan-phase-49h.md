@@ -999,4 +999,26 @@ voxel world page, the assembler archived, structure grids). Defaults in §7.
   rise is in part the slots: the town's files are 1024², laid in 2048² slots at low, so each slot's level 0 (4 MiB a
   layer in BC7) holds nothing: 8 layers × 3 maps grown for 6 sets is 134 MB where 49h-a's 1024² arrays of 6 layers
   were about 25 MB.
+- **The 4,095-material bench world (first run, staging; not finished).** Project `bench-sets-4095` on staging (left
+  there for the rest of 49h.2a: delete `projects/bench-sets-4095` when done), made by `run.mjs many-sets`:
+  `generate --materials 4095 --size 16` (12,285 KTX2s, 7.2 MB, 35 s), `bind` (import 5.5 s, 4,095 `setMaterial`
+  270 s), `world` (new: the last material terrain and a flat ground of 1,088 m, 4,094 pillars of 4 × 4 m on a 64 × 64
+  grid 16 m apart, 98 s; the world's object and a "Perf far camera"; far cache current at revision 4094). Play at low
+  through `light-shots --project bench-sets-4095 --world sets --only sets-near,sets-200m --arrival-shots --arrival-at
+  1,2,4` (two new cameras in `lighting-cameras.ts`; pictures in `~/.cache/thirdlight-phase49h/work/49h.2a/sets1/`):
+  Play started, both settled (20.3 s, 3 s). Pool at `sets-near`: 64 slots a map of 2048², all resident, 405
+  textures a map used by the drawn chunks, 33 near ones past the slots (overflow), 0 misses, 1,950 level writes,
+  arrays 1,073.7 MB (the whole low budget: 16² files in 2048² slots), means 1,935 known and 2,160 waiting after
+  20 s (about 100 pairs a second: 4 in flight, one RGBA worker), 6.3 s with a wanted texture not whole, 29 s with a
+  near albedo on its mean.
+  - sets-near. Sees: pillars of many materials, each textured with its own pattern and hue, the near ones crisp, the
+    far row in their colours. Wrong: the ground within about 30 m draws black (not traced: the far ground past it is
+    brown, the pillars on it are right; the 200 m view's level-0 ground is textured, so the near terrain read at a
+    fine footprint is the suspect). Sure: medium.
+  - sets-near at 1 s after the move: as at rest, but one pillar at the right edge white (its mean not read yet:
+    D-C's "never white" holds only once the near means are read). Sure: high.
+  - sets-200m (and at 1 s): the 64 × 64 grid on brown ground, near pillars textured, the rest in their mean colours,
+    no white; at 1 s fewer textured. Sure: high.
+  Not run yet: the 150 m/s travel, the new ids in the picture list, Problems' `voxel_pool_full` line (not in the
+  run's facts).
 
