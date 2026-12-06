@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { canonicalEffect, decodePngRgba, validateEffect, type EffectDef } from '@thirdlight/project-model';
 import { testTempBase } from '@thirdlight/backend/testing';
 import { describe, expect, it } from 'vitest';
-import { BENCH_FIRE_PLACES, BENCH_FIRE_SHEET, fireSheetEffect, fireSheetPng, placeBenchFireSheet } from './bench-fire-sheet';
+import { BENCH_FIRE_PLACES, BENCH_FIRE_SHEET, fireSheetBuildProblems, fireSheetEffect, fireSheetPng, placeBenchFireSheet } from './bench-fire-sheet';
 
 describe('the flipbook fires (bench data)', () => {
   it('is a valid effect reading the sheet 4 × 4 over each flame\'s life, its frames fading', () => {
@@ -31,6 +31,12 @@ describe('the flipbook fires (bench data)', () => {
     };
     expect(peak(0, 0)).toBeGreaterThan(200);
     expect(peak(3, 3)).toBeLessThan(peak(0, 0));
+  });
+
+  it('the build check names each way a build differs from the picture\'s case: not v5, not in the catalog or not a texture there', () => {
+    expect(fireSheetBuildProblems({ manifestVersion: 5, inStartAssets: true, inCatalog: true, kind: 'texture' })).toEqual([]);
+    expect(fireSheetBuildProblems({ manifestVersion: 4, inStartAssets: false, inCatalog: false, kind: null })).toHaveLength(2);
+    expect(fireSheetBuildProblems({ manifestVersion: 5, inStartAssets: false, inCatalog: true, kind: 'model' })).toEqual([expect.stringMatching(/catalog row is a model/)]);
   });
 
   it('places through the commands and the undo takes back its steps and the folder', async () => {

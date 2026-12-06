@@ -87,8 +87,10 @@ one line of what to look for.
   **L54 is fires in Play** (a run of its own, `fires`: bench-fire-sheet.ts): a flame sheet made by code (4 × 4 frames)
   imported as a texture asset, a fire effect whose additive billboards read it over each flame's life, three fires on
   the static props' empty lot, at night from L48's place; taken out by the project's undo (the folder removed). The
-  shot's JSON holds what was placed (`benchCover.fireSheet`) and the page's problems (an effect texture not found is
-  `effect_asset_missing`).
+  shot's JSON holds what was placed (`benchCover.fireSheet`) and where the Play build holds the texture
+  (`fireSheetBuild`: the build opened as the page opens it; a project effect's texture is among the start's rows, and
+  the catalog's lookup finds it); not a v5 build, a texture the lookup does not find, or an `effect_asset_missing`
+  Problems line is a problem of the run.
   **L55 is the far glow at night** (a run of its own, `farGlow`: bench-far-glow.ts): the town's roof tile material
   given a warm glow (`#ffb060` × 3) by one `setMaterial` before Play and taken back by the project's undo (a record
   edit: no voxel written, the far cache not rebuilt), seen at night from L16's place (250 m east, 88 m up), where the

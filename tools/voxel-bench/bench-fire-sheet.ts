@@ -2,14 +2,16 @@
  * Fires with a flipbook texture as bench data (the `fires-night` camera's, run `fires`): a flame sheet made by code
  * (4 × 4 frames of a soft flame shrinking as it rises, white on black, drawn additively and tinted by the particle's
  * colour) imported into the project as a texture asset of its own, a fire effect whose billboards read it frame by
- * frame over each flame's life, and three fires on the empty lot east of the static props' camera. A v5 build lists
- * an effect's texture only in its catalog, so the picture shows a texture found through the catalog alone: the flames drawn textured, never white
- * squares. Placed through the commands before Play and taken out after by the project's undo (the folder removed).
+ * frame over each flame's life, and three fires on the empty lot east of the static props' camera: the flames drawn
+ * textured, never white squares. Every project effect is a project-wide root of a v5 build, so its texture is among
+ * the rows the start knows (the run reads where the build holds it and records it). Placed through the commands before Play and taken out after by the project's undo (the folder removed).
  *
  * Engine-owned test data for the picture set, not a product feature.
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { openRuntimeContent } from '@thirdlight/game-host';
+import { sha256HexAsync } from '@thirdlight/shared';
 import { makePng } from '../../tests/support/png-make';
 import { assetIdOf } from './bench-stand';
 import { BENCH_PARTICLE_EFFECTS, BENCH_FIRE_EFFECT, particleEntities } from './bench-particles';
@@ -44,6 +46,40 @@ export function fireSheetEffect(texture: string): Record<string, unknown> {
   if (billboards.length === 0) throw new Error('the bench fire has no billboard to texture');
   for (const n of billboards) n.data = { ...(n.data ?? {}), texture, columns: BENCH_FIRE_SHEET.frames, rows: BENCH_FIRE_SHEET.frames, flipbook: 'overLife' };
   return { ...fire, effectId: BENCH_FIRE_SHEET.effectId, name: 'Bench fire (flipbook)' };
+}
+
+/** Where a build's content found the sheet, read as the page reads it (`openRuntimeContent` over the build's files). */
+export interface FireSheetBuildFacts {
+  readonly manifestVersion: unknown;
+  /** Among the rows the start knows at open (the composed manifest's `assets`). */
+  readonly inStartAssets: boolean;
+  /** Found by the catalog's lookup (an entry shard), and its kind there. */
+  readonly inCatalog: boolean;
+  readonly kind: string | null;
+}
+
+/**
+ * Opens a build's content from its `manifest.json` document with `read` (a path of the build to its bytes) as the
+ * page does, and says where the sheet's texture is: among the rows the start knows at open (a project effect's
+ * textures are project-wide dependencies), and found by the catalog's lookup as the effects' reader finds it.
+ */
+export async function fireSheetBuildFacts(manifestDoc: unknown, read: (path: string) => Promise<ArrayBuffer>, texture: string): Promise<FireSheetBuildFacts> {
+  const content = await openRuntimeContent<{ assets?: readonly { assetId: string }[] }>(manifestDoc, { read, sha256Hex: sha256HexAsync });
+  const row = await content.catalog.lookup(texture);
+  return {
+    manifestVersion: (manifestDoc as { manifestVersion?: unknown } | null)?.manifestVersion,
+    inStartAssets: (content.manifest.assets ?? []).some((a) => a.assetId === texture),
+    inCatalog: row !== undefined,
+    kind: row?.kind ?? null,
+  };
+}
+
+/** Why the facts are not the case the picture shows (empty: they are). */
+export function fireSheetBuildProblems(f: FireSheetBuildFacts): string[] {
+  return [
+    ...(f.manifestVersion !== 5 ? [`the Play build is manifest version ${String(f.manifestVersion)}, not 5`] : []),
+    ...(!f.inCatalog ? ['the flame texture is not in the build\'s catalog'] : f.kind !== 'texture' ? [`the flame texture's catalog row is a ${String(f.kind)}`] : []),
+  ];
 }
 
 /**

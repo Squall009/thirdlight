@@ -40,7 +40,7 @@ export const PICTURE_RUNS = Object.freeze({
   // The many-sets bench project (many-sets-cli.ts: 4,095 voxel materials, each its own tiny KTX2 set, on a pillar
   // grid): its world, and stills taken while the camera's near materials stream in.
   sets: Object.freeze(['--project', 'bench-sets-4095', '--world', 'sets', '--arrival-shots', '--arrival-at', '1,2,4']),
-  // Fires whose flames read a flipbook texture only the build's catalog lists (bench-fire-sheet.ts), placed for their
+  // Fires whose flames read a flipbook texture (bench-fire-sheet.ts), placed for their
   // camera alone.
   fires: Object.freeze([] as string[]),
   // The town's roof tile glowing (bench-far-glow.ts: a record edit), set for its far night camera alone.
@@ -134,7 +134,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L51', 'sets-near', 'sets', 'Many materials streaming in, 1 s', 'L49 one second after the camera\'s move, before it settles: pillars not yet slotted in their mean colours or, before their mean is read, a neutral mid grey (never white); a still shows no motion', 1),
   world('L52', 'sets-near', 'sets', 'Many materials streaming in, 2 s', 'L49 two seconds after the move: more pillars sharpened to their textures, the rest in their mean colours', 2),
   world('L53', 'sets-near', 'sets', 'Many materials streaming in, 4 s', 'L49 four seconds after the move: the near pillars textured, as L49 or nearly', 4),
-  world('L54', 'fires-night', 'fires', 'Fires in Play', 'three bench fires on an empty lot at night from 5 m off: their flames drawn from a flipbook texture the build lists only in its catalog (soft rising teardrops, orange, fading), never white squares; the ground round them lit by their flicker'),
+  world('L54', 'fires-night', 'fires', 'Fires in Play', 'three bench fires on an empty lot at night from 5 m off: their flames drawn from a flipbook texture (soft rising teardrops, orange, fading), never white squares; the ground round them lit by their flicker'),
   world('L55', 'glow-far', 'farGlow', 'Far glow at night', 'the town from 250 m east and 88 m up at night (L16\'s place), its roof tile material glowing warm orange: the roofs drawn by the far field glowing over the dark houses (the glow unlit, the roofs\' shapes kept), never flat dark colour; L16 is the same view by day'),
   world('L56', 'cards-box', 'cards', 'Card kit kept off a box', 'pink card clumps (one piece of a kit file of three) over an empty lot at noon, a rectangle of bare grass where an outside area box keeps them out, its edges straight; no green or yellow cards (the kit\'s other pieces) anywhere, nothing floating'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),

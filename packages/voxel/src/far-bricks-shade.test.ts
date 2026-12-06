@@ -11,7 +11,7 @@ import { chunkGrid } from './coords';
 import { BRICK_HIT_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE } from './distance-brick-format';
 import { FAR_BRICK_BUILD, farBrickCount, farBrickField, type FarBricks } from './far-bricks';
 import { brickFarNodeBy, farBricksFromFaces } from './far-bricks-faces';
-import { bakeFarBrick, bakeFarBrickGlow, FAR_BRICK_AO_FLOOR, FAR_BRICK_BAKED_BYTES, FAR_GLOW_COLOUR_FLOOR, FAR_GLOW_MATERIALS, FAR_GLOW_RATIO_MAX, FAR_PALETTE_WORDS, farBakedAt, farBakedGlowAt, farGlowOf, farGlowRatio, farGlowShare, farBrickFineShade, farBrickOcclusion, farBrickOcclusionAt } from './far-bricks-shade';
+import { bakeFarBrick, bakeFarBrickGlow, FAR_BRICK_AO_FLOOR, FAR_BRICK_BAKED_BYTES, FAR_GLOW_COLOUR_FLOOR, farGlowColour, FAR_GLOW_MATERIALS, FAR_GLOW_RATIO_MAX, FAR_PALETTE_WORDS, farBakedAt, farBakedGlowAt, farGlowOf, farGlowRatio, farGlowShare, farBrickFineShade, farBrickOcclusion, farBrickOcclusionAt } from './far-bricks-shade';
 import { farNeighbourIndex } from './far-mesh';
 import { createWorldStore } from './palette-store';
 import { MATERIAL_BITS, recordValue, SHAPE_FULL, VOXEL_ROLE } from './record';
@@ -214,11 +214,19 @@ describe('far bricks baked shading', () => {
       // The glow's whole strength comes back within the byte's step, where the colour alone would give none.
       const total = drawn[0] + drawn[1] + drawn[2];
       expect(Math.abs(total - strength) / strength).toBeLessThan(0.03);
-      for (let k = 0; k < 3; k++) expect(drawn[k]).toBeGreaterThanOrEqual(FAR_GLOW_COLOUR_FLOOR * farGlowRatio(byte / 255) - 1e-9);
+      // Drawn in a grey lifted to the floor: every channel carries a share of it.
+      for (let k = 0; k < 3; k++) expect(drawn[k]).toBeGreaterThan(0);
     }
-    // A colour above the floor is untouched: a bright material's glow is its colour times the ratio, as before.
-    palette.set([200, 120, 60, 255], LAMP * 4);
-    const bright = farGlowShare(palette, glow, LAMP);
-    expect(Math.abs(farGlowRatio(bright / 255) - strength / (380 / 255)) / (strength / (380 / 255))).toBeLessThan(0.03);
+    // A colour whose sum is at or over the floor is untouched, a saturated one too (its dark channels are not lifted,
+    // so its glow keeps its hue): its glow is its colour times the ratio, as before.
+    for (const rgb of [[200, 120, 60], [60, 0, 0]]) {
+      palette.set([...rgb, 255], LAMP * 4);
+      const sum = (rgb[0]! + rgb[1]! + rgb[2]!) / 255;
+      expect(sum).toBeGreaterThanOrEqual(FAR_GLOW_COLOUR_FLOOR);
+      const byte = farGlowShare(palette, glow, LAMP);
+      const want = Math.min(FAR_GLOW_RATIO_MAX, strength / sum);
+      expect(Math.abs(farGlowRatio(byte / 255) - want) / want).toBeLessThan(0.03);
+      expect(farGlowColour(rgb.map((v) => v / 255))).toEqual(rgb.map((v) => v / 255));
+    }
   });
 });

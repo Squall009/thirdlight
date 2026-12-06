@@ -233,12 +233,13 @@ export class FarBrickTextures {
     return { a: top.m1, b: select(top.m2.lessThan(0), top.m1, top.m2), share: top.v2.div(max(top.v1.add(top.v2), 1e-6)) };
   }
 
-  /** A coarse hit's glow (linear radiance, unlit): its filtered colour (each channel at least the bake's floor, so a black glowing surface still glows), unoccluded, times its filtered glow ratio. */
+  /** A coarse hit's glow (linear radiance, unlit): its filtered colour (grey added under the bake's floor, `farGlowColour`, so a black glowing surface still glows), unoccluded, times its filtered glow ratio. */
   glow(region: N, p: N, colour?: N): N {
     const at = region.add(inBrick(p)).add(0.5).mul(this.invSide);
     const c = colour ?? this.colours.sample(at).level(float(0)).rgb;
     const g = this.glows.sample(at).level(float(0)).r;
-    return max(c, vec3(FAR_GLOW_COLOUR_FLOOR)).mul(g.mul(g).mul(FAR_GLOW_RATIO_MAX));
+    const lift = max(float(FAR_GLOW_COLOUR_FLOOR).sub(c.r.add(c.g).add(c.b)), float(0)).div(3);
+    return c.add(vec3(lift)).mul(g.mul(g).mul(FAR_GLOW_RATIO_MAX));
   }
 
   /**
