@@ -87,6 +87,13 @@ export function whyNotText(why: DressingWhyNot, c: DressingConditions, p: Surfac
       return `the surface here is ${roleName(p.role)}; it grows on ${(c.role ?? []).join(', ')}`;
     case 'sky':
       return c.sky === true ? 'it is under cover here; it grows under open sky only' : 'it is under open sky here; it grows under cover only';
+    case 'area': {
+      const boxes = c.area ?? [];
+      const inside = boxes.filter((b) => b.grow === 'inside').length;
+      const out = boxes.find((b) => b.grow === 'outside' && x >= b.min[0] && x <= b.max[0] && p.height >= b.min[1] && p.height <= b.max[1] && z >= b.min[2] && z <= b.max[2]);
+      const box = (b: { min: readonly number[]; max: readonly number[] }): string => `(${b.min.map((v) => num(v, 1)).join(', ')}) to (${b.max.map((v) => num(v, 1)).join(', ')})`;
+      return out !== undefined ? `this place is in its area box ${box(out)}, which it never grows in` : `this place is in none of the ${inside} area box${inside === 1 ? '' : 'es'} it grows only in`;
+    }
     case 'noise': {
       const n = c.noise!;
       return `the noise here is ${num(dressingNoise(n, x, z), 2)}; it grows where it is ${rangeText(n, '')} (bumps ${num(n.scale, 1)} m apart${n.seed !== undefined ? `, seed ${n.seed}` : ''})`;

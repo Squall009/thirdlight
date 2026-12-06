@@ -70,6 +70,7 @@ The limits and defaults `@thirdlight/protocol` defines, by source file. Values a
 | <a id="limit-screenshot-max-width-default"></a>`SCREENSHOT_MAX_WIDTH_DEFAULT` | `1024` |  |
 | <a id="limit-screenshot-max-width-max"></a>`SCREENSHOT_MAX_WIDTH_MAX` | `2048` |  |
 | <a id="limit-screenshot-max-width-min"></a>`SCREENSHOT_MAX_WIDTH_MIN` | `256` | Screenshot width bounds (default 1024, max 2048, min 256). |
+| <a id="limit-screenshot-stale-max"></a>`SCREENSHOT_STALE_MAX` | `256` | The longest `stale` note a screenshot answer carries (why the canvas may hold an older frame, with the frames). |
 
 <a id="limits-protocol--job-export"></a>
 ## `job-export.ts`
@@ -100,6 +101,14 @@ The limits and defaults `@thirdlight/protocol` defines, by source file. Values a
 |---|---|---|
 | <a id="limit-play-problem-kinds-max"></a>`PLAY_PROBLEM_KINDS_MAX` | `32` | The distinct kinds one Play writes at most: each kind is one line, so this bounds a page that reports a new code over and over, not a game. |
 | <a id="limit-play-problem-message-max"></a>`PLAY_PROBLEM_MESSAGE_MAX` | `512` | The longest problem line (characters). |
+
+<a id="limits-protocol--play-sections"></a>
+## `play-sections.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-game-observe-ui-key-max-chars"></a>`GAME_OBSERVE_UI_KEY_MAX_CHARS` | `64` | The longest UI view model key an observation may ask for by name (characters). |
+| <a id="limit-game-observe-ui-values-max"></a>`GAME_OBSERVE_UI_VALUES_MAX` | `16` | The most UI view model keys an observation may ask for by name (`uiValues`). |
 
 <a id="limits-protocol--wire-change"></a>
 ## `wire-change.ts`

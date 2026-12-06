@@ -31,6 +31,9 @@ export interface PlayInfo {
   contentPath: string | null;
 }
 
+/** A relay request's list of names (sections, UI view model keys), as the backend checked it; absent when not sent. */
+const stringList = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
+
 export function usePlaySession(
   cfg: MutableRefObject<ReturnType<typeof readEditorConfig>>,
   clientRef: MutableRefObject<SessionClient | null>,
@@ -74,12 +77,12 @@ export function usePlaySession(
       }
       const psid = playInfo.playSessionId;
       // Only the asked parts, when a tool named them (the backend checked the names).
-      const sections = Array.isArray(req.sections) ? (req.sections as unknown[]).filter((x): x is string => typeof x === 'string') : undefined;
+      const sections = stringList(req.sections);
       if (type === 'screenshot.request') b.requestScreenshot(psid, String(req.relayId), typeof req.maxWidth === 'number' ? req.maxWidth : undefined, typeof req.answerWithinMs === 'number' ? req.answerWithinMs : undefined, req.ui === false ? false : undefined);
       else if (type === 'play.diagnostics.request') b.requestDiagnostics(psid, String(req.relayId), sections);
       else if (type === 'input.request') b.requestInput(psid, String(req.requestId), req.frames as never, req.restart === true, req.hold === true);
       else if (type === 'game.control.request') b.requestGameControl(psid, String(req.relayId), String(req.command), typeof req.sceneId === 'string' ? req.sceneId : undefined, typeof req.name === 'string' ? { name: req.name, args: (req.args ?? {}) as Record<string, unknown> } : undefined, typeof req.answerWithinMs === 'number' ? req.answerWithinMs : undefined, typeof req.level === 'string' ? req.level : undefined);
-      else if (type === 'game.observe.request') b.requestGameObserve(psid, String(req.relayId), typeof req.entityId === 'string' ? req.entityId : undefined, sections);
+      else if (type === 'game.observe.request') b.requestGameObserve(psid, String(req.relayId), typeof req.entityId === 'string' ? req.entityId : undefined, sections, stringList(req.uiValues));
     };
   }, [clientRef, playInfo]);
 
@@ -295,7 +298,7 @@ export function usePlaySession(
     };
     bridge.on('tl.screenshot.result', (m) => {
       const r = m as Record<string, unknown>;
-      ack({ type: 'screenshot.ack', relayId: r.relayId, ...outcome(r, ['dataUrl', 'width', 'height']) });
+      ack({ type: 'screenshot.ack', relayId: r.relayId, ...outcome(r, ['dataUrl', 'width', 'height', 'stale']) });
     });
     bridge.on('tl.diagnostics.result', (m) => {
       const r = m as Record<string, unknown>;

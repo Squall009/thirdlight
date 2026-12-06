@@ -31,6 +31,8 @@ export const ERROR_CODES = [
   'project_unavailable',
   'play_already_active',
   'play_not_found',
+  // A play the backend held when its last run ended (a restart): `ended` {reason backend_restart, presented, at}.
+  'play_ended',
   'session_unavailable',
   'screenshot_timeout',
   'diagnostics_timeout',

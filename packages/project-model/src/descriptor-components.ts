@@ -79,6 +79,7 @@ export const model: ComponentDescriptor = {
     str('piece', 'Piece', 'One named piece of a multi-piece file (absent: the whole file).', NAME),
     // True by default — solid geometry blocks the light and shows the shadows falling on it in any genre.
     bool('castShadow', 'Casts shadows', 'Blocks the directional light: casts a realtime shadow (off for decals, glows, backdrops).', { default: true, omitDefault: true }),
+    bool('stampNoCollide', 'Stamped cells do not collide', "On: a stamped object's cells still stop light, block the walk graph, colour the far field and keep cover off, but bodies do not collide with them: give the object its own collider (a deck, stairs, a railing), which is what bodies walk on. Off, the default: its cells collide as whole 0.5 m cells.", { default: false, omitDefault: true }),
     bool('receiveShadow', 'Receives shadows', 'Shows the realtime shadows falling on it.', { default: true, omitDefault: true }),
     lightLayerMask('lightLayers', 'Light layers', 'The light layers it is in: only lights whose light mask shares one of them light it, and it casts shadows only for lights whose shadow caster mask shares one.', 1),
     enm('localLights', 'Local lights', 'Point, spot and effect lights per pixel or none (—: as its material says, else per pixel).', LOCAL_LIGHT_MODES, { labels: LOCAL_LIGHT_LABELS }),

@@ -22,7 +22,18 @@ reads them as follows, in Play, in an export and in the Scene view alike:
   a pop, with no fade between the two (a fade is not built yet).
 - **Collided** as rough boxes: each cell its collision parts touch is a whole
   cell, so a body rests on a rock's cells, up to a cell larger than its model.
-  An object with a `collider` keeps its own body as well.
+  An object with a `collider` keeps its own body as well. To have bodies meet
+  only that body (a deck, stairs or a railing that would turn into 0.5 m
+  steps and walls), switch on **Stamped cells do not collide**
+  (`stampNoCollide: true` on the model component, off by default): its cells
+  are still drawn far, walked round, stop light and keep cover off, but its
+  whole cells give no collision. The cells left out are the whole prop cells
+  that meet its model's recorded bounds where it stands, turned or not, in the
+  world's grid and in a structure's: another stamped object's cells inside
+  those bounds pass too. With no recorded bounds (a piece of a model file) its
+  cells collide, and Play warns once. Switched on for an object with no
+  `collider`, bodies fall through it: Problems lists it
+  (`stamp_pass_no_collider`) until it has one.
 - **Walked round.** The walk graph (`ctx.voxels.findPath`, `reach`) treats whole
   prop cells as blocks: a path goes round a trunk, and in a house the house's own
   walk graph goes round a table standing in it.
@@ -42,6 +53,11 @@ leaves an object out. Its model's two stamp materials are its asset's
 the material of its **whole cells** and of its **partial cells**, each a
 ground or construction voxel material (one `setAssetOptions` each), or
 **clear**, so the next stamp makes two plain ones from the model's colours.
+Those colours are the model as the page draws it, each of its materials by
+triangle count: the project material the asset's mapping gives the slot (its
+colour × the mean of its `map`), else the texture asset its image was
+extracted into (its mean × the file's factor; the file keeps only a one-texel
+stand-in), else the file's own image and factor.
 A dressing's large species are stamped the same way ([Large
 species](dressing.md#large-species)).
 

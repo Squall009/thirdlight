@@ -222,10 +222,11 @@ export class Bridge {
   }
 
   /** Request a game observation (editor side). */
-  requestGameObserve(playSessionId: string, relayId: string, entityId?: string, sections?: readonly string[]): void {
+  requestGameObserve(playSessionId: string, relayId: string, entityId?: string, sections?: readonly string[], uiValues?: readonly string[]): void {
     if (this.direction !== 'editor') throw new Error('requestGameObserve is editor-side only');
-    // `entityId` adds that entity's script property values; `sections` keeps only those parts (besides the header).
-    this.postLocal({ v: 2, type: 'tl.game.observe', playSessionId, relayId, ...(entityId !== undefined ? { entityId } : {}), ...(sections !== undefined ? { sections: [...sections] } : {}) });
+    // `entityId` adds that entity's script property values; `sections` keeps only those parts (besides the header);
+    // `uiValues` returns those keys of the UI view model whatever the whole model's size.
+    this.postLocal({ v: 2, type: 'tl.game.observe', playSessionId, relayId, ...(entityId !== undefined ? { entityId } : {}), ...(sections !== undefined ? { sections: [...sections] } : {}), ...(uiValues !== undefined ? { uiValues: [...uiValues] } : {}) });
   }
 
   /** Reply to a game control/observe request (preview side). */
@@ -372,7 +373,7 @@ export class Bridge {
   sendScreenshotResult(
     playSessionId: string,
     relayId: string,
-    result: { ok: true; dataUrl: string; width: number; height: number } | { ok: false; error: { code: string; message?: string } },
+    result: { ok: true; dataUrl: string; width: number; height: number; stale?: string } | { ok: false; error: { code: string; message?: string } },
   ): void {
     if (this.direction !== 'preview') throw new Error('sendScreenshotResult is preview-side only');
     this.postLocal({ v: 2, type: 'tl.screenshot.result', playSessionId, relayId, ...result });

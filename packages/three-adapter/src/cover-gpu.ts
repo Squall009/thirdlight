@@ -398,6 +398,8 @@ export class CoverGpu {
         src.pointNodes.set(rd.rule.id, texture(atlas.texture));
       }
       const points = src.pointNodes.get(rd.rule.id)!;
+      // The atlas grows and is packed down as its sets come and go: the draws read its texture of now.
+      if (points.value !== atlas.texture) points.value = atlas.texture;
       const reach = rd.plan.thinning.reach;
       const rise = rd.model.radius * 2 * Math.max(...(rd.rule.scale ?? [1, 1]));
       // On WebGPU the scene's culled-instance table draws the rule: its compute pass picks the points (level,
@@ -428,7 +430,10 @@ export class CoverGpu {
           near.push({ e, dmin, dmax: Math.hypot(fx, fz) });
         }
       }
-      if (this.frame % 60 === 0) atlas.forget(this.frame);
+      if (this.frame % 60 === 0) {
+        atlas.forget(this.frame);
+        points.value = atlas.texture;
+      }
       if (rows) continue;
       rd.plan.rings.forEach((ring, k) => {
         const byPage = rd.rings[k]!;

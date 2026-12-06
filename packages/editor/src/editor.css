@@ -1771,3 +1771,5 @@ canvas.tl-viewport[data-lent="look"] { pointer-events: none; }
 .tl-copy__item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-row.is-prefab-part .tl-row__name { color: var(--kind-prefab); }
 .tl-row__prefab { font-size: 10px; padding: 0 4px; border: 1px solid var(--kind-prefab); border-radius: 3px; color: var(--kind-prefab); flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-dressing__area { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 4px; }
+.tl-dressing__area .tl-input--num { width: 4.4em; min-width: 0; }

@@ -1,7 +1,7 @@
 /** How the runtime's voxel worlds are wired to the runtime that owns them. */
 import type { RuntimeArgs } from './runtime-args';
 import { RuntimeVoxels } from './voxel-worlds';
-import { propLightShape } from './prop-light-shape';
+import { modelBoundsBox, propLightShape } from './prop-light-shape';
 import { worldTransformOf } from './world-transform';
 import type { RuntimeSim } from './runtime-sim';
 import type { RuntimeFaults } from './runtime-faults';
@@ -44,6 +44,7 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
     },
     worldTransform: (id) => worldTransformOf(id, rt.sim.curr, (x) => rt.sim.parentOf(x)),
     propShape: (id, components, world) => propLightShape(id, components, world, rt.chars.colliders.ctx, args.modelBounds)?.shape ?? null,
+    stampBox: (components, world) => modelBoundsBox(components, world, args.modelBounds),
     portalOpen: (id) => rt.entityAccess.portalOpen(id),
     windBlend: () => rt.environment.windView(),
     activeScene: () => rt.environment.activeScene(),

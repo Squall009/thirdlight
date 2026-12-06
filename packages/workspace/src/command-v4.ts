@@ -12,7 +12,7 @@ import type { InstancePaint, ModelErrorV3, SceneEnvironment, SceneV4 } from '@th
 import { composeV4, INSTANCE_FLOATS, keptPartIds, prefabStageRootOf, RESOURCE_CREATING_OPS } from '@thirdlight/project-model';
 
 import type { RetryRecord } from './envelope';
-import { readSourceBlob, verifyConvertedOriginal, verifyImported, verifyReferencedBlob } from './content-store';
+import { readBlob, readSourceBlob, verifyConvertedOriginal, verifyImported, verifyReferencedBlob } from './content-store';
 import { checkAssetFolder, planPlacement, syncAssetFiles, type ConvertedLike } from './asset-files';
 import { mintImportItems } from './folder-import';
 import { applyFileMoves, checkReplayedMoves, movedFileKeys, prepareFileMoves } from './file-moves';
@@ -27,6 +27,7 @@ import { pendingInfo, type Core, type ProjectSession } from './session';
 import { envelopeRequestId, failRequest } from './request-envelope';
 import { scriptsNaming } from './script-names';
 import { heldMaterialIds } from './plant-materials';
+import { dressingModelPieces } from './dressing-pieces';
 import { prepareInstanceStroke, prepareModelCollider, publishStrokeBuffer, type StrokeBuffer } from './instance-strokes';
 import { followCopyPaint, prepareVertexPaint, publishPaintBlobs, verifyPaintBlobs } from './vertex-paint-host';
 import { publishHeldBlobs, type HeldBlob } from './held-blobs';
@@ -155,6 +156,14 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
   if (core.content.behaviorCompiler !== undefined) commandState.behaviorPreparerRegistered = true;
   // A voxel material sent without its id takes one no world cell holds either: the cells are read only then.
   if (op === 'setMaterial' && voxelIdLeftOut(args['material'])) commandState.heldVoxelIds = heldMaterialIds(s.dir);
+  // A dressing's species naming a piece: the pieces of those models' current files, which the command checks it against.
+  if (op === 'setDressing') {
+    const pieces = dressingModelPieces(args['dressing'], state.content, (assetId, version) => {
+      const r = readBlob(core, contentCtx(s), { assetId, version });
+      return r.ok ? r.bytes : null;
+    });
+    if (pieces.size > 0) commandState.modelPieces = pieces;
+  }
   if (s.preparedSources.size > 0) commandState.preparedBehaviorSources = preparedFactsOf(s.preparedSources);
   // The look of a scene a scene-index op names besides the edited one: the scene a new one copies, a deleted scene.
   const named = op === 'createScene' ? args['environmentFrom'] : op === 'deleteScene' ? args['sceneId'] : undefined;
@@ -261,11 +270,13 @@ export function runCommandV4(core: Core, s: ProjectSession, sent: unknown, D: st
     madeBlobs = [...madeBlobs, ...followed.blobs];
     // The props standing in structures' openings: moved with their openings, named by them, in the same transaction.
     const props = planStructurePropFollows(carrier, outcome.state.scene, typeof rid === 'string' ? rid : '');
-    if (props.length > 0) {
-      const applied = applyFollows(outcome.state, outcome.result, props);
+    if (props.follows.length > 0) {
+      const applied = applyFollows(outcome.state, outcome.result, props.follows);
       if (!applied.ok) return failRequest(request, applied.error);
       outcome = { ...outcome, state: applied.state, result: applied.result };
     }
+    // A prop the command wrote that the follow-up cleared: the answer says so (the command itself stands).
+    if (props.dropped.length > 0) outcome = { ...outcome, result: { ...outcome.result, warnings: [...(outcome.result.warnings ?? []), ...props.dropped] } };
   }
   // A move (or its undo or redo) puts resource and scene files elsewhere; an undo or redo first checks its targets are free.
   const moveChange = outcome.result.change.type === 'moveResources' ? (outcome.result.change as MoveResourcesChange) : null;

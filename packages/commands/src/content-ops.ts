@@ -114,6 +114,8 @@ export interface OpInput {
   reservedIds?: ReadonlySet<string>;
   /** The voxel material ids the project's world cells hold (never caller input): a new voxel id skips them. */
   heldVoxelIds?: ReadonlySet<number>;
+  /** The pieces of the model files a `setDressing`'s species name a piece of, by asset id, as the host read them (never caller input). */
+  modelPieces?: ReadonlyMap<string, readonly string[]>;
   /** The digest-bound prepared facts the preparer derived (never caller input). */
   preparedBehaviorSources?: ReadonlyMap<string, import('./types').PreparedBehaviorSourceFact>;
   /** The host's staged library edit sets (never caller input). */
@@ -805,7 +807,7 @@ function planComponentWrite(input: OpInput, catalog: ContentDocument, entityId: 
     if (Object.prototype.hasOwnProperty.call(value, f)) {
       // `null` removes an optional field (e.g. v4 camera bounds);
       // the model validation below refuses removing a required one.
-      if (value[f] === null && (isV3Component(component) || (component === 'collider' && (f === 'oneWay' || f === 'layers' || f === 'plane' || f === 'depth')) || component === 'controller' || (component === 'model' && (f === 'piece' || f === 'affectsLighting' || f === 'stamp')) || ((component === 'box' || component === 'model') && (f === 'castShadow' || f === 'receiveShadow' || f === 'lightLayers' || f === 'localLights' || f === 'decalLayers' || f === 'occluder' || f === 'seeThrough')))) delete candidate[f];
+      if (value[f] === null && (isV3Component(component) || (component === 'collider' && (f === 'oneWay' || f === 'layers' || f === 'plane' || f === 'depth')) || component === 'controller' || (component === 'model' && (f === 'piece' || f === 'affectsLighting' || f === 'stamp' || f === 'stampNoCollide')) || ((component === 'box' || component === 'model') && (f === 'castShadow' || f === 'receiveShadow' || f === 'lightLayers' || f === 'localLights' || f === 'decalLayers' || f === 'occluder' || f === 'seeThrough')))) delete candidate[f];
       else candidate[f] = deepClone(value[f]);
       changedFields.push(f);
     }

@@ -48,10 +48,14 @@ export interface ModelAlphaSource {
   readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null;
 }
 
-/** What a file's material says of its colour: its base colour factor (linear RGB) and texture. */
+/** What a file's material says of its colour: its base colour factor (linear RGB) and texture, its name and the texture's image index. */
 export interface ModelColourSource {
   readonly factor: readonly [number, number, number];
   readonly image: ModelAlphaSource['image'];
+  /** The material's name in the file (null: none): what a material mapping's slot names. */
+  readonly name: string | null;
+  /** The base colour texture's image index (null: none): what a model's extracted images are keyed by. */
+  readonly imageIndex: number | null;
 }
 
 /** Each material of a GLB (by its index) as a {@link ModelAlphaSource}, or why the file cannot be read. */
@@ -74,7 +78,7 @@ function modelMaterialSources(glb: Uint8Array): Array<{ alpha: ModelAlphaSource;
   const textures = list('textures');
   const images = list('images');
   const views = list('bufferViews');
-  const imageOf = (texIndex: unknown): ModelAlphaSource['image'] => {
+  const sourceOf = (texIndex: unknown): number | null => {
     const tex = typeof texIndex === 'number' ? textures[texIndex] : undefined;
     if (!isPlainObject(tex)) return null;
     const ext = isPlainObject(tex['extensions']) ? (tex['extensions'] as Record<string, unknown>) : {};
@@ -83,7 +87,11 @@ function modelMaterialSources(glb: Uint8Array): Array<{ alpha: ModelAlphaSource;
       const e = ext[name];
       if (isPlainObject(e) && typeof e['source'] === 'number') source = e['source'];
     }
-    const img = typeof source === 'number' ? images[source] : undefined;
+    return typeof source === 'number' ? source : null;
+  };
+  const imageOf = (texIndex: unknown): ModelAlphaSource['image'] => {
+    const source = sourceOf(texIndex);
+    const img = source !== null ? images[source] : undefined;
     if (!isPlainObject(img) || typeof img['bufferView'] !== 'number' || bin === null) return null;
     const view = views[img['bufferView']];
     if (!isPlainObject(view) || (view['buffer'] ?? 0) !== 0) return null;
@@ -103,22 +111,67 @@ function modelMaterialSources(glb: Uint8Array): Array<{ alpha: ModelAlphaSource;
     const image = imageOf(tex);
     return {
       alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : 0.5, image: mode === 'OPAQUE' ? null : image },
-      colour: { factor: [channel(0), channel(1), channel(2)], image },
+      colour: { factor: [channel(0), channel(1), channel(2)], image, name: typeof mat['name'] === 'string' ? mat['name'] : null, imageIndex: sourceOf(tex) },
     };
   });
 }
 
 /** A material's mean albedo (linear RGB 0 … 1): its factor times its texture's mean texel (sRGB decoded; null texels: the factor alone). */
-export function materialMeanAlbedo(src: ModelColourSource, rgba: Uint8Array | null): [number, number, number] {
+export function materialMeanAlbedo(src: Pick<ModelColourSource, 'factor'>, rgba: Uint8Array | null): [number, number, number] {
   if (rgba === null || rgba.length < 4) return [src.factor[0], src.factor[1], src.factor[2]];
   const n = rgba.length >>> 2;
   const sum = [0, 0, 0];
-  const lin = (v: number): number => {
-    const c = v / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) sum[k]! += lin(rgba[i * 4 + k]!);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) sum[k]! += srgbByteLinear(rgba[i * 4 + k]!);
   return [0, 1, 2].map((k) => (src.factor[k]! * sum[k]!) / n) as [number, number, number];
+}
+
+/** An sRGB byte (0 … 255) as linear light (0 … 1). */
+function srgbByteLinear(v: number): number {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/** Where a stamp reads a model material's mean colour: a factor (linear RGB) times its texture's mean texel (none: the factor). */
+export interface StampColourPick {
+  readonly factor: readonly [number, number, number];
+  readonly texture: { readonly kind: 'embedded'; readonly bytes: Uint8Array } | { readonly kind: 'asset'; readonly assetId: string } | null;
+}
+
+/** What a stamp's colour reads of a project material (`MaterialDef`, instances resolved, fits it). */
+export interface StampMaterialLike {
+  readonly materialId: string;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly textures: Readonly<Record<string, string>>;
+}
+
+/**
+ * Where each of a model's materials (by index, {@link modelColourSources}) takes its stamp colour from, as the page
+ * draws it: the project material the asset's mapping gives its slot (its name, else `*`): its colour × its `map`
+ * texture asset; else the texture asset its image was extracted into (the file's own image is a one-texel stand-in
+ * then), times the file's factor; else the file's own image and factor.
+ */
+export function stampColourPicks(sources: readonly ModelColourSource[], asset: { readonly materials?: Readonly<Record<string, string>>; readonly textures?: Readonly<Record<string, string>> }, materials: readonly StampMaterialLike[]): StampColourPick[] {
+  const byId = new Map(materials.map((m) => [m.materialId, m]));
+  return sources.map((src) => {
+    const mapped = asset.materials === undefined ? undefined : (src.name !== null ? asset.materials[src.name] : undefined) ?? asset.materials['*'];
+    const m = mapped === undefined ? undefined : byId.get(mapped);
+    if (m !== undefined) {
+      const hex = typeof m.params['color'] === 'string' ? m.params['color'] : '#ffffff';
+      const map = m.textures['map'];
+      return { factor: hexLinear(hex), texture: map !== undefined ? { kind: 'asset', assetId: map } : null };
+    }
+    const extracted = src.imageIndex === null ? undefined : asset.textures?.[String(src.imageIndex)];
+    if (extracted !== undefined) return { factor: src.factor, texture: { kind: 'asset', assetId: extracted } };
+    return { factor: src.factor, texture: src.image === null ? null : { kind: 'embedded', bytes: src.image.bytes } };
+  });
+}
+
+/** A `#rrggbb` colour as linear RGB (white where it does not parse). */
+function hexLinear(hex: string): [number, number, number] {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (m === null) return [1, 1, 1];
+  const v = parseInt(m[1]!, 16);
+  return [srgbByteLinear((v >> 16) & 255), srgbByteLinear((v >> 8) & 255), srgbByteLinear(v & 255)];
 }
 
 /**
@@ -360,12 +413,14 @@ export interface PropStampBuild {
 /**
  * The prop stamp of a model's geometry (read with `surface` so each primitive
  * names its material), each material's mean alpha by its index in `alphas`
- * (a primitive without one is opaque).
+ * (a primitive without one is opaque); `piece`: of that piece of the file
+ * alone (its render levels and its own `_COL` node, where the file places it),
+ * else of the whole file.
  */
-export function buildPropStamp(g: ModelGeometry, alphas: readonly number[]): PropStampBuild {
+export function buildPropStamp(g: ModelGeometry, alphas: readonly number[], piece: string | null = null): PropStampBuild {
   const notes = [...g.skipped];
-  const render = modelRenderPrimitives(g, null).filter((p) => p.triangles.length > 0);
-  const cols = modelCollisionPrimitives(g, null).filter((p) => p.triangles.length > 0);
+  const render = modelRenderPrimitives(g, piece).filter((p) => p.triangles.length > 0);
+  const cols = modelCollisionPrimitives(g, piece).filter((p) => p.triangles.length > 0);
   const collision = cols.length > 0;
   if (render.length === 0 && !collision) return { stamp: null, collision, notes };
   const min = [Infinity, Infinity, Infinity];

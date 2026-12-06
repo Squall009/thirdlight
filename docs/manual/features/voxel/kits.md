@@ -132,8 +132,9 @@ them as `voxelKits`.
   makes every damaged block a hole with four pieces a face.
 - **`material`** (absent: none): a project material whose texture set every
   piece of the kit draws: its `map`, `normalMap` and `ormMap` (occlusion R,
-  roughness G, metal B) with its colour, roughness, metalness, normal scale
-  and occlusion strength, at the pieces' own UVs (a kit with a trim layout:
+  roughness G, metal B) with its colour, roughness, metalness, normal scale,
+  occlusion strength and glow (its `emissive` × `emissiveIntensity`, masked
+  by the ORM's alpha as a voxel face's glow is; no texture more), at the pieces' own UVs (a kit with a trim layout:
   at the world-anchored U). The kit's models then need no images of their
   own: a game whose models are image-free and whose sheets are texture
   assets of their own names the sheet's material here. The editor's kit
@@ -191,7 +192,14 @@ kit's one texture set: the project material the kit names, else the material
 of the kit's GLB (base colour, normal,
 occlusion/roughness/metal), its images imported as texture assets; a kit
 naming a trim layout reads them at the world-anchored U of its run faces. A
-kit without images draws a stand-in colour. To check UVs, the voxel world
+kit without images draws a stand-in colour. Every piece is **tinted by its
+cell's voxel material**: its colour times that material's colour, as the
+faces beside it are, so a material instance of another colour (a burnt one)
+darkens its edge pieces with its faces, and a kit whose material's colour is
+not white looks that colour (the town's stone kit on its brick reads brick
+red). A kit material's glow or texture changed while a Scene view is open
+draws on pieces built after it (a chunk derived again, the editor opened
+again); a colour change draws at once. To check UVs, the voxel world
 page's `?trimDebug=1` draws the layout's debug set instead (each region its
 own colour and id, a 3 cm checker, a tick every 0.125 m along U). A kit mesh still loading draws when it arrives; one that fails
 draws nothing (the page's status names it). In the Scene view an open

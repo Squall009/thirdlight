@@ -94,7 +94,9 @@ page in the same commit.
   the Scene view's worker and Play (editor `range-world.ts` `latticeChunkSource`: `props/` beside `regions/`, a grid's
   under `grids/<id>/props/`), the far build and its follow-up (`FarWorldSource`); **an export** ships each region the
   overlay holds cells in written again composed, and no `props/` file. **In the running world** (47p.5; Play, exports
-  and the Scene view alike): the near surface draws no face in a prop cell; whole cells collide as boxes and block
+  and the Scene view alike): the near surface draws no face in a prop cell; whole cells collide as boxes (except
+  inside the model bounds of an object whose model says `stampNoCollide`: the derive's collision alone leaves them
+  out, from run-time boxes the streamer hands its derives, 49h.10) and block
   the walk graph (the world's, and a structure grid's own for one in its overlay); level 0's light stop reads the
   derive's `light.undrawn` cells by their coverage (whole stops, partial passes by the share left; the solid stop
   reads none); a structure grid's stamp takes a cover cell's coverage into the world's light byte, never its class
@@ -344,11 +346,19 @@ page in the same commit.
 - **Every voxel program within 16 textures** (the low tier's GPUs sample 16 a fragment stage; 49h.3,
   `voxel-texture-units.test.ts` holds it as a bound under the worst scene: near, near + decals, kit, kit + decals,
   far shade, liquid, gas, ground cover). Tables read by index are read-only storage buffers, not textures: the
-  material table with the crack maps after it (`voxel-material-table.ts`) and the light clusters' lists
-  (`cluster-gpu.ts`); see-through's thinned cells and cut columns are one 3D texture; the far shade takes no
-  clustered local light (its hits lie past their reach). A program still past the device's limit draws its
+  material table with the crack maps after it (`voxel-material-table.ts`), the light clusters' lists
+  (`cluster-gpu.ts`), and on mesh programs the surface cache's lookup and the projected decals' data (49h.6, D1051:
+  `lit-texture-units.test.ts` holds every lit kind ≤ 16 in the voxel scene with see-through); see-through's thinned cells and cut columns are one 3D texture; the far shade takes no
+  clustered local light (its hits lie past their reach), and binds 16 with the far glow's store (below). A program still past the device's limit draws its
   material's own fallback while it is past (the voxel surface's: each pixel's table colours from the grid alone),
   asked again every draw (`texture-unit-guard.ts`).
+- **Glow past the rings** (49h.8, G32; run time only): every far draw adds a glowing material's glow unlit, the
+  light volume's one value a material (glow × the mean of what its glow draws), so a lit town shows at night from
+  afar. It sits on the far palette and the brick bake (row 3's far channel is not used: nothing is stored): fine
+  bricks and far meshes read it by material from a storage buffer, coarse bricks bake each sample's glow over its
+  colour into a byte of their own beside the baked colours (their regions in step), so a coarse glow has its
+  surface's hue and spreads about a sample as the colours do (`voxel-far-glow.ts`, `farGlowShare`; the far bricks'
+  GPU bytes a sixth more).
 - **Natural ground is drawn soft** (`terrain-mesher.ts`, `terrain-soft.ts`, 49f.9): no crease split, step or
   dual-contouring placement. Ground that is a height function round a dual cube, no steeper than about 39°, keeps
   the column lattice (one vertex a column at the columns' mean fill height, normals from the 4 × 4 column slope),
@@ -601,7 +611,9 @@ page in the same commit.
   damage, seams), every slot is optional (an unfilled one draws plain), a slot the table lacks is kept in the kit and
   reported by the kit check, never refused; a new slot is a row appended with its finder, no kit file rewritten. A
   kit draws its GLBs' own material, or the texture set of a project material it names (kit format 2, `material`:
-  three-adapter `kitLookOfMaterial`), so a kit's models may be image-free.
+  three-adapter `kitLookOfMaterial`), so a kit's models may be image-free; its glow is the material's emissive masked
+  by the ORM's alpha. Every piece is tinted by its cell material's colour from its world's surface table (the cell id
+  rides with the wetness in the copy's fourth row; `voxel-piece-tint.ts`), as the faces beside it are.
   **Material seams** (X7, table v4, `seam-cases.ts`): where two construction materials of one role meet on a flat
   wall (one over the other, one beside the other), the seam slots `seam-horizontal` / `seam-vertical` dress the line
   with 0.5 m pieces from each of the two materials' kits that fills them (no winner: both draw where both fill it);

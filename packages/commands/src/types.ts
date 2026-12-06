@@ -290,6 +290,8 @@ export interface CommandState<S extends SceneDocument = SceneDocument> {
   reservedIds?: ReadonlySet<string>;
   /** The voxel material ids the project's world cells hold (the host reads them for a `setMaterial` whose voxel part names no id). */
   heldVoxelIds?: ReadonlySet<number>;
+  /** The pieces of the model files a `setDressing`'s species name a piece of, by asset id (the host reads each model's current file). */
+  modelPieces?: ReadonlyMap<string, readonly string[]>;
   content?: ContentDocument;
   manifest?: Manifest;
   history: HistoryState;
@@ -872,6 +874,14 @@ export interface MutationSuccess {
   /** undo/redo only: the origin of that original command (or null). */
   originOfApplied?: Origin | null;
   history: HistoryDepths;
+  /** What the command did otherwise than written, though it was applied (e.g. an opening's prop it named, dropped). */
+  warnings?: readonly CommandWarning[];
+}
+
+/** A note in a command's answer: something it wrote was not kept as written (a code's own fields beside these). */
+export interface CommandWarning {
+  readonly code: string;
+  readonly message: string;
 }
 
 /**

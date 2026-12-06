@@ -3,8 +3,10 @@
  * (`voxel.dressing`: pick, create, clear; on an instance its own, else its
  * parent's) and that dressing's contents: the ordered species entries, each
  * with its model, class, density, spacing, scale, turn, lean (cover only:
- * a large plant stands upright), seed and the ten conditions that say where
- * it grows.
+ * a large plant stands upright), seed and the eleven conditions that say
+ * where it grows. A model file of several pieces offers its pieces (the
+ * species places one, or the whole file); area boxes are typed in world
+ * metres.
  *
  * It holds no copy and draws no preview: every change is one command
  * (`setMaterial` for which dressing, `setDressing` for its contents: the
@@ -14,13 +16,13 @@
  *
  * Browser-only (React).
  */
-import { createContext, useContext, useState, type JSX } from 'react';
+import { createContext, useContext, useEffect, useState, type JSX } from 'react';
 import type { FadeRange } from '@thirdlight/shared';
-import type { DressingDef, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
+import type { DressingAreaBox, DressingDef, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
 import { DRESSING_CLASSES, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { DRESSING_ROLE_NAMES } from '@thirdlight/voxel';
 
-import { CONDITION_RANGE_ROWS, conditionCount, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, type ConditionRangeRow } from '../../session/dressing-edits';
+import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, type ConditionRangeRow } from '../../session/dressing-edits';
 import { MODEL_KINDS, RefPicker, useEntryName } from '../catalog/RefPicker';
 import { NumberField } from './NumberField';
 
@@ -29,6 +31,8 @@ export interface DressingHost {
   readonly dressings: readonly DressingDef[];
   command(op: 'setDressing' | 'deleteDressing', args: Record<string, unknown>): Promise<string | null>;
   newId(name: string): Promise<string>;
+  /** A model file's pieces by name (null: not loaded, or not a model). */
+  pieces(assetId: string): Promise<readonly string[] | null>;
 }
 
 /** Given where a material's Inspector is shown (absent: the card is not drawn). */
@@ -75,6 +79,74 @@ function TickSet<T extends string | number>(p: { label: string; aria: string; op
   );
 }
 
+/** The piece of the species' model it places: shown when the file holds several pieces, or the species names one. */
+function PiecePicker(p: { aria: string; species: DressingSpecies; onPick: (piece: string | undefined) => void }): JSX.Element | null {
+  const host = useContext(DressingHostContext);
+  const [pieces, setPieces] = useState<readonly string[] | null>(null);
+  const model = p.species.model;
+  useEffect(() => {
+    let live = true;
+    setPieces(null);
+    void host?.pieces(model).then((list) => live && setPieces(list));
+    return () => {
+      live = false;
+    };
+  }, [host, model]);
+  const chosen = p.species.piece;
+  if ((pieces === null || pieces.length < 2) && chosen === undefined) return null;
+  const options = [...(pieces ?? []), ...(chosen !== undefined && pieces?.includes(chosen) !== true ? [chosen] : [])];
+  return (
+    <label className="tl-field" title="One piece of the model's file (a kit of cards or rocks dresses the ground a piece at a time), or the whole file.">
+      <span className="tl-field__label">piece</span>
+      <select className="tl-input" aria-label={`${p.aria} piece`} value={chosen ?? ''} onChange={(e) => p.onPick(e.target.value === '' ? undefined : e.target.value)}>
+        <option value="">the whole file</option>
+        {options.map((n) => (
+          <option key={n} value={n}>
+            {n}
+            {pieces !== null && !pieces.includes(n) ? ' (not in the file)' : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** The area condition: boxes in world metres, each kept out of or grown only in. */
+function AreaRows(p: { aria: string; area: readonly DressingAreaBox[] | undefined; onChange: (area: DressingAreaBox[] | undefined) => void }): JSX.Element {
+  const boxes = p.area ?? [];
+  const corner = (b: DressingAreaBox, i: number, end: 'min' | 'max'): JSX.Element => (
+    <span className="tl-dressing__range">
+      {[0, 1, 2].map((a) => (
+        <NumberField key={a} aria={`${p.aria} area ${i + 1} ${end} ${'xyz'[a]}`} value={b[end][a]} placeholder={`${end} ${'xyz'[a]}`} min={-1e6} max={1e6} step={1} onCommit={(v) => v !== undefined && p.onChange(areaWith(boxes, i, { ...b, [end]: b[end].map((x, k) => (k === a ? v : x)) as [number, number, number] }))} />
+      ))}
+    </span>
+  );
+  return (
+    <div className="tl-field" title="Boxes in world metres: it grows only in its inside boxes (when it lists any) and never in an outside box.">
+      <span className="tl-field__label">Area</span>
+      <span>
+        {boxes.map((b, i) => (
+          <span key={i} className="tl-dressing__area" aria-label={`${p.aria} area ${i + 1}`}>
+            <select className="tl-input" aria-label={`${p.aria} area ${i + 1} grow`} value={b.grow} onChange={(e) => p.onChange(areaWith(boxes, i, { ...b, grow: e.target.value as DressingAreaBox['grow'] }))}>
+              <option value="outside">kept out of</option>
+              <option value="inside">grows only in</option>
+            </select>
+            {corner(b, i, 'min')}
+            {corner(b, i, 'max')}
+            <button type="button" className="tl-btn tl-btn--small" aria-label={`${p.aria} area ${i + 1} remove`} onClick={() => p.onChange(areaWith(boxes, i, null))}>
+              remove
+            </button>
+          </span>
+        ))}
+        <button type="button" className="tl-btn tl-btn--small" aria-label={`${p.aria} area add`} title="Add a box (16 m square round the world's origin: type its corners)" onClick={() => p.onChange(areaWith(boxes, boxes.length, newAreaBox(0, 0, 0)))}>
+          add box
+        </button>
+        {boxes.length === 0 && <span className="tl-hint">anywhere</span>}
+      </span>
+    </div>
+  );
+}
+
 function SpeciesEntry(p: { dressing: DressingDef; index: number; species: DressingSpecies; voxelMaterials: readonly { id: number; label: string }[]; send: (next: DressingDef | null) => void }): JSX.Element {
   const { dressing: d, index: i, species: s } = p;
   const name = useEntryName(s.model, MODEL_KINDS);
@@ -103,8 +175,9 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
         <>
           <label className="tl-field">
             <span className="tl-field__label">model</span>
-            <RefPicker aria={`${aria} model`} kinds={MODEL_KINDS} value={s.model} none={null} onPick={(id) => id !== '' && set({ model: id })} />
+            <RefPicker aria={`${aria} model`} kinds={MODEL_KINDS} value={s.model} none={null} onPick={(id) => id !== '' && set({ model: id, piece: undefined })} />
           </label>
+          <PiecePicker aria={aria} species={s} onPick={(piece) => p.send(withPiece(d, i, piece))} />
           <label className="tl-field">
             <span className="tl-field__label">class</span>
             <select className="tl-input" aria-label={`${aria} class`} value={s.class} onChange={(e) => set({ class: e.target.value as DressingSpecies['class'] })}>
@@ -171,6 +244,7 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
               <RangeRow key={row.name} row={row} aria={`${aria} ${row.name}`} value={c[row.name]} onChange={(r) => p.send(withCondition(d, i, row.name, r))} />
             ),
           )}
+          <AreaRows aria={aria} area={c.area} onChange={(area) => p.send(withCondition(d, i, 'area', area))} />
         </>
       )}
     </div>

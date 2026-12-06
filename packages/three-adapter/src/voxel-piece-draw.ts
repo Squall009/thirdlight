@@ -103,7 +103,7 @@ export class PieceDraw implements CullableCopies {
 
   /**
    * Writes `n` copies at place `at`: their matrices (16 floats each, anchor metres), their data quads (trim U
-   * offset, factor, wetness) into the matrices' fourth rows, and their spheres from the piece's bounds.
+   * offset, factor, the cell rider) into the matrices' fourth rows, and their spheres from the piece's bounds.
    */
   put(at: number, n: number, matrices: Float32Array, data: Float32Array, spheres: Float32Array): void {
     const d = this.drawn;

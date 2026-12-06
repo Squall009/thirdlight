@@ -314,6 +314,13 @@ species}`, in that order: `dressingFormat` 1 (`DRESSING_FORMAT`; any other is re
 entries** (it may be empty). Unknown fields are refused at every level. A species entry is, in canonical order:
 - `model`: a model asset id (the model placed). Not checked against the project's assets: deleting an asset is
   never refused for it, and a model the project lacks grows nothing.
+- `piece?` (H2, 49h.9; owner 2026-12-05; add-only within format 1): one piece of the model's file, 1–128
+  characters: the base name of its top-level `<piece>_LOD<n>` (`_COL`, `_OCC`) nodes, as a model object and a
+  scatter rule name a piece. Absent: the whole file. The cover draws that piece alone and a large plant is stamped
+  from that piece alone (its render levels and its own `_COL`, where the file places them; the stamp cached by the
+  file's digest and the piece). `setDressing` refuses a piece the model's current file does not hold
+  (`reference_missing`, the file's pieces named), checking only a (model, piece) the dressing did not name before;
+  a model not imported yet is not checked; a model imported again without the piece grows nothing of that species.
 - `class`: `cover` | `large`. **Cover** (grass, flowers, reeds, pebbles) is made near the camera from the voxels
   and never stored. **Large** (trees, bushes, boulders) is stored, round-tripped and shipped, and **placed by no
   engine code** until 47p.
@@ -324,7 +331,7 @@ entries** (it may be empty). Unknown fields are refused at every level. A specie
 - `yaw?`: a random turn about up, 0 to this many degrees, 0–360. Absent: 360.
 - `align?`: 0 upright to 1 along the ground's normal. Absent: 0.
 - `seed?`: a whole number; with the entry's place in the list it picks its jitter, sizes and turns. Absent: 0.
-- `conditions?`: where it grows. **Exactly these ten** (`DRESSING_CONDITIONS`), each left out meaning any, read
+- `conditions?`: where it grows. **Exactly these eleven** (`DRESSING_CONDITIONS`), each left out meaning any, read
   from the surface fields of the surface a candidate stands on (format spec §3.7; `voxel-engine.md` §6 row 1):
   - `material`: a set of voxel material ids, 1–4,095 (the surface cell's is one of them);
   - `role`: a set of role names a surface can have (`terrain`, `wall`, `floor`, `roof`, `foundation`, `stair`,
@@ -338,13 +345,23 @@ entries** (it may be empty). Unknown fields are refused at every level. A specie
   - `construction`: a range in metres to the nearest built cell (a block role, or a structure's stamp), 0–8.
     Both distances are the surface fields', searched 8 m out: 8 also means "none nearer";
   - `noise`: a range, 0–1, over value noise across the ground, with the noise's own `scale` (metres between its
-    bumps, 0.01–100,000; required) and `seed?` (a whole number; absent 0).
+    bumps, 0.01–100,000; required) and `seed?` (a whole number; absent 0);
+  - `area` (H3, 49h.9; owner 2026-12-05; add-only within format 1): a list of boxes, at least one, each
+    `{grow: "inside" | "outside", min: [x, y, z], max: [x, y, z]}` in that order, in world metres, min ≤ max on
+    each axis (faces count as in). A point (the surface's x, height and z) passes where it lies in one of the
+    `inside` boxes (any point, when none is listed) and in no `outside` box: 1 or 0, never a fade. No count of
+    boxes is bounded. Read in the same rule pass by both classes (the cover's points and the large set's
+    candidates). A change of a large species' boxes alone (its other fields, and whether it lists any `inside`
+    box, unchanged) makes again only the plant tiles each box that came or went meets, grown by the plants'
+    reach; the first `inside` box or the last one going is a change of the whole ground of the materials naming
+    the dressing. A painted mask channel is a later step.
   **A range** is `{min?, max?, fade?}` (the engine's rule range, `@thirdlight/shared` `FadeRange`): 1 inside
   `[min, max]`, an absent end open, falling to 0 over `fade` past an end (absent or 0: a hard edge). **A species
   grows at the product of its conditions** as a share of its density (`@thirdlight/voxel` `dressing-rules.ts`,
   `dressingShare`; `dressingWhyNot` names the first condition, in the order above, whose value is 0).
 Canonical form: fields in the orders above, defaults left out (a 0 spacing, `[1, 1]`, 360, 0, a 0 seed, an empty
-range, an empty `conditions`), the two sets ascending, **the species in the order given** (an entry's place is
+range, an empty `conditions`), the two sets ascending, the area's boxes in the order given, **the species in the
+order given** (an entry's place is
 part of its seed: moving an entry moves its plants). The placement fields (`density` … `seed`) are a scatter
 rule's own, with its bounds (`SCATTER_LIMITS`), so the rule scatter core places an entry as it places any ground
 cover rule. **Nothing else is stored**: no per-plant list, no painted density (the two reserved record bits stay
@@ -448,8 +465,8 @@ cache; every project, build and export stays byte for byte as it was.
   pixel reads for its materials already: no new read, no new binding); a near voxel surface (level 0 and the level
   1–2 mesh rings, every draw path) adds glow × the pixel's colour (its texture set's albedo × the tint, or its flat
   colour without a set) to its emissive, blended between neighbouring materials as the colour is, so a glowing block
-  keeps its texture. The test patterns' debug program draws none; past the mesh rings (the far field's meshes or
-  bricks, the baked fine bricks) nothing glows.
+  keeps its texture. The test patterns' debug program draws none. Past the mesh rings the far field draws the
+  material's one value (below, "Lit") unlit since 49h.8: *Far glow* under the far field's bricks.
 - **Lit**: the voxel light volume keeps, for each kept level-0 open cell, beside its bounce colour, the mean glow of
   the solid cells across its faces, each solid cell's glow being its material's one value: glow × its mean colour (the
   tint × its wall set's texture mean, measured once on the GPU as for the bounce colour; the tint alone without a set
@@ -880,7 +897,15 @@ back when its node goes, the atlas grown by a GPU copy (the voxel surface's regi
 look word's far colour from a palette the GPU draws with the surface's own `farColour` (`voxel-far-palette.ts`,
 256² RGBA8, read back once and again when the material table uploads; resident bricks holding a changed word are
 baked again) and its occlusion. Each node's brick table is a page of two more stores (a stored brick's region, its
-bounds and node faces). One instanced box draw per group (as the meshes' groups), an instance a node (corner, cell
+bounds and node faces). **Far glow** (49h.8, G32; run time only, the far cache unchanged): beside the palette, each
+material's far glow by the light volume's rule (glow × the mean of what its glow draws, `voxel-far-glow.ts`
+`farGlowPalette`), taken again at each palette draw (and when the texture means arrive); a word whose glow changed is
+baked again as one whose colour did. A coarse brick's sample carries its glow over its far colour (the channels'
+sums, square-root coded up to 16 ×, `farGlowShare`) in a third r8 (filtered) store in step with the other two, read
+by the shade as the filtered colour × the filtered ratio: the glow's strength, its surface colour's hue, spread as
+the colours are. Fine bricks and the far meshes read their words' glow from a read-only storage buffer (a vec4 a
+material). Every far draw adds it as its emissive. GPU: a sixth byte a sample (`FAR_BRICK_GPU_BYTES` 3,645 →
+4,374 a brick) and 64 KiB a far view; the far shade samples 16 textures (was 15). One instanced box draw per group (as the meshes' groups), an instance a node (corner, cell
 size, page, box = the union of its stored bricks' marched boxes), one material for all. Each box's back faces are
 drawn; the fragment enters the node's box, walks its 4³ bricks in ray order (a 3D DDA over the page, at most
 3 × 4 steps, `marchFarNode`) and marches each stored brick over its own box (its bounds, grown by

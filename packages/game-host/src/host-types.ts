@@ -507,6 +507,8 @@ export interface GameHost {
   playState?(): PlayState;
   /** The last stats window (`ctx.stats`; null before the first ends) — Play diagnostics carry it. */
   frameStats?(): BehaviorStats | null;
+  /** The frame watchdog: frames that took seconds or stopped coming, and the phase each was in. */
+  watchdog?(): import('./frame-watchdog').FrameWatchdogDiagnostics;
   /** The page's frame profile (page-profile.ts): every thread's recent frames, counters, the tier's budget, spikes (`after`: only what arrived since that cursor). */
   profile?(after?: import('./page-profile').ProfileCursor): import('./page-profile').ProfileReport;
   /** Starts the page's GPU measurement per pass category (gpu-measure.ts; a minute or two, the GPU loaded past its cap) unless one runs; its state. */

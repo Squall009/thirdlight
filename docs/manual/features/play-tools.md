@@ -118,6 +118,18 @@ may have a script switched off.
   log lines live in `runtime`), `tl_game_observe {playSessionId, sections:
   ["player", "scenes"]}` (the header always comes too). An unknown name is
   refused with the list of valid ones.
+- **UI values by name.** An observation's `ui.values` is the UI view model
+  only while the whole model's JSON fits 4 KiB; past that it gives
+  `ui.valueKeys` (the model's top-level keys) instead. A test bot that
+  reads one screen names it: `tl_game_observe {playSessionId, uiValues:
+  ["battle"]}` (or `POST /play/<id>/observe` with `uiValues`; 1-16
+  top-level keys) gets those keys in `ui.values` whatever the model's size,
+  with `valueKeys` beside them; the rest of the observation is trimmed
+  round them (the `trimmed` note says what went). `ui.valuesLeftOut`
+  `[{key, reason, bytes?}]` names each key not returned: `absent` (the
+  model has no such key) or `too_large` (that value alone passes the room
+  the 16 KiB bound leaves). With `sections` too, only those parts come
+  besides the header and the `ui` part carrying the asked values.
 
 ## Headless play-tests
 
@@ -149,7 +161,16 @@ step rate. The exit status is 0 when every run finished and they agreed.
 overlays) over the frame; `ui: false` (also on the HTTP route) gives the
 frame alone. It always answers: a capture the preview cannot make comes back
 as `relay_failed` with the preview's code in `cause` (`screenshot_failed`,
-`render_failed`, `not_ready`) and its reason in the message. A PNG over the
+`render_failed`, `not_ready`) and its reason in the message. The first
+capture after GPU errors in the frames just drawn is refused
+(`screenshot_failed`; the message names the frames: the canvas may still hold
+the one before them; see `renderer.gpuErrors` in [Debugging](debugging.md)).
+While the same errors go on (a refused binding repeats every frame), later
+captures answer the picture with `stale`: why, with the frame numbers, so a
+lasting error does not blind every screenshot. A blank picture is refused:
+every pixel transparent, or every pixel plain white while GPU errors are near.
+A frame drawn all one colour without GPU errors (a fade to white or to black)
+is a picture. A PNG over the
 1 MiB bound is captured again at a smaller width; the reply's `width` says
 which. It works the same on the WebGPU and WebGL 2 renderers. Over MCP the
 PNG comes back as an image block next to the reply's JSON, so an agent can
@@ -176,10 +197,18 @@ closed, reloaded or lost its connection, or the owner's browser took the
 project over from the headless editor) and the reason in the message. A play
 that ended before it was presented (other than by a Stop or a reported
 preview failure) is also listed in the project's problems
-(`tl_diagnostics` without a play id). An id the backend never had (for
-example after a backend restart) stays a plain `play_not_found`. The
-backend keeps the last 64 ended plays for an hour (their end, not their
-scene); an older one answers a plain `play_not_found` too.
+(`tl_diagnostics` without a play id). The backend keeps the last 64 ended
+plays for an hour (their end, not their scene); an older one answers a
+plain `play_not_found`, as does an id the backend never had.
+
+**A play lost to a backend restart** answers `play_ended` (404) with
+`ended {reason: "backend_restart", presented, at}` (`at`: when the backend
+started again) and a message saying so, on the same tools, for an hour
+after the restart: the play is gone (start a new one), and it was not the
+game that ended it. The backend writes the ids of its live plays to
+`.live-plays.json` in its data folder whenever one starts, is presented or
+ends, so the next run knows them however the last one ended (a stop, a
+crash or a kill); it reads the file once at start and empties it.
 
 ## How long a play lives
 

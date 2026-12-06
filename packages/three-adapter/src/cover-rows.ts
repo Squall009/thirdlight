@@ -264,6 +264,7 @@ export class CoverRows {
     const groups = o.model.groups.map((g) => ({ distances: g.distances, culls: g.culls }));
     const meshes: CopyRowsMesh[] = this.draws.map((d) => ({ mesh: d.mesh, group: d.part.lod, level: d.part.lod >= 0 ? d.part.level : 0, near: false, staticAll: false }));
     const src: CopyRowsSource = {
+      name: o.name,
       count,
       groups,
       meshes,

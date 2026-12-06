@@ -11,6 +11,7 @@ import { buildPlayContentM3 } from './play-m3';
 import { contentWithoutRetired, referencedVoxelWorlds, sceneWithoutRetired, type ClosureTextureSlots } from '@thirdlight/exporter';
 import { SessionRegistry, type SessionRecord } from './sessions';
 import { PlayManager, type PlayRecord, type RelayOutcome, type InputRelayOutcome, type GameRelayOutcome, type GameRelayCode } from './play';
+import type { PlaysLostToRestart } from './play-restart';
 import type { HeadlessEditors } from './headless';
 import { resolvePlayStart } from './play-start';
 import { startProgressRegistry } from './play-start-progress';
@@ -26,6 +27,8 @@ import { MAX_DIAGNOSTICS, hex, newPlaySessionId, newRelayId, utf8Len, type Origi
 export interface PlayRoutesContext {
   readonly config: BackendConfig;
   readonly nowMs: () => number;
+  /** The plays the backend's last run held live when it ended. */
+  readonly lostPlays: PlaysLostToRestart;
   readonly logStartup: (message: string) => void;
   readonly behaviorCompiler: ReturnType<typeof createBehaviorCompilerPort>;
   readonly service: WorkspaceService;
@@ -67,26 +70,28 @@ function snapshotBytesOf(rec: PlayRecord): Uint8Array {
 /** A UTC second stamp in the project model's timestamp format. */
 const utcSecond = (ms: number): string => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-export function makePlayRoutes(ctx: PlayRoutesContext) {
-  const { config, nowMs, logStartup, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported, textureSlots } = ctx;
+/**
+ * The project's live (active or presented) play with this id, or null after
+ * sending `play_not_found`. For a play that ended, the error says why and
+ * when (`ended: {reason, presented, at, detail?}`), not only that there is
+ * no such play; one the backend's last run held live is `play_ended` with
+ * reason `backend_restart`.
+ */
+function findLivePlay(d: Pick<PlayRoutesContext, 'plays' | 'lostPlays' | 'sendError'>, res: ServerResponse, projectId: string, playSessionId: string): PlayRecord | null {
+  const rec = d.plays.get(playSessionId);
+  if (rec !== undefined && rec.projectId === projectId && (rec.state === 'active' || rec.state === 'presented')) return rec;
+  const ended = rec !== undefined && rec.projectId === projectId ? d.plays.describeEnd(rec) : null;
+  const lost = ended === null ? d.lostPlays.lost(projectId, playSessionId) : null;
+  if (ended !== null) d.sendError(res, sessionError('play_not_found', 'not_found', ended.message, { playSessionId, ended: ended.end }), 404);
+  else if (lost !== null) d.sendError(res, sessionError('play_ended', 'not_found', `the play ended ${lost.presented ? '' : 'before it was presented '}when the backend's last run ended (it restarted at ${lost.at}): start a new play`, { playSessionId, ended: lost }), 404);
+  else d.sendError(res, sessionError('play_not_found', 'not_found', 'no active play session with this id', { playSessionId }), 404);
+  return null;
+}
 
-  /**
-   * The project's live (active or presented) play with this id, or null after
-   * sending `play_not_found`. For a play that ended, the error
-   * says why and when (`ended: {reason, presented, at, detail?}`), not only
-   * that there is no such play.
-   */
-  const livePlay = (res: ServerResponse, projectId: string, playSessionId: string): PlayRecord | null => {
-    const rec = plays.get(playSessionId);
-    if (rec !== undefined && rec.projectId === projectId && (rec.state === 'active' || rec.state === 'presented')) return rec;
-    const ended = rec !== undefined && rec.projectId === projectId ? plays.describeEnd(rec) : null;
-    if (ended !== null) {
-      sendError(res, sessionError('play_not_found', 'not_found', ended.message, { playSessionId, ended: ended.end }), 404);
-      return null;
-    }
-    sendError(res, sessionError('play_not_found', 'not_found', 'no active play session with this id', { playSessionId }), 404);
-    return null;
-  };
+export function makePlayRoutes(ctx: PlayRoutesContext) {
+  const { config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported, textureSlots } = ctx;
+
+  const livePlay = (res: ServerResponse, projectId: string, playSessionId: string): PlayRecord | null => findLivePlay({ plays, lostPlays, sendError }, res, projectId, playSessionId);
 
   /**
    * The prebuilt play bundle bytes served as `game.js`, and their digest.
@@ -597,7 +602,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         snapshotId: rec.snapshotId,
         revision: rec.revision,
         width: outcome.width,
-        height: outcome.height,
+        height: outcome.height, ...(outcome.stale !== undefined ? { stale: outcome.stale } : {}),
         dataUrl: outcome.dataUrl,
       });
       return;
@@ -885,7 +890,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     if (found === null) return;
     const { rec, owner } = found;
     const relayId = `relay-${hex(16)}`;
-    const payload = makeGameObserveRequest(relayId, parsedReq.request.timeoutMs, parsedReq.request.entityId, parsedReq.request.sections);
+    const payload = makeGameObserveRequest(relayId, parsedReq.request.timeoutMs, parsedReq.request.entityId, parsedReq.request.sections, parsedReq.request.uiValues);
     const outcome: GameRelayOutcome = await plays.relayGame(rec.playSessionId, 'observe', relayId, payload, parsedReq.request.timeoutMs);
     if (outcome.ok) {
       sessions.record(owner, 'play', relayId, rec.revision, nowMs(), 'game_observe');

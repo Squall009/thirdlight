@@ -315,8 +315,8 @@ describe('dressing rules: the research examples, each on a made world', () => {
 });
 
 describe('dressing rules: the conditions as a vocabulary', () => {
-  it('names exactly the ten conditions, and the roles a surface can have', () => {
-    expect([...DRESSING_CONDITIONS]).toEqual(['material', 'role', 'slope', 'height', 'sky', 'wetness', 'waterDepth', 'materialEdge', 'construction', 'noise']);
+  it('names exactly the eleven conditions, and the roles a surface can have', () => {
+    expect([...DRESSING_CONDITIONS]).toEqual(['material', 'role', 'slope', 'height', 'sky', 'wetness', 'waterDepth', 'materialEdge', 'construction', 'noise', 'area']);
     expect([...DRESSING_ROLE_NAMES]).toEqual(['terrain', 'wall', 'floor', 'roof', 'foundation', 'stair', 'pillar']);
   });
 
@@ -337,6 +337,7 @@ describe('dressing rules: the conditions as a vocabulary', () => {
       materialEdge: { materialEdge: { max: 2 } },
       construction: { construction: { max: 2 } },
       noise: { noise: { min: 2, scale: 4 } },
+      area: { area: [{ grow: 'outside', min: [0, 0, 0], max: [2, 10, 2] }] },
     };
     for (const name of DRESSING_CONDITIONS) {
       const r = dressingRule(failing[name]);
@@ -357,5 +358,33 @@ describe('dressing rules: the conditions as a vocabulary', () => {
     const bare = surfaceFieldsOf(w.table(), 3, 3, 3, false, surfacePointOut());
     expect(() => dressingShare(dressingRule({ construction: { min: 1 } }), bare, 0, 0)).toThrow(/construction was not read/);
     expect(dressingShare(dressingRule({ slope: { max: 20 } }), bare, 0, 0)).toBe(1);
+  });
+});
+
+describe('dressing rules: the area condition', () => {
+  it('keeps a species out of an outside box and in its inside boxes, on the box\'s faces too, read at the surface\'s height', () => {
+    const w = new World(40, 12, 8).flat(4);
+    const p = w.at(3, 3);
+    const y = p.height;
+    const board: DressingConditions = { area: [{ grow: 'outside', min: [10, y - 1, 0], max: [20, y + 1, 4] }] };
+    const keepOff = dressingRule(board);
+    // In the box, on its faces, and just past them.
+    expect(dressingWhyNot(keepOff, p, 15, 2)).toBe('area');
+    expect(dressingShare(keepOff, p, 15, 2)).toBe(0);
+    expect(dressingWhyNot(keepOff, p, 10, 4)).toBe('area');
+    expect(dressingWhyNot(keepOff, p, 9.99, 2)).toBeNull();
+    expect(dressingShare(keepOff, p, 20.01, 2)).toBe(1);
+    // A box above the ground keeps nothing out of it: the box is a place in three dimensions.
+    expect(dressingWhyNot(dressingRule({ area: [{ grow: 'outside', min: [10, y + 2, 0], max: [20, y + 5, 4] }] }), p, 15, 2)).toBeNull();
+    // Inside boxes: it grows only in one of them, and an outside box within one still keeps it out.
+    const plots = dressingRule({ area: [{ grow: 'inside', min: [0, -10, 0], max: [4, 10, 4] }, { grow: 'inside', min: [30, -10, 0], max: [34, 10, 4] }, { grow: 'outside', min: [31, -10, 1], max: [32, 10, 2] }] });
+    expect(dressingWhyNot(plots, p, 2, 2)).toBeNull();
+    expect(dressingWhyNot(plots, p, 33.5, 3.5)).toBeNull();
+    expect(dressingWhyNot(plots, p, 15, 2)).toBe('area');
+    expect(dressingWhyNot(plots, p, 31.5, 1.5)).toBe('area');
+    // Named after every other condition: a point whose material fails too is said to fail on its material.
+    expect(dressingWhyNot(dressingRule({ ...board, material: [PATH] }), p, 15, 2)).toBe('material');
+    // A rule with no area reads 1 everywhere.
+    expect(dressingConditionAt(dressingRule({ slope: { max: 20 } }), 'area', p, 15, 2)).toBe(1);
   });
 });

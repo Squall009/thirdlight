@@ -29,6 +29,8 @@ import {
   GAME_OBSERVE_TIMEOUT_MAX_MS,
   GAME_OBSERVE_TIMEOUT_MIN_MS,
   GAME_OBSERVATION_SECTIONS,
+  GAME_OBSERVE_UI_KEY_MAX_CHARS,
+  GAME_OBSERVE_UI_VALUES_MAX,
   PLAY_DIAGNOSTICS_SECTIONS,
   INPUT_RELAY_MAX_BODY_BYTES,
   INPUT_RELAY_MAX_FRAMES,
@@ -364,6 +366,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         playSessionId: { type: 'string' },
         timeoutMs: { type: 'integer', minimum: GAME_OBSERVE_TIMEOUT_MIN_MS, maximum: GAME_OBSERVE_TIMEOUT_MAX_MS },
         sections: { type: 'array', minItems: 1, maxItems: GAME_OBSERVATION_SECTIONS.length, items: { type: 'string' }, description: `only these parts besides the header (ok, ids, step, state, error, inputMode, sound): ${GAME_OBSERVATION_SECTIONS.join(', ')}; an unknown name is refused with the valid ones` },
+        uiValues: { type: 'array', minItems: 1, maxItems: GAME_OBSERVE_UI_VALUES_MAX, items: { type: 'string', minLength: 1, maxLength: GAME_OBSERVE_UI_KEY_MAX_CHARS }, description: 'these top-level keys of the UI view model in ui.values whatever the whole model\'s size (the rest of the observation is trimmed round them); ui.valuesLeftOut [{key, reason absent|too_large, bytes?}] names any not returned' },
         entityId: { type: 'string', description: 'also return this entity\'s running script property values (public and private) as `behaviors`, and with an animator its pose as `animator` {state, clips [{assetId, clip, time (s), weight}], layers?, look? {yaw, pitch (degrees), bones}} and its model\'s bones as drawn as `renderedBones` {name: {position, rotation}}' },
       },
       required: ['playSessionId'],
@@ -669,7 +672,11 @@ async function command(ctx: McpContext, a: Record<string, unknown>): Promise<Cal
     return toolError(`args is required for ${op}`);
   }
   const res = await ctx.client.command(ctx.projectId, envelope);
-  return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
+  if (!isPlainObject(res.body) || res.body.ok !== true) return surfaceBackendError(res);
+  // The project revision to send with the next command: past the commands the step ran after this one (stepRevision:
+  // a model's first stamp materials), else this one's. A voxel op's revision is its world's, not the project's.
+  const next = voxel ? undefined : isInt(res.body.stepRevision) ? res.body.stepRevision : res.body.revision;
+  return toolOk(isInt(next) ? { ...res.body, nextExpectedRevision: next } : res.body);
 }
 
 /** The manual of the running build (the backend answers within its own bound). */
@@ -1233,6 +1240,7 @@ async function gameObserve(ctx: McpContext, a: Record<string, unknown>): Promise
     body.entityId = a.entityId;
   }
   if (a.sections !== undefined) body.sections = a.sections;
+  if (a.uiValues !== undefined) body.uiValues = a.uiValues;
   const res = await ctx.client.gameObserve(ctx.projectId, a.playSessionId, body);
   return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
 }

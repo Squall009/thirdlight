@@ -115,6 +115,8 @@ export interface SectionHost {
   readonly rules: AssemblyRuleSet | undefined;
   /** The world's kit piece table the derives choose pieces from (null: none, the default pieces). */
   pieceTable(): PieceTable | null;
+  /** The passing boxes that reach chunk (cx, cy, cz) (collision-pass.ts; absent, or undefined: none). */
+  passNear?(cx: number, cy: number, cz: number): Float32Array | undefined;
   /** The world's flow records a derive of chunk (cx, cy, cz) hands its liquid (absent, or null: none reach it; stream-flow.ts). */
   flowNear?(cx: number, cy: number, cz: number): FlowField | null;
   /** The relief mesh a level-0 section derives beside its surfaces (absent, or null for the section: none; relief-ring.ts). */
@@ -1053,6 +1055,7 @@ export class SectionDerives {
     const k = Math.min(list.length, split);
     const ref = { grid: host.gridId, key: list[0]!.chunk };
     const pieces = host.pieceTable();
+    const pass = host.passNear?.(cx, cy, cz);
     const flow = keeping && (partial & DERIVED_PART.liquid) === 0 ? null : (host.flowNear?.(cx, cy, cz) ?? null);
     const relief = keeping || rules === undefined || host.relief === undefined ? null : reliefWire(list, (s) => host.relief!(s.sx, s.sy, s.sz));
     for (let j = 0; j < k; j++) {
@@ -1082,6 +1085,7 @@ export class SectionDerives {
         apron: a,
         ...(keeping ? { parts: partial } : rules === undefined ? {} : { rules: rulesRef(rules) }),
         ...(keeping || rules === undefined || pieces === null ? {} : { pieces: pieces.bytes }),
+        ...(keeping || rules === undefined || pass === undefined ? {} : { pass }),
         ...(relief == null ? {} : { relief }),
         ...(flow === null ? {} : { flow }),
         ...(sections === undefined ? {} : { sections }),

@@ -101,6 +101,7 @@ export type {
   MutationRequest,
   MutationResult,
   MutationSuccess,
+  CommandWarning,
   PreparedBehaviorSourceFact,
   Origin,
   OwnedComponent,

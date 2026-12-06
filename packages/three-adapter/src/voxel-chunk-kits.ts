@@ -34,7 +34,7 @@ import {
 } from '@thirdlight/voxel';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
-import { PIECE_DATA_FLOATS, PIECE_WET_FLOAT, pieceU, runAxisOf } from './voxel-trim-u';
+import { PIECE_DATA_FLOATS, PIECE_WET_FLOAT, pieceCellRider, pieceU, runAxisOf } from './voxel-trim-u';
 import type { PiecePlace, PieceRun, VoxelPieceBatches } from './voxel-piece-batches';
 import { cubeRotationMatrix, pieceMatrix, pieceTurn, type PiecePlacement } from './voxel-piece-placement';
 import type { VoxelSurface } from './voxel-surface';
@@ -240,9 +240,11 @@ export class ChunkKits {
       const caseFaces = flush === 0 ? 0 : caseFlushFaces(flush, list.data[o + 3]! & 3);
       const geometry = caseFaces === 0 || kitSet === null ? r.geometry : kitSet.meshes.flushGeometry(r.geometry, r.rotation, caseFaces);
       // The draw's key names what it draws with, so kinds of two kit sets (a changed table) never share a draw.
-      const key = `${geometry.uuid}|${r.material.uuid}|${r.key}|f${caseFaces}`;
+      // Pieces wear their cell material's colour from this view's surface table (voxel-piece-tint.ts).
+      const material = this.host.shading.pieceTint.of(r.material);
+      const key = `${geometry.uuid}|${material.uuid}|${r.key}|f${caseFaces}`;
       // A case's quarter turn takes its +x to +z (kit-cases.ts applyFold): a negative turn about +y in three.
-      if (!byMesh.has(key)) byMesh.set(key, { key, geometry, material: r.material, turnSign: -1, rotation: r.rotation, stagger: r.stagger, halfRun: r.halfRun, caseId: r.caseId, mirror: r.mirror, runAxis: r.runAxis, offsets: [], ...(r.uPerMetre === undefined ? {} : { uPerMetre: r.uPerMetre }), ...(r.scatterCount === undefined ? {} : { scatterCount: r.scatterCount, seed: r.seed }) });
+      if (!byMesh.has(key)) byMesh.set(key, { key, geometry, material, turnSign: -1, rotation: r.rotation, stagger: r.stagger, halfRun: r.halfRun, caseId: r.caseId, mirror: r.mirror, runAxis: r.runAxis, offsets: [], ...(r.uPerMetre === undefined ? {} : { uPerMetre: r.uPerMetre }), ...(r.scatterCount === undefined ? {} : { scatterCount: r.scatterCount, seed: r.seed }) });
       byMesh.get(key)!.offsets.push(o);
     }
     // A piece is drawn at its draw's cell size (a chunk's: 0.5 m).
@@ -260,7 +262,7 @@ export class ChunkKits {
         this.at.set((list.data[o]! + 0.5) * cellM, (list.data[o + 1]! + 0.5) * cellM, (list.data[o + 2]! + 0.5) * cellM);
         const cell0 = [m.cell[0]! + list.data[o]! * k0, m.cell[1]! + list.data[o + 1]! * k0, m.cell[2]! + list.data[o + 2]! * k0];
         pieceMatrix(this.matrix, rot, instancePlaceOf(rot), this.at, cellM, cell0, m.level, g, instanceScatter(dressingAt(list.data, o))).toArray(matrices, i * INSTANCE_MATRIX_FLOATS);
-        // A trim piece's world-anchored U (voxel-trim-u.ts); every piece's wetness.
+        // A trim piece's world-anchored U (voxel-trim-u.ts); every piece's cell wetness and material (its tint).
         let offset = 0;
         let factor = 1;
         if (g.uPerMetre !== undefined) {
@@ -274,7 +276,7 @@ export class ChunkKits {
         }
         data[i * PIECE_DATA_FLOATS] = offset;
         data[i * PIECE_DATA_FLOATS + 1] = factor;
-        data[i * PIECE_DATA_FLOATS + PIECE_WET_FLOAT] = m.wet[o / INSTANCE_BYTES]!;
+        data[i * PIECE_DATA_FLOATS + PIECE_WET_FLOAT] = pieceCellRider(m.wet[o / INSTANCE_BYTES]!, m.materials[o / INSTANCE_BYTES]!);
       });
       runs.push({ kind: { key: g.key, geometry: g.geometry, material: g.material }, n, matrices, data });
       instances += n;

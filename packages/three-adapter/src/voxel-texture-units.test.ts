@@ -5,14 +5,17 @@
  * shadows and the sun field's march, the light volume, the local lights' clusters with their shadows and tables,
  * ambient occlusion and reflections, the environment, projected decals and see-through armed with its cell mask. The
  * programs are drawn by the real views over a real derive: the near surface with texture sets, kit pieces wearing a
- * textured kit material, the liquid and the gas of a chunk, the far shade, and a ground-cover species' draw.
+ * textured kit material, the liquid and the gas of a chunk, the far shade (the visibility pass's one shade), the far
+ * bricks' direct march (the pass off: `?farVisibility=off`, or no visibility pass), the far meshes, and a ground-cover
+ * species' draw.
  *
  * Left out of the worst case: the liquid has no normal map and no graph (its look library's default; a normal map is
- * one texture more), the kit material has no emissive map (a kit's glow adds one: kit pieces with decals then reach
- * 16, the edge), and static props' surface-cache read is not among these programs (D1051).
+ * one texture more). The kit pieces wear a glowing textured kit material (its glow masked by the ORM it already
+ * binds) tinted by their cells' materials (the surface's table, a storage buffer): neither binds a texture. Static
+ * props' surface-cache read is counted with the lit mesh kinds (lit-texture-units.test.ts).
  *
  * A bound: every voxel program within the budget a stage (the near surface and kit pieces, each with decals and
- * without, named; then the far shade and every other), drawn with the material its object draws (a local-light mode's
+ * without, named; then the far shade, the direct march, the far meshes and every other), drawn with the material its object draws (a local-light mode's
  * variant), and its fragment stage within WebGPU's default storage buffers, where the tables read by index went.
  */
 import * as THREE from 'three';
@@ -25,6 +28,7 @@ import {
   createWorldStore,
   deriveWithApron,
   farBricksFromFaces,
+  FAR_VERTEX_BYTES,
   FloatingOrigin,
   jobRadius,
   joinSectionsForDraw,
@@ -97,7 +101,12 @@ function brickNode(): FarNodeDraw {
   return { level: 2, nx: 0, ny: 1, nz: 0, bricks: farBricksFromFaces(grid, s, [0, 1, 0], 1) };
 }
 
-/** A kit's textured look (a kit material's colour, normal and ORM maps: three textures). */
+/** A level-2 far node beside the brick node drawn as a mesh (one triangle). */
+function meshNode(): FarNodeDraw {
+  return { level: 2, nx: 1, ny: 1, nz: 0, mesh: { vertexCount: 3, vertices: new Uint8Array(3 * FAR_VERTEX_BYTES).map((_, i) => (i % FAR_VERTEX_BYTES === 0 ? 40 + i : 0)), indices: new Uint16Array([0, 1, 2]), skirtTriangles: 0 } };
+}
+
+/** A kit's textured look (a kit material's colour, normal and ORM maps: three textures), glowing. */
 function texturedLook(): VoxelKitLook {
   const tex = (): THREE.DataTexture => {
     const t = new THREE.DataTexture(new Uint8Array([200, 120, 60, 255]), 1, 1);
@@ -107,8 +116,11 @@ function texturedLook(): VoxelKitLook {
     return t;
   };
   const orm = tex();
-  return { map: tex(), normalMap: tex(), roughnessMap: orm, metalnessMap: orm, aoMap: orm, color: new THREE.Color(1, 1, 1), roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1, 1), aoMapIntensity: 1 };
+  return { map: tex(), normalMap: tex(), roughnessMap: orm, metalnessMap: orm, aoMap: orm, color: new THREE.Color(1, 1, 1), roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1, 1), aoMapIntensity: 1, emissive: new THREE.Color(2, 1, 0) };
 }
+
+/** The untinted look a kit piece's program is compared with. */
+const UNTINTED = 'untintedLook';
 
 /** The voxel programs, each a mesh as its view draws it, in one scene. */
 async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.Mesh>> {
@@ -138,10 +150,29 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
     else if (m.name === 'voxel gas') programs['gas'] ??= m;
     else if (m.material === surface.material) programs['near surface'] ??= m;
   });
-  // The pieces wear a kit material's textured look (a kit naming a project material), as a kit with a set draws.
-  if (programs['kit pieces'] !== undefined) programs['kit pieces'].material = kitLookMaterial(texturedLook(), false);
+  // The pieces wear a kit material's textured look (a kit naming a project material), as a kit with a set draws, tinted
+  // by their cells' materials as the view draws them; the untinted look beside it shows what the tint costs.
+  const piece = programs['kit pieces'];
+  if (piece !== undefined) {
+    expect((piece.material as THREE.Material).name).toMatch(/\(cell tint\)$/);
+    const look = kitLookMaterial(texturedLook(), false);
+    piece.material = surface.pieceTint.of(look);
+    piece.userData[UNTINTED] = look;
+  }
   const shade = far.root.children.find((c) => c.name === 'voxel-far shade') as THREE.Mesh | undefined;
   if (shade !== undefined) programs['far shade'] = shade;
+  // The visibility pass off: the bricks march and shade each fragment in the frame; a node drawn as a mesh beside them.
+  const direct = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: gpuLike(), visibility: false });
+  direct.apply({ added: [brickNode(), meshNode()], removed: [] }, undefined);
+  scene.add(direct.root);
+  scene.updateMatrixWorld();
+  direct.root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh !== true) return;
+    const name = (m.material as THREE.Material).name;
+    if (name === 'voxel far bricks') programs['far direct march'] ??= m;
+    else if (name === 'voxel far field') programs['far meshes'] ??= m;
+  });
   // A ground-cover species: its model's foliage material drawn at the cover's points.
   installCoverPlacement();
   const foliage = SHADER_TYPE_MATERIALS.find((m) => m.shader === 'foliage')!;
@@ -173,6 +204,13 @@ async function countUnits(): Promise<Record<string, { vertex: number; fragment: 
     const mode = isLit(given) ? drawMode(mesh, given) : 'pixel';
     if (mode !== 'pixel') mesh.material = localLightVariant(given, mode);
     counts[name] = stageTexturesOfMesh(r, scene, mesh);
+    const untinted = mesh.userData[UNTINTED] as THREE.Material | undefined;
+    if (untinted !== undefined) {
+      const tinted = mesh.material;
+      mesh.material = untinted;
+      counts[`${name} (untinted)`] = stageTexturesOfMesh(r, scene, mesh);
+      mesh.material = tinted;
+    }
     if (name === 'near surface' || name === 'kit pieces') {
       const own = mesh.material as THREE.Material;
       mesh.material = decalVariant(own, decals);
@@ -184,11 +222,11 @@ async function countUnits(): Promise<Record<string, { vertex: number; fragment: 
 }
 
 describe('voxel programs and the texture-unit budget', () => {
-  it('every voxel program under the worst scene binds at most the budget a stage: near, near + decals, kit, kit + decals, then the far shade and every other', async () => {
+  it('every voxel program under the worst scene binds at most the budget a stage: near, near + decals, kit, kit + decals, then the far shade, the direct march, the far meshes and every other', async () => {
     const counts = await countUnits();
     console.log(`voxel program texture units (vertex/fragment, fragment storage buffers): ${Object.entries(counts).map(([k, c]) => `${k} ${c.vertex}/${c.fragment}, ${c.fragmentBuffers}`).join('; ')}`);
     for (const [k, c] of Object.entries(counts)) console.log(`${k} fragment textures: ${c.names.join(', ')}`);
-    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'liquid', 'gas', 'ground cover'];
+    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'liquid', 'gas', 'ground cover'];
     for (const name of named) expect(counts[name], `${name} was not built`).toBeDefined();
     const wrong: string[] = [];
     for (const [name, c] of Object.entries(counts)) {
@@ -197,6 +235,10 @@ describe('voxel programs and the texture-unit budget', () => {
       if (c.fragmentBuffers > STAGE_STORAGE_BUFFERS) wrong.push(`${name}: its fragment stage binds ${c.fragmentBuffers} storage buffers > ${STAGE_STORAGE_BUFFERS}`);
     }
     expect(wrong).toEqual([]);
+    // The pieces' cell tint reads the surface's table, a storage buffer: no texture more than the untinted look.
+    const tinted = counts['kit pieces']!;
+    const untinted = counts['kit pieces (untinted)']!;
+    expect([tinted.fragment, tinted.fragmentBuffers]).toEqual([untinted.fragment, untinted.fragmentBuffers + 1]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);
 });

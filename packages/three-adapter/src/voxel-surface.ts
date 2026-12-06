@@ -131,6 +131,7 @@ import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
 import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
+import { VoxelPieceTint } from './voxel-piece-tint';
 import { addHeaviest, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
 import type { VoxelSlotValues } from './voxel-material-pool';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
@@ -728,6 +729,8 @@ export interface VoxelSurface {
    * explicit level, so it may lie in a branch that varies per pixel.
    */
   farSurface(at: FarSurfacePoint, maps: SetMaps): { albedo: N; normal: N; roughness: N; ao: N };
+  /** Kit piece materials tinted by their copies' cell materials' colours in this table (voxel-piece-tint.ts). */
+  readonly pieceTint: VoxelPieceTint;
   dispose(): void;
 }
 
@@ -1288,9 +1291,11 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     }
     return m;
   };
+  const pieceTint = new VoxelPieceTint((m) => look(m, 0).rgb);
   return {
     material,
     materialFor,
+    pieceTint,
     get variants() {
       return variants.size;
     },
@@ -1379,6 +1384,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       heights?.dispose();
       for (const m of variants.values()) m.dispose();
       fallback.dispose();
+      pieceTint.dispose();
     },
   };
 }

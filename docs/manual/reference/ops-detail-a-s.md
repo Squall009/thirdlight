@@ -1074,7 +1074,7 @@ Arguments (`args`):
 { dialogue: { dialogueId: string; name: string; graph?: GraphData } }
 ```
 
-Types: [`GraphData`](types-a-g.md#type-graph-data).
+Types: [`GraphData`](types-g-p.md#type-graph-data).
 
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings

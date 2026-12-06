@@ -58,7 +58,10 @@ the tab:
     gradient), Speed limit over life (a curve); kills (behind a plane,
     inside/outside a sphere or box, when slower than a speed).
   - *Output*: Billboard (facing the camera, along the velocity or around a
-    fixed axis; texture, flipbook over the life or at a frame rate,
+    fixed axis; texture (a texture asset, found in Play and an export as any
+    asset is, the build's catalog included; one that cannot be found, read or
+    decoded draws its particles untextured, white, and is one Problems line,
+    `effect_asset_missing`; a Mesh particles model the same), flipbook over the life or at a frame rate,
     blending alpha/additive/premultiplied/multiply/opaque, soft particles,
     unlit/lit or a project material; in a voxel world a lit particle takes
     the [light volume's](voxel/world.md#light-in-a-voxel-world) light once
@@ -213,7 +216,13 @@ are read back every half second), refused plays, effect ids no effect of
 the game has, and per playing effect its executor (and why an effect runs
 on the CPU on WebGPU) with each system's executor (`systems`: `webgpu` |
 `cpu`, and why a system of a GPU effect runs on the CPU), the pool lights in use (`lights`) and in the scene
-(`lightPool`: the slots the pool holds, 0 until an effect emits light); `tl_game_observe` has a compact `effects` block. The
+(`lightPool`: the slots the pool holds, 0 until an effect emits light), the starts waiting for the frame's build budget
+(`waiting`) and the GPU batches of passes held (`batches`); `tl_game_observe` has a compact `effects` block.
+
+Many effects started together (a village set alight at a cue) are built a few a frame: a play not taken from the
+effect's pool builds its buffers and programs, and past four new plays a frame the rest of the starts wait for the
+next frames, in the order asked (a stop of a waiting play drops it). Every start plays; a finished play kept in the
+pool starts at once. The
 game canvas carries `data-tl-effects` (the executor), `data-tl-effects-playing`,
 `data-tl-effects-particles` and `data-tl-effects-lights` (pool lights in use).
 

@@ -34,6 +34,9 @@
  *   edge both draw, the far one's depth behind all of the near field (the
  *   coarser far surface may lie above the near one), so no gap opens
  *   between them and the near field wins wherever it has geometry.
+ * - **Glow.** A glowing material's far glow (voxel-far-glow.ts) is drawn
+ *   unlit by every far draw: meshes and fine bricks read it by material
+ *   from the glow table, coarse bricks bake it beside their colours.
  * - **Fine nodes.** A fine node (levels 0–1) arrives as its cell block; its
  *   bricks are built on the GPU (voxel-fine-bricks.ts) and drawn as any
  *   brick node. A far change holding fine nodes waits until all of them are
@@ -43,7 +46,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode, type NearCoverWire } from '@thirdlight/voxel';
+import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode, type NearCoverWire } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
@@ -113,6 +116,8 @@ export interface VoxelFarViewOptions {
    * turns fine bricks off and its near field draws levels 1–2 again rather than nothing past the detail ring.
    */
   readonly onFineUnavailable?: () => void;
+  /** Every material's far glow as of now (voxel-far-glow.ts `farGlowPalette`; absent: nothing glows far off). */
+  readonly glows?: () => FarGlowPalette;
 }
 
 /** One world's far field draws. */
@@ -148,9 +153,8 @@ export class VoxelFarView {
   private farSeq = 0;
   /** The feedback as last read back: rounds sent, regions left out as stale, bricks and nodes seen, the last check. */
   readonly seenStats = { sent: 0, stale: 0, bricks: 0, nodes: 0, check: null as ReturnType<typeof farFeedbackMismatch> | null };
-  /** The far colours by look word the bricks' baked samples take (made with the atlas). */
-  private palette: FarBrickPalette | null = null;
-  private paletteBusy = false;
+  /** The far colours and glows by look word the bricks' baked samples take; the glows' table the meshes and fine bricks read. */
+  private palette: FarBrickPalette;
   /** Bricks baked again after a palette change, and the ms the last change's took. */
   recoloured = 0;
   recolourMs = 0;
@@ -199,6 +203,7 @@ export class VoxelFarView {
   constructor(private readonly opts: VoxelFarViewOptions) {
     this.root.name = 'voxel-far';
     this.root.matrixAutoUpdate = false;
+    this.palette = new FarBrickPalette(opts.surface, opts.glows);
     this.cover = new FarCover(opts.grid, opts.origin);
     this.liquid = opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook);
     if (this.liquid !== null) this.root.add(this.liquid.root);
@@ -206,7 +211,7 @@ export class VoxelFarView {
 
   /** GPU bytes the far field holds: its draws' buffers, the brick atlas, the visibility target and its water. */
   get bytes(): number {
-    return this.drawBytes + (this.atlas?.gpuBytes ?? 0) + this.visibilityBytes + (this.liquid?.bytes ?? 0);
+    return this.drawBytes + (this.atlas?.gpuBytes ?? 0) + this.visibilityBytes + (this.liquid?.bytes ?? 0) + this.palette.glowTable.bytes;
   }
 
   /** GPU bytes of the visibility target alone (its size follows the frame's). */
@@ -472,7 +477,7 @@ export class VoxelFarView {
   /** A brick node's bricks and brick table into the atlas (`words`: a fine node's, its samples' look words). */
   private upload(key: string, node: MipNode, b: FarBricks, words = false): void {
     const atlas = this.brickAtlas();
-    const regions = atlas.add(this.uploader(), b, words ? 'words' : (this.palette?.palette ?? null));
+    const regions = atlas.add(this.uploader(), b, words ? 'words' : this.palette.bake);
     this.regions.set(key, regions);
     this.owners.give({ level: node.level, nx: node.nx, ny: node.ny, nz: node.nz }, regions);
     const page = atlas.addPage(this.uploader(), b, regions);
@@ -483,12 +488,16 @@ export class VoxelFarView {
     if (this.atlas === null) {
       this.atlas = new FarBrickAtlas(this.opts.grid.edge / DISTANCE_BRICK_CELLS);
       this.textures = new FarBrickTextures(this.atlas);
-      this.fineShade = new FarFineShade(this.opts.surface, this.textures, this.opts.fineTexture ?? 'full');
+      this.fineShade = new FarFineShade(this.opts.surface, this.textures, this.opts.fineTexture ?? 'full', this.palette.glowTable);
       this.fineShade.setTextured(this.fineTexturedOn);
       if (this.fineFade !== null) this.fineShade.setFade(this.fineFade[0], this.fineFade[1]);
-      this.palette ??= new FarBrickPalette(this.opts.surface);
     }
     return this.atlas;
+  }
+
+  /** What the far glows read changed outside the material table (the texture means): drawn again after this frame. */
+  glowChanged(): void {
+    this.palette.invalidate();
   }
 
   /**
@@ -544,11 +553,11 @@ export class VoxelFarView {
     return this.vis !== null ? 'visibility' : 'lit';
   }
 
-  /** Before a brick draw: when the surface's looks changed, the palette is drawn again after this frame. */
+  /** Before a far draw: when the surface's looks (or the glows' means) changed, the palette is drawn again after this frame. */
   private checkPalette(): void {
     const p = this.palette;
-    if (p === null || !p.stale || this.paletteBusy || this.atlas === null) return;
-    this.paletteBusy = true;
+    if (this.opts.renderer === undefined || !p.stale || p.busy) return;
+    p.busy = true;
     setTimeout(() => void this.refreshPalette(p), 0);
   }
 
@@ -556,13 +565,15 @@ export class VoxelFarView {
   private async refreshPalette(p: FarBrickPalette): Promise<void> {
     // The redraw runs after the frame: a view disposed (or given a new palette) since then has nothing to draw into.
     if (p !== this.palette) {
-      this.paletteBusy = false;
+      p.busy = false;
       return;
     }
     try {
       const changed = await p.update(this.uploader() as unknown as FarPaletteRenderer);
+      if (p !== this.palette) return;
       const atlas = this.atlas;
-      if (atlas === null || p !== this.palette || p.palette === null) return;
+      const bake = p.bake;
+      if (atlas === null || bake === null) return;
       const t0 = performance.now();
       let n = 0;
       for (const g of this.groups.values()) {
@@ -575,7 +586,7 @@ export class VoxelFarView {
           let hit = false;
           for (let i = 0; i < b.looks.length && !hit; i++) hit = changed[b.looks[i]!] === 1;
           if (!hit) continue;
-          atlas.recolour(this.uploader(), b, r, p.palette);
+          atlas.recolour(this.uploader(), b, r, bake);
           n += r.length;
         }
       }
@@ -584,7 +595,7 @@ export class VoxelFarView {
     } catch (e) {
       console.warn('far bricks: the palette could not be drawn', e);
     } finally {
-      this.paletteBusy = false;
+      p.busy = false;
     }
   }
 
@@ -653,6 +664,7 @@ export class VoxelFarView {
       g.brickCount = 0;
       g.bytes = geometryBytes(geo);
       mesh = new THREE.Mesh(geo, this.farMaterial());
+      mesh.onBeforeRender = () => this.checkPalette();
     }
     g.drawnNodes = g.nodes.size;
     this.triangles += g.triangles;
@@ -697,7 +709,8 @@ export class VoxelFarView {
     m.roughness = 1;
     const surface = this.opts.surface;
     const look = attribute(VOXEL_FAR_LOOK_ATTRIBUTE, 'float');
-    const colour = varying(surface.farColour(mod(look, 4096), floor(look.div(4096))));
+    const top = 2 ** MATERIAL_BITS;
+    const colour = varying(surface.farColour(mod(look, top), floor(look.div(top))));
     const cover = this.cover;
     m.colorNode = Fn(() => {
       If(cover.covered(positionWorld), () => {
@@ -705,6 +718,8 @@ export class VoxelFarView {
       });
       return vec4(colour, 1);
     })();
+    // The far glow, unlit, read a vertex at a time as the colour is (a vertex carries its cell's material).
+    m.emissiveNode = varying(this.palette.glowTable.glow(mod(look, top)));
     // The edge ring's push behind the near field is taken a vertex at a time: the mesh writes no depth of its own.
     m.vertexNode = farClipPosition(cover);
     this.material = m;
@@ -728,8 +743,8 @@ export class VoxelFarView {
     this.material?.dispose();
     this.brickMaterial?.dispose();
     this.atlas?.dispose();
-    this.palette?.dispose();
-    this.palette = null;
+    this.palette.dispose();
+    this.palette = new FarBrickPalette(this.opts.surface, this.opts.glows);
     this.vis?.dispose();
     this.vis = null;
     if (this.feedback !== null && this.opts.renderer !== undefined) this.feedback.dispose(this.opts.renderer as unknown as FarFeedbackRenderer);

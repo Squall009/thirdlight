@@ -10,7 +10,7 @@
  * Pure.
  */
 import type { FadeRange } from '@thirdlight/shared';
-import type { DressingConditions, DressingDef, DressingNoise, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
+import type { DressingAreaBox, DressingConditions, DressingDef, DressingNoise, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
 import { DRESSING_FORMAT, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { resolvedVoxelParts, voxelUseTakesKit, type MaterialVoxel } from '@thirdlight/project-model/voxel-materials';
 import { DRESSING_CONDITIONS, type DressingConditionName } from '@thirdlight/voxel';
@@ -90,6 +90,31 @@ export function scaleWith(scale: readonly [number, number] | undefined, end: 0 |
   return next[0] === 1 && next[1] === 1 ? undefined : next;
 }
 
+/** A species' model with another piece of its file (undefined: the whole file); a new model starts with the whole file. */
+export function withPiece(d: DressingDef, index: number, piece: string | undefined): DressingDef {
+  return withSpecies(d, index, { piece });
+}
+
+/** The box a new area box starts as: 16 m square round (x, z), 64 m tall about `y`, kept out of. */
+export function newAreaBox(x: number, y: number, z: number): DressingAreaBox {
+  return { grow: 'outside', min: [x - 8, y - 32, z - 8], max: [x + 8, y + 32, z + 8] };
+}
+
+/**
+ * An area with box `index` replaced (`box` null: taken out; `index` its length: added); one corner moved past the
+ * other pushes it along, so min ≤ max holds. Undefined once no box is left (the species grows anywhere).
+ */
+export function areaWith(area: readonly DressingAreaBox[] | undefined, index: number, box: DressingAreaBox | null): DressingAreaBox[] | undefined {
+  const list = [...(area ?? [])];
+  if (box === null) list.splice(index, 1);
+  else {
+    const min = [0, 1, 2].map((a) => Math.min(box.min[a]!, box.max[a]!)) as [number, number, number];
+    const max = [0, 1, 2].map((a) => Math.max(box.min[a]!, box.max[a]!)) as [number, number, number];
+    list[index] = { grow: box.grow, min, max };
+  }
+  return list.length > 0 ? list : undefined;
+}
+
 /** The scale a noise condition starts with (metres between its bumps). */
 export const NOISE_SCALE_START = 8;
 
@@ -145,7 +170,7 @@ export function dressingUsers(materials: readonly MaterialDef[], dressingId: str
 
 /** A range condition's row on the card: its label, unit, the bounds its ends take and a step. */
 export interface ConditionRangeRow {
-  readonly name: Exclude<DressingConditionName, 'material' | 'role' | 'sky'>;
+  readonly name: Exclude<DressingConditionName, 'material' | 'role' | 'sky' | 'area'>;
   readonly label: string;
   readonly unit: string;
   readonly min: number;
@@ -168,7 +193,7 @@ export const CONDITION_RANGE_ROWS: readonly ConditionRangeRow[] = Object.freeze(
   { name: 'noise', label: 'Noise', unit: '', min: 0, max: 1, step: 0.05, hint: 'A patchy pattern across the ground, 0 to 1: a min of 0.6 keeps the species to patches covering about a third of the ground.' },
 ] as const);
 
-/** How many of the ten conditions a species carries. */
+/** How many of the eleven conditions a species carries. */
 export function conditionCount(s: Pick<DressingSpecies, 'conditions'>): number {
   return s.conditions === undefined ? 0 : DRESSING_CONDITIONS.filter((k) => s.conditions![k] !== undefined).length;
 }

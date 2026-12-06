@@ -177,3 +177,28 @@ export function propLightShape(
   const shape = shapeOf(world.position, [box]);
   return shape === null ? null : { shape, source: 'bounds' };
 }
+
+/** A turned box in world metres: its middle, its turn (a unit quaternion x, y, z, w) and its half extents along its own axes. */
+export interface TurnedBox {
+  readonly centre: readonly [number, number, number];
+  readonly rotation: readonly [number, number, number, number];
+  readonly half: readonly [number, number, number];
+}
+
+/**
+ * The box a stamped object's cells lie in: its model's recorded bounds at its world transform (scaled, turned and
+ * placed); null without recorded bounds, or for a piece of a model file (the file's bounds would name the whole kit).
+ */
+export function modelBoundsBox(components: Readonly<Record<string, unknown>>, world: WorldTransform, modelBounds: Readonly<Record<string, ModelBounds>> | undefined): TurnedBox | null {
+  const model = components['model'] as { asset?: { assetId?: unknown }; piece?: unknown } | undefined;
+  const assetId = model?.asset?.assetId;
+  if (typeof assetId !== 'string' || model?.piece !== undefined) return null;
+  const b = modelBounds?.[assetId];
+  if (b === undefined) return null;
+  const sc = world.scale;
+  const mid = [0, 1, 2].map((a) => ((b.min[a]! + b.max[a]!) / 2) * sc[a]!);
+  const half = [0, 1, 2].map((a) => Math.abs(((b.max[a]! - b.min[a]!) / 2) * sc[a]!)) as [number, number, number];
+  const r = world.rotation;
+  const at = apply3(quatBasis(r[0], r[1], r[2], r[3]), mid);
+  return { centre: [world.position[0] + at[0], world.position[1] + at[1], world.position[2] + at[2]], rotation: [r[0], r[1], r[2], r[3]], half };
+}

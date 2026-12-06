@@ -2,6 +2,15 @@
  * The view's pictures: a bounded PNG of a freshly drawn frame (the session
  * screenshot) and a save slot's downscaled picture. Both draw their own frame
  * and read it back in the same task.
+ *
+ * A screenshot is refused (`screenshot_failed`) rather than answered with a
+ * picture the GPU did not draw: the first capture after the GPU reported
+ * errors in the last frames (the WebGPU canvas then keeps an older picture
+ * while frames are counted on), and a blank picture: every pixel
+ * transparent, or every pixel plain white while GPU errors are near (what a
+ * canvas with no valid current texture gives; a drawn all-white frame, a
+ * fade to white, is a picture). While the same errors go on, later captures
+ * are answered with the picture marked `stale` with the frame numbers.
  */
 import { adapterError, RENDER_NOT_READY, type AdapterError } from './errors';
 
@@ -12,9 +21,44 @@ export interface ScreenshotResult {
   height: number;
   /** Approximate decoded PNG byte size (for the ≤ 1 MiB session bound). */
   byteSize: number;
+  /** Why the canvas may hold an older frame than the one asked for, with the frame numbers (absent: drawn clean). */
+  stale?: string;
 }
 
 const DEFAULT_SCREENSHOT_MAX_WIDTH = 1024;
+/** The side of the small copy a screenshot is checked for blankness in (pixels). */
+export const BLANK_SAMPLE_SIDE = 16;
+
+/**
+ * Why RGBA `pixels` are no picture (null: they are one): every pixel transparent (the frame drew nothing: the
+ * renderer clears opaque), or every pixel plain white when `gpuErrorsNear` (a canvas with no valid current texture;
+ * without GPU errors an all-white frame is a drawn one, a fade to white). One other colour (a fade to black) is a
+ * picture.
+ */
+export function blankPictureReason(pixels: ArrayLike<number>, gpuErrorsNear: boolean): string | null {
+  if (pixels.length < 4) return null;
+  let transparent = true;
+  let white = true;
+  for (let i = 0; i + 3 < pixels.length && (transparent || white); i += 4) {
+    if (pixels[i + 3] !== 0) transparent = false;
+    if (pixels[i] !== 255 || pixels[i + 1] !== 255 || pixels[i + 2] !== 255 || pixels[i + 3] !== 255) white = false;
+  }
+  if (transparent) return 'every pixel is transparent (the frame drew nothing)';
+  if (white && gpuErrorsNear) return 'every pixel is plain white with GPU errors in the last frames (the canvas held no drawn frame)';
+  return null;
+}
+
+/** The canvas's picture as a {@link BLANK_SAMPLE_SIDE}² RGBA copy (null: no 2D canvas to copy it with). */
+function sampleCanvas(canvas: CaptureCanvas): Uint8ClampedArray | null {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  const off = document.createElement('canvas');
+  off.width = BLANK_SAMPLE_SIDE;
+  off.height = BLANK_SAMPLE_SIDE;
+  const ctx2d = off.getContext('2d', { willReadFrequently: true });
+  if (ctx2d === null) return null;
+  ctx2d.drawImage(canvas as unknown as CanvasImageSource, 0, 0, BLANK_SAMPLE_SIDE, BLANK_SAMPLE_SIDE);
+  return ctx2d.getImageData(0, 0, BLANK_SAMPLE_SIDE, BLANK_SAMPLE_SIDE).data;
+}
 
 /** What a thrown value says, for a capture failure's message (clipped by adapterError). */
 function reasonOf(e: unknown): string {
@@ -35,9 +79,13 @@ export interface FrameCaptureDeps {
   readonly drawFrame: () => { ok: true } | { ok: false; error: AdapterError };
   /** The frame just asked for was skipped (the renderer still starting). */
   readonly skipped: () => boolean;
+  /** Whether the frame just drawn may not be on the canvas (GPU errors near it): refuse, mark stale, or null (none). */
+  readonly gpuCheck?: () => { readonly refuse: string } | { readonly stale: string } | null;
+  /** The picture's pixels in a small RGBA copy, read in the capture's task (absent: the browser's 2D canvas). */
+  readonly sample?: (canvas: CaptureCanvas) => ArrayLike<number> | null;
 }
 
-export function createFrameCapture({ canvas, drawFrame, skipped }: FrameCaptureDeps): {
+export function createFrameCapture({ canvas, drawFrame, skipped, gpuCheck, sample = sampleCanvas }: FrameCaptureDeps): {
   captureScreenshot(maxWidth?: number): { ok: true; result: ScreenshotResult } | { ok: false; error: AdapterError };
   captureThumbnail(width: number, height: number, type: 'image/jpeg' | 'image/webp', quality: number): { dataUrl: string; width: number; height: number } | null;
 } {
@@ -68,6 +116,17 @@ export function createFrameCapture({ canvas, drawFrame, skipped }: FrameCaptureD
     if (typeof canvas?.toDataURL !== 'function') {
       return { ok: false, error: adapterError('screenshot_failed', 'canvas does not expose toDataURL()') };
     }
+    const gpu = gpuCheck?.() ?? null;
+    if (gpu !== null && 'refuse' in gpu) return { ok: false, error: adapterError('screenshot_failed', gpu.refuse) };
+    const stale = gpu === null ? undefined : gpu.stale;
+    let blank: string | null;
+    try {
+      const pixels = sample(canvas);
+      blank = pixels === null ? null : blankPictureReason(pixels, gpu !== null);
+    } catch (e) {
+      return { ok: false, error: adapterError('screenshot_failed', `the picture could not be read back: ${reasonOf(e)}`) };
+    }
+    if (blank !== null) return { ok: false, error: adapterError('screenshot_failed', `the capture is blank: ${blank}`) };
     let dataUrl: string;
     let w: number;
     let h: number;
@@ -105,7 +164,7 @@ export function createFrameCapture({ canvas, drawFrame, skipped }: FrameCaptureD
     const prefix = 'data:image/png;base64,';
     const b64 = dataUrl.startsWith(prefix) ? dataUrl.slice(prefix.length) : dataUrl;
     const byteSize = Math.floor((b64.length / 4) * 3);
-    return { ok: true, result: { dataUrl, width: w, height: h, byteSize } };
+    return { ok: true, result: { dataUrl, width: w, height: h, byteSize, ...(stale !== undefined ? { stale } : {}) } };
   }
 
   /**

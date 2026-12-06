@@ -10,7 +10,10 @@
  * overlay on its lattice, kept off the walls, moves with the house unwritten
  * and goes back to the world's overlay through the door; a model's first
  * stamp makes its two materials in the same undo step; `stamp: false`
- * writes nothing; a refused overlay write is answered beside the command.
+ * writes nothing; a model's `stampNoCollide` is stored as sent, cleared by
+ * null and leaves the overlay as it was, and on an object with no collider
+ * lists one Problems line until it has one; a refused overlay write is answered
+ * beside the command.
  */
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -65,6 +68,18 @@ const lineStep = async (op: 'undo' | 'redo'): Promise<void> => {
   expect(r.status, JSON.stringify(r.json).slice(0, 400)).toBe(200);
 };
 const worlds = (): VoxelWorlds => (backend._test as unknown as { voxelWorlds: VoxelWorlds }).voxelWorlds;
+/** The Problems lines of `stamp_pass_no_collider` naming an object, once `settled` holds of their count (the check runs a moment after a change). */
+const passProblems = async (entityId: string, settled: (n: number) => boolean): Promise<string[]> => {
+  let lines: string[] = [];
+  for (let i = 0; i < 100; i++) {
+    const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/problems`, { headers: auth });
+    const all = ((await r.json()) as { problems: { code: string; message: string }[] }).problems;
+    lines = all.filter((p) => p.code === 'stamp_pass_no_collider' && p.message.includes(`(${entityId})`)).map((p) => p.message);
+    if (settled(lines.length)) return lines;
+    await new Promise((res) => setTimeout(res, 50));
+  }
+  return lines;
+};
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 
 /** Every file under a folder of the world (absent: empty), by its path from the world's folder, with its hash. */
@@ -322,6 +337,37 @@ describe('stamped objects through the commands', () => {
     expect(folderState()).not.toEqual(s0);
     for (let i = 0; i < 4; i++) await lineStep('undo');
     expect(folderState()).toEqual(s0);
+  });
+
+  it('sets and clears a model\'s stampNoCollide over HTTP: stored as sent, the same value no_change, and the overlay\'s cells as they were', async () => {
+    const rock = await modelId('rock');
+    const id = (await ok('createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Deck rock', static: true, transform: { position: [-20, 0, -40] }, model: { asset: { assetId: rock } } }))['createdId'] as string;
+    const s0 = folderState();
+    const model = async (): Promise<Record<string, unknown>> => ((await query('queryEntity', { entityId: id }))['entity'] as { components: { model: Record<string, unknown> } }).components.model;
+    expect('stampNoCollide' in (await model())).toBe(false);
+    await ok('setComponent', { entityId: id, component: 'model', value: { asset: { assetId: rock }, stampNoCollide: true } });
+    expect(await model()).toEqual({ asset: { assetId: rock }, stampNoCollide: true });
+    // Its cells are still stamped for light, the walk graph, the far colour and cover: the overlay is not written again.
+    expect(folderState()).toEqual(s0);
+    const same = await cmd('setComponent', { entityId: id, component: 'model', value: { asset: { assetId: rock }, stampNoCollide: true } });
+    expect(same.status).not.toBe(200);
+    expect((same.json['error'] as { code: string }).code).toBe('no_change');
+    const bad = await cmd('setComponent', { entityId: id, component: 'model', value: { asset: { assetId: rock }, stampNoCollide: 1 } });
+    expect(bad.status).not.toBe(200);
+    // On with no collider of its own, bodies would fall through it: one Problems line naming it, gone once it has one.
+    const lines = await passProblems(id, (n) => n === 1);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('no collider');
+    await ok('setComponent', { entityId: id, component: 'collider', value: { shape: { type: 'box', hx: 1, hy: 0.1, hz: 1 } } });
+    expect(await passProblems(id, (n) => n === 0)).toEqual([]);
+    await lineStep('undo');
+    expect(await passProblems(id, (n) => n === 1)).toEqual(lines);
+    // null clears it: absent again, as before it was set.
+    await ok('setComponent', { entityId: id, component: 'model', value: { asset: { assetId: rock }, stampNoCollide: null } });
+    expect('stampNoCollide' in (await model())).toBe(false);
+    expect(folderState()).toEqual(s0);
+    expect(await passProblems(id, (n) => n === 0)).toEqual([]);
+    for (let i = 0; i < 3; i++) await lineStep('undo');
   });
 
   it('stamps a table in a house turned 30° into the house\'s own overlay, off its walls, moved with it unwritten, and back to the world\'s through the door', async () => {

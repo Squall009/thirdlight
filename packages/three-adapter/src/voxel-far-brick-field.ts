@@ -10,11 +10,13 @@
  * A fine brick (levels 0–1, built on the GPU) keeps each sample's look word
  * where a coarse one keeps its baked colour (red the low byte, green the
  * high, alpha the occlusion as for every brick): {@link fineLooks} reads
- * the words round a hit unfiltered.
+ * the words round a hit unfiltered. A coarse brick's glow is a third store
+ * beside them: each sample's glow over its colour, so a hit's glow is its
+ * filtered colour times that filtered ratio (`farBakedGlowAt`).
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
-import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SIDE, FAR_BRICK_AO_FLOOR, FAR_BRICK_AO_OPEN, FAR_BRICK_GRADIENT_MIN, FAR_BRICK_NORMAL_SPAN_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_SOFT_COS_FULL, FAR_BRICK_SOFT_COS_NONE, FAR_BRICK_SOFT_SPAN_CELLS } from '@thirdlight/voxel';
+import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_SIDE, FAR_BRICK_AO_FLOOR, FAR_BRICK_AO_OPEN, FAR_BRICK_GRADIENT_MIN, FAR_GLOW_COLOUR_FLOOR, FAR_GLOW_RATIO_MAX, FAR_BRICK_NORMAL_SPAN_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_SOFT_COS_FULL, FAR_BRICK_SOFT_COS_NONE, FAR_BRICK_SOFT_SPAN_CELLS } from '@thirdlight/voxel';
 
 import type { N } from './effects-tsl';
 import { texelTexture3D } from './texel-texture-node';
@@ -37,6 +39,7 @@ export const FAR_PAGES_MAX = 2 ** 24 / FAR_PAGE_CELLS;
 export interface FarBrickStores {
   readonly distance: VoxelShaderGrids;
   readonly colours: VoxelShaderGrids;
+  readonly glows: VoxelShaderGrids;
   readonly pages: VoxelShaderGrids;
   readonly pageBounds: VoxelShaderGrids;
 }
@@ -46,6 +49,8 @@ export class FarBrickTextures {
   readonly distance: N;
   /** The baked samples: linear colour and occlusion, filtered so one read is the eight samples' blend. */
   readonly colours: N;
+  /** The baked samples' glow over their colour, filtered as the colours are. */
+  readonly glows: N;
   readonly pages: N;
   readonly pageBounds: N;
   /** The baked samples unfiltered: a fine brick's look words. */
@@ -58,6 +63,7 @@ export class FarBrickTextures {
   constructor(stores: FarBrickStores) {
     this.distance = texture3D(stores.distance.texture);
     this.colours = texture3D(stores.colours.texture);
+    this.glows = texture3D(stores.glows.texture);
     this.looks = texelTexture3D(stores.colours.texture);
     this.pages = texelTexture3D(stores.pages.texture);
     this.pageBounds = texelTexture3D(stores.pageBounds.texture);
@@ -71,6 +77,9 @@ export class FarBrickTextures {
     stores.colours.onTexture = (tex) => {
       (this.colours as unknown as { value: THREE.Texture }).value = tex;
       (this.looks as unknown as { value: THREE.Texture }).value = tex;
+    };
+    stores.glows.onTexture = (tex) => {
+      (this.glows as unknown as { value: THREE.Texture }).value = tex;
     };
     stores.pages.onTexture = (tex) => {
       (this.pages as unknown as { value: THREE.Texture }).value = tex;
@@ -224,17 +233,27 @@ export class FarBrickTextures {
     return { a: top.m1, b: select(top.m2.lessThan(0), top.m1, top.m2), share: top.v2.div(max(top.v1.add(top.v2), 1e-6)) };
   }
 
+  /** A coarse hit's glow (linear radiance, unlit): its filtered colour (grey added under the bake's floor, `farGlowColour`, so a black glowing surface still glows), unoccluded, times its filtered glow ratio. */
+  glow(region: N, p: N, colour?: N): N {
+    const at = region.add(inBrick(p)).add(0.5).mul(this.invSide);
+    const c = colour ?? this.colours.sample(at).level(float(0)).rgb;
+    const g = this.glows.sample(at).level(float(0)).r;
+    const lift = max(float(FAR_GLOW_COLOUR_FLOOR).sub(c.r.add(c.g).add(c.b)), float(0)).div(3);
+    return c.add(vec3(lift)).mul(g.mul(g).mul(FAR_GLOW_RATIO_MAX));
+  }
+
   /**
-   * A hit's normal and colour: as {@link softNormal} and {@link colour}, or, for a ray that started inside the solid and
-   * never left it (`inside`), the ground's look seen from above (its baked colour, unoccluded, facing up), so a view
-   * from under a coarse stand-in's surface reads as ground rather than as its cells' sides.
+   * A hit's normal, colour and glow: as {@link softNormal}, {@link colour} and {@link glow}, or, for a ray that started
+   * inside the solid and never left it (`inside`), the ground's look seen from above (its baked colour, unoccluded,
+   * facing up), so a view from under a coarse stand-in's surface reads as ground rather than as its cells' sides.
    */
-  shade(region: N, p: N, facing: N, inside: N, page: N, cell: N): { normal: N; colour: N } {
+  shade(region: N, p: N, facing: N, inside: N, page: N, cell: N): { normal: N; colour: N; glow: N } {
     // One read for both colours (a node used twice would be read twice).
     const c = this.colours.sample(region.add(inBrick(p)).add(0.5).mul(this.invSide)).level(float(0)).toVar();
     return {
       normal: select(inside, vec3(0, 1, 0), this.softNormal(page, cell, region, p, facing)),
       colour: select(inside, c.rgb, c.rgb.mul(openOcclusion(c.a))),
+      glow: this.glow(region, p, c.rgb),
     };
   }
 }

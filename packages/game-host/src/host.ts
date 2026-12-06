@@ -73,6 +73,7 @@ import { savesObservation as savesObservationOf, shellSaves, slotPictures, start
 import { createDebugConsole, type DebugConsole } from './debug-console';
 import { createHostStats } from './frame-stats';
 import { HOST_SPAN as HS, pageProfile } from './page-profile';
+import { FrameWatchdog } from './frame-watchdog';
 import { profileCapture } from './profile-host';
 import { threadProfiler as P } from '@thirdlight/shared';
 import { createStatsOverlay, statsOverlayModeOf, type StatsOverlay } from './stats-overlay';
@@ -379,6 +380,29 @@ function queueSceneOp(rt: Runtime | null, op: 'reload' | 'load' | 'unload', scen
   if (r !== undefined && r.ok === false) console.warn(`[game-host] scene ${op} refused:`, r.error.message);
 }
 
+function environmentObservation(rt: Runtime): { environment?: GameHostEnvironmentObservation } {
+  const v = rt.readEnvironmentBlend?.() ?? null;
+  if (v === null) return {};
+  const weights: Record<string, number> = {};
+  for (const [k, w] of v.weights) weights[k] = w;
+  return { environment: { target: v.target, progress: v.progress, weights, ...(v.scene !== undefined ? { scene: { ...v.scene } } : {}) } };
+}
+
+/** The resolved camera, while the game has virtual cameras. */
+function cameraObservation(rt: Runtime): { camera?: CameraViewInfo } {
+  const c = rt.cameraView?.() ?? null;
+  return c === null ? {} : { camera: c };
+}
+
+function countersAndHealth(rt: Runtime): Pick<GameHostObservation, 'counters' | 'health'> {
+  const c = Object.entries(rt.gameCounters?.().counters ?? {}).slice(0, 32);
+  const hp = Object.entries(rt.healthsView?.() ?? {}).slice(0, 64);
+  return {
+    ...(c.length > 0 ? { counters: Object.fromEntries(c) } : {}),
+    ...(hp.length > 0 ? { health: Object.fromEntries(hp.map(([id, x]) => [id, { current: x.current, max: x.max }])) } : {}),
+  };
+}
+
 export function createGameHost(config: GameHostConfig): GameHost {
   const invalid = validateConfig(config);
   const configError: GameControlError = invalid !== null
@@ -414,6 +438,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
   let debugConsole: DebugConsole | null = null;
   /** The frame statistics (ctx.stats, $flow.stats, Play diagnostics) and the stats overlay a project opts into. */
   let statsOverlay: StatsOverlay | null = null;
+  // Frames that take seconds or stop coming, named with the phase they were in (diagnostics and Problems).
+  const watchdog = new FrameWatchdog(P, config.onProblem);
   const hostStats = createHostStats({
     adapter: () => adapter,
     entities: () => {
@@ -879,6 +905,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     assets.frameDone();
     const counts = adapter?.lastFrame?.();
     pageProfile.frameEnd(counts?.drawCalls ?? 0, counts?.triangles ?? 0);
+    watchdog.frameEnded();
   };
 
   /** The generic play state (the engine pause, a menu or the debugger hold the simulation; a fail-stop ends the run). */
@@ -1143,6 +1170,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // The game shell (a title, pause, settings, controls, save/load screens and the HUD as UI documents).
     if (config.shell !== undefined) shellCtl = makeShell(res.runtime);
     mounted = true;
+    watchdog.start();
     // The project's preloaded sounds are read now, after the mount (the scenes' as they load).
     hostAudio.start();
     if (config.start !== undefined) startOutcome = applyStart(res.runtime, config.start);
@@ -1227,19 +1255,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
   };
 
   /** The environment blend, once a script changed it or the active scene changed (weights by key: '' the base look, a preset id, a patched preset's key). */
-  const environmentObservation = (rt: Runtime): { environment?: GameHostEnvironmentObservation } => {
-    const v = rt.readEnvironmentBlend?.() ?? null;
-    if (v === null) return {};
-    const weights: Record<string, number> = {};
-    for (const [k, w] of v.weights) weights[k] = w;
-    return { environment: { target: v.target, progress: v.progress, weights, ...(v.scene !== undefined ? { scene: { ...v.scene } } : {}) } };
-  };
 
-  /** The resolved camera, while the game has virtual cameras. */
-  const cameraObservation = (rt: Runtime): { camera?: CameraViewInfo } => {
-    const c = rt.cameraView?.() ?? null;
-    return c === null ? {} : { camera: c };
-  };
 
   const observe = ():
     | { ok: true; observation: GameHostObservation }
@@ -1290,14 +1306,6 @@ export function createGameHost(config: GameHostConfig): GameHost {
   };
 
   /** The named counters and every object's health (bounded; absent while empty). */
-  const countersAndHealth = (rt: Runtime): Pick<GameHostObservation, 'counters' | 'health'> => {
-    const c = Object.entries(rt.gameCounters?.().counters ?? {}).slice(0, 32);
-    const hp = Object.entries(rt.healthsView?.() ?? {}).slice(0, 64);
-    return {
-      ...(c.length > 0 ? { counters: Object.fromEntries(c) } : {}),
-      ...(hp.length > 0 ? { health: Object.fromEntries(hp.map(([id, x]) => [id, { current: x.current, max: x.max }])) } : {}),
-    };
-  };
 
   /** The Web Audio graph, once scripts used audio or a positional loop plays. */
   const audioObservation = (): { audio?: AudioObservation } => {
@@ -1318,6 +1326,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     if (disposed) return; // idempotent (`dispose(): void`)
     disposed = true;
     mounted = false;
+    watchdog.stop();
     // The runtime owns the frame driver: stop (cancels it) then dispose.
     // Both are no-ops/errors (never throws) when the driver is already
     // cancelled or the runtime failed.
@@ -1420,6 +1429,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     uiElements: (max?: number) => uiLayer?.elements(max) ?? [],
     uiFontRules: () => uiLayer?.fontRules() ?? Promise.resolve(''),
     frameStats: () => hostStats.snapshot(),
+    watchdog: () => watchdog.diagnostics(),
     profile: (after) => pageProfile.read(after), measureGpu: (o) => pageProfile.measureGpu(o), gpuMeasureState: () => pageProfile.gpuState(), cancelGpuMeasure: () => pageProfile.cancelGpu(),
     get statsOverlay(): StatsOverlay | null {
       return statsOverlay;

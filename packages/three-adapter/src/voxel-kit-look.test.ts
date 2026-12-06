@@ -16,6 +16,7 @@ import { TEXTURE_ASSET_KEY } from './resource-bytes';
 import { buildGlb } from './test-glb';
 import { fragmentWgslOf, glslRenderer, litScene, wgslRenderer } from './test-wgsl';
 import { worldPieceTable } from '@thirdlight/voxel';
+import { kitLookMaterial, kitLookOfMaterial, kitMaterialKey } from './voxel-kit-look';
 import { VoxelKitMeshes, type VoxelKitBytes, type VoxelKitDraw, type VoxelKitRecordLike } from './voxel-kit-pieces';
 import { PieceDraw } from './voxel-piece-draw';
 import { trimRunGeometry } from './voxel-trim-u';
@@ -153,5 +154,26 @@ describe("kit pieces wear their kit's texture set", () => {
     meshes.dispose();
     expect(freed.sort()).toEqual(['lab-albedo', 'lab-normal', 'lab-orm']);
     expect(hostFreed).toBe(0);
+  });
+
+  it("glows by the named material's emissive × intensity, masked by its ORM's alpha, and a change of either is a new look", async () => {
+    const lit = { materialId: 'lamp-trim', textures: { map: 'lamp-albedo', ormMap: 'lamp-orm' }, params: { emissive: '#ff8000', emissiveIntensity: 4 } };
+    const { look } = await kitLookOfMaterial(lit, async () => sheet());
+    const want = new THREE.Color('#ff8000').multiplyScalar(4);
+    expect(look!.emissive.toArray()).toEqual(want.toArray());
+    // Unlit by default; the key tells the two apart, so a kit's lamp edge loads again when its glow changes.
+    const dark = { ...lit, params: {} };
+    expect((await kitLookOfMaterial(dark, async () => sheet())).look!.emissive.toArray()).toEqual([0, 0, 0]);
+    expect(kitMaterialKey(lit)).not.toBe(kitMaterialKey(dark));
+    expect(kitMaterialKey(lit)).not.toBe(kitMaterialKey({ ...lit, params: { ...lit.params, emissiveIntensity: 2 } }));
+    // Both paths (authored UV, trim U) give the material an emission read through the ORM it already samples.
+    for (const trim of [false, true]) {
+      const m = kitLookMaterial(look!, trim) as THREE.MeshStandardMaterial & { emissiveNode: unknown };
+      expect(m.emissiveNode).not.toBeNull();
+      const wgsl = fragmentWgslOf(wgslRenderer(), litScene(), new THREE.Mesh(trim ? trimRunGeometry(new THREE.BoxGeometry(), DRAFT_TRIM_LAYOUT) : new THREE.BoxGeometry(), m));
+      const none = fragmentWgslOf(wgslRenderer(), litScene(), new THREE.Mesh(trim ? trimRunGeometry(new THREE.BoxGeometry(), DRAFT_TRIM_LAYOUT) : new THREE.BoxGeometry(), kitLookMaterial({ ...look!, emissive: new THREE.Color(0, 0, 0) }, trim)));
+      const textures = (w: string): number => (w.match(/\bvar\s+\w+\s*:\s*texture_/g) ?? []).length;
+      expect(textures(wgsl), `trim ${trim}`).toBe(textures(none));
+    }
   });
 });

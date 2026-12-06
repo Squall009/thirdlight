@@ -66,6 +66,7 @@ import { frameSliceMs } from '@thirdlight/shared';
 
 import { StreamDetail } from './stream-detail';
 import { CollisionDerives, type CollisionEvent } from './stream-collision';
+import { CollisionPasses } from './collision-pass';
 import { copyCoverage, countGround, emptyCoverage, type GroundCoverage, type GroundQuery } from './stream-coverage';
 import { checkRadius } from './apron';
 import type { JoinedChunk, JoinedDraw, JoinTimes } from './chunk-join';
@@ -452,6 +453,8 @@ export class VoxelStreamer {
    * join until its full result is in.
    */
   readonly collision: CollisionDerives | null;
+  /** The objects whose whole prop cells give no collision ({@link setCollisionPass}). */
+  private readonly passes = new CollisionPasses();
 
   constructor(opts: VoxelStreamerOptions) {
     this.opts = opts;
@@ -544,6 +547,7 @@ export class VoxelStreamer {
               radius: this.radius,
               rules: opts.rules,
               pieceTable: () => this.pieces.table,
+              passNear: (cx, cy, cz) => this.passNear(cx, cy, cz),
               flowNear: (cx, cy, cz) => this.flow.near(cx, cy, cz),
               relief: (sx, sy, sz) => this.relief?.ring.optionsFor(sx, sy, sz) ?? null,
               counters: this.counters,
@@ -589,6 +593,7 @@ export class VoxelStreamer {
             sectionEdge: derives.sections.edge as SectionEdge,
             extent: opts.extent ?? null,
             pieceTable: () => this.pieces.table,
+            passNear: (cx, cy, cz) => this.passNear(cx, cy, cz),
             isResident: (cx, cy, cz) => this.isResident(cx, cy, cz),
             fullReady: (cx, cy, cz) => derives.chunkReady(cx, cy, cz),
             fullCurrent: (cx, cy, cz) => derives.chunkCurrent(cx, cy, cz),
@@ -1310,6 +1315,39 @@ export class VoxelStreamer {
     return group;
   }
 
+
+  /**
+   * Sets (null: removes) the passing box of object `id` (collision-pass.ts `collisionPassBox`, in this streamer's
+   * lattice): the whole prop cells in it give no collision, every other part reads them as before. The resident
+   * chunks the old or the new box reaches are derived again in one group, which it returns (0: nothing changed, or
+   * the streamer derives nothing).
+   */
+  setCollisionPass(id: string, box: Float32Array | null): number {
+    const reach = this.passes.set(id, box);
+    const d = this.derives;
+    if (reach.length === 0 || d === null) return 0;
+    const group = d.newGroup();
+    const shift = this.grid.shift;
+    const done = new Set<string>();
+    for (const r of reach) {
+      for (let cx = r.minX >> shift; cx <= r.maxX >> shift; cx++) for (let cy = r.minY >> shift; cy <= r.maxY >> shift; cy++) for (let cz = r.minZ >> shift; cz <= r.maxZ >> shift; cz++) {
+        const key = `${cx},${cy},${cz}`;
+        if (done.has(key) || !this.isResident(cx, cy, cz)) continue;
+        done.add(key);
+        d.rederiveChunk(cx, cy, cz, group);
+      }
+    }
+    d.request(deriveMsOf(this.opts), true);
+    d.settleGroup(group);
+    return group;
+  }
+
+  /** The passing boxes that reach chunk (cx, cy, cz) (undefined: none). */
+  private passNear(cx: number, cy: number, cz: number): Float32Array | undefined {
+    if (this.passes.size === 0) return undefined;
+    const e = this.grid.edge;
+    return this.passes.near({ minX: cx * e, minY: cy * e, minZ: cz * e, maxX: cx * e + e - 1, maxY: cy * e + e - 1, maxZ: cz * e + e - 1 });
+  }
 
   /**
    * Drops every runtime edit (the game quit, or loads another save) and

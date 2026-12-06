@@ -43,7 +43,7 @@ import { flatGround } from './scenes';
 import { TEST_WORLD_ID } from './test-world-id';
 import { problemLines, worldMapScreen } from './world-map-screen';
 import { heightmapScreens } from './heightmap-screen';
-import { BENCH_KIT_MATERIAL, makeBenchKitMaterial } from './kit-material-screen';
+import { BENCH_KIT_MATERIAL, benchKitLook, makeBenchKitMaterial, type BenchKitLook } from './kit-material-screen';
 import { makeBenchSeams } from './kit-seam-screen';
 import { MAT } from './world-kit';
 
@@ -932,6 +932,8 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     if (want.includes('flow-rail')) out.set('flow-rail', await flowRailScreen(await open(), be, ids, idOf('flow-rail'), files('flow-rail'), facts));
     // Last: the kit stays on the yard's house.
     if (want.includes('kit-material')) out.set('kit-material', await kitMaterialScreen(await open(), be, ids, idOf('kit-material'), files('kit-material'), facts));
+    // The kit's looks after it (each changed for its picture and set back): glowing, and the dressed materials charred.
+    for (const n of ['kit-glow', 'kit-burnt'] as const) if (want.includes(n)) out.set(n, await kitLookScreen(open, be, ids, n === 'kit-glow' ? 'glow' : 'burnt', idOf(n), files(n), facts));
     // After it: the wainscot wall and its seam kit stay in the yard (on materials of their own, never the house's).
     if (want.includes('kit-seams')) out.set('kit-seams', await kitSeamsScreen(await open(), be, ids, idOf('kit-seams'), files('kit-seams'), facts));
     await (context as BrowserContext | null)?.close();
@@ -960,6 +962,32 @@ async function kitMaterialScreen(page: Page, be: E2EBackend, ids: Record<string,
   });
   const kits = ((await sceneVoxels(page)) as unknown as { kits?: Record<string, string> } | null)?.kits ?? null;
   return shoot(page, file, w, facts('kit-material', { made, kits }), id, 'the kit\'s material loaded with its sheet, the Scene view settled');
+}
+
+/**
+ * A kit look on the yard's house (E22's view): the kit's material glowing, or the dressed materials charred
+ * (`benchKitLook`), taken once the Scene view settled with the kit's material loaded, then set back. The change is
+ * made before the editor opens: a Scene view draws a kit's pieces with the look they were built with until their
+ * chunks are derived again.
+ */
+async function kitLookScreen(open: () => Promise<Page>, be: E2EBackend, ids: Record<string, string>, look: BenchKitLook, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const name = look === 'glow' ? 'kit-glow' : 'kit-burnt';
+  const changed = await benchKitLook(be, look);
+  try {
+    const page = await open();
+    await select(page, ids['house']!);
+    await frame(page, 3);
+    await select(page, ids['marker']!);
+    const key = `material:${BENCH_KIT_MATERIAL.material}`;
+    const w = await until(page, async () => {
+      const state = ((await sceneVoxels(page)) as unknown as { kits?: Record<string, string> } | null)?.kits?.[key];
+      if (state === undefined || !state.startsWith('ready, sheet')) return `the kit's material ${state ?? 'not read by the Scene view'}`;
+      return sceneSettled(page);
+    });
+    return await shoot(page, file, w, facts(name, { changed: changed.facts }), id, 'the kit\'s material loaded with its sheet, the Scene view settled');
+  } finally {
+    await changed.restore();
+  }
 }
 
 /**

@@ -60,6 +60,7 @@ import { classForm, evaluateForms, rulesDrawDamage, FORM_BODY, FORM_SHAPE, FORM_
 import { BRICK_EDGE } from './brick-layout';
 import { baseCreaseRule, baseSurface } from './base-surface';
 import { detailInstances, levelDrawsPieces, SURFACE_ISO, type InstanceList, type SurfaceBuffer } from './derived-mesh';
+import { collisionForms } from './collision-pass';
 import { cellPieces, NO_PIECES, type DerivePieces, type PieceInputs } from './derive-pieces';
 import { integrityCoverage } from './damage-stages';
 import { crackStrengthOf, type PieceTable } from './piece-table';
@@ -852,7 +853,7 @@ export function deriveCollision(n: Neighbourhood, rules: AssemblyRuleSet, scratc
   if (times !== undefined) times.evaluateUs += (t1 - t0) * 1000;
   if (ev.uniform !== null) return { edge: n.edge, level, collision: uniformCollision(n.edge, ev.uniform), ground: emptySurface() };
   const { ground, roofs, ramps } = groundAndRamps(n, rules, classes, table, levelDrawsPieces(level));
-  const collision = collisionOf(n, ev.forms, roofs, ramps);
+  const collision = collisionOf(n, level === 0 ? collisionForms(n, ev.forms, pieces.origin, pieces.pass) : ev.forms, roofs, ramps);
   if (times !== undefined) times.meshUs += (performance.now() - t1) * 1000;
   return { edge: n.edge, level, collision, ground };
 }
@@ -920,7 +921,7 @@ export function deriveChunk(n: Neighbourhood, rules: AssemblyRuleSet, scratch?: 
   // Natural ground has no creases of its own: the relief keeps only those near bodies.
   const reliefPart = relief === null || !pieced ? undefined : reliefOf(n, classes, forms, roofs, crackOf, ground, new Uint8Array(ground.vertexCount), ramps, relief);
   const t3 = performance.now();
-  const collision = collisionOf(n, forms, roofs, ramps);
+  const collision = collisionOf(n, level === 0 ? collisionForms(n, forms, pieces.origin, pieces.pass) : forms, roofs, ramps);
   const occupancy = occupancyOf(n, classes, forms);
   const out: DerivedData = {
     v: DERIVED_FORMAT_VERSION,

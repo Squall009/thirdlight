@@ -146,7 +146,7 @@ const codeOf = (r: Record<string, unknown>): string | undefined => (r['error'] a
 const yawQuat = (deg: number): [number, number, number, number] => [0, Math.sin((deg * Math.PI) / 360), 0, Math.cos((deg * Math.PI) / 360)];
 
 /** The asset id an imported file was given (its sidecar's record). */
-function assetIdOf(projectDir: string, folder: string, file: string): string {
+export function assetIdOf(projectDir: string, folder: string, file: string): string {
   const side = JSON.parse(readFileSync(join(projectDir, ...folder.split('/'), `${file}.tlasset`), 'utf8')) as { record?: { assetId?: string } };
   const id = side.record?.assetId;
   if (typeof id !== 'string') throw new Error(`the bench's ${file} has no asset id after its import`);

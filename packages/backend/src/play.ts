@@ -37,6 +37,8 @@ export interface ScreenshotAckDoc {
   dataUrl?: string;
   width?: number;
   height?: number;
+  /** The canvas may hold an older frame (GPU errors going on), with the frame numbers. */
+  stale?: string;
   error?: { code: string; message?: string };
 }
 export interface DiagnosticsAckDoc {
@@ -68,7 +70,7 @@ export type PlayState = 'active' | 'presented' | 'stopping' | 'stopped';
 export type PlayStopReason = 'request' | 'preview_failed' | 'preview_timeout' | 'expired' | 'session_lost';
 
 export type RelayOutcome =
-  | { ok: true; kind: 'screenshot'; dataUrl: string; width: number; height: number }
+  | { ok: true; kind: 'screenshot'; dataUrl: string; width: number; height: number; stale?: string }
   | { ok: true; kind: 'diagnostics'; diagnostics: unknown }
   | {
       ok: false;
@@ -218,6 +220,8 @@ export interface PlayHooks {
   onRenewed?: (playSessionId: string, expiresAt: number) => void;
   /** A play ended (its record carries the reason, the detail and whether it was presented). */
   onEnded?: (rec: PlayRecord) => void;
+  /** The plays live now (started or presented), each time that changes until the manager is disposed (a restart names them). */
+  onLive?: (rows: readonly { readonly playSessionId: string; readonly projectId: string; readonly presented: boolean }[]) => void;
   nowMs: () => number;
 }
 
@@ -274,6 +278,8 @@ export class PlayManager {
   private byProject = new Map<string, string>(); // projectId → active/presented playSessionId
   /** The stopped plays still kept, oldest first. */
   private ended: string[] = [];
+  /** Disposed at the backend's close: the live list stays as it was then (those plays end with the run). */
+  private disposed = false;
 
   constructor(private readonly hooks: PlayHooks) {}
 
@@ -329,7 +335,14 @@ export class PlayManager {
     this.plays.set(playSessionId, rec);
     this.byProject.set(projectId, playSessionId);
     rec.presentTimer = setTimeout(() => this.presentTimeoutFired(rec), this.hooks.presentTimeoutMs());
+    this.liveChanged();
     return rec;
+  }
+
+  private liveChanged(): void {
+    if (this.disposed || this.hooks.onLive === undefined) return;
+    const live = [...this.plays.values()].filter((r) => r.state === 'active' || r.state === 'presented');
+    this.hooks.onLive(live.map((r) => ({ playSessionId: r.playSessionId, projectId: r.projectId, presented: r.presented })));
   }
 
   get(playSessionId: string): PlayRecord | undefined {
@@ -375,6 +388,7 @@ export class PlayManager {
       rec.presentTimer = undefined;
     }
     this.touch(rec);
+    this.liveChanged();
   }
 
   /**
@@ -421,6 +435,7 @@ export class PlayManager {
     rec.reason = reason;
     rec.endedAt = this.hooks.nowMs();
     if (detail !== undefined && detail !== '') rec.endDetail = detail.slice(0, 160);
+    this.liveChanged();
     if (rec.presentTimer !== undefined) {
       clearTimeout(rec.presentTimer);
       rec.presentTimer = undefined;
@@ -527,7 +542,7 @@ export class PlayManager {
           typeof width === 'number' && width >= 1 &&
           typeof height === 'number' && height >= 1
         ) {
-          pending.resolve({ ok: true, kind: 'screenshot', dataUrl, width, height });
+          pending.resolve({ ok: true, kind: 'screenshot', dataUrl, width, height, ...(typeof a.stale === 'string' ? { stale: a.stale } : {}) });
         } else {
           pending.resolve({
             ok: false,
@@ -735,6 +750,7 @@ export class PlayManager {
 
   /** Drop all timers (backend shutdown). */
   dispose(): void {
+    this.disposed = true;
     for (const rec of this.plays.values()) {
       if (rec.presentTimer !== undefined) clearTimeout(rec.presentTimer);
       if (rec.ttlTimer !== undefined) clearTimeout(rec.ttlTimer);

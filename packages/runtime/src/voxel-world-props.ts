@@ -28,6 +28,7 @@ import { frameSliceMs, threadProfiler } from '@thirdlight/shared';
 
 import { WorldPortals, type PortalProp } from './voxel-portals';
 import type { VoxelGridHost } from './voxel-grid-host';
+import { WorldPasses } from './collision-passes';
 import { cellCoverage, structureAt } from './voxel-grid-access';
 
 /** Reading a structure grid's cells for its stamp into the world grid (structure-stamp.ts), as its chunks arrive and leave. */
@@ -45,6 +46,8 @@ export class WorldProps {
   channel: PropLightChannel | null = null;
   /** The props with a portal and the openings they stand in (their shut state applied to light and walkers). */
   readonly portals: WorldPortals;
+  /** The stamped objects whose cells do not collide, held for the streamers made later (collision-passes.ts). */
+  readonly passes = new WorldPasses();
   /** How the grids are stamped into the world grid (null: not stamped, or no grids). */
   stampRule: StructureStampRule | null = null;
   /** µs each step of a grid's stamp sampling took (a row of world cells at least, more while the derive slice lasts). */

@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { chunkGrid, createWorldStore, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_VERTEX_BYTES, farBricksFromFaces, farNodeMarchedBox, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
+import { chunkGrid, createWorldStore, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_SAMPLE_BYTES, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_VERTEX_BYTES, farBricksFromFaces, farNodeMarchedBox, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
 
 import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, type CulledCopies } from './attribute-instancing';
 import { OccludeeRegistry } from './occludees';
@@ -26,6 +26,7 @@ import { FarBrickAtlas } from './voxel-far-bricks';
 import { BEHIND_NEAR_NAME } from './voxel-far-common';
 import { FAR_PAGES_MAX } from './voxel-far-brick-field';
 import { FAR_VIS_CELL_FROM, FAR_VIS_CELL_SPAN, FAR_VIS_CELL_STEPS, farHitBrick, farHitBrickOf, packFarVisibility, unpackFarVisibility } from './voxel-far-visibility';
+import { FAR_GLOW_TABLE_BYTES } from './voxel-far-glow';
 import { installMotionVectors, motionVectorOutput, MOTION_TARGET } from './motion-vectors';
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { mrt, output } from 'three/tsl';
@@ -62,8 +63,11 @@ function brickNode(nx: number): FarNodeDraw {
   return { level: 2, nx, ny: 1, nz: 0, bricks: farBricksFromFaces(grid, s, [nx, 1, 0], 1) };
 }
 
-/** Atlas bytes at its first size (4³ regions of 9³ texels): the distances (1 byte) and the baked samples, and the two page stores (4³ pages of 4³ texels, 4 bytes). */
-const ATLAS_BYTES = (4 * DISTANCE_BRICK_SIDE) ** 3 * (1 + FAR_BRICK_BAKED_BYTES) + 2 * (4 * 4) ** 3 * 4;
+/**
+ * Atlas bytes at its first size (4³ regions of 9³ texels): the distances (1 byte), the baked samples and their glows,
+ * and the two page stores (4³ pages of 4³ texels, 4 bytes); with the far glow table beside it (made with the atlas).
+ */
+const ATLAS_BYTES = (4 * DISTANCE_BRICK_SIDE) ** 3 * FAR_BRICK_SAMPLE_BYTES + 2 * (4 * 4) ** 3 * 4 + FAR_GLOW_TABLE_BYTES;
 
 describe('the far view', () => {
   it('draws a brick node as one instanced box over its bricks in the shared atlas, a program walking its brick table with its own depth on both backends, and swaps kinds per node', () => {
@@ -86,10 +90,10 @@ describe('the far view', () => {
     const box = farNodeMarchedBox(a.bricks!)!;
     expect(unpackFarBoxCorner(inst[FAR_NODE_LO_FLOAT]!)).toEqual(box.lo);
     expect(unpackFarBoxCorner(inst[FAR_NODE_HI_FLOAT]!)).toEqual(box.hi);
-    // Each brick's distances and baked samples (four bytes a sample) went into one region each; each node's page
-    // (two stores) names its 16 stored bricks' regions.
+    // Each brick's distances, baked samples (four bytes a sample) and glows (a byte) went into one region each; each
+    // node's page (two stores) names its 16 stored bricks' regions.
     const sizes = r.uploads.map((u) => u.bytes.length);
-    expect(sizes.filter((n) => n === DISTANCE_BRICK_SAMPLES).length).toBe(32);
+    expect(sizes.filter((n) => n === DISTANCE_BRICK_SAMPLES).length).toBe(2 * 32);
     expect(sizes.filter((n) => n === DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES).length).toBe(32);
     const pages = r.uploads.filter((u) => u.bytes.length === 64 * 4);
     expect(pages.length).toBe(4);
@@ -119,7 +123,7 @@ describe('the far view', () => {
     const c = brickNode(2);
     const before = r.uploads.length;
     v.apply({ added: [c], removed: [] }, undefined);
-    expect(r.uploads.length).toBe(before + 32 + 2);
+    expect(r.uploads.length).toBe(before + 3 * 16 + 2);
     expect(v.bricks).toBe(32);
     expect(v.bytes - ATLAS_BYTES).toBeLessThan(ATLAS_BYTES);
     v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }, { level: 2, nx: 1, ny: 1, nz: 0 }, { level: 2, nx: 2, ny: 1, nz: 0 }] }, undefined);
@@ -310,8 +314,9 @@ describe('the far view', () => {
     const samples = (w: string): number => (w.match(/textureSampleLevel/g) ?? []).length;
     // Not counting the fine hits' reads: in their own branch.
     const samplesTop = (w: string): number => w.split('\n').filter((l) => /^\t[^\t]/.test(l) && l.includes('textureSampleLevel')).length;
-    // The narrow normal's six reads, the soft normal's six (across the brick's faces: voxel far-bricks-soft.ts) and the colour.
-    expect(samplesTop(lit) - samplesTop(march), 'the twelve gradient reads and the colour read left to the shade').toBe(13);
+    // The narrow normal's six reads, the soft normal's six (across the brick's faces: voxel far-bricks-soft.ts), the colour
+    // and the glow beside it.
+    expect(samplesTop(lit) - samplesTop(march), 'the twelve gradient reads, the colour read and the glow read left to the shade').toBe(14);
     // The shade: lit by the scene, its depth the hit's, every pixel's own texel read once (no filtering).
     const scene = litScene();
     scene.add(v.root);
@@ -319,7 +324,7 @@ describe('the far view', () => {
     expect(shade).toContain('frag_depth');
     expect(shade).toContain('discard');
     expect(shade).toContain('textureLoad');
-    expect(samplesTop(shade)).toBe(13);
+    expect(samplesTop(shade), 'the gradient reads, the colour and the glow').toBe(14);
     // The edge ring's push behind the near field is the shade's alone. The target's depth holds far hits only: a march
     // that pushed an edge-ring hit there would lose it to every far box behind it (the ground's inside shown in slabs
     // where the near field's lowest chunks, all air, lie on the ground from a camera high over it).
@@ -418,7 +423,7 @@ describe('the far view', () => {
   it('reuses released bricks\' regions and gives the atlas\'s emptied end back after many moves; a brick\'s GPU bytes are the far field\'s count', () => {
     // The far field budgets by these bytes: they must be what the atlas keeps a brick and a brick table in.
     const atlas = new FarBrickAtlas(4);
-    expect(atlas.distance.regionBytes + atlas.colours.regionBytes).toBe(FAR_BRICK_GPU_BYTES);
+    expect(atlas.distance.regionBytes + atlas.colours.regionBytes + atlas.glows.regionBytes).toBe(FAR_BRICK_GPU_BYTES);
     expect((atlas.pages.regionBytes + atlas.pageBounds.regionBytes) / 64).toBe(FAR_BRICK_TABLE_GPU_BYTES);
     atlas.dispose();
     const r = recorder();

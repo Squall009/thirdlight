@@ -456,7 +456,7 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
           if (res.body['state'] === 'running') first = res.body;
           else if (res.body['state'] === 'failed') throw gameFailed(res.body, 'before the play-test began');
           else if (res.body['state'] === 'paused') throw new PlaytestError('playtest_paused', 'the game starts paused (a title screen or a pause screen holds it): a run restarts the game and needs it running; start past it (sceneId) or give the shell no title screen for the test');
-        } else if (isPlainObject(res.body) && isPlainObject(res.body['error']) && res.body['error']['code'] === 'play_not_found') {
+        } else if (isPlainObject(res.body) && isPlainObject(res.body['error']) && (res.body['error']['code'] === 'play_not_found' || res.body['error']['code'] === 'play_ended')) {
           throw backendError('the play ended before it ran', res);
         }
         if (first === null) await sleep(200);

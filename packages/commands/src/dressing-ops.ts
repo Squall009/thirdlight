@@ -12,6 +12,14 @@
  * by the content rules (`dressing_missing`): clear the material's field
  * first. The model assets the species name are not checked here: deleting
  * an asset is never refused because a dressing names it.
+ *
+ * A species naming a `piece` its model's file does not hold is refused
+ * (`reference_missing`, the file's pieces listed), from the pieces the
+ * host read of the model's current file. Only a (model, piece) the dressing
+ * did not name before is checked, so a dressing whose model was imported
+ * again without the piece is still edited (that species grows nothing until
+ * its piece is chosen again); a model not imported, or not read, is not
+ * checked.
  */
 import { canonicalDressing, canonicalDressings, validateDressing, type DressingDef, type ModelErrorV2 } from '@thirdlight/project-model';
 
@@ -48,6 +56,19 @@ function commit(input: OpInput, next: ContentDocument, dressingId: string, previ
   return { ok: true, op: { scene: gate.scene, content: gate.content, change, inverse: { kind: 'setDressing', dressingId, restore: previous === null ? null : deepClone(previous) } } };
 }
 
+/** The refusal of the first species naming a piece its model's file does not hold (null: none), new (model, piece) pairs only. */
+function missingPiece(d: DressingDef, previous: DressingDef | null, pieces: ReadonlyMap<string, readonly string[]> | undefined): CommandError | null {
+  const named = new Set((previous?.species ?? []).map((s) => `${s.model}\u0000${s.piece ?? ''}`));
+  for (const [i, s] of d.species.entries()) {
+    if (s.piece === undefined || named.has(`${s.model}\u0000${s.piece}`)) continue;
+    const list = pieces?.get(s.model);
+    if (list === undefined || list.includes(s.piece)) continue;
+    const has = list.length === 0 ? 'no pieces' : `the pieces ${list.map((n) => `"${n}"`).join(', ')}`;
+    return { ...fieldValue(`/args/dressing/species/${i}/piece`, s.piece, 'a piece of the model\'s file', `model "${s.model}" has no piece "${s.piece}": its file holds ${has} (leave piece out for the whole file)`), code: 'reference_missing' };
+  }
+  return null;
+}
+
 /** `setDressing`: create or replace one dressing. */
 export function applySetDressing(input: OpInput, args: { dressing: DressingDef }): OpOutcome {
   const catalog = contentOf(input.content);
@@ -56,6 +77,8 @@ export function applySetDressing(input: OpInput, args: { dressing: DressingDef }
   if (errors.length > 0) return { ok: false, error: modelError(errors[0]!, '/args/dressing') };
   const dressing = canonicalDressing(args.dressing);
   const previous = dressingsOf(catalog).find((d) => d.dressingId === dressing.dressingId) ?? null;
+  const missing = missingPiece(dressing, previous, input.modelPieces);
+  if (missing !== null) return { ok: false, error: missing };
   return commit(input, withDressing(catalog, dressing.dressingId, dressing), dressing.dressingId, previous);
 }
 

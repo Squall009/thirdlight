@@ -144,7 +144,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    `docs/research/lighting-diagnosis-49f.md`): the light volume's settle and blotches fixed, direct light and
    shadows only at low (G26), a level's `voxelLight` (L1), and the ready flag waiting for the world and its light
    (49g.4b); no bake, no screen-space hybrid.
-8d. **49h Second fix pass from the game projects** (after 49g; plan `docs/plan-phase-49h.md`, APPROVED 2026-12-05 from
+8d. **49h Second fix pass from the game projects** (after 49g; done 2026-12-06; plan `docs/plan-phase-49h.md`, APPROVED 2026-12-05 from
    Temporal's and Skyforge's new gaps, all defaults; changed by the owner the same day): 49h-a voxel material files
    KTX2 only (never encoded), every voxel program within 16 textures, Static props drawn in Play, the backend's exits
    and the large heightmap import (D1050); 49h-s the slot pool and its streamer (4,095 materials, mean colours while
@@ -353,6 +353,36 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   refused `publishBehavior` of the flight camera stays a Problems row on staging (one a run).
 - From 49h.11: an 8 km heightmap import (1 m, 600 m of relief) takes about 20 min in one request (the write); the
   far cache's whole build after an import was not measured at that size.
+- From 49h.5: a bench way to start many effects mid-play (a debug command or control action that emits a signal), so
+  E103's cue (19 effects started at once after a settle) can be measured as the game hit it (the bench starts them at
+  load); a watchdog for a page whose own thread never returns from a task (an out-of-page reader: a worker the frame
+  posts its phase to, read by the backend's headless browser); the cover's ring path (pages) still only lengthens
+  when its atlas packs down.
+- From 49h.6: a Scene view keeps drawing a kit's pieces with the look they were built with when the kit's material's glow
+  or textures change (a colour change draws at once, through the table); a stamp's partial cover (a cut-out's mean alpha)
+  still reads the model file's own image, which a model imported with its images extracted holds as a one-texel stand-in
+  (its cards stamp opaque).
+- From 49h.7: E93's level-node case: a Node world run with no page draws structure grids (and the world) at level 0
+  only, so no test reaches a paint while a grid's level nodes build (Skyforge's report); a plain `play_not_found` for
+  plays that ended normally and `play_ended` only for a restart (one code for both would be clearer, a breaking answer
+  change); the stamp materials a large species' model gets still made as follow-up commands (Skyforge asked for one
+  revision; `stepRevision`/`nextExpectedRevision` answer it).
+- From 49h.8: a coarse far brick's glow in the glow's own hue (a second byte or a glow colour a brick) and kept off
+  the faces beside it, if the owner finds the 2 m spread or the surface's hue wrong at a distance.
+- From 49h.9: a Problems line for a dressing species whose piece its model's re-import dropped (it grows nothing, said
+  nowhere); the near cover made again only round a changed area box (today any dressing change remakes every near
+  column); a box drawn and dragged in the Scene view (the card types corners); a painted mask channel (H3's later
+  step); the dressings descriptor's and render spec's stale "large: placed by no engine code yet".
+- From 49h.10: a stamped object's own cells exactly (today the cells in its model's bounds pass, another object's
+  cells inside them too), and bounds for a piece of a model file (it keeps colliding as cells).
+- From the 49h-b close: every world is given every stamped object's pass box, so two voxel worlds that overlap in
+  space would let one world's deck pass the other's cells (a box given only to the world its scene names);
+  `.live-plays.json` is written synchronously through one fixed `.tmp` name, which two backends sharing a data folder
+  would race (a unique temporary name); game-page's `pageEffectsOption` hands the effects both the start's rows and
+  the catalog's lookup, which already holds those rows (one lookup, as `pageAssetBytes` reads); E106's catalog-only
+  effect texture is not built by any project effect in a v5 build (every effect is a project-wide root, so its
+  textures are start rows, L54's `fireSheetBuild`): a picture of that path needs a case that reaches it, else the
+  lookup's unit test stands for it.
 - From 48.6: the editor's instance brush onto a voxel world's ground (it lands only on objects with a collider);
   the decal-clip mesh encode and decode in project-model, used only by their test (or used again if a decal store
   comes back);

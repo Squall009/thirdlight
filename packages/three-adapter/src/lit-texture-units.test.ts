@@ -5,7 +5,11 @@
  * screen-space reflections, the probes, the surface cache read, a
  * lightmap, projected decals, the environment map, and the light clusters
  * with their light tables (the cookie atlas with them) and shadow atlas —
- * binds at most what a WebGPU fragment stage may on the low tier's GPUs.
+ * binds at most what a WebGPU fragment stage may on the low tier's GPUs;
+ * and again in a voxel world (the sun field and the light volume with
+ * them) with see-through armed: a Static prop of a textured project
+ * material, a trim or a graph reading the cache and reached by decals, a
+ * stamped prop on a voxel town at night.
  */
 import * as THREE from 'three';
 import { SkinnedMesh } from 'three';
@@ -21,6 +25,8 @@ import { SurfaceCacheTextures } from './surface-cache-read';
 import { fragmentWgslOf, graphDef, PLAIN_GRAPHS, settle, SHADER_TYPE_MATERIALS, testTexture, wgslRenderer } from './test-wgsl';
 import { LIT_TEXTURE_UNITS } from './texture-units';
 import { worstRenderer, worstScene } from './test-worst-scene';
+import { SeeThroughView } from './see-through';
+import { SEE_THROUGH_DEFAULTS } from '@thirdlight/project-model';
 
 const node = (id: string, type: string, data?: Record<string, unknown>) => ({ id, type, position: [0, 0] as [number, number], ...(data !== undefined ? { data } : {}) });
 const edge = (id: string, from: string, fp: string, to: string, tp: string) => ({ id, from: { node: from, port: fp }, to: { node: to, port: tp } });
@@ -46,10 +52,12 @@ function arrayTexture(): THREE.DataArrayTexture {
   return t;
 }
 
-/** The units each lit kind's program binds per variant (the clusters' one included), under the worst-case settings. */
-async function countUnits(): Promise<Record<string, Record<string, number>>> {
+/** The units each lit kind's program binds per variant (the clusters' one included), under the worst-case settings; `voxel`: a voxel world's, see-through armed. */
+async function countUnits(o: { readonly voxel?: boolean } = {}): Promise<Record<string, Record<string, number>>> {
   const r = worstRenderer();
-  const scene = worstScene();
+  const scene = worstScene(o);
+  // See-through armed on the renderer (a camera's Occlusion "See through"): every program is built with its mask.
+  if (o.voxel === true) new SeeThroughView({ matrix: () => false, drawn: () => [], components: () => ({}), cameraTarget: () => null }, { ...SEE_THROUGH_DEFAULTS, enabled: true }).update(r, new THREE.PerspectiveCamera(), 0);
   // A texture of its own for every slot (one shared asset would bind once and count once).
   const loaded = new Map<string, THREE.Texture>();
   const library = createMaterialLibrary({ loadTexture: async (id) => (loaded.get(id) ?? loaded.set(id, id.startsWith('arr:') ? arrayTexture() : testTexture()).get(id))! });
@@ -117,6 +125,16 @@ describe('lit programs fit the texture-unit budget', () => {
   it('every lit kind reached by projected decals leaves the light path its units', async () => {
     const counts = await countUnits();
     const over = Object.entries(counts).flatMap(([kind, by]) => ['decals', 'cache+decals'].filter((v) => by[v]! > ROOM).map((v) => `${kind} ${v}: ${by[v]}`));
+    expect(over, JSON.stringify(counts)).toEqual([]);
+  }, BUILD_MS);
+
+  // A voxel world adds the light volume's two and see-through's mask one; the cache's lookup and the decals' data are
+  // storage buffers, so a Static textured prop reached by decals fits (it bound 18 before).
+  it('in a voxel world with see-through armed, every lit kind fits moving or Static, with decals and without', async () => {
+    const counts = await countUnits({ voxel: true });
+    console.log(`lit kinds in a voxel world, see-through armed (dynamic / cache / decals / cache+decals): ${Object.entries(counts).map(([k, by]) => `${k} ${by['dynamic']}/${by['cache']}/${by['decals']}/${by['cache+decals']}`).join('; ')}`);
+    for (const kind of ['textured', 'trim', 'graph']) expect(counts[kind], `${kind} was not built`).toBeDefined();
+    const over = Object.entries(counts).flatMap(([kind, by]) => Object.entries(by).filter(([, n]) => n > ROOM).map(([v, n]) => `${kind} ${v}: ${n}`));
     expect(over, JSON.stringify(counts)).toEqual([]);
   }, BUILD_MS);
 });

@@ -306,6 +306,7 @@ export function renderEditorShell(m: EditorModel, projectId: string): JSX.Elemen
       select={setSelectedId}
       sceneInFront={centerTab === 'scene'}
       structure={m.structureTools}
+      modelFilesRef={modelFilesRef}
       editMode={(() => {
         // A prefab's own objects are edited in the prefab editor, which is open.
         if (selected === null || onPrefabStage(selected)) return null;

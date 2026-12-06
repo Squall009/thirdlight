@@ -1,14 +1,14 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49h-s`, made from
-origin/main fef9467b, 49h-a merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-49h-b`, made from
+origin/main f002b0b9, 49h-a and 49h-s merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49h-s` and `git push origin phase-49h-s`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-49h-b` and `git push origin phase-49h-b`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 49h-s, the voxel material slot pool and its streamer (docs/plan-phase-49h.md, item 49h.2a; the
+CURRENT PHASE: 49h-b, the rest of the second fix pass (docs/plan-phase-49h.md, items 49h.5–49h.10; the
 lead's prompt names your item; the "49h" section at the very end is your rules, with the sections it names).
 The sections before are history: read only the ones the 49h section names. NEVER start a close, a merge, or a later sub-phase.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
@@ -883,3 +883,19 @@ the check, timeouts, hand off early, pictures, sizes, docs, report, done), with 
 - PICTURES: the baseline is 49h-a's pack ~/.cache/thirdlight-pictures/gate-phase-20261205-235012/ (its read.md names
   what is expected there). New ids: the 4,095-material world near and at 200 m, a streaming-in sequence of stills.
 - Work folder ~/.cache/thirdlight-phase49h/work/<item>/progress.txt (49h-s items as named); D-rows from D1052.
+
+49h-b (49h-s merged and deployed at f002b0b9 on 2026-12-06; the "49h" and "49h-s" sections above hold, with these
+changes):
+- CURRENT SUB-PHASE = 49h-b: items 49h.5, 49h.6, 49h.7, 49h.8, 49h.9, 49h.10 (plan §4's 49h-b table). Branch
+  `phase-49h-b` from main f002b0b9. Acceptance 49h-a's defaults stand (not answered): D1051 (a Static prop reached by
+  a decal binds 17–18 textures) is fixed in 49h-b beside 49h.6.
+- FORMATS: H2 and H3 in 49h.9, H4 in 49h.10, exactly as §3 words them; nothing else stored, shipped or validated
+  (OWNER STOP).
+- PLAN ROWS — READ THIS: §4 (the contract) and §8 (progress) have rows with the SAME first cell ("| 49h.5 |", …,
+  "| 49h-b close |"). A search-and-replace on the first match edits §4. Edit ONLY the row that comes AFTER the line
+  "## 8. Progress"; after editing, diff §3–§6 against commit 906fce14 (`git show 906fce14:docs/plan-phase-49h.md`):
+  it must be identical. Two agents broke this in 49h-a and 49h-s.
+- PICTURES: the baseline is 49h-s's pack ~/.cache/thirdlight-pictures/gate-phase-20261206-083413/ (its read.md names
+  what is expected). L49–L53 need staging's `bench-sets-4095` (keep it). New ids as §5 names (a far glowing structure
+  at night, a card-kit dressing kept off a box, fires in Play, a lit kit strip, day and burnt roof edges).
+- Work folder ~/.cache/thirdlight-phase49h/work/<item>/progress.txt; D-rows from D1053.

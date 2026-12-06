@@ -290,6 +290,13 @@ export class SpanRecorder {
     this.closed += 1;
   }
 
+  /** The spans open now, outermost first (where the thread is inside its frame; empty between frames). */
+  openNames(): string[] {
+    const out: string[] = [];
+    for (let d = 0; d < this.depth; d += 1) out.push(this.names[this.stackId[d]!]!);
+    return out;
+  }
+
   /** Frames closed so far. */
   get frameCount(): number {
     return this.closed;

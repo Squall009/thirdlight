@@ -76,10 +76,11 @@ export interface PropPlacement {
   readonly key: string;
 }
 
-/** A large plant as the writer places it: its name in the set, its species' model and its pose. */
+/** A large plant as the writer places it: its name in the set, its species' model (one piece of it, optionally) and its pose. */
 export interface PropPlant {
   readonly id: string;
   readonly assetId: string;
+  readonly piece?: string;
   readonly at: readonly [number, number, number];
   /** Degrees about up. */
   readonly yaw: number;
@@ -96,8 +97,8 @@ export interface PropRecords {
   plants?(world: string): readonly PropPlant[];
   /** The world's structure grids by id. */
   grids(world: string): ReadonlyMap<number, PropGrid>;
-  /** A model file's stamp (null: it has nothing to stamp, or it cannot be made). */
-  stamp(assetId: string, model: PropModel): Promise<PropStamp | null>;
+  /** A model file's stamp, or one piece's of it (null: it has nothing to stamp, or it cannot be made). */
+  stamp(assetId: string, model: PropModel, piece?: string): Promise<PropStamp | null>;
 }
 
 /** The stamp materials a model's cells carry (null: none chosen yet; one alone stands for both). */
@@ -145,12 +146,12 @@ function plantMatrix(p: PropPlant): Mat4 {
 export const plantPlacementId = (id: string): string => `plant:${id}`;
 
 /** One stamped object placed in its lattice (null: its model has no stamp or no materials yet). */
-async function placementOf(r: PropRecords, o: Pick<StampedObject, 'entityId' | 'assetId' | 'matrix'>, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> {
+async function placementOf(r: PropRecords, o: Pick<StampedObject, 'entityId' | 'assetId' | 'matrix'> & { readonly piece?: string }, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> {
   const model = r.models.get(o.assetId);
   if (model === undefined) return null;
   const materials = stampMaterialsOf(model.voxelStamp);
   if (materials === null) return null;
-  const stamp = await r.stamp(o.assetId, model);
+  const stamp = await r.stamp(o.assetId, model, o.piece);
   if (stamp === null) return null;
   const lattice = latticeAt(grids, applyPoint(o.matrix, stampMiddle(stamp)));
   const inv = lattice === WORLD_GRID_ID ? null : invert(gridMatrix(grids.get(lattice)!.place));
@@ -163,7 +164,7 @@ async function placementOf(r: PropRecords, o: Pick<StampedObject, 'entityId' | '
     // A transform the resampler refuses (a zero scale) stamps nothing.
     return null;
   }
-  const key = JSON.stringify([lattice, place, model.digest, materials]);
+  const key = JSON.stringify([lattice, place, model.digest, materials, o.piece ?? null]);
   return { entityId: o.entityId, lattice, place, stamp, materials, lo: box.lo, hi: box.hi, key };
 }
 
@@ -183,7 +184,7 @@ export async function propPlacements(r: PropRecords, world: string, plants = tru
   if (!plants) return out;
   for (const plant of r.plants?.(world) ?? []) {
     const entityId = plantPlacementId(plant.id);
-    const p = await placementOf(r, { entityId, assetId: plant.assetId, matrix: plantMatrix(plant) }, grids);
+    const p = await placementOf(r, { entityId, assetId: plant.assetId, ...(plant.piece !== undefined ? { piece: plant.piece } : {}), matrix: plantMatrix(plant) }, grids);
     if (p !== null) out.set(entityId, p);
   }
   return out;

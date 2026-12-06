@@ -34,6 +34,7 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   const handle = p.renderer.handle;
   const choice = handle !== null && !disposed ? handle.info() : p.renderer.lastInfo;
   if (choice !== null) d.renderer = choice;
+  if (choice !== null) d.gpuErrors = p.renderer.gpuErrors.diagnostics();
   // `shadowReason` is present iff `shadows === 'off'`; the lights that are on.
   if (lit.shadowReason !== undefined) d.shadowReason = lit.shadowReason;
   if (lit.shadowMaps !== undefined && !disposed) d.shadowMaps = lit.shadowMaps;

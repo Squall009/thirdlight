@@ -47,7 +47,7 @@ import { CULLABLE_COPIES_KEY, CULLED_COPIES_KEY, culledCopiesSupported, INSTANCE
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
-import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, RangeAllocator } from './occlusion-instances-rule';
+import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, poolCopiesLimit, PoolRefusals, RangeAllocator, type PoolDeviceLimits } from './occlusion-instances-rule';
 import { farNdcDepthOf } from './far-depth';
 import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
@@ -154,6 +154,10 @@ export interface InstanceOcclusionDiagnostics {
   /** Draws culled in the last frame, and copies their pools hold. */
   readonly draws: number;
   readonly poolCopies: number;
+  /** The most copies the pools may hold on this device (its storage binding limit; null: no bound known). */
+  readonly poolLimit: number | null;
+  /** What asked for places past that limit and was refused (named; each also a `copy_pool_limit` Problem). */
+  readonly poolRefused: readonly string[];
   /** GPU memory of the pools, the table and the indirect arguments. */
   readonly bytes: number;
   /** From the last read-back: copies tested, drawn in the first pass and in the second. */
@@ -266,6 +270,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private disposed = false;
   /** Why the culling of copies stopped (null: it runs). */
   private failed: string | null = null;
+  /** What was refused places past the pools' limit (each named once). */
+  private readonly refusals: PoolRefusals;
   /** This frame's pyramid's finest level as culled draws drawn after it read it (null: none built yet). */
   private frameDepth: CulledDepth | null = null;
 
@@ -275,7 +281,12 @@ export class InstanceOcclusion implements InstanceCullerHost {
     private readonly passes: { readonly drawing: 0 | 1 | 2; firstPass(object: THREE.Object3D): boolean },
     /** Something it draws changed and wants a frame drawn (a host drawing on demand draws again). */
     changed?: () => void,
+    /** A problem for the game's author (a pool refused past the binding limit), and the limit itself (absent: the device's). */
+    onProblem?: (code: string, message: string) => void,
+    poolLimit?: number,
   ) {
+    this.refusals = new PoolRefusals(this.alloc, onProblem);
+    this.alloc.limit = poolLimit ?? poolCopiesLimit((renderer as { backend?: { device?: { limits?: PoolDeviceLimits } | null } }).backend?.device?.limits);
     // A three without the observer hook the culled draws' refresh wraps: nothing is culled on the GPU (every draw
     // drawn as without culling), reported in the diagnostics' error.
     if (!culledCopiesSupported()) this.failed = 'three has no NodeMaterial.setupObserver to refresh culled draws by';
@@ -288,6 +299,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       renderer,
       {
         alloc: (n) => this.allocRange(n),
+        refused: (src, places) => this.refusals.tell(src.cover !== undefined ? `ground cover "${src.name ?? '?'}"` : `copy set "${src.name ?? '?'}"`, places),
         release: (base, n) => this.alloc.release(base, n),
         get matrices() {
           return self.pools.matrices;
@@ -315,13 +327,15 @@ export class InstanceOcclusion implements InstanceCullerHost {
     );
   }
 
-  /** A range of `n` places in the pools (they grow when it does not fit). */
+  /** A range of `n` places in the pools (they grow when it does not fit; -1: not within the device's binding limit). */
   private allocRange(n: number): number {
     const before = this.alloc.size;
     const base = this.alloc.alloc(n);
     if (this.alloc.size !== before) this.grow();
     return base;
   }
+
+
 
   /** Whether every instanced draw is adopted (the pyramid's path) or only copy sets' rows are (off it: their draws were let go). */
   setAllDraws(on: boolean): void {
@@ -422,9 +436,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
     return { args: this.args, offset: (row * ARGS_STRIDE + ARGS_PASS) * 4 };
   }
 
-  /** One place in the pools for a draw tested whole (the pools may grow). */
+  /** One place in the pools for a draw tested whole (the pools may grow; -1: not within their limit). */
   placeWhole(): number {
     const base = this.allocRange(1);
+    if (base < 0) return -1;
     (this.pools.slots.array as Uint32Array)[base] = 0;
     this.dirty.slots.add(base, base + 1);
     return base;
@@ -574,7 +589,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
       d.copied = Number.NaN;
       d.copiedSlots = Number.NaN;
     }
-    if (d.base < 0) this.place(d);
+    // No range within the pools' limit: drawn whole this frame.
+    if (d.base < 0 && !this.place(d)) return;
     this.copy(d, vd);
     d.n = vd.count;
     d.firstPass = this.passes.firstPass(m);
@@ -702,7 +718,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     const read = this.allDraws && (this.ranLate || this.read.copies.drawn + this.read.copies.coverDrawn > 0);
     const drawn = read ? this.read.copies.drawn : c.inView;
     const cover = { ...c.cover, drawn: read ? this.read.copies.coverDrawn : c.cover.inView };
-    return { draws, poolCopies: p.copies, bytes: bytes + c.bytes, ...this.read, copies: { ...c, drawn, otherDraws: this.otherDraws.last, cover }, error: this.failed };
+    return { draws, poolCopies: p.copies, poolLimit: Number.isFinite(this.alloc.limit) ? this.alloc.limit : null, poolRefused: this.refusals.names(), bytes: bytes + c.bytes, ...this.read, copies: { ...c, drawn, otherDraws: this.otherDraws.last, cover }, error: this.failed };
   }
 
   /** Every draw unmarked and drawn as before (the culling of copies stopped): copy sets too. */
@@ -764,11 +780,17 @@ export class InstanceOcclusion implements InstanceCullerHost {
     d.depth = d.list > 0 && pass === 2 && d.handle.fragmentBound === true ? this.frameDepth : null;
   }
 
-  private place(d: Draw): void {
-    d.base = this.allocRange(d.cap);
+  private place(d: Draw): boolean {
+    const base = this.allocRange(d.cap);
+    if (base < 0) {
+      this.refusals.tell(d.handle.mesh.name !== '' ? `instanced draw "${d.handle.mesh.name}"` : 'an instanced draw', d.cap);
+      return false;
+    }
+    d.base = base;
     d.fresh = true;
     d.copied = Number.NaN;
     d.copiedSlots = Number.NaN;
+    return true;
   }
 
   /** The pools at their new size: what the CPU wrote is kept, what only the GPU holds starts again (every draw fresh). */

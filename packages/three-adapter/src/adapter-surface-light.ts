@@ -376,7 +376,7 @@ export class AdapterSurfaceLight {
   diagnostics(): SurfaceLightDiagnostics {
     const read = this.scene.userData[SURFACE_READ_LIVE_KEY] !== undefined;
     this.albedoAsked = true;
-    return { live: this.runtime !== null, off: this.off, view: this.viewOn, viewTexels: this.viewTexels, read, lookupBytes: read ? ((this.textures?.table.image as { data?: Uint32Array } | undefined)?.data?.byteLength ?? 0) : 0, albedoDrawn: this.albedoDrawn, captures: this.captures, saved: this.saved.diagnostics() };
+    return { live: this.runtime !== null, off: this.off, view: this.viewOn, viewTexels: this.viewTexels, read, lookupBytes: read ? (this.textures?.table.array.byteLength ?? 0) : 0, albedoDrawn: this.albedoDrawn, captures: this.captures, saved: this.saved.diagnostics() };
   }
 
   /** Whether the cache's light is computed live on this page. */

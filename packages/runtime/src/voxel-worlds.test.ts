@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { PROP_SAMPLES_PER_AXIS, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
+import { modelBoundsBox, type TurnedBox } from './prop-light-shape';
 import { voxelPortalInfo, voxelRegionInfo } from './voxel-api';
 import { VoxelWorldHost } from './voxel-world-host';
 import { RuntimeVoxels } from './voxel-worlds';
@@ -97,6 +98,44 @@ describe('the water the worlds\' settles refill from', () => {
       rv.remove(new Set(['rb1', 'loose']));
       rv.beginStep();
       expect(heard()).toEqual({ a: 1, b: 1 });
+      rv.dispose();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('stamped objects whose cells do not collide', () => {
+  it('give every world their model\'s box where they stand once, and take it back when they leave; others give none', () => {
+    const spy = vi.spyOn(VoxelWorldHost.prototype, 'stampProps');
+    try {
+      const at: WorldTransform = { position: [4, 1, -2], rotation: [0, Math.sin(0.25), 0, Math.cos(0.25)], scale: [2, 1, 1] };
+      const rv = new RuntimeVoxels({ stampedModels: ['deck'], open: () => new Promise(() => undefined) } as unknown as ConstructorParameters<typeof RuntimeVoxels>[0], undefined, {
+        camera: () => null,
+        positionOf: () => [0, 0, 0],
+        characters: () => [],
+        worldTransform: () => at,
+        propShape: () => null,
+        stampBox: (components, world) => modelBoundsBox(components, world, { deck: { min: [0, 0, -1], max: [2, 0.2, 1] } }),
+        warn: () => undefined,
+      });
+      const deck = (id: string, model: Record<string, unknown>, isStatic = true): EntityV3 => ({ id, static: isStatic, components: { transform: {}, model: { asset: { assetId: 'deck' }, ...model } } }) as unknown as EntityV3;
+      rv.add([{ id: 'world', components: { voxelWorld: { world: 'w' } } } as unknown as EntityV3, deck('passing', { stampNoCollide: true }), deck('plain', {}), deck('moving', { stampNoCollide: true }, false)]);
+      const passes = (): (readonly (readonly [string, TurnedBox | null])[])[] => spy.mock.calls.map((c) => c[3] ?? []).filter((l) => l.length > 0);
+      rv.beginStep();
+      expect(passes().length).toBe(1);
+      const [[id, box]] = passes()[0]! as unknown as [[string, TurnedBox]];
+      expect(id).toBe('passing');
+      // The bounds' middle (1, 0.1, 0) scaled by 2 along x and turned 0.5 rad about y, from the object's place.
+      expect(box.centre[0]).toBeCloseTo(4 + 2 * Math.cos(0.5), 5);
+      expect(box.centre[1]).toBeCloseTo(1.1, 5);
+      expect(box.centre[2]).toBeCloseTo(-2 - 2 * Math.sin(0.5), 5);
+      expect(box.half).toEqual([2, expect.closeTo(0.1, 5), 1]);
+      // Nothing new: nothing given again.
+      rv.beginStep();
+      expect(passes().length).toBe(1);
+      rv.remove(new Set(['passing']));
+      expect(passes().at(-1)).toEqual([['passing', null]]);
       rv.dispose();
     } finally {
       spy.mockRestore();

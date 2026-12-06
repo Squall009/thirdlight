@@ -76,6 +76,7 @@ import {
   type DrawSurface,
   type GasPart,
   type LiquidPart,
+  type FarGlowPalette,
 } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { applyObjectDecalLayers, DECAL_LAYERS_KEY, DECAL_SURFACE_KEY } from './projected-decals';
@@ -324,6 +325,8 @@ export interface VoxelChunkViewOptions {
   readonly fineTexture?: FarFineTexture;
   /** Fine far nodes cannot be built here (WebGL 2; voxel-far-mesh.ts `onFineUnavailable`). */
   readonly onFineUnavailable?: () => void;
+  /** Every material's far glow as of now (`VoxelFarViewOptions.glows`; absent: nothing glows far off). */
+  readonly farGlows?: () => FarGlowPalette;
   /**
    * What casts a relief chunk's shadow: its plain surfaces (`plain`, the
    * default; see {@link VoxelChunkView} `addCaster`) or the displaced relief
@@ -422,7 +425,7 @@ export class VoxelChunkView {
     }
     // Its chunk, node and seam surfaces are occlusion culling's draws, though they sit below this root.
     markOccludeeGroup(this.root);
-    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}) });
+    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}) });
     this.root.add(this.far.root);
     this.offFarLooks = opts.fluids?.onRecords(() => this.far.liquid?.relook()) ?? null;
     const levels = this.levels;

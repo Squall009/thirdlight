@@ -759,6 +759,16 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   model has stamp materials (`isStampedObject`, `stampedObjects`, project-model `model-stamp.ts`). That such an
   object leaves the prop light channel and the cover keep-clear list (its cells do both) is the running world's,
   47p.5.
+- **Stamped cells that do not collide (H4, approved by the owner 2026-12-05 as D-F; built 49h.10; add-only).** The
+  model component's `"stampNoCollide": true` (a boolean; absent or false: the cells collide as before; carried by
+  `setComponent`, `null` clears it; its name chosen by 49h.10, owner to confirm). Such a stamped object is stamped
+  exactly as any other (the overlay's bytes do not depend on the field: light, walk graph, far colour, cover), and
+  the running world's collision derive leaves out the whole prop cells whose middle lies in its model's recorded
+  bounds at its world transform, grown by half a cell along each of the box's axes (`stampCellsPass`, runtime
+  `collision-passes.ts`, `@thirdlight/voxel` `collision-pass.ts`), in the world grid and every structure grid; its
+  own `collider` is what bodies meet. Nothing else is stored or shipped: the boxes are run-time state made from the
+  shipped scene and the model rows' bounds. Not in it: an exact per-object cell list (another stamped object's cells
+  inside those bounds pass too); a piece of a model file (no recorded bounds: its cells collide, with a warning).
 - **The large-plant set and its overrides (P6, approved by the owner 2026-11-29 with plan 47p §4; built 47p.6;
   `PLANTS_FORMAT` 1).** No new record: the dressings' `large` species on the world's ground, a generated set with
   overrides, never scene objects. Per voxel world, `voxels/<world>/plants/`:
@@ -771,7 +781,7 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
     (`bakeScatterCell`) as it places any stored rule: the species is the core's rule (`dressingSpeciesRule`), one
     candidate a cell of `1 / density` m² at its jittered point, kept where the species grows on the column's
     highest surface (the voxel source's answer read point by point, `voxelPointScatterSurface`: the material names
-    the species' dressing, no whole prop cell stands on it, the share of its ten conditions picked by the
+    the species' dressing, no whole prop cell stands on it, the share of its eleven conditions picked by the
     candidate's own point and floor; the surface fields' per-point form, `gatherSurfaceCells`) and no wanted
     neighbour within the spacing ranks higher; `key` the candidate cell; `at` its point on the surface; `scale` and
     `yaw` (degrees) from the species' ranges by the candidate's own hash (`scatterCandidateTurn`); a plant stands
@@ -794,8 +804,9 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
     refused `plant_not_found`, a step that changes nothing `no_change`.
   - **Made again** (workspace `plant-commands.ts`, after the voxels a step writes and before the overlays), in the
     step of what caused it, forward or by undo and redo: every tile of every world when the large species the
-    worlds' materials grow change (`largePlantTable`: a dressing's large species, a material's dressing); else the
-    tiles a step's world cells meet once grown by the reach (`plantReachM`: the largest large spacing, the fields'
+    worlds' materials grow change (`largePlantTable`: a dressing's large species, a material's dressing); the
+    tiles an `area` box that came or went meets, grown by the reach, when a large species' boxes alone changed
+    (`changedLargeAreaBoxes`, H3, 49h.9); else the tiles a step's world cells meet once grown by the reach (`plantReachM`: the largest large spacing, the fields'
     8 m and a cell more): a stroke's box, the structures it wrote, moved or deleted, the splines', water's and fog's
     writes, a hand-placed stamped object made, moved or gone. An override changes no list.
   - **Stamped** as a hand-placed prop is: each plant a placement of the overlay writer (the lattice rule, its

@@ -304,6 +304,7 @@ export const NODE_SIDE_ALLOWED = {
         'ktx2-levels', // a KTX2's header and level index read where the page reads them (sizes, levels, encoding)
         'voxel-materials', // the voxel texture maps a material's set names
         'voxel-set-files', // whether a voxel set's texture is a single-image KTX2 with its chain (refused, flat, named)
+        'model-stamp', // which stamped objects' cells do not collide, for the Problems line when they have no collider
       ],
     },
   },

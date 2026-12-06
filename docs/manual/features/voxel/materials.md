@@ -89,8 +89,15 @@ the same record dresses a prop and a wall, so there is one oak, not an
   the surfaces round it softly: there is no shadow from a glow and no
   highlight (add a lamp for a crisp pool of light). A switchable glow is two
   materials (the lit one an instance of the unlit with its own voxel id and a
-  glow): the game changes the cell's material. Nothing glows past the mesh
-  rings (the far field). A record edit is live.
+  glow): the game changes the cell's material. Past the mesh rings the far
+  field draws the glow too, unlit (so a lit landmark or a town at night
+  glows from afar): each glowing material's glow times the mean of what it
+  draws, the value the light volume takes. Fine bricks and far meshes draw it
+  by material; the coarse bricks (2 m and coarser) bake it beside their
+  colours, so there a glow takes its surface's hue (a glow colour unlike its
+  surface's reads in the surface's) and reaches about one of their samples
+  onto the faces beside it (a roof's glow onto the top of its gable wall).
+  The far cache is not rebuilt for it. A record edit is live.
 - **Glow mask**: to make only parts of a surface glow (the cracks of a lava
   rock, the lit panes of a window texture), put the mask in the alpha of the
   occlusion-roughness-metal map: white glows fully, black not at all, grey

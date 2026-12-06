@@ -45,6 +45,18 @@ export function benchCoverModels(): Record<string, { triangles: number[]; bytes:
   return Object.fromEntries(Object.entries(made.models).map(([id, m]) => [id, { triangles: m.triangles, bytes: m.bytes }]));
 }
 
+/** The dressing `--species N` gives the town's grass in place of the Meadow. */
+export const BENCH_MANY_SPECIES_DRESSING = 'bench-many-species';
+
+/**
+ * The Meadow's cover as `n` species: its species in turn, each density divided so the plants a square metre stay the
+ * Meadow's. What many species cost apart from how many plants they grow (each species its own places and draws).
+ */
+export function manySpeciesDressing(meadow: DressingDef, n: number): DressingDef {
+  const k = meadow.species.length;
+  return { ...meadow, dressingId: BENCH_MANY_SPECIES_DRESSING, name: `Bench ${n} species`, species: Array.from({ length: n }, (_, i) => ({ ...meadow.species[i % k]!, density: (meadow.species[i % k]!.density * k) / n })) };
+}
+
 const cells = (m: number): number => Math.round(m / VOXEL_SIZE_M);
 
 /** The road as one paint stroke: the ground's top cells in its strip take the gravel (each keeps its role, v3's role-less paint). */
@@ -95,9 +107,9 @@ const codeOf = (r: Record<string, unknown>): string | undefined => (r['error'] a
  * (the kit in the project, a material already naming its dressing, a stroke answered `no_change`) is left as found
  * and said: only the steps this call made are undone.
  */
-export async function placeBenchCover(b: BenchCoverApi, world: string, log: (s: string) => void = console.log): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
+export async function placeBenchCover(b: BenchCoverApi, world: string, log: (s: string) => void = console.log, species?: number): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
   /** The steps this call put on the project's undo line, oldest first. */
-  const steps: ('pack' | 'material' | 'stroke')[] = [];
+  const steps: ('pack' | 'dressing' | 'material' | 'stroke')[] = [];
   // The kit's files land in its folder of the game folder, and an undo leaves them there (it takes the assets out of
   // the project, not their source files off the disk): what this call's add wrote is removed with it.
   const folder = join(b.projectDir, ...packFile().folder.split('/'));
@@ -108,13 +120,21 @@ export async function placeBenchCover(b: BenchCoverApi, world: string, log: (s: 
   log(`bench cover: ${BENCH_COVER_PACK} ${pack['ok'] === true ? `added (${(pack['added'] as unknown[] | undefined)?.length ?? '?'} commands, one undo step)` : 'in the project already'}`);
   // The town's own materials, each given its dressing.
   const named = [BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING];
+  // `species`: the grass grows the Meadow's plants as that many species (bench-many-species).
+  const many = species === undefined ? null : manySpeciesDressing(benchCoverDressings().find((d) => d.dressingId === BENCH_MEADOW_DRESSING)!, species);
+  if (many !== null) {
+    const r = await b.raw('setDressing', { dressing: many });
+    if (r['ok'] === true) steps.push('dressing');
+    else if (codeOf(r) !== 'no_change') throw new Error(`the bench cover's ${many.dressingId}: ${JSON.stringify(r).slice(0, 400)}`);
+    named[0] = many.dressingId;
+  }
   for (let i = 0; i < MATERIALS.length; i++) {
     const m = materialRecord(b.projectDir, MATERIALS[i]!);
     const r = await b.raw('setMaterial', { material: { ...m, voxel: { ...m.voxel, dressing: named[i]! } } });
     if (r['ok'] === true) steps.push('material');
     else if (codeOf(r) !== 'no_change') throw new Error(`the bench cover's ${MATERIALS[i]!}: ${JSON.stringify(r).slice(0, 400)}`);
   }
-  const dressings = benchCoverDressings().filter((d) => named.includes(d.dressingId));
+  const dressings = [...benchCoverDressings(), ...(many !== null ? [many] : [])].filter((d) => named.includes(d.dressingId));
   const facts: Record<string, unknown> = { pack: BENCH_COVER_PACK, models: benchCoverModels(), dressings: dressings.map((d) => ({ id: d.dressingId, species: d.species.map((s) => ({ model: s.model, density: s.density, conditions: Object.keys(s.conditions ?? {}) })) })), road: BENCH_COVER.road, pond: BENCH_COVER.pond };
   for (const [name, command] of [['road', coverRoadStroke()], ['shelf', coverShelfStroke()]] as const) {
     const r = await b.raw('editVoxels', { world, command });

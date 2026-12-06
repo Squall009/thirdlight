@@ -245,9 +245,9 @@ function jobFlow(input: DeriveInput): ChunkFlow {
   return { field: input.flow ?? null, chunk: [input.chunk.cx, input.chunk.cy, input.chunk.cz] };
 }
 
-/** A derive job's kit pieces: its table (decoded once a thread) and its chunk. */
+/** A derive job's kit pieces: its table (decoded once a thread), its chunk and the passing boxes that reach it. */
 function jobPieces(input: DeriveInput): ChunkPieces {
-  return { table: input.pieces === undefined ? null : pieceTableOf(input.pieces), chunk: [input.chunk.cx, input.chunk.cy, input.chunk.cz] };
+  return { table: input.pieces === undefined ? null : pieceTableOf(input.pieces), chunk: [input.chunk.cx, input.chunk.cy, input.chunk.cz], ...(input.pass === undefined ? {} : { pass: input.pass }) };
 }
 
 /** A derive job naming sections: each section's derived data (or its shader data alone), one result a section. */

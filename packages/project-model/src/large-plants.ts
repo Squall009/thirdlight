@@ -34,7 +34,7 @@ import { bakeScatterCell, scatterCandidateTurn, scatterRuleSeed } from './scatte
 import { ID_RE } from './validate';
 import { bakedSpeciesRule, voxelCoverTable, voxelPointScatterSurface, type PointSurfaceSource, type VoxelCoverTable } from './voxel-dressing-source';
 import type { BindableMaterial } from './voxel-materials';
-import type { DressingDef } from './dressing';
+import type { DressingAreaBox, DressingDef, DressingSpecies } from './dressing';
 
 /** The plant files' format this build writes and reads. */
 export const PLANTS_FORMAT = 1;
@@ -132,15 +132,29 @@ export function tableHasPlants(t: VoxelCoverTable): boolean {
 }
 
 /**
+ * A large species as the material rule compares it: its `area` boxes stand for whether any is `inside` (a species
+ * with an inside box grows nowhere else, so that is a change everywhere); which boxes it lists is compared apart
+ * ({@link changedLargeAreaBoxes}), a change of them reaching only the places they cover.
+ */
+function largeSpeciesSig(s: DressingSpecies): unknown {
+  if (s.conditions?.area === undefined) return s;
+  const { area, ...rest } = s.conditions;
+  const { conditions: _conditions, ...base } = s;
+  const c = area.some((b) => b.grow === 'inside') ? { ...rest, area: 'inside' } : rest;
+  return Object.keys(c).length > 0 ? { ...base, conditions: c } : base;
+}
+
+/**
  * The voxel material ids whose large plants two tables decide differently: a material whose dressing's large species
  * (with their places in the dressing's list, which the candidate keys name) differ, or that names another dressing
  * with large species. A table edit touching no large species (a cover species, a material naming a dressing with none
- * before and after) changes none, and no tile is made again for it. Ascending.
+ * before and after) changes none, and no tile is made again for it; nor does a change of a species' area boxes alone
+ * ({@link changedLargeAreaBoxes}). Ascending.
  */
 export function changedLargeMaterials(before: VoxelCoverTable, after: VoxelCoverTable): number[] {
   const sig = (t: VoxelCoverTable): Map<number, string> => {
     const byDressing = t.dressings.map((d) => {
-      const large = d.species.flatMap((s, i) => (s.class === 'large' ? [[i, s]] : []));
+      const large = d.species.flatMap((s, i) => (s.class === 'large' ? [[i, largeSpeciesSig(s)]] : []));
       return large.length === 0 ? null : JSON.stringify([d.dressingId, large]);
     });
     return new Map(t.materials.flatMap(([m, i]) => (byDressing[i] == null ? [] : [[m, byDressing[i]!] as const])));
@@ -148,6 +162,30 @@ export function changedLargeMaterials(before: VoxelCoverTable, after: VoxelCover
   const a = sig(before);
   const b = sig(after);
   return [...new Set([...a.keys(), ...b.keys()])].filter((m) => a.get(m) !== b.get(m)).sort((x, y) => x - y);
+}
+
+/**
+ * The area boxes whose places two tables' large species decide differently: of a large species both tables hold
+ * alike but for which boxes it lists ({@link changedLargeMaterials} makes every other change a material's), each box
+ * one lists and the other does not. Whether a point grows changes only inside such a box, so the tiles it meets,
+ * grown by the plants' reach, are all a change of the boxes makes again.
+ */
+export function changedLargeAreaBoxes(before: VoxelCoverTable, after: VoxelCoverTable): DressingAreaBox[] {
+  const out: DressingAreaBox[] = [];
+  const key = (b: DressingAreaBox): string => JSON.stringify([b.grow, b.min, b.max]);
+  for (const d of after.dressings) {
+    const was = before.dressings.find((x) => x.dressingId === d.dressingId);
+    if (was === undefined) continue;
+    d.species.forEach((s, i) => {
+      const w = was.species[i];
+      if (s.class !== 'large' || w?.class !== 'large' || JSON.stringify(largeSpeciesSig(s)) !== JSON.stringify(largeSpeciesSig(w))) return;
+      const a = new Set((w.conditions?.area ?? []).map(key));
+      const b = new Set((s.conditions?.area ?? []).map(key));
+      for (const box of w.conditions?.area ?? []) if (!b.has(key(box))) out.push(box);
+      for (const box of s.conditions?.area ?? []) if (!a.has(key(box))) out.push(box);
+    });
+  }
+  return out;
 }
 
 /**

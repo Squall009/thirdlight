@@ -48,7 +48,7 @@ import { answerScreenshotRequest } from './screenshot-answer';
 import { profileAnswer } from './profile-answer';
 import { awaitRestart } from './replay-answer';
 import { resolveRelayFrames, type IncomingRelayFrame } from './relay-frames';
-import { fitGameObservation, fitPlayDiagnostics, GAME_OBSERVATION_HEADER, pickPlaySections, type GameControlCommand } from '@thirdlight/protocol';
+import { fitGameObservation, fitGameObservationUiValues, fitPlayDiagnostics, GAME_OBSERVATION_HEADER, pickPlaySections, type GameControlCommand } from '@thirdlight/protocol';
 import { DIGEST_RE } from '@thirdlight/project-model/content-helpers';
 
 /** Three's Draco and Basis decoders on the preview origin. */
@@ -526,6 +526,8 @@ export function bootstrapPreviewM3(): void {
           audio: h.audio(),
           // The frame times (fps, frame, CPU, GPU or null where not measured; average and worst over the window), as ctx.stats reads them.
           frameTimes: h.host.frameStats?.() ?? null,
+          // Frames that took seconds or stopped coming, and the phase each was in (the page's watchdog).
+          watchdog: h.host.watchdog?.() ?? null,
           // Where the project saves go, whether the browser keeps them under disk pressure (asked at the first save), usage and quota.
           saves: savesStorageOf(h.host.projectSaves ?? null),
           // The frame profile's digest, only when asked by name (the read makes the profile's frames into objects).
@@ -621,12 +623,11 @@ export function bootstrapPreviewM3(): void {
   };
 
   bridge.on('tl.game.observe', (m) => {
-    const body = m as { relayId: string; entityId?: string; sections?: readonly string[] };
+    const body = m as { relayId: string; entityId?: string; sections?: readonly string[]; uiValues?: readonly string[] };
     const h = handle;
     void (h === null ? Promise.resolve(null) : observation(h, body.entityId, body.sections)).then((o) => {
-      if (o === null) bridge.sendGameResult('observe', playId, body.relayId, { ok: false, error: { code: 'game_unavailable', message: 'this play has nothing to observe yet' } });
-      // Only the asked parts; a big scene's observation is trimmed to its bound with a note, rather than refused.
-      else bridge.sendGameResult('observe', playId, body.relayId, { ok: true, result: fitGameObservation(pickPlaySections(o, body.sections, GAME_OBSERVATION_HEADER)) });
+      if (o === null || h === null) bridge.sendGameResult('observe', playId, body.relayId, { ok: false, error: { code: 'game_unavailable', message: 'this play has nothing to observe yet' } });
+      else bridge.sendGameResult('observe', playId, body.relayId, { ok: true, result: boundedObservation(h, o, body) });
     });
   });
 
@@ -778,6 +779,16 @@ interface ControlBody {
   name?: string;
   args?: Record<string, number | string | boolean>;
   level?: string;
+}
+
+/**
+ * Only the asked parts of an observation; a big scene's is trimmed to its
+ * bound with a note, rather than refused. UI values asked by name come
+ * whatever the whole view model's size, the rest trimmed round them.
+ */
+function boundedObservation(h: M3PreviewHandle, o: Record<string, unknown>, ask: { sections?: readonly string[]; uiValues?: readonly string[] }): Record<string, unknown> {
+  const picked = pickPlaySections(o, ask.sections, GAME_OBSERVATION_HEADER);
+  return ask.uiValues === undefined ? fitGameObservation(picked) : fitGameObservationUiValues(picked, (h.host.runtime.uiView?.().model ?? {}) as Record<string, unknown>, ask.uiValues);
 }
 
 /**

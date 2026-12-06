@@ -54,15 +54,18 @@ export interface BackendTestOptions {
   engineRoot?: string;
   /** The folder watch (false: off; `maxEventsPerTurn`: the count taken as an overflow). */
   fileWatch?: false | { maxEventsPerTurn?: number };
+  /** An existing data root (a backend started again over the last one's folder) and the token that opened it. */
+  dataRoot?: string;
+  authToken?: string;
 }
 
 /** Start an ephemeral backend with a demo project already created. */
 export async function startBackend(opts: BackendTestOptions = {}): Promise<TestBackend> {
   const projectId = opts.projectId ?? 'demo-0001';
-  const authToken = `auth-${hex(8)}`;
+  const authToken = opts.authToken ?? `auth-${hex(8)}`;
   const adminToken = `admin-${hex(8)}`;
   const t = await createTestBackend({
-    dataRoot: undefined,
+    dataRoot: opts.dataRoot,
     authoringOrigin: AUTHORING_ORIGIN,
     previewOrigin: PREVIEW_ORIGIN,
     authoringOrigins: [AUTHORING_ORIGIN],

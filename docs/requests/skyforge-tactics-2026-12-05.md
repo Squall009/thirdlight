@@ -29,16 +29,18 @@ owner's word. Items named below are that plan's.
 ## What 49h builds
 
 49h-a (voxel material textures):
-- **E102** — the 16 × 4096² (64 × 2048²) array cap and the failed Play: the joined arrays go. Each material's maps
-  are encoded once at import and shipped by material (format entry H1, approved); the page keeps the materials near
-  the camera in a pool sized by the quality level's texture budget, with a colour thumbnail of every material while
-  one streams in (49h.1, 49h.2a, 49h.2b). Meant for at least 512 materials.
-- **E105** — see-through turns the voxel world white on the iGPU: the near voxel and kit programs are held to 16
-  textures under the worst scene, and the plain fallback is no longer sticky or white (49h.2b, with the cell mask's
-  two textures made one in 49h.3).
+- **E102** — the 16 × 4096² (64 × 2048²) array cap and the failed Play: fixed on main (49h-a fef9467b, 49h-s
+  f002b0b9). The joined arrays are gone: voxel surface textures are KTX2 files shipped by material as stored (H1; the
+  engine never encodes them, other images are refused at binding), and the page streams the materials near the camera
+  into a pool sized by the quality level's memory, drawing a material's mean colour until its texture is in, never
+  white. The target is a world's 4,095 material ids.
+- **E105** — see-through turns the voxel world white on the iGPU: fixed on main (49h-a, 49h.3). Every voxel program
+  binds at most 16 textures under the worst scene (the see-through mask and cut columns in one texture, the material
+  table and clusters as storage buffers), and the plain fallback is no longer sticky and draws the material's colour,
+  never white (D699).
 
 49h-b (the rest):
-- **E88** — the far shade samples 17 textures: held to 16 (49h.3).
+- **E88** — the far shade samples 17 textures: fixed on main (49h-a, 49h.3): 16 with the far glow of 49h.8.
 - **E92** — Static props not drawn in Play: not reproduced on 49h-a (49h.4): a test of the static merger under a
   Play camera and Play pictures of neutral Static, stamped props (several parts in one imported or one textured
   project material, low and medium) draw them merged. Play's renderer diagnostics now count merged cells whose view
@@ -63,24 +65,50 @@ owner's word. Items named below are that plan's.
   colour (the owner's yes, 49h.6). Any kit whose voxel material's colour is not white will look different.
 - **E95** — the Blender kit template writes kit format 1 without `material`: it writes kit format 2 with `material`
   (49h.6).
-- **E89** — `tl_game_observe` withholds UI values past 4 KiB: `uiValues` names the keys to return (49h.7).
-- **E90** — an opening's `prop` given a model id is dropped silently: the answer carries a warning, and the docs say
-  it is the id of a child object with a `voxelPortal` (49h.7).
-- **E101** — `setDressing`'s follow-up commands and `revision_conflict`: `stepRevision` documented and returned by
-  `tl_command` as the revision to send next (49h.7).
+- **E89** — `tl_game_observe` withholds UI values past 4 KiB: built in 49h.7. `uiValues: ["battle"]` (1-16 top-level
+  keys; also on `POST /play/<id>/observe`) returns those keys in `ui.values` whatever the whole model's size, with
+  `ui.valueKeys` beside them; the rest of the observation is trimmed round them (the `trimmed` note says what went), and
+  `ui.valuesLeftOut [{key, reason: absent|too_large, bytes?}]` names any key not returned. Your bots can read
+  `ui.values.battle` again by asking for it.
+- **E90** — an opening's `prop` given a model id is dropped silently: built in 49h.7. The command still applies and
+  its answer carries `warnings: [{code: "opening_prop_dropped", entityId, openingId, prop, message}]`; the type doc,
+  the component reference and `features/voxel/structures` say `prop` is the id of a child object of the structure
+  with a `voxelPortal` standing in the opening (an opening without a prop names a new such child by itself). Your
+  builder's way (model children with a `voxelPortal`) is the documented one.
+- **E101** — `setDressing`'s follow-up commands and `revision_conflict`: built in 49h.7. The answer's `followed`
+  `[{op, ok, requestId, revision}]` and `stepRevision` are documented (`concepts/editor-and-api`,
+  `features/voxel/dressing`): send the next command at `stepRevision`. MCP `tl_command` answers
+  `nextExpectedRevision` (the step's revision when it ran follow-ups, else the command's). The stamp materials stay
+  their own commands in the same undo step, as before.
 - **E104** — the backend restarts: the start script reports a backend killed by a signal as a failure and logs the
-  stop's signal, and a Play lost to a restart is answered `play_ended` with the reason (49h.7). What stopped the
+  stop's signal (49h.7a). Built in 49h.7: a Play lost to a restart answers `play_ended` (404) with
+  `ended {reason: "backend_restart", presented, at}` for an hour after the restart, on every play tool, instead of
+  `play_not_found` (the backend keeps its live plays' ids in its data folder, so a kill counts too). What stopped the
   backend was not found in the logs we can read; an out-of-memory kill of a headless Play browser inside the
   backend's 8 GiB cap fits best. Moving those browsers out of the cap is a host change for the owner, not in 49h.
-- **E93** — a script `paint` of a structure's cells drew the old material: your own recheck of 2026-12-05 drew the
-  paint. 49h.7 adds a test of that case and fixes it only if the test fails. Please retake your picture once after
-  49h-b and tell us if it still happens.
-- **E96** — a dressing species naming one piece of a kit file: an optional `piece` (format entry H2, approved; 49h.9).
-- **E99** — an area condition for dressing: an optional `area` list of boxes, each `inside` or `outside` (format
-  entry H3, approved; 49h.9). A painted mask is a later step.
-- **E91, first half** — a stamped prop with its own `collider` stops colliding as cells (its collider does; the light,
-  walk graph, far colour and cover keep the stamp), so a deck walks smoothly (the owner's yes; 49h.10). A prop without
-  a collider keeps colliding as cells.
+- **E93** — a script `paint` of a structure's cells drew the old material: 49h.7's test (a script paints a whole
+  house in Play; the draws sent to the page read) passes: the batch carrying the paint's swap draws the house in the
+  new material and no draw of it keeps the old one after, so nothing was changed. The test draws the house at full
+  detail only; your report had the houses' level nodes still building (`levels: nodes`), which it does not reach.
+  Please retake your picture once after 49h-b and tell us if it still happens.
+- **E96** — a dressing species naming one piece of a kit file: built in 49h.9 (H2). A species takes `piece` (the
+  base name of the file's top-level `<piece>_LOD<n>` nodes, as model objects and scatter rules name one; left out:
+  the whole file). The cover draws that piece alone and a large plant is stamped from it alone; `setDressing` refuses
+  a piece the file does not hold (`reference_missing`, the file's pieces named), and the Dressing card lists the
+  file's pieces. Your split card GLBs (`pieces/<card>.glb`) can go: name `env_foliage_thistledown` and its card.
+- **E99** — an area condition for dressing: built in 49h.9 (H3). `conditions.area` is a list of boxes in world
+  metres, `{grow: "inside" | "outside", min: [x, y, z], max: [x, y, z]}`: a species grows only in its `inside`
+  boxes (when it lists any) and never in an `outside` box, read by cover and large species alike. One `outside` box
+  over Battle 1's board (a metre past its edge, from under the ground to over the tallest plant) replaces
+  `keep_clear()`'s erases; changing only the boxes makes again only the plant tiles they reach. Your old erase keys
+  stay in `plants/overrides.json`, kept and reported as misfits once the box keeps their plants out. A painted mask
+  is a later step.
+- **E91, first half** — built on branch `phase-49h-b` (49h.10, not yet on main): switch on **Stamped cells do not
+  collide** on a Static prop's model (`stampNoCollide: true`, off by default) and give it its own `collider`: its
+  cells stop colliding (the cells inside its model's bounds), its collider is what bodies meet, and the light, walk
+  graph, far colour and cover keep the stamp, so a deck walks smoothly. An explicit switch, not "has a collider" (the
+  owner's change, D-F); without it a prop keeps colliding as cells. A prop drawn as a piece of a model file has no
+  recorded bounds and keeps colliding.
 
 ## Please recheck yourselves
 

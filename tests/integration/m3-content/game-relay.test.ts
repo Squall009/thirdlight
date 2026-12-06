@@ -187,6 +187,22 @@ describe('relay tools are bounded and never fabricate', () => {
     expect(res.body.sound).toMatchObject({ status: 'blocked', unlocked: false });
   });
 
+  it('forwards the UI keys an observation names (uiValues) to the preview, and refuses a malformed list before anything is sent', async () => {
+    const call = mcp.call('tl_game_observe', { playSessionId, timeoutMs: 2000, uiValues: ['battle'] });
+    // The inbox keeps every event: this relay's request is the one that names the keys.
+    const request = await ws.waitFor((e) => e.type === 'game.observe.request' && e.uiValues !== undefined);
+    expect(request.uiValues).toEqual(['battle']);
+    ws.send({ type: 'game.observe.ack', relayId: request.relayId, ok: true, result: observation({ ui: { shown: true, values: { battle: { turn: 3 } }, valueKeys: ['menu', 'battle'] } }) });
+    const res = await call;
+    expect(res.isError, JSON.stringify(res.body)).toBe(false);
+    expect((res.body.ui as { values: unknown }).values).toEqual({ battle: { turn: 3 } });
+    for (const uiValues of [[], ['x'.repeat(65)], Array.from({ length: 17 }, (_, i) => `k${i}`), [3]]) {
+      const bad = await http(`${bp.origin}/api/v1/projects/${V3_PROJECT}/play/${playSessionId}/observe`, { body: { uiValues }, token: AUTH_TOKEN, origin: AUTHORING_ORIGIN });
+      expect(bad.status, JSON.stringify(uiValues)).toBe(400);
+      expect((bad.body as { error: { code: string; path?: string } }).error).toMatchObject({ code: 'field_value', path: '/uiValues' });
+    }
+  });
+
   it('refuses a stale expectedRunId with game_run_stale and the current run identity, applying nothing', async () => {
     const res = await mcp.call('tl_game_control', { playSessionId, command: 'replay', expectedRunId: `${snapshotId}#99` });
     expect(res.isError).toBe(true);

@@ -1,6 +1,6 @@
 {
   "entries": [
-    {"file":"packages/backend/src/play-routes.ts","kind":"function","unit":"makePlayRoutes","size":831},
+    {"file":"packages/backend/src/play-routes.ts","kind":"function","unit":"makePlayRoutes","size":815},
     {"file":"packages/commands/src/validate-request.ts","kind":"function","unit":"validateOpArgs","size":422},
     {"file":"packages/editor/src/ui/Hierarchy.tsx","kind":"function","unit":"Hierarchy","size":462},
     {"file":"packages/editor/src/ui/project/ProjectWindow.tsx","kind":"function","unit":"ProjectWindow","size":479},
@@ -9,8 +9,8 @@
     {"file":"packages/editor/src/viewport/viewport.ts","kind":"class","unit":"Viewport","size":100},
     {"file":"packages/exporter/src/content-closure.ts","kind":"function","unit":"buildContentClosureM3","size":551},
     {"file":"packages/game-host/src/audio.ts","kind":"function","unit":"createGameAudioOwner","size":1054},
-    {"file":"packages/game-host/src/game-page.ts","kind":"function","unit":"startGamePage","size":463},
-    {"file":"packages/game-host/src/host.ts","kind":"function","unit":"createGameHost","size":1065},
+    {"file":"packages/game-host/src/game-page.ts","kind":"function","unit":"startGamePage","size":453},
+    {"file":"packages/game-host/src/host.ts","kind":"function","unit":"createGameHost","size":1051},
     {"file":"packages/game-host/src/sim-remote.ts","kind":"function","unit":"startRemoteSimulation","size":721},
     {"file":"packages/physics-rapier/src/port3d.ts","kind":"function","unit":"createAdapter","size":642},
     {"file":"packages/runtime/src/behavior.ts","kind":"function","unit":"createBehaviorModuleSpec","size":625},

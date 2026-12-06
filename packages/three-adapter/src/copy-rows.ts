@@ -54,6 +54,8 @@ export interface CopyRowsMesh {
 
 /** A set of stored copies the table draws (copies-gpu.ts's, on WebGPU). */
 export interface CopyRowsSource {
+  /** What the set is, for a refusal's message (a cover's `<source>:<rule>`; absent: "a copy set"). */
+  readonly name?: string;
   readonly count: number;
   readonly groups: readonly { readonly distances: readonly number[]; readonly culls: boolean }[];
   readonly meshes: readonly CopyRowsMesh[];
@@ -117,6 +119,8 @@ interface CopySet {
   /** Per group (at least one): its level outputs, the ungrouped output (group 0) and its near output. */
   readonly selections: { readonly group: number; readonly levels: (Output | null)[]; readonly ungrouped: Output | null; readonly near: Output | null }[];
   listed: boolean;
+  /** Its places did not fit within the pools' limit (retried each frame it is shown). */
+  refused: boolean;
 }
 
 /** One row of the table that draws a set's list (a mesh). */
@@ -148,7 +152,10 @@ export interface CopyRow extends CulledCopies {
 
 /** The pools and the allocator the table lends its copy sets. */
 export interface CopyRowsHost {
+  /** A range of `n` places (-1: the pools cannot grow to it within the device's binding limit). */
   alloc(n: number): number;
+  /** A set's places were refused (`places` in all): it is not drawn while they do not fit. */
+  refused?(src: CopyRowsSource, places: number): void;
   release(base: number, n: number): void;
   readonly matrices: StorageBufferAttribute;
   readonly spheres: StorageBufferAttribute;
@@ -262,7 +269,7 @@ export class CopyRowsTable {
     if (this.sets.has(src)) return true;
     if (src.count <= 0 || src.meshes.length === 0) return false;
     const groups = Math.max(1, src.groups.length);
-    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: [], selections: [], listed: false };
+    const set: CopySet = { src, copies: -1, places: src.count * groups, copied: Number.NaN, outputs: [], selections: [], listed: false, refused: false };
     const outputOf = (key: string): Output => {
       let o = set.outputs.find((x) => x.key === key);
       if (o === undefined) set.outputs.push((o = { key, cover: src.cover !== undefined, cap: src.count, base: -1, index: -1, rows: [], front: 0, back: 0 }));
@@ -371,7 +378,10 @@ export class CopyRowsTable {
         this.unplace(set);
         continue;
       }
-      this.place(set);
+      if (!this.place(set)) {
+        set.listed = false;
+        continue;
+      }
       this.frameSets.push(set);
       for (const o of set.outputs) {
         o.index = this.frameOutputs.length;
@@ -389,20 +399,45 @@ export class CopyRowsTable {
     }
   }
 
-  /** A set's places in the pools (its copies, its lists), its copies written when they changed. */
-  private place(set: CopySet): void {
+  /**
+   * A set's places in the pools (its copies, its lists), its copies written when they changed. False: they do not
+   * fit within the pools' limit (what it took is given back; the host is told; it is not drawn this frame).
+   */
+  private place(set: CopySet): boolean {
     const h = this.host;
     if (set.copies < 0) {
-      set.copies = h.alloc(set.places);
+      const at = h.alloc(set.places);
+      if (at < 0) return this.refuse(set);
+      set.copies = at;
       h.zeroVisible(set.copies, set.copies + set.places);
       set.copied = Number.NaN;
     }
     for (const o of set.outputs) {
       if (o.base >= 0) continue;
-      o.base = h.alloc(o.cap);
+      const at = h.alloc(o.cap);
+      if (at < 0) {
+        this.unplace(set);
+        return this.refuse(set);
+      }
+      o.base = at;
       for (const r of o.rows) r.fresh = true;
     }
+    set.refused = false;
     for (const [i, sel] of set.selections.entries()) for (const r of [...sel.levels, sel.ungrouped, sel.near]) if (r !== null) for (const row of r.rows) row.stateAt = set.copies + i * set.src.count;
+    return true;
+  }
+
+  private refuse(set: CopySet): false {
+    if (!set.refused) this.host.refused?.(set.src, set.places + set.outputs.reduce((n, o) => n + o.cap, 0));
+    set.refused = true;
+    return false;
+  }
+
+  /** The sets whose places did not fit within the pools' limit (not drawn), by name. */
+  refusedSets(): string[] {
+    const out: string[] = [];
+    for (const set of this.sets.values()) if (set.refused) out.push(set.src.name ?? 'a copy set');
+    return out;
   }
 
   /** The pools grew (made anew): every set's copies are written again, every list starts fresh. */

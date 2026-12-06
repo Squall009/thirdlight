@@ -26,10 +26,11 @@ export const PROP_STAMP_IMPORTER = 'prop-stamp';
 
 /**
  * The import cache key of the prop stamp of the model file `sourceDigest`: the backend makes and finds the stamp by
- * it, and a build asks by it whether the stamp exists.
+ * it, and a build asks by it whether the stamp exists. `piece`: the stamp of that piece of the file alone (a dressing
+ * species naming one piece stamps its plants with it).
  */
-export function propStampKey(sourceDigest: string): { readonly sourceDigest: string; readonly importer: string; readonly importerVersion: string; readonly settings: Readonly<Record<string, unknown>> } {
-  return { sourceDigest, importer: PROP_STAMP_IMPORTER, importerVersion: String(PROP_STAMP_VERSION), settings: {} };
+export function propStampKey(sourceDigest: string, piece?: string): { readonly sourceDigest: string; readonly importer: string; readonly importerVersion: string; readonly settings: Readonly<Record<string, unknown>> } {
+  return { sourceDigest, importer: PROP_STAMP_IMPORTER, importerVersion: String(PROP_STAMP_VERSION), settings: piece === undefined ? {} : { piece } };
 }
 
 /**
@@ -93,6 +94,14 @@ type SceneEntity = { id?: unknown; parentId?: unknown; static?: unknown; compone
 export function isStampedObject(e: { readonly static?: unknown; readonly components?: Readonly<Record<string, unknown>> }): boolean {
   const model = e.components?.['model'] as { asset?: { assetId?: unknown }; stamp?: unknown } | undefined;
   return e.static === true && typeof model?.asset?.assetId === 'string' && model.stamp !== false && e.components?.['voxelPortal'] === undefined;
+}
+
+/**
+ * Whether a stamped object's whole prop cells give no collision (its model component's `stampNoCollide`): it is
+ * stamped for light, the walk graph, the far colour and cover as any other, and its own collider is what bodies meet.
+ */
+export function stampCellsPass(e: { readonly static?: unknown; readonly components?: Readonly<Record<string, unknown>> }): boolean {
+  return isStampedObject(e) && (e.components!['model'] as { stampNoCollide?: unknown }).stampNoCollide === true;
 }
 
 /** Every stamped object of the scenes (a scene given twice read once), in scene and entity order. */

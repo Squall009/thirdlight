@@ -111,6 +111,9 @@ import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
 import { placeBenchCover } from './bench-cover';
 import { BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
+import { fireSheetBuildFacts, fireSheetBuildProblems, placeBenchFireSheet } from './bench-fire-sheet';
+import { placeBenchFarGlow } from './bench-far-glow';
+import { placeBenchCardKit } from './bench-card-kit';
 import { LAVA_LAMP, placeBenchWater } from './bench-water';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
 import { L_ROOM_COMMAND, parseRoomsOption, placeBenchRooms, roomsBehaviour } from './bench-rooms';
@@ -522,6 +525,15 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // The Static props (the static-props camera's bench data): a set of their own, on the stand's lot (no stand in that run).
   const staticProps = !ONLY.includes('static-props') ? null : await placeBenchStand({ raw, projectDir: PROJECT_DIR }, console.log, BENCH_STATIC_PROPS);
   if (staticProps !== null) benchCover = { ...(benchCover ?? {}), staticProps: staticProps.facts };
+  // The flipbook fires (the fires-night camera's bench data): a texture asset, an effect and three fires of their own.
+  const fires = !ONLY.includes('fires-night') ? null : await placeBenchFireSheet({ raw, projectDir: PROJECT_DIR });
+  if (fires !== null) benchCover = { ...(benchCover ?? {}), fireSheet: fires.facts };
+  // The roofs glowing (the glow-far camera's bench data): a record edit, no voxel written.
+  const farGlow = !ONLY.includes('glow-far') ? null : await placeBenchFarGlow({ raw, projectDir: PROJECT_DIR });
+  if (farGlow !== null) benchCover = { ...(benchCover ?? {}), farGlow: farGlow.facts };
+  // The card kit kept off a box (the cards-box camera's bench data): a model file, a dressing and the grass naming it.
+  const cards = !ONLY.includes('cards-box') ? null : await placeBenchCardKit({ raw, projectDir: PROJECT_DIR });
+  if (cards !== null) benchCover = { ...(benchCover ?? {}), cardKit: cards.facts };
   // The fog bank (the fog cameras' bench data), placed last and taken out first: its strokes are then the project's
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
@@ -532,6 +544,9 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   return async () => {
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
+    await cards?.undo().catch((err: unknown) => console.error(`bench card kit not taken out: ${String(err)}`));
+    await farGlow?.undo().catch((err: unknown) => console.error(`bench far glow not taken out: ${String(err)}`));
+    await fires?.undo().catch((err: unknown) => console.error(`bench fire sheet not taken out: ${String(err)}`));
     await staticProps?.undo().catch((err: unknown) => console.error(`bench static props not taken out: ${String(err)}`));
     // Their stamps wrote the world's prop cells and the undo wrote them back: the far cache is read once so its rebuild lands (the woods' removal does it when they ran).
     if (staticProps !== null && woods === null) await settleFar().catch((err: unknown) => console.error(`the far cache was not read after the static props: ${String(err)}`));
@@ -552,6 +567,43 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
     const cam = sceneEntities().find((e) => e.name === 'Perf far camera');
     if (before !== null && before !== BEHAVIOR && cam !== undefined) await b.command('setBehaviorProperties', { entityId: cam.id, behaviorId: before, values: {} }).catch(() => undefined);
   };
+}
+
+/**
+ * The light volume's store switched at run time and back: the page's walk (its table and GPU buffers, in the
+ * voxelStream row of the resident table) held while the volume reads it, released once nothing does.
+ */
+async function walkRelease(game: PlayGame, page: { waitForTimeout(ms: number): Promise<void> }): Promise<unknown> {
+  const walkNow = async (): Promise<unknown> => game.frame.evaluate((w) => {
+    const h = (window as unknown as { __tlVoxelPlay: { walk: { stats(w: string): unknown } }; __tlProfiler?: { read(): { counters: { memory?: { rows: Array<{ id: string; resident: number }> } } } } });
+    return { walk: h.__tlVoxelPlay.walk.stats(w), voxelStream: h.__tlProfiler?.read().counters.memory?.rows.find((r) => r.id === 'voxelStream')?.resident ?? null };
+  }, O.world);
+  const held = await walkNow();
+  await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay: { light: { setStore(s: string): void } } }).__tlVoxelPlay.light.setStore('off'));
+  await page.waitForTimeout(2000);
+  const out = { volume: held, off: await walkNow() };
+  console.log(`walk: ${JSON.stringify(out)}`);
+  return out;
+}
+
+/**
+ * Where the Play build holds the flipbook's texture, read in Node as the page reads its content (the build's files
+ * fetched in the game's frame: its content root, the declared artifacts from the cache root by digest), and whether
+ * the project's Problems name an effect's missing asset.
+ */
+async function fireSheetCheck(game: PlayGame, b: ReturnType<typeof benchApi>, texture: string): Promise<{ facts: unknown; problems: string[] }> {
+  const read = async (path: string): Promise<ArrayBuffer> => new Uint8Array(await game.frame.evaluate(async (p) => {
+    const w = window as unknown as { __thirdlightContentRoot: string; __thirdlightCacheRoot?: string };
+    const url = w.__thirdlightCacheRoot !== undefined && /^content\/sha256\/[0-9a-f]{64}$/.test(p) ? `${w.__thirdlightCacheRoot}${p}` : `${w.__thirdlightContentRoot}${p}`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${p}: HTTP ${r.status}`);
+    return Array.from(new Uint8Array(await r.arrayBuffer()));
+  }, path)).buffer;
+  const manifest = JSON.parse(new TextDecoder().decode(await read('manifest.json'))) as unknown;
+  const facts = await fireSheetBuildFacts(manifest, read, texture);
+  const listed = ((await b.api('problems', {}, 'GET')).json['problems'] as { code: string; message: string }[] | undefined) ?? [];
+  const missing = listed.filter((p) => p.code === 'effect_asset_missing').map((p) => p.message);
+  return { facts: { ...facts, effectAssetMissing: missing.length }, problems: [...fireSheetBuildProblems(facts), ...missing.map((m) => `effect_asset_missing: ${m.slice(0, 160)}`)] };
 }
 
 /** Spans the open regions are measured by, with the job's whole derive beside them: own ms a frame on each thread. */
@@ -1158,18 +1210,13 @@ async function main(): Promise<void> {
       out['regionEdit'] = { ms, steps: after['region_edit_steps'] ?? null, before: { enclosed: before['region_enclosed'], volume: before['region_volume'] }, after: { enclosed: after['region_enclosed'], volume: after['region_volume'], sky: after['region_sky'] }, refused: after['region_dig_refused'] ?? 0 };
       console.log(`regions: ${JSON.stringify(out['regions'])}; room wall dug → region changed ${JSON.stringify(out['regionEdit'])}`);
     }
-    if (O.textureUnits === 'volume') {
-      // The store switched at run time and back: the page's walk (its table and GPU buffers, in the voxelStream row of
-      // the resident table) held while the volume reads it, released once nothing does.
-      const walkNow = async (): Promise<unknown> => game.frame.evaluate((w) => {
-        const h = (window as unknown as { __tlVoxelPlay: { walk: { stats(w: string): unknown } }; __tlProfiler?: { read(): { counters: { memory?: { rows: Array<{ id: string; resident: number }> } } } } });
-        return { walk: h.__tlVoxelPlay.walk.stats(w), voxelStream: h.__tlProfiler?.read().counters.memory?.rows.find((r) => r.id === 'voxelStream')?.resident ?? null };
-      }, O.world);
-      const held = await walkNow();
-      await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay: { light: { setStore(s: string): void } } }).__tlVoxelPlay.light.setStore('off'));
-      await page.waitForTimeout(2000);
-      out['walkRelease'] = { volume: held, off: await walkNow() };
-      console.log(`walk: ${JSON.stringify(out['walkRelease'])}`);
+    if (O.textureUnits === 'volume') out['walkRelease'] = await walkRelease(game, page);
+    const sheet = (benchCover?.['fireSheet'] as { texture?: string } | undefined)?.texture;
+    if (sheet !== undefined) {
+      const fireSheet = await fireSheetCheck(game, b, sheet);
+      out['fireSheetBuild'] = fireSheet.facts;
+      for (const p of fireSheet.problems) problems.push(`fires-night: ${p}`);
+      console.log(`fire sheet in the build: ${JSON.stringify(fireSheet)}`);
     }
     out['errors'] = errors.slice(0, 5);
     await game.stop();

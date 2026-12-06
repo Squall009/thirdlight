@@ -61,6 +61,23 @@ export const COPY_FLOATS = INSTANCE_MATRIX_FLOATS;
  */
 export const COPY_BOX_FLOAT = 8;
 
+/** The WebGPU limits a pool of copies is bound under (structural: a GPUSupportedLimits). */
+export interface PoolDeviceLimits {
+  readonly maxStorageBufferBindingSize?: number;
+  readonly maxBufferSize?: number;
+}
+
+/**
+ * The most copies a pool may hold on a device: its largest per-copy buffer (the matrices, {@link COPY_FLOATS}
+ * floats a copy) bound whole must stay within the storage binding and buffer size limits (null limits: no bound
+ * known). A pool past it is refused, not made: past the binding limit the GPU refuses the bind group and draws
+ * nothing, with no error the page sees.
+ */
+export function poolCopiesLimit(limits: PoolDeviceLimits | null | undefined): number {
+  const bytes = Math.min(limits?.maxStorageBufferBindingSize ?? Number.POSITIVE_INFINITY, limits?.maxBufferSize ?? Number.POSITIVE_INFINITY);
+  return Number.isFinite(bytes) ? Math.floor(bytes / (COPY_FLOATS * 4)) : Number.POSITIVE_INFINITY;
+}
+
 /**
  * A copy is hidden only when its nearest depth is past the pyramid's
  * farthest by more than this (in depth units): a 24-bit depth buffer
@@ -74,20 +91,23 @@ export const HIDDEN_NEAR_MARGIN_SHARE = 1e-4;
 
 /**
  * Ranges in a pool of copies: first fit, freed ranges joined with their
- * neighbours; when nothing fits, the pool grows (at least doubling), and the
- * new range starts where the old pool ended.
+ * neighbours; when nothing fits, the pool grows (at least doubling, never past
+ * `limit`), and the new range starts where the old pool ended. A range that
+ * fits only past `limit` is refused (-1): the pool stays as it is.
  */
 export class RangeAllocator {
   /** Free ranges, by start. */
   private readonly free: { start: number; size: number }[] = [];
   size: number;
+  /** The most copies the pool may grow to (the device's binding limit over a copy's bytes). */
+  limit = Number.POSITIVE_INFINITY;
 
   constructor(initial: number) {
     this.size = Math.max(1, Math.floor(initial));
     this.free.push({ start: 0, size: this.size });
   }
 
-  /** A range of `n` copies (the pool may have grown: compare `size`). */
+  /** A range of `n` copies (the pool may have grown: compare `size`); -1: it fits only past `limit`. */
   alloc(n: number): number {
     const want = Math.max(1, Math.floor(n));
     for (let i = 0; i < this.free.length; i += 1) {
@@ -102,7 +122,8 @@ export class RangeAllocator {
     // Grow: the free range at the end (if any) is extended, the rest appended.
     const last = this.free.at(-1);
     const tail = last !== undefined && last.start + last.size === this.size ? last.size : 0;
-    const grown = Math.max(this.size * 2, this.size - tail + want);
+    if (this.size - tail + want > this.limit) return -1;
+    const grown = Math.min(this.limit, Math.max(this.size * 2, this.size - tail + want));
     if (tail > 0) last!.size += grown - this.size;
     else this.free.push({ start: this.size, size: grown - this.size });
     this.size = grown;
@@ -131,6 +152,30 @@ export class RangeAllocator {
   /** Copies free in all. */
   freeCopies(): number {
     return this.free.reduce((s, f) => s + f.size, 0);
+  }
+}
+
+/**
+ * What asked a pool for places it cannot hold within its limit: each named once, in the diagnostics and as a
+ * Problem (it is drawn without the culled table, or not at all for a copy set, instead of every draw going black).
+ */
+export class PoolRefusals {
+  private readonly refused = new Set<string>();
+
+  constructor(
+    private readonly alloc: RangeAllocator,
+    private readonly onProblem?: (code: string, message: string) => void,
+  ) {}
+
+  tell(what: string, places: number): void {
+    if (this.refused.has(what)) return;
+    this.refused.add(what);
+    const a = this.alloc;
+    this.onProblem?.('copy_pool_limit', `${what} was refused ${places} places in the instance pools: they hold ${a.size} of the ${a.limit} copies the GPU's storage binding limit allows (${a.freeCopies()} free); it is not drawn by the culled table`);
+  }
+
+  names(): string[] {
+    return [...this.refused];
   }
 }
 

@@ -80,6 +80,8 @@ export class AdapterFrame {
   skipped = false;
   /** A frame was drawn (the renderer info holds its counts). */
   drawn = false;
+  /** Frames drawn so far (what a capture's and the GPU errors' frame numbers count). */
+  frames = 0;
   /** The MSAA samples last stamped on the canvas. */
   msaaMark = -1;
   private drawsMark = -1;
@@ -541,6 +543,8 @@ export class AdapterFrame {
       return { ok: false, error: adapterError('render_failed', `render failed: ${String(e)}`) };
     }
     this.drawn = true;
+    this.frames += 1;
+    p.renderer.gpuErrors.frameDrawn(this.frames);
     p.probes.frameDrawn();
     p.gpuTiming.afterFrame(renderer);
     const drawnAt = performance.now();

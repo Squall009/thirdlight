@@ -170,7 +170,10 @@ export class WholeOcclusion {
         if (range === null) continue;
         let e = this.entries.get(m);
         if (e === undefined) {
-          e = this.make(m);
+          // No place within the pools' limit: drawn untested.
+          const base = this.instances.placeWhole();
+          if (base < 0) continue;
+          e = this.make(m, base);
           this.entries.set(m, e);
         }
         e.stamp = this.stamp;
@@ -236,12 +239,12 @@ export class WholeOcclusion {
     this.listed = 0;
   }
 
-  private make(mesh: THREE.Mesh): Entry {
+  private make(mesh: THREE.Mesh, base: number): Entry {
     const entries = this.entries;
     const e: Entry = {
       whole: true,
       mesh,
-      base: this.instances.placeWhole(),
+      base,
       firstPass: true,
       count: 0,
       first: 0,
