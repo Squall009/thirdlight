@@ -142,12 +142,23 @@ the bench forest at four distances.
   `forest-inside` (30 m in), added to the four so the before has models in view; the copy rows' read-back counts
   copies and triangles by level (a diagnostics field, no measure beside it).
 
+- 2026-12-06 (50.1, default chosen, owner to confirm): the three ways are one page-query switch, `?plantsFar=models|impostors`
+  (three-adapter `voxel-plants-draw.ts`, passed on to Play by the editor like `?voxelLight=`): plants past the detail
+  reach and within the mesh rings' end (the world's load ring at the level drawn, 192 m at low and medium) are drawn by
+  a twin of their species' rule whose every copy takes the model's last level, or its impostor (`instanceSetPlan`'s
+  `farthestLevel`, a rule id ending `|farthest`; the twin's `impostorSize` only switches the impostor on), and the
+  page's plant tiles are read to that reach; the coarse levels' prop cells are left drawn under them (hiding them is a
+  derive and far-cache change, 52's). Plants are a GPU pass category of their own, `plants`, in the render row with no
+  share of its own (hidden by hiding the world's plant sources in the stored copies). light-shots `--ways` takes several
+  quality levels and queries over one placing of the bench data. One round each (a 70-minute run); GPU near, far and
+  plants with 3 repeats. Pictures L57–L61 (run `forest`), the list's bound 85 → 90.
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 50.0 | done: slow list green (29 files, 321 tests, 381 s); bench forest generator (bench-forest.ts, `run.mjs bench-forest`, light-shots `forest-*`: 6,993 trees on a km², undo leaves the files as they were); before at low in §9 (models only inside the 45 m reach, all LOD0; near 3.42 ms at 100 m, 0.97 ms inside; plants have no pass hide) |
-| 50.1 | not started |
+| 50.1 | owner stop: decision-50.1 (docs/briefs/decision-50.1.md, review page). `?plantsFar=` comparison switch (models, impostors), `plants` GPU pass, light-shots `--ways`, L57–L61; one placing, 3 ways × low/medium, 30 pictures read; cells carry the edge only, specks from 100 m; (b) hidden in its cells past 90 m; impostors draw white (D1150); check green |
 | 50.2 | not started |
 | 50.3 | not started |
 | 50.4 | not started (built only on q2) |
@@ -223,3 +234,92 @@ yes for what is drawn; whether specks read as a forest is 50.1's question.
 **Gate.** The three generators, build and lint green; `tools/gate.sh check` GREEN at 88a38904 (363 s; 1,053 unit files,
 boot 5 of 5; log `~/.cache/thirdlight-logs/gate-check-20261206-222920`).
 
+
+### 50.1
+
+Work folder `~/.cache/thirdlight-phase50/work/50.1/` (`forest.log`, `forest/light-shots.json`, the pictures by way in
+`forest/<way>/`, the pack `pack/` with its `read.md`, `progress.txt`). Owner page: `docs/briefs/decision-50.1.md`, on
+the review page with the pack.
+
+**The switches** (default chosen, §7). `?plantsFar=models` or `?plantsFar=impostors` on the editor page (passed on to
+Play) draws plants past the detail reach out to the mesh rings' end (192 m at low and at medium: the load ring) by a
+twin rule a species, every copy at the model's last level or at its impostor; absent, nothing changes (the plant
+lists, rules, sets and the tile reader's reach are today's, a test holds it). The coarse levels' prop cells still draw
+under them. **The `plants` GPU pass**: the world's plant sources hidden in the stored copies (their selection compute is
+the culled table's, not hidden). light-shots `--ways name@quality&query;…` takes every way in one placing.
+
+**The run** (staging, `voxel-slice` world `far`, WebGPU, 1280 × 720, a 7 G scope; one placing of the bench forest at
+seed 1: 6,993 trees in 9.4 min, taken out by 33 undo steps; 6 ways × 5 cameras; about 70 min): every shot settled;
+the only problems listed are the known after-measurement change at `forest-inside` (0.53–0.99 %, the trees' sway,
+as 50.0). Staging's project after the undo: `content.json` equal but its revision and command log, the world's
+`world.json` its revision only, the scene's file its revision and log (5 entities, the camera's behaviour back), the
+light-shots camera behaviour republished (as every run), the backend's own claim files. One round each tier, the GPU
+measurement of `near`, `far` and `plants` with 3 repeats (two measured attempts were not made: the forest's 19 minutes
+of placing and removing a run).
+
+**Costs** (plants held / drawn within the reach / drawn past it; copies and triangles in view from the copy rows'
+read-back; GPU ms median ± spread, `*` under the reading's resolution; low at 30 Hz, medium at 60 Hz, medium
+unverified on target hardware). At 300 m and 1 km no plant is drawn in any way (the wood lies past 192 m); the copy
+rows' counts there are the previous camera's (the read-back is not repeated once nothing is drawn), so they are left out.
+
+| Way, tier | Camera | Plants | In view (L0 / L2) | Triangles | GPU frame | near | far | plants |
+|---|---|---|---|---|---|---|---|---|
+| a low | ring | 601 / 0 / 0 | 0 | 0 | 22.12 | 1.78 ± 6.21* | 1.90 ± 4.49* | absent |
+| b low | ring | 1,550 / 0 / 299 | 238 (0 / 238) | 28,560 | 25.12 | 1.75 ± 3.33* | 2.10 ± 0.14 | 0.64 ± 0.05 |
+| c low | ring | 1,550 / 0 / 299 | 299 (0 / 299) | 598 | failed | failed | failed | failed |
+| a low | 100 m | 601 / 0 / 0 | 0 | 0 | 10.65 | 3.42 ± 0.05 | 2.71 ± 0.18 | absent |
+| b low | 100 m | 601 / 0 / 161 | 158 (0 / 158) | 18,960 | 10.55 | 3.44 ± 0.17 | 2.94 ± 0.12 | 0.26 ± 0.08 |
+| c low | 100 m | 601 / 0 / 161 | 161 (0 / 161) | 322 | 10.34 | 3.24 ± 0.14 | 2.99 ± 0.10 | 0.24 ± 0.28* |
+| a low | 300 m | 0 | — | — | 7.74 | 0.90 ± 0.24 | 3.46 ± 0.12 | absent |
+| a low | 1 km | 0 | — | — | 6.39 | 0.03 ± 0.05* | 3.86 ± 0.03 | absent |
+| a low | inside | 601 / 36 / 0 | 20 (20 / 0) | 14,360 | 7.62 | 1.08 ± 0.04 | 1.23 ± 0.10 | −0.08 ± 0.19* |
+| b low | inside | 1,550 / 36 / 476 | 284 (20 / 264) | 46,040 | 8.49 | 1.40 ± 0.11 | 1.21 ± 0.12 | 0.51 ± 0.08 |
+| c low | inside | 1,550 / 36 / 476 | 496 (20 / 476) | 15,312 | 7.27 | 0.82 ± 0.08 | 1.48 ± 0.17 | 0.06 ± 0.06* |
+| a medium | ring | 601 / 8 / 0 | 8 (8 / 0) | 5,744 | 14.71 | 4.88 ± 0.42 | 3.06 ± 0.28 | 0.30 ± 0.07* |
+| b medium | ring | 1,550 / 8 / 291 | 238 (8 / 230) | 33,344 | 14.60 | 4.91 ± 0.07 | 2.61 ± 0.42 | 1.03 ± 0.23 |
+| c medium | ring | 1,550 / 8 / 291 | 299 (8 / 291) | 6,326 | 22.79 | 5.01 ± 0.44 | 2.45 ± 0.43 | 0.63 ± 0.43 |
+| a medium | 100 m | 601 / 0 / 0 | 0 | 0 | 17.24 | 7.85 ± 0.28 | 3.35 ± 0.62 | absent |
+| b medium | 100 m | 601 / 0 / 161 | 158 (0 / 158) | 18,960 | 17.28 | 8.04 ± 0.43 | 3.38 ± 0.29 | 0.74 ± 0.34 |
+| c medium | 100 m | 601 / 0 / 161 | 161 (0 / 161) | 322 | 16.83 | 8.16 ± 0.56 | 3.17 ± 0.26 | 0.09 ± 0.15* |
+| a medium | 300 m | 0 | — | — | 10.25 | 1.07 ± 0.10 | 4.47 ± 0.33 | absent |
+| a medium | 1 km | 0 | — | — | 7.22 | 0.03 ± 0.04* | 5.31 ± 0.07 | absent |
+| a medium | inside | 601 / 72 / 0 | 40 (40 / 0) | 28,720 | 13.67 | 2.92 ± 0.30 | 1.22 ± 0.43 | 1.24 ± 0.15 |
+| b medium | inside | 1,550 / 72 / 440 | 291 (47 / 244) | 63,026 | 13.80 | 3.23 ± 0.37 | 1.43 ± 0.14 | 1.38 ± 0.59 |
+| c medium | inside | 1,550 / 72 / 440 | 480 (40 / 440) | 29,600 | 12.98 | 3.42 ± 0.17 | 1.22 ± 0.37 | 1.13 ± 0.22 |
+
+- (b) and (c) at 300 m and 1 km: GPU frame 7.67 / 6.36 (b low), 6.88 / 25.2 (c low: an outlier, the ballast's unit
+  read at 0.053 ms against 0.127 elsewhere), 11.07 / 7.19 (b medium), 10.76 / 7.33 ms (c medium); the pictures are (a)'s.
+- The low ring camera's readings are noisy (`near` spread 6.21 and 3.33 ms; the frame 22–25 ms against 10.6 at 100 m)
+  and (c)'s failed outright (the frame's GPU time read null, the ballast at its ceiling of 4,096 units): the impostor
+  bake ran on that camera's first frames. Not repeated (one round).
+- Copy rows' table: 640–704 B (a), 704–1,408 B (b, c). The impostor atlas: 11,184,811 B (10.7 MiB) for the one tree
+  model, two RGBA8 1,024² targets with mips; baked in 15.1 ms (low) and 30 ms (medium) on the page's thread.
+- The tree's levels: LOD0 about 718 triangles in view a copy, LOD2 120; the impostor 2. In (c) the impostor takes
+  level 2's place (the plan drops levels past its switch).
+
+**Pictures** (opened, each one; low and medium; `pack/read.md` has every read). L57–L61 are (a) at low, the ids the
+phase run takes (`run forest`).
+
+| Id | Sees | Wrong | Sure |
+|---|---|---|---|
+| L57 ring (a) | the edge row as dark olive blocky cell trees 45–60 m off, specks up the valley | specks past the first row; the row blocky and darker than the tree | high |
+| L57 b low / b medium | the kit's trees as models in the edge row (medium: across about 50 m) | the blocky cells drawn round each model | high |
+| L57 c low / c medium | white tree-shaped impostors among the cells | white (D1150); cells round them | high |
+| L57 a medium | 8 models in front (the 64 m reach), cell trees behind | the pop line from models to cells | high |
+| L58 100 m (a, a medium) | one band of blocky cell trees 100–150 m, specks beyond | no tree past about 150 m | high |
+| L58 b low / b medium | as (a), two or three model crowns at the band's front | the models hidden inside their bigger cells | high |
+| L58 c low / c medium | white impostor tips on the cell trees, one whole white tree (medium) | white (D1150), mostly hidden | high |
+| L59 300 m (all) | sparse dark specks on the floor and slopes (denser at medium); b and c as a | specks, not a wood; small dark marks near the frame's bottom at medium, not traced | high (medium: medium) |
+| L60 1 km (all) | the town in front, the valley green | no forest at low; a faint darker patch at medium | high |
+| L61 inside (a, a medium) | models to the reach (45 m, 64 m), cell trees behind | the plain change line | high |
+| L61 b low / b medium | LOD2 models continue past the reach | cells between and behind them | high |
+| L61 c low / c medium | models to the reach, white impostors past it | white (D1150) | high |
+
+**What they show** (for q1 and q2, the owner's): cells read as trees only in the first 40–50 m past the ring; from
+about 100 m the wood is specks, at 300 m thin specks, at 1 km nothing at low. The last model level drawn past the ring
+reads as trees near the ring and is lost inside the coarser cells from about 90 m, so models past the ring only help
+once the cells under them are hidden (52's hand-over). Impostors cannot be judged (white, D1150); their cost is
+small (2 triangles a tree, 11.2 MB of atlas a model). The band past 192 m, where the wood turns to specks, is cells in
+every way: neither switch reaches it.
+
+**D-rows**: D1150 (impostors draw white on a voxel world page).

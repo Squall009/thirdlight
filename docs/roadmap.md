@@ -422,6 +422,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   frame's remainder, not in `near`; painting a large species' ground costs about 19 s a stroke of 341 chunks (the bench
   forest's km²: 30 strokes, 9.6 min to place, 8.9 min to undo); light-shots' after-measurement picture check flags a
   camera whose trees sway (0.93 % at `forest-inside`).
+- From 50.1 (2026-12-06): a species cannot stop its stamped cells colliding (H4 `stampNoCollide` reaches placed
+  objects only; a format entry, decision-50.1 q4); the copy rows' read-back keeps the last counts once no copy is drawn
+  (a camera with no plants reports the previous one's); the phase run's forest pictures take about 25 of the picture
+  command's 30 minutes a run; the impostor bake ran on the low ring camera's first frames and its GPU reading failed.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
