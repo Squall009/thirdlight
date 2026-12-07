@@ -189,6 +189,13 @@ the bench forest at four distances.
   (the yard's stand, the Basic Kit's tree from 35 m as model and as impostor, the switch at 0.85 of the distance; the
   list's bound 90 → 91).
 
+- 2026-12-07 (50.5, default chosen, owner to confirm): a stamp's far colour is the mean over the texels its material
+  draws: a cut-out material's at or over its cutoff (alpha × the factor's), a blended one's weighed by alpha, an opaque
+  one's all; a mapped project material's `alphaMode`, `opacity` and `alphaCutoff` where it sets them, else the file's
+  (the page builds the project material over the file's); a texture drawn nowhere is read whole. Stamps already made
+  keep their colours. V2 not built: the crown test shows crowns lost, so it goes to the owner (§9 "50.5"); no run-time
+  route keeps them (§9).
+
 ## 8. Progress
 
 | Item | Status |
@@ -198,7 +205,7 @@ the bench forest at four distances.
 | 50.2 | done: V1 built (sink, bendAway both; coverDistance cover; castShadow, shadowDistance, blobShadow, impostorSize large; other class refused); to the cover's draw and the copies through the species' rule; Dressing card rows; round trip, HTTP, row-count tests; L27 as 49h-b's; check GREEN after a fix |
 | 50.3 | done: Problems rows a species (`dressing_model_missing`, `_one_level`, `_triangles`: last level over 12 cover / 300 large, advice), withdrawn when fixed; D843 fixed; one level reader (project-model `model-levels.ts`) for the check and the Dressing card's levels row (triangles a level, switch distances, the advised count); real-file and HTTP tests; E9, E11 read; check GREEN |
 | 50.4 | done: D1150 fixed (the bake drew before the KTX2 maps arrived; it waits for them now); bake spread by the arbiter's `impostorBake` slice (2 ms, mips once), `impostors` memory entry 48/80/120 MiB with an `impostor_budget` fallback to the last level; counts, budget, level and Basic Kit material tests; E30 read; forest shot not taken; check GREEN |
-| 50.5 | not started |
+| 50.5 | done: crown test (made shell 3 m: 61/122 cells held at 1 m, 3/38 at 2 m, 0/11 at 4 m; under half cover none) → crowns lost, D1151, V2's case in §9 for the owner (not built); stamp colour from drawn texels (cutoff, alpha), unit + HTTP tests (old: 204,91,204); L28 as 49h-b's; check GREEN |
 | 50.6 | not started |
 | 50.7 | not started |
 | 50 close | not started |
@@ -507,3 +514,72 @@ placing); noted on the roadmap. Staging was started and stopped by the picture c
 `tools/gate.sh check` GREEN at 02b42908 (367 s; 1,055 unit files, boot 5 of 5; log
 `~/.cache/thirdlight-logs/gate-check-20261207-045216`). Test time: that check, the slow-list file, the touched unit
 files and three E30 runs (about 20 s each).
+
+### 50.5
+
+Work folder `~/.cache/thirdlight-phase50/work/50.5/` (`progress.txt`, the L28 pack `pictures/` with its raw folder, the
+crop against 49h-b's `l28-crop.png`).
+
+**A crown through the mips** (`voxel/src/crown-mips.test.ts`: a made crown of a stamped object's cells, centred off
+the cell grid, taken up levels 1–3 by `downsampleMip`; cells held against the coarse cells the crown passes through):
+
+| Crown (0.5 m cells) | Level 0 | 1 m (L1) | 2 m (L2) | 4 m (L3) |
+|---|---|---|---|---|
+| shell 3 m across its radius, one cell deep, cover 14 | 376 | 61 / 122 (50 %) | 3 / 38 (8 %) | 0 / 11 |
+| the same at cover 7 (under half: sparse cards) | 376 | 0 / 122 | 0 / 38 | 0 / 11 |
+| filled ball of the same size, cover 14 | 902 | 118 / 161 (73 %) | 14 / 39 (36 %) | 1 / 11 (9 %) |
+
+Not in the test (one exploration run, the same code): a shell 4 m across 107/225, 5/62, 0/24; a shell two cells deep
+93/143, 12/39, 1/11; real stamps through the resampler at one placement: the Basic Kit tree (185 cells) 12, 1, 0; the
+bench stand's test tree with leaf cards cut to half (342) 32, 4, 0; with a dense crown (216) 23, 1, 0.
+
+**Why**: a coarse cell is held for a body drawn only far where 4 of its 8 cells are the body's at half cover or more
+(`MIP_FAR_HOLD_SHAPE`), and is then whole: a majority vote that keeps a crown's volume, not its outline. A one-cell
+shell crosses most parents in one to three cells, so it thins at 1 m and is gone by 4 m; leaf cells under half cover
+never count. **Verdict: crowns are lost** at 2 m and 4 m cells, where a forest 100–300 m off is drawn: each tree a cell
+or none, the specks of 50.1's L58/L59. D1151.
+
+**V2's case (an owner stop; not built).** The table value is the far hold in `voxel-mips.ts`: 4 of 8 cells at shape ≥ 8.
+Trial rules, measured by a local edit not committed (L1 / L2 / L3 cells held):
+
+| Rule | Made shell (of 122 / 38 / 11) | Filled ball (of 161 / 39 / 11) | Basic Kit tree | Card tree | Dense tree |
+|---|---|---|---|---|---|
+| today: 4 of 8 at ≥ 8 | 61 / 3 / 0 | 118 / 14 / 1 | 12 / 1 / 0 | 32 / 4 / 0 | 23 / 1 / 0 |
+| 3 of 8 at any cover | 71 / 13 / 3 | 125 / 18 / 3 | 27 / 4 / 0 | 53 / 8 / 0 | 32 / 5 / 0 |
+| 2 of 8 at any cover | 94 / 23 / 6 | 142 / 25 / 6 | 39 / 8 / 0 | 64 / 12 / 4 | 47 / 12 / 4 |
+
+- **What it costs**: the far bricks at the bake level and above are baked into each world's far cache, so the step is a
+  version step of the far cache: every world's far cache built again (355 MB at 2 m, 1.36 GB at 1 m, 5.0 GB at 0.5 m
+  on the 8 km test world) and an export's far data with it. A lower hold grows what it keeps (a cell held by 2 of 8 is
+  drawn whole); limited to partly covered cells (shape under full, the stamp's cover cells) it leaves rocks and trunks
+  as today.
+- **What a picture would gain** (not taken: it needs the step): L58/L59 a wood of crown blobs instead of specks (at
+  2 m about a third to a half of a crown's cells instead of one in ten; at 4 m some instead of none); L28 the card
+  tree's crown kept past the rings.
+- **No run-time route**: the run-time levels are only those finer than the bake (2 m by default), and the crowns are lost
+  at the baked levels; a rule changed at run time alone would leave the baked levels as they are and differ from them
+  at the bake level. The other route is drawing models or impostors past the ring (50.1's switches), 52's hand-over.
+
+**The stamp's colour** (project-model `prop-stamp-build.ts`): `materialMeanAlbedo` weighs each texel by how much of it
+the material draws (`texelOpacity`, shared with the cover's `materialMeanAlpha`): cut out, the texels at or over the
+cutoff; blended, by alpha; opaque, all; a texture drawn nowhere is read whole. `stampColourPicks` carries the alpha the
+page draws with: a mapped project material's `alphaMode`, `opacity` and `alphaCutoff` where set, else the file's
+(`ModelColourSource.alpha`). **Tests**: `prop-stamp-colour.test.ts` (30 green texels and 70 clear magenta: the
+cut-out's colour the green exactly, the opaque reading the mean of all; the cutoff's edge; the factor's alpha; blended
+by alpha; none drawn; the picks' alpha mapped, unset and unmapped; 3 of its 6 tests fail on the old code); the HTTP test
+`stamp-colours.test.ts` gains a hedge whose cut-out texture holds magenta in its clear texels (`TestMaterial.clear`):
+its stamp (60, 140, 60) within 6, the old code (204, 91, 204); its two cases pass unchanged (their texels are opaque or
+the clear ones the same colour). **Which pictures change**: none today. The Basic Kit's leaves are opaque in the file
+and their project material sets no alpha mode (every texel counts, as before); the bench stand's card tree's clear
+texels are its opaque colour; stamps already made (staging's town) keep their materials. A model whose cut-out
+texels hold another colour changes at its first stamp.
+
+**Picture** (opened, with a 4× crop of the stand stacked over 49h-b's; staging, low, WebGPU, 1280 × 720, 99 s):
+
+| Id | Sees | Wrong | Sure |
+|---|---|---|---|
+| L28 | as 49h-b's: the town from 150 m, the stand a small pale cluster with tan and one mint point and dark specks | nothing new; no crown told apart in the cluster (inferred: D1151, the card tree's cells under half cover) | high |
+
+L59 not taken: neither change is seen there (the colour rule changes no Basic Kit stamp; the mip rule is unchanged).
+
+**Gate.** The three generators, build and lint green; the slow-list file `large-plants-km.test.ts` green once (12 s);

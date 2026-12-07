@@ -84,7 +84,11 @@ page in the same commit.
   whose file has a stamp, not `model.stamp: false`, never a portal's leaf, in its scene's one voxel world, at its whole
   transform (project-model `model-stamp.ts`: `stampedObjects`). **Its materials** (P4): the model asset's
   `voxelStamp` (`solid`, `cover`); absent, the model's first stamp makes two plain terrain materials in its parts' mean
-  colours (two `setMaterial` and a `setAssetOptions`, grouped with the command into one undo step). **Written** by the
+  colours (two `setMaterial` and a `setAssetOptions`, grouped with the command into one undo step): each material's
+  colour as the page draws it (its mapped project material's, else its extracted texture's, else the file's) over the
+  texels it draws, a cut-out material's at or over its cutoff, a blended one's weighed by alpha, an opaque one's all
+  (project-model `materialMeanAlbedo`), so a leaf card's clear texels never tint the far colour; a changed rule
+  reaches a model at its next first stamp, not stamps already made. **Written** by the
   backend from the records, never by a stroke (workspace `voxel-props.ts`, `prop-commands.ts`, the store side
   `voxel-props-store.ts`, `VoxelWorlds.writeProps`): after every project command and every undo or redo, and after a
   model's re-import by any path, each world's placements before and after are compared and exactly the chunks a

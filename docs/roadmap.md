@@ -433,6 +433,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   over the 2 ms slice; the program warmer could build them ahead); an atlas is not baked again when its materials
   change (the page's life); the impostor lacks the foliage's subsurface glow and reads paler and softer than the model
   at its hand-over (E30); the bench forest with a species' `impostorSize` at 100 m (low and medium) was not taken.
+- From 50.5 (2026-12-07): crowns are lost from the far levels by the mip rule (D1151); V2 (the far hold for cover
+  cells, a far-cache step) waits for the owner, else 52's models past the ring; stamps made before the opaque-texel
+  colour keep their colours until re-stamped.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
