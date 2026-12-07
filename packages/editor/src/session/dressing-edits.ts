@@ -11,7 +11,7 @@
  */
 import type { FadeRange } from '@thirdlight/shared';
 import type { DressingAreaBox, DressingConditions, DressingDef, DressingNoise, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
-import { DRESSING_COVER_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { DRESSING_COVER_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { FOLIAGE_NEAR_METRES } from '@thirdlight/runtime';
 import { resolvedVoxelParts, voxelUseTakesKit, type MaterialVoxel } from '@thirdlight/project-model/voxel-materials';
 import { DRESSING_CONDITIONS, type DressingConditionName } from '@thirdlight/voxel';
@@ -209,4 +209,35 @@ export const CONDITION_RANGE_ROWS: readonly ConditionRangeRow[] = Object.freeze(
 /** How many of the eleven conditions a species carries. */
 export function conditionCount(s: Pick<DressingSpecies, 'conditions'>): number {
   return s.conditions === undefined ? 0 : DRESSING_CONDITIONS.filter((k) => s.conditions![k] !== undefined).length;
+}
+
+/** A species' model's render levels as the card reads them: triangles a level, and where each after the first takes over (m). */
+export interface SpeciesLevels {
+  readonly triangles: readonly number[];
+  readonly distances: readonly number[];
+}
+
+const tris = (n: number): string => n.toLocaleString('en-US');
+
+/**
+ * What the card says of a species' model's levels: triangles a level, where
+ * each takes over (a copy at scale 1, before the project's LOD bias), and the
+ * last level against the advised count, in the words of the Problems row
+ * the same levels make (null: the model draws nothing).
+ */
+export function speciesLevelLines(levels: SpeciesLevels): { triangles: string; switches: string | null; advice: string } | null {
+  const t = levels.triangles;
+  if (t.length === 0) return null;
+  const last = t[t.length - 1]!;
+  const advised = DRESSING_LAST_LEVEL_TRIANGLES_ADVISED;
+  return {
+    triangles: t.map((n, i) => `LOD${i} ${tris(n)}`).join(' · '),
+    switches: levels.distances.length === 0 ? null : levels.distances.map((d, i) => `LOD${i + 1} from ${d < 10 ? d.toFixed(1) : Math.round(d)} m`).join(' · '),
+    advice:
+      t.length === 1
+        ? `One level only (no _LOD<n> nodes): every copy draws all ${tris(last)} triangles out to the reach. Problems lists it.`
+        : last > advised
+          ? `The last level is ${tris(last)} triangles, over the ${tris(advised)} advised for the level most copies draw. Problems lists it (advice, not a limit).`
+          : `The last level is ${tris(last)} triangles, within the ${tris(advised)} advised for the level most copies draw.`,
+  };
 }

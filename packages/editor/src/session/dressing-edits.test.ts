@@ -10,7 +10,7 @@ import { validateMaterialVoxel } from '@thirdlight/project-model/voxel-materials
 import { DRESSING_CONDITIONS } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
-import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved } from './dressing-edits';
+import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines } from './dressing-edits';
 
 /** The dressing as `setDressing` stores it; fails on anything the validator refuses. */
 function stored(d: DressingDef | null): DressingDef {
@@ -248,5 +248,19 @@ describe('the Dressing card: how a species is drawn', () => {
     expect(stored(cover).species[1]).toEqual({ model: 'flower', class: 'cover', density: 1, sink: 0.1, bendAway: 0.2 });
     const back = withSpecies(withSpecies(cover, 1, { coverDistance: 25 }), 1, { class: 'large' });
     expect(stored(back).species[1]).toEqual({ model: 'flower', class: 'large', density: 1, sink: 0.1, bendAway: 0.2 });
+  });
+});
+
+describe('the Dressing card: a species\' model\'s levels', () => {
+  it('lists triangles a level, where each takes over, and the last level against the advised count', () => {
+    const tree = speciesLevelLines({ triangles: [718, 318, 120], distances: [8.04, 21.4] })!;
+    expect(tree.triangles).toBe('LOD0 718 · LOD1 318 · LOD2 120');
+    expect(tree.switches).toBe('LOD1 from 8.0 m · LOD2 from 21 m');
+    expect(tree.advice).toBe('The last level is 120 triangles, within the 300 advised for the level most copies draw.');
+    expect(speciesLevelLines({ triangles: [1740, 760], distances: [30] })!.advice).toBe('The last level is 760 triangles, over the 300 advised for the level most copies draw. Problems lists it (advice, not a limit).');
+    const one = speciesLevelLines({ triangles: [1288], distances: [] })!;
+    expect(one.switches).toBeNull();
+    expect(one.advice).toBe('One level only (no _LOD<n> nodes): every copy draws all 1,288 triangles out to the reach. Problems lists it.');
+    expect(speciesLevelLines({ triangles: [], distances: [] })).toBeNull();
   });
 });

@@ -131,6 +131,17 @@ export function lodScreenSizesFor(lod: ModelLodSettings | undefined, levels: num
   return out;
 }
 
+/**
+ * The distance at which a sphere of `radius` covers `size` of the screen
+ * height in a {@link LOD_REFERENCE_FOV_DEG}° view: where a level takes over
+ * (the screen share is of the view's height, so it holds at any resolution).
+ * A model of no size switches at `level` × 10 m.
+ */
+export function lodDistanceForSize(radius: number, size: number, level = 1): number {
+  if (radius <= 0) return level * 10;
+  return radius / (Math.tan((LOD_REFERENCE_FOV_DEG * Math.PI) / 360) * size);
+}
+
 /** A model's cull size (0: never culled). */
 export function lodCullSizeOf(lod: ModelLodSettings | undefined): number {
   const c = lod?.cullSize;

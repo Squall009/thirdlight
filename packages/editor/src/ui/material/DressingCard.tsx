@@ -7,8 +7,10 @@
  * bend for both classes, the reach for cover; for a large species its
  * shadow near the camera, a disc under it and its impostor size) and the
  * eleven conditions that say where it grows. A model file of several pieces offers its pieces (the
- * species places one, or the whole file); area boxes are typed in world
- * metres.
+ * species places one, or the whole file); the model's levels are listed with
+ * their triangles, where each takes over and the last against the advised
+ * count (what the dressing check's Problems rows judge); area boxes are typed
+ * in world metres.
  *
  * It holds no copy and draws no preview: every change is one command
  * (`setMaterial` for which dressing, `setDressing` for its contents: the
@@ -25,7 +27,7 @@ import type { DressingAreaBox, DressingDef, DressingSpecies, MaterialDef } from 
 import { DRESSING_CLASSES, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { DRESSING_ROLE_NAMES } from '@thirdlight/voxel';
 
-import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, type ConditionRangeRow } from '../../session/dressing-edits';
+import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines, type ConditionRangeRow, type SpeciesLevels } from '../../session/dressing-edits';
 import { MODEL_KINDS, RefPicker, useEntryName } from '../catalog/RefPicker';
 import { NumberField } from './NumberField';
 
@@ -36,6 +38,8 @@ export interface DressingHost {
   newId(name: string): Promise<string>;
   /** A model file's pieces by name (null: not loaded, or not a model). */
   pieces(assetId: string): Promise<readonly string[] | null>;
+  /** A model's (or one piece's) render levels and where each takes over (null: not loaded, or not a model). */
+  levels(assetId: string, piece: string | null): Promise<SpeciesLevels | null>;
 }
 
 /** Given where a material's Inspector is shown (absent: the card is not drawn). */
@@ -111,6 +115,43 @@ function PiecePicker(p: { aria: string; species: DressingSpecies; onPick: (piece
         ))}
       </select>
     </label>
+  );
+}
+
+/** The species' model's levels: triangles a level, where each takes over, and the last level against the advised count. */
+function LevelRows(p: { aria: string; species: DressingSpecies }): JSX.Element | null {
+  const host = useContext(DressingHostContext);
+  const [levels, setLevels] = useState<SpeciesLevels | null | undefined>(undefined);
+  const { model, piece } = p.species;
+  useEffect(() => {
+    let live = true;
+    setLevels(undefined);
+    void host?.levels(model, piece ?? null).then((l) => live && setLevels(l));
+    return () => {
+      live = false;
+    };
+  }, [host, model, piece]);
+  if (levels === undefined) return null;
+  const lines = levels === null ? null : speciesLevelLines(levels);
+  return (
+    <div className="tl-field" aria-label={`${p.aria} levels`} title="The model's render levels (_LOD<n> nodes): what each copy draws as it gets farther. Problems lists a model that is missing, has one level only, or ends on a heavy level.">
+      <span className="tl-field__label">levels</span>
+      {lines === null ? (
+        <span className="tl-hint">{levels === null ? 'the model is missing or cannot be read: it grows nothing (Problems lists it)' : 'nothing drawn in it: it grows nothing (Problems lists it)'}</span>
+      ) : (
+        <span className="tl-hint">
+          triangles {lines.triangles}
+          {lines.switches !== null && (
+            <>
+              <br />
+              {lines.switches} (at scale 1)
+            </>
+          )}
+          <br />
+          {lines.advice}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -229,6 +270,7 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
             <RefPicker aria={`${aria} model`} kinds={MODEL_KINDS} value={s.model} none={null} onPick={(id) => id !== '' && set({ model: id, piece: undefined })} />
           </label>
           <PiecePicker aria={aria} species={s} onPick={(piece) => p.send(withPiece(d, i, piece))} />
+          <LevelRows aria={aria} species={s} />
           <label className="tl-field">
             <span className="tl-field__label">class</span>
             <select className="tl-input" aria-label={`${aria} class`} value={s.class} onChange={(e) => set({ class: e.target.value as DressingSpecies['class'] })}>

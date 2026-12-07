@@ -11,7 +11,7 @@
  *
  * Pure three.js (no loader): safe on the adapter's root subpath.
  */
-import { COLLIDER_3D_LIMITS, LOD_REFERENCE_FOV_DEG, LOD_SCREEN_SIZES_DEFAULT, MAX_COLLIDER_EXTENT, MODEL_OCC_RE, colliderFromTriangles, convexFromPoints, convexHull2, lodCullSizeOf, lodScreenSizesFor, roundMm, TRIM_DATA_OCCLUSION, TRIM_DATA_WETNESS, type ModelLodSettings } from '@thirdlight/project-model';
+import { COLLIDER_3D_LIMITS, LOD_SCREEN_SIZES_DEFAULT, MAX_COLLIDER_EXTENT, MODEL_OCC_RE, colliderFromTriangles, convexFromPoints, convexHull2, lodCullSizeOf, lodDistanceForSize, lodScreenSizesFor, roundMm, TRIM_DATA_OCCLUSION, TRIM_DATA_WETNESS, type ModelLodSettings } from '@thirdlight/project-model';
 import * as THREE from 'three';
 
 import { LOD_CULL_LEVEL_KEY, LOD_MODEL_SCALE_KEY } from './lod-switch';
@@ -272,7 +272,7 @@ function addLevels(group: THREE.LOD, levels: readonly THREE.Object3D[], radius: 
 /**
  * Where level `level` of a model's LOD group takes over with the default
  * screen sizes: the distance at which LOD0's bounding sphere (`radius`)
- * covers the level's screen fraction of a {@link LOD_REFERENCE_FOV_DEG}° view
+ * covers the level's screen fraction of a 50° view
  * (level 0: from the start).
  */
 export function lodSwitchDistance(radius: number, level: number): number {
@@ -280,11 +280,8 @@ export function lodSwitchDistance(radius: number, level: number): number {
   return lodDistanceForSize(radius, LOD_SCREEN_FRACTIONS[Math.min(level - 1, LOD_SCREEN_FRACTIONS.length - 1)]!, level);
 }
 
-/** The distance at which a sphere of `radius` covers `size` of the screen height (a {@link LOD_REFERENCE_FOV_DEG}° view). */
-export function lodDistanceForSize(radius: number, size: number, level = 1): number {
-  if (radius <= 0) return level * 10;
-  return radius / (Math.tan(THREE.MathUtils.degToRad(LOD_REFERENCE_FOV_DEG) / 2) * size);
-}
+/** Where a level takes over (project-model's rule, the one the dressing check and card read). */
+export { lodDistanceForSize };
 
 function boundingRadius(object: THREE.Object3D): number {
   object.updateMatrixWorld(true);

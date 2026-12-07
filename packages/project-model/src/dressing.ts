@@ -154,6 +154,17 @@ export const DRESSING_LIMITS = Object.freeze({
   noiseScaleMax: SURFACE_RULE_LIMITS.noiseScaleMax,
 });
 
+/**
+ * The triangles a species' model's last level is advised to stay within:
+ * advice the Dressing card shows and a Problems row names, never a limit (a
+ * dressing is accepted whatever its models hold). The last level is what
+ * most copies of a wood draw: seen from inside the bench forest about 480
+ * trees stand at it within the mesh rings, and at 300 triangles each that is
+ * about 140,000 triangles, half what the bench meadow's ground cover puts in
+ * view at the low tier. The Basic Kit's plants end at 3 to 120.
+ */
+export const DRESSING_LAST_LEVEL_TRIANGLES_ADVISED = 300;
+
 const DRESSING_FIELDS = ['dressingFormat', 'dressingId', 'name', 'species'];
 const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway'];
 
