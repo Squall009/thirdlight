@@ -1019,7 +1019,7 @@ these changes:
   budget or march helper of its own beside these.
 - SCOPE: your row only. Plant rings and LODs are 52's; performance tuning past fog's own is 53's; the lighting model is
   not changed (fog reads it). Anything that comes up is one line for docs/roadmap.md's "noted for after" list.
-- FORMATS: F1–F5 APPROVED as plan §3 words them, built ONLY after 51.1's owner stop (the entries' text on one page,
+- FORMATS: F1–F6 as docs/briefs/formats-51.1.md words them, its "The verdict" section overriding (owner 2026-12-07, decided by the reviewer; F6 added). Before that: F1–F5 APPROVED as plan §3 words them, built ONLY after 51.1's owner stop (the entries' text on one page,
   approved by the owner), exactly as approved. Tier and budget table entries, derived versions (F3), and run-time or
   cache state are allowed as "default chosen". Anything else stored, shipped or validated is an OWNER STOP: do not
   build it, report what you need and why, finish the rest.

@@ -6,6 +6,11 @@ built until you answer** (or let the defaults stand); then 51.1 builds exactly t
 Formats have no before/after pictures: each entry ends with one line of what you would notice in a game instead.
 Where I had to choose a name, a range, a default or a byte width it is marked **(chosen)**.
 
+**Decided 2026-12-07.** The owner delegated these questions to an independent reviewer and its verdict stands
+(section "The verdict" at the end overrides the entries' text where they differ): F1 changed (`scatter` → `lit`,
+absent = lit), F2's drawing rule added, F3–F5 approved, F6 (a fog body's patchiness) added at the owner's request,
+and the fog brush paints through the noise mask.
+
 ## What changed
 - Nothing is built: no schema, no code, no tests. This page holds the five entries' text only.
 - F1 five optional fields on a gas material; F2 a gas channel in the far cache (format 4 → 5, every far cache built again once); F3 a nibble of density a gas cell in the gas part (derived 41 → 42, never stored).
@@ -171,3 +176,40 @@ name), defined once in a `FOG_BY_TIER` table beside `FLUID_BY_TIER`; `levelLight
 3. **F4's per-tier values**: low half resolution, 32 steps, no shafts, 1 m window over 64 × 32 × 64 m, interactive off until measured; medium half, 48 steps, 2 sun samples, 0.5 m over 64 × 32 × 64 m; high full, 64 steps, 4 sun samples, 0.5 m over 128 × 32 × 128 m. In a game: softer, grainier fog and no shafts at low. Default: approve as written.
 4. **F5's call**: no new API: `ctx.entity(id).set('fogVolume', { color, density })` (the "Set component" node), saved with the game's other written fields. In a game: a script changes a fog box's colour and thickness and a save keeps it. Default: approve as written.
 5. **F3's per-cell density form**: a nibble a gas cell in the runs' order (+31 % of the gas part, derived 42, never stored). In a game: nothing by itself; it is what lets fog thin toward its edges. Default: approve as written.
+
+## The verdict (the owner's delegate, 2026-12-07; overrides the text above where they differ)
+
+- **F1: CHANGED.** `scatter` is renamed **`lit`**: number 0–1, the share of the gas's colour drawn by the light that
+  reaches it (the sun's colour by the sun field's shade, plus ambient: the light volume's at medium and high, flat at
+  low); the rest is drawn flat in its colour. 0 flat (the look before phase 51), 1 wholly lit (dark at night).
+  **Absent reads as 1: lit** (`VOXEL_MATERIAL_LIMITS.gasLitDefault`); an absent `lit` stays absent in the document.
+  Canonical order `color`, `density`, `lit`, `glow`, `noiseMetres`, `interactive`, `regrowSeconds`. A project without
+  the fields is unchanged byte for byte; its fog draws lit (it was flat before 51); `lit: 0` keeps the flat look.
+  Refusal text "a gas's lit is 0-1". The rest of F1 as written. Editor rows: "Lit", "Glow", "Wisp size"
+  (`noiseMetres`), "Interactive", "Regrow time".
+- **F2: APPROVED**, with one added rule under "What it holds": **Where it is drawn:** from the density window's edge
+  outward (hidden inside the window), never from the detail ring's edge, so no distance is left without fog whatever
+  the world's `level0` or the tier's window.
+- **F3: APPROVED.** 51.3's window keeps a material slot byte beside each density, read nearest (256 KiB / 2 MiB /
+  8 MiB): a run-time default, not a format.
+- **F4: APPROVED** (values are code constants; 51.4 may move them on measurement and reports it), with F2's rule.
+- **F5: APPROVED.** Fog volumes are lit with no opt-out (no field added).
+- **F6 (new, at the owner's request: patches of different fog):** a fog body's patchiness.
+  **Where:** the `fogBody` component (project-model `fog-body.ts`, `FOG_BODY_FIELDS`), after `fade`; the fill in
+  voxel `fog/body.ts`; the noise is `@thirdlight/shared` `valueNoise01` (no new noise).
+
+  | Field | Type, range, unit | Absent reads as |
+  |---|---|---|
+  | `patchiness` | number 0–1: how far the density falls in the thin places. A cell's density is round(density × fade term × (1 − `patchiness` × (1 − n))), n the 0–1 noise at the cell's middle; a cell that rounds to none is air | 0: today's even fill |
+  | `patchMetres` | number 1–256 m: the size of a patch (the noise's cell); read only while `patchiness` is above 0, kept when it is 0 | 8 m |
+
+  Pattern anchored to the world's grid, no stored seed (two bodies side by side agree; a cell's value follows from the
+  bodies and that cell alone, so the chunk-at-a-time rewrite is unchanged). Add-only within project schema 8, no
+  upgrade step; both fields left out of the canonical form when absent. Refused: out of range or wrong type
+  (`field_value` at `…/fogBody/patchiness`, `…/patchMetres`). `setComponent` as today; the Inspector's fog body card
+  gains "Patchiness" and "Patch size"; changing either rewrites the body's gas in the same undo step, as `density` and
+  `fade` do. Exporter: nothing (the record is authoring data; the gas voxels ship). Built in 51.1 (schema and fill,
+  unit tests); its look judged in 51.4's pictures.
+- **The fog brush through the noise mask (no format entry):** the `fog` stroke takes the brush kit's noise mask as
+  `paint` does (`voxel-brush-tool.ts`, `voxel-brush.ts` `maskedColumns`: one-cell columns in one command); the `gas`
+  command is unchanged. Built in 51.1.

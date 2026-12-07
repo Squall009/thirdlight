@@ -147,6 +147,15 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   medium and high 0.5 m cells over 64 and 128 m across, 32 m high. (4) Fog volumes' `post` share not measured (no
   bench volume; the host's `post` read 1–6 ms this hour): read in 51.2.
 
+- 2026-12-07 (owner): the 51.1 questions were delegated to an independent reviewer ("spawn a fable sub agent to
+  review the questions and either approve … or give a better recommendation, then do whatever it says"). Its verdict
+  stands (docs/briefs/formats-51.1.md, "The verdict"): F1 changed (`scatter` renamed `lit`, absent = lit: fog is lit
+  by default, `lit: 0` keeps the flat look), F2 gains a drawing rule (far fog from the density window's edge out),
+  F3–F5 approved, 51.3's window keeps a material byte. At the owner's request (patches of different fog, like real
+  life) a new add-only entry **F6** (a fog body's `patchiness` and `patchMetres`) and the fog brush through the noise
+  mask are built in 51.1. These are the owner's word: they override §3's F1 text where they differ (§3 itself is not
+  edited).
+
 ## 8. Progress
 
 | Item | Status |
