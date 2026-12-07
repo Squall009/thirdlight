@@ -122,8 +122,9 @@ export function installBuildMarks(renderer: unknown): boolean {
     const before = pipelines.caches!.size;
     const t0 = perf.now();
     const out = getRenderPipeline(ro, ...rest);
-    // A precompile asks for the pipeline with a list its promise goes in (made asynchronously); a drawn frame without.
-    if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, Array.isArray(rest[0])));
+    // A precompile asks for the pipeline with a list its promise goes in (made asynchronously; three's last argument);
+    // a drawn frame without.
+    if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, Array.isArray(rest[rest.length - 1])));
     return out;
   };
   return true;

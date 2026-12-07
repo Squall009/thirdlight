@@ -196,6 +196,16 @@ the bench forest at four distances.
   keep their colours. V2 not built: the crown test shows crowns lost, so it goes to the owner (§9 "50.5"); no run-time
   route keeps them (§9).
 
+- 2026-12-07 (50.6, default chosen, owner to confirm): cover's programs are built ahead by the **existing program
+  warmer** (a precompile, which holds the present while it runs), not by a slice of the arbiter's table: the draws are
+  made before they are drawn, which is what the warmer is for, and no voxel draw has an arbiter-paced program build.
+  The cover path is handed the page's scene (its culled-instance table takes a species before anything is drawn, so
+  the other path's rings are never made on WebGPU); the table takes a species with its first sets, sized by the sets
+  of that frame; later growth of the atlas still takes it again (not reserved from the sets held: that would hold
+  pool places the view may never reach). Back faces: every foliage material keeps the model's normal on both faces
+  (three's flip turned back), the 3D starter's meadow included. The travel run is 53.0's export route with
+  `--cover` (an export each, A B A B from the same hour); a build mark carries `ahead` when a precompile made it.
+
 ## 8. Progress
 
 | Item | Status |
@@ -206,7 +216,7 @@ the bench forest at four distances.
 | 50.3 | done: Problems rows a species (`dressing_model_missing`, `_one_level`, `_triangles`: last level over 12 cover / 300 large, advice), withdrawn when fixed; D843 fixed; one level reader (project-model `model-levels.ts`) for the check and the Dressing card's levels row (triangles a level, switch distances, the advised count); real-file and HTTP tests; E9, E11 read; check GREEN |
 | 50.4 | done: D1150 fixed (the bake drew before the KTX2 maps arrived; it waits for them now); bake spread by the arbiter's `impostorBake` slice (2 ms, mips once), `impostors` memory entry 48/80/120 MiB with an `impostor_budget` fallback to the last level; counts, budget, level and Basic Kit material tests; E30 read; forest shot not taken; check GREEN |
 | 50.5 | done: crown test (made shell 3 m: 61/122 cells held at 1 m, 3/38 at 2 m, 0/11 at 4 m; under half cover none) → crowns lost, D1151, V2's case in §9 for the owner (not built); stamp colour from drawn texels (cutoff, alpha), unit + HTTP tests (old: 204,91,204); L28 as 49h-b's; check GREEN |
-| 50.6 | not started |
+| 50.6 | done: D844 (cover's table found from the page's scene, no ring, rows taken with their first sets and built by the warmer's precompile: 0 cover programs on drawn frames, 9 and 3 before), D847 (foliage keeps the model's normal on back faces); travel A B A B in §9 (cover only after the stop on 53.0's line); L25, L26, E9 read; check pending |
 | 50.7 | not started |
 | 50 close | not started |
 
@@ -586,3 +596,74 @@ L59 not taken: neither change is seen there (the colour rule changes no Basic Ki
 `tools/gate.sh check` GREEN at b7714e80 (374 s; 1,057 unit files, boot 5 of 5; log
 `~/.cache/thirdlight-logs/gate-check-20261207-051302`). Test time: that check, the slow-list file, the touched unit
 files and one L28 run (99 s).
+
+### 50.6
+
+Work folder `~/.cache/thirdlight-phase50/work/50.6/` (`progress.txt`, the flights `Ap1`…`Bp2` `.json`/`.log`, the
+exports `exportA2` (before) and `exportB2` (after), the pictures `pictures/` with `pictures.raw/`, `fly.sh`).
+
+**D844's cause, as it is now.** On WebGPU each cover species was first drawn by the point-set path's rings (cover-gpu):
+a ring with points drew, and built its own program (three keys a ring draw's program by its mesh: 4–5 rings a
+species), on the frame it appeared; its draw then offered the scene's culled-instance table to the species' rows,
+which took over the next frame and built their programs on that drawn frame (their programs are shared by material
+and layout). Rings that listed no point were held for the warmer's precompile; the others and every row draw were
+built in drawn frames. **Fix** (three-adapter `cover-gpu.ts`, `cover-rows.ts`, `adapter-level.ts`): the path is handed
+the page's scene, so the rows find the table before anything is drawn and no ring is made; the table takes a species
+with its first sets (sized by that frame's sets, not one block); on that take the rows' draws go to the program warmer,
+which shows them to a precompile before any frame draws them, and asks none for a draw whose material and layout were
+built (`programKeyOf`, shared with the stored copies' warm draws).
+
+**D847's fix** (three-adapter `foliage-nodes.ts`): three turns a two-sided material's normal round on a back face (its
+normal map's tangent frame with it); the foliage program sets `normalNode` to `negateOnBackSide(materialNormal)`, which
+turns it back, so both faces shade with the model's (mapped) normal. The foliage's stored WGSL digests move
+(`6f085aa2c03ad1c3`, columns `7da5760b4809e967`).
+
+**Tests**: `cover-first-draw.test.ts` (the real cover view, voxel cover and program warmer in the adapter's frame
+order; a draw shown on a presented frame whose program no precompile built counts as built on a drawn frame): cover
+arriving over three batches, two models: 2 programs built ahead in 2 precompiles, 0 on drawn frames, no ring; three
+sets in one frame are one take; without the scene and the warmer rings are made and programs built on drawn frames
+(the old code: 2 on drawn frames, the test red). `foliage-back-face.test.ts` (the fragment WGSL, no GPU; each value's
+sign with `front_facing` followed through the program's products): the shaded normal does not turn with the face for
+foliage with and without a normal map, and turns for a plain two-sided material (the old foliage program: turns, red).
+`cover-rows.test.ts` rewritten for the take with the first set and a take counter. The bench: the travel recorder keeps
+the engine's build marks; coverage reports builds a drawn frame made and those made ahead, by phase, cover's alone, and
+the cover path at the end. **Bench defect fixed**: `coverage --export --cover` set the console after placing the cover,
+so the cover's undo met that setting and stopped (staging was left with the cover; taken out by hand: the five steps
+undone, the kit's 14 new files removed, the setting and the restored scene put back as found; checked: no `basic-`
+record in the content, the kit folder's 20 files as before).
+
+**Travel at 150 m/s** (an export each of staging's `voxel-slice` with the bench cover, 53.0's line, low at its 30 Hz
+cap, WebGPU, 1280 × 720, each flight alone in a 10 G scope; A = 982cb048's cover code with the build marks, B = the
+fix; A B A B in one hour, each round ended 05:58, 06:00, 06:02, 06:04 UTC):
+
+| | A 1 | B 1 | A 2 | B 2 | 53.0 (plain, G1 / G2) |
+|---|---|---|---|---|---|
+| longest page frame in flight; frames over 100 ms | 132.6; 1 | 123.8; 1 | 127.7; 3 | 123.9; 3 | 109.8; 1 / 92.6; 0 |
+| missed a minute; flight p95 (ms) | 47.6; 38.6 | 32.0; 38.2 | 27.4; 37.5 | 39.3; 38.0 | 57.6; 39.8 / 59.5; 39.5 |
+| full detail; nothing pending after the stop (s) | 5.48; 10.22 | 5.72; 9.89 | 5.87; 10.37 | 4.48; 10.34 | 6.97; 11.91 / 6.27; 12.17 |
+| falls of 34: through the true ground; onto lower ground; holes | 0; 2; 0 | 0; 0; 0 | 0; 1; 0 | 0; 1; 0 | 0; 0; 0 / 0; 1; 1 |
+| cover programs built on drawn frames (ms; worst frame they fell in) | 9 (81; 102 ms) | **0** | 3 (28; 61 ms) | **0** | — |
+| cover programs built ahead by a precompile | 10 | 3 | 22 | 3 | — |
+| ring programs built | 16 | 0 | 22 | 0 | — |
+| the table's takes, five species | not counted | 18 | not counted | 22 | — |
+
+- **Cover is not drawn in flight on this line** (the camera flies high; level 0 and so cover come only after the
+  stop): no program of cover's is built in flight either way, and the flight's numbers differ within their round to
+  round spread. The 949 ms of 47b.9 (Play, cover at the flight's start) did not come back before the fix. Cover's
+  first draw is 1.4–1.8 s after the stop: there the fix takes 9 and 3 builds (81 and 28 ms of the page's thread, frames
+  of up to 102 and 61 ms) off drawn frames. The A rounds differ in how many rings were held for a precompile (10 and
+  22) by how many listed no point when made.
+- The precompile holds the present while it runs (the warmer's rule); the recorder counts the page's frames, not
+  presents, so that hold is not in these numbers (noted for after). The pipeline marks' `ahead` read the wrong argument
+  in both exports' builds (fixed after: three's last); their counts are left out.
+- Two measured attempts: the hunt took one pair of exports without the build marks' flag (A 106.2 / B 143.0 ms longest,
+  the B code then built its 3 rows' programs, flagged or not unknown), then this pair.
+
+**Pictures** (opened; `run.mjs pictures --only L25,L26,E9`, staging and a fresh yard, low, WebGPU; against 49h-b's pack;
+the cover run's bench cover taken out by its undo, checked as above):
+
+| Id | Sees | Wrong | Sure |
+|---|---|---|---|
+| L25 | the meadow and the gravel road across the lots as 49h-b's; the grass one sage green throughout: the dark blue-grey blades mixed through 49h-b's meadow (its back faces, D847) are gone | the near grass reads a little paler and flatter than 49h-b's, which the dark blades gave depth; nothing else changed | high |
+| L26 | the pond with its reeds inside the stone rim, grass to the rim, as 49h-b's; the grass blades now all green, the blue-grey ones gone | nothing new | high |
+| E9 | the yard's meadow from above, the card naming Meadow with its levels row (50.3's), as 49h-b's; the blades a little more even in colour, fewer dark strands | at this height the change is small; the hierarchy and Problems differ only by the steps not taken (taken alone) | medium |

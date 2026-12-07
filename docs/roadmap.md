@@ -436,6 +436,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 50.5 (2026-12-07): crowns are lost from the far levels by the mip rule (D1151); V2 (the far hold for cover
   cells, a far-cache step) waits for the owner, else 52's models past the ring; stamps made before the opaque-texel
   colour keep their colours until re-stamped.
+- From 50.6 (2026-12-07): on 53.0's travel line cover is never drawn in flight (the camera is high; level 0 only after
+  the stop), so no run measures cover's first draw in motion; the table takes a species again at each growth of its
+  atlas (18–22 takes for five species over a settle; reserving from the sets held would hold more pool places); the
+  precompile that builds cover's rows holds the present while it runs (not measured: the travel recorder counts the
+  page's frames, not presents); the 3D starter's meadow and every foliage material now shade back faces as fronts.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
