@@ -8,7 +8,7 @@
  * hemisphere (a hemi-octahedral grid) into an atlas of two textures: its
  * albedo with its coverage, and its normal in the model's frame. Drawn
  * with the page's renderer, so the look is the project's materials, once
- * their textures are in; once per model and page, its views spread over
+ * their textures are in; once per model while it is used, its views spread over
  * frames by the frame arbiter's slice.
  *
  * The draw: the quad stands at the copy's bounding sphere facing the camera;
@@ -391,6 +391,10 @@ interface Entry {
   atlas: ImpostorAtlas | null;
   mesh: THREE.Mesh | null;
   readonly waiters: Set<() => void>;
+  /** Sets drawing its quad now ({@link ImpostorStore.hold}). */
+  users: number;
+  /** The author was told it did not fit (once a model, however often it is refused). */
+  told: boolean;
 }
 
 const nameOf = (e: { assetId: string; piece: string | undefined }): string => `${e.assetId}${e.piece !== undefined ? `:${e.piece}` : ''}`;
@@ -399,10 +403,13 @@ const nameOf = (e: { assetId: string; piece: string | undefined }): string => `$
  * The page's impostors, one per model: baked when first asked for, once its
  * materials' textures are in, one model at a time and spread over frames
  * (`update`, before the frame's draw: the bake draws with the page's
- * renderer, at most the arbiter's `impostorBake` slice a frame), kept for
- * the page's life. The atlases are held to the tier's memory budget: a
- * model whose atlas would pass it is not baked, and its far copies keep the
- * model's last level (a Problems line says so).
+ * renderer, at most the arbiter's `impostorBake` slice a frame), kept while
+ * a set draws its quad or the page still asks for it (`update`'s `wanted`),
+ * and let go after: a species whose model changes, or that goes, frees its
+ * atlas. The atlases are held to the tier's memory budget: a model whose
+ * atlas would pass it is not baked, and its far copies keep the model's last
+ * level (a Problems line says so, once); it is tried again whenever one more
+ * atlas fits (an atlas let go, a tier with more room).
  */
 export class ImpostorStore {
   private readonly entries = new Map<string, Entry>();
@@ -420,9 +427,26 @@ export class ImpostorStore {
   get(assetId: string, piece: string | undefined, onReady: () => void): THREE.Mesh | null {
     const key = `${assetId}\u0000${piece ?? ''}`;
     let e = this.entries.get(key);
-    if (e === undefined) this.entries.set(key, (e = { assetId, piece, state: 'waiting', source: null, undress: null, bake: null, atlas: null, mesh: null, waiters: new Set() }));
-    if (e.state === 'waiting' || e.state === 'baking') e.waiters.add(onReady);
+    if (e === undefined) this.entries.set(key, (e = { assetId, piece, state: 'waiting', source: null, undress: null, bake: null, atlas: null, mesh: null, waiters: new Set(), users: 0, told: false }));
+    if (e.state === 'waiting' || e.state === 'baking' || e.state === 'over') e.waiters.add(onReady);
     return e.mesh;
+  }
+
+  /**
+   * A set draws `mesh` (a quad {@link get} gave): its atlas is kept until the
+   * returned call says the set no longer does. A quad no longer the store's
+   * (let go meanwhile) holds nothing.
+   */
+  hold(mesh: THREE.Mesh): () => void {
+    const e = [...this.entries.values()].find((x) => x.mesh === mesh);
+    if (e === undefined) return () => undefined;
+    e.users += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      e.users -= 1;
+    };
   }
 
   /**
@@ -431,19 +455,26 @@ export class ImpostorStore {
    * any draw); returns whether a bake drew this frame (more frames are
    * wanted while one is under way).
    */
-  update(): boolean {
+  update(wanted?: (assetId: string, piece: string | undefined) => boolean): boolean {
+    if (wanted !== undefined) this.letGo(wanted);
     const renderer = this.deps.renderer();
     if (renderer === null) return false;
     let e = [...this.entries.values()].find((x) => x.state === 'baking');
     if (e === undefined) {
+      // Atlases the page no longer asks for, still drawn by sets about to be made again (a species' model swapped):
+      // the room they hold is coming, so a model that fits once they go waits for them instead of being refused.
+      const leaving = wanted === undefined ? 0 : this.bytes((x) => !wanted(x.assetId, x.piece));
       for (const x of this.entries.values()) {
-        if (x.state !== 'waiting' || !this.dressed(x)) continue;
-        if (this.deps.arriving?.(x.source!) === true) {
-          this.texturesWaited += 1;
+        if (x.state !== 'waiting' && x.state !== 'over') continue;
+        // Room first: a model refused for it is tried again (dressed again) only once one more atlas fits.
+        if (this.bytes() + impostorAtlasBytes() > this.deps.budgetBytes()) {
+          if (x.state === 'waiting' && this.bytes() - leaving + impostorAtlasBytes() > this.deps.budgetBytes()) this.refuse(x);
           continue;
         }
-        if (this.bytes() + impostorAtlasBytes() > this.deps.budgetBytes()) {
-          this.refuse(x);
+        x.state = 'waiting';
+        if (!this.dressed(x)) continue;
+        if (this.deps.arriving?.(x.source!) === true) {
+          this.texturesWaited += 1;
           continue;
         }
         e = x;
@@ -507,10 +538,25 @@ export class ImpostorStore {
     this.entries.clear();
   }
 
-  /** The atlases' bytes on the GPU: every one made (a bake under way has made its target). */
-  private bytes(): number {
+  /**
+   * Let go of every model no set draws and `wanted` no longer names: a baked
+   * one's atlas and quad are freed (its bytes leave the memory report), one
+   * waiting or refused is forgotten. Asked for again, it is baked again.
+   */
+  private letGo(wanted: (assetId: string, piece: string | undefined) => boolean): void {
+    for (const [key, e] of this.entries) {
+      if (e.users > 0 || e.state === 'baking' || wanted(e.assetId, e.piece)) continue;
+      if (e.atlas !== null) disposeImpostor(e.atlas, e.mesh);
+      this.undress(e);
+      this.entries.delete(key);
+    }
+  }
+
+  /** The atlases' bytes on the GPU: every one made (a bake under way has made its target), or those `which` names. */
+  private bytes(which: (e: Entry) => boolean = () => true): number {
     let bytes = 0;
     for (const e of this.entries.values()) {
+      if (!which(e)) continue;
       const t = e.atlas?.target ?? e.bake?.target ?? null;
       if (t !== null) bytes += impostorAtlasBytes(1, t.width);
     }
@@ -555,7 +601,9 @@ export class ImpostorStore {
   private refuse(e: Entry): void {
     e.state = 'over';
     this.undress(e);
-    e.waiters.clear();
+    // Its waiters stay: they are told when it is baked once there is room.
+    if (e.told) return;
+    e.told = true;
     const budget = this.deps.budgetBytes();
     this.deps.onProblem?.('impostor_budget', `The impostor of model "${nameOf(e)}" is not made: the impostors' atlases hold ${this.bytes()} of the ${budget} bytes this quality level gives them and one more takes ${impostorAtlasBytes()}; its far copies draw the model's last level instead`);
   }

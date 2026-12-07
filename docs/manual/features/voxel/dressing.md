@@ -85,8 +85,11 @@ textures with their mips) the first time a plant of it is drawn, once the model'
 textures have arrived, spread over a few frames; until it is baked the plants
 keep their model. The atlases share the quality level's **impostors** memory
 budget (48 MiB at low, 80 at medium, 120 at high: four, seven and eleven
-models): a model past it is not baked, its plants keep their model's last level,
-and a problem line says so (`impostor_budget`; the page's diagnostics count it). Each far plant then costs two
+models at once). An atlas no plant draws and no species asks for any more (its
+model swapped, the species gone) is let go, its memory with it. A model past the
+budget is not baked, its plants keep their model's last level, and a problem line
+says so (`impostor_budget`, once; the page's diagnostics count it); it is baked
+once an atlas is let go or the quality level gives more room. Each far plant then costs two
 triangles. Close to its switch an impostor reads softer and a little paler than
 the model (it is a picture of the model from the nearest of 64 directions); set
 `impostorSize` small enough that the switch lies where the tree is a few dozen

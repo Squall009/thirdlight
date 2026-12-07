@@ -739,9 +739,9 @@ export const VOXEL_COVER_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, num
 
 /**
  * GPU memory the page's impostor atlases may take by tier (bytes): an atlas is one model's (a species asking for
- * `impostorSize`), about 10.7 MiB (two 1,024² RGBA8 targets with their mips), so low holds four models' and the
- * higher tiers more. Past it a model is not baked and its far copies keep the model's last level; never a count of
- * species.
+ * `impostorSize`), about 10.7 MiB (two 1,024² RGBA8 targets with their mips), so low holds four models' at once and
+ * the higher tiers more. An atlas no set draws and no species asks for is let go. Past it a model is not baked and its
+ * far copies keep the model's last level, until an atlas is let go; never a count of species.
  */
 export const IMPOSTOR_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 48 * MIB, medium: 80 * MIB, high: 120 * MIB });
 

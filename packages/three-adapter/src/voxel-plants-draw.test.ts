@@ -207,7 +207,7 @@ describe('the comparison switch: plants drawn past the detail ring to the mesh r
   function farHost(far: PlantsFar | null, impostor: THREE.Mesh | null = null) {
     const listed = new Set<THREE.Object3D>();
     const { template, levels } = lodTree();
-    const stored = new StoredScatter({ template: () => template, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined, ...(impostor !== null ? { impostors: { get: () => impostor, update: () => false } } : {}) });
+    const stored = new StoredScatter({ template: () => template, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined, ...(impostor !== null ? { impostors: { get: () => impostor, update: () => false, hold: () => () => undefined } } : {}) });
     const plants = new VoxelPlants(stored, { far });
     plants.setTable(TABLE);
     plants.setWorld('w', line);
@@ -343,7 +343,7 @@ describe('a large species\' drawing fields on the copies\' rows', () => {
     const listed = new Set<THREE.Object3D>();
     const impostorsAsked: string[] = [];
     // The impostor store asked for the model's impostor (not baked yet: its far copies draw meshes meanwhile).
-    const impostors: Pick<ImpostorStore, 'get' | 'update'> = { get: (assetId) => (impostorsAsked.push(assetId), null), update: () => false };
+    const impostors: Pick<ImpostorStore, 'get' | 'update' | 'hold'> = { get: (assetId) => (impostorsAsked.push(assetId), null), update: () => false, hold: () => () => undefined };
     const stored = new StoredScatter({ template: () => t, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined, impostors });
     const plants = new VoxelPlants(stored);
     const table: VoxelCoverTable = { dressings: [{ dressingId: 'woods', species: [GRASS, tree] }], materials: [[3, 0]] };

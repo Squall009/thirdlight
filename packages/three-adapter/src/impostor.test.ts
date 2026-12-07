@@ -193,6 +193,54 @@ describe('the impostors\' atlases held to the tier\'s memory budget', () => {
     }
     expect(residentBytes.read()['impostors'] ?? 0).toBe(before);
   });
+
+  it('tries a refused model again once there is room (a tier with more, an atlas let go), and tells its waiter; the author once', () => {
+    const clock = { t: 0 };
+    const { renderer } = fakeRenderer(clock, 0.1);
+    const t = tree();
+    const problems: string[] = [];
+    let budget = Math.floor(impostorAtlasBytes() * 0.5);
+    const store = new ImpostorStore({ renderer: () => renderer, template: () => t, budgetBytes: () => budget, now: () => clock.t, onProblem: (c) => void problems.push(c) });
+    const asked = new Set(['a', 'b']);
+    const wanted = (assetId: string): boolean => asked.has(assetId);
+    try {
+      let aReady = 0;
+      expect(store.get('a', undefined, () => (aReady += 1))).toBeNull();
+      for (let k = 0; k < 4; k++) store.update(wanted);
+      expect(store.diagnostics()).toMatchObject({ baked: 0, overBudget: 1, bytes: 0 });
+      expect(problems).toEqual(['impostor_budget']);
+      // A tier with room for one: baked, and the set waiting on it told.
+      budget = Math.floor(impostorAtlasBytes() * 1.5);
+      for (let k = 0; k < VIEWS + 2; k++) store.update(wanted);
+      expect(store.diagnostics()).toMatchObject({ baked: 1, overBudget: 0, bytes: impostorAtlasBytes() });
+      expect(aReady).toBe(1);
+      const quadA = store.get('a', undefined, () => undefined)!;
+      const unholdA = store.hold(quadA);
+      // A second model has no room while the first is drawn (refused, the author told once however often) ...
+      let bReady = 0;
+      store.get('b', undefined, () => (bReady += 1));
+      for (let k = 0; k < 4; k++) store.update(wanted);
+      expect(store.diagnostics()).toMatchObject({ baked: 1, overBudget: 1 });
+      expect(problems).toEqual(['impostor_budget', 'impostor_budget']);
+      for (let k = 0; k < 4; k++) store.update(wanted);
+      expect(problems.length).toBe(2);
+      // ... and is baked once the first is let go: no set draws it, the page asks for it no more. While a set still
+      // draws it (about to be made again), a model asked for meanwhile waits for its room, not refused.
+      asked.delete('a');
+      asked.add('c');
+      store.get('c', undefined, () => undefined);
+      for (let k = 0; k < 4; k++) store.update(wanted);
+      expect(store.diagnostics()).toMatchObject({ baked: 1, overBudget: 1, waiting: 1, bytes: impostorAtlasBytes() });
+      expect(problems.length).toBe(2);
+      unholdA();
+      for (let k = 0; k < VIEWS + 2; k++) store.update(wanted);
+      expect(store.diagnostics()).toMatchObject({ baked: 1, bytes: impostorAtlasBytes() });
+      expect(bReady).toBe(1);
+      expect(store.get('b', undefined, () => undefined)).not.toBeNull();
+    } finally {
+      store.dispose();
+    }
+  });
 });
 
 describe('a species\' impostor size on the copies\' levels', () => {
@@ -213,11 +261,12 @@ describe('a species\' impostor size on the copies\' levels', () => {
   const NEAR = [170, 172, 174, 176, 178, 180];
   const FAR = [450, 456, 462, 468, 474, 480];
 
-  function drawn(species: DressingSpecies) {
+  function drawn(species: DressingSpecies, budgetBytes = (): number => memoryBudgetBytes({}, 'impostors')) {
     const clock = { t: 0 };
     const { renderer } = fakeRenderer(clock, 0.1);
     const t = lodTree();
-    const impostors = new ImpostorStore({ renderer: () => renderer, template: () => t, budgetBytes: () => memoryBudgetBytes({}, 'impostors'), now: () => clock.t });
+    const problems: string[] = [];
+    const impostors = new ImpostorStore({ renderer: () => renderer, template: () => t, budgetBytes, now: () => clock.t, onProblem: (c) => void problems.push(c) });
     const stored = new StoredScatter({ template: () => t, place: () => undefined, shapeChanged: () => undefined, impostors });
     const plants = new VoxelPlants(stored);
     const table: VoxelCoverTable = { dressings: [{ dressingId: 'woods', species: [species] }], materials: [[3, 0]] };
@@ -242,7 +291,12 @@ describe('a species\' impostor size on the copies\' levels', () => {
       for (const g of new Set(s.meshes.map((m) => (m.userData[VIEW_CULL_KEY] as ViewCullable).group!))) g.cull(v);
       return s.stats().byLevel;
     };
-    return { stored, impostors, levels, set, dispose: () => (stored.dispose(), impostors.dispose()) };
+    /** The woods' one species as `s` now (its model swapped, say). */
+    const swap = (s: DressingSpecies): void => {
+      plants.setTable({ ...table, dressings: [{ dressingId: 'woods', species: [s] }] });
+      plants.update(150, 100, () => 1000);
+    };
+    return { stored, impostors, problems, levels, set, swap, dispose: () => (stored.dispose(), impostors.dispose()) };
   }
 
   beforeEach(() => void vi.spyOn(performance, 'now').mockReturnValue(0));
@@ -270,6 +324,31 @@ describe('a species\' impostor size on the copies\' levels', () => {
       expect(plain.set().meshes.some((m) => (m.material as THREE.Material).name.startsWith('impostor:'))).toBe(false);
     } finally {
       plain.dispose();
+    }
+  });
+
+  it('lets an atlas go once no set draws it: a species whose model is swapped past the budget\'s count still gets its impostor', () => {
+    // Room for one atlas: before, every model's atlas was kept for the page's life and the second was refused.
+    const before = residentBytes.read()['impostors'] ?? 0;
+    const d = drawn({ ...TREE, impostorSize: SIZE }, () => Math.floor(impostorAtlasBytes() * 1.5));
+    try {
+      for (const model of ['tree', 'tree-b', 'tree-c', 'tree-d', 'tree-e']) {
+        d.swap({ ...TREE, model, impostorSize: SIZE });
+        for (let k = 0; k < VIEWS + 8; k++) d.stored.update();
+        // The model drawn now has its impostor; the ones before it are freed, not refused.
+        expect(d.set().meshes.some((m) => (m.material as THREE.Material).name === `impostor:${model}`)).toBe(true);
+        expect(d.impostors.diagnostics()).toMatchObject({ baked: 1, overBudget: 0, waiting: 0, bytes: impostorAtlasBytes() });
+        expect((residentBytes.read()['impostors'] ?? 0) - before).toBe(impostorAtlasBytes());
+      }
+      // No swap was ever refused (the author told of no budget problem).
+      expect(d.problems).toEqual([]);
+      // A species that asks for none any more holds none.
+      d.swap(TREE);
+      for (let k = 0; k < 4; k++) d.stored.update();
+      expect(d.impostors.diagnostics()).toMatchObject({ baked: 0, bytes: 0 });
+      expect((residentBytes.read()['impostors'] ?? 0) - before).toBe(0);
+    } finally {
+      d.dispose();
     }
   });
 
