@@ -323,3 +323,6 @@ small (2 triangles a tree, 11.2 MB of atlas a model). The band past 192 m, where
 every way: neither switch reaches it.
 
 **D-rows**: D1150 (impostors draw white on a voxel world page).
+
+**Gate.** The three generators, build and lint green; `tools/gate.sh check` GREEN at 08794cde (365 s; 1,053 unit files,
+boot 5 of 5; log `~/.cache/thirdlight-logs/gate-check-20261207-000330`). Test time: that check and the touched unit files.
