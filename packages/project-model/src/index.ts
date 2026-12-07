@@ -992,6 +992,7 @@ export {
   type MaterialDeclarationKey,
   type MaterialDeclarationWhen,
 } from './materials';
+export { MATERIAL_ALPHA_CUTOFF_DEFAULT, projectMaterialAlpha, type ProjectMaterialAlpha } from './material-alpha';
 // What a material reads and writes: a shader's from the table, a graph's inferred from its nodes.
 export { graphDeclaration, heightAlphaParams, materialDeclaration, materialReads, shaderDeclaration, type MaterialReadsContext } from './material-reads';
 // Per-layer texture slots of graph materials (Play and the export assemble arrays from them).

@@ -46,7 +46,7 @@
  * bytes; nothing here fetches).
  */
 import { isKtx2 } from '@thirdlight/shared';
-import { decalSheetCellSampling, heightAlphaTextures, layerSheetRows, localLightModeOf, resolveMaterialInstances, trimSurfaceMaterial, type TrimSheet } from '@thirdlight/project-model';
+import { decalSheetCellSampling, heightAlphaTextures, layerSheetRows, localLightModeOf, projectMaterialAlpha, resolveMaterialInstances, trimSurfaceMaterial, type TrimSheet } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
 import { MeshBasicNodeMaterial, MeshStandardNodeMaterial, type NodeBuilder } from 'three/webgpu';
@@ -723,19 +723,13 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       return c;
     });
 
+  /** The project material's alpha on the built one (the rule a prop stamp's colour reads by too). */
   function applyAlpha(m: THREE.Material, p: MaterialDefLike['params']): void {
-    const mode = p['alphaMode'];
-    if (p['opacity'] !== undefined) m.opacity = num(p['opacity'], 1);
-    if (mode === 'blend') {
-      m.transparent = true;
-      m.alphaTest = 0;
-    } else if (mode === 'cutout') {
-      m.transparent = false;
-      m.alphaTest = num(p['alphaCutoff'], 0.5);
-    } else if (mode === 'opaque') {
-      m.transparent = false;
-      m.alphaTest = 0;
-    }
+    const a = projectMaterialAlpha(p);
+    if (a.opacity !== null) m.opacity = a.opacity;
+    if (a.mode === null) return;
+    m.transparent = a.mode === 'blend';
+    m.alphaTest = a.alphaTest!;
   }
 
   function loadSlot(def: MaterialDefLike, m: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial, slot: string, key: 'map' | 'normalMap' | 'emissiveMap', colour: boolean): void {

@@ -59,6 +59,7 @@
 import type { GraphEdge, GraphNode } from './graph';
 import type { MaterialDef, MaterialParameter } from './materials';
 import type { TrimRow, TrimSheet } from './trim-sheet';
+import { MATERIAL_ALPHA_CUTOFF_DEFAULT } from './material-alpha';
 
 /**
  * The wet look (the layered surface and the trim material drawn as one): the albedo darkens by this factor and
@@ -407,7 +408,7 @@ export function trimSurfaceMaterial(m: MaterialDef): MaterialDef {
   }
   if (alphaMode === 'cutout' && albedo !== null) {
     b.wire([albedo, 'a'], out, 'opacity');
-    b.wire(b.float('alphaCutoff', numOf(p['alphaCutoff'], 0.5)), out, 'alphaClip');
+    b.wire(b.float('alphaCutoff', numOf(p['alphaCutoff'], MATERIAL_ALPHA_CUTOFF_DEFAULT)), out, 'alphaClip');
   }
   b.layout();
   return { ...m, parameters: b.parameters, graph: { nodes: b.nodes, edges: b.edges } };

@@ -23,6 +23,7 @@
  *
  * Pure: geometry and alphas in, a stamp out; no I/O.
  */
+import { MATERIAL_ALPHA_CUTOFF_DEFAULT, projectMaterialAlpha } from './material-alpha';
 import { decodePngRgba } from './png-decode';
 import { modelCollisionPrimitives, modelRenderPrimitives, type ModelGeometry, type ModelGeometryPrimitive } from './model-collision';
 import { isPlainObject, readGlb } from '@thirdlight/shared';
@@ -125,8 +126,8 @@ function modelMaterialSources(glb: Uint8Array): Array<{ alpha: ModelAlphaSource;
     const channel = (i: number): number => (typeof rgb[i] === 'number' ? Math.min(1, Math.max(0, rgb[i] as number)) : 1);
     const image = imageOf(tex);
     return {
-      alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : 0.5, image: mode === 'OPAQUE' ? null : image },
-      colour: { factor: [channel(0), channel(1), channel(2)], alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : 0.5 }, image, name: typeof mat['name'] === 'string' ? mat['name'] : null, imageIndex: sourceOf(tex) },
+      alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : MATERIAL_ALPHA_CUTOFF_DEFAULT, image: mode === 'OPAQUE' ? null : image },
+      colour: { factor: [channel(0), channel(1), channel(2)], alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : MATERIAL_ALPHA_CUTOFF_DEFAULT }, image, name: typeof mat['name'] === 'string' ? mat['name'] : null, imageIndex: sourceOf(tex) },
     };
   });
 }
@@ -189,7 +190,7 @@ export function stampColourPicks(sources: readonly ModelColourSource[], asset: {
     if (m !== undefined) {
       const hex = typeof m.params['color'] === 'string' ? m.params['color'] : '#ffffff';
       const map = m.textures['map'];
-      return { factor: hexLinear(hex), alpha: projectMaterialAlpha(m.params, src.alpha), texture: map !== undefined ? { kind: 'asset', assetId: map } : null };
+      return { factor: hexLinear(hex), alpha: stampMaterialAlpha(m.params, src.alpha), texture: map !== undefined ? { kind: 'asset', assetId: map } : null };
     }
     const extracted = src.imageIndex === null ? undefined : asset.textures?.[String(src.imageIndex)];
     if (extracted !== undefined) return { factor: src.factor, alpha: src.alpha, texture: { kind: 'asset', assetId: extracted } };
@@ -197,15 +198,16 @@ export function stampColourPicks(sources: readonly ModelColourSource[], asset: {
   });
 }
 
-/** A project material's alpha as the page builds it over the file's material: each parameter it sets, else the file's. */
-function projectMaterialAlpha(params: Readonly<Record<string, unknown>>, file: TexelAlpha): TexelAlpha {
-  const mode = params['alphaMode'];
-  const opacity = params['opacity'];
-  const cutoff = params['alphaCutoff'];
+/**
+ * A project material's alpha as the page builds it over the file's material (the material library's rule): a mode
+ * it sets with that mode's cutoff (a cut-out's own, else the default, never the file's), its opacity; else the file's.
+ */
+function stampMaterialAlpha(params: Readonly<Record<string, unknown>>, file: TexelAlpha): TexelAlpha {
+  const a = projectMaterialAlpha(params);
   return {
-    alphaMode: mode === 'cutout' ? 'MASK' : mode === 'blend' ? 'BLEND' : mode === 'opaque' ? 'OPAQUE' : file.alphaMode,
-    factor: typeof opacity === 'number' ? Math.min(1, Math.max(0, opacity)) : file.factor,
-    cutoff: typeof cutoff === 'number' ? cutoff : file.cutoff,
+    alphaMode: a.mode === 'cutout' ? 'MASK' : a.mode === 'blend' ? 'BLEND' : a.mode === 'opaque' ? 'OPAQUE' : file.alphaMode,
+    factor: a.opacity !== null ? Math.min(1, Math.max(0, a.opacity)) : file.factor,
+    cutoff: a.mode === 'cutout' ? a.alphaTest! : file.cutoff,
   };
 }
 

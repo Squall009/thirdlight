@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { stampColourPicks, type ModelColourSource } from '@thirdlight/project-model';
 
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
 import { SAMPLED_TEXTURES_KEY } from './texture-streaming';
@@ -73,6 +74,37 @@ describe('material library', () => {
     expect((mats(a)[0] as THREE.MeshStandardMaterial).color.getHexString()).toBe('00ff00');
     lib.setMaterials([]);
     expect(mats(a)[0]!.name).toBe('bark');
+  });
+
+  it('sets a project material\'s alpha over the file\'s by the rule a prop stamp\'s colour reads by (the texels kept agree)', () => {
+    // The file's material: a cut-out at 0.3 with an opacity of 0.9 (as three's glTF loader builds a MASK).
+    const fileCut = { alphaMode: 'MASK' as const, factor: 0.9, cutoff: 0.3 };
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['cut', { alphaMode: 'cutout' }],
+      ['cutAt', { alphaMode: 'cutout', alphaCutoff: 0.7 }],
+      ['cutoffOnly', { alphaCutoff: 0.7 }],
+      ['faded', { alphaMode: 'blend', opacity: 0.4 }],
+      ['solid', { alphaMode: 'opaque' }],
+      ['plain', {}],
+    ];
+    const defs: MaterialDefLike[] = cases.map(([id, params]) => ({ materialId: id, name: id, shader: 'standard', params: { color: '#ffffff', ...params }, textures: {} }));
+    const lib = createMaterialLibrary({ loadTexture: async () => null });
+    lib.setMaterials(defs);
+    const leaf: ModelColourSource = { factor: [1, 1, 1], alpha: fileCut, image: null, name: 'leaf', imageIndex: null };
+    const drawn: string[] = [];
+    const stamped: string[] = [];
+    for (const [id] of cases) {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ name: 'leaf', alphaTest: 0.3, opacity: 0.9 })));
+      lib.apply(g, { '*': id });
+      const m = mats(g)[0]!;
+      drawn.push(`${id}: ${m.transparent ? 'BLEND' : m.alphaTest > 0 ? `MASK ${m.alphaTest}` : 'OPAQUE'} ${m.opacity}`);
+      const a = stampColourPicks([leaf], { materials: { leaf: id } }, defs)[0]!.alpha;
+      stamped.push(`${id}: ${a.alphaMode === 'MASK' ? `MASK ${a.cutoff}` : a.alphaMode} ${a.factor}`);
+    }
+    expect(stamped).toEqual(drawn);
+    // A cut-out names its cutoff or takes 0.5, never the file's; a cutoff alone changes nothing drawn.
+    expect(drawn).toEqual(['cut: MASK 0.5 0.9', 'cutAt: MASK 0.7 0.9', 'cutoffOnly: MASK 0.3 0.9', 'faded: BLEND 0.4', 'solid: OPAQUE 0.9', 'plain: MASK 0.3 0.9']);
   });
 
   it('keeps a model file\'s normal scale with its sign, the green turned around where the frame comes from the UVs', () => {

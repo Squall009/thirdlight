@@ -5,6 +5,7 @@
  * its inspector and resolves graph ports from the very rules the model
  * validates with.
  */
+import { MATERIAL_ALPHA_CUTOFF_DEFAULT } from './material-alpha';
 import { DECAL_BLENDS, DECAL_DEFAULTS, DECAL_LIMITS } from './decals';
 import type { GraphContext } from './graph';
 import { MATERIAL_PARAMETER_TYPES } from './material-graph-kinds';
@@ -35,7 +36,7 @@ const SURFACE_PARAMS: Readonly<Record<string, MaterialParamType>> = {
   emissive: color('#000000'),
   emissiveIntensity: num(0, 16, 0),
   alphaMode: { kind: 'enum', values: ['opaque', 'cutout', 'blend'], default: 'opaque' },
-  alphaCutoff: num(0, 1, 0.5),
+  alphaCutoff: num(0, 1, MATERIAL_ALPHA_CUTOFF_DEFAULT),
   opacity: num(0, 1, 1),
   doubleSided: bool(false),
   tiling: vec2(0.001, 1000, [1, 1]),
@@ -79,7 +80,7 @@ export const MATERIAL_PARAMS: Readonly<Record<MaterialShader, Readonly<Record<st
     color: color('#ffffff'),
     opacity: num(0, 1, 1),
     alphaMode: { kind: 'enum', values: ['opaque', 'cutout', 'blend'], default: 'opaque' },
-    alphaCutoff: num(0, 1, 0.5),
+    alphaCutoff: num(0, 1, MATERIAL_ALPHA_CUTOFF_DEFAULT),
     doubleSided: bool(false),
     tiling: vec2(0.001, 1000, [1, 1]),
     offset: vec2(-1000, 1000, [0, 0]),
@@ -112,7 +113,7 @@ export const MATERIAL_PARAMS: Readonly<Record<MaterialShader, Readonly<Record<st
     // How much wetness flattens the normal map.
     wetFlatten: num(0, 1, 0.7),
     alphaMode: { kind: 'enum', values: ['opaque', 'cutout'], default: 'opaque' },
-    alphaCutoff: num(0, 1, 0.5),
+    alphaCutoff: num(0, 1, MATERIAL_ALPHA_CUTOFF_DEFAULT),
     doubleSided: bool(false),
     localLights: { kind: 'enum', values: MATERIAL_LOCAL_LIGHT_MODES, default: 'object' },
   },
