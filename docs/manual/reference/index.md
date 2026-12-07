@@ -21,17 +21,17 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents](content.md) | Content blocks |
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
-| [Content documents (animators to lightLayers)](content-blocks-animators.md) | 21 sections |
-| [Content documents (saveSchema to lighting)](content-blocks-save-schema.md) | saveSchema — Project saves, settings — Gameplay settings, scenes — Scenes, startScenes — Start scenes, assets — Assets, prefabs — Prefabs, behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
+| [Content documents (animators to loadable)](content-blocks-animators.md) | 19 sections |
+| [Content documents (collisionLayers to lighting)](content-blocks-collision-layers.md) | collisionLayers — Collision layers, lightLayers — Light layers, saveSchema — Project saves, settings — Gameplay settings, scenes — Scenes, startScenes — Start scenes, assets — Assets, prefabs — Prefabs, behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to setUiDocument)](ops-detail-a-s.md) | 98 sections |
 | [Command op arguments (setUiTheme to writeKitTestScene)](ops-detail-s-w.md) | setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
-| [Types (AcknowledgeBehaviorTrustArgs to GasMode)](types-a-g.md) | 100 sections |
-| [Types (GltfGlbRecipeV3 to PublishBehaviorArgs)](types-g-p.md) | 99 sections |
-| [Types (QualityLevelConfig to UiWidgetType)](types-q-u.md) | 83 sections |
-| [Types (UiWorldAnchor to WindOctave)](types-u-w.md) | 31 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to GameMode)](types-a-g.md) | 98 sections |
+| [Types (GameShell to PublishAssetArgs)](types-g-p.md) | 100 sections |
+| [Types (PublishBehaviorArgs to UiWidget)](types-p-u.md) | 83 sections |
+| [Types (UiWidgetType to WindOctave)](types-u-w.md) | 32 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 18 sections |
 | [Script API types (from `BehaviorTimers`)](script-types-behavior-timers.md) | 27 sections |
@@ -62,9 +62,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 34 sections |
-| [Limits and defaults: project-model (part 2, from `materials.ts`)](limits-project-model-2.md) | 33 sections |
-| [Limits and defaults: project-model (part 3, from `voxel-world.ts`)](limits-project-model-3.md) | `voxel-world.ts`, `water-body.ts`, `wind.ts` |
+| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 35 sections |
+| [Limits and defaults: project-model (part 2, from `materials.ts`)](limits-project-model-2.md) | 30 sections |
+| [Limits and defaults: project-model (part 3, from `voxel-kit.ts`)](limits-project-model-3.md) | `voxel-kit.ts`, `voxel-materials.ts`, `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 30 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |

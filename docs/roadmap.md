@@ -153,7 +153,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 9. **53.0 Measure first** (owner, 2026-12-06; plan `docs/plan-phase-53.md`, APPROVED 2026-12-06 with its
    defaults): the simulation thread's 77 ms traced, the post stack made readable (D661), the report in rounds with
    its spread, a travel run, a Play start and a memory table by entry as the baseline 10–13 measure against.
-10. **50 Vegetation rendering**: LODs; impostors only if 47p's bricks do not carry the middle distance (decided
+10. **50 Vegetation rendering** (plan `docs/plan-phase-50.md`, APPROVED 2026-12-06 with its defaults; done 2026-12-07): LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
 11. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
     painted fog seen at distance (the far channel of 49); froxels last.
@@ -418,6 +418,32 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   high 377.9 of its 384 MiB on the town (53.6's); the bench's `play-start --quality` only labels its result (the
   page draws the project's quality, which `headroom` sets and leaves), and medium and high headroom need 7 G and
   9 G scopes; post at high reads nothing past its resolution (53.1's).
+- From 50.0 (2026-12-06): stored copies (plants, stamped models) have no GPU pass hide, so their cost sits in the
+  frame's remainder, not in `near`; painting a large species' ground costs about 19 s a stroke of 341 chunks (the bench
+  forest's km²: 30 strokes, 9.6 min to place, 8.9 min to undo); light-shots' after-measurement picture check flags a
+  camera whose trees sway (0.93 % at `forest-inside`).
+- From 50.1 (2026-12-06): a species cannot stop its stamped cells colliding (H4 `stampNoCollide` reaches placed
+  objects only; a format entry, decision-50.1 q4); the copy rows' read-back keeps the last counts once no copy is drawn
+  (a camera with no plants reports the previous one's); the phase run's forest pictures take about 25 of the picture
+  command's 30 minutes a run; the impostor bake ran on the low ring camera's first frames and its GPU reading failed.
+- From 50.2 (2026-12-07): no picture shows a species' near shadows or blob discs (proven by row counts only: the bench
+  woods and forest set none); a species with `castShadow` and no `shadowDistance` casts into the cached static map,
+  which is drawn again as plants come and go at the detail reach (the card always writes a distance).
+- From 50.4 (2026-12-07): an impostor's first bake step builds its programs on a drawn frame (6–13 ms in the editor,
+  over the 2 ms slice; the program warmer could build them ahead); an atlas is not baked again when its materials
+  change (the page's life); the impostor lacks the foliage's subsurface glow and reads paler and softer than the model
+  at its hand-over (E30); the bench forest with a species' `impostorSize` at 100 m (low and medium) was not taken.
+- From 50.5 (2026-12-07): crowns are lost from the far levels by the mip rule (D1151); V2 (the far hold for cover
+  cells, a far-cache step) waits for the owner, else 52's models past the ring; stamps made before the opaque-texel
+  colour keep their colours until re-stamped.
+- From 50.6 (2026-12-07): on 53.0's travel line cover is never drawn in flight (the camera is high; level 0 only after
+  the stop), so no run measures cover's first draw in motion; the table takes a species again at each growth of its
+  atlas (18–22 takes for five species over a settle; reserving from the sets held would hold more pool places); the
+  precompile that builds cover's rows holds the present while it runs (not measured: the travel recorder counts the
+  page's frames, not presents); the 3D starter's meadow and every foliage material now shade back faces as fronts.
+- From 50.7 (2026-12-07): placed models' levels (the render graph's LODs) and the CPU instance sets still build the
+  wind term on a level past the reach; a view zoomed out (camera zoom under 1) draws a still level nearer than the
+  reach; whether an impostor's bake catches the model mid-sway was not read.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

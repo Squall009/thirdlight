@@ -32,11 +32,15 @@ const PACK_DIR = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))),
 
 const packFile = (): { folder: string; commands: { op: string; args: Record<string, unknown> }[] } => JSON.parse(readFileSync(join(PACK_DIR, 'pack.json'), 'utf8')) as never;
 
+/** Every dressing of the kit as its pack holds them (what a project receives). */
+export function basicKitDressings(): DressingDef[] {
+  return packFile().commands.filter((c) => c.op === 'setDressing').map((c) => c.args['dressing'] as DressingDef);
+}
+
 /** The kit's dressings as its pack holds them (what a project receives). */
 export function benchCoverDressings(): DressingDef[] {
-  const pack = packFile();
   // The cover run grows cover only: a dressing with large species (the kit's Woodland) is placed by the large set, apart.
-  return pack.commands.filter((c) => c.op === 'setDressing').map((c) => c.args['dressing'] as DressingDef).filter((d) => d.species.every((s) => s.class === 'cover'));
+  return basicKitDressings().filter((d) => d.species.every((s) => s.class === 'cover'));
 }
 
 /** The kit's plant models as their maker reported them: triangles a level and the file's bytes, by asset id. */
@@ -95,6 +99,54 @@ export interface BenchCoverApi {
 
 const MATERIALS = ['voxel-grass', 'voxel-gravel'] as const;
 
+/** A step a bench put on the project's undo line: a voxel stroke, or another command. */
+export type BenchUndoStep = 'pack' | 'dressing' | 'material' | 'options' | 'stroke';
+
+/**
+ * Adds the kit to the project for a bench (`what` names it in the log): whether this call added it (one undo step; a
+ * kit in the project already is left as found) and the removal of the files its add wrote, for after that step's undo
+ * (an undo takes the assets out of the project, not their source files off the disk).
+ */
+export async function addBenchKit(b: Pick<BenchCoverApi, 'addPack' | 'projectDir'>, what: string, log: (s: string) => void): Promise<{ readonly added: boolean; removeFiles(): void }> {
+  const folder = join(b.projectDir, ...packFile().folder.split('/'));
+  const there = existsSync(folder) ? new Set(readdirSync(folder)) : null;
+  const pack = await b.addPack(BENCH_COVER_PACK);
+  if (pack['ok'] !== true && codeOf(pack) !== 'pack_present') throw new Error(`the ${what}'s kit: ${JSON.stringify(pack).slice(0, 400)}`);
+  log(`${what}: ${BENCH_COVER_PACK} ${pack['ok'] === true ? `added (${(pack['added'] as unknown[] | undefined)?.length ?? '?'} commands, one undo step)` : 'in the project already'}`);
+  return {
+    added: pack['ok'] === true,
+    removeFiles: () => {
+      if (!existsSync(folder)) return;
+      if (there === null) rmSync(folder, { recursive: true, force: true });
+      else for (const name of readdirSync(folder)) if (!there.has(name)) rmSync(join(folder, name), { recursive: true, force: true });
+    },
+  };
+}
+
+/**
+ * Takes a bench's steps back by the project's undo, newest first (the bench's steps are the project's newest): a step
+ * whose undo is not the kind expected (a stroke or not) stops the rest, and nothing else is undone. `undone` is told
+ * each step taken back. Then the world's far cache is read once, so the backend builds what changed before it stops.
+ */
+export async function undoBenchSteps(b: Pick<BenchCoverApi, 'raw' | 'settleFar'>, steps: readonly BenchUndoStep[], what: string, log: (s: string) => void, undone: (kind: BenchUndoStep) => void = () => undefined): Promise<boolean> {
+  let all = true;
+  for (let k = steps.length - 1; k >= 0; k--) {
+    const r = await b.raw('undo', {});
+    const voxels = r['voxels'] as { ok?: boolean; cells?: number } | undefined;
+    const kind = steps[k]!;
+    if (r['ok'] !== true || (kind === 'stroke') !== (voxels?.ok === true)) {
+      log(`${what}: NOT TAKEN OUT: undo of ${kind} ${k + 1} of ${steps.length} was not that step (${JSON.stringify(r).slice(0, 300)}); ${steps.slice(0, k + 1).join(', ')} still in the project`);
+      all = false;
+      break;
+    }
+    log(`${what}: undo of ${kind}${kind === 'stroke' ? `, ${String(voxels?.cells ?? '?')} cells` : ''}`);
+    undone(kind);
+  }
+  await b.settleFar?.().catch((e: unknown) => log(`${what}: the far cache was not read after the undo: ${String(e)}`));
+  log(`${what}: taken out`);
+  return all;
+}
+
 /** A material's record as the project's file holds it. */
 function materialRecord(projectDir: string, materialId: string): Record<string, unknown> & { voxel?: Record<string, unknown> } {
   return (JSON.parse(readFileSync(join(projectDir, 'assets', 'materials', `${materialId}.material.json`), 'utf8')) as { data: Record<string, unknown> }).data;
@@ -109,15 +161,9 @@ const codeOf = (r: Record<string, unknown>): string | undefined => (r['error'] a
  */
 export async function placeBenchCover(b: BenchCoverApi, world: string, log: (s: string) => void = console.log, species?: number): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
   /** The steps this call put on the project's undo line, oldest first. */
-  const steps: ('pack' | 'dressing' | 'material' | 'stroke')[] = [];
-  // The kit's files land in its folder of the game folder, and an undo leaves them there (it takes the assets out of
-  // the project, not their source files off the disk): what this call's add wrote is removed with it.
-  const folder = join(b.projectDir, ...packFile().folder.split('/'));
-  const there = existsSync(folder) ? new Set(readdirSync(folder)) : null;
-  const pack = await b.addPack(BENCH_COVER_PACK);
-  if (pack['ok'] === true) steps.push('pack');
-  else if (codeOf(pack) !== 'pack_present') throw new Error(`the bench cover's kit: ${JSON.stringify(pack).slice(0, 400)}`);
-  log(`bench cover: ${BENCH_COVER_PACK} ${pack['ok'] === true ? `added (${(pack['added'] as unknown[] | undefined)?.length ?? '?'} commands, one undo step)` : 'in the project already'}`);
+  const steps: BenchUndoStep[] = [];
+  const kit = await addBenchKit(b, 'bench cover', log);
+  if (kit.added) steps.push('pack');
   // The town's own materials, each given its dressing.
   const named = [BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING];
   // `species`: the grass grows the Meadow's plants as that many species (bench-many-species).
@@ -144,27 +190,5 @@ export async function placeBenchCover(b: BenchCoverApi, world: string, log: (s: 
     log(`bench cover: ${name} ${r['ok'] === true ? `written, ${String(r['cells'] ?? '?')} cells, parts ${String(r['parts'] ?? '?')}` : 'there already'}`);
   }
   log(`bench cover: placed (${steps.join(', ')})`);
-  return {
-    facts,
-    undo: async () => {
-      // This call's steps are the project's newest (the cover is placed last of the project's own data): each undo
-      // takes back the newest, and a step that is not the kind expected stops the rest (nothing else is undone).
-      for (let k = steps.length - 1; k >= 0; k--) {
-        const r = await b.raw('undo', {});
-        const voxels = r['voxels'] as { ok?: boolean; cells?: number } | undefined;
-        const kind = steps[k]!;
-        if (r['ok'] !== true || (kind === 'stroke') !== (voxels?.ok === true)) {
-          log(`bench cover: NOT TAKEN OUT: undo of ${kind} ${k + 1} of ${steps.length} was not that step (${JSON.stringify(r).slice(0, 300)}); ${steps.slice(0, k + 1).join(', ')} still in the project`);
-          break;
-        }
-        log(`bench cover: undo of ${kind}${kind === 'stroke' ? `, ${String(voxels?.cells ?? '?')} cells` : ''}`);
-        if (kind === 'pack' && existsSync(folder)) {
-          if (there === null) rmSync(folder, { recursive: true, force: true });
-          else for (const name of readdirSync(folder)) if (!there.has(name)) rmSync(join(folder, name), { recursive: true, force: true });
-        }
-      }
-      await b.settleFar?.().catch((e: unknown) => log(`bench cover: the far cache was not read after the undo: ${String(e)}`));
-      log('bench cover: taken out');
-    },
-  };
+  return { facts, undo: async () => void (await undoBenchSteps(b, steps, 'bench cover', log, (kind) => kind === 'pack' && kit.removeFiles())) };
 }

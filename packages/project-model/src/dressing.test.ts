@@ -15,7 +15,7 @@ import { canonicalDressing, DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS, 
 import { RESOURCE_KIND_TABLE } from './loadable';
 import { resolveMaterial, type MaterialDef } from './materials';
 import { projectWideRoots } from './missing-files';
-import { validateScatterRules } from './scatter';
+import { SCATTER_LIMITS, validateScatterRules } from './scatter';
 import { pendingSchema8Steps, RECORDED_SCHEMA_8_STEPS, SCHEMA_8_STEPS, upgradeToSchema8, withRecordedSteps } from './upgrade-schema-8';
 import { voxelCoverTable } from './voxel-dressing-source';
 import { voxelDressingIds } from './voxel-materials';
@@ -39,6 +39,7 @@ const FULL: DressingSpecies = {
   scale: [0.8, 1.3],
   yaw: 180,
   align: 0.5,
+  sink: 0.05,
   seed: 7,
   conditions: {
     material: [3, 9],
@@ -56,8 +57,12 @@ const FULL: DressingSpecies = {
       { grow: 'outside', min: [10, -20, 10], max: [26, 80, 26] },
     ],
   },
+  coverDistance: 25,
+  bendAway: 0.4,
 };
 const TREE: DressingSpecies = { model: 'oak-tree', class: 'large', density: 0.01, spacing: 9, scale: [0.9, 1.4], conditions: { slope: { max: 25 }, sky: true } };
+/** A large species with every drawing field a large species takes, in canonical order. */
+const TREE_DRAWN: DressingSpecies = { model: 'oak-tree', class: 'large', density: 0.005, sink: 0.3, castShadow: true, shadowDistance: 40, blobShadow: 1.5, impostorSize: 0.02, bendAway: 0 };
 const MEADOW: DressingDef = { dressingFormat: 1, dressingId: 'meadow', name: 'Meadow', species: [FULL, TREE] };
 const SPARSE: DressingDef = { dressingFormat: 1, dressingId: 'meadow-sparse', name: 'Sparse meadow', species: [{ model: 'grass-tuft', class: 'cover', density: 1.5 }] };
 const SPARE: DressingDef = { dressingFormat: 1, dressingId: 'spare', name: 'Nothing names me', species: [{ model: 'grass-tuft', class: 'cover', density: 2 }] };
@@ -90,14 +95,18 @@ describe('the dressing asset (format 1)', () => {
   it('keeps every field through the canonical round trip, in a fixed order, the species in the order given', () => {
     // Given with every level's keys reversed and the sets out of order.
     const reverse = (v: unknown): unknown => (Array.isArray(v) ? v : typeof v === 'object' && v !== null ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reverse(x)])) : v);
-    const shuffled = reverse({ ...MEADOW, species: [{ ...FULL, conditions: { ...FULL.conditions, material: [9, 3], role: ['floor', 'terrain'] } }, TREE] });
+    const ALL: DressingDef = { ...MEADOW, species: [FULL, TREE, TREE_DRAWN] };
+    const shuffled = reverse({ ...ALL, species: [{ ...FULL, conditions: { ...FULL.conditions, material: [9, 3], role: ['floor', 'terrain'] } }, TREE, TREE_DRAWN] });
     const c = loaded({ dressings: [SPARSE, shuffled], materials: [GRASS] });
     const [meadow, sparse] = c['dressings'] as DressingDef[];
-    expect(meadow).toEqual(MEADOW);
-    expect(JSON.stringify(meadow)).toBe(JSON.stringify(MEADOW));
+    expect(meadow).toEqual(ALL);
+    expect(JSON.stringify(meadow)).toBe(JSON.stringify(ALL));
     expect(Object.keys(meadow!)).toEqual(['dressingFormat', 'dressingId', 'name', 'species']);
     // Every field the format has is in the record that came back: the list a field added later must join.
-    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'seed', 'conditions']);
+    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway']);
+    // A large species' drawing fields (a cover species is refused them), each kept: with the cover's, every field of the format.
+    expect(Object.keys(meadow!.species[2]!)).toEqual(['model', 'class', 'density', 'sink', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'bendAway']);
+    expect(meadow!.species[2]).toEqual(TREE_DRAWN);
     expect(Object.keys(meadow!.species[0]!.conditions!)).toEqual([...DRESSING_CONDITIONS]);
     // The area's boxes in the order given, each {grow, min, max}.
     expect(meadow!.species[0]!.conditions!.area!.map((b) => Object.keys(b))).toEqual([['grow', 'min', 'max'], ['grow', 'min', 'max']]);
@@ -108,7 +117,7 @@ describe('the dressing asset (format 1)', () => {
     expect(Object.keys(meadow!.species[0]!.conditions!.noise!)).toEqual(['min', 'scale', 'fade', 'seed']);
     // The list by id; the species never reordered (the reed before the oak as given, the large one stored as it is).
     expect(sparse!.dressingId).toBe('meadow-sparse');
-    expect(meadow!.species.map((s) => s.class)).toEqual(['cover', 'large']);
+    expect(meadow!.species.map((s) => s.class)).toEqual(['cover', 'large', 'large']);
     expect(meadow!.species[1]).toEqual(TREE);
     // The canonical block loads to itself, and through JSON text as a file holds it.
     expect(JSON.stringify(loaded({ dressings: JSON.parse(JSON.stringify(c['dressings'])), materials: [GRASS] })['dressings'])).toBe(JSON.stringify(c['dressings']));
@@ -116,9 +125,11 @@ describe('the dressing asset (format 1)', () => {
   });
 
   it('leaves defaults and empty conditions out, and an empty species list is a dressing', () => {
-    const d = canonicalDressing({ ...MEADOW, species: [{ model: 'reed', class: 'cover', density: 2, spacing: 0, scale: [1, 1], yaw: 360, align: 0, seed: 0, conditions: { slope: {}, noise: { scale: 4, seed: 0, fade: 0 }, area: [] } }, { model: 'reed', class: 'cover', density: 1, conditions: {} }] });
+    const d = canonicalDressing({ ...MEADOW, species: [{ model: 'reed', class: 'cover', density: 2, spacing: 0, scale: [1, 1], yaw: 360, align: 0, sink: 0, seed: 0, conditions: { slope: {}, noise: { scale: 4, seed: 0, fade: 0 }, area: [] }, bendAway: 1 }, { model: 'reed', class: 'cover', density: 1, conditions: {} }, { model: 'oak-tree', class: 'large', density: 0.01, castShadow: false }] });
     expect(d.species[0]).toEqual({ model: 'reed', class: 'cover', density: 2, conditions: { noise: { scale: 4 } } });
     expect(d.species[1]).toEqual({ model: 'reed', class: 'cover', density: 1 });
+    // Not casting is the default: a species that does not cast has no castShadow key.
+    expect(d.species[2]).toEqual({ model: 'oak-tree', class: 'large', density: 0.01 });
     expect(load({ dressings: [{ ...MEADOW, species: [] }] }).ok).toBe(true);
     expect([...DRESSING_CLASSES]).toEqual(['cover', 'large']);
   });
@@ -139,7 +150,22 @@ describe('the dressing asset (format 1)', () => {
     expect(refused({ dressings: [MEADOW, { ...SPARSE, dressingId: 'meadow' }] })).toMatchObject({ code: 'id_duplicate', path: '/dressings/1/dressingId' });
     const S = '/dressings/0/species/0';
     const bad: Array<[Obj, string, string]> = [
-      [{ ...FULL, sink: 0.1 }, 'field_unexpected', `${S}/sink`],
+      [{ ...FULL, windDistance: 40 }, 'field_unexpected', `${S}/windDistance`],
+      // The drawing fields: each a scatter rule's bound, each on its class's path (the other class's refused, with why).
+      [{ ...FULL, sink: SCATTER_LIMITS.sinkMax + 1 }, 'field_value', `${S}/sink`],
+      [{ ...FULL, bendAway: -1 }, 'field_value', `${S}/bendAway`],
+      [{ ...FULL, coverDistance: 0 }, 'field_value', `${S}/coverDistance`],
+      [{ ...FULL, castShadow: true }, 'field_unexpected', `${S}/castShadow`],
+      [{ ...FULL, castShadow: false }, 'field_unexpected', `${S}/castShadow`],
+      [{ ...FULL, shadowDistance: 40 }, 'field_unexpected', `${S}/shadowDistance`],
+      [{ ...FULL, blobShadow: 1 }, 'field_unexpected', `${S}/blobShadow`],
+      [{ ...FULL, impostorSize: 0.02 }, 'field_unexpected', `${S}/impostorSize`],
+      [{ ...TREE_DRAWN, coverDistance: 20 }, 'field_unexpected', `${S}/coverDistance`],
+      [{ ...TREE_DRAWN, castShadow: 'yes' }, 'field_type', `${S}/castShadow`],
+      [{ ...TREE_DRAWN, castShadow: undefined }, 'field_unexpected', `${S}/shadowDistance`],
+      [{ ...TREE_DRAWN, shadowDistance: 0 }, 'field_value', `${S}/shadowDistance`],
+      [{ ...TREE_DRAWN, blobShadow: 0 }, 'field_value', `${S}/blobShadow`],
+      [{ ...TREE_DRAWN, impostorSize: 2 }, 'field_value', `${S}/impostorSize`],
       [{ ...FULL, exceptions: [[1, 2]] }, 'field_unexpected', `${S}/exceptions`],
       [{ ...FULL, model: 12 }, 'id_invalid', `${S}/model`],
       [{ ...FULL, class: 'tree' }, 'field_value', `${S}/class`],
@@ -204,10 +230,15 @@ describe('the dressing asset (format 1)', () => {
 
   it('gives the scatter core each species as a ground cover rule it takes: its placement fields are the rule\'s own', () => {
     const rule = dressingSpeciesRule(FULL, 3);
-    expect(rule).toEqual({ id: 's3', asset: { assetId: 'reed', piece: 'reed_tall' }, density: 6, spacing: 0.25, scale: [0.8, 1.3], yaw: 180, align: 0.5, seed: 7, cover: true });
+    expect(rule).toEqual({ id: 's3', asset: { assetId: 'reed', piece: 'reed_tall' }, density: 6, spacing: 0.25, scale: [0.8, 1.3], yaw: 180, align: 0.5, sink: 0.05, seed: 7, cover: true, coverDistance: 25, bendAway: 0.4 });
+    // A large species is a stored rule carrying its drawing fields as the stored path reads them.
+    const tree = dressingSpeciesRule(TREE_DRAWN, 1);
+    expect(tree).toEqual({ id: 's1', asset: { assetId: 'oak-tree' }, density: 0.005, sink: 0.3, castShadow: true, shadowDistance: 40, blobShadow: 1.5, impostorSize: 0.02, bendAway: 0 });
     const errors: unknown[] = [];
-    validateScatterRules([rule, dressingSpeciesRule(TREE, 0)], '/rules', errors as never, false);
+    validateScatterRules([rule, dressingSpeciesRule(TREE, 0), tree], '/rules', errors as never, false);
     expect(errors).toEqual([]);
+    // Absent fields stay absent: a species without them is the rule it was.
+    expect(dressingSpeciesRule(TREE, 0)).toEqual({ id: 's0', asset: { assetId: 'oak-tree' }, density: 0.01, spacing: 9, scale: [0.9, 1.4] });
     expect(dressingModels(MEADOW)).toEqual(['oak-tree', 'reed']);
   });
 });

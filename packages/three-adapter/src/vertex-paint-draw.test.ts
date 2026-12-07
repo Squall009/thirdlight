@@ -74,8 +74,9 @@ const BEFORE: Readonly<Record<string, string>> = {
   'customLit@columns': 'afab2f63a60acf79',
   everySlot: '154011bbe38cf8f6',
   'everySlot@columns': '12b872e1c5617885',
-  foliage: 'dfeaae61c0e8e621',
-  'foliage@columns': '619c7465079b8ea4',
+  // The foliage's normal is the model's on both faces (test-wgsl.ts).
+  foliage: '6f085aa2c03ad1c3',
+  'foliage@columns': '7da5760b4809e967',
   heightLayers: 'd88d617706f8a0f7',
   'heightLayers@columns': '65dd8448fb5004c0',
   kit: '839966bc7fe880c6',

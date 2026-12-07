@@ -15,6 +15,19 @@ export interface Recorded {
   readonly frames: FrameSample[];
   readonly long: LongFrame[];
   readonly obs: ObsSample[];
+  /** Node programs built and pipelines made while it recorded (the engine's `tl:node-build` and `tl:pipeline` marks). */
+  readonly builds?: BuildMark[];
+}
+
+/** A program or pipeline three built (wall ms), for what (its object's name and material), how long it took (ms) and whether ahead. */
+export interface BuildMark {
+  readonly t: number;
+  readonly kind: 'node' | 'pipeline';
+  readonly object: string;
+  readonly material: string;
+  readonly ms: number;
+  /** Made by a precompile (ahead of the frame that draws it), not by a drawn frame. */
+  readonly ahead: boolean;
 }
 
 /** A reading of the play's observation: wall ms, its step, the probe's counters. */
@@ -35,7 +48,7 @@ export function installRecorder(a: { world: string; observe: boolean; keepMs: nu
   type Fine = { built: number; pending: number; held: number; drawn: number[] };
   type Stats = { applied: number; replaced: number; waiting: number; worlds: Record<string, { chunks: number; levels: number[]; kitInstances: number; meshBuilds: number; far: { nodes: number; bricks: number; trims: number; covered: number; cover?: { hidden: number; edge: number }; fine?: Fine | null } }> };
   const g = globalThis as unknown as { __tlVoxelPlay?: { stats(): Stats }; __thirdlightObserve?: () => { stepIndex?: number; counters?: Record<string, number> } | null; __tlTravel?: unknown };
-  const rec = { frames: [] as Array<{ t: number; counts: Record<string, number> }>, long: [] as unknown[], obs: [] as Array<{ w: number; step: number; c: Record<string, number> }>, on: true };
+  const rec = { frames: [] as Array<{ t: number; counts: Record<string, number> }>, long: [] as unknown[], obs: [] as Array<{ w: number; step: number; c: Record<string, number> }>, on: true, since: performance.now() };
   g.__tlTravel = rec;
   const counts = (): Record<string, number> => {
     const s = g.__tlVoxelPlay?.stats();
@@ -80,10 +93,20 @@ export function installRecorder(a: { world: string; observe: boolean; keepMs: nu
 
 /** Runs in the game's page: stops the recorder and hands back what it kept. */
 export function takeRecorded(): Recorded | null {
-  const rec = (globalThis as unknown as { __tlTravel?: Recorded & { on: boolean } }).__tlTravel;
+  const rec = (globalThis as unknown as { __tlTravel?: Recorded & { on: boolean; since: number } }).__tlTravel;
   if (rec === undefined) return null;
   rec.on = false;
-  return { frames: rec.frames, long: rec.long, obs: rec.obs };
+  // The marks' names are node-builds.ts's (this runs in the page: no import reaches it).
+  const toWall = Date.now() - performance.now();
+  const builds: BuildMark[] = [];
+  for (const [name, kind] of [['tl:node-build', 'node'], ['tl:pipeline', 'pipeline']] as const) {
+    for (const e of performance.getEntriesByName(name) as PerformanceMark[]) {
+      if (e.startTime < rec.since) continue;
+      const d = (e.detail ?? {}) as { object?: string; material?: string; ms?: number; ahead?: boolean };
+      builds.push({ t: Math.round(e.startTime + toWall), kind, object: String(d.object ?? ''), material: String(d.material ?? ''), ms: Number(d.ms ?? 0), ahead: d.ahead === true });
+    }
+  }
+  return { frames: rec.frames, long: rec.long, obs: rec.obs, builds };
 }
 
 /** A profiler spike as the benches keep it: when, why, how long, and each thread's spans over it, longest own time first. */

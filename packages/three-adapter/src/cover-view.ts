@@ -39,8 +39,10 @@ export interface CoverViewDeps {
   changed?(): void;
   /** An object's world matrix (false: not placed; absent: models carry no cover). */
   worldMatrix?(id: string, out: THREE.Matrix4): boolean;
-  /** Build a ring's draws' programs ahead of their first draw (absent: built when first drawn). */
+  /** Build cover draws' programs ahead of their first draw (absent: built when first drawn). */
   warm?(d: WarmDraw): void;
+  /** The scene the draws are drawn in (`CoverGpuDeps.scene`). */
+  scene?(): THREE.Object3D | null;
 }
 
 export interface CoverViewDiagnostics {
@@ -87,6 +89,7 @@ export class CoverView {
       ...(deps.tuning !== undefined ? { tuning: deps.tuning } : {}),
       ...(deps.changed !== undefined ? { changed: deps.changed } : {}),
       ...(deps.warm !== undefined ? { warm: deps.warm } : {}),
+      ...(deps.scene !== undefined ? { scene: deps.scene } : {}),
       // A voxel world's sets came with its draws; the others' are baked when asked for.
       points: (id, rule, cx, cz, reply) => (this.voxels.owns(id) ? this.voxels.ask(id, cx, cz, reply) : this.ask({ t: 'coverPoints', job: 0, id, rule: rule.id, cx, cz }, (r) => reply(r.t === 'coverPointed' ? r.points : null))),
     });

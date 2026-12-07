@@ -183,6 +183,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   const level = createAdapterLevel({
     opts, scene, resources, canvas, graph, materialLibrary, effectiveMaterials: materials.effective, components: (id) => entityDocs.get(id)?.components,
     realization: () => models.realization, lightmaps: () => state.lightmaps, staticShadows, batcher, viewCull, renderer: () => renderer.current(), lights,
+    qualityLevel: () => qualityControl.level(),
     precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(),
   });
   effects.registerGpuHide(level.interactors);

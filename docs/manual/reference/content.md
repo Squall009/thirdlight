@@ -31,14 +31,14 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`graphs`](content-blocks-animators.md#content-graphs) | Graphs | `setGraph`, `deleteGraph`, `graphEdit` |
 | [`tags`](content-blocks-animators.md#content-tags) | Tags | `setTags` |
 | [`loadable`](content-blocks-animators.md#content-loadable) | Loadable resources | `setLabels`, `setAddress` |
-| [`collisionLayers`](content-blocks-animators.md#content-collisionLayers) | Collision layers | `setCollisionLayers` |
-| [`lightLayers`](content-blocks-animators.md#content-lightLayers) | Light layers | `setLightLayers` |
-| [`saveSchema`](content-blocks-save-schema.md#content-saveSchema) | Project saves | `setSaveSchema` |
-| [`settings`](content-blocks-save-schema.md#content-settings) | Gameplay settings | `setSettings` |
-| [`scenes`](content-blocks-save-schema.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |
-| [`startScenes`](content-blocks-save-schema.md#content-startScenes) | Start scenes | `setStartScenes` |
-| [`assets`](content-blocks-save-schema.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `importAssets`, `setLabels`, `setAddress` |
-| [`prefabs`](content-blocks-save-schema.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
-| [`behaviors`](content-blocks-save-schema.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
-| [`behaviorTrust`](content-blocks-save-schema.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
-| [`lighting`](content-blocks-save-schema.md#content-lighting) | Baked lighting | `setLighting` |
+| [`collisionLayers`](content-blocks-collision-layers.md#content-collisionLayers) | Collision layers | `setCollisionLayers` |
+| [`lightLayers`](content-blocks-collision-layers.md#content-lightLayers) | Light layers | `setLightLayers` |
+| [`saveSchema`](content-blocks-collision-layers.md#content-saveSchema) | Project saves | `setSaveSchema` |
+| [`settings`](content-blocks-collision-layers.md#content-settings) | Gameplay settings | `setSettings` |
+| [`scenes`](content-blocks-collision-layers.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |
+| [`startScenes`](content-blocks-collision-layers.md#content-startScenes) | Start scenes | `setStartScenes` |
+| [`assets`](content-blocks-collision-layers.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `importAssets`, `setLabels`, `setAddress` |
+| [`prefabs`](content-blocks-collision-layers.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
+| [`behaviors`](content-blocks-collision-layers.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
+| [`behaviorTrust`](content-blocks-collision-layers.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
+| [`lighting`](content-blocks-collision-layers.md#content-lighting) | Baked lighting | `setLighting` |

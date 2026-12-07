@@ -8,6 +8,7 @@
  */
 import type * as THREE from 'three';
 import { type ResourceManager } from '@thirdlight/runtime';
+import { memoryBudgetBytes, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import type { AutoBatcher } from './batching';
@@ -54,6 +55,8 @@ export interface AdapterLevelDeps {
   readonly viewCull: ViewCuller;
   /** The live renderer (null: none yet). */
   renderer(): AnyRenderer | null;
+  /** The page's quality level now (null: none yet; its tier's budgets are low's). */
+  qualityLevel(): QualityLevelConfig | null;
   readonly lights: SceneLights;
   precompile(): PrecompileGate;
   /** The start scenes' models have settled. */
@@ -100,10 +103,14 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     shapeChanged: () => staticShadows?.bump(),
     ...(opts.meshWorkerUrl !== undefined ? { worker: () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-cover'), scatterWorker: () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-scatter') } : {}),
     tuning: graph.lodTuning, renderer: () => d.renderer(),
+    ...(materialLibrary?.texturesArriving !== undefined ? { texturesArriving: (root: THREE.Object3D) => materialLibrary.texturesArriving!(root) } : {}),
+    impostorBudgetBytes: () => memoryBudgetBytes(d.qualityLevel() ?? {}, 'impostors'),
+    ...(opts.impostorProblem !== undefined ? { impostorProblem: opts.impostorProblem } : {}),
     changed,
     drawn: opts.scatter !== false,
     worldMatrix: (id, out) => graph.worldMatrixOf(id, out),
     warm: (w) => warmer.add(w),
+    scene: () => scene,
   });
   // Splines: what they make (meshes, pieces' copies).
   const splines = new SplineView({

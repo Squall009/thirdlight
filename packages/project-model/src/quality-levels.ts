@@ -666,18 +666,20 @@ export function gpuPassIdleBudgetMs(budget: FrameBudget, pass: GpuPassCategory):
  * surfaces (near and far), the ripple compute and the underwater stage of the
  * post output: hidden together, so a frame's fluid share is read on its own
  * (near and far hide whole chunks and nodes, their liquid with them, so their
- * readings hold it too).
+ * readings hold it too). Plants are the voxel worlds' large plants drawn as
+ * stored copies (their models and impostors), apart from the near surfaces
+ * whose cells they stand on.
  */
-export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'] as const;
+export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids', 'plants'] as const;
 export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
 
 /**
  * The GPU budget row (`FrameBudget.gpu`) each measured category is held
  * against: the draws are render, shadows join the lighting (a shadow is direct
  * light, and the lighting choice is judged by both), the post stack is other,
- * the fluids are drawn surfaces (render).
+ * the fluids and plants are drawn surfaces (render).
  */
-export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render' });
+export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render' });
 
 const MIB = 1024 * 1024;
 
@@ -734,6 +736,14 @@ export const VOXEL_MATERIAL_POOL_BYTES_BY_TIER: Readonly<Record<LightingTier, nu
  * column keeps the share of its points with the lowest thresholds), it is never cut off by place.
  */
 export const VOXEL_COVER_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 32 * MIB, medium: 64 * MIB, high: 96 * MIB });
+
+/**
+ * GPU memory the page's impostor atlases may take by tier (bytes): an atlas is one model's (a species asking for
+ * `impostorSize`), about 10.7 MiB (two 1,024² RGBA8 targets with their mips), so low holds four models' at once and
+ * the higher tiers more. An atlas no set draws and no species asks for is let go. Past it a model is not baked and its
+ * far copies keep the model's last level, until an atlas is let go; never a count of species.
+ */
+export const IMPOSTOR_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 48 * MIB, medium: 80 * MIB, high: 120 * MIB });
 
 /** Bytes a resident cover point is counted as: its 16 bytes as it arrived, as many in its rule's point atlas, and its 16 floats as a row of the culled-instance table. */
 export const VOXEL_COVER_POINT_BYTES = 96;
@@ -828,6 +838,7 @@ function memoryEntries(tier: LightingTier): readonly MemoryBudgetEntry[] {
     voxelWalk: e('voxelWalk', "voxel occupancy walk's blocks on the GPU", 'gpu', VOXEL_WALK_GPU_BUDGET_BYTES, 'VOXEL_WALK_GPU_BUDGET_BYTES'),
     voxelCover: e('voxelCover', "voxel ground cover (chunk columns' point sets and their rows of the culled-instance table)", 'page', VOXEL_COVER_BUDGET_BYTES_BY_TIER[tier], 'VOXEL_COVER_BUDGET_BYTES_BY_TIER'),
     fluidRipples: e('fluidRipples', "fluids' ripple field round the camera (its two height targets and splashes' rings)", 'gpu', FLUID_RIPPLE_BUDGET_BYTES_BY_TIER[tier], 'FLUID_RIPPLE_BUDGET_BYTES_BY_TIER'),
+    impostors: e('impostors', "plants' impostor atlases (one a model asked for by a species' impostor size)", 'gpu', IMPOSTOR_BUDGET_BYTES_BY_TIER[tier], 'IMPOSTOR_BUDGET_BYTES_BY_TIER'),
     sceneColour: e('sceneColour', "the scene-colour copy fluids refract (a 1080p screen at the tier's render scale)", 'gpu', SCENE_COLOUR_BUDGET_BYTES_BY_TIER[tier], 'SCENE_COLOUR_BUDGET_BYTES_BY_TIER'),
     undo: e('undo', 'voxel undo (each world, in the backend)', 'backend', UNDO_MEMORY_BUDGET_BYTES, 'UNDO_MEMORY_BUDGET_BYTES'),
   };

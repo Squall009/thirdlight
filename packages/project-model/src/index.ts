@@ -183,6 +183,7 @@ export {
   LOD_SCREEN_SIZES_DEFAULT,
   LOD_SCREEN_SIZES_MAX,
   lodCullSizeOf,
+  lodDistanceForSize,
   lodScreenSizesFor,
   lodTuningOf,
   modelLodProblems,
@@ -675,7 +676,7 @@ export {
 } from './effects';
 // Kits (content.kits): a trim sheet, presets, block types and piece slots as one editor-side item.
 // Dressings (content.dressings): what grows on the voxel materials that name them (voxel.dressing), as ordered species entries.
-export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, validateDressings, type DressingAreaBox, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
+export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_COVER_FIELDS, DRESSING_DRAWING_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, validateDressings, type DressingAreaBox, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
 // The voxel source of the rule scatter core: a chunk's cover points from its cells and its materials' dressings.
 export { bakedSpeciesRule, VOXEL_COVER_JOB, VOXEL_COVER_REACH_M, voxelCoverJobHandlers, voxelCoverOfCells, voxelCoverPoints, voxelCoverTable, voxelCoverTransfer, voxelPointScatterSurface, voxelScatterSurface, voxelSurfaceReader, type PointSurfaceSource, type VoxelCoverDressing, type VoxelCoverInput, type VoxelCoverOutput, type VoxelCoverSet, type VoxelCoverTable, type VoxelSpeciesSurface, type VoxelSurfaceReader } from './voxel-dressing-source';
 // The large-plant set: the dressings' large species placed by their rules on a voxel world's ground, tile by tile, with overrides.
@@ -991,6 +992,7 @@ export {
   type MaterialDeclarationKey,
   type MaterialDeclarationWhen,
 } from './materials';
+export { MATERIAL_ALPHA_CUTOFF_DEFAULT, projectMaterialAlpha, type ProjectMaterialAlpha } from './material-alpha';
 // What a material reads and writes: a shader's from the table, a graph's inferred from its nodes.
 export { graphDeclaration, heightAlphaParams, materialDeclaration, materialReads, shaderDeclaration, type MaterialReadsContext } from './material-reads';
 // Per-layer texture slots of graph materials (Play and the export assemble arrays from them).
@@ -1206,6 +1208,7 @@ export {
   SUN_FIELD_BUDGET_BYTES,
   memoryBudgetBytes,
   VOXEL_COVER_BUDGET_BYTES_BY_TIER,
+  IMPOSTOR_BUDGET_BYTES_BY_TIER,
   VOXEL_MATERIAL_POOL_BYTES_BY_TIER,
   VOXEL_COVER_POINT_BYTES,
   VOXEL_WALK_GPU_BUDGET_BYTES,
@@ -1303,6 +1306,7 @@ export { COLLIDER_PRIMITIVE_TYPES, COLLIDER_SHAPE_TYPES, canonicalShape, collide
 // Collider shapes made from geometry, and a model's collision parts read from its file.
 export { boxFromBounds, colliderFromTriangles, convexFromPoints, convexHull2, hullPoints, polygonFromPoints, roundMm, type GeometryCollider } from './collider-geometry';
 export { isModelHelperNode, modelCollisionPrimitives, MODEL_COLLIDER_KINDS, MODEL_COL_RE, MODEL_LOD_RE, MODEL_OCC_RE, MODEL_READ_LIMITS, modelNodeMatrix, modelPieceName, modelPieceNames, modelRenderPrimitives, modelNodeSegments, modelNodePaths, sceneColliderPoints, validateModelColliderTable, modelColliderShape, modelCollisionParts, readModelGeometry, type ModelColliderKind, type ModelColliderTable, type ModelCollisionPart, type ModelGeometry, type ModelGeometryPrimitive } from './model-collision';
+export { modelLevelFacts, modelLevelSwitchDistances, type ModelLevelFacts } from './model-levels';
 // Occluder stand-ins (`_OCC` nodes) and a model's occluder import setting.
 export { MODEL_OCCLUDER_MODES, modelOccluderChecks, modelOccluderModeOf, modelOccluderProblem, modelOccluderReport, modelOccluderUse, OCCLUDER_COVERAGE_TEXELS, OCCLUDER_INSIDE_TOLERANCE_M, occluderCoverageBreaks, occluderPointsOutside, validateModelOccluderField, type ModelOccluderCheck, type ModelOccluderMode, type OccluderBounds, type OccluderCoverageBreaks } from './model-occluders';
 // Diagnostics rows folded with a count (the runtime's error ring and the Play answers' bound).
@@ -1312,6 +1316,6 @@ export { PLANE_AXES, canonicalPlaneField, effectivePlaneOf, isPlaneLock, planeCo
 export { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH, colliderDepthOf, convexPieces, hasTwoDShape, shape2DTo3D, type ColliderCircleShape2D, type Shape3DChange, type Shape3DOptions } from './shape-2d-3d';
 export { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_INSIDE, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, DISTANCE_BRICKS_VERSION, decodeDistanceBricks, distanceBrickVoxel, distanceOfSample, encodeDistanceBricks, isDistanceBricksBlob, type DistanceBrickSet, type DistanceBricks } from './distance-bricks';
 export { buildDistanceBrickSet, buildDistanceBricks } from './distance-bricks-build';
-export { buildPropStamp, materialMeanAlbedo, materialMeanAlpha, modelAlphaSources, modelColourSources, modelStampAlbedo, pngAlphaTexels, stampColourPicks, type ModelAlphaSource, type ModelColourSource, type PropStampBuild, type StampColourPick, type StampMaterialLike } from './prop-stamp-build';
+export { buildPropStamp, materialMeanAlbedo, materialMeanAlpha, modelAlphaSources, modelColourSources, modelStampAlbedo, pngAlphaTexels, stampColourPicks, type ModelAlphaSource, type ModelColourSource, type PropStampBuild, type StampColourPick, type StampMaterialLike, type TexelAlpha } from './prop-stamp-build';
 export * from './model-stamp';
 export { buildSurfelSet, surfelCellKey, surfelCoverage, surfelFacing, type SurfelSet, type SurfelSource } from './surfels';

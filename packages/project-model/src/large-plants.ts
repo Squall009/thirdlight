@@ -29,7 +29,7 @@
  */
 import { isPlainObject } from '@thirdlight/shared';
 import { dressingRule, PLANT_TILE_M, plantTileKey, plantTileOf, SURFACE_DISTANCE_CAP_M, VOXEL_SIZE_M, type ShippedPlant } from '@thirdlight/voxel';
-import { DRESSING_LIMITS, dressingSpeciesRule } from './dressing';
+import { DRESSING_DRAWING_FIELDS, DRESSING_LIMITS, dressingSpeciesRule } from './dressing';
 import { bakeScatterCell, scatterCandidateTurn, scatterRuleSeed } from './scatter';
 import { ID_RE } from './validate';
 import { bakedSpeciesRule, voxelCoverTable, voxelPointScatterSurface, type PointSurfaceSource, type VoxelCoverTable } from './voxel-dressing-source';
@@ -136,7 +136,10 @@ export function tableHasPlants(t: VoxelCoverTable): boolean {
  * with an inside box grows nowhere else, so that is a change everywhere); which boxes it lists is compared apart
  * ({@link changedLargeAreaBoxes}), a change of them reaching only the places they cover.
  */
-function largeSpeciesSig(s: DressingSpecies): unknown {
+function largeSpeciesSig(species: DressingSpecies): unknown {
+  // How plants are drawn never moves one: those fields are the draw's, read from the table, no tile made again.
+  const s: DressingSpecies = { ...species };
+  for (const k of DRESSING_DRAWING_FIELDS) delete s[k];
   if (s.conditions?.area === undefined) return s;
   const { area, ...rest } = s.conditions;
   const { conditions: _conditions, ...base } = s;
@@ -149,7 +152,7 @@ function largeSpeciesSig(s: DressingSpecies): unknown {
  * (with their places in the dressing's list, which the candidate keys name) differ, or that names another dressing
  * with large species. A table edit touching no large species (a cover species, a material naming a dressing with none
  * before and after) changes none, and no tile is made again for it; nor does a change of a species' area boxes alone
- * ({@link changedLargeAreaBoxes}). Ascending.
+ * ({@link changedLargeAreaBoxes}), nor of how its plants are drawn (`DRESSING_DRAWING_FIELDS`). Ascending.
  */
 export function changedLargeMaterials(before: VoxelCoverTable, after: VoxelCoverTable): number[] {
   const sig = (t: VoxelCoverTable): Map<number, string> => {

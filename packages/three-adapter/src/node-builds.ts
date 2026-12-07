@@ -15,7 +15,8 @@
  * wanted again in that time is released as three would have.
  *
  * Marks: every node program built and every render pipeline made, timed
- * (`tl:node-build`, `tl:pipeline`, detail: object, material, ms), which the
+ * (`tl:node-build`, `tl:pipeline`, detail: object, material, ms, and
+ * `ahead` when a precompile made it rather than a drawn frame), which the
  * perf harness reads per window to show what still builds (kept bounded:
  * `perf-marks.ts`).
  *
@@ -62,7 +63,7 @@ interface BuildStateLike {
 }
 
 interface NodeManagerLike {
-  getForRender(ro: RenderObjectLike, useAsync?: boolean): unknown;
+  getForRender(ro: RenderObjectLike, yieldFn?: unknown): unknown;
   getForRenderCacheKey?(ro: RenderObjectLike): unknown;
   nodeBuilderCache?: Map<unknown, unknown>;
   get(o: object): { nodeBuilderState?: BuildStateLike };
@@ -86,7 +87,8 @@ interface PipelinesLike {
 
 type RendererLike = { _nodes?: NodeManagerLike | null; _pipelines?: PipelinesLike | null; __tlBuildMarks?: true; __tlBuildReuse?: true } | null | undefined;
 
-const detailOf = (ro: RenderObjectLike, ms: number): { object: string; material: string; ms: number } => ({ object: ro.object?.name ?? '', material: ro.material?.name || ro.material?.type || '', ms: Math.round(ms * 100) / 100 });
+/** A mark's detail; `ahead`: made by a precompile (three's asynchronous build), not by a frame drawing the object. */
+const detailOf = (ro: RenderObjectLike, ms: number, ahead: boolean): { object: string; material: string; ms: number; ahead?: true } => ({ object: ro.object?.name ?? '', material: ro.material?.name || ro.material?.type || '', ms: Math.round(ms * 100) / 100, ...(ahead ? { ahead: true as const } : {}) });
 
 const internalsOf = (renderer: unknown): { nodes: NodeManagerLike; pipelines: PipelinesLike } | null => {
   const r = renderer as RendererLike;
@@ -106,12 +108,13 @@ export function installBuildMarks(renderer: unknown): boolean {
   const { nodes, pipelines } = parts;
   r.__tlBuildMarks = true;
   const getForRender = nodes.getForRender.bind(nodes);
-  nodes.getForRender = (ro: RenderObjectLike, useAsync?: boolean): unknown => {
+  nodes.getForRender = (ro: RenderObjectLike, useAsync?: unknown): unknown => {
     const miss = nodes.get(ro as object).nodeBuilderState === undefined && !nodes.nodeBuilderCache!.has(ro.initialCacheKey);
     if (!miss) return getForRender(ro, useAsync);
     const t0 = perf.now();
     const out = getForRender(ro, useAsync);
-    perfMark(NODE_BUILD_MARK, detailOf(ro, perf.now() - t0));
+    // A precompile builds through three's asynchronous path (it passes a yield); a drawn frame builds without one.
+    perfMark(NODE_BUILD_MARK, detailOf(ro, perf.now() - t0, typeof useAsync === 'function'));
     return out;
   };
   const getRenderPipeline = pipelines._getRenderPipeline.bind(pipelines);
@@ -119,7 +122,9 @@ export function installBuildMarks(renderer: unknown): boolean {
     const before = pipelines.caches!.size;
     const t0 = perf.now();
     const out = getRenderPipeline(ro, ...rest);
-    if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0));
+    // A precompile asks for the pipeline with a list its promise goes in (made asynchronously; three's last argument);
+    // a drawn frame without.
+    if (pipelines.caches!.size > before) perfMark(PIPELINE_MARK, detailOf(ro, perf.now() - t0, Array.isArray(rest[rest.length - 1])));
     return out;
   };
   return true;

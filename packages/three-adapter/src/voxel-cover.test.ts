@@ -10,14 +10,14 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
-import { COVER_POINT_FLOATS, COVER_POINT_STEPS, INTERACTOR_DEFAULTS, memoryBudgetBytes, MEMORY_BUDGET_BY_TIER, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_COVER_POINT_BYTES, type CoverPointSet, type ScatterRule } from '@thirdlight/project-model';
+import { COVER_POINT_FLOATS, COVER_POINT_STEPS, dressingSpeciesRule, INTERACTOR_DEFAULTS, memoryBudgetBytes, MEMORY_BUDGET_BY_TIER, SCATTER_COVER_DISTANCE_DEFAULT, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_COVER_POINT_BYTES, type CoverPointSet, type DressingSpecies, type ScatterRule } from '@thirdlight/project-model';
 import { FRAME_SLICE_DEFAULTS, frameArbiter, residentBytes } from '@thirdlight/shared';
 import { chunkGrid, type ChunkCoverWire, type ChunkDrawBatch } from '@thirdlight/voxel';
 
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import type { CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
-import { COPY_ROW_FLOATS } from './copy-rows-rule';
+import { COPY_ROW_FLOATS, selectCopy, type CopySelection } from './copy-rows-rule';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { writeCoverPointRow } from './cover-rows';
 import { CoverView } from './cover-view';
@@ -264,5 +264,47 @@ describe('voxel ground cover through the point-set cover path', () => {
     draws.receive(batch({ closed: true }));
     expect(calls.filter((c) => c[0] === 'close')).toEqual([['close', 'town']]);
     draws.dispose();
+  });
+});
+
+describe('a cover species\' drawing fields at the cover\'s draw', () => {
+  /** The rows of species `species` (its rule as the dressing makes it) over chunk column (0, 0), drawn from an eye at (x, z). */
+  function rowsOf(species: DressingSpecies, x: number, z: number): { src: CopyRowsSource; rows: Float32Array[]; meshes: THREE.Mesh[] } {
+    const s = stage();
+    s.cover.voxels.receive('town', EDGE, [wire(0, 0, set('meadow', 0, dressingSpeciesRule(species, 0), pointSet(400, 0, 0)))]);
+    s.frames(x, z, 4);
+    expect(s.table.taken.length).toBe(1);
+    const src = s.table.taken[0]!;
+    return { src, rows: liveRows(src), meshes: s.cover.meshes() };
+  }
+
+  /** How many rows the table's pass lists from an eye at (x, z): kept by the cover's thinning at their distance across the ground. */
+  function listed(src: CopyRowsSource, rows: readonly Float32Array[], x: number, z: number, from: number, to: number): number {
+    const sel: CopySelection = { switches: [0], culls: false, toDistance: 1, hysteresis: 0.1, worldScale: 1, density: null, cover: src.cover!, nearReach: null, ungrouped: false, levels: [true] };
+    let n = 0;
+    for (const r of rows) {
+      const across = Math.hypot(r[0]! - x, r[2]! - z);
+      if (across < from || across >= to) continue;
+      if (selectCopy(sel, across, r[7]!, r[3]!, true, 0, 0, across).levels.length > 0) n += 1;
+    }
+    return n;
+  }
+
+  it('a species reaching 20 m lists no cover at 20-26 m (the default 40 m lists some); its sink and bend reach the rows', () => {
+    const GRASS_SPECIES: DressingSpecies = { model: 'tuft', class: 'cover', density: 4 };
+    // The eye 10 m west of the column: its points lie 10-26 m off across the ground.
+    const near = rowsOf({ ...GRASS_SPECIES, coverDistance: 20, sink: 0.1, bendAway: 0.3 }, -10, 8);
+    expect(near.src.cover!.reach).toBe(20);
+    expect(near.rows.length).toBe(400);
+    expect(listed(near.src, near.rows, -10, 8, 20, 26)).toBe(0);
+    expect(listed(near.src, near.rows, -10, 8, 0, 20)).toBeGreaterThan(0);
+    // Lowered by the sink from the ground's 4.5 m; the row draws bend by the species' factor.
+    for (const r of near.rows) expect(r[1]).toBeCloseTo(4.4, 5);
+    for (const m of near.meshes) expect((m.userData[COPY_ROW_KEY] as CopyRowDraw).bend).toBe(0.3);
+    const plain = rowsOf(GRASS_SPECIES, -10, 8);
+    expect(plain.src.cover!.reach).toBe(SCATTER_COVER_DISTANCE_DEFAULT);
+    expect(listed(plain.src, plain.rows, -10, 8, 20, 26)).toBeGreaterThan(0);
+    for (const r of plain.rows) expect(r[1]).toBe(4.5);
+    for (const m of plain.meshes) expect((m.userData[COPY_ROW_KEY] as CopyRowDraw).bend).toBe(INTERACTOR_DEFAULTS.ruleBend);
   });
 });

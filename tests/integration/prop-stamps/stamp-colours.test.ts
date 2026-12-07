@@ -2,7 +2,8 @@
  * A model's first stamp materials take the colour the page draws it in, against a real backend over HTTP with the
  * files on disk: a model imported with its images extracted (its file's image a one-texel white stand-in) stamps the
  * mean of its extracted texture; a model whose material slot is mapped to a project material stamps that material's
- * colour × the mean of its map texture. Neither is white.
+ * colour × the mean of its map texture. Neither is white. A cut-out material's clear texels (here magenta) are never
+ * drawn, so they are left out of the mean.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -73,6 +74,11 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'assets', 'extracted'), { recursive: true });
   writeFileSync(join(dir, 'assets', 'extracted', 'crate.glb'), testModelGlb([{ name: 'crate', mesh: boxMesh([-1, 0, -1], [1, 2, 1]), material: 0 }], [{ name: 'wood', colour: [1, 1, 1], mask: 1 }]));
   await ok('importAssets', { folder: 'assets/extracted', extractTextures: true });
+  // A hedge whose cut-out material keeps its first 8 rows (whole 4 × 4 blocks, so a compressed copy does not mix the
+  // two) and holds magenta in its clear texels, as an exported leaf card often holds black or a bled colour.
+  mkdirSync(join(dir, 'assets', 'cards'), { recursive: true });
+  writeFileSync(join(dir, 'assets', 'cards', 'hedge.glb'), testModelGlb([{ name: 'hedge', mesh: boxMesh([-1, 0, -1], [1, 2, 1]), material: 0 }], [{ name: 'leaf', colour: [1, 1, 1], mask: 0.4, clear: [255, 0, 255] }]));
+  await ok('importAssets', { folder: 'assets/cards', extractTextures: true });
   // A barrel with a plain white material in the file ("metal"), mapped to a project material: a grey colour × a blue map.
   mkdirSync(join(dir, 'assets', 'mapped'), { recursive: true });
   writeFileSync(join(dir, 'assets', 'mapped', 'barrel.glb'), testModelGlb([{ name: 'barrel', mesh: boxMesh([-1, 0, -1], [1, 2, 1]), material: 0 }], [{ name: 'metal', colour: [1, 1, 1] }]));
@@ -92,6 +98,14 @@ describe("a model's first stamp materials take the colour the page draws it in",
     expect(Object.keys((crate['textures'] as Record<string, string> | undefined) ?? {})).toEqual(['0']);
     const got = await stampColour(crate.assetId, 0);
     // The test model's image is (60, 140, 60) everywhere; the factor white: the stamp is that colour (the texture's encode may move it a little).
+    const want = [60, 140, 60];
+    got.forEach((v, k) => expect(Math.abs(v - want[k]!), `channel ${k}: ${got.join(',')} against ${want.join(',')}`).toBeLessThanOrEqual(6));
+  });
+
+  it("a cut-out material stamps its drawn texels' mean, not its clear ones'", async () => {
+    const hedge = assetNamed('model', 'hedge');
+    const got = await stampColour(hedge.assetId, 16);
+    // Counting the 240 clear magenta texels would give about (206, 91, 206).
     const want = [60, 140, 60];
     got.forEach((v, k) => expect(Math.abs(v - want[k]!), `channel ${k}: ${got.join(',')} against ${want.join(',')}`).toBeLessThanOrEqual(6));
   });

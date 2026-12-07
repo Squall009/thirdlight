@@ -765,7 +765,9 @@ export class SceneVoxels {
     const cover = this.host.adapter().cover?.()?.voxels.stats();
     // The kit meshes and kit materials as loaded (what a kit's pieces draw with), once a kit is read.
     const kits = this.kitMeshes?.states() ?? {};
-    const mark = this.open.size === 0 ? '' : JSON.stringify({ worlds: drawn.worlds, replaced: drawn.replaced, batches: drawn.batches, states: Object.fromEntries(this.states), problems: Object.fromEntries(this.problems), moved: this.moved, ...(cover !== undefined && cover.received > 0 ? { cover } : {}), ...(Object.keys(kits).length > 0 ? { kits } : {}) });
+    // The large plants as drawn, with their impostors (once any plant is held).
+    const plants = this.host.adapter().plants?.().stats();
+    const mark = this.open.size === 0 ? '' : JSON.stringify({ worlds: drawn.worlds, replaced: drawn.replaced, batches: drawn.batches, states: Object.fromEntries(this.states), problems: Object.fromEntries(this.problems), moved: this.moved, ...(cover !== undefined && cover.received > 0 ? { cover } : {}), ...(Object.keys(kits).length > 0 ? { kits } : {}), ...(plants !== undefined && plants.plants > 0 ? { plants } : {}) });
     if (mark === this.stampMark) return;
     this.stampMark = mark;
     if (mark === '') root.removeAttribute('data-voxels');

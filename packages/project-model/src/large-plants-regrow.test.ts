@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { dressingRule, recordValue, SHAPE_FULL, VOXEL_ROLE } from '@thirdlight/voxel';
-import { changedLargeAreaBoxes, changedLargeMaterials } from './large-plants';
+import { changedLargeAreaBoxes, changedLargeMaterials, largePlantsOfTile } from './large-plants';
 import { voxelPointScatterSurface, type PointSurfaceSource, type VoxelCoverTable } from './voxel-dressing-source';
 import type { DressingAreaBox, DressingSpecies } from './dressing';
 
@@ -58,6 +58,15 @@ describe('the materials a large table change makes again', () => {
     expect(changedLargeMaterials(table([TREE], [GRASS], [[3, 1], [5, 0]]), table([TREE], [GRASS], [[3, 1], [5, 0], [6, 0]]))).toEqual([]);
   });
 
+  it('names none for a change of how a large species is drawn (its shadows, disc, impostor, bend); its sink moves its plants', () => {
+    const a = table([TREE]);
+    const drawn = table([{ ...TREE, castShadow: true, shadowDistance: 40, blobShadow: 1, impostorSize: 0.02, bendAway: 0.5 }]);
+    expect(changedLargeMaterials(a, drawn)).toEqual([]);
+    expect(changedLargeAreaBoxes(a, drawn)).toEqual([]);
+    // A sunk foot is where the plant is stored and stamped: its material's ground is made again.
+    expect(changedLargeMaterials(a, table([{ ...TREE, sink: 0.4 }]))).toEqual([3]);
+  });
+
   it('names the materials of a changed large species, of a species that moved in its list, and of a dressing named or left', () => {
     const a = table([TREE]);
     expect(changedLargeMaterials(a, table([{ ...TREE, density: 0.01 }]))).toEqual([3]);
@@ -103,5 +112,15 @@ describe('what a candidate reads', () => {
     expect(g!.layer(0)).toBe(1);
     expect(new Set(reads.map(([x, , z]) => `${x},${z}`)).size).toBeGreaterThan(1);
     expect(reads.length).toBeGreaterThan(28);
+  });
+});
+
+describe('a large species\' sink', () => {
+  it('lowers each plant\'s stored foot by it, the same plants in the same places across the ground', () => {
+    const plain = largePlantsOfTile(source([]), [0, 0], table([TREE]));
+    const sunk = largePlantsOfTile(source([]), [0, 0], table([{ ...TREE, sink: 0.4 }]));
+    expect(plain.length).toBeGreaterThan(10);
+    expect(sunk.map((p) => [p.key, p.at[0], p.at[2], p.yaw, p.scale])).toEqual(plain.map((p) => [p.key, p.at[0], p.at[2], p.yaw, p.scale]));
+    sunk.forEach((p, i) => expect(p.at[1]).toBeCloseTo(plain[i]!.at[1] - 0.4, 5));
   });
 });

@@ -12,7 +12,9 @@ import { CoverView } from './cover-view';
 import type { LodTuning } from './lod-switch';
 import type { WarmDraw } from './program-warmer';
 import { StoredScatter } from './stored-scatter';
-import { VoxelPlants } from './voxel-plants-draw';
+import { plantsFarFromUrl, VoxelPlants } from './voxel-plants-draw';
+import { gpuPassHides } from './gpu-pass-hides';
+import { pageSearch } from './renderer-factory';
 import type { CullView } from './view-cull';
 import type { ModelInstance } from './visual';
 
@@ -28,6 +30,12 @@ export interface ScatterHostDeps {
   tuning: LodTuning;
   /** The page's renderer the models' impostors are baked with (absent or null: none yet). */
   renderer?: () => WebGPURenderer | null;
+  /** Whether a texture of the materials worn under `root` is still on its way (an impostor's bake waits for it). */
+  texturesArriving?: (root: THREE.Object3D) => boolean;
+  /** The bytes the impostors' atlases may take (the level's `impostors` memory budget). */
+  impostorBudgetBytes: () => number;
+  /** A problem for the game's author from the impostors (a model past their budget), once a model. */
+  impostorProblem?: (code: string, message: string) => void;
   changed(): void;
   /** False: no scatter is drawn (a diagnostic comparison). */
   drawn: boolean;
@@ -35,6 +43,8 @@ export interface ScatterHostDeps {
   worldMatrix?: (id: string, out: THREE.Matrix4) => boolean;
   /** Build draws' programs ahead of their first draw (program-warmer.ts). */
   warm?: (d: WarmDraw) => void;
+  /** The scene the draws are drawn in (ground cover finds its culled-instance table there before it draws). */
+  scene?: () => THREE.Object3D | null;
 }
 
 export interface ScatterHost {
@@ -51,10 +61,16 @@ export interface ScatterHost {
 
 export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   // The models' impostors (far copies), baked with the page's renderer when a rule first asks for one.
-  const impostors = new ImpostorStore({ renderer: () => deps.renderer?.() ?? null, template: deps.template, dress: deps.dress });
+  const impostors = new ImpostorStore({
+    renderer: () => deps.renderer?.() ?? null, template: deps.template, dress: deps.dress, budgetBytes: deps.impostorBudgetBytes,
+    ...(deps.texturesArriving !== undefined ? { arriving: deps.texturesArriving } : {}),
+    ...(deps.impostorProblem !== undefined ? { onProblem: deps.impostorProblem } : {}),
+  });
   const stored = new StoredScatter({ template: deps.template, dress: deps.dress, place: deps.place, shapeChanged: deps.shapeChanged, tuning: deps.tuning, changed: deps.changed, impostors, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
-  const plants = new VoxelPlants(stored);
-  const cover = new CoverView({ template: deps.template, dress: deps.dress, place: deps.place, ...(deps.worker !== undefined ? { worker: deps.worker } : {}), tuning: deps.tuning, changed: deps.changed, ...(deps.worldMatrix !== undefined ? { worldMatrix: deps.worldMatrix } : {}), ...(deps.warm !== undefined ? { warm: deps.warm } : {}) });
+  const plants = new VoxelPlants(stored, { far: plantsFarFromUrl(pageSearch()), impostors: () => impostors.diagnostics() });
+  // The large plants' own GPU time is read by hiding their copies (their selection pass is the culled table's).
+  const offPlants = gpuPassHides.register({ category: 'plants', name: 'large plants (stored copies)', present: () => plants.stats().drawn + plants.stats().far > 0, hide: (h) => plants.hide(h) });
+  const cover = new CoverView({ template: deps.template, dress: deps.dress, place: deps.place, ...(deps.worker !== undefined ? { worker: deps.worker } : {}), tuning: deps.tuning, changed: deps.changed, ...(deps.worldMatrix !== undefined ? { worldMatrix: deps.worldMatrix } : {}), ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scene !== undefined ? { scene: deps.scene } : {}) });
   return {
     stored,
     cover,
@@ -65,6 +81,7 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
       if (cover.ids().length > 0) d.cover = cover.diagnostics();
     },
     dispose(): void {
+      offPlants();
       plants.dispose();
       stored.dispose();
       cover.dispose();

@@ -89,6 +89,8 @@ export interface TestMaterial {
   readonly name: string;
   readonly colour: readonly [number, number, number];
   readonly mask?: number;
+  /** The colour (sRGB bytes) of a cut-out texture's clear texels (default: the opaque texels' own). */
+  readonly clear?: readonly [number, number, number];
 }
 
 /** A node of a test model: its name (`trunk_LOD0`, `trunk_COL`), its mesh and its material's index. */
@@ -102,9 +104,9 @@ export interface TestNode {
  * A cut-out texture 20 × 20 whose first `share` × 400 texels are opaque (alpha 255), the rest clear. Its sides are a
  * multiple of 4, the block of the compressed formats a page's GPU takes the imported texture in.
  */
-function maskPng(share: number): Buffer {
+function maskPng(share: number, clear: readonly [number, number, number] = [60, 140, 60]): Buffer {
   const opaque = Math.round(share * 400);
-  return makePng(20, 20, (x, y) => [60, 140, 60, y * 20 + x < opaque ? 255 : 0]);
+  return makePng(20, 20, (x, y) => (y * 20 + x < opaque ? [60, 140, 60, 255] : [clear[0], clear[1], clear[2], 0]));
 }
 
 /** A mesh's vertex normals (each the sum of its triangles' normals, unit length) and planar coordinates (x + z, y). */
@@ -169,7 +171,7 @@ export function testModelGlb(nodes: readonly TestNode[], materials: readonly Tes
   const mats = materials.map((m) => {
     const pbr: Record<string, unknown> = { baseColorFactor: [...m.colour, 1], metallicFactor: 0, roughnessFactor: 1 };
     if (m.mask === undefined) return { name: m.name, pbrMetallicRoughness: pbr };
-    images.push({ bufferView: view(maskPng(m.mask)), mimeType: 'image/png' });
+    images.push({ bufferView: view(maskPng(m.mask, m.clear)), mimeType: 'image/png' });
     textures.push({ source: images.length - 1, sampler: 0 });
     return { name: m.name, pbrMetallicRoughness: { ...pbr, baseColorTexture: { index: textures.length - 1 } }, alphaMode: 'MASK', alphaCutoff: 0.5, doubleSided: true };
   });

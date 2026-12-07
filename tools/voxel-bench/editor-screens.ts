@@ -45,6 +45,7 @@ import { problemLines, worldMapScreen } from './world-map-screen';
 import { heightmapScreens } from './heightmap-screen';
 import { BENCH_KIT_MATERIAL, benchKitLook, makeBenchKitMaterial, type BenchKitLook } from './kit-material-screen';
 import { makeBenchSeams } from './kit-seam-screen';
+import { impostorHandoverScreen } from './impostor-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -926,6 +927,11 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     }
     if (want.includes('fog-body')) out.set('fog-body', await fogBodyScreen(await open(), be, ids, idOf('fog-body'), files('fog-body'), facts));
     if (want.includes('large-plants')) out.set('large-plants', await largePlantsScreen(await open(), be, want.includes('dressing-card'), idOf('large-plants'), files('large-plants'), facts));
+    if (want.includes('impostor-handover')) {
+      // On the stand the large plants' screen grew (grown here when it was not taken).
+      const grow = want.includes('large-plants') ? async (): Promise<Record<string, unknown>> => ({ stand: 'grown before' }) : async (): Promise<Record<string, unknown>> => (await growStand(be, want.includes('dressing-card'))) as unknown as Record<string, unknown>;
+      out.set('impostor-handover', await impostorHandoverScreen(await open(), be, { until, settled: sceneSettled, select, shoot, grow, plants: () => yardPlants(be), facts }, idOf('impostor-handover'), files('impostor-handover')));
+    }
     if (want.includes('cutaway')) out.set('cutaway', await cutawayScreen(await open(), be, ids, idOf('cutaway'), files('cutaway'), facts));
     if (SEE_THROUGH_SCREENS.some((n) => want.includes(n))) for (const [n, r] of await seeThroughScreens(await open(), be, ids, want, idOf, files, facts)) out.set(n, r);
     if (want.includes('fluid-card')) out.set('fluid-card', await fluidCardScreen(await open(), ids, idOf('fluid-card'), files('fluid-card'), facts));
@@ -1157,6 +1163,20 @@ async function yardPlants(be: E2EBackend): Promise<Array<RoutePlant & { id: stri
 }
 
 /**
+ * The stand the large plants' screens frame: the Basic Kit's Woodland named by a ground material and the stand's patch
+ * of the yard painted with it (the commands the editor sends), so the large set grows trees, bushes and a rock there;
+ * a group in its middle to frame. The kit is added unless an earlier screen did.
+ */
+async function growStand(be: E2EBackend, kitAdded: boolean): Promise<{ kit: string; painted: Record<string, unknown>; view: string | null }> {
+  const cmd = (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => mustCommand(be, op, args, { clientId: 'pictures' });
+  const kit = kitAdded ? 'added before' : await yardMeadow(be).then(() => 'added here', (e: unknown) => `not added: ${String(e).slice(0, 200)}`);
+  await cmd('setMaterial', { material: { materialId: 'mat-woodland', name: 'Woodland ground', shader: 'standard', params: { color: '#4a6e33' }, textures: {}, voxel: { id: YARD_MAT.woodland, use: 'terrain', dressing: 'basic-woodland' } } });
+  const painted = await be.command({ op: 'editVoxels', projectId: be.projectId, args: { world: YARD, command: { v: 3, grid: 0, kind: 'fill', min: [STAND.x0, -1, STAND.z0], max: [STAND.x1, -1, STAND.z1], mode: 'paint', voxel: { material: YARD_MAT.woodland, wetness: 0 } } } });
+  const view = await cmd('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Stand view', transform: { position: [((STAND.x0 + STAND.x1) / 4), 0, ((STAND.z0 + STAND.z1) / 4)] } }).then((x) => String(x['createdId']), () => null);
+  return { kit, painted, view };
+}
+
+/**
  * The large plants' screen, after the yard's others on a page of its own: the Basic Kit's Woodland named by a ground
  * material and a patch of the yard painted with it (the commands the editor sends), so the large set grows a stand
  * there; the view framed on it and the material's Dressing card beside it with its tree species open. After the
@@ -1164,13 +1184,8 @@ async function yardPlants(be: E2EBackend): Promise<Array<RoutePlant & { id: stri
  * pressed and dragged a few metres over the ground; kept in the raw folder. What each did is told, never asserted.
  */
 async function largePlantsScreen(page: Page, be: E2EBackend, kitAdded: boolean, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
-  const cmd = (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => mustCommand(be, op, args, { clientId: 'pictures' });
-  // The Dressing card's screen adds the kit; taken without it, this one does.
-  const kit = kitAdded ? 'added before' : await yardMeadow(be).then(() => 'added here', (e: unknown) => `not added: ${String(e).slice(0, 200)}`);
-  await cmd('setMaterial', { material: { materialId: 'mat-woodland', name: 'Woodland ground', shader: 'standard', params: { color: '#4a6e33' }, textures: {}, voxel: { id: YARD_MAT.woodland, use: 'terrain', dressing: 'basic-woodland' } } });
-  const painted = await be.command({ op: 'editVoxels', projectId: be.projectId, args: { world: YARD, command: { v: 3, grid: 0, kind: 'fill', min: [STAND.x0, -1, STAND.z0], max: [STAND.x1, -1, STAND.z1], mode: 'paint', voxel: { material: YARD_MAT.woodland, wetness: 0 } } } });
+  const { kit, painted, view } = await growStand(be, kitAdded);
   const grown = await yardPlants(be);
-  const view = await mustCommand(be, 'createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Stand view', transform: { position: [((STAND.x0 + STAND.x1) / 4), 0, ((STAND.z0 + STAND.z1) / 4)] } }, { clientId: 'pictures' }).then((x) => String(x['createdId']), () => null);
   if (view !== null) {
     await select(page, view);
     await frame(page, 3);

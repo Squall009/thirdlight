@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
-import { applyStampedCut } from './stamped-draw-cut';
+import { applyStampedCut, meshRingsReach } from './stamped-draw-cut';
 
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
@@ -440,7 +440,7 @@ export class AdapterFrame {
     const level = p.qualityControl.level();
     applyStampedCut(p.entities.stampCut, p.graph, p.opts.models, level, camera);
     const eye = camera.matrixWorld.elements;
-    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => p.entities.stampCut.reachOf(world, level));
+    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => p.entities.stampCut.reachOf(world, level), (world) => p.entities.stampCut.reachOf(world, level, meshRingsReach));
   }
 
   /** LODs, batches, the view cull, rooms, isolation, shadow budgets, cover, occlusion, see-through. */

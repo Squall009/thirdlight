@@ -23,6 +23,7 @@
  *
  * Pure: geometry and alphas in, a stamp out; no I/O.
  */
+import { MATERIAL_ALPHA_CUTOFF_DEFAULT, projectMaterialAlpha } from './material-alpha';
 import { decodePngRgba } from './png-decode';
 import { modelCollisionPrimitives, modelRenderPrimitives, type ModelGeometry, type ModelGeometryPrimitive } from './model-collision';
 import { isPlainObject, readGlb } from '@thirdlight/shared';
@@ -48,9 +49,24 @@ export interface ModelAlphaSource {
   readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null;
 }
 
-/** What a file's material says of its colour: its base colour factor (linear RGB) and texture, its name and the texture's image index. */
+/** How a material's alpha decides how much of each texel is drawn: its mode, its factor's alpha and its cutoff. */
+export type TexelAlpha = Pick<ModelAlphaSource, 'alphaMode' | 'factor' | 'cutoff'>;
+
+/**
+ * How much of a texel of alpha byte `alpha` a material draws (0 … 1): opaque, all of it; cut out, all or none by its
+ * alpha × the factor against the cutoff; blended, its alpha × the factor.
+ */
+function texelOpacity(a: TexelAlpha, alpha: number): number {
+  if (a.alphaMode === 'OPAQUE') return 1;
+  const v = (a.factor * alpha) / 255;
+  return a.alphaMode === 'MASK' ? (v >= a.cutoff ? 1 : 0) : v;
+}
+
+/** What a file's material says of its colour: its base colour factor (linear RGB) and texture, its alpha, its name and the texture's image index. */
 export interface ModelColourSource {
   readonly factor: readonly [number, number, number];
+  /** How much of each texel it draws, whatever texture it reads (a mapped project material may say otherwise). */
+  readonly alpha: TexelAlpha;
   readonly image: ModelAlphaSource['image'];
   /** The material's name in the file (null: none): what a material mapping's slot names. */
   readonly name: string | null;
@@ -110,19 +126,33 @@ function modelMaterialSources(glb: Uint8Array): Array<{ alpha: ModelAlphaSource;
     const channel = (i: number): number => (typeof rgb[i] === 'number' ? Math.min(1, Math.max(0, rgb[i] as number)) : 1);
     const image = imageOf(tex);
     return {
-      alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : 0.5, image: mode === 'OPAQUE' ? null : image },
-      colour: { factor: [channel(0), channel(1), channel(2)], image, name: typeof mat['name'] === 'string' ? mat['name'] : null, imageIndex: sourceOf(tex) },
+      alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : MATERIAL_ALPHA_CUTOFF_DEFAULT, image: mode === 'OPAQUE' ? null : image },
+      colour: { factor: [channel(0), channel(1), channel(2)], alpha: { alphaMode: mode, factor: Math.min(1, Math.max(0, f)), cutoff: typeof mat['alphaCutoff'] === 'number' ? mat['alphaCutoff'] : MATERIAL_ALPHA_CUTOFF_DEFAULT }, image, name: typeof mat['name'] === 'string' ? mat['name'] : null, imageIndex: sourceOf(tex) },
     };
   });
 }
 
-/** A material's mean albedo (linear RGB 0 … 1): its factor times its texture's mean texel (sRGB decoded; null texels: the factor alone). */
-export function materialMeanAlbedo(src: Pick<ModelColourSource, 'factor'>, rgba: Uint8Array | null): [number, number, number] {
+/**
+ * A material's mean albedo (linear RGB 0 … 1): its factor times its texture's mean texel (sRGB decoded; null texels:
+ * the factor alone), each texel weighed by how much of it the material draws ({@link texelOpacity}): a leaf card's
+ * cut-out texels, often black or a bled colour, are never seen, so they must not darken or tint the far colour. A
+ * texture the material draws none of is read whole, as an opaque one.
+ */
+export function materialMeanAlbedo(src: Pick<StampColourPick, 'factor' | 'alpha'>, rgba: Uint8Array | null): [number, number, number] {
   if (rgba === null || rgba.length < 4) return [src.factor[0], src.factor[1], src.factor[2]];
   const n = rgba.length >>> 2;
-  const sum = [0, 0, 0];
-  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) sum[k]! += srgbByteLinear(rgba[i * 4 + k]!);
-  return [0, 1, 2].map((k) => (src.factor[k]! * sum[k]!) / n) as [number, number, number];
+  const mean = (weighed: boolean): [number, number, number] | null => {
+    const sum = [0, 0, 0];
+    let weight = 0;
+    for (let i = 0; i < n; i++) {
+      const w = weighed ? texelOpacity(src.alpha, rgba[i * 4 + 3]!) : 1;
+      if (w === 0) continue;
+      weight += w;
+      for (let k = 0; k < 3; k++) sum[k]! += w * srgbByteLinear(rgba[i * 4 + k]!);
+    }
+    return weight > 0 ? ([0, 1, 2].map((k) => (src.factor[k]! * sum[k]!) / weight) as [number, number, number]) : null;
+  };
+  return mean(true) ?? mean(false)!;
 }
 
 /** An sRGB byte (0 … 255) as linear light (0 … 1). */
@@ -134,6 +164,8 @@ function srgbByteLinear(v: number): number {
 /** Where a stamp reads a model material's mean colour: a factor (linear RGB) times its texture's mean texel (none: the factor). */
 export interface StampColourPick {
   readonly factor: readonly [number, number, number];
+  /** How much of each texel the material the page draws draws: the mapped project material's alpha, else the file's. */
+  readonly alpha: TexelAlpha;
   readonly texture: { readonly kind: 'embedded'; readonly bytes: Uint8Array } | { readonly kind: 'asset'; readonly assetId: string } | null;
 }
 
@@ -158,12 +190,25 @@ export function stampColourPicks(sources: readonly ModelColourSource[], asset: {
     if (m !== undefined) {
       const hex = typeof m.params['color'] === 'string' ? m.params['color'] : '#ffffff';
       const map = m.textures['map'];
-      return { factor: hexLinear(hex), texture: map !== undefined ? { kind: 'asset', assetId: map } : null };
+      return { factor: hexLinear(hex), alpha: stampMaterialAlpha(m.params, src.alpha), texture: map !== undefined ? { kind: 'asset', assetId: map } : null };
     }
     const extracted = src.imageIndex === null ? undefined : asset.textures?.[String(src.imageIndex)];
-    if (extracted !== undefined) return { factor: src.factor, texture: { kind: 'asset', assetId: extracted } };
-    return { factor: src.factor, texture: src.image === null ? null : { kind: 'embedded', bytes: src.image.bytes } };
+    if (extracted !== undefined) return { factor: src.factor, alpha: src.alpha, texture: { kind: 'asset', assetId: extracted } };
+    return { factor: src.factor, alpha: src.alpha, texture: src.image === null ? null : { kind: 'embedded', bytes: src.image.bytes } };
   });
+}
+
+/**
+ * A project material's alpha as the page builds it over the file's material (the material library's rule): a mode
+ * it sets with that mode's cutoff (a cut-out's own, else the default, never the file's), its opacity; else the file's.
+ */
+function stampMaterialAlpha(params: Readonly<Record<string, unknown>>, file: TexelAlpha): TexelAlpha {
+  const a = projectMaterialAlpha(params);
+  return {
+    alphaMode: a.mode === 'cutout' ? 'MASK' : a.mode === 'blend' ? 'BLEND' : a.mode === 'opaque' ? 'OPAQUE' : file.alphaMode,
+    factor: a.opacity !== null ? Math.min(1, Math.max(0, a.opacity)) : file.factor,
+    cutoff: a.mode === 'cutout' ? a.alphaTest! : file.cutoff,
+  };
 }
 
 /** A `#rrggbb` colour as linear RGB (white where it does not parse). */
@@ -206,13 +251,10 @@ export function modelStampAlbedo(g: ModelGeometry, albedos: ReadonlyArray<readon
  */
 export function materialMeanAlpha(src: ModelAlphaSource, rgba: Uint8Array | null): number {
   if (src.alphaMode === 'OPAQUE') return 1;
-  if (rgba === null || rgba.length < 4) return src.alphaMode === 'MASK' ? (src.factor >= src.cutoff ? 1 : 0) : src.factor;
+  if (rgba === null || rgba.length < 4) return texelOpacity(src, 255);
   const n = rgba.length >>> 2;
   let sum = 0;
-  for (let i = 0; i < n; i++) {
-    const a = (src.factor * rgba[i * 4 + 3]!) / 255;
-    sum += src.alphaMode === 'MASK' ? (a >= src.cutoff ? 1 : 0) : a;
-  }
+  for (let i = 0; i < n; i++) sum += texelOpacity(src, rgba[i * 4 + 3]!);
   return sum / n;
 }
 

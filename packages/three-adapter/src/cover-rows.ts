@@ -12,12 +12,17 @@
  * per material and layout), and the pass reads two of the four vec4s a point. The expansion is
  * `coverPointAt` + `coverPointCopy`, the arithmetic the vertex stage of the WebGL 2 path runs.
  *
- * A set's places are the atlas's capacity: when the atlas grows the set is taken again at the new size. Free
- * places are written as copies of no size (never kept).
+ * A set's places are the atlas's capacity: the table takes the set with its first chunk set (before, there is
+ * nothing to draw), and again at the new size when the atlas grows. Free places are written as copies of no size
+ * (never kept).
  *
- * The scene's table is found as copies sets find it: by the first draw of the rule's other path (its rings), which
- * offers the scene it draws in; from the next frame on the table draws the rule and the rings are dropped. Where
- * the scene has none (WebGL 2) the rings go on drawing.
+ * The scene's table is offered by the path when it knows the scene the draws go in (the page's), else by the first
+ * draw of the rule's other path (its rings), which offers the scene it draws in; once one is offered the table draws
+ * the rule and the rings are dropped or never made. Where the scene has none (WebGL 2) the rings go on drawing.
+ *
+ * The draws' programs are built ahead of their first draw: once taken, they are handed to the page's program
+ * warmer (`program-warmer.ts`), which shows them to a precompile before any frame draws them; draws whose program
+ * another draw already built (the same material and layout: `programKeyOf`) ask for none.
  */
 import * as THREE from 'three';
 import { StorageBufferAttribute } from 'three/webgpu';
@@ -33,9 +38,11 @@ import { COVER_POINT_BLOCK, type CoverPointAtlas } from './cover-points-gpu';
 import { disposeSharingGeometry } from './dispose';
 import type { InstanceSetPlan } from './instancing';
 import type { LodTuning } from './lod-switch';
+import { programKeyOf, type WarmDraw } from './program-warmer';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
-import { STATIC_SHADOW_CAMERA_KEY, type CullView } from './view-cull';
+import { maxScaleOf, STATIC_SHADOW_CAMERA_KEY, type CullView } from './view-cull';
 import { vertexReachOf } from './vertex-reach';
+import { levelNearestMetres, syncWindStill, windKeyOf } from './wind-reach';
 
 const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
 
@@ -75,6 +82,8 @@ interface RowDraw {
   readonly binding: CopyRowBinding;
   readonly row: CopyRowDraw;
   readonly part: InstanceSetPlan['parts'][number];
+  /** What its mark past the wind's reach was last worked out from (`windKeyOf`; '': not yet). */
+  windKey: string;
 }
 
 export interface CoverRowsOptions {
@@ -89,6 +98,10 @@ export interface CoverRowsOptions {
   place(root: THREE.Object3D, shown: boolean): void;
   /** The table let the set go (its renderer went): the rule draws without it again. */
   released(): void;
+  /** Build the draws' programs ahead of their first draw (program-warmer.ts; absent: built when first drawn). */
+  warm?(d: WarmDraw): void;
+  /** The programs built so far by what three keys them by, shared by the path's rules (`programKeyOf`). */
+  readonly built?: Set<string>;
 }
 
 /** What one rule's point-set rows report. */
@@ -97,6 +110,8 @@ export interface CoverRowsDiagnostics {
   readonly active: boolean;
   readonly places: number;
   readonly draws: number;
+  /** Times the table took the set (its first set, then each growth of the atlas). */
+  readonly takes: number;
 }
 
 /** One cover rule of a point source as rows of the scene's culled-instance table (see the module's header). */
@@ -112,6 +127,9 @@ export class CoverRows {
   private view: CullView | null = null;
   private undress: (() => void) | null = null;
   private disposed = false;
+  /** Shown for a precompile (its programs built ahead), whatever the view says. */
+  private warming = false;
+  private takes = 0;
   /** The model's sphere its points' copies are tested with (scale 1, most detailed level). */
   private readonly sphere: ReturnType<typeof modelSphereOf>;
 
@@ -175,6 +193,7 @@ export class CoverRows {
     mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
     mesh.userData[COPY_ROW_KEY] = row;
     mesh.onBeforeRender = (_r, _scene, camera) => {
+      this.syncWind(entry);
       if (this.table === null || binding.row === null) {
         geometry.indirect = null;
         geometry.instanceCount = 0;
@@ -183,7 +202,25 @@ export class CoverRows {
       this.table.drawCopies(binding.row, geometry, this.cameraKind(camera), binding);
     };
     this.root.add(mesh);
-    this.draws.push({ mesh, geometry, binding, row, part });
+    const entry: RowDraw = { mesh, geometry, binding, row, part, windKey: '' };
+    this.draws.push(entry);
+  }
+
+  /**
+   * Mark a level's draw whose every vertex is drawn past its foliage's wind reach (`wind-reach.ts`), worked out again
+   * when its materials, the project's LOD tuning or the world scale changed. Each point's copy takes a scale within
+   * the rule's range, and each picks its own level.
+   */
+  private syncWind(d: RowDraw): void {
+    const ws = maxScaleOf(this.root.matrixWorld.elements);
+    const key = windKeyOf(d.mesh, this.o.tuning.revision, ws);
+    if (d.windKey === key) return;
+    d.windKey = key;
+    const switchAt = d.part.lod >= 0 ? (this.o.model.groups[d.part.lod]?.distances[d.part.level] ?? 0) : 0;
+    const [lo, hi] = this.o.rule.scale ?? [1, 1];
+    // The model's reach from its origin: its sphere's centre's distance from it and its radius.
+    const reach = Math.hypot(this.sphere.centre[0]!, this.sphere.centre[1]!, this.sphere.centre[2]!) + this.sphere.radius;
+    syncWindStill(d.mesh, levelNearestMetres({ switchAt, smallestScale: lo * ws, largestScale: hi * ws, modelReach: reach, slack: 0 }, this.o.tuning.bias, this.o.tuning.hysteresis));
   }
 
   /** Whether the table draws the rule (else its draws are hidden: the rule draws without it). */
@@ -206,21 +243,22 @@ export class CoverRows {
   }
 
   /**
-   * Once a frame: taken by the scene's table once one was offered (again at the atlas's size when it grew), in the
-   * scene unless hidden. Returns whether the table draws the rule.
+   * Once a frame: taken by the scene's table once one was offered and the atlas holds a set (again at the atlas's
+   * size when it grew), in the scene unless hidden. Returns whether the table draws the rule (a table was offered
+   * and did not refuse it): the rule's rings are not drawn then.
    */
   update(view: CullView, hidden: boolean): boolean {
     if (this.disposed) return false;
     this.view = view;
     this.hidden = hidden;
-    if (this.host !== null && (this.table === null || this.source === null || this.source.count !== this.places())) this.adopt(this.host);
+    if (this.host !== null && this.o.atlas.used > 0 && (this.table === null || this.source === null || this.source.count !== this.places())) this.adopt(this.host);
     const placed = this.table !== null && !hidden;
     if (this.placed !== placed) {
       this.placed = placed;
-      this.o.place(this.root, placed);
+      if (!this.warming) this.o.place(this.root, placed);
     }
     for (const d of this.draws) d.mesh.visible = placed;
-    return this.table !== null;
+    return this.host !== null;
   }
 
   private places(): number {
@@ -229,6 +267,7 @@ export class CoverRows {
 
   /** The table takes the rule (again, at a new size); refused (culling of copies off): the rings draw it. */
   private adopt(table: InstanceOcclusion): void {
+    const first = this.table === null;
     if (this.source !== null && this.table !== null) this.table.forgetCopies(this.source);
     const src = this.makeSource();
     if (!table.adoptCopies(src)) {
@@ -236,15 +275,47 @@ export class CoverRows {
       this.host = null;
       return;
     }
+    this.takes += 1;
     this.source = src;
     this.table = table;
     for (const d of this.draws) {
       d.binding.row = table.copySets.rowOf(src, d.mesh);
       d.mesh.userData[CULLED_COPIES_KEY] = d.binding.row;
     }
+    // Bound to the table, the draws can be built: ahead of the first frame that draws them.
+    if (first && this.o.warm !== undefined) this.o.warm(this.warmDraw(this.o.built ?? new Set()));
+  }
+
+  /** The draws held for a precompile: shown (in the scene, visible) until it has run, then as the view says. */
+  private warmDraw(built: Set<string>): WarmDraw {
+    let held: RowDraw[] = [];
+    return {
+      wanted: () => {
+        // Marked past the wind's reach before the precompile sees them (the mark keys their programs).
+        for (const d of this.draws) this.syncWind(d);
+        held = this.draws.filter((d) => !built.has(programKeyOf(d.mesh)));
+        return held.length > 0;
+      },
+      hold: () => {
+        if (!this.warming && !this.placed) this.o.place(this.root, true);
+        this.warming = true;
+        for (const d of held) d.mesh.visible = true;
+      },
+      release: () => {
+        for (const d of held) built.add(programKeyOf(d.mesh));
+        held = [];
+        this.warming = false;
+        if (!this.placed) this.o.place(this.root, false);
+        for (const d of this.draws) d.mesh.visible = this.placed;
+      },
+      // Taken again at a new size it stays the same draws; let go by the table, it is no longer held (`unbind`).
+      alive: () => !this.disposed && this.table !== null,
+    };
   }
 
   private unbind(): void {
+    if (this.warming && !this.placed) this.o.place(this.root, false);
+    this.warming = false;
     this.table = null;
     this.source = null;
     for (const d of this.draws) {
@@ -327,7 +398,7 @@ export class CoverRows {
   }
 
   diagnostics(): CoverRowsDiagnostics {
-    return { active: this.table !== null, places: this.source?.count ?? 0, draws: this.table === null ? 0 : this.draws.length };
+    return { active: this.table !== null, places: this.source?.count ?? 0, draws: this.table === null ? 0 : this.draws.length, takes: this.takes };
   }
 
   dispose(): void {

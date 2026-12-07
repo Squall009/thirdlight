@@ -330,6 +330,9 @@ entries** (it may be empty). Unknown fields are refused at every level. A specie
 - `scale?`: `[min, max]`, a random uniform scale between them, 0.01–100. Absent: `[1, 1]`.
 - `yaw?`: a random turn about up, 0 to this many degrees, 0–360. Absent: 360.
 - `align?`: 0 upright to 1 along the ground's normal. Absent: 0.
+- `sink?` (V1, 50.2; owner 2026-12-07; add-only within format 1): metres each plant is lowered into its ground,
+  −100–100. Absent: 0. A cover point is lowered where it is drawn; a large plant's foot is placed lowered (stored
+  in its tile's list and stamped there), so a change of it makes the species' tiles again.
 - `seed?`: a whole number; with the entry's place in the list it picks its jitter, sizes and turns. Absent: 0.
 - `conditions?`: where it grows. **Exactly these eleven** (`DRESSING_CONDITIONS`), each left out meaning any, read
   from the surface fields of the surface a candidate stands on (format spec §3.7; `voxel-engine.md` §6 row 1):
@@ -359,8 +362,26 @@ entries** (it may be empty). Unknown fields are refused at every level. A specie
   `[min, max]`, an absent end open, falling to 0 over `fade` past an end (absent or 0: a hard edge). **A species
   grows at the product of its conditions** as a share of its density (`@thirdlight/voxel` `dressing-rules.ts`,
   `dressingShare`; `dressingWhyNot` names the first condition, in the order above, whose value is 0).
+- **The drawing fields** (V1, 50.2; owner 2026-12-07; add-only within format 1), after `conditions` in this order,
+  each absent meaning what every dressing drew before them; each a scatter rule's own field with its bound:
+  - `castShadow?` (large): the plants cast the key light's shadow. Absent: false (left out when false).
+  - `shadowDistance?` (large, only with `castShadow: true`): only plants within this many metres of the camera cast,
+    1–10,000, into the moving shadow map. Absent: every drawn plant casts, into the cached static map. The Dressing
+    card writes the foliage near ring (`FOLIAGE_NEAR_METRES`, 40 m) when it turns shadows on.
+  - `blobShadow?` (large): a soft dark disc of this radius (metres at the plant's scale, 0.05–100) on the ground
+    under each plant near the camera. Absent: none.
+  - `impostorSize?` (large): a screen size (the density falloff's bounds, to 1) below which a plant draws its
+    octahedral impostor instead of its meshes. Absent: its meshes all the way.
+  - `coverDistance?` (cover): metres from the camera the cover reaches, 1–10,000, thinning out from 60 % of it.
+    Absent: the cover path's 40 m (`SCATTER_COVER_DISTANCE_DEFAULT`).
+  - `bendAway?` (both): a factor on how readily the plants give way to passing subjects, the interaction field's
+    bound (0 never). Absent: 1 (left out when 1).
+  **A field of the other class is refused** at `setDressing` (`field_unexpected`, saying why: ground cover never
+  casts the key light's shadow, draws no disc and thins out before an impostor; a large plant is drawn to the
+  detail reach), as `shadowDistance` without `castShadow`. A change of the drawing fields alone (all but `sink`)
+  makes no plant tile again: they reach the draws through the species' rule (`dressingSpeciesRule`).
 Canonical form: fields in the orders above, defaults left out (a 0 spacing, `[1, 1]`, 360, 0, a 0 seed, an empty
-range, an empty `conditions`), the two sets ascending, the area's boxes in the order given, **the species in the
+range, an empty `conditions`, a 0 sink, `castShadow: false`, a `bendAway` of 1), the two sets ascending, the area's boxes in the order given, **the species in the
 order given** (an entry's place is
 part of its seed: moving an entry moves its plants). The placement fields (`density` … `seed`) are a scatter
 rule's own, with its bounds (`SCATTER_LIMITS`), so the rule scatter core places an entry as it places any ground

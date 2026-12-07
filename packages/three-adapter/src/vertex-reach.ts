@@ -17,19 +17,27 @@
  */
 import type * as THREE from 'three';
 
-const reaches = new WeakMap<THREE.Material, (mesh?: THREE.Mesh) => number>();
+/**
+ * A material's reach for a draw: `mesh` the draw, `copyScale` the largest scale its copies are drawn at (1 for a
+ * draw that is not a set of copies): a node that sizes its vertices by the copy's scale (an impostor's quad) moves
+ * them farther on a larger copy.
+ */
+export type VertexReach = (mesh?: THREE.Mesh, copyScale?: number) => number;
 
-/** Say that `material`'s position node moves a vertex of `mesh` at most `reach(mesh)` metres (in the world, now). */
-export function declareVertexReach(material: THREE.Material, reach: (mesh?: THREE.Mesh) => number): void {
+const reaches = new WeakMap<THREE.Material, VertexReach>();
+
+/** Say that `material`'s position node moves a vertex of `mesh` at most `reach(mesh, copyScale)` metres (in the world, now). */
+export function declareVertexReach(material: THREE.Material, reach: VertexReach): void {
   reaches.set(material, reach);
 }
 
 /**
  * How far (world metres) `mesh`'s vertices may lie past its geometry's
- * bounds when drawn: 0 when nothing moves them; null when nothing bounds it
- * (skinned, morphed, or a position node with no declared reach).
+ * bounds when drawn (a set of copies: past its largest copy's, `copyScale`):
+ * 0 when nothing moves them; null when nothing bounds it (skinned, morphed,
+ * or a position node with no declared reach).
  */
-export function vertexReachOf(mesh: THREE.Mesh): number | null {
+export function vertexReachOf(mesh: THREE.Mesh, copyScale = 1): number | null {
   if ((mesh as THREE.SkinnedMesh).isSkinnedMesh === true) return null;
   const morphs = mesh.geometry?.morphAttributes;
   if (morphs !== undefined && ((morphs['position']?.length ?? 0) > 0 || (morphs['normal']?.length ?? 0) > 0)) return null;
@@ -40,7 +48,7 @@ export function vertexReachOf(mesh: THREE.Mesh): number | null {
     if (node === null || node === undefined) continue;
     const declared = reaches.get(m);
     if (declared === undefined) return null;
-    const r = declared(mesh);
+    const r = declared(mesh, copyScale);
     if (!(r >= 0)) return null;
     reach = Math.max(reach, r);
   }

@@ -29,6 +29,7 @@ import { behaviorPortContext } from '../../session/behavior-graph';
 import { materialPortContext } from '../../session/material-graph';
 import { SURFACE_PRESET_NAMES } from '@thirdlight/project-model/limits';
 import type { SurfacePresetName } from '@thirdlight/project-model';
+import { modelLevelSwitchDistances } from '@thirdlight/project-model/model-levels';
 import type { GizmoMode } from '../../viewport/viewport';
 import type { TileThumbnails } from '../../viewport/thumbnails';
 import { InstanceBrushPanel, type useInstanceBrush } from '../instances/InstanceBrush';
@@ -140,7 +141,13 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
   const { dressingCommand } = props.docCmds;
   const { clientRef, modelFilesRef } = props;
   const dressingHost = useMemo<DressingHost>(
-    () => ({ dressings, command: dressingCommand, newId: (name) => freeItemId(name, 'dressing', (ids) => clientRef.current?.catalog.taken(ids, ['dressing']) ?? Promise.resolve(new Set<string>())), pieces: async (assetId) => (await modelFilesRef.current?.prepared(assetId))?.pieces().map((pc) => pc.name) ?? null }),
+    () => ({ dressings, command: dressingCommand, newId: (name) => freeItemId(name, 'dressing', (ids) => clientRef.current?.catalog.taken(ids, ['dressing']) ?? Promise.resolve(new Set<string>())), pieces: async (assetId) => (await modelFilesRef.current?.prepared(assetId))?.pieces().map((pc) => pc.name) ?? null,
+      levels: async (assetId, piece) => {
+        const facts = await modelFilesRef.current?.levels(assetId, piece);
+        // Switch points from the model's own import settings, as the renderer reads them.
+        return facts === undefined || facts === null ? null : { triangles: facts.triangles, distances: modelLevelSwitchDistances(facts, clientRef.current?.content.getAsset(assetId)?.lod) };
+      },
+    }),
     [dressings, dressingCommand, clientRef, modelFilesRef],
   );
   const heldVoxelIds = useCallback(() => clientRef.current?.heldVoxelIds() ?? Promise.resolve(new Set<number>()), [clientRef]);

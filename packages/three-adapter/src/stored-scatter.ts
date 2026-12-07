@@ -51,6 +51,12 @@ export const SCATTER_GROUP_METRES = 2048;
 export const SCATTER_URL_PARAM = 'scatter';
 
 
+/**
+ * A rule whose id ends so draws every copy at its model's last level (its impostor, with an `impostorSize`): made at
+ * run time only, as a comparison switch for choosing how plants draw past the detail ring (voxel-plants-draw.ts).
+ */
+export const FARTHEST_LEVEL_RULE_SUFFIX = '|farthest';
+
 /** What the view needs from its host. */
 export interface ScatterViewDeps {
   /** A model instance to draw a rule's copies with (one per asset and piece, kept by the host); null while it loads (`onReady` then). */
@@ -66,7 +72,7 @@ export interface ScatterViewDeps {
   /** Makes the worker sets are prepared on (null, or absent: on the page). */
   worker?: () => MeshWorkerPort | null;
   /** The models' impostors (a rule's `impostorSize`; absent: none, the copies keep their meshes). */
-  impostors?: Pick<ImpostorStore, 'get' | 'update'>;
+  impostors?: Pick<ImpostorStore, 'get' | 'update' | 'hold'>;
   /** Something was built (a frame should be drawn). */
   changed?(): void;
   /** Build a made set's programs ahead of their first draw, its levels no copy draws at yet too (absent: built when first drawn). */
@@ -120,6 +126,8 @@ interface RuleSet {
   readonly built: GpuCopySetHandle;
   readonly casts: boolean;
   readonly undress: (() => void) | null;
+  /** Lets go of the model's impostor its far copies draw (null: none): the store frees an atlas no set holds. */
+  readonly unhold: (() => void) | null;
   /** The blob discs of the rule's set (the same copies, in the same order). */
   readonly blob: boolean;
   /** Each copy's candidate cell (ix, iz pairs, the set's order): finds a copy by its address. */
@@ -131,8 +139,6 @@ interface Build {
   readonly gen: number;
   readonly rule: ScatterRule;
   readonly template: ModelInstance;
-  /** The model's impostor quad its far copies draw (null: none, or not baked yet: made again once it is). */
-  readonly impostor: THREE.Mesh | null;
   readonly count: number;
   readonly addrs: Int32Array;
   readonly jobs: number[];
@@ -329,8 +335,9 @@ export class StoredScatter {
   update(view: CullView | null = null): boolean {
     if (this.disposed) return false;
     const start = performance.now();
-    // A model's impostor baked (one a frame, before the frame's draw: it draws with the page's renderer).
-    let built = this.deps.impostors?.update() ?? false;
+    // A step of a model's impostor bake (before the frame's draw: it draws with the page's renderer); the atlases of
+    // models no rule asks an impostor of any more, and no set draws, are let go first.
+    let built = this.deps.impostors?.update((assetId, piece) => this.wantsImpostor(assetId, piece)) ?? false;
     let casts = false;
     for (const src of this.sources.values()) {
       for (const g of src.groups.values()) {
@@ -526,7 +533,8 @@ export class StoredScatter {
     // A rule that casts near the camera only: its copies there cast into the moving shadow map, the rest never.
     const near = rule.castShadow === true && rule.shadowDistance !== undefined ? { shadowDistance: rule.shadowDistance } : {};
     const bend = rule.bendAway !== undefined ? { bendAway: rule.bendAway } : {};
-    return { density: instanceDensityOf(rule), lodPerCopy: rule.lodPerCopy ?? true, ...far, ...near, ...bend, ...tuning };
+    const farthest = rule.id.endsWith(FARTHEST_LEVEL_RULE_SUFFIX) ? { farthestLevel: true } : {};
+    return { density: instanceDensityOf(rule), lodPerCopy: rule.lodPerCopy ?? true, ...far, ...near, ...bend, ...farthest, ...tuning };
   }
 
   /** Gather a rule's copies in a group (hidden ones shrunk to nothing, removed ones left out) and send them to be prepared. */
@@ -560,9 +568,7 @@ export class StoredScatter {
     }
     const gen = (g.gens.get(rule.id) ?? 0) + 1;
     g.gens.set(rule.id, gen);
-    // Until the model's impostor is baked its far copies draw its meshes; the group is made again once it is.
-    const impostor = rule.impostorSize !== undefined ? (this.deps.impostors?.get(rule.asset.assetId, rule.asset.piece, () => this.modelReady(src)) ?? null) : null;
-    const b: Build = { gen, rule, template, impostor, count: k, addrs: addrs.subarray(0, k * 2), jobs: [], main: null, blob: rule.blobShadow !== undefined && k > 0 ? null : 'none', late: [] };
+    const b: Build = { gen, rule, template, count: k, addrs: addrs.subarray(0, k * 2), jobs: [], main: null, blob: rule.blobShadow !== undefined && k > 0 ? null : 'none', late: [] };
     g.builds.set(rule.id, b);
     if (k === 0) {
       // Nothing left: the old sets go when this "build" is made.
@@ -651,9 +657,12 @@ export class StoredScatter {
     if (b.count === 0 || b.main === null || !b.main.ok) return this.replaceRule(src, g, (r) => r === rule, null);
     const t0 = performance.now();
     const blob = b.blob !== null && b.blob !== 'none' && b.blob.ok ? b.blob : null;
-    const main = buildGpuCopySet(b.template, b.main.floats, b.count, `scatter:${src.id}:${rule}`, { ...this.options(b.rule, false, b.impostor), preparedCopies: b.main.prepared });
+    // Until the model's impostor is baked its far copies draw its meshes; the group is made again once it is.
+    const impostor = this.impostorOf(src, b.rule);
+    const main = buildGpuCopySet(b.template, b.main.floats, b.count, `scatter:${src.id}:${rule}`, { ...this.options(b.rule, false, impostor), preparedCopies: b.main.prepared });
+    const unhold = impostor !== null ? (this.deps.impostors?.hold(impostor) ?? null) : null;
     const blobs = blob !== null ? buildGpuCopySet(blobShadowTemplate(), blob.floats, b.count, `scatter-blob:${src.id}:${rule}`, { ...this.options(b.rule, true), preparedCopies: blob.prepared }) : null;
-    let casts = this.replaceRule(src, g, (r) => r === rule, { b, main, blob: blobs });
+    let casts = this.replaceRule(src, g, (r) => r === rule, { b, main, blob: blobs, unhold });
     if (this.deps.warm !== undefined) for (const s of [main, blobs]) if (s !== null) this.deps.warm(s.warmDraw(this.programsBuilt));
     // Copies hidden, shown or removed since its copies were gathered.
     casts = this.writeStates(b.late) || casts;
@@ -664,20 +673,20 @@ export class StoredScatter {
   }
 
   /** Drop the sets of the rules `goes` names and put the made sets in (null: none); returns whether what casts into the static shadow map changed. */
-  private replaceRule(src: Source, g: Group, goes: (rule: string) => boolean, made: { b: Build; main: GpuCopySetHandle; blob: GpuCopySetHandle | null } | null): boolean {
+  private replaceRule(src: Source, g: Group, goes: (rule: string) => boolean, made: { b: Build; main: GpuCopySetHandle; blob: GpuCopySetHandle | null; unhold: (() => void) | null } | null): boolean {
     const castBefore = g.sets.some((x) => goes(x.rule) && x.casts);
     this.show(g, false);
     for (const x of g.sets) if (goes(x.rule)) this.dropSet(x);
     g.sets = g.sets.filter((x) => !goes(x.rule));
     let castAfter = false;
-    if (made !== null) castAfter = this.addSets(g, made.b, made.main, made.blob);
+    if (made !== null) castAfter = this.addSets(g, made.b, made.main, made.blob, made.unhold);
     g.root.updateMatrixWorld(true);
     this.show(g, !src.hidden && g.sets.length > 0);
     return castBefore || castAfter;
   }
 
   /** A made rule's sets (the model's, and the blobs') into their group; returns whether they cast into the static shadow map. */
-  private addSets(g: Group, b: Build, built: GpuCopySetHandle, blobs: GpuCopySetHandle | null): boolean {
+  private addSets(g: Group, b: Build, built: GpuCopySetHandle, blobs: GpuCopySetHandle | null, unhold: (() => void) | null): boolean {
     const rule = b.rule;
     // A rule that casts near the camera only casts from its near-shadow draws (the set's own), the rest never.
     const casts = rule.castShadow === true && rule.shadowDistance === undefined;
@@ -690,7 +699,7 @@ export class StoredScatter {
     }
     const undress = this.deps.dress?.(built.group, rule.asset.assetId) ?? null;
     g.root.add(built.group);
-    g.sets.push({ rule: rule.id, built, casts, undress, blob: false, addrs: b.addrs });
+    g.sets.push({ rule: rule.id, built, casts, undress, unhold, blob: false, addrs: b.addrs });
     if (blobs !== null) {
       // A disc under each copy near the camera, thinning out by distance; it neither casts nor takes shadows.
       for (const m of blobs.meshes) {
@@ -698,7 +707,7 @@ export class StoredScatter {
         m.receiveShadow = false;
       }
       g.root.add(blobs.group);
-      g.sets.push({ rule: rule.id, built: blobs, casts: false, undress: null, blob: true, addrs: b.addrs });
+      g.sets.push({ rule: rule.id, built: blobs, casts: false, undress: null, unhold: null, blob: true, addrs: b.addrs });
     }
     return casts;
   }
@@ -729,6 +738,19 @@ export class StoredScatter {
   private dropSet(s: RuleSet): void {
     s.built.dispose();
     s.undress?.();
+    s.unhold?.();
+  }
+
+  /** The impostor quad a rule's far copies draw (null: it asks for none, or its model is not baked yet: told once it is). */
+  private impostorOf(src: Source, rule: ScatterRule): THREE.Mesh | null {
+    if (rule.impostorSize === undefined) return null;
+    return this.deps.impostors?.get(rule.asset.assetId, rule.asset.piece, () => this.modelReady(src)) ?? null;
+  }
+
+  /** Whether some source's rule asks for the impostor of a model (its atlas is kept while one does). */
+  private wantsImpostor(assetId: string, piece: string | undefined): boolean {
+    for (const src of this.sources.values()) for (const r of src.rules) if (r.impostorSize !== undefined && r.asset.assetId === assetId && r.asset.piece === piece) return true;
+    return false;
   }
 }
 

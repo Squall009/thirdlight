@@ -47,11 +47,14 @@ export const PICTURE_RUNS = Object.freeze({
   farGlow: Object.freeze([] as string[]),
   // A card kit's one piece grown on the town's grass, kept out of a box (bench-card-kit.ts), for its camera alone.
   cards: Object.freeze([] as string[]),
+  // The bench forest (bench-forest.ts: a km² of the Basic Kit's Woodland tree north of the town), placed for its
+  // cameras alone: how plants are drawn from the detail ring's edge out to a kilometre.
+  forest: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt', 'impostor-handover'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -137,6 +140,11 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L54', 'fires-night', 'fires', 'Fires in Play', 'three bench fires on an empty lot at night from 5 m off: their flames drawn from a flipbook texture (soft rising teardrops, orange, fading), never white squares; the ground round them lit by their flicker'),
   world('L55', 'glow-far', 'farGlow', 'Far glow at night', 'the town from 250 m east and 88 m up at night (L16\'s place), its roof tile material glowing warm orange: the roofs drawn by the far field glowing over the dark houses (the glow unlit, the roofs\' shapes kept), never flat dark colour; L16 is the same view by day'),
   world('L56', 'cards-box', 'cards', 'Card kit kept off a box', 'pink card clumps (one piece of a kit file of three) over an empty lot at noon, a rectangle of bare grass where an outside area box keeps them out, its edges straight; no green or yellow cards (the kit\'s other pieces) anywhere, nothing floating'),
+  world('L57', 'forest-ring', 'forest', 'Forest at the detail ring', 'the bench forest at noon from its south edge at the detail reach (45 m at low): the edge row of the Basic Kit\'s trees and the wood up the valley past it as the far field draws it (blocky cell trees, dark olive): whether they read as trees, holes or floating crowns'),
+  world('L58', 'forest-100m', 'forest', 'Forest from 100 m', 'the bench forest from 100 m south of its edge and 15 m up, every tree past the detail reach: the edge row\'s cell trees and the wood behind them, whether crowns survive as more than specks and their colour is a forest\'s'),
+  world('L59', 'forest-300m', 'forest', 'Forest from 300 m', 'the bench forest from 300 m south, 50 m over the town: the wood on the valley floor and its lower sides in the far field\'s bricks, whether it reads as a forest or as thin specks on the ground'),
+  world('L60', 'forest-1km', 'forest', 'Forest from 1 km', 'the bench forest from 1 km south, 130 m over the valley\'s far side, the town in front: whether the wood shows at all as a darker patch up the valley, nothing floating'),
+  world('L61', 'forest-inside', 'forest', 'Inside the forest', 'inside the bench forest 30 m from its edge, 1.7 m up, looking up the valley: the kit\'s trees as models to the detail reach (trunks, crowns, no floating), the cell trees past it, the change at the reach (a pop line)'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
@@ -165,6 +173,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E27', 'play-profiler-volume', 'Play with the Profiler, light volume', 'E6 with the light volume on at low (as medium and high draw it): the orbit\'s light settled while the camera moves (a picture not settled in its bound is the settle race), the timeline and the frame\'s spans readable'),
   screen('E28', 'kit-glow', 'A lit kit strip', 'E22\'s view with the kit\'s project material glowing (an orange emissive × 3, masked by its sheet\'s ORM alpha, opaque here, so every piece): the edge and corner pieces bright orange over their timber grain, the voxel faces between them unlit'),
   screen('E29', 'kit-burnt', 'Burnt kit edges', 'E22\'s view with the house\'s kit-dressed materials\' colour charred (a dark grey): the edge and corner pieces darkened with the faces they dress, as a burnt material instance burns its edges; E22 is the same view by day'),
+  screen('E30', 'impostor-handover', 'A tree as model and as impostor', 'the Basic Kit\'s Woodland tree from 35 m, left as its model, right as its impostor (its species given an impostor size whose switch lies just short of the camera), the same crop: the impostor\'s colour, shading and outline against the model\'s (no white, no box, no missing trunk), its edge softer at the atlas\'s resolution'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 

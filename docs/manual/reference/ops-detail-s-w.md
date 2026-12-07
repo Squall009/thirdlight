@@ -15,7 +15,7 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-q-u.md#type-ui-theme).
+Types: [`UiTheme`](types-p-u.md#type-ui-theme).
 
 <a id="op-setVoxelKit"></a>
 ## setVoxelKit
@@ -79,7 +79,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-collision-layers.md#content-prefabs).
 
 Arguments (`args`):
 

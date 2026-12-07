@@ -162,7 +162,7 @@ export {
   type VoxelWaterAnswer,
 } from './voxel-worlds';
 export { type WaterBodyReport } from './voxel-water';
-export { VoxelQueries, VOXEL_QUERY_OP, type VoxelQueryCell, type VoxelQueryDeps, type VoxelQueryResult, type VoxelQuerySurface, type VoxelWorldSummary } from './voxel-world-query';
+export { QUERY_POINTS_MAX, VoxelQueries, VOXEL_QUERY_OP, type VoxelQueryCell, type VoxelQueryDeps, type VoxelQueryResult, type VoxelQuerySurface, type VoxelWorldSummary } from './voxel-world-query';
 export { UndoTimeline, type AttachedStroke, type SkippedStep, type TimelineEntry, type TimelineStep } from './undo-timeline';
 export { HEIGHTMAP_PASS_ROWS, HeightmapUnreadable, parseHeightmapSpec, RowCount, type HeightMapping, type HeightmapOpen, type HeightmapSpec, type HeightSource } from './heightmap-source';
 export { HEIGHTMAP_CHUNKS_BELOW, heightmapBox, newWriteCounts, writeHeightmapTiles, type HeightmapWriteCounts } from './heightmap-write';
@@ -211,3 +211,4 @@ export { worldSeaMask } from './voxel-sea';
 export { SeamOverlapIndex, seamPairsOf, type SeamOverlapPlace, type SeamPair } from './voxel-seam-scan';
 export { bakeFarFineColumn, farFineColumnKey, farFineColumns, farFineComplete, farFineContentKey, farFinePending, farFineProgress, farFineStored, inThreadFarFine, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult, type FarFineRunner, type FarFineTask } from './voxel-far-fine';
 export { bakeFarBricks, farBrickContentKey, farBricksFolder, FAR_REBUILT_FOLDER, FAR_REBUILT_STORE_BYTES, FarRebuiltStore, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarBricksRebuild } from './voxel-far-bake';
+export { DRESSING_MODEL_MISSING, DRESSING_MODEL_ONE_LEVEL, DRESSING_MODEL_TRIANGLES, dressingModelRows, type DressingModelLevels, type DressingModelRow } from './dressing-models';

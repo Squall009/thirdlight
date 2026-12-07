@@ -21,15 +21,28 @@
  * - `yaw`: a random turn about up, 0 to this many degrees (absent 360);
  * - `align`: how far a copy leans to the ground's normal, 0 upright to 1
  *   along it (absent 0);
+ * - `sink`: metres a plant is lowered into its ground (absent 0);
  * - `seed`: picks the entry's jitter, sizes and turns (absent 0);
  * - `conditions`: where it grows, the eleven the voxel dressing rules read
  *   (`@thirdlight/voxel` dressing-rules.ts): material, role, slope, height,
  *   sky, wetness, waterDepth, materialEdge, construction, noise and area (boxes
  *   in world metres the species grows only inside or never inside).
  *
- * The placement fields are a scatter rule's own (`scatter.ts`: the same
- * names, forms and bounds), so the rule scatter core places an entry as it
- * places any cover rule ({@link dressingSpeciesRule}). An entry's place in
+ * - how its plants are drawn, each absent meaning the path's own default
+ *   (what every dressing drew before they existed): `bendAway` (how readily
+ *   they give way to passing subjects, both classes); `coverDistance` (how
+ *   far a cover species reaches from the camera); and for a large species
+ *   `castShadow` with `shadowDistance` (the key light's shadow, near the
+ *   camera only when the distance is set), `blobShadow` (a soft disc under
+ *   each plant) and `impostorSize` (the screen size below which a plant is
+ *   an impostor). A field of the other class is refused, never kept
+ *   unread: ground cover casts no shadow and thins out near the camera,
+ *   and a large plant is drawn to the world's detail reach, not a cover's.
+ *
+ * The placement and drawing fields are a scatter rule's own (`scatter.ts`:
+ * the same names, forms and bounds), so the rule scatter core places an
+ * entry as it places any rule ({@link dressingSpeciesRule}) and the paths
+ * draw it as they draw any. An entry's place in
  * the list is its identity to the core (its candidates' hashes mix its
  * index with its seed): two entries of one model never share candidates,
  * and moving an entry in the list moves its plants.
@@ -50,6 +63,7 @@
 import { isPlainObject } from '@thirdlight/shared';
 import { DRESSING_AREA_SIDES, DRESSING_CONDITIONS, DRESSING_ROLE_NAMES, MATERIAL_AIR, MATERIAL_ID_MAX, SURFACE_DISTANCE_CAP_M, WETNESS_MAX, type DressingAreaBox, type DressingConditions, type DressingNoise } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
+import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { SCATTER_LIMITS, type ScatterRule } from './scatter';
 import { canonicalRuleRange, SURFACE_RULE_LIMITS, validateRuleRange, type RuleRange } from './surface-rules';
 import { ID_RE, isValidName } from './validate';
@@ -82,11 +96,32 @@ export interface DressingSpecies {
   yaw?: number;
   /** 0 upright, 1 along the ground's normal (absent: 0). */
   align?: number;
+  /** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is stored lowered). */
+  sink?: number;
   /** Picks the entry's jitter, sizes and turns with its place in the list (absent: 0). */
   seed?: number;
   /** Where it grows (absent: on every surface of a material that names the dressing). */
   conditions?: DressingConditions;
+  /** Large only: the plants cast the key light's shadow (absent: false). */
+  castShadow?: boolean;
+  /** Large only, with `castShadow`: only plants within this many metres of the camera cast (absent: every drawn plant). */
+  shadowDistance?: number;
+  /** Large only: a soft dark disc of this radius (m, at the plant's scale) on the ground under each plant near the camera (absent: none). */
+  blobShadow?: number;
+  /** Large only: a plant smaller on screen than this share of the view's height is drawn as an impostor (absent: its meshes all the way). */
+  impostorSize?: number;
+  /** Cover only: metres from the camera it reaches (absent: the cover path's default, `SCATTER_COVER_DISTANCE_DEFAULT`). */
+  coverDistance?: number;
+  /** How readily the plants give way to passing subjects, a factor on each one's push (0: never; absent: 1). */
+  bendAway?: number;
 }
+
+/** The drawing fields only a large species takes (a cover species is refused them). */
+export const DRESSING_LARGE_FIELDS = Object.freeze(['castShadow', 'shadowDistance', 'blobShadow', 'impostorSize'] as const);
+/** The drawing fields only a cover species takes (a large species is refused them). */
+export const DRESSING_COVER_FIELDS = Object.freeze(['coverDistance'] as const);
+/** The fields that change only how a species' plants are drawn, never where they stand. */
+export const DRESSING_DRAWING_FIELDS = Object.freeze([...DRESSING_LARGE_FIELDS, ...DRESSING_COVER_FIELDS, 'bendAway'] as const);
 
 /** A dressing asset. */
 export interface DressingDef {
@@ -119,8 +154,21 @@ export const DRESSING_LIMITS = Object.freeze({
   noiseScaleMax: SURFACE_RULE_LIMITS.noiseScaleMax,
 });
 
+/**
+ * The triangles a species' model's last level is advised to stay within, by
+ * class: advice the Dressing card shows and a Problems row names, never a
+ * limit (a dressing is accepted whatever its models hold). The last level is
+ * what most copies draw. Cover: the low tier's soft target for ground cover
+ * is about 1.2 million triangles at 100,000 clumps in view, 12 a clump. Large:
+ * seen from inside the bench forest about 480 trees stand at their last level
+ * within the mesh rings, and at 300 triangles each that is about 140,000
+ * triangles, an eighth of cover's target. The Basic Kit's plants end at 3 to 7
+ * (cover) and 38 to 120 (large).
+ */
+export const DRESSING_LAST_LEVEL_TRIANGLES_ADVISED: Readonly<Record<DressingClass, number>> = Object.freeze({ cover: 12, large: 300 });
+
 const DRESSING_FIELDS = ['dressingFormat', 'dressingId', 'name', 'species'];
-const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'seed', 'conditions'];
+const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway'];
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -186,7 +234,7 @@ function validateArea(area: unknown, path: string, errors: ModelErrorV2[]): void
 }
 
 function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, scale?, yaw?, align?, seed?, conditions?}', s, 'object');
+  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, scale?, yaw?, align?, sink?, seed?, conditions?, castShadow?, shadowDistance?, blobShadow?, impostorSize?, coverDistance?, bendAway?}', s, 'object');
   for (const k of Object.keys(s)) if (!SPECIES_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown species field "${k}"`, k, SPECIES_FIELDS.join(', '));
   const L = DRESSING_LIMITS;
   if (typeof s['model'] !== 'string' || !ID_RE.test(s['model'])) err(errors, 'id_invalid', `${path}/model`, 'model names a model asset id', s['model']);
@@ -206,6 +254,34 @@ function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void
   if (align !== undefined && !(finite(align) && align >= 0 && align <= 1)) err(errors, 'field_value', `${path}/align`, 'align is 0-1 (0 upright, 1 along the ground\'s normal)', align);
   if (s['seed'] !== undefined && !Number.isSafeInteger(s['seed'])) err(errors, 'field_value', `${path}/seed`, 'seed is a whole number', s['seed']);
   if (s['conditions'] !== undefined) validateConditions(s['conditions'], `${path}/conditions`, errors);
+  validateDrawing(s, cls, path, errors);
+}
+
+/** A species' drawing fields: each a scatter rule's own bound, each on the class whose path draws it. */
+function validateDrawing(s: Record<string, unknown>, cls: unknown, path: string, errors: ModelErrorV2[]): void {
+  const S = SCATTER_LIMITS;
+  const num = (k: string, lo: number, hi: number, what: string): void => {
+    const v = s[k];
+    if (v !== undefined && !(finite(v) && v >= lo && v <= hi)) err(errors, 'field_value', `${path}/${k}`, `${k} is ${lo}-${hi} (${what})`, v);
+  };
+  num('sink', -S.sinkMax, S.sinkMax, 'metres into the ground');
+  num('shadowDistance', S.shadowDistance.min, S.shadowDistance.max, 'metres from the camera the plants cast within');
+  num('blobShadow', S.blobShadow.min, S.blobShadow.max, 'metres of the disc under each plant');
+  num('impostorSize', S.impostorSize.min, S.impostorSize.max, 'the screen size below which a plant is an impostor');
+  num('coverDistance', S.coverDistance.min, S.coverDistance.max, 'metres the cover reaches from the camera');
+  num('bendAway', INTERACTOR_LIMITS.ruleBend.min, INTERACTOR_LIMITS.ruleBend.max, 'a factor on how far subjects bend the plants');
+  if (s['castShadow'] !== undefined && typeof s['castShadow'] !== 'boolean') err(errors, 'field_type', `${path}/castShadow`, 'castShadow is true or false', s['castShadow']);
+  // Each path draws its own class's fields: one the other class's path never reads is refused, never kept unread.
+  const why: Record<string, string> = {
+    castShadow: 'ground cover never casts the key light\'s shadow: castShadow is a large species\' field',
+    shadowDistance: 'ground cover never casts the key light\'s shadow: shadowDistance is a large species\' field',
+    blobShadow: 'ground cover draws no disc under its plants: blobShadow is a large species\' field',
+    impostorSize: 'ground cover never draws far enough for impostors (it thins out near the camera): impostorSize is a large species\' field',
+    coverDistance: 'a large species is drawn to the world\'s detail reach, not a cover\'s: coverDistance is a cover species\' field',
+  };
+  const wrong = cls === 'cover' ? DRESSING_LARGE_FIELDS : cls === 'large' ? DRESSING_COVER_FIELDS : [];
+  for (const k of wrong) if (s[k] !== undefined) err(errors, 'field_unexpected', `${path}/${k}`, why[k]!, s[k]);
+  if (cls !== 'cover' && s['shadowDistance'] !== undefined && s['castShadow'] !== true) err(errors, 'field_unexpected', `${path}/shadowDistance`, 'shadowDistance belongs to a species whose plants cast (castShadow: true)', s['shadowDistance']);
 }
 
 /** Validate one dressing (its shape and values; what its models name is not checked). */
@@ -277,9 +353,16 @@ function canonicalSpecies(s: DressingSpecies): DressingSpecies {
   if (s.scale !== undefined && !(s.scale[0] === 1 && s.scale[1] === 1)) out.scale = [s.scale[0], s.scale[1]];
   if (s.yaw !== undefined && s.yaw !== DRESSING_LIMITS.yawMax) out.yaw = s.yaw;
   if (s.align !== undefined && s.align !== 0) out.align = s.align;
+  if (s.sink !== undefined && s.sink !== 0) out.sink = s.sink;
   if (s.seed !== undefined && s.seed !== 0) out.seed = s.seed;
   const conditions = s.conditions !== undefined ? canonicalConditions(s.conditions) : undefined;
   if (conditions !== undefined) out.conditions = conditions;
+  if (s.castShadow === true) out.castShadow = true;
+  if (s.shadowDistance !== undefined) out.shadowDistance = s.shadowDistance;
+  if (s.blobShadow !== undefined) out.blobShadow = s.blobShadow;
+  if (s.impostorSize !== undefined) out.impostorSize = s.impostorSize;
+  if (s.coverDistance !== undefined) out.coverDistance = s.coverDistance;
+  if (s.bendAway !== undefined && s.bendAway !== INTERACTOR_DEFAULTS.ruleBend) out.bendAway = s.bendAway;
   return out;
 }
 
@@ -299,9 +382,12 @@ export function dressingModels(d: Pick<DressingDef, 'species'>): string[] {
 }
 
 /**
- * Species entry `index` of a dressing as the rule scatter core places it: a
- * ground cover rule with no conditions of its own (the voxel source answers
- * them, voxel-dressing-source.ts), named by its place in the list.
+ * Species entry `index` of a dressing as the rule scatter core places it and
+ * the paths draw it: a rule with no conditions of its own (the voxel source
+ * answers them, voxel-dressing-source.ts), named by its place in the list,
+ * a ground cover rule for a cover species, a stored one for a large species
+ * (its `sink` lowers each plant's foot where it is placed, as a stored
+ * rule's does), carrying the species' drawing fields it has.
  */
 export function dressingSpeciesRule(s: DressingSpecies, index: number): ScatterRule {
   return {
@@ -312,8 +398,15 @@ export function dressingSpeciesRule(s: DressingSpecies, index: number): ScatterR
     ...(s.scale !== undefined ? { scale: [s.scale[0], s.scale[1]] as [number, number] } : {}),
     ...(s.yaw !== undefined ? { yaw: s.yaw } : {}),
     ...(s.align !== undefined ? { align: s.align } : {}),
+    ...(s.sink !== undefined ? { sink: s.sink } : {}),
     ...(s.seed !== undefined ? { seed: s.seed } : {}),
-    cover: true,
+    ...(s.castShadow !== undefined ? { castShadow: s.castShadow } : {}),
+    ...(s.shadowDistance !== undefined ? { shadowDistance: s.shadowDistance } : {}),
+    ...(s.blobShadow !== undefined ? { blobShadow: s.blobShadow } : {}),
+    ...(s.impostorSize !== undefined ? { impostorSize: s.impostorSize } : {}),
+    ...(s.class === 'cover' ? { cover: true } : {}),
+    ...(s.coverDistance !== undefined ? { coverDistance: s.coverDistance } : {}),
+    ...(s.bendAway !== undefined ? { bendAway: s.bendAway } : {}),
   };
 }
 

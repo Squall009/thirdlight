@@ -33,6 +33,7 @@
     "./fluid-presets": "./src/fluid-presets.ts",
     "./voxel-cover": "./src/voxel-dressing-source.ts",
     "./dressing": "./src/dressing.ts",
+    "./model-levels": "./src/model-levels.ts",
     "./model-stamp": "./src/model-stamp.ts",
     "./voxel-surface-textures": "./src/voxel-surface-textures.ts",
     "./model-occluders": "./src/model-occluders.ts",

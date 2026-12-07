@@ -11,13 +11,16 @@
  * Engine-owned test data for measuring, not a product feature.
  */
 
+import { DEFAULT_QUALITY_LEVELS, SCATTER_LIMITS } from '@thirdlight/project-model';
+import { stampedDrawReach } from '@thirdlight/three-adapter';
+
 import { dayPresets } from './day-cycle';
 import { settleAfter, type CountSample, type Stillness } from './travel';
 
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -105,6 +108,41 @@ export const BENCH_COVER = Object.freeze({
   road: Object.freeze({ x0: -86, x1: -50, z0: -1, z1: 1 }),
   pond: Object.freeze({ x: 1.75, z: -38.25, open: 4.5, radius: 8 }),
 });
+
+/**
+ * The bench forest's square (bench-forest.ts; world metres): the valley north of the town, its floor rising gently from
+ * about 10 m at the south edge to 120 m at the north, its sides steeper to the west and east.
+ */
+export const BENCH_FOREST_SQUARE = Object.freeze({ x0: -500, z0: -1350, side: 1000 });
+
+/** The detail reach of the 8 km world at low (its level-0 ring: where plants stop being drawn as models). */
+export const FOREST_RING_M = stampedDrawReach({ world: 'far' }, DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low') ?? null);
+
+/**
+ * A bench forest camera: on the square's north–south middle line, `back` metres south of its south edge and `up`
+ * metres over the ground there (`ground`, read from the world), looking north at the point `into` metres inside the
+ * edge and `aimUp` over the ground there (`aimGround`).
+ */
+function forestCamera(name: LightShotName, command: string, back: number, ground: number, up: number, into: number, aimGround: number, aimUp: number, near: boolean, shows: string): LightingCamera {
+  const s = BENCH_FOREST_SQUARE;
+  const x = s.x0 + s.side / 2;
+  const edge = s.z0 + s.side;
+  const eye = [x, ground + up, edge + back] as const;
+  return { name, command, eye, yaw: yawOf(0, -1), pitch: Math.atan2(eye[1] - (aimGround + aimUp), back + into), preset: 'bench-noon', near, shows };
+}
+
+/**
+ * The bench forest seen from its four distances (the near edge of the wood that far from the eye): the detail reach at
+ * low, 100 m, 300 m (over the town's middle, above its roofs) and 1 km (from the far side of the town's valley); and
+ * from 30 m inside it, where its nearest trees are drawn as models. The ground heights are the 8 km world's there.
+ */
+export const FOREST_CAMERAS: readonly LightingCamera[] = Object.freeze([
+  forestCamera('forest-ring', 'shot54', FOREST_RING_M, 2.9, 3.5, 80, 15, 5, true, 'at noon, the bench forest from its south edge at the detail reach (45 m at low): the Basic Kit\'s trees up the valley floor, the nearest at the ring\'s edge, the rest past it as the far field draws them'),
+  forestCamera('forest-100m', 'shot55', 100, 0.5, 15, 150, 31.8, 5, true, 'at noon, the bench forest from 100 m south of its edge and 15 m up: its trees from the edge up the valley, every one past the detail reach'),
+  forestCamera('forest-300m', 'shot56', 300, 0, 50, 350, 89, 5, false, 'at noon, the bench forest from 300 m south of its edge, 50 m over the town\'s middle: the wood filling the valley floor and its lower sides'),
+  forestCamera('forest-1km', 'shot57', 1000, 72.2, 130, 500, 100.8, 0, false, 'at noon, the bench forest from 1 km south of its edge, 130 m over the far side of the valley: the town in front, the wood a patch up the valley beyond it'),
+  forestCamera('forest-inside', 'shot58', -30, 9.4, 1.7, 130, 26.7, 4, true, 'at noon, inside the bench forest 30 m from its south edge, 1.7 m up, looking up the valley: the nearest trees drawn as models to the detail reach, the rest as the far field draws them'),
+]);
 
 /**
  * The town's streets used here: the gap between the house rows of lots j = 4 and j = 5 (town.ts: 20 m lots,
@@ -308,6 +346,7 @@ export const LIGHT_CHECK_CAMERAS: readonly LightingCamera[] = Object.freeze([
   { name: 'sets-near', command: 'shot49', eye: [8, 1.8, 40], yaw: yawOf(0, -1), pitch: 0.05, preset: 'bench-noon', near: true, shows: 'the many-sets bench world at noon from among its pillars: every pillar its own material, each textured (its texture or, past a full pool, its mean colour; never white)' },
   { name: 'sets-200m', command: 'shot50', eye: [0, 70, 200], yaw: yawOf(0, -1), pitch: Math.atan2(70, 200), preset: 'bench-noon', near: true, shows: 'the many-sets bench world from 200 m south and 70 m up: the pillar grid, near ones textured, farther ones in their mean colours' },
   { name: 'props-table', command: 'shot16', eye: [0.5, 1.9, 3.5], yaw: yawOf(-3.9, -2.7), pitch: 0.3, preset: 'bench-noon', near: true, shows: 'at noon, the bench table under the room camera’s window wall and the floor under it' },
+  ...FOREST_CAMERAS,
 ]);
 
 /**
@@ -482,6 +521,40 @@ export default {
 `;
 }
 
+/**
+ * One way of a light-shots run: its name (its pictures' folder), the quality level Play draws at and more of its query;
+ * `impostorSize`: the bench forest's species drawn with that impostor size in this way (absent: the run's).
+ */
+export interface LightShotsWay {
+  readonly name: string;
+  readonly quality: 'low' | 'medium' | 'high';
+  readonly query: string;
+  readonly impostorSize?: number;
+}
+
+/** The bench forest's impostor size as an option gives it, refused outside the dressing format's bounds. */
+function forestImpostorSize(what: string, v: string): number {
+  const n = Number(v);
+  const L = SCATTER_LIMITS.impostorSize;
+  if (v === '' || !Number.isFinite(n) || n < L.min || n > L.max) throw new Error(`${what}: the forest's impostorSize, a share of the view's height in [${L.min}, ${L.max}], not ${v}`);
+  return n;
+}
+
+/**
+ * `--ways`'s list: `name@quality`, the forest's impostor size (`+impostorSize=S`, a dressing change made before that
+ * way's Play), and more of the page's query after it (starting with `&`), `;` between ways.
+ */
+export function parseLightShotsWays(v: string): LightShotsWay[] {
+  const out = v.split(';').filter((x) => x !== '').map((w) => {
+    const m = /^([a-z0-9][a-z0-9-]*)@(low|medium|high)(?:\+impostorSize=([^&;]*))?(&.*)?$/.exec(w);
+    if (m === null) throw new Error(`--ways: name@quality, +impostorSize=S if the forest's differs, then more of the page's query (e.g. b-low@low&plantsFar=models, i-low@low+impostorSize=0.12), not ${w}`);
+    return { name: m[1]!, quality: m[2] as LightShotsWay['quality'], query: m[4] ?? '', ...(m[3] !== undefined ? { impostorSize: forestImpostorSize(`--ways ${m[1]!}`, m[3]) } : {}) };
+  });
+  if (out.length === 0) throw new Error('--ways: at least one way');
+  if (new Set(out.map((w) => w.name)).size !== out.length) throw new Error(`--ways: each way named once (${v})`);
+  return out;
+}
+
 export interface LightShotsOptions {
   readonly origin: string;
   readonly tokenFile: string | null;
@@ -491,6 +564,11 @@ export interface LightShotsOptions {
   readonly out: string | null;
   /** More of the editor page's query (Play is passed its flags): how a later item picks a lighting arrangement. */
   readonly query: string;
+  /**
+   * `--ways LIST`: the shots taken once a way, each its own Play with its own quality level and query, all in one
+   * placing of the bench data (`name@quality&query;…`; pictures in `<out>/<name>/`); null: one way, `--quality` and `--query`.
+   */
+  readonly ways: readonly LightShotsWay[] | null;
   readonly only: readonly LightShotName[];
   /** Seconds the counts must hold still, and the most a camera waits for that. */
   readonly holdS: number;
@@ -516,6 +594,11 @@ export interface LightShotsOptions {
   readonly textureUnits: 'off' | 'volume' | null;
   /** `--extra-lamps N`: N more point lamps over the night camera's window ({@link benchExtraLamps}; 0: none). */
   readonly extraLamps: number;
+  /** `--forest-seed N`, `--forest-density D`: the bench forest's (bench-forest.ts) seed and trees a m², with a forest camera (null: its own). */
+  readonly forestSeed: number | null;
+  readonly forestDensity: number | null;
+  /** `--forest-impostor-size S`: the bench forest's species' `impostorSize` (null: none, the model all the way; a way's own wins). */
+  readonly forestImpostorSize: number | null;
   /** `--light-types`: the spot and the area light of {@link BENCH_LIGHT_TYPES} placed too. */
   readonly lightTypes: boolean;
   /** `--glow`: the glowing materials of {@link BENCH_GLOW_MATERIALS} made and painted ({@link GLOW_COMMANDS}) once Play runs. */
@@ -584,6 +667,7 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     quality,
     out: arg('out'),
     query,
+    ways: arg('ways') === null ? null : parseLightShotsWays(arg('ways')!),
     only: only as LightShotName[],
     holdS: num('hold', 3, 0.5, 30),
     timeoutS: num('timeout', 180, 10, 900),
@@ -602,6 +686,9 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
       return v as LightShotsOptions['textureUnits'];
     })(arg('texture-units')),
     extraLamps: num('extra-lamps', 0, 0, 4096),
+    forestSeed: arg('forest-seed') === null ? null : num('forest-seed', 0, 0, 2 ** 31),
+    forestDensity: arg('forest-density') === null ? null : num('forest-density', 0, 1e-6, 10),
+    forestImpostorSize: arg('forest-impostor-size') === null ? null : forestImpostorSize('--forest-impostor-size', arg('forest-impostor-size')!),
     lightTypes: argv.includes('--light-types'),
     glow: argv.includes('--glow'),
     glowMask: !argv.includes('--no-glow-mask'),

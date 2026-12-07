@@ -1,8 +1,27 @@
-# Types (QualityLevelConfig to UiWidgetType)
+# Types (PublishBehaviorArgs to UiWidget)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-publish-behavior-args"></a>
+### PublishBehaviorArgs
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** `publishBehavior` args. */
+interface PublishBehaviorArgs {
+  behaviorId: string;
+  displayName: string;
+  mode: 'declaration-create' | 'declaration-update' | 'source';
+  declaration: PropertyDeclaration;
+  /** Only with `mode: "source"`. */
+  source?: { sourceDigest: string; sourceByteLength: number };
+  /** Only with `mode: "declaration-create"` — the new behavior is a visual script with this graph. */
+  graph?: GraphData;
+}
+```
 
 <a id="type-quality-level-config"></a>
 ### QualityLevelConfig
@@ -1531,13 +1550,4 @@ interface UiWidget {
   maxLength?: number;
   onSubmit?: UiAction | UiAction[];
 }
-```
-
-<a id="type-ui-widget-type"></a>
-### UiWidgetType
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-type UiWidgetType = 'panel' | 'stack' | 'grid' | 'text' | 'image' | 'bar' | 'button' | 'list' | 'input';
 ```

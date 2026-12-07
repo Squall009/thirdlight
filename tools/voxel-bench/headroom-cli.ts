@@ -85,7 +85,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, loadavg, uptime } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { DEFAULT_QUALITY_LEVELS, LOW_MEMORY_BUDGET_MIB } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, GPU_PASS_CATEGORIES, LOW_MEMORY_BUDGET_MIB } from '@thirdlight/project-model';
 import { profileSummary, type ProfileReport } from '@thirdlight/game-host';
 import { launchGpuBrowser, parseViewport } from '../perf/frame-run';
 import { benchDir } from './bench-dirs';
@@ -466,7 +466,7 @@ async function main(): Promise<void> {
       ballastMs: spread(rounds.map((r) => gpuOf(r)?.ballast.msPerUnit ?? Number.NaN)),
       frameGpu: spread(rounds.map((r) => gpuOf(r)?.frameMs ?? Number.NaN)),
       resolution: spread(rounds.map((r) => gpuOf(r)?.resolutionMs ?? Number.NaN)),
-      ...Object.fromEntries(['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'].map((c) => [`median ${c}`, spread(rounds.map((r) => gpuOf(r)?.categories.find((x) => x.category === c)?.medianMs ?? Number.NaN))])),
+      ...Object.fromEntries(GPU_PASS_CATEGORIES.map((c) => [`median ${c}`, spread(rounds.map((r) => gpuOf(r)?.categories.find((x) => x.category === c)?.medianMs ?? Number.NaN))])),
     };
     out['errors'] = errors.slice(0, 5);
     await control({ command: 'stop' }).catch(() => undefined);

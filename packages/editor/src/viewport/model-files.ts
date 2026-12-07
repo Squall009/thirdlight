@@ -29,6 +29,7 @@ import {
   type TextureHolds,
 } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
+import { modelLevelFacts, type ModelLevelFacts } from '@thirdlight/project-model/model-levels';
 import { assetVersionKey, createResourceManager, glbHasSkins, readModelRig, rigNodeNames, type LoadedResource, type ResourceManager } from '@thirdlight/runtime';
 
 export type VisualDescriptor = AssetVersionDescriptor;
@@ -164,6 +165,23 @@ export class ModelFiles {
       return await this.hold(descriptor, holder);
     } finally {
       this.letGo(ModelFiles.keyOf(descriptor.assetId, descriptor.version), holder);
+    }
+  }
+
+  /**
+   * The render levels of an asset's current version (or of one piece of it):
+   * triangles a level and the radius their switch distances are measured
+   * from, read from its GLB by the reader the backend's dressing check uses,
+   * so the Dressing card shows what Problems judge. Null when it cannot be read.
+   */
+  async levels(assetId: string, piece: string | null): Promise<ModelLevelFacts | null> {
+    if (this.options.descriptorFor(assetId) === null) await this.options.ensureDescriptor?.(assetId);
+    const descriptor = this.options.descriptorFor(assetId);
+    if (descriptor === null || this.disposed) return null;
+    try {
+      return modelLevelFacts(await this.options.resolve(descriptor), piece);
+    } catch {
+      return null;
     }
   }
 

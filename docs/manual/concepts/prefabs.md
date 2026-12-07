@@ -86,7 +86,7 @@ target, a rail's path, a socket's model) names that object of each copy.
 
 What stays in the scene is what the scene itself keeps: an instance set,
 vertex paint, folders, voxel worlds, structures, water and fog bodies. The exact list
-is in [prefabs in the reference](../reference/content-blocks-save-schema.md#content-prefabs).
+is in [prefabs in the reference](../reference/content-blocks-collision-layers.md#content-prefabs).
 
 The scene's own rules hold for copies: a player controller is a root object,
 the live camera is the enabled one with the highest priority, and a scene's

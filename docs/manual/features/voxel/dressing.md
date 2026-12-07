@@ -68,8 +68,37 @@ species:
 | `scale` | `[min, max]`: each plant's random size |
 | `yaw` | each plant is turned about up by a random angle from 0 to this (360 when left out) |
 | `align` | 0 stands upright, 1 stands square on a slope (cover only: a large plant stands upright) |
+| `sink` | metres each plant is lowered into its ground (0 when left out; a large plant's foot is placed lowered, so its tiles are made again) |
 | `seed` | another whole number gives other positions, sizes and turns |
 | `conditions` | where it grows (below). None: on every surface of the materials naming the dressing |
+| `coverDistance` | cover only: metres from the camera the cover reaches, thinning out to nothing there (40 when left out) |
+| `castShadow` | large only: its plants cast the sun's shadow (off when left out; ground cover never casts) |
+| `shadowDistance` | large only, with `castShadow`: only plants within this many metres of the camera cast (left out: every drawn plant). The card writes 40 when it turns shadows on |
+| `blobShadow` | large only: a soft dark disc of this radius (metres) on the ground under each plant near the camera (none when left out) |
+| `impostorSize` | large only: a plant smaller on screen than this share of the view's height draws as an impostor, a flat picture of the model (left out: its model all the way) |
+| `bendAway` | how readily the plants give way to a passing interactor, a factor on its push (0: never; 1 when left out) |
+
+**What an impostor costs, and what you see.** An impostor is opt-in: a species
+without `impostorSize` draws its model's levels as far as plants are drawn. With
+it, the page bakes one atlas a model (about 10.7 MiB of GPU memory: two 1,024²
+textures with their mips) the first time a plant of it is drawn, once the model's
+textures have arrived, spread over a few frames; until it is baked the plants
+keep their model. The atlases share the quality level's **impostors** memory
+budget (48 MiB at low, 80 at medium, 120 at high: four, seven and eleven
+models at once). An atlas no plant draws and no species asks for any more (its
+model swapped, the species gone) is let go, its memory with it. A model past the
+budget is not baked, its plants keep their model's last level, and a problem line
+says so (`impostor_budget`, once; the page's diagnostics count it); it is baked
+once an atlas is let go or the quality level gives more room. Each far plant then costs two
+triangles. Close to its switch an impostor reads softer and a little paler than
+the model (it is a picture of the model from the nearest of 64 directions); set
+`impostorSize` small enough that the switch lies where the tree is a few dozen
+pixels tall.
+
+Each drawing field left out draws as before the field existed. A field of
+the other class is refused, saying why (`coverDistance` on a large species,
+a shadow, disc or impostor size on a cover species). Changing only how a
+large species is drawn (all of these but `sink`) makes no plant tile again.
 
 Every field of the record:
 [`DressingDef`](../../reference/types-a-g.md#type-dressing-def).
@@ -204,8 +233,15 @@ construction materials, not for a liquid or a gas.
   conditions it has) with **↑**, **↓** and **remove**. Unfolded: its model,
   its **piece** (shown when the model's file holds several pieces: one of
   them, or the whole file; picking another model goes back to the whole
-  file), class, density, spacing, scale, turn, lean and seed, then **Where
-  it grows**: ticks for materials and roles, a choice for the sky, a row of
+  file), its **levels** (read from the model's file: the triangles each
+  `_LOD<n>` level draws, where each after the first takes over for a copy at
+  scale 1, and the last level against the count advised for its class; see
+  [Problems for a species' model](#problems-for-a-species-model)), class,
+  density, spacing, scale, turn, lean and seed, then **How it
+  is drawn** (sink and bend away; a cover species' reach; a large species'
+  **casts shadow**, its **shadow within** distance, **blob shadow** and
+  **impostor size**: an empty field is the default; changing the class drops
+  the other class's fields), then **Where it grows**: ticks for materials and roles, a choice for the sky, a row of
   **min, max, fade** for each range (the noise also has its scale and seed),
   and **Area**: **add box** adds a 16 m box round the world's origin, kept
   out of; type its corners (x, y, z in metres) and choose **kept out of** or
@@ -284,15 +320,18 @@ from data.
   and a structure's own floors grow nothing.
 - **It follows edits**: sculpt, paint, flood or drain, and the plants of
   the chunks round the edit are made again.
-- It does not collide, and it casts no shadow (it receives them). Plants
+- It does not collide, and it casts no shadow (it receives them; a cover
+  species cannot be given one). Plants
   wearing a foliage material sway in the scene's wind and part round
   interactors ([Wind](../environment.md#wind), [Foliage gives way to
   interactors](../environment.md#foliage-gives-way-to-interactors)).
-- A species' `model` is not checked: a model that is missing grows nothing
-  and reports nothing. Its `piece` is checked when it is set: a piece the
-  model's file does not hold is refused, naming the file's pieces. A model
-  imported again without that piece keeps the dressing as it is and grows
-  nothing of that species until another piece is chosen.
+- A species' `model` is not refused when it is missing (deleting a model a
+  dressing names is not refused either): that species grows nothing, and
+  Problems lists it ([below](#problems-for-a-species-model)). Its `piece` is
+  checked when it is set: a piece the model's file does not hold is refused,
+  naming the file's pieces. A model imported again without that piece keeps
+  the dressing as it is, grows nothing of that species until another piece
+  is chosen, and Problems lists it.
 - **A blade seen from behind is shaded darker** than one seen from the
   front, so a clump has light and dark blades whatever its colours. This is
   how the foliage material lights a two-sided face today.
@@ -327,7 +366,10 @@ object**: a large world holds them by the hundred thousand.
   restores it or adds one of a species; a hand edit is kept through every
   later regeneration (an edit whose plant is gone is kept and reported).
 - **Drawn** within the world's detail reach (about 45 m on the low tier) as
-  models, by their levels of detail; beyond it their cells are drawn.
+  models, by their levels of detail; beyond it their cells are drawn. They
+  cast no sun shadow unless the species' `castShadow` is on (then only
+  within its `shadowDistance` of the camera), may have a `blobShadow` disc
+  under each plant, and draw as impostors below their `impostorSize`.
 - **A piece**: a species naming one piece of a file is stamped from that
   piece alone (its levels and its own `_COL`), standing where the file
   places it: model each piece of a kit at the file's origin.
@@ -349,6 +391,22 @@ about 6,000 clumps and 77,000 triangles in view there. To stay inside:
 - Keep the **total density** of a dressing's cover species near 10 a m² or
   under.
 - A model for cover has **no collision node** and one small texture.
+
+### Problems for a species' model
+
+Every dressing's species is checked against its model's current file when
+the project opens and after each change, and Problems lists (the line names
+the dressing, the species' place in its list and the model):
+
+| Code | When | What to do |
+|---|---|---|
+| `dressing_model_missing` | the model is not in the project (deleted, or a mistyped id), its file cannot be read as a model, or it holds no piece of the name the species places: the species grows nothing | import the model again, or pick another model or piece |
+| `dressing_model_one_level` | the model (or piece) has one level only (no `_LOD<n>` nodes) and it is over the advised count for its class's last level (a cheaper single level, a grass card, is no row): every copy draws all its triangles out to the reach | add levels to the file, or import it with generated levels |
+| `dressing_model_triangles` | its last level is over the count advised for its class: **12** triangles for cover, **300** for large plants (the low tier's ground-cover guide above; a forest's few hundred trees at their last level) | a lighter last level; this is advice, never a refusal |
+
+A line goes as soon as its cause does: the model imported again (an undo of
+its deletion too), the species changed, or the dressing deleted. The
+Dressing card shows the same levels and the advised count on each species.
 
 Species cost GPU memory by the plants they hold near the camera, not by their
 number: a species holds places for its plants (rounded up to blocks of 256,

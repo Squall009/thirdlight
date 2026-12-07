@@ -11,7 +11,8 @@
  */
 import type { FadeRange } from '@thirdlight/shared';
 import type { DressingAreaBox, DressingConditions, DressingDef, DressingNoise, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
-import { DRESSING_FORMAT, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { DRESSING_COVER_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { FOLIAGE_NEAR_METRES } from '@thirdlight/runtime';
 import { resolvedVoxelParts, voxelUseTakesKit, type MaterialVoxel } from '@thirdlight/project-model/voxel-materials';
 import { DRESSING_CONDITIONS, type DressingConditionName } from '@thirdlight/voxel';
 
@@ -57,6 +58,8 @@ export function withSpecies(d: DressingDef, index: number, patch: Partial<Dressi
     for (const k of Object.keys(patch) as (keyof DressingSpecies)[]) if (patch[k] === undefined) delete next[k];
     // A cover species' spacing has the cover job's bound; a class change brings it inside.
     if (next.class === 'cover' && next.spacing !== undefined && next.spacing > DRESSING_LIMITS.coverSpacingMax) next.spacing = DRESSING_LIMITS.coverSpacingMax;
+    // A class change leaves the other class's drawing fields behind (the format refuses them on this one).
+    for (const k of next.class === 'cover' ? DRESSING_LARGE_FIELDS : DRESSING_COVER_FIELDS) delete next[k];
     return next;
   }));
 }
@@ -88,6 +91,16 @@ export function scaleWith(scale: readonly [number, number] | undefined, end: 0 |
   const other = scale?.[end === 0 ? 1 : 0] ?? 1;
   const next: [number, number] = end === 0 ? [value, Math.max(value, other)] : [Math.min(value, other), value];
   return next[0] === 1 && next[1] === 1 ? undefined : next;
+}
+
+/**
+ * A large species' plants casting the key light's shadow or not: turned on, they cast near the camera only (the
+ * foliage policy's near ring, which a shadow distance already set keeps); turned off, the distance goes with it.
+ */
+export function withCastShadow(d: DressingDef, index: number, on: boolean): DressingDef {
+  const s = d.species[index];
+  if (s === undefined) return d;
+  return withSpecies(d, index, on ? { castShadow: true, shadowDistance: s.shadowDistance ?? FOLIAGE_NEAR_METRES } : { castShadow: undefined, shadowDistance: undefined });
 }
 
 /** A species' model with another piece of its file (undefined: the whole file); a new model starts with the whole file. */
@@ -196,4 +209,35 @@ export const CONDITION_RANGE_ROWS: readonly ConditionRangeRow[] = Object.freeze(
 /** How many of the eleven conditions a species carries. */
 export function conditionCount(s: Pick<DressingSpecies, 'conditions'>): number {
   return s.conditions === undefined ? 0 : DRESSING_CONDITIONS.filter((k) => s.conditions![k] !== undefined).length;
+}
+
+/** A species' model's render levels as the card reads them: triangles a level, and where each after the first takes over (m). */
+export interface SpeciesLevels {
+  readonly triangles: readonly number[];
+  readonly distances: readonly number[];
+}
+
+const tris = (n: number): string => n.toLocaleString('en-US');
+
+/**
+ * What the card says of a species' model's levels: triangles a level, where
+ * each takes over (a copy at scale 1, before the project's LOD bias), and the
+ * last level against the advised count, in the words of the Problems row
+ * the same levels make (null: the model draws nothing).
+ */
+export function speciesLevelLines(levels: SpeciesLevels, cls: DressingSpecies['class']): { triangles: string; switches: string | null; advice: string } | null {
+  const t = levels.triangles;
+  if (t.length === 0) return null;
+  const last = t[t.length - 1]!;
+  const advised = DRESSING_LAST_LEVEL_TRIANGLES_ADVISED[cls];
+  return {
+    triangles: t.map((n, i) => `LOD${i} ${tris(n)}`).join(' · '),
+    switches: levels.distances.length === 0 ? null : levels.distances.map((d, i) => `LOD${i + 1} from ${d < 10 ? d.toFixed(1) : Math.round(d)} m`).join(' · '),
+    advice:
+      t.length === 1
+        ? `One level only (no _LOD<n> nodes): every copy draws all ${tris(last)} triangles out to the reach. Problems lists it.`
+        : last > advised
+          ? `The last level is ${tris(last)} triangles, over the ${tris(advised)} advised for a ${cls} plant's last level, which most copies draw. Problems lists it (advice, not a limit).`
+          : `The last level is ${tris(last)} triangles, within the ${tris(advised)} advised for a ${cls} plant's last level, which most copies draw.`,
+  };
 }

@@ -1,8 +1,32 @@
-# Content documents (saveSchema to lighting)
+# Content documents (collisionLayers to lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The project's content blocks and their fields. Paths with `[]` are list items and `{}` map values.
+
+<a id="content-collisionLayers"></a>
+## collisionLayers — Collision layers
+
+Named collision layers colliders are in and script queries filter by (3D; "default" is implicit).
+
+- In every project: no
+- Written by: [`setCollisionLayers`](ops-detail-a-s.md#op-setCollisionLayers)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `collisionLayers` | list of string, identifier, 1–32 chars, ≤ 15 items, distinct | `[]` |  | **Collision layers.** Up to 15 names ("default" is implicit). |
+
+<a id="content-lightLayers"></a>
+## lightLayers — Light layers
+
+Names of the light layers by number (editor labels: objects, lights and scripts use the layer masks).
+
+- In every project: no
+- Written by: [`setLightLayers`](ops-detail-a-s.md#op-setLightLayers)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `lightLayers` | list of string, ≤ 32 chars, ≤ 8 items | `[]` |  | **Light layers.** Up to 8 names, the first naming layer 1 ("" leaves one unnamed). |
 
 <a id="content-saveSchema"></a>
 ## saveSchema — Project saves
@@ -27,7 +51,7 @@ The project save document (its version and migrations), the slot count, the engi
 | `thumbnail.height` | int |  | 16 – 512, step 1 | **Height.** Pixels. (required) |
 | `thumbnail.format` | enum: `jpeg`, `webp` |  |  | **Format.** JPEG or WebP. (required) |
 | `thumbnail.quality` | number |  | 0.1 – 1, step 0.05 | **Quality.** Encoder quality. |
-| `settings` | list of JSON: `SettingsField` ([SettingsField](types-q-u.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
+| `settings` | list of JSON: `SettingsField` ([SettingsField](types-p-u.md#type-settings-field)) |  |  | **Settings document.** The fields the game's settings screen writes (ctx.saves.setSetting): { key, type: bool\|number\|string\|enum, default, label?, min?, max?, values?, engine?: music\|sfx\|ui\|quality\|frameRateCap }. |
 
 <a id="content-settings"></a>
 ## settings — Gameplay settings

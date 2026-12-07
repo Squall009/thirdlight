@@ -2,8 +2,8 @@
  * The project problems log (the editor's Problems tab and MCP read it) and the
  * checks that fill it: what the project's open reported, its materials'
  * graphs, missing files, scripts naming unloadable assets, kits, voxel kits,
- * retired systems, vertex paint, height slots, occluders, held model images and
- * stamped objects whose cells pass with no collider. Each
+ * retired systems, vertex paint, height slots, occluders, held model images,
+ * stamped objects whose cells pass with no collider and dressing species' models. Each
  * check runs when an editor loads the project and again after a change that
  * can matter to it.
  */
@@ -23,6 +23,7 @@ import { createMissingFiles } from './missing-files';
 import { createOccluderProblemChecker } from './occluder-problems';
 import { createPaintProblemChecker } from './paint-problems';
 import { createScriptNameChecker } from './script-name-problems';
+import { createDressingModelProblemChecker } from './dressing-model-problems';
 import { createVoxelKitProblemChecker } from './voxel-kit-problems';
 import { createVoxelSetProblemChecker } from './voxel-set-problems';
 import { createVoxelSeamProblemChecker, type SeamVoxelEdit } from './voxel-seam-problems';
@@ -147,6 +148,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const occluderProblems = createOccluderProblemChecker({ service, recordProblem: as('import'), logStartup, closed });
   // Stamped objects whose cells do not collide with no collider of their own (checked on load and after changes).
   const stampPasses = createStampPassProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
+  // Dressing species whose model is missing, has one level only, or ends on a heavy level (checked on load and after changes).
+  const dressingModels = createDressingModelProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Models still holding images when the project extracts every model's: extracted where their files are, the rest listed.
   const heldImages = createHeldImagesChecker({ service, extract: deps.assetFiles.extractModels, recordProblem: as('import'), logStartup, closed });
 
@@ -207,6 +210,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       heightProblems.loaded(projectId);
       occluderProblems.loaded(projectId);
       stampPasses.loaded(projectId);
+      dressingModels.loaded(projectId);
       // A diagnostic only: regenerating is a command the designer sends (one undoable step), never done on open.
       const due = deps.structuresDue?.(projectId) ?? 0;
       splineProblems.loaded(projectId);
@@ -245,6 +249,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       heightProblems.changed(projectId, change);
       occluderProblems.changed(projectId, change);
       stampPasses.changed(projectId);
+      dressingModels.changed(projectId);
       for (const line of audioPlaybackProblems(change)) recordProblem(projectId, 'import', 'audio_browser_support', line);
     },
     /** No material check after close (it would open the project again). */
