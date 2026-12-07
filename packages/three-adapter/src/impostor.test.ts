@@ -8,15 +8,17 @@
  */
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FRAME_SLICE_DEFAULTS, frameSliceMs, residentBytes } from '@thirdlight/shared';
+import { CPU_SCALAR_OPS, FRAME_SLICE_DEFAULTS, frameSliceMs, residentBytes } from '@thirdlight/shared';
 import { memoryBudgetBytes, type DressingSpecies, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
 
 import { GPU_COPIES_KEY, type GpuCopySet } from './copies-gpu';
+import type { CopyRowsSource } from './copy-rows';
+import { COPY_ROW_FLOATS, copySphereCentre } from './copy-rows-rule';
 import { IMPOSTOR_FRAMES, ImpostorStore, impostorAtlasBytes, type ImpostorRenderer } from './impostor';
 import { TAN_HALF_REFERENCE } from './instance-lod';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
 import { StoredScatter } from './stored-scatter';
-import { CullView, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
+import { CullView, SphereSide, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
 import { VoxelPlants } from './voxel-plants-draw';
 import type { ModelInstance } from './visual';
 
@@ -100,7 +102,7 @@ describe('an impostor bake spread over frames by the frame arbiter', () => {
   });
 });
 
-describe('an impostor bake waits for its materials\' textures (D1150: white impostors)', () => {
+describe('an impostor bake waits for its materials\' textures (white impostors without them)', () => {
   /** The Basic Kit's own bark and leaves (a standard and a foliage material, white times their colour map). */
   const PACK = JSON.parse(Object.values(import.meta.glob('../../../packs/basic-kit/pack.json', { eager: true, query: '?raw', import: 'default' }))[0] as string) as { commands: Array<{ op: string; args: Record<string, unknown> }> };
   const DEFS = PACK.commands.filter((c) => c.op === 'setMaterial').map((c) => c.args['material'] as MaterialDefLike).filter((d) => d.materialId === 'basic-bark' || d.materialId === 'basic-leaves');
@@ -268,6 +270,43 @@ describe('a species\' impostor size on the copies\' levels', () => {
       expect(plain.set().meshes.some((m) => (m.material as THREE.Material).name.startsWith('impostor:'))).toBe(false);
     } finally {
       plain.dispose();
+    }
+  });
+
+  it('bounds the quad\'s reach, so the table culls its set\'s copies: one behind the camera is not in view', () => {
+    const d = drawn({ ...TREE, impostorSize: SIZE });
+    try {
+      for (let k = 0; k < VIEWS + 4; k++) d.stored.update();
+      expect(d.impostors.diagnostics()).toMatchObject({ baked: 1 });
+      const src = (d.set() as unknown as { rowsSource: CopyRowsSource }).rowsSource;
+      const reach = src.vertexReach();
+      // With no reach the table grows every copy's sphere past the world: none is ever culled.
+      expect(reach).not.toBeNull();
+      // The quad's corners, √2 of the model's radius from its centre, lie in the copy's sphere grown by the reach.
+      expect(src.modelReach).toBeCloseTo(RADIUS, 6);
+      expect(reach!).toBeCloseTo((Math.SQRT2 - 1) * RADIUS, 6);
+      expect(src.modelReach + reach!).toBeGreaterThanOrEqual(Math.SQRT2 * RADIUS - 1e-9);
+      // The pass's test for each copy (its sphere's centre as placed, the radius it grows): a camera at x 200
+      // looking along +x has the six near copies (170–180) behind it, the six far ones (450–480) in front.
+      const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000);
+      cam.position.set(200, 20, 100);
+      cam.lookAt(400, 0, 100);
+      cam.updateMatrixWorld();
+      const v = new CullView();
+      v.set(cam);
+      const rows = new Float32Array(src.count * COPY_ROW_FLOATS);
+      src.writeCopies(rows, 0);
+      const sides: boolean[] = [];
+      for (let c = 0; c < src.count; c++) {
+        const r = rows.subarray(c * COPY_ROW_FLOATS);
+        const local = copySphereCentre(CPU_SCALAR_OPS, [r[0]!, r[1]!, r[2]!], [r[4]!, r[5]!, r[6]!, r[7]!], [r[8]!, r[9]!, r[10]!], src.modelCentre as [number, number, number]);
+        const at = new THREE.Vector3(...local).applyMatrix4(src.world);
+        sides.push(v.side(at.x, at.y, at.z, src.modelReach * r[12]! + reach!) !== SphereSide.Outside);
+      }
+      expect(sides.filter((x) => x).length).toBe(FAR.length);
+      expect(sides.filter((x) => !x).length).toBe(NEAR.length);
+    } finally {
+      d.dispose();
     }
   });
 });

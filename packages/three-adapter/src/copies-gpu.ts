@@ -576,9 +576,12 @@ export class GpuCopySet {
       blockLevels: () => (set.perCopy ? null : set.blockLevels),
       tuning: this.tuning,
       vertexReach: () => {
+        // The largest copy (its block's), for a draw whose vertices move by the copy's size (an impostor's quad).
+        let largest = 0;
+        for (let o = 5; o < p.blocks.length; o += BLOCK_FLOATS) largest = Math.max(largest, p.blocks[o]!);
         let r = 0;
         for (const d of set.draws) {
-          const v = vertexReachOf(d.mesh);
+          const v = vertexReachOf(d.mesh, largest);
           if (v === null) return null;
           r = Math.max(r, v);
         }

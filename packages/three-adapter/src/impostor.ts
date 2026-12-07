@@ -26,6 +26,8 @@ import { instanceColumn } from './attribute-instancing';
 import { releaseMrtContexts } from './dispose';
 import type { N } from './effects-tsl';
 import { KEEP_MATERIAL_KEY } from './material-keys';
+import { declareVertexReach } from './vertex-reach';
+import { maxScaleOf } from './view-cull';
 import type { ModelInstance } from './visual';
 
 const TSL: N = TSLTyped;
@@ -261,6 +263,10 @@ export function impostorMesh(atlas: ImpostorAtlas, name: string): THREE.Mesh {
   const corner = TSL.attribute('position', 'vec3');
   const offset = bRight.mul(corner.x).add(bUp.mul(corner.y)).mul(radius).mul(scale);
   (material as unknown as { positionNode: N }).positionNode = mid.add(offset);
+  // The quad's corners stand √2 radii from the sphere's centre (the model's level-0 sphere, which its copies are
+  // culled by): they pass it by (√2 − 1) radii at the copy's size. Undeclared, nothing would bound the quad and no
+  // copy of its set would ever be culled by the view or the occluders.
+  declareVertexReach(material, (mesh, copyScale = 1) => (Math.SQRT2 - 1) * atlas.radius * copyScale * (mesh === undefined ? 1 : maxScaleOf(mesh.matrixWorld.elements)));
   // The view direction in the copy's own frame picks the frames; the three around it, and how much of each.
   const viewLocal = TSL.normalize(toLocal(toEye));
   const grid = encodeNode(viewLocal).mul(n - 1);
