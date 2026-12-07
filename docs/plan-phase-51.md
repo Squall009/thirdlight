@@ -140,12 +140,18 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   text on one page before any is built. The phase runs to its close, then is merged into main and deployed. §2d (the
   re-read against main 3827208a) found no stale line that changes a format entry or a §4 goal. Approval commit on
   branch `phase-51`; §1–§6 are the contract from it.
+- 2026-12-07 — 51.0, defaults chosen, owner to confirm (item agent): (1) two bench tools kept for 51.4's before and
+  after, nothing shipped: `run.mjs headroom --fog-inside` and `run.mjs fog-march` (a stand-alone march and depth copy
+  on this GPU). (2) "Half" and "a quarter" resolution read as a fraction of the render size a side (427 × 240 and
+  213 × 120 at low). (3) The density window's plausible sizes for the arithmetic: low 1 m cells over 64 × 32 × 64 m,
+  medium and high 0.5 m cells over 64 and 128 m across, 32 m high. (4) Fog volumes' `post` share not measured (no
+  bench volume; the host's `post` read 1–6 ms this hour): read in 51.2.
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 51.0 | not started |
+| 51.0 | done 2026-12-07: three 0.187.0 is newest; 14 G free; slow list green (321 tests, 390 s); plain fog not resolved in Play (busy host); depth copy below resolution (0.04 ms), kept from the first gas part until the world goes; march at half res 0.31/0.46 ms (32/64 steps, whole view); 2 m keeps 53 % of columns; sun lines and cover bind, volume +2 textures. §9 |
 | 51.1 | not started |
 | 51.2 | not started |
 | 51.3 | not started |
@@ -157,4 +163,159 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 
 ## 9. Results
 
-Nothing yet.
+### 51.0
+
+Work folder `~/.cache/thirdlight-phase51/work/51.0/` (`runs/`: every run's JSON, log and host load; `units-probe.txt`,
+`keep-probe.txt` and the two throwaway probe files under `probes/` and beside them; `progress.txt`). 2026-12-07,
+18:40–20:00 UTC, uptime 16.7 d. **The host was busy the whole time**: production's headless Chrome (an MCP session's
+page, 30–90 % CPU, on the same GPU) and a Blender job of another session (up to 774 % CPU), 1-minute load 3–11.
+
+**three.js.** npm's newest is 0.187.0 (`latest`, 2026-10-30), the version pinned: nothing to assess, no update.
+
+**Disk.** `df -h /`: 63 G, 47 G used, **14 G free (78 %)**.
+
+**Slow list** (`tests/slow-unit-files.json`, 29 files), run once in two parts in a 10 G scope, 6 workers,
+`TL_UNIT_SET=slow`: part 1 (far-world, stream-levels, derived, voxel-fluid-formats, stream-speed, collision: 6 files,
+77 tests) GREEN 225 s; part 2 (the other 23, 244 tests) GREEN 165 s. 29 files, 321 tests, green, 390 s. No red.
+`tools/typecheck.test.mjs` (slow list) once more after the bench tools were added: green, 30 s.
+
+**Bench tools added** (bench only, nothing shipped): `run.mjs headroom --fog-inside` (the bench fog with the eye inside
+the bank: 2 m from the hollow's middle, 1.7 m over its floor, looking out and 17° up; the JSON's `gas.eyeInside` true
+in every such run) and `run.mjs fog-march` (`fog-march-cli.ts`: a stand-alone WebGPU page, no engine, timed as the
+page's GPU measurement times a pass: a full-screen ballast loads the frame past the cap to about 50 ms so the GPU runs
+at its busy clock, frames timed by `onSubmittedWorkDone`, each case's window between two without it, five repeats with
+the order turned, median and interquartile spread, a control case giving the routine's noise; `--depth-copy` the
+scene depth's copy instead of a march). Adapter: `intel`, `gen-12lp` (the Iris Xe).
+
+#### a. The plain fog's GPU cost (hull, eye layer) — not resolved
+
+Headroom, low, WebGPU, 1280 × 720 (render 853 × 480, TAAU), its 30 Hz cap, `--copies none --scales none`, staging's
+8 km town, a 6 G scope each, alone, one round a call, the four runs of a round back to back (A B C D, three times,
+18:44–19:48): A `--fog` (the bank about a quarter of the view, the hull's 130 triangles drawn), B the same with
+`&voxelGas=off`, C `--fog-inside` (the eye layer drawn), D C with `&voxelGas=off`. The gas draws and the eye layer are
+children of the near view, so they are read inside `near`.
+
+| Run | A (outside, gas) | B (outside, off) | C (inside, gas) | D (inside, off) |
+|---|---|---|---|---|
+| 1 | near 5.24 (2.22); GPU 10.72; res 0.22 | near ≥ 4.65 (3.53); GPU 28.5; res 2.43 | near below (1.73); GPU 8.07; res 3.51 | near below (0.60); GPU 8.16; res 0.59 |
+| 2 | no reading (ballast unit negative, GPU 161) | no reading (D923's kind) | near below (−2.14); GPU 33.78; res 7.28 | near below (1.90, spread 6.89); GPU 14.25; res 1.12 |
+| 3 | near ≥ 7.23 (2.08); GPU 23.65; res 1.14 | near 5.79 (1.46); GPU 11.57; res 0.13 | near 4.48 (1.12); GPU 11.27; res 1.04 | near below (2.23, spread 6.02); GPU 23.25; res 1.62 |
+
+(ms; near's median with its spread; GPU the frame's GPU ms at the busy clock; res the routine's resolution.) The same
+camera's frame read 8–161 ms of GPU across rounds and `post` 1.0–5.9 ms: the shared GPU, not the fog. **No change
+measured** with the gas drawn or not, outside or inside: the hull's and the eye layer's costs are inside `near`'s
+spread (1.1–2.2 ms in the readable rounds), as perf row 47 found. What bounds them, from the stand-alone bench: a
+one-step full-screen layer at the render size (the eye layer's work: a depth read and an `exp` a pixel) read below
+resolution (median 0.28 ms over the whole view, 0.42 over a quarter; noise 1.32 that run), and a 32-step march over a
+quarter of the view at the render size read 0.23 ms: the plain fog is under the in-Play routine's resolution
+(0.13–0.22 ms at its best) to a few tenths of a ms. The before for 51.4 is therefore "below what Play resolves on this
+host", and 51.4's march is read against the stand-alone bench's numbers below and in Play by a `fog` category of its
+own (§2d), not against these rows.
+
+#### b. The depth copy the gas programs force
+
+Read in code: both gas programs read `viewportDepthTexture()`; three's `ViewportTextureNode` updates once a render
+(`NodeUpdateType.RENDER`) by `copyFramebufferToTexture`, which on WebGPU ends the scene's pass, copies its depth, and
+begins the pass again loading colour and depth (`WebGPUBackend.copyFramebufferToTexture`). The eye layer is made with
+a view's first gas part, never culled (`frustumCulled = false`), and taken out only when the view goes
+(`VoxelGasDraws.dispose`): **so the copy runs on every scene render from the first gas part a world draws until the
+world is unloaded, even after its gas has left the ring and while the eye is outside** (the layer's vertices are
+collapsed to a point, its draw and its node update still run). **A world that never had gas has no copy** (no gas
+program is made). Cost, stand-alone (`--depth-copy`, 7 repeats): the pass split with a 32-bit 853 × 480 depth copied,
+**below resolution, median 0.04 ms** (spread 0.50, control 0.03 ± 0.38). A march in a post-stage or its own pass reads
+the scene pass's depth target directly and needs no copy.
+
+#### c. Fog volumes from `post` — not measured
+
+No bench scene holds a fog volume, and placing one is a scene component's command (not cheap to set up with the bench
+fog's undo pattern inside this item's time); `post` itself read 1.0–5.9 ms across this hour's rounds (53.0: 0.99), so
+a volume's share could not have been told from the host's noise. 51.2 moves volumes onto the lit term and reads them
+then (a bench volume, `post` with and without, A B A B).
+
+#### d. A march at half and quarter resolution on the floor GPU
+
+`run.mjs fog-march`: a full-screen pass at a fraction of the render size 853 × 480 (half: 427 × 240, a quarter:
+213 × 120, a fraction a side), every covered pixel marching the full step count (no early exit: the worst case of a thin
+bank) between the eye and a scene depth of 20–50 m, one trilinear read a step of a 3D texture of **128 × 128 × 64 one
+byte a texel (1 MiB: 0.5 m cells over 64 × 64 × 32 m, medium's plausible window)**, an `exp` and a blend a step, then a
+composite at 1280 × 720 over the canvas (in every reading). The bank is a centred square of the stated share of the
+view; pixels outside it read one depth texel and stop. ms a frame past the cap, median (spread):
+
+| Case | round 1 (19:23) | round 2 (19:54) |
+|---|---|---|
+| 32 steps, half, bank over a quarter | 0.22 (0.08) | below (−0.01) |
+| 32 steps, half, whole view | **0.31** (0.10) | below (0.52, spread 0.66) |
+| 32 steps, quarter, a quarter | below (0.12) | below (0.38) |
+| 32 steps, quarter, whole view | 0.15 (0.10) | below (−0.10) |
+| 64 steps, half, a quarter | below (0.17) | below (0.11) |
+| 64 steps, half, whole view | **0.46** (0.22) | **0.46** (0.16) |
+| 64 steps, quarter, a quarter | below (0.10) | below (−0.24) |
+| 64 steps, quarter, whole view | 0.17 (0.13) | below (0.07) |
+| reference: 32 / 64 steps at the full render size, whole view | 0.69 (0.09) / 1.16 (0.20) | — |
+| reference: 32 / 64 steps at the full render size, a quarter | 0.23 (0.04) / 0.34 (0.16) | — |
+| control (nothing drawn) | −0.02 (0.12) | −0.51 (0.42) |
+
+With one more texel load a step (`--shade`, the sun field's shade line's stand-in; 19:27, control noise 0.33): 64 steps
+half whole view 0.53 (0.03), quarter whole view 0.36 (0.12), every other case below resolution (0.14–0.32): the read
+adds nothing measured over the march without it (0.46). **At low (33.3 ms) a half-resolution march of up to 64 steps
+over the whole view reads about 0.5 ms (1.5 % of the frame); a quarter resolution under 0.2 ms; a bank over a quarter
+of the view is below resolution at either.** Not measured: the window's upload, a march with sun samples a step
+(medium and high only), the march inside the engine's frame (its pass, its depth, its composite against transparent
+draws). Low draws through TAAU (`antialias: 'taau'` at every level), so a jittered march has a temporal resolve at
+low: the survey's FSR-1 risk (§8 there) does not apply to the shipped levels.
+
+#### e. How much fog the 2 m level keeps on the bench
+
+The bench fog's hollow and flood (`fogHollowStroke`, `fogFloodCommand`) applied in Node to the real town's lot (5, 6)
+(`townWorld` 512, shifted by `FAR_TOWN_SHIFT_CELLS` as staging's world is), its chunks mipped by `MipTree` (the far
+cache's rule): **4,372 gas cells in 748 level-0 columns; at 1 m, 174 of the 201 columns holding level-0 gas keep gas
+(87 %), 82 % of the fog's amount (density × volume); at 2 m, 32 of 60 (53 %), 58 % of the amount** (48 cells). A
+4.5 m-deep bank loses about half its columns at the 2 m level, more than 47b.4's thin mist on a slope lost (41 of 64
+kept): the far gas channel must be built from level-0 tops where the 2 m level loses the fog, as F2 and 51.6 say.
+
+#### f. Which light reads bind from a transparent pass or a post-stage pass
+
+A throwaway probe (not committed; `probes/` and `units-probe.txt`) built candidate programs under the worst scene
+(`worstScene({ voxel: true })`, see-through armed, shadows received) and counted them as the ratchet test does
+(`stageTexturesOfMesh`; vertex / fragment textures, fragment storage buffers):
+
+| Program | Textures | Fragment storage buffers |
+|---|---|---|
+| a gas-like program (unlit, blended, the depth read): today's gas | 0 / 2 (see-through mask, depth) | 0 |
+| + the sun field's shade lines (`SunField.lit`) | 0 / 3 (+ `voxel sun shade lines`) | 0 |
+| + the sun field's cover (`SunField.covered`) | 0 / 2 | 1 (the tops) |
+| + both | 0 / 3 | 1 |
+| + a 3D density window and the shade lines (low's march) | 0 / 4 | 0 |
+| + the light volume's pool and index read directly (two texel textures) | 0 / 4 | 0 |
+| a lit transparent material (`lights = true`) with the particle read, volume off / on | 1 / 7, 3 / 7 | 1 |
+
+Per read: **the sun field's cover binds** (a storage buffer, no texture); **the shade lines bind** (one texture); both
+from an unlit transparent program or a post-stage pass handed the `SunField` (the voxel draws hold it), with no new
+private three hook (or through `builder.lightsNode.getLights()`, already listed in the upgrade checklist's row for
+`voxel-sun-field.ts`). **The light volume binds only as a scene light** (a `lights = true` material, its particle read
+in the vertex stage: +2 textures there); from an unlit program or a post pass its read (`volumeReadLevels`, private to
+`voxel-light-volume-read.ts`) would have to be exported (own code, no three hook) and costs **two textures** (pool and
+index). A lit transparent material takes everything a lit draw takes (the key light's map, the clusters' tables:
+7 fragment textures) but is within 16.
+
+#### g. Bytes
+
+**The density window by tier** (arithmetic; one byte a texel, the density only; a toroidal window as `region-texture`
+keeps; a page copy of the same size if it keeps one): low 1 m cells over 64 × 32 × 64 m = 64 × 32 × 64 = **128 KiB**;
+medium 0.5 m cells over 64 × 32 × 64 m = 128 × 64 × 128 = **1 MiB**; high 0.5 m over 128 × 32 × 128 m =
+256 × 64 × 256 = **4 MiB**. A material byte beside each density doubles them. Against the tiers' memory tables these are
+small (the impostors' entry is 48/80/120 MiB).
+
+**The gas part's growth with per-cell density** (the bench fog's real chunks, from e): 4 chunks, **8 derive sections
+hold gas, 31–1,686 gas cells each (4,372 in all; a section holds 4,096 cells)**. Today's parts: **7,024 bytes**
+(65 quads, 1,040 B; 748 runs, 5,984 B), 136–2,032 B a section. A density a gas cell in the runs' order: a nibble
++2,186 B (+31 %), a byte +4,372 B (+62 %); a dense grid a section with gas: 2,048 B (nibbles) or 4,096 B (bytes) a
+section, +16,384 / +32,768 B (×3.3 / ×5.7). The runs already order the cells, so F3's data can be the densities in
+run order.
+
+**What this changes for 51.2–51.4.** (1) 51.2's lit term can bind the sun field's lines and cover from the gas
+programs as they are (2 → 3 textures, one storage buffer) without lighting them; the volume at medium and high needs
+its read exported (two textures) or a lit material. (2) 51.4 can afford a half-resolution march at low (about 0.5 ms
+at 64 steps over the whole view) and a post-stage or own pass reads the scene's depth without the copy the gas
+programs force. (3) 51.6 must build the far channel from level-0 tops (the 2 m level keeps about half of a deep bank).
+(4) The eye layer's copy outliving the gas is gone with the march (51.4 replaces the layer); nothing to fix before.
