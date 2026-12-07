@@ -129,7 +129,7 @@ describe('an impostor bake waits for its materials\' textures (D1150: white impo
       p.store.get('tree', undefined, () => undefined);
       for (let k = 0; k < 5; k++) expect(p.store.update()).toBe(false);
       expect(p.seen.renders).toBe(0);
-      expect(p.store.diagnostics()).toMatchObject({ baked: 0, waiting: 1 });
+      expect(p.store.diagnostics()).toMatchObject({ baked: 0, waiting: 1, texturesWaited: 5 });
       p.arrive();
       await settle();
       p.bakeAll();

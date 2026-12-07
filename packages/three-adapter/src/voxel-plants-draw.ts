@@ -314,8 +314,8 @@ export class VoxelPlants {
 
   /** The plants held, drawn and cut at the last update (with the comparison drawn past the reach, and its impostors). */
   stats(): VoxelPlantsCounts {
-    if (this.far === null) return this.counts;
-    return { ...this.counts, farWay: this.far, ...(this.opts.impostors !== undefined ? { impostors: this.opts.impostors() } : {}) };
+    const impostors = this.opts.impostors !== undefined ? { impostors: this.opts.impostors() } : {};
+    return this.far === null ? { ...this.counts, ...impostors } : { ...this.counts, farWay: this.far, ...impostors };
   }
 
   dispose(): void {

@@ -54,7 +54,7 @@ export const PICTURE_RUNS = Object.freeze({
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt', 'impostor-handover'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -173,6 +173,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E27', 'play-profiler-volume', 'Play with the Profiler, light volume', 'E6 with the light volume on at low (as medium and high draw it): the orbit\'s light settled while the camera moves (a picture not settled in its bound is the settle race), the timeline and the frame\'s spans readable'),
   screen('E28', 'kit-glow', 'A lit kit strip', 'E22\'s view with the kit\'s project material glowing (an orange emissive × 3, masked by its sheet\'s ORM alpha, opaque here, so every piece): the edge and corner pieces bright orange over their timber grain, the voxel faces between them unlit'),
   screen('E29', 'kit-burnt', 'Burnt kit edges', 'E22\'s view with the house\'s kit-dressed materials\' colour charred (a dark grey): the edge and corner pieces darkened with the faces they dress, as a burnt material instance burns its edges; E22 is the same view by day'),
+  screen('E30', 'impostor-handover', 'A tree as model and as impostor', 'the Basic Kit\'s Woodland tree from 35 m, left as its model, right as its impostor (its species given an impostor size whose switch lies just short of the camera), the same crop: the impostor\'s colour, shading and outline against the model\'s (no white, no box, no missing trunk), its edge softer at the atlas\'s resolution'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 

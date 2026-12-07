@@ -370,6 +370,8 @@ export interface ImpostorStoreDiagnostics {
   stepMsMax: number;
   /** The models baked as `assetId` or `assetId:piece`, each with its steps (frames it was drawn over). */
   steps: Record<string, number>;
+  /** Frames a model's bake waited for its materials' textures (drawn then, its atlas would have lacked them). */
+  texturesWaited: number;
 }
 
 interface Entry {
@@ -401,6 +403,7 @@ export class ImpostorStore {
   private bakeMsMax = 0;
   private stepMsMax = 0;
   private readonly steps: Record<string, number> = {};
+  private texturesWaited = 0;
   private readonly unregister: () => void;
 
   constructor(private readonly deps: ImpostorStoreDeps) {
@@ -429,7 +432,10 @@ export class ImpostorStore {
     if (e === undefined) {
       for (const x of this.entries.values()) {
         if (x.state !== 'waiting' || !this.dressed(x)) continue;
-        if (this.deps.arriving?.(x.source!) === true) continue;
+        if (this.deps.arriving?.(x.source!) === true) {
+          this.texturesWaited += 1;
+          continue;
+        }
         if (this.bytes() + impostorAtlasBytes() > this.deps.budgetBytes()) {
           this.refuse(x);
           continue;
@@ -478,7 +484,7 @@ export class ImpostorStore {
       else failed += 1;
     }
     const round = (ms: number): number => Math.round(ms * 100) / 100;
-    return { baked, waiting, failed, overBudget, bytes: this.bytes(), budgetBytes: this.deps.budgetBytes(), bakeMsMax: round(this.bakeMsMax), stepMsMax: round(this.stepMsMax), steps: { ...this.steps } };
+    return { baked, waiting, failed, overBudget, bytes: this.bytes(), budgetBytes: this.deps.budgetBytes(), bakeMsMax: round(this.bakeMsMax), stepMsMax: round(this.stepMsMax), steps: { ...this.steps }, texturesWaited: this.texturesWaited };
   }
 
   dispose(): void {
