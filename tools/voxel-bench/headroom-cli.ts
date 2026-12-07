@@ -59,6 +59,8 @@
  *                        and taken out after, the camera orbiting the hollow 10 m out and 7 m up, looking down into it
  *                        (the bank in view all the way round); `--query '&voxelGas=off'` is the same run with the
  *                        gas not drawn
+ *   --fog-inside         the same bench fog with the eye inside the bank (2 m from the hollow's middle, 1.7 m over its
+ *                        floor, looking out and 17° up): the screen-wide eye layer's cost, against `&voxelGas=off`
  *   --meadow             the camera orbits the town's three empty lots (the bench cover's meadow: 16 m out, 4 m up),
  *                        with or without the cover; `--cover`: the bench cover (bench-cover.ts: a meadow, a painted
  *                        road, a pond's reed shore) placed before Play and taken out after. `--meadow` alone against
@@ -162,13 +164,17 @@ const FIRES = Number(arg('fires', '0'));
 const LIT_FIRES = Number(arg('lit-fires', String(FIRES)));
 const SPECIES = process.argv.includes('--species') ? Number(arg('species', '0')) : undefined;
 /** `--fog`: the bench fog placed, and the orbit round its hollow. */
-const FOG = process.argv.includes('--fog');
+const FOG = process.argv.includes('--fog') || process.argv.includes('--fog-inside');
+/** `--fog-inside`: the bench fog placed, the eye inside the bank (the screen-wide eye layer drawn), looking out and up. */
+const FOG_INSIDE = process.argv.includes('--fog-inside');
 /** `--meadow`: the orbit over the bench cover's meadow; `--cover`: the bench cover placed. */
 const MEADOW = process.argv.includes('--meadow');
 const COVER = process.argv.includes('--cover');
-const ORBIT_ID = `${ORBIT_R === 12 && ORBIT_W === 0.15 ? 'headroom-orbit' : `headroom-orbit-${ORBIT_R}-${String(ORBIT_W).replace('.', 'p')}`}${LAMPS === 0 ? '' : `-lamps${LAMPS}`}${FOG ? '-fog' : ''}${MEADOW ? '-meadow' : ''}`;
+const ORBIT_ID = `${ORBIT_R === 12 && ORBIT_W === 0.15 ? 'headroom-orbit' : `headroom-orbit-${ORBIT_R}-${String(ORBIT_W).replace('.', 'p')}`}${LAMPS === 0 ? '' : `-lamps${LAMPS}`}${FOG ? (FOG_INSIDE ? '-fogin' : '-fog') : ''}${MEADOW ? '-meadow' : ''}`;
 /** The orbit's middle (x, z), its eye's height at no pitch, its pitch and its distance: the town square's, or round the fog's hollow. */
-const ORBIT_AT = FOG ? { x: FOG_HOLLOW.seed[0], z: FOG_HOLLOW.seed[2], y: 7 - Math.sin(0.64) * 12.5, pitch: 0.64, d: 12.5 } : MEADOW ? { x: (BENCH_COVER.road.x0 + BENCH_COVER.road.x1) / 2, z: -4, y: 4 - Math.sin(0.25) * 16, pitch: 0.25, d: 16 } : { x: 0, z: 0, y: 20, pitch: 0.03, d: ORBIT_R };
+// Inside: the eye 2 m from the hollow's middle at 1.7 m over its floor (as the fog-inside picture's), the distance
+// negative so it looks away from the middle, 17° up toward the rim.
+const ORBIT_AT = FOG_INSIDE ? { x: FOG_HOLLOW.seed[0], z: FOG_HOLLOW.seed[2], y: -3.3 + Math.sin(-0.3) * 2, pitch: -0.3, d: -2 } : FOG ? { x: FOG_HOLLOW.seed[0], z: FOG_HOLLOW.seed[2], y: 7 - Math.sin(0.64) * 12.5, pitch: 0.64, d: 12.5 } : MEADOW ? { x: (BENCH_COVER.road.x0 + BENCH_COVER.road.x1) / 2, z: -4, y: 4 - Math.sin(0.25) * 16, pitch: 0.25, d: 16 } : { x: 0, z: 0, y: 20, pitch: 0.03, d: ORBIT_R };
 const ORBIT = `
 ${ML?.head ?? ''}
 const quat = (yaw: number, pitch: number) => { const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(-pitch / 2), sp = Math.sin(-pitch / 2); return [cy * sp, sy * cp, -sy * sp, cy * cp]; };
