@@ -247,7 +247,15 @@ Sees: one or two plain sentences of what is actually in the picture.
 Wrong: what looks wrong (light leaks, specks, banding, black or empty areas, half-loaded or missing textures,
        wrong scale, UI overlapping), or "nothing seen".
 Sure: high / medium / low, and why when not high.
+Against the previous pack: as before
 ```
+
+The last line is the verdict the review page flags by (`tools/review/add-phase.mjs` `readsWrong`), and it starts with
+exactly one of six phrases, optionally followed by a few words in brackets: `as before`, `changed, expected`,
+`changed, better`, `new id: holds` (not flagged), or `changed, worse`, `new id: wrong` (flagged). Anything else is
+flagged too, so an unexplained change ("changed (Problems +2)") stays in front of the owner. A picture that looks as
+it did is `as before` with "Wrong: nothing seen."; a read without the verdict line falls back to its Wrong line, where
+only "nothing seen", "nothing new", "nothing wrong", "as before" and "the known look" are not flagged.
 
 Then five lines at the top: how many pictures, how many with something wrong, the three things most worth the
 owner's eye.

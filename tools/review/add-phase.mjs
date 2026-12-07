@@ -98,7 +98,8 @@ const filled = (v) => (v && !/^TO WRITE$/i.test(v.trim()) ? v.trim() : null);
 
 /**
  * The agent's read (docs/pictures.md): a summary of numbered lines before the first `## `, then one block a
- * picture, `## <id> — <title>` with `Sees:`, `Wrong:`, `Sure:` (a field runs on until the next field or block).
+ * picture, `## <id> — <title>` with `Sees:`, `Wrong:`, `Sure:` and `Against the previous pack:` (a field runs on
+ * until the next field or block).
  */
 export function parseRead(md) {
   const summary = [];
@@ -108,7 +109,7 @@ export function parseRead(md) {
   for (const line of md.split(/\r?\n/)) {
     const head = /^## (\S+)\s+[—-]\s+(.*)$/.exec(line);
     if (head) {
-      block = { id: head[1], title: head[2].trim(), sees: null, wrong: null, sure: null };
+      block = { id: head[1], title: head[2].trim(), sees: null, wrong: null, sure: null, against: null };
       pictures.set(block.id, block);
       field = null;
       continue;
@@ -118,23 +119,30 @@ export function parseRead(md) {
       if (item) summary.push(item[1].trim());
       continue;
     }
-    const f = /^(Sees|Wrong|Sure):\s*(.*)$/.exec(line);
+    const f = /^(Sees|Wrong|Sure|Against the previous pack):\s*(.*)$/.exec(line);
     if (f) {
-      field = f[1].toLowerCase();
+      field = f[1] === 'Against the previous pack' ? 'against' : f[1].toLowerCase();
       block[field] = f[2];
     } else if (field && /^\s+\S/.test(line)) block[field] += ` ${line.trim()}`;
     else if (line.trim() !== '') field = null;
   }
-  for (const b of pictures.values()) for (const k of ['sees', 'wrong', 'sure']) b[k] = filled(b[k]);
+  for (const b of pictures.values()) for (const k of ['sees', 'wrong', 'sure', 'against']) b[k] = filled(b[k]);
   return { summary, pictures };
 }
 
 /**
- * A read says something is wrong unless its Wrong line is missing or starts "nothing seen" or "as before": the set is
- * a baseline for deviation (docs/pictures.md), so a picture that looks as the previous phase's is not a finding and
- * does not bury the changed and new ones.
+ * Whether a read flags its picture. The set is a baseline for deviation (docs/pictures.md), so only a change for the
+ * worse or a new picture's own fault is a finding; a picture that looks as the previous phase's must not bury the
+ * changed and new ones. The verdict line `Against the previous pack:` decides when present: `as before`,
+ * `changed, expected`, `changed, better` and `new id: holds` are not wrong, anything else is. Without it the Wrong
+ * line decides, and the phrasings readers use for "no change" (nothing seen, nothing new, nothing wrong, as before,
+ * the known look) are not wrong.
  */
-export const readsWrong = (read) => Boolean(read && read.wrong && !/^(nothing seen|as before)\b/i.test(read.wrong));
+export const readsWrong = (read) => {
+  if (!read) return false;
+  if (read.against) return !/^(as before|changed,\s*(expected|better)|new id:\s*holds)\b/i.test(read.against);
+  return Boolean(read.wrong && !/^(nothing (seen|new|wrong)|as before|the known look)\b/i.test(read.wrong));
+};
 
 /**
  * The pictures of a pack in the page's order: those whose read says something is wrong, or that did not settle,
