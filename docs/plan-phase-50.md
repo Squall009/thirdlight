@@ -152,6 +152,12 @@ the bench forest at four distances.
   share of its own (hidden by hiding the world's plant sources in the stored copies). light-shots `--ways` takes several
   quality levels and queries over one placing of the bench data. One round each (a 70-minute run); GPU near, far and
   plants with 3 repeats. Pictures L57–L61 (run `forest`), the list's bound 85 → 90.
+- 2026-12-07 (owner, on decision-50.1): "Defaults are fine. Continue until the phase is complete." q1 as §2c (52 carries
+  models past the ring); q2 impostors opt-in (`impostorSize`), not the default look; V1 APPROVED (50.2 builds it, add-only
+  in dressing format 1); a species collision switch not in 50 (noted for after). Read by the lead (default chosen, owner
+  to confirm): q2's condition is met (50.1's L58/L59: cells are specks at 100–300 m), so 50.4 is built, and D1150 (white
+  impostors) is fixed inside it; V2 only if 50.5's crown test shows crowns lost, and then as an owner stop. The phase
+  runs to its close, then merged and deployed (the owner's "until the phase is complete").
 
 ## 8. Progress
 

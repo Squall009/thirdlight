@@ -963,8 +963,8 @@ timeouts, hand off early, sizes, docs, report, done), with these changes:
   "47a" SCOPE FENCE and HOW YOU WORK, the "49h" and "53" sections; then only what the lead's prompt names.
 - SCOPE: your row only. Plants past the detail ring, the soft cut and draw rings are 52's; edit-time costs of plants are
   53.7's; lighting is not changed. Anything that comes up is one line for docs/roadmap.md's "noted for after" list.
-- FORMATS: V1 (a species' optional drawing fields, plan §3) is built ONLY in 50.2 and only after the owner confirms it
-  at 50.1's stop; V2 only on the owner's word. Bench generators, tier and budget table entries, and derived, run-time or
+- FORMATS: V1 (a species' optional drawing fields, plan §3) APPROVED 2026-12-07 (decision-50.1), built ONLY in 50.2,
+  exactly as §3 words it, add-only in dressing format 1 as H2 and H3 were; V2 only on the owner's word (an owner stop). Bench generators, tier and budget table entries, and derived, run-time or
   cache state are allowed as "default chosen". Anything else stored, shipped or validated is an OWNER STOP: do not
   build it, report what you need and why, finish the rest.
 - NO NEW CAPS: no per-project or per-species count limits (AGENTS.md); budgets come from the tier's memory and frame
@@ -988,3 +988,7 @@ timeouts, hand off early, sizes, docs, report, done), with these changes:
   about 2 hours of work or when your context grows heavy).
 - Work folder ~/.cache/thirdlight-phase50/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows from D1150
   (block D1150–D1199 reserved for phase-50; grep both audit files first).
+- 50.2–50.7 (owner 2026-12-07, decision-50.1 "Defaults are fine. Continue until the phase is complete"): q2's condition
+  met, so 50.4 is built (impostors opt-in by `impostorSize`) and fixes D1150 (white impostors on the voxel page); a
+  species collision switch is NOT built. The comparison switch `?plantsFar=` (50.1) stays a bench switch, never a
+  setting. The phase run takes the forest pictures L57–L61.
