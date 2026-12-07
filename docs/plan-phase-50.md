@@ -187,7 +187,7 @@ the bench forest at four distances.
 | 50.0 | done: slow list green (29 files, 321 tests, 381 s); bench forest generator (bench-forest.ts, `run.mjs bench-forest`, light-shots `forest-*`: 6,993 trees on a km², undo leaves the files as they were); before at low in §9 (models only inside the 45 m reach, all LOD0; near 3.42 ms at 100 m, 0.97 ms inside; plants have no pass hide) |
 | 50.1 | owner stop: decision-50.1 (docs/briefs/decision-50.1.md, review page). `?plantsFar=` comparison switch (models, impostors), `plants` GPU pass, light-shots `--ways`, L57–L61; one placing, 3 ways × low/medium, 30 pictures read; cells carry the edge only, specks from 100 m; (b) hidden in its cells past 90 m; impostors draw white (D1150); check green |
 | 50.2 | done: V1 built (sink, bendAway both; coverDistance cover; castShadow, shadowDistance, blobShadow, impostorSize large; other class refused); to the cover's draw and the copies through the species' rule; Dressing card rows; round trip, HTTP, row-count tests; L27 as 49h-b's; check GREEN after a fix |
-| 50.3 | done: Problems rows a species (`dressing_model_missing`, `_one_level`, `_triangles`: last level over 12 cover / 300 large, advice), withdrawn when fixed; D843 fixed; one level reader (project-model `model-levels.ts`) for the check and the Dressing card's levels row (triangles a level, switch distances, the advised count); real-file and HTTP tests; E9, E11 read |
+| 50.3 | done: Problems rows a species (`dressing_model_missing`, `_one_level`, `_triangles`: last level over 12 cover / 300 large, advice), withdrawn when fixed; D843 fixed; one level reader (project-model `model-levels.ts`) for the check and the Dressing card's levels row (triangles a level, switch distances, the advised count); real-file and HTTP tests; E9, E11 read; check GREEN |
 | 50.4 | not started (built only on q2) |
 | 50.5 | not started |
 | 50.6 | not started |
@@ -438,3 +438,7 @@ and E10's hill, hollows and fog that 49h-b's pack shows):
 |---|---|---|---|
 | E9 | as 49h-b's: the meadow, the card naming Meadow, the grass clump open; new: its levels row, "LOD0 42 · LOD1 15 · LOD2 3", from 9.1 m and 24 m, within the 12 advised | nothing new; the hierarchy and Problems count differ only by the steps not taken | high |
 | E11 | as 49h-b's: the stand (trees, bushes), the card with the tree open; new: "LOD0 718 · LOD1 318 · LOD2 120", from 96 m and 255 m, within the 300 advised | nothing new; no Problems line (the Basic Kit's models pass) | high |
+
+**Gate.** The three generators, build and lint green; `tools/gate.sh check` GREEN at f6edb715 (368 s; 1,054 unit files,
+boot 5 of 5; log `~/.cache/thirdlight-logs/gate-check-20261207-041428`). Test time: that check, the slow-list file and
+the touched unit files.
