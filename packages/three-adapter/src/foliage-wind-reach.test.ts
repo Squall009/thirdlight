@@ -8,15 +8,17 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { lodLevelOf } from '@thirdlight/shared';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { buildGpuCopySet, type GpuCopySetHandle } from './copies-gpu';
+import { COPY_LEVEL_FADE_S, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
 import { impostorMesh, type ImpostorAtlas } from './impostor';
 import { LodTuning } from './lod-switch';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import type { ModelInstance } from './visual';
-import { levelNearestMetres, standsStill, WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
+import { LEVEL_FADE_APPROACH_M, LEVEL_FADE_APPROACH_SPEED_M_S, levelNearestMetres, standsStill, WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 
 const leaves = (windDistance: number): MaterialDefLike => ({ materialId: 'leaves', name: 'leaves', shader: 'foliage', params: { windDistance }, textures: {} }) as unknown as MaterialDefLike;
 
@@ -79,18 +81,50 @@ function built(windDistance: number, opts: { tuning?: LodTuning; scale?: (i: num
 describe('the nearest a plant\'s level is drawn', () => {
   const at = { switchAt: 120, smallestScale: 1, largestScale: 1, modelReach: 0, slack: 0 };
 
-  it('is its switch times the smallest copy, less the hysteresis share, times the LOD bias', () => {
-    expect(levelNearestMetres(at, 1, 0)).toBe(120);
-    expect(levelNearestMetres(at, 1, 0.1)).toBeCloseTo(108, 9);
-    expect(levelNearestMetres({ ...at, smallestScale: 0.5 }, 1, 0)).toBe(60);
-    expect(levelNearestMetres(at, 2, 0)).toBe(240);
+  const fade = LEVEL_FADE_APPROACH_M;
+
+  it('is its switch times the smallest copy, less the hysteresis share, times the LOD bias, less the fade\'s way', () => {
+    expect(fade).toBeCloseTo((COPY_LEVEL_FADE_S + 1 / 30) * LEVEL_FADE_APPROACH_SPEED_M_S, 9);
+    expect(levelNearestMetres(at, 1, 0)).toBe(120 - fade);
+    expect(levelNearestMetres(at, 1, 0.1)).toBeCloseTo(108 - fade, 9);
+    expect(levelNearestMetres({ ...at, smallestScale: 0.5 }, 1, 0)).toBe(60 - fade);
+    expect(levelNearestMetres(at, 2, 0)).toBe(240 - fade);
   });
 
   it('less the model\'s reach at the largest copy and a block\'s slack; a first level, or no copy, from the eye', () => {
-    expect(levelNearestMetres({ ...at, modelReach: 5, largestScale: 2, slack: 10 }, 1, 0)).toBe(100);
+    expect(levelNearestMetres({ ...at, modelReach: 5, largestScale: 2, slack: 10 }, 1, 0)).toBe(100 - fade);
     expect(levelNearestMetres({ ...at, switchAt: 0 }, 1, 0)).toBe(0);
     expect(levelNearestMetres({ ...at, smallestScale: 0 }, 1, 0)).toBe(0);
     expect(levelNearestMetres({ ...at, switchAt: 10, modelReach: 50 }, 1, 0)).toBe(0);
+  });
+
+  it('is never reached by the shared level rule, nor by a level left fading out as the camera closes in', () => {
+    // Three levels switching at 60 and 200 (level units at scale 1), copies 0.6–1.4, the project's bias and share.
+    const switches = [0, 60, 200];
+    const bias = 1.5;
+    const hysteresis = 0.1;
+    const smallest = 0.6;
+    for (const k of [1, 2]) {
+      const nearest = levelNearestMetres({ switchAt: switches[k]!, smallestScale: smallest, largestScale: 1.4, modelReach: 0, slack: 0 }, bias, hysteresis);
+      expect(nearest).toBeGreaterThan(0);
+      // The rule (`lodLevelOf`, the pass's own steps) at every distance under it, whatever the copy draws now.
+      for (let m = 0; m < nearest; m += 0.25) for (const current of [-1, 0, 1, 2]) for (const scale of [smallest, 1, 1.4]) expect(lodLevelOf(switches, m / bias, scale, current, hysteresis)).toBeLessThan(k);
+      // The pick with its cross-fade, the camera closing in on the smallest copy at the speed allowed, 30 picks a second:
+      // the level, drawn or left, is listed no nearer than that.
+      const sel: CopySelection = { switches, culls: false, toDistance: 1 / bias, hysteresis, worldScale: 1, density: null, nearReach: null, ungrouped: false, levels: [true, true, true] };
+      const dt = 1 / 30;
+      let state = packCopyState(-1, -1, 0);
+      let nearestListed = Infinity;
+      for (let m = 600; m > 0; m -= LEVEL_FADE_APPROACH_SPEED_M_S * dt) {
+        const pick = selectCopy(sel, m, smallest, 0, true, state, dt);
+        state = pick.state;
+        if (pick.levels.some(([level]) => level === k)) nearestListed = Math.min(nearestListed, m);
+      }
+      expect(unpackCopyState(state).level).toBe(0);
+      expect(nearestListed).toBeGreaterThanOrEqual(nearest);
+      // Before the fade's way was allowed for, the level left was listed inside the nearest then worked out.
+      expect(nearestListed).toBeLessThan(nearest + LEVEL_FADE_APPROACH_M);
+    }
   });
 
   it('a draw stands still only when it wears foliage and every foliage material reaches nearer', () => {

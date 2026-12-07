@@ -597,11 +597,11 @@ page in the same commit.
   each species' drawing fields as its stored rule's (`plantSpeciesRules`): a species with `castShadow` casts the key
   light's shadow, near the camera only with `shadowDistance` (the copies' near-shadow rows), `blobShadow` puts a disc
   under each plant, `impostorSize` asks the impostor store for the model's impostor (baked once its materials'
-  textures are in, over frames by the arbiter's `impostorBake` slice, held to the `impostors` memory entry; the plants
-  keep their model level until it is), `bendAway` scales the push; a level every vertex of which is drawn past its
+  textures are in, over frames by the arbiter's `impostorBake` slice, held to the `impostors` memory entry, its quad's
+  reach declared so its copies are culled; the plants keep their model level until it is), `bendAway` scales the push; a level every vertex of which is drawn past its
   foliage material's `windDistance` builds no wind term in its program (three-adapter `wind-reach.ts`: the draw is
   marked by a geometry attribute that keys its program, worked out from the level's switch for the smallest copy, the
-  model's reach at the largest, the project's LOD bias and hysteresis at a zoom of 1; cover's levels alike), a level
+  model's reach at the largest, the project's LOD bias and hysteresis at a zoom of 1, less the way a 150 m/s camera closes in while a level it left fades out (a frame and the cross-fade, 42.5 m); cover's levels alike), a level
   drawn on both sides of it keeps the sway and its fade, and the impostor's quad has no wind;
   absent, plants cast no key-light shadow (cover never does) and draw their meshes. A change of the drawing fields
   alone makes no tile again; `sink` lowers the stored foot and does. **What it costs**: a change of what the worlds' materials grow

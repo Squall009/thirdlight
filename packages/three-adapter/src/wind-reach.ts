@@ -10,9 +10,27 @@
  * `k` only once its distance over the view's zoom and the project's LOD bias passes switch `k` times its scale, less
  * the project's hysteresis share. Taken at a zoom of 1 (a perspective view's own: the field of view does not enter
  * the rule), for the set's smallest copy, less the model's reach from its origin at the largest copy (the vertex
- * nearest the eye) and, where blocks pick one level for their copies, the widest block's radius.
+ * nearest the eye), where blocks pick one level for their copies, the widest block's radius, and the way the
+ * camera may come while a level it left still fades out ({@link LEVEL_FADE_APPROACH_M}).
  */
 import type * as THREE from 'three';
+import { FRAME_BUDGET_BY_TIER } from '@thirdlight/project-model';
+
+import { COPY_LEVEL_FADE_S } from './copy-rows-rule';
+
+/**
+ * The camera speed a level left is allowed to be drawn for (m/s): the speed the engine streams a world around the
+ * camera at, the fastest travel it is built for. A camera moving faster (a cut, a teleport) may see a still level
+ * fade out nearer for a fraction of a second.
+ */
+export const LEVEL_FADE_APPROACH_SPEED_M_S = 150;
+
+/**
+ * Metres nearer than its switch a level is still drawn: a copy picks once a frame, so it sees its switch up to a
+ * frame late (the slowest tier's frame), then cross-fades out of the level over {@link COPY_LEVEL_FADE_S}, while the
+ * camera keeps closing in at up to {@link LEVEL_FADE_APPROACH_SPEED_M_S}.
+ */
+export const LEVEL_FADE_APPROACH_M = (COPY_LEVEL_FADE_S + FRAME_BUDGET_BY_TIER.low.intervalMs / 1000) * LEVEL_FADE_APPROACH_SPEED_M_S;
 
 /**
  * A draw's geometry attribute (its name only is read; it holds the position) saying every vertex it draws lies past
@@ -38,15 +56,18 @@ export interface LevelPlacement {
   readonly largestScale: number;
   /** The farthest a vertex of the model lies from its origin at scale 1 (m). */
   readonly modelReach: number;
-  /** Metres a copy may be nearer than the distance its level was picked at (a block's radius where blocks pick; else 0). */
+  /** Metres a copy may be nearer than the distance its level was picked at (a block's radius where blocks pick; else 0; the fade's way is added). */
   readonly slack: number;
 }
 
-/** The nearest metres from the eye a vertex of the level is drawn at, under the project's LOD `bias` and `hysteresis` share. */
+/**
+ * The nearest metres from the eye a vertex of the level is drawn at, under the project's LOD `bias` and `hysteresis`
+ * share, a level left fading out included.
+ */
 export function levelNearestMetres(p: LevelPlacement, bias: number, hysteresis: number): number {
   if (!(p.switchAt > 0) || !(p.smallestScale > 0)) return 0;
   const origin = p.switchAt * p.smallestScale * Math.max(0, 1 - hysteresis) * bias;
-  return Math.max(0, origin - p.modelReach * p.largestScale - p.slack);
+  return Math.max(0, origin - LEVEL_FADE_APPROACH_M - p.modelReach * p.largestScale - p.slack);
 }
 
 const materialsOf = (mesh: THREE.Mesh): THREE.Material[] => (Array.isArray(mesh.material) ? mesh.material : [mesh.material]);
