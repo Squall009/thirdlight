@@ -197,7 +197,7 @@ the bench forest at four distances.
 | 50.1 | owner stop: decision-50.1 (docs/briefs/decision-50.1.md, review page). `?plantsFar=` comparison switch (models, impostors), `plants` GPU pass, light-shots `--ways`, L57–L61; one placing, 3 ways × low/medium, 30 pictures read; cells carry the edge only, specks from 100 m; (b) hidden in its cells past 90 m; impostors draw white (D1150); check green |
 | 50.2 | done: V1 built (sink, bendAway both; coverDistance cover; castShadow, shadowDistance, blobShadow, impostorSize large; other class refused); to the cover's draw and the copies through the species' rule; Dressing card rows; round trip, HTTP, row-count tests; L27 as 49h-b's; check GREEN after a fix |
 | 50.3 | done: Problems rows a species (`dressing_model_missing`, `_one_level`, `_triangles`: last level over 12 cover / 300 large, advice), withdrawn when fixed; D843 fixed; one level reader (project-model `model-levels.ts`) for the check and the Dressing card's levels row (triangles a level, switch distances, the advised count); real-file and HTTP tests; E9, E11 read; check GREEN |
-| 50.4 | done: D1150 fixed (the bake drew before the KTX2 maps arrived; it waits for them now); bake spread by the arbiter's `impostorBake` slice (2 ms, mips once), `impostors` memory entry 48/80/120 MiB with an `impostor_budget` fallback to the last level; counts, budget, level and Basic Kit material tests; E30 read; forest shot not taken; check |
+| 50.4 | done: D1150 fixed (the bake drew before the KTX2 maps arrived; it waits for them now); bake spread by the arbiter's `impostorBake` slice (2 ms, mips once), `impostors` memory entry 48/80/120 MiB with an `impostor_budget` fallback to the last level; counts, budget, level and Basic Kit material tests; E30 read; forest shot not taken; check GREEN |
 | 50.5 | not started |
 | 50.6 | not started |
 | 50.7 | not started |
@@ -502,3 +502,8 @@ the bake at low's 30 Hz cap are not measured: the forest run was not made.
 
 **Not done**: the bench forest at 100 m with a species' `impostorSize` (low and medium): not run (a 70-minute
 placing); noted on the roadmap. Staging was started and stopped by the picture command only; no forest placed.
+
+**Gate.** The three generators, build and lint green; the slow-list file `large-plants-km.test.ts` green once (40 s);
+`tools/gate.sh check` GREEN at 02b42908 (367 s; 1,055 unit files, boot 5 of 5; log
+`~/.cache/thirdlight-logs/gate-check-20261207-045216`). Test time: that check, the slow-list file, the touched unit
+files and three E30 runs (about 20 s each).
