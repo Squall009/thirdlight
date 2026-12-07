@@ -77,7 +77,7 @@ export interface VoxelBrushArm {
   readonly entityId: string | null;
   /** The brush's settings (the shared panel and keys change them). */
   readonly store: BrushStore;
-  /** The settings this brush uses (`mask`: a Paint goes through the noise mask when it is on). */
+  /** The settings this brush uses (`mask`: a Paint and a fog paint go through the noise mask when it is on). */
   readonly uses: readonly BrushUse[];
   readonly shape: BrushShape;
   /** A soft rim (Add, Dig, Smooth, Flatten and the fog brush). */
@@ -424,7 +424,7 @@ export class VoxelBrushTool {
       ...(s.kind === 'flatten' ? { height: s.height } : {}),
       ...(a.uses.includes('strength') ? { strength: b.strength } : {}),
       ...(a.density !== undefined ? { density: a.density } : {}),
-      mask: s.kind === 'paint' ? strokeMask(b, a.uses) : null,
+      mask: s.kind === 'paint' || s.kind === 'fog' ? strokeMask(b, a.uses) : null,
       ...(a.waterTable === true ? { waterTable: true } : {}),
     });
     if (command === null) {
@@ -569,7 +569,7 @@ export class VoxelBrushTool {
     const centre = this.facePoint(toWorld, h);
     const nw = toWorld(h.normal[0], h.normal[1], h.normal[2]);
     const normal = new THREE.Vector3(nw[0] - place.position[0], nw[1] - place.position[1], nw[2] - place.position[2]);
-    const mask = kind === 'paint' ? strokeMask(b, a.uses) : null;
+    const mask = kind === 'paint' || kind === 'fog' ? strokeMask(b, a.uses) : null;
     this.cursor.setLook({ falloff: a.soft && kind !== 'paint' ? 'smooth' : 'constant', hardness: 1, strength: 1, mask, state: kind === 'dig' || kind === 'fog-erase' ? 'erase' : (kind === 'add' || kind === 'paint' || kind === 'fog' || kind === 'fog-smooth') && a.voxel === null ? 'off' : 'paint' });
     const radius = (n * VOXEL_SIZE_M) / 2;
     const fill = this.stroke === null;

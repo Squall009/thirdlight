@@ -10,6 +10,11 @@
  * - **`fade`**: metres over which the density falls to none toward the
  *   box's four sides and its top (the bottom is not faded: fog lies on the
  *   ground); 0 is a hard box.
+ * - **`patchiness`** (0–1, absent 0): how far the density falls in the thin
+ *   places of a noise anchored to the world's grid, so a bank breaks into
+ *   patches of thicker and thinner fog (a cell that falls to none is air).
+ * - **`patchMetres`** (1–256, absent 8): the size of a patch; read only
+ *   while `patchiness` is above 0, kept when it is 0.
  *
  * Its voxels are the open cells inside the box (air, or the body's own gas),
  * written by the backend from the record a chunk at a time, and written
@@ -36,13 +41,23 @@ export interface FogBodyComponent {
   readonly density: number;
   /** Metres over which the density falls to none toward the sides and the top (0: a hard box). */
   readonly fade: number;
+  /** 0–1: how far the density falls in the patches' thin places (absent: 0, an even fill). */
+  readonly patchiness?: number;
+  /** Metres, {@link FOG_BODY_PATCH_METRES_MIN}–{@link FOG_BODY_PATCH_METRES_MAX}: a patch's size (absent: {@link FOG_BODY_PATCH_METRES_DEFAULT}). */
+  readonly patchMetres?: number;
 }
 
 /** A body's fade when none is set (metres). */
 export const FOG_BODY_FADE_DEFAULT_M = 1;
 
+/** A patch's size when none is set (metres): a few strides across, patches a walker passes through. */
+export const FOG_BODY_PATCH_METRES_DEFAULT = 8;
+/** The smallest patch is two cells across; the largest a hill's. */
+export const FOG_BODY_PATCH_METRES_MIN = 1;
+export const FOG_BODY_PATCH_METRES_MAX = 256;
+
 /** The component's fields in canonical order. */
-export const FOG_BODY_FIELDS: readonly string[] = Object.freeze(['world', 'size', 'material', 'density', 'fade']);
+export const FOG_BODY_FIELDS: readonly string[] = Object.freeze(['world', 'size', 'material', 'density', 'fade', 'patchiness', 'patchMetres']);
 
 function err(errors: ModelErrorV2[], code: string, path: string, message: string, found?: unknown): void {
   errors.push({ code, path, message, ...(found !== undefined ? { found } : {}) } as ModelErrorV2);
@@ -67,11 +82,23 @@ export function validateFogBodyComponent(value: unknown, path: string, errors: M
   else if (typeof density !== 'number' || !Number.isInteger(density) || density < 1 || density > GAS_DENSITY_FULL) err(errors, 'field_value', `${path}/density`, `density is a whole number 1-${GAS_DENSITY_FULL}`, density);
   const fade = value['fade'];
   if (fade !== undefined && (!finite(fade) || fade < 0)) err(errors, 'field_value', `${path}/fade`, 'fade is a distance in metres, 0 or more', fade);
+  const patchiness = value['patchiness'];
+  if (patchiness !== undefined && (!finite(patchiness) || patchiness < 0 || patchiness > 1)) err(errors, 'field_value', `${path}/patchiness`, 'patchiness is 0-1', patchiness);
+  const patchMetres = value['patchMetres'];
+  if (patchMetres !== undefined && (!finite(patchMetres) || patchMetres < FOG_BODY_PATCH_METRES_MIN || patchMetres > FOG_BODY_PATCH_METRES_MAX)) err(errors, 'field_value', `${path}/patchMetres`, `patchMetres is ${FOG_BODY_PATCH_METRES_MIN}-${FOG_BODY_PATCH_METRES_MAX} m`, patchMetres);
 }
 
-/** `fogBody` in canonical form, rebuilt field by field (the fade given its default when absent). */
+/** `fogBody` in canonical form, rebuilt field by field (the fade given its default when absent; absent patch fields left out). */
 export function canonicalFogBody(c: FogBodyComponent): FogBodyComponent {
-  return { world: c.world, size: [c.size[0], c.size[1], c.size[2]], material: c.material, density: c.density, fade: c.fade ?? FOG_BODY_FADE_DEFAULT_M };
+  return {
+    world: c.world,
+    size: [c.size[0], c.size[1], c.size[2]],
+    material: c.material,
+    density: c.density,
+    fade: c.fade ?? FOG_BODY_FADE_DEFAULT_M,
+    ...(c.patchiness !== undefined ? { patchiness: c.patchiness } : {}),
+    ...(c.patchMetres !== undefined ? { patchMetres: c.patchMetres } : {}),
+  };
 }
 
 /** A fog body object as a scene holds it: its id, its record and where its box stands (its position: the box's bottom centre; null: no transform). */
@@ -87,6 +114,7 @@ export function sceneFogBodies(scenes: readonly unknown[]): SceneFogBody[] {
   return sceneObjectsWith(scenes, 'fogBody').flatMap(({ sceneId, entityId, value, position }) => {
     const b = (value ?? {}) as Partial<FogBodyComponent>;
     if (typeof b.world !== 'string' || !Array.isArray(b.size) || b.size.length !== 3 || !b.size.every((v) => finite(v) && v > 0) || typeof b.material !== 'number' || typeof b.density !== 'number') return [];
-    return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M }), at: position }];
+    const patch = { ...(finite(b.patchiness) ? { patchiness: b.patchiness } : {}), ...(finite(b.patchMetres) ? { patchMetres: b.patchMetres } : {}) };
+    return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M, ...patch }), at: position }];
   });
 }

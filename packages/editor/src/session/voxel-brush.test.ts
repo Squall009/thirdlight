@@ -106,6 +106,24 @@ describe('the voxel brush: a stroke is one edit command the backend reads', () =
     // A sculpt stroke never reads the mask.
     expect(read({ ...s, kind: 'dig', voxel: undefined as never }).shape).toBe('sphere');
   });
+
+  it('a fog paint through the mask is the same columns as a paint, one gas command at its density with its soft rim; erase and smooth never read it', () => {
+    const mask = { ...DEFAULT_BRUSH_MASK, scale: 2 };
+    const FOG = { material: 20, role: VOXEL_ROLE.gas, wetness: 0 };
+    const base = { across: 9, shape: 'sphere' as const, cells: [[10, -1, 10], [13, -1, 10]] as const, mask };
+    const paint = read(stroke({ ...base, kind: 'paint', voxel: { material: 9, wetness: 0 } }));
+    const fog = read(stroke({ ...base, kind: 'fog', soft: true, voxel: FOG, density: 9 }));
+    expect(fog).toMatchObject({ mode: 'gas', shape: 'box', size: [0.5, 4.5, 0.5], voxel: FOG, density: 9, smooth: true });
+    expect(fog.points).toEqual(paint.points);
+    expect(fog.points.length / 3).toBe(maskedColumns(stroke({ ...base }), mask).length / 3);
+    expect(fog.points.length).toBeGreaterThan(0);
+    expect(fog.points.length / 3).toBeLessThan(maskedColumns(stroke({ ...base }), { ...mask, threshold: 0, contrast: 0 }).length / 3);
+    // A mask that lets nothing through sends nothing; no mask sends the brush itself.
+    expect(voxelStrokeCommand(stroke({ ...base, kind: 'fog', voxel: FOG, density: 9, mask: { ...mask, threshold: 1, contrast: 16 } }))).toBeNull();
+    expect(read(stroke({ ...base, kind: 'fog', voxel: FOG, density: 9, mask: null }))).toMatchObject({ mode: 'gas', shape: 'sphere', size: [4.5, 4.5, 4.5] });
+    expect(read(stroke({ ...base, kind: 'fog-erase', density: 9 })).shape).toBe('sphere');
+    expect(read(stroke({ ...base, kind: 'fog-smooth', voxel: FOG })).shape).toBe('sphere');
+  });
 });
 
 describe('the world mode: its palette and what each rail arms', () => {

@@ -32,7 +32,7 @@
  *                 pictures in `<out>/<name>/`, its shots in the report's `ways` (in place of `--quality`'s and `--query`'s)
  *   --hold S (default 3)  --timeout S a camera (default 180)  --edits N (default 3, 0: none)
  *   --gpu         the GPU measurement at each camera (about two minutes each)   --gpu-repeats N (default 5)
- *   --gpu-only LIST  only these categories (near,far,shadows,lighting,post,effects,fluids,plants)   --gpu-at LIST  only at these cameras
+ *   --gpu-only LIST  only these categories (near,far,shadows,lighting,post,effects,fluids,plants,fog)   --gpu-at LIST  only at these cameras
  *   --gpu-stale   a second GPU measurement at each camera while the light volume has work (every brick marked
  *                 stale every half second meanwhile: its update at its budget)
  *   --cache-edits the lighting store's edit → light times: a window dug through the room camera's wall, then a wall

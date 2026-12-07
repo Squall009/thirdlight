@@ -490,11 +490,11 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     setStepWatcher: () => undefined,
     behaviorDebug: () => [],
     hiddenEntities: () => mirror.hidden,
-    // The switched-off objects and the light values scripts wrote.
+    // The switched-off objects, and the light and fog volume values, swaps and looks (ctx.look) scripts wrote.
     inactiveEntities: () => mirror.inactive,
     lightOverrides: () => mirror.lights,
+    fogVolumeOverrides: () => mirror.fogVolumes,
     materialSwaps: () => mirror.swapEntities,
-    // The look overrides (ctx.look).
     entityLooks: () => mirror.looks,
     animatorPoses: (): ReadonlyMap<string, AnimatorPose> => mirror.poses,
     takeAudioRequests: () => {

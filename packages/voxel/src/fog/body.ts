@@ -11,7 +11,12 @@
  * - **Its density**: round(density × min(1, d / fade)), d the distance in
  *   cells from the cell's middle to the nearest of the four sides and the
  *   top. The bottom is not faded: fog lies on the ground. A fade of 0 is a
- *   hard box; a cell whose density rounds to none is air.
+ *   hard box; a cell whose density rounds to none is air. With patchiness
+ *   p above 0 the density is round(density × the fade's share × (1 − p ×
+ *   (1 − n))), n the 0–1 value noise at the cell's middle, its lattice a
+ *   patch's size, anchored to the world's grid with the engine's one seed:
+ *   two bodies side by side agree, and a cell's value still follows from
+ *   the bodies and that cell alone.
  * - **What a body owns**: its gas material's cells inside its box. A rewrite
  *   reads the bodies as they are now and the boxes of the records they left
  *   (`gone`: a body moved, resized, given another gas, deleted): a cell of
@@ -29,6 +34,7 @@
  * Pure: the world is read through the caller's reader; the writes are
  * returned, never made.
  */
+import { valueNoise01 } from '@thirdlight/shared';
 import { MATERIAL_AIR, recordValue, valueMaterial, valueRole, VOXEL_ROLE } from '../record';
 import { isGasRole } from '../role-traits';
 import type { CellBox } from '../stroke';
@@ -47,13 +53,30 @@ export interface FogBodySpec {
   readonly density: number;
   /** Cells over which the density falls to none toward the sides and the top (0: a hard box). */
   readonly fade: number;
+  /** 0–1: how far the density falls in the patches' thin places (0: an even fill). */
+  readonly patchiness: number;
+  /** A patch's size in cells (the noise's lattice; read while `patchiness` is above 0). */
+  readonly patchCells: number;
+}
+
+/**
+ * The patches' noise seed: one for every body of every world, so the pattern is the world grid's own (no seed is
+ * stored, and two bodies side by side agree).
+ */
+export const FOG_PATCH_SEED = 0x51f06;
+
+/** A body's patches: how far the density falls in their thin places (0–1) and a patch's size in metres. */
+export interface FogPatches {
+  readonly patchiness: number;
+  readonly metres: number;
 }
 
 /**
  * A body's spec from its record: the box standing on `at` (its bottom centre, metres), `size` metres across, high
- * and deep; the fade in metres; `cellM` the world's cell edge in metres.
+ * and deep; the fade in metres; `cellM` the world's cell edge in metres; `patches` its patchiness (absent: an even
+ * fill).
  */
-export function fogBodySpec(at: readonly [number, number, number], size: readonly [number, number, number], material: number, density: number, fadeM: number, cellM: number): FogBodySpec {
+export function fogBodySpec(at: readonly [number, number, number], size: readonly [number, number, number], material: number, density: number, fadeM: number, cellM: number, patches?: FogPatches): FogBodySpec {
   return {
     minX: (at[0] - size[0] / 2) / cellM,
     maxX: (at[0] + size[0] / 2) / cellM,
@@ -64,6 +87,8 @@ export function fogBodySpec(at: readonly [number, number, number], size: readonl
     material,
     density,
     fade: Math.max(0, fadeM) / cellM,
+    patchiness: patches === undefined ? 0 : Math.min(1, Math.max(0, patches.patchiness)),
+    patchCells: patches === undefined ? 1 : patches.metres / cellM,
   };
 }
 
@@ -84,9 +109,10 @@ export function fogDensityAt(b: FogBodySpec, x: number, y: number, z: number): n
   const cy = y + 0.5;
   const cz = z + 0.5;
   if (cx < b.minX || cx >= b.maxX || cy < b.minY || cy >= b.maxY || cz < b.minZ || cz >= b.maxZ) return -1;
-  if (b.fade <= 0) return b.density;
-  const d = Math.min(cx - b.minX, b.maxX - cx, cz - b.minZ, b.maxZ - cz, b.maxY - cy);
-  return Math.round(b.density * Math.min(1, d / b.fade));
+  const fade = b.fade <= 0 ? 1 : Math.min(1, Math.min(cx - b.minX, b.maxX - cx, cz - b.minZ, b.maxZ - cz, b.maxY - cy) / b.fade);
+  if (b.patchiness <= 0) return b.fade <= 0 ? b.density : Math.round(b.density * fade);
+  const n = valueNoise01(cx / b.patchCells, cz / b.patchCells, FOG_PATCH_SEED, cy / b.patchCells);
+  return Math.round(b.density * fade * (1 - b.patchiness * (1 - n)));
 }
 
 /** Two boxes' common cells (null: none). */

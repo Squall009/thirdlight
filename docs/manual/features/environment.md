@@ -9,7 +9,12 @@ In the Environment window, post-processing grading has **lift**
 brightens) and **gain** (scales the whites, 0–4); the defaults (0, 1, 1)
 leave the image unchanged. A **fog volume** (Inspector) has *thins with
 height*: its density fades by e^(−k·height) above the box bottom (k per
-metre, 0–10; 0 = even fog).
+metre, 0–10; 0 = even fog). A script can change a fog volume's
+**colour** and **density** while the game runs
+(`ctx.entity(id).set('fogVolume', { color: '#ff4020', density: 0.6 })`,
+or the graph's "Set component" node); the box's size and edges stay as
+authored. The written values show from the next frame, are saved with the
+game's other written fields and go back to the authored ones on a new run.
 
 ## Height fog
 

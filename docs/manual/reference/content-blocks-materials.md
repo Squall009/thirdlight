@@ -182,4 +182,9 @@ Project materials.
 | `materials[].voxel.gas` | object |  |  | **Gas look.** A gas's plain look (only with the gas use): its colour and how dense it is at full density. (applies when `use` is `gas`) |
 | `materials[].voxel.gas.color` | color | `"#ffffff"` |  | **Colour.** The gas's colour (absent: #ffffff). (stored only when not the default) |
 | `materials[].voxel.gas.density` | number |  | 0 – 8, step 0.01 | **Full density.** Density per metre of a cell at full density, shape 15 (absent: 0.5); a cell of density d holds d/15 of it. |
+| `materials[].voxel.gas.lit` | number |  | 0 – 1, step 0.05 | **Lit.** The share of its colour drawn by the light that reaches it, the rest flat: 0 a flat colour, 1 wholly lit, dark at night (absent: 1). |
+| `materials[].voxel.gas.glow` | number |  | 0 – 4, step 0.05 | **Glow.** Light it gives off in its own colour, a multiple of the colour; it lights nothing else (absent: 0). |
+| `materials[].voxel.gas.noiseMetres` | number |  | 0.5 – 64, step 0.5, m | **Wisp size.** The size of the detail noise that breaks up its density (absent: smooth). |
+| `materials[].voxel.gas.interactive` | bool |  |  | **Interactive.** A subject passing through thins it (absent: off). |
+| `materials[].voxel.gas.regrowSeconds` | number |  | 0.5 – 600, step 0.5, s | **Regrow time.** Seconds a cleared spot takes to fill back, while interactive (absent: 4). |
 | `materials[].voxel.dressing` | string, id, 1–64 chars |  |  | **Dressing.** The dressing whose species grow on its surfaces (a dressingId; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants. (format id) |

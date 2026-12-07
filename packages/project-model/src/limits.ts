@@ -24,6 +24,8 @@ export { RESOURCE_KIND_TABLE } from './loadable';
 export { GROUND_NORMAL_TOLERANCE, MAX_COLLISION_LAYERS } from './components';
 export { MAX_EMISSIVE_INTENSITY, MAX_INTENSITY, MIN_DIRECTION_NORM } from './scene-v3';
 export { SCENE_OBJECT_BUDGET_BYTES } from './scene-memory';
+// A fog body's patch size (the Inspector's fog body card checks it).
+export { FOG_BODY_PATCH_METRES_DEFAULT, FOG_BODY_PATCH_METRES_MAX, FOG_BODY_PATCH_METRES_MIN } from './fog-body';
 export { MAX_INSTANCES, SCENE_LIMITS_V3 } from './types-v3';
 // The animation role keys and the built-in surface rows (the importer, the protocol and the editor name them).
 export { ANIMATION_ROLE_KEYS, SURFACE_PRESET_NAMES, SURFACE_PRESETS } from './types-v3';

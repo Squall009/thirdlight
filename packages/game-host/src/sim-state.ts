@@ -50,6 +50,7 @@ export class FrameEncoder {
   /** The switched-off objects and the light overrides last sent. */
   private inactive: string[] | null = null;
   private lightsRef: unknown = null;
+  private fogVolumesRef: string | null = null;
   /** The material swaps last sent ('': none). */
   private swapsKey = '';
   /** The cut-away state last sent (the runtime hands out a new object only when it changes). */
@@ -259,6 +260,14 @@ export class FrameEncoder {
       if (key !== this.lightsRef) {
         this.lightsRef = key;
         out.lights = [...lights].map(([id, l]) => [id, { ...l }] as const);
+      }
+    }
+    const fog = rt.fogVolumeOverrides?.();
+    if (fog !== undefined && (fog.size > 0 || this.fogVolumesRef !== null)) {
+      const key = fog.size === 0 ? null : JSON.stringify([...fog]);
+      if (key !== this.fogVolumesRef) {
+        this.fogVolumesRef = key;
+        out.fogVolumes = [...fog].map(([id, f]) => [id, { ...f }] as const);
       }
     }
     // The material swaps (only when they changed; never for a game that made none).
@@ -526,6 +535,8 @@ export class FrameMirror {
   /** The switched-off objects and the light values scripts wrote. */
   inactive: ReadonlySet<string> = new Set();
   lights: ReadonlyMap<string, import('@thirdlight/runtime').LightOverride> = new Map();
+  /** The fog volume values scripts wrote. */
+  fogVolumes: ReadonlyMap<string, import('@thirdlight/runtime').FogVolumeOverride> = new Map();
   /** The material swaps of objects. */
   swapEntities: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map();
   /** The look overrides. */
@@ -765,6 +776,7 @@ export class FrameMirror {
     if (s.hidden !== undefined) this.hidden = new Set(s.hidden);
     if (s.inactive !== undefined) this.inactive = new Set(s.inactive);
     if (s.lights !== undefined) this.lights = new Map(s.lights);
+    if (s.fogVolumes !== undefined) this.fogVolumes = new Map(s.fogVolumes);
     if (s.swaps !== undefined) this.swapEntities = new Map(s.swaps.entities);
     if (s.looks !== undefined) this.looks = new Map(s.looks);
     if (s.poses !== undefined) this.poses = new Map(s.poses);

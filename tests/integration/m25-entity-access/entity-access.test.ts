@@ -5,7 +5,8 @@
  * A neutral level and five scripts. The director reads and writes components
  * through `ctx.entity(id)` step by step and marks what it saw in counters:
  * - light intensity/colour/range: a write is seen from the next step (the
- *   step itself reads the step-start state);
+ *   step itself reads the step-start state); a fog volume's colour and
+ *   density the same way (its size fixed, a density out of range refused);
  * - refusals name the field (a fixed field, a physics body's transform, the
  *   character's `active`, a mover-driven transform, a value out of range, a
  *   missing component, a data material parameter); a camera's transform is
@@ -70,6 +71,13 @@ export default {
       mark('r_get', threw);
       mark('get_missing', E('deco-0001').get('light') === null && E('floor-0001').get('collider') !== null);
     }
+    if (s === 8) {
+      const f = E('mist-0001');
+      const r1 = f.set('fogVolume', { size: [1, 1, 1] }); mark('f_fixed', !r1.ok && r1.code === 'field_not_writable' && r1.field === 'fogVolume.size');
+      const r2 = f.set('fogVolume', { density: 2 }); mark('f_range', !r2.ok && r2.code === 'field_value' && r2.field === 'fogVolume.density');
+      mark('f_queued', f.set('fogVolume', { color: '#FF2000', density: 0.75 }).ok && f.get('fogVolume').density === 0.25);
+    }
+    if (s === 9) { const v = E('mist-0001').get('fogVolume'); mark('f_after', v.density === 0.75 && v.color === '#ff2000' && v.size.join(',') === '6,3,4'); }
     if (s === 10) E('deco-0001').set('transform', { position: [1, 2, 0] });
     if (s === 11) mark('deco_x3', E('deco-0001').get('transform').position[0] === 3);
     if (s === 12) {
@@ -179,6 +187,7 @@ function level(): { main: Any[]; two: Any[] } {
     { id: 'floor-0001', components: { transform: T([0, -0.5, 0]), box: { size: [60, 1, 4], material: { color: '#888888' } }, collider: { shape: box(30, 0.5, 2) } } },
     { id: 'ledge-0001', components: { transform: T([10, 5, 0]), box: { size: [3, 0.5, 3], material: { color: '#777777' } }, collider: { shape: box(1.5, 0.25, 1.5) } } },
     { id: 'lamp-0001', components: { transform: T([0, 3, 0]), light: { type: 'point', color: '#ffffff', intensity: 30, range: 8, decay: 2 } } },
+    { id: 'mist-0001', components: { transform: T([-20, 1, 0]), fogVolume: { size: [6, 3, 4], density: 0.25, color: '#dfe7ef' } } },
     { id: 'lift-0001', components: { transform: T([20, 1, 0]), box: { size: [1, 0.2, 1], material: { color: '#aaaaaa' } }, mover: { waypoints: [[4, 0, 0]], speed: 2, mode: 'pingpong' } } },
     { id: 'deco-0001', components: { transform: T([-10, 2, 0]), box: { size: [1, 1, 1], material: { color: '#ffffff' } }, materials: { '*': 'overlay' } } },
     { id: 'zone-0001', components: { transform: T([-6, 1.5, 0]), trigger: { size: [2, 3, 2], signal: 'zone' } } },
@@ -219,6 +228,7 @@ interface Outcome {
   hidden: string[];
   inactive: string[];
   lights: [string, Any][];
+  fogVolumes: [string, Any][];
   writes: Any;
   errors: Any[];
 }
@@ -280,6 +290,7 @@ async function run(mode: Mode): Promise<Outcome> {
       hidden: [...(rt.hiddenEntities?.() ?? [])].sort(),
       inactive: [...(rt.inactiveEntities?.() ?? [])].sort(),
       lights: [...(rt.lightOverrides?.() ?? new Map())],
+      fogVolumes: [...(rt.fogVolumeOverrides?.() ?? new Map())],
       writes: d.ok ? d.diagnostics.entityWrites : null,
       errors: d.ok ? d.diagnostics.errors : [],
     };
@@ -289,7 +300,7 @@ async function run(mode: Mode): Promise<Outcome> {
 }
 
 const MARKS = [
-  'l_before', 'l_queued', 'l_stepstart', 'l_after',
+  'l_before', 'l_queued', 'l_stepstart', 'l_after', 'f_fixed', 'f_range', 'f_queued', 'f_after',
   'r_type', 'r_phys', 'r_cam', 'r_char', 'r_driven', 'r_range', 'r_missing', 'r_fixed', 'null_ref', 'r_get', 'get_missing',
   'deco_x3', 'm_q', 'm_same', 'm_data', 'mv_speed', 'mv_fast', 'rot_scale', 'm_after', 'mv_held', 't_off', 'placed_rest',
   'on_ledge', 'ledge_off', 'fell', 'no_enter_off', 'hidden', 'ledge_back', 'next', 'arrived', 'no_next', 'prefab_ref',
@@ -307,6 +318,8 @@ describe('ctx.entity get/set, relaxed ownership, typed references, ctx.shell', (
     expect(single.hidden).toContain('deco-0001');
     expect(single.inactive).toEqual([]);
     expect(single.lights).toEqual([['lamp-0001', { intensity: 60, color: '#ff0000', range: 4 }]]);
+    // The fog volume values a script wrote, as the renderer reads them.
+    expect(single.fogVolumes).toEqual([['mist-0001', { color: '#ff2000', density: 0.75 }]]);
     // Two writers of the box in one step: one conflict, reported; refusals noted.
     expect(single.writes).toMatchObject({ conflicts: 1 });
     expect(single.writes.refused).toBeGreaterThanOrEqual(8);
@@ -317,6 +330,7 @@ describe('ctx.entity get/set, relaxed ownership, typed references, ctx.shell', (
     expect(worker.counters).toEqual(single.counters);
     expect(worker.hidden).toEqual(single.hidden);
     expect(worker.lights).toEqual(single.lights);
+    expect(worker.fogVolumes).toEqual(single.fogVolumes);
     expect(worker.digests).toEqual(single.digests);
 
     // A second run plays the same, step for step.

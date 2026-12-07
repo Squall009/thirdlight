@@ -10,7 +10,8 @@ import { MATERIAL_AIR, recordValue, SHAPE_FULL, valueMaterial, valueRole, valueS
 import { isGasRole } from '../role-traits';
 import type { CellBox } from '../stroke';
 import { FILL_OUTSIDE, type FillWorld } from '../water/level-fill';
-import { fogBodySpec, fogCellBox, fogChunks, fogChunkWrites, fogDensityAt, fogRegions, type FogBodySpec } from './body';
+import { valueNoise01 } from '@thirdlight/shared';
+import { FOG_PATCH_SEED, fogBodySpec, fogCellBox, fogChunks, fogChunkWrites, fogDensityAt, fogRegions, type FogBodySpec } from './body';
 
 const M = 0.5;
 const SHIFT = 5;
@@ -52,7 +53,14 @@ class MadeWorld implements FillWorld {
     }
     return n;
   }
-  /** Every cell set to a value other than the ground's, as a sorted list. */
+  /** The same rewrite with the chunks taken in the opposite order. */
+  runBackwards(regions: readonly CellBox[], bodies: readonly FogBodySpec[]): void {
+    for (const c of fogChunks(regions, SHIFT).reverse()) {
+      const w = fogChunkWrites(c, SHIFT, regions, bodies, [], this);
+      for (let i = 0; i < w.values.length; i++) this.put(w.cells[3 * i]!, w.cells[3 * i + 1]!, w.cells[3 * i + 2]!, w.values[i]!);
+    }
+  }
+    /** Every cell set to a value other than the ground's, as a sorted list. */
   snapshot(): string[] {
     return [...this.set].filter(([k, v]) => {
       const [x, y, z] = k.split(',').map(Number) as [number, number, number];
@@ -222,5 +230,79 @@ describe('a fog body', () => {
     expect(w.value(1, 0, 0)).toBe(gas(MIST, 5));
     // 7 x 7 columns inside the world's edge, two rows, less the stopped cell.
     expect(n).toBe(7 * 7 * 2 - 1);
+  });
+  it('with patchiness 0 writes exactly the even fill (the same cells and bytes as a body without patches)', () => {
+    const plain = new MadeWorld(1000);
+    const zero = new MadeWorld(1000);
+    const even = fogBodySpec([0.25, -1, 3], [40, 6, 34], MIST, 11, 2, M);
+    const patched = fogBodySpec([0.25, -1, 3], [40, 6, 34], MIST, 11, 2, M, { patchiness: 0, metres: 3 });
+    expect(make(plain, even)).toBe(make(zero, patched));
+    expect(zero.snapshot()).toEqual(plain.snapshot());
+    // Every cell at round(density × the fade's share), the rule before patches.
+    const box = fogCellBox(even)!;
+    for (let x = box.minX; x <= box.maxX; x++) {
+      for (let z = box.minZ; z <= box.maxZ; z++) {
+        for (let y = Math.max(0, box.minY); y <= box.maxY; y++) {
+          const cx = x + 0.5;
+          const cy = y + 0.5;
+          const cz = z + 0.5;
+          const d = Math.min(cx - even.minX, even.maxX - cx, cz - even.minZ, even.maxZ - cz, even.maxY - cy);
+          const want = Math.round(11 * Math.min(1, d / even.fade));
+          expect(zero.value(x, y, z)).toBe(want > 0 ? gas(MIST, want) : 0);
+        }
+      }
+    }
+  });
+
+  it('with patchiness breaks into patches: densities vary, thin places become air, each cell round(density × fade × (1 − p × (1 − n)))', () => {
+    const w = new MadeWorld(1000);
+    // A hard 48 x 4 x 48 m box (no fade) of thin fog, patches 6 m across that clear to nothing between them.
+    const b = fogBodySpec([0, 0, 0], [48, 4, 48], MIST, 6, 0, M, { patchiness: 1, metres: 6 });
+    make(w, b);
+    const box = fogCellBox(b)!;
+    const seen = new Set<number>();
+    let air = 0;
+    let cells = 0;
+    for (let x = box.minX; x <= box.maxX; x++) {
+      for (let z = box.minZ; z <= box.maxZ; z++) {
+        for (let y = box.minY; y <= box.maxY; y++) {
+          const n = valueNoise01(((x + 0.5) * M) / 6, ((z + 0.5) * M) / 6, FOG_PATCH_SEED, ((y + 0.5) * M) / 6);
+          const want = Math.round(6 * (1 - 1 * (1 - n)));
+          const v = w.value(x, y, z);
+          expect(v, `${x},${y},${z}`).toBe(want > 0 ? gas(MIST, want) : 0);
+          expect(fogDensityAt(b, x, y, z)).toBe(want);
+          seen.add(want);
+          if (want === 0) air++;
+          cells++;
+        }
+      }
+    }
+    expect(seen.size).toBeGreaterThan(4);
+    expect(air).toBeGreaterThan(0);
+    expect(air).toBeLessThan(cells);
+    // Never denser than the body.
+    expect(Math.max(...seen)).toBeLessThanOrEqual(6);
+  });
+
+  it('two bodies side by side agree on the pattern: together they write what one body over both boxes writes', () => {
+    const patches = { patchiness: 0.7, metres: 5 };
+    const one = new MadeWorld(1000);
+    make(one, fogBodySpec([0, 0, 0], [40, 3, 20], MIST, 12, 0, M, patches));
+    const two = new MadeWorld(1000);
+    const left = fogBodySpec([-10, 0, 0], [20, 3, 20], MIST, 12, 0, M, patches);
+    const right = fogBodySpec([10, 0, 0], [20, 3, 20], MIST, 12, 0, M, patches);
+    make(two, left, [left, right]);
+    make(two, right, [left, right]);
+    expect(two.snapshot()).toEqual(one.snapshot());
+  });
+
+  it('writes the same patches whatever order its chunks are taken in', () => {
+    const b = fogBodySpec([3, -1, -7], [70, 5, 45], MIST, 13, 1.5, M, { patchiness: 0.6, metres: 9 });
+    const forwards = new MadeWorld(1000);
+    make(forwards, b);
+    const backwards = new MadeWorld(1000);
+    backwards.runBackwards(fogRegions([b], [b], []), [b]);
+    expect(fogChunks(fogRegions([b], [b], []), SHIFT).length).toBeGreaterThan(4);
+    expect(backwards.snapshot()).toEqual(forwards.snapshot());
   });
 });

@@ -155,6 +155,26 @@ export function MaterialVoxelSection(p: { material: MaterialDef; resolved: Mater
                 <span className="tl-field__label">full density /m</span>
                 <NumberField aria="voxel gas density" value={own.gas?.density} placeholder={String(voxelGasLook(inherited).density)} min={0} max={L.gasDensityMax} step={0.01} onCommit={(v) => setGas({ density: v })} />
               </label>
+              <label className="tl-field" title="0 the flat colour, 1 drawn wholly by the light that reaches it (dark at night)">
+                <span className="tl-field__label">Lit</span>
+                <NumberField aria="voxel gas lit" value={own.gas?.lit} placeholder={String(voxelGasLook(inherited).lit)} min={0} max={1} step={0.05} onCommit={(v) => setGas({ lit: v })} />
+              </label>
+              <label className="tl-field" title="light it gives off in its own colour, a multiple of the colour">
+                <span className="tl-field__label">Glow</span>
+                <NumberField aria="voxel gas glow" value={own.gas?.glow} placeholder={String(voxelGasLook(inherited).glow)} min={0} max={L.gasGlowMax} step={0.05} onCommit={(v) => setGas({ glow: v })} />
+              </label>
+              <label className="tl-field" title="metres: the size of the detail noise that breaks up its density (empty: smooth)">
+                <span className="tl-field__label">Wisp size</span>
+                <NumberField aria="voxel gas wisp size" value={own.gas?.noiseMetres} placeholder={String(voxelGasLook(inherited).noiseMetres ?? 'smooth')} min={L.gasNoiseMetresMin} max={L.gasNoiseMetresMax} step={0.5} onCommit={(v) => setGas({ noiseMetres: v })} />
+              </label>
+              <label className="tl-field" title="a subject's passage thins it">
+                <span className="tl-field__label">Interactive</span>
+                <input type="checkbox" aria-label="voxel gas interactive" checked={own.gas?.interactive ?? voxelGasLook(inherited).interactive} onChange={(e) => setGas({ interactive: e.target.checked })} />
+              </label>
+              <label className="tl-field" title="seconds a cleared spot takes to fill back (read while interactive)">
+                <span className="tl-field__label">Regrow time</span>
+                <NumberField aria="voxel gas regrow time" value={own.gas?.regrowSeconds} placeholder={String(voxelGasLook(inherited).regrowSeconds)} min={L.gasRegrowSecondsMin} max={L.gasRegrowSecondsMax} step={0.5} onCommit={(v) => setGas({ regrowSeconds: v })} />
+              </label>
             </>
           )}
           {shownUse === 'liquid' && <FluidCard material={m} resolved={p.resolved} materials={p.materials} onSave={p.onSave} />}

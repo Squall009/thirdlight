@@ -160,14 +160,54 @@ describe('the material record', () => {
     // A variant takes its own colour and its parent's density and use.
     expect(resolveMaterial(stored, 'smoke')!.voxel).toEqual({ id: 31, use: 'gas', gas: { color: '#333333', density: 0.25 } });
     // What a look leaves out is the default; the runtime answers a gas material by its use.
-    expect(voxelGasLook(of('haze').voxel)).toEqual({ color: VOXEL_MATERIAL_LIMITS.gasColorDefault, density: VOXEL_MATERIAL_LIMITS.gasDensityDefault });
-    expect(voxelGasLook(resolveMaterial(stored, 'smoke')!.voxel)).toEqual({ color: '#333333', density: 0.25 });
+    const L = VOXEL_MATERIAL_LIMITS;
+    const unset = { lit: L.gasLitDefault, glow: 0, noiseMetres: null, interactive: false, regrowSeconds: L.gasRegrowSecondsDefault };
+    expect(voxelGasLook(of('haze').voxel)).toEqual({ color: L.gasColorDefault, density: L.gasDensityDefault, ...unset });
+    expect(voxelGasLook(resolveMaterial(stored, 'smoke')!.voxel)).toEqual({ color: '#333333', density: 0.25, ...unset });
+    // A gas that says nothing is lit.
+    expect(L.gasLitDefault).toBe(1);
     expect(voxelMaterialInfos(stored.map((m) => resolveMaterial(stored, m.materialId)!)).get(31)).toMatchObject({ materialId: 'smoke', use: 'gas', kit: null });
     expect(isVoxelMaterial(of('mist'))).toBe(true);
     expect(materialBadges(of('mist'))).toEqual(['mesh', 'voxel']);
     // A gas dresses no edge: it names no kit and binds none; a body's use takes one.
     expect([voxelUseTakesKit('construction'), voxelUseTakesKit('terrain'), voxelUseTakesKit('liquid'), voxelUseTakesKit('gas')]).toEqual([true, true, false, false]);
     expect(boundVoxelKits([KIT], stored)).toEqual([KIT]);
+  });
+
+  it("holds a gas's lighting and simulation fields: canonical in their order, absent left absent, inherited field by field", () => {
+    const L = VOXEL_MATERIAL_LIMITS;
+    const swamp = { materialId: 'swamp', name: 'Swamp', shader: 'standard', params: {}, textures: {}, voxel: { id: 30, use: 'gas', gas: { regrowSeconds: 12, interactive: true, noiseMetres: 6, glow: 1.5, lit: 0.25, density: 0.5, color: '#406030' } } };
+    const calm = { materialId: 'calm', name: 'Calm', shader: 'standard', params: {}, textures: {}, instanceOf: 'swamp', voxel: { id: 31, gas: { lit: 0, interactive: false } } };
+    const plain = { materialId: 'plain', name: 'Plain', shader: 'standard', params: {}, textures: {}, voxel: { id: 32, use: 'gas', gas: { color: '#ffffff' } } };
+    const c = loaded({ materials: [swamp, calm, plain] });
+    const stored = c['materials'] as MaterialDef[];
+    const of = (id: string): MaterialDef => stored.find((x) => x.materialId === id)!;
+    expect(JSON.stringify(of('swamp').voxel)).toBe('{"id":30,"use":"gas","gas":{"color":"#406030","density":0.5,"lit":0.25,"glow":1.5,"noiseMetres":6,"interactive":true,"regrowSeconds":12}}');
+    // A material without the fields keeps its bytes: nothing is written for an absent one, not even the lit default.
+    expect(JSON.stringify(of('plain').voxel)).toBe('{"id":32,"use":"gas","gas":{"color":"#ffffff"}}');
+    expect(loaded({ materials: stored })['materials']).toEqual(stored);
+    // A variant overrides what it names and keeps the rest of its parent's.
+    expect(resolveMaterial(stored, 'calm')!.voxel!.gas).toEqual({ color: '#406030', density: 0.5, lit: 0, glow: 1.5, noiseMetres: 6, interactive: false, regrowSeconds: 12 });
+    expect(voxelGasLook(resolveMaterial(stored, 'calm')!.voxel)).toEqual({ color: '#406030', density: 0.5, lit: 0, glow: 1.5, noiseMetres: 6, interactive: false, regrowSeconds: 12 });
+    expect(voxelGasLook(of('plain').voxel)).toMatchObject({ lit: 1, glow: 0, noiseMetres: null, interactive: false, regrowSeconds: L.gasRegrowSecondsDefault });
+  });
+
+  it("refuses a gas's lighting and simulation field out of range or of the wrong type, at the field's path", () => {
+    const L = VOXEL_MATERIAL_LIMITS;
+    const m = (gas: Obj): Obj => ({ materials: [{ materialId: 'mist', name: 'Mist', shader: 'standard', params: {}, textures: {}, voxel: { id: 30, use: 'gas', gas } }] });
+    const bad: [string, unknown[], unknown[]][] = [
+      ['lit', [-0.01, 1.01, '1', Number.NaN, true], [0, 1]],
+      ['glow', [-0.01, L.gasGlowMax + 0.01, '1'], [0, L.gasGlowMax]],
+      ['noiseMetres', [L.gasNoiseMetresMin - 0.01, L.gasNoiseMetresMax + 0.01, 0, null], [L.gasNoiseMetresMin, L.gasNoiseMetresMax]],
+      ['interactive', [1, 'true', null], [true, false]],
+      ['regrowSeconds', [L.gasRegrowSecondsMin - 0.01, L.gasRegrowSecondsMax + 0.01, Number.POSITIVE_INFINITY], [L.gasRegrowSecondsMin, L.gasRegrowSecondsMax]],
+    ];
+    for (const [field, refusedValues, kept] of bad) {
+      for (const v of refusedValues) expect(refused(m({ [field]: v }))).toMatchObject({ code: 'field_value', path: `/materials/0/voxel/gas/${field}` });
+      for (const v of kept) expect(load(m({ [field]: v })).ok).toBe(true);
+    }
+    expect(refused(m({ lit: 2 }))).toMatchObject({ message: "a gas's lit is 0-1" });
+    expect(refused(m({ scatter: 0.5 }))).toMatchObject({ code: 'field_unexpected', path: '/materials/0/voxel/gas/scatter' });
   });
 
   it('refuses a gas look that is not one: a field it does not have, a colour or a density out of form, a kit on a gas, a look on another use', () => {

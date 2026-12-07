@@ -16,8 +16,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
-import { chunkGrid, createWorldStore, DERIVED_PART, readValue, recordValue, SHAPE_FULL, valueOf, valueRole, VOXEL_ROLE, type VoxelRecord, type VoxelStoreCandidate } from '@thirdlight/voxel';
-import { hexToBytes } from '@thirdlight/shared';
+import { chunkGrid, createWorldStore, DERIVED_PART, FOG_PATCH_SEED, readValue, recordValue, SHAPE_FULL, valueOf, valueRole, VOXEL_ROLE, type VoxelRecord, type VoxelStoreCandidate } from '@thirdlight/voxel';
+import { hexToBytes, valueNoise01 } from '@thirdlight/shared';
 import { RegionWorld, readVoxelWorldManifest, writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fogBodyCreate } from '../../../packages/editor/src/session/voxel-fill';
@@ -89,7 +89,7 @@ async function onDisk(): Promise<VoxelStoreCandidate> {
   return world.store;
 }
 
-type Box = { at: readonly [number, number, number]; size: readonly [number, number, number]; density: number; fade: number };
+type Box = { at: readonly [number, number, number]; size: readonly [number, number, number]; density: number; fade: number; patchiness?: number; patchMetres?: number };
 
 /**
  * The density a box gives a cell's middle, worked out here (metres): -1 outside; else density × min(1, d / fade), d
@@ -100,9 +100,12 @@ function want(b: Box, x: number, y: number, z: number): number {
   const lo = [b.at[0] - b.size[0] / 2, b.at[1], b.at[2] - b.size[2] / 2];
   const hi = [b.at[0] + b.size[0] / 2, b.at[1] + b.size[1], b.at[2] + b.size[2] / 2];
   for (let i = 0; i < 3; i++) if (p[i]! < lo[i]! || p[i]! >= hi[i]!) return -1;
-  if (b.fade === 0) return b.density;
   const d = Math.min(p[0] - lo[0]!, hi[0]! - p[0], p[2] - lo[2]!, hi[2]! - p[2], hi[1]! - p[1]);
-  return Math.round(b.density * Math.min(1, d / b.fade));
+  const fade = b.fade === 0 ? 1 : Math.min(1, d / b.fade);
+  if ((b.patchiness ?? 0) === 0) return b.fade === 0 ? b.density : Math.round(b.density * fade);
+  // The patches: value noise at the cell's middle on the world's grid, its lattice a patch's size, the engine's seed.
+  const n = valueNoise01(p[0] / b.patchMetres!, p[2] / b.patchMetres!, FOG_PATCH_SEED, p[1] / b.patchMetres!);
+  return Math.round(b.density * fade * (1 - b.patchiness! * (1 - n)));
 }
 
 /** The world's cells over [-lim, lim) × [-12, top) × [-lim, lim) as two sets: "x,y,z" → value of every gas cell, and a hash of every other cell with its place. */
@@ -208,6 +211,31 @@ describe('fog bodies through the commands', () => {
     expect(now.gas).toEqual(expected(b3, openAtFirst));
     expect(now.rest).toBe(firstRest);
     expect((await lineStep('undo')).status).toBe(200);
+    expect((await lineStep('undo')).status).toBe(200);
+    expect(folderState()).toEqual(before);
+  });
+
+  it('a setComponent of its patchiness and patch size writes it again as patches in one undo step; undo gives the bytes back', async () => {
+    const before = folderState();
+    const start = await cells();
+    expect(start.gas).toEqual(expected(BOX, openAtFirst));
+    const patched = { world: WORLD, size: [...BOX.size], material: MIST, density: BOX.density, fade: BOX.fade, patchiness: 0.8, patchMetres: 3 };
+    const r = await cmd('setComponent', { entityId: fog, component: 'fogBody', value: patched });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect((r.json['voxels'] as Array<{ op: string }>).map((v) => v.op)).toEqual(['writeFog']);
+    const now = await cells();
+    const b2: Box = { ...BOX, patchiness: 0.8, patchMetres: 3 };
+    expect(now.gas).toEqual(expected(b2, openAtFirst));
+    expect(now.gas).not.toEqual(start.gas);
+    // Thinner in places: fewer cells hold gas or some hold less, none more than the even fill gave.
+    expect([...now.gas.keys()].every((k) => start.gas.has(k))).toBe(true);
+    expect(now.rest).toBe(start.rest);
+    // Only the patch size changes: written again.
+    const sized = await cmd('setComponent', { entityId: fog, component: 'fogBody', value: { ...patched, patchMetres: 7 } });
+    expect(sized.status, JSON.stringify(sized.json)).toBe(200);
+    expect((await cells()).gas).toEqual(expected({ ...b2, patchMetres: 7 }, openAtFirst));
+    expect((await lineStep('undo')).status).toBe(200);
+    expect((await cells()).gas).toEqual(now.gas);
     expect((await lineStep('undo')).status).toBe(200);
     expect(folderState()).toEqual(before);
   });

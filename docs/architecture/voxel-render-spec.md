@@ -72,7 +72,16 @@ is refused whole), unknown fields at every level are refused, and later steps on
     the **full density per metre**, 0–8 (`gasDensityMax`; absent: `gasDensityDefault` 0.5, raised from 0.1 when
     the look was first drawn, 47b.7: 2 m of it passes about a third of what is behind): what a gas cell of shape
     15 holds, a cell of shape d holding d/15 of it (format spec §2.2, G1). Inherited along an instance chain field
-    by field; an empty look is left out canonically; `voxelGasLook` gives the two with the defaults filled in.
+    by field; an empty look is left out canonically; `voxelGasLook` gives the look with the defaults filled in.
+    **Its lighting and simulation fields (F1, 51.1; owner 2026-12-07)**, add-only within schema 8, the block's order
+    `color`, `density`, `lit`, `glow`, `noiseMetres`, `interactive`, `regrowSeconds`: `lit` 0–1, the share of the
+    colour drawn by the light that reaches it (the sun's colour by the sun field's shade plus ambient), the rest flat
+    (absent: `gasLitDefault` 1, lit; 0 the flat look before 51; an absent `lit` stays absent in the document); `glow`
+    0–4 (`gasGlowMax`), light given off in its own colour as a multiple of it, lighting nothing else (absent 0);
+    `noiseMetres` 0.5–64 m, the detail noise's size (absent: no noise); `interactive` boolean, a subject's passage
+    thins it (absent false); `regrowSeconds` 0.5–600 s, read only while `interactive` (absent `gasRegrowSecondsDefault`
+    4). Refused out of range or of the wrong type (`field_value` at `…/voxel/gas/<field>`); an older build refuses a
+    project holding them (`field_unexpected`). Drawn from 51.2 on (lit, glow), 51.4 (noise) and 51.5 (interactive).
     **As drawn (47b.7, the plain look; 51 replaces it)**: inside the detail ring a chunk's gas part (format spec
     §3.7 *Derived data 34 → 35*) is one more mesh of its draw in `color`, unlit, a pixel's opacity 1 − exp(−`density`
     × the cells' density × the metres of gas behind it along the view ray); from inside a bank one screen-wide layer

@@ -27,9 +27,9 @@ describe('the resident-bytes report', () => {
     expect([row.lightVolume!.resident, row.regionStitch!.resident]).toEqual([30 * MIB, 4 * MIB]);
     // Plants' impostor atlases, the page's store's reading, against the tier's entry (48 MiB at low).
     expect([row.impostors!.resident, row.impostors!.budget, row.impostors!.use]).toEqual([12 * MIB, 48 * MIB, 0.25]);
-    for (const id of ['walkGraph', 'farSelection', 'sceneObjects', 'sunField', 'voxelWalk', 'voxelCover', 'voxelMaterials', 'fluidRipples', 'sceneColour', 'undo'] as const) expect([row[id]!.resident, row[id]!.use]).toEqual([null, null]);
+    for (const id of ['walkGraph', 'farSelection', 'sceneObjects', 'sunField', 'voxelWalk', 'voxelCover', 'voxelMaterials', 'fluidRipples', 'sceneColour', 'fogWindow', 'undo'] as const) expect([row[id]!.resident, row[id]!.use]).toEqual([null, null]);
     expect(m.page).toEqual({ resident: (392 + 4) * MIB, budget: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, target: MEMORY_BUDGET_BY_TIER.low.target!.page });
-    expect(m.gpu).toEqual({ resident: (96 + 100 + 40 + 4 + 30 + 12) * MIB, budget: (384 + 256 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536, target: MEMORY_BUDGET_BY_TIER.low.target!.gpu });
+    expect(m.gpu).toEqual({ resident: (96 + 100 + 40 + 4 + 30 + 12) * MIB, budget: (384 + 256 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536 + 64 * 32 * 64 * 2, target: MEMORY_BUDGET_BY_TIER.low.target!.gpu });
     // JSON-safe (the capture file holds it).
     expect(JSON.parse(JSON.stringify(m))).toEqual(m);
   });

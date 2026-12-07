@@ -19,6 +19,8 @@ export interface FogBodyValue {
   readonly material: number;
   readonly density: number;
   readonly fade: number;
+  readonly patchiness?: number;
+  readonly patchMetres?: number;
 }
 
 export interface FogBodyTools {

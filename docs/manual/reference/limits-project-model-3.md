@@ -1,8 +1,16 @@
-# Limits and defaults: project-model (part 3, from `voxel-kit.ts`)
+# Limits and defaults: project-model (part 3, from `voxel-fluid.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--voxel-fluid"></a>
+## `voxel-fluid.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-fluid-defaults"></a>`FLUID_DEFAULTS` | `{"look":{"deepColor":"#1d5f8a","shallowColor":"#4fb3c9","absorption":0.15,"scattering":0.05,"roughness":0.1,"refraction":0.3,"normalScale":0.6,"normalTiling":2,"fresnel":3,"glow":true},"waves":{"amplitude":0.05,"wavelength":4,"steepness":0.3,"count":4,"windTurn":1,"windDrive":1},"flow":{"speedScale":1,"stretch":1,"drift":[0,0]},"foam":{"shoreWidth":1.5,"speedThreshold":1.5,"interaction":1},"caustics":{"on":true,"strength":0.5,"scale":2},"underwater":{"fogColor":"#0d3b4f","density":0.1,"tint":"#5aa0c0","muffle":0.7}}` | The engine's defaults, one table (a field's reason beside it). Where the `water` shader kind has the same quantity, its default is read from that kind's params, so mesh water and a fluid saying nothing look alike. No default names an asset: absent textures and sounds are the engine's own. |
+| <a id="limit-fluid-preset-max-length"></a>`FLUID_PRESET_MAX_LENGTH` | `64` | What a preset's name may be: a word or a few, as the editor names one. |
 
 <a id="limits-project-model--voxel-kit"></a>
 ## `voxel-kit.ts`
@@ -17,7 +25,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-voxel-material-limits"></a>`VOXEL_MATERIAL_LIMITS` | `{"idMin":1,"idMax":4095,"tileMetresMin":0.5,"tileMetresMax":64,"heightDepthMax":0.25,"heightDepthDefault":0.02,"blendMetresMax":0.5,"blendMetresDefault":0.25,"gasColorDefault":"#ffffff","gasDensityDefault":0.5,"gasDensityMax":8}` |  |
+| <a id="limit-voxel-material-limits"></a>`VOXEL_MATERIAL_LIMITS` | `{"idMin":1,"idMax":4095,"tileMetresMin":0.5,"tileMetresMax":64,"heightDepthMax":0.25,"heightDepthDefault":0.02,"blendMetresMax":0.5,"blendMetresDefault":0.25,"gasColorDefault":"#ffffff","gasDensityDefault":0.5,"gasDensityMax":8,"gasLitDefault":1,"gasGlowMax":4,"gasNoiseMetresMin":0.5,"gasNoiseMetresMax":64,"gasRegrowSecondsMin":0.5,"gasRegrowSecondsMax":600,"gasRegrowSecondsDefault":4}` |  |
 
 <a id="limits-project-model--voxel-portal"></a>
 ## `voxel-portal.ts`

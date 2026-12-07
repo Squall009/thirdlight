@@ -16,7 +16,15 @@ the same record dresses a prop and a wall, so there is one oak, not an
 - **`voxel.gas`** (only with the use `gas`): `{color?, density?}`, the
   gas's colour (`"#rrggbb"`, lower case; white when left out) and its
   **full density** per metre (0–8, 0.5 when left out): what a cell of
-  density 15 holds, a cell of density 5 a third of it. Fog as a whole:
+  density 15 holds, a cell of density 5 a third of it. Five more optional
+  fields: `lit` (0–1, 1 when left out: how much of the colour is drawn by
+  the light that reaches it, so lit fog is golden at dusk and dark at night;
+  0 keeps a flat colour), `glow` (0–4, 0 when left out: light it gives off
+  in its own colour, lighting nothing else), `noiseMetres` (0.5–64 m: the
+  size of the detail noise that makes it wispy; left out, smooth),
+  `interactive` (true: a walker's passage thins it) and `regrowSeconds`
+  (0.5–600 s, 4 when left out: how long a cleared spot takes to fill back).
+  The fog draw reads them as phase 51 builds its parts. Fog as a whole:
   [Fog](fog.md).
 - **`voxel.fluid`** (only with the use `liquid`): the fluid block, its
   look, waves, flow, foam, caustics, underwater view and sounds, every
@@ -137,7 +145,8 @@ scripts send the same command; one undo).
 its badges, the use (none, construction, terrain, liquid, gas; on an instance,
 "a variant" with the parent's use), the voxel id (a new voxel material gets
 the smallest free one), the kit, the tile in metres and the height depth,
-and for a gas its colour and full density.
+and for a gas its colour, full density, Lit, Glow, Wisp size (`noiseMetres`),
+Interactive and Regrow time.
 Wall, floor and ceiling texture sets are set over the API for now. The
 project window shows each material's **badges**: `mesh` (draws on meshes),
 `voxel` (has a voxel use: voxel tools list it), `kit` (its edges draw a

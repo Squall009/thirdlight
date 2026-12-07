@@ -68,6 +68,31 @@ export interface VoxelGasLook {
   color?: string;
   /** Per metre, 0–{@link VOXEL_MATERIAL_LIMITS.gasDensityMax} (absent: {@link VOXEL_MATERIAL_LIMITS.gasDensityDefault}). */
   density?: number;
+  /**
+   * 0–1: the share of its colour drawn by the light that reaches it (the sun's colour by the sun field's shade plus
+   * ambient); the rest is drawn flat in its colour. 0 flat, 1 wholly lit, dark at night (absent:
+   * {@link VOXEL_MATERIAL_LIMITS.gasLitDefault}).
+   */
+  lit?: number;
+  /** 0–{@link VOXEL_MATERIAL_LIMITS.gasGlowMax}: light it gives off in its own colour, a multiple of the colour; it lights nothing else (absent: 0). */
+  glow?: number;
+  /** Metres, {@link VOXEL_MATERIAL_LIMITS.gasNoiseMetresMin}–{@link VOXEL_MATERIAL_LIMITS.gasNoiseMetresMax}: the size of the detail noise that breaks up its density (absent: no noise, a smooth density). */
+  noiseMetres?: number;
+  /** Whether a subject's passage thins it (absent: false). */
+  interactive?: boolean;
+  /** Seconds a cleared spot takes to fill back, read only while `interactive` (absent: {@link VOXEL_MATERIAL_LIMITS.gasRegrowSecondsDefault}). */
+  regrowSeconds?: number;
+}
+
+/** A gas's look with what it leaves out filled in; `noiseMetres` null when it has no detail noise. */
+export interface VoxelGasLookResolved {
+  color: string;
+  density: number;
+  lit: number;
+  glow: number;
+  noiseMetres: number | null;
+  interactive: boolean;
+  regrowSeconds: number;
 }
 
 /** The surfaces a voxel material dresses (picked by role and face direction). */
@@ -134,15 +159,42 @@ export const VOXEL_MATERIAL_LIMITS = Object.freeze({
   gasDensityDefault: 0.5,
   /** The thickest gas: at 8 a metre one 0.5 m cell at full density passes under 2 % (opaque to the eye). */
   gasDensityMax: 8,
+  /** A gas that says nothing is lit by the light that reaches it (0 keeps the flat colour fog had before it was lit). */
+  gasLitDefault: 1,
+  /** Four times its colour is a gas bright enough to read as a light source (swamp gas, smoke over lava) before exposure. */
+  gasGlowMax: 4,
+  /** One voxel cell is the finest noise that still reads; 64 m is a bank's slow swell. */
+  gasNoiseMetresMin: 0.5,
+  gasNoiseMetresMax: 64,
+  /** Half a second is a gust closing at once; ten minutes a wake that stays for a scene. */
+  gasRegrowSecondsMin: 0.5,
+  gasRegrowSecondsMax: 600,
+  /** A wake closes behind a walker within a few strides. */
+  gasRegrowSecondsDefault: 4,
 });
 
 const VOXEL_FIELDS = ['id', 'use', 'kit', 'tileMetres', 'heightDepth', 'blendMetres', 'surfaces', 'gas', 'dressing', 'fluid'];
-const GAS_FIELDS = ['color', 'density'];
+/** The gas look's fields, in their canonical order. */
+const GAS_FIELDS = ['color', 'density', 'lit', 'glow', 'noiseMetres', 'interactive', 'regrowSeconds'] as const;
 const GAS_COLOR_RE = /^#[0-9a-f]{6}$/;
 
 /** A gas material's look with what it leaves out filled in. */
-export function voxelGasLook(v: Pick<MaterialVoxel, 'gas'> | undefined): Required<VoxelGasLook> {
-  return { color: v?.gas?.color ?? VOXEL_MATERIAL_LIMITS.gasColorDefault, density: v?.gas?.density ?? VOXEL_MATERIAL_LIMITS.gasDensityDefault };
+export function voxelGasLook(v: Pick<MaterialVoxel, 'gas'> | undefined): VoxelGasLookResolved {
+  const g = v?.gas;
+  const L = VOXEL_MATERIAL_LIMITS;
+  return {
+    color: g?.color ?? L.gasColorDefault,
+    density: g?.density ?? L.gasDensityDefault,
+    lit: g?.lit ?? L.gasLitDefault,
+    glow: g?.glow ?? 0,
+    noiseMetres: g?.noiseMetres ?? null,
+    interactive: g?.interactive ?? false,
+    regrowSeconds: g?.regrowSeconds ?? L.gasRegrowSecondsDefault,
+  };
+}
+
+function inRange(v: unknown, min: number, max: number): boolean {
+  return typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 }
 
 /** Whether `v` is a blend distance in range (metres, 0–{@link VOXEL_MATERIAL_LIMITS.blendMetresMax}). */
@@ -201,13 +253,18 @@ export function validateMaterialVoxel(v: unknown, path: string, errors: ModelErr
   }
   const gas = v['gas'];
   if (gas !== undefined) {
-    if (!isPlainObjectStrict(gas)) err(errors, 'field_type', `${path}/gas`, 'gas is {color?, density?}', gas, 'object');
+    if (!isPlainObjectStrict(gas)) err(errors, 'field_type', `${path}/gas`, `gas is {${GAS_FIELDS.map((f) => `${f}?`).join(', ')}}`, gas, 'object');
     else {
-      for (const k of Object.keys(gas)) if (!GAS_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/gas/${k}`, `unknown gas field "${k}"`, k, GAS_FIELDS.join(', '));
+      for (const k of Object.keys(gas)) if (!(GAS_FIELDS as readonly string[]).includes(k)) err(errors, 'field_unexpected', `${path}/gas/${k}`, `unknown gas field "${k}"`, k, GAS_FIELDS.join(', '));
       const color = gas['color'];
       if (color !== undefined && (typeof color !== 'string' || !GAS_COLOR_RE.test(color))) err(errors, 'field_value', `${path}/gas/color`, 'a gas colour is #rrggbb (lower case)', color);
       const density = gas['density'];
-      if (density !== undefined && (typeof density !== 'number' || !Number.isFinite(density) || density < 0 || density > L.gasDensityMax)) err(errors, 'field_value', `${path}/gas/density`, `a gas's full density is 0-${L.gasDensityMax} per metre`, density);
+      if (density !== undefined && !inRange(density, 0, L.gasDensityMax)) err(errors, 'field_value', `${path}/gas/density`, `a gas's full density is 0-${L.gasDensityMax} per metre`, density);
+      if (gas['lit'] !== undefined && !inRange(gas['lit'], 0, 1)) err(errors, 'field_value', `${path}/gas/lit`, "a gas's lit is 0-1", gas['lit']);
+      if (gas['glow'] !== undefined && !inRange(gas['glow'], 0, L.gasGlowMax)) err(errors, 'field_value', `${path}/gas/glow`, `a gas's glow is 0-${L.gasGlowMax}`, gas['glow']);
+      if (gas['noiseMetres'] !== undefined && !inRange(gas['noiseMetres'], L.gasNoiseMetresMin, L.gasNoiseMetresMax)) err(errors, 'field_value', `${path}/gas/noiseMetres`, `a gas's noiseMetres is ${L.gasNoiseMetresMin}-${L.gasNoiseMetresMax} m`, gas['noiseMetres']);
+      if (gas['interactive'] !== undefined && typeof gas['interactive'] !== 'boolean') err(errors, 'field_value', `${path}/gas/interactive`, "a gas's interactive is true or false", gas['interactive']);
+      if (gas['regrowSeconds'] !== undefined && !inRange(gas['regrowSeconds'], L.gasRegrowSecondsMin, L.gasRegrowSecondsMax)) err(errors, 'field_value', `${path}/gas/regrowSeconds`, `a gas's regrowSeconds is ${L.gasRegrowSecondsMin}-${L.gasRegrowSecondsMax} s`, gas['regrowSeconds']);
     }
   }
   if (v['dressing'] !== undefined && (typeof v['dressing'] !== 'string' || !ID_RE.test(v['dressing']))) err(errors, 'id_invalid', `${path}/dressing`, 'dressing names a dressing asset id', v['dressing']);
@@ -229,7 +286,16 @@ export function canonicalMaterialVoxel(v: MaterialVoxel): MaterialVoxel {
     const c = canonicalSet(set);
     if (Object.keys(c).length > 0) surfaces[s] = c;
   }
-  const gas: VoxelGasLook = { ...(v.gas?.color !== undefined ? { color: v.gas.color } : {}), ...(v.gas?.density !== undefined ? { density: v.gas.density } : {}) };
+  const g = v.gas;
+  const gas: VoxelGasLook = {
+    ...(g?.color !== undefined ? { color: g.color } : {}),
+    ...(g?.density !== undefined ? { density: g.density } : {}),
+    ...(g?.lit !== undefined ? { lit: g.lit } : {}),
+    ...(g?.glow !== undefined ? { glow: g.glow } : {}),
+    ...(g?.noiseMetres !== undefined ? { noiseMetres: g.noiseMetres } : {}),
+    ...(g?.interactive !== undefined ? { interactive: g.interactive } : {}),
+    ...(g?.regrowSeconds !== undefined ? { regrowSeconds: g.regrowSeconds } : {}),
+  };
   const fluid = v.fluid !== undefined ? canonicalVoxelFluid(v.fluid) : null;
   return {
     id: v.id,
