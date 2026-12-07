@@ -256,7 +256,7 @@ the bench forest at four distances.
 | 50.5 | done: crown test (made shell 3 m: 61/122 cells held at 1 m, 3/38 at 2 m, 0/11 at 4 m; under half cover none) → crowns lost, D1151, V2's case in §9 for the owner (not built); stamp colour from drawn texels (cutoff, alpha), unit + HTTP tests (old: 204,91,204); L28 as 49h-b's; check GREEN |
 | 50.6 | done: D844 (cover's table found from the page's scene, no ring, rows taken with their first sets and built by the warmer's precompile: 0 cover programs on drawn frames, 9 and 3 before), D847 (foliage keeps the model's normal on back faces); travel A B A B in §9 (cover only after the stop on 53.0's line); L25, L26, E9 read; check GREEN |
 | 50.7 | done: today every level built the wind term (skipped per vertex by distance only); now a level drawn wholly past its foliage's `windDistance` is marked and builds none (three-adapter `wind-reach.ts`, copies and cover rows), a straddling level keeps the fade, the impostor has none; WGSL test, digests unchanged; no look change expected, motion unverified; check GREEN |
-| 50 close | fixes done; phase run GREEN: review in §7 (2 MUST, 5 SHOULD all fixed: D1152 impostor reach, budget lets atlases go and retries, wind mark allows the fade, no one-level row for a card, stamp alpha the engine's rule); D1153 fixed (E30 mirror); check GREEN at dd802dc2 |
+| 50 close | DONE 2026-12-07: review 2 MUST + 5 SHOULD fixed; phase run GREEN at ae72324d (4,349 s; 91/91 pictures; read 73 as before, 6 expected, E30 mirrored → D1153 fixed dd802dc2, retaken); acceptance-50 on the review page; merged and deployed on the owner's word. §9 |
 
 ## 9. Results
 
@@ -893,3 +893,16 @@ impostor's crown and trunk face as the model's; crown columns correlate 0.94 wit
 `npm run build`, `npm run lint`, the impostor, foliage-wind-reach, instancing and voxel-plants-draw tests green;
 `tools/gate.sh check` GREEN (363 s; 1,060 unit files, boot 5 of 5; log
 `~/.cache/thirdlight-logs/gate-check-20261207-093900`).
+
+### Close (phase run and read)
+
+Phase run `gate-phase-20261207-081117` at ae72324d GREEN: build, lint, units 1,089 files, boot 5, perf three rounds
+(30 fps, 0/89 missed, GPU frame 11.31 ms (9.18–11.7), near 4.4, far 3.33, shadows 1.63, post 0.62, page heap 658 MiB,
+GPU 1,043 MiB), pictures 91 of 91 settled; 4,349 s, memory peak 12.0 GB. Read (a reader that did not build 50, against
+49h-b's pack): 73 as before; 6 expected (D847's grass on L25, L26, L27, E14; the card's levels row on E9, E11); 5 the
+Problems count +2 on staging's town (E6, E12, E16, E20, E27; the lines not identified); 1 better (L51's slab not
+seen, one take); new ids L57–L61 holding their known look (D1151), E30 wrong (the impostor mirrored: D1153). D1153
+fixed after the run in impostor code only (dd802dc2, check GREEN 363 s), E30 retaken and opened by the lead (as the
+model; the pack's E30 is the retake, its read.md says so); the run was not repeated (acceptance q5). Acceptance:
+`docs/briefs/acceptance-50.md`, on the review page with 49h-b (49h-s's acceptance archived). Test time about
+2 h 20 min (ten checks, one `--failed`, the phase run).
