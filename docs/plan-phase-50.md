@@ -216,7 +216,7 @@ the bench forest at four distances.
 | 50.3 | done: Problems rows a species (`dressing_model_missing`, `_one_level`, `_triangles`: last level over 12 cover / 300 large, advice), withdrawn when fixed; D843 fixed; one level reader (project-model `model-levels.ts`) for the check and the Dressing card's levels row (triangles a level, switch distances, the advised count); real-file and HTTP tests; E9, E11 read; check GREEN |
 | 50.4 | done: D1150 fixed (the bake drew before the KTX2 maps arrived; it waits for them now); bake spread by the arbiter's `impostorBake` slice (2 ms, mips once), `impostors` memory entry 48/80/120 MiB with an `impostor_budget` fallback to the last level; counts, budget, level and Basic Kit material tests; E30 read; forest shot not taken; check GREEN |
 | 50.5 | done: crown test (made shell 3 m: 61/122 cells held at 1 m, 3/38 at 2 m, 0/11 at 4 m; under half cover none) → crowns lost, D1151, V2's case in §9 for the owner (not built); stamp colour from drawn texels (cutoff, alpha), unit + HTTP tests (old: 204,91,204); L28 as 49h-b's; check GREEN |
-| 50.6 | done: D844 (cover's table found from the page's scene, no ring, rows taken with their first sets and built by the warmer's precompile: 0 cover programs on drawn frames, 9 and 3 before), D847 (foliage keeps the model's normal on back faces); travel A B A B in §9 (cover only after the stop on 53.0's line); L25, L26, E9 read; check pending |
+| 50.6 | done: D844 (cover's table found from the page's scene, no ring, rows taken with their first sets and built by the warmer's precompile: 0 cover programs on drawn frames, 9 and 3 before), D847 (foliage keeps the model's normal on back faces); travel A B A B in §9 (cover only after the stop on 53.0's line); L25, L26, E9 read; check GREEN |
 | 50.7 | not started |
 | 50 close | not started |
 
@@ -667,3 +667,9 @@ the cover run's bench cover taken out by its undo, checked as above):
 | L25 | the meadow and the gravel road across the lots as 49h-b's; the grass one sage green throughout: the dark blue-grey blades mixed through 49h-b's meadow (its back faces, D847) are gone | the near grass reads a little paler and flatter than 49h-b's, which the dark blades gave depth; nothing else changed | high |
 | L26 | the pond with its reeds inside the stone rim, grass to the rim, as 49h-b's; the grass blades now all green, the blue-grey ones gone | nothing new | high |
 | E9 | the yard's meadow from above, the card naming Meadow with its levels row (50.3's), as 49h-b's; the blades a little more even in colour, fewer dark strands | at this height the change is small; the hierarchy and Problems differ only by the steps not taken (taken alone) | medium |
+
+**Gate.** The three generators, build and lint green; the touched unit files (15 in three-adapter's cover, copies,
+foliage, material and scatter files, the digest files) and the slow-list file `large-plants-km.test.ts` green once
+(13 s); `tools/gate.sh check` GREEN at c189dc09 (370 s; 1,059 unit files, boot 5 of 5; log
+`~/.cache/thirdlight-logs/gate-check-20261207-060959`). Test time: that check, the slow-list file, the touched unit
+files, six flights (about 2 min each), four exports and one picture run (60 s).
