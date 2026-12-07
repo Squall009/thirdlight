@@ -51,6 +51,36 @@ Read from constants in code; low and high are arithmetic on them, not measuremen
 - Reported only (open rows the phase reads again at its opening): D830, D937, D945, D844, D871, D922, D462, D468,
   D585, D594, D601, D613, D620, D628, D629, D631, D632, D634.
 
+### 2c. Owner notes 2026-12-07 (after phase 50; the plan's re-read against main builds them into §3–§6)
+
+Phase 50 (merged e880c2e5) showed how a forest reads past the detail ring: the bench forest's trees are blocky cells
+just past the ring, specks from about 100 m and gone past about 150 m (L57–L61; plan-50 §9 "50.1", D1151). The owner,
+after reading it:
+
+- **Impostors are a dedicated part of 52** ("impostors are absolutely necessary to bridge that gap"). Each tier gets
+  three plant rings, chosen with the others in 52.1's one authority: **model** (near), an **impostor band**, then the
+  **far voxels**. Inside the impostor band the stamped prop cells under a drawn impostor are not drawn (else both
+  draw, as 50.1's `?plantsFar=` comparison showed), the same rule 52.2/52.3 make for model to cells.
+- **The band's far end follows the plant's size**, not one fixed distance: a large tree keeps its cells to coarser
+  levels and can hand over to the voxels sooner; a small tree or bush needs impostors farther out. (This touches q4's
+  default "no distance of an asset's own": a band from the model's size is a derived value, not a stored field; say
+  which at the re-read.)
+- **Tree size matters to every far reading.** The Basic Kit tree is small (3.7 × 5.1 m at scale 1, the species 0.8–1.25):
+  a worst case. 52's pictures and tuning use a realistic tree too (15–25 m, made by code in tools/voxel-bench beside the
+  Basic Kit one, or the demo's forest when it exists), and report both.
+- **The far keep rule for stamped props** (D1151): a coarse cell keeps a prop only where 4 of its 8 cells are prop
+  cells at half cover or more, drawn whole, each level from the eroded level below (`voxel/src/voxel-mips.ts:759`),
+  which loses thin crowns: the Basic Kit tree 185 → 12 → 1 → 0 cells at 1, 2, 4 m. Proposed fix, untested: decide each
+  coarse cell from the level-0 coverage under it (not the level below) and draw it at that density, not whole. A
+  far-cache format step: **an owner question at the re-read** (with a before/after of both tree sizes at 100 m, 300 m,
+  1 km), not built without the owner's word. It sets how early voxels can take over and so how long (and how costly in
+  memory) the impostor band is.
+- **What 50 left to build on**: impostors are an opt-in species field (`impostorSize`), baked over frames by the
+  arbiter's `impostorBake` slice within the per-tier `impostors` memory entry (48 / 80 / 120 MiB, released when
+  unused); plants are drawn as models or impostors only out to the detail reach today (the cut at level 0); the bench
+  forest (`tools/voxel-bench/bench-forest.ts`, `--impostor-size`, light-shots `--ways`) and the comparison switch
+  `?plantsFar=models|impostors` (to the mesh rings' end, a bench switch only); a `plants` GPU category.
+
 ## 3. Format entries
 
 **None required.** Every radius stays resolved from the world's levels and the quality level, as today. Optional
@@ -104,6 +134,7 @@ two if wanted.
 ## 7. Decision log
 
 - 2026-12-05: plan proposed from the survey; no owner decision yet.
+- 2026-12-07 (owner, after phase 50): impostors are a dedicated part of 52 (model → impostor band → far voxels a tier, cells under an impostor not drawn, the band by the plant's size); realistic tree sizes beside the Basic Kit tree; the far keep rule for props (D1151) put to the owner at the re-read. §2c. The plan is still not approved.
 
 ## 8. Progress
 
