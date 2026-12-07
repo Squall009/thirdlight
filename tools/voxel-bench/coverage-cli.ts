@@ -532,14 +532,19 @@ const COVER_OBJECT = /^cover-(gpu|rows):/;
 
 /**
  * Programs and pipelines three built while the page recorded: before the flight (the fill), in it and after the stop,
- * each as builds, their main-thread ms, and ground cover's alone; cover's builds listed by when (s from the flight's
+ * each as builds a drawn frame made with their main-thread ms and those a precompile made ahead, and ground cover's
+ * alone; cover's builds listed by when (s from the flight's
  * start) with the page's frame interval they fell in.
  */
 function buildMeasures(rec: FlightRecord): Record<string, unknown> | null {
   const builds = rec.recorded?.builds;
   if (builds === undefined) return null;
   const end = rec.flyAt + rec.flightS * 1000;
-  const sum = (list: typeof builds) => ({ node: list.filter((b) => b.kind === 'node').length, pipeline: list.filter((b) => b.kind === 'pipeline').length, ms: Math.round(list.reduce((a, b) => a + b.ms, 0)) });
+  // Builds a drawn frame made (the hitches), and those a precompile made ahead of the frame that draws them.
+  const sum = (list: typeof builds) => {
+    const drawn = list.filter((b) => !b.ahead);
+    return { node: drawn.filter((b) => b.kind === 'node').length, pipeline: drawn.filter((b) => b.kind === 'pipeline').length, ms: Math.round(drawn.reduce((a, b) => a + b.ms, 0)), aheadNode: list.filter((b) => b.ahead && b.kind === 'node').length, aheadPipeline: list.filter((b) => b.ahead && b.kind === 'pipeline').length };
+  };
   const phase = (from: number, to: number) => {
     const all = builds.filter((b) => b.t >= from && b.t < to);
     return { all: sum(all), cover: sum(all.filter((b) => COVER_OBJECT.test(b.object))) };
@@ -555,7 +560,7 @@ function buildMeasures(rec: FlightRecord): Record<string, unknown> | null {
     before: phase(0, rec.flyAt),
     flight: phase(rec.flyAt, end),
     after: phase(end, Number.POSITIVE_INFINITY),
-    cover: cover.slice(0, 60).map((b) => ({ t: Number(((b.t - rec.flyAt) / 1000).toFixed(2)), kind: b.kind, object: b.object.slice(0, 80), material: b.material.slice(0, 40), ms: b.ms, frameMs: inGap(b.t) })),
+    cover: cover.slice(0, 60).map((b) => ({ t: Number(((b.t - rec.flyAt) / 1000).toFixed(2)), kind: b.kind, ahead: b.ahead, object: b.object.slice(0, 80), material: b.material.slice(0, 40), ms: b.ms, frameMs: inGap(b.t) })),
   };
 }
 

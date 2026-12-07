@@ -19,13 +19,15 @@ export interface Recorded {
   readonly builds?: BuildMark[];
 }
 
-/** A program or pipeline three built (wall ms), for what (its object's name and material) and how long it took (ms). */
+/** A program or pipeline three built (wall ms), for what (its object's name and material), how long it took (ms) and whether ahead. */
 export interface BuildMark {
   readonly t: number;
   readonly kind: 'node' | 'pipeline';
   readonly object: string;
   readonly material: string;
   readonly ms: number;
+  /** Made by a precompile (ahead of the frame that draws it), not by a drawn frame. */
+  readonly ahead: boolean;
 }
 
 /** A reading of the play's observation: wall ms, its step, the probe's counters. */
@@ -100,8 +102,8 @@ export function takeRecorded(): Recorded | null {
   for (const [name, kind] of [['tl:node-build', 'node'], ['tl:pipeline', 'pipeline']] as const) {
     for (const e of performance.getEntriesByName(name) as PerformanceMark[]) {
       if (e.startTime < rec.since) continue;
-      const d = (e.detail ?? {}) as { object?: string; material?: string; ms?: number };
-      builds.push({ t: Math.round(e.startTime + toWall), kind, object: String(d.object ?? ''), material: String(d.material ?? ''), ms: Number(d.ms ?? 0) });
+      const d = (e.detail ?? {}) as { object?: string; material?: string; ms?: number; ahead?: boolean };
+      builds.push({ t: Math.round(e.startTime + toWall), kind, object: String(d.object ?? ''), material: String(d.material ?? ''), ms: Number(d.ms ?? 0), ahead: d.ahead === true });
     }
   }
   return { frames: rec.frames, long: rec.long, obs: rec.obs, builds };
