@@ -583,3 +583,6 @@ texels hold another colour changes at its first stamp.
 L59 not taken: neither change is seen there (the colour rule changes no Basic Kit stamp; the mip rule is unchanged).
 
 **Gate.** The three generators, build and lint green; the slow-list file `large-plants-km.test.ts` green once (12 s);
+`tools/gate.sh check` GREEN at b7714e80 (374 s; 1,057 unit files, boot 5 of 5; log
+`~/.cache/thirdlight-logs/gate-check-20261207-051302`). Test time: that check, the slow-list file, the touched unit
+files and one L28 run (99 s).
