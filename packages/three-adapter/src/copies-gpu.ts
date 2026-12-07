@@ -64,6 +64,7 @@ import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
 import type { ModelInstance } from './visual';
 import { programKeyOf, type WarmDraw } from './program-warmer';
+import { levelNearestMetres, syncWindStill, windKeyOf } from './wind-reach';
 
 const TSL: N = TSLTyped;
 const { Fn, Loop, abs, float, instanceIndex, int, ivec2, length, max, modelWorldMatrix, normalLocal, normalize, positionLocal, positionPrevious, select, uint, uniform, vec3, vec4 } = TSL;
@@ -296,6 +297,18 @@ interface CopyList {
   shownUntil: number;
 }
 
+/** One of a set's draws (a mesh of one level), and what its mark past the wind's reach was last worked out from (`windKeyOf`; '': not yet). */
+interface SetDraw {
+  readonly mesh: THREE.Mesh;
+  readonly list: CopyList;
+  readonly part: InstanceSetPlan['parts'][number];
+  readonly near: boolean;
+  readonly geometry: THREE.InstancedBufferGeometry;
+  readonly binding: CopyRowBinding;
+  readonly row: CopyRowDraw;
+  windKey: string;
+}
+
 /** How a copies set is made: an instance set's options, its copies prepared ahead (a worker's), and a shadow-only draw near the eye. */
 export interface GpuCopySetOptions extends InstanceSetOptions, InstancePlanOptions {
   /**
@@ -355,7 +368,7 @@ export class GpuCopySet {
   private readonly switches: readonly (readonly LodSwitch[])[];
   private readonly blockMean: Float32Array;
   private readonly lists: CopyList[] = [];
-  private readonly draws: { mesh: THREE.Mesh; list: CopyList; part: InstanceSetPlan['parts'][number]; near: boolean; geometry: THREE.InstancedBufferGeometry; binding: CopyRowBinding; row: CopyRowDraw }[] = [];
+  private readonly draws: SetDraw[] = [];
   /**
    * The culled-instance table drawing this set's copies as its rows (WebGPU: picked in compute, every copy at its
    * own level), asked at the first draw; null: drawn by the vertex stage from the lists below (WebGL 2, or no table).
@@ -503,6 +516,7 @@ export class GpuCopySet {
           return pools;
         } };
       mesh.onBeforeRender = (_r, scene, camera) => {
+        this.syncWind(entry);
         if (this.table === null && !this.adoptTried) this.adopt(scene);
         if (this.table !== null && binding.row !== null) {
           this.table.drawCopies(binding.row, geometry, this.cameraKind(camera), binding);
@@ -514,7 +528,8 @@ export class GpuCopySet {
       // A ray picks a copy once, through whichever of the set's own draws is shown (the most detailed level's meshes test it).
       mesh.raycast = near ? () => undefined : (raycaster, hits) => this.raycastFrom(mesh, raycaster, hits);
       this.group.add(mesh);
-      this.draws.push({ mesh, list, part, near, geometry, binding, row });
+      const entry: SetDraw = { mesh, list, part, near, geometry, binding, row, windKey: '' };
+      this.draws.push(entry);
     };
     for (const part of this.plan.parts) makeDraw(part, false);
     if (options.shadowDistance !== undefined) for (const part of this.plan.parts) if (part.mesh.userData[KEEP_MATERIAL_KEY] !== true && (part.lod < 0 || part.level === 0)) makeDraw(part, true);
@@ -675,6 +690,8 @@ export class GpuCopySet {
     let held: THREE.Mesh[] = [];
     return {
       wanted: () => {
+        // Marked past the wind's reach before the precompile sees them (the mark keys their programs).
+        for (const d of this.draws) this.syncWind(d);
         for (const d of this.draws) if (!d.near && d.mesh.visible) built.add(keyOf(d.mesh));
         held = waiting();
         return held.length > 0;
@@ -895,12 +912,45 @@ export class GpuCopySet {
     this.texture.needsUpdate = true;
     this.dirty = true;
     this.revision += 1;
+    // A copy's new scale may bring a level nearer than the wind's reach.
+    for (const d of this.draws) d.windKey = '';
     this.updateBounds();
     if (this.options.moved !== undefined && spheres.length > 0) this.options.moved(spheres);
   }
 
   setCopy(index: number, transform: readonly number[]): void {
     this.setCopies([{ index, transform }]);
+  }
+
+  /**
+   * Mark a level's draw whose every vertex is drawn past its foliage's wind reach (`wind-reach.ts`), worked out again
+   * when its materials, the project's LOD tuning, the set's world scale or its copies changed.
+   */
+  private syncWind(d: SetDraw): void {
+    const ws = maxScaleOf(d.mesh.matrixWorld.elements);
+    const key = windKeyOf(d.mesh, this.tuning.revision, ws);
+    if (d.windKey === key) return;
+    d.windKey = key;
+    const group = d.near ? -1 : d.part.lod;
+    const switchAt = group >= 0 ? (this.plan.groups[group]?.distances[d.part.level] ?? 0) : 0;
+    let nearest = 0;
+    if (switchAt > 0) {
+      // The smallest and largest copy that draws (a copy shrunk to nothing, a hidden one, draws no vertex).
+      const p = this.prepared;
+      let lo = Infinity;
+      let hi = 0;
+      for (let slot = 0; slot < p.count; slot += 1) {
+        const t = slot * COPY_TEXEL_FLOATS;
+        const sc = Math.max(Math.abs(p.texels[t + 8]!), Math.abs(p.texels[t + 9]!), Math.abs(p.texels[t + 10]!));
+        if (sc <= 0) continue;
+        lo = Math.min(lo, sc);
+        hi = Math.max(hi, sc);
+      }
+      let radius = 0;
+      if (!this.perCopy) for (let o = 0; o < p.blocks.length; o += BLOCK_FLOATS) radius = Math.max(radius, p.blocks[o + 3]!);
+      if (Number.isFinite(lo)) nearest = levelNearestMetres({ switchAt, smallestScale: lo * ws, largestScale: hi * ws, modelReach: this.reach, slack: radius * ws }, this.tuning.bias, this.tuning.hysteresis);
+    }
+    syncWindStill(d.mesh, nearest);
   }
 
   /** Block `b`'s world sphere (with the model's reach) pushed onto `out`. */

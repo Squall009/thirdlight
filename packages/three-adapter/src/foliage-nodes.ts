@@ -11,7 +11,9 @@
  * presses into the interaction field by the same weight and height
  * (`interaction-field.ts`; WebGL 2 runs no field and bends round the view's
  * few subjects instead, `subject-bend.ts`). Both faces are shaded with the
- * model's normal (no turn on a back face).
+ * model's normal (no turn on a back face). A draw marked as lying wholly past
+ * the material's `windDistance` (a plant's far level, `wind-reach.ts`) builds
+ * no wind term at all.
  */
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
@@ -24,6 +26,7 @@ import { needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors'
 import { FOLIAGE_FALLBACK_HEIGHT_M, type InteractionField } from './interaction-field';
 import { copyBend, copyRoot, copySurface, ROOT_COLOUR_KEY } from './node-materials';
 import type { WindField } from './wind-field';
+import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 
 /**
  * The foliage shader's sway: metres a vertex bends by at full strength and bend, the share of that it sags, and
@@ -79,11 +82,15 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
   // instance's, so modelWorldMatrix alone takes it to the world.
   // Wind only near the camera (`windDistance`, 0: everywhere): past it a vertex skips the wind's work and stands still.
   const windDistance = TSL.uniform(num(p['windDistance'], 0));
+  // The draws of a plant's levels read it to tell whether a level lies wholly past the reach.
+  m.userData[WIND_REACH_KEY] = windDistance.value as number;
   // Motion vectors: the sway's own motion is the offset now against the offset at the last frame's clock (the wind
   // field and the interaction field's push read as they are now: they change slowly against the sway).
   m.userData[OWN_PREVIOUS_POSITION_KEY] = true;
   nm.positionNode = TSL.Fn((builder: NodeBuilder) => {
     const weighted = hasVertexData(builder);
+    // Every vertex of this draw lies past the reach: it would stand still, so the wind is not built.
+    const still = (builder as unknown as { geometry: THREE.BufferGeometry }).geometry.hasAttribute(WIND_STILL_ATTRIBUTE);
     const previous = needsPreviousPlace(builder);
     const local = TSL.positionLocal;
     const world = TSL.modelWorldMatrix.mul(TSL.vec4(local, 1)).xyz;
@@ -96,7 +103,7 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
     // How far the vertex can lean (metres): its bend weight squared times its height above its root.
     const capacity = (weighted ? colour.r.mul(colour.r) : share.mul(share)).mul(height).toVar();
     const away = TSL.length(g.eye.sub(world));
-    TSL.If(windDistance.lessThanEqual(0).or(away.lessThan(windDistance)), () => {
+    if (!still) TSL.If(windDistance.lessThanEqual(0).or(away.lessThan(windDistance)), () => {
       const near = windDistance.lessThanEqual(0).select(TSL.float(1), TSL.float(1).sub(TSL.smoothstep(windDistance.mul(0.8), windDistance, away)));
       const tlBend = weighted ? capacity.mul(bend) : share.mul(share).mul(bend);
       const phase = colour.g.mul(6.2831853);
@@ -138,10 +145,11 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
   nm.emissiveNode = TSL.materialEmissive.add(TSL.diffuseColor.rgb.mul(subsurface).mul(thin).mul(0.25));
   // The most the sway above moves a vertex now (occlusion culling grows the draw's bounds by it): every factor at
   // its largest (COLOR_0 at 1, the sway's sine at 1, the strongest wind the field holds, the wind near, the mesh's
-  // full height above its root), the sag and the flutter added.
+  // full height above its root), the sag and the flutter added. A draw past the wind's reach moves only by the field.
   declareVertexReach(m, (mesh) => {
-    const wind = windField.maxAmount();
     const tall = mesh === undefined ? FOLIAGE_FALLBACK_HEIGHT_M : Math.max(FOLIAGE_FALLBACK_HEIGHT_M, meshHeight(mesh));
+    if (mesh?.geometry.hasAttribute(WIND_STILL_ATTRIBUTE) === true) return field.reach(tall);
+    const wind = windField.maxAmount();
     const sway = wind * Math.max(0, bend.value as number) * FOLIAGE_BEND_M * tall * Math.hypot(1, FOLIAGE_SAG);
     return sway + Math.max(0, flutter.value as number) * FOLIAGE_FLUTTER_M * (wind + 0.5) + field.reach(tall);
   });

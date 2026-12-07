@@ -206,6 +206,13 @@ the bench forest at four distances.
   (three's flip turned back), the 3D starter's meadow included. The travel run is 53.0's export route with
   `--cover` (an export each, A B A B from the same hour); a build mark carries `ahead` when a precompile made it.
 
+- 2026-12-07 (50.7, default chosen, owner to confirm): a level builds no wind term when every vertex of it is drawn past
+  each foliage material it wears: its switch × the set's smallest drawn copy × (1 − the project's hysteresis) × the LOD
+  bias, at a camera zoom of 1, less the model's reach at the largest copy (and the widest block where blocks pick);
+  the draw carries a marker attribute that keys its program (as the copy rows' marker does), set before the warmer's
+  precompile and again only when its materials, the LOD tuning, the world scale or its copies change. A zoom under 1
+  is not followed (a still level may then draw nearer than the reach). Cover's levels are marked the same way.
+
 ## 8. Progress
 
 | Item | Status |
@@ -217,7 +224,7 @@ the bench forest at four distances.
 | 50.4 | done: D1150 fixed (the bake drew before the KTX2 maps arrived; it waits for them now); bake spread by the arbiter's `impostorBake` slice (2 ms, mips once), `impostors` memory entry 48/80/120 MiB with an `impostor_budget` fallback to the last level; counts, budget, level and Basic Kit material tests; E30 read; forest shot not taken; check GREEN |
 | 50.5 | done: crown test (made shell 3 m: 61/122 cells held at 1 m, 3/38 at 2 m, 0/11 at 4 m; under half cover none) → crowns lost, D1151, V2's case in §9 for the owner (not built); stamp colour from drawn texels (cutoff, alpha), unit + HTTP tests (old: 204,91,204); L28 as 49h-b's; check GREEN |
 | 50.6 | done: D844 (cover's table found from the page's scene, no ring, rows taken with their first sets and built by the warmer's precompile: 0 cover programs on drawn frames, 9 and 3 before), D847 (foliage keeps the model's normal on back faces); travel A B A B in §9 (cover only after the stop on 53.0's line); L25, L26, E9 read; check GREEN |
-| 50.7 | not started |
+| 50.7 | done: today every level built the wind term (skipped per vertex by distance only); now a level drawn wholly past its foliage's `windDistance` is marked and builds none (three-adapter `wind-reach.ts`, copies and cover rows), a straddling level keeps the fade, the impostor has none; WGSL test, digests unchanged; no look change expected, motion unverified; check GREEN |
 | 50 close | not started |
 
 ## 9. Results
@@ -673,3 +680,42 @@ foliage, material and scatter files, the digest files) and the slow-list file `l
 (13 s); `tools/gate.sh check` GREEN at c189dc09 (370 s; 1,059 unit files, boot 5 of 5; log
 `~/.cache/thirdlight-logs/gate-check-20261207-060959`). Test time: that check, the slow-list file, the touched unit
 files, six flights (about 2 min each), four exports and one picture run (60 s).
+
+### 50.7
+
+Work folder `~/.cache/thirdlight-phase50/work/50.7/` (`progress.txt`).
+
+**What was true.** The foliage program (three-adapter `foliage-nodes.ts`) built the wind term into every level's
+program: a vertex past `windDistance` skipped it by a branch on its distance, so a far level still paid for the
+distance and the branch per vertex, and its program carried the wind field's samples and the sway. The impostor's quad
+wears its own material (`impostorMesh`), which never had a wind term.
+
+**What changed** (three-adapter `wind-reach.ts`, `foliage-nodes.ts`, `copies-gpu.ts`, `cover-rows.ts`): a foliage
+material records its reach; each level's draw of a stored-copies set and of cover's rows works out the nearest metres
+any vertex of it is drawn at (`levelNearestMetres`: the level's switch × the smallest drawn copy × (1 − hysteresis) ×
+the LOD bias, less the model's reach at the largest copy and, where blocks pick, the widest block) and, when that lies
+at or past every foliage material's reach it wears (`standsStill`; a reach of 0 never), marks its geometry with
+`tlWindStill`. The foliage program reads the mark and builds no wind term (the fade, the field sample, the sway and its
+motion-vector twin); its declared vertex reach is then the interaction field's only. The mark keys the program as the
+copy rows' marker does; it is set in the draw's `onBeforeRender` and in the warm draw's `wanted` (so the precompile of
+50.6 builds the marked program), and worked out again only when the draw's materials, the LOD tuning's revision, the
+world scale or the copies change. A level drawn on both sides of the reach keeps today's term and fade. Copies shrunk
+to nothing (hidden) do not count. Not followed: a camera zoom under 1 (§7).
+
+**For the Basic Kit** (leaves and cover at 40 m): the tree's LOD1 (from 96 m at scale 1) and LOD2 (255 m) are past the
+reach at the species' scale range (0.8–1.25, the model's reach 5.8 m: LOD1's nearest vertex at about 62 m) and are
+marked; its LOD0 and the grass clump's levels (9.1 m, 24 m) straddle it and keep the
+term. Inside the bench forest only LOD0 draws (50.0), so today's frames do not change; the far levels drawn with
+`?plantsFar=models` (50.1) and the impostors build no wind.
+
+**Test** `foliage-wind-reach.test.ts` (8; WGSL built, no GPU; the wind term counted in the vertex stage as the sway's
+sines, the reach's smoothstep and the texture samples): a three-level tree (switches 30 and 120) dressed with leaves of
+reach 40, marked as the warmer marks it: level 2 (from about 107 m) builds no sines and no fade and fewer samples, level
+1 (from about 27 m) keeps them as level 0; the impostor's quad is never marked and has none; reach 0 keeps the term
+everywhere; a reach of 150, or one copy at a third of the size, keeps it; a hidden copy does not; a third of the LOD
+bias gives the far program the term back at its next draw. The nearest-metres arithmetic and the still rule alone. The
+stored WGSL digests did not move (an unmarked draw's program is as before): the copies, copy-rows, cover, foliage,
+impostor, scatter and digest files green (25 files).
+
+**Pictures**: none taken: no look change expected near (the marked levels are drawn only past the reach, where the
+fade already stood them still); motion unverified. **Numbers**: none measured.

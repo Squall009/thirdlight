@@ -441,6 +441,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   atlas (18–22 takes for five species over a settle; reserving from the sets held would hold more pool places); the
   precompile that builds cover's rows holds the present while it runs (not measured: the travel recorder counts the
   page's frames, not presents); the 3D starter's meadow and every foliage material now shade back faces as fronts.
+- From 50.7 (2026-12-07): placed models' levels (the render graph's LODs) and the CPU instance sets still build the
+  wind term on a level past the reach; a view zoomed out (camera zoom under 1) draws a still level nearer than the
+  reach; whether an impostor's bake catches the model mid-sway was not read.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

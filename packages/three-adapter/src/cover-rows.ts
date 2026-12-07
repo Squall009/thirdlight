@@ -40,8 +40,9 @@ import type { InstanceSetPlan } from './instancing';
 import type { LodTuning } from './lod-switch';
 import { programKeyOf, type WarmDraw } from './program-warmer';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
-import { STATIC_SHADOW_CAMERA_KEY, type CullView } from './view-cull';
+import { maxScaleOf, STATIC_SHADOW_CAMERA_KEY, type CullView } from './view-cull';
 import { vertexReachOf } from './vertex-reach';
+import { levelNearestMetres, syncWindStill, windKeyOf } from './wind-reach';
 
 const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
 
@@ -81,6 +82,8 @@ interface RowDraw {
   readonly binding: CopyRowBinding;
   readonly row: CopyRowDraw;
   readonly part: InstanceSetPlan['parts'][number];
+  /** What its mark past the wind's reach was last worked out from (`windKeyOf`; '': not yet). */
+  windKey: string;
 }
 
 export interface CoverRowsOptions {
@@ -190,6 +193,7 @@ export class CoverRows {
     mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
     mesh.userData[COPY_ROW_KEY] = row;
     mesh.onBeforeRender = (_r, _scene, camera) => {
+      this.syncWind(entry);
       if (this.table === null || binding.row === null) {
         geometry.indirect = null;
         geometry.instanceCount = 0;
@@ -198,7 +202,25 @@ export class CoverRows {
       this.table.drawCopies(binding.row, geometry, this.cameraKind(camera), binding);
     };
     this.root.add(mesh);
-    this.draws.push({ mesh, geometry, binding, row, part });
+    const entry: RowDraw = { mesh, geometry, binding, row, part, windKey: '' };
+    this.draws.push(entry);
+  }
+
+  /**
+   * Mark a level's draw whose every vertex is drawn past its foliage's wind reach (`wind-reach.ts`), worked out again
+   * when its materials, the project's LOD tuning or the world scale changed. Each point's copy takes a scale within
+   * the rule's range, and each picks its own level.
+   */
+  private syncWind(d: RowDraw): void {
+    const ws = maxScaleOf(this.root.matrixWorld.elements);
+    const key = windKeyOf(d.mesh, this.o.tuning.revision, ws);
+    if (d.windKey === key) return;
+    d.windKey = key;
+    const switchAt = d.part.lod >= 0 ? (this.o.model.groups[d.part.lod]?.distances[d.part.level] ?? 0) : 0;
+    const [lo, hi] = this.o.rule.scale ?? [1, 1];
+    // The model's reach from its origin: its sphere's centre's distance from it and its radius.
+    const reach = Math.hypot(this.sphere.centre[0]!, this.sphere.centre[1]!, this.sphere.centre[2]!) + this.sphere.radius;
+    syncWindStill(d.mesh, levelNearestMetres({ switchAt, smallestScale: lo * ws, largestScale: hi * ws, modelReach: reach, slack: 0 }, this.o.tuning.bias, this.o.tuning.hysteresis));
   }
 
   /** Whether the table draws the rule (else its draws are hidden: the rule draws without it). */
@@ -269,6 +291,8 @@ export class CoverRows {
     let held: RowDraw[] = [];
     return {
       wanted: () => {
+        // Marked past the wind's reach before the precompile sees them (the mark keys their programs).
+        for (const d of this.draws) this.syncWind(d);
         held = this.draws.filter((d) => !built.has(programKeyOf(d.mesh)));
         return held.length > 0;
       },

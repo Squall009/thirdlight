@@ -244,7 +244,9 @@ policy, and games should too:
 - **Wind only near.** A foliage material's `windDistance` (m; 40 m is the
   policy's near ring) moves vertices only that close to the camera; past it
   they skip the wind's work and stand still (it fades out over the last
-  fifth). Absent or 0: everywhere.
+  fifth). Absent or 0: everywhere. A plant's level of detail that is only
+  ever drawn past that distance (and an impostor) is built without the wind
+  at all, so a far forest costs no wind work.
 - **Thin out with distance.** Ground cover thins to nothing at its reach on
   its own; keep large plants and rocks to what the view needs.
 
