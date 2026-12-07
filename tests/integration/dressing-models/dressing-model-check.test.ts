@@ -2,8 +2,9 @@
  * The dressing check against real model files: the Basic Kit's tree (three
  * levels, 718 / 318 / 120 triangles), a one-level model and a model whose
  * last level is heavy, both made by code and written to disk. The workspace
- * check lists a row for a missing model, one for a one-level model and one
- * for a heavy last level, none for the tree, and none once each is fixed; it
+ * check lists a row for a missing model, one for a one-level model over its
+ * class's advised triangles (none for a cheap one-level card) and one for a
+ * heavy last level, none for the tree, and none once each is fixed; it
  * reads a model version's file once. Over HTTP against a real backend, the
  * same rows reach the project's Problems, a deleted model's row appears (the
  * delete is not refused) and goes again with the undo, and a species changed
@@ -23,8 +24,10 @@ import { commandEnvelope } from '../../support/commands';
 const REPO = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
 const TREE_GLB = join(REPO, 'packs', 'basic-kit', 'assets', 'models', 'basic-tree.glb');
 const LEAF = [{ name: 'leaves', colour: [0.2, 0.5, 0.2] as [number, number, number] }];
-/** One level only: a 288-triangle shrub with no `_LOD<n>` nodes. */
-const shrubGlb = (): Uint8Array => testModelGlb([{ name: 'shrub', mesh: sphereMesh([0, 1, 0], 1), material: 0 }], LEAF);
+/** One level only: a 760-triangle shrub with no `_LOD<n>` nodes (over the advised count for a large plant's last level). */
+const shrubGlb = (): Uint8Array => testModelGlb([{ name: 'shrub', mesh: sphereMesh([0, 1, 0], 1, 20, 20), material: 0 }], LEAF);
+/** One level only and within every class's advised count: a 6-triangle card. */
+const cardGlb = (): Uint8Array => testModelGlb([{ name: 'card', mesh: sphereMesh([0, 0.5, 0], 0.5, 2, 3), material: 0 }], LEAF);
 /** Two levels, the last 760 triangles (over the advised count). */
 const heavyGlb = (): Uint8Array => testModelGlb([{ name: 'heavy_LOD0', mesh: sphereMesh([0, 2, 0], 2, 30, 30), material: 0 }, { name: 'heavy_LOD1', mesh: sphereMesh([0, 2, 0], 2, 20, 20), material: 0 }], LEAF);
 
@@ -64,7 +67,7 @@ describe('a species\' model checked (the workspace check, real files on disk)', 
     expect(d[1]! / d[0]!).toBeCloseTo(0.08 / 0.03, 6);
     // A model's own screen sizes move them.
     expect(modelLevelSwitchDistances(tree, { screenSizes: [0.16, 0.06] })[0]!).toBeCloseTo(d[0]! / 2, 6);
-    expect(modelLevelFacts(new Uint8Array(readFileSync(files.get('shrub')!)), null)!.triangles).toEqual([288]);
+    expect(modelLevelFacts(new Uint8Array(readFileSync(files.get('shrub')!)), null)!.triangles).toEqual([760]);
     expect(modelLevelFacts(new Uint8Array(readFileSync(files.get('heavy')!)), null)!.triangles).toEqual([1740, 760]);
     expect(modelLevelFacts(new Uint8Array([1, 2, 3]), null)).toBeNull();
   });
@@ -80,7 +83,7 @@ describe('a species\' model checked (the workspace check, real files on disk)', 
     ]);
     // Each names the dressing, the species and the model.
     expect(first.rows[0]!.line).toBe('Dressing "Woods" (woods), species 2: its model "gone" is not in the project, so it grows nothing; import the model again or pick another');
-    expect(first.rows[1]!.line).toContain('species 3: its model "shrub" has one level only (no _LOD<n> nodes), so every copy draws all 288 triangles');
+    expect(first.rows[1]!.line).toContain('species 3: its model "shrub" has one level only (no _LOD<n> nodes), so every copy draws all 760 triangles');
     expect(first.rows[2]!.line).toContain(`species 4: the last level (LOD1) of its model "heavy" is 760 triangles, over the ${DRESSING_LAST_LEVEL_TRIANGLES_ADVISED.large} advised for a large plant's last level`);
     expect(reads.sort()).toEqual(['heavy@1', 'shrub@1', 'tree@1']);
     // Checked again with what was read: no file opened.
@@ -103,6 +106,15 @@ describe('a species\' model checked (the workspace check, real files on disk)', 
     const asCover = dressingModelRows({ assets: [asset('tree')], dressings: [{ ...woods([]), species: [{ ...species('tree'), class: 'cover' }] }] }, read);
     expect(asCover.rows.map((r) => r.code)).toEqual([DRESSING_MODEL_TRIANGLES]);
     expect(asCover.rows[0]!.line).toContain(`is 120 triangles, over the ${DRESSING_LAST_LEVEL_TRIANGLES_ADVISED.cover} advised for a cover plant's last level`);
+    // One level within the class's advised count is no row (a card has nothing to gain from levels); over it, one.
+    writeFileSync(join(dir, 'card.glb'), cardGlb());
+    files.set('card', join(dir, 'card.glb'));
+    expect(modelLevelFacts(new Uint8Array(readFileSync(files.get('card')!)), null)!.triangles).toEqual([6]);
+    for (const cls of ['cover', 'large']) expect(dressingModelRows({ assets: [asset('card')], dressings: [{ ...woods([]), species: [{ ...species('card'), class: cls }] }] }, read).rows).toEqual([]);
+    writeFileSync(join(dir, 'bush.glb'), shrubGlb());
+    files.set('bush', join(dir, 'bush.glb'));
+    const coverShrub = dressingModelRows({ assets: [asset('bush')], dressings: [{ ...woods([]), species: [{ ...species('bush'), class: 'cover' }] }] }, read);
+    expect(coverShrub.rows.map((r) => r.code)).toEqual([DRESSING_MODEL_ONE_LEVEL]);
     // A piece the file does not hold grows nothing: listed as missing.
     const piece = dressingModelRows({ assets: [asset('tree')], dressings: [{ ...woods([]), species: [{ ...species('tree'), piece: 'trunk' }] }] }, read);
     expect(piece.rows.map((r) => r.code)).toEqual([DRESSING_MODEL_MISSING]);

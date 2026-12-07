@@ -401,7 +401,7 @@ the dressing, the species' place in its list and the model):
 | Code | When | What to do |
 |---|---|---|
 | `dressing_model_missing` | the model is not in the project (deleted, or a mistyped id), its file cannot be read as a model, or it holds no piece of the name the species places: the species grows nothing | import the model again, or pick another model or piece |
-| `dressing_model_one_level` | the model (or piece) has one level only (no `_LOD<n>` nodes): every copy draws all its triangles out to the reach | add levels to the file, or import it with generated levels |
+| `dressing_model_one_level` | the model (or piece) has one level only (no `_LOD<n>` nodes) and it is over the advised count for its class's last level (a cheaper single level, a grass card, is no row): every copy draws all its triangles out to the reach | add levels to the file, or import it with generated levels |
 | `dressing_model_triangles` | its last level is over the count advised for its class: **12** triangles for cover, **300** for large plants (the low tier's ground-cover guide above; a forest's few hundred trees at their last level) | a lighter last level; this is advice, never a refusal |
 
 A line goes as soon as its cause does: the model imported again (an undo of
