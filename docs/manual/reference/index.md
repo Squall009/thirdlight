@@ -21,17 +21,17 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents](content.md) | Content blocks |
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
-| [Content documents (animators to lightLayers)](content-blocks-animators.md) | 21 sections |
-| [Content documents (saveSchema to lighting)](content-blocks-save-schema.md) | saveSchema — Project saves, settings — Gameplay settings, scenes — Scenes, startScenes — Start scenes, assets — Assets, prefabs — Prefabs, behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
+| [Content documents (animators to collisionLayers)](content-blocks-animators.md) | 20 sections |
+| [Content documents (lightLayers to lighting)](content-blocks-light-layers.md) | lightLayers — Light layers, saveSchema — Project saves, settings — Gameplay settings, scenes — Scenes, startScenes — Start scenes, assets — Assets, prefabs — Prefabs, behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to setUiDocument)](ops-detail-a-s.md) | 98 sections |
 | [Command op arguments (setUiTheme to writeKitTestScene)](ops-detail-s-w.md) | setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
-| [Types (AcknowledgeBehaviorTrustArgs to GasMode)](types-a-g.md) | 100 sections |
-| [Types (GltfGlbRecipeV3 to PublishBehaviorArgs)](types-g-p.md) | 99 sections |
-| [Types (QualityLevelConfig to UiWidgetType)](types-q-u.md) | 83 sections |
-| [Types (UiWorldAnchor to WindOctave)](types-u-w.md) | 31 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to GameMode)](types-a-g.md) | 98 sections |
+| [Types (GameShell to PublishAssetArgs)](types-g-p.md) | 100 sections |
+| [Types (PublishBehaviorArgs to UiWidget)](types-p-u.md) | 83 sections |
+| [Types (UiWidgetType to WindOctave)](types-u-w.md) | 32 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 18 sections |
 | [Script API types (from `BehaviorTimers`)](script-types-behavior-timers.md) | 27 sections |

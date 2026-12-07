@@ -34,6 +34,8 @@ import { TIMELINE_LIMITS } from './timelines';
 import { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
 import { VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
 import { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
+import { FOLIAGE_NEAR_METRES, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from './scatter';
+import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 import { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS } from './voxel-materials';
 import { GAME_DATA_DEPTH_MAX } from './game-data';
@@ -568,8 +570,15 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
         json('scale', 'Scale', `[min, max]: a random uniform scale between them (${DRESSING_LIMITS.scale.min}-${DRESSING_LIMITS.scale.max}; absent [1, 1]).`, { shape: '[number, number]' }),
         num('yaw', 'Yaw', 'A random turn about up, 0 to this many degrees (absent: 360).', { min: 0, max: 360, step: 1, unit: 'deg' }),
         num('align', 'Align', '0 upright, 1 along the ground\'s normal (absent: 0).', { min: 0, max: 1, step: 0.05 }),
+        num('sink', 'Sink', 'Metres each plant is lowered into its ground (absent: 0; a large plant\'s foot is placed lowered).', { min: -SCATTER_LIMITS.sinkMax, max: SCATTER_LIMITS.sinkMax, step: 0.05, unit: 'm' }),
         int('seed', 'Seed', 'Picks the entry\'s jitter, sizes and turns, with its place in the list (absent: 0).'),
         json('conditions', 'Conditions', `Where it grows, each left out meaning any: {material?: [voxel ids], role?: [${DRESSING_ROLE_NAMES.join(' | ')}], slope?: range in degrees (0-${DRESSING_LIMITS.slopeMax}), height?: range in metres, sky?: true (open sky only) | false (under cover only), wetness?: range 0-${DRESSING_LIMITS.wetnessMax}, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-${DRESSING_LIMITS.distanceMax}: ${DRESSING_LIMITS.distanceMax} also means none nearer), noise?: range 0-1 over value noise with {scale (metres, ${DRESSING_LIMITS.noiseScaleMin}-${DRESSING_LIMITS.noiseScaleMax}), seed?}, area?: [{grow: inside | outside, min: [x, y, z], max: [x, y, z]}] boxes in world metres (it grows only in its inside boxes, when it lists any, and never in an outside box)}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density.`, { shape: 'DressingConditions' }),
+        bool('castShadow', 'Casts shadow', 'Large only: the plants cast the key light\'s shadow (absent: false). Ground cover never casts; the field on a cover species is refused.'),
+        num('shadowDistance', 'Shadow distance', `Large only, with castShadow: only plants within this many metres of the camera cast (absent: every drawn plant; the Dressing card writes ${FOLIAGE_NEAR_METRES} m when it turns shadows on).`, { min: SCATTER_LIMITS.shadowDistance.min, max: SCATTER_LIMITS.shadowDistance.max, step: 1, unit: 'm' }),
+        num('blobShadow', 'Blob shadow', 'Large only: a soft dark disc of this radius (metres at the plant\'s scale) on the ground under each plant near the camera, a contact shadow without a shadow map (absent: none).', { min: SCATTER_LIMITS.blobShadow.min, max: SCATTER_LIMITS.blobShadow.max, step: 0.05, unit: 'm' }),
+        num('impostorSize', 'Impostor size', 'Large only: a plant smaller on screen than this share of the view\'s height is drawn as an octahedral impostor, one quad baked from the model (absent: its meshes all the way).', { min: SCATTER_LIMITS.impostorSize.min, max: SCATTER_LIMITS.impostorSize.max, step: 0.005 }),
+        num('coverDistance', 'Cover distance', `Cover only: metres from the camera the cover reaches, thinning out to nothing there (absent: ${SCATTER_COVER_DISTANCE_DEFAULT}).`, { min: SCATTER_LIMITS.coverDistance.min, max: SCATTER_LIMITS.coverDistance.max, step: 1, unit: 'm' }),
+        num('bendAway', 'Bend away', `How readily the plants give way to passing subjects, a factor on each one's push (0: never; absent: ${INTERACTOR_DEFAULTS.ruleBend}). Only a foliage material bends.`, { min: INTERACTOR_LIMITS.ruleBend.min, max: INTERACTOR_LIMITS.ruleBend.max, step: 0.1 }),
       ]), { required: true, default: [] }),
     ]), { default: [] }),
     ops: ['setDressing', 'deleteDressing'],

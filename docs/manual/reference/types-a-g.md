@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to GasMode)
+# Types (AcknowledgeBehaviorTrustArgs to GameMode)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1042,10 +1042,24 @@ interface DressingSpecies {
   yaw?: number;
   /** 0 upright, 1 along the ground's normal (absent: 0). */
   align?: number;
+  /** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is stored lowered). */
+  sink?: number;
   /** Picks the entry's jitter, sizes and turns with its place in the list (absent: 0). */
   seed?: number;
   /** Where it grows (absent: on every surface of a material that names the dressing). */
   conditions?: DressingConditions;
+  /** Large only: the plants cast the key light's shadow (absent: false). */
+  castShadow?: boolean;
+  /** Large only, with `castShadow`: only plants within this many metres of the camera cast (absent: every drawn plant). */
+  shadowDistance?: number;
+  /** Large only: a soft dark disc of this radius (m, at the plant's scale) on the ground under each plant near the camera (absent: none). */
+  blobShadow?: number;
+  /** Large only: a plant smaller on screen than this share of the view's height is drawn as an impostor (absent: its meshes all the way). */
+  impostorSize?: number;
+  /** Cover only: metres from the camera it reaches (absent: the cover path's default, `SCATTER_COVER_DISTANCE_DEFAULT`). */
+  coverDistance?: number;
+  /** How readily the plants give way to passing subjects, a factor on each one's push (0: never; absent: 1). */
+  bendAway?: number;
 }
 ```
 
@@ -1584,39 +1598,4 @@ interface GameMode {
   /** How entering this mode looks (a script's switch may pass its own). */
   enter?: ModeTransition;
 }
-```
-
-<a id="type-game-shell"></a>
-### GameShell
-
-Declared in `packages/project-model/src/shell.ts`.
-
-```ts
-interface GameShell {
-  screens?: Partial<Record<ShellScreen, string>>;
-  simulate?: Partial<Record<ShellScreen, ShellSimulate>>;
-  hud?: string[];
-  scenes?: ShellScene[];
-  pause?: boolean;
-  status?: boolean;
-}
-```
-
-<a id="type-gas-mode"></a>
-### GasMode
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-/**
- * The gas brush: it writes or takes out a gas in open cells and leaves
- * every other cell (ground, built cells, openings, liquids) as it is.
- * - `gas` writes its voxel's gas into air and into cells of that same gas,
- *   each at `density` × its coverage, never lowering a denser cell; a cell
- *   of another gas is left;
- * - `degas` lowers every gas cell's density, whatever its material, by
- *   `density` × its coverage, a cell lowered to none becoming air.
- * The coverage is the soft rim's when `smooth`, else 1 inside the brush.
- */
-type GasMode = 'gas' | 'degas';
 ```

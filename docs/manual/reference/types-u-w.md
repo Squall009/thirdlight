@@ -1,8 +1,17 @@
-# Types (UiWorldAnchor to WindOctave)
+# Types (UiWidgetType to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-ui-widget-type"></a>
+### UiWidgetType
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+type UiWidgetType = 'panel' | 'stack' | 'grid' | 'text' | 'image' | 'bar' | 'button' | 'list' | 'input';
+```
 
 <a id="type-ui-world-anchor"></a>
 ### UiWorldAnchor

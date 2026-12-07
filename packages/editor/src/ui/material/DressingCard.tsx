@@ -3,8 +3,10 @@
  * (`voxel.dressing`: pick, create, clear; on an instance its own, else its
  * parent's) and that dressing's contents: the ordered species entries, each
  * with its model, class, density, spacing, scale, turn, lean (cover only:
- * a large plant stands upright), seed and the eleven conditions that say
- * where it grows. A model file of several pieces offers its pieces (the
+ * a large plant stands upright), seed, how its plants are drawn (sink and
+ * bend for both classes, the reach for cover; for a large species its
+ * shadow near the camera, a disc under it and its impostor size) and the
+ * eleven conditions that say where it grows. A model file of several pieces offers its pieces (the
  * species places one, or the whole file); area boxes are typed in world
  * metres.
  *
@@ -17,12 +19,13 @@
  * Browser-only (React).
  */
 import { createContext, useContext, useEffect, useState, type JSX } from 'react';
+import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from '@thirdlight/runtime';
 import type { FadeRange } from '@thirdlight/shared';
 import type { DressingAreaBox, DressingDef, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
 import { DRESSING_CLASSES, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { DRESSING_ROLE_NAMES } from '@thirdlight/voxel';
 
-import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, type ConditionRangeRow } from '../../session/dressing-edits';
+import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, type ConditionRangeRow } from '../../session/dressing-edits';
 import { MODEL_KINDS, RefPicker, useEntryName } from '../catalog/RefPicker';
 import { NumberField } from './NumberField';
 
@@ -147,6 +150,54 @@ function AreaRows(p: { aria: string; area: readonly DressingAreaBox[] | undefine
   );
 }
 
+/** How a species' plants are drawn: each field empty is the path's default (what a dressing drew before the field). */
+function DrawingRows(p: { aria: string; species: DressingSpecies; set: (patch: Partial<DressingSpecies>) => void; castShadow: (on: boolean) => void }): JSX.Element {
+  const { aria, species: s, set } = p;
+  const S = SCATTER_LIMITS;
+  return (
+    <>
+      <div className="tl-subhead">How it is drawn</div>
+      <label className="tl-field" title="Metres each plant is lowered into its ground (a large plant's foot is placed lowered, so its cells sink with it).">
+        <span className="tl-field__label">sink m</span>
+        <NumberField aria={`${aria} sink`} value={s.sink} placeholder="0" min={-S.sinkMax} max={S.sinkMax} step={0.05} onCommit={(v) => set({ sink: v })} />
+      </label>
+      <label className="tl-field" title="How readily the plants give way to a passing subject: a factor on its push (0: never). Only a foliage material bends.">
+        <span className="tl-field__label">bend away</span>
+        <NumberField aria={`${aria} bendAway`} value={s.bendAway} placeholder={String(INTERACTOR_DEFAULTS.ruleBend)} min={INTERACTOR_LIMITS.ruleBend.min} max={INTERACTOR_LIMITS.ruleBend.max} step={0.1} onCommit={(v) => set({ bendAway: v })} />
+      </label>
+      {s.class === 'cover' ? (
+        <>
+          <label className="tl-field" title="Metres from the camera the cover reaches, thinning out to nothing there. Ground cover never casts the key light's shadow.">
+            <span className="tl-field__label">reach m</span>
+            <NumberField aria={`${aria} coverDistance`} value={s.coverDistance} placeholder={String(SCATTER_COVER_DISTANCE_DEFAULT)} min={S.coverDistance.min} max={S.coverDistance.max} step={1} onCommit={(v) => set({ coverDistance: v })} />
+          </label>
+        </>
+      ) : (
+        <>
+          <label className="tl-field" title="The plants cast the key light's shadow, near the camera only (off: none).">
+            <span className="tl-field__label">casts shadow</span>
+            <input type="checkbox" aria-label={`${aria} castShadow`} checked={s.castShadow === true} onChange={(e) => p.castShadow(e.target.checked)} />
+          </label>
+          {s.castShadow === true && (
+            <label className="tl-field" title="Only plants within this many metres of the camera cast (empty: every drawn plant casts, into the cached shadow).">
+              <span className="tl-field__label">shadow within m</span>
+              <NumberField aria={`${aria} shadowDistance`} value={s.shadowDistance} placeholder="all" min={S.shadowDistance.min} max={S.shadowDistance.max} step={1} onCommit={(v) => set({ shadowDistance: v })} />
+            </label>
+          )}
+          <label className="tl-field" title="A soft dark disc of this radius (metres at the plant's size) on the ground under each plant near the camera: a contact shadow without a shadow map (empty: none).">
+            <span className="tl-field__label">blob shadow m</span>
+            <NumberField aria={`${aria} blobShadow`} value={s.blobShadow} placeholder="none" min={S.blobShadow.min} max={S.blobShadow.max} step={0.05} onCommit={(v) => set({ blobShadow: v })} />
+          </label>
+          <label className="tl-field" title="A plant smaller on screen than this share of the view's height is drawn as an impostor, one quad baked from the model (empty: its meshes all the way).">
+            <span className="tl-field__label">impostor size</span>
+            <NumberField aria={`${aria} impostorSize`} value={s.impostorSize} placeholder="none" min={S.impostorSize.min} max={S.impostorSize.max} step={0.005} onCommit={(v) => set({ impostorSize: v })} />
+          </label>
+        </>
+      )}
+    </>
+  );
+}
+
 function SpeciesEntry(p: { dressing: DressingDef; index: number; species: DressingSpecies; voxelMaterials: readonly { id: number; label: string }[]; send: (next: DressingDef | null) => void }): JSX.Element {
   const { dressing: d, index: i, species: s } = p;
   const name = useEntryName(s.model, MODEL_KINDS);
@@ -220,6 +271,7 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
             <span className="tl-field__label">seed</span>
             <NumberField aria={`${aria} seed`} value={s.seed} placeholder="0" min={0} max={2 ** 31 - 1} step={1} onCommit={(v) => set({ seed: v === undefined ? undefined : Math.round(v) })} />
           </label>
+          <DrawingRows aria={aria} species={s} set={set} castShadow={(on) => p.send(withCastShadow(d, i, on))} />
           <div className="tl-subhead">Where it grows</div>
           <p className="tl-hint">It grows on the materials that name this dressing, where every condition below holds. Empty fields are open: no condition.</p>
           <TickSet label="Material" aria={`${aria} material`} options={p.voxelMaterials} value={c.material} hint="Only on these voxel materials (none ticked: on every material that names the dressing)." onChange={(v) => p.send(withCondition(d, i, 'material', v))} />

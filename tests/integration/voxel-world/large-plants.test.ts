@@ -528,4 +528,52 @@ describe('the large-plant set through the commands', () => {
     await lineStep('undo');
     expect(folderState()).toEqual(s0);
   }, 240_000);
+
+  it('takes a species\' drawing fields, each stored as sent; drawing alone makes no tile again, a sink lowers every foot; the other class\'s refused; undone', async () => {
+    const s0 = folderState();
+    const plants0 = allPlants();
+    const content = (): { dressings: Array<{ species: Array<Record<string, unknown>> }> } => {
+      const captured = backend._test.service.readCapturedV3(PROJECT);
+      if (!captured.ok) throw new Error(captured.error.code);
+      return captured.read.content as never;
+    };
+    const species0 = content().dressings[0]!.species;
+    const tree = { ...WOODS.species[0]!, model: treeId };
+    const woods = (...list: Record<string, unknown>[]): Record<string, unknown> => ({ dressing: { ...WOODS, species: list } });
+    const refusal = async (args: Record<string, unknown>): Promise<{ code: string; path: string; message: string }> => {
+      const r = await post(commandEnvelope('setDressing', PROJECT, await revision(), args, null));
+      expect(r.status).not.toBe(200);
+      return r.json['error'] as { code: string; path: string; message: string };
+    };
+    // Every large drawing field, one step: how the plants are drawn changes no plant, so no tile is made again.
+    const drawing = { castShadow: true, shadowDistance: 40, blobShadow: 1.5, impostorSize: 0.02, bendAway: 0.5 };
+    const drawn = await ok('setDressing', woods({ ...tree, ...drawing }));
+    expect(((drawn['plants'] as Report[] | undefined) ?? []).flatMap((r) => r.written)).toEqual([]);
+    expect(folderState()).toEqual(s0);
+    expect(content().dressings[0]!.species[0]).toEqual({ ...species0[0], ...drawing });
+    // A cover species' fields (added after the tree: the tree's place, and its plants, stay).
+    const cover = { model: treeId, class: 'cover', density: 1, coverDistance: 20, sink: 0.05, bendAway: 0.3 };
+    await ok('setDressing', woods({ ...tree, ...drawing }, cover));
+    expect(folderState()).toEqual(s0);
+    expect(content().dressings[0]!.species[1]).toEqual({ model: treeId, class: 'cover', density: 1, sink: 0.05, coverDistance: 20, bendAway: 0.3 });
+    // Each field of the other class refused with why, and a value out of bounds; nothing written.
+    for (const [k, v] of [['castShadow', true], ['shadowDistance', 40], ['blobShadow', 1], ['impostorSize', 0.02]] as const) {
+      const e = await refusal(woods({ ...tree, ...drawing }, { ...cover, [k]: v }));
+      expect(e, k).toMatchObject({ code: 'field_unexpected', path: `/args/dressing/species/1/${k}` });
+      expect(e.message).toContain('large species');
+    }
+    expect(await refusal(woods({ ...tree, ...drawing, coverDistance: 20 }))).toMatchObject({ code: 'field_unexpected', path: '/args/dressing/species/0/coverDistance' });
+    expect(await refusal(woods({ ...tree, castShadow: undefined, shadowDistance: 40 }))).toMatchObject({ code: 'field_unexpected', path: '/args/dressing/species/0/shadowDistance' });
+    expect(await refusal(woods({ ...tree, ...drawing, shadowDistance: 0 }))).toMatchObject({ code: 'field_value', path: '/args/dressing/species/0/shadowDistance' });
+    expect(folderState()).toEqual(s0);
+    // A sink: the same plants, each foot lowered by it (and stamped there), both tiles made again.
+    const sunk = await ok('setDressing', woods({ ...tree, ...drawing, sink: 0.25 }, cover));
+    expect(reportOf(sunk).written).toEqual(['tile_0_0.json', 'tile_1_0.json']);
+    const lowered = new Map(allPlants().map((p) => [keyOf(p), p]));
+    expect([...lowered.keys()].sort()).toEqual(plants0.map(keyOf).sort());
+    for (const p of plants0) expect(lowered.get(keyOf(p))!.at[1], keyOf(p)).toBeCloseTo(p.at[1] - 0.25, 5);
+    for (let k = 0; k < 3; k++) await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+    expect(content().dressings[0]!.species).toEqual(species0);
+  }, 240_000);
 });

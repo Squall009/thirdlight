@@ -11,7 +11,8 @@
  */
 import type { FadeRange } from '@thirdlight/shared';
 import type { DressingAreaBox, DressingConditions, DressingDef, DressingNoise, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
-import { DRESSING_FORMAT, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { DRESSING_COVER_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { FOLIAGE_NEAR_METRES } from '@thirdlight/runtime';
 import { resolvedVoxelParts, voxelUseTakesKit, type MaterialVoxel } from '@thirdlight/project-model/voxel-materials';
 import { DRESSING_CONDITIONS, type DressingConditionName } from '@thirdlight/voxel';
 
@@ -57,6 +58,8 @@ export function withSpecies(d: DressingDef, index: number, patch: Partial<Dressi
     for (const k of Object.keys(patch) as (keyof DressingSpecies)[]) if (patch[k] === undefined) delete next[k];
     // A cover species' spacing has the cover job's bound; a class change brings it inside.
     if (next.class === 'cover' && next.spacing !== undefined && next.spacing > DRESSING_LIMITS.coverSpacingMax) next.spacing = DRESSING_LIMITS.coverSpacingMax;
+    // A class change leaves the other class's drawing fields behind (the format refuses them on this one).
+    for (const k of next.class === 'cover' ? DRESSING_LARGE_FIELDS : DRESSING_COVER_FIELDS) delete next[k];
     return next;
   }));
 }
@@ -88,6 +91,16 @@ export function scaleWith(scale: readonly [number, number] | undefined, end: 0 |
   const other = scale?.[end === 0 ? 1 : 0] ?? 1;
   const next: [number, number] = end === 0 ? [value, Math.max(value, other)] : [Math.min(value, other), value];
   return next[0] === 1 && next[1] === 1 ? undefined : next;
+}
+
+/**
+ * A large species' plants casting the key light's shadow or not: turned on, they cast near the camera only (the
+ * foliage policy's near ring, which a shadow distance already set keeps); turned off, the distance goes with it.
+ */
+export function withCastShadow(d: DressingDef, index: number, on: boolean): DressingDef {
+  const s = d.species[index];
+  if (s === undefined) return d;
+  return withSpecies(d, index, on ? { castShadow: true, shadowDistance: s.shadowDistance ?? FOLIAGE_NEAR_METRES } : { castShadow: undefined, shadowDistance: undefined });
 }
 
 /** A species' model with another piece of its file (undefined: the whole file); a new model starts with the whole file. */

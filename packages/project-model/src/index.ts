@@ -675,7 +675,7 @@ export {
 } from './effects';
 // Kits (content.kits): a trim sheet, presets, block types and piece slots as one editor-side item.
 // Dressings (content.dressings): what grows on the voxel materials that name them (voxel.dressing), as ordered species entries.
-export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, validateDressings, type DressingAreaBox, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
+export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_COVER_FIELDS, DRESSING_DRAWING_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, validateDressings, type DressingAreaBox, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
 // The voxel source of the rule scatter core: a chunk's cover points from its cells and its materials' dressings.
 export { bakedSpeciesRule, VOXEL_COVER_JOB, VOXEL_COVER_REACH_M, voxelCoverJobHandlers, voxelCoverOfCells, voxelCoverPoints, voxelCoverTable, voxelCoverTransfer, voxelPointScatterSurface, voxelScatterSurface, voxelSurfaceReader, type PointSurfaceSource, type VoxelCoverDressing, type VoxelCoverInput, type VoxelCoverOutput, type VoxelCoverSet, type VoxelCoverTable, type VoxelSpeciesSurface, type VoxelSurfaceReader } from './voxel-dressing-source';
 // The large-plant set: the dressings' large species placed by their rules on a voxel world's ground, tile by tile, with overrides.

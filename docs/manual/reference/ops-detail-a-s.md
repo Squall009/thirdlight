@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-save-schema.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-light-layers.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -21,7 +21,7 @@ interface AcknowledgeBehaviorTrustArgs {
 <a id="op-applyPrefabOverrides"></a>
 ## applyPrefabOverrides
 
-Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-light-layers.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -149,7 +149,7 @@ interface CreateFolderArgs {
 <a id="op-createPrefab"></a>
 ## createPrefab
 
-Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-light-layers.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -168,7 +168,7 @@ interface CreatePrefabArgs {
 <a id="op-createPrefabVariant"></a>
 ## createPrefabVariant
 
-Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-light-layers.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -184,7 +184,7 @@ interface CreatePrefabVariantArgs {
 <a id="op-createScene"></a>
 ## createScene
 
-Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-light-layers.md#content-scenes).
 
 Arguments (`args`):
 
@@ -225,7 +225,7 @@ Arguments (`args`):
 <a id="op-deleteAsset"></a>
 ## deleteAsset
 
-Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
+Writes: [`content.assets`](content-blocks-light-layers.md#content-assets).
 
 Arguments (`args`):
 
@@ -236,7 +236,7 @@ Arguments (`args`):
 <a id="op-deleteBehavior"></a>
 ## deleteBehavior
 
-Writes: [`content.behaviors`](content-blocks-save-schema.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-light-layers.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -363,7 +363,7 @@ Arguments (`args`):
 <a id="op-deletePrefab"></a>
 ## deletePrefab
 
-Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-light-layers.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -374,7 +374,7 @@ Arguments (`args`):
 <a id="op-deleteScene"></a>
 ## deleteScene
 
-Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-light-layers.md#content-scenes).
 
 Arguments (`args`):
 
@@ -516,7 +516,7 @@ Types: [`GraphOp`](types-g-p.md#type-graph-op).
 <a id="op-importAssets"></a>
 ## importAssets
 
-Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
+Writes: [`content.assets`](content-blocks-light-layers.md#content-assets).
 
 Arguments (`args`):
 
@@ -562,7 +562,7 @@ type ImportResourcesArgs = Record<string, never>;
 <a id="op-instantiatePrefab"></a>
 ## instantiatePrefab
 
-Writes: [`content.prefabs`](content-blocks-save-schema.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-light-layers.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -708,7 +708,7 @@ Arguments (`args`):
 <a id="op-publishAsset"></a>
 ## publishAsset
 
-Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
+Writes: [`content.assets`](content-blocks-light-layers.md#content-assets).
 
 Arguments (`args`):
 
@@ -758,7 +758,7 @@ interface PublishAssetArgs {
 <a id="op-publishBehavior"></a>
 ## publishBehavior
 
-Writes: [`content.behaviors`](content-blocks-save-schema.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-light-layers.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -826,7 +826,7 @@ interface RenameFolderArgs {
 <a id="op-renameScene"></a>
 ## renameScene
 
-Writes: [`content.scenes`](content-blocks-save-schema.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-light-layers.md#content-scenes).
 
 Arguments (`args`):
 
@@ -877,7 +877,7 @@ interface PrefabOverrideTargetArgs {
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-save-schema.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-light-layers.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -899,7 +899,7 @@ Arguments (`args`):
 <a id="op-setAddress"></a>
 ## setAddress
 
-Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-save-schema.md#content-assets).
+Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-light-layers.md#content-assets).
 
 Arguments (`args`):
 
@@ -928,7 +928,7 @@ Types: [`AnimatorController`](types-a-g.md#type-animator-controller).
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
 
-Writes: [`content.assets`](content-blocks-save-schema.md#content-assets).
+Writes: [`content.assets`](content-blocks-light-layers.md#content-assets).
 
 Arguments (`args`):
 
@@ -995,7 +995,7 @@ Arguments (`args`):
 { stamp: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-q-u.md#type-retired-object).
+Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 
 <a id="op-setBlockType"></a>
 ## setBlockType
@@ -1008,7 +1008,7 @@ Arguments (`args`):
 { block: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-q-u.md#type-retired-object).
+Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 
 <a id="op-setCellFields"></a>
 ## setCellFields
@@ -1021,7 +1021,7 @@ Arguments (`args`):
 { fields: RetiredObject[] }
 ```
 
-Types: [`RetiredObject`](types-q-u.md#type-retired-object).
+Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
@@ -1126,7 +1126,7 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-a-g.md#type-environment-config), [`SceneEnvironment`](types-q-u.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-a-g.md#type-environment-config), [`SceneEnvironment`](types-p-u.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
@@ -1178,12 +1178,12 @@ Arguments (`args`):
 { kit: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-q-u.md#type-retired-object).
+Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 
 <a id="op-setLabels"></a>
 ## setLabels
 
-Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-save-schema.md#content-assets).
+Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-light-layers.md#content-assets).
 
 Arguments (`args`):
 
@@ -1199,7 +1199,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-save-schema.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-light-layers.md#content-lighting).
 
 Arguments (`args`):
 
@@ -1212,7 +1212,7 @@ Types: [`LightingBake`](types-g-p.md#type-lighting-bake).
 <a id="op-setLightLayers"></a>
 ## setLightLayers
 
-Writes: [`content.lightLayers`](content-blocks-animators.md#content-lightLayers).
+Writes: [`content.lightLayers`](content-blocks-light-layers.md#content-lightLayers).
 
 Arguments (`args`):
 
@@ -1262,7 +1262,7 @@ Types: [`GameMode`](types-a-g.md#type-game-mode).
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
-Writes: [`content.saveSchema`](content-blocks-save-schema.md#content-saveSchema).
+Writes: [`content.saveSchema`](content-blocks-light-layers.md#content-saveSchema).
 
 Arguments (`args`):
 
@@ -1270,7 +1270,7 @@ Arguments (`args`):
 { schema: SaveSchema | null }
 ```
 
-Types: [`SaveSchema`](types-q-u.md#type-save-schema).
+Types: [`SaveSchema`](types-p-u.md#type-save-schema).
 
 <a id="op-setScenePlane"></a>
 ## setScenePlane
@@ -1294,12 +1294,12 @@ Arguments (`args`):
 ScriptLibraryPatch
 ```
 
-Types: [`ScriptLibraryPatch`](types-q-u.md#type-script-library-patch).
+Types: [`ScriptLibraryPatch`](types-p-u.md#type-script-library-patch).
 
 <a id="op-setSettings"></a>
 ## setSettings
 
-Writes: [`content.settings`](content-blocks-save-schema.md#content-settings).
+Writes: [`content.settings`](content-blocks-light-layers.md#content-settings).
 
 Arguments (`args`):
 
@@ -1322,7 +1322,7 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-a-g.md#type-game-shell).
+Types: [`GameShell`](types-g-p.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker
@@ -1340,7 +1340,7 @@ Types: [`DialogueSpeaker`](types-a-g.md#type-dialogue-speaker).
 <a id="op-setStartScenes"></a>
 ## setStartScenes
 
-Writes: [`content.startScenes`](content-blocks-save-schema.md#content-startScenes).
+Writes: [`content.startScenes`](content-blocks-light-layers.md#content-startScenes).
 
 Arguments (`args`):
 
@@ -1383,7 +1383,7 @@ Arguments (`args`):
 { timeline: TimelineAsset }
 ```
 
-Types: [`TimelineAsset`](types-q-u.md#type-timeline-asset).
+Types: [`TimelineAsset`](types-p-u.md#type-timeline-asset).
 
 <a id="op-setTransform"></a>
 ## setTransform
@@ -1408,4 +1408,4 @@ Arguments (`args`):
 { document: UiDocument }
 ```
 
-Types: [`UiDocument`](types-q-u.md#type-ui-document).
+Types: [`UiDocument`](types-p-u.md#type-ui-document).

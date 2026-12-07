@@ -8,9 +8,13 @@
  */
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DressingSpecies, ShippedPlant, VoxelCoverTable, VoxelWorldComponent } from '@thirdlight/project-model';
+import type { DressingSpecies, ScatterRule, ShippedPlant, VoxelCoverTable, VoxelWorldComponent } from '@thirdlight/project-model';
 
+import { INSTANCE_CULLER_KEY } from './attribute-instancing';
+import type { CopyRowsSource } from './copy-rows';
+import { COPY_ROW_KEY, type CopyRowDraw } from './copy-rows-draw';
 import { GPU_COPIES_KEY, type GpuCopySet } from './copies-gpu';
+import type { ImpostorStore } from './impostor';
 import { gpuPassHides } from './gpu-pass-hides';
 import { LodTuning } from './lod-switch';
 import { createScatterHost } from './scatter-host';
@@ -321,5 +325,70 @@ describe('the comparison switch: plants drawn past the detail ring to the mesh r
     }
     // Gone with the host.
     expect(gpuPassHides.present().plants).toBeUndefined();
+  });
+});
+
+describe('a large species\' drawing fields on the copies\' rows', () => {
+  /** The scene's culled-instance table as a set's rows see it: what it took. */
+  function tableScene(): { scene: THREE.Scene; taken: CopyRowsSource[] } {
+    const taken: CopyRowsSource[] = [];
+    const scene = new THREE.Scene();
+    scene.userData[INSTANCE_CULLER_KEY] = { adoptCopies: (src: CopyRowsSource) => (taken.push(src), true), forgetCopies: () => undefined, copySets: { rowOf: () => ({}) }, copyBuffers: () => ({}), drawCopies: () => undefined };
+    return { scene, taken };
+  }
+
+  /** The woods with `tree` as its large species, three plants drawn, the draws offered the table's scene. */
+  function drawn(tree: DressingSpecies): { taken: CopyRowsSource[]; meshes: THREE.Mesh[]; rules: ScatterRule[]; impostorsAsked: string[] } {
+    const t = template();
+    const listed = new Set<THREE.Object3D>();
+    const impostorsAsked: string[] = [];
+    // The impostor store asked for the model's impostor (not baked yet: its far copies draw meshes meanwhile).
+    const impostors: Pick<ImpostorStore, 'get' | 'update'> = { get: (assetId) => (impostorsAsked.push(assetId), null), update: () => false };
+    const stored = new StoredScatter({ template: () => t, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined, impostors });
+    const plants = new VoxelPlants(stored);
+    const table: VoxelCoverTable = { dressings: [{ dressingId: 'woods', species: [GRASS, tree] }], materials: [[3, 0]] };
+    plants.setTable(table);
+    plants.setWorld('w', [plant(10, 10), plant(30, 12), plant(50, 14)]);
+    plants.update(30, 12, () => 1000);
+    stored.update();
+    const { scene, taken } = tableScene();
+    const meshes: THREE.Mesh[] = [];
+    for (const r of listed) r.traverse((o) => void ((o as THREE.Mesh).isMesh === true && meshes.push(o as THREE.Mesh)));
+    // A set's first draw offers the scene it draws in: its table takes it.
+    for (const m of meshes) (m.onBeforeRender as unknown as (r: unknown, s: THREE.Scene, c: THREE.Camera) => void)(null, scene, new THREE.PerspectiveCamera());
+    return { taken, meshes, rules: [...plantSpeciesRules(table).values()], impostorsAsked };
+  }
+
+  it('a species that casts near the camera makes near-shadow rows within its distance; one that does not makes none', () => {
+    const casts = drawn({ ...TREE, castShadow: true, shadowDistance: 40 });
+    expect(casts.rules[0]).toMatchObject({ castShadow: true, shadowDistance: 40 });
+    expect(casts.taken.length).toBe(1);
+    expect(casts.taken[0]!.count).toBe(3);
+    expect(casts.taken[0]!.meshes.filter((m) => m.near).length).toBe(1);
+    expect(casts.taken[0]!.nearReach).toBe(40);
+    // Only its near-shadow draws cast; the model's own draws do not, so the static shadow map holds none of it.
+    expect(casts.meshes.filter((m) => m.castShadow).length).toBe(1);
+    const none = drawn(TREE);
+    expect(none.rules[0]!.castShadow).toBeUndefined();
+    expect(none.taken.length).toBe(1);
+    expect(none.taken[0]!.count).toBe(3);
+    expect(none.taken[0]!.meshes.filter((m) => m.near).length).toBe(0);
+    expect(none.taken[0]!.nearReach).toBeNull();
+    expect(none.meshes.filter((m) => m.castShadow).length).toBe(0);
+  });
+
+  it('a blob shadow is a second set of rows, a disc a plant; its bend reaches each row draw; its impostor size the rule', () => {
+    const d = drawn({ ...TREE, blobShadow: 1.5, bendAway: 0.25, impostorSize: 0.02 });
+    expect(d.rules[0]).toMatchObject({ blobShadow: 1.5, bendAway: 0.25, impostorSize: 0.02 });
+    expect(d.impostorsAsked).toEqual(['tree']);
+    expect(d.taken.map((s) => s.count)).toEqual([3, 3]);
+    const bends = d.meshes.flatMap((m) => (m.userData[COPY_ROW_KEY] as CopyRowDraw | undefined)?.bend ?? []);
+    expect(bends).toContain(0.25);
+    // Absent: one set, the path's default bend.
+    const plain = drawn(TREE);
+    expect(plain.taken.length).toBe(1);
+    expect(plain.meshes.map((m) => (m.userData[COPY_ROW_KEY] as CopyRowDraw).bend)).toEqual([1]);
+    expect(plain.rules[0]!.impostorSize).toBeUndefined();
+    expect(plain.impostorsAsked).toEqual([]);
   });
 });

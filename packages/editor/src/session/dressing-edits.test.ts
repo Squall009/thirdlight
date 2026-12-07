@@ -4,12 +4,13 @@
  * canonical form, the material's voxel part through its own).
  */
 import type { DressingDef, MaterialDef } from '@thirdlight/project-model';
+import { FOLIAGE_NEAR_METRES } from '@thirdlight/runtime';
 import { canonicalDressing, validateDressing } from '@thirdlight/project-model/dressing';
 import { validateMaterialVoxel } from '@thirdlight/project-model/voxel-materials';
 import { DRESSING_CONDITIONS } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
-import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved } from './dressing-edits';
+import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved } from './dressing-edits';
 
 /** The dressing as `setDressing` stores it; fails on anything the validator refuses. */
 function stored(d: DressingDef | null): DressingDef {
@@ -216,5 +217,36 @@ describe('the Dressing card: a piece and the area boxes', () => {
     expect(areaWith(areaWith(two, 0, null), 0, null)).toBeUndefined();
     expect(withCondition(d, 0, 'area', undefined).species[0]!.conditions).toBeUndefined();
     expect(canonicalDressing(d)).toEqual(d);
+  });
+});
+
+describe('the Dressing card: how a species is drawn', () => {
+  it('sets each drawing field of its class, an emptied field back to the path\'s default, each a dressing the format takes', () => {
+    let d = withSpecies(MEADOW, 0, { sink: 0.05, bendAway: 0.5, coverDistance: 20 });
+    expect(stored(d).species[0]).toEqual({ model: 'grass', class: 'cover', density: 1, sink: 0.05, coverDistance: 20, bendAway: 0.5 });
+    d = withSpecies(d, 2, { class: 'large', blobShadow: 1.2, impostorSize: 0.02, sink: 0.3 });
+    expect(stored(d).species[2]).toEqual({ model: 'reed', class: 'large', density: 1, sink: 0.3, blobShadow: 1.2, impostorSize: 0.02 });
+    d = withSpecies(d, 0, { sink: undefined, bendAway: undefined, coverDistance: undefined });
+    expect(stored(d).species[0]).toEqual({ model: 'grass', class: 'cover', density: 1 });
+  });
+
+  it('turns a large species\' shadow on near the camera (the foliage near ring) and off with its distance', () => {
+    const large = withSpecies(MEADOW, 1, { class: 'large' });
+    const on = withCastShadow(large, 1, true);
+    expect(stored(on).species[1]).toEqual({ model: 'flower', class: 'large', density: 1, castShadow: true, shadowDistance: FOLIAGE_NEAR_METRES });
+    // A distance already chosen is kept when it is turned on again.
+    const custom = withCastShadow(withSpecies(on, 1, { shadowDistance: 25 }), 1, true);
+    expect(stored(custom).species[1]!.shadowDistance).toBe(25);
+    const off = withCastShadow(on, 1, false);
+    expect(stored(off).species[1]).toEqual({ model: 'flower', class: 'large', density: 1 });
+  });
+
+  it('leaves the other class\'s drawing fields behind on a class change, so the format takes the species', () => {
+    const large = withCastShadow(withSpecies(MEADOW, 1, { class: 'large', blobShadow: 1, impostorSize: 0.02, bendAway: 0.2, sink: 0.1 }), 1, true);
+    const cover = withSpecies(large, 1, { class: 'cover' });
+    // Its sink and bend are both classes': kept.
+    expect(stored(cover).species[1]).toEqual({ model: 'flower', class: 'cover', density: 1, sink: 0.1, bendAway: 0.2 });
+    const back = withSpecies(withSpecies(cover, 1, { coverDistance: 25 }), 1, { class: 'large' });
+    expect(stored(back).species[1]).toEqual({ model: 'flower', class: 'large', density: 1, sink: 0.1, bendAway: 0.2 });
   });
 });

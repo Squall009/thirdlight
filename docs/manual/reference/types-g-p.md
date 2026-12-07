@@ -1,8 +1,43 @@
-# Types (GltfGlbRecipeV3 to PublishBehaviorArgs)
+# Types (GameShell to PublishAssetArgs)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-game-shell"></a>
+### GameShell
+
+Declared in `packages/project-model/src/shell.ts`.
+
+```ts
+interface GameShell {
+  screens?: Partial<Record<ShellScreen, string>>;
+  simulate?: Partial<Record<ShellScreen, ShellSimulate>>;
+  hud?: string[];
+  scenes?: ShellScene[];
+  pause?: boolean;
+  status?: boolean;
+}
+```
+
+<a id="type-gas-mode"></a>
+### GasMode
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/**
+ * The gas brush: it writes or takes out a gas in open cells and leaves
+ * every other cell (ground, built cells, openings, liquids) as it is.
+ * - `gas` writes its voxel's gas into air and into cells of that same gas,
+ *   each at `density` × its coverage, never lowering a denser cell; a cell
+ *   of another gas is left;
+ * - `degas` lowers every gas cell's density, whatever its material, by
+ *   `density` × its coverage, a cell lowered to none becoming air.
+ * The coverage is the soft rim's when `smooth`, else 1 inside the brush.
+ */
+type GasMode = 'gas' | 'degas';
+```
 
 <a id="type-gltf-glb-recipe-v3"></a>
 ### GltfGlbRecipeV3
@@ -1603,24 +1638,5 @@ interface PublishAssetArgs {
    * this asset. Refused unless the object carries a clipped decal and no model.
    */
   bakeDecal?: { entityId: string };
-}
-```
-
-<a id="type-publish-behavior-args"></a>
-### PublishBehaviorArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `publishBehavior` args. */
-interface PublishBehaviorArgs {
-  behaviorId: string;
-  displayName: string;
-  mode: 'declaration-create' | 'declaration-update' | 'source';
-  declaration: PropertyDeclaration;
-  /** Only with `mode: "source"`. */
-  source?: { sourceDigest: string; sourceByteLength: number };
-  /** Only with `mode: "declaration-create"` — the new behavior is a visual script with this graph. */
-  graph?: GraphData;
 }
 ```

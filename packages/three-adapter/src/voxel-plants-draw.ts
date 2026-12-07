@@ -71,17 +71,15 @@ const farRuleId = (id: string): string => `${id}${FARTHEST_LEVEL_RULE_SUFFIX}`;
 export const plantRuleId = (dressing: string, species: number): string => `${dressing}~${species}`;
 
 /**
- * The rules a table's large species are drawn by: each species' model as stored copies (its dressing's drawing
- * fields, never ground cover's thinning), named by {@link plantRuleId}.
+ * The rules a table's large species are drawn by: each species' model as stored copies with its own drawing fields
+ * (shadows, blob shadows, impostor size, bend; never ground cover's thinning), named by {@link plantRuleId}.
  */
 export function plantSpeciesRules(table: VoxelCoverTable | null): Map<string, ScatterRule> {
   const out = new Map<string, ScatterRule>();
   for (const d of table?.dressings ?? []) {
     d.species.forEach((s, i) => {
       if (s.class !== 'large') return;
-      const { cover: _cover, ...rule } = dressingSpeciesRule(s, i);
-      void _cover;
-      out.set(plantRuleId(d.dressingId, i), { ...rule, id: plantRuleId(d.dressingId, i) });
+      out.set(plantRuleId(d.dressingId, i), { ...dressingSpeciesRule(s, i), id: plantRuleId(d.dressingId, i) });
     });
   }
   return out;
@@ -181,8 +179,13 @@ export class VoxelPlants {
     const key = JSON.stringify([...rules]);
     if (key === JSON.stringify([...this.rules])) return;
     this.rules = rules;
-    const size = this.far === 'impostors' ? { impostorSize: PLANTS_FAR_IMPOSTOR_SIZE } : {};
-    this.ruleList = [...rules.values(), ...(this.far === null ? [] : [...rules.values()].map((r) => ({ ...r, ...size, id: farRuleId(r.id) })))];
+    // The comparison's twin draws its way whatever the species asks: the models' last level never turns impostor.
+    const twin = (r: ScatterRule): ScatterRule => {
+      const { impostorSize: _own, ...rest } = r;
+      void _own;
+      return { ...rest, ...(this.far === 'impostors' ? { impostorSize: PLANTS_FAR_IMPOSTOR_SIZE } : {}), id: farRuleId(r.id) };
+    };
+    this.ruleList = [...rules.values(), ...(this.far === null ? [] : [...rules.values()].map(twin))];
     // Every tile drawn is handed over again with the new rules.
     for (const w of this.worlds.values()) {
       w.at = null;
