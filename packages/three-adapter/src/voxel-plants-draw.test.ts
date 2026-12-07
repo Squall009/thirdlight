@@ -290,7 +290,7 @@ describe('the comparison switch: plants drawn past the detail ring to the mesh r
     vi.stubGlobal('location', { search: '?plantsFar=models' });
     const listed = new Set<THREE.Object3D>();
     const { template } = lodTree();
-    const host = createScatterHost({ template: () => template, dress: () => null, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined, tuning: new LodTuning(), changed: () => undefined, drawn: true });
+    const host = createScatterHost({ template: () => template, dress: () => null, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined, tuning: new LodTuning(), changed: () => undefined, drawn: true, impostorBudgetBytes: () => 0 });
     try {
       // The page's query reached the host's plants.
       expect(host.plants.stats().farWay).toBe('models');

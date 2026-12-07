@@ -335,7 +335,7 @@ export class StoredScatter {
   update(view: CullView | null = null): boolean {
     if (this.disposed) return false;
     const start = performance.now();
-    // A model's impostor baked (one a frame, before the frame's draw: it draws with the page's renderer).
+    // A step of a model's impostor bake (before the frame's draw: it draws with the page's renderer).
     let built = this.deps.impostors?.update() ?? false;
     let casts = false;
     for (const src of this.sources.values()) {

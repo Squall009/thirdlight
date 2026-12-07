@@ -30,6 +30,12 @@ export interface ScatterHostDeps {
   tuning: LodTuning;
   /** The page's renderer the models' impostors are baked with (absent or null: none yet). */
   renderer?: () => WebGPURenderer | null;
+  /** Whether a texture of the materials worn under `root` is still on its way (an impostor's bake waits for it). */
+  texturesArriving?: (root: THREE.Object3D) => boolean;
+  /** The bytes the impostors' atlases may take (the level's `impostors` memory budget). */
+  impostorBudgetBytes: () => number;
+  /** A problem for the game's author from the impostors (a model past their budget), once a model. */
+  impostorProblem?: (code: string, message: string) => void;
   changed(): void;
   /** False: no scatter is drawn (a diagnostic comparison). */
   drawn: boolean;
@@ -53,7 +59,11 @@ export interface ScatterHost {
 
 export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   // The models' impostors (far copies), baked with the page's renderer when a rule first asks for one.
-  const impostors = new ImpostorStore({ renderer: () => deps.renderer?.() ?? null, template: deps.template, dress: deps.dress });
+  const impostors = new ImpostorStore({
+    renderer: () => deps.renderer?.() ?? null, template: deps.template, dress: deps.dress, budgetBytes: deps.impostorBudgetBytes,
+    ...(deps.texturesArriving !== undefined ? { arriving: deps.texturesArriving } : {}),
+    ...(deps.impostorProblem !== undefined ? { onProblem: deps.impostorProblem } : {}),
+  });
   const stored = new StoredScatter({ template: deps.template, dress: deps.dress, place: deps.place, shapeChanged: deps.shapeChanged, tuning: deps.tuning, changed: deps.changed, impostors, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
   const plants = new VoxelPlants(stored, { far: plantsFarFromUrl(pageSearch()), impostors: () => impostors.diagnostics() });
   // The large plants' own GPU time is read by hiding their copies (their selection pass is the culled table's).

@@ -7,8 +7,9 @@
  * drawn once from {@link IMPOSTOR_FRAMES}² directions over the upper
  * hemisphere (a hemi-octahedral grid) into an atlas of two textures: its
  * albedo with its coverage, and its normal in the model's frame. Drawn
- * with the page's renderer (either backend), so the look is the project's
- * materials; once per model and page, never per frame.
+ * with the page's renderer, so the look is the project's materials, once
+ * their textures are in; once per model and page, its views spread over
+ * frames by the frame arbiter's slice.
  *
  * The draw: the quad stands at the copy's bounding sphere facing the camera;
  * the three grid frames around the view direction (in the copy's own frame,
@@ -19,6 +20,7 @@
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
+import { frameSliceMs, residentBytes } from '@thirdlight/shared';
 
 import { instanceColumn } from './attribute-instancing';
 import { releaseMrtContexts } from './dispose';
@@ -62,65 +64,143 @@ export interface ImpostorAtlas {
   readonly ms: number;
 }
 
+/** The bytes an atlas of `frames`² frames of `framePixels` takes on the GPU: two RGBA8 textures with their mips (a third more). */
+export function impostorAtlasBytes(frames = IMPOSTOR_FRAMES, framePixels = IMPOSTOR_FRAME_PIXELS): number {
+  const size = frames * framePixels;
+  return Math.round((size * size * 4 * 2 * 4) / 3);
+}
+
+/** What a bake draws with: the page's renderer, as far as the bake uses it. */
+export type ImpostorRenderer = Pick<THREE.WebGPURenderer, 'getRenderTarget' | 'setRenderTarget' | 'setClearColor' | 'clear' | 'render'>;
+
+/**
+ * One model's bake, drawn a few frames of the grid at a time: the atlas's
+ * views are independent draws into their own viewports, so a page spreads
+ * them over its frames ({@link step}) instead of drawing all of them in one.
+ * The target is cleared at the first step; its mips are made once, with the
+ * last view (made with every view, they would be made again for each).
+ */
+export class ImpostorBake {
+  readonly target: THREE.RenderTarget;
+  readonly center: THREE.Vector3;
+  readonly radius: number;
+  /** Views drawn so far (of `frames`²), and the steps taken. */
+  drawn = 0;
+  steps = 0;
+  /** Milliseconds the steps took on the main thread, summed, and the longest step. */
+  ms = 0;
+  stepMsMax = 0;
+  private readonly sphere: THREE.Sphere;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.OrthographicCamera;
+  private readonly outputs: N;
+  private released = false;
+
+  constructor(private readonly source: THREE.Object3D, readonly frames = IMPOSTOR_FRAMES, private readonly framePixels = IMPOSTOR_FRAME_PIXELS) {
+    source.updateMatrixWorld(true);
+    this.sphere = new THREE.Box3().setFromObject(source).getBoundingSphere(new THREE.Sphere());
+    this.radius = Math.max(this.sphere.radius, 1e-3);
+    this.center = this.sphere.center.clone();
+    const size = frames * framePixels;
+    this.target = new THREE.RenderTarget(size, size, { count: 2, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+    this.target.textures[0]!.name = 'output';
+    this.target.textures[1]!.name = 'normal';
+    for (const t of this.target.textures) {
+      t.colorSpace = THREE.NoColorSpace;
+      t.mipmapsAutoUpdate = false;
+    }
+    // Albedo (sRGB-encoded: 8 bits keep the darks) with full coverage where the model is, and the surface normal in
+    // the model's frame (its meshes' own normals turned by their place in it: the normal maps' detail is far below
+    // a far copy's pixels).
+    const normal = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(TSL.normalLocal, 0)).xyz);
+    this.outputs = TSL.mrt({ output: TSL.vec4(TSL.pow(TSL.max(TSL.diffuseColor.rgb, 0), TSL.vec3(1 / 2.2)), 1), normal: TSL.vec4(normal.mul(0.5).add(0.5), 1) });
+    this.camera = new THREE.OrthographicCamera(-this.radius, this.radius, this.radius, -this.radius, this.radius * 0.01, this.radius * 4);
+  }
+
+  get done(): boolean {
+    return this.drawn >= this.frames * this.frames;
+  }
+
+  /** The bake as a finished atlas (once {@link done}). */
+  atlas(): ImpostorAtlas {
+    return { target: this.target, frames: this.frames, center: this.center, radius: this.radius, ms: this.ms };
+  }
+
+  /**
+   * Draw views until `budgetMs` have passed by `now` (at least one, so a bake
+   * always ends); returns whether every view is drawn. Call outside any draw.
+   */
+  step(renderer: ImpostorRenderer, budgetMs: number, now: () => number = () => performance.now()): boolean {
+    if (this.done) return true;
+    const t0 = now();
+    const n = this.frames;
+    const px = this.framePixels;
+    const target = this.target;
+    const r = renderer as unknown as { getMRT(): unknown; setMRT(m: unknown): void; autoClear: boolean; getClearColor(c: THREE.Color): THREE.Color; getClearAlpha(): number };
+    const target0 = renderer.getRenderTarget();
+    const mrt0 = r.getMRT();
+    const autoClear0 = r.autoClear;
+    const clearColor0 = r.getClearColor(new THREE.Color());
+    const clearAlpha0 = r.getClearAlpha();
+    this.scene.add(this.source);
+    try {
+      renderer.setRenderTarget(target);
+      r.setMRT(this.outputs);
+      if (this.drawn === 0) {
+        renderer.setClearColor(0x000000, 0);
+        renderer.clear();
+      }
+      r.autoClear = false;
+      do {
+        const i = this.drawn % n;
+        const j = Math.floor(this.drawn / n);
+        const [dx, dy, dz] = hemiOctDecode(i / (n - 1), j / (n - 1));
+        const c = this.sphere.center;
+        this.camera.position.set(c.x + dx * this.radius * 2, c.y + dy * this.radius * 2, c.z + dz * this.radius * 2);
+        this.camera.up.set(0, 1, 0);
+        this.camera.lookAt(c);
+        this.camera.updateMatrixWorld();
+        target.viewport.set(i * px, j * px, px, px);
+        target.scissor.set(i * px, j * px, px, px);
+        const last = this.drawn === n * n - 1;
+        if (last) for (const t of target.textures) t.mipmapsAutoUpdate = true;
+        renderer.render(this.scene, this.camera);
+        this.drawn += 1;
+      } while (!this.done && now() - t0 < budgetMs);
+    } finally {
+      target.viewport.set(0, 0, target.width, target.height);
+      target.scissor.set(0, 0, target.width, target.height);
+      renderer.setRenderTarget(target0);
+      r.setMRT(mrt0);
+      r.autoClear = autoClear0;
+      renderer.setClearColor(clearColor0, clearAlpha0);
+      this.scene.remove(this.source);
+      const ms = now() - t0;
+      this.ms += ms;
+      this.stepMsMax = Math.max(this.stepMsMax, ms);
+      this.steps += 1;
+    }
+    if (this.done) this.release(renderer);
+    return this.done;
+  }
+
+  /** Let the renderer's contexts for the bake's outputs go (when it ends, or is dropped unfinished). */
+  release(renderer: unknown): void {
+    if (this.released) return;
+    this.released = true;
+    releaseMrtContexts(renderer, this.outputs);
+  }
+}
+
 /**
  * Bake `source` (the model's most detailed meshes in its own frame, wearing
- * its materials) into an atlas with `renderer` (synchronously: its draws are
- * a few dozen small ones; the materials' programs for the atlas's outputs are
- * built on the first one).
+ * its materials) into an atlas with `renderer`, every view at once (the store
+ * spreads a bake over frames instead: {@link ImpostorBake}).
  */
 export function bakeImpostor(renderer: THREE.WebGPURenderer, source: THREE.Object3D, frames = IMPOSTOR_FRAMES, framePixels = IMPOSTOR_FRAME_PIXELS): ImpostorAtlas {
-  const t0 = performance.now();
-  source.updateMatrixWorld(true);
-  const sphere = new THREE.Box3().setFromObject(source).getBoundingSphere(new THREE.Sphere());
-  const radius = Math.max(sphere.radius, 1e-3);
-  const size = frames * framePixels;
-  const target = new THREE.RenderTarget(size, size, { count: 2, type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-  target.textures[0]!.name = 'output';
-  target.textures[1]!.name = 'normal';
-  for (const t of target.textures) t.colorSpace = THREE.NoColorSpace;
-  // Albedo (sRGB-encoded: 8 bits keep the darks) with full coverage where the model is, and the surface normal in
-  // the model's frame (its meshes' own normals turned by their place in it: the normal maps' detail is far below
-  // a far copy's pixels).
-  const normal = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(TSL.normalLocal, 0)).xyz);
-  const outputs = TSL.mrt({ output: TSL.vec4(TSL.pow(TSL.max(TSL.diffuseColor.rgb, 0), TSL.vec3(1 / 2.2)), 1), normal: TSL.vec4(normal.mul(0.5).add(0.5), 1) });
-  const scene = new THREE.Scene();
-  scene.add(source);
-  const camera = new THREE.OrthographicCamera(-radius, radius, radius, -radius, radius * 0.01, radius * 4);
-  const r = renderer as unknown as { getMRT(): unknown; setMRT(m: unknown): void; autoClear: boolean; getClearColor(c: THREE.Color): THREE.Color; getClearAlpha(): number };
-  const target0 = renderer.getRenderTarget();
-  const mrt0 = r.getMRT();
-  const autoClear0 = r.autoClear;
-  const clearColor0 = r.getClearColor(new THREE.Color());
-  const clearAlpha0 = r.getClearAlpha();
-  try {
-    renderer.setRenderTarget(target);
-    r.setMRT(outputs);
-    renderer.setClearColor(0x000000, 0);
-    renderer.clear();
-    r.autoClear = false;
-    for (let j = 0; j < frames; j++) {
-      for (let i = 0; i < frames; i++) {
-        const [dx, dy, dz] = hemiOctDecode(i / (frames - 1), j / (frames - 1));
-        camera.position.set(sphere.center.x + dx * radius * 2, sphere.center.y + dy * radius * 2, sphere.center.z + dz * radius * 2);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(sphere.center);
-        camera.updateMatrixWorld();
-        target.viewport.set(i * framePixels, j * framePixels, framePixels, framePixels);
-        target.scissor.set(i * framePixels, j * framePixels, framePixels, framePixels);
-        renderer.render(scene, camera);
-      }
-    }
-  } finally {
-    target.viewport.set(0, 0, size, size);
-    target.scissor.set(0, 0, size, size);
-    renderer.setRenderTarget(target0);
-    r.setMRT(mrt0);
-    r.autoClear = autoClear0;
-    renderer.setClearColor(clearColor0, clearAlpha0);
-    scene.remove(source);
-    releaseMrtContexts(renderer, outputs);
-  }
-  return { target, frames, center: sphere.center.clone(), radius, ms: performance.now() - t0 };
+  const bake = new ImpostorBake(source, frames, framePixels);
+  bake.step(renderer, Number.POSITIVE_INFINITY);
+  return bake.atlas();
 }
 
 /** The impostor's direction encoding in the shader (`hemiOctEncode`). */
@@ -254,11 +334,25 @@ export function disposeImpostor(atlas: ImpostorAtlas, mesh: THREE.Mesh | null): 
 /** What the store needs from its host. */
 export interface ImpostorStoreDeps {
   /** The page's renderer (null: none yet; the bake waits). */
-  renderer(): THREE.WebGPURenderer | null;
+  renderer(): ImpostorRenderer | null;
   /** The model (null while it loads; `onReady` then). */
   template(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
   /** Dress the bake's meshes with the asset's materials; returns what takes them off. */
   dress?(root: THREE.Object3D, assetId: string): (() => void) | null;
+  /**
+   * Whether a texture of the materials worn under `root` is still on its way
+   * (a bake then waits: drawn now, the atlas would keep the colour the
+   * material has without it, white, for the page's life).
+   */
+  arriving?(root: THREE.Object3D): boolean;
+  /** The bytes the page's atlases may take (the tier's `impostors` memory budget). */
+  budgetBytes(): number;
+  /** Milliseconds a frame's bake step may take (the frame arbiter's `impostorBake` slice; absent: the arbiter's). */
+  sliceMs?(): number;
+  /** The clock a step is timed by (absent: `performance.now`). */
+  now?(): number;
+  /** A problem for the game's author (a model whose atlas does not fit the budget), once a model. */
+  onProblem?(code: string, message: string): void;
 }
 
 /** What the store holds (diagnostics). */
@@ -266,76 +360,156 @@ export interface ImpostorStoreDiagnostics {
   baked: number;
   waiting: number;
   failed: number;
-  /** The atlases' bytes on the GPU (with their mips), and the longest bake (ms, main thread). */
+  /** Models whose atlas did not fit the budget (their far copies keep their last model level). */
+  overBudget: number;
+  /** The atlases' bytes on the GPU (with their mips; a bake under way counts whole), and the budget they are held to. */
   bytes: number;
+  budgetBytes: number;
+  /** The longest bake (ms on the main thread, its steps summed) and the longest step of any bake. */
   bakeMsMax: number;
+  stepMsMax: number;
+  /** The models baked as `assetId` or `assetId:piece`, each with its steps (frames it was drawn over). */
+  steps: Record<string, number>;
 }
 
 interface Entry {
   readonly assetId: string;
   readonly piece: string | undefined;
-  state: 'waiting' | 'ready' | 'failed';
+  state: 'waiting' | 'baking' | 'ready' | 'failed' | 'over';
+  /** The model's meshes being baked (dressed), and what takes their materials off. */
+  source: THREE.Object3D | null;
+  undress: (() => void) | null;
+  bake: ImpostorBake | null;
   atlas: ImpostorAtlas | null;
   mesh: THREE.Mesh | null;
   readonly waiters: Set<() => void>;
 }
 
+const nameOf = (e: { assetId: string; piece: string | undefined }): string => `${e.assetId}${e.piece !== undefined ? `:${e.piece}` : ''}`;
+
 /**
- * The page's impostors, one per model: baked when first asked for, one a
- * frame (`update`, before the frame's draw: the bake draws with the page's
- * renderer), kept for the page's life.
+ * The page's impostors, one per model: baked when first asked for, once its
+ * materials' textures are in, one model at a time and spread over frames
+ * (`update`, before the frame's draw: the bake draws with the page's
+ * renderer, at most the arbiter's `impostorBake` slice a frame), kept for
+ * the page's life. The atlases are held to the tier's memory budget: a
+ * model whose atlas would pass it is not baked, and its far copies keep the
+ * model's last level (a Problems line says so).
  */
 export class ImpostorStore {
   private readonly entries = new Map<string, Entry>();
   private bakeMsMax = 0;
+  private stepMsMax = 0;
+  private readonly steps: Record<string, number> = {};
+  private readonly unregister: () => void;
 
-  constructor(private readonly deps: ImpostorStoreDeps) {}
+  constructor(private readonly deps: ImpostorStoreDeps) {
+    this.unregister = residentBytes.register('impostors', () => this.bytes());
+  }
 
   /** The impostor quad of a model (null while it is baked, or when it cannot be: `onReady` once it is there). */
   get(assetId: string, piece: string | undefined, onReady: () => void): THREE.Mesh | null {
     const key = `${assetId}\u0000${piece ?? ''}`;
     let e = this.entries.get(key);
-    if (e === undefined) this.entries.set(key, (e = { assetId, piece, state: 'waiting', atlas: null, mesh: null, waiters: new Set() }));
-    if (e.state === 'waiting') e.waiters.add(onReady);
+    if (e === undefined) this.entries.set(key, (e = { assetId, piece, state: 'waiting', source: null, undress: null, bake: null, atlas: null, mesh: null, waiters: new Set() }));
+    if (e.state === 'waiting' || e.state === 'baking') e.waiters.add(onReady);
     return e.mesh;
   }
 
-  /** Bake one waiting model whose model has loaded (call once a frame, outside any draw); returns whether one was baked. */
+  /**
+   * One step of the bake under way, or the start of the next model's whose
+   * model has loaded and whose textures are in (call once a frame, outside
+   * any draw); returns whether a bake drew this frame (more frames are
+   * wanted while one is under way).
+   */
   update(): boolean {
-    for (const e of this.entries.values()) {
-      if (e.state !== 'waiting') continue;
-      const renderer = this.deps.renderer();
-      if (renderer === null) return false;
-      const template = this.deps.template(e.assetId, e.piece, () => undefined);
-      if (template === null) continue;
-      this.bake(e, renderer, template);
-      return true;
+    const renderer = this.deps.renderer();
+    if (renderer === null) return false;
+    let e = [...this.entries.values()].find((x) => x.state === 'baking');
+    if (e === undefined) {
+      for (const x of this.entries.values()) {
+        if (x.state !== 'waiting' || !this.dressed(x)) continue;
+        if (this.deps.arriving?.(x.source!) === true) continue;
+        if (this.bytes() + impostorAtlasBytes() > this.deps.budgetBytes()) {
+          this.refuse(x);
+          continue;
+        }
+        e = x;
+        break;
+      }
+      if (e === undefined) return false;
+      try {
+        e.bake = new ImpostorBake(e.source!);
+        e.state = 'baking';
+      } catch (err) {
+        this.fail(e, err);
+        return true;
+      }
     }
-    return false;
+    const bake = e.bake!;
+    try {
+      const sliceMs = this.deps.sliceMs?.() ?? frameSliceMs('impostorBake');
+      const done = bake.step(renderer, sliceMs, this.deps.now ?? (() => performance.now()));
+      this.stepMsMax = Math.max(this.stepMsMax, bake.stepMsMax);
+      if (!done) return true;
+      e.atlas = bake.atlas();
+      e.mesh = impostorMesh(e.atlas, nameOf(e));
+      e.state = 'ready';
+      this.bakeMsMax = Math.max(this.bakeMsMax, bake.ms);
+      this.steps[nameOf(e)] = bake.steps;
+      e.bake = null;
+      this.undress(e);
+      this.notify(e);
+    } catch (err) {
+      this.fail(e, err);
+    }
+    return true;
   }
 
   diagnostics(): ImpostorStoreDiagnostics {
     let baked = 0;
     let waiting = 0;
     let failed = 0;
-    let bytes = 0;
+    let overBudget = 0;
     for (const e of this.entries.values()) {
       if (e.state === 'ready') baked += 1;
-      else if (e.state === 'waiting') waiting += 1;
+      else if (e.state === 'waiting' || e.state === 'baking') waiting += 1;
+      else if (e.state === 'over') overBudget += 1;
       else failed += 1;
-      // Two RGBA8 textures with their mips (a third more).
-      if (e.atlas !== null) bytes += Math.round((e.atlas.target.width * e.atlas.target.height * 4 * 2 * 4) / 3);
     }
-    return { baked, waiting, failed, bytes, bakeMsMax: Math.round(this.bakeMsMax * 100) / 100 };
+    const round = (ms: number): number => Math.round(ms * 100) / 100;
+    return { baked, waiting, failed, overBudget, bytes: this.bytes(), budgetBytes: this.deps.budgetBytes(), bakeMsMax: round(this.bakeMsMax), stepMsMax: round(this.stepMsMax), steps: { ...this.steps } };
   }
 
   dispose(): void {
-    for (const e of this.entries.values()) if (e.atlas !== null) disposeImpostor(e.atlas, e.mesh);
+    this.unregister();
+    const renderer = this.deps.renderer();
+    for (const e of this.entries.values()) {
+      if (e.bake !== null) {
+        e.bake.release(renderer);
+        e.bake.target.dispose();
+      }
+      if (e.atlas !== null) disposeImpostor(e.atlas, e.mesh);
+      this.undress(e);
+    }
     this.entries.clear();
   }
 
-  private bake(e: Entry, renderer: THREE.WebGPURenderer, template: ModelInstance): void {
-    // The model's most detailed meshes in its own frame (shared geometry and materials), dressed as the copies are.
+  /** The atlases' bytes on the GPU: every one made (a bake under way has made its target). */
+  private bytes(): number {
+    let bytes = 0;
+    for (const e of this.entries.values()) {
+      const t = e.atlas?.target ?? e.bake?.target ?? null;
+      if (t !== null) bytes += impostorAtlasBytes(1, t.width);
+    }
+    return bytes;
+  }
+
+  /** The model's most detailed meshes in its own frame (shared geometry and materials), dressed as the copies are; false while it loads. */
+  private dressed(e: Entry): boolean {
+    if (e.source !== null) return true;
+    const template = this.deps.template(e.assetId, e.piece, () => undefined);
+    if (template === null) return false;
     template.glbRoot.updateMatrixWorld(true);
     const rootInverse = new THREE.Matrix4().copy(template.glbRoot.matrixWorld).invert();
     const source = new THREE.Group();
@@ -355,19 +529,38 @@ export class ImpostorStore {
       for (const c of node.children) walk(c);
     };
     walk(template.glbRoot);
-    const undress = this.deps.dress?.(source, e.assetId) ?? null;
-    try {
-      const atlas = bakeImpostor(renderer, source);
-      e.atlas = atlas;
-      e.mesh = impostorMesh(atlas, `${e.assetId}${e.piece !== undefined ? `:${e.piece}` : ''}`);
-      e.state = 'ready';
-      this.bakeMsMax = Math.max(this.bakeMsMax, atlas.ms);
-    } catch (err) {
-      console.warn(`impostor of ${e.assetId}: ${err instanceof Error ? err.message : String(err)}; its copies keep their meshes`);
-      e.state = 'failed';
-    } finally {
-      undress?.();
+    e.source = source;
+    e.undress = this.deps.dress?.(source, e.assetId) ?? null;
+    return true;
+  }
+
+  private undress(e: Entry): void {
+    e.undress?.();
+    e.undress = null;
+    e.source = null;
+  }
+
+  private refuse(e: Entry): void {
+    e.state = 'over';
+    this.undress(e);
+    e.waiters.clear();
+    const budget = this.deps.budgetBytes();
+    this.deps.onProblem?.('impostor_budget', `The impostor of model "${nameOf(e)}" is not made: the impostors' atlases hold ${this.bytes()} of the ${budget} bytes this quality level gives them and one more takes ${impostorAtlasBytes()}; its far copies draw the model's last level instead`);
+  }
+
+  private fail(e: Entry, err: unknown): void {
+    console.warn(`impostor of ${e.assetId}: ${err instanceof Error ? err.message : String(err)}; its copies keep their meshes`);
+    e.state = 'failed';
+    if (e.bake !== null) {
+      e.bake.release(this.deps.renderer());
+      e.bake.target.dispose();
+      e.bake = null;
     }
+    this.undress(e);
+    this.notify(e);
+  }
+
+  private notify(e: Entry): void {
     const waiters = [...e.waiters];
     e.waiters.clear();
     for (const w of waiters) w();

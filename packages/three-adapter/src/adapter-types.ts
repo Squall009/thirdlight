@@ -71,6 +71,8 @@ export interface SceneAdapterOptions {
   occlusionProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from the GPU: work it refused (an uncaptured WebGPU error), once a message. */
   gpuErrorProblem?: (code: string, message: string) => void;
+  /** A problem for the game's author from plants' impostors: a model whose atlas passes the level's budget (its far copies keep its last level), once a model. */
+  impostorProblem?: (code: string, message: string) => void;
   /** A problem for the game's author from a material whose shader samples more textures than the GPU allows (it draws a plain fallback), once a material. */
   textureUnitProblem?: (code: string, message: string) => void;
   /**

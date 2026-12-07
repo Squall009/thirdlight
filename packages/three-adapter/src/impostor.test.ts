@@ -1,0 +1,273 @@
+/**
+ * Plants' impostors as the page makes them: a bake waits for the model's
+ * materials' textures (drawn before they arrive, the atlas kept the
+ * materials' colour without them, white), is spread over frames by the frame
+ * arbiter's slice, is held to the tier's memory budget (a model past it
+ * keeps its last level, a Problems line says why), and a species asking for
+ * one lists its far copies in the impostor's level once it is baked.
+ */
+import * as THREE from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FRAME_SLICE_DEFAULTS, frameSliceMs, residentBytes } from '@thirdlight/shared';
+import { memoryBudgetBytes, type DressingSpecies, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
+
+import { GPU_COPIES_KEY, type GpuCopySet } from './copies-gpu';
+import { IMPOSTOR_FRAMES, ImpostorStore, impostorAtlasBytes, type ImpostorRenderer } from './impostor';
+import { TAN_HALF_REFERENCE } from './instance-lod';
+import { createMaterialLibrary, type MaterialDefLike } from './material-library';
+import { StoredScatter } from './stored-scatter';
+import { CullView, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
+import { VoxelPlants } from './voxel-plants-draw';
+import type { ModelInstance } from './visual';
+
+const VIEWS = IMPOSTOR_FRAMES * IMPOSTOR_FRAMES;
+
+/** A page renderer as far as a bake uses it: each view drawn costs `costMs` on `clock`; what each draw bound is kept. */
+function fakeRenderer(clock: { t: number }, costMs: number) {
+  const seen = { renders: 0, clears: 0, mipsMade: [] as boolean[], maps: [] as Array<Array<THREE.Texture | null>> };
+  let target: THREE.RenderTarget | null = null;
+  let mrt: unknown = null;
+  const renderer = {
+    autoClear: true,
+    getRenderTarget: () => target,
+    setRenderTarget: (t: THREE.RenderTarget | null) => void (target = t),
+    getMRT: () => mrt,
+    setMRT: (m: unknown) => void (mrt = m),
+    setClearColor: () => undefined,
+    getClearColor: (c: THREE.Color) => c,
+    getClearAlpha: () => 1,
+    clear: () => void (seen.clears += 1),
+    render: (scene: THREE.Scene) => {
+      seen.renders += 1;
+      clock.t += costMs;
+      seen.mipsMade.push(target!.textures.every((x) => x.mipmapsAutoUpdate));
+      const maps: Array<THREE.Texture | null> = [];
+      scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && maps.push(((o as THREE.Mesh).material as THREE.MeshStandardMaterial).map ?? null)));
+      seen.maps.push(maps);
+    },
+  };
+  return { renderer: renderer as unknown as ImpostorRenderer, seen };
+}
+
+/** A tree of a trunk wearing `bark` and a crown wearing `leaves` (the Basic Kit's tree's material names). */
+function tree(): ModelInstance {
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 3).translate(0, 1.5, 0), Object.assign(new THREE.MeshStandardMaterial(), { name: 'bark' })));
+  root.add(new THREE.Mesh(new THREE.SphereGeometry(1.5).translate(0, 4, 0), Object.assign(new THREE.MeshStandardMaterial(), { name: 'leaves' })));
+  return { glbRoot: root } as unknown as ModelInstance;
+}
+
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+describe('an impostor bake spread over frames by the frame arbiter', () => {
+  it('has a slice of its own on the page, and draws each frame only the views that fit in it (at least one)', () => {
+    expect(FRAME_SLICE_DEFAULTS.impostorBake).toEqual({ category: 'props', thread: 'page', ms: 2 });
+    for (const [cost, perFrame] of [[0.5, 4], [0.3, 7], [5, 1]] as const) {
+      const clock = { t: 0 };
+      const { renderer, seen } = fakeRenderer(clock, cost);
+      const t = tree();
+      const store = new ImpostorStore({ renderer: () => renderer, template: () => t, budgetBytes: () => memoryBudgetBytes({}, 'impostors'), now: () => clock.t });
+      let ready = 0;
+      const onReady = (): void => void (ready += 1);
+      try {
+        expect(store.get('tree', undefined, onReady)).toBeNull();
+        const views: number[] = [];
+        while (store.get('tree', undefined, onReady) === null && views.length < VIEWS + 1) {
+          const before = seen.renders;
+          const t0 = clock.t;
+          expect(store.update()).toBe(true);
+          views.push(seen.renders - before);
+          // A frame's step stops once the slice is used: the views it drew took at most the slice and one view more.
+          expect(clock.t - t0).toBeLessThan(frameSliceMs('impostorBake') + cost);
+        }
+        // Every view drawn once, a frame at a time: the frame's share at the view's cost, the last frame what is left.
+        expect(seen.renders).toBe(VIEWS);
+        expect(views.slice(0, -1).every((n) => n === perFrame)).toBe(true);
+        expect(views.length).toBe(Math.ceil(VIEWS / perFrame));
+        // The target cleared once, at the start; its mips made with the last view only (not again for each).
+        expect(seen.clears).toBe(1);
+        expect(seen.mipsMade.filter((x) => x)).toEqual([true]);
+        expect(seen.mipsMade[VIEWS - 1]).toBe(true);
+        // The plant's sets waited on their model level and were told once, when the quad was there.
+        expect(ready).toBe(1);
+        expect(store.diagnostics()).toMatchObject({ baked: 1, waiting: 0, steps: { tree: views.length } });
+        // Nothing more to draw.
+        expect(store.update()).toBe(false);
+      } finally {
+        store.dispose();
+      }
+    }
+  });
+});
+
+describe('an impostor bake waits for its materials\' textures (D1150: white impostors)', () => {
+  /** The Basic Kit's own bark and leaves (a standard and a foliage material, white times their colour map). */
+  const PACK = JSON.parse(Object.values(import.meta.glob('../../../packs/basic-kit/pack.json', { eager: true, query: '?raw', import: 'default' }))[0] as string) as { commands: Array<{ op: string; args: Record<string, unknown> }> };
+  const DEFS = PACK.commands.filter((c) => c.op === 'setMaterial').map((c) => c.args['material'] as MaterialDefLike).filter((d) => d.materialId === 'basic-bark' || d.materialId === 'basic-leaves');
+
+  function page(waits: boolean) {
+    let arrive: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (arrive = r));
+    const albedo = new THREE.Texture();
+    albedo.name = 'albedo';
+    const library = createMaterialLibrary({ loadTexture: async () => (await gate, albedo) });
+    library.setMaterials(DEFS);
+    const clock = { t: 0 };
+    const { renderer, seen } = fakeRenderer(clock, 0.1);
+    const t = tree();
+    const store = new ImpostorStore({
+      renderer: () => renderer, template: () => t, budgetBytes: () => memoryBudgetBytes({}, 'impostors'), now: () => clock.t,
+      dress: (root) => library.apply(root, { bark: 'basic-bark', leaves: 'basic-leaves' }),
+      ...(waits ? { arriving: (root: THREE.Object3D) => library.texturesArriving!(root) } : {}),
+    });
+    return { library, store, seen, arrive, bakeAll: () => { for (let k = 0; k < VIEWS && store.update(); k++); } };
+  }
+
+  it('draws nothing while the colour maps are on their way, then every view with them bound', async () => {
+    const p = page(true);
+    try {
+      p.store.get('tree', undefined, () => undefined);
+      for (let k = 0; k < 5; k++) expect(p.store.update()).toBe(false);
+      expect(p.seen.renders).toBe(0);
+      expect(p.store.diagnostics()).toMatchObject({ baked: 0, waiting: 1 });
+      p.arrive();
+      await settle();
+      p.bakeAll();
+      expect(p.seen.renders).toBe(VIEWS);
+      // Both meshes in every view wear the kit's materials with their colour map: the atlas's albedo is the map's colour.
+      expect(p.seen.maps.every((m) => m.length === 2 && m.every((x) => x !== null && x.name === 'albedo'))).toBe(true);
+      expect(p.store.diagnostics()).toMatchObject({ baked: 1 });
+    } finally {
+      p.store.dispose();
+      p.library.dispose();
+    }
+  });
+
+  it('without the wait (as the page baked before), the views are drawn at once with no colour map: white times white', async () => {
+    const p = page(false);
+    try {
+      p.store.get('tree', undefined, () => undefined);
+      p.bakeAll();
+      expect(p.seen.renders).toBe(VIEWS);
+      expect(p.seen.maps.every((m) => m.length === 2 && m.every((x) => x === null))).toBe(true);
+      p.arrive();
+      await settle();
+    } finally {
+      p.store.dispose();
+      p.library.dispose();
+    }
+  });
+});
+
+describe('the impostors\' atlases held to the tier\'s memory budget', () => {
+  beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => undefined));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('bakes models while their atlases fit, refuses the next with a Problems line and reports the bytes held', () => {
+    const clock = { t: 0 };
+    const { renderer } = fakeRenderer(clock, 0.1);
+    const t = tree();
+    const problems: Array<[string, string]> = [];
+    const before = residentBytes.read()['impostors'] ?? 0;
+    const store = new ImpostorStore({ renderer: () => renderer, template: () => t, budgetBytes: () => Math.floor(impostorAtlasBytes() * 1.5), now: () => clock.t, onProblem: (c, m) => void problems.push([c, m]) });
+    try {
+      let bReady = 0;
+      store.get('a', undefined, () => undefined);
+      store.get('b', undefined, () => (bReady += 1));
+      for (let k = 0; k < 2 * VIEWS; k++) store.update();
+      expect(store.get('a', undefined, () => undefined)).not.toBeNull();
+      // The second model's far copies keep its last level: no quad, never told, and the author told why, once.
+      expect(store.get('b', undefined, () => (bReady += 1))).toBeNull();
+      for (let k = 0; k < 4; k++) store.update();
+      expect(bReady).toBe(0);
+      expect(problems.length).toBe(1);
+      expect(problems[0]![0]).toBe('impostor_budget');
+      expect(problems[0]![1]).toContain('"b"');
+      expect(store.diagnostics()).toMatchObject({ baked: 1, overBudget: 1, bytes: impostorAtlasBytes(), budgetBytes: Math.floor(impostorAtlasBytes() * 1.5) });
+      // The page's memory report reads them under their budget's entry.
+      expect((residentBytes.read()['impostors'] ?? 0) - before).toBe(impostorAtlasBytes());
+    } finally {
+      store.dispose();
+    }
+    expect(residentBytes.read()['impostors'] ?? 0).toBe(before);
+  });
+});
+
+describe('a species\' impostor size on the copies\' levels', () => {
+  /** A tree of three levels switching at 100 and 200 m (a box a level, each smaller). */
+  function lodTree(): ModelInstance {
+    const root = new THREE.Group();
+    const lod = new THREE.LOD();
+    [1, 0.8, 0.6].forEach((k, i) => lod.addLevel(new THREE.Mesh(new THREE.BoxGeometry(2 * k, 4 * k, k).translate(0, 2 * k, 0), new THREE.MeshBasicMaterial()), [0, 100, 200][i]));
+    root.add(lod);
+    return { glbRoot: root } as unknown as ModelInstance;
+  }
+  // The level-0 box's sphere: a screen size whose switch lies 80 m off.
+  const RADIUS = Math.hypot(1, 2, 0.5);
+  const SIZE = RADIUS / (TAN_HALF_REFERENCE * 80);
+  const TREE: DressingSpecies = { model: 'tree', class: 'large', density: 0.02, spacing: 6, scale: [1, 1] };
+  const plant = (x: number): ShippedPlant => ({ dressing: 'woods', species: 0, at: [x, 2, 100], yaw: 0, scale: 1 });
+  // Six plants 20–30 m from the camera, six 300–330 m.
+  const NEAR = [170, 172, 174, 176, 178, 180];
+  const FAR = [450, 456, 462, 468, 474, 480];
+
+  function drawn(species: DressingSpecies) {
+    const clock = { t: 0 };
+    const { renderer } = fakeRenderer(clock, 0.1);
+    const t = lodTree();
+    const impostors = new ImpostorStore({ renderer: () => renderer, template: () => t, budgetBytes: () => memoryBudgetBytes({}, 'impostors'), now: () => clock.t });
+    const stored = new StoredScatter({ template: () => t, place: () => undefined, shapeChanged: () => undefined, impostors });
+    const plants = new VoxelPlants(stored);
+    const table: VoxelCoverTable = { dressings: [{ dressingId: 'woods', species: [species] }], materials: [[3, 0]] };
+    plants.setTable(table);
+    plants.setWorld('w', [...NEAR, ...FAR].map(plant));
+    plants.update(150, 100, () => 1000);
+    const set = (): GpuCopySet => {
+      const sets = new Set(stored.meshes().map((m) => (m.userData[GPU_COPIES_KEY] as { set: GpuCopySet }).set));
+      expect(sets.size).toBe(1);
+      return [...sets][0]!;
+    };
+    /** The copies by level seen from (150, 20, 100) looking along +x. */
+    const levels = (): number[] => {
+      const s = set();
+      const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 5000);
+      cam.position.set(150, 20, 100);
+      cam.lookAt(400, 0, 100);
+      cam.updateMatrixWorld();
+      const v = new CullView();
+      v.set(cam);
+      s.group.updateMatrixWorld(true);
+      for (const g of new Set(s.meshes.map((m) => (m.userData[VIEW_CULL_KEY] as ViewCullable).group!))) g.cull(v);
+      return s.stats().byLevel;
+    };
+    return { stored, impostors, levels, set, dispose: () => (stored.dispose(), impostors.dispose()) };
+  }
+
+  beforeEach(() => void vi.spyOn(performance, 'now').mockReturnValue(0));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lists the far copies in the impostor level once it is baked (its model level until then); a species without lists none there', () => {
+    const d = drawn({ ...TREE, impostorSize: SIZE });
+    try {
+      // Before the bake: the model's three levels, the far copies at its last.
+      d.stored.update();
+      expect(d.levels()).toEqual([NEAR.length, 0, FAR.length]);
+      // The bake runs a step a frame; when it ends the set is made again with the quad as its level past 80 m.
+      for (let k = 0; k < VIEWS + 4; k++) d.stored.update();
+      expect(d.impostors.diagnostics()).toMatchObject({ baked: 1 });
+      expect(d.levels()).toEqual([NEAR.length, FAR.length]);
+      expect(d.set().meshes.some((m) => (m.material as THREE.Material).name === 'impostor:tree')).toBe(true);
+    } finally {
+      d.dispose();
+    }
+    const plain = drawn(TREE);
+    try {
+      for (let k = 0; k < VIEWS + 4; k++) plain.stored.update();
+      expect(plain.impostors.diagnostics()).toMatchObject({ baked: 0, waiting: 0 });
+      expect(plain.levels()).toEqual([NEAR.length, 0, FAR.length]);
+      expect(plain.set().meshes.some((m) => (m.material as THREE.Material).name.startsWith('impostor:'))).toBe(false);
+    } finally {
+      plain.dispose();
+    }
+  });
+});

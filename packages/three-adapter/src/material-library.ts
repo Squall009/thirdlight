@@ -81,6 +81,7 @@ import { OBJECT_FRAME_KEY } from './static-merge';
 import { CHANGING_ALPHA_KEY } from './shadow-casters';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { KEEP_MATERIAL_KEY, MATERIAL_NO_SHADOW_KEY } from './material-keys';
+import { TextureArrivals, texturesArrivingUnder } from './material-texture-arrivals';
 import { declareVertexReach } from './vertex-reach';
 import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } from './wind-field';
 import { InteractionField } from './interaction-field';
@@ -233,6 +234,8 @@ export interface MaterialLibrary {
    * parameters (the `materialParams` component).
    */
   apply(root: THREE.Object3D, mapping: Readonly<Record<string, string>> | null, overrides?: MaterialOverridesLike | null): () => void;
+  /** Whether a texture of a material worn under `root` is still on its way (drawn now, it would draw without it: white for a colour). */
+  texturesArriving?(root: THREE.Object3D): boolean;
   /** A graph material's compile problems (null: no such graph material, or not built yet). */
   graphProblems(materialId: string): readonly GraphProblem[] | null;
   /**
@@ -360,6 +363,22 @@ function viewMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windFiel
       nodeGlobals.turb.value = w.turbulence;
     },
   };
+}
+
+/** A loaded texture's copy in its role: its colour space, repeat wrapping, the material's tiling on the first UV set. */
+function preparedCopy(t: THREE.Texture, colour: boolean, [rx, ry]: [number, number], [ox, oy]: [number, number], channel: number): THREE.Texture {
+  const c = t.clone();
+  c.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  c.wrapS = THREE.RepeatWrapping;
+  c.wrapT = THREE.RepeatWrapping;
+  c.flipY = false;
+  c.channel = channel;
+  if (channel === 0) {
+    c.repeat.set(rx, ry);
+    c.offset.set(ox, oy);
+  }
+  c.needsUpdate = true;
+  return c;
 }
 
 /** The shared clock, the wind's own clock (held still on request) and the wetness, over the shared uniforms. */
@@ -503,9 +522,13 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     return sheet === undefined ? JSON.stringify(d) : JSON.stringify([d, sheet.trim ?? null, sheet.textures]);
   };
 
+  /** Textures on their way to each built material (a draw kept for good, an impostor's bake, waits for them). */
+  const arrivals = new TextureArrivals();
   /** A decoded texture, held for the material that draws with it. */
   const texture = (assetId: string, holder: THREE.Material | string): Promise<THREE.Texture | null> =>
-    holds.get(assetId, typeof holder === 'string' ? holder : holderOf(holder));
+    typeof holder === 'string' ? holds.get(assetId, holder) : arrivals.track(holder, holds.get(assetId, holderOf(holder)));
+  /** Each graph material's compile, by the material its meshes wear (its textures still on their way are its `pending`). */
+  const graphOfMaterial = new WeakMap<THREE.Material, GraphEntry>();
 
   /** A (loaded) texture in its role — colour space, wrapping, the material's tiling — shared by every built material asking for the same, held by `m`. */
   const prepared = (m: THREE.Material, t: THREE.Texture, colour: boolean, def: MaterialDefLike, channel = 0): THREE.Texture => {
@@ -513,20 +536,6 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     const [ox, oy] = vec2(def.params['offset'], [0, 0]);
     const key = `${t.uuid}|${colour ? 'srgb' : 'linear'}|repeat|${channel}|${channel === 0 ? `${rx},${ry},${ox},${oy}` : ''}`;
     return sharedTexture(m, key, () => preparedCopy(t, colour, [rx, ry], [ox, oy], channel));
-  };
-  const preparedCopy = (t: THREE.Texture, colour: boolean, [rx, ry]: [number, number], [ox, oy]: [number, number], channel: number): THREE.Texture => {
-    const c = t.clone();
-    c.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    c.wrapS = THREE.RepeatWrapping;
-    c.wrapT = THREE.RepeatWrapping;
-    c.flipY = false;
-    c.channel = channel;
-    if (channel === 0) {
-      c.repeat.set(rx, ry);
-      c.offset.set(ox, oy);
-    }
-    c.needsUpdate = true;
-    return c;
   };
 
   /** `derived`: the meshes it goes on have no tangents (their frame comes from the texture coordinates). */
@@ -1075,6 +1084,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     const e: GraphEntry = { canonical, digest, def, surface, fluid, material, compiled };
     fluidGraphDraw(e);
     graphEntries.set(digest, e);
+    graphOfMaterial.set(material, e);
     markSampled(e);
     holdGraphTextures(e);
     return e;
@@ -1316,6 +1326,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       for (const e of graphEntries.values()) if (e.compiled.animated) return true;
       return false;
     },
+    texturesArriving: (root) => texturesArrivingUnder(root, (m) => arrivals.waiting(m) || (graphOfMaterial.get(m)?.compiled.pending.length ?? 0) > 0),
     apply(root, mapping, overrides = null) {
       const record = { mapping, overrides: overrides ?? null };
       applied.set(root, record);

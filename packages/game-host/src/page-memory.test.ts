@@ -13,7 +13,7 @@ describe('the resident-bytes report', () => {
       probes: { textureBytes: 4 * MIB, budgetBytes: 128 * MIB },
       surfaceCache: { usedBytes: 40 * MIB, budgetBytes: 32 * MIB },
     };
-    const m = memoryReport('low', [{ voxelStream: 300 * MIB, lightVolume: 30 * MIB }, { voxelStream: 84 * MIB, physics: 8 * MIB, regionStitch: 4 * MIB }], diagnostics, 96 * MIB);
+    const m = memoryReport('low', [{ voxelStream: 300 * MIB, lightVolume: 30 * MIB, impostors: 12 * MIB }, { voxelStream: 84 * MIB, physics: 8 * MIB, regionStitch: 4 * MIB }], diagnostics, 96 * MIB);
     expect(m.tier).toBe('low');
     expect(m.rows.map((r) => r.id)).toEqual([...MEMORY_BUDGET_IDS]);
     const row = Object.fromEntries(m.rows.map((r) => [r.id, r]));
@@ -25,9 +25,11 @@ describe('the resident-bytes report', () => {
     expect(row.probes!.resident).toBe(4 * MIB);
     expect(row.surfaceCache!.use).toBe(1.25);
     expect([row.lightVolume!.resident, row.regionStitch!.resident]).toEqual([30 * MIB, 4 * MIB]);
+    // Plants' impostor atlases, the page's store's reading, against the tier's entry (48 MiB at low).
+    expect([row.impostors!.resident, row.impostors!.budget, row.impostors!.use]).toEqual([12 * MIB, 48 * MIB, 0.25]);
     for (const id of ['walkGraph', 'farSelection', 'sceneObjects', 'sunField', 'voxelWalk', 'voxelCover', 'voxelMaterials', 'fluidRipples', 'sceneColour', 'undo'] as const) expect([row[id]!.resident, row[id]!.use]).toEqual([null, null]);
     expect(m.page).toEqual({ resident: (392 + 4) * MIB, budget: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, target: MEMORY_BUDGET_BY_TIER.low.target!.page });
-    expect(m.gpu).toEqual({ resident: (96 + 100 + 40 + 4 + 30) * MIB, budget: (384 + 256 + 1024 + 32 + 128 + 36 + 64 + 16) * MIB + 128 ** 2 * 16 + 65536, target: MEMORY_BUDGET_BY_TIER.low.target!.gpu });
+    expect(m.gpu).toEqual({ resident: (96 + 100 + 40 + 4 + 30 + 12) * MIB, budget: (384 + 256 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536, target: MEMORY_BUDGET_BY_TIER.low.target!.gpu });
     // JSON-safe (the capture file holds it).
     expect(JSON.parse(JSON.stringify(m))).toEqual(m);
   });
