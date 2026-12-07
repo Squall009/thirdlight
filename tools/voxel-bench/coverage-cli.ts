@@ -527,6 +527,38 @@ const AFTER_SPANS_S = 12;
  * Each thread's spans' own ms a frame in flight and in the first {@link AFTER_SPANS_S} s after the stop, and second by
  * second after it (what the settle waits on): from every profiler frame read, not only the spikes.
  */
+/** Draws whose programs are ground cover's (cover-gpu.ts's rings, cover-rows.ts's rows: their objects' names start so). */
+const COVER_OBJECT = /^cover-(gpu|rows):/;
+
+/**
+ * Programs and pipelines three built while the page recorded: before the flight (the fill), in it and after the stop,
+ * each as builds, their main-thread ms, and ground cover's alone; cover's builds listed by when (s from the flight's
+ * start) with the page's frame interval they fell in.
+ */
+function buildMeasures(rec: FlightRecord): Record<string, unknown> | null {
+  const builds = rec.recorded?.builds;
+  if (builds === undefined) return null;
+  const end = rec.flyAt + rec.flightS * 1000;
+  const sum = (list: typeof builds) => ({ node: list.filter((b) => b.kind === 'node').length, pipeline: list.filter((b) => b.kind === 'pipeline').length, ms: Math.round(list.reduce((a, b) => a + b.ms, 0)) });
+  const phase = (from: number, to: number) => {
+    const all = builds.filter((b) => b.t >= from && b.t < to);
+    return { all: sum(all), cover: sum(all.filter((b) => COVER_OBJECT.test(b.object))) };
+  };
+  // The page's frame interval each build fell in (ms between the recorder's frames round it).
+  const times = (rec.recorded?.frames ?? []).map((f) => f.t);
+  const cover = builds.filter((b) => COVER_OBJECT.test(b.object));
+  const inGap = (t: number): number => {
+    const i = times.findIndex((x) => x >= t);
+    return i <= 0 ? 0 : times[i]! - times[i - 1]!;
+  };
+  return {
+    before: phase(0, rec.flyAt),
+    flight: phase(rec.flyAt, end),
+    after: phase(end, Number.POSITIVE_INFINITY),
+    cover: cover.slice(0, 60).map((b) => ({ t: Number(((b.t - rec.flyAt) / 1000).toFixed(2)), kind: b.kind, object: b.object.slice(0, 80), material: b.material.slice(0, 40), ms: b.ms, frameMs: inGap(b.t) })),
+  };
+}
+
 function spanTotals(rec: FlightRecord): Record<string, unknown> {
   const end = rec.flyAt + rec.flightS * 1000;
   const stop = stopWall(rec.obs) ?? end;
@@ -681,16 +713,19 @@ async function prepare(b: BenchApi, path: CoveragePath, stopAt: number): Promise
 async function exportProject(path: CoveragePath, stopAt: number, made: MadeExport): Promise<string> {
   const b = bench();
   const settings = (JSON.parse(readFileSync(join(PROJECT_DIR, 'content.json'), 'utf8')) as { content: { settings?: Record<string, unknown> } }).content.settings ?? {};
-  const restore = await prepare(b, path, stopAt);
+  // The console setting goes on before the preparation and back after it is taken out: the bench cover is taken out
+  // by the project's undo, newest first, so no command may follow its steps (one did, and its undo stopped there).
   await b.command('setSettings', { settings: { debug_console: 1 } });
+  let restore: (() => Promise<void>) | null = null;
   try {
+    restore = await prepare(b, path, stopAt);
     const exported = await b.api(`admin/projects/${PROJECT}/export`);
     if (exported.status !== 200) throw new Error(`export ${exported.status}: ${JSON.stringify(exported.json).slice(0, 400)}`);
     console.log(`coverage: exported, ${ALTITUDE}, line ${(path.total / 1000).toFixed(2)} km, stop at ${stopAt} m; flights ${Object.keys(FLIGHTS).join(', ')}`);
     return made.claim(String(exported.json['outputDir']));
   } finally {
+    await restore?.();
     await b.command('setSettings', { settings: { debug_console: settings['debug_console'] ?? 0 } }).catch((e: unknown) => console.error(`console setting not put back: ${String(e)}`));
-    await restore();
   }
 }
 
@@ -775,6 +810,9 @@ async function run(path: CoveragePath, stopAt: number): Promise<Record<string, u
     out['materialPool'] = poolMeasures(rec);
     out['spikes'] = spikes(rec);
     out['spanTotals'] = spanTotals(rec);
+    out['builds'] = buildMeasures(rec);
+    // Ground cover as the page's cover path holds it at the hold's end (species, sets, rows; null: no cover drawn).
+    out['coverEnd'] = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { cover?: () => unknown } }).__tlVoxelPlay?.cover?.() ?? null);
     out['sunField'] = rec.sun;
     Object.assign(out, pictureChecks(rec, path, stopAt));
     out['sim'] = simSummary(rec);

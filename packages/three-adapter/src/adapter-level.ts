@@ -110,6 +110,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
     drawn: opts.scatter !== false,
     worldMatrix: (id, out) => graph.worldMatrixOf(id, out),
     warm: (w) => warmer.add(w),
+    scene: () => scene,
   });
   // Splines: what they make (meshes, pieces' copies).
   const splines = new SplineView({

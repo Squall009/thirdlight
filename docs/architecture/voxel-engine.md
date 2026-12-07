@@ -564,7 +564,11 @@ page in the same commit.
   material reads them), receiving shadows and casting none, out to the scatter rule's default cover distance
   (40 m, thinning from 60 % of it), or the species' own `coverDistance`, lowered by its `sink` and bent by its
   `bendAway` (a dressing species' drawing fields, render spec §1); the default ends inside the low tier's detail
-  ring. **Kept clear**: a surface a stamped object's whole cell stands on (a trunk's foot, a rock; its partial cells
+  ring. **First draw**: the path knows the page's scene, so the scene's table takes a species with its first sets
+  and no ring of the other path is made; the rows' draws are handed to the program warmer and built by a
+  precompile before any frame draws them (rules of one material and layout share one program). Both faces of a
+  blade are shaded with the model's normal (the foliage program turns three's back-face normal back, D847).
+  **Kept clear**: a surface a stamped object's whole cell stands on (a trunk's foot, a rock; its partial cells
   close no sky, so a crown has grass under it), and the boxes of the objects marked Static that have a model and are
   not stamped (a game: their light shape's box where they stand when their scene loads; the Scene view: the bounds of
   what it draws, again as objects change).

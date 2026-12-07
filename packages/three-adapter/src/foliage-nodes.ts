@@ -10,7 +10,8 @@
  * of the first metre instead. On top of the wind, the plant gives way to what
  * presses into the interaction field by the same weight and height
  * (`interaction-field.ts`; WebGL 2 runs no field and bends round the view's
- * few subjects instead, `subject-bend.ts`).
+ * few subjects instead, `subject-bend.ts`). Both faces are shaded with the
+ * model's normal (no turn on a back face).
  */
 import * as THREE from 'three';
 import * as TSL from 'three/tsl';
@@ -132,6 +133,7 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
     return out;
   })();
   installRootColour(nm, p);
+  keepFrontNormal(nm);
   const thin = TSL.varying(colour.a);
   nm.emissiveNode = TSL.materialEmissive.add(TSL.diffuseColor.rgb.mul(subsurface).mul(thin).mul(0.25));
   // The most the sway above moves a vertex now (occlusion culling grows the draw's bounds by it): every factor at
@@ -143,6 +145,16 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
     const sway = wind * Math.max(0, bend.value as number) * FOLIAGE_BEND_M * tall * Math.hypot(1, FOLIAGE_SAG);
     return sway + Math.max(0, flutter.value as number) * FOLIAGE_FLUTTER_M * (wind + 0.5) + field.reach(tall);
   });
+}
+
+/**
+ * Both faces of a two-sided plant are shaded as its front: three turns a two-sided material's normal (its normal
+ * map's frame with it) round on a back face, so a blade's upward-bent normals, which light a clump like the ground
+ * it stands on, would point down on about half its blades seen from behind (dark, lit by the sky and the ground's
+ * bounce, not the sun). The normal three makes, turned back on a back face, is the model's (mapped) normal on both.
+ */
+function keepFrontNormal(nm: MeshStandardNodeMaterial): void {
+  nm.normalNode = TSL.negateOnBackSide(TSL.materialNormal) as unknown as MeshStandardNodeMaterial['normalNode'];
 }
 
 /**

@@ -43,6 +43,8 @@ export interface ScatterHostDeps {
   worldMatrix?: (id: string, out: THREE.Matrix4) => boolean;
   /** Build draws' programs ahead of their first draw (program-warmer.ts). */
   warm?: (d: WarmDraw) => void;
+  /** The scene the draws are drawn in (ground cover finds its culled-instance table there before it draws). */
+  scene?: () => THREE.Object3D | null;
 }
 
 export interface ScatterHost {
@@ -68,7 +70,7 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   const plants = new VoxelPlants(stored, { far: plantsFarFromUrl(pageSearch()), impostors: () => impostors.diagnostics() });
   // The large plants' own GPU time is read by hiding their copies (their selection pass is the culled table's).
   const offPlants = gpuPassHides.register({ category: 'plants', name: 'large plants (stored copies)', present: () => plants.stats().drawn + plants.stats().far > 0, hide: (h) => plants.hide(h) });
-  const cover = new CoverView({ template: deps.template, dress: deps.dress, place: deps.place, ...(deps.worker !== undefined ? { worker: deps.worker } : {}), tuning: deps.tuning, changed: deps.changed, ...(deps.worldMatrix !== undefined ? { worldMatrix: deps.worldMatrix } : {}), ...(deps.warm !== undefined ? { warm: deps.warm } : {}) });
+  const cover = new CoverView({ template: deps.template, dress: deps.dress, place: deps.place, ...(deps.worker !== undefined ? { worker: deps.worker } : {}), tuning: deps.tuning, changed: deps.changed, ...(deps.worldMatrix !== undefined ? { worldMatrix: deps.worldMatrix } : {}), ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scene !== undefined ? { scene: deps.scene } : {}) });
   return {
     stored,
     cover,

@@ -18,8 +18,9 @@
  * WebGPU the points are rows of the scene's culled-instance table
  * (`cover-rows.ts`): its compute pass picks each point's level, thinning and
  * frustum, with the depth pyramid on that path, and the rings below are not
- * drawn. Elsewhere (WebGL 2) each ring draws the blocks of the sets that the
- * ring meets and the view sees, in the vertex stage.
+ * drawn (nor made, when the path knows the scene: `CoverGpuDeps.scene`).
+ * Elsewhere (WebGL 2) each ring draws the blocks of the sets that the ring
+ * meets and the view sees, in the vertex stage.
  *
  * Cover draws receive shadows and cast none unless the rule says
  * `castShadow` (contact darkening comes from SSAO).
@@ -246,8 +247,13 @@ export interface CoverGpuDeps {
   changed?(): void;
   /** Ask for rule `rule`'s points over chunk (cx, cz) of block layer `id`; `reply` gets them (null: none). */
   points?(id: string, rule: ScatterRule, cx: number, cz: number, reply: (set: CoverPointSet | null) => void): void;
-  /** Build a ring's draws' programs ahead of their first draw (absent: built when first drawn). */
+  /** Build a ring's or a rule's rows' draws' programs ahead of their first draw (absent: built when first drawn). */
   warm?(d: WarmDraw): void;
+  /**
+   * The scene the draws are drawn in (absent: found by a ring's first draw). Its culled-instance table (WebGPU)
+   * takes a rule before anything is drawn, so no ring is made, drawn or built for it there.
+   */
+  scene?(): THREE.Object3D | null;
 }
 
 export interface CoverGpuDiagnostics {
@@ -266,6 +272,8 @@ export interface CoverGpuDiagnostics {
   /** Point sources' rules drawn as rows of the culled-instance table, and the points their places hold. */
   rowRules: number;
   rowPlaces: number;
+  /** Times the table took a rule's rows (each rule's first set, then each growth of its atlas). */
+  rowTakes: number;
 }
 
 /** Ground cover drawn on the GPU from baked point sets. */
@@ -279,6 +287,8 @@ export class CoverGpu {
   private next = new Float32Array(0);
   /** The LOD tuning point-set rows pick their levels with. */
   private readonly tuning: LodTuning;
+  /** The row draws' programs built so far, by what three keys them by (rules of one material and layout share one). */
+  private readonly rowPrograms = new Set<string>();
 
   constructor(private readonly deps: CoverGpuDeps) {
     installCoverPlacement();
@@ -405,6 +415,8 @@ export class CoverGpu {
       // On WebGPU the scene's culled-instance table draws the rule: its compute pass picks the points (level,
       // thinning, frustum); only the sets in reach are asked for here, and the rings are not drawn.
       rd.rows ??= this.rowsFor(src, rd, atlas);
+      const scene = this.deps.scene?.() ?? null;
+      if (scene !== null) rd.rows.offer(scene);
       const rows = rd.rows.update(view, src.hidden);
       if (rows) for (const byPage of rd.rings) for (const [page, pp] of byPage) {
         this.dropPage(pp);
@@ -463,6 +475,8 @@ export class CoverGpu {
       ...(this.deps.dress !== undefined ? { dress: this.deps.dress } : {}),
       place: this.deps.place,
       released: () => this.deps.changed?.(),
+      ...(this.deps.warm !== undefined ? { warm: this.deps.warm } : {}),
+      built: this.rowPrograms,
     });
   }
 
@@ -494,10 +508,12 @@ export class CoverGpu {
     let pointsPending = 0;
     let rowRules = 0;
     let rowPlaces = 0;
+    let rowTakes = 0;
     for (const src of this.sources.values()) {
       rules += src.rules.length;
       for (const rd of src.draws ?? []) {
         const r = rd.rows?.diagnostics();
+        rowTakes += r?.takes ?? 0;
         if (r?.active === true && !src.hidden) {
           rowRules += 1;
           rowPlaces += r.places;
@@ -522,7 +538,7 @@ export class CoverGpu {
         }
       }
     }
-    return { sources: this.sources.size, rules, draws, patches, candidates, listMs: Math.round(this.listMs * 100) / 100, pointSets, points, pointsPending, rowRules, rowPlaces };
+    return { sources: this.sources.size, rules, draws, patches, candidates, listMs: Math.round(this.listMs * 100) / 100, pointSets, points, pointsPending, rowRules, rowPlaces, rowTakes };
   }
 
   meshes(): THREE.Mesh[] {

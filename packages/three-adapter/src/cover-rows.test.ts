@@ -116,31 +116,39 @@ describe('a cover rule\'s point sets as one set of the table', () => {
     return v;
   };
 
-  it('is taken once the scene has a table; its places are the atlas\'s points, written block by block as sets come and go', () => {
+  it('is taken with its first set once the scene has a table; its places are the atlas\'s points, written block by block as sets come and go', () => {
     const scene = new THREE.Scene();
     const t = fakeTable();
     scene.userData[INSTANCE_CULLER_KEY] = t.host;
     const atlas = new CoverPointAtlas();
     const rows = rowsFor(atlas, scene);
-    // Taken once a draw of the rings offers a scene with a table; in the scene from then on.
+    // A scene with a table offered (by the path, or a draw of the rings): the table draws the rule from then on, and
+    // takes it with its first set (nothing to draw before).
     expect(rows.update(view(), false)).toBe(false);
     expect(rows.offer(scene)).toBe(true);
     expect(rows.update(view(), false)).toBe(true);
-    expect(rows.root.parent).toBe(scene);
-    const src = t.taken[0]!;
-    expect(src.count).toBe(atlas.capacity * COVER_POINT_BLOCK);
-    expect(src.cover).toEqual(expect.objectContaining({ reach: 60 }));
-    expect(src.world.elements[12]).toBe(10);
-    // Nothing held yet: not shown (no rows listed).
-    expect(src.shown()).toBe(false);
-    const target = new Float32Array(src.count * COPY_ROW_FLOATS);
-    expect(src.writeCopies(target, 0)).toBeNull();
-    // A chunk's set of 300 points: two blocks; only they are written since the last version.
-    const since = src.copiesVersion;
+    expect(t.taken.length).toBe(0);
+    expect(rows.root.parent).toBeNull();
     const e = atlas.entry(1, 2, 0);
     atlas.store(e, pointSet(300, 1, 2));
-    expect(src.copiesVersion).toBeGreaterThan(since);
+    expect(rows.update(view(), false)).toBe(true);
+    expect(rows.root.parent).toBe(scene);
+    expect(t.taken.length).toBe(1);
+    const src = t.taken[0]!;
+    // Taken at the size its first set needed (two blocks).
+    expect(src.count).toBe(atlas.capacity * COVER_POINT_BLOCK);
+    expect(atlas.capacity).toBe(2);
+    expect(src.cover).toEqual(expect.objectContaining({ reach: 60 }));
+    expect(src.world.elements[12]).toBe(10);
     expect(src.shown()).toBe(true);
+    const target = new Float32Array(src.count * COPY_ROW_FLOATS);
+    expect(src.writeCopies(target, 0)).toBeNull();
+    // The chunk's set made again (300 points: the same two blocks): only they are written since the last version.
+    const since = src.copiesVersion;
+    atlas.store(e, pointSet(300, 1, 2));
+    expect(src.copiesVersion).toBeGreaterThan(since);
+    rows.update(view(), false);
+    expect(t.taken.length).toBe(1);
     const ranges = src.writeCopies(target, 0, since)!;
     const [a, b] = e.slots;
     const blocks = [a!, b!].sort((x, y) => x - y);
@@ -150,11 +158,14 @@ describe('a cover rule\'s point sets as one set of the table', () => {
     const at = (k: number): number => (e.slots[1]! * COVER_POINT_BLOCK + k) * COPY_ROW_FLOATS;
     expect(target[at(0)]).toBeCloseTo(coverPointAt(pointSet(300, 1, 2), 256).x, 5);
     expect(target[at(44) + 12]).toBe(0);
-    // The set let go: its blocks written again as places of no size.
+    // The set let go: its blocks written again as places of no size (block 0 held one of its points).
+    expect(target[12]).not.toBe(0);
     const v2 = src.copiesVersion;
     atlas.forget(10_000);
     expect(src.writeCopies(target, 0, v2)!.length).toBeGreaterThan(0);
-    expect(target[at(0) + 12]).toBe(0);
+    expect(target[12]).toBe(0);
+    // Nothing held: not shown (no rows listed).
+    expect(src.shown()).toBe(false);
     rows.dispose();
     expect(t.forgotten.includes(src)).toBe(true);
   });
@@ -166,12 +177,15 @@ describe('a cover rule\'s point sets as one set of the table', () => {
     const atlas = new CoverPointAtlas();
     const rows = rowsFor(atlas, scene);
     rows.offer(scene);
+    atlas.store(atlas.entry(5, 5, 0), pointSet(10, 5, 5));
     rows.update(view(), false);
+    expect(t.taken.length).toBe(1);
     const before = atlas.capacity;
     atlas.store(atlas.entry(0, 0, 0), pointSet((before + 1) * COVER_POINT_BLOCK));
     expect(atlas.capacity).toBeGreaterThan(before);
     rows.update(view(), false);
     expect(t.taken.length).toBe(2);
+    expect(rows.diagnostics().takes).toBe(2);
     expect(t.forgotten.length === 1 && t.forgotten[0] === t.taken[0]).toBe(true);
     expect(t.taken[1]!.count).toBe(atlas.capacity * COVER_POINT_BLOCK);
   });
@@ -185,7 +199,9 @@ describe('a cover rule\'s point sets as one set of the table', () => {
     expect(rows.root.parent).toBeNull();
     const scene = new THREE.Scene();
     scene.userData[INSTANCE_CULLER_KEY] = fakeTable().host;
-    const taken = rowsFor(new CoverPointAtlas(), scene);
+    const atlas = new CoverPointAtlas();
+    atlas.store(atlas.entry(0, 0, 0), pointSet(10));
+    const taken = rowsFor(atlas, scene);
     taken.offer(scene);
     taken.update(view(), false);
     expect(taken.root.parent).toBe(scene);

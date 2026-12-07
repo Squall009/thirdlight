@@ -19,6 +19,16 @@
  * ask for one: a precompile holds the present, so one asked for every set a
  * streamed world makes would keep the page from presenting.
  */
+import type * as THREE from 'three';
+
+/**
+ * What three keys a copies draw's program by besides the scene (copies read from a table or a texture: three does
+ * not key such a draw by its mesh): draws with the same key share one program, so a draw whose key was built needs
+ * no precompile.
+ */
+export function programKeyOf(m: THREE.Mesh): string {
+  return `${(m.material as THREE.Material).uuid}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.castShadow}|${m.receiveShadow}`;
+}
 
 /** A draw (or a view's set of them) whose programs are built ahead. */
 export interface WarmDraw {

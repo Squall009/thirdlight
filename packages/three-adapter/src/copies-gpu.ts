@@ -63,7 +63,7 @@ import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type C
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
 import type { ModelInstance } from './visual';
-import type { WarmDraw } from './program-warmer';
+import { programKeyOf, type WarmDraw } from './program-warmer';
 
 const TSL: N = TSLTyped;
 const { Fn, Loop, abs, float, instanceIndex, int, ivec2, length, max, modelWorldMatrix, normalLocal, normalize, positionLocal, positionPrevious, select, uint, uniform, vec3, vec4 } = TSL;
@@ -669,8 +669,7 @@ export class GpuCopySet {
 
   /** Its hidden own draws shown for a precompile (their instance count is worked out per draw: an empty list draws none); released, culled again. */
   warmDraw(built: Set<string>): WarmDraw {
-    // What three keys a copies draw's program by besides the scene (no mesh of its own: a draw of one instance).
-    const keyOf = (m: THREE.Mesh): string => `${(m.material as THREE.Material).uuid}|${Object.keys(m.geometry.attributes).sort().join(',')}|${m.geometry.index !== null}|${m.castShadow}|${m.receiveShadow}`;
+    const keyOf = programKeyOf;
     // Drawn ones built their programs in the frame they were first drawn.
     const waiting = (): THREE.Mesh[] => this.draws.filter((d) => !d.near && !d.mesh.visible && !built.has(keyOf(d.mesh))).map((d) => d.mesh);
     let held: THREE.Mesh[] = [];
