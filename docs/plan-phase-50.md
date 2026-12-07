@@ -218,6 +218,32 @@ the bench forest at four distances.
   page's "a few dozen pixels" (about 0.05, 180 m), which lies past every reach drawn today; a way's dressing change is
   `--ways name@tier+impostorSize=S`, one dressing step taken out with the forest.
 
+- 2026-12-07 **Review (phase 50 close)**, by a fresh agent that did not build the phase (ccd12d00..994f528f), against
+  the charter and AGENTS.md; fixed by the close-fix agent (§9 "Close fixes"):
+  - MUST 1, D1152 (drawn work, not the count): the impostor's material moved its vertices with no declared reach, so
+    a set with an impostor level had an unbounded reach and no copy of it was culled by the view or the pyramid, at
+    any level. Fixed: the quad declares (√2 − 1) radii at the set's largest copy (the shared `declareVertexReach`,
+    which now takes the largest copy scale); D1152 fixed.
+  - MUST 2: the `impostors` budget was a lifetime cap (atlases never freed, a refusal never retried). Fixed: an atlas
+    no set draws and no species asks for is let go; a refused model is tried again once one more atlas fits (told
+    once); one asked for while a swapped model's atlas is still drawn waits for that room instead of being refused.
+  - SHOULD 1 and 5: a level marked still did not allow for the cross-fade. Fixed: its nearest is less the way a
+    150 m/s camera closes in over one low-tier frame and the 0.25 s fade (42.5 m, `LEVEL_FADE_APPROACH_M`, defined
+    once in `wind-reach.ts`; default chosen, owner to confirm); the test drives the shared `lodLevelOf` and the pick
+    with its fade below the nearest. A cut or teleport faster than 150 m/s may still see a still level fade nearer.
+  - SHOULD 2: no `dressing_model_one_level` row for a single level within its class's advised count (a grass card).
+  - SHOULD 3: the stamp's alpha now reads the engine's rule from one place (project-model `material-alpha.ts`): a
+    cut-out names its cutoff or takes 0.5, never the file's; a cutoff alone changes nothing (50.5's line above that
+    took the file's cutoff, and a lone `alphaCutoff`, is superseded). Left as it was: an `unlit` project material
+    with no mode draws opaque while the stamp takes the file's mode (the stamp does not read the shader).
+  - SHOULD 4: a D-number in a test's description removed; the phase's diff has no other ids, dates or § in source.
+  - NOTES: no new caps (advised triangles are advice, `impostorBake` a real slice, the budget a tier entry), no copies,
+    no file past 2,000 lines, ratchet shrank; texture wait, cover first draw, V1 fields, empty textures sound;
+    `?plantsFar=` inert by default; the wind mark rescans a set's copies each frame a script moves copies.
+  - For the owner's eyes: E30's hand-over at `impostorSize` 0.12 and the bake's look; wind near `windDistance` at
+    speed (unverified); large plants lost cover's `cover: true` flag (forests may look different); D847's back faces
+    and D844 by hand; D1151 crowns (V2 not built) and L28's far colour; every §7 "owner to confirm" default.
+
 ## 8. Progress
 
 | Item | Status |
@@ -230,7 +256,7 @@ the bench forest at four distances.
 | 50.5 | done: crown test (made shell 3 m: 61/122 cells held at 1 m, 3/38 at 2 m, 0/11 at 4 m; under half cover none) → crowns lost, D1151, V2's case in §9 for the owner (not built); stamp colour from drawn texels (cutoff, alpha), unit + HTTP tests (old: 204,91,204); L28 as 49h-b's; check GREEN |
 | 50.6 | done: D844 (cover's table found from the page's scene, no ring, rows taken with their first sets and built by the warmer's precompile: 0 cover programs on drawn frames, 9 and 3 before), D847 (foliage keeps the model's normal on back faces); travel A B A B in §9 (cover only after the stop on 53.0's line); L25, L26, E9 read; check GREEN |
 | 50.7 | done: today every level built the wind term (skipped per vertex by distance only); now a level drawn wholly past its foliage's `windDistance` is marked and builds none (three-adapter `wind-reach.ts`, copies and cover rows), a straddling level keeps the fade, the impostor has none; WGSL test, digests unchanged; no look change expected, motion unverified; check GREEN |
-| 50 close | not started |
+| 50 close | fixes done; phase run next: review in §7 (2 MUST, 5 SHOULD all fixed: D1152 impostor reach, budget lets atlases go and retries, wind mark allows the fade, no one-level row for a card, stamp alpha the engine's rule); check GREEN at 31507e9e |
 
 ## 9. Results
 
@@ -821,3 +847,35 @@ medium inside picture: coloured, softer and paler than the model at the switch.
 **Gate.** Build, lint and the two touched bench test files (`bench-forest.test.ts`, `lighting-cameras.test.ts`: 23
 tests) green; `node tools/check-docs.mjs` green; no `tools/gate.sh check` (the close runs one). Test time: those files
 and the one forest run (50 min).
+
+### Close fixes
+
+Work folder `~/.cache/thirdlight-phase50/work/50-close/` (the review, `progress.txt`). Each fix has a unit test at the
+boundary it changes that fails on the old code (checked by putting the old line back):
+
+- **D1152, the impostor's reach** (805db21a): `impostor.ts` declares the quad's reach, `vertex-reach.ts` hands a
+  declared reach the set's largest copy scale (`copies-gpu.ts`, from its blocks). Test (`impostor.test.ts`): the
+  baked set's reach is (√2 − 1) × the model's radius, the corners lie in the grown sphere, and by the pass's own test
+  the six copies behind a camera are out of view, the six ahead in it (before: no reach, every copy in view).
+- **The impostors' budget** (8557ba71): `ImpostorStore.hold` (a set drawing the quad), `update(wanted)` lets go of an
+  atlas no set holds and no rule asks for, retries `over` models while one more atlas fits, keeps a refused model's
+  waiters and tells the author once; `StoredScatter` takes the quad when a set is made and lets go when it is dropped.
+  Tests: a species' model swapped five times on a one-atlas budget gets each impostor, one atlas held, the memory
+  report equal to it, no problem told, none held once the species asks for none; refused then a tier with room bakes
+  and tells its waiter; a model asked for while a let-go atlas is still drawn waits, then bakes. Manual
+  (dressing.md), the limit's comment and the design page say it.
+- **Wind mark and the fade** (4b19fee0): `levelNearestMetres` less `LEVEL_FADE_APPROACH_M`. Test
+  (`foliage-wind-reach.test.ts`): `lodLevelOf` under the nearest never gives the level for any current level or
+  scale; an approach at 150 m/s, 30 picks a second, through `selectCopy` lists the level (drawn or fading) no nearer
+  than the nearest, and nearer than the nearest worked out before. The existing WGSL cases are unchanged.
+- **One-level row** (a4392679): `dressing-models.ts`. Test (real files): a 6-triangle card as cover and as large has
+  no row; a 760-triangle one-level model has one (the test's shrub made 760 triangles: 288 is within large's 300).
+- **Stamp alpha** (31507e9e): `projectMaterialAlpha`, `MATERIAL_ALPHA_CUTOFF_DEFAULT` (also the schema's and the
+  layered surface's default). Test (`material-library.test.ts`): six project materials over a file cut-out at 0.3;
+  the material the library builds and the stamp's alpha agree for each.
+- **No history in source**: the review's D-number in `impostor.test.ts` gone; the phase's diff grepped for ids, dates
+  and § in source and tests: none other.
+
+**Gate.** The three generators, `npm run build` (one size ratchet entry shrank), `npm run lint` and each touched
+helper's tests green; `node tools/check-docs.mjs` green; `tools/gate.sh check` GREEN at 31507e9e (371 s; 1,060 unit
+files, boot 5 of 5; log `~/.cache/thirdlight-logs/gate-check-20261207-080410`). Not run: the phase run (the lead's).
