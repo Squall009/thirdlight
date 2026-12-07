@@ -176,7 +176,7 @@ the bench forest at four distances.
 |---|---|
 | 50.0 | done: slow list green (29 files, 321 tests, 381 s); bench forest generator (bench-forest.ts, `run.mjs bench-forest`, light-shots `forest-*`: 6,993 trees on a km², undo leaves the files as they were); before at low in §9 (models only inside the 45 m reach, all LOD0; near 3.42 ms at 100 m, 0.97 ms inside; plants have no pass hide) |
 | 50.1 | owner stop: decision-50.1 (docs/briefs/decision-50.1.md, review page). `?plantsFar=` comparison switch (models, impostors), `plants` GPU pass, light-shots `--ways`, L57–L61; one placing, 3 ways × low/medium, 30 pictures read; cells carry the edge only, specks from 100 m; (b) hidden in its cells past 90 m; impostors draw white (D1150); check green |
-| 50.2 | done: V1 built (sink, bendAway both; coverDistance cover; castShadow, shadowDistance, blobShadow, impostorSize large; other class refused); to the cover's draw and the copies through the species' rule; Dressing card rows; round trip, HTTP, row-count tests; L27 as 49h-b's; check GREEN |
+| 50.2 | done: V1 built (sink, bendAway both; coverDistance cover; castShadow, shadowDistance, blobShadow, impostorSize large; other class refused); to the cover's draw and the copies through the species' rule; Dressing card rows; round trip, HTTP, row-count tests; L27 as 49h-b's; check GREEN after a fix |
 | 50.3 | not started |
 | 50.4 | not started (built only on q2) |
 | 50.5 | not started |
@@ -379,3 +379,9 @@ record back). The slow-list file `large-plants-km.test.ts` green once (41 s).
 |---|---|---|---|
 | L27 | as 49h-b's: the stamped trees and rock, the rule-grown trees behind, meadow and flowers to the trunks | nothing new: blade and flower places differ a little (the sway); no change from the fields (absent) | high |
 
+**Gate.** The three generators, build and lint green; `tools/gate.sh check` at 95e1c9d9 RED (370 s; 1,051 of 1,053 unit
+files, boot 5 of 5): the descriptor probe reached no base for the seven fields (fixed: the class fields carry
+`when: class`, `shadowDistance` also `castShadow`, and a cover base probes the cover's) and the reference's page split
+moved, breaking 12 manual links (repointed to the anchors' pages); `check --failed` GREEN (76 s; log
+`~/.cache/thirdlight-logs/gate-check-20261207-035238`), the 18 descriptor and reference unit files green. Test time:
+that check, its failed run, the slow-list file and the touched unit files.

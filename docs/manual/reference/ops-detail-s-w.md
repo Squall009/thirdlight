@@ -79,7 +79,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-light-layers.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-collision-layers.md#content-prefabs).
 
 Arguments (`args`):
 

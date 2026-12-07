@@ -1,8 +1,20 @@
-# Content documents (lightLayers to lighting)
+# Content documents (collisionLayers to lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The project's content blocks and their fields. Paths with `[]` are list items and `{}` map values.
+
+<a id="content-collisionLayers"></a>
+## collisionLayers — Collision layers
+
+Named collision layers colliders are in and script queries filter by (3D; "default" is implicit).
+
+- In every project: no
+- Written by: [`setCollisionLayers`](ops-detail-a-s.md#op-setCollisionLayers)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `collisionLayers` | list of string, identifier, 1–32 chars, ≤ 15 items, distinct | `[]` |  | **Collision layers.** Up to 15 names ("default" is implicit). |
 
 <a id="content-lightLayers"></a>
 ## lightLayers — Light layers

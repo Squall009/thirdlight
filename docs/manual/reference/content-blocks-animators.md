@@ -1,4 +1,4 @@
-# Content documents (animators to collisionLayers)
+# Content documents (animators to loadable)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -204,11 +204,11 @@ What grows on voxel materials: a dressing is an ordered list of species entries 
 | `dressings[].species[].sink` | number |  | -100 – 100, step 0.05, m | **Sink.** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is placed lowered). |
 | `dressings[].species[].seed` | int |  | step 1 | **Seed.** Picks the entry's jitter, sizes and turns, with its place in the list (absent: 0). |
 | `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-g.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}, area?: [{grow: inside \| outside, min: [x, y, z], max: [x, y, z]}] boxes in world metres (it grows only in its inside boxes, when it lists any, and never in an outside box)}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
-| `dressings[].species[].castShadow` | bool |  |  | **Casts shadow.** Large only: the plants cast the key light's shadow (absent: false). Ground cover never casts; the field on a cover species is refused. |
-| `dressings[].species[].shadowDistance` | number |  | 1 – 10000, step 1, m | **Shadow distance.** Large only, with castShadow: only plants within this many metres of the camera cast (absent: every drawn plant; the Dressing card writes 40 m when it turns shadows on). |
-| `dressings[].species[].blobShadow` | number |  | 0.05 – 100, step 0.05, m | **Blob shadow.** Large only: a soft dark disc of this radius (metres at the plant's scale) on the ground under each plant near the camera, a contact shadow without a shadow map (absent: none). |
-| `dressings[].species[].impostorSize` | number |  | 0.0001 – 1, step 0.005 | **Impostor size.** Large only: a plant smaller on screen than this share of the view's height is drawn as an octahedral impostor, one quad baked from the model (absent: its meshes all the way). |
-| `dressings[].species[].coverDistance` | number |  | 1 – 10000, step 1, m | **Cover distance.** Cover only: metres from the camera the cover reaches, thinning out to nothing there (absent: 40). |
+| `dressings[].species[].castShadow` | bool | `false` |  | **Casts shadow.** Large only: the plants cast the key light's shadow (absent: false). Ground cover never casts; the field on a cover species is refused. (applies when `class` is `large`) |
+| `dressings[].species[].shadowDistance` | number |  | 1 – 10000, step 1, m | **Shadow distance.** Large only, with castShadow: only plants within this many metres of the camera cast (absent: every drawn plant; the Dressing card writes 40 m when it turns shadows on). (applies when `class` is `large` and `castShadow` is `true`) |
+| `dressings[].species[].blobShadow` | number |  | 0.05 – 100, step 0.05, m | **Blob shadow.** Large only: a soft dark disc of this radius (metres at the plant's scale) on the ground under each plant near the camera, a contact shadow without a shadow map (absent: none). (applies when `class` is `large`) |
+| `dressings[].species[].impostorSize` | number |  | 0.0001 – 1, step 0.005 | **Impostor size.** Large only: a plant smaller on screen than this share of the view's height is drawn as an octahedral impostor, one quad baked from the model (absent: its meshes all the way). (applies when `class` is `large`) |
+| `dressings[].species[].coverDistance` | number |  | 1 – 10000, step 1, m | **Cover distance.** Cover only: metres from the camera the cover reaches, thinning out to nothing there (absent: 40). (applies when `class` is `cover`) |
 | `dressings[].species[].bendAway` | number |  | 0 – 4, step 0.1 | **Bend away.** How readily the plants give way to passing subjects, a factor on each one's push (0: never; absent: 1). Only a foliage material bends. |
 
 <a id="content-materialProfiles"></a>
@@ -435,15 +435,3 @@ The resources (prefabs, materials, dialogue, …) a script may load by address o
 | `loadable[].id` | string, id, 1–64 chars |  |  | **Id.** The resource id. (required; format id) |
 | `loadable[].address` | string, 1–128 chars |  |  | **Address.** The one name a script loads it by (unique in the project). |
 | `loadable[].labels` | list of string, 1–64 chars, ≥ 1 items, distinct |  |  | **Labels.** Names a script loads it by, with everything else carrying them (ascending). |
-
-<a id="content-collisionLayers"></a>
-## collisionLayers — Collision layers
-
-Named collision layers colliders are in and script queries filter by (3D; "default" is implicit).
-
-- In every project: no
-- Written by: [`setCollisionLayers`](ops-detail-a-s.md#op-setCollisionLayers)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `collisionLayers` | list of string, identifier, 1–32 chars, ≤ 15 items, distinct | `[]` |  | **Collision layers.** Up to 15 names ("default" is implicit). |
