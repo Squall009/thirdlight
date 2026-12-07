@@ -180,6 +180,15 @@ the bench forest at four distances.
   copy at scale 1 before the project's bias, from the first group's level-0 sphere (the copy rows' rule);
   `lodDistanceForSize` moved to project-model so the card and the renderer share it.
 
+- 2026-12-07 (50.4, default chosen, owner to confirm): the `impostors` memory entry is **48 MiB at low, 80 at medium,
+  120 at high** (four, seven and eleven atlases of 10.7 MiB; summed in each tier's GPU total, low still under its
+  2,560 MiB target); past it a model is not baked, its plants keep its last level, and an `impostor_budget` problem
+  says so (no count of species). The bake's slice `impostorBake` is **2 ms of views a frame, at least one** (category
+  props, the page), one model at a time; a bake waits until no texture of the materials it wears is on its way (the
+  material library's `texturesArriving`, map slots and graph compiles alike). The look check is a new screen, **E30**
+  (the yard's stand, the Basic Kit's tree from 35 m as model and as impostor, the switch at 0.85 of the distance; the
+  list's bound 90 → 91).
+
 ## 8. Progress
 
 | Item | Status |
@@ -188,7 +197,7 @@ the bench forest at four distances.
 | 50.1 | owner stop: decision-50.1 (docs/briefs/decision-50.1.md, review page). `?plantsFar=` comparison switch (models, impostors), `plants` GPU pass, light-shots `--ways`, L57–L61; one placing, 3 ways × low/medium, 30 pictures read; cells carry the edge only, specks from 100 m; (b) hidden in its cells past 90 m; impostors draw white (D1150); check green |
 | 50.2 | done: V1 built (sink, bendAway both; coverDistance cover; castShadow, shadowDistance, blobShadow, impostorSize large; other class refused); to the cover's draw and the copies through the species' rule; Dressing card rows; round trip, HTTP, row-count tests; L27 as 49h-b's; check GREEN after a fix |
 | 50.3 | done: Problems rows a species (`dressing_model_missing`, `_one_level`, `_triangles`: last level over 12 cover / 300 large, advice), withdrawn when fixed; D843 fixed; one level reader (project-model `model-levels.ts`) for the check and the Dressing card's levels row (triangles a level, switch distances, the advised count); real-file and HTTP tests; E9, E11 read; check GREEN |
-| 50.4 | not started (built only on q2) |
+| 50.4 | done: D1150 fixed (the bake drew before the KTX2 maps arrived; it waits for them now); bake spread by the arbiter's `impostorBake` slice (2 ms, mips once), `impostors` memory entry 48/80/120 MiB with an `impostor_budget` fallback to the last level; counts, budget, level and Basic Kit material tests; E30 read; forest shot not taken; check |
 | 50.5 | not started |
 | 50.6 | not started |
 | 50.7 | not started |
@@ -442,3 +451,54 @@ and E10's hill, hollows and fog that 49h-b's pack shows):
 **Gate.** The three generators, build and lint green; `tools/gate.sh check` GREEN at f6edb715 (368 s; 1,054 unit files,
 boot 5 of 5; log `~/.cache/thirdlight-logs/gate-check-20261207-041428`). Test time: that check, the slow-list file and
 the touched unit files.
+
+### 50.4
+
+Work folder `~/.cache/thirdlight-phase50/work/50.4/` (`progress.txt`, the E30 runs `pictures-1`…`pictures-3` with their
+raw folders, the read pictures in `pictures/`).
+
+**D1150's cause.** The bake dressed the model's meshes with their mapped project materials (the kit's bark and leaves:
+colour `#ffffff` times the colour map) and drew all 64 views at once on the first frame the model was loaded. A
+material's map is put on when its KTX2 texture arrives (`loadSlot`); before that it draws its colour alone, so a bake
+asked for as the page loads drew white × white, and the atlas kept it for the page's life. **Fix**: the material
+library counts the textures still on their way to each built material (`material-texture-arrivals.ts`; a graph
+material by its compile's `pending`) and answers `texturesArriving(root)`; the store waits while it is true. Seen on
+the page (E30's reload, the species already asking for its impostor): the bake waited 6 and 10 frames for them
+(`texturesWaited`), then drew the tree green. Two picture attempts: the first (the impostor asked after the model had
+drawn, its textures in) could not tell the cause; the second, with the reload, did. The forest pictures' white trees
+were not taken again.
+
+**The bake over frames** (`ImpostorBake`, three-adapter `impostor.ts`): the views are drawn a few a frame into their
+viewports until the arbiter's new `impostorBake` slice (2 ms, page, props) is used, at least one a frame, one model at
+a time; the target is cleared at the first step and its mips are made once, with the last view (before, they were
+made again after each of the 64 views). The plants keep their model level until the quad is there (the store's
+waiters, unchanged). **The budget**: the store registers its atlases' bytes under the new `impostors` entry
+(`residentBytes`, so the page's memory report has its row); a model whose atlas would pass the level's entry
+(`memoryBudgetBytes`) is not baked and its plants keep its last level, with an `impostor_budget` problem (game pages'
+`onProblem`) and `overBudget` in the diagnostics.
+
+**Tests** (three-adapter `impostor.test.ts`, no GPU): the slice's views a frame by counts with a stepped clock (0.5 ms
+a view: 4 a frame, 16 frames; 0.3 ms: 7; 5 ms: 1, 64 frames), one clear, mips made with the last view only, the
+waiters told once; the Basic Kit's own bark and leaves (from its pack) through the real material library with a
+texture held back: nothing drawn while it is on its way, then every view with the colour map bound; without the wait
+(the old store) every view drawn at once with no map; the budget (one atlas baked, the next refused with one
+`impostor_budget` line, the bytes under `impostors` in `residentBytes`, gone at dispose); a species with
+`impostorSize` (its switch at 80 m) lists its six far copies in the impostor level once baked and at its model's last
+level before, one without lists none there. project-model `quality-levels.test.ts` (the entry by tier, the GPU sums),
+game-host `page-memory.test.ts` (the row read from the threads), shared `profiler.test.ts` (the slice).
+
+**Numbers** (the E30 runs on the editor page, medium tier, WebGPU, 1600 × 900; the editor draws on demand, so these
+are observations, not a measurement at the cap; medium unverified on target hardware): one atlas 11,184,811 B (10.7
+MiB, two RGBA8 1,024² targets with mips) of the 80 MiB entry; a bake 9.5–20 ms of the page's thread in all, over 3–6
+frames, its longest step 6.2–12.9 ms (the first: its programs built; one view cannot be split). Plants' GPU time and
+the bake at low's 30 Hz cap are not measured: the forest run was not made.
+
+**Picture** (opened; `run.mjs pictures --only E30`, a fresh backend's yard, the stand grown):
+
+| Id | Sees | Wrong | Sure |
+|---|---|---|---|
+| E30 | left the Woodland tree at 35 m as its model (faceted green crown, dark trunk), right the same tree as its impostor (size 0.299, switch at 30 m): green crown and grey-brown trunk, same place and height | the impostor's crown about a tenth wider, paler and softer (three frames blended), its trunk thinner and lighter with the fork showing; no white, no box | high |
+| E30 reload (raw) | the stand from about 45 m after a fresh load, both trees green | nothing wrong seen at that size | medium (small) |
+
+**Not done**: the bench forest at 100 m with a species' `impostorSize` (low and medium): not run (a 70-minute
+placing); noted on the roadmap. Staging was started and stopped by the picture command only; no forest placed.

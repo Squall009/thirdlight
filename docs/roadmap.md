@@ -429,6 +429,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 50.2 (2026-12-07): no picture shows a species' near shadows or blob discs (proven by row counts only: the bench
   woods and forest set none); a species with `castShadow` and no `shadowDistance` casts into the cached static map,
   which is drawn again as plants come and go at the detail reach (the card always writes a distance).
+- From 50.4 (2026-12-07): an impostor's first bake step builds its programs on a drawn frame (6–13 ms in the editor,
+  over the 2 ms slice; the program warmer could build them ahead); an atlas is not baked again when its materials
+  change (the page's life); the impostor lacks the foliage's subsurface glow and reads paler and softer than the model
+  at its hand-over (E30); the bench forest with a species' `impostorSize` at 100 m (low and medium) was not taken.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

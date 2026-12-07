@@ -1,8 +1,30 @@
-# Limits and defaults: project-model (part 3, from `voxel-world.ts`)
+# Limits and defaults: project-model (part 3, from `voxel-kit.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--voxel-kit"></a>
+## `voxel-kit.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-kit-limits"></a>`KIT_LIMITS` | `{"descriptionChars":1024,"piecesPerSlot":8,"weightMax":1000}` | A kit's limits: its description's length, the weighted pieces a slot holds (as many as a block type has looks) and a piece's weight range (a block look's), which a voxel kit's slot meshes share. |
+| <a id="limit-voxel-kit-limits"></a>`VOXEL_KIT_LIMITS` | `{"gameDataDepth":32,"materialIdMax":4095,"weightMax":1000,"jitterMax":4,"sheetSizeMin":16,"sheetSizeMax":16384}` |  |
+
+<a id="limits-project-model--voxel-materials"></a>
+## `voxel-materials.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-voxel-material-limits"></a>`VOXEL_MATERIAL_LIMITS` | `{"idMin":1,"idMax":4095,"tileMetresMin":0.5,"tileMetresMax":64,"heightDepthMax":0.25,"heightDepthDefault":0.02,"blendMetresMax":0.5,"blendMetresDefault":0.25,"gasColorDefault":"#ffffff","gasDensityDefault":0.5,"gasDensityMax":8}` |  |
+
+<a id="limits-project-model--voxel-portal"></a>
+## `voxel-portal.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-voxel-portal-defaults"></a>`VOXEL_PORTAL_DEFAULTS` | `{"open":false,"stops":{"light":true,"sight":true,"walk":true}}` | A door: shut, stopping light, sight and walkers (what a new portal starts as). |
 
 <a id="limits-project-model--voxel-world"></a>
 ## `voxel-world.ts`

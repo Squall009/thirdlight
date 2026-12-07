@@ -78,6 +78,20 @@ species:
 | `impostorSize` | large only: a plant smaller on screen than this share of the view's height draws as an impostor, a flat picture of the model (left out: its model all the way) |
 | `bendAway` | how readily the plants give way to a passing interactor, a factor on its push (0: never; 1 when left out) |
 
+**What an impostor costs, and what you see.** An impostor is opt-in: a species
+without `impostorSize` draws its model's levels as far as plants are drawn. With
+it, the page bakes one atlas a model (about 10.7 MiB of GPU memory: two 1,024²
+textures with their mips) the first time a plant of it is drawn, once the model's
+textures have arrived, spread over a few frames; until it is baked the plants
+keep their model. The atlases share the quality level's **impostors** memory
+budget (48 MiB at low, 80 at medium, 120 at high: four, seven and eleven
+models): a model past it is not baked, its plants keep their model's last level,
+and a problem line says so (`impostor_budget`; the page's diagnostics count it). Each far plant then costs two
+triangles. Close to its switch an impostor reads softer and a little paler than
+the model (it is a picture of the model from the nearest of 64 directions); set
+`impostorSize` small enough that the switch lies where the tree is a few dozen
+pixels tall.
+
 Each drawing field left out draws as before the field existed. A field of
 the other class is refused, saying why (`coverDistance` on a large species,
 a shadow, disc or impostor size on a cover species). Changing only how a
