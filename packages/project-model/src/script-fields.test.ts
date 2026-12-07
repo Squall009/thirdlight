@@ -24,7 +24,7 @@ describe('script access marks', () => {
   it('writable fields are exactly the listed first set, all of them readable', () => {
     const t = scriptAccessTable();
     const writable = Object.entries(t.components).filter(([, a]) => a.write.length > 0).map(([c, a]) => `${c}:${a.write.join(',')}`);
-    expect(writable).toEqual(['object:active,visible,keepLoaded', 'transform:position,rotation,scale', 'materials:*', 'materialParams:*', 'light:color,intensity,range,lightMask,shadowCasterMask', 'mover:speed,active', 'voxelPortal:open']);
+    expect(writable).toEqual(['object:active,visible,keepLoaded', 'transform:position,rotation,scale', 'materials:*', 'materialParams:*', 'fogVolume:density,color', 'light:color,intensity,range,lightMask,shadowCasterMask', 'mover:speed,active', 'voxelPortal:open']);
     for (const a of Object.values(t.components)) for (const w of a.write) expect(a.read).toContain(w);
   });
 
@@ -85,8 +85,9 @@ describe('script access marks', () => {
 // The pinned digest of what scripts may read on schemaVersion 8 objects and components: a change to it is a change scripts can see
 // (re-pinned for an added optional field, as the voxel world's blend distance and its brick bake level and the model's
 // `stamp` and `stampNoCollide`, and for `foliageBend` renamed `interactor` by the recorded schema 8 step that upgrades every project on open;
-// re-pinned when block layers were retired: their components' fields left the table, as ctx.grid left the scripts).
-const PINNED_V8 = '66b01897afe00c09';
+// re-pinned when block layers were retired: their components' fields left the table, as ctx.grid left the scripts;
+// re-pinned when a fog volume's colour and density became writable).
+const PINNED_V8 = '13c76dfa8ddcf2ed';
 
 /** 64-bit FNV-1a (two 32-bit lanes) of a text (project-model tests use no Node builtins). */
 function fnv(text: string): string {

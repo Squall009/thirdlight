@@ -156,12 +156,26 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   mask are built in 51.1. These are the owner's word: they override §3's F1 text where they differ (§3 itself is not
   edited).
 
+- 2026-12-07 — 51.1, defaults chosen, owner to confirm (item agent): (1) **F2 and F3 are not built in 51.1**: the far
+  cache's format 5 is built with 51.6 and the derived step 41 → 42 with 51.3, the items that fill them; bumping them
+  now would rebuild every far cache (and derive every part) twice for no data. (2) The GPU pass category `fog`
+  (render) is added now with no pass registered (the measurement lists it absent, as `plants` was before 50.1).
+  (3) The density window's memory entry `fogWindow` is the tier row's cells at 2 bytes a texel (density and material
+  slot): 256 KiB, 2 MiB, 8 MiB; no slice. (4) Names: `VoxelGasLookResolved` (what `voxelGasLook` answers; an absent
+  `noiseMetres` is null), the limits `gasLitDefault` 1, `gasGlowMax` 4, `gasNoiseMetresMin/Max` 0.5/64,
+  `gasRegrowSecondsMin/Max/Default` 0.5/600/4; `FogVolumeOverride` (project-model, the written fields' type the
+  runtime and the adapter share); `FOG_BODY_PATCH_METRES_DEFAULT/MIN/MAX` 8/1/256 (re-exported through the `limits`
+  subpath for the editor); the patches' one seed `FOG_PATCH_SEED` (voxel `fog/body.ts`). (5) The fog brush's mask
+  applies to Fog only (Erase and Smooth never read it, as Sculpt never does); a masked fog stroke keeps its soft rim
+  up and down its one-cell columns. (6) To keep `RuntimeInstance` within its size ratchet while adding
+  `fogVolumeOverrides`, its private `buildEntityAccess` was folded into the constructor (no behaviour change).
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 51.0 | done 2026-12-07: three 0.187.0 is newest; 14 G free; slow list green (321 tests, 390 s); plain fog not resolved in Play (busy host); depth copy below resolution (0.04 ms), kept from the first gas part until the world goes; march at half res 0.31/0.46 ms (32/64 steps, whole view); 2 m keeps 53 % of columns; sun lines and cover bind, volume +2 textures. §9 |
-| 51.1 | OWNER STOP: formats page published (docs/briefs/formats-51.1.md); nothing built |
+| 51.1 | done 2026-12-07: built F1 (gas lit, glow, noiseMetres, interactive, regrowSeconds; absent lit = 1), F4 (fog tier row, fogWindow 256 KiB/2/8 MiB, GPU category fog), F5 (fogVolume color/density written, saved), F6 (fog body patchiness, patchMetres), the fog brush through the mask; F2, F3 left to 51.6, 51.3; draw unchanged. §9 |
 | 51.2 | not started |
 | 51.3 | not started |
 | 51.4 | not started |
@@ -328,3 +342,45 @@ its read exported (two textures) or a lit material. (2) 51.4 can afford a half-r
 at 64 steps over the whole view) and a post-stage or own pass reads the scene's depth without the copy the gas
 programs force. (3) 51.6 must build the far channel from level-0 tops (the 2 m level keeps about half of a deep bank).
 (4) The eye layer's copy outliving the gas is gone with the march (51.4 replaces the layer); nothing to fix before.
+
+### 51.1
+
+Built exactly the formats page's text with its verdict (no draw changes; 51.2 on read the fields). Commits 26d93123
+(code) and the docs commit after it. Work folder `~/.cache/thirdlight-phase51/work/51.1/`.
+
+- **F1** (project-model `voxel-materials.ts`): five optional fields in `voxel.gas`, canonical order `color`,
+  `density`, `lit`, `glow`, `noiseMetres`, `interactive`, `regrowSeconds`, absent left absent (`lit` reads 1 through
+  `voxelGasLook`), `field_value` at the field's path ("a gas's lit is 0-1"), merged field by field along an instance
+  chain; the content descriptor's five rows; the Material card's rows Lit, Glow, Wisp size, Interactive, Regrow time;
+  the exporter ships them with the record (closure-materials test). Render spec §1, `format-versions.md`'s schema-8
+  row, the materials manual page.
+- **F4** (`quality-levels.ts`): `FogTierSettings`, `FOG_BY_TIER` (the page's values) in `LIGHTING_TIER_SETTINGS`, passed
+  by `levelLighting`; `FOG_WINDOW_BUDGET_BYTES_BY_TIER` as the `fogWindow` memory entry (`MEMORY_BUDGET_IDS` in
+  shared); the GPU pass category `fog` (render). A test holds each row and its window within its entry.
+- **F5**: `SCRIPT_WRITABLE.fogVolume` `['color', 'density']`; `EntityAccess` keeps, answers, saves (`fields`'
+  `fogVolume`), checks and restores them, a new run clears them; `Runtime.fogVolumeOverrides`, mirrored from the sim
+  worker (`sim-state`, `sim-protocol`, `sim-remote`); the adapter's frame hands them to `fogVolumesNow`, which the
+  environment's volumes read that frame. `MAX_FOG_VOLUMES` unchanged. The save row in `format-versions.md`, the
+  environment manual page; the reference lists the two fields as written by scripts.
+- **F6**: `fogBody` `patchiness`, `patchMetres` (schema, canonical form, `sceneFogBodies`, descriptor, the Inspector's
+  Patchiness and Patch size rows); the fill in voxel `fog/body.ts` with `valueNoise01` at the cell's middle on the
+  world grid (`FOG_PATCH_SEED`); the workspace's spec passes them, so a changed field rewrites the body in the
+  command's undo step as density and fade do.
+- **The fog brush through the mask**: `voxelStrokeCommand` lays a masked `fog` stroke as a Paint's one-cell columns
+  in one `gas` command; the brush tool and its cursor take the mask for Fog.
+- **Tests added**: project-model `voxel-materials.test.ts` (two), `quality-levels.test.ts` (the fog row),
+  `fog-body.test.ts` (one), `descriptors.test.ts` bases; exporter `closure-materials.test.ts`; runtime
+  `entity-access.test.ts` (write, read back, refusals, save, check, restore, reset, leave); integration
+  `m25-entity-access` (a script's fog write in page and worker, alike); voxel `fog/body.test.ts` (patchiness 0 byte for
+  byte, patches vary and clear to air by the formula, two bodies agree with one over both, chunk order); integration
+  `voxel-fog.test.ts` (setComponent of patchiness and patch size over HTTP: written again, one undo step each, bytes
+  back); editor `voxel-brush.test.ts` (the masked fog command).
+- **Checks**: generators run (the reference changed), `npm run build` and `npm run lint` green, `check-docs` OK; the
+  slow-list files `voxel-fluid-formats.test.ts` and `tools/typecheck.test.mjs` green once (100 s). `tools/gate.sh
+  check`: the first, called straight, was cut by the agent's 540 s bound in its unit step with the host at load
+  26–32 (no result); the second, detached, RED in 799 s (load mean 42.7, peak 56.7): two failures were this item's
+  (`script-fields.test.ts`: fogVolume's fields newly writable, the access table re-pinned within schema 8 as its
+  comment asks; `manual-links.test.mjs`: gen-reference moved `component-voxelStructure` to
+  `components-rendering-2.md`, the structures page's link moved with it), fixed; four others failed under that load
+  (`case-finders.test.ts` past its 30 s, `ECONNRESET` from the test backend in `voxel-sea`, `voxel-props`,
+  `voxel-world`). `check --failed` after the fix: GREEN, the six files passed (98 s, load mean 17.2).
