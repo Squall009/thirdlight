@@ -719,3 +719,7 @@ impostor, scatter and digest files green (25 files).
 
 **Pictures**: none taken: no look change expected near (the marked levels are drawn only past the reach, where the
 fade already stood them still); motion unverified. **Numbers**: none measured.
+
+**Gate.** The three generators (no change), check-docs, build and lint green; the touched unit files green once;
+`tools/gate.sh check` GREEN at 45c72089 (367 s; 1,060 unit files, boot 5 of 5; log
+`~/.cache/thirdlight-logs/gate-check-20261207-062943`). Test time: that check and the touched files.
