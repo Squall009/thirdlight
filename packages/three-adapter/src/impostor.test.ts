@@ -14,7 +14,7 @@ import { memoryBudgetBytes, type DressingSpecies, type ShippedPlant, type VoxelC
 import { GPU_COPIES_KEY, type GpuCopySet } from './copies-gpu';
 import type { CopyRowsSource } from './copy-rows';
 import { COPY_ROW_FLOATS, copySphereCentre } from './copy-rows-rule';
-import { IMPOSTOR_FRAMES, ImpostorStore, impostorAtlasBytes, type ImpostorRenderer } from './impostor';
+import { IMPOSTOR_FRAMES, IMPOSTOR_FRAME_PIXELS, ImpostorBake, ImpostorStore, hemiOctDecode, hemiOctEncode, impostorAtlasBytes, impostorAtlasUv, impostorFrameBasis, type ImpostorRenderer } from './impostor';
 import { TAN_HALF_REFERENCE } from './instance-lod';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
 import { StoredScatter } from './stored-scatter';
@@ -387,5 +387,81 @@ describe('a species\' impostor size on the copies\' levels', () => {
     } finally {
       d.dispose();
     }
+  });
+});
+
+describe('the impostor quad reads the view the bake drew from its direction, the right way round', () => {
+  it('for view directions all round, each frame the quad blends maps a model point to where the bake\'s camera drew it', () => {
+    const n = IMPOSTOR_FRAMES;
+    const px = IMPOSTOR_FRAME_PIXELS;
+    const size = n * px;
+    // A model off its origin and not symmetric, so a mirrored or shifted read lands elsewhere.
+    const source = new THREE.Mesh(new THREE.BoxGeometry(1.2, 3, 0.7).translate(0.4, 1.5, -0.3));
+    const bake = new ImpostorBake(source);
+    // Each view the bake draws: the viewport it drew into and its camera, as the page's renderer is handed them.
+    const views: Array<{ viewport: THREE.Vector4; camera: THREE.Camera }> = [];
+    const renderer = {
+      autoClear: true,
+      getRenderTarget: () => null,
+      setRenderTarget: () => undefined,
+      getMRT: () => null,
+      setMRT: () => undefined,
+      setClearColor: () => undefined,
+      getClearColor: (c: THREE.Color) => c,
+      getClearAlpha: () => 1,
+      clear: () => undefined,
+      render: (_scene: THREE.Scene, camera: THREE.Camera) => void views.push({ viewport: bake.target.viewport.clone(), camera: camera.clone() }),
+    } as unknown as ImpostorRenderer;
+    try {
+      expect(bake.step(renderer, Number.POSITIVE_INFINITY)).toBe(true);
+    } finally {
+      bake.target.dispose();
+    }
+    expect(views.length).toBe(n * n);
+    const viewAt = (fx: number, fy: number) => views.find((v) => v.viewport.x === fx * px && v.viewport.y === fy * px)!;
+    const c = bake.center;
+    const r = bake.radius;
+    const points = [new THREE.Vector3(0.9, 2.6, -0.5), new THREE.Vector3(-0.1, 0.3, 0.0), new THREE.Vector3(0.6, 1.0, -0.6), new THREE.Vector3(0.0, 2.9, -0.1)];
+    let checked = 0;
+    for (const elevation of [0, 12, 30, 55, 80]) {
+      for (let azimuth = 0; azimuth < 360; azimuth += 15) {
+        const el = (elevation * Math.PI) / 180;
+        const az = (azimuth * Math.PI) / 180;
+        const dir: [number, number, number] = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
+        // The quad's choice of frames (the shader's): the grid cell around the view's point, and its triangle.
+        const gx = hemiOctEncode(...dir)[0] * (n - 1);
+        const gy = hemiOctEncode(...dir)[1] * (n - 1);
+        const f0 = [Math.min(Math.max(Math.floor(gx), 0), n - 2), Math.min(Math.max(Math.floor(gy), 0), n - 2)] as const;
+        const upper = gx - f0[0] + (gy - f0[1]) > 1;
+        const frames = [upper ? [f0[0] + 1, f0[1] + 1] : f0, [f0[0] + 1, f0[1]], [f0[0], f0[1] + 1]] as const;
+        for (const [fx, fy] of frames) {
+          const view = viewAt(fx, fy);
+          // The frame the quad reads was drawn from the frame's own direction.
+          const fd = hemiOctDecode(fx / (n - 1), fy / (n - 1));
+          const from = view.camera.position.clone().sub(c).normalize();
+          expect(from.distanceTo(new THREE.Vector3(...fd))).toBeLessThan(1e-6);
+          // The quad's frame basis is the bake camera's: its right is the camera's right, not its left.
+          const { right, up } = impostorFrameBasis(fd);
+          const camRight = new THREE.Vector3().setFromMatrixColumn(view.camera.matrixWorld, 0);
+          const camUp = new THREE.Vector3().setFromMatrixColumn(view.camera.matrixWorld, 1);
+          expect(camRight.distanceTo(new THREE.Vector3(...right))).toBeLessThan(1e-4);
+          expect(camUp.distanceTo(new THREE.Vector3(...up))).toBeLessThan(1e-4);
+          for (const p of points) {
+            const local = p.clone().sub(c);
+            const cu = local.dot(new THREE.Vector3(...right)) / (2 * r) + 0.5;
+            const cv = local.dot(new THREE.Vector3(...up)) / (2 * r) + 0.5;
+            const [u, v] = impostorAtlasUv(fx, fy, cu, cv, n);
+            // Where the bake drew the point: WebGPU's viewport and texture rows from the top, NDC +y at the top.
+            const ndc = p.clone().project(view.camera);
+            const bx = (view.viewport.x + ((ndc.x + 1) / 2) * view.viewport.z) / size;
+            const by = (view.viewport.y + ((1 - ndc.y) / 2) * view.viewport.w) / size;
+            expect(Math.abs(u - bx) * size).toBeLessThan(0.01);
+            expect(Math.abs(v - by) * size).toBeLessThan(0.01);
+            checked += 1;
+          }
+        }
+      }
+    }
+    expect(checked).toBe(5 * 24 * 3 * points.length);
   });
 });

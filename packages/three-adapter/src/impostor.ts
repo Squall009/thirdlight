@@ -228,6 +228,34 @@ function frameBasis(d: N): { right: N; up: N } {
   return { right, up: TSL.cross(d, right) };
 }
 
+/** `frameBasis` on the CPU (the shader's twin, so a test can hold it to the bake camera's). */
+export function impostorFrameBasis(d: readonly [number, number, number]): { right: [number, number, number]; up: [number, number, number] } {
+  const rx = d[2] + 1e-6;
+  const rz = -d[0];
+  const l = Math.hypot(rx, rz);
+  const right: [number, number, number] = [rx / l, 0, rz / l];
+  const up: [number, number, number] = [d[1] * right[2] - d[2] * right[1], d[2] * right[0] - d[0] * right[2], d[0] * right[1] - d[1] * right[0]];
+  return { right, up };
+}
+
+/** How far inside its frame a sample is held, so the linear filter does not reach the next frame. */
+const ATLAS_EDGE = 0.002;
+
+/**
+ * Where the point (`cu`, `cv`) of frame (`fx`, `fy`) lies in the atlas, as the
+ * shader samples it (its `at`, on the CPU). WebGPU puts a viewport's and a
+ * texture's origin at the top left and the image's top at the viewport's top,
+ * and three does not flip a render target's v under WGSL: frame `fy` is the
+ * `fy`-th row of frames from the top and its v runs downwards. Flipping the
+ * whole atlas instead reads frame `frames − 1 − fy`, the view with x and z
+ * swapped: the model mirrored, right only along the x = z diagonal.
+ */
+export function impostorAtlasUv(fx: number, fy: number, cu: number, cv: number, frames: number): [number, number] {
+  const u = Math.min(Math.max(cu, ATLAS_EDGE), 1 - ATLAS_EDGE);
+  const v = Math.min(Math.max(cv, ATLAS_EDGE), 1 - ATLAS_EDGE);
+  return [(fx + u) / frames, (fy + 1 - v) / frames];
+}
+
 /**
  * The quad that draws `atlas` as a far level of an instance set (a part
  * at the model's origin: the set's copy matrices place it). Its geometry's
@@ -287,11 +315,11 @@ export function impostorMesh(atlas: ImpostorAtlas, name: string): THREE.Mesh {
   const vB = TSL.varying(TSL.vec4(fb, frameUv(fb)));
   const vC = TSL.varying(TSL.vec4(fc, frameUv(fc)));
   const vW = TSL.varying(weights);
-  // Each frame's texel (outside its frame: nothing), weighted by coverage. A render target's rows run from the
-  // top as the frames were drawn into its viewports, a texture's v from the bottom: the atlas is read upside down.
+  // Each frame's texel (outside its frame: nothing), weighted by coverage, where `impostorAtlasUv` says: the frame's
+  // own row of frames from the top, its v turned within it (only within it: turning the whole atlas mirrors the view).
   const at = (v: N): N => {
-    const p = v.xy.add(TSL.clamp(v.zw, 0.002, 0.998)).div(n);
-    return TSL.vec2(p.x, TSL.float(1).sub(p.y));
+    const c = TSL.clamp(v.zw, ATLAS_EDGE, 1 - ATLAS_EDGE);
+    return TSL.vec2(v.x.add(c.x), v.y.add(1).sub(c.y)).div(n);
   };
   const inside = (v: N): N => TSL.step(0, v.z).mul(TSL.step(v.z, 1)).mul(TSL.step(0, v.w)).mul(TSL.step(v.w, 1));
   // The atlas is drawn over a cleared (zero) background, so its mip levels hold colour and normal times
