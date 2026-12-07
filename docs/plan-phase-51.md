@@ -1,7 +1,8 @@
 # Plan — phase 51: fog
 
-**Status: PROPOSED 2026-12-05, waiting for the owner.** Written from a read-only survey of main 7f4c8625 (49g
-merged). Nothing here is built. Roadmap item 10: "lit fog in the fog node, the slab march, the interactive ground fog
+**Status: APPROVED 2026-12-07 by the owner with every §6 default and F1–F5 as §3 words them** (§7). Written from a
+read-only survey of main 7f4c8625 (49g merged); re-read against main 3827208a (49h, 53.0 and 50 merged) in §2d, which
+is read with §4. Branch `phase-51` from main 3827208a; merged into main and deployed at the close. Roadmap item 10: "lit fog in the fog node, the slab march, the interactive ground fog
 on the interaction field; painted fog seen at distance (the far channel of 49); froxels last."
 
 ## 1. Where this comes from
@@ -41,6 +42,41 @@ Apart from it, a scene's **fog volumes** are an unlit post pass (`environment-no
 Low is direct light and shadows only since 49g: lit fog there is the sun's colour by the sun field's shade plus a
 flat ambient, with no light volume read. Every march cost on the floor GPU is unmeasured; 51.0 measures before 51.4
 chooses its resolution.
+
+### 2d. What 49h, 53.0 and 50 changed (re-read at approval, main 3827208a; read §4 with it)
+
+None of these changes a format entry or a §4 row's goal.
+
+- Texture units are counted on main by a ratchet test (`three-adapter/src/voxel-texture-units.test.ts`, 49h.0/49h.3):
+  every voxel program is within 16. The gas programs bind **2** (the see-through 3D texture and the scene depth), not
+  the survey's 1 / 3. The near surface is at 14 (16 with decals) and the far shade is **full at 16** since 49h.8's
+  far glow: 51.2 and 51.4 read the sun field, the light volume and the density window through storage buffers or
+  their own programs and record the count in that test; 51.6 adds no texture to the far shade (§5's "at 20 before
+  49h" is history).
+- 49h made voxel surface textures KTX2 only with a slot pool keyed by (map, texture). A gas material has no texture
+  and F1's fields are numbers: the detail noise is procedural, never a texture of the pool.
+- 49h.8's far glow is run time only (a glow palette by material, a byte beside coarse bricks' colours; far GPU bytes
+  80.6 → 95.0 MB at low, perf row 57): nothing on disk changed, so `FAR_CACHE_FORMAT` is still **4** and F2's
+  4 → 5 stands as worded.
+- The post stack is readable since 53.0 (D661: hidden by the stack's own scene pass and one quad; post 0.99 ms at
+  low in 53.0's table, 0.62 ms in 50's run). Fog volumes are a post pass: 51.0 reads their cost from `post` rather
+  than guessing it.
+- The simulation thread was fixed in 53.0 (the fluid fall sweeps, 87.1 → 6.3 ms a frame). Fog adds no per-cell sweep
+  to it: the interactive fog is a GPU pass on the interaction field (51.5), and 53.0's lesson holds (read every
+  thread in a report, not only the GPU).
+- The frame arbiter has **15** slices since 50.4 (`impostorBake`), not 14; memory has the `impostors` entry
+  (48/80/120 MiB). The density window and the presence field each become a `MEMORY_BUDGET_BY_TIER` entry; a slice
+  only if window upkeep runs on the page.
+- GPU pass categories are eight since 50.1 (`near`, `far`, `shadows`, `lighting`, `post`, `effects`, `fluids`,
+  `plants`). The march's pass is registered in `gpu-pass-hides.ts` in a category of its own, `fog` (render): a budget
+  table entry, default chosen.
+- The phase run's perf step runs three rounds with their spread (53.0). The baseline is 53.0's before table
+  (plan-53 §9: GPU low / medium / high 10.81 / 15.94 / 31.23 ms, post 0.99 ms at low); 50's run read GPU 11.31 ms at
+  low. Pictures' baseline is phase 50's pack `~/.cache/thirdlight-pictures/gate-phase-20261207-081117/` (its E30 a
+  retake; its read.md says what is expected), no longer 49g's.
+- The survey's file:line references are at 7f4c8625; several have moved (`environment-nodes.ts` places fog volumes
+  near :411). Read the code, not the line numbers. The survey's risk "the 49h table is on a branch only" is gone.
+- Open rows unchanged: D841, D782, D922, D852, D446, D900 are all still open.
 
 ## 3. Format entries (only those the owner approves, §6)
 
@@ -96,6 +132,14 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 ## 7. Decision log
 
 - 2026-12-05: plan proposed from the survey; no owner decision yet.
+- 2026-12-07 (owner): plan 51 **APPROVED with every §6 default**: q1 the small set of gas fields (scatter, glow,
+  detail noise scale, `interactive` with a regrow time); q2 far fog in the far cache, yes (format 5, every far cache
+  rebuilt once); q3 low gets lit fog and the march at reduced resolution, interactive fog only if its measured cost
+  fits, no shafts, no froxels; q4 fog volumes kept, lit and script-writable; q5 froxels built last and cut if the
+  march carries the look. The formats F1–F5 are approved as §3 words them; 51.1's owner stop stays: the entries'
+  text on one page before any is built. The phase runs to its close, then is merged into main and deployed. §2d (the
+  re-read against main 3827208a) found no stale line that changes a format entry or a §4 goal. Approval commit on
+  branch `phase-51`; §1–§6 are the contract from it.
 
 ## 8. Progress
 

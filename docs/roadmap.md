@@ -155,7 +155,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    its spread, a travel run, a Play start and a memory table by entry as the baseline 10–13 measure against.
 10. **50 Vegetation rendering** (plan `docs/plan-phase-50.md`, APPROVED 2026-12-06 with its defaults; done 2026-12-07): LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
-11. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
+11. **51 Fog** (plan `docs/plan-phase-51.md`, APPROVED 2026-12-07 with its defaults): lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
     painted fog seen at distance (the far channel of 49); froxels last.
 12. **52 Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
     mesh ring and brick for terrain, props and plants; ground cover past the detail ring; tuned on the demo
