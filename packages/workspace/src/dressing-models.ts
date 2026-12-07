@@ -57,7 +57,7 @@ export function dressingModelRows(content: unknown, read: (assetId: string, vers
     if (typeof d?.dressingId !== 'string' || !Array.isArray(d.species)) continue;
     const dressingId = d.dressingId;
     const named = `Dressing "${typeof d.name === 'string' ? d.name : dressingId}" (${dressingId})`;
-    (d.species as Array<{ model?: unknown; piece?: unknown } | null>).forEach((s, i) => {
+    (d.species as Array<{ model?: unknown; piece?: unknown; class?: unknown } | null>).forEach((s, i) => {
       const model = s?.model;
       if (typeof model !== 'string') return;
       const piece = typeof s?.piece === 'string' ? s.piece : null;
@@ -88,8 +88,10 @@ export function dressingModelRows(content: unknown, read: (assetId: string, vers
         row(DRESSING_MODEL_ONE_LEVEL, `its model "${model}"${piece !== null ? ` (piece "${piece}")` : ''} has one level only (no _LOD<n> nodes), so every copy draws all ${count(tris[0]!)} triangles out to the reach; add levels to the file or import it with generated levels`);
         return;
       }
+      const cls = s?.class === 'cover' ? 'cover' : 'large';
+      const advised = DRESSING_LAST_LEVEL_TRIANGLES_ADVISED[cls];
       const last = tris[tris.length - 1]!;
-      if (last > DRESSING_LAST_LEVEL_TRIANGLES_ADVISED) row(DRESSING_MODEL_TRIANGLES, `the last level (LOD${tris.length - 1}) of its model "${model}"${piece !== null ? ` (piece "${piece}")` : ''} is ${count(last)} triangles, over the ${count(DRESSING_LAST_LEVEL_TRIANGLES_ADVISED)} advised for a plant's last level, which most copies draw (advice, not a limit)`);
+      if (last > advised) row(DRESSING_MODEL_TRIANGLES, `the last level (LOD${tris.length - 1}) of its model "${model}"${piece !== null ? ` (piece "${piece}")` : ''} is ${count(last)} triangles, over the ${count(advised)} advised for a ${cls} plant's last level, which most copies draw (advice, not a limit)`);
     });
   }
   return { rows, levels };

@@ -253,14 +253,16 @@ describe('the Dressing card: how a species is drawn', () => {
 
 describe('the Dressing card: a species\' model\'s levels', () => {
   it('lists triangles a level, where each takes over, and the last level against the advised count', () => {
-    const tree = speciesLevelLines({ triangles: [718, 318, 120], distances: [8.04, 21.4] })!;
+    const tree = speciesLevelLines({ triangles: [718, 318, 120], distances: [8.04, 21.4] }, 'large')!;
     expect(tree.triangles).toBe('LOD0 718 · LOD1 318 · LOD2 120');
     expect(tree.switches).toBe('LOD1 from 8.0 m · LOD2 from 21 m');
-    expect(tree.advice).toBe('The last level is 120 triangles, within the 300 advised for the level most copies draw.');
-    expect(speciesLevelLines({ triangles: [1740, 760], distances: [30] })!.advice).toBe('The last level is 760 triangles, over the 300 advised for the level most copies draw. Problems lists it (advice, not a limit).');
-    const one = speciesLevelLines({ triangles: [1288], distances: [] })!;
+    expect(tree.advice).toBe('The last level is 120 triangles, within the 300 advised for a large plant\'s last level, which most copies draw.');
+    expect(speciesLevelLines({ triangles: [1740, 760], distances: [30] }, 'large')!.advice).toBe('The last level is 760 triangles, over the 300 advised for a large plant\'s last level, which most copies draw. Problems lists it (advice, not a limit).');
+    // A cover plant's advised count is its own: the same 120 is over it.
+    expect(speciesLevelLines({ triangles: [718, 318, 120], distances: [8.04, 21.4] }, 'cover')!.advice).toBe('The last level is 120 triangles, over the 12 advised for a cover plant\'s last level, which most copies draw. Problems lists it (advice, not a limit).');
+    const one = speciesLevelLines({ triangles: [1288], distances: [] }, 'large')!;
     expect(one.switches).toBeNull();
     expect(one.advice).toBe('One level only (no _LOD<n> nodes): every copy draws all 1,288 triangles out to the reach. Problems lists it.');
-    expect(speciesLevelLines({ triangles: [], distances: [] })).toBeNull();
+    expect(speciesLevelLines({ triangles: [], distances: [] }, 'cover')).toBeNull();
   });
 });

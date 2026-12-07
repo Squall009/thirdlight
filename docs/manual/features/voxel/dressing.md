@@ -216,7 +216,11 @@ construction materials, not for a liquid or a gas.
   conditions it has) with **↑**, **↓** and **remove**. Unfolded: its model,
   its **piece** (shown when the model's file holds several pieces: one of
   them, or the whole file; picking another model goes back to the whole
-  file), class, density, spacing, scale, turn, lean and seed, then **How it
+  file), its **levels** (read from the model's file: the triangles each
+  `_LOD<n>` level draws, where each after the first takes over for a copy at
+  scale 1, and the last level against the count advised for its class; see
+  [Problems for a species' model](#problems-for-a-species-model)), class,
+  density, spacing, scale, turn, lean and seed, then **How it
   is drawn** (sink and bend away; a cover species' reach; a large species'
   **casts shadow**, its **shadow within** distance, **blob shadow** and
   **impostor size**: an empty field is the default; changing the class drops
@@ -304,11 +308,13 @@ from data.
   wearing a foliage material sway in the scene's wind and part round
   interactors ([Wind](../environment.md#wind), [Foliage gives way to
   interactors](../environment.md#foliage-gives-way-to-interactors)).
-- A species' `model` is not checked: a model that is missing grows nothing
-  and reports nothing. Its `piece` is checked when it is set: a piece the
-  model's file does not hold is refused, naming the file's pieces. A model
-  imported again without that piece keeps the dressing as it is and grows
-  nothing of that species until another piece is chosen.
+- A species' `model` is not refused when it is missing (deleting a model a
+  dressing names is not refused either): that species grows nothing, and
+  Problems lists it ([below](#problems-for-a-species-model)). Its `piece` is
+  checked when it is set: a piece the model's file does not hold is refused,
+  naming the file's pieces. A model imported again without that piece keeps
+  the dressing as it is, grows nothing of that species until another piece
+  is chosen, and Problems lists it.
 - **A blade seen from behind is shaded darker** than one seen from the
   front, so a clump has light and dark blades whatever its colours. This is
   how the foliage material lights a two-sided face today.
@@ -368,6 +374,22 @@ about 6,000 clumps and 77,000 triangles in view there. To stay inside:
 - Keep the **total density** of a dressing's cover species near 10 a m² or
   under.
 - A model for cover has **no collision node** and one small texture.
+
+### Problems for a species' model
+
+Every dressing's species is checked against its model's current file when
+the project opens and after each change, and Problems lists (the line names
+the dressing, the species' place in its list and the model):
+
+| Code | When | What to do |
+|---|---|---|
+| `dressing_model_missing` | the model is not in the project (deleted, or a mistyped id), its file cannot be read as a model, or it holds no piece of the name the species places: the species grows nothing | import the model again, or pick another model or piece |
+| `dressing_model_one_level` | the model (or piece) has one level only (no `_LOD<n>` nodes): every copy draws all its triangles out to the reach | add levels to the file, or import it with generated levels |
+| `dressing_model_triangles` | its last level is over the count advised for its class: **12** triangles for cover, **300** for large plants (the low tier's ground-cover guide above; a forest's few hundred trees at their last level) | a lighter last level; this is advice, never a refusal |
+
+A line goes as soon as its cause does: the model imported again (an undo of
+its deletion too), the species changed, or the dressing deleted. The
+Dressing card shows the same levels and the advised count on each species.
 
 Species cost GPU memory by the plants they hold near the camera, not by their
 number: a species holds places for its plants (rounded up to blocks of 256,

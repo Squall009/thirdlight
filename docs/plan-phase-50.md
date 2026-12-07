@@ -170,6 +170,16 @@ the bench forest at four distances.
   shadows on. A large species' rule no longer carries `cover: true`; `?plantsFar=models`' twin drops the species'
   `impostorSize`.
 
+- 2026-12-07 (50.3, default chosen, owner to confirm): the advised last-level count is by class, defined once in
+  project-model (`DRESSING_LAST_LEVEL_TRIANGLES_ADVISED`, `dressing.ts`): **cover 12** (47b's soft target for ground cover
+  at low, 1.2 M triangles at 100k clumps in view; no table in code holds a triangle budget) and **large 300** (about 480
+  trees at their last level seen from inside the bench forest, 140k triangles). Advice only: a Problems row
+  (`dressing_model_triangles`) and the card's line, never a refusal. A one-level model gets the one-level row only (it
+  names its triangles). Levels are grouped as the renderer groups them (sibling `_LOD<n>` nodes under any parent; a
+  lone `_LOD0` is no group; meshes outside every group count at every level); switch distances on the card are for a
+  copy at scale 1 before the project's bias, from the first group's level-0 sphere (the copy rows' rule);
+  `lodDistanceForSize` moved to project-model so the card and the renderer share it.
+
 ## 8. Progress
 
 | Item | Status |
@@ -177,7 +187,7 @@ the bench forest at four distances.
 | 50.0 | done: slow list green (29 files, 321 tests, 381 s); bench forest generator (bench-forest.ts, `run.mjs bench-forest`, light-shots `forest-*`: 6,993 trees on a km², undo leaves the files as they were); before at low in §9 (models only inside the 45 m reach, all LOD0; near 3.42 ms at 100 m, 0.97 ms inside; plants have no pass hide) |
 | 50.1 | owner stop: decision-50.1 (docs/briefs/decision-50.1.md, review page). `?plantsFar=` comparison switch (models, impostors), `plants` GPU pass, light-shots `--ways`, L57–L61; one placing, 3 ways × low/medium, 30 pictures read; cells carry the edge only, specks from 100 m; (b) hidden in its cells past 90 m; impostors draw white (D1150); check green |
 | 50.2 | done: V1 built (sink, bendAway both; coverDistance cover; castShadow, shadowDistance, blobShadow, impostorSize large; other class refused); to the cover's draw and the copies through the species' rule; Dressing card rows; round trip, HTTP, row-count tests; L27 as 49h-b's; check GREEN after a fix |
-| 50.3 | not started |
+| 50.3 | done: Problems rows a species (`dressing_model_missing`, `_one_level`, `_triangles`: last level over 12 cover / 300 large, advice), withdrawn when fixed; D843 fixed; one level reader (project-model `model-levels.ts`) for the check and the Dressing card's levels row (triangles a level, switch distances, the advised count); real-file and HTTP tests; E9, E11 read |
 | 50.4 | not started (built only on q2) |
 | 50.5 | not started |
 | 50.6 | not started |
@@ -385,3 +395,46 @@ files, boot 5 of 5): the descriptor probe reached no base for the seven fields (
 moved, breaking 12 manual links (repointed to the anchors' pages); `check --failed` GREEN (76 s; log
 `~/.cache/thirdlight-logs/gate-check-20261207-035238`), the 18 descriptor and reference unit files green. Test time:
 that check, its failed run, the slow-list file and the touched unit files.
+
+### 50.3
+
+Work folder `~/.cache/thirdlight-phase50/work/50.3/` (`progress.txt`, the pictures `pictures/`, `pictures.raw/`).
+
+**The rows** (workspace `dressing-models.ts` `dressingModelRows`; in Problems by the backend's
+`dressing-model-problems.ts`, on load and a moment after any change, a line withdrawn when its cause goes; a model
+version's levels are read once). Each names the dressing, the species' place and the model:
+- `dressing_model_missing`: `Dressing "Woods" (woods), species 2: its model "gone" is not in the project, so it grows
+  nothing; import the model again or pick another` (also a file that cannot be read as a model, and a piece the file
+  no longer holds). Deleting the model is not refused; the undo brings it back and the line goes (D843 fixed).
+- `dressing_model_one_level`: `…: its model "x" has one level only (no _LOD<n> nodes), so every copy draws all 288
+  triangles out to the reach; add levels to the file or import it with generated levels`.
+- `dressing_model_triangles`: `…: the last level (LOD1) of its model "x" is 760 triangles, over the 300 advised for a
+  large plant's last level, which most copies draw (advice, not a limit)`; the count by class (cover 12, large 300, §7).
+
+**The levels** (project-model `model-levels.ts`: `modelLevelFacts` on `readModelGeometry`, the kit check's and stamps'
+reader; `modelLevelSwitchDistances` by `lodScreenSizesFor` and `lodDistanceForSize`, moved from three-adapter into
+`model-lod.ts`). The Basic Kit's tree reads 718 / 318 / 120 triangles, LOD1 from 96 m and LOD2 from 255 m at scale 1
+(past the 45 m reach at low: as 50.0 found, its far levels are never drawn today); the grass clump 42 / 15 / 3, from
+9.1 m and 24 m. No Basic Kit plant gets a row.
+
+**The card**: a **levels** row under the piece (triangles a level, where each takes over, the last level against its
+class's advised count, or "the model is missing or cannot be read"), read through `ModelFiles.levels` with the same
+reader; the asset's own screen sizes from its import settings.
+
+**Tests**: `tests/integration/dressing-models/dressing-model-check.test.ts`: real files on disk (the Basic Kit's
+`basic-tree.glb`, a one-level shrub and a heavy two-level model made by code): levels read (the tree whole and as its
+piece, a missing piece empty, not a GLB null; switch points 8/3 apart, a model's own sizes halve them); the rows for
+missing / one level / over the count and none for the tree; a second check opens no file; after the fixes (the model
+imported, levels added as new versions) no row and only the new versions read; the tree as cover over cover's 12; a
+missing piece. Over HTTP against a real backend: the three rows in `/problems`, `deleteAsset` of the tree not refused
+and its row listed, the undo withdrawing it, every species changed to the tree withdrawing all. Editor
+`dressing-edits.test.ts` (the card's lines: three levels, over, cover's own count, one level, nothing drawn). The
+slow-list file `large-plants-km.test.ts` green once (42 s).
+
+**Pictures** (opened; `run.mjs pictures --only E9,E11`, a fresh backend's yard; taken alone, so the yard lacks E7, E8
+and E10's hill, hollows and fog that 49h-b's pack shows):
+
+| Id | Sees | Wrong | Sure |
+|---|---|---|---|
+| E9 | as 49h-b's: the meadow, the card naming Meadow, the grass clump open; new: its levels row, "LOD0 42 · LOD1 15 · LOD2 3", from 9.1 m and 24 m, within the 12 advised | nothing new; the hierarchy and Problems count differ only by the steps not taken | high |
+| E11 | as 49h-b's: the stand (trees, bushes), the card with the tree open; new: "LOD0 718 · LOD1 318 · LOD2 120", from 96 m and 255 m, within the 300 advised | nothing new; no Problems line (the Basic Kit's models pass) | high |

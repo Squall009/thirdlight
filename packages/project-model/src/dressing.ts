@@ -155,15 +155,17 @@ export const DRESSING_LIMITS = Object.freeze({
 });
 
 /**
- * The triangles a species' model's last level is advised to stay within:
- * advice the Dressing card shows and a Problems row names, never a limit (a
- * dressing is accepted whatever its models hold). The last level is what
- * most copies of a wood draw: seen from inside the bench forest about 480
- * trees stand at it within the mesh rings, and at 300 triangles each that is
- * about 140,000 triangles, half what the bench meadow's ground cover puts in
- * view at the low tier. The Basic Kit's plants end at 3 to 120.
+ * The triangles a species' model's last level is advised to stay within, by
+ * class: advice the Dressing card shows and a Problems row names, never a
+ * limit (a dressing is accepted whatever its models hold). The last level is
+ * what most copies draw. Cover: the low tier's soft target for ground cover
+ * is about 1.2 million triangles at 100,000 clumps in view, 12 a clump. Large:
+ * seen from inside the bench forest about 480 trees stand at their last level
+ * within the mesh rings, and at 300 triangles each that is about 140,000
+ * triangles, an eighth of cover's target. The Basic Kit's plants end at 3 to 7
+ * (cover) and 38 to 120 (large).
  */
-export const DRESSING_LAST_LEVEL_TRIANGLES_ADVISED = 300;
+export const DRESSING_LAST_LEVEL_TRIANGLES_ADVISED: Readonly<Record<DressingClass, number>> = Object.freeze({ cover: 12, large: 300 });
 
 const DRESSING_FIELDS = ['dressingFormat', 'dressingId', 'name', 'species'];
 const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway'];

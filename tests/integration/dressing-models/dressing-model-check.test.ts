@@ -81,7 +81,7 @@ describe('a species\' model checked (the workspace check, real files on disk)', 
     // Each names the dressing, the species and the model.
     expect(first.rows[0]!.line).toBe('Dressing "Woods" (woods), species 2: its model "gone" is not in the project, so it grows nothing; import the model again or pick another');
     expect(first.rows[1]!.line).toContain('species 3: its model "shrub" has one level only (no _LOD<n> nodes), so every copy draws all 288 triangles');
-    expect(first.rows[2]!.line).toContain(`species 4: the last level (LOD1) of its model "heavy" is 760 triangles, over the ${DRESSING_LAST_LEVEL_TRIANGLES_ADVISED} advised`);
+    expect(first.rows[2]!.line).toContain(`species 4: the last level (LOD1) of its model "heavy" is 760 triangles, over the ${DRESSING_LAST_LEVEL_TRIANGLES_ADVISED.large} advised for a large plant's last level`);
     expect(reads.sort()).toEqual(['heavy@1', 'shrub@1', 'tree@1']);
     // Checked again with what was read: no file opened.
     reads.length = 0;
@@ -99,6 +99,10 @@ describe('a species\' model checked (the workspace check, real files on disk)', 
     const after = dressingModelRows(fixed, read, again.levels);
     expect(after.rows).toEqual([]);
     expect(reads.sort()).toEqual(['gone@1', 'heavy@2', 'shrub@2']);
+    // The advised count is the class's: the tree as cover ends over cover's (120 against 12).
+    const asCover = dressingModelRows({ assets: [asset('tree')], dressings: [{ ...woods([]), species: [{ ...species('tree'), class: 'cover' }] }] }, read);
+    expect(asCover.rows.map((r) => r.code)).toEqual([DRESSING_MODEL_TRIANGLES]);
+    expect(asCover.rows[0]!.line).toContain(`is 120 triangles, over the ${DRESSING_LAST_LEVEL_TRIANGLES_ADVISED.cover} advised for a cover plant's last level`);
     // A piece the file does not hold grows nothing: listed as missing.
     const piece = dressingModelRows({ assets: [asset('tree')], dressings: [{ ...woods([]), species: [{ ...species('tree'), piece: 'trunk' }] }] }, read);
     expect(piece.rows.map((r) => r.code)).toEqual([DRESSING_MODEL_MISSING]);

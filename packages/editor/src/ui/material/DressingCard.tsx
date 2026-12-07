@@ -132,7 +132,7 @@ function LevelRows(p: { aria: string; species: DressingSpecies }): JSX.Element |
     };
   }, [host, model, piece]);
   if (levels === undefined) return null;
-  const lines = levels === null ? null : speciesLevelLines(levels);
+  const lines = levels === null ? null : speciesLevelLines(levels, p.species.class);
   return (
     <div className="tl-field" aria-label={`${p.aria} levels`} title="The model's render levels (_LOD<n> nodes): what each copy draws as it gets farther. Problems lists a model that is missing, has one level only, or ends on a heavy level.">
       <span className="tl-field__label">levels</span>

@@ -225,11 +225,11 @@ const tris = (n: number): string => n.toLocaleString('en-US');
  * last level against the advised count, in the words of the Problems row
  * the same levels make (null: the model draws nothing).
  */
-export function speciesLevelLines(levels: SpeciesLevels): { triangles: string; switches: string | null; advice: string } | null {
+export function speciesLevelLines(levels: SpeciesLevels, cls: DressingSpecies['class']): { triangles: string; switches: string | null; advice: string } | null {
   const t = levels.triangles;
   if (t.length === 0) return null;
   const last = t[t.length - 1]!;
-  const advised = DRESSING_LAST_LEVEL_TRIANGLES_ADVISED;
+  const advised = DRESSING_LAST_LEVEL_TRIANGLES_ADVISED[cls];
   return {
     triangles: t.map((n, i) => `LOD${i} ${tris(n)}`).join(' · '),
     switches: levels.distances.length === 0 ? null : levels.distances.map((d, i) => `LOD${i + 1} from ${d < 10 ? d.toFixed(1) : Math.round(d)} m`).join(' · '),
@@ -237,7 +237,7 @@ export function speciesLevelLines(levels: SpeciesLevels): { triangles: string; s
       t.length === 1
         ? `One level only (no _LOD<n> nodes): every copy draws all ${tris(last)} triangles out to the reach. Problems lists it.`
         : last > advised
-          ? `The last level is ${tris(last)} triangles, over the ${tris(advised)} advised for the level most copies draw. Problems lists it (advice, not a limit).`
-          : `The last level is ${tris(last)} triangles, within the ${tris(advised)} advised for the level most copies draw.`,
+          ? `The last level is ${tris(last)} triangles, over the ${tris(advised)} advised for a ${cls} plant's last level, which most copies draw. Problems lists it (advice, not a limit).`
+          : `The last level is ${tris(last)} triangles, within the ${tris(advised)} advised for a ${cls} plant's last level, which most copies draw.`,
   };
 }
