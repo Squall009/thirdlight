@@ -20,7 +20,7 @@ import { settleAfter, type CountSample, type Stillness } from './travel';
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -195,6 +195,13 @@ export const BENCH_LIGHT_TYPES: ReadonlyArray<{ readonly name: string; readonly 
 ] as const);
 
 /**
+ * `--fog-volume`: one fog volume (bench data, a scene object placed before Play and taken out after) over the street
+ * ahead of street-noon's camera: 16 m along the street from 4 m ahead, 6 m across, 5 m high, soft-edged; seen at noon
+ * by street-noon and at night by volume-night, and what its post pass costs read there.
+ */
+export const BENCH_FOG_VOLUME = Object.freeze({ name: 'Bench fog volume', position: [-28, 2.5, STREET_Z] as const, fogVolume: Object.freeze({ size: [16, 5, 6], density: 0.12, color: '#d8dee4', falloff: 0.5, heightFalloff: 0 }) });
+
+/**
  * `--glow`: two glowing materials (bench data, made before Play and deleted after): an orange lava, an instance of the
  * town's rock (its texture set, glowing, strength 4), and a cyan crystal (strength 1.5, so its texture shows), an instance of its plaster, each with a voxel id the
  * world does not use. Painted at run time by the camera's behaviour ({@link GLOW_COMMANDS}: `ctx.voxels`, never
@@ -272,6 +279,25 @@ function refCamera(name: 'ref-30m' | 'ref-60m' | 'ref-100m' | 'ref-150m', comman
 }
 export const REF_CAMERAS: readonly LightingCamera[] = Object.freeze([refCamera('ref-30m', 'shot25', 30, 1.7), refCamera('ref-60m', 'shot26', 60, 8), refCamera('ref-100m', 'shot27', 100, 16), refCamera('ref-150m', 'shot28', 150, 30)]);
 const moved = (c: LightingCamera, name: 'far-view-1m' | 'street-noon-1m' | 'street-noon-2m' | 'room-window-2m', command: string, by = 1): LightingCamera => ({ ...c, name, command, eye: [c.eye[0] + by, c.eye[1], c.eye[2]] });
+/** The bench fog's lit takes: fog-bank and fog-inside at night, and a second angle of each by day and by night. */
+const FOG_LIT_TAKES: readonly LightingCamera[] = (() => {
+  const bank = { eye: [-6.5, 6, 14] as const, yaw: yawOf(-12, -13), pitch: Math.atan2(6.5, Math.hypot(12, 13)) };
+  const inside = { eye: [-18.5, -3.3, 1] as const, yaw: yawOf(1, 0.2), pitch: -0.5 };
+  const bankB = { eye: [-30, 3, -8] as const, yaw: yawOf(11.5, 9.5), pitch: Math.atan2(4, Math.hypot(11.5, 9.5)) };
+  const insideB = { eye: [-16.5, -3.3, 2] as const, yaw: yawOf(-1, -0.25), pitch: -0.12 };
+  const take = (name: string, command: string, at: { eye: readonly [number, number, number]; yaw: number; pitch: number }, night: boolean, shows: string): LightingCamera => ({ name: name as LightShotName, command, eye: [...at.eye] as [number, number, number], yaw: at.yaw, pitch: at.pitch, preset: night ? 'bench-night' : 'bench-noon', near: true, shows: `${night ? 'at night' : 'at noon'}, ${shows}` });
+  return [
+    take('fog-bank-night', 'shot59', bank, true, 'the fog bank from fog-bank\'s place: the mist dark under the dim blue ambient, no sun on it'),
+    take('fog-inside-night', 'shot60', inside, true, 'from inside the bank as fog-inside: the mist dim, the houses and sky beyond barely seen'),
+    take('fog-bank-b', 'shot61', bankB, false, 'the fog bank from 15 m north-west and 3 m up, across the hollow: the mist lit by the sun where it is open, its near side in the rim\'s shade'),
+    take('fog-bank-b-night', 'shot62', bankB, true, 'the fog bank from 15 m north-west and 3 m up: the mist dark'),
+    take('fog-inside-b', 'shot63', insideB, false, 'from inside the bank looking west at the hollow\'s far side, nearly level: the mist round the eye lit'),
+    take('fog-inside-b-night', 'shot64', insideB, true, 'from inside the bank looking west, nearly level: the mist dark'),
+    // The bench fog volume (`--fog-volume`) from street-noon's place at night.
+    take('volume-night', 'shot65', { eye: [-40, 1.7, STREET_Z], yaw: yawOf(1, 0), pitch: 0.05 }, true, 'the street from street-noon\'s place with the bench fog volume over it: the volume dim under the night\'s ambient, not the flat bright box of before'),
+  ];
+})();
+
 /** The checks' cameras (LIGHT_CHECK_NAMES): the far lamp from two places 60 m apart, far view and street moved 1 m, street and room moved 2 m (a camera-following store's step), the reference cameras. */
 export const LIGHT_CHECK_CAMERAS: readonly LightingCamera[] = Object.freeze([
   farLampCamera('far-lamp-a', 'shot6', 30),
@@ -298,6 +324,10 @@ export const LIGHT_CHECK_CAMERAS: readonly LightingCamera[] = Object.freeze([
   // toward the top of the picture a view ray leaves the bank sooner, so the mist thins upward.
   { name: 'fog-bank', command: 'shot29', eye: [-6.5, 6, 14], yaw: yawOf(-12, -13), pitch: Math.atan2(6.5, Math.hypot(12, 13)), preset: 'bench-noon', near: true, shows: 'at noon, a hollow in an empty lot filled with mist to just under its rim, from 17 m off and 6 m up: the bank\'s surface, where it meets the hollow\'s sides, the grass and houses round it' },
   { name: 'fog-inside', command: 'shot30', eye: [-18.5, -3.3, 1], yaw: yawOf(1, 0.2), pitch: -0.5, preset: 'bench-noon', near: true, shows: 'at noon, from inside the same bank, 1.7 m over the hollow\'s floor, looking up at its rim: the houses beyond and the sky through the mist, thinner toward the top of the picture' },
+  // The same bank's lit look (takes of their own, not in the picture list): the two cameras above at night, and a second
+  // angle of each by day and by night, from 15 m north-west of the hollow and 3 m up looking south-east across it,
+  // and from inside looking west, nearly level, at the hollow's far side.
+  ...FOG_LIT_TAKES,
   // The bench cover (BENCH_COVER) at noon: the meadow of the empty lots from their south-east corner, the painted road
   // crossing it; and the pond's reed shore from 8.5 m off its middle and 2 m up.
   { name: 'cover-meadow', command: 'shot31', eye: [-51, 2.4, 10], yaw: yawOf(-18, -18), pitch: 0.16, preset: 'bench-noon', near: true, shows: 'at noon, a meadow of grass clumps over three empty lots from 2.4 m up, a gravel road across it with flowers along its verge and pebbles on its shoulder, houses round it; the cover thins to nothing about 40 m off' },
@@ -601,6 +631,8 @@ export interface LightShotsOptions {
   readonly forestImpostorSize: number | null;
   /** `--light-types`: the spot and the area light of {@link BENCH_LIGHT_TYPES} placed too. */
   readonly lightTypes: boolean;
+  /** `--fog-volume`: {@link BENCH_FOG_VOLUME} placed too. */
+  readonly fogVolume: boolean;
   /** `--glow`: the glowing materials of {@link BENCH_GLOW_MATERIALS} made and painted ({@link GLOW_COMMANDS}) once Play runs. */
   readonly glow: boolean;
   /** With `--glow`: the masked lava ({@link benchMaskedLava}) too (`--no-glow-mask`: not made nor painted, the glow scene as before it). */
@@ -690,6 +722,7 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     forestDensity: arg('forest-density') === null ? null : num('forest-density', 0, 1e-6, 10),
     forestImpostorSize: arg('forest-impostor-size') === null ? null : forestImpostorSize('--forest-impostor-size', arg('forest-impostor-size')!),
     lightTypes: argv.includes('--light-types'),
+    fogVolume: argv.includes('--fog-volume'),
     glow: argv.includes('--glow'),
     glowMask: !argv.includes('--no-glow-mask'),
     freshCells: argv.includes('--fresh-cells'),

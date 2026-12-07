@@ -250,17 +250,17 @@ describe('voxel programs and the texture-unit budget', () => {
     const tinted = counts['kit pieces']!;
     const untinted = counts['kit pieces (untinted)']!;
     expect([tinted.fragment, tinted.fragmentBuffers]).toEqual([untinted.fragment, untinted.fragmentBuffers + 1]);
-    // The gas programs lit with the light volume (medium and high): the hull reads the light at its vertices (the sun
-    // field's shade lines, the volume's pool and index there), its pixels the see-through mask and the scene's depth;
-    // the eye's layer (no see-through mask) reads the depth, the lines and the volume at its pixels. Neither binds a
-    // texture of the key light's map or the clusters.
-    expect([counts['gas']!.vertex, counts['gas']!.fragment, counts['gas eye']!.vertex, counts['gas eye']!.fragment]).toEqual([3, 2, 0, 4]);
+    // The gas programs lit with the light volume (medium and high): the hull reads the ambient at its vertices (the
+    // volume's pool and index there), its pixels the see-through mask, the scene's depth and the sun field's shade
+    // lines; the eye's layer (no see-through mask) reads the depth, the lines and the volume at its pixels. Neither
+    // binds a texture of the key light's map or the clusters.
+    expect([counts['gas']!.vertex, counts['gas']!.fragment, counts['gas eye']!.vertex, counts['gas eye']!.fragment]).toEqual([2, 3, 0, 4]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);
 
   it('the gas programs at low (no light volume: the flat term under the stand-in) bind no volume texture: the shade lines alone', async () => {
     const counts = await countUnits(true);
     console.log(`gas at low (vertex/fragment, fragment storage buffers): ${['gas', 'gas eye'].map((k) => `${k} ${counts[k]!.vertex}/${counts[k]!.fragment}, ${counts[k]!.fragmentBuffers}; ${counts[k]!.names.join(', ')}`).join('; ')}`);
-    expect([counts['gas']!.vertex, counts['gas']!.fragment, counts['gas eye']!.vertex, counts['gas eye']!.fragment]).toEqual([1, 2, 0, 2]);
+    expect([counts['gas']!.vertex, counts['gas']!.fragment, counts['gas eye']!.vertex, counts['gas eye']!.fragment]).toEqual([0, 3, 0, 2]);
   }, 120_000);
 });

@@ -34,7 +34,7 @@ import { volumeOpenAirRead, VoxelVolumeLight } from './voxel-light-volume-read';
 import { SunFieldLight, type SunField } from './voxel-sun-field';
 
 const TSL: N = TSLTyped;
-const { Fn, If, float, renderGroup, uniform, vec3 } = TSL;
+const { Fn, If, float, renderGroup, uniform, varying, vec3 } = TSL;
 
 /** Three's Lambert factor: the share of the irradiance a matte surface sends toward the eye (a radiance a steradian). */
 export const FOG_LAMBERT = 1 / Math.PI;
@@ -146,10 +146,13 @@ export function fogFlatAmbient(s: FogLightSources, out: THREE.Color): THREE.Colo
 const onWebGpu = (builder: N): boolean => builder?.renderer?.backend?.isWebGPUBackend === true;
 
 /**
- * The light at world point `p` (a vec3 node) from `s`, the eye at `eye` (TSL; {@link fogLightOf} is its reference).
- * Built in the stage it is read in: the hull reads it at its vertices, a screen-wide program at its pixels.
+ * The light at world point `p` (a vec3 node) from `s`, the eye at `eye` (TSL; {@link fogLightOf} is its reference),
+ * read at each pixel. `vertexAt`: the ambient (the cover's share and the volume, which vary slowly) read at each
+ * vertex at that point instead and carried to the pixels, the sun's shade still at each pixel: a hull's quads are
+ * metres across, and a shade line read at their corners would draw a shadow's edge as a gradient along their
+ * diagonals.
  */
-export function fogLightAt(s: FogLightSources, p: N, eye: N, webgpu: boolean): N {
+export function fogLightAt(s: FogLightSources, p: N, eye: N, webgpu: boolean, vertexAt: N | null = null): N {
   const o = TSL_SCALAR_OPS;
   const sunC = new THREE.Color();
   const flatC = new THREE.Color();
@@ -157,20 +160,22 @@ export function fogLightAt(s: FogLightSources, p: N, eye: N, webgpu: boolean): N
   const flat = uniform(flatC).setGroup(renderGroup).onRenderUpdate(() => fogFlatAmbient(s, flatC));
   const field = webgpu ? s.field : null;
   const up = vec3(0, 1, 0);
+  const ambientAt = (q: N): N =>
+    Fn(() => {
+      const at = vec3(q).toVar();
+      let share: N = float(1);
+      if (field !== null) share = volumeStandInShare(o, field.covered(at, up, eye, VOLUME_STAND_IN_REACH_M), s.volume?.indoorShare ?? s.indoor?.indoorShare ?? float(1));
+      const read = webgpu && s.volume !== null ? volumeOpenAirRead(s.volume, at, eye) : null;
+      return fogAmbient(o, flat, share, read?.light ?? vec3(0), read?.weight ?? float(0));
+    })();
+  const ambient = vertexAt === null ? ambientAt(p) : varying(ambientAt(vertexAt), 'tlFogAmbient');
   return Fn(() => {
-    const at = vec3(p).toVar();
     const shade = float(1).toVar();
-    let share: N = float(1);
-    if (field !== null) {
-      // As the key light's shadow reads it: nothing while the march is off (the tier's steps 0).
+    // As the key light's shadow reads it: nothing while the march is off (the tier's steps 0).
+    if (field !== null)
       If(field.steps.greaterThan(0.5), () => {
-        shade.assign(field.lit(at, up).all);
+        shade.assign(field.lit(vec3(p), up).all);
       });
-      const indoorShare: N = s.volume?.indoorShare ?? s.indoor?.indoorShare ?? float(1);
-      share = volumeStandInShare(o, field.covered(at, up, eye, VOLUME_STAND_IN_REACH_M), indoorShare);
-    }
-    const read = webgpu && s.volume !== null ? volumeOpenAirRead(s.volume, at, eye) : null;
-    const ambient = fogAmbient(o, flat, share, read?.light ?? vec3(0), read?.weight ?? float(0));
     return fogLight(o, sun, shade, ambient);
   })();
 }
@@ -185,6 +190,7 @@ class FogLightNode extends (THREE.Node as unknown as new (type?: string | null) 
     readonly p: N,
     readonly eye: N,
     readonly lights: (() => readonly THREE.Object3D[]) | null,
+    readonly vertexAt: N | null,
   ) {
     super('vec3');
   }
@@ -195,14 +201,15 @@ class FogLightNode extends (THREE.Node as unknown as new (type?: string | null) 
 
   setup(builder: N): N {
     const lights = this.lights?.() ?? ((builder.lightsNode?.getLights?.() ?? []) as THREE.Light[]);
-    return fogLightAt(fogLightSources(lights), this.p, this.eye, onWebGpu(builder));
+    return fogLightAt(fogLightSources(lights), this.p, this.eye, onWebGpu(builder), this.vertexAt);
   }
 }
 
 /**
  * The light at world point `p` with the eye at `eye`, its sources the build's lights, or `lights` where the program
  * draws no scene (a post pass: the scene's lights handed in; its program is built again only when the post stack is).
+ * `vertexAt`: the ambient read at each vertex there ({@link fogLightAt}).
  */
-export function fogLightNode(p: N, eye: N, lights: (() => readonly THREE.Object3D[]) | null = null): N {
-  return TSL.nodeObject(new FogLightNode(TSL.nodeObject(p), TSL.nodeObject(eye), lights));
+export function fogLightNode(p: N, eye: N, lights: (() => readonly THREE.Object3D[]) | null = null, vertexAt: N | null = null): N {
+  return TSL.nodeObject(new FogLightNode(TSL.nodeObject(p), TSL.nodeObject(eye), lights, vertexAt === null ? null : TSL.nodeObject(vertexAt)));
 }

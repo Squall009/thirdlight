@@ -35,10 +35,10 @@
  * - **Light.** The fog term of fog-light.ts: the key light's colour by the
  *   sun field's shade plus the ambient (the light volume's at medium and
  *   high, the flat term at low), the material's lit share of its colour
- *   drawn by it and its glow added. The hull reads it at its vertices (the
- *   sun field's lines and the volume bound in its vertex stage, as the
- *   surfaces read the lines); the eye's layer at each pixel, at the middle
- *   of the fog its ray crosses. Lamps (the clustered lights) do not light it,
+ *   drawn by it and its glow added. The hull reads the sun's shade at each
+ *   pixel and the ambient at its vertices (the volume bound in its vertex
+ *   stage); the eye's layer all of it at each pixel, at the middle of the
+ *   fog its ray crosses. Lamps (the clustered lights) do not light it,
  *   and it casts no shadow and takes none from the key light's map (the
  *   field's lines carry the sun's shade). The hull takes the scene's distance
  *   and height fog at its own depth, as any draw does.
@@ -203,8 +203,8 @@ export class VoxelGasLook {
     const material = attribute(VOXEL_GAS_MATERIAL_ATTRIBUTE, 'float');
     const look = varying(this.surface.gasLook(material));
     const gasLight = varying(this.surface.gasLight(material).xy);
-    // The light at each vertex, carried to the pixels (the sun field's lines and the volume read in the vertex stage).
-    const light = varying(fogLightNode(positionWorld, cameraPosition), 'tlFogLight');
+    // The sun's shade at each pixel, the ambient (the cover's share and the volume) at each vertex.
+    const light = fogLightNode(positionWorld, cameraPosition, null, positionWorld);
     const density = varying(attribute(VOXEL_GAS_DENSITY_ATTRIBUTE, 'vec2'));
     m.colorNode = Fn(() => {
       // The scene behind this pixel as drawn before transparent surfaces, along the view axis (negative, as positionView.z).
