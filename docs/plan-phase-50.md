@@ -159,13 +159,24 @@ the bench forest at four distances.
   impostors) is fixed inside it; V2 only if 50.5's crown test shows crowns lost, and then as an owner stop. The phase
   runs to its close, then merged and deployed (the owner's "until the phase is complete").
 
+- 2026-12-07 (50.2, default chosen, owner to confirm): V1's fields by class, as the paths read them: `sink` and `bendAway`
+  both; `coverDistance` cover; `castShadow`, `shadowDistance`, `blobShadow`, `impostorSize` large. A field of the other
+  class is **refused** at `setDressing` (`field_unexpected`, saying why), as format 1 refuses a cover spacing past 8 m
+  and the scatter rule refuses `coverDistance` off cover (H2 and H3 have no class-specific field); the card drops them
+  on a class change. Order after `conditions` (`sink` after `align`, the rule's). A large `sink` is placed, not drawn:
+  the plant's stored foot is lowered (its tiles made again, its cells stamped there); the other drawing fields leave
+  the large-plant signature, so changing them makes no tile again. `castShadow` without `shadowDistance` keeps the
+  scatter rule's meaning (every drawn plant, cached map); the card writes `FOLIAGE_NEAR_METRES` (40 m) when it turns
+  shadows on. A large species' rule no longer carries `cover: true`; `?plantsFar=models`' twin drops the species'
+  `impostorSize`.
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 50.0 | done: slow list green (29 files, 321 tests, 381 s); bench forest generator (bench-forest.ts, `run.mjs bench-forest`, light-shots `forest-*`: 6,993 trees on a km², undo leaves the files as they were); before at low in §9 (models only inside the 45 m reach, all LOD0; near 3.42 ms at 100 m, 0.97 ms inside; plants have no pass hide) |
 | 50.1 | owner stop: decision-50.1 (docs/briefs/decision-50.1.md, review page). `?plantsFar=` comparison switch (models, impostors), `plants` GPU pass, light-shots `--ways`, L57–L61; one placing, 3 ways × low/medium, 30 pictures read; cells carry the edge only, specks from 100 m; (b) hidden in its cells past 90 m; impostors draw white (D1150); check green |
-| 50.2 | not started |
+| 50.2 | done: V1 built (sink, bendAway both; coverDistance cover; castShadow, shadowDistance, blobShadow, impostorSize large; other class refused); to the cover's draw and the copies through the species' rule; Dressing card rows; round trip, HTTP, row-count tests; L27 as 49h-b's; check GREEN |
 | 50.3 | not started |
 | 50.4 | not started (built only on q2) |
 | 50.5 | not started |
@@ -332,3 +343,39 @@ every way: neither switch reaches it.
 
 **Gate.** The three generators, build and lint green; `tools/gate.sh check` GREEN at 08794cde (365 s; 1,053 unit files,
 boot 5 of 5; log `~/.cache/thirdlight-logs/gate-check-20261207-000330`). Test time: that check and the touched unit files.
+
+
+### 50.2
+
+Work folder `~/.cache/thirdlight-phase50/work/50.2/` (`progress.txt`, the L27 pack `pictures/`).
+
+**V1** (add-only within dressing format 1, `project-model/src/dressing.ts`): a species' `sink` (after `align`) and,
+after `conditions`, `castShadow`, `shadowDistance`, `blobShadow`, `impostorSize`, `coverDistance`, `bendAway`; each
+absent is the path's earlier fixed value; bounds are the scatter rule's (`SCATTER_LIMITS`, `INTERACTOR_LIMITS`);
+canonical form drops `sink` 0, `castShadow: false`, `bendAway` 1. Classes and refusals as §7 (`DRESSING_LARGE_FIELDS`,
+`DRESSING_COVER_FIELDS`). **Where each reaches the draw**: `dressingSpeciesRule` carries them; a cover species' rule
+goes with its points (the cover job) to `VoxelCover` → `CoverGpu`/`CoverRows` (`coverDistance` the plan's reach and
+the rows' thinning, `sink` the row's height, `bendAway` the row draw's bend); a large species' rule is
+`plantSpeciesRules` → `StoredScatter` (near-shadow draws within `shadowDistance`, the blob set, the impostor store asked
+by `impostorSize`, `bendAway`); a large `sink` lowers the plant's foot in `largePlantsOfTile` (stored, stamped). The
+descriptor (MCP/tl_docs reference, regenerated) and the Dressing card's **How it is drawn** rows edit them.
+
+**Tests**: project-model `dressing.test.ts` (round trip with every field of both classes, key order; refusals of each
+field's bound and of each other-class field; the rules), `large-plants-regrow.test.ts` (drawing fields make no tile
+again, `sink` does; `sink` lowers every foot of the same plants); three-adapter `voxel-plants-draw.test.ts` (a species
+with `castShadow`/`shadowDistance` 40: 3 rows, one near-shadow draw, `nearReach` 40, one casting mesh; without: 3 rows,
+none, null, none; `blobShadow` a second 3-row set; `bendAway` 0.25 on the row draws, default 1; the impostor store asked
+for the model only with `impostorSize`), `voxel-cover.test.ts` (`coverDistance` 20: the rows' reach 20, none listed
+20–26 m off, some within; default 40 lists some at 20–26 m; `sink` 0.1 rows at 4.4 m; bend 0.3); editor
+`dressing-edits.test.ts` (each field set and cleared, shadows on at 40 m and off, a class change drops the other
+class's fields); `tests/integration/voxel-world/large-plants.test.ts` over HTTP against a real backend (every large
+field and a cover species' fields stored as sent with no file changed; each other-class field and a bound refused,
+nothing written; `sink` 0.25: both tiles made again, the same plants 0.25 m lower; three undos give the files and the
+record back). The slow-list file `large-plants-km.test.ts` green once (41 s).
+
+**Picture** (opened; staging, low, WebGPU, 1280 × 720, 140 s):
+
+| Id | Sees | Wrong | Sure |
+|---|---|---|---|
+| L27 | as 49h-b's: the stamped trees and rock, the rule-grown trees behind, meadow and flowers to the trunks | nothing new: blade and flower places differ a little (the sway); no change from the fields (absent) | high |
+

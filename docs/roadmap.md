@@ -426,6 +426,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   objects only; a format entry, decision-50.1 q4); the copy rows' read-back keeps the last counts once no copy is drawn
   (a camera with no plants reports the previous one's); the phase run's forest pictures take about 25 of the picture
   command's 30 minutes a run; the impostor bake ran on the low ring camera's first frames and its GPU reading failed.
+- From 50.2 (2026-12-07): no picture shows a species' near shadows or blob discs (proven by row counts only: the bench
+  woods and forest set none); a species with `castShadow` and no `shadowDistance` casts into the cached static map,
+  which is drawn again as plants come and go at the detail reach (the card always writes a distance).
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
