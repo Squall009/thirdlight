@@ -152,7 +152,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | Item | Status |
 |---|---|
 | 51.0 | done 2026-12-07: three 0.187.0 is newest; 14 G free; slow list green (321 tests, 390 s); plain fog not resolved in Play (busy host); depth copy below resolution (0.04 ms), kept from the first gas part until the world goes; march at half res 0.31/0.46 ms (32/64 steps, whole view); 2 m keeps 53 % of columns; sun lines and cover bind, volume +2 textures. §9 |
-| 51.1 | not started |
+| 51.1 | OWNER STOP: formats page published (docs/briefs/formats-51.1.md); nothing built |
 | 51.2 | not started |
 | 51.3 | not started |
 | 51.4 | not started |
