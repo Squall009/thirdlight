@@ -11,7 +11,7 @@
  * Engine-owned test data for measuring, not a product feature.
  */
 
-import { DEFAULT_QUALITY_LEVELS } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, SCATTER_LIMITS } from '@thirdlight/project-model';
 import { stampedDrawReach } from '@thirdlight/three-adapter';
 
 import { dayPresets } from './day-cycle';
@@ -521,19 +521,34 @@ export default {
 `;
 }
 
-/** One way of a light-shots run: its name (its pictures' folder), the quality level Play draws at and more of its query. */
+/**
+ * One way of a light-shots run: its name (its pictures' folder), the quality level Play draws at and more of its query;
+ * `impostorSize`: the bench forest's species drawn with that impostor size in this way (absent: the run's).
+ */
 export interface LightShotsWay {
   readonly name: string;
   readonly quality: 'low' | 'medium' | 'high';
   readonly query: string;
+  readonly impostorSize?: number;
 }
 
-/** `--ways`'s list: `name@quality` and more of the page's query after it (starting with `&`), `;` between ways. */
+/** The bench forest's impostor size as an option gives it, refused outside the dressing format's bounds. */
+function forestImpostorSize(what: string, v: string): number {
+  const n = Number(v);
+  const L = SCATTER_LIMITS.impostorSize;
+  if (v === '' || !Number.isFinite(n) || n < L.min || n > L.max) throw new Error(`${what}: the forest's impostorSize, a share of the view's height in [${L.min}, ${L.max}], not ${v}`);
+  return n;
+}
+
+/**
+ * `--ways`'s list: `name@quality`, the forest's impostor size (`+impostorSize=S`, a dressing change made before that
+ * way's Play), and more of the page's query after it (starting with `&`), `;` between ways.
+ */
 export function parseLightShotsWays(v: string): LightShotsWay[] {
   const out = v.split(';').filter((x) => x !== '').map((w) => {
-    const m = /^([a-z0-9][a-z0-9-]*)@(low|medium|high)(&.*)?$/.exec(w);
-    if (m === null) throw new Error(`--ways: name@quality followed by more of the page's query (e.g. b-low@low&plantsFar=models), not ${w}`);
-    return { name: m[1]!, quality: m[2] as LightShotsWay['quality'], query: m[3] ?? '' };
+    const m = /^([a-z0-9][a-z0-9-]*)@(low|medium|high)(?:\+impostorSize=([^&;]*))?(&.*)?$/.exec(w);
+    if (m === null) throw new Error(`--ways: name@quality, +impostorSize=S if the forest's differs, then more of the page's query (e.g. b-low@low&plantsFar=models, i-low@low+impostorSize=0.12), not ${w}`);
+    return { name: m[1]!, quality: m[2] as LightShotsWay['quality'], query: m[4] ?? '', ...(m[3] !== undefined ? { impostorSize: forestImpostorSize(`--ways ${m[1]!}`, m[3]) } : {}) };
   });
   if (out.length === 0) throw new Error('--ways: at least one way');
   if (new Set(out.map((w) => w.name)).size !== out.length) throw new Error(`--ways: each way named once (${v})`);
@@ -582,6 +597,8 @@ export interface LightShotsOptions {
   /** `--forest-seed N`, `--forest-density D`: the bench forest's (bench-forest.ts) seed and trees a m², with a forest camera (null: its own). */
   readonly forestSeed: number | null;
   readonly forestDensity: number | null;
+  /** `--forest-impostor-size S`: the bench forest's species' `impostorSize` (null: none, the model all the way; a way's own wins). */
+  readonly forestImpostorSize: number | null;
   /** `--light-types`: the spot and the area light of {@link BENCH_LIGHT_TYPES} placed too. */
   readonly lightTypes: boolean;
   /** `--glow`: the glowing materials of {@link BENCH_GLOW_MATERIALS} made and painted ({@link GLOW_COMMANDS}) once Play runs. */
@@ -671,6 +688,7 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     extraLamps: num('extra-lamps', 0, 0, 4096),
     forestSeed: arg('forest-seed') === null ? null : num('forest-seed', 0, 0, 2 ** 31),
     forestDensity: arg('forest-density') === null ? null : num('forest-density', 0, 1e-6, 10),
+    forestImpostorSize: arg('forest-impostor-size') === null ? null : forestImpostorSize('--forest-impostor-size', arg('forest-impostor-size')!),
     lightTypes: argv.includes('--light-types'),
     glow: argv.includes('--glow'),
     glowMask: !argv.includes('--no-glow-mask'),

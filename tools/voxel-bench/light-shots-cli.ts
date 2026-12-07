@@ -80,6 +80,9 @@
  *                 picture's middle colour (`panel`): the panel as it is lit
  *   --forest-seed N  --forest-density D  the bench forest's (bench-forest.ts, placed for the forest-* cameras) seed and
  *                 trees a m² (default its own: the Basic Kit's Woodland tree's)
+ *   --forest-impostor-size S  the forest's species' `impostorSize` (the share of the view's height below which a tree
+ *                 draws as its impostor; default none); a way's `+impostorSize=S` (`--ways i-low@low+impostorSize=0.12`)
+ *                 sets it before that way's Play (one more dressing step, taken out with the forest)
  *   --cells-at FILE  the light volume's cells read back at points at each camera (`{ <camera>: [{ level, points }] }`)
  *   --walk-check  at each camera the page's GPU walk against the CPU walk over the same blocks, 1,200 rays from the eye
  *                 (hit, distance and the transmittance partly covered cells leave), kept in its shot as `walkCheck`
@@ -114,7 +117,7 @@ import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, MANY_LAMPS_COMMAND
 import { dayBehaviour, DAY_ARC_DEG, DAY_COMMANDS, DAY_SPEEDS } from './day-cycle';
 import { crackGlowMask, placeholderPng, withAlpha } from './texture-sets';
 import { placeBenchCover } from './bench-cover';
-import { placeBenchForest } from './bench-forest';
+import { placeBenchForest, type BenchForest } from './bench-forest';
 import { BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
 import { fireSheetBuildFacts, fireSheetBuildProblems, placeBenchFireSheet } from './bench-fire-sheet';
@@ -488,6 +491,8 @@ async function coverFacts(game: PlayGame): Promise<Record<string, unknown>> {
 
 /** What the bench water wrote (null: not placed). */
 let benchWater: Record<string, unknown> | null = null;
+/** The bench forest while it is placed (a way's impostor size is set on it before its Play). */
+let benchForest: BenchForest | null = null;
 
 /** What the bench's fog and cover drew at this camera, where either is placed, and what the bench water wrote. */
 async function benchDataFacts(game: PlayGame): Promise<Record<string, unknown>> {
@@ -556,8 +561,9 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
   benchWater = water?.facts ?? null;
   // The bench forest (the forest cameras' bench data) last, so its many strokes are undone first.
-  const forest = !ONLY.some((n) => n.startsWith('forest-')) ? null : await placeBenchForest({ raw, settleFar, projectDir: PROJECT_DIR, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world, { ...(O.forestSeed !== null ? { seed: O.forestSeed } : {}), ...(O.forestDensity !== null ? { density: O.forestDensity } : {}) });
+  const forest = !ONLY.some((n) => n.startsWith('forest-')) ? null : await placeBenchForest({ raw, settleFar, projectDir: PROJECT_DIR, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world, { ...(O.forestSeed !== null ? { seed: O.forestSeed } : {}), ...(O.forestDensity !== null ? { density: O.forestDensity } : {}), ...(O.forestImpostorSize !== null ? { impostorSize: O.forestImpostorSize } : {}) });
   if (forest !== null) benchCover = { ...(benchCover ?? {}), forest: forest.facts };
+  benchForest = forest;
   return async () => {
     await forest?.undo().catch((err: unknown) => console.error(`bench forest not taken out: ${String(err)}`));
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
@@ -876,7 +882,13 @@ async function main(): Promise<void> {
         tierScale = level?.renderScale ?? 1;
         const rec: Record<string, unknown> = { name: way.name, quality: way.quality, query: way.query, tierScale, cap: level?.frameRateCap ?? null, start: host(), shots: [] as unknown[], problems: [] as string[] };
         ways.push(rec);
-        console.log(`way ${way.name}: ${way.quality}${way.query}`);
+        if (benchForest !== null) {
+          // The forest's species drawn as this way asks, before its Play loads the project.
+          const size = way.impostorSize ?? O.forestImpostorSize;
+          await benchForest.setImpostorSize(size);
+          rec['forestImpostorSize'] = size;
+        } else if (way.impostorSize !== undefined) throw new Error(`--ways ${way.name}: +impostorSize needs the bench forest (a forest-* camera in --only)`);
+        console.log(`way ${way.name}: ${way.quality}${way.impostorSize !== undefined ? `+impostorSize=${way.impostorSize}` : ''}${way.query}`);
         await playWay(b, way, rec);
         rec['end'] = host();
         for (const p of rec['problems'] as string[]) problems.push(`${way.name}: ${p}`);

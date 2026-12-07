@@ -6,6 +6,7 @@
  * Light-shots places the forest itself for its forest cameras; this is the generator's own check on a real backend.
  *
  *   --seed N (default the bench's)  --density D (plants a m², default the kit's Woodland tree's)
+ *   --impostor-size S (the species' `impostorSize`, a share of the view's height; default none)
  *   --origin URL  --token-file FILE (default ~/thirdlight-staging-p45/owner-token)  --project ID (voxel-slice)
  *   --world NAME (far)  --out FILE (the facts as JSON)
  *
@@ -67,6 +68,7 @@ async function main(): Promise<void> {
   const projectDir = join(homedir(), 'thirdlight-staging-p45', 'projects', project);
   const seed = process.argv.includes('--seed') ? Number(arg('seed', '')) : undefined;
   const density = process.argv.includes('--density') ? Number(arg('density', '')) : undefined;
+  const impostorSize = process.argv.includes('--impostor-size') ? Number(arg('impostor-size', '')) : undefined;
   const b = benchApi({ origin, token, project, clientId: 'voxel-bench-forest' });
   const raw = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await b.api('commands', commandEnvelope(op, project, op === 'editVoxels' ? undefined : await b.revision(), args, 'voxel-bench-forest'))).json;
   const query = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => (await b.api('commands', { op, projectId: project, args })).json;
@@ -75,7 +77,7 @@ async function main(): Promise<void> {
   await settleFar();
   const before = fingerprint(projectDir);
   const t0 = performance.now();
-  const forest = await placeBenchForest({ raw, query, settleFar, projectDir, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-forest' } })).json }, world, { ...(seed !== undefined ? { seed } : {}), ...(density !== undefined ? { density } : {}) });
+  const forest = await placeBenchForest({ raw, query, settleFar, projectDir, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-forest' } })).json }, world, { ...(seed !== undefined ? { seed } : {}), ...(density !== undefined ? { density } : {}), ...(impostorSize !== undefined ? { impostorSize } : {}) });
   const placedS = (performance.now() - t0) / 1000;
   const { x0, z0, side } = BENCH_FOREST.square;
   const tiles: Array<[number, number]> = [];

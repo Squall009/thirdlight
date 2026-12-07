@@ -11,7 +11,7 @@
  *
  * Engine-owned test data for pictures and measuring, not a product feature.
  */
-import type { DressingDef, DressingSpecies } from '@thirdlight/project-model';
+import { SCATTER_LIMITS, type DressingDef, type DressingSpecies } from '@thirdlight/project-model';
 import { canonicalEditCommand, chunkGrid, editChunks, EditRefused, VOXEL_SIZE_M, type ChunkEdge } from '@thirdlight/voxel';
 import { QUERY_POINTS_MAX } from '@thirdlight/workspace';
 
@@ -42,18 +42,33 @@ export function kitTreeSpecies(): DressingSpecies {
   return s;
 }
 
-/** The forest's grow settings: the species' seed and its density in plants a square metre (absent: the kit's own). */
+/**
+ * The forest's settings: the species' seed and its density in plants a square metre (absent: the kit's own), and its
+ * `impostorSize`, the share of the view's height below which a tree draws as its impostor (absent: the kit's own,
+ * none: its model all the way). The size is a drawing field: changing it grows no plant again.
+ */
 export interface BenchForestGrow {
   readonly seed?: number;
   readonly density?: number;
+  readonly impostorSize?: number;
 }
 
-/** The forest's dressing: the kit's Woodland tree as its one species, at the seed and density given. */
+/** The forest's species with `impostorSize` set (null: left out, the model all the way), refused outside the format's bounds. */
+export function withImpostorSize(species: DressingSpecies, size: number | null): DressingSpecies {
+  const { impostorSize: _was, ...rest } = species;
+  if (size === null) return rest;
+  const L = SCATTER_LIMITS.impostorSize;
+  if (!(size >= L.min && size <= L.max)) throw new Error(`the bench forest's impostorSize is a share of the view's height in [${L.min}, ${L.max}], not ${String(size)}`);
+  return { ...rest, impostorSize: size };
+}
+
+/** The forest's dressing: the kit's Woodland tree as its one species, at the seed, density and impostor size given. */
 export function benchForestDressing(grow: BenchForestGrow = {}): DressingDef {
   const tree = kitTreeSpecies();
   const density = grow.density ?? tree.density;
   if (!(density > 0)) throw new Error(`the bench forest's density is a number over 0 (plants a square metre), not ${String(grow.density)}`);
-  return { dressingFormat: 1, dressingId: BENCH_FOREST.dressing, name: 'Bench forest', species: [{ ...tree, seed: grow.seed ?? BENCH_FOREST.seed, density }] };
+  const grown = { ...tree, seed: grow.seed ?? BENCH_FOREST.seed, density };
+  return { dressingFormat: 1, dressingId: BENCH_FOREST.dressing, name: 'Bench forest', species: [grow.impostorSize === undefined ? grown : withImpostorSize(grown, grow.impostorSize)] };
 }
 
 /** One `queryVoxels` heights read (its columns are the dab centres of the rows it covers). */
@@ -174,14 +189,22 @@ export interface BenchForestApi extends BenchCoverApi {
 
 const codeOf = (r: Record<string, unknown>): string | undefined => (r['error'] as { code?: string } | undefined)?.code;
 
+/** A placed forest: what was written, its undo, and its species' impostor size changed in place (false: it was that already). */
+export interface BenchForest {
+  readonly facts: Record<string, unknown>;
+  undo(): Promise<void>;
+  setImpostorSize(size: number | null): Promise<boolean>;
+}
+
 /**
  * Places the bench forest in `world`; returns what was written and the undo. A step refused stops the placing, and
  * what was made is taken out. The forest's own dressing or floor already in the project (a stopped run's) is refused
  * before anything is written: it is taken out by that run's undo, or by hand.
  */
-export async function placeBenchForest(b: BenchForestApi, world: string, grow: BenchForestGrow = {}, log: (s: string) => void = console.log): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
+export async function placeBenchForest(b: BenchForestApi, world: string, grow: BenchForestGrow = {}, log: (s: string) => void = console.log): Promise<BenchForest> {
   const F = BENCH_FOREST;
   const dressing = benchForestDressing(grow);
+  let drawn = dressing;
   const steps: BenchUndoStep[] = [];
   const kit = await addBenchKit(b, 'bench forest', log);
   if (kit.added) steps.push('pack');
@@ -217,7 +240,17 @@ export async function placeBenchForest(b: BenchForestApi, world: string, grow: B
     }
     const unread = heights.heights.filter((v) => v === null).length;
     log(`bench forest: placed (${steps.join(', ')})`);
-    return { facts: { square: F.square, seed: dressing.species[0]!.seed, density: dressing.species[0]!.density, species: dressing.species[0], columns: heights.heights.length, unread, named: named['plants'] ?? null, painted }, undo };
+    // A later impostor size is one more dressing step, taken out by the same undo (newest first).
+    const setImpostorSize = async (size: number | null): Promise<boolean> => {
+      const species = withImpostorSize(drawn.species[0]!, size);
+      if (species.impostorSize === drawn.species[0]!.impostorSize) return false;
+      const next = { ...drawn, species: [species] };
+      await step('dressing', 'setDressing', { dressing: next });
+      drawn = next;
+      log(`bench forest: impostorSize ${size === null ? 'left out' : String(size)}`);
+      return true;
+    };
+    return { facts: { square: F.square, seed: dressing.species[0]!.seed, density: dressing.species[0]!.density, species: dressing.species[0], columns: heights.heights.length, unread, named: named['plants'] ?? null, painted }, undo, setImpostorSize };
   } catch (e) {
     await undo().catch((err: unknown) => log(`bench forest: not all taken out after a failed placing: ${String(err)}`));
     throw e;

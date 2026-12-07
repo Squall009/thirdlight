@@ -7,10 +7,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { decodePlantTile, type LargePlant, type VoxelCoverTable } from '@thirdlight/project-model';
+import { canonicalDressing, decodePlantTile, dressingSpeciesRule, SCATTER_LIMITS, validateDressing, type LargePlant, type ModelErrorV2, type VoxelCoverTable } from '@thirdlight/project-model';
 import { canonicalEditCommand, chunkGrid, createWorldStore, editChunks, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { plantTileJob, QUERY_POINTS_MAX, writeVoxelWorld } from '@thirdlight/workspace';
-import { BENCH_FOREST, benchForestDressing, FOREST_DAB_HALF_HEIGHTS, forestHeightQueries, forestPaintStrokes, joinForestHeights, kitTreeSpecies, type ForestHeights } from './bench-forest';
+import { BENCH_FOREST, benchForestDressing, withImpostorSize, FOREST_DAB_HALF_HEIGHTS, forestHeightQueries, forestPaintStrokes, joinForestHeights, kitTreeSpecies, type ForestHeights } from './bench-forest';
 import { BENCH_FOREST_SQUARE, FOREST_CAMERAS, FOREST_RING_M } from './lighting-cameras';
 import { grid } from './prop-world';
 import { REPO } from './stream-node';
@@ -45,6 +45,27 @@ beforeAll(() => {
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 describe('the bench forest', () => {
+  it('carries the impostor size given into the dressing it writes, to the species\' rule, and leaves it out when none is given', () => {
+    const kit = kitTreeSpecies();
+    expect(kit.impostorSize).toBeUndefined();
+    const d = benchForestDressing({ seed: 1, impostorSize: 0.12 });
+    expect(d.species).toHaveLength(1);
+    expect(d.species[0]).toEqual({ ...kit, seed: 1, density: kit.density, impostorSize: 0.12 });
+    // As the backend takes it: no error, and the canonical form (what is written) keeps the field.
+    const errors: ModelErrorV2[] = [];
+    validateDressing(d, '/dressing', errors);
+    expect(errors).toEqual([]);
+    expect(canonicalDressing(d).species[0]!.impostorSize).toBe(0.12);
+    expect(dressingSpeciesRule(canonicalDressing(d).species[0]!, 0).impostorSize).toBe(0.12);
+    expect(Object.keys(benchForestDressing({ seed: 1 }).species[0]!)).not.toContain('impostorSize');
+    // Set in place and taken off again (a later way's dressing step), the bounds the format's.
+    const off = withImpostorSize(d.species[0]!, null);
+    expect(Object.keys(off)).not.toContain('impostorSize');
+    expect(withImpostorSize(off, 0.05).impostorSize).toBe(0.05);
+    expect(() => benchForestDressing({ impostorSize: SCATTER_LIMITS.impostorSize.max * 2 })).toThrow(/impostorSize/);
+    expect(() => benchForestDressing({ impostorSize: 0 })).toThrow(/impostorSize/);
+    expect(() => benchForestDressing({ impostorSize: Number.NaN })).toThrow(/impostorSize/);
+  });
   it('is the kit\'s Woodland tree at the seed and density given, grown by the engine: same seed same plants, another seed others, the count following the density', () => {
     const kit = kitTreeSpecies();
     const d = benchForestDressing({ seed: 7, density: 0.02 });

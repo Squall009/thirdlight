@@ -33,7 +33,7 @@
  *   node tools/voxel-bench/run.mjs connectivity [options]  # connectivity culling measured: the flood's units and chunks against the frustum, rays and the page's lists (connectivity-cli.ts)
  *   node tools/voxel-bench/run.mjs town-grids --variant w|g0|g30|g45|restore  # the 8 km world's town houses in the world grid or each in its own grid at 0°, 30°, 45°: bench data, staging stopped (town-grids-cli.ts)
  *   node tools/voxel-bench/run.mjs stand-woods place|remove # the bench stand's rule-grown woods on staging by hand (the cover run places and removes them itself; stand-woods-cli.ts)
- *   node tools/voxel-bench/run.mjs bench-forest [--seed N] [--density D] # the bench forest (bench-forest.ts) placed on staging, read back and taken out again, the project's files compared (bench-forest-cli.ts)
+ *   node tools/voxel-bench/run.mjs bench-forest [--seed N] [--density D] [--impostor-size S] # the bench forest (bench-forest.ts) placed on staging, read back and taken out again, the project's files compared (bench-forest-cli.ts)
  *   node tools/voxel-bench/run.mjs bench-water remove # what a cut picture run left of the bench water taken out on staging (bench-water-cli.ts)
  *   node tools/voxel-bench/run.mjs heightmap-import [--size N] # a generated N × N heightmap imported over HTTP into a real backend at V8's default heap: peak heap, RSS, answer bytes (heightmap-import-cli.ts)
  *   node tools/voxel-bench/run.mjs pictures [--out DIR] # the phase's picture set: the fixed list's world pictures and editor screens, settled, as a pack an agent reads (pictures-cli.ts; docs/pictures.md)

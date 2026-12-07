@@ -270,6 +270,16 @@ describe('the light-shots options', () => {
     expect(() => parseLightShotsArgs(['--ways', 'a@ultra'])).toThrow(/--ways/);
     expect(() => parseLightShotsArgs(['--ways', 'a@low;a@medium'])).toThrow(/once/);
     expect(() => parseLightShotsArgs(['--ways', 'a@low?x=1'])).toThrow(/--ways/);
+    // The forest's impostor size: the run's, and a way's own before its query.
+    expect([parseLightShotsArgs([]).forestImpostorSize, parseLightShotsArgs(['--forest-impostor-size', '0.12']).forestImpostorSize]).toEqual([null, 0.12]);
+    expect(() => parseLightShotsArgs(['--forest-impostor-size', '2'])).toThrow(/impostorSize/);
+    expect(parseLightShotsArgs(['--ways', 'a-low@low;i-low@low+impostorSize=0.12;i-medium@medium+impostorSize=0.05&x=1']).ways).toEqual([
+      { name: 'a-low', quality: 'low', query: '' },
+      { name: 'i-low', quality: 'low', query: '', impostorSize: 0.12 },
+      { name: 'i-medium', quality: 'medium', query: '&x=1', impostorSize: 0.05 },
+    ]);
+    expect(() => parseLightShotsArgs(['--ways', 'i@low+impostorSize=0'])).toThrow(/impostorSize/);
+    expect(() => parseLightShotsArgs(['--ways', 'i@low+impostorSize='])).toThrow(/impostorSize/);
   });
   it('place the light types in the night camera\'s view: a spot aimed down at a front, a panel turned to face the street', () => {
     const eye = LIGHTING_CAMERAS.find((c) => c.name === 'night-lamps')!.eye;
