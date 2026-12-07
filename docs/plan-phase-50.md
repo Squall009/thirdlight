@@ -256,7 +256,7 @@ the bench forest at four distances.
 | 50.5 | done: crown test (made shell 3 m: 61/122 cells held at 1 m, 3/38 at 2 m, 0/11 at 4 m; under half cover none) → crowns lost, D1151, V2's case in §9 for the owner (not built); stamp colour from drawn texels (cutoff, alpha), unit + HTTP tests (old: 204,91,204); L28 as 49h-b's; check GREEN |
 | 50.6 | done: D844 (cover's table found from the page's scene, no ring, rows taken with their first sets and built by the warmer's precompile: 0 cover programs on drawn frames, 9 and 3 before), D847 (foliage keeps the model's normal on back faces); travel A B A B in §9 (cover only after the stop on 53.0's line); L25, L26, E9 read; check GREEN |
 | 50.7 | done: today every level built the wind term (skipped per vertex by distance only); now a level drawn wholly past its foliage's `windDistance` is marked and builds none (three-adapter `wind-reach.ts`, copies and cover rows), a straddling level keeps the fade, the impostor has none; WGSL test, digests unchanged; no look change expected, motion unverified; check GREEN |
-| 50 close | fixes done; phase run next: review in §7 (2 MUST, 5 SHOULD all fixed: D1152 impostor reach, budget lets atlases go and retries, wind mark allows the fade, no one-level row for a card, stamp alpha the engine's rule); check GREEN at 31507e9e |
+| 50 close | fixes done; phase run GREEN: review in §7 (2 MUST, 5 SHOULD all fixed: D1152 impostor reach, budget lets atlases go and retries, wind mark allows the fade, no one-level row for a card, stamp alpha the engine's rule); D1153 fixed (E30 mirror); check GREEN at dd802dc2 |
 
 ## 9. Results
 
@@ -879,3 +879,17 @@ boundary it changes that fails on the old code (checked by putting the old line 
 **Gate.** The three generators, `npm run build` (one size ratchet entry shrank), `npm run lint` and each touched
 helper's tests green; `node tools/check-docs.mjs` green; `tools/gate.sh check` GREEN at 31507e9e (371 s; 1,060 unit
 files, boot 5 of 5; log `~/.cache/thirdlight-logs/gate-check-20261207-080410`). Not run: the phase run (the lead's).
+
+**D1153, the impostor mirrored** (dd802dc2; found in the phase run's E30: the crown matched the mirrored model
+0.93, the model 0.11). Cause: the quad's atlas read turned the whole atlas's v, but WebGPU's viewports and texture
+rows run from the top and three does not flip a render target's v under WGSL, so it read frame n − 1 − j, drawn from
+the view direction with x and z swapped: the model mirrored, right only along the x = z diagonal (50.4's camera
+angle, 0.89). Fix: v turned within the frame (`impostorAtlasUv`, the shader's `at`). Test (`impostor.test.ts`): CPU
+twins of the frame basis and the atlas read, against the real bake's recorded cameras and viewports, for 120 view
+directions all round (5 heights × 24 turns), each of the three frames blended: the frame read was drawn from its own
+direction, its right and up are the bake camera's, and four model points land where the bake drew them; with the old
+read put back it fails (896 px off). E30 retaken (`~/.cache/thirdlight-phase50/work/50-d1153/pictures`, opened): the
+impostor's crown and trunk face as the model's; crown columns correlate 0.94 with the model, −0.44 with it mirrored.
+`npm run build`, `npm run lint`, the impostor, foliage-wind-reach, instancing and voxel-plants-draw tests green;
+`tools/gate.sh check` GREEN (363 s; 1,060 unit files, boot 5 of 5; log
+`~/.cache/thirdlight-logs/gate-check-20261207-093900`).
