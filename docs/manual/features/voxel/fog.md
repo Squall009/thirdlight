@@ -10,9 +10,10 @@ ground, water or gas, never two.
 
 What a voxel world is: [What a voxel world is](world.md); part of the [voxel chapter](index.md).
 
-This first version of fog has a **plain look**: one flat colour, see-through
-by how much of it lies behind each pixel, unlit, drawn near the camera only.
-Lit fog, drifting fog and fog seen from far away come later.
+Fog is see-through by how much of it lies behind each pixel and **lit**: the
+sun lights it where the sun reaches it, and the sky's light everywhere, so it
+is bright by day and dark at night. It is drawn near the camera only.
+Drifting fog and fog seen from far away come later.
 
 ## The gas material
 
@@ -144,7 +145,23 @@ takes water's cells.
 ## How fog looks
 
 Fog is drawn in the Scene view, in Play and in an exported game alike, in
-its material's colour and full density.
+its material's colour and full density, lit by the light that reaches it:
+
+- **The sun** lights it in the sun's colour where the sun reaches it; fog in
+  the shade of a wall, a rim or a hill is lit by the sky alone.
+- **The sky's light**: on the low quality level the scene's ambient light
+  (darker under a roof, as a room's walls are); on medium and high the light
+  the world gathers round the camera, which also carries light bounced off
+  walls and the glow of glowing materials.
+- Lit fog is as bright as a matte surface of its colour facing the sun:
+  never brighter than the ground beside it.
+- A gas's **Lit** (0–1) says how much of its colour the light draws: 0
+  keeps a flat colour by day and night (the look before fog took light),
+  a half mixes the two. **Glow** adds light in its own colour, as much as
+  the fog hides what is behind it (swamp gas, smoke over lava); it lights
+  nothing else.
+- Lamps do not light fog yet: a lamp in a bank lights the ground under it,
+  not the fog round it.
 
 - **From outside** a bank is see-through by how much of it lies behind each
   pixel: thin where it meets the ground at its edge, thick over its middle.
@@ -155,13 +172,13 @@ its material's colour and full density.
 The world editor can show fog by its density instead (**Fog in the view**:
 Density), so fog too thin to see can be found and erased.
 
-## Limits of the plain look
+## Limits of today's look
 
 - **Near only.** Fog is drawn within the detail ring (about 45 m on the low
   quality level, 64 m on medium). Farther away a bank is not there, and it
   is not in the far field at all.
-- **Unlit.** One flat colour: the sun, lamps and shadows do not light it. A
-  pale fog stays pale at night and in a dark cave.
+- **No lamps.** The sun and the sky light it; lamps, spot lights and area
+  lights do not.
 - **Still.** It does not drift or react to anything.
 - **The brush's gradient is its rim.** A soft-rimmed stroke thins over the
   brush's last cell or so; a hard one writes one density to its edge. Smooth

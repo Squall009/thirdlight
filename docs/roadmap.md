@@ -238,6 +238,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
   Fill panel's one Density slider shared by the fog brush and the fog body; `gate.sh check --failed` calls a failed
   file order-dependent when its own text is unchanged, though the docs it reads were the cause and were fixed.
+- 51.2 lit fog: lamps (the clustered lights) do not light fog; low's flat term leaves out the environment map's
+  diffuse light; with the volume the hull's ambient, read at its quads' corners, shows faint steps on a bank's soft
+  top (the march replaces the hull); a fog volume's soft side edge draws a pale curve on the ground; fog volumes'
+  share of `post` not resolved on this host.
 - From 49h.4 (2026-12-05): E92 (Static props unseen in Play) not reproduced with neutral fixtures; if Skyforge's
   `viewDrawn` count shows it on 49h-a, trace with its case rebuilt as a fixture (its models' LOD levels, `trim-sheet`).
 - From 49h.3 (2026-12-05): the light tables (LTC tables, cookie atlas) and the decals' records are still textures

@@ -24,7 +24,8 @@ the same record dresses a prop and a wall, so there is one oak, not an
   size of the detail noise that makes it wispy; left out, smooth),
   `interactive` (true: a walker's passage thins it) and `regrowSeconds`
   (0.5–600 s, 4 when left out: how long a cleared spot takes to fill back).
-  The fog draw reads them as phase 51 builds its parts. Fog as a whole:
+  The fog draw reads `lit` and `glow`; the other three come with phase 51's
+  later parts. Fog as a whole:
   [Fog](fog.md).
 - **`voxel.fluid`** (only with the use `liquid`): the fluid block, its
   look, waves, flow, foam, caustics, underwater view and sounds, every

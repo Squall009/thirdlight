@@ -170,13 +170,31 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   up and down its one-cell columns. (6) To keep `RuntimeInstance` within its size ratchet while adding
   `fogVolumeOverrides`, its private `buildEntityAccess` was folded into the constructor (no behaviour change).
 
+- 2026-12-07 — 51.2, defaults chosen, owner to confirm (item agent): (1) **The volume's route**: its read exported
+  from our own code (`volumeOpenAirRead`, a lit particle's open-air read: pool and index, +2 textures), not a lit
+  material (`lights = true` binds what a lit draw binds, 7 fragment textures, and gives the 51.4 march nothing to
+  reuse). (2) **One term**, three-adapter `fog-light.ts` over `ScalarOps`: light = (key light's colour × the sun
+  field's `all` line at the point offset straight up + ambient) × 1/π, ambient = flat × the stand-in's share ×
+  (1 − w) + the volume × w (the surfaces' cover and share); colour × (lit × light + 1 − lit + glow). The Lambert
+  factor makes lit fog as bright as a matte surface of its colour facing the light (noon's bench mist reads about
+  half its flat colour). (3) The flat ambient is the visible ambient lights plus each hemisphere light's mean of sky
+  and ground; the environment map's diffuse light is not in it (low's fog under an image sky reads darker than its
+  ground). (4) Lamps (the clustered lights) and the key light's shadow map are not read (the field's lines carry the
+  sun's shade). (5) The hull reads the shade at each pixel and the ambient at its vertices (read at the corners the
+  shade drew bands along the quads' diagonals, L23's first take); the eye's layer reads it all at each pixel at the
+  middle of the fog its ray crosses; fog volumes once a pixel at the middle of their rays' fog, the scene's lights
+  handed to the post stack, `lit` 1 and no glow, the stack built again when what they read changes. (6) `lit` and
+  `glow` are a new block of the surface's material table (`GAS_LIGHT_BLOCK`, +64 KiB of the table's buffer).
+  (7) Bench takes (no picture-list entry): `fog-bank-night`, `fog-inside-night`, a second angle `fog-bank-b`,
+  `fog-inside-b` and their nights, `volume-night`; `--fog-volume` (one bench fog volume over street-noon's street).
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 51.0 | done 2026-12-07: three 0.187.0 is newest; 14 G free; slow list green (321 tests, 390 s); plain fog not resolved in Play (busy host); depth copy below resolution (0.04 ms), kept from the first gas part until the world goes; march at half res 0.31/0.46 ms (32/64 steps, whole view); 2 m keeps 53 % of columns; sun lines and cover bind, volume +2 textures. §9 |
 | 51.1 | done 2026-12-07: built F1 (gas lit, glow, noiseMetres, interactive, regrowSeconds; absent lit = 1), F4 (fog tier row, fogWindow 256 KiB/2/8 MiB, GPU category fog), F5 (fogVolume color/density written, saved), F6 (fog body patchiness, patchMetres), the fog brush through the mask; F2, F3 left to 51.6, 51.3; draw unchanged. §9 |
-| 51.2 | not started |
+| 51.2 | done 2026-12-07: one fog term (`fog-light.ts`, ScalarOps): key light × sun-field shade + ambient (the volume's open-air read at medium/high, flat under the stand-in at low), the gas's `lit`/`glow`; hull 2/3 textures (0/3 low), eye layer 0/4 (0/2); fog volumes on it in post. L23/L24 noon and night, two angles. Check green 455 s. §9 |
 | 51.3 | not started |
 | 51.4 | not started |
 | 51.5 | not started |
@@ -384,3 +402,83 @@ Built exactly the formats page's text with its verdict (no draw changes; 51.2 on
   `components-rendering-2.md`, the structures page's link moved with it), fixed; four others failed under that load
   (`case-finders.test.ts` past its 30 s, `ECONNRESET` from the test backend in `voxel-sea`, `voxel-props`,
   `voxel-world`). `check --failed` after the fix: GREEN, the six files passed (98 s, load mean 17.2).
+
+### 51.2
+
+Commits 63b363af (the term, the programs, the table block, the counts), a0bf8a5b (the hull's shade at each pixel; the
+bench takes and `--fog-volume`) and the docs commit after them. Work folder `~/.cache/thirdlight-phase51/work/51.2/`
+(`pics/`, `pics2/`: the takes and their logs; `gpu/`: the `post` runs; `progress.txt`).
+
+**Built.** `fog-light.ts` (three-adapter): `fogAmbient`, `fogLight`, `gasLitColour` over `ScalarOps` (one arithmetic:
+the shader runs them on nodes, `fogLightOf` / `gasLitColourOf` on numbers), `fogLightSources` (the key light, ambient
+and hemisphere lights, the sun field's light, the volume's or its stand-in's, found among a build's lights) and
+`fogLightNode` (a node built from them; the fog volumes' post pass is handed the scene's lights,
+`environment-nodes.ts` `postSceneLights`, and `environment.ts` builds the stack again when what they read changes:
+`PostWanted.fogVolumes` holds `fogLightKey`). `voxel-light-volume-read.ts` exports `volumeOpenAirRead`. The gas hull
+and the eye's layer draw `gasLitColour` (§7's 51.2 entry); the material's `lit` and `glow` reach them through the
+surface's table (`GAS_LIGHT_BLOCK`, `VoxelSurface.gasLight`, `tableEntry().gasLight`). Fog volumes: their written
+colour and density (51.1's F5) reach the draw unchanged, confirmed in the code: `fogVolumesNow` lays
+`fogVolumeOverrides` over the documents each frame and the post pass lights that colour (the runtime's side is held
+by 51.1's `m25-entity-access`, the boxes by `environment-nodes.test.ts`; the adapter's overlay itself has no unit
+test). Not read: `noiseMetres`, `interactive`, `regrowSeconds` (51.4,
+51.5).
+
+**Texture units** (`voxel-texture-units.test.ts`, the worst scene; vertex / fragment): gas hull at medium and high
+(the volume) **2 / 3** (pool and index in the vertex stage; see-through mask, depth, shade lines), at low **0 / 3**;
+the eye's layer **0 / 4** and **0 / 2** (it reads no see-through mask); before 51.2 the hull was 0 / 2. Fog volumes'
+post quad: the shade lines bound, the volume +2 (`fog-light.test.ts`). The far shade untouched (0 / 16).
+
+**Tests.** `fog-light.test.ts` (CPU reference): noon and night from the bench's two looks (night under a fiftieth of
+noon and bluer; a hidden light gives nothing; the shadow-casting directional light is the key); a point east of a 30 m
+tower in a real `SunField`'s composed windows reads shade 0 by the field's own CPU march, one in the open 1, and the
+shaded point's light is the ambient alone (under a roof the stand-in's 0.2 of it); `lit` 0 gives the flat colour
+exactly by day and night, 1 the colour × light, a half between; glow adds 2 × colour × α through the blend at α 0,
+0.3, 1; the volume's light replaces the flat term by its weight, weight 0 is the flat term, and low's lights (the
+stand-in, no volume) and a page reading no volume build as `f-i` / `f--` (no volume); the fog volumes' post program
+built with and without the volume (+2 textures). `voxel-texture-units.test.ts` records the counts above for both
+tiers. `voxel-gas-draw.test.ts`, `environment-nodes.test.ts` green as they were (titles reworded).
+
+**Pictures** (the item's takes, `light-shots --props 2 --rooms off --ways 'low@low;volume@low&voxelLight=volume'`,
+staging's 8 km town, low, WebGPU, 1280 × 720; host load 7–21; the night takes are marked "REFUSED: no voxel surface
+in the frame" by the bench's own check, too dark to tell voxels from the hidden frame: the pictures are kept and
+read). Against phase 50's pack (`gate-phase-20261207-081117`, L23, L24 at noon; it has no night take of the bank):
+
+- **L23** (`pics2/shots/low/fog-bank.png`) — Sees: the bank in the hollow from 17 m, grey-white, a little darker
+  along its near-left side under the rim's shade. Wrong: the first take (`pics/…/fog-bank.png`, shade read at the
+  quads' corners) drew terraces of lighter and darker bands along the soft top's quads; fixed (shade at each pixel)
+  and retaken: none. Sure: high. Against the previous pack: the bank greyer (lit at about half its flat colour, as
+  the ground beside it is lit), the same outline and edges, no new banding.
+- **L23 with the volume** (`pics2/shots/volume/fog-bank.png`, medium's and high's read at low) — Sees: the bank
+  whiter than at low (the volume's sky light is brighter than the flat ambient), faint steps along the soft top's
+  quads at its lower right (the volume read at the quads' corners). Wrong: those faint steps (the hull is replaced in
+  51.4). Sure: medium.
+- **L23 second angle** (`fog-bank-b`, 15 m north-west, 3 m up) — Sees: the bank across the hollow, grey, smooth, its
+  near rim's shade on its near side; houses behind. Wrong: nothing. Sure: high.
+- **L23 at night** (`fog-bank-night`, `fog-bank-b-night`) — Sees: the bank a faint dark blue in a dark lot, the
+  street lamp's light on the ground and a house front beyond it; the mist is not lit by the lamp. Wrong: nothing
+  against the item (lamps do not light fog: §7). Sure: high (dark pictures). Before 51.2 the bank drew its flat
+  pale colour at night (by code; no older night picture).
+- **L24** (`pics2/shots/low/fog-inside.png`) — Sees: from inside the bank, houses and sky through the mist, clearer
+  upward. Wrong: nothing. Sure: high. Against the previous pack: as before, the mist a shade greyer and the sky at
+  the top a little clearer.
+- **L24 second angle** (`fog-inside-b`, looking west, level) — Sees: the mist round the eye even and grey, the roofs
+  and sky above the far rim. Wrong: nothing. Sure: high.
+- **L24 at night** (`fog-inside-night`, `fog-inside-b-night`) — Sees: nearly black, the house's outline barely there.
+  Wrong: nothing (the night look's ambient is 0.08). Sure: high.
+- **The bench fog volume** (`pics/volume/low/street-noon.png`, `volume-night.png`; no older picture holds a volume)
+  — Sees: at noon a grey haze over the street from 4 m ahead, the far houses veiled, its soft side edge on the grass
+  as a pale curve; at night a dark veil over the lamp-lit street beyond it. Wrong: nothing against the item. Sure:
+  medium.
+
+**Fog volumes' cost from `post`** (51.0 deferred it): one round each at street-noon (`--gpu --gpu-only post`), A
+with `--fog-volume`, B without, 23:38–23:43 UTC, load 6–8: A **below resolution** (median 0.89 ms, spread 4.56;
+the routine's resolution 10.6 ms, frame GPU 33 ms: the GPU was shared); B **no reading** (the ballast unit was never
+measured, D923's kind). Not resolved on this host.
+
+**Checks.** Generators run (nothing changed). `npm run build` and `npm run lint` green. Slow-list files the change
+reaches, once (TL_UNIT_SET=slow, a 6 G scope, load 20–25 with the picture run beside it): `voxel-light-volume-
+reference.test.ts`, `level-materials.test.ts`, `check-size.test.mjs`, `typecheck.test.mjs` green;
+`voxel-light-volume-glow.test.ts` 15 of 16 green, the white furnace **timed out** (67 s against its 60 s; its sums
+printed as in 51.0's green run: aimed 0.734, refined 0.966): the host's load, not this change (it reads the table's
+glow block, which passed). `node tools/check-docs.mjs` OK. **`tools/gate.sh check` GREEN** (detached, at a0bf8a5b with
+this item's docs uncommitted: build 29 s, lint cached, 1,061 unit files, boot 5/5; 455 s, load mean 14.8, peak 19.4).

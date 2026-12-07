@@ -315,7 +315,7 @@ page in the same commit.
   alone. The gas part reads a liquid cell as air (as the liquid part reads a gas cell), so neither medium's change
   feeds the other's part. Water written over gas takes its cells (the level fill passes gas as air); the coarser
   levels keep a gas-only edit's old gas and the backend's far cache rebuilds its nodes (D782: far fog, phase 51). Fog is
-  drawn inside the detail ring only and is one flat unlit colour (§3 *Gas*). Fog is made three ways: painted with
+  drawn inside the detail ring only, lit by the fog term since 51.2 (§3 *Gas*). Fog is made three ways: painted with
   the fog brush (a stroke; through the brush kit's noise mask as a Paint, since 51.1), filled to a level in a
   closed hollow (a `flood` stroke, bounded by one stroke's work), or held by a **fog body** (a `fogBody` record, G8:
   a box of any width whose gas the backend writes and writes again when the ground in it changes; patches of
@@ -509,7 +509,9 @@ page in the same commit.
 - **Under a fluid** (render spec §1 *Under a fluid*): the chunk draws keep their liquid runs, and the views that draw
   liquid answer where the camera stands in it (voxel `liquid-eye.ts`, `liquidEyeIn`: in it, or up to 2 m over a
   surface) to the material library's fluid side (three-adapter `fluid-underwater.ts`, `Underwater`). The post stack
-  draws an underwater pass after the fog volumes: the split where the near plane crosses the moving surface (the one
+  draws an underwater pass after the fog volumes (a scene's `fogVolume` boxes, a post pass lit by the same fog term
+  since 51.2: once a pixel at the middle of its rays' fog, the scene's lights handed in, `lit` 1 and no glow; their
+  `color` and `density` written by scripts since 51.1): the split where the near plane crosses the moving surface (the one
   wave sum, its height over a world point), the fluid's tint and fog by the metres of water a ray runs through,
   caustics on the ground and light shafts in screen space while the eye is in it (each by tier, above). The surface
   seen from below shows the world above inside Snell's window and mirrors the water outside it. The page's listener
@@ -517,16 +519,30 @@ page in the same commit.
   simulation places ambient water sound from the falls, flowing surfaces and shores near the listener, pooled to 8
   loops of the fluid's `sound` set (runtime `fluid-ambience.ts`; the engine ships no water sound). Not built:
   caustics on the ground under shallow water seen from above; the eye in mesh water.
-- **Gas** (47b.7, the plain look of fog; 51 replaces it; the material's F1 fields and the tier's `fog` row,
-  `FogTierSettings` in `LIGHTING_TIER_SETTINGS` with its `fogWindow` memory entry and the `fog` GPU pass category,
-  exist since 51.1 and are not read by this draw yet): inside the detail ring each chunk's gas part (its derive
+- **Gas** (47b.7, the hull look of fog, lit since 51.2; 51.4's march replaces the hull and the eye's layer; the
+  material's `noiseMetres`, `interactive` and `regrowSeconds` and the tier's `fog` row, `FogTierSettings` in
+  `LIGHTING_TIER_SETTINGS` with its `fogWindow` memory entry and the `fog` GPU pass category, exist since 51.1 and are
+  not read by this draw yet): inside the detail ring each chunk's gas part (its derive
   sections' gas faces against open space, whole cell faces merged into quads with their material and two densities,
   the face's own cell's and the cell's behind it; and the sections' gas as runs up their columns; `derived-gas.ts`,
   the quads' bytes and merge shared with the liquid part in `derived-medium.ts`) is one more mesh of the chunk's
   draw (`voxel-gas-draw.ts`): the gas material's colour and full density per metre (`voxel.gas`, a fifth block of
   the surface's material table, `VoxelSurface.gasLook`; a record's change reaches it with no mesh change), blended,
-  depth tested, no depth written, front faces only, **unlit** (no sun, lamp, light volume or shadow: a flat colour
-  by day and by night; it takes the scene's distance fog at its own depth), casting nothing; replaced alone when
+  depth tested, no depth written, front faces only, **lit by the fog term** (three-adapter `fog-light.ts`, one
+  arithmetic over `ScalarOps` with its CPU reference, which the march reuses): the key light's colour by the sun
+  field's shade at the fog point (the lines every caster leaves, the point offset straight up) plus the ambient, the
+  light volume's open-air read at medium and high (`volumeOpenAirRead`, a lit particle's read: the pool and the index,
+  two textures) and the flat ambient and hemisphere light at low (no volume: low is direct light and shadows only),
+  taken at the tier's `indoorShare` under a roof by the surfaces' own cover and share, all through the Lambert factor
+  (1/π), so lit fog is as bright as a matte surface of its colour facing that light; the material's `lit` share of
+  its colour is drawn by that light and the rest flat (`lit` 0 is the look before 51; absent reads 1), and `glow` ×
+  its colour is added, shown by the fog's opacity and lighting nothing else (`lit` and `glow` a block of the
+  surface's material table, `VoxelSurface.gasLight`). The hull reads the sun's shade at each pixel and the
+  ambient at its vertices (a shade line read at a quad's corners drew a shadow's edge as bands along its diagonals;
+  the volume in its vertex stage: 2 vertex / 3 fragment textures at medium and high, 0 / 3 at low); the eye's layer
+  all of it at each pixel at the middle of the fog its ray crosses (0 / 4, 0 / 2). No lamp lights it (the clustered lights are not
+  read) and the key light's map is not read (the field's lines carry the sun's shade); it takes the scene's distance
+  fog at its own depth, casting nothing; replaced alone when
   only the gas part changes (a chunk batch's `gas` entry); its programs and the depth copy they read made with the
   first gas part, so a world without gas compiles nothing. **See-through by density**: a hull has no inside, so a
   pixel's opacity is 1 − exp(−density × metres of gas behind it), the metres from the face to the scene behind it
@@ -538,14 +554,16 @@ page in the same commit.
   scene: the eye's column run taken as a level slab without end sideways, at the run's mean density, a ray leaving
   through its top or bottom; it comes in over the first metre under the run's top, and hull faces between the
   slab's heights are left out while it draws. **What it cannot do**: know where a bank ends in the air (fog
-  standing free reads as thick as the scene behind it is far, and shows its cells: D841); light, shade or move;
+  standing free reads as thick as the scene behind it is far, and shows its cells: D841); take a lamp's light, or
+  move;
   fog a transparent draw inside it per pixel (hull meshes sort with other transparent draws by three's order, the
   eye's layer after them all; a liquid sorts first and writes depth, so fog over water is right); be seen past the
   detail ring (nothing in the mesh rings or the far field: G2). **The density overlay** (`VoxelWorldDraws
   .setGasOverlay`, the world mode's fog view switch): the same hull nearly opaque, a colour a density (blue,
   magenta, yellow), a uniform, nothing compiled or rebuilt. `?voxelGas=off` leaves gas undrawn (a cost
   comparison; the editor passes it to Play). Structure grids draw their gas the same way (the same derive and
-  chunk view; not looked at in a picture). Looked at: pictures L23, L24, E8 (plan-47b §9 "47b.7").
+  chunk view; not looked at in a picture). Looked at: pictures L23, L24, E8 (plan-47b §9 "47b.7"); lit, L23 and L24 at
+  noon and at night from two angles each, and a bench fog volume (plan-51 §9 "51.2").
 - **Ground cover** (47b.9): what a material's dressing grows (§6 row 6) is drawn on the world grid's chunks inside
   the detail ring, as rows of the culled-instance table through the point-set cover path; no draw path, culling,
   wind or bending of its own. **Made where the world runs** (`@thirdlight/voxel` `cover-stream.ts`,
@@ -849,7 +867,7 @@ read once from its file's smallest levels (`voxel-material-means.ts`), the light
 Water and the other fluids are liquid-role voxels with their material's fluid block, drawn, moved, settled, queried and swum in as §2 and §3 *Fluids* say; buoyancy for bodies waits for a physics body pass, and fluid mixing, a sea past the far nodes and caustics under shallow water seen from above are noted for after the merge. Fog is the `gas` role with the shape bits as density
 and the material id as fog type: the role, its mip rule, the `gas` material use and the narrowed feed exist (47b.2,
 §2), and it is painted, erased and smoothed with the voxel brush and filled to a level by the fill shared with water
-(47b.6, §6 row 8), held as a box by a fog body that follows ground edits (47b.13, §6 row 5), and drawn near the eye in a plain look (47b.7, §3 *Gas*: a see-through hull in one flat unlit colour; the fields a rule reads exist: §6 row 1); lit fog, a march through its density, fog past the detail ring and an interactive ground fog on the interaction field come in 51. Vegetation is rules hanging off the
+(47b.6, §6 row 8), held as a box by a fog body that follows ground edits (47b.13, §6 row 5), and drawn near the eye as a see-through hull (47b.7, §3 *Gas*; lit since 51.2; the fields a rule reads exist: §6 row 1); a march through its density, fog past the detail ring and an interactive ground fog on the interaction field come in 51. Vegetation is rules hanging off the
 material record as a dressing (the asset, `voxel.dressing`, the rules' one arithmetic and the voxel source of the
 scatter core exist: 47b.8, §6 row 6); a hand-placed prop is kept clear by its box; density by material variations
 (an instance naming another dressing); cover drawn on voxel chunks inside its 40 m reach (47b.9, §3 *Ground cover*); the rules are authored on the material's Dressing card and read at a point by the world mode's Rules rail, and the engine's Basic Kit carries four starter cover plants with the dressings Meadow, Shore and Gravel (47b.10, §6 row 8; `packs/basic-kit`, the plants made by `tools/cover-plants.py` in Blender); large plants and every large static object stamped into the voxel data under a `prop`
