@@ -558,7 +558,8 @@ page in the same commit.
   `CoverGpu`, its columns' sets stored in the rule's point atlas and written as rows by `CoverRows`
   (`writeCoverPointRow`), drawn with the species' model and its materials (wind and the interaction field where a
   material reads them), receiving shadows and casting none, out to the scatter rule's default cover distance
-  (40 m, thinning from 60 % of it: a species has no distance of its own), which ends inside the low tier's detail
+  (40 m, thinning from 60 % of it), or the species' own `coverDistance`, lowered by its `sink` and bent by its
+  `bendAway` (a dressing species' drawing fields, render spec §1); the default ends inside the low tier's detail
   ring. **Kept clear**: a surface a stamped object's whole cell stands on (a trunk's foot, a rock; its partial cells
   close no sky, so a crown has grass under it), and the boxes of the objects marked Static that have a model and are
   not stamped (a game: their light shape's box where they stand when their scene loads; the Scene view: the bounds of
@@ -584,8 +585,12 @@ page in the same commit.
   `voxel-plants-page.ts`; the Scene view the same way round the point it orbits, with the same reader, editor
   `scene-plants.ts`: never a world's whole list), the change feed's `plantTiles` (the Scene view and Play read the
   held ones of them again, Play's forwarded by the editor), and an export's world row
-  (`plants`). The species' models come from the dressings the page holds (the build's, the project's). Plants cast no
-  key-light shadow (a dressing's species, as cover). **What it costs**: a change of what the worlds' materials grow
+  (`plants`). The species' models come from the dressings the page holds (the build's, the project's), and with them
+  each species' drawing fields as its stored rule's (`plantSpeciesRules`): a species with `castShadow` casts the key
+  light's shadow, near the camera only with `shadowDistance` (the copies' near-shadow rows), `blobShadow` puts a disc
+  under each plant, `impostorSize` asks the impostor store for the model's impostor, `bendAway` scales the push;
+  absent, plants cast no key-light shadow (cover never does) and draw their meshes. A change of the drawing fields
+  alone makes no tile again; `sink` lowers the stored foot and does. **What it costs**: a change of what the worlds' materials grow
   makes every plant tile of every world again before the command answers: 1,024 tiles of the 8 km town in 311 s for a
   species of 0.015 a m² (D857).
 - **Liquid past the detail ring**: the far cache's **liquid channel** (§6 row 3; W7, render spec §4 *The far
