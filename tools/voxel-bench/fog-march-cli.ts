@@ -20,6 +20,9 @@
  *   --window XxYxZ   the density window's texels (default 128x128x64: 0.5 m cells over 64 × 64 × 32 m, one byte a texel)
  *   --steps LIST     steps a ray (default 32,64)   --scales LIST  fractions of the render size a side (default 0.5,0.25)
  *   --covers LIST    shares of the view the bank covers (default 0.25,1)   --shade  also one shade read a step
+ *   --depth-copy     instead of the march: what a copy of the scene's depth in the middle of the scene's pass costs (the
+ *                    pass ended, its depth (32-bit, the render size) copied to a texture, the pass begun again loading
+ *                    what it held), as three does for a program that reads the viewport's depth
  *   --frame MS       the loaded frame the ballast is tuned to (default 50)  --repeats N (default 5)  --window-s S (default 1.5)
  *   --out FILE       (default ~/.cache/thirdlight-voxel-bench/fog-march/<tag>.json)  --tag NAME
  *
@@ -45,6 +48,7 @@ const STEPS = nums(arg('steps', '32,64'));
 const SCALES = nums(arg('scales', '0.5,0.25'));
 const COVERS = nums(arg('covers', '0.25,1'));
 const SHADE = process.argv.includes('--shade');
+const DEPTH_COPY = process.argv.includes('--depth-copy');
 const FRAME_MS = Number(arg('frame', '50'));
 const REPEATS = Number(arg('repeats', '5'));
 const WINDOW_S = Number(arg('window-s', '1.5'));
@@ -58,6 +62,8 @@ interface Case {
   readonly steps: number;
   readonly cover: number;
   readonly shade: boolean;
+  /** The depth copy instead of a march. */
+  readonly copy?: boolean;
 }
 
 const PAGE = `<!doctype html><html><body style="margin:0;background:#000"><canvas id="c" width="${VIEWPORT.width}" height="${VIEWPORT.height}"></canvas><script type="module">
@@ -136,8 +142,12 @@ function marchPipe(shade) {
 }
 let drawn = null; // { pipe, bind, target, compositeBind }
 let ballast = 0;
+const depthA = device.createTexture({ size: RENDER, format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+const depthB = device.createTexture({ size: RENDER, format: 'depth32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+let copying = false;
 function setCase(c) {
-  if (c === null) { drawn = null; return; }
+  copying = c !== null && c.copy === true;
+  if (c === null || copying) { drawn = null; return; }
   const pipe = marchPipe(c.shade);
   const target = device.createTexture({ size: [c.w, c.h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
   const ubuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -161,6 +171,16 @@ function frame() {
     p.setPipeline(ballastPipe);
     for (let i = 0; i < ballast; i++) p.draw(3);
     p.end();
+  }
+  // The scene's pass at the render size (its depth): one pass, or two with the depth copied between them.
+  {
+    const p = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: depthA.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 1 } });
+    p.end();
+    if (copying) {
+      enc.copyTextureToTexture({ texture: depthA }, { texture: depthB }, RENDER);
+      const q = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: depthA.createView(), depthLoadOp: 'load', depthStoreOp: 'store' } });
+      q.end();
+    }
   }
   if (drawn !== null) {
     const p = enc.beginRenderPass({ colorAttachments: [{ view: drawn.target.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
@@ -228,7 +248,8 @@ try {
   const tuned = await page.evaluate((ms) => (window as unknown as { __probe: { tune(ms: number): Promise<{ ballast: number; frameMs: number }> } }).__probe.tune(ms), FRAME_MS);
   console.log(`fog-march: adapter ${JSON.stringify(info)}; ballast ${tuned.ballast} draws, frame ${tuned.frameMs.toFixed(2)} ms past the cap; load ${loadavg().map((x) => x.toFixed(1)).join(' ')}`);
   const cases: Array<{ name: string; c: Case | null }> = [{ name: 'control (nothing drawn)', c: null }];
-  for (const steps of STEPS) for (const scale of SCALES) for (const cover of COVERS) {
+  if (DEPTH_COPY) cases.push({ name: `the scene's depth copied mid-pass (${RENDER[0]}×${RENDER[1]}, 32-bit)`, c: { w: 0, h: 0, steps: 0, cover: 0, shade: false, copy: true } });
+  else for (const steps of STEPS) for (const scale of SCALES) for (const cover of COVERS) {
     const w = Math.round(RENDER[0] * scale);
     const h = Math.round(RENDER[1] * scale);
     cases.push({ name: `${steps} steps, ${w}×${h} (${scale} a side), bank over ${cover * 100}% of the view${SHADE ? ', a shade read a step' : ''}`, c: { w, h, steps, cover, shade: SHADE } });
