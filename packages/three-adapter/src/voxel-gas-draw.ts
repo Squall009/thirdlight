@@ -1,14 +1,14 @@
 /**
- * The plain look of gas (fog) near the eye: a chunk's gas part (the voxel
+ * The look of gas (fog) near the eye: a chunk's gas part (the voxel
  * derive's quads of gas faces against open space, derived-gas.ts) drawn as one
- * more mesh of the chunk's draw, flat in its material's colour and
- * see-through by how much gas lies behind each pixel. No light, no march,
- * no drift: a hull and a thickness.
+ * more mesh of the chunk's draw, in its material's colour lit by the light
+ * at the fog (fog-light.ts) and see-through by how much gas lies behind each
+ * pixel. No march, no drift: a hull and a thickness.
  *
- * - **Colour and density.** The gas material's colour and its full density
- *   per metre, read from the surface's material table in the vertex stage
- *   (`VoxelSurface.gasLook`): a record's change reaches the fog with no mesh
- *   change.
+ * - **Colour and density.** The gas material's colour, its full density
+ *   per metre, its lit share and its glow, read from the surface's material
+ *   table in the vertex stage (`VoxelSurface.gasLook`, `gasLight`): a
+ *   record's change reaches the fog with no mesh change.
  * - **See-through by density.** A hull has no inside, so how much gas a
  *   pixel looks through is made from two things it does have: the scene's
  *   depth behind the face (three's copy of the depth buffer as drawn before
@@ -32,9 +32,16 @@
  *   {@link GAS_EYE_FADE_M} under the run's top, and while it draws, hull
  *   faces between the slab's heights are left out (the slab already holds
  *   that fog).
- * - **Light and shadows.** Unlit: no sun, lamp or light volume, no shadow
- *   cast or received. The hull takes the scene's distance and height fog at
- *   its own depth, as any draw does.
+ * - **Light.** The fog term of fog-light.ts: the key light's colour by the
+ *   sun field's shade plus the ambient (the light volume's at medium and
+ *   high, the flat term at low), the material's lit share of its colour
+ *   drawn by it and its glow added. The hull reads it at its vertices (the
+ *   sun field's lines and the volume bound in its vertex stage, as the
+ *   surfaces read the lines); the eye's layer at each pixel, at the middle
+ *   of the fog its ray crosses. Lamps (the clustered lights) do not light it,
+ *   and it casts no shadow and takes none from the key light's map (the
+ *   field's lines carry the sun's shade). The hull takes the scene's distance
+ *   and height fog at its own depth, as any draw does.
  * - **Order.** Blended, depth tested, no depth written, front faces only.
  *   Hull meshes sort with the scene's other transparent draws by three's
  *   order (back to front by object); the eye's layer draws after them all.
@@ -57,11 +64,13 @@ import { GAS_DENSITY_FULL, GAS_STEPS_PER_CELL, gasRunAt, VOXEL_SIZE_M, type Chun
 import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
+import { TSL_SCALAR_OPS } from './field-ops';
+import { fogLightNode, gasLitColour } from './fog-light';
 import { geometryBytes, mediumQuadGeometry, type MediumQuadExtra } from './voxel-medium-geometry';
 import type { VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
-const { Fn, abs, attribute, cameraFar, cameraNear, cameraProjectionMatrixInverse, cameraWorldMatrix, dot, exp, float, length, max, min, mix, normalView, normalize, perspectiveDepthToViewZ, positionGeometry, positionView, renderGroup, select, step, uniform, varying, vec3, vec4, viewportDepthTexture } = TSL;
+const { Fn, abs, attribute, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, dot, exp, float, length, max, min, mix, normalView, normalize, perspectiveDepthToViewZ, positionGeometry, positionView, positionWorld, renderGroup, select, step, uniform, varying, vec3, vec4, viewportDepthTexture } = TSL;
 
 /** The gas geometry's attribute holding each vertex's material id. */
 export const VOXEL_GAS_MATERIAL_ATTRIBUTE = 'voxelGasMaterial';
@@ -149,8 +158,11 @@ export class VoxelGasLook {
   /** x: the eye's layer's opacity a metre (0: off); y, z: its slab's top over the eye and bottom under it (metres). */
   readonly slab = new THREE.Vector4();
   readonly slabColour = new THREE.Vector3();
+  /** The eye's gas's lit share (x) and glow (y). */
+  readonly slabLight = new THREE.Vector2();
   private readonly slabU: N;
   private readonly slabColourU: N;
+  private readonly slabLightU: N;
   private readonly overlayU: N = uniform(0);
 
   /** `before`: run once a render, before the first gas draw of it, with the render's camera (it sets {@link slab}). */
@@ -162,6 +174,7 @@ export class VoxelGasLook {
       .setGroup(renderGroup)
       .onRenderUpdate(({ camera }: { camera: THREE.Camera }) => (before(camera), this.slab));
     this.slabColourU = uniform(this.slabColour);
+    this.slabLightU = uniform(this.slabLight);
   }
 
   /** Whether a program of its was made (a world that showed no gas never makes one). */
@@ -187,7 +200,11 @@ export class VoxelGasLook {
     m.depthWrite = false;
     m.side = THREE.FrontSide;
     m.lights = false;
-    const look = varying(this.surface.gasLook(attribute(VOXEL_GAS_MATERIAL_ATTRIBUTE, 'float')));
+    const material = attribute(VOXEL_GAS_MATERIAL_ATTRIBUTE, 'float');
+    const look = varying(this.surface.gasLook(material));
+    const gasLight = varying(this.surface.gasLight(material).xy);
+    // The light at each vertex, carried to the pixels (the sun field's lines and the volume read in the vertex stage).
+    const light = varying(fogLightNode(positionWorld, cameraPosition), 'tlFogLight');
     const density = varying(attribute(VOXEL_GAS_DENSITY_ATTRIBUTE, 'vec2'));
     m.colorNode = Fn(() => {
       // The scene behind this pixel as drawn before transparent surfaces, along the view axis (negative, as positionView.z).
@@ -204,7 +221,8 @@ export class VoxelGasLook {
       const alpha = select(inSlab, float(0), float(1).sub(exp(through.negate())));
       const [thin, half, full] = GAS_OVERLAY_RAMP.map((c) => vec3(...c));
       const ramp = mix(mix(thin, half, min(density.x.mul(2), 1)), full, max(density.x.mul(2).sub(1), 0));
-      return vec4(mix(look.rgb, ramp, this.overlayU), mix(alpha, float(GAS_OVERLAY_ALPHA), this.overlayU));
+      const colour = gasLitColour(TSL_SCALAR_OPS, look.rgb, light, gasLight.x, gasLight.y);
+      return vec4(mix(colour, ramp, this.overlayU), mix(alpha, float(GAS_OVERLAY_ALPHA), this.overlayU));
     })();
     this.hull = m;
     return m;
@@ -233,8 +251,11 @@ export class VoxelGasLook {
       const up = cameraWorldMatrix.mul(vec4(ray, 0)).y.toVar();
       // Where the ray leaves the slab: through its top going up, its bottom going down.
       const out = select(up.greaterThan(0), this.slabU.y.div(max(up, 1e-4)), this.slabU.z.div(max(up.negate(), 1e-4)));
-      const depth = min(min(toScene, out), GAS_DEPTH_CAP_M);
-      return vec4(this.slabColourU, float(1).sub(exp(this.slabU.x.mul(depth).negate())));
+      const depth = min(min(toScene, out), GAS_DEPTH_CAP_M).toVar();
+      // Lit at the middle of the fog this ray crosses.
+      const mid = cameraPosition.add(cameraWorldMatrix.mul(vec4(ray, 0)).xyz.mul(depth.mul(0.5)));
+      const colour = gasLitColour(TSL_SCALAR_OPS, this.slabColourU, fogLightNode(mid, cameraPosition), this.slabLightU.x, this.slabLightU.y);
+      return vec4(colour, float(1).sub(exp(this.slabU.x.mul(depth).negate())));
     })();
     this.eye = m;
     return m;
@@ -417,10 +438,12 @@ export class VoxelGasDraws {
       this.eyeRun = this.runAt(...cell);
     }
     const run = this.eyeRun;
-    const look = run === null ? null : this.opts.surface.tableEntry(run.material).gas;
+    const entry = run === null ? null : this.opts.surface.tableEntry(run.material);
+    const look = entry?.gas ?? null;
     const slab = gasEyeSlab(run, y, look === null ? [0, 0, 0] : [look[0], look[1], look[2]], look === null ? 0 : look[3]);
     this.look.slab.set(slab.perMetre, slab.aboveM, slab.belowM, 0);
     this.look.slabColour.set(...slab.colour);
+    this.look.slabLight.set(entry?.gasLight[0] ?? 0, entry?.gasLight[1] ?? 0);
   }
 
   dispose(): void {

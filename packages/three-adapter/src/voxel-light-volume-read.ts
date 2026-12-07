@@ -340,6 +340,18 @@ function volumeReadLevels(pool: N, index: N, origins: readonly N[], p: N, ng: N,
   return { light: acc.div(max(weight, float(1e-4))), weight };
 }
 
+/**
+ * The volume's light at a point in open air (fog: no surface to step off), read as a lit particle's centre is: facing
+ * the eye `eye`, level 0 from the one cell the point lies in, the coarse levels from their eight cells round it (TSL;
+ * the CPU reference is `volumeParticleRead`). Null where the page reads no volume (`?surfaceRead=0`, or a flag that
+ * leaves particles out): the caller keeps its flat term. Binds the pool and the index (two textures) in its stage.
+ */
+export function volumeOpenAirRead(light: VoxelVolumeLight, p: N, eye: N): { light: N; weight: N } | null {
+  const flag = light.flag;
+  if (!flag.read || (flag.kinds & VOLUME_READ_KINDS.particle) === 0) return null;
+  return volumeReadLevels(texelTexture(light.gpu.pool), texelTexture(light.gpu.indexTex), light.gpu.originNodes, p, vec3(0), eye.sub(p).normalize(), true, flag, null);
+}
+
 /** 1 where point `p` lies in a brick of `level`'s window (corner `origin`, in its bricks), else 0 (TSL). */
 function inLevelWindow(origin: N, level: number, p: N): N {
   const win = VOLUME_LEVEL_WINDOWS[level]!;

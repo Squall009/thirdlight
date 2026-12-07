@@ -119,8 +119,10 @@ export const NORMAL_LAYER_BLOCK = 5;
 export const ORM_LAYER_BLOCK = 6;
 /** The first of the table's three blocks of the albedos' mean colours (linear rgb; the wall's, then the floor's, the ceiling's). */
 export const MEAN_BLOCK = 7;
+/** The table's block of a gas's light (its `lit` share in r, its `glow` in g), after the means. */
+export const GAS_LIGHT_BLOCK = MEAN_BLOCK + 3;
 /** Blocks the table holds. */
-export const TABLE_BLOCKS = MEAN_BLOCK + 3;
+export const TABLE_BLOCKS = GAS_LIGHT_BLOCK + 1;
 
 /** A layer value read apart: whether it names a slot, the slot, its detail limit. */
 interface SlotRead {

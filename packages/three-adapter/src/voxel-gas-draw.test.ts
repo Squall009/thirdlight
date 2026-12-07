@@ -137,7 +137,7 @@ describe('the plain gas draw', () => {
     view.dispose();
   });
 
-  it('draws a chunk\'s gas as one more mesh in its material\'s colour and density: see-through, unlit, no shadow, counted in the chunk\'s bytes', () => {
+  it('draws a chunk\'s gas as one more mesh in its material\'s colour and density: see-through, no shadow cast or received, counted in the chunk\'s bytes', () => {
     const s = world();
     const { view, surface, parts, emit } = setup(s);
     emit(0, 0, 0);
@@ -300,7 +300,7 @@ describe('the plain gas draw', () => {
     view.dispose();
   });
 
-  it('builds both programs: the hull reads the scene\'s depth and the material table and no light; the layer is a clip-space triangle', () => {
+  it('builds both programs: the hull reads the scene\'s depth, the material table and the fog\'s light (the key light\'s colour, no shadow map); the layer is a clip-space triangle', () => {
     const s = world();
     const { view, emit } = setup(s);
     gas(s, 4, 9, 4, 9, 4, 9);

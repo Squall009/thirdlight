@@ -78,6 +78,8 @@ import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleF
 import { installMotionVectors, MOTION_TARGET, motionVectorOutput } from './motion-vectors';
 import { buildTaau, type TaauStage } from './post-taau';
 import type { UnderwaterStage } from './fluid-underwater';
+import { TSL_SCALAR_OPS } from './field-ops';
+import { fogLightNode, gasLitColour } from './fog-light';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
 type N = any;
@@ -408,7 +410,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   const screen = screenStages(renderer, scene, camera, scenePass, { aoLight: wantsAo ? aoLight : null, contactLight: perspective && plan.contactShadows === true ? contactLight : null, reflectionsLight: wantsReflections ? reflectionsLight : null }, plan, passes, disposables);
 
   // ---- fog volumes ------------------------------------------------------------------------------
-  const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld) : null;
+  const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld, () => postSceneLights(renderer, scene)) : null;
   if (fog !== null) {
     color = fog.node;
     passes.push('fogVolumes');
@@ -776,8 +778,21 @@ function plainFrame(renderer: WebGPURenderer, sceneColor: N, bgColor: N): Render
   return p;
 }
 
-/** The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader, line by line): its node and the volumes it draws. */
-function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
+/**
+ * The lights of `scene` as its last render handed them to its programs (three's lights node of the scene): what a post
+ * pass lights by. The post stack is built again when what the fog volumes read of them changes (environment.ts).
+ */
+export function postSceneLights(renderer: WebGPURenderer, scene: THREE.Scene): readonly THREE.Object3D[] {
+  const lighting = (renderer as { lighting?: { getNode(scene: unknown): { getLights(): THREE.Object3D[] } } }).lighting;
+  return lighting?.getNode(scene).getLights() ?? [];
+}
+
+/**
+ * The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader's box, edge and height falloff): its node and
+ * the volumes it draws. Lit by the fog term (fog-light.ts, a fog volume wholly lit and glowing not) once a pixel, at the
+ * middle of its rays' fog weighted by how much each volume holds; `lights` are the scene's.
+ */
+function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[]): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
   const count = uniform(0, 'int');
   const vMin: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Vector3()), 'vec3');
   const vMax: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Vector3()), 'vec3');
@@ -799,6 +814,8 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N): { node
     const dir = ray.div(max(dist, 1e-5)).toVar();
     const optical = float(0).toVar();
     const fogColor = vec3(0).toVar();
+    // The fog's middle along the ray, weighted by each volume's share: where its light is read.
+    const centre = vec3(0).toVar();
     Loop({ start: int(0), end: count, type: 'int', condition: '<' }, ({ i }: { i: N }) => {
       const lo = vMin.element(i);
       const hi = vMax.element(i);
@@ -829,10 +846,13 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N): { node
         const od = vDensity.element(i).mul(heightLen).mul(edge);
         optical.addAssign(od);
         fogColor.addAssign(vColor.element(i).mul(od));
+        centre.addAssign(mid.mul(od));
       });
     });
     If(optical.greaterThan(0), () => {
       fogColor.divAssign(optical);
+      const light = fogLightNode(centre.div(optical), cameraWorld.mul(vec4(0, 0, 0, 1)).xyz, lights);
+      fogColor.assign(gasLitColour(TSL_SCALAR_OPS, fogColor, light, float(1), float(0)));
     });
     const f = float(1).sub(exp(optical.negate()));
     return vec4(mix(src.rgb, fogColor, f), src.a);
