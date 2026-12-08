@@ -473,7 +473,8 @@ function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['a
 
 /** The passes and effects a look at a level wants drawn (the post stack's key). */
 /**
- * `fogVolumes`: what the fog volumes' light reads of the scene's lights (fog-light.ts `fogLightKey`), null with no volume;
+ * `fogVolumes`: the tier's lamp points and what the fog volumes' light reads of the scene's lights (fog-light.ts
+ * `fogLightKey`), null with no volume;
  * `fogMarch`: the march's tier row and what its light reads, null while no density window holds gas.
  */
 interface PostWanted { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: string | null; fogMarch: string | null; underwater: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean }
@@ -1025,7 +1026,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       bloom: p?.bloom?.enabled === true,
       ssao: p?.ssao?.enabled === true && render.ao !== 'off',
       dof: p?.dof?.enabled === true,
-      fogVolumes: volumes.length > 0 ? fogLightKey(fogLightSources(postSceneLights(renderer, scene))) : null, underwater: options.underwater?.() != null, fogMarch: ((m) => (m === null ? null : `${m.key}/${fogLightKey(fogLightSources(postSceneLights(renderer, scene)))}`))(options.fogMarch?.() ?? null),
+      fogVolumes: volumes.length > 0 ? `${levelLighting(level()).fog.volumeLampPoints}/${fogLightKey(fogLightSources(postSceneLights(renderer, scene)))}` : null, underwater: options.underwater?.() != null, fogMarch: ((m) => (m === null ? null : `${m.key}/${fogLightKey(fogLightSources(postSceneLights(renderer, scene)))}`))(options.fogMarch?.() ?? null),
       grading: (g !== undefined && (g.brightness !== undefined || g.contrast !== undefined || g.saturation !== undefined || g.tint !== undefined || g.lut !== undefined || g.lift !== undefined || g.gamma !== undefined || g.gain !== undefined)) || p?.vignette?.enabled === true,
       aa: drawnAntialias(p?.antialias ?? 'none', env?.post?.antialias, renderer, render, level()),
       // Not a post effect of its own: drawn with the look's post effects (it needs the scene pass's depth).
@@ -1088,7 +1089,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       ao: w.ssao && perspective && render.ao !== 'off' ? { kind: render.ao, radius: post?.ssao?.radius ?? 0.5, intensity: post?.ssao?.intensity ?? 1 } : null,
       contactShadows: contact,
       reflections: reflections === null ? null : { quality: reflections, traced: w.traced, view: reflectionsFromUrl() === 'view' },
-      fogVolumes: w.fogVolumes !== null, underwater: w.underwater ? (options.underwater?.() ?? null) : null, fogMarch: w.fogMarch !== null ? (options.fogMarch?.() ?? null) : null,
+      fogVolumes: w.fogVolumes !== null, fogVolumeLampPoints: levelLighting(level()).fog.volumeLampPoints, underwater: w.underwater ? (options.underwater?.() ?? null) : null, fogMarch: w.fogMarch !== null ? (options.fogMarch?.() ?? null) : null,
       dof: w.dof && perspective ? { focus: post?.dof?.focus ?? 10, aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
       ...postNumbers(post, w),
       aa: w.aa,

@@ -22,7 +22,7 @@ import { FOG_LIGHT_LAYERS, fogClusterNodes, fogLampsOf, type FogLampPack } from 
 import { FOG_LAMBERT, fogLightKey, fogLightOf, fogLightSources, gasLitColourOf } from './fog-light';
 import { FogMarch, fogLampPhase, fogLampStep, fogMarchReference, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
 import { fogVolumesAlong, type FogVolumeShape } from './fog-volume-ray';
-import { farGasPixel } from './voxel-far-gas';
+import { FAR_GAS_FLAT, farGasPixel } from './voxel-far-gas';
 
 type V3 = [number, number, number];
 
@@ -293,7 +293,7 @@ describe('the far fog and the fog volumes take the lamps at their once-a-pixel p
     expect(two.at![0]).toBeCloseTo(11, 9);
     // The ray ends at what it meets (12 m in): the span and its middle cut there; past the volumes, no fog and no point.
     expect(fogVolumesAlong([a], origin, dir, 16).at![0]).toBeCloseTo(-6, 9);
-    expect(fogVolumesAlong([a], origin, dir, 10)).toEqual({ optical: 0, at: null });
+    expect(fogVolumesAlong([a], origin, dir, 10)).toEqual({ optical: 0, at: null, lamps: [0, 0, 0] });
     // The height falloff integrated in closed form, against small steps along a sloped ray.
     const sloped = box([-8, 0, -4], [8, 5, 4], 0.3, 0.6);
     const up: V3 = [0.8, 0.6, 0];
@@ -310,5 +310,77 @@ describe('the far fog and the fog volumes take the lamps at their once-a-pixel p
     expect(lit[0]).toBeCloseTo(3 * (1 - (1 / 8) ** 4) ** 2, 5);
     expect(drawn(lit)).toBeGreaterThan(dark + 0.5);
     expect(fogLampsOf(packFor(EYE, [lamp(0.5)]), one.at!)).toEqual([0, 0, 0]);
+  });
+
+  /** The largest ratio between neighbouring rays' lamp light (rays with none, or under `floor`, break the run). */
+  const worstStep = (values: readonly (number | null)[], floor = 0): number => {
+    let worst = 1;
+    for (let i = 1; i < values.length; i++) {
+      const a = values[i - 1];
+      const b = values[i];
+      if (a == null || b == null || !(a > floor) || !(b > floor)) continue;
+      worst = Math.max(worst, a / b, b / a);
+    }
+    return worst;
+  };
+
+  it('a lamp in a fog volume lights rays leaving by its far face, a side and the top smoothly: gathered along each span at the tier\'s points, not read at the fog\'s middle', () => {
+    // The bench's volume (16 × 5 × 6 m, soft edges), its lamp 3 m up off its middle, the eye 4 m past its west end.
+    const box: FogVolumeShape = { min: [-8, 0, -3], max: [8, 5, 3], density: 0.12, falloff: 0.5, heightFalloff: 0 };
+    const eye: V3 = [-12, 1.7, 0];
+    const cam = camera(eye, [0, 1.7, 0]);
+    const pack = packFor(cam, [{ kind: 'point', position: [-2, 3, 1], reach: 14, color: [3, 3, 3] }]);
+    const lamps = (p: readonly number[]): V3 => fogLampsOf(pack, p);
+    // Rays 0.003 rad apart (about two pixels of a 720p frame), up and down (the far face, then the top) and across
+    // (a side, the far face, the other side).
+    const sweeps = [0, 1].map((axis) =>
+      Array.from({ length: 401 }, (_, j) => {
+        const a = -0.6 + j * 0.003;
+        return (axis === 0 ? [Math.cos(a), Math.sin(a), 0] : [Math.cos(a), 0, Math.sin(a)]) as V3;
+      }),
+    );
+    const exits = new Set<string>();
+    for (const dir of sweeps.flat()) {
+      const out = [(8 - eye[0]) / dir[0], dir[1] > 0 ? (5 - eye[1]) / dir[1] : dir[1] < 0 ? -eye[1] / dir[1] : Infinity, dir[2] !== 0 ? (3 * Math.sign(dir[2]) - eye[2]) / dir[2] : Infinity];
+      const k = out.indexOf(Math.min(...out));
+      if (fogVolumesAlong([box], eye, dir, 1000).at !== null) exits.add(k === 0 ? 'far' : k === 1 ? (dir[1] > 0 ? 'top' : 'bottom') : 'side');
+    }
+    expect([...exits].sort()).toEqual(['bottom', 'far', 'side', 'top']);
+    const oneRead = Math.max(...sweeps.map((s) => worstStep(s.map((d) => { const at = fogVolumesAlong([box], eye, d, 1000).at; return at === null ? null : lamps(at)[0]; }))));
+    const gathered = (points: number): number => Math.max(...sweeps.map((s) => worstStep(s.map((d) => { const r = fogVolumesAlong([box], eye, d, 1000, { at: lamps, points }); return r.at === null ? null : r.lamps[0]; }))));
+    const low = gathered(LIGHTING_TIER_SETTINGS.low.fog.volumeLampPoints);
+    const medium = gathered(LIGHTING_TIER_SETTINGS.medium.fog.volumeLampPoints);
+    console.log(`fog volume, lamp inside: neighbouring rays' worst ratio, read at the fog's middle ${oneRead.toFixed(3)}, gathered at ${LIGHTING_TIER_SETTINGS.low.fog.volumeLampPoints} points ${low.toFixed(3)}, at ${LIGHTING_TIER_SETTINGS.medium.fog.volumeLampPoints} ${medium.toFixed(3)}`);
+    expect(oneRead).toBeGreaterThan(1.1);
+    expect(low).toBeLessThan(1.1);
+    expect(medium).toBeLessThan(1.1);
+    expect(medium).toBeLessThanOrEqual(low);
+    // Without fog on the ray, no lamps; a lamp past every point's reach, none.
+    expect(fogVolumesAlong([box], eye, [-1, 0, 0], 1000, { at: lamps, points: 8 }).lamps).toEqual([0, 0, 0]);
+    const far = packFor(cam, [{ kind: 'point', position: [30, 3, 1], reach: 14, color: [3, 3, 3] }]);
+    expect(fogVolumesAlong([box], eye, [1, 0, 0], 1000, { at: (p) => fogLampsOf(far, p), points: 8 }).lamps).toEqual([0, 0, 0]);
+  });
+
+  it('a lamp beside a thin far bank lights rays near its top edge smoothly: gathered at the depth\'s steps, not read an optical metre in', () => {
+    // A bank 50 … 110 m ahead, 12 m tall, extinction 0.05 a metre (an optical metre is 20 m in); a lamp at its face near the top.
+    const eye: V3 = [0, 2, 10];
+    const box = { lo: [-30, 0, -100], hi: [30, 12, -40] };
+    const pack = packFor(EYE, [{ kind: 'point', position: [0, 10, -37], reach: 14, color: [3, 3, 3] }]);
+    const lamps = (p: readonly number[]): V3 => fogLampsOf(pack, p);
+    // Rays 0.0005 rad apart (a third of a 720p pixel) from level up across the bank's face and over its top edge (0.197 rad up).
+    const rays = Array.from({ length: 481 }, (_, j) => farGasPixel(eye, [0, Math.sin(j * 0.0005), -Math.cos(j * 0.0005)], box, 1, 0.05, null, FAR_GAS_FLAT, lamps));
+    expect(rays.at(-1)!.length).toBe(0);
+    const fogged = rays.filter((r) => r.length > 0);
+    expect(fogged.length).toBeGreaterThan(100);
+    const peak = Math.max(...fogged.map((r) => lamps(r.at)[0]), ...fogged.map((r) => r.lamps[0]));
+    const oneRead = worstStep(rays.map((r) => (r.length > 0 ? lamps(r.at)[0] : null)), peak * 0.02);
+    const gathered = worstStep(rays.map((r) => (r.length > 0 ? r.lamps[0] : null)), peak * 0.02);
+    console.log(`far fog, lamp beside a thin bank: neighbouring rays' worst ratio, read an optical metre in ${oneRead.toFixed(3)}, gathered at the depth's steps ${gathered.toFixed(3)}`);
+    expect(oneRead).toBeGreaterThan(1.05);
+    expect(gathered).toBeLessThan(1.05);
+    // Fog opaque at the face: the gather's shares fall to what the eye sees of the front, lit as the face is.
+    const dense = farGasPixel(eye, [0, 0, -1], box, 1, 5, null, FAR_GAS_FLAT, lamps);
+    expect(dense.lamps[0]).toBeGreaterThan(0);
+    expect(farGasPixel(eye, [0, 0, -1], box, 1, 0.05, null, FAR_GAS_FLAT).lamps).toEqual([0, 0, 0]);
   });
 });
