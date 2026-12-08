@@ -54,7 +54,7 @@ function run(cmd: string, args: readonly string[], logFile: string, env: Record<
 }
 
 /** The screens taken on staging's town (the rest on a fresh backend's yard). */
-const STAGED_SCREENS: readonly ScreenName[] = ['voxel-world-page', 'play-profiler', 'play-profiler-volume', 'wading', 'world-map', 'heightmap-world', 'heightmap-dialog', 'heightmap-close'];
+const STAGED_SCREENS: readonly ScreenName[] = ['voxel-world-page', 'play-profiler', 'play-profiler-volume', 'wading', 'fog-wake', 'world-map', 'heightmap-world', 'heightmap-dialog', 'heightmap-close'];
 
 const stagingActive = (): boolean => spawnSync('systemctl', ['is-active', '--quiet', 'thirdlight-staging']).status === 0;
 

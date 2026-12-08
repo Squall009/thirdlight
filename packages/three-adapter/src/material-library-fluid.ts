@@ -7,7 +7,7 @@
  * the built-in look (kept past a material change no applied mesh uses them
  * in), and the water a mesh wears without a material of its own.
  */
-import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS, resolveVoxelFluid, waterParamsAsFluid, type FluidTierSettings, type LightingTier } from '@thirdlight/project-model';
+import { DEFAULT_LIGHTING_TIER, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, resolveVoxelFluid, waterParamsAsFluid, type FluidTierSettings, type FogTierSettings, type LightingTier } from '@thirdlight/project-model';
 import { residentBytes } from '@thirdlight/shared';
 import { gpuPassHides } from './gpu-pass-hides';
 import type * as THREE from 'three';
@@ -19,9 +19,11 @@ import { applyFluidShader, FluidUniforms, type FluidEnv, type FluidSurface } fro
 import type { RippleField } from './fluid-ripples';
 import { fluidUnderwaterFromUrl, Underwater } from './fluid-underwater';
 import { FogMarch } from './fog-march';
+import { fogInteractiveFromUrl } from './fog-presence';
 import { pageSearch } from './renderer-factory';
 import { recordGlow } from './material-glow';
 import type { GraphFluid } from './material-graph-types';
+import type { InteractionField } from './interaction-field';
 
 const TSL: N = TSLTyped;
 
@@ -85,13 +87,16 @@ export class LibraryFluids {
   private readonly offGpu: () => void;
 
   constructor(
-    readonly env: FluidEnv & { readonly ripples: RippleField },
+    readonly env: FluidEnv & { readonly ripples: RippleField; readonly interaction?: InteractionField; readonly windNow?: () => { readonly dirX: number; readonly dirZ: number; readonly speed: number } },
     private readonly loadTexture: (assetId: string, holder: string) => Promise<THREE.Texture | null>,
     private readonly releaseTextures: (holder: string) => void,
     private readonly changed: () => void,
   ) {
     this.underwater = new Underwater(env, () => this.terms(), fluidUnderwaterFromUrl(pageSearch()));
-    this.fogMarch = new FogMarch(() => LIGHTING_TIER_SETTINGS[this.tier].fog, () => this.changed());
+    // The page's flag may set interactive fog on or off at every tier (`?fogInteractive=`).
+    const interactive = fogInteractiveFromUrl(pageSearch());
+    const fogRows = Object.fromEntries(LIGHTING_TIERS.map((t) => [t, interactive === null ? LIGHTING_TIER_SETTINGS[t].fog : { ...LIGHTING_TIER_SETTINGS[t].fog, interactive }])) as Record<LightingTier, FogTierSettings>;
+    this.fogMarch = new FogMarch(() => fogRows[this.tier], () => this.changed(), env.interaction ?? null);
     env.ripples.resize(this.terms().rippleTexels);
     this.offBytes = residentBytes.register('fluidRipples', () => env.ripples.bytes());
     // Hidden with the liquid draws (voxel-world-draws.ts registers those): the ripples held still, the underwater stage at
@@ -123,10 +128,16 @@ export class LibraryFluids {
     return this.env.ripples;
   }
 
-  /** The ripple field's step while a fluid is drawn (none drawn: nothing reads it, splashes on no water are let go). */
-  rippleFrame(renderer: Parameters<RippleField['update']>[0], eye: readonly [number, number, number], now: number): void {
+  /**
+   * After the interaction field's pass: the ripple field's step while a fluid is drawn (none drawn: nothing reads it,
+   * splashes on no water are let go), and fog's presence field's, which runs only while a drawn density window holds
+   * interactive gas and something presses (drifting with the global wind).
+   */
+  fluidFrame(renderer: Parameters<RippleField['update']>[0], eye: readonly [number, number, number], now: number): void {
     if (!this.drawing) this.env.ripples.idle();
     else if (this.env.ripples.update(renderer, eye, now)) this.changed();
+    const w = this.env.windNow?.();
+    this.fogMarch.presenceFrame(renderer, eye, now, w === undefined ? [0, 0] : [w.dirX * w.speed, w.dirZ * w.speed]);
   }
 
   /** Whether a fluid draw holds compiled graph `digest`. */

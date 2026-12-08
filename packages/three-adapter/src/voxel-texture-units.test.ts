@@ -66,6 +66,7 @@ import { createVoxelSurface, type VoxelGridRenderer } from './voxel-surface';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
 import { FogMarch } from './fog-march';
+import { countingRenderer, gasSource, marchWith, walkThrough } from './fog-march-fixture';
 
 const grid = chunkGrid(32);
 const GROUND = 1;
@@ -193,11 +194,19 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
 
 /**
  * The fog march's two programs under `scene`'s lights at a tier's fog row: the march (its target's quad) and its
- * composite over the picture (the picture a texture here, as the stack's scene pass hands it).
+ * composite over the picture (the picture a texture here, as the stack's scene pass hands it). `presence`: the march
+ * once a walker pressed into an interactive gas (it reads fog's presence field), the row's interactive fog on.
  */
-function marchPrograms(r: ReturnType<typeof worstRenderer>, scene: THREE.Scene, row: FogTierSettings): Record<string, THREE.Mesh> {
+function marchPrograms(r: ReturnType<typeof worstRenderer>, scene: THREE.Scene, row: FogTierSettings, presence = false): Record<string, THREE.Mesh> {
   const lights = scene.children.filter((o) => (o as { isLight?: boolean }).isLight === true);
-  const march = new FogMarch(() => row);
+  let march = new FogMarch(() => row);
+  if (presence) {
+    const look = { colour: [0.8, 0.85, 0.9] as [number, number, number], perMetre: 0.5, lit: 1, glow: 0, noiseMetres: 0, regrowSeconds: 4 };
+    const made = marchWith({ ...row, interactive: true }, gasSource(new Map([[4010, look]])));
+    walkThrough(made.march, made.interaction, countingRenderer(), 2);
+    march = made.march;
+    if (!march.stage().key.endsWith('/presence')) throw new Error('the march does not read the presence field');
+  }
   const built = march.stage().build({
     color: TSL.texture(new THREE.DataTexture(new Uint8Array(4), 1, 1)),
     depth: TSL.texture(new THREE.DepthTexture(4, 4)),
@@ -211,7 +220,8 @@ function marchPrograms(r: ReturnType<typeof worstRenderer>, scene: THREE.Scene, 
   (composite.material as MeshBasicNodeMaterial).fragmentNode = built.node;
   // Its target's program is given its march when the composite's program is built (three's RTTNode.setup).
   stageTexturesOfMesh(r, scene, composite);
-  return { 'fog march': (built.target as { _quadMesh: THREE.Mesh })._quadMesh, 'fog march composite': composite };
+  const suffix = presence ? ' + presence' : '';
+  return { [`fog march${suffix}`]: (built.target as { _quadMesh: THREE.Mesh })._quadMesh, [`fog march composite${suffix}`]: composite };
 }
 
 /**
@@ -228,7 +238,8 @@ async function countUnits(low = false): Promise<Record<string, { vertex: number;
   }
   // See-through armed on the renderer (a camera's Occlusion "See through"): every program is built with its mask.
   new SeeThroughView({ matrix: () => false, drawn: () => [], components: () => ({}), cameraTarget: () => null }, { ...SEE_THROUGH_DEFAULTS, enabled: true }).update(r, new THREE.PerspectiveCamera(), 0);
-  const programs = { ...(await voxelPrograms(scene)), ...marchPrograms(r, scene, LIGHTING_TIER_SETTINGS[low ? 'low' : 'high'].fog) };
+  const row = LIGHTING_TIER_SETTINGS[low ? 'low' : 'high'].fog;
+  const programs = { ...(await voxelPrograms(scene)), ...marchPrograms(r, scene, row), ...marchPrograms(r, scene, row, true) };
   const decals = new ProjectedDecals();
   const counts: Record<string, { vertex: number; fragment: number; names: string[]; fragmentBuffers: number }> = {};
   for (const [name, mesh] of Object.entries(programs)) {
@@ -261,7 +272,7 @@ describe('voxel programs and the texture-unit budget', () => {
     const counts = await countUnits();
     console.log(`voxel program texture units (vertex/fragment, fragment storage buffers): ${Object.entries(counts).map(([k, c]) => `${k} ${c.vertex}/${c.fragment}, ${c.fragmentBuffers}`).join('; ')}`);
     for (const [k, c] of Object.entries(counts)) console.log(`${k} fragment textures: ${c.names.join(', ')}`);
-    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'liquid', 'fog march', 'fog march composite', 'ground cover'];
+    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'liquid', 'fog march', 'fog march composite', 'fog march + presence', 'ground cover'];
     for (const name of named) expect(counts[name], `${name} was not built`).toBeDefined();
     const wrong: string[] = [];
     for (const [name, c] of Object.entries(counts)) {
@@ -278,6 +289,8 @@ describe('voxel programs and the texture-unit budget', () => {
     // field's shade lines and the volume's pool and index; no texture of the key light's map or the clusters. Its
     // composite reads the picture, the march's target and the depth.
     expect([counts['fog march']!.vertex, counts['fog march']!.fragment, counts['fog march composite']!.vertex, counts['fog march composite']!.fragment]).toEqual([0, 5, 0, 3]);
+    // Reading fog's presence field (interactive fog, once something pressed): one texture more, the field's state.
+    expect([counts['fog march + presence']!.vertex, counts['fog march + presence']!.fragment, counts['fog march composite + presence']!.fragment]).toEqual([0, 6, 3]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);
 
@@ -285,5 +298,7 @@ describe('voxel programs and the texture-unit budget', () => {
     const counts = await countUnits(true);
     console.log(`fog march at low (vertex/fragment, fragment storage buffers): ${['fog march', 'fog march composite'].map((k) => `${k} ${counts[k]!.vertex}/${counts[k]!.fragment}, ${counts[k]!.fragmentBuffers}; ${counts[k]!.names.join(', ')}`).join('; ')}`);
     expect([counts['fog march']!.vertex, counts['fog march']!.fragment, counts['fog march composite']!.vertex, counts['fog march composite']!.fragment]).toEqual([0, 3, 0, 3]);
+    // With the presence field read (low's row with interactive fog on): the field's state one more.
+    expect([counts['fog march + presence']!.vertex, counts['fog march + presence']!.fragment, counts['fog march composite + presence']!.fragment]).toEqual([0, 4, 3]);
   }, 120_000);
 });

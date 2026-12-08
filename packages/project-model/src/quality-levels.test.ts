@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ModelErrorV2 } from './errors';
 import { canonicalEnvironment, validateEnvironment, type PostConfig } from './materials';
 import { TEXTURE_BUDGET_DEFAULT_MB } from './texture-streaming';
-import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig } from './quality-levels';
+import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLighting, levelPost, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
 import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
 import { SETTLE_CELLS_PER_TICK, FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
@@ -277,6 +277,7 @@ describe('the memory budget per tier', () => {
         sceneColour: SCENE_COLOUR_BUDGET_BYTES_BY_TIER[t],
         impostors: IMPOSTOR_BUDGET_BYTES_BY_TIER[t],
         fogWindow: FOG_WINDOW_BUDGET_BYTES_BY_TIER[t],
+        fogPresence: FOG_PRESENCE_BUDGET_BYTES_BY_TIER[t],
         undo: UNDO_MEMORY_BUDGET_BYTES,
       });
       expect(levelVoxels({ lighting: t }).budgetBytes).toBe(b['voxelStream']);
@@ -288,12 +289,12 @@ describe('the memory budget per tier', () => {
     const low = MEMORY_BUDGET_BY_TIER.low;
     // The page: the stream, the regions' stitch, the walk graph, physics, far nodes, a scene, voxel ground cover; the GPU: the far field, textures, the
     // surface cache and probes (the old scene kinds), the light volume, the sun field, the walk, the fluids' ripple field and
-    // scene-colour copy (none at low), plants' impostor atlases, the fog's density window.
-    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536 + 64 * 32 * 64 * 2 });
+    // scene-colour copy (none at low), plants' impostor atlases, the fog's density window (and its presence field where the tier runs it).
+    expect(low.sums).toEqual({ page: (768 + 8 + 16 + 512 + 48 + 32 + 32) * MIB, gpu: (384 + 512 + 1024 + 32 + 128 + 36 + 64 + 16 + 48) * MIB + 128 ** 2 * 16 + 65536 + 64 * 32 * 64 * 2 + FOG_PRESENCE_BUDGET_BYTES_BY_TIER.low });
     expect(low.target).toEqual({ page: LOW_MEMORY_BUDGET_MIB.pageHeap * MIB, gpu: LOW_MEMORY_BUDGET_MIB.gpu * MIB });
     expect(low.sums.page).toBeLessThanOrEqual(low.target!.page);
     expect(low.sums.gpu).toBeLessThanOrEqual(low.target!.gpu);
-    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 2048 + 128 + 128 + 48 + 64 + 16 + 120 + 8) * MIB + 512 ** 2 * 16 + 65536 + 1920 * 1080 * 8 });
+    expect(MEMORY_BUDGET_BY_TIER.high.sums).toEqual({ page: (1024 + 8 + 16 + 512 + 48 + 32 + 96) * MIB, gpu: (384 + 512 + 2048 + 128 + 128 + 48 + 64 + 16 + 120 + 8) * MIB + 512 ** 2 * 16 + 65536 + 1920 * 1080 * 8 + FOG_PRESENCE_BYTES });
     expect([MEMORY_BUDGET_BY_TIER.medium.target, MEMORY_BUDGET_BY_TIER.high.target]).toEqual([null, null]);
   });
 });
@@ -364,6 +365,9 @@ describe("the fog's settings per tier", () => {
     expect(FOG_WINDOW_TEXEL_BYTES).toBe(2);
     // 256 KiB, 2 MiB, 8 MiB.
     expect(LIGHTING_TIERS.map((t) => FOG_WINDOW_BUDGET_BYTES_BY_TIER[t])).toEqual([256 * 1024, 2 * 2 ** 20, 8 * 2 ** 20]);
+    // The presence field (the interaction field's 256² window, two rgba16float targets): 1 MiB where the tier runs it.
+    expect(FOG_PRESENCE_BYTES).toBe(2 ** 20);
+    expect(LIGHTING_TIERS.map((t) => FOG_PRESENCE_BUDGET_BYTES_BY_TIER[t])).toEqual(LIGHTING_TIERS.map((t) => (f(t).interactive ? 2 ** 20 : 0)));
     // The march is a GPU pass of its own, held against the render row.
     expect(GPU_PASS_CATEGORIES).toContain('fog');
     expect(GPU_PASS_BUDGET.fog).toBe('render');

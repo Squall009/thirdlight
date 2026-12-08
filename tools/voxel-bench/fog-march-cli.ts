@@ -23,6 +23,12 @@
  *   --depth-copy     instead of the march: what a copy of the scene's depth in the middle of the scene's pass costs (the
  *                    pass ended, its depth (32-bit, the render size) copied to a texture, the pass begun again loading
  *                    what it held), as three does for a program that reads the viewport's depth
+ *   --presence       instead: what interactive fog adds (the presence field of fog-presence.ts on the interaction field's
+ *                    256² window, rgba16float): its compute pass over every texel at its worst (every texel cleared, so
+ *                    each reads the state upstream filtered, the press's two states and the density window three times,
+ *                    and writes, then the copy back), alone and after an interaction-field-like pass of 1 and of 8
+ *                    stamps (a capsule a stamp a texel); and the march's one more read a step (the field, filtered),
+ *                    32 steps at half the render size over the whole view, with and without it
  *   --frame MS       the loaded frame the ballast is tuned to (default 50)  --repeats N (default 5)  --window-s S (default 1.5)
  *   --out FILE       (default ~/.cache/thirdlight-voxel-bench/fog-march/<tag>.json)  --tag NAME
  *
@@ -49,6 +55,7 @@ const SCALES = nums(arg('scales', '0.5,0.25'));
 const COVERS = nums(arg('covers', '0.25,1'));
 const SHADE = process.argv.includes('--shade');
 const DEPTH_COPY = process.argv.includes('--depth-copy');
+const PRESENCE = process.argv.includes('--presence');
 const FRAME_MS = Number(arg('frame', '50'));
 const REPEATS = Number(arg('repeats', '5'));
 const WINDOW_S = Number(arg('window-s', '1.5'));
@@ -64,6 +71,10 @@ interface Case {
   readonly shade: boolean;
   /** The depth copy instead of a march. */
   readonly copy?: boolean;
+  /** The presence field's pass (no march), after an interaction-like pass of this many stamps (0: none). */
+  readonly presence?: { readonly stamps: number };
+  /** The march also reads the presence field a step. */
+  readonly presenceRead?: boolean;
 }
 
 const PAGE = `<!doctype html><html><body style="margin:0;background:#000"><canvas id="c" width="${VIEWPORT.width}" height="${VIEWPORT.height}"></canvas><script type="module">
@@ -102,12 +113,77 @@ const tri = 'struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }; @
 const ballastModule = device.createShaderModule({ code: tri + ' @fragment fn fs(v: V) -> @location(0) vec4f { var a = v.uv.x; for (var i = 0; i < 48; i++) { a = fract(sin(a * 12.9898 + f32(i)) * 43758.5453); } return vec4f(a, a, a, 1.0); }' });
 const ballastTarget = device.createTexture({ size: [canvas.width, canvas.height], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT });
 const ballastPipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: ballastModule, entryPoint: 'vs' }, fragment: { module: ballastModule, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] } });
-const marchCode = (shade) => tri + \`
+// The presence field's state pair, the press's two states (256², rgba16float) and the stamps (12 floats each).
+const P = 256;
+const pTex = (usage) => device.createTexture({ size: [P, P], format: 'rgba16float', usage });
+const pRead = pTex(GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
+const pWrite = pTex(GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC);
+const motionT = pTex(GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.STORAGE_BINDING);
+const spanT = pTex(GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING);
+const stampBuf = device.createBuffer({ size: 8 * 48, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+device.queue.writeBuffer(stampBuf, 0, new Float32Array(8 * 12).map((_, i) => [10 + (i >> 4) * 4, 20, 10.1 + (i >> 4) * 4, 20, 0, 1.8, 0.5, 1, 1.5, 0, 1, 0][i % 12]));
+const pressCode = \`
+@group(0) @binding(0) var<storage, read> st: array<vec4f>;
+@group(0) @binding(1) var<uniform> n: vec4f;
+@group(0) @binding(2) var outA: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var outB: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3u) {
+  let x = g.x % 256u; let y = g.x / 256u;
+  let p = (vec2f(f32(x), f32(y)) + 0.5) * 0.25;
+  var a = vec4f(0.0); var b = vec4f(0.0);
+  for (var i = 0; i < i32(n.x); i++) {
+    let s0 = st[i * 3]; let s1 = st[i * 3 + 1]; let s2 = st[i * 3 + 2];
+    let e = s0.zw - s0.xy; let t = clamp(dot(p - s0.xy, e) / max(dot(e, e), 1e-8), 0.0, 1.0);
+    let q = min(length(p - (s0.xy + e * t)) / s1.z, 1.0); let k = 1.0 - q * q; let v = s1.w * k * k;
+    if (v > a.z) { a = vec4f(s2.xy, v, s1.x); b = vec4f(s1.y, v * s2.z, s1.z, v); }
+  }
+  textureStore(outA, vec2u(x, y), a); textureStore(outB, vec2u(x, y), b);
+}\`;
+const presenceCode = \`
+@group(0) @binding(0) var held: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var motion: texture_2d<f32>;
+@group(0) @binding(3) var span: texture_2d<f32>;
+@group(0) @binding(4) var win: texture_3d<f32>;
+@group(0) @binding(5) var out: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3u) {
+  let x = g.x % 256u; let y = g.x / 256u;
+  let uv = (vec2f(f32(x), f32(y)) + 0.5) / 256.0;
+  let m = textureSampleLevel(motion, smp, uv, 0.0);
+  let top = textureSampleLevel(span, smp, uv, 0.0).x;
+  let src = (vec2f(f32(x), f32(y)) + 0.5 - m.xy * 0.5 * (1.0 / 30.0) / 0.25) / 256.0;
+  let h = textureSampleLevel(held, smp, src, 0.0);
+  // The worst case: every texel cleared, the window read three times up the band.
+  var rate = 0.0;
+  for (var k = 0; k < 3; k++) {
+    let at = vec3i(i32(x) % ${WINDOW[0]}, (k * 3 + i32(m.w)) % ${WINDOW[1]}, i32(y) % ${WINDOW[2]});
+    rate = max(rate, textureLoad(win, at, 0).r);
+  }
+  let c = h.x; let kk = 1.0 / max(c, 1e-3);
+  let left = max(c - h.w * kk * (1.0 / 30.0), 0.0);
+  let amount = max(m.z, 0.5);
+  let take = rate > 0.0 && amount > left;
+  let nc = select(left, amount, take);
+  textureStore(out, vec2u(x, y), vec4f(nc, nc * select(h.y * kk, m.w, take), nc * select(h.z * kk, top, take), nc * select(h.w * kk, rate, take)));
+}\`;
+const pressPipe = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: pressCode }), entryPoint: 'main' } });
+const presencePipe = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: presenceCode }), entryPoint: 'main' } });
+const clampSmp = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+const presenceBind = device.createBindGroup({ layout: presencePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: pRead.createView() }, { binding: 1, resource: clampSmp }, { binding: 2, resource: motionT.createView() }, { binding: 3, resource: spanT.createView() }, { binding: 4, resource: win.createView() }, { binding: 5, resource: pWrite.createView() }] });
+const pressBinds = {};
+function pressBind(count) {
+  if (pressBinds[count]) return pressBinds[count];
+  const ubuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(ubuf, 0, new Float32Array([count, 0, 0, 0]));
+  return (pressBinds[count] = device.createBindGroup({ layout: pressPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: stampBuf } }, { binding: 1, resource: { buffer: ubuf } }, { binding: 2, resource: motionT.createView() }, { binding: 3, resource: spanT.createView() }] }));
+}
+const marchCode = (shade, presenceRead) => tri + \`
 @group(0) @binding(0) var win: texture_3d<f32>;
 @group(0) @binding(1) var smp: sampler;
 @group(0) @binding(2) var depthT: texture_2d<f32>;
 @group(0) @binding(3) var<uniform> u: vec4f; // steps, cover (share of the view, a centred square of it), target w, h
 @group(0) @binding(4) var linesT: texture_2d<f32>;
+\${presenceRead ? '@group(0) @binding(5) var presT: texture_2d<f32>;' : ''}
 @fragment fn fs(v: V) -> @location(0) vec4f {
   let d = textureLoad(depthT, vec2i(v.uv * vec2f(\${RENDER[0]}.0, \${RENDER[1]}.0)), 0).r;
   let hw = sqrt(u.y) * 0.5;
@@ -123,7 +199,8 @@ const marchCode = (shade) => tri + \`
   var col = vec3f(0.0);
   for (var i = 0; i < n; i++) {
     let p = ro + rd * ((f32(i) + j) * dt);
-    let dens = textureSampleLevel(win, smp, p / vec3f(64.0, 32.0, 64.0), 0.0).r * 0.5;
+    var dens = textureSampleLevel(win, smp, p / vec3f(64.0, 32.0, 64.0), 0.0).r * 0.5;
+    \${presenceRead ? 'let pr = textureSampleLevel(presT, smp, p.xz / 64.0, 0.0); dens *= 1.0 - pr.x * select(0.0, 1.0, p.y * pr.x > pr.y);' : ''}
     var light = 1.0;
     \${shade ? 'light = textureLoad(linesT, vec2i(i32(p.x * 4.0) & 1023, i32(p.z * 4.0) & 511), 0).r;' : ''}
     let a = exp(-dens * dt);
@@ -135,25 +212,29 @@ const marchCode = (shade) => tri + \`
 const compositeModule = device.createShaderModule({ code: tri + ' @group(0) @binding(0) var fogT: texture_2d<f32>; @group(0) @binding(1) var smp: sampler; @fragment fn fs(v: V) -> @location(0) vec4f { return textureSampleLevel(fogT, smp, v.uv, 0.0); }' });
 const compositePipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: compositeModule, entryPoint: 'vs' }, fragment: { module: compositeModule, entryPoint: 'fs', targets: [{ format, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] } });
 const marchPipes = {};
-function marchPipe(shade) {
-  if (marchPipes[shade]) return marchPipes[shade];
-  const m = device.createShaderModule({ code: marchCode(shade) });
-  return (marchPipes[shade] = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] } }));
+function marchPipe(shade, presenceRead) {
+  const key = String(shade) + String(presenceRead);
+  if (marchPipes[key]) return marchPipes[key];
+  const m = device.createShaderModule({ code: marchCode(shade, presenceRead) });
+  return (marchPipes[key] = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] } }));
 }
 let drawn = null; // { pipe, bind, target, compositeBind }
 let ballast = 0;
 const depthA = device.createTexture({ size: RENDER, format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 const depthB = device.createTexture({ size: RENDER, format: 'depth32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 let copying = false;
+let presence = null; // { stamps }
 function setCase(c) {
   copying = c !== null && c.copy === true;
-  if (c === null || copying) { drawn = null; return; }
-  const pipe = marchPipe(c.shade);
+  presence = c !== null && c.presence ? c.presence : null;
+  if (c === null || copying || presence !== null) { drawn = null; return; }
+  const pipe = marchPipe(c.shade, c.presenceRead === true);
   const target = device.createTexture({ size: [c.w, c.h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
   const ubuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(ubuf, 0, new Float32Array([c.steps, c.cover, c.w, c.h]));
   const entries = [{ binding: 0, resource: win.createView() }, { binding: 1, resource: lin }, { binding: 2, resource: depth.createView() }, { binding: 3, resource: { buffer: ubuf } }];
   if (c.shade) entries.push({ binding: 4, resource: lines.createView() });
+  if (c.presenceRead) entries.push({ binding: 5, resource: pRead.createView() });
   const bind = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries });
   const compositeBind = device.createBindGroup({ layout: compositePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: target.createView() }, { binding: 1, resource: lin }] });
   drawn = { pipe, bind, target, compositeBind };
@@ -181,6 +262,13 @@ function frame() {
       const q = enc.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: depthA.createView(), depthLoadOp: 'load', depthStoreOp: 'store' } });
       q.end();
     }
+  }
+  if (presence !== null) {
+    const c = enc.beginComputePass();
+    if (presence.stamps > 0) { c.setPipeline(pressPipe); c.setBindGroup(0, pressBind(presence.stamps)); c.dispatchWorkgroups(P * P / 64); }
+    c.setPipeline(presencePipe); c.setBindGroup(0, presenceBind); c.dispatchWorkgroups(P * P / 64);
+    c.end();
+    enc.copyTextureToTexture({ texture: pWrite }, { texture: pRead }, [P, P]);
   }
   if (drawn !== null) {
     const p = enc.beginRenderPass({ colorAttachments: [{ view: drawn.target.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
@@ -248,7 +336,14 @@ try {
   const tuned = await page.evaluate((ms) => (window as unknown as { __probe: { tune(ms: number): Promise<{ ballast: number; frameMs: number }> } }).__probe.tune(ms), FRAME_MS);
   console.log(`fog-march: adapter ${JSON.stringify(info)}; ballast ${tuned.ballast} draws, frame ${tuned.frameMs.toFixed(2)} ms past the cap; load ${loadavg().map((x) => x.toFixed(1)).join(' ')}`);
   const cases: Array<{ name: string; c: Case | null }> = [{ name: 'control (nothing drawn)', c: null }];
-  if (DEPTH_COPY) cases.push({ name: `the scene's depth copied mid-pass (${RENDER[0]}×${RENDER[1]}, 32-bit)`, c: { w: 0, h: 0, steps: 0, cover: 0, shade: false, copy: true } });
+  if (PRESENCE) {
+    const w = Math.round(RENDER[0] * 0.5);
+    const h = Math.round(RENDER[1] * 0.5);
+    cases.push({ name: 'presence pass (256², every texel cleared) and its copy', c: { w: 0, h: 0, steps: 0, cover: 0, shade: false, presence: { stamps: 0 } } });
+    for (const n of [1, 8]) cases.push({ name: `an interaction-like pass of ${n} stamp${n > 1 ? 's' : ''}, then the presence pass and its copy`, c: { w: 0, h: 0, steps: 0, cover: 0, shade: false, presence: { stamps: n } } });
+    cases.push({ name: `32 steps, ${w}×${h} (0.5 a side), whole view`, c: { w, h, steps: 32, cover: 1, shade: false } });
+    cases.push({ name: `32 steps, ${w}×${h} (0.5 a side), whole view, the presence field read a step`, c: { w, h, steps: 32, cover: 1, shade: false, presenceRead: true } });
+  } else if (DEPTH_COPY) cases.push({ name: `the scene's depth copied mid-pass (${RENDER[0]}×${RENDER[1]}, 32-bit)`, c: { w: 0, h: 0, steps: 0, cover: 0, shade: false, copy: true } });
   else for (const steps of STEPS) for (const scale of SCALES) for (const cover of COVERS) {
     const w = Math.round(RENDER[0] * scale);
     const h = Math.round(RENDER[1] * scale);

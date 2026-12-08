@@ -89,7 +89,7 @@ export class VoxelGasDraws implements FogMarchSource {
   /** A gas material's look from the surface's material table. */
   gasLook(material: number): FogSlotLook {
     const e = this.opts.surface.tableEntry(material);
-    return { colour: [e.gas[0], e.gas[1], e.gas[2]], perMetre: e.gas[3], lit: e.gasLight[0], glow: e.gasLight[1], noiseMetres: e.gasLight[2] };
+    return { colour: [e.gas[0], e.gas[1], e.gas[2]], perMetre: e.gas[3], lit: e.gasLight[0], glow: e.gasLight[1], noiseMetres: e.gasLight[2], regrowSeconds: e.gasLight[3] };
   }
 
   /** What a chunk's draw keeps of a gas part (null: gas not drawn, or none). */

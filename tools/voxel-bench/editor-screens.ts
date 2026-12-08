@@ -46,6 +46,7 @@ import { heightmapScreens } from './heightmap-screen';
 import { BENCH_KIT_MATERIAL, benchKitLook, makeBenchKitMaterial, type BenchKitLook } from './kit-material-screen';
 import { makeBenchSeams } from './kit-seam-screen';
 import { impostorHandoverScreen } from './impostor-screen';
+import { fogWakeScreen } from './fog-wake-screen';
 import { MAT } from './world-kit';
 
 /** The editor window's size for every screen (the world pictures' 1280 × 720 plus room for the editor's docks). */
@@ -1501,6 +1502,7 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
       await stopPlay(page);
     }
     if (want.includes('wading')) out.set('wading', await wadingScreen(page, s, files('wading'), idOf('wading'), facts));
+    if (want.includes('fog-wake')) out.set('fog-wake', await fogWakeScreen(page, s, { playSettled, stopPlay, shoot, facts }, idOf('fog-wake'), files('fog-wake')));
     if (want.includes('heightmap-world') || want.includes('heightmap-dialog') || want.includes('heightmap-close')) {
       const [hw, hd, hc] = [want.includes('heightmap-world'), want.includes('heightmap-dialog'), want.includes('heightmap-close')];
       // A screen not asked has no id or file in the run: only the asked ones are named.

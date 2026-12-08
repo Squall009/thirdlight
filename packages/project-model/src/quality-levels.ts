@@ -820,6 +820,17 @@ export const FOG_WINDOW_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, numb
 );
 
 /**
+ * GPU bytes fog's presence field holds once made: the interaction field's window (256² texels of 0.25 m, three-adapter
+ * `INTERACTION_TEXELS`), one pair of rgba16float targets (8 bytes a texel each).
+ */
+export const FOG_PRESENCE_BYTES = 256 * 256 * 2 * 8;
+
+/** Fog's presence field's GPU memory by tier (bytes): its targets where the tier runs interactive fog, else none. */
+export const FOG_PRESENCE_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze(
+  Object.fromEntries(LIGHTING_TIERS.map((tier) => [tier, LIGHTING_TIER_SETTINGS[tier].fog.interactive ? FOG_PRESENCE_BYTES : 0])) as Record<LightingTier, number>,
+);
+
+/**
  * The screen the scene-colour copy's budget is sized for (CSS pixels at a pixel ratio of 1): a 1080p display, the
  * engine's levels' design screen ({@link UPSCALED_RENDER_SCALE}). A larger screen or pixel ratio holds more; the copy
  * is three's viewport copy, made at the size the frame is drawn, in the post stack's rgba16float (8 bytes a pixel).
@@ -887,6 +898,7 @@ function memoryEntries(tier: LightingTier): readonly MemoryBudgetEntry[] {
     fluidRipples: e('fluidRipples', "fluids' ripple field round the camera (its two height targets and splashes' rings)", 'gpu', FLUID_RIPPLE_BUDGET_BYTES_BY_TIER[tier], 'FLUID_RIPPLE_BUDGET_BYTES_BY_TIER'),
     impostors: e('impostors', "plants' impostor atlases (one a model asked for by a species' impostor size)", 'gpu', IMPOSTOR_BUDGET_BYTES_BY_TIER[tier], 'IMPOSTOR_BUDGET_BYTES_BY_TIER'),
     fogWindow: e('fogWindow', "fog's density window round the camera (a density and a material slot a cell)", 'gpu', FOG_WINDOW_BUDGET_BYTES_BY_TIER[tier], 'FOG_WINDOW_BUDGET_BYTES_BY_TIER'),
+    fogPresence: e('fogPresence', "fog's presence field round the camera (where movers cleared interactive fog, the band and the regrow rate)", 'gpu', FOG_PRESENCE_BUDGET_BYTES_BY_TIER[tier], 'FOG_PRESENCE_BUDGET_BYTES_BY_TIER'),
     sceneColour: e('sceneColour', "the scene-colour copy fluids refract (a 1080p screen at the tier's render scale)", 'gpu', SCENE_COLOUR_BUDGET_BYTES_BY_TIER[tier], 'SCENE_COLOUR_BUDGET_BYTES_BY_TIER'),
     undo: e('undo', 'voxel undo (each world, in the backend)', 'backend', UNDO_MEMORY_BUDGET_BYTES, 'UNDO_MEMORY_BUDGET_BYTES'),
   };

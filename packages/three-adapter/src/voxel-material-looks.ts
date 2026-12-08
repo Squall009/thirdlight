@@ -70,7 +70,7 @@ export function voxelRecordLooks(materials: readonly VoxelLookRecord[], base: (m
       ...(depth !== undefined ? { heightDepthMetres: depth } : {}),
       ...(blend !== undefined ? { blendMetres: blend } : {}),
       ...(glow !== null ? { glow } : {}),
-      ...(gas !== null ? { gas: { colour: parseInt(gas.color.slice(1), 16), density: gas.density, lit: gas.lit, glow: gas.glow, noiseMetres: gas.noiseMetres ?? 0 } } : {}),
+      ...(gas !== null ? { gas: { colour: parseInt(gas.color.slice(1), 16), density: gas.density, lit: gas.lit, glow: gas.glow, noiseMetres: gas.noiseMetres ?? 0, regrowSeconds: gas.interactive ? gas.regrowSeconds : 0 } } : {}),
     };
   };
 }

@@ -43,11 +43,13 @@ export interface BenchFogApi {
 /**
  * Places the bench fog in `world`; returns what was written and the undo. A stroke answered `no_change` (the fog of
  * a run that did not finish is still there) is left as found and said: only the strokes this call wrote are undone.
+ * `material`: the bench mist's record as this run sets it (the same id; the fog wake's is interactive).
  */
-export async function placeBenchFog(b: BenchFogApi, world: string, log: (s: string) => void = console.log, bodies: readonly (keyof typeof BENCH_FOG_BODIES)[] = []): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
-  await b.command('setMaterial', { material: BENCH_FOG_MATERIAL });
+export async function placeBenchFog(b: BenchFogApi, world: string, log: (s: string) => void = console.log, bodies: readonly (keyof typeof BENCH_FOG_BODIES)[] = [], material: typeof BENCH_FOG_MATERIAL = BENCH_FOG_MATERIAL): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
+  if (material.voxel.id !== BENCH_FOG_MATERIAL.voxel.id || material.materialId !== BENCH_FOG_MATERIAL.materialId) throw new Error('the bench fog: its material keeps the bench mist\'s ids');
+  await b.command('setMaterial', { material });
   let written = 0;
-  const facts: Record<string, unknown> = { material: BENCH_FOG_MATERIAL.voxel, hollow: FOG_HOLLOW };
+  const facts: Record<string, unknown> = { material: material.voxel, hollow: FOG_HOLLOW };
   for (const [name, command] of [['hollow', fogHollowStroke()], ['flood', fogFloodCommand()]] as const) {
     const r = await b.raw('editVoxels', { world, command });
     const code = (r['error'] as { code?: string } | undefined)?.code;

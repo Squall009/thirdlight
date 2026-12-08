@@ -119,7 +119,7 @@ export const NORMAL_LAYER_BLOCK = 5;
 export const ORM_LAYER_BLOCK = 6;
 /** The first of the table's three blocks of the albedos' mean colours (linear rgb; the wall's, then the floor's, the ceiling's). */
 export const MEAN_BLOCK = 7;
-/** The table's block of a gas's light (its `lit` share in r, its `glow` in g), after the means. */
+/** The table's block of a gas's light and look: its `lit` share in r, its `glow` in g, its noise size (m) in b, its regrow time (s; 0 not interactive) in a. */
 export const GAS_LIGHT_BLOCK = MEAN_BLOCK + 3;
 /** Blocks the table holds. */
 export const TABLE_BLOCKS = GAS_LIGHT_BLOCK + 1;

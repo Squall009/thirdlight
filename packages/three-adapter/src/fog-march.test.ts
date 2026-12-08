@@ -23,7 +23,7 @@ const o = CPU_FOG_OPS;
 const SIZE = [48, 24, 48] as const;
 const TEXEL_M = 0.5;
 const PHASE = [13, 5, 29] as const;
-const MIST: FogSlotLook = { colour: [0.8, 0.85, 0.9], perMetre: 0.5, lit: 1, glow: 0, noiseMetres: 0 };
+const MIST: FogSlotLook = { colour: [0.8, 0.85, 0.9], perMetre: 0.5, lit: 1, glow: 0, noiseMetres: 0, regrowSeconds: 0 };
 const SLOTS = new Map([[1, MIST]]);
 
 /** A window whose texel (x, y, z) holds `density(x, y, z)` (0 … 15) of slot 1. */

@@ -443,20 +443,22 @@ export interface VoxelMaterialLook {
   /**
    * Its look where its cells are a gas: a colour (sRGB hex), the density per metre a cell at full density holds, the
    * share of its colour the light draws (`lit`, 0 … 1), its glow (a multiple of its colour) and its detail noise's size
-   * in metres (`noiseMetres`, absent or 0: none); absent: the gas material record's defaults, so a gas of a material no
-   * record names still shows.
+   * in metres (`noiseMetres`, absent or 0: none), and the seconds a spot a mover cleared takes to fill back
+   * (`regrowSeconds`, absent or 0: the material is not interactive); absent: the gas material record's defaults, so a
+   * gas of a material no record names still shows.
    */
-  readonly gas?: { readonly colour: number; readonly density: number; readonly lit: number; readonly glow: number; readonly noiseMetres?: number };
+  readonly gas?: { readonly colour: number; readonly density: number; readonly lit: number; readonly glow: number; readonly noiseMetres?: number; readonly regrowSeconds?: number };
 }
 
 /** A material's look as a gas into the table's fifth block, its light into the gas light block. */
 function writeGasLook(tdata: Float32Array, m: number, gas: NonNullable<VoxelMaterialLook['gas']>, c: THREE.Color): void {
   if (!(gas.density >= 0) || !Number.isFinite(gas.density)) throw new RangeError(`voxel material ${m}: a gas density of ${gas.density} a metre`);
   const noise = gas.noiseMetres ?? 0;
-  if (!(gas.lit >= 0 && gas.lit <= 1) || !(gas.glow >= 0) || !Number.isFinite(gas.glow) || !(noise >= 0) || !Number.isFinite(noise)) throw new RangeError(`voxel material ${m}: a gas lit ${gas.lit}, glow ${gas.glow}, noise ${noise} m`);
+  const regrow = gas.regrowSeconds ?? 0;
+  if (!(gas.lit >= 0 && gas.lit <= 1) || !(gas.glow >= 0) || !Number.isFinite(gas.glow) || !(noise >= 0) || !Number.isFinite(noise) || !(regrow >= 0) || !Number.isFinite(regrow)) throw new RangeError(`voxel material ${m}: a gas lit ${gas.lit}, glow ${gas.glow}, noise ${noise} m, regrow ${regrow} s`);
   c.setHex(gas.colour);
   tdata.set([c.r, c.g, c.b, gas.density], (GAS_BLOCK + m) * 4);
-  tdata.set([gas.lit, gas.glow, noise, 0], (GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4);
+  tdata.set([gas.lit, gas.glow, noise, regrow], (GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4);
 }
 
 /** What the table holds for a material ({@link VoxelSurface.tableEntry}). */
@@ -465,7 +467,7 @@ function tableEntryOf(tdata: Float32Array, m: number): ReturnType<VoxelSurface['
   const t = (TABLE_ROWS * TABLE_WIDTH + m) * 4;
   const r = (2 * TABLE_ROWS * TABLE_WIDTH + m) * 4;
   const ly = (LAYER_BLOCK + m) * 4;
-  return { colour: [tdata[a]!, tdata[a + 1]!, tdata[a + 2]!], pattern: tdata[a + 3]!, constructionTileMetres: tdata[t]!, terrainTileMetres: tdata[t + 1]!, crackLayer: tdata[t + 2]!, reliefLayer: tdata[r]!, reliefDepthM: tdata[r + 1]!, blendM: tdata[r + 2]!, layers: [tdata[ly]!, tdata[ly + 1]!, tdata[ly + 2]!], glow: [tdata[t + 3]!, tdata[r + 3]!, tdata[ly + 3]!], gas: [tdata[GAS_BLOCK * 4 + a]!, tdata[GAS_BLOCK * 4 + a + 1]!, tdata[GAS_BLOCK * 4 + a + 2]!, tdata[GAS_BLOCK * 4 + a + 3]!], gasLight: [tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4]!, tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 1]!, tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 2]!], means: [0, 1, 2].map((side) => {
+  return { colour: [tdata[a]!, tdata[a + 1]!, tdata[a + 2]!], pattern: tdata[a + 3]!, constructionTileMetres: tdata[t]!, terrainTileMetres: tdata[t + 1]!, crackLayer: tdata[t + 2]!, reliefLayer: tdata[r]!, reliefDepthM: tdata[r + 1]!, blendM: tdata[r + 2]!, layers: [tdata[ly]!, tdata[ly + 1]!, tdata[ly + 2]!], glow: [tdata[t + 3]!, tdata[r + 3]!, tdata[ly + 3]!], gas: [tdata[GAS_BLOCK * 4 + a]!, tdata[GAS_BLOCK * 4 + a + 1]!, tdata[GAS_BLOCK * 4 + a + 2]!, tdata[GAS_BLOCK * 4 + a + 3]!], gasLight: [tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4]!, tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 1]!, tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 2]!, tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 3]!], means: [0, 1, 2].map((side) => {
     const i = ((MEAN_BLOCK + side) * TABLE_BLOCK_ENTRIES + m) * 4;
     return [tdata[i]!, tdata[i + 1]!, tdata[i + 2]!] as [number, number, number];
   }) };
@@ -711,7 +713,7 @@ export interface VoxelSurface {
   readonly tableUploads: number;
   readonly tableMs: number;
   /** What the table holds for a material (diagnostics): linear colour, pattern, tiles in metres, crack layer, relief layer (−1 none) and depth. */
-  tableEntry(material: number): { colour: [number, number, number]; pattern: number; constructionTileMetres: number; terrainTileMetres: number; crackLayer: number; reliefLayer: number; reliefDepthM: number; blendM: number; layers: [number, number, number]; glow: [number, number, number]; gas: [number, number, number, number]; gasLight: [number, number, number]; means: [number, number, number][] };
+  tableEntry(material: number): { colour: [number, number, number]; pattern: number; constructionTileMetres: number; terrainTileMetres: number; crackLayer: number; reliefLayer: number; reliefDepthM: number; blendM: number; layers: [number, number, number]; glow: [number, number, number]; gas: [number, number, number, number]; gasLight: [number, number, number, number]; means: [number, number, number][] };
   /**
    * The deepest relief of any material (metres; 0 without heights): how far a displaced vertex can move, what culling
    * bounds grow by. A geometry keeps the bound it was placed with until it is placed again.

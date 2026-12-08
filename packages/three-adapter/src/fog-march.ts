@@ -40,9 +40,16 @@
  * - **The density overlay** (the editor's switch): each pixel in a colour for
  *   the densest gas its ray crosses (blue the thinnest, magenta half, yellow
  *   the full density), nearly opaque.
+ * - **Interactive fog** (a gas whose material is `interactive`, at a tier
+ *   whose row runs it): a density is thinned where fog's presence field
+ *   (fog-presence.ts) says a mover passed, within the band it passed in,
+ *   filling back over the material's `regrowSeconds`. The field is made, and
+ *   the march's program reads it, only once something pressed into a window
+ *   holding such a gas.
  * - **Cost**: nothing while no view's window holds gas: the stage is not in
  *   the post stack (no program built), which is built again when gas
- *   arrives or leaves and when the tier's row changes.
+ *   arrives or leaves, when the tier's row changes and when the presence
+ *   field is first read.
  *
  * The arithmetic is written once over {@link FogOps} (`ScalarOps` with an
  * exponential): the shader runs it on nodes and {@link fogMarchReference}
@@ -58,7 +65,9 @@ import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import type { FogDensityWindow } from './fog-density-window';
 import { fogLight, fogLitNode, gasLitColour, type FogLightTerms } from './fog-light';
+import { FogPresence } from './fog-presence';
 import { gpuPassHides } from './gpu-pass-hides';
+import type { InteractionField } from './interaction-field';
 
 const TSL: N = TSLTyped;
 const { Break, Fn, If, Loop, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec3, length, max, min, mix, mod, mx_noise_float, round, rtt, screenCoordinate, select, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
@@ -138,6 +147,8 @@ export interface FogSlotLook {
   readonly glow: number;
   /** Its detail noise's size in metres (0: none). */
   readonly noiseMetres: number;
+  /** Seconds a spot a mover cleared takes to fill back: 0 where the material is not `interactive` (nothing clears it). */
+  readonly regrowSeconds: number;
 }
 
 /** A density window as numbers (the CPU reference's): its bytes as the texture holds them (RG8, x fastest, then y, then z). */
@@ -205,6 +216,8 @@ export interface FogMarchCase {
   readonly shadeAt?: (p: readonly number[]) => number;
   /** The detail noise (0 … 1) at a point over a gas's noise size (absent: 0.5, no change). */
   readonly noise?: (p: readonly number[]) => number;
+  /** How much the presence field thins interactive gas at a point (0 … 1; absent: none). */
+  readonly thin?: (p: readonly number[]) => number;
 }
 
 /** A reference ray's result: its colour premultiplied, what it lets through, the span it marched (metres; null: none). */
@@ -247,7 +260,8 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
       const look = slots.get(fogWindowSlot(win, w));
       if (look !== undefined) {
         const n = look.noiseMetres > 0 ? (c.noise?.(p.map((v) => v / look.noiseMetres)) ?? 0.5) : 0.5;
-        const sigma = o.mul(o.mul(d, look.perMetre), fogNoiseFactor(o, n, look.noiseMetres > 0 ? 1 : 0));
+        const keep = look.regrowSeconds > 0 ? o.sub(o.n(1), c.thin?.(p) ?? 0) : 1;
+        const sigma = o.mul(o.mul(o.mul(d, keep), look.perMetre), fogNoiseFactor(o, n, look.noiseMetres > 0 ? 1 : 0));
         let shade = 1;
         if (c.sunSamples > 0) {
           let tau = 0;
@@ -375,22 +389,36 @@ export class FogMarch {
   private readonly windowTex: N = texture3D(this.blank);
   /** Held at rest for a GPU measurement (the `fog` category's hide): the stage stays in the stack, its body skipped. */
   hidden = false;
+  /** Where movers cleared interactive fog (null: no interaction field on this page, WebGL 2's). */
+  readonly presence: FogPresence | null;
   private frames = 0;
   private readonly sun = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
   private readonly offGpu: () => void;
+  private readonly offPresenceGpu: () => void;
 
   constructor(
     /** The tier's fog row now. */
     private readonly terms: () => FogTierSettings,
     private readonly changed: () => void = () => undefined,
+    interaction: InteractionField | null = null,
   ) {
+    this.presence = interaction === null ? null : new FogPresence(interaction, (p) => this.regrowRateNode(p));
     this.offGpu = gpuPassHides.register({
       category: 'fog',
       name: 'voxel fog march',
       present: () => this.included,
       hide: (h) => {
         this.hidden = h;
+        this.changed();
+      },
+    });
+    this.offPresenceGpu = gpuPassHides.register({
+      category: 'fog',
+      name: 'fog presence field',
+      present: () => this.presence?.isLive() === true,
+      hide: (h) => {
+        if (this.presence !== null) this.presence.hidden = h;
         this.changed();
       },
     });
@@ -417,14 +445,62 @@ export class FogMarch {
     return this.current() !== null;
   }
 
-  /** The stage the post stack draws (its key the tier's march row). */
+  /** The stage the post stack draws (its key the tier's march row, and whether it reads the presence field). */
   stage(): FogMarchStage {
     const t = this.terms();
+    const presence = this.presenceRead(t) ? this.presence : null;
     return {
-      key: `${t.marchSteps}/${t.marchScale}/${t.sunSamples}`,
-      build: (input) => this.build(input, t),
+      key: `${t.marchSteps}/${t.marchScale}/${t.sunSamples}${presence !== null ? '/presence' : ''}`,
+      build: (input) => this.build(input, t, presence),
       update: (camera, keyLight) => this.update(camera, keyLight),
     };
+  }
+
+  /**
+   * The longest regrow time (s) of the interactive gases the drawn window holds (0: none, or the tier runs no
+   * interactive fog).
+   */
+  longestRegrow(t: FogTierSettings = this.terms()): number {
+    const s = t.interactive ? this.current() : null;
+    const w = s?.window ?? null;
+    if (s === null || w === null) return 0;
+    let most = 0;
+    for (let slot = 1; slot <= GAS_WINDOW_SLOTS; slot++) {
+      const material = w.slotMaterials[slot]!;
+      if (material === 0) break;
+      most = Math.max(most, s.gasLook(material).regrowSeconds);
+    }
+    return most;
+  }
+
+  /** Whether the march's program reads the presence field: it was made, and the drawn window holds interactive gas at a tier that runs it. */
+  private presenceRead(t: FogTierSettings): boolean {
+    return this.presence?.made === true && this.longestRegrow(t) > 0;
+  }
+
+  /**
+   * The frame's step of the presence field, after the interaction field's pass (`now` seconds, its clock; `wind` the
+   * global wind's velocity, m/s x and z): it runs only while the drawn window holds interactive gas.
+   */
+  presenceFrame(renderer: Parameters<FogPresence['update']>[0], eye: readonly [number, number, number], now: number, wind: readonly [number, number]): void {
+    const p = this.presence;
+    if (p === null) return;
+    const longest = this.longestRegrow();
+    const was = p.made;
+    if (longest <= 0) p.rest();
+    else if (p.update(renderer, eye, now, wind, longest)) this.changed();
+    // The first pass made the field: the stack is built again to read it.
+    if (!was && p.made) this.changed();
+  }
+
+  /** The regrow rate (1/s; 0: none or not interactive) of the gas the drawn window holds at a world point (vec3), in a shader. */
+  private regrowRateNode(world: N): N {
+    const u = this.u;
+    const w = u.toRoot.mul(vec4(world, 1)).xyz.sub(u.boxMin).div(u.phase.w).toVar();
+    const inBox = w.x.greaterThanEqual(0).and(w.y.greaterThanEqual(0)).and(w.z.greaterThanEqual(0)).and(w.x.lessThan(u.size.x)).and(w.y.lessThan(u.size.y)).and(w.z.lessThan(u.size.z));
+    const slot = int(round(this.windowTex.load(ivec3(mod(floor(w).add(u.phase.xyz), u.size))).g.mul(255)));
+    const regrow = u.lights.element(slot).w;
+    return select(inBox.and(u.active.greaterThan(0.5)).and(regrow.greaterThan(0)), float(1).div(max(regrow, 1e-3)), float(0));
   }
 
   /** Before a frame: the drawn window's uniforms and texture, its slots' looks, the sun. */
@@ -462,15 +538,15 @@ export class FogMarch {
       if (material === 0) break;
       const g = s.gasLook(material);
       looks[slot]!.set(g.colour[0], g.colour[1], g.colour[2], g.perMetre);
-      lights[slot]!.set(g.lit, g.glow, g.noiseMetres, 0);
+      lights[slot]!.set(g.lit, g.glow, g.noiseMetres, g.regrowSeconds);
     }
   }
 
   /** The march's target and its composite over `input.color`. */
-  private build(input: FogMarchInput, t: FogTierSettings): FogMarchBuilt {
+  private build(input: FogMarchInput, t: FogTierSettings, presence: FogPresence | null): FogMarchBuilt {
     const { depth, invProjection, cameraWorld } = input;
     const eye = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz;
-    const march = fogLitNode(eye, input.lights, 'vec4', (terms) => this.marchNode(terms, input, t));
+    const march = fogLitNode(eye, input.lights, 'vec4', (terms) => this.marchNode(terms, input, t, presence));
     const target: N = rtt(march, null, null, { type: THREE.HalfFloatType, resolutionScale: input.scale * t.marchScale });
     const u = this.u;
     const base = input.color;
@@ -514,7 +590,7 @@ export class FogMarch {
   }
 
   /** One pixel's march (vec4: its colour premultiplied, the light let through). */
-  private marchNode(terms: FogLightTerms, input: FogMarchInput, t: FogTierSettings): N {
+  private marchNode(terms: FogLightTerms, input: FogMarchInput, t: FogTierSettings, presence: FogPresence | null): N {
     const o = TSL_FOG_OPS;
     const u = this.u;
     const win = this.windowTex;
@@ -573,8 +649,10 @@ export class FogMarch {
               const light = u.lights.element(slot);
               const noisy = select(light.z.greaterThan(0), float(1), float(0));
               const n = clamp(mx_noise_float(pL.add(u.originM).div(max(light.z, 1e-3))).mul(0.5).add(0.5), 0, 1);
-              const sigma = d.mul(look.w).mul(fogNoiseFactor(o, n, noisy));
               const p = eye.add(dir.mul(tt));
+              // Interactive gas is thinned where a mover passed (its material's regrow time above 0).
+              const kept = presence === null ? d : d.mul(select(light.w.greaterThan(0), presence.thinNode(p).oneMinus(), float(1)));
+              const sigma = kept.mul(look.w).mul(fogNoiseFactor(o, n, noisy));
               let shade: N = float(1);
               if (t.sunSamples > 0) {
                 const tau = float(0).toVar();
@@ -614,6 +692,8 @@ export class FogMarch {
 
   dispose(): void {
     this.offGpu();
+    this.offPresenceGpu();
+    this.presence?.dispose();
     this.blank.dispose();
   }
 }
