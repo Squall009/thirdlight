@@ -190,6 +190,8 @@ export interface ViewportToolsHost {
   voxelFlowArrows: NonNullable<VoxelBrushHost['flowArrows']>;
   /** A world's large plant nearest a point, as the Scene view holds them. */
   voxelPlantNear: NonNullable<VoxelBrushHost['plantNear']>;
+  /** A world's structures with their boxes, as the page knows them (a world fog stroke there is said). */
+  voxelStructureBoxes: NonNullable<VoxelBrushHost['structureBoxes']>;
   brush: Omit<InstanceBrushDeps, 'refused'>;
   brushStroke(entityId: string, stroke: InstanceStroke): Promise<boolean>;
 }
@@ -241,11 +243,12 @@ export class ViewportTools {
       },
     );
     this.voxelBrush = new VoxelBrushTool(
-      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: (x, y, props) => host.structure.pick(x, y, props), place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell), flowArrows: (w, at, r) => host.voxelFlowArrows(w, at, r), plantNear: (w, x, z, r, erased) => host.voxelPlantNear(w, x, z, r, erased) },
+      { overlay: host.overlay, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), pick: (x, y, props) => host.structure.pick(x, y, props), place: (id) => host.structure.place(id), surface: (w, cell) => host.voxelSurface(w, cell), flowArrows: (w, at, r) => host.voxelFlowArrows(w, at, r), plantNear: (w, x, z, r, erased) => host.voxelPlantNear(w, x, z, r, erased), structureBoxes: (w) => host.voxelStructureBoxes(w) },
       {
         stroke: (w, c) => this.voxelBrushCb?.stroke(w, c) ?? off(),
         refused: (m) => this.voxelBrushCb?.refused(m),
         readout: (t) => this.voxelBrushCb?.readout(t),
+        noted: (t) => this.voxelBrushCb?.noted?.(t),
         send: (op, args) => this.voxelBrushCb?.send?.(op, args) ?? Promise.resolve({ ok: false, code: 'no_sender', message: 'the mode sends no fill' }),
         depth: (m) => this.voxelBrushCb?.depth?.(m),
         made: (what, id) => this.voxelBrushCb?.made?.(what, id),

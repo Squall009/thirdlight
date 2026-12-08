@@ -10,7 +10,10 @@
  * - **Hand edits**: Dig, Add and Paint with the voxel brush every voxel
  *   editor uses (`viewport/voxel-brush-tool.ts`; its size, a box or a ball)
  *   on the structure's own cells; Add writes the role and material picked,
- *   Paint a material, each cell keeping its role.
+ *   Paint a material, each cell keeping its role. The fog brush (Fog at a
+ *   density, Erase, Smooth) and Fill (fog flooded from a room's floor to a
+ *   level) write the structure's own fog into its open cells: world fog
+ *   does not draw inside a structure (`session/structure-hand.ts`).
  * - **Openings**: a door or window size (or cells), a ghost of it on the
  *   wall under the pointer and a click to place it; a click on an opening
  *   selects it (its handle moves it along its wall, Delete removes it); the
@@ -30,12 +33,16 @@
  * Browser-only (React).
  */
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { BUILDING_GENERATOR, GridFrame, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { BUILDING_GENERATOR, GridFrame, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
 
 import { brushStore, type BrushStore } from '../../session/brush';
 import type { ProjectedEntity } from '../../session/projection';
 import { ADD_ROLES, definitionOf, misfitSummary, type StructureValue } from '../../session/structure-shape';
-import { VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, type VoxelBrushKind } from '../../session/voxel-brush';
+import { handWritesFog, structureHandArming, type StructureHandKind } from '../../session/structure-hand';
+import { VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS } from '../../session/voxel-brush';
+import { densityPercent, pickedEntry } from '../../session/world-mode';
+import { FILL_LEVEL_STEP_M } from '../../session/voxel-fill';
+import { SliderField } from '../brush/SliderField';
 import type { StructureToolKind } from '../../viewport/structure-tool';
 import { useBrush } from '../brush/useBrush';
 import { StructureFields } from '../structure/StructureFields';
@@ -62,6 +69,10 @@ const HAND_TOOLS = [
   { id: 'dig', label: 'Dig', glyph: 'erase', key: 'D', hint: 'Drag over the structure to take its cells out (a window, a hole).' },
   { id: 'add', label: 'Add', glyph: 'plus', key: 'A', hint: 'Drag over the structure to add cells of the role and material picked, in front of the face under the pointer.' },
   { id: 'paint', label: 'Paint', glyph: 'paint', key: 'P', hint: 'Drag over the structure to give its cells the material picked (each keeps its role).' },
+  { id: 'fog', label: 'Fog', glyph: 'paint', key: 'G', hint: 'Drag over a room\'s floor or walls to paint the picked fog into the structure\'s open cells in front of them, at the density set (walls, floors and openings are left as they are). World fog does not show inside a structure: this is its own.' },
+  { id: 'fog-erase', label: 'Erase fog', glyph: 'erase', key: 'E', hint: 'Drag to take fog out of the structure\'s cells under the brush (fog only, of any kind).' },
+  { id: 'fog-smooth', label: 'Smooth fog', glyph: 'smooth', key: 'S', hint: 'Drag to even out the picked fog\'s density in the structure\'s cells under the brush.' },
+  { id: 'fill', label: 'Fill', glyph: 'fill', key: 'L', hint: 'Click on a room\'s floor and drag up or down to set the level: the picked fog fills the structure\'s open space joined to that point, up to the level (a refused fill marks where it leaked).' },
 ] as const;
 
 const OPENING_TOOLS = [
@@ -76,10 +87,10 @@ const STAIR_TOOLS = [
 const HAND_BRUSH = { ...VOXEL_BRUSH, size: VOXEL_SIZE_M };
 const HAND_BOUNDS = { ...VOXEL_BRUSH_BOUNDS, size: [VOXEL_SIZE_M, 8] as const };
 const handStore = (): BrushStore => brushStore('structure', 'hand', HAND_BRUSH, HAND_BOUNDS);
-type HandKind = Extract<VoxelBrushKind, 'dig' | 'add' | 'paint'>;
+type HandKind = StructureHandKind;
 
 /** Remembered for the page: the tool of each column, the brush's shape, Add's role and the materials picked. */
-const remembered = { shape: 'shape' as StructureToolKind, hand: 'dig' as HandKind, brushShape: 'box' as 'box' | 'sphere', role: VOXEL_ROLE.wall as number, material: null as number | null, opening: { pick: 0, custom: { kind: 'window', width: 2, height: 2, sill: 2 } } as OpeningSizeChoice, storey: 0 };
+const remembered = { shape: 'shape' as StructureToolKind, hand: 'dig' as HandKind, brushShape: 'box' as 'box' | 'sphere', role: VOXEL_ROLE.wall as number, material: null as number | null, gas: null as number | null, density: 8, depth: 1, reach: 16, fade: 0.5, opening: { pick: 0, custom: { kind: 'window', width: 2, height: 2, sill: 2 } } as OpeningSizeChoice, storey: 0 };
 
 /** The marker of the picked misfit, when it is this structure's. */
 function markerOf(view: EditModeView): readonly [number, number, number] | null {
@@ -170,18 +181,23 @@ function HandColumn(view: EditModeView): JSX.Element {
   const value = valueOf(view.entity)!;
   const s = view.host.structure;
   const [material, setMaterial] = useState<number>(remembered.material ?? value.materials.wall);
+  const [fog, setFog] = useState({ gas: remembered.gas, density: remembered.density, depth: remembered.depth, reach: remembered.reach, fade: remembered.fade });
+  const setFogField = (patch: Partial<typeof fog>): void => {
+    Object.assign(remembered, patch);
+    setFog({ ...fog, ...patch });
+  };
   const store = useMemo(handStore, []);
   const settings = useBrush(store);
   // The structure tool keeps drawing the grid and outline; the pointer is the voxel brush's, on the structure's own grid.
   const armed = useArm(view, 'shape', { idle: true });
   const brush = view.host.voxelBrush;
-  // A Paint names no role: each cell keeps its own.
-  const voxel = tool === 'dig' ? null : tool === 'paint' ? { material, wetness: 0 } : { material, role, wetness: 0 };
-  const key = JSON.stringify([tool, armed, value.world, value.grid, shape, voxel]);
+  const gases = brush.palettes.gas;
+  const arming = structureHandArming(tool, { role, material, ...fog }, gases);
+  const key = JSON.stringify([tool, armed, value.world, value.grid, shape, arming]);
   const arm = brush.arm;
   const entityId = view.entity.id;
   useEffect(() => {
-    arm({ kind: tool, navigate: !armed, world: value.world, grid: value.grid, entityId, store, uses: ['size'], shape, soft: false, voxel });
+    arm({ ...arming, navigate: !armed, world: value.world, grid: value.grid, entityId, store, uses: tool === 'fill' ? [] : ['size'], shape });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- every value the arm reads is in `key` (its objects are made again each render)
   }, [key, arm, entityId, store]);
   useEffect(() => () => arm(null), [arm]);
@@ -202,7 +218,7 @@ function HandColumn(view: EditModeView): JSX.Element {
             setTool(id as HandKind);
           }}
           aria="structure hand edit tool"
-          cols={3}
+          cols={4}
         />
       </Section>
       <Section title="Brush">
@@ -230,7 +246,35 @@ function HandColumn(view: EditModeView): JSX.Element {
           />
         </Section>
       )}
-      {tool !== 'dig' && (
+      {handWritesFog(tool) && (
+        <Section title="Fog" aside={<span className="tl-sec__note">{tool === 'fog-erase' || tool === 'fill' ? '' : `${densityPercent(fog.density)} %`}</span>}>
+          {gases.length === 0 ? (
+            <p className="tl-hint">No gas voxel material in the project (a material whose voxel use is gas): make one in the world editor's Fill rail or the Project window.</p>
+          ) : (
+            tool !== 'fog-erase' && (
+              <select className="tl-input" aria-label="structure fog material" value={pickedEntry(gases, fog.gas)?.id ?? ''} onChange={(e) => setFogField({ gas: Number(e.target.value) })}>
+                {gases.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} · {m.id}
+                  </option>
+                ))}
+              </select>
+            )
+          )}
+          {(tool === 'fog' || tool === 'fog-erase') && (
+            <SliderField label="Density" aria="structure fog density" value={fog.density} min={1} max={SHAPE_FULL} step={1} hint={tool === 'fog' ? `How thick the painted fog is: 1 the thinnest a cell holds … ${SHAPE_FULL} the material's full density (less toward the brush's soft rim).` : `How much fog a stroke takes out: 1 the least … ${SHAPE_FULL} all of it.`} onChange={(density) => setFogField({ density })} />
+          )}
+          {tool === 'fill' && (
+            <>
+              <SliderField label="Depth" aria="structure fill depth" value={fog.depth} min={FILL_LEVEL_STEP_M} max={16} step={FILL_LEVEL_STEP_M} unit="m" decimals={2} hint="The level a click gives, over the point clicked; dragging up or down after the press changes it (the ring shows it)." onChange={(depth) => setFogField({ depth })} />
+              <SliderField label="Fade" aria="structure fill fade" value={fog.fade} min={0} max={8} step={FILL_LEVEL_STEP_M} unit="m" decimals={2} hint="The metres under the level over which the fog thins to nothing at the level (0: full density up to the level)." onChange={(fade) => setFogField({ fade })} />
+              <SliderField label="Reach" aria="structure fill reach" value={fog.reach} min={1} max={32} step={1} unit="m" hint="How far from the point clicked the fill may spread. A room whose door or window is open leaks into the open air past its reach: nothing is written and the places are marked." onChange={(reach) => setFogField({ reach })} />
+            </>
+          )}
+          <p className="tl-hint">The structure's own fog: it is written into the building's open cells and moves with it. Fog painted in the world does not show inside a structure.</p>
+        </Section>
+      )}
+      {(tool === 'add' || tool === 'paint') && (
         <Section title="Material">
           <select
             className="tl-input"
@@ -250,7 +294,7 @@ function HandColumn(view: EditModeView): JSX.Element {
           <p className="tl-hint">Paint gives a cell the material; each cell keeps its role.</p>
         </Section>
       )}
-      <EditPanels panels={brushPanels({ settings, store, uses: ['size'], title: 'Brush', badge: 'cells of the structure' })} />
+      {tool !== 'fill' && <EditPanels panels={brushPanels({ settings, store, uses: ['size'], title: 'Brush', badge: 'cells of the structure' })} />}
     </div>
   );
 }
@@ -324,7 +368,7 @@ export const structureMode: ObjectEditModeKind = {
   },
   rail: [
     { id: 'shape', label: 'Shape', glyph: 'select', hint: 'Drag the handles to reshape the building; Extend draws a wing.', navigate: 'A drag orbits; pick Shape (S) or Extend (E) to edit.' },
-    { id: 'hand', label: 'Hand edits', glyph: 'paint', hint: 'Dig, add or paint cells of the structure; they are kept over what the definition makes.', navigate: 'A drag orbits; pick Dig (D), Add (A) or Paint (P).' },
+    { id: 'hand', label: 'Hand edits', glyph: 'paint', hint: 'Dig, add or paint cells of the structure (kept over what the definition makes), or fog its rooms: the structure\'s own fog.', navigate: 'A drag orbits; pick Dig (D), Add (A), Paint (P), Fog (G), Erase fog (E), Smooth fog (S) or Fill (L).' },
     { id: 'openings', label: 'Openings', glyph: 'place', hint: 'Place doors and windows on the walls; give each a prop that fits it.', keys: [{ keys: ['Del'], label: 'Delete the selected opening' }], navigate: 'A drag orbits; pick Place (O) to put openings in the walls.' },
     { id: 'stairs', label: 'Stairs', glyph: 'ramp', hint: 'Draw flights of stairs between storeys on a storey\'s floor.', keys: [{ keys: ['Del'], label: 'Delete the selected flight' }], navigate: 'A drag orbits; pick Draw (T) to draw stairs on the storey\'s floor.' },
   ],

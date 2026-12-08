@@ -18,6 +18,7 @@
  */
 import { isStampedObject } from '@thirdlight/project-model/model-stamp';
 import { GridFrame, PLANT_TILE_M, VOXEL_SIZE_M, type GridPlacement } from '@thirdlight/voxel';
+import { fogBodyBoxes } from '../session/fog-body-box';
 import type { ProjectedEntity } from '../session/projection';
 
 type V3 = readonly [number, number, number];
@@ -61,6 +62,8 @@ export interface MapMarker {
 /** A structure object as the Scene view draws its grid: its cells' box (inclusive, its own grid's cells) and its place. */
 export interface MapStructure {
   readonly id: string;
+  /** Its world (absent: not said). */
+  readonly world?: string;
   readonly box: { readonly min: readonly number[]; readonly max: readonly number[] } | null;
   readonly place: GridPlacement;
 }
@@ -89,6 +92,7 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 export function mapMarkers(input: MapMarkerInput): MapMarker[] {
   const out: MapMarker[] = [];
   const named = new Map(input.entities.map((e) => [e.id, e.name] as const));
+  const fogBoxes = new Map(fogBodyBoxes(input.entities).map((b) => [b.entityId, b] as const));
   for (const s of input.structures) {
     if (s.box === null) continue;
     const f = new GridFrame(s.place);
@@ -103,12 +107,11 @@ export function mapMarkers(input: MapMarkerInput): MapMarker[] {
     if (at === null) continue;
     const water = e.components['waterBody'] as { level?: unknown } | undefined;
     if (water !== undefined && num(water.level)) out.push({ kind: 'water', key: e.id, name: e.name, at, entity: e.id, outline: null, level: water.level });
-    const fog = e.components['fogBody'] as { size?: unknown } | undefined;
-    if (fog !== undefined && Array.isArray(fog.size) && fog.size.length === 3 && fog.size.every((v) => num(v) && v > 0)) {
-      // The box stands on its object's position (its bottom centre), level with the world's axes.
-      const [w, h, d] = fog.size as [number, number, number];
-      const outline: V3[] = [[at[0] - w / 2, at[1], at[2] - d / 2], [at[0] + w / 2, at[1], at[2] - d / 2], [at[0] + w / 2, at[1], at[2] + d / 2], [at[0] - w / 2, at[1], at[2] + d / 2]];
-      out.push({ kind: 'fog', key: e.id, name: e.name, at, entity: e.id, outline, height: h });
+    const fog = fogBoxes.get(e.id);
+    if (fog?.corners != null) {
+      // The cells it writes: level with the world's axes, or on its structure's grid's axes (the backend's rule).
+      const c = fog.corners;
+      out.push({ kind: 'fog', key: e.id, name: e.name, at, entity: e.id, outline: [c[0]!, c[1]!, c[5]!, c[4]!], height: c[2]![1] - c[0]![1] });
     }
     if (isStampedObject({ static: input.staticOf(e.id), components: e.components })) out.push({ kind: 'prop', key: e.id, name: e.name, at, entity: e.id, outline: null });
   }

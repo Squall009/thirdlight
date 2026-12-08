@@ -66,6 +66,7 @@ import { StructureFields } from '../structure/StructureFields';
 import { WaterBodyFields } from '../water/WaterBodyFields';
 import { WorldWaterFields } from '../water/WorldWaterFields';
 import { FogBodyFields } from '../fog/FogBodyFields';
+import { fogBodyBoxes, fogBodyLatticeText } from '../../session/fog-body-box';
 import { SplineVoxelFields } from '../spline/SplineVoxelFields';
 import type { WaterBodyValue } from './useWaterTools';
 import type { FogBodyValue } from './useFogBodyTools';
@@ -123,6 +124,12 @@ export interface InspectorDockProps {
   structure: StructureTools;
   /** The editor's model files: the Dressing card lists a model file's pieces from them. */
   modelFilesRef: RefObject<ModelFiles | null>;
+}
+
+/** What the fog body section says of where a body writes (null: it has no place). */
+function fogBodyLatticeOf(entities: readonly ProjectedEntity[], id: string): { writes: string; moves: string } | null {
+  const box = fogBodyBoxes(entities, id)[0];
+  return box === undefined ? null : fogBodyLatticeText(box, (e) => entities.find((x) => x.id === e)?.name ?? e);
 }
 
 export function InspectorDock(props: InspectorDockProps): JSX.Element {
@@ -455,7 +462,7 @@ function EntityInspector(props: InspectorDockProps): JSX.Element {
               // A lake's level, liquid and reach, and what the backend says of its water (a leak's warning).
               ...(selected.components['waterBody'] !== undefined ? { waterBody: <WaterBodyFields entityId={selected.id} value={selected.components['waterBody'] as WaterBodyValue} tools={props.structure.water} /> } : {}),
               // A fog bank's box, gas, density and fade; the box stands on the object.
-              ...(selected.components['fogBody'] !== undefined ? { fogBody: <FogBodyFields entityId={selected.id} value={selected.components['fogBody'] as FogBodyValue} tools={props.structure.fog} /> } : {}),
+              ...(selected.components['fogBody'] !== undefined ? { fogBody: <FogBodyFields entityId={selected.id} value={selected.components['fogBody'] as FogBodyValue} tools={props.structure.fog} lattice={fogBodyLatticeOf(entities, selected.id)} /> } : {}),
             }
       }
       extensions={

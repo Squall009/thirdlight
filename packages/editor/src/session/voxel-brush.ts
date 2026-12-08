@@ -21,7 +21,7 @@
  * Pure.
  */
 import { brushMask, type BrushMask } from '@thirdlight/runtime';
-import { fillLevel, SHAPE_FULL, valueRole, valueShape, VOXEL_EDIT_VERSION, VOXEL_ROLE, VOXEL_SIZE_M, type BrushShape } from '@thirdlight/voxel';
+import { fillLevel, GridFrame, SHAPE_FULL, valueRole, valueShape, VOXEL_EDIT_VERSION, VOXEL_ROLE, VOXEL_SIZE_M, type BrushShape, type GridPlacement } from '@thirdlight/voxel';
 import type { VoxelMaterialUse } from '@thirdlight/project-model/voxel-materials';
 
 import { BRUSH_BOUNDS, DEFAULT_BRUSH, type BrushBounds, type BrushSettings } from './brush';
@@ -225,6 +225,50 @@ export function voxelStrokeCommand(s: VoxelStroke): Record<string, unknown> | nu
     ...(s.kind === 'fog' || s.kind === 'fog-erase' ? { density: fogDensity(s.density ?? SHAPE_FULL) } : {}),
     ...(s.waterTable === true && s.grid === 0 && OPENS_GROUND.has(s.kind) ? { waterTable: true } : {}),
   };
+}
+
+// ---- world fog over a structure ----------------------------------------------------------------
+
+/** A structure's box as the page knows it (the route's, S1): its object, its name, where its grid stands, its cells (inclusive). */
+export interface StructureBoxPlace {
+  readonly entityId: string;
+  readonly name: string;
+  readonly place: GridPlacement;
+  readonly box: { readonly min: readonly number[]; readonly max: readonly number[] };
+}
+
+/**
+ * The structures whose boxes a stroke of the world's lattice meets: a dab (`cells`, world cells) reaches half the
+ * brush (`across` cells) round its cell's middle, and meets a box when that ball comes within the box in its grid's
+ * frame. World fog inside a structure's box does not draw (the structure's fog is its own), so a world fog stroke
+ * there is said to the author: by name, each once, in the order met.
+ */
+export function strokeStructures(cells: readonly VoxelCell[], across: number, boxes: readonly StructureBoxPlace[]): string[] {
+  const r = (across / 2) * VOXEL_SIZE_M;
+  const out: string[] = [];
+  for (const b of boxes) {
+    const f = new GridFrame(b.place);
+    const lo = [0, 1, 2].map((a) => b.box.min[a]! * VOXEL_SIZE_M);
+    const hi = [0, 1, 2].map((a) => (b.box.max[a]! + 1) * VOXEL_SIZE_M);
+    const meets = cells.some((c) => {
+      const q = f.toGrid((c[0] + 0.5) * VOXEL_SIZE_M, (c[1] + 0.5) * VOXEL_SIZE_M, (c[2] + 0.5) * VOXEL_SIZE_M);
+      let d2 = 0;
+      for (let a = 0; a < 3; a++) {
+        const d = Math.max(lo[a]! - q[a]!, 0, q[a]! - hi[a]!);
+        d2 += d * d;
+      }
+      return d2 <= r * r;
+    });
+    if (meets && !out.includes(b.name)) out.push(b.name);
+  }
+  return out;
+}
+
+/** What the status says after a world fog stroke that met structures' boxes (null: none met). */
+export function fogInStructuresNote(names: readonly string[]): string | null {
+  if (names.length === 0) return null;
+  const who = names.length === 1 ? `${names[0]}'s box` : `the boxes of ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  return `Some of this fog lies in ${who}: world fog does not show inside a structure (its fog is its own). To fog its rooms, open its Structure editor → Hand edits → Fog.`;
 }
 
 // ---- the palette ----------------------------------------------------------------------------

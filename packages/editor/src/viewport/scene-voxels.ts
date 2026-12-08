@@ -632,7 +632,7 @@ export class SceneVoxels {
       if (e === null) continue;
       extent = extent === null ? e : { min: [0, 1, 2].map((i) => Math.min(extent!.min[i]!, e.min[i]!)) as [number, number, number], max: [0, 1, 2].map((i) => Math.max(extent!.max[i]!, e.max[i]!)) as [number, number, number] };
     }
-    const structures = [...this.structures].map(([id, d]) => ({ id, box: d.box, place: d.drawn ?? d.place }));
+    const structures = [...this.structures].map(([id, d]) => ({ id, world: d.world, box: d.box, place: d.drawn ?? d.place }));
     return { extent, structures, plantTiles: this.plants?.tiles() ?? [] };
   }
 

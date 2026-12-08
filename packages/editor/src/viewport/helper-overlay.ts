@@ -16,6 +16,7 @@ import { effectivePlaneOf, type PlaneLock } from '@thirdlight/project-model/plan
 import { colliderDepthOf, hasTwoDShape, shape2DTo3D } from '@thirdlight/project-model/shape-2d-3d';
 import { capsuleDistance, capsuleShapeOf, outlinePoints, type SizeShape } from '../session/size-handles';
 import { deletePoint, dragGrip, gripsOf, handleShapesOf, insertPoint, linesOf, type Grip, type HandleShape, type P3 } from '../session/handles';
+import { FogBodyOutline } from './fog-body-outline';
 import { aimAtPointer } from './scene-queries';
 
 /** A grip under the pointer (which handle shape of which entity, which grip). */
@@ -87,6 +88,8 @@ export class HelperOverlay {
     return this.scenePlanes;
   }
   private nodeFor: (entityId: string) => THREE.Object3D | null = () => null;
+  /** The selected fog body's box, where its gas is written. */
+  private readonly fogBox: FogBodyOutline;
 
   /** The Scene view replaced its canvas (another renderer backend). */
   setCanvas(canvas: HTMLCanvasElement): void {
@@ -109,6 +112,7 @@ export class HelperOverlay {
     this.root.add(this.sizeHandles);
     this.handleOutlines.name = 'handle-outlines';
     this.root.add(this.handleOutlines);
+    this.fogBox = new FogBodyOutline(this.root);
     scene.add(this.root);
   }
 
@@ -117,6 +121,7 @@ export class HelperOverlay {
     this.selectedId = id;
     this.updateSizeHandles();
     this.updateSelectedColliders();
+    this.fogBox.update(this.entities, id);
   }
 
   /**
@@ -193,6 +198,7 @@ export class HelperOverlay {
     this.entities = entities;
     this.updateSizeHandles();
     this.updateSelectedColliders();
+    this.fogBox.update(entities, this.selectedId);
   }
 
   /**
@@ -202,6 +208,8 @@ export class HelperOverlay {
    */
   setEntities(entities: readonly ProjectedEntity[]): void {
     this.entities = entities;
+    // A body or a structure moved: the box follows (nothing else here does).
+    this.fogBox.update(entities, this.selectedId);
   }
 
   /**
@@ -681,6 +689,7 @@ export class HelperOverlay {
     this.disposeGroup(this.sizeHandles);
     this.disposeGroup(this.handleOutlines);
     this.clearHandlePreview();
+    this.fogBox.dispose();
     this.root.removeFromParent();
   }
 }

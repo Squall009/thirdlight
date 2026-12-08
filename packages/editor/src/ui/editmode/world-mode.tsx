@@ -158,10 +158,10 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
   return { state, set, store, world, note };
 }
 
-/** The status line: a refusal first (what to change), then the stroke's readout, then the last thing made, then what the tool does. */
+/** The status line: a refusal first (what to change), then the stroke's readout, then what the last stroke should be known for (world fog in a structure's box), then the last thing made, then what the tool does. */
 function useWorldStatus(view: SceneModeView, tool: string, hint: string, world: string | null, o: { brush?: boolean; note?: string | null } = {}): void {
   const b = view.host.voxelBrush;
-  useEditStatus({ tool, text: world === null ? NO_WORLD : (b.refusal ?? b.readout ?? o.note ?? hint), keys: o.brush === false ? [] : [{ keys: ['[', ']'], label: 'Size' }, { keys: ['F'], label: 'Resize in the view' }] });
+  useEditStatus({ tool, text: world === null ? NO_WORLD : (b.refusal ?? b.readout ?? b.note ?? o.note ?? hint), keys: o.brush === false ? [] : [{ keys: ['[', ']'], label: 'Size' }, { keys: ['F'], label: 'Resize in the view' }] });
 }
 
 function ShapeSection({ state, set, rim }: { state: WorldBrushState; set: (p: Partial<WorldBrushState>) => void; rim: boolean }): JSX.Element {

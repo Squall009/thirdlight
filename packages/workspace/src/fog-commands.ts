@@ -18,9 +18,9 @@
  * whose scene holds no `voxelWorld` object naming its world is refused
  * (`reference_missing`) and the command taken back, as a water body is.
  */
-import { sceneFogBodies } from '@thirdlight/project-model';
+import { fogBodyGrids, sceneFogBodies } from '@thirdlight/project-model';
 import type { CellBox } from '@thirdlight/voxel';
-import { fogGrids, placeFogBody, type FogChange } from './voxel-fog';
+import { placeFogBody, type FogChange } from './voxel-fog';
 import { sceneNamesWorld } from './voxel-world-answers';
 import type { VoxelCommandApplied, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
 
@@ -40,8 +40,8 @@ export async function writeFogChanges(worlds: VoxelWorlds, projectId: string, sc
   const was = new Map(sceneFogBodies(scenesBefore).map((b) => [b.entityId, b]));
   const now = new Map(sceneFogBodies(scenes).map((b) => [b.entityId, b]));
   if (was.size === 0 && now.size === 0) return { ok: true, voxels: [] };
-  const gridsWas = fogGrids(scenesBefore, worlds.generator);
-  const gridsNow = fogGrids(scenes, worlds.generator);
+  const gridsWas = fogBodyGrids(scenesBefore, worlds.generator);
+  const gridsNow = fogBodyGrids(scenes, worlds.generator);
   const changes = new Map<string, FogChange[]>();
   const add = (world: string, ch: FogChange): void => void (changes.get(world) ?? changes.set(world, []).get(world)!).push(ch);
   // A copy's grid holds its source's bodies' gas: each is a body that left the copy's lattice (its spec is the

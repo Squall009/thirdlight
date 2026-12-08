@@ -43,26 +43,21 @@
  * but to the world's bounds: a box reaches past the region files there are,
  * and the writes make the files they need).
  */
-import { FOG_BODY_PATCH_METRES_DEFAULT, placedStructureGrids, type SceneFogBody } from '@thirdlight/project-model';
+import { fogBodyPlacement, type SceneFogBody } from '@thirdlight/project-model';
 import {
   FILL_OUTSIDE,
-  fogBodySpec,
   fogChunks,
   fogChunkWrites,
   fogRegions,
-  GridFrame,
   valueOf,
-  VOXEL_SIZE_M,
   WORLD_GRID_ID,
   type CellBox,
   type ChunkUndo,
   type FillWorld,
   type FogBodySpec,
-  type StructureDefinition,
-  type StructureGenerator,
   type VoxelRecord,
 } from '@thirdlight/voxel';
-import { latticeAt, type PropGrid } from './voxel-props';
+import type { PropGrid } from './voxel-props';
 import type { RegionWorld } from './voxel-world-files';
 import { StepWrites, waterFillWorld, type WaterWorld } from './voxel-water';
 
@@ -105,34 +100,15 @@ export interface FogWrites {
   readonly ms: number;
 }
 
-/** A grid-local metre rounded to a micrometre: a turn's rounding noise makes no new key, and no cell face moves by it. */
-const MICRO = 1e6;
-const micro = (v: number): number => Math.round(v * MICRO) / MICRO;
-
-/** A body's spec standing on `at` (its lattice's metres). */
-function specAt(b: SceneFogBody, at: readonly [number, number, number]): FogBodySpec {
-  const patchiness = b.body.patchiness ?? 0;
-  const patches = patchiness > 0 ? { patchiness, metres: b.body.patchMetres ?? FOG_BODY_PATCH_METRES_DEFAULT } : undefined;
-  return fogBodySpec(at, b.body.size, b.body.material, b.body.density, b.body.fade, VOXEL_SIZE_M, patches);
-}
-
 /** A body placed by the props' lattice rule among `grids` (its world's structure grids; null: it has no place). */
 export function placeFogBody(b: SceneFogBody, grids: ReadonlyMap<number, PropGrid>): FogPlaced | null {
-  if (b.at === null) return null;
-  const lattice = latticeAt(grids, [b.at[0], b.at[1] + b.body.size[1] / 2, b.at[2]]);
-  const g = lattice === WORLD_GRID_ID ? undefined : grids.get(lattice)!;
-  const spec = g === undefined ? specAt(b, b.at) : { ...specAt(b, new GridFrame(g.place).toGrid(b.at[0], b.at[1], b.at[2]).map(micro) as [number, number, number]), clip: g.box };
-  return { entityId: b.entityId, world: b.body.world, lattice, spec, key: JSON.stringify([lattice, spec]) };
+  const p = fogBodyPlacement(b, grids);
+  return p === null ? null : { entityId: b.entityId, world: b.body.world, lattice: p.lattice, spec: p.spec, key: JSON.stringify([p.lattice, p.spec]) };
 }
 
 /** Every body of `bodies` placed among `grids` (those with no place left out). */
 export function placeFogBodies(bodies: readonly SceneFogBody[], grids: ReadonlyMap<number, PropGrid>): FogPlaced[] {
   return bodies.map((b) => placeFogBody(b, grids)).filter((p): p is FogPlaced => p !== null);
-}
-
-/** Each world's structure grids as the lattice rule reads them (their place and box by `gen`), from the scenes. */
-export function fogGrids(scenes: readonly unknown[], gen: StructureGenerator<StructureDefinition>): Map<string, Map<number, PropGrid>> {
-  return new Map([...placedStructureGrids(scenes, gen)].map(([world, list]) => [world, new Map(list.map((g) => [g.gridId, { place: g, box: g.box }]))]));
 }
 
 /** The cells of each chunk ([cx, cy, cz], of `shift`: log2 of the chunk's edge), a box each. */

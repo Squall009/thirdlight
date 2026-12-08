@@ -367,6 +367,7 @@ export class Viewport {
       voxelSurface: (world, cell) => this.voxels.surface(world, cell),
       voxelFlowArrows: (world, at, radiusM) => this.voxels.flowArrows(world, at, radiusM),
       voxelPlantNear: (world, x, z, r, erased) => this.voxels.plantNear(world, x, z, r, erased),
+      voxelStructureBoxes: (world) => this.voxels.mapInput().structures.flatMap((s) => (s.world !== world || s.box === null ? [] : [{ entityId: s.id, name: this.synced.get(s.id)?.name ?? s.id, place: s.place, box: s.box }])),
       structure: {
         pick: (x, y, props) => {
           const r = new THREE.Raycaster();

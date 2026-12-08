@@ -107,7 +107,8 @@ describe('the world map markers', () => {
   const positions: Record<string, [number, number, number]> = { lake: [100, 2, 50], mist: [-40, 6, 10], rock: [300, 9, -200], lamp: [5, 1, 5], house: [0, 0, 0] };
   const entities = [
     entity('lake', 'Lake', { waterBody: { world: 'w', level: 4, material: 30, reach: 64 } }),
-    entity('mist', 'Mist', { fogBody: { world: 'w', size: [20, 4, 10], material: 31, density: 8, fade: 1 } }),
+    // A fog body's outline is the cells it writes, from its own transform (the backend's rule).
+    entity('mist', 'Mist', { fogBody: { world: 'w', size: [20, 4, 10], material: 31, density: 8, fade: 1 } }, { position: [-40, 6, 10] }),
     entity('rock', 'Rock', { model: { asset: { assetId: 'a-rock' } } }, { kind: 'model' }),
     // Not static: drawn, never stamped, so no prop marker.
     entity('lamp', 'Lamp', { model: { asset: { assetId: 'a-lamp' } } }, { kind: 'model' }),

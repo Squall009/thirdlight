@@ -248,7 +248,7 @@ export { deriveNow, jobRelief, streamJobHandlers, surfaceFieldsNow, type StreamH
 export { JobQueue } from './job-queue';
 export { defaultVoxelWorkers, eventTargetWorker, livePoolQueues, POOL_END_GRACE_MS, poolWorkersEnded, SampleRing, STREAM_POOL_SETTINGS, WorkerPool, type JobOutcome, type PoolJob, type PoolQueues, type PoolStats, type PoolWorker, type WorkerPoolOptions } from './worker-pool';
 export { RegionChunkSource, type ChunkSource, type RegionChunkSourceOptions } from './region-source';
-export { chunkBoxCells, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridBoxProblem, gridChunkExtent, gridDrawName, gridPlacementProblem, placedGridProblem, type PlacedGrid, gridPlacementsText, grownChunkBox, parseGridPlacements, VOXEL_GRIDS_URL_PARAM, type ChunkBox, type GridPlacement, type GridPlaceWire } from './grid-place';
+export { chunkBoxCells, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridBoxProblem, gridChunkExtent, gridDrawName, gridPlacementProblem, placedGridProblem, type PlacedGrid, gridPlacementsText, grownChunkBox, latticeAt, type LatticeGrid, parseGridPlacements, VOXEL_GRIDS_URL_PARAM, type ChunkBox, type GridPlacement, type GridPlaceWire } from './grid-place';
 export { StreamDetail } from './stream-detail';
 export { FAR_GROUND_CACHE_BYTES, FAR_GROUND_LEVEL, FarGround, farGroundFields, farGroundTops, type FarGroundField, type FarGroundFieldsInput, type FarGroundHost, type FarGroundInput, type FarGroundOutput } from './far-ground';
 export {

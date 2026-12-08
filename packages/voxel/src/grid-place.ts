@@ -18,8 +18,8 @@
  * draws go under on the page, and the text form a page passes placements
  * in (a bench's query switch, until structure objects carry them).
  */
-import type { ChunkCoord } from './coords';
-import { parseRegionFileName, VOXEL_GRID_ID_MAX, type RegionLayout } from './region-file';
+import { VOXEL_SIZE_M, type ChunkCoord } from './coords';
+import { parseRegionFileName, VOXEL_GRID_ID_MAX, WORLD_GRID_ID, type RegionLayout } from './region-file';
 import type { RegionChunkSource } from './region-source';
 import type { CellBox } from './stroke';
 
@@ -111,6 +111,28 @@ export class GridFrame {
   quaternion(): { x: number; y: number; z: number; w: number } {
     return { x: 0, y: Math.sin(this.yawRad / 2), z: 0, w: Math.cos(this.yawRad / 2) };
   }
+}
+
+/** A structure grid as the lattice rule reads it: where its object stands and its structure's box. */
+export interface LatticeGrid {
+  readonly place: GridPlacement;
+  readonly box: CellBox;
+}
+
+/**
+ * The lattice a world point belongs to by the props' rule: the structure grid whose box holds the cell the point
+ * falls in, in that grid's frame (the lowest grid id where boxes overlap), else the world grid. Props, fog bodies and
+ * the editor's drawing of them ask this one rule.
+ */
+export function latticeAt(grids: ReadonlyMap<number, LatticeGrid>, p: readonly [number, number, number]): number {
+  for (const id of [...grids.keys()].sort((a, b) => a - b)) {
+    const g = grids.get(id)!;
+    const [x, y, z] = new GridFrame(g.place).toGrid(p[0], p[1], p[2]);
+    const c = [Math.floor(x / VOXEL_SIZE_M), Math.floor(y / VOXEL_SIZE_M), Math.floor(z / VOXEL_SIZE_M)];
+    const b = g.box;
+    if (c[0]! >= b.minX && c[0]! <= b.maxX && c[1]! >= b.minY && c[1]! <= b.maxY && c[2]! >= b.minZ && c[2]! <= b.maxZ) return id;
+  }
+  return WORLD_GRID_ID;
 }
 
 /**

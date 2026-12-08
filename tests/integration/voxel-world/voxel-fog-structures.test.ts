@@ -18,8 +18,10 @@
  * unparented in place nothing changes; a reshape keeps its gas, no
  * overrides; the house pasted with it and a root body standing in it: the
  * copy holds the child's gas and none of the root's, one command, and a
- * regenerate of the copy keeps it. The cells each step should hold are worked
- * out here from the box and the generator, not by the writer.
+ * regenerate of the copy keeps it. The editor's box of a body in a turned
+ * house (the one its Scene view draws) is the box of the cells written, on
+ * the house's axes. The cells each step should hold are worked out here from
+ * the box and the generator, not by the writer.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -32,6 +34,7 @@ import { BUILDING_GENERATOR, chunkGrid, chunkOfKey, createDenseChunk, createWorl
 import { readVoxelWorldManifest, RegionWorld, writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { flatGround } from '../../../tools/voxel-bench/scenes';
+import { fogBodyBoxes, fogBodyLatticeText, type FogBodyObject } from '../../../packages/editor/src/session/fog-body-box';
 import { commandEnvelope } from '../../support/commands';
 
 const ORIGIN = 'http://127.0.0.1:8581';
@@ -275,6 +278,30 @@ describe('fog bodies in structures through the commands', () => {
     await lineStep('redo');
     expect(folderState()).toEqual(after);
     BOX = { ...BOX, at: local };
+  });
+
+  it('the editor draws the body\'s box where its gas is written: the written cells\' box, on the turned grid\'s axes; its Inspector names the house and says it stays behind', async () => {
+    const objectOf = async (entityId: string): Promise<FogBodyObject> => {
+      const e = (await query('queryEntity', { entityId }))['entity'] as { id: string; name?: string; parentId?: string | null; components: Record<string, unknown> & { transform: { position: number[]; rotation: number[]; scale: number[] } } };
+      const t = e.components.transform;
+      return { id: e.id, name: e.name ?? e.id, parentId: e.parentId ?? null, position: t.position, rotation: t.rotation, scale: t.scale, components: e.components };
+    };
+    const objects = [await objectOf(house), await objectOf(body)];
+    const [drawn] = fogBodyBoxes(objects, body);
+    expect(drawn).toMatchObject({ entityId: body, lattice: gridId, structure: house, parent: null });
+    // The box of the gas cells the writer put in the grid (the room is open round the box, so every cell of it holds gas).
+    const keys = [...gasOf(await latticeCells(gridId)).keys()].map((k) => k.split(',').map(Number));
+    const written = { minX: Math.min(...keys.map((c) => c[0]!)), maxX: Math.max(...keys.map((c) => c[0]!)), minY: Math.min(...keys.map((c) => c[1]!)), maxY: Math.max(...keys.map((c) => c[1]!)), minZ: Math.min(...keys.map((c) => c[2]!)), maxZ: Math.max(...keys.map((c) => c[2]!)) };
+    expect(drawn!.cells).toEqual(written);
+    // Its corners are those cells' faces turned with the house (47° at P2): the outline lies on the grid's axes.
+    for (let k = 0; k < 8; k++) {
+      const local = [(k & 1 ? written.maxX + 1 : written.minX) * M, (k & 2 ? written.maxY + 1 : written.minY) * M, (k & 4 ? written.maxZ + 1 : written.minZ) * M];
+      const w = inWorld(P2, 47, local);
+      for (let a = 0; a < 3; a++) expect(drawn!.corners![k]![a]).toBeCloseTo(w[a]!, 6);
+    }
+    const text = fogBodyLatticeText(drawn!, (id) => objects.find((o) => o.id === id)?.name ?? id);
+    expect(text.writes).toBe(`House's own cells (grid ${gridId})`);
+    expect(text.moves).toContain('stays behind when the house moves');
   });
 
   it('a reshape of the house writes its gas again over the new room in the same step, keeps none as overrides, nor does a hand edit; undo gives the bytes back', async () => {

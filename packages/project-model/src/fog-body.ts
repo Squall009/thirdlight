@@ -32,10 +32,10 @@
  * Pure data.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { GAS_DENSITY_FULL, GridFrame, MATERIAL_ID_MAX, VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
+import { BUILDING_GENERATOR, fogBodySpec, GAS_DENSITY_FULL, GridFrame, latticeAt, MATERIAL_ID_MAX, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, WORLD_GRID_ID, type FogBodySpec, type LatticeGrid, type StructureDefinition, type StructureGenerator } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
 import { sceneObjectsWith } from './scene-objects';
-import { sceneStructures, structurePlacementOf } from './voxel-structure';
+import { placedStructureGrids, sceneStructures, structurePlacementOf } from './voxel-structure';
 
 export interface FogBodyComponent {
   /** The voxel world it fills (a `voxelWorld` object of its scene names it). */
@@ -148,4 +148,41 @@ export function sceneFogBodies(scenes: readonly unknown[]): SceneFogBody[] {
     const at = position === null || frame === undefined ? position : frame.toWorld(position[0], position[1], position[2]);
     return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M, ...patch }), at, structure: frame === undefined ? null : parentId }];
   });
+}
+
+/** Each world's structure grids as the lattice rule reads them (their place and box by `gen`), from the scenes. */
+export function fogBodyGrids(scenes: readonly unknown[], gen: StructureGenerator<StructureDefinition> = BUILDING_GENERATOR): Map<string, Map<number, LatticeGrid>> {
+  return new Map([...placedStructureGrids(scenes, gen)].map(([world, list]) => [world, new Map(list.map((g) => [g.gridId, { place: g, box: g.box }]))]));
+}
+
+/** A fog body placed in its lattice: 0 the world grid, else the structure grid its box's middle stands in, and its box there in cells. */
+export interface FogBodyPlacement {
+  readonly lattice: number;
+  /** Its box in its lattice's cells (in a grid: on the grid's axes, clipped to the grid's box). */
+  readonly spec: FogBodySpec;
+}
+
+/** A grid-local metre rounded to a micrometre: a turn's rounding noise makes no new place, and no cell face moves by it. */
+const MICRO = 1e6;
+const micro = (v: number): number => Math.round(v * MICRO) / MICRO;
+
+/** A body's spec standing on `at` (its lattice's metres). */
+function fogSpecAt(b: SceneFogBody, at: readonly [number, number, number]): FogBodySpec {
+  const patchiness = b.body.patchiness ?? 0;
+  const patches = patchiness > 0 ? { patchiness, metres: b.body.patchMetres ?? FOG_BODY_PATCH_METRES_DEFAULT } : undefined;
+  return fogBodySpec(at, b.body.size, b.body.material, b.body.density, b.body.fade, VOXEL_SIZE_M, patches);
+}
+
+/**
+ * Where a body's gas is written, by the props' lattice rule among `grids` (its world's structure grids; null: it has no
+ * place): the lattice its box's middle stands in, and its box there. A body has no turn of its own: in a grid its box
+ * is its bottom centre moved into the grid's frame, on the grid's axes, clipped to the grid's box. The backend writes
+ * by this and the editor draws the box by it.
+ */
+export function fogBodyPlacement(b: SceneFogBody, grids: ReadonlyMap<number, LatticeGrid>): FogBodyPlacement | null {
+  if (b.at === null) return null;
+  const lattice = latticeAt(grids, [b.at[0], b.at[1] + b.body.size[1] / 2, b.at[2]]);
+  const g = lattice === WORLD_GRID_ID ? undefined : grids.get(lattice)!;
+  const spec = g === undefined ? fogSpecAt(b, b.at) : { ...fogSpecAt(b, new GridFrame(g.place).toGrid(b.at[0], b.at[1], b.at[2]).map(micro) as [number, number, number]), clip: g.box };
+  return { lattice, spec };
 }

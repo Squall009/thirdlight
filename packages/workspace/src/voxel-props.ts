@@ -38,8 +38,8 @@ import {
   resamplePropStampInto,
   VOXEL_SIZE_M,
   WORLD_GRID_ID,
-  GridFrame,
-  type CellBox,
+  latticeAt,
+  type LatticeGrid,
   type ChunkGrid,
   type GridPlacement,
   type PropPlace,
@@ -56,10 +56,7 @@ export interface PropModel {
 }
 
 /** A structure grid as the lattice rule reads it: where its object stands and its generator's cells. */
-export interface PropGrid {
-  readonly place: GridPlacement;
-  readonly box: CellBox;
-}
+export type PropGrid = LatticeGrid;
 
 /** A stamped object placed in its lattice: what its cells are made of, and the cells it can write. */
 export interface PropPlacement {
@@ -118,18 +115,6 @@ const applyPoint = (m: Mat4, p: readonly number[]): [number, number, number] => 
   m[1]! * p[0]! + m[5]! * p[1]! + m[9]! * p[2]! + m[13]!,
   m[2]! * p[0]! + m[6]! * p[1]! + m[10]! * p[2]! + m[14]!,
 ];
-
-/** The structure grid whose box holds a world point (its lowest id), or the world grid. */
-export function latticeAt(grids: ReadonlyMap<number, PropGrid>, p: readonly [number, number, number]): number {
-  for (const id of [...grids.keys()].sort((a, b) => a - b)) {
-    const g = grids.get(id)!;
-    const [x, y, z] = new GridFrame(g.place).toGrid(p[0], p[1], p[2]);
-    const c = [Math.floor(x / VOXEL_SIZE_M), Math.floor(y / VOXEL_SIZE_M), Math.floor(z / VOXEL_SIZE_M)];
-    const b = g.box;
-    if (c[0]! >= b.minX && c[0]! <= b.maxX && c[1]! >= b.minY && c[1]! <= b.maxY && c[2]! >= b.minZ && c[2]! <= b.maxZ) return id;
-  }
-  return WORLD_GRID_ID;
-}
 
 /** A grid's place as a matrix (its object's position and yaw, unit scale). */
 function gridMatrix(p: GridPlacement): Mat4 {
