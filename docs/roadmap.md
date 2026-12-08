@@ -242,6 +242,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   diffuse light; with the volume the hull's ambient, read at its quads' corners, shows faint steps on a bank's soft
   top (the march replaces the hull); a fog volume's soft side edge draws a pale curve on the ground; fog volumes'
   share of `post` not resolved on this host.
+- 51.3 the density window: structure grids' gas is not in it (their frames are their own); a window meeting more
+  than 255 gases in its life draws the rest as its last slot (counted); its fill in Play not timed.
 - From 49h.4 (2026-12-05): E92 (Static props unseen in Play) not reproduced with neutral fixtures; if Skyforge's
   `viewDrawn` count shows it on 49h-a, trace with its case rebuilt as a fixture (its models' LOD levels, `trim-sheet`).
 - From 49h.3 (2026-12-05): the light tables (LTC tables, cookie atlas) and the decals' records are still textures

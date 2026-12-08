@@ -188,6 +188,21 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   (7) Bench takes (no picture-list entry): `fog-bank-night`, `fog-inside-night`, a second angle `fog-bank-b`,
   `fog-inside-b` and their nights, `volume-night`; `--fog-volume` (one bench fog volume over street-noon's street).
 
+- 2026-12-08 — 51.3, defaults chosen, owner to confirm (item agent): (1) **The material slot is a slot of the window,
+  not the table's index**: the table's gas block is indexed by material id (12 bits; the bench mist is 4010), which a
+  byte cannot hold, so a texel's byte names a window slot (1 … 255, given when the window first meets a gas) and
+  `slotMaterials` names each slot's material id, which indexes `gasLook` / `gasLight`; past 255 gases in one window's
+  life the rest draw as slot 255 (counted, `slotOverflow`), the slots starting again when the window is made again.
+  At low a texel's slot is its densest cell's gas (the first such in the runs' order). (2) **Toroidal**, the texture
+  repeating, so a move sends only the slabs it entered; the origin moves in steps of 4 texels (2 m at medium and
+  high, 4 m at low); the box is centred on the eye's height (`CameraWindow` gained `layers`: the floor follows the
+  height as x and z follow the ground). (3) **A slice**: `fogWindow`, 1 ms of chunk reads a frame on the page
+  (`voxelApply`), at least one; a move's slabs are read whole on its frame (a slab of 4 texels is 8–65 K texels).
+  (4) Fed by the chunk view's gas draws (`VoxelGasDraws.changed` from a draw shown, replaced or removed and a batch's
+  `gas` entry; the frame from `VoxelWorldDraws`' tick round the page's eye), not a member of the four classes at
+  their limit. (5) Structure grids' gas is not in the window (their frames are their own; noted for after).
+  (6) Diagnostics: `voxelWorlds().worlds[name].gas.window` (its shape, gas chunks, GPU bytes and what it sent).
+
 ## 8. Progress
 
 | Item | Status |
@@ -195,7 +210,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.0 | done 2026-12-07: three 0.187.0 is newest; 14 G free; slow list green (321 tests, 390 s); plain fog not resolved in Play (busy host); depth copy below resolution (0.04 ms), kept from the first gas part until the world goes; march at half res 0.31/0.46 ms (32/64 steps, whole view); 2 m keeps 53 % of columns; sun lines and cover bind, volume +2 textures. §9 |
 | 51.1 | done 2026-12-07: built F1 (gas lit, glow, noiseMetres, interactive, regrowSeconds; absent lit = 1), F4 (fog tier row, fogWindow 256 KiB/2/8 MiB, GPU category fog), F5 (fogVolume color/density written, saved), F6 (fog body patchiness, patchMetres), the fog brush through the mask; F2, F3 left to 51.6, 51.3; draw unchanged. §9 |
 | 51.2 | done 2026-12-07: one fog term (`fog-light.ts`, ScalarOps): key light × sun-field shade + ambient (the volume's open-air read at medium/high, flat under the stand-in at low), the gas's `lit`/`glow`; hull 2/3 textures (0/3 low), eye layer 0/4 (0/2); fog volumes on it in post. L23/L24 noon and night, two angles. Check green 455 s. §9 |
-| 51.3 | not started |
+| 51.3 | done 2026-12-08: F3 (gas part densities, a nibble a cell; derived 42); density window: toroidal RG8 3D texture (density, material slot) on the camera window (a box), region uploads, fed by the chunk view's gas changes, slabs on a move, slice `fogWindow` 1 ms, `fogWindow` bytes; nothing drawn. Bench fog: 8 / 57 KiB a chunk, whole bank 0.4–1.5 ms CPU. §9 |
 | 51.4 | not started |
 | 51.5 | not started |
 | 51.6 | not started |
@@ -482,3 +497,55 @@ reference.test.ts`, `level-materials.test.ts`, `check-size.test.mjs`, `typecheck
 printed as in 51.0's green run: aimed 0.734, refined 0.966): the host's load, not this change (it reads the table's
 glow block, which passed). `node tools/check-docs.mjs` OK. **`tools/gate.sh check` GREEN** (detached, at a0bf8a5b with
 this item's docs uncommitted: build 29 s, lint cached, 1,061 unit files, boot 5/5; 455 s, load mean 14.8, peak 19.4).
+
+### 51.3
+
+Commit 104c5958 (code) and the docs commit after it. Work folder `~/.cache/thirdlight-phase51/work/51.3/`
+(`progress.txt`, `fill-times.txt`).
+
+**Built.** **F3**: `GasPart.densities` (voxel `derived-gas.ts`), a nibble a gas cell in the runs' order, low nibble
+first; `joinGas` packs the sections' in the joined order (repacked after a section with an odd count);
+`checkGasDensities` refuses a length that is not the runs' cells halved, rounded up (in the join and every read of
+the window's fill); the transfer lists (derive results, parts-only results, draw batches) carry the new buffer;
+`DERIVED_FORMAT_VERSION` 41 → **42**; `format-versions.md`'s derived row. **The fill** (voxel `gas-window.ts`,
+`fillGasWindowBox`): a box of window texels from chunks' gas parts, two bytes a texel (density over the full
+density in 0 … 255, the material slot), `k` cells a texel (low's 2: the mean of 2 × 2 × 2). **The window**
+(three-adapter `fog-density-window.ts`, `FogDensityWindow`): an `rg8unorm` `Data3DTexture` made on the GPU with no
+data, repeat-wrapped, placed by `CameraWindow` (now a box with `layers`), written through `region-texture.ts`
+(`uploadTextureRegion`) a box at a time (split where the texture wraps); a chunk's box when its gas arrived, changed
+or left; a move's entered slabs (x, then z outside it, then y outside both: no texel read twice); zeros through the
+whole only on a jump past its size. Uniforms `box` and `phase` for 51.4 (`fogWindowTexel` the CPU form). Held by
+`VoxelGasDraws.window`; `VoxelGasDraws.changed` is called from the chunk view's commit and remove and from a gas
+entry; `VoxelWorldDraws`' tick runs `windowFrame` for each world grid round the page's eye with the tier's `fog`
+row, within the new arbiter slice `fogWindow` (1 ms, `voxelApply`, page). Resident bytes registered as `fogWindow`.
+Nothing draws from it (51.4).
+
+**Tests.** `derived-gas.test.ts` (+3: densities in runs' order with their bytes; a part after an odd count
+repacked; a mismatched length refused in check and join; the joined chunk's every cell's density equals the whole
+chunk's; the gas-only apron derive's densities byte for byte). `gas-window.test.ts` (2: the fill against the
+voxels at 1 and 2 cells a texel across a chunk border; a box cutting chunks; the same bytes for either chunk
+order). `camera-window.test.ts` (+1: the box's floor follows the height; a 2D window never moves up).
+`tools/voxel-bench/fog-window.test.ts` (6, real derive workers over region files, the voxel package's draw batcher,
+a chunk view, uploads recorded in place of the GPU): a world without gas makes no window, texture or resident
+bytes; the bench fog flooded in as a gas-only edit gives, at each tier, every texel of the window equal to the
+voxels' (density, and the slot's material), the bytes 256 KiB / 2 MiB / 8 MiB and a point in the bank at its
+texel through the uniforms; a gas-only edit of 9 cells sends only the boxes of the chunks its `gas` entries name
+(texels and bytes counted, no slab) and the window still equals the voxels; moves of one step on x, x and z, y,
+and three axes read exactly the entered texels in one slab an axis, no chunk box, across the wrap, the window
+equal to the voxels after each; a jump past its size clears once and reads every gas chunk again; three chunk
+orders give the same bytes; a drained world lets it go. 15 s, in the check (not real scale).
+
+**Measured** (Node, the bench test's real-worker parts of the bench fog: 4 chunks, 4,372 gas cells; 7 runs, median,
+2026-12-08 00:24 UTC, load 9–10, host shared; page CPU only, the GPU's copy not timed): densities **2,188 bytes**
+(parts 9,212 bytes against 7,024 before, +31 %, as 51.0 g reckoned). **Upload a chunk arriving**: low 8 KiB (16³
+texels), medium and high 57 KiB here (the window's floor cut the chunk to 28 rows; 64 KiB a whole chunk); the
+whole bank 32 KiB at low, 224 KiB at medium and high. **Fill time** (every chunk read and sent once, as at Play
+start): low **0.40 ms** (0.36–2.18), medium **0.94 ms** (0.72–1.34), high **1.50 ms** (0.92–1.92): within a few
+frames' 1 ms slice. In Play not measured (the bench fog's Play start would read the same four chunks; not run).
+A move's slab: 4 texels deep, 8 K texels at low to 65 K at high; not timed.
+
+**Checks.** Generators run (the limits page took the new slice). `npm run build` and `npm run lint` green.
+Slow-list files that read derived bytes or the gas part, once (TL_UNIT_SET=slow, 10 G scope, 6 workers, load
+10–17): `derived`, `liquid`, `liquid-derive`, `kit-pieces`, `relief-ring`, `typecheck`, `check-size` green (121
+tests, 212 s); `stream`, `stream-levels` green (29 tests, 224 s).
+
