@@ -245,6 +245,15 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   only): a fog body carries with its house only when it is the house's child, as a table does; a copied house keeps
   fog only from child bodies.
 
+- 2026-12-08 — 51b.4b, defaults chosen, owner to confirm (item agent): (1) "Check first": a structure is always a
+  root (`validateStructureTransform` refuses any parent, folders included, whatever its message says), so a child
+  body's place composes the structure's own transform alone (`GridFrame.toWorld` of `structurePlacementOf`, the props'
+  frame); a body in a folder keeps its own place (a folder carries no transform). (2) `SceneFogBody` gains
+  `structure` (the parent structure's id, null for a root body), for 51b.5's Inspector; `SceneObjectWith` gains
+  `parentId`. (3) The paste's source bodies are the bodies placed in the source grid before the command, root and
+  child alike (a child's clear and rewrite give the same cells: nothing written for it). (4) The structure validator's
+  check is per scene: a body whose parent is a structure of another scene is refused (parentId cannot cross scenes).
+
 ## 8. Progress
 
 | Item | Status |
@@ -254,7 +263,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b.2 | DONE 2026-12-08 (48c8430a+; fix 89925e87, d003f602): far fog and fog volumes lit by lamps, gathered along the ray (volumes 4 points low, 8 medium/high, moved per pixel and frame; far fog its 8 steps), each by its share of what the eye sees; pictures volume-night(-b): a soft glow round the lamp, no panel (D1250 fixed) (§9). |
 | 51b.3 | DONE 2026-12-08 (d2fe7545+): the box travels with the place (route, catalog, page wire; none, refused), the window gives a grid's box texels its own gas resampled in its frame, world gas cut there; check green; L68 new (a house's orange smoke in its grid, pale mist round it: no mist inside), L23 and E8 as before; D1251 (room fog near black by day) (§9). |
 | 51b.4 | DONE 2026-12-08: a fog body whose middle lies in a structure's box writes that grid's cells alone (props' rule, its box on the grid's axes, clipped), written again after a reshape in the same step, never captured as overrides; dragged out it moves to the world; a body stays a root object, so a house moved places it again (following unwritten: STOP, §7) (§9). |
-| 51b.4b | not started (added by the reviewer, §7) |
+| 51b.4b | DONE 2026-12-08 (9956ac63): a fog body may be a structure's child (refused under any other parent); its place composes through the house, so a moved or turned house writes nothing; a pasted house keeps only its child bodies' fog (D1253 fixed); check green; D1254 (a duplicate overlapping its source: children go to the source grid) (§9). |
 | 51b.5 | not started |
 | 51b close | not started |
 
@@ -627,3 +636,43 @@ No picture (51b.5 takes the gizmo's).
 
 **Not built.** A body following its house unwritten (needs a fog body allowed as a structure's child: §7 default
 1). **Found.** D1253 (open, from reading the code, not run): a pasted structure copies its bodies' gas.
+
+### 51b.4b
+
+Work folder `~/.cache/thirdlight-phase51b/work/51b.4b/` (`progress.txt`). Defaults in §7.
+
+**Check first.** `validateStructureTransform` refuses any parent (its message's "or in a folder" is not what it
+does): a structure is a root object, so its transform is its whole place and (2) composes it alone.
+
+**Built** (9956ac63). Schema: `fog_body_parented` refuses a parent unless it holds a `voxelStructure` in the same scene
+(project-model `scene-v3.ts`: the scene pass collects the structures' ids as it collects folders; message and
+`expected` "parentId absent, or a structure"; `water_body_parented` unchanged). Meaning and writer: `sceneFogBodies`
+alone composes a child's position through the structure's `GridFrame` and returns `at` in world metres, with the
+structure's id; `placeFogBody`, `latticeAt` and the clip unchanged. Paste (D1253): `writeFogChanges` takes the
+command's copies (`structure-commands.ts` `fogCopies`, from the paste's prepared copies) and, for each, the bodies
+placed in the source grid as bodies that left the copy's lattice; the copy's own pasted children are new bodies there,
+all in the command's one `writeFog` stroke. The paste and the children's duplicate are one `pasteEntities` (the
+editor's Duplicate and Paste send the selection's subtrees in one command): no second path.
+
+**Check.** Generators (the fog body's reference regenerated; behaviour API files up to date), `npm run build`,
+`npm run lint`, `node tools/check-docs.mjs`; the touched tests (`voxel-fog-structures.test.ts` +6, `fog-body.test.ts`
++1, `voxel-fog.test.ts`, `voxel-far-follow.test.ts`, `fog/body.test.ts`, project-model whole, `voxel-structures.test.ts`)
+green; the slow-list `voxel-fluid-formats.test.ts` (fog bodies through the commands) once: green (63 s); then one
+`tools/gate.sh check` at 9956ac63: GREEN (464 s; 1074 unit files, boot 5 of 5).
+
+**Proven** (commands over HTTP, real backend, files on disk; expected cells worked out in the test): a child body
+accepted under a house turned 30°, writing the grid's open cells from its place in the house, none of the world's; a
+body under a plain object refused (`fog_body_parented`); the house moved and turned 47°: no voxel stroke, its grid's
+files and the world's byte-identical, one undo step; the child dragged out of the door (its place still in the house's
+frame): the grid's gas cleared, the world's written where it stands, one undo byte-exact; unparented in place and
+parented again (`moveEntities`): no stroke, no file changed; a reshape keeps its gas over the new room, no overrides;
+the house pasted with its child while a root body of another gas stands in it: one `pasteEntities` answering
+`writeStructures`, `writeFog`, the copy's grid holding the house's cells and the child's gas alone (none of the root's),
+the source grid and the world byte-identical, a regenerate of the copy writing the child's gas over the new room with
+no overrides, two undos byte-exact. The paste test fails with the copies not handed to the fog (run once, reverted).
+No picture (51b.5 takes the gizmo's).
+
+**Found.** D1254 (open, from reading the code, not run): Duplicate (Ctrl+D) places the copy 0.5 m from its source, so
+the boxes overlap and the copy's child bodies (and child props) whose middles lie in both boxes go to the source's
+grid (the lower id, the props' rule): the copy shows no fog there and the source grid holds a second body's gas until
+the copy is moved apart, which places them again.
