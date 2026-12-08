@@ -157,6 +157,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    from pictures of the demo scene).
 11. **51 Fog** (plan `docs/plan-phase-51.md`, APPROVED 2026-12-07 with its defaults; done 2026-12-08, froxels cut): lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
     painted fog seen at distance (the far channel of 49); froxels last.
+    **51b** (owner's acceptance-51 answers; plan `docs/plan-phase-51b.md`, approved 2026-12-08 by the reviewer): fog
+    lit by every light type, and a structure's own fog (D1200).
 12. **52 Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
     mesh ring and brick for terrain, props and plants; ground cover past the detail ring; tuned on the demo
     scene's real assets.
@@ -168,7 +170,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
 - **The fog march's CPU reference shares its steps but not its loop** (51's close review): a parity test needs the CPU TSL helper to run loops with breaks and texture reads, or the march's loop written once for both.
-- **Fog lit by every light type, and a structure's fog its own** (owner, acceptance 51, 2026-12-08): lamps, point, spot and area lights light fog by default; world fog is not drawn inside a structure grid, which shows only the fog placed in its own grid (as props), so one area has separate indoor and outdoor looks (D1200). Not started: waits for the owner's word on when.
+- **Fog lit by every light type, and a structure's fog its own** (owner, acceptance 51, 2026-12-08): lamps, point, spot and area lights light fog by default; world fog is not drawn inside a structure grid, which shows only the fog placed in its own grid (as props), so one area has separate indoor and outdoor looks (D1200). Being built as **51b** (plan `docs/plan-phase-51b.md`, approved 2026-12-08), before 52.
 - **Large stamps as a world feature** (owner, 2026-11-29): place a coarse geometry (a box, a span, a tower's shape) with a
   voxel material in the world and the backend builds the voxels under it, an easy way to lay towers, bridges, cliffs
   and the like; it is also where the model stamp's size cap is revisited (47p.3: at most 2²⁴ cells of 0.125 m, about a
