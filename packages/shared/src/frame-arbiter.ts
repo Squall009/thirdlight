@@ -5,7 +5,8 @@
  * merging static cells, clipping decals, preparing the surface cache,
  * placing probes, preparing a loaded scene, making stored scatter's sets,
  * reading far fine nodes' blocks, putting voxel ground cover's point sets
- * where their rows are drawn from, drawing a model's impostor atlas) asks the arbiter how many
+ * where their rows are drawn from, drawing a model's impostor atlas, filling fog's density window from the gas
+ * parts) asks the arbiter how many
  * milliseconds it may spend in this frame or update, instead of keeping a
  * constant of its own; the profiler's budget table shows them beside the
  * categories they are spent in.
@@ -23,7 +24,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** One slice: a share of the frame interval, or fixed milliseconds; the budget category it is spent in, and the thread it runs on. */
@@ -49,7 +50,10 @@ export interface FrameSlice {
  * (a reading only: the settle's work is bounded by cells a tick, so it moves
  * the same on every machine, and a tick over its slice is counted, never cut);
  * an impostor atlas's views 2 ms a frame (a bake drawn whole was 15–30 ms on
- * one frame, a visible hitch).
+ * one frame, a visible hitch); fog's density window 1 ms a frame of chunks read
+ * into it (a chunk's box at 0.5 m is 32 768 texels compared and written: a
+ * Play start's dozens of gas chunks at once would land on one frame; a scroll's
+ * slabs are never cut).
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
@@ -67,6 +71,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   voxelCover: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 1 }),
   fluidSettle: Object.freeze({ category: 'voxelStream', thread: 'sim', ms: 2 }),
   impostorBake: Object.freeze({ category: 'props', thread: 'page', ms: 2 }),
+  fogWindow: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 1 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */

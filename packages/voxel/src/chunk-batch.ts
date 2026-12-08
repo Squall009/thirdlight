@@ -337,6 +337,7 @@ export function chunkDrawBatchTransfer(b: ChunkDrawBatch): ArrayBuffer[] {
     for (const b of liquidBuffers(c.liquid)) add(b);
     add(c.gas?.quads);
     add(c.gas?.runs);
+    add(c.gas?.densities);
   }
   for (const s of b.seams ?? []) for (const p of s.pieces ?? []) {
     add(p.ground.vertices);
@@ -548,7 +549,7 @@ export class ChunkDrawBatcher {
     const grid = { solid: d.solid, ...(cells !== undefined ? { cells } : {}), ...(d.materials !== undefined ? { materials: d.materials } : {}) };
     const own = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T): T => (this.copy ? (a.slice() as T) : a);
     const liquid = d.liquid === null ? {} : { liquid: ownLiquid(d.liquid, own) };
-    const gas = d.gas === null ? {} : { gas: { count: d.gas.count, quads: own(d.gas.quads), runCount: d.gas.runCount, runs: own(d.gas.runs) } };
+    const gas = d.gas === null ? {} : { gas: { count: d.gas.count, quads: own(d.gas.quads), runCount: d.gas.runCount, runs: own(d.gas.runs), densities: own(d.gas.densities) } };
     if (shaderOnly && this.sent.has(key)) {
       if ((parts & DERIVED_PART.shader) !== 0) this.push({ cx, cy, cz, kind: 'shader', ...grid });
       if ((parts & DERIVED_PART.liquid) !== 0) this.push({ cx, cy, cz, kind: 'liquid', ...liquid });

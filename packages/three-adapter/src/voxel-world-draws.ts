@@ -69,6 +69,7 @@
 import type { ClusterLights } from './cluster-build';
 import * as THREE from 'three';
 import { frameSliceMs, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
+import type { FogWindowRenderer } from './fog-density-window';
 import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
@@ -306,6 +307,9 @@ function frameInterval(t: readonly number[]): number | null {
 
 /** Frame times kept (wall-clock ms): a few seconds at a high refresh rate. */
 const FRAMES_KEPT = 600;
+
+/** Scratch for the eye handed to the fog windows. */
+const FOG_EYE = new THREE.Vector3();
 
 export class VoxelWorldDraws {
   private readonly worlds = new Map<string, WorldDraw>();
@@ -566,6 +570,14 @@ export class VoxelWorldDraws {
       threadProfiler.end(VOXEL_GRIDS_SPAN);
       this.sunFrame();
       this.volumeFrame();
+      // Fog's density windows: each world's round the eye, in the tier's shape, the chunks touched read within the
+      // arbiter's `fogWindow` slice. A structure grid's gas is not in a window.
+      const eye = this.opts.eye?.() ?? null;
+      if (eye !== null) {
+        const fog = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).fog;
+        const r = this.opts.renderer() as unknown as FogWindowRenderer | null;
+        for (const w of this.worlds.values()) if (!w.shared) w.view.gases.windowFrame(r, FOG_EYE.set(eye[0]!, eye[1]!, eye[2]!), fog, wallClock);
+      }
       // Cover keeps to the memory the drawn level's tier gives it (the memory budget table's `voxelCover` entry).
       this.opts.cover?.()?.setBudget(memoryBudgetBytes(this.opts.residency?.level() ?? {}, 'voxelCover'));
       this.looks.frame(now);

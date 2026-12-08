@@ -42,6 +42,13 @@
  * ground, mist under a roof none at all): the runs do, for a draw that
  * needs to know the eye stands in fog.
  *
+ * **Densities.** Each gas cell's own density (1 … 15), a nibble a cell in the
+ * runs' order (run 0's cells bottom up, then run 1's, …), two cells a byte,
+ * the first in the low nibble, an odd count's last high nibble 0: what a
+ * camera window of the gas's density is filled from (a run's sum does not say
+ * how the density varies up its column). A part whose densities are not its
+ * runs' cells halved, rounded up, is refused where it is joined or read.
+ *
  * A unit with no gas cell has no part (null) and costs one look at its
  * cells; a unit whose gas shows no face (closed in) keeps its runs.
  */
@@ -67,6 +74,8 @@ export interface GasPart extends MediumQuads {
   readonly runCount: number;
   /** {@link GAS_RUN_BYTES} a run, columns in x then z order, a column's runs upward. */
   readonly runs: Uint8Array;
+  /** Each gas cell's density (1 … 15), a nibble a cell in the runs' order, the first of a byte in its low nibble. */
+  readonly densities: Uint8Array;
 }
 
 /** A neighbour as the gas part sees it: open, or something that closes the face; a gas is its density (1 … 15). */
@@ -166,9 +175,11 @@ export function gasOfNeighbourhood(n: Neighbourhood): GasPart | null {
     }
   }
 
-  // The runs: each column's touching gas cells of one material.
+  // The runs: each column's touching gas cells of one material; their cells' densities in the same order.
   const runs = new MediumRunWriter();
   const run = (x: number, z: number, y0: number, y1: number, material: number, sum: number): void => runs.add(x, z, y0, y1, material, sum);
+  const cells = new Uint8Array(e * e * e);
+  let cellCount = 0;
   for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
     const base = ((x + 1) * ks + (z + 1)) * ks + 1;
     let y0 = -1;
@@ -188,15 +199,42 @@ export function gasOfNeighbourhood(n: Neighbourhood): GasPart | null {
           sum = 0;
         }
         sum += d;
+        cells[cellCount++] = d;
       }
     }
   }
-  return { count: out.count, quads: out.quads(), runCount: runs.count, runs: runs.runs() };
+  return { count: out.count, quads: out.quads(), runCount: runs.count, runs: runs.runs(), densities: packNibbles(cells, cellCount) };
+}
+
+/** `count` values (0 … 15) as nibbles, two a byte, the first in the low nibble. */
+function packNibbles(values: Uint8Array, count: number): Uint8Array {
+  const out = new Uint8Array((count + 1) >>> 1);
+  for (let i = 0; i < count; i++) out[i >>> 1] = out[i >>> 1]! | (values[i]! << ((i & 1) << 2));
+  return out;
+}
+
+/** Cells a part's runs hold (the count of its densities). */
+export function gasCellCount(g: Pick<GasPart, 'runCount' | 'runs'>): number {
+  let n = 0;
+  for (let at = 0, end = g.runCount * GAS_RUN_BYTES; at < end; at += GAS_RUN_BYTES) n += g.runs[at + 3]! - g.runs[at + 2]!;
+  return n;
+}
+
+/** Throws unless a part's densities are its runs' cells halved, rounded up; returns the cell count. */
+export function checkGasDensities(g: Pick<GasPart, 'runCount' | 'runs' | 'densities'>): number {
+  const n = gasCellCount(g);
+  if (g.densities.length !== (n + 1) >>> 1) throw new RangeError(`gas part: ${g.densities.length} density bytes for ${n} cells (want ${(n + 1) >>> 1})`);
+  return n;
+}
+
+/** Density (1 … 15) of the `i`th cell in a part's runs' order. */
+export function gasCellDensity(densities: Uint8Array, i: number): number {
+  return (densities[i >>> 1]! >>> ((i & 1) << 2)) & 15;
 }
 
 /** Bytes a gas part holds. */
 export function gasBytes(g: GasPart | null | undefined): number {
-  return g == null ? 0 : g.quads.byteLength + g.runs.byteLength;
+  return g == null ? 0 : g.quads.byteLength + g.runs.byteLength + g.densities.byteLength;
 }
 
 /** One quad's fields (tests, the renderer's unpack): `density` its own cell's, `behind` the cell's behind it (0 … 15). */
@@ -234,11 +272,26 @@ export function gasRunAt(g: GasPart | null | undefined, x: number, y: number, z:
  * The gas parts of a chunk's sections (by section id; null: none) as one
  * part of the chunk, positions moved from each section's corner to the
  * chunk's (`origin(id)`, cells); null when no section holds gas. A run that
- * crosses a section's top is two runs (as one that crosses a chunk's).
+ * crosses a section's top is two runs (as one that crosses a chunk's). The
+ * densities follow the joined runs: each part's in turn, repacked when a part
+ * before held an odd count. Throws on a part whose densities do not match its
+ * runs.
  */
 export function joinGas(parts: ReadonlyArray<GasPart | null | undefined>, origin: (id: number) => readonly [number, number, number]): GasPart | null {
   const { runCount, runs } = joinMediumRuns(parts, origin);
   if (runCount === 0) return null;
   const quads = joinMediumQuads(parts, origin, GAS_STEPS_PER_CELL);
-  return { count: quads?.count ?? 0, quads: quads?.quads ?? new Uint8Array(0), runCount, runs };
+  let total = 0;
+  const counts = parts.map((g) => (g == null || g.runCount === 0 ? 0 : checkGasDensities(g)));
+  for (const n of counts) total += n;
+  const densities = new Uint8Array((total + 1) >>> 1);
+  let at = 0;
+  parts.forEach((g, id) => {
+    const n = counts[id]!;
+    if (g == null || n === 0) return;
+    if ((at & 1) === 0) densities.set(g.densities.subarray(0, (n + 1) >>> 1), at >>> 1);
+    else for (let i = 0; i < n; i++) densities[(at + i) >>> 1] = densities[(at + i) >>> 1]! | (gasCellDensity(g.densities, i) << (((at + i) & 1) << 2));
+    at += n;
+  });
+  return { count: quads?.count ?? 0, quads: quads?.quads ?? new Uint8Array(0), runCount, runs, densities };
 }

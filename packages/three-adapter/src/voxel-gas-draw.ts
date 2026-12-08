@@ -65,6 +65,7 @@ import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
+import { FogDensityWindow, type FogWindowRenderer, type FogWindowShape } from './fog-density-window';
 import { fogLightNode, gasLitColour } from './fog-light';
 import { geometryBytes, mediumQuadGeometry, type MediumQuadExtra } from './voxel-medium-geometry';
 import type { VoxelSurface } from './voxel-surface';
@@ -303,6 +304,10 @@ export class VoxelGasDraws {
   layer: THREE.Mesh | null = null;
   /** The run the eye stood in at the last render (null: not in gas). */
   eyeRun: GasEyeRun | null = null;
+  /** Fog's density window (null: no gas drawn yet, or none left). */
+  window: FogDensityWindow | null = null;
+  /** Chunks whose gas arrived, changed or left before the window was made (it reads them when it is). */
+  private readonly touched = new Map<string, readonly [number, number, number]>();
   /** Bumped when any chunk's gas changes: the eye's run is looked up again. */
   private version = 0;
   private seen = { version: -1, x: NaN, y: NaN, z: NaN };
@@ -371,6 +376,44 @@ export class VoxelGasDraws {
     this.version++;
   }
 
+  /** A drawn level-0 chunk's gas arrived, changed or left: the density window reads its part again. */
+  changed(cx: number, cy: number, cz: number): void {
+    if (!this.opts.drawn) return;
+    if (this.window !== null) this.window.touch(cx, cy, cz);
+    else this.touched.set(`${cx},${cy},${cz}`, [cx, cy, cz]);
+  }
+
+  /**
+   * The density window's frame: made (in `shape`) once a chunk the view draws holds gas, made again when the tier's
+   * shape changes, moved with the eye (`eye`, world metres), fed the chunks touched within the `fogWindow` slice
+   * (`now`: the page's clock; absent: all of them), and let go when no chunk holds gas.
+   */
+  windowFrame(renderer: FogWindowRenderer | null, eye: THREE.Vector3, shape: FogWindowShape, now?: () => number): void {
+    if (this.window !== null && !this.window.fits(shape)) {
+      for (const c of this.window.known()) this.touched.set(`${c[0]},${c[1]},${c[2]}`, c);
+      this.window.dispose();
+      this.window = null;
+    }
+    if (this.window === null) {
+      let gas = false;
+      for (const c of this.touched.values()) gas ||= (this.opts.find(c[0], c[1], c[2])?.gasPart ?? null) !== null;
+      if (!gas) {
+        this.touched.clear();
+        return;
+      }
+      this.window = new FogDensityWindow(shape, { chunkEdge: this.opts.grid.edge, part: (cx, cy, cz) => this.opts.find(cx, cy, cz)?.gasPart ?? null });
+      for (const c of this.touched.values()) this.window.touch(c[0], c[1], c[2]);
+      this.touched.clear();
+    }
+    const p = this.opts.root.worldToLocal(this.at.copy(eye));
+    const o = this.opts.origin.origin;
+    this.window.frame(renderer, [p.x / VOXEL_SIZE_M + o.x, p.y / VOXEL_SIZE_M + o.y, p.z / VOXEL_SIZE_M + o.z], [o.x, o.y, o.z], now);
+    if (this.window.empty) {
+      this.window.dispose();
+      this.window = null;
+    }
+  }
+
   /**
    * Gives a drawn chunk its new gas (only its gas part changed: a change only between air and gas, or of a gas's
    * density or material); its surfaces, pieces, liquid and grid stay. Returns its bytes now (0: not drawn).
@@ -392,6 +435,7 @@ export class VoxelGasDraws {
       m.bytes += geometryBytes(m.gas.geometry);
     }
     this.shown(m.gas);
+    this.changed(cx, cy, cz);
     return m.bytes;
   }
 
@@ -447,6 +491,8 @@ export class VoxelGasDraws {
   }
 
   dispose(): void {
+    this.window?.dispose();
+    this.window = null;
     if (this.layer !== null) {
       this.layer.removeFromParent();
       this.layer.geometry.dispose();

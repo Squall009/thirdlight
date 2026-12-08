@@ -305,8 +305,13 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * (derived-liquid-bank.ts; a quad's spare byte 1), so the waterline is the
  * soft ground's; a unit with no liquid of its own but some within its reach
  * may hold such tops alone. The layout is v40's; every other output too.
+ *
+ * v42: the gas part carries each gas cell's density, a nibble a cell in its
+ * runs' order (derived-gas.ts `densities`): what the fog's density window is
+ * filled from. Outside the canonical bytes, as the part is; every other
+ * output is v41's.
  */
-export const DERIVED_FORMAT_VERSION = 41;
+export const DERIVED_FORMAT_VERSION = 42;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -1017,7 +1022,7 @@ export function derivedPartBytes(d: DerivedData): { occupancy: number; light: nu
 export function derivedTransfer(d: DerivedData, out: ArrayBuffer[] = []): ArrayBuffer[] {
   for (const a of arraysOf(d)) if (a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);
   if (d.relief !== undefined) reliefTransfer(d.relief, out);
-  for (const q of [...liquidBuffers(d.liquid).map((b) => b.buffer), d.gas?.quads.buffer, d.gas?.runs.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
+  for (const q of [...liquidBuffers(d.liquid).map((b) => b.buffer), d.gas?.quads.buffer, d.gas?.runs.buffer, d.gas?.densities.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
   return out;
 }
 

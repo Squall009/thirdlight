@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildApron } from './apron';
 import { deriveFromStore, deriveSectionFromStore, deriveSectionPartsWithApron, partsApronRadius, sectionLocalOrigin } from './derive-assembly';
-import { gasOfNeighbourhood, gasQuad, gasRun, gasRunAt, joinGas, GAS_REACH_CELLS, type GasPart } from './derived-gas';
+import { checkGasDensities, gasCellCount, gasCellDensity, gasOfNeighbourhood, gasQuad, gasRun, gasRunAt, joinGas, GAS_REACH_CELLS, type GasPart } from './derived-gas';
 import { MEDIUM_FACE } from './derived-medium';
 import { chunkGrid, sectionGrid } from './coords';
 import { createWorldStore, type PaletteStore } from './palette-store';
@@ -173,6 +173,40 @@ describe('the gas part\'s runs: where the gas is, face or no face', () => {
     expect(gasRunAt(g, 4, 9, 4)).toBeNull();
     expect(gasRunAt(g, 6, 4, 4)).toBeNull();
     expect(gasRunAt(null, 4, 4, 4)).toBeNull();
+    // Each cell's own density, a nibble a cell in the runs' order (bottom up), the first of a byte in its low nibble:
+    // 9 cells, 5 bytes, the last high nibble 0.
+    expect(gasCellCount(g)).toBe(9);
+    expect([...g.densities]).toEqual([15 | (11 << 4), 4 | (7 << 4), 7 | (2 << 4), 15 | (11 << 4), 4]);
+    expect(Array.from({ length: 9 }, (_, i) => gasCellDensity(g.densities, i))).toEqual([15, 11, 4, 7, 7, 2, 15, 11, 4]);
+  });
+
+  it('repacks the densities of a part that follows one holding an odd count of cells', () => {
+    const a = createWorldStore(grid);
+    gas(a, 1, 1, 2, 4, 1, 1, 3);
+    a.setVoxel(1, 3, 1, { material: MIST, role: C.gas, shape: 5, wetness: 0 });
+    const b = createWorldStore(grid);
+    gas(b, 2, 2, 7, 8, 6, 6, 12);
+    b.setVoxel(2, 8, 6, { material: MIST, role: C.gas, shape: 1, wetness: 0 });
+    const ga = gasAt(a)!;
+    const gb = gasAt(b)!;
+    expect([gasCellCount(ga), gasCellCount(gb)]).toEqual([3, 2]);
+    const j = joinGas([ga, gb], (id) => (id === 0 ? [0, 0, 0] : [16, 0, 0]))!;
+    expect(checkGasDensities(j)).toBe(5);
+    expect(Array.from({ length: 5 }, (_, i) => gasCellDensity(j.densities, i))).toEqual([3, 5, 3, 12, 1]);
+    expect([...j.densities]).toEqual([3 | (5 << 4), 3 | (12 << 4), 1]);
+    expect(gasRun(j, 1)).toMatchObject({ x: 18, z: 6, y0: 7, y1: 9 });
+  });
+
+  it('refuses a part whose densities are not its runs\' cells halved, rounded up, where it is joined or read', () => {
+    const s = createWorldStore(grid);
+    gas(s, 4, 4, 4, 6, 4, 4, 9);
+    const g = gasAt(s)!;
+    expect(checkGasDensities(g)).toBe(3);
+    const short = { ...g, densities: g.densities.subarray(0, 1) };
+    const long = { ...g, densities: new Uint8Array(3) };
+    expect(() => checkGasDensities(short)).toThrow(/1 density bytes for 3 cells \(want 2\)/);
+    expect(() => checkGasDensities(long)).toThrow(/3 density bytes for 3 cells/);
+    expect(() => joinGas([g, short], () => [0, 0, 0])).toThrow(/density bytes/);
   });
 
   it('keeps the runs of gas closed in on every side, which shows no face', () => {
@@ -239,6 +273,20 @@ describe('the gas part across sections and chunks', () => {
       return m;
     };
     expect(cells(joined)).toEqual(cells(whole));
+    // Every cell's own density, read through each part's runs and densities, is the whole chunk's (the sections'
+    // nibbles repacked where a section before held an odd count of cells).
+    const densities = (g: GasPart): Map<string, number> => {
+      const m = new Map<string, number>();
+      let i = 0;
+      for (let k = 0; k < g.runCount; k++) {
+        const r = gasRun(g, k);
+        for (let y = r.y0; y < r.y1; y++) m.set(`${r.x},${y},${r.z}`, r.material * 16 + gasCellDensity(g.densities, i++));
+      }
+      expect(checkGasDensities(g)).toBe(i);
+      return m;
+    };
+    expect(densities(joined)).toEqual(densities(whole));
+    expect(densities(whole).get('5,18,5')).toBe(MIST * 16 + 8);
     expect(gasRunAt(whole, 5, 10, 5)).toMatchObject({ y0: 6, y1: 19, sum: 12 * 15 + 8 });
     expect(gasRunAt(joined, 5, 10, 5)).toMatchObject({ y0: 6, y1: 16 });
     expect(gasRunAt(joined, 5, 16, 5)).toMatchObject({ y0: 16, y1: 19 });
@@ -264,6 +312,7 @@ describe('the gas part across sections and chunks', () => {
       if (full === null) continue;
       expect(same(r.gas!.quads, full.quads)).toBe(true);
       expect(same(r.gas!.runs, full.runs)).toBe(true);
+      expect(same(r.gas!.densities, full.densities)).toBe(true);
       compared++;
     }
     expect(compared).toBe(2);

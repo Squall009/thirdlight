@@ -284,7 +284,7 @@ function deriveSections(store: PaletteStore, input: DeriveInput, parts: number):
 /** A parts-only result's buffers (its shader data's, its liquid's and its gas's) onto a transfer list. */
 function partsTransfer(r: Pick<SectionResult, 'shader' | 'liquid' | 'gas'>, out: ArrayBuffer[]): ArrayBuffer[] {
   if (r.shader != null) out.push(r.shader.palette.buffer as ArrayBuffer, r.shader.ids.buffer as ArrayBuffer);
-  for (const q of [...liquidBuffers(r.liquid).map((b) => b.buffer), r.gas?.quads.buffer, r.gas?.runs.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
+  for (const q of [...liquidBuffers(r.liquid).map((b) => b.buffer), r.gas?.quads.buffer, r.gas?.runs.buffer, r.gas?.densities.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
   return out;
 }
 

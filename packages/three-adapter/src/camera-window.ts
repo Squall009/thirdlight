@@ -10,6 +10,9 @@
  *   ground: a map filled from the world stays put, and a map that carries
  *   state from frame to frame moves by whole cells (`moved`), never by a
  *   fraction that would smear it.
+ * - A window with `layers` is a box: it also follows the camera's height,
+ *   `layers` texels of `cellM` tall, its floor snapped the same way
+ *   (`originY`, `movedY`); the 2D maps leave it out.
  * - Shaders map a world point with {@link CameraWindow.uvNode}; the CPU uses
  *   {@link CameraWindow.uvAt}; both are the same steps ({@link windowUvSteps}),
  *   so the tests' reference and the shader cannot drift.
@@ -40,6 +43,8 @@ export interface CameraWindowSpec {
   readonly cellM: number;
   /** The origin moves in steps of this many cells (default 1: whole cells). */
   readonly stepCells?: number;
+  /** Texels up: the window is a box that follows the camera's height too (absent: a 2D window over the ground). */
+  readonly layers?: number;
 }
 
 /** A world point (x, z) in the window's texture coordinates (0 … 1 across it): the one definition. */
@@ -67,6 +72,10 @@ export class CameraWindow {
    * (i + moved x, j + moved z) held before. The first follow moves by the whole window (nothing carried over).
    */
   readonly moved: [number, number] = [0, 0];
+  /** Texels up (0: a 2D window), the world y of its floor (NaN until the first `follow`), and whole cells it moved by. */
+  readonly layers: number;
+  originY = NaN;
+  movedY = 0;
   /** For shaders: [origin x, origin z, 1 / side, 1 when the window holds something to read]. */
   readonly rect: N = TSL.uniform(new THREE.Vector4()).setGroup(TSL.renderGroup);
 
@@ -75,6 +84,7 @@ export class CameraWindow {
     this.cellM = spec.cellM;
     this.side = spec.texels * spec.cellM;
     this.step = (spec.stepCells ?? 1) * spec.cellM;
+    this.layers = spec.layers ?? 0;
   }
 
   /** The origin (x, z) the window takes round a camera at (x, z). */
@@ -83,25 +93,34 @@ export class CameraWindow {
     return [Math.round(x / this.step) * this.step - half, Math.round(z / this.step) * this.step - half];
   }
 
-  /** Whether following a camera at (x, z) would move the window. */
-  wouldMove(x: number, z: number): boolean {
-    const [x0, z0] = this.originFor(x, z);
-    return x0 !== this.originX || z0 !== this.originZ;
+  /** The floor a box window takes round a camera at height y (0 for a 2D window). */
+  private floorFor(y: number): number {
+    return this.layers === 0 ? 0 : Math.round(y / this.step) * this.step - (this.layers * this.cellM) / 2;
   }
 
-  /** Centre the window on the camera's ground point; true when the origin moved (by `moved` cells). */
-  follow(x: number, z: number): boolean {
+  /** Whether following a camera at (x, z) (and height y, for a box) would move the window. */
+  wouldMove(x: number, z: number, y = 0): boolean {
     const [x0, z0] = this.originFor(x, z);
-    if (x0 === this.originX && z0 === this.originZ) {
+    return x0 !== this.originX || z0 !== this.originZ || this.floorFor(y) !== this.originY;
+  }
+
+  /** Centre the window on the camera's ground point (a box on the camera itself); true when it moved (by `moved` and `movedY` cells). */
+  follow(x: number, z: number, y = 0): boolean {
+    const [x0, z0] = this.originFor(x, z);
+    const y0 = this.floorFor(y);
+    if (x0 === this.originX && z0 === this.originZ && y0 === this.originY) {
       this.moved[0] = 0;
       this.moved[1] = 0;
+      this.movedY = 0;
       return false;
     }
     const first = Number.isNaN(this.originX);
     this.moved[0] = first ? this.texels : Math.round((x0 - this.originX) / this.cellM);
     this.moved[1] = first ? this.texels : Math.round((z0 - this.originZ) / this.cellM);
+    this.movedY = first ? this.layers : Math.round((y0 - this.originY) / this.cellM);
     this.originX = x0;
     this.originZ = z0;
+    this.originY = y0;
     const r = this.rect.value as THREE.Vector4;
     r.x = x0;
     r.y = z0;

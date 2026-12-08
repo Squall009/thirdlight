@@ -720,7 +720,10 @@ export class VoxelChunkView {
     }
     for (const c of m.group.children) if (c instanceof THREE.Mesh && c.userData[VOXEL_CASTER_KEY] === true) this.casterTriangles += ((c.geometry as THREE.BufferGeometry).index?.count ?? 0) / 3;
     this.liquids.shown(m.liquid);
-    if (m.gasPart !== null) this.gases.shown(m.gas);
+    if (m.gasPart !== null) {
+      this.gases.shown(m.gas);
+      this.gases.changed(p.cx, p.cy, p.cz);
+    }
     this.kitPieces.give(m, p.kits === this.kitPieces.set && !p.runs.waiting ? p.runs : this.kitPieces.runs(m));
     this.place(m.group, m.cell);
     m.group.visible = this.nearShown;
@@ -874,6 +877,7 @@ export class VoxelChunkView {
     if (m.decalSurface !== null) this.decalSurfaces?.removed(m.decalSurface);
     if (m.region !== null) this.shading.grids.release(m.region);
     if (m.gasPart !== null && m.gas === null) this.gases.dropped();
+    if (m.gasPart !== null) this.gases.changed(Math.floor(m.cell[0] / this.grid.edge), Math.floor(m.cell[1] / this.grid.edge), Math.floor(m.cell[2] / this.grid.edge));
     for (const child of m.group.children) {
       const i = this.pickable.indexOf(child);
       if (i >= 0) this.pickable.splice(i, 1);
