@@ -213,3 +213,14 @@ name), defined once in a `FOG_BY_TIER` table beside `FLUID_BY_TIER`; `levelLight
 - **The fog brush through the noise mask (no format entry):** the `fog` stroke takes the brush kit's noise mask as
   `paint` does (`voxel-brush-tool.ts`, `voxel-brush.ts` `maskedColumns`: one-cell columns in one command); the `gas`
   command is unchanged. Built in 51.1.
+- **F6's rule CORRECTED (the reviewer, 2026-12-08, after 51.4's pictures showed a patchy body looking as an even
+  one; overrides F6's formula above; fields, ranges and defaults unchanged).** `patchiness` is the share of the body's
+  ground area left clear of fog (absent or 0: today's even fill, byte for byte, the rule skipped whole). For p > 0, per
+  cell column: (1) n = `valueNoise01(x / patchMetres, z / patchMetres, 0)` at the column's middle in metres on the
+  world grid (2D: a hole runs the bank's whole height); (2) t = clamp((n − 0.02) / 0.96, 0, 1), u = t²(3 − 2t);
+  (3) b = min(p, 0.25), w = clamp((u − p) / b, 0, 1); (4) w = 0: the column holds no gas; else its top is
+  T = minY + (maxY − minY) × (0.4 + 0.6 w), a cell whose middle is at or above T is air; (5) a cell's density is
+  round(density × f × w), f the fade term with its distance to the top measured to T. A cell that rounds to none is
+  air. The manual and the Inspector hint say a body shows patches only when it is several patches wide, and patches
+  under 2 m blur at low's 1 m texels. At p 0.3 a whole bank with a lumpy top and gaps; 0.6 separate banks with clear
+  lanes; 0.9 scattered low tufts.

@@ -218,6 +218,10 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   (`BENCH_FOG_BODIES`, even and patchy, one a run on the empty lot at x −62 m) placed with the bench fog and undone
   first; picture L62 (`fog-edge`) added to the list (92); takes `fog-edge-b`, `fog-patchy`, `fog-patchy-b`.
 
+- 2026-12-08 (the owner's delegate): F6's fill rule corrected after 51.4's patchy take read as an even bank: a
+  per-column coverage threshold (patchiness = the share of ground left clear), thin places lower, holes whole columns;
+  fields and ranges unchanged (docs/briefs/formats-51.1.md, the verdict's last entry).
+
 ## 8. Progress
 
 | Item | Status |
