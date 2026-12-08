@@ -222,6 +222,23 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   per-column coverage threshold (patchiness = the share of ground left clear), thin places lower, holes whole columns;
   fields and ranges unchanged (docs/briefs/formats-51.1.md, the verdict's last entry).
 
+- 2026-12-08 — 51.5, defaults chosen, owner to confirm (item agents): (1) **The field**: a 2D state on the
+  interaction field's own window and texels (256² × 0.25 m), the share cleared with the band (feet, top) and the
+  regrow rate kept multiplied by it; no pressure solve (q5's one layer). (2) **Carve**: the press × the mover's share
+  of 1 m/s (`FOG_WAKE_FULL_SPEED_MS`; one standing still clears nothing); the band the mover's; the rate the regrow of
+  the gas its band crosses, read from the density window at three heights (0.25 m in from its feet and top, and its
+  middle); thinning fades over 0.5 m past the band (`FOG_WAKE_FADE_M`). (3) **Drift**: the wind's share 0.05 of its
+  speed (`FOG_WAKE_WIND_SHARE`: about 0.3 m/s at the default breeze), **by whole cells only**, carried over frames;
+  **no drag** by the mover (the first build dragged a pocket at 0.3 of the mover's velocity and drifted by fractions
+  of a texel through a filter: the lane smeared to nothing within metres, no wake in Play; both dropped). (4) **Low
+  stays off** (F4's medium/high on): the presence pass alone read 0.36 / 0.36 ms stand-alone at low's resolution
+  (`run.mjs fog-march --presence`, load 4–5), above resolution, a cost the 30 Hz frame is not given. (5) The page
+  flag `?fogInteractive=on|off` sets it at any tier (the editor forwards it to Play). (6) The library's `rippleFrame`
+  became `fluidFrame` (ripples and presence, one call after the interaction field's pass). (7) The wake picture E31
+  is an editor screen on staging's town (`fog-wake-screen.ts`: the bench fog's even body made interactive with a
+  30 s regrow, a walker box with the character controller, Play with `&fogInteractive=on`), not a lighting camera
+  L63: a walk needs Play and a controller. (8) Memory `fogPresence` 1 MiB where it runs (0 at low).
+
 ## 8. Progress
 
 | Item | Status |
@@ -231,7 +248,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.2 | done 2026-12-07: one fog term (`fog-light.ts`, ScalarOps): key light × sun-field shade + ambient (the volume's open-air read at medium/high, flat under the stand-in at low), the gas's `lit`/`glow`; hull 2/3 textures (0/3 low), eye layer 0/4 (0/2); fog volumes on it in post. L23/L24 noon and night, two angles. Check green 455 s. §9 |
 | 51.3 | done 2026-12-08: F3 (gas part densities, a nibble a cell; derived 42); density window: toroidal RG8 3D texture (density, material slot) on the camera window (a box), region uploads, fed by the chunk view's gas changes, slabs on a move, slice `fogWindow` 1 ms; nothing drawn. Bench fog: 8 / 57 KiB a chunk, bank 0.4–1.5 ms CPU. Check green after one fix. §9 |
 | 51.4 | done 2026-12-08: slab march (post stage over the density window, tier steps, sun reads, upsample, overlay); hull and eye layer deleted; D841 fixed; D1200 filed. Fixes: F6 rule corrected (cleared shares 0.32/0.59/0.91); gas into an empty chunk was dropped (E10, fixed); window height held over the gas. §9 |
-| 51.5 | in progress 2026-12-08: presence field built (fog-presence.ts on the interaction field's window, CPU reference and TSL parity tests, march reads it for interactive gas, 0/6 and 0/4 textures, fogPresence 1 MiB, ?fogInteractive); low stays off (pass 0.36 ms measured); E31 wake screen taken but no lane shows in Play yet (handed off) |
+| 51.5 | done 2026-12-08: fog's presence field on the interaction field's window (carve by a mover's pass and speed, per-gas regrow, one band, wind drift by whole cells: the filtered drift had left no wake in Play), march reads it; medium/high on, low off (0.36 ms); 0/6 textures, 1 MiB; ?fogInteractive; E31 wake, motion unverified. §9 |
 | 51.6 | not started |
 | 51.7 | not started (may be cut) |
 | 51 close | not started |
@@ -725,3 +742,77 @@ tools/check-docs.mjs` OK; the touched files' own tests green (body, chunk batch,
 fog, the HTTP fog test). `tools/gate.sh check` **RED** (488 s; build 44 s, 1,063 of 1,064 unit files, boot 5/5; load
 mean 19.5, peak 33.5): `fog-window.test.ts` asserted the window rising with the eye over a bank that fits it; the
 test reads the window's own move now; `check --failed` **GREEN** (50 s).
+
+### 51.5
+
+Commits c054a51f (the field, its reference and tests, the march's read, the flag, the measurement, E31), dbf434e6
+(Play's wake debugging, the flag forwarded to Play, the field's state in diagnostics), a32b950f (the drift by whole
+cells: the wake's fix), the docs commit after them. Work folder `~/.cache/thirdlight-phase51/work/51.5/`
+(`progress.txt`; `pw1`–`pw7`, `pwA`–`pwK`: the takes and experiments with their logs; `runs/`: the measurements).
+
+**Built.** `three-adapter/src/fog-presence.ts`: `FogPresence`, held by the march (`FogMarch.presence`), on a
+`CameraWindow` of the interaction field's texels (256² × 0.25 m) with one pair of `WindowTargets` (rgba16float:
+the share cleared, × the band's feet, × its top, × the regrow rate; heights relative to a base at the eye's whole
+metre). Each frame after the interaction field's pass (`MaterialLibrary.fluidFrame`, renamed from `rippleFrame`)
+one compute pass: each texel read upstream by whole cells (the window's move less the wind's drift), filled back at
+its rate, cleared again where the interaction field presses (press × the mover's share of 1 m/s), taking the
+mover's band and the rate of the gas its band crosses (the density window's slot at three heights, its material's
+`regrowSeconds` in `gasLight`'s fourth value; 0 for a gas not interactive). The march multiplies an interactive
+gas's density by 1 − the field's thinning (`presenceThinSteps`) once the field has run (stage key `/presence`).
+Nothing is made before a drawn window holds an interactive gas and something presses; the pass stops the window's
+longest regrow after the last press. The arithmetic once over `ScalarOps` (`presenceCarveSteps`,
+`presenceStepSteps`, `presenceThinSteps`, `presenceBandReads`), the drift in `PresenceDrift`; a CPU reference
+(`fog-presence-reference.ts`). Tier row `interactive` (low off, medium and high on), `?fogInteractive=on|off`
+(the editor forwards it to Play), memory `fogPresence` (1 MiB; 0 at low), GPU pass hide `fog presence field`,
+`tl_diagnostics` `renderer.interaction.fogPresence`, the Play hook `__tlVoxelPlay.interaction()`.
+
+**The missing wake** (agent 1 handed it off: the pass ran in Play, forcing the field cleared everywhere cleared all
+fog, yet no lane showed). A temporary GPU readback of the field in Play (`pwK`, reverted) showed the state
+**persisted** (texels over 5 % cleared grew 15 → 89 along the walk) but those over half cleared stayed about 10,
+round the walker only. The cause: the drift moved the state by a **fraction of a texel each frame through a
+bilinear read** (the mover's drag, 0.3 of the stamp's velocity, which in Play alternates 3–6 m/s and 0.06 m/s
+between frames, plus the wind's share): numerical diffusion smeared a lane two or three texels wide to under half
+cleared within a few metres. The CPU reference did the same (a lane 0.35 cleared where 0.77 was due). Fixed: the
+drift is by whole cells only (the wind's share carried over frames until it makes a cell, added to the window's
+move; the pass reads one texel upstream, `scrolledSource`), and the mover's drag is dropped. New test: a walker of a
+person's size crossing 8 m at 2 m/s through a 30 s fog in the default breeze leaves a lane that holds along its
+whole length, cleared ≥ 1 − (time since it passed) / regrow − 0.1 (failed before the fix at 0.35 < 0.77).
+
+**Texture units** (`voxel-texture-units.test.ts`): the march reading the field **0 / 6** at medium and high (one
+more than without), 0 / 4 at low with the flag. The pass's WGSL: one store, two filtered reads of the interaction
+field, four loads (one upstream, three of the density window).
+
+**Tests.** `three-adapter/src/fog-presence.test.ts` (4): made and run only once a drawn window holds an interactive
+gas and something presses, then a pass a frame until the regrow is over; hidden by the GPU measurement's fog
+category; one compute program (its reads counted); the page flag. `tests/fog-presence.test.ts` (7): the pass's TSL
+equals the reference in doubles and 32 bits on a crossed field; a pocket closes over the regrow time; a walker
+standing still clears none; one on another storey leaves the fog under it; a gas not interactive is never cleared,
+nor thinned by the march; a pocket drifts downstream with the wind (within a cell of its travel); the lane in a
+breeze (above).
+
+**Pictures** (low with `&fogInteractive=on`, WebGPU, 1280 × 720, staging's town; `run.mjs pictures --only E31`,
+`pw7`; all opened; load 9–13). Against phase 50's pack (`gate-phase-20261207-081117`): E31 is a new id.
+
+- **E31 before** (`pw7.raw/screen-fog-wake-before.png`) — Sees: the walker (a red box) at the bench bank's corner,
+  the bank a soft grey mass beyond it, houses behind. Wrong: nothing. Sure: high. Against the previous pack: new id:
+  holds.
+- **E31 behind** (`pw7/E31-fog-wake.png`, `pw7.raw/screen-fog-wake.png`) — Sees: after a 4 s walk (7.8 m) the walker
+  in the bank from behind and above; a darker, greener lane runs from the bottom of the view to the walker's feet
+  where the grass shows through the fog. Wrong: the lane reads faintly (the bank is 4 m deep and the walker clears
+  only its own 1.8 m, so fog above its head stays over the lane). Sure: medium. Against the previous pack: new id:
+  holds.
+- **E31 above** (`pw7.raw/screen-fog-wake-above.png`) — Sees: from 60° over the path, a clear green lane through the
+  bank from the bottom of the view to the walker, about its width, edges soft. Wrong: nothing. Sure: high. Against
+  the previous pack: new id: holds. (The second Play kept the first's field, 727 passes before its walk; the first
+  lane, on the same path about 40 s before with a 30 s regrow, had filled back.)
+
+The lane filling back, its drift and the walker parting the fog as it goes: **motion unverified** (the owner's,
+walking through it).
+
+**Measured** (agent 1; `run.mjs fog-march --presence --window 64x32x64`, low's render 853 × 480, 30 Hz cap, load
+4–5; `runs/p1.json`, `p2.json`): the presence pass over 256² every texel cleared, with its copy, **0.36 / 0.36 ms**
+(spread 0.04 / 0.07; control 0.01 / 0.14 spread): above resolution; with an interaction-like pass of 1 stamp 0.45 /
+below, of 8 stamps 0.30 / 0.39; the march's 32 steps over the whole view at half a side 0.24 / 0.26 ms, with the
+field read a step 0.46 / 0.36. **Low stays off** (§7). Measured with the first build's filtered drift (four loads a
+texel); the fix's pass reads one: not measured again. In Play the routine cannot resolve under a millisecond on
+this host (51.0, 51.4). Medium and high not measured: unverified on target hardware.

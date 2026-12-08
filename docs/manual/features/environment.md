@@ -273,8 +273,9 @@ out of the path behind a moving object) by the press × its bend weight
 inside that span, and is lowered so the plant keeps its length (it lies
 nearly flat at most, never past). What was pressed stands up again over the
 object's recovery time; round one standing still the plants stay parted.
-The field is visual only: scripts and the simulation never read it. Fog and
-water will read the same field.
+The field is visual only: scripts and the simulation never read it. Water's
+ripples and interactive fog ([Walking through fog](voxel/fog.md#walking-through-fog))
+read the same field.
 
 - The `interactor` component (Inspector → *Add component* → *Interactor*)
   sets `radius` (metres; absent: the body's radius + 0.3 m), `strength`

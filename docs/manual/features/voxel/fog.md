@@ -13,7 +13,8 @@ What a voxel world is: [What a voxel world is](world.md); part of the [voxel cha
 Fog is see-through by how much of it lies behind each pixel and **lit**: the
 sun lights it where the sun reaches it, and the sky's light everywhere, so it
 is bright by day and dark at night. It is drawn near the camera only.
-Drifting fog and fog seen from far away come later.
+A walker parts **interactive** fog as it passes (below). Fog seen from far
+away comes later.
 
 ## The gas material
 
@@ -182,6 +183,32 @@ its material's colour and full density, lit by the light that reaches it:
 The world editor can show fog by its density instead (**Fog in the view**:
 Density), so fog too thin to see can be found and erased.
 
+## Walking through fog
+
+A gas whose material is **Interactive** (`interactive: true`) is parted by
+whatever presses the [interaction field](../environment.md#foliage-gives-way-to-interactors):
+an object with an `interactor` component, or the camera's subject (the
+player the camera follows), the same that bends grass and ripples water.
+Where it passes the fog thins, from its feet to its top, and fills back
+over the material's **Regrow time** (`regrowSeconds`, 0.5–600 s, 4 when
+left out), evenly from the moment it passed. So a walker leaves a lane
+behind it that closes over that time, and one standing still parts
+nothing. The lane drifts slowly downwind (a twentieth of the scene's wind
+speed: about 0.3 m a second in the default breeze).
+
+- **One storey.** Only the fog at the walker's own height is parted: fog
+  on a storey above or below (a bank under a bridge it crosses) stays as
+  it was.
+- **Thinned, not pushed.** The fog does not flow round the walker or pile
+  up beside it; it thins where the walker went.
+- **Medium and high only.** The low quality level draws interactive fog
+  as still fog (its cost does not fit low's frame); the page flag
+  `?fogInteractive=on` turns it on at any level, `off` turns it off.
+- **Near the camera.** The lane is kept within 32 m of the camera; past
+  that it is let go.
+- It is a look: scripts, the simulation and the fog's voxels never see
+  it.
+
 ## Limits of today's look
 
 - **Near only.** Fog is drawn within the detail ring (about 45 m on the low
@@ -189,7 +216,8 @@ Density), so fog too thin to see can be found and erased.
   is not in the far field at all.
 - **No lamps.** The sun and the sky light it; lamps, spot lights and area
   lights do not.
-- **Still.** It does not drift or react to anything.
+- **Still** but for an interactive gas's lanes: banks do not drift with
+  the wind.
 - **The brush's gradient is its rim.** A soft-rimmed stroke thins over the
   brush's last cell or so; a hard one writes one density to its edge. Smooth
   evens a bank out further, and a fill's fade grades it under its level.
