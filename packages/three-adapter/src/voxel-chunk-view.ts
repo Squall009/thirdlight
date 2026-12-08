@@ -339,6 +339,8 @@ export interface VoxelChunkViewOptions {
    * own; the view never disposes them.
    */
   readonly sharedPieces?: VoxelPieceBatches;
+  /** A structure grid's view: told when a chunk's gas arrived, changed or left (its world's view draws the grid's gas in its window). */
+  readonly gasChanged?: (cx: number, cy: number, cz: number) => void;
   /** Draw the chunks' liquid parts (default true; false: a comparison of what drawing them costs). */
   readonly liquid?: boolean;
   /** The page's liquid programs (shared by its views; absent: the view's own, with a still clock). */
@@ -419,7 +421,7 @@ export class VoxelChunkView {
       return key < 0 ? undefined : this.levels[0]?.get(key);
     };
     this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt);
-    this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: levelZeroAt });
+    this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: levelZeroAt, ...(opts.gasChanged !== undefined ? { onChanged: opts.gasChanged } : {}) });
     this.cells = new Uint16Array(opts.surface.grids.layout.side ** 3);
     if (opts.sharedPieces !== undefined) this.pieces = opts.sharedPieces;
     else {

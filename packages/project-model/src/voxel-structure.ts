@@ -21,7 +21,7 @@
  * Pure data.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { parseStructureDefinition, StructureDefinitionError, VOXEL_GRID_ID_MAX, VOXEL_WORLD_NAME_RE, type GridPlacement, type StructureDefinition } from '@thirdlight/voxel';
+import { BUILDING_GENERATOR, parseStructureDefinition, StructureDefinitionError, VOXEL_GRID_ID_MAX, VOXEL_WORLD_NAME_RE, type CellBox, type GridPlacement, type PlacedGrid, type StructureDefinition, type StructureGenerator } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
 
 /** The definition's parts as the voxel package types them (the descriptor's JSON fields name them). */
@@ -130,6 +130,42 @@ export function structurePlacements(scenes: readonly unknown[]): Map<string, Gri
     const list = out.get(s.component.world) ?? [];
     if (list.some((p) => p.gridId === s.component.grid)) continue;
     list.push(structurePlacementOf(s.component.grid, s.transform));
+    out.set(s.component.world, list);
+  }
+  for (const list of out.values()) list.sort((a, b) => a.gridId - b.gridId);
+  return out;
+}
+
+/**
+ * A structure's box: the cells its generator can write for its definition (inclusive, in its own grid's cells). The
+ * one rule the props' lattice, the world route, the export catalog and the editor read. Throws what the generator
+ * throws for a definition it refuses.
+ */
+export function structureGridBox(component: Readonly<Record<string, unknown>>, gen: StructureGenerator<StructureDefinition> = BUILDING_GENERATOR): CellBox {
+  return gen.box(gen.canonical(structureDefinitionOf(component as Record<string, unknown>)));
+}
+
+/**
+ * Where each world's structure grids stand, each with its structure's box ({@link structureGridBox}): by world, sorted
+ * by grid id, the first object naming a grid winning. A structure whose definition the generator refuses writes no
+ * grid and is left out (nothing stands in it).
+ */
+export function placedStructureGrids(scenes: readonly unknown[], gen: StructureGenerator<StructureDefinition> = BUILDING_GENERATOR): Map<string, PlacedGrid[]> {
+  const out = new Map<string, PlacedGrid[]>();
+  const seen = new Set<string>();
+  for (const s of sceneStructures(scenes)) {
+    if (s.transform === null) continue;
+    const key = `${s.component.world}\u0000${s.component.grid}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let box: CellBox;
+    try {
+      box = structureGridBox(s.component as unknown as Record<string, unknown>, gen);
+    } catch {
+      continue;
+    }
+    const list = out.get(s.component.world) ?? [];
+    list.push({ ...structurePlacementOf(s.component.grid, s.transform), box });
     out.set(s.component.world, list);
   }
   for (const list of out.values()) list.sort((a, b) => a.gridId - b.gridId);

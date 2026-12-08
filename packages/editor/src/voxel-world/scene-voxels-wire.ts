@@ -2,7 +2,7 @@
  * The messages between the editor page and the worker that streams the
  * Scene view's voxel worlds (scene-voxels-worker.ts).
  */
-import { parseRegionFileName, surfacePoint, surfacePointOut, VOXEL_SIZE_M, type RegionLayout, type ChunkDrawBatch, type CoverClearBoxes, type FlowField, type GridPlacement, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
+import { parseRegionFileName, surfacePoint, surfacePointOut, VOXEL_SIZE_M, type RegionLayout, type ChunkDrawBatch, type CoverClearBoxes, type FlowField, type PlacedGrid, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
 import type { WorldChange } from './range-world';
 
 /** Page → worker. */
@@ -30,8 +30,8 @@ export type SceneVoxelsIn =
   | { readonly t: 'changed'; readonly world: string; readonly change: WorldChange }
   /** The page's GPU bytes of drawn chunks (`[cx, cy, cz, bytes]` repeated) of a world or a structure grid (its draw name). */
   | { readonly t: 'drawn'; readonly world: string; readonly bytes: readonly number[]; readonly coarse: number; readonly kits: number }
-  /** Where the open scenes' structure objects of `world` place its grids (every one; a grid left out is not drawn). */
-  | { readonly t: 'grids'; readonly world: string; readonly places: readonly GridPlacement[] }
+  /** Where the open scenes' structure objects of `world` place its grids, each with its structure's box (every one; a grid left out is not drawn). */
+  | { readonly t: 'grids'; readonly world: string; readonly places: readonly PlacedGrid[] }
   /** What a ray (world metres) meets first within `maxM` in every world and its drawn grids, each grid in its own frame (`props`: a prop's whole cells too, which no other pick meets; `far`: the far nodes drawn too, where no level knows the place). */
   | { readonly t: 'pick'; readonly id: number; readonly origin: readonly [number, number, number]; readonly dir: readonly [number, number, number]; readonly maxM: number; readonly props?: boolean; readonly far?: boolean }
   /** The surface under a cell of `world`'s own lattice and its fields, the two distances with them, as the view holds the cells now. */

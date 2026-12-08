@@ -107,6 +107,7 @@ import {
   type WorkerPool,
   type PieceTable,
   type GridPlacement,
+  type PlacedGrid,
   type ChunkBox,
   type CoverClearBoxes,
   liquidColumnAt,
@@ -237,16 +238,16 @@ export interface VoxelWorldConnection {
   /**
    * Where the world's structure grids stand, as the project's structure objects place them: what Play reads of the
    * backend's world route and an export ships in its catalog. Read when the world opens: a structure object moved
-   * while the game runs moves no grid (structures are authoring objects).
+   * while the game runs moves no grid (structures are authoring objects). Each carries its structure's box.
    */
-  readonly placements?: readonly GridPlacement[];
+  readonly placements?: readonly PlacedGrid[];
   /**
    * Opens one of the world's structure grids by id (null: the world lists no such grid): its chunk source and the
    * chunks its files hold. What a presentation reads to make {@link grids} from placements.
    */
   openGrid?(gridId: number): Promise<{ readonly source: ChunkSource; readonly extent: ChunkBox | null } | null>;
   /** A structure grid's streamer once it is made, for what draws it (its draws stand where `place` says). */
-  presentGrid?(place: GridPlacement, stream: VoxelStreamer, sectionEdge: number): void;
+  presentGrid?(place: PlacedGrid, stream: VoxelStreamer, sectionEdge: number): void;
   /**
    * A structure grid's shut openings that stop light changed (the whole set; cells in the grid's frame): what draws
    * the grid casts the sun's shadow over exactly them (voxel-portals.ts).

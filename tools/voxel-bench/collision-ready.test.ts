@@ -32,7 +32,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
 import { VoxelWorldHost, worldReadyAround, type VoxelHostEvents } from '@thirdlight/runtime';
-import { anchoredDefinition, boxChunks, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, downsampleMip, encodeDenseChunk, FAR_GROUND_LEVEL, FarNodeIndex, gridChunkExtent, mipChildren, mipNodeKey, parseStructureDefinition, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type ChunkSource, type DenseChunk, type FarNodeSource, type JobRequest, type MipNode, type PaletteStore, type PoolWorker, type RegionChunkRead, type VoxelRecord, type VoxelStreamer } from '@thirdlight/voxel';
+import { anchoredDefinition, boxChunks, chunkBoxCells, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, downsampleMip, encodeDenseChunk, FAR_GROUND_LEVEL, FarNodeIndex, gridChunkExtent, mipChildren, mipNodeKey, parseStructureDefinition, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type ChunkSource, type DenseChunk, type FarNodeSource, type JobRequest, type MipNode, type PaletteStore, type PoolWorker, type RegionChunkRead, type VoxelRecord, type VoxelStreamer } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RegionSet } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID, writeWorldRegions } from './stream-node';
@@ -552,7 +552,7 @@ async function roomRig(o: { world?: string; far?: PaletteStore; holdWorld: boole
         source: heldReads(disk.source(grid, 'stacked', 512), () => hold.world, worldQueue),
         pool: new WorkerPool({ size: 4, create: () => nodePoolWorker(workerFile), timeoutMs: 60_000, maxQueued: 256 }),
         ...(o.far !== undefined ? { far: farSource(o.far) } : {}),
-        grids: o.gridY === null ? [] : [{ place: { gridId: 1, position: ROOM_AT(o.gridY), yawRad: 0 }, source: heldReads(roomSource, () => hold.grid, gridQueue), extent }],
+        grids: o.gridY === null ? [] : [{ place: { gridId: 1, position: ROOM_AT(o.gridY), yawRad: 0, box: chunkBoxCells(extent!, grid.edge) }, source: heldReads(roomSource, () => hold.grid, gridQueue), extent }],
         present: (s) => {
           streamer = s;
         },

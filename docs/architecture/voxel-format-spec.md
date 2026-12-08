@@ -666,16 +666,20 @@ file names, sorted, each once), `props` (optional, P3), `grids` and `revision` (
   vertical axis; floors stay level, never a tilt or a scale) is its structure object's place in the scene (§2.1),
   so moving a structure rewrites no voxel and no manifest. Built (47a.4): the object carries a `voxelStructure`
   component (F1) naming its world and grid; its transform is refused when it tilts or scales; the backend answers each
-  listed grid's place in the world's route (`grids[].place`), which Play reads when the world opens.
+  listed grid's place in the world's route (`grids[].place`), which Play reads when the world opens. Since 51b.3 (S1)
+  the place carries the structure's `box` (`{ minX, minY, minZ, maxX, maxY, maxZ }`, its generator's cells, inclusive,
+  in the grid's own cells; a definition the generator refuses has no place), required wherever a place is carried.
 - **The anchor rule.** A structure's cell (0, 0, 0) is the minimum corner of its footprint's box at the ground
   floor's top, so a building under 256 m is one region file. As built (47a.3, 47a.4): applied once when a structure is
   made; x and z from all it writes (eaves included), y = 0 the ground floor's row, so its foundation lies in negative
   rows: in a stacked world that is the region below, two files for one house (D753), one in a column world.
 - **Exports** ship each grid's region files and a list of grids with their transforms in the runtime manifest
   (R39: never resampled into the world grid). Built (47a.4): the catalog's world row gains `grids` (add-only, absent
-  when none), `[{ id, position: [x, y, z], yawRad, files: [{ name, digest, byteLength }] }]` sorted by id, every
-  file shipped whole by digest as the world grid's; the scenes ship without `voxelStructure` and no `overrides.tlvo`
-  is read. The runtime manifest's version does not move (an optional field, as `far` was).
+  when none), `[{ id, position: [x, y, z], yawRad, box: { minX, minY, minZ, maxX, maxY, maxZ }, files: [{ name, digest, byteLength }] }]`
+  sorted by id, every file shipped whole by digest as the world grid's; the scenes ship without `voxelStructure` and no
+  `overrides.tlvo` is read. The runtime manifest's version does not move (an optional field, as `far` was). `box`
+  (51b.3, S1: the structure's cells, where world fog gives way to the grid's) is required in a row: a catalog made
+  before it is refused where it is read (exported again; no step).
 - **Not in the format:** a tilt or a scale of a grid; two structures sharing one grid.
 - **The prop overlay (P3, approved by the owner 2026-11-29 with plan 47p §4, a grid's own overlay the owner's change of
   that day; listing and files built 47p.2; add-only inside format 3).** A stamped object's cells are a generated

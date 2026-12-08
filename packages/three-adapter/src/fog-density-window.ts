@@ -31,6 +31,14 @@
  *   (`slotsFreed`) and every known chunk is read again, so a window that
  *   meets gases a few at a time never runs out; only more than a byte's gases
  *   held at once draws the rest as its last slot (`slotOverflow`).
+ * - **Structure grids**: a texel whose middle lies in a grid's box (its
+ *   structure's cells, in the grid's frame; the lowest id where boxes
+ *   overlap) holds that grid's gas, resampled by the frame
+ *   (`@thirdlight/voxel` gas-window-grid.ts), and none of the world's: a
+ *   house's fog is its own. A grid's gas arriving, changing or leaving, or
+ *   its place or box changing, reads only the texels round its box (the old
+ *   box's too); a world chunk's read gives the grids' texels in it their
+ *   grids' gas again.
  * - **Cost**: a chunk's box is read within the frame arbiter's `fogWindow`
  *   slice (at least one a frame); the slabs of a move are read whole on the
  *   frame it moves. Nothing is made for a world that never held gas: the view
@@ -40,7 +48,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { frameSliceMs, residentBytes } from '@thirdlight/shared';
-import { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet, gasChunkBox, gasRun, gasWindowBoxTexels, GasWindowScratch, VOXEL_SIZE_M, type GasPart, type GasWindowBox, type GasWindowChunk } from '@thirdlight/voxel';
+import { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet, gasChunkBox, gasRun, gasWindowBoxTexels, GasWindowScratch, gridGasCells, gridWindowBox, overlayGridGas, VOXEL_SIZE_M, type CellBox, type GasPart, type GasWindowBox, type GasWindowChunk, type GasWindowGrid, type GridFrame, type GridGasCells } from '@thirdlight/voxel';
 
 import { CameraWindow } from './camera-window';
 import type { N } from './effects-tsl';
@@ -57,10 +65,23 @@ export interface FogWindowShape {
   readonly windowCells: readonly [number, number, number];
 }
 
-/** Where the window reads a chunk's gas part now (null: none), and the view's chunk edge (cells). */
+/**
+ * A structure grid standing in the window's world: its id, its frame (the window's cells' metres to its own), its
+ * structure's box (its cells, inclusive), its chunks' gas parts and the chunks holding gas.
+ */
+export interface FogWindowGrid {
+  readonly id: number;
+  readonly frame: GridFrame;
+  readonly box: CellBox;
+  part(cx: number, cy: number, cz: number): GasPart | null;
+  gasChunks(): Iterable<readonly [number, number, number]>;
+}
+
+/** Where the window reads a chunk's gas part now (null: none), the view's chunk edge (cells), and the structure grids standing in it (absent: none). */
 export interface FogWindowSource {
   readonly chunkEdge: number;
   part(cx: number, cy: number, cz: number): GasPart | null;
+  grids?(): readonly FogWindowGrid[];
 }
 
 /** What the window has done (counts; a test's and a page diagnostic's read). */
@@ -77,6 +98,9 @@ export interface FogWindowStats {
   slotOverflow: number;
   /** Slots freed because no chunk the window knows held their gas any more. */
   slotsFreed: number;
+  /** Grid boxes read (a grid's gas, place or box changed), and the texels the grids took in every read. */
+  gridReads: number;
+  gridTexels: number;
 }
 
 /** What an upload calls (three's renderer; a test's recorder). */
@@ -118,12 +142,16 @@ export class FogDensityWindow {
   private bounds: { lo: [number, number, number]; hi: [number, number, number] } = { lo: [0, 0, 0], hi: [0, 0, 0] };
   /** The eye of the last frame in view-root local metres (a page diagnostic's read: where the window was placed from). */
   readonly eyeM: [number, number, number] = [0, 0, 0];
-  readonly stats: FogWindowStats = { regions: 0, texels: 0, bytes: 0, chunkReads: 0, slabs: 0, clears: 0, slotOverflow: 0, slotsFreed: 0 };
+  readonly stats: FogWindowStats = { regions: 0, texels: 0, bytes: 0, chunkReads: 0, slabs: 0, clears: 0, slotOverflow: 0, slotsFreed: 0, gridReads: 0, gridTexels: 0 };
   /** Chunks holding gas the window knows of (inside it or not), and chunks to read again. */
   private readonly chunks = new Map<string, readonly [number, number, number]>();
   private readonly dirty = new Map<string, readonly [number, number, number]>();
   private readonly slots = new Map<number, number>();
   private readonly scratch = new GasWindowScratch();
+  /** Grids whose gas, place or box changed (their boxes read at the next frame), each grid's texels as last read, and its gas cells (made again when it changes). */
+  private readonly gridsDue = new Set<number>();
+  private readonly gridBoxes = new Map<number, GasWindowBox>();
+  private readonly gridCells = new Map<number, GridGasCells>();
   private out = new Uint8Array(0);
   private sub = new Uint8Array(0);
   /** A whole clear is due before anything else is sent (the window jumped, or the texture already holds texels). */
@@ -155,9 +183,20 @@ export class FogDensityWindow {
     return this.texture === null ? 0 : this.size[0] * this.size[1] * this.size[2] * GAS_WINDOW_TEXEL_BYTES;
   }
 
-  /** Whether no chunk holds gas and none is to be read: the window can go. */
+  /** Whether no chunk holds gas and none is to be read, and no grid holds gas: the window can go. */
   get empty(): boolean {
-    return this.chunks.size === 0 && this.dirty.size === 0;
+    return this.chunks.size === 0 && this.dirty.size === 0 && this.gridsDue.size === 0 && !this.gridGas();
+  }
+
+  /** Whether a grid standing in the window's world holds gas. */
+  private gridGas(): boolean {
+    return (this.source.grids?.() ?? []).some(holdsGas);
+  }
+
+  /** A grid's gas arrived, changed or left, or its place or box changed: its boxes (as last read and as it stands) are read again ({@link frame}). */
+  touchGrid(id: number): void {
+    this.gridsDue.add(id);
+    this.gridCells.delete(id);
   }
 
   /** Chunks holding gas the window knows of. */
@@ -199,6 +238,7 @@ export class FogDensityWindow {
         // A jump past the window's size: everything in it is new.
         if (this.written) this.clearDue = true;
         for (const [key, c] of this.chunks) this.dirty.set(key, c);
+        for (const g of this.source.grids?.() ?? []) this.gridsDue.add(g.id);
       } else for (const slab of enteredSlabs(box, m)) this.readSlab(renderer, slab);
     }
     if (this.clearDue) this.clear(renderer);
@@ -211,10 +251,11 @@ export class FogDensityWindow {
       this.readChunk(renderer, box, c);
       read++;
     }
+    this.readGrids(renderer, box);
     this.bounds = this.gasMeet(box, origin);
     for (let a = 0; a < 3; a++) this.eyeM[a] = (eye[a]! - origin[a]!) * VOXEL_SIZE_M;
     const b = this.box.value as THREE.Vector4;
-    b.set((box.lo[0] * this.k - origin[0]!) * VOXEL_SIZE_M, (box.lo[1] * this.k - origin[1]!) * VOXEL_SIZE_M, (box.lo[2] * this.k - origin[2]!) * VOXEL_SIZE_M, this.chunks.size > 0 ? 1 : 0);
+    b.set((box.lo[0] * this.k - origin[0]!) * VOXEL_SIZE_M, (box.lo[1] * this.k - origin[1]!) * VOXEL_SIZE_M, (box.lo[2] * this.k - origin[2]!) * VOXEL_SIZE_M, this.chunks.size > 0 || this.gridGas() ? 1 : 0);
     (this.phase.value as THREE.Vector4).set(mod(box.lo[0], this.size[0]), mod(box.lo[1], this.size[1]), mod(box.lo[2], this.size[2]), this.texelM);
   }
 
@@ -240,6 +281,11 @@ export class FogDensityWindow {
       const part = this.source.part(c[0], c[1], c[2]);
       if (part !== null && part.runCount > 0) meet(c);
     }
+    for (const g of this.gasGridBoxes()) {
+      if (g.hi[0] * this.k <= x0 || g.lo[0] * this.k >= x0 + side || g.hi[2] * this.k <= z0 || g.lo[2] * this.k >= z0 + side) continue;
+      lo = Math.min(lo, g.lo[1] * this.k);
+      hi = Math.max(hi, g.hi[1] * this.k);
+    }
     if (!(lo < hi)) return eye[1]!;
     const pad = FOG_WINDOW_STEP_TEXELS * this.k;
     const half = (this.size[1] * this.k) / 2;
@@ -257,8 +303,9 @@ export class FogDensityWindow {
   private gasMeet(box: GasWindowBox, origin: readonly number[]): { lo: [number, number, number]; hi: [number, number, number] } {
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
-    for (const c of this.chunks.values()) {
-      const m = gasBoxMeet(gasChunkBox(c[0], c[1], c[2], this.source.chunkEdge, this.k), box);
+    const boxes = [...[...this.chunks.values()].map((c) => gasChunkBox(c[0], c[1], c[2], this.source.chunkEdge, this.k)), ...this.gasGridBoxes()];
+    for (const at of boxes) {
+      const m = gasBoxMeet(at, box);
       if (gasWindowBoxTexels(m) === 0) continue;
       for (let a = 0; a < 3; a++) {
         lo[a] = Math.min(lo[a]!, m.lo[a]!);
@@ -298,6 +345,11 @@ export class FogDensityWindow {
       const part = this.source.part(c[0], c[1], c[2]);
       for (let k = 0; k < (part?.runCount ?? 0); k++) held.add(gasRun(part!, k).material);
     }
+    for (const g of this.source.grids?.() ?? [])
+      for (const c of g.gasChunks()) {
+        const part = g.part(c[0], c[1], c[2]);
+        for (let k = 0; k < (part?.runCount ?? 0); k++) held.add(gasRun(part!, k).material);
+      }
     let freed = 0;
     for (const [material, slot] of this.slots) {
       if (held.has(material)) continue;
@@ -309,6 +361,7 @@ export class FogDensityWindow {
     this.stats.slotsFreed += freed;
     this.slotsVersion++;
     for (const [key, c] of this.chunks) this.dirty.set(key, c);
+    for (const g of this.source.grids?.() ?? []) this.gridsDue.add(g.id);
   }
 
   private readChunk(renderer: FogWindowRenderer, box: GasWindowBox, c: readonly [number, number, number]): void {
@@ -339,6 +392,7 @@ export class FogDensityWindow {
     const texels = gasWindowBoxTexels(b);
     if (this.out.length < texels * GAS_WINDOW_TEXEL_BYTES) this.out = new Uint8Array(texels * GAS_WINDOW_TEXEL_BYTES);
     fillGasWindowBox(this.out, b, this.k, this.source.chunkEdge, chunks, this.slotOf, this.scratch);
+    this.stats.gridTexels += overlayGridGas(this.out, b, this.k, VOXEL_SIZE_M, this.windowGrids(b), this.slotOf);
     const w = b.hi[0] - b.lo[0];
     const h = b.hi[1] - b.lo[1];
     const segs = [0, 1, 2].map((a) => wrapSegments(b.lo[a]!, b.hi[a]!, this.size[a]!));
@@ -377,12 +431,79 @@ export class FogDensityWindow {
     for (let k = 0; k < z; k++) this.send(renderer, layer, { x: 0, y: 0, z: k, width: x, height: y, depth: 1 });
   }
 
+  /** The texels a grid's box may reach where it stands now. */
+  private gridBox(g: FogWindowGrid): GasWindowBox {
+    return gridWindowBox(g.box, g.frame, this.k, VOXEL_SIZE_M);
+  }
+
+  /** The texel boxes of the grids holding gas (where a march may find theirs). */
+  private gasGridBoxes(): GasWindowBox[] {
+    const out: GasWindowBox[] = [];
+    for (const g of this.source.grids?.() ?? []) if (holdsGas(g)) out.push(this.gridBox(g));
+    return out;
+  }
+
+  /** The grids whose boxes meet window box `b`, each with its gas cells (made once, until it changes). */
+  private windowGrids(b: GasWindowBox): GasWindowGrid[] {
+    const out: GasWindowGrid[] = [];
+    for (const g of this.source.grids?.() ?? []) {
+      if (gasWindowBoxTexels(gasBoxMeet(this.gridBox(g), b)) === 0) continue;
+      let cells = this.gridCells.get(g.id);
+      if (cells === undefined) {
+        const parts: GasWindowChunk[] = [];
+        for (const c of g.gasChunks()) {
+          const part = g.part(c[0], c[1], c[2]);
+          if (part !== null && part.runCount > 0) parts.push({ cx: c[0], cy: c[1], cz: c[2], part });
+        }
+        cells = gridGasCells(g.box, this.source.chunkEdge, parts);
+        this.gridCells.set(g.id, cells);
+      }
+      out.push({ frame: g.frame, box: g.box, cells });
+    }
+    return out;
+  }
+
+  /** Reads the boxes of the grids due (each as last read and as it stands now), the world's gas and the grids' in them. */
+  private readGrids(renderer: FogWindowRenderer, box: GasWindowBox): void {
+    if (this.gridsDue.size === 0) return;
+    const grids = new Map((this.source.grids?.() ?? []).map((g) => [g.id, g]));
+    const boxes: GasWindowBox[] = [];
+    for (const id of this.gridsDue) {
+      const was = this.gridBoxes.get(id);
+      if (was !== undefined) boxes.push(was);
+      const g = grids.get(id);
+      if (g === undefined) this.gridBoxes.delete(id);
+      else {
+        const now = this.gridBox(g);
+        this.gridBoxes.set(id, now);
+        if (was === undefined || now.lo.some((v, a) => v !== was.lo[a]) || now.hi.some((v, a) => v !== was.hi[a])) boxes.push(now);
+      }
+    }
+    this.gridsDue.clear();
+    const edge = this.source.chunkEdge;
+    for (const at of boxes) {
+      const meet = gasBoxMeet(at, box);
+      if (gasWindowBoxTexels(meet) === 0) continue;
+      this.stats.gridReads++;
+      const inside: GasWindowChunk[] = [];
+      for (const c of this.chunks.values()) {
+        if (gasWindowBoxTexels(gasBoxMeet(gasChunkBox(c[0], c[1], c[2], edge, this.k), meet)) === 0) continue;
+        const part = this.source.part(c[0], c[1], c[2]);
+        if (part !== null && part.runCount > 0) inside.push({ cx: c[0], cy: c[1], cz: c[2], part });
+      }
+      this.fillAndSend(renderer, meet, inside);
+    }
+  }
+
   dispose(): void {
     this.texture?.dispose();
     this.texture = null;
     this.unregister();
   }
 }
+
+/** Whether a grid holds gas in any chunk. */
+const holdsGas = (g: FogWindowGrid): boolean => g.gasChunks()[Symbol.iterator]().next().done !== true;
 
 /** A texture of `size` texels, two bytes each, made on the GPU with no data (zeros) and written a box at a time. */
 function makeTexture(size: readonly [number, number, number]): THREE.Data3DTexture {

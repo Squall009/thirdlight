@@ -22,6 +22,8 @@ import { RegionChunkSource } from './region-source';
 import { FAR_BAKED_LEVELS, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, regionFarSource, type FarNodeSource } from './far-field';
 import { FAR_MAX_LEVEL } from './far-tree';
 import { SEA_MASK_FILE } from './far-liquid';
+import { gridBoxProblem } from './grid-place';
+import type { CellBox } from './stroke';
 import { hexToBytes } from '@thirdlight/shared';
 
 /** One shipped region file: its name in the world grid's folder, and the digest and length of its bytes. */
@@ -70,11 +72,16 @@ export interface ShippedPlant {
   readonly scale: number;
 }
 
-/** One shipped structure grid: its id (≥ 1), where it stands (its cell (0, 0, 0)'s corner in metres, and a yaw in radians) and its region files. */
+/**
+ * One shipped structure grid: its id (≥ 1), where it stands (its cell (0, 0, 0)'s corner in metres, and a yaw in
+ * radians), its structure's box (its generator's cells, inclusive, in its own cells: where world fog gives way to the
+ * grid's) and its region files.
+ */
 export interface ShippedVoxelGrid {
   readonly id: number;
   readonly position: readonly [number, number, number];
   readonly yawRad: number;
+  readonly box: CellBox;
   readonly files: readonly ShippedVoxelFile[];
 }
 
@@ -112,7 +119,7 @@ export function canonicalShippedVoxelWorld(w: ShippedVoxelWorld): ShippedVoxelWo
     revision: w.revision,
     files: sortedFiles(w.files),
     ...(w.far !== undefined ? { far: { minLevel: w.far.minLevel, maxLevel: w.far.maxLevel, files: sortedFiles(w.far.files), ...(w.far.bakeLevel !== undefined ? { bakeLevel: w.far.bakeLevel } : {}) } } : {}),
-    ...(w.grids !== undefined && w.grids.length > 0 ? { grids: [...w.grids].sort((a, b) => a.id - b.id).map((g) => ({ id: g.id, position: [g.position[0], g.position[1], g.position[2]] as const, yawRad: g.yawRad, files: sortedFiles(g.files) })) } : {}),
+    ...(w.grids !== undefined && w.grids.length > 0 ? { grids: [...w.grids].sort((a, b) => a.id - b.id).map((g) => ({ id: g.id, position: [g.position[0], g.position[1], g.position[2]] as const, yawRad: g.yawRad, box: { minX: g.box.minX, minY: g.box.minY, minZ: g.box.minZ, maxX: g.box.maxX, maxY: g.box.maxY, maxZ: g.box.maxZ }, files: sortedFiles(g.files) })) } : {}),
     ...(w.plants !== undefined && w.plants.length > 0 ? { plants: w.plants.map((p) => ({ dressing: p.dressing, species: p.species, at: [p.at[0], p.at[1], p.at[2]] as const, yaw: p.yaw, scale: p.scale })) } : {}),
   };
 }
@@ -207,12 +214,14 @@ export function shippedVoxelWorldsProblem(v: unknown): string | null {
       let lastId = 0;
       for (const [k, g] of (w.grids as unknown[]).entries()) {
         const at = `voxelWorlds[${i}].grids[${k}]`;
-        if (typeof g !== 'object' || g === null || Object.keys(g).join(',') !== 'id,position,yawRad,files') return `${at} has the keys id, position, yawRad, files`;
+        if (typeof g !== 'object' || g === null || Object.keys(g).join(',') !== 'id,position,yawRad,box,files') return `${at} has the keys id, position, yawRad, box, files (a build made before grids shipped their box is exported again)`;
         const r = g as Record<string, unknown>;
         if (typeof r.id !== 'number' || !Number.isInteger(r.id) || r.id <= lastId || r.id > VOXEL_GRID_ID_MAX) return `${at}.id is a whole number 1 … 2³² − 1, in ascending order, each once`;
         lastId = r.id;
         if (!Array.isArray(r.position) || r.position.length !== 3 || !r.position.every((v) => typeof v === 'number' && Number.isFinite(v))) return `${at}.position is [x, y, z] in metres`;
         if (typeof r.yawRad !== 'number' || !Number.isFinite(r.yawRad)) return `${at}.yawRad is a finite number`;
+        const boxWhy = gridBoxProblem(r.box);
+        if (boxWhy !== null) return `${at}.${boxWhy}`;
         const p = filesProblem(`${at}.files`, r.files, (name) => parseRegionFileName(w.layout as RegionLayout, name) !== null, `a ${w.layout} region file name`);
         if (p !== null) return p;
       }

@@ -43,7 +43,7 @@
  * view runs no structure stamps, so a rule's distance to construction reads
  * the world grid's own cells only.
  */
-import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type GridPlacement, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type WorldChange } from './range-world';
 import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
 import { SceneRooms } from './scene-voxels-rooms';
@@ -71,7 +71,7 @@ interface Streamed {
   open: Extract<SceneVoxelsIn, { t: 'open' }> | null;
   pieces: { readonly kits: readonly PieceKitSource[]; readonly seed: number };
   /** Where the page places the world's grids (by id), and those streamed (a grid opening is a promise until it is). */
-  places: Map<number, GridPlacement>;
+  places: Map<number, PlacedGrid>;
   readonly grids: Map<number, SceneGridStream | Promise<SceneGridStream | null>>;
   /** The world's cells as a pick walks them (made with the streamer), its far nodes drawn (null: no far field). */
   walk: WalkSource | null;
@@ -154,7 +154,7 @@ async function stream(w: Streamed, streamer: VoxelStreamer): Promise<void> {
 }
 
 /** Opens grid `id` of `w` where it is placed (null: the world lists no files for it yet; a change naming them opens it). */
-async function openGrid(w: Streamed, place: GridPlacement): Promise<SceneGridStream | null> {
+async function openGrid(w: Streamed, place: PlacedGrid): Promise<SceneGridStream | null> {
   const world = w.world!;
   const opened = await world.openGrid(place.gridId);
   if (opened === null || opened.extent === null || w.closed || w.places.get(place.gridId) === undefined) return null;

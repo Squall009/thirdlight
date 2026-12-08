@@ -41,7 +41,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { MutationResult } from '@thirdlight/commands';
-import { sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacementOf, type SceneWaterBody, type VoxelStructureComponent } from '@thirdlight/project-model';
+import { sceneStructures, sceneWaterBodies, structureDefinitionOf, structureGridBox, structurePlacementOf, type SceneWaterBody, type VoxelStructureComponent } from '@thirdlight/project-model';
 import { anchoredDefinition, StructureDefinitionError, type CellBox, type GridPlacement, type StructureDefinition } from '@thirdlight/voxel';
 import type { WorkspaceService } from './types';
 import type { AttachedStroke, TimelineStep, UndoTimeline } from './undo-timeline';
@@ -573,7 +573,7 @@ export class StructureCommands {
         if (h === undefined || h.place === null) continue;
         let cells: CellBox;
         try {
-          cells = gen.box(gen.canonical(structureDefinitionOf(h.component as unknown as Record<string, unknown>)));
+          cells = structureGridBox(h.component as unknown as Record<string, unknown>, gen);
         } catch {
           continue;
         }

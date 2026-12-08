@@ -248,7 +248,7 @@ export { deriveNow, jobRelief, streamJobHandlers, surfaceFieldsNow, type StreamH
 export { JobQueue } from './job-queue';
 export { defaultVoxelWorkers, eventTargetWorker, livePoolQueues, POOL_END_GRACE_MS, poolWorkersEnded, SampleRing, STREAM_POOL_SETTINGS, WorkerPool, type JobOutcome, type PoolJob, type PoolQueues, type PoolStats, type PoolWorker, type WorkerPoolOptions } from './worker-pool';
 export { RegionChunkSource, type ChunkSource, type RegionChunkSourceOptions } from './region-source';
-export { GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridChunkExtent, gridDrawName, gridPlacementProblem, gridPlacementsText, grownChunkBox, parseGridPlacements, VOXEL_GRIDS_URL_PARAM, type ChunkBox, type GridPlacement, type GridPlaceWire } from './grid-place';
+export { chunkBoxCells, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridBoxProblem, gridChunkExtent, gridDrawName, gridPlacementProblem, placedGridProblem, type PlacedGrid, gridPlacementsText, grownChunkBox, parseGridPlacements, VOXEL_GRIDS_URL_PARAM, type ChunkBox, type GridPlacement, type GridPlaceWire } from './grid-place';
 export { StreamDetail } from './stream-detail';
 export { FAR_GROUND_CACHE_BYTES, FAR_GROUND_LEVEL, FarGround, farGroundFields, farGroundTops, type FarGroundField, type FarGroundFieldsInput, type FarGroundHost, type FarGroundInput, type FarGroundOutput } from './far-ground';
 export {
@@ -387,6 +387,7 @@ export {
 export { cropNeighbourhood, type ChunkFlow, type ChunkPieces, deriveFromStore, deriveSectionCollisionsWithApron, deriveSectionFromStore, deriveSectionPartsWithApron, deriveSectionsWithApron, deriveWithApron, sectionIdOf, sectionLocalOrigin, type SectionResult } from './derive-assembly';
 export { checkGasDensities, GAS_DENSITY_FULL, GAS_REACH_CELLS, GAS_RUN_BYTES, gasBytes, gasCellCount, gasCellDensity, gasOfNeighbourhood, gasRun, gasRunAt, joinGas, type GasPart, type GasRun } from './derived-gas';
 export { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet, gasChunkBox, gasWindowBoxTexels, GasWindowScratch, type GasWindowBox, type GasWindowChunk } from './gas-window';
+export { gridGasCells, gridWindowBox, overlayGridGas, type GasWindowGrid, type GridGasCells } from './gas-window-grid';
 export { closesMedium, joinMediumQuads, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, MEDIUM_RUN_BYTES, mediumQuad, MediumQuadWriter, mediumRun, mergeLayerRects, type MediumQuads } from './derived-medium';
 export { LIQUID_BANK, LIQUID_BANK_RINGS } from './derived-liquid-bank';
 export { joinLiquid, LIQUID_DEPTH_CAP, LIQUID_FACE, LIQUID_FACE_NORMALS, LIQUID_QUAD_BYTES, LIQUID_REACH_CELLS, LIQUID_SHORE_CAP, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidBuffers, liquidBytes, liquidEyeAt, liquidOfNeighbourhood, liquidQuad, liquidVertex, ownLiquid, type LiquidEye, type LiquidPart, type LiquidVertex, type UnitFlow } from './derived-liquid';

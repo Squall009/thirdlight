@@ -31,10 +31,12 @@
  * world grid where the project's structure objects place them (the
  * connection's `placements`: Play's world route, an export's catalog), or
  * where a bench's `?voxelGrids=` switch places them (`grids`, by world,
- * over the objects' places for that world), and
- * their draws leave as batches of their own (`gridDrawName`), each carrying
- * where the grid stands. A placement for a grid the world does not list is
- * left out with a warning.
+ * over the objects' places for that world: it moves only the place, the
+ * box staying the route's or catalog's), and their draws leave as batches
+ * of their own (`gridDrawName`), each carrying where the grid stands and
+ * its structure's box (the first sent before any chunk). A placement for a
+ * grid the world does not list, or one the route gives no box, is left
+ * out with a warning.
  *
  * Edits made while a play runs: the editor forwards each change of a world
  * the play streams (`PlayVoxelChange`) to the ports that opened it
@@ -130,8 +132,16 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
         let growing: ChunkCoverStream | null = null;
         let clear: CoverClearBoxes | null = null;
         const gridBatchers: Array<[string, ChunkDrawBatcher]> = [];
+        // A bench's placement moves a grid the route or catalog places: its box is the route's (none there: left out).
+        const routed = new Map((conn.placements ?? []).map((p) => [p.gridId, p]));
         const placed = await Promise.all(
-          (grids.get(world) ?? conn.placements ?? []).map(async (place) => {
+          (grids.get(world) ?? conn.placements ?? []).map(async (at) => {
+            const box = routed.get(at.gridId)?.box;
+            if (box === undefined) {
+              console.warn(`[voxels] world ${world} places no structure grid ${at.gridId} with a box: its placement is left out`);
+              return null;
+            }
+            const place = { gridId: at.gridId, position: at.position, yawRad: at.yawRad, box };
             const g = (await conn.openGrid?.(place.gridId)) ?? null;
             if (g === null) console.warn(`[voxels] world ${world} lists no structure grid ${place.gridId}: its placement is left out`);
             return g === null ? null : { place, source: g.source, extent: g.extent };
@@ -155,7 +165,7 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
             conn.presentGrid?.(place, stream, sectionEdge);
             // A grid's draws: no walk blocks, sky heights or rooms (the world grid's alone feed the page's lighting).
             const name = gridDrawName(world, place.gridId);
-            const b = new ChunkDrawBatcher(name, stream, sectionEdge, send, { place: { world, grid: place.gridId, position: place.position, yawRad: place.yawRad } });
+            const b = new ChunkDrawBatcher(name, stream, sectionEdge, send, { place: { world, grid: place.gridId, position: place.position, yawRad: place.yawRad, box: place.box } });
             gridBatchers.push([name, b]);
             batchers.set(name, b);
           },

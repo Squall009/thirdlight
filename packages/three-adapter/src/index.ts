@@ -418,7 +418,7 @@ export { shadowSeesCutaways } from './cutaway-layer';
 export { VOXEL_FAR_LOOK_ATTRIBUTE, VoxelFarView, type VoxelFarViewOptions } from './voxel-far-mesh';
 export { applyChunkDrawBatch, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 export { VOXEL_CASTER_KEY, VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry, type VoxelBatchApplied, type VoxelChunkDraw, type VoxelChunkViewOptions, type VoxelSeamPiece } from './voxel-chunk-view';
-export { enteredSlabs, FOG_WINDOW_STEP_TEXELS, FogDensityWindow, fogWindowTexel, type FogWindowRenderer, type FogWindowShape, type FogWindowSource, type FogWindowStats } from './fog-density-window';
+export { enteredSlabs, FOG_WINDOW_STEP_TEXELS, FogDensityWindow, fogWindowTexel, type FogWindowGrid, type FogWindowRenderer, type FogWindowShape, type FogWindowSource, type FogWindowStats } from './fog-density-window';
 export { TRIM_DEBUG_TEXTURE_SCALE, trimDebugTexture } from './voxel-trim-debug-texture';
 export { kitLookMaterial, kitLookOf, kitLookOfMaterial, kitLookTextures, kitMaterialKey, type VoxelKitLook, type VoxelKitMaterialLike } from './voxel-kit-look';
 export { TRIM_RUN_ATTRIBUTE, trimUPerMetre } from './voxel-trim-u';

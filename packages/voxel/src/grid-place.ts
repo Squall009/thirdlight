@@ -21,12 +21,39 @@
 import type { ChunkCoord } from './coords';
 import { parseRegionFileName, VOXEL_GRID_ID_MAX, type RegionLayout } from './region-file';
 import type { RegionChunkSource } from './region-source';
+import type { CellBox } from './stroke';
 
 /** A structure grid of a world and where it stands: its id (≥ 1), its cell (0, 0, 0)'s corner in world metres, its yaw (radians). */
 export interface GridPlacement {
   readonly gridId: number;
   readonly position: readonly [number, number, number];
   readonly yawRad: number;
+}
+
+/**
+ * A structure grid as it is carried to whatever draws or ships it: its place and its structure's box (its generator's
+ * cells, inclusive, in the grid's own cells: the cells the props' lattice rule and the fog's density window give to the
+ * grid, world cells under it giving way). Never a place without its box.
+ */
+export interface PlacedGrid extends GridPlacement {
+  readonly box: CellBox;
+}
+
+/** Why `b` is not a cell box (null: it is one; whole numbers, each min not past its max). */
+export function gridBoxProblem(b: unknown): string | null {
+  if (typeof b !== 'object' || b === null) return 'a grid box is { minX, minY, minZ, maxX, maxY, maxZ } in its own cells';
+  const o = b as Record<string, unknown>;
+  for (const k of ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ']) if (typeof o[k] !== 'number' || !Number.isInteger(o[k])) return `box.${k} is a whole number of cells`;
+  if ((o.minX as number) > (o.maxX as number) || (o.minY as number) > (o.maxY as number) || (o.minZ as number) > (o.maxZ as number)) return 'box: each min is not past its max';
+  return null;
+}
+
+/** Why `p` is not a placed grid (null: it is one): a placement and its box. */
+export function placedGridProblem(p: unknown): string | null {
+  const why = gridPlacementProblem(p);
+  if (why !== null) return why;
+  const box = (p as { box?: unknown }).box;
+  return box === undefined ? 'a placed grid carries its box (its structure\'s cells): a place without one is refused' : gridBoxProblem(box);
 }
 
 /** A box of chunks, inclusive on both ends. */
@@ -112,6 +139,11 @@ export async function gridChunkExtent(source: Pick<RegionChunkSource, 'table'>, 
   return min[0] === Infinity ? null : { min: [min[0]!, min[1]!, min[2]!], max: [max[0]!, max[1]!, max[2]!] };
 }
 
+/** The cells a box of chunks spans (inclusive), as a cell box: a grid's whole held cells when no structure gives it a tighter one. */
+export function chunkBoxCells(b: ChunkBox, edge: number): CellBox {
+  return { minX: b.min[0] * edge, minY: b.min[1] * edge, minZ: b.min[2] * edge, maxX: (b.max[0] + 1) * edge - 1, maxY: (b.max[1] + 1) * edge - 1, maxZ: (b.max[2] + 1) * edge - 1 };
+}
+
 /**
  * Chunks a grid's streamer reads past the chunks the grid holds: the chunks beside them (air) must be known for
  * theirs to derive, and those beside the air for its own derive (it can stand on a neighbour's ground).
@@ -163,10 +195,11 @@ export function gridPlacementsText(world: string, places: readonly GridPlacement
 /** The page switch placements reach Play by (a bench's: `?voxelGrids=<text>`, {@link parseGridPlacements}). */
 export const VOXEL_GRIDS_URL_PARAM = 'voxelGrids';
 
-/** Where a structure grid's draws stand, carried with its draw batches: its world's name, its id and its place. */
+/** Where a structure grid's draws stand, carried with its draw batches: its world's name, its id, its place and its structure's box (its own cells, inclusive). */
 export interface GridPlaceWire {
   readonly world: string;
   readonly grid: number;
   readonly position: readonly [number, number, number];
   readonly yawRad: number;
+  readonly box: CellBox;
 }

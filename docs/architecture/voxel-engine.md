@@ -234,7 +234,12 @@ page in the same commit.
   the vertical axis only). Play reads the places from the world's route (`grids[].place`, the objects' as stored when
   the world opens; an edit made while Play runs reads the changed chunks of the grids it streams, a grid made, moved
   or grown past its box shows at the next start), an export from its catalog's world row (`grids`: each grid's files and place); a bench's
-  `?voxelGrids=` still places a world's grids over them. A structure's voxels are its generator's (a pure function of
+  `?voxelGrids=` still places a world's grids over them (it moves the place only: the box stays the route's). Wherever a
+  place is carried (the route's `grids[].place`, the catalog's `grids[]` row, the page's `GridPlaceWire` in every
+  batch of the grid, the first sent before any of its chunks) it carries the structure's **box** (its generator's
+  cells, inclusive, in the grid's own cells: project-model `structureGridBox`, the one rule the props' lattice reads
+  too); a place without one is refused where it is read (an export made before it is exported again), and a regenerate
+  that changes the box sends the place again. Fog's density window gives the box's texels to the grid (§3 *Gas*). A structure's voxels are its generator's (a pure function of
   its definition, whose numbers are the grid's own cells) plus its hand edits as overrides (`structures/`,
   foundation 5), written by the backend through the commands (workspace `structure-commands.ts`: a structure made,
   changed, copied or deleted writes its grid's region files, `grid-<id>/overrides.tlvo` and the manifest in one
@@ -598,8 +603,14 @@ page in the same commit.
   (`fog-presence-reference.ts`) runs the same steps (`ScalarOps`). **What it cannot do**: take a lamp's light
   (51.7's froxels, if built); drift as a bank with the wind (only an interactive gas's lanes drift); flow round a
   mover (it is thinned, not pushed); be seen past the window's edge (the far fog draws from
-  there out, §3 *Fog past the density window*); fog a transparent draw per pixel by its own depth (it lies over them all); draw a structure grid's gas
-  (not in the window: their frames are their own); draw on the standalone voxel world page (it has no post stack).
+  there out, §3 *Fog past the density window*); fog a transparent draw per pixel by its own depth (it lies over them all);
+  draw on the standalone voxel world page (it has no post stack). **A structure grid's gas** (51b.3) is in its world's
+  window: a texel whose middle, moved into a grid's frame, lies in its structure's box (the lowest grid id where boxes
+  overlap) holds that grid's gas, each of its k³ cell middles taking the grid cell it falls in (air outside the box;
+  density their mean, slot the densest's: voxel `gas-window-grid.ts`), and none of the world's; a grid's gas
+  arriving, changing or leaving, or its place or box changing, reads only the texels round its box (old and new). One
+  window, one march: no texture or march step was added. World fog in a box's open air (an L's notch) is cut with it
+  (51b's default 5); a grid's fog is not in the far fog's channel (default 3).
   Looked at: pictures L23, L24, E8 (plan-47b §9 "47b.7"); lit (plan-51 §9 "51.2"); marched (plan-51 §9 "51.4").
   **The density window** (51.3; the first GPU window of a derived field, §6 rows 1 and 4): a 3D texture of the gas
   round the eye, `rg8unorm`, two bytes a texel: the density (the mean of the texel's cells over the full density) and

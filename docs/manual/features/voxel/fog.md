@@ -153,6 +153,26 @@ whatever they held: list open cells only, or it replaces ground. A brush
 in `add` mode is no substitute either: it writes full density and also
 takes water's cells.
 
+## Fog inside a structure
+
+A structure (a `voxelStructure` building) keeps its own fog, the way it
+keeps props placed in it: inside the structure's box (the cells its
+definition can write, eaves to foundation), only fog painted into the
+structure's own grid shows, and the world's fog around it does not. So a
+house can hold a warm indoor haze while a cold mist lies in the street
+outside.
+
+- **Indoor fog is painted in the structure's grid**: a gas stroke with
+  `"grid"` set to the structure's grid id (`"grid": 7` in the brush commands
+  above, cells in the structure's own frame). It turns and moves with the
+  house.
+- **World fog does not show inside the box**, open air included: under the
+  eaves, in an L-shaped house's corner and in its yard within the box.
+- On the low quality level the fog's cells are 1 m, so indoor and outdoor
+  fog blend over about a metre at a wall.
+- Indoor fog is not seen from beyond the camera's fog window (the far fog
+  draws the world's fog only).
+
 ## How fog looks
 
 Fog is drawn in the Scene view, in Play and in an exported game alike, in

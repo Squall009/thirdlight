@@ -12,12 +12,16 @@
  *   not in the post stack.
  * - **The density overlay** (an editor's switch) is the march's: each pixel
  *   coloured by the densest gas its ray crosses.
+ * - **Structure grids**: a grid's view keeps its chunks' gas and tells its
+ *   world's view when it changes (`onChanged`); the world's window draws it
+ *   inside the grid's box (fog-density-window.ts). A grid's view makes no
+ *   window of its own.
  * - **The eye's run** (a diagnostic): the run of gas the camera stands in, as
  *   the chunks' parts give it, looked up when the march draws a frame.
  */
 import * as THREE from 'three';
 import { GAS_DENSITY_FULL, gasRunAt, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type GasPart } from '@thirdlight/voxel';
-import { FogDensityWindow, type FogWindowRenderer, type FogWindowShape } from './fog-density-window';
+import { FogDensityWindow, type FogWindowGrid, type FogWindowRenderer, type FogWindowShape } from './fog-density-window';
 import type { FogMarchSource, FogSlotLook } from './fog-march';
 import type { VoxelSurface } from './voxel-surface';
 
@@ -49,6 +53,8 @@ export interface VoxelGasDrawsOptions {
   readonly drawn: boolean;
   /** A drawn level-0 chunk's draw. */
   readonly find: (cx: number, cy: number, cz: number) => GasHolder | undefined;
+  /** A structure grid's view: told when a chunk's gas arrived, changed or left (its world's window draws it); no window is made here. */
+  readonly onChanged?: (cx: number, cy: number, cz: number) => void;
 }
 
 /** A view's gas: its density window, fed by its chunks' gas parts, and what the march reads of the view. */
@@ -63,6 +69,11 @@ export class VoxelGasDraws implements FogMarchSource {
   overlay = false;
   /** Chunks whose gas arrived, changed or left before the window was made (it reads them when it is). */
   private readonly touched = new Map<string, readonly [number, number, number]>();
+  /** The drawn chunks whose gas arrived or changed (those still holding it are the chunks holding gas). */
+  private readonly held = new Map<string, readonly [number, number, number]>();
+  /** The structure grids standing in this (world) view's world, and those whose gas, place or box changed before the window was made. */
+  private grids: (() => readonly FogWindowGrid[]) | null = null;
+  private readonly gridsTouched = new Set<number>();
   /** Bumped when any chunk's gas changes: the eye's run is looked up again. */
   private version = 0;
   private seen = { version: -1, x: NaN, y: NaN, z: NaN };
@@ -97,12 +108,40 @@ export class VoxelGasDraws implements FogMarchSource {
     return this.opts.drawn && part != null && part.runCount > 0 ? part : null;
   }
 
-  /** A drawn level-0 chunk's gas arrived, changed or left: the density window reads its part again. */
+  /** A drawn level-0 chunk's gas arrived, changed or left: the density window reads its part again (a grid's view: its world's is told). */
   changed(cx: number, cy: number, cz: number): void {
     if (!this.opts.drawn) return;
     this.version++;
+    const key = `${cx},${cy},${cz}`;
+    // Read when asked ({@link gasChunks}): a chunk leaving may still be found until its draw is gone.
+    this.held.set(key, [cx, cy, cz]);
+    if (this.opts.onChanged !== undefined) return this.opts.onChanged(cx, cy, cz);
     if (this.window !== null) this.window.touch(cx, cy, cz);
-    else this.touched.set(`${cx},${cy},${cz}`, [cx, cy, cz]);
+    else this.touched.set(key, [cx, cy, cz]);
+  }
+
+  /** A drawn chunk's gas part (null: none). */
+  part(cx: number, cy: number, cz: number): GasPart | null {
+    return this.opts.find(cx, cy, cz)?.gasPart ?? null;
+  }
+
+  /** The drawn chunks holding gas (those whose gas left are let go here). */
+  *gasChunks(): IterableIterator<readonly [number, number, number]> {
+    for (const [key, c] of this.held) {
+      if (this.part(c[0], c[1], c[2]) !== null) yield c;
+      else this.held.delete(key);
+    }
+  }
+
+  /** The structure grids standing in this world view's world (what its window draws inside their boxes). */
+  setGrids(grids: () => readonly FogWindowGrid[]): void {
+    this.grids = grids;
+  }
+
+  /** A structure grid's gas arrived, changed or left, or its place or box changed: its box's texels are read again. */
+  gridChanged(id: number): void {
+    if (this.window !== null) this.window.touchGrid(id);
+    else this.gridsTouched.add(id);
   }
 
   /**
@@ -111,6 +150,7 @@ export class VoxelGasDraws implements FogMarchSource {
    * (`now`: the page's clock; absent: all of them), and let go when no chunk holds gas.
    */
   windowFrame(renderer: FogWindowRenderer | null, eye: THREE.Vector3, shape: FogWindowShape, now?: () => number): void {
+    if (this.opts.onChanged !== undefined) return;
     if (this.window !== null && !this.window.fits(shape)) {
       for (const c of this.window.known()) this.touched.set(`${c[0]},${c[1]},${c[2]}`, c);
       this.window.dispose();
@@ -119,13 +159,20 @@ export class VoxelGasDraws implements FogMarchSource {
     if (this.window === null) {
       let gas = false;
       for (const c of this.touched.values()) gas ||= (this.opts.find(c[0], c[1], c[2])?.gasPart ?? null) !== null;
+      const grids = this.grids?.() ?? [];
+      gas ||= grids.some((g) => g.gasChunks()[Symbol.iterator]().next().done !== true);
       if (!gas) {
         this.touched.clear();
+        this.gridsTouched.clear();
         return;
       }
-      this.window = new FogDensityWindow(shape, { chunkEdge: this.opts.grid.edge, part: (cx, cy, cz) => this.opts.find(cx, cy, cz)?.gasPart ?? null });
+      const listed = this.grids;
+      this.window = new FogDensityWindow(shape, { chunkEdge: this.opts.grid.edge, part: (cx, cy, cz) => this.part(cx, cy, cz), ...(listed !== null ? { grids: listed } : {}) });
       for (const c of this.touched.values()) this.window.touch(c[0], c[1], c[2]);
+      // Every grid's box is read: its texels hold its gas (or none), never the world's.
+      for (const g of grids) this.window.touchGrid(g.id);
       this.touched.clear();
+      this.gridsTouched.clear();
     }
     const p = this.opts.root.worldToLocal(this.at.copy(eye));
     const o = this.opts.origin.origin;

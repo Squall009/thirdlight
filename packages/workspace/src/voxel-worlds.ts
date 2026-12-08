@@ -43,7 +43,7 @@ import { forgetSeaColumns, seaColumnsOf, worldSeaMask } from './voxel-sea';
 import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
+import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, placedStructureGrids, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
   canonicalEditCommand,
   editBounds,
@@ -67,6 +67,7 @@ import {
   GridFrame,
   StructureDefinitionError,
   type GridPlacement,
+  type PlacedGrid,
   type StructureDefinition,
   type StructureGenerator,
   type CellBox,
@@ -150,6 +151,11 @@ function placementsOf(opts: ScenesOpt, w: OpenWorld): GridPlacement[] {
   return opts.scenes === undefined ? [] : (structurePlacements(opts.scenes(w.projectId)).get(w.name) ?? []);
 }
 
+/** Where the world's structure grids stand, each with its structure's box by `gen` (what is carried to a page or a build). */
+function placedOf(opts: ScenesOpt, w: OpenWorld, gen: StructureGenerator<StructureDefinition>): PlacedGrid[] {
+  return opts.scenes === undefined ? [] : (placedStructureGrids(opts.scenes(w.projectId), gen).get(w.name) ?? []);
+}
+
 /**
  * The voxel worlds of every project this process serves, opened on first
  * use and kept current with their folders: before a command, and before
@@ -231,7 +237,7 @@ export class VoxelWorlds {
       const fresh = await this.refresh(w);
       if (!Array.isArray(fresh)) return fresh;
       const tags = (g: RegionWorld): Array<{ name: string; etag: string | null }> => g.listedRegions().map((file) => ({ name: file, etag: g.files.get(file)?.hash ?? null }));
-      const places = placementsOf(this.opts, w);
+      const places = placedOf(this.opts, w, this.generator);
       const host = this.gridHost(w);
       return {
         ok: true,
@@ -689,7 +695,7 @@ export class VoxelWorlds {
       files.sort((a, b) => (a.name < b.name ? -1 : 1));
       // Each placed structure grid ships its region files as the world grid's are, with its place (never resampled into the world grid).
       const grids: NonNullable<Extract<ShippedWorldFiles, { ok: true }>['grids']> = [];
-      for (const place of placementsOf(this.opts, w)) {
+      for (const place of placedOf(this.opts, w, this.generator)) {
         if (!m.grids.some((g) => g.id === place.gridId)) continue;
         const rw = this.gridOf(w, place.gridId);
         const gridFiles: (typeof grids)[number]['files'] = [];
@@ -703,7 +709,7 @@ export class VoxelWorlds {
         }
         for (const [file, f] of gridFlat) if (!gridFiles.some((x) => x.name === file)) gridFiles.push({ name: file, ...f });
         gridFiles.sort((a, b) => (a.name < b.name ? -1 : 1));
-        grids.push({ id: place.gridId, position: [place.position[0], place.position[1], place.position[2]], yawRad: place.yawRad, files: gridFiles });
+        grids.push({ id: place.gridId, position: [place.position[0], place.position[1], place.position[2]], yawRad: place.yawRad, box: { ...place.box }, files: gridFiles });
       }
       // The large plants ship as the world row's list, overrides applied (the overrides themselves never ship).
       const placed = worldPlants(w.dir)?.plants ?? [];

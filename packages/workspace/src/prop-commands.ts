@@ -22,12 +22,10 @@ import {
   newMaterialId,
   readModelGeometry,
   resolveMaterialInstances,
-  sceneStructures,
+  placedStructureGrids,
   stampColourPicks,
   stampedObjects,
   stampMaterialRecord,
-  structureDefinitionOf,
-  structurePlacementOf,
   largePlantTable,
   changedPlantTiles,
   tableHasPlants,
@@ -117,18 +115,8 @@ export class PropRecordSource {
         const m = plantModel(read.content, p);
         return m === null ? [] : [{ id: p.id, assetId: m.model, ...(m.piece !== undefined ? { piece: m.piece } : {}), at: p.at, yaw: p.yaw, scale: p.scale }];
       }),
-      grids: (world) => {
-        const out = new Map<number, PropGrid>();
-        for (const s of sceneStructures(read.scenes)) {
-          if (s.component.world !== world || s.transform === null || out.has(s.component.grid)) continue;
-          try {
-            out.set(s.component.grid, { place: structurePlacementOf(s.component.grid, s.transform), box: gen.box(gen.canonical(structureDefinitionOf(s.component as unknown as Record<string, unknown>))) });
-          } catch {
-            // A definition the generator refuses writes no grid: nothing stands in it.
-          }
-        }
-        return out;
-      },
+      // A definition the generator refuses writes no grid: nothing stands in it (left out by the one box rule).
+      grids: (world) => new Map<number, PropGrid>((placedStructureGrids(read.scenes, gen).get(world) ?? []).map((g) => [g.gridId, { place: g, box: g.box }])),
       stamp: async (assetId, model, piece) => {
         const held = piece === undefined ? model.digest : `${model.digest}\u0000${piece}`;
         if (this.stamps.has(held)) return this.stamps.get(held)!;

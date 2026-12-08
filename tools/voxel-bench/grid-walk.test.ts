@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
 import { VoxelWorldHost, type VoxelHostEvents } from '@thirdlight/runtime';
-import { anchoredDefinition, boxChunks, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, createDenseChunk, createWorldStore, gridChunkExtent, parseStructureDefinition, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type JobRequest, type PoolWorker, type VoxelStreamer, type WalkGraph } from '@thirdlight/voxel';
+import { anchoredDefinition, boxChunks, chunkBoxCells, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, chunkGrid, createDenseChunk, createWorldStore, gridChunkExtent, parseStructureDefinition, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type JobRequest, type PoolWorker, type VoxelStreamer, type WalkGraph } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RegionSet } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID } from './stream-node';
@@ -117,7 +117,7 @@ async function rig(hold: { on: boolean }) {
         worldId: TEST_WORLD_ID,
         source: disk.source(grid, 'stacked', 512),
         pool: new WorkerPool({ size: 4, create: () => gatedWorker(hold, queue), timeoutMs: 60_000, maxQueued: 256 }),
-        grids: [{ place: { gridId: 1, position: AT, yawRad: 0 }, source, extent }],
+        grids: [{ place: { gridId: 1, position: AT, yawRad: 0, box: chunkBoxCells(extent!, grid.edge) }, source, extent }],
         present: (s) => {
           streamer = s;
         },

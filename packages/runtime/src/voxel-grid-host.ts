@@ -74,6 +74,7 @@ import {
   type DirtyTracker,
   type Focus,
   type GridPlacement,
+  type PlacedGrid,
   type GridWalk,
   type LitStamp,
   type PieceTable,
@@ -86,9 +87,9 @@ import { residentBytes } from '@thirdlight/shared';
 
 import type { ColliderShape3D, PhysicsPort3D } from './ports';
 
-/** A structure grid as the host opens it with its world: where it stands, its chunk source and the chunks it holds. */
+/** A structure grid as the host opens it with its world: where it stands (with its structure's box), its chunk source and the chunks it holds. */
 export interface VoxelGridConnection {
-  readonly place: GridPlacement;
+  readonly place: PlacedGrid;
   readonly source: ChunkSource;
   /** The chunks its files hold (null: none; the grid streams nothing). */
   readonly extent: ChunkBox | null;

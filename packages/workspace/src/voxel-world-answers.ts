@@ -6,6 +6,7 @@ import {
   FAR_MAX_LEVEL,
   VOXEL_SIZE_M,
   type GridPlacement,
+  type PlacedGrid,
   type StructureDefinition,
   type StructureGenerator,
   type StructureMisfit,
@@ -189,7 +190,7 @@ export type VoxelWorldInfo =
       /** The world grid's prop overlay files (absent: none). */
       props?: Array<{ name: string; etag: string | null }>;
       /** Each structure grid the manifest lists: its files, where its structure object stands (absent: no object owns it), its last regenerate's report this backend holds (absent: none since the world was opened, or undone since), and how many cells its hand edits (overrides) hold. */
-      grids: Array<{ id: number; files: Array<{ name: string; etag: string | null }>; props?: Array<{ name: string; etag: string | null }>; place?: GridPlacement; lastRegenerate?: StructureGridReport; overrides: number }>;
+      grids: Array<{ id: number; files: Array<{ name: string; etag: string | null }>; props?: Array<{ name: string; etag: string | null }>; place?: PlacedGrid; lastRegenerate?: StructureGridReport; overrides: number }>;
       /** Each water body of the world (its object placed): its state after the last step that wrote it, or as the fill finds it now (filled, drained by a leak and where, its start cell blocked). Memory only, never stored. */
       bodies: WaterBodyReport[];
       /** Each spline writing into the world: the cells its record holds, and its last rewrite's report this backend holds (absent: none since the world was opened, or undone since). */
@@ -204,7 +205,7 @@ export type ShippedWorldFiles =
       world: { world: string; worldId: string; edge: ChunkEdge; layout: RegionLayout; footprint: RegionFootprint; revision: number };
       files: Array<{ name: string; path: string; digest: string; byteLength: number }>;
       /** The structure grids placed by the project's structure objects: each grid's region files and where it stands (absent: none). Never their definitions or overrides. */
-      grids?: Array<{ id: number; position: [number, number, number]; yawRad: number; files: Array<{ name: string; path: string; digest: string; byteLength: number }> }>;
+      grids?: Array<{ id: number; position: [number, number, number]; yawRad: number; box: CellBox; files: Array<{ name: string; path: string; digest: string; byteLength: number }> }>;
       /** The world's far cache, current with its revision: what the far field draws (its files named `L<level>/<name>`). */
       far?: { minLevel: number; maxLevel: number; files: Array<{ name: string; path: string; digest: string; byteLength: number }>; bakeLevel?: number };
       /** Why the world ships without its far cache, or without the fine levels its bake level asks (still being built when the export stopped waiting). */
