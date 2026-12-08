@@ -77,6 +77,8 @@ export interface FarMeshInput {
   readonly baked?: StoredChunk | null;
   /** A brick job's liquid channel entry as stored (far-liquid.ts): decoded into its surface's rectangles beside the bricks. */
   readonly liquid?: StoredChunk;
+  /** A brick job's gas channel entry as stored (far-gas.ts): decoded into its runs' boxes beside the bricks. */
+  readonly gas?: StoredChunk;
 }
 
 /** A far node's mesh: positions, material and normal a vertex ({@link FAR_VERTEX_BYTES}), triangles, skirts included. */

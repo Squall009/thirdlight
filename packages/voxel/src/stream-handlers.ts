@@ -11,6 +11,8 @@
  */
 import { decodeFarLiquidChannel } from './far-liquid';
 import { farLiquidBankRects, farLiquidRects } from './far-liquid-build';
+import { decodeFarGasChannel } from './far-gas';
+import { farGasBoxes } from './far-gas-build';
 import { apronVoxelAt, checkApron, checkRadius } from './apron';
 import { jobRadius } from './assembly';
 import { assemblyRules } from './rule-registry';
@@ -395,15 +397,24 @@ function farMesh(opts: StreamHandlerOptions, raw: unknown): JobResult {
 /** A far node's distance bricks (far-bricks.ts), from the same cells a far mesh reads. */
 function farBricks(opts: StreamHandlerOptions, raw: unknown): JobResult {
   const input = raw as FarMeshInput;
-  // The node's liquid surface goes back with its bricks (far-liquid-build.ts), its channel decoded here with them.
+  // The node's liquid surface and gas runs go back with its bricks (far-liquid-build.ts, far-gas-build.ts), their
+  // channels decoded here with them.
   const withLiquid = (b: FarBricks): JobResult => {
     const transfer = farBricksTransfer(b);
-    if (input.liquid === undefined || !('stored' in input.liquid)) return { output: b, transfer };
-    const bytes = input.liquid.raw ? input.liquid.stored : opts.decompress(input.liquid.stored);
-    // Banked where the node's own ground beside a rectangle stands at or above its surface (read from these bricks).
-    const liquid = farLiquidBankRects(farLiquidRects(decodeFarLiquidChannel(bytes, input.edge)), input.edge, (x, y, z) => farBricksInside(b, [x, y, z]));
-    transfer.push(liquid.buffer as ArrayBuffer);
-    return { output: { ...b, liquid }, transfer };
+    let out: FarBricks & { liquid?: Uint16Array; gas?: Uint16Array } = b;
+    if (input.liquid !== undefined && 'stored' in input.liquid) {
+      const bytes = input.liquid.raw ? input.liquid.stored : opts.decompress(input.liquid.stored);
+      // Banked where the node's own ground beside a rectangle stands at or above its surface (read from these bricks).
+      const liquid = farLiquidBankRects(farLiquidRects(decodeFarLiquidChannel(bytes, input.edge)), input.edge, (x, y, z) => farBricksInside(b, [x, y, z]));
+      transfer.push(liquid.buffer as ArrayBuffer);
+      out = { ...out, liquid };
+    }
+    if (input.gas !== undefined && 'stored' in input.gas) {
+      const gas = farGasBoxes(decodeFarGasChannel(input.gas.raw ? input.gas.stored : opts.decompress(input.gas.stored), input.edge));
+      transfer.push(gas.buffer as ArrayBuffer);
+      out = { ...out, gas };
+    }
+    return { output: out, transfer };
   };
   if (input.baked !== undefined) return withLiquid(bakedFarBricks(input.edge, input.baked, opts.decompress));
   const store = storeFor(input.edge);

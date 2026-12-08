@@ -8,6 +8,8 @@
 import type { GridPlacement } from '@thirdlight/voxel';
 import { buildFarCacheInto, rebuildFarCache, yieldingFarRunner, type FarRebuildReport, type FarSea } from './voxel-far-cache';
 import { rebuildFarLiquid } from './voxel-far-liquid-build';
+import { rebuildFarGas } from './voxel-far-gas-build';
+import type { FarChannelChunks } from './voxel-far-follow';
 import { inThreadFarFine, rebakeFarFine, type FarFineResult, type FarFineTask } from './voxel-far-fine';
 import { inThreadPlantTiles, type PlantTileResult, type PlantTileTask } from './voxel-plants';
 
@@ -16,9 +18,9 @@ export interface FarCacheJobs {
   build(worldDir: string, fresh: string, grids?: readonly GridPlacement[], sea?: FarSea | null): Promise<void>;
   /**
    * The kept ancestors of `chunks` and the baked fine nodes over them built again in place ({@link rebuildFarWorldCache}), the grids where `grids`
-   * place them; the liquid channel over them and over `liquid` (chunks whose change only moved liquid).
+   * place them; the liquid and gas channels over them and over `channels` (chunks whose change only moved liquid, or gas).
    */
-  rebuild(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids?: readonly GridPlacement[], sea?: FarSea | null, liquid?: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>): Promise<FarRebuildReport>;
+  rebuild(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids?: readonly GridPlacement[], sea?: FarSea | null, channels?: FarChannelChunks): Promise<FarRebuildReport>;
   /** Fine bake jobs (voxel-far-fine.ts), each answered as it is built (nothing is written: the caller writes the columns). */
   bakeFine(tasks: readonly FarFineTask[]): AsyncIterable<FarFineResult>;
   /** Tile jobs of the large-plant set (voxel-plants.ts), each answered as it is made (nothing is written: the caller writes the lists); absent: run in this thread. */
@@ -31,15 +33,20 @@ export interface FarCacheJobs {
  * A rebuild after an edit: the kept levels' ancestors of `chunks` and their
  * baked bricks ({@link rebuildFarCache}), then the fine nodes over them in
  * the baked fine columns ({@link rebakeFarFine}), then the liquid channel
- * over them and over `liquid`, the chunks whose change moved only liquid
- * (voxel-far-liquid-build.ts): for those no node or brick is built.
+ * over them and over `channels.liquid`, the chunks whose change moved only
+ * liquid (voxel-far-liquid-build.ts), and the gas channel over them and over
+ * `channels.gas` (voxel-far-gas-build.ts): for those no node or brick is
+ * built, and a channel with no chunk of its own is not touched.
  */
-export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null, liquid: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }> = []): FarRebuildReport {
+export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null, channels: FarChannelChunks = { liquid: [], gas: [] }): FarRebuildReport {
   const t0 = performance.now();
   const coarse: FarRebuildReport = chunks.length > 0 ? rebuildFarCache(worldDir, cacheDir, chunks, grids, sea) : { rebuilt: [], files: [], ms: 0 };
   const fine = chunks.length > 0 ? rebakeFarFine(worldDir, cacheDir, chunks, undefined, grids, sea) : undefined;
-  const channel = rebuildFarLiquid(worldDir, cacheDir, [...chunks, ...liquid], grids, sea);
-  return { ...coarse, ms: performance.now() - t0, ...(fine !== undefined ? { fine } : {}), ...(channel !== undefined ? { liquid: channel } : {}) };
+  const wet = [...chunks, ...channels.liquid];
+  const liquid = wet.length > 0 ? rebuildFarLiquid(worldDir, cacheDir, wet, grids, sea) : undefined;
+  const foggy = [...chunks, ...channels.gas];
+  const gas = foggy.length > 0 ? rebuildFarGas(worldDir, cacheDir, foggy, sea) : undefined;
+  return { ...coarse, ms: performance.now() - t0, ...(fine !== undefined ? { fine } : {}), ...(liquid !== undefined ? { liquid } : {}), ...(gas !== undefined ? { gas } : {}) };
 }
 
 /** Far cache work in this thread: a full build and a fine bake give the event loop back between region columns. */
@@ -48,7 +55,7 @@ export function inProcessFarJobs(): FarCacheJobs {
     build: async (worldDir, fresh, grids = [], sea = null) => {
       await buildFarCacheInto(worldDir, fresh, { run: yieldingFarRunner(worldDir, grids, sea), grids, sea });
     },
-    rebuild: (worldDir, cacheDir, chunks, grids = [], sea = null, liquid = []) => Promise.resolve(rebuildFarWorldCache(worldDir, cacheDir, chunks, grids, sea, liquid)),
+    rebuild: (worldDir, cacheDir, chunks, grids = [], sea = null, channels = { liquid: [], gas: [] }) => Promise.resolve(rebuildFarWorldCache(worldDir, cacheDir, chunks, grids, sea, channels)),
     bakeFine: (tasks) => inThreadFarFine()(tasks),
     plants: (tasks) => inThreadPlantTiles(tasks),
     close: () => undefined,

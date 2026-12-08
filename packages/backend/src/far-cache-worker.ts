@@ -70,7 +70,7 @@ parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<
         parentPort!.postMessage({
           id: job.id,
           ok: true,
-          report: rebuildFarWorldCache(job.worldDir, job.cacheDir, job.chunks, job.grids, job.sea, job.liquid),
+          report: rebuildFarWorldCache(job.worldDir, job.cacheDir, job.chunks, job.grids, job.sea, job.channels),
         });
       }
     } catch (e) {

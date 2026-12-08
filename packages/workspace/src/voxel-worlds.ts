@@ -90,7 +90,7 @@ import { applyStructureChanges, capturedOverrides, readOverrides, StructureWrite
 import { farBricksFolder } from './voxel-far-bake';
 import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheDir, farCacheFiles, farCacheStale, FarWorldSource, placedGridChunks, readFarCacheManifest, readSeaMask, swapFarCache, writeSeaMask, type FarCacheManifest, type FarSea } from './voxel-far-cache';
 import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult } from './voxel-far-fine';
-import { FarFollow, type FarFollowLanded } from './voxel-far-follow';
+import { FarFollow, type FarChannelChunks, type FarChannelsOnly, type FarFollowLanded } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
 import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
@@ -195,7 +195,7 @@ export class VoxelWorlds {
     this.worlds = new OpenWorlds(opts, (projectId) => {
       if (!this.seaAsked.has(projectId) && opts.scenes !== undefined) this.seaAsked.set(projectId, this.seasOf(projectId, voxelWorldBakeLevels(opts.scenes(projectId)).keys()));
     });
-    this.farGather = new FarFollow((key, before, chunks, liquid) => this.farFollowRun(key, before, chunks, liquid), opts.farFollowSettleMs);
+    this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
   }
@@ -376,13 +376,13 @@ export class VoxelWorlds {
   }
 
   /** The kept ancestors of `chunks` built again by the far jobs; a cache that cannot be is dropped (the next read builds it whole). */
-  private async farRebuild(w: OpenWorld, chunks: readonly ChunkCoord[], liquid: readonly ChunkCoord[] = []): Promise<FarRebuilt | { readonly stale: string }> {
+  private async farRebuild(w: OpenWorld, chunks: readonly ChunkCoord[], channels: FarChannelChunks = { liquid: [], gas: [] }): Promise<FarRebuilt | { readonly stale: string }> {
     try {
       const { sea, all } = this.seaRebuilt(w, chunks);
-      // A liquid-only change leaves the ground's columns as they were: no sea column flips, no node or brick changes.
-      const r = await this.farJobs.rebuild(w.dir, w.farDir, all, placementsOf(this.opts, w), sea, liquid);
+      // A liquid- or gas-only change leaves the ground's columns as they were: no sea column flips, no node or brick changes.
+      const r = await this.farJobs.rebuild(w.dir, w.farDir, all, placementsOf(this.opts, w), sea, channels);
       this.writeSea(w, sea);
-      return { nodes: r.rebuilt.length, ms: r.ms, ...(r.bricks !== undefined ? { bricks: r.bricks } : {}), ...(r.fine !== undefined ? { fine: r.fine } : {}), ...(r.liquid !== undefined ? { liquid: r.liquid } : {}) };
+      return { nodes: r.rebuilt.length, ms: r.ms, ...(r.bricks !== undefined ? { bricks: r.bricks } : {}), ...(r.fine !== undefined ? { fine: r.fine } : {}), ...(r.liquid !== undefined ? { liquid: r.liquid } : {}), ...(r.gas !== undefined ? { gas: r.gas } : {}) };
     } catch (e) {
       rmSync(w.farDir, { recursive: true, force: true });
       w.farTags.clear();
@@ -600,10 +600,10 @@ export class VoxelWorlds {
    * instead; else the reason it is now stale (built again whole when next
    * read).
    */
-  private async farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, liquidOnly = false): Promise<VoxelCommandApplied['far']> {
+  private async farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, only: FarChannelsOnly | null = null): Promise<VoxelCommandApplied['far']> {
     // A column of a fine bake under way may have read these chunks before they changed: built again when it lands
-    // (fine bricks read no liquid: a liquid-only change is not one for them).
-    if (!liquidOnly) this.fineBakes.get(worldKey(w))?.changed.push(...chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
+    // (fine bricks read no liquid or gas: a change of only those is not one for them).
+    if (only === null) this.fineBakes.get(worldKey(w))?.changed.push(...chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
     const build = this.farBuilds.get(worldKey(w));
     if (build !== undefined) {
       for (const [cx, cy, cz] of chunks) build.changed.set(`${cx},${cy},${cz}`, { cx, cy, cz });
@@ -620,23 +620,23 @@ export class VoxelWorlds {
       if (stale !== null) return { stale };
     }
     this.farFollowing.set(key, w);
-    return { queued: this.farGather.add(key, base, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), liquidOnly) };
+    return { queued: this.farGather.add(key, base, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), only) };
   }
 
   /** A world's gathered far changes built (voxel-far-follow.ts), in its queue: on the cache as it is when their turn comes. */
-  private farFollowRun(key: string, before: number, chunks: ChunkCoord[], liquid: ChunkCoord[]): Promise<FarFollowLanded<FarRebuilt | { readonly stale: string }>> {
+  private farFollowRun(key: string, before: number, chunks: ChunkCoord[], channels: FarChannelChunks): Promise<FarFollowLanded<FarRebuilt | { readonly stale: string }>> {
     const w = this.farFollowing.get(key);
     if (w === undefined) return Promise.resolve({ result: null, revision: null });
     return queued(w, async () => {
       const build = this.farBuilds.get(key);
       if (build !== undefined) {
-        for (const c of [...chunks, ...liquid]) build.changed.set(`${c.cx},${c.cy},${c.cz}`, c);
+        for (const c of [...chunks, ...channels.liquid, ...channels.gas]) build.changed.set(`${c.cx},${c.cy},${c.cz}`, c);
         return { result: { stale: 'the far cache is being built; these changes are built into it when it lands' }, revision: null };
       }
       const stale = farCacheStale(w.farDir, { ...w.manifest, revision: before });
       if (stale === 'not built') return { result: null, revision: null };
       if (stale !== null) return { result: { stale }, revision: null };
-      const r = await this.farRebuild(w, chunks, liquid);
+      const r = await this.farRebuild(w, chunks, channels);
       // What changes gathered meanwhile are checked against: the revision the rebuild wrote, as its manifest holds it.
       return { result: r, revision: 'stale' in r ? null : readFarCacheManifest(w.farDir).revision };
     });
@@ -723,7 +723,7 @@ export class VoxelWorlds {
         .slice(1)
         .filter((f) => {
           if (f === SEA_MASK_FILE) return true;
-          const level = Number(/^[LBQ](\d+)\//.exec(f)?.[1] ?? NaN);
+          const level = Number(/^[LBQG](\d+)\//.exec(f)?.[1] ?? NaN);
           return level >= far.minLevel || fineFolders.has(f.slice(0, f.indexOf('/') + 1));
         })
         .map((f) => {
@@ -1241,9 +1241,13 @@ export class VoxelWorlds {
       for (const c of seaChunks) if (!chunks.some((k) => k[0] === c[0] && k[1] === c[1] && k[2] === c[2])) chunks.push(c);
       water = mediaSide(water, this.seaSide(w, seaChunks));
     }
-    // Liquid alone (a stroke of water, a body regenerated with no bank to wet): only the far liquid channel follows.
-    const liquidOnly = !structural && gridIds.length === 0 && seaChunks.length === 0 && (parts | (water?.parts ?? 0)) !== 0 && (parts & ~DERIVED_PART.liquid) === 0 && (water === undefined || (water.parts & ~DERIVED_PART.liquid) === 0);
-    const far = await this.farAfter(w, w.manifest.revision - 1, [...chunks, ...(structural ? [] : this.farChunksOf(w, record))], liquidOnly);
+    // Liquid or gas alone (a stroke of water or fog, a body regenerated with no bank to wet): only the far liquid or gas
+    // channel follows.
+    const moved = parts | (water?.parts ?? 0);
+    const media = DERIVED_PART.liquid | DERIVED_PART.gas;
+    const mediaOnly = !structural && gridIds.length === 0 && seaChunks.length === 0 && moved !== 0 && (moved & ~media) === 0;
+    const only: FarChannelsOnly | null = mediaOnly ? { liquid: (moved & DERIVED_PART.liquid) !== 0, gas: (moved & DERIVED_PART.gas) !== 0 } : null;
+    const far = await this.farAfter(w, w.manifest.revision - 1, [...chunks, ...(structural ? [] : this.farChunksOf(w, record))], only);
     const files = [...new Set(record.map((u) => fileName(w, u)))].sort().map((name) => ({ name, etag: saved.tags.get(name) ?? fileTag(w, name) }));
     const answer: VoxelCommandApplied = {
       ok: true,
