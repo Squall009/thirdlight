@@ -181,8 +181,8 @@ A box of fog (mist in a valley, smoke in a room).
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `size` | vec3 [w, h, d] | `[6,3,4]` | > 0, ≤ 1000, step 0.5, m | **Size.** Width, height and depth. (required; Scene handle: box3; scripts read) |
-| `density` | number | `0.25` | 0 – 1, step 0.01 | **Density.** How thick the fog is. (required; scripts read) |
-| `color` | color | `"#dfe7ef"` |  | **Colour.** The fog colour. (required; scripts read) |
+| `density` | number | `0.25` | 0 – 1, step 0.01 | **Density.** How thick the fog is. (required; scripts read and write) |
+| `color` | color | `"#dfe7ef"` |  | **Colour.** The fog colour. (required; scripts read and write) |
 | `falloff` | number | `0.5` | 0 – 1, step 0.05 | **Soft edges.** 0: a hard box, 1: fades from the centre. (scripts read) |
 | `heightFalloff` | number | `0` | 0 – 10, step 0.05, 1/m | **Height falloff.** How fast the fog thins with height above the bottom (0: even). (scripts read) |
 
@@ -443,36 +443,3 @@ Scene-view handles:
 |---|---|---|---|---|
 | Sea level | height | height → `sea/level` | local |  |
 | Water table level | height | height → `waterTable/level` | local |  |
-
-<a id="component-voxelStructure"></a>
-## voxelStructure — Voxel structure
-
-A building that writes its own grid of a voxel world: change a field and the backend writes its voxels again (one undo with the change), keeping your hand edits where they still fit. Move and turn it as any object; it never tilts.
-
-- Category: Rendering
-- Added: never by hand: a structure is made with its definition (createEntity or setComponent with the building, or the structure mode); the backend gives it its grid and writes its voxels
-- On prefab objects: no
-- Rule: A root object (or in a folder) in the scene holding its world's voxelWorld object; its transform is its grid's place: a position and a turn about the vertical axis only, at unit scale.
-- Rule: Its voxels are written by the backend from the definition; hand edits on its grid are kept as overrides; exports ship the voxels, never the definition.
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `world` | string, id, 1–64 chars |  |  | **World.** The voxel world it is built in (a voxelWorld object of this scene names it). (required; written by a tool; format id) |
-| `grid` | int |  | 1 – 4294967295, step 1 | **Grid.** Its own grid of the world (given by the backend when the structure is made; its files are voxels/<world>/grid-<id>/). (required; written by a tool) |
-| `footprint` | JSON: `FootprintPolygon[]` ([FootprintPolygon](types-a-g.md#type-footprint-polygon)) |  |  | **Footprint.** Polygons [{id, points: [[x, z], …]}] with right-angled corners in cells; a second polygon makes an L, a T or a wing. (required) |
-| `storeys` | int | `1` | ≥ 1, step 1 | **Storeys.** Floors stacked on the ground floor. (required) |
-| `storeyHeight` | int | `6` | ≥ 2, step 1 | **Storey height.** Cells a storey, its floor slab included (6 = 3 m: a 2.5 m room under a floor). (required) |
-| `foundationDepth` | int | `2` | ≥ 0, step 1 | **Foundation depth.** Cells of foundation below the ground floor (the building leaves the ground alone: dig or fill the site). (required) |
-| `roof` | object |  |  | **Roof.** Its shape, the cells it reaches past the walls and a gable's ridge direction. (required) |
-| `roof.shape` | enum: `flat`, `gable`, `hip` | `"gable"` |  | **Shape.** Flat, gable (ridge along the axis) or hip (sloping on every side). (required) |
-| `roof.overhang` | int | `1` | ≥ 0, step 1 | **Overhang.** Cells past the walls on every side. (required) |
-| `roof.axis` | enum: `x`, `z` | `"x"` |  | **Ridge axis.** The direction a gable's ridge runs (kept for every shape). (required) |
-| `materials` | object |  |  | **Materials.** One voxel material a part (a swap rewrites material ids only; painted cells keep their paint). (required) |
-| `materials.wall` | int |  | 1 – 4095, step 1 | **Walls.** The voxel material (its id, 1-4095) of the walls and openings; a material's kit draws it. (required) |
-| `materials.floor` | int |  | 1 – 4095, step 1 | **Floors.** The voxel material (its id, 1-4095) of the upper floors; a material's kit draws it. (required) |
-| `materials.roof` | int |  | 1 – 4095, step 1 | **Roof.** The voxel material (its id, 1-4095) of the roof; a material's kit draws it. (required) |
-| `materials.foundation` | int |  | 1 – 4095, step 1 | **Foundation.** The voxel material (its id, 1-4095) of the foundation and ground floor slab; a material's kit draws it. (required) |
-| `materials.stair` | int |  | 1 – 4095, step 1 | **Stairs.** The voxel material (its id, 1-4095) of the stairs; a material's kit draws it. (required) |
-| `openings` | JSON: `StructureOpening[]` ([StructureOpening](types-p-u.md#type-structure-opening)) |  |  | **Openings.** Doors and windows [{id, polygon, edge, storey, at, width, height, sill, prop?}] on an outside wall, in cells. (required) |
-| `stairs` | JSON: `StructureStair[]` ([StructureStair](types-p-u.md#type-structure-stair)) |  |  | **Stairs.** Flights [{id, polygon, from, at: [x, z], facing}] from a storey to the next, two cells wide. (required) |
-| `generator` | int |  | ≥ 1, step 1 | **Generator.** The building generator version that last wrote its voxels; a newer engine regenerates every structure in one undoable step (Regenerate structures). (required; written by a tool) |

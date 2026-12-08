@@ -16,8 +16,14 @@ one line of what to look for.
   (`bench-fog.ts`): a hollow dug into the town's empty lot beside the room camera's house and filled with a gas
   material by one `flood` stroke with a fade, written through the commands before Play and taken out after by
   the project's undo (the world's files end as they were); L23 from 17 m off and 6 m up, L24 from inside the
-  bank, 1.7 m over the hollow's floor, looking up at its rim. Their facts hold the gas as drawn (the hull's
-  triangles, whether the eye stood in gas) and what the bench wrote. **L25 and L26** are the bench cover
+  bank, 1.7 m over the hollow's floor, looking up at its rim. Their facts hold the gas as drawn (the density
+  window, whether the eye stood in gas) and what the bench wrote. **L62** is a fog body standing free on the empty
+  lot west of the meadow camera (`BENCH_FOG_BODIES`, placed with the bench fog and undone first), its near corner from 4 m
+  off at eye height: its side and top thin into the open air. **L64–L66** are the far bank (`BENCH_FOG_BODIES.far`, a run of
+  their own, `farFog`: a soft fog body 220 × 140 m, up to 16 m deep, thinning over 14 m, 30 % of its ground clear in 24 m patches, south of the town, placed with the bench fog
+  and undone first): L64 from 300 m south and 80 m up, L65 from 2 km east and 600 m up (both past the density window:
+  the far fog's boxes), L66 from 20 m off its east end looking along it, where the march hands it to the far fog at
+  the window's edge. Bench takes `fog-far-300-b` and `fog-far-2km-b` are their second angles. **L25 and L26** are the bench cover
   (`bench-cover.ts`), in a third run of their own (`cover`: the other runs' pictures keep the bare ground they
   have had from phase to phase): the engine's Basic Kit added to the project (its four starter plants and its
   dressings), the kit's Meadow set on the town's grass and its Gravel on the town's gravel, a gravel road painted
@@ -165,7 +171,12 @@ one line of what to look for.
   picture of the editor with Play taken while it walks (its ripples and wake; motion itself is unverified in a still);
   then Play stopped
   and everything taken out by the project's undo, newest first, the far cache read once after; the facts hold what
-  was laid), the Fluid card (E17, `fluidCardScreen`, after the yard's others on a page of its own: the lake framed,
+  was laid), a walker's wake in a fog bank (E31, on staging's town after E16, `fog-wake-screen.ts`: the bench fog
+  body `edge` laid with the bench mist made interactive for the run (a 30 s regrow), a walker (E16's box with the
+  controller) in the bank's corner toward −x, −z and a follow camera on it; Play started with `&fogInteractive=on` (low
+  runs no interactive fog by default) and settled as E6's, the walker walked across the bank (W held 4 s) and the
+  picture taken 0.5 s after it stopped; then again from high over its path (kept beside it, `-above`), Play started
+  again; everything taken out by the project's undo and the bench fog's own; a still: motion is unverified), the Fluid card (E17, `fluidCardScreen`, after the yard's others on a page of its own: the lake framed,
   the water material shown from the Project window, the Lake preset picked and applied with the real pointer, the
   Waves group opened beside Look), the Flow rail (E18, `flowRailScreen`, on a page of its own: the world mode on
   the lake, its Flow rail's Guide tool, a guide dragged with the real pointer across the water west to east, then the
@@ -211,7 +222,7 @@ settled (world pictures); the Scene view's worlds and grids settled
 with no frame wanted, the page's `settle`, or Play's counts still and the light volume settled (screens). A
 picture that does not settle in time is kept as `<id>-…-UNSETTLED.png` and listed "did not settle: <what>".
 
-Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close, 63 with 49f.13's E22, a kit textured by a project material, 64 with 49f.14's E23, material seams on a wainscot wall, 67 with 49f.15's E24–E26, see-through from a steep and a level camera and in a two-storey house, 73 with the 49g close's L42–L46 and E27, the lighting cameras and E6 with the light volume on, since low draws none, 74 with 49h.3's L47, see-through on the textured town, 75 with 49h.4's L48, Static props in Play, 80 with 49h.2a's L49–L53, the 4,095-material world near, from 200 m and three stills of it streaming in, 83 with 49h.6's L54, E28 and E29, fires in Play, a lit kit strip and burnt kit edges, 84 with 49h.8's L55, the far glow at night, 85 with 49h.9's L56, a card kit's one piece kept off a box, 90 with 50.1's L57–L61, the bench forest from its five cameras, 91 with 50.4's E30, a tree as model and as impostor),
+Changing the list: add an entry (a new id, never a reused one), keep it about 30 pictures (the owner's default; 36 with 47b.7's two, 47b.9's two, 47b.10's one and 47b.13's one; 38 with 47p.5's two, 39 with 47p.8's E11, 40 with 47c.5's E12, 41 with 47c.7's E13, 42 with 48.5's E14, 43 with 48.6's E15, 52 with 49a.0's water cameras L29–L36 and E16, 54 with 49b.4's E17 and E18, 57 with 49f.9's natural ground L37–L39, the plan's new cameras for the hills, a bank and a cave, 59 with 49f.10's shores L40 and L41, a river bank and a pond shore, 61 with 49f.11's E19 and E20, a world from a heightmap and its form, 62 with 49f.9's E21, that world's ground up close, 63 with 49f.13's E22, a kit textured by a project material, 64 with 49f.14's E23, material seams on a wainscot wall, 67 with 49f.15's E24–E26, see-through from a steep and a level camera and in a two-storey house, 73 with the 49g close's L42–L46 and E27, the lighting cameras and E6 with the light volume on, since low draws none, 74 with 49h.3's L47, see-through on the textured town, 75 with 49h.4's L48, Static props in Play, 80 with 49h.2a's L49–L53, the 4,095-material world near, from 200 m and three stills of it streaming in, 83 with 49h.6's L54, E28 and E29, fires in Play, a lit kit strip and burnt kit edges, 84 with 49h.8's L55, the far glow at night, 85 with 49h.9's L56, a card kit's one piece kept off a box, 90 with 50.1's L57–L61, the bench forest from its five cameras, 91 with 50.4's E30, a tree as model and as impostor, 92 with 51.4's L62, a free-standing fog body's edge up close, 93 with 51.5's E31, a walker's wake in a fog bank, 96 with 51.6's L64–L66, a wide fog bank at 300 m and 2 km and at the density window's edge),
 and say in the phase's results what was added or dropped.
 
 ## Running it
@@ -247,7 +258,15 @@ Sees: one or two plain sentences of what is actually in the picture.
 Wrong: what looks wrong (light leaks, specks, banding, black or empty areas, half-loaded or missing textures,
        wrong scale, UI overlapping), or "nothing seen".
 Sure: high / medium / low, and why when not high.
+Against the previous pack: as before
 ```
+
+The last line is the verdict the review page flags by (`tools/review/add-phase.mjs` `readsWrong`), and it starts with
+exactly one of six phrases, optionally followed by a few words in brackets: `as before`, `changed, expected`,
+`changed, better`, `new id: holds` (not flagged), or `changed, worse`, `new id: wrong` (flagged). Anything else is
+flagged too, so an unexplained change ("changed (Problems +2)") stays in front of the owner. A picture that looks as
+it did is `as before` with "Wrong: nothing seen."; a read without the verdict line falls back to its Wrong line, where
+only "nothing seen", "nothing new", "nothing wrong", "as before" and "the known look" are not flagged.
 
 Then five lines at the top: how many pictures, how many with something wrong, the three things most worth the
 owner's eye.

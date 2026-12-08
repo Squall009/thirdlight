@@ -54,8 +54,10 @@ import { taauFlag, type TaauFlag } from './post-taau';
 import type { ScenePasses } from './occlusion-passes';
 import { applySkyRotation, skyRotationRadians } from './sky-rotation';
 import { createHeightFog, type HeightFogLike } from './height-fog';
-import { buildPostPipeline, cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, MAX_FOG_VOLUMES, type FogVolumeBox, type PostPipeline, type PostPlan, type SkyParams } from './environment-nodes';
+import { fogLightKey, fogLightSources } from './fog-light';
+import { buildPostPipeline, postSceneLights, cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, MAX_FOG_VOLUMES, type FogVolumeBox, type PostPipeline, type PostPlan, type SkyParams } from './environment-nodes';
 import type { UnderwaterStage } from './fluid-underwater';
+import type { FogMarchStage } from './fog-march';
 import type { PhysicalSky } from './physical-sky';
 import { EnvironmentExposure, type ExposureDiagnostics } from './environment-exposure';
 import { countEnvironmentBake } from './surface-probe-sky';
@@ -242,6 +244,8 @@ export interface EnvironmentRendererOptions {
   scenePasses?: () => ScenePasses | null;
   /** The view under a fluid's surface (null: no view draws liquid): drawn through the post stack while some view does. */
   underwater?: () => UnderwaterStage | null;
+  /** Fog's march (null: no view's density window holds gas): drawn through the post stack while some view's does. */
+  fogMarch?: () => FogMarchStage | null;
 }
 
 export interface EnvironmentRenderer {
@@ -468,16 +472,20 @@ function drawnAntialias(aa: NonNullable<PostLike['antialias']>, own: PostLike['a
 }
 
 /** The passes and effects a look at a level wants drawn (the post stack's key). */
-interface PostWanted { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: boolean; underwater: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean }
+/**
+ * `fogVolumes`: what the fog volumes' light reads of the scene's lights (fog-light.ts `fogLightKey`), null with no volume;
+ * `fogMarch`: the march's tier row and what its light reads, null while no density window holds gas.
+ */
+interface PostWanted { bloom: boolean; ssao: boolean; dof: boolean; fogVolumes: string | null; fogMarch: string | null; underwater: boolean; grading: boolean; aa: 'none' | 'fxaa' | 'smaa' | 'taau'; contact: boolean; reflections: 'medium' | 'high' | null; traced: boolean; meter: boolean }
 
-const anyPost = (w: PostWanted): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.underwater || w.grading || w.aa !== 'none';
+const anyPost = (w: PostWanted): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes !== null || w.fogMarch !== null || w.underwater || w.grading || w.aa !== 'none';
 
 /**
  * Whether the look itself post-processes: the temporal upscale a level lays on
  * a look without anti-aliasing draws through the stack but is no look effect,
  * so it brings no contact shadows or reflections the look would not draw.
  */
-const lookPost = (w: PostWanted, post: PostLike | undefined): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes || w.grading || (w.aa !== 'none' && (post?.antialias ?? 'none') !== 'none');
+const lookPost = (w: PostWanted, post: PostLike | undefined): boolean => w.bloom || w.ssao || w.dof || w.fogVolumes !== null || w.grading || (w.aa !== 'none' && (post?.antialias ?? 'none') !== 'none');
 
 let contactOff: boolean | null = null;
 /** `?contactShadows=0`: none at any level (a comparison of what they cost and change). */
@@ -1017,7 +1025,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       bloom: p?.bloom?.enabled === true,
       ssao: p?.ssao?.enabled === true && render.ao !== 'off',
       dof: p?.dof?.enabled === true,
-      fogVolumes: volumes.length > 0, underwater: options.underwater?.() != null,
+      fogVolumes: volumes.length > 0 ? fogLightKey(fogLightSources(postSceneLights(renderer, scene))) : null, underwater: options.underwater?.() != null, fogMarch: ((m) => (m === null ? null : `${m.key}/${fogLightKey(fogLightSources(postSceneLights(renderer, scene)))}`))(options.fogMarch?.() ?? null),
       grading: (g !== undefined && (g.brightness !== undefined || g.contrast !== undefined || g.saturation !== undefined || g.tint !== undefined || g.lut !== undefined || g.lift !== undefined || g.gamma !== undefined || g.gain !== undefined)) || p?.vignette?.enabled === true,
       aa: drawnAntialias(p?.antialias ?? 'none', env?.post?.antialias, renderer, render, level()),
       // Not a post effect of its own: drawn with the look's post effects (it needs the scene pass's depth).
@@ -1080,7 +1088,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       ao: w.ssao && perspective && render.ao !== 'off' ? { kind: render.ao, radius: post?.ssao?.radius ?? 0.5, intensity: post?.ssao?.intensity ?? 1 } : null,
       contactShadows: contact,
       reflections: reflections === null ? null : { quality: reflections, traced: w.traced, view: reflectionsFromUrl() === 'view' },
-      fogVolumes: w.fogVolumes, underwater: w.underwater ? (options.underwater?.() ?? null) : null,
+      fogVolumes: w.fogVolumes !== null, underwater: w.underwater ? (options.underwater?.() ?? null) : null, fogMarch: w.fogMarch !== null ? (options.fogMarch?.() ?? null) : null,
       dof: w.dof && perspective ? { focus: post?.dof?.focus ?? 10, aperture: post?.dof?.aperture ?? 0.002, maxBlur: post?.dof?.maxBlur ?? 0.01 } : null,
       ...postNumbers(post, w),
       aa: w.aa,

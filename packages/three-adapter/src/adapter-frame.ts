@@ -16,6 +16,7 @@ import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import type { LightValueOverride } from './lights-shadows';
+import type { FogVolumeOverride } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
@@ -41,6 +42,8 @@ const FS = Object.freeze({
 
 /** The hidden set while the runtime hides nothing. */
 export const NO_HIDDEN: ReadonlySet<string> = new Set();
+/** No fog volume values written (a runtime that writes none). */
+const NO_FOG_OVERRIDES: ReadonlyMap<string, FogVolumeOverride> = new Map();
 
 type LookLike = { readonly emissive?: string; readonly emissiveIntensity?: number; readonly tint?: string };
 type FrameResult = { ok: true } | { ok: false; error: AdapterError };
@@ -61,6 +64,7 @@ type FrameRuntime = {
   hiddenEntities?: () => ReadonlySet<string>;
   entityLooks?: () => ReadonlyMap<string, LookLike>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
+  fogVolumeOverrides?: () => ReadonlyMap<string, FogVolumeOverride>;
   readCameraView?: (p: number[], r: number[]) => { fovY: number; near: number; far: number } | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
@@ -392,6 +396,8 @@ export class AdapterFrame {
     // (the running game's, or the editor's preview) before the draw.
     P.begin(FS.lights);
     this.applyLightOverrides();
+    // The fog volume values scripts wrote: the environment frame reads the volumes with them.
+    p.entities.fogVolumeOverrides = this.rt.fogVolumeOverrides?.() ?? NO_FOG_OVERRIDES;
     p.environment.applyBlend();
     P.end(FS.lights);
     P.begin(FS.materials);
@@ -483,7 +489,8 @@ export class AdapterFrame {
     P.begin(FS.interaction);
     level.interactors.update(renderer as never, camera);
     // The ripples on the fluids, from what pressed and what splashed (on the interaction field's clock).
-    p.materials.library?.rippleFrame(renderer as never, [viewCull.view.eye[0]!, viewCull.view.eye[1]!, viewCull.view.eye[2]!], (typeof performance !== 'undefined' ? performance.now() : 0) / 1000);
+    // Fog's presence field too, from what pressed (only while a density window holds interactive fog).
+    p.materials.library?.fluidFrame(renderer as never, [viewCull.view.eye[0]!, viewCull.view.eye[1]!, viewCull.view.eye[2]!], (typeof performance !== 'undefined' ? performance.now() : 0) / 1000);
     P.end(FS.interaction);
     // Draws made hidden this frame are shown to the precompile below (after every view wrote its draws).
     level.warmer.frame();

@@ -67,6 +67,18 @@ describe('shippedMaterials', () => {
     expect(shippedMaterials({ content: { materials }, entities: [], assets: [] })).toEqual([]);
   });
 
+  it("ships a gas material's lighting and simulation fields with its record, an instance's folded onto its base's", () => {
+    const full = { color: '#406030', density: 0.5, lit: 0.25, glow: 1.5, noiseMetres: 6, interactive: true, regrowSeconds: 12 };
+    const materials: MaterialDef[] = [
+      { materialId: 'swamp', name: 'Swamp', shader: 'standard', params: {}, textures: {}, voxel: { id: 31, use: 'gas', gas: full } },
+      { materialId: 'swamp-flat', name: 'Flat swamp', shader: 'standard', params: {}, textures: {}, instanceOf: 'swamp', voxel: { id: 32, gas: { lit: 0, interactive: false } } } as MaterialDef,
+    ];
+    const shipped = shippedMaterials({ content: { materials }, entities: [{ components: { voxelWorld: { world: 'w' } } }], assets: [] })!;
+    const voxel = Object.fromEntries(shipped.map((m) => [m.materialId, m.voxel]));
+    expect(voxel['swamp']).toEqual({ id: 31, use: 'gas', gas: full });
+    expect(voxel['swamp-flat']).toEqual({ id: 32, use: 'gas', gas: { ...full, lit: 0, interactive: false } });
+  });
+
   it('ships the dressings a voxel world\'s materials name, a variant\'s own with its chain folded in, and not one nothing shipped names', () => {
     const species = [{ model: 'tuft', class: 'cover' as const, density: 4 }];
     const dressings: DressingDef[] = ['meadow', 'meadow-sparse', 'spare'].map((dressingId) => ({ dressingFormat: 1, dressingId, name: dressingId, species }));

@@ -685,7 +685,7 @@ export { canonicalPlantOverrides, changedLargeAreaBoxes, changedLargeMaterials, 
 export { canonicalVoxelKit, canonicalVoxelKits, validateVoxelKit, validateVoxelKits, voxelKitFormatOf, voxelKitImages, voxelKitMeshes, KIT_LIMITS, KIT_MATERIAL_TEXTURE_SLOTS, VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS, type VoxelKit, type VoxelKitDamage, type VoxelKitImage, type VoxelKitJson, type VoxelKitMesh, type VoxelKitSlot, type VoxelKitSlotMesh } from './voxel-kit';
 export { GAME_DATA_DEPTH_MAX, isGameData, validateGameData, type GameDataJson } from './game-data';
 export { canonicalMaterialPhysical, canonicalMaterialProfile, canonicalMaterialProfiles, ENGINE_MATERIAL_PROFILES, materialProfilesOf, mergeGameData, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS, resolveMaterialPhysical, validateMaterialPhysical, validateMaterialProfile, validateMaterialProfiles, withProfileGameData, withResolvedPhysics, type MaterialGameData, type MaterialPhysical, type MaterialProfile, type PhysicalValues, type ResolvedPhysical } from './material-profiles';
-export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, resolvedVoxelParts, isVoxelBlendMetres, isVoxelMaterial, MATERIAL_BADGES, materialBadges, MATERIAL_FAMILIES, materialFamilyOf, voxelMaterialInfos, type MaterialBadge, type VoxelMaterialInfo, mergeMaterialVoxel, namedVoxelIds, validateMaterialVoxel, validateVoxelMaterialRules, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelGasLook, voxelSurfaceSet, voxelSoundRefs, voxelTextureRefs, voxelTileMetresDefault, voxelUseTakesKit, voxelDressingIds, type VoxelGasLook, type BindableKit, type BindableMaterial, type MaterialFamily, type MaterialVoxel, type VoxelMaterialUse, type VoxelSurface, type VoxelTextureMap, type VoxelTextureSet } from './voxel-materials';
+export { boundVoxelKits, canonicalMaterialVoxel, freeVoxelId, newMaterialId, resolvedVoxelParts, isVoxelBlendMetres, isVoxelMaterial, MATERIAL_BADGES, materialBadges, MATERIAL_FAMILIES, materialFamilyOf, voxelMaterialInfos, type MaterialBadge, type VoxelMaterialInfo, mergeMaterialVoxel, namedVoxelIds, validateMaterialVoxel, validateVoxelMaterialRules, VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS, voxelGasLook, type VoxelGasLookResolved, voxelSurfaceSet, voxelSoundRefs, voxelTextureRefs, voxelTileMetresDefault, voxelUseTakesKit, voxelDressingIds, type VoxelGasLook, type BindableKit, type BindableMaterial, type MaterialFamily, type MaterialVoxel, type VoxelMaterialUse, type VoxelSurface, type VoxelTextureMap, type VoxelTextureSet } from './voxel-materials';
 export { canonicalVoxelFluid, FLUID_DEFAULTS, FLUID_FIELDS, FLUID_GROUPS, FLUID_PRESET_MAX_LENGTH, mergeVoxelFluid, resolveVoxelFluid, validateVoxelFluid, voxelFluidRefs, waterParamsAsFluid, type FluidGroup, type ResolvedVoxelFluid, type VoxelFluid } from './voxel-fluid';
 export { FLUID_PRESET_NAMES, FLUID_PRESETS, fluidPreset, liquidPresetMaterial, presetIsFull, type FluidPreset, type FluidPresetName } from './fluid-presets';
 export { flowFieldOf, flowScales, fluidSettleRates, fluidSoundsById, fluidWavesById, riverCourse, sceneFlowGuides, sourceWaterBodies, splineFlowGuide, type FlowMaterial, type SettleMaterial, type SourceBodyMetres } from './fluid-flow';
@@ -973,6 +973,7 @@ export {
   HEIGHT_FOG_LIMITS,
   validateHeightFog,
   type FogVolumeComponent,
+  type FogVolumeOverride,
   type PostConfig,
   ANTIALIAS_KINDS,
   type AntialiasKind,
@@ -1230,6 +1231,11 @@ export {
   type LightingTier,
   type LightingTierSettings,
   type FluidTierSettings,
+  type FogTierSettings,
+  FOG_WINDOW_BUDGET_BYTES_BY_TIER,
+  FOG_WINDOW_TEXEL_BYTES,
+  FOG_PRESENCE_BUDGET_BYTES_BY_TIER,
+  FOG_PRESENCE_BYTES,
   FLUID_RIPPLE_BUDGET_BYTES_BY_TIER,
   FLUID_RIPPLE_TEXEL_BYTES,
   SCENE_COLOUR_BUDGET_BYTES_BY_TIER,

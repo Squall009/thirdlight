@@ -133,6 +133,8 @@ const SCRIPT_WRITABLE: Readonly<Record<string, readonly string[]>> = {
   materialParams: ['*'],
   // Open or shut: the runtime closes the opening it stands in for what it stops, the same step.
   voxelPortal: ['open'],
+  // A box's colour and thickness (a room's smoke thickening, a valley's mist turning red); its size and edges stay fixed.
+  fogVolume: ['color', 'density'],
 };
 
 function markField(f: FieldDescriptor, read: boolean, write: boolean): FieldDescriptor {

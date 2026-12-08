@@ -24,7 +24,7 @@
  * but to the world's bounds: a box reaches past the region files there are,
  * and the writes make the files they need).
  */
-import type { SceneFogBody } from '@thirdlight/project-model';
+import { FOG_BODY_PATCH_METRES_DEFAULT, type SceneFogBody } from '@thirdlight/project-model';
 import { fogBodySpec, fogChunks, fogChunkWrites, fogRegions, VOXEL_SIZE_M, type CellBox, type ChunkUndo, type FogBodySpec } from '@thirdlight/voxel';
 import { StepWrites, waterFillWorld, type WaterWorld } from './voxel-water';
 
@@ -51,7 +51,9 @@ export interface FogWrites {
 
 /** A body's spec in the world's cells (null: it has no place). */
 export function fogSpecOf(b: SceneFogBody): FogBodySpec | null {
-  return b.at === null ? null : fogBodySpec(b.at, b.body.size, b.body.material, b.body.density, b.body.fade, VOXEL_SIZE_M);
+  const patchiness = b.body.patchiness ?? 0;
+  const patches = patchiness > 0 ? { patchiness, metres: b.body.patchMetres ?? FOG_BODY_PATCH_METRES_DEFAULT } : undefined;
+  return b.at === null ? null : fogBodySpec(b.at, b.body.size, b.body.material, b.body.density, b.body.fade, VOXEL_SIZE_M, patches);
 }
 
 const specs = (bodies: readonly SceneFogBody[]): FogBodySpec[] => bodies.map(fogSpecOf).filter((s): s is FogBodySpec => s !== null);

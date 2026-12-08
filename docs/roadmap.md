@@ -155,7 +155,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
    its spread, a travel run, a Play start and a memory table by entry as the baseline 10–13 measure against.
 10. **50 Vegetation rendering** (plan `docs/plan-phase-50.md`, APPROVED 2026-12-06 with its defaults; done 2026-12-07): LODs; impostors only if 47p's bricks do not carry the middle distance (decided
    from pictures of the demo scene).
-11. **51 Fog**: lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
+11. **51 Fog** (plan `docs/plan-phase-51.md`, APPROVED 2026-12-07 with its defaults; done 2026-12-08, froxels cut): lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
     painted fog seen at distance (the far channel of 49); froxels last.
 12. **52 Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
     mesh ring and brick for terrain, props and plants; ground cover past the detail ring; tuned on the demo
@@ -167,6 +167,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **The fog march's CPU reference shares its steps but not its loop** (51's close review): a parity test needs the CPU TSL helper to run loops with breaks and texture reads, or the march's loop written once for both.
+- **Lamps and local lights in fog** (from 51, 2026-12-08): 51.7's froxels were cut by q5 (the march carries the look); fog takes the sun and the ambient only, so a lamp in mist lights nothing in it. Froxels or a lamp term in the march are the routes.
 - **Large stamps as a world feature** (owner, 2026-11-29): place a coarse geometry (a box, a span, a tower's shape) with a
   voxel material in the world and the backend builds the voxels under it, an easy way to lay towers, bridges, cliffs
   and the like; it is also where the model stamp's size cap is revisited (47p.3: at most 2²⁴ cells of 0.125 m, about a
@@ -238,6 +240,20 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   `scenes/` (it would not see a record shipped; found when the fog body's twin of it was broken on purpose); the
   Fill panel's one Density slider shared by the fog brush and the fog body; `gate.sh check --failed` calls a failed
   file order-dependent when its own text is unchanged, though the docs it reads were the cause and were fixed.
+- 51.2 lit fog: lamps (the clustered lights) do not light fog; low's flat term leaves out the environment map's
+  diffuse light; with the volume the hull's ambient, read at its quads' corners, shows faint steps on a bank's soft
+  top (the march replaces the hull); a fog volume's soft side edge draws a pale curve on the ground; fog volumes'
+  share of `post` not resolved on this host.
+- 51.3 the density window: structure grids' gas is not in it (their frames are their own); a window meeting more
+  than 255 gases in its life draws the rest as its last slot (counted); its fill in Play not timed.
+- 51.4 the slab march: structure grids' gas is no longer drawn (D1200); the gas part's quads are still derived but
+  drawn by nothing (dropping them is a derived step); the material table's GPU gas blocks are read by nothing on the
+  GPU (the march reads the table's entry on the CPU); the standalone voxel world page draws no fog (no post stack); the
+  march's cost in Play not resolved on this host, and headroom outside the bank with `&voxelGas=off` got no GPU frame
+  times in 3 runs of 3 (not explained).
+- 51.6 far fog: a gas-only edit's far rebuild reads every chunk of its node columns up to level 8 (21,504 for the
+  220 × 140 m bench bank, 1.5–1.7 s); the far fog reads no depth (a hill inside a coarse column is fogged through);
+  a bank at 2 km draws as a small pale rectangle (D1202); a far bank's blend is by columns, its boxes rectangles.
 - From 49h.4 (2026-12-05): E92 (Static props unseen in Play) not reproduced with neutral fixtures; if Skyforge's
   `viewDrawn` count shows it on 49h-a, trace with its case rebuilt as a fixture (its models' LOD levels, `trim-sheet`).
 - From 49h.3 (2026-12-05): the light tables (LTC tables, cookie atlas) and the decals' records are still textures

@@ -58,6 +58,8 @@ import { FarCover, farClipPosition } from './voxel-far-common';
 import { FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRenderer, type FarFeedbackResult } from './voxel-far-feedback';
 import { FarFineShade, type FarFineTexture } from './voxel-far-fine-shade';
 import { FarLiquidView, type FarLiquidLook } from './voxel-far-liquid';
+import { FarGasView } from './voxel-far-gas';
+import type { FogSlotLook } from './fog-march';
 import { FarVisibility } from './voxel-far-visibility';
 import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
 import type { VoxelGridRenderer, VoxelSurface } from './voxel-surface';
@@ -111,6 +113,8 @@ export interface VoxelFarViewOptions {
   readonly fineTexture?: FarFineTexture;
   /** How a liquid looks from far (its fluid block as the near fluid shader draws it; absent: no far water is drawn). */
   readonly liquidLook?: (material: number) => FarLiquidLook;
+  /** How a gas looks from far (its material table entry, as the march reads it; absent: no far fog is drawn). */
+  readonly gasLook?: (material: number) => FogSlotLook;
   /**
    * Fine nodes arrived where they cannot be built (no WebGPU device: WebGL 2): told once, so where the world runs
    * turns fine bricks off and its near field draws levels 1–2 again rather than nothing past the detail ring.
@@ -121,6 +125,19 @@ export interface VoxelFarViewOptions {
 }
 
 /** One world's far field draws. */
+/** The far nodes' media, each drawn by its own program beside the far shade: water (voxel-far-liquid.ts) and fog (voxel-far-gas.ts). */
+export class FarMediaViews {
+  constructor(
+    readonly liquid: FarLiquidView | null,
+    readonly gas: FarGasView | null,
+  ) {}
+
+  /** Their GPU bytes. */
+  get bytes(): number {
+    return (this.liquid?.bytes ?? 0) + (this.gas?.bytes ?? 0);
+  }
+}
+
 export class VoxelFarView {
   readonly root = new THREE.Group();
   private readonly groups = new Map<string, FarGroup>();
@@ -197,21 +214,21 @@ export class VoxelFarView {
    * far tops: voxel-sun-field.ts); fine nodes are left out (the near field's sky heights cover where they draw).
    */
   nodesChanged: ((added: readonly { readonly key: string; readonly node: MipNode; readonly bricks: FarBricks }[], removed: readonly string[]) => void) | null = null;
-  /** The far nodes' water (null: no liquid looks given). */
-  readonly liquid: FarLiquidView | null;
+  /** The far nodes' water and fog (each null: no looks given for it). */
+  readonly media: FarMediaViews;
 
   constructor(private readonly opts: VoxelFarViewOptions) {
     this.root.name = 'voxel-far';
     this.root.matrixAutoUpdate = false;
     this.palette = new FarBrickPalette(opts.surface, opts.glows);
     this.cover = new FarCover(opts.grid, opts.origin);
-    this.liquid = opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook);
-    if (this.liquid !== null) this.root.add(this.liquid.root);
+    this.media = new FarMediaViews(opts.liquidLook === undefined ? null : new FarLiquidView(opts.grid, opts.origin, this.cover, opts.liquidLook), opts.gasLook === undefined ? null : new FarGasView(opts.grid, opts.origin, opts.gasLook));
+    for (const v of [this.media.liquid, this.media.gas]) if (v !== null) this.root.add(v.root);
   }
 
   /** GPU bytes the far field holds: its draws' buffers, the brick atlas, the visibility target and its water. */
   get bytes(): number {
-    return this.drawBytes + (this.atlas?.gpuBytes ?? 0) + this.visibilityBytes + (this.liquid?.bytes ?? 0) + this.palette.glowTable.bytes;
+    return this.drawBytes + (this.atlas?.gpuBytes ?? 0) + this.visibilityBytes + this.media.bytes + this.palette.glowTable.bytes;
   }
 
   /** GPU bytes of the visibility target alone (its size follows the frame's). */
@@ -368,7 +385,8 @@ export class VoxelFarView {
     this.owners.version++;
     if (far.seq !== undefined) this.farSeq = far.seq;
     this.atlas?.frame();
-    this.liquid?.apply(far.added, far.removed);
+    this.media.liquid?.apply(far.added, far.removed);
+    this.media.gas?.apply(far.added, far.removed);
     for (const n of far.removed) {
       const key = mipNodeKey(n);
       this.dropRegions(key);
@@ -402,7 +420,7 @@ export class VoxelFarView {
         this.fineKeys.add(key);
         this.fineDrawn[a0.level]!++;
       } else if (a0.bricks === undefined && a0.mesh === undefined) {
-        // Water and air only: its surface is the liquid view's, no node draw.
+        // Water, fog and air only: its surface is the liquid view's, its fog the gas view's, no node draw.
         return;
       } else if (a0.bricks !== undefined) {
         // A fine node read baked from the far cache: its samples hold look words, as a GPU-built one's do.
@@ -697,7 +715,8 @@ export class VoxelFarView {
     this.vis?.sync();
     for (const g of this.groups.values()) if (g.mesh !== null) this.place(g.mesh, g.cell);
     this.cover.place();
-    this.liquid?.rebase();
+    this.media.liquid?.rebase();
+    this.media.gas?.rebase();
   }
 
   /** The far draws' material (one for the view): lit, coloured in the vertex stage, its own depth, hidden under the near cover. */
@@ -749,7 +768,8 @@ export class VoxelFarView {
     this.vis = null;
     if (this.feedback !== null && this.opts.renderer !== undefined) this.feedback.dispose(this.opts.renderer as unknown as FarFeedbackRenderer);
     this.feedback = null;
-    this.liquid?.dispose();
+    this.media.liquid?.dispose();
+    this.media.gas?.dispose();
     this.cover.dispose();
     this.triangles = this.bricks = this.drawBytes = this.nodes = 0;
   }

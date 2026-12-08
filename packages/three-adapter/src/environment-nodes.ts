@@ -9,7 +9,8 @@
  * - `buildPostPipeline`: the post stack as a `RenderPipeline` (three's node
  *   post-processing, renamed from `PostProcessing` in r183) in the archived WebGL
  *   pass order: scene (its lit materials taking the last frame's ambient
- *   occlusion into their indirect light, `post-ao.ts`) → fog volumes → depth of
+ *   occlusion into their indirect light, `post-ao.ts`) → the voxel gas's march
+ *   (`fog-march.ts`) → fog volumes → depth of
  *   field → bloom → output (tone mapping + sRGB) → grading / LUT / vignette →
  *   SMAA / FXAA → upscale (render scale below 1, `post-upscale.ts`), or the
  *   temporal upscale in place of both (`post-taau.ts`). The fog
@@ -77,7 +78,10 @@ import type { ScenePasses } from './occlusion-passes';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
 import { installMotionVectors, MOTION_TARGET, motionVectorOutput } from './motion-vectors';
 import { buildTaau, type TaauStage } from './post-taau';
+import type { FogMarchStage } from './fog-march';
 import type { UnderwaterStage } from './fluid-underwater';
+import { TSL_SCALAR_OPS } from './field-ops';
+import { fogLightNode, gasLitColour } from './fog-light';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
 type N = any;
@@ -203,6 +207,8 @@ export interface PostPlan {
   /** Reflections on glossy surfaces at a quality, with traced rays where the screen misses or not (`post-reflections.ts`; absent or null: none). */
   reflections?: { quality: keyof typeof REFLECTION_LEVELS; traced: boolean; view?: boolean } | null;
   fogVolumes: boolean;
+  /** Fog's march over the voxel gas (fog-march.ts; absent or null: none: no density window holds gas). */
+  fogMarch?: FogMarchStage | null;
   /** The view under a fluid's surface (fluid-underwater.ts; absent or null: none: no view draws liquid). */
   underwater?: UnderwaterStage | null;
   dof: { focus: number; aperture: number; maxBlur: number } | null;
@@ -407,8 +413,15 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
 
   const screen = screenStages(renderer, scene, camera, scenePass, { aoLight: wantsAo ? aoLight : null, contactLight: perspective && plan.contactShadows === true ? contactLight : null, reflectionsLight: wantsReflections ? reflectionsLight : null }, plan, passes, disposables);
 
-  // ---- fog volumes ------------------------------------------------------------------------------
-  const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld) : null;
+  // ---- the voxel gas's march, then the fog volumes -----------------------------------------------
+  // Over everything the scene pass drew (transparent draws too: none writes the depth it marches to).
+  const march = plan.fogMarch != null ? plan.fogMarch.build({ color, depth, invProjection, cameraWorld, lights: () => postSceneLights(renderer, scene), scale, temporal: plan.aa === 'taau' }) : null;
+  if (march !== null) {
+    color = march.node;
+    disposables.push(march);
+    passes.push('fogMarch');
+  }
+  const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld, () => postSceneLights(renderer, scene)) : null;
   if (fog !== null) {
     color = fog.node;
     passes.push('fogVolumes');
@@ -593,6 +606,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     scenePass.setResolutionScale(scale);
     bgPass?.setResolutionScale(scale);
     screen.setScale(scale);
+    march?.setScale(scale);
     for (const t of scaled) t.setScale(scale);
     bloomNode?.setResolutionScale(BLOOM_RESOLUTION_SCALE * scale);
     upscale?.setScale(scale);
@@ -641,6 +655,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       invProjection.value.copy(cam.projectionMatrixInverse);
       cameraWorld.value.copy(cam.matrixWorld);
       fog?.setVolumes(volumes);
+      plan.fogMarch?.update(cam, keyLight ?? null);
       plan.underwater?.update(cam, keyLight ?? null);
     },
     setLut(lut) {
@@ -776,8 +791,21 @@ function plainFrame(renderer: WebGPURenderer, sceneColor: N, bgColor: N): Render
   return p;
 }
 
-/** The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader, line by line): its node and the volumes it draws. */
-function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
+/**
+ * The lights of `scene` as its last render handed them to its programs (three's lights node of the scene): what a post
+ * pass lights by. The post stack is built again when what the fog volumes read of them changes (environment.ts).
+ */
+export function postSceneLights(renderer: WebGPURenderer, scene: THREE.Scene): readonly THREE.Object3D[] {
+  const lighting = (renderer as { lighting?: { getNode(scene: unknown): { getLights(): THREE.Object3D[] } } }).lighting;
+  return lighting?.getNode(scene).getLights() ?? [];
+}
+
+/**
+ * The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader's box, edge and height falloff): its node and
+ * the volumes it draws. Lit by the fog term (fog-light.ts, a fog volume wholly lit and glowing not) once a pixel, at the
+ * middle of its rays' fog weighted by how much each volume holds; `lights` are the scene's.
+ */
+function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[]): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
   const count = uniform(0, 'int');
   const vMin: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Vector3()), 'vec3');
   const vMax: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Vector3()), 'vec3');
@@ -799,6 +827,8 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N): { node
     const dir = ray.div(max(dist, 1e-5)).toVar();
     const optical = float(0).toVar();
     const fogColor = vec3(0).toVar();
+    // The fog's middle along the ray, weighted by each volume's share: where its light is read.
+    const centre = vec3(0).toVar();
     Loop({ start: int(0), end: count, type: 'int', condition: '<' }, ({ i }: { i: N }) => {
       const lo = vMin.element(i);
       const hi = vMax.element(i);
@@ -829,10 +859,13 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N): { node
         const od = vDensity.element(i).mul(heightLen).mul(edge);
         optical.addAssign(od);
         fogColor.addAssign(vColor.element(i).mul(od));
+        centre.addAssign(mid.mul(od));
       });
     });
     If(optical.greaterThan(0), () => {
       fogColor.divAssign(optical);
+      const light = fogLightNode(centre.div(optical), cameraWorld.mul(vec4(0, 0, 0, 1)).xyz, lights);
+      fogColor.assign(gasLitColour(TSL_SCALAR_OPS, fogColor, light, float(1), float(0)));
     });
     const f = float(1).sub(exp(optical.negate()));
     return vec4(mix(src.rgb, fogColor, f), src.a);

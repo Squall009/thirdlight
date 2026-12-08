@@ -144,7 +144,7 @@ export interface VoxelStroke {
   readonly strength?: number;
   /** The fog brush's density (fog paint: what it writes; fog erase: what it takes out), 1 … the shape's full level. */
   readonly density?: number;
-  /** Paint through this noise (null or absent: none). */
+  /** Paint or fog through this noise (null or absent: none). */
   readonly mask?: BrushMask | null;
   /** Made with the world's water-table preview on: ground it opens under the table's level fills (a dig, smooth or flatten of the world's lattice). */
   readonly waterTable?: boolean;
@@ -193,7 +193,9 @@ function brushModeOf(kind: VoxelBrushKind): string {
  * The stroke as one `editVoxels` brush command (null: nothing to send, a
  * stroke with no dab, a mask that let nothing through, or a fog paint or
  * smooth with no gas). Sizes are the brush's half extents in cells; a Paint
- * is hard-rimmed and names no role unless its voxel does; a fog paint is a
+ * is hard-rimmed and names no role unless its voxel does; a Paint or a fog
+ * paint through the noise mask is the columns it lets through, one cell
+ * across each, in one command (a fog's keeps its soft rim up and down); a fog paint is a
  * `gas` of its gas at the density and a fog erase a `degas` at it (open
  * cells and gas cells only, by the command), a fog smooth the brush's
  * `smooth` with its gas. A Smooth or Flatten under full strength sends its
@@ -206,7 +208,7 @@ export function voxelStrokeCommand(s: VoxelStroke): Record<string, unknown> | nu
   if ((s.kind === 'fog' || s.kind === 'fog-smooth') && s.voxel?.role === undefined) return null;
   const h = s.across / 2;
   const voxel = s.voxel === undefined || s.kind === 'dig' || s.kind === 'smooth' || s.kind === 'flatten' || s.kind === 'fog-erase' ? undefined : { material: s.voxel.material, ...(s.voxel.role !== undefined ? { role: s.voxel.role } : {}), wetness: s.voxel.wetness };
-  const masked = s.kind === 'paint' && s.mask != null ? maskedColumns(s, s.mask) : null;
+  const masked = (s.kind === 'paint' || s.kind === 'fog') && s.mask != null ? maskedColumns(s, s.mask) : null;
   if (masked !== null && masked.length === 0) return null;
   return {
     v: VOXEL_EDIT_VERSION,

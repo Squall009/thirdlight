@@ -24,7 +24,7 @@ import { applyEntityRenderFlags } from './entity-render-flags';
 import { StampedDrawCut } from './stamped-draw-cut';
 import type { FogVolumeLike } from './environment';
 import type { WindZoneLike } from './wind-field';
-import type { WindZoneComponent } from '@thirdlight/project-model';
+import type { FogVolumeOverride, WindZoneComponent } from '@thirdlight/project-model';
 import type { AuthoredSurface } from './lighting';
 import { addBoxLightmapUv, type LightmapSet } from './lightmaps';
 import type { SceneLights } from './lights-shadows';
@@ -73,6 +73,8 @@ export class AdapterEntities {
    */
   readonly staticScopes = new Map<string, string>();
   private readonly fogVolumeIds = new Set<string>();
+  /** The fog volume values a running game's scripts wrote, by object (over the documents'; empty while none). */
+  fogVolumeOverrides: ReadonlyMap<string, FogVolumeOverride> = new Map();
   private readonly windZoneIds = new Set<string>();
   /** Objects with an `interactor` component (they press into the interaction field). */
   private readonly interactorIds = new Set<string>();
@@ -256,7 +258,8 @@ export class AdapterEntities {
     for (const id of this.fogVolumeIds) {
       const fv = (this.docs.get(id)?.components as { fogVolume?: FogVolumeComponent } | undefined)?.fogVolume;
       if (fv === undefined || graph.isHidden(id) || !graph.world.position(id, at)) continue;
-      out.push({ center: [at[0]!, at[1]!, at[2]!], size: fv.size, density: fv.density, color: fv.color, ...(fv.falloff !== undefined ? { falloff: fv.falloff } : {}), ...(fv.heightFalloff !== undefined ? { heightFalloff: fv.heightFalloff } : {}) });
+      const written = this.fogVolumeOverrides.get(id);
+      out.push({ center: [at[0]!, at[1]!, at[2]!], size: fv.size, density: written?.density ?? fv.density, color: written?.color ?? fv.color, ...(fv.falloff !== undefined ? { falloff: fv.falloff } : {}), ...(fv.heightFalloff !== undefined ? { heightFalloff: fv.heightFalloff } : {}) });
     }
     return out;
   }

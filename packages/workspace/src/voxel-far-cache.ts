@@ -47,6 +47,13 @@ import {
   FAR_CACHE_FORMATS_READ,
   FAR_MIN_LEVEL,
   FAR_LIQUID_CHANNEL_VERSION,
+  FAR_GAS_CHANNEL_VERSION,
+  decodeFarGasChannel,
+  encodeFarGasChannel,
+  farGasLevels,
+  FarGasTops,
+  type FarGasChannel,
+  type FarGasNodeChannel,
   farLiquidLevels,
   FarLiquidTops,
   type FarLiquidNodeChannel,
@@ -92,7 +99,7 @@ import { hexToBytes } from '@thirdlight/shared';
 import { gridFolder, propsFolder, readVoxelWorldManifest, type VoxelWorldManifest } from './voxel-worlds';
 import { pickStore, zstdCompress, zstdDecompress } from './voxel-world-files';
 import { writeAtomic } from './write';
-import type { FarLiquidRebuild } from './voxel-far-liquid-build';
+import type { FarChannelRebuild } from './voxel-far-liquid-build';
 import { bakedEntry, bakeFarBricks, farBakeStore, farBrickContentKey, farBricksFolder, FarRebuiltStore, inThreadFarBake, runFarBakeTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarBricksRebuild } from './voxel-far-bake';
 
 /** The far cache's manifest file in its folder. */
@@ -140,6 +147,8 @@ export interface FarCacheManifest {
   readonly fine?: FarCacheFine;
   /** Format 4: the kept nodes' liquid channel (`Q<level>/`, far-liquid.ts); absent: not built (format 3, or none built yet). */
   readonly liquid?: FarCacheLiquid;
+  /** Format 5: the kept nodes' gas channel (`G<level>/`, far-gas.ts); absent: not built (format 4, or none built yet). */
+  readonly gas?: FarCacheGas;
 }
 
 /** A far cache's liquid channel: the blob's version and, per kept level, the region files holding its nodes' channels. */
@@ -152,6 +161,14 @@ export interface FarCacheLiquid {
 /** The folder of a kept level's liquid channel inside a far cache. */
 export function farLiquidFolder(level: number): string {
   return `Q${level}`;
+}
+
+/** A far cache's gas channel: a record of the liquid's shape (the gas blob's version, the region files a kept level). */
+export type FarCacheGas = FarCacheLiquid;
+
+/** The folder of a kept level's gas channel inside a far cache. */
+export function farGasFolder(level: number): string {
+  return `G${level}`;
 }
 
 /**
@@ -208,6 +225,7 @@ export function manifestBytes(m: FarCacheManifest): Uint8Array {
     ...(m.bricks !== undefined ? { bricks: { blob: m.bricks.blob, scale: m.bricks.scale, occlusion: m.bricks.occlusion, levels: m.bricks.levels.map((l) => ({ level: l.level, regions: l.regions, nodes: l.nodes, bytes: l.bytes })) } } : {}),
     ...(m.fine !== undefined ? { fine: { bakeLevel: m.fine.bakeLevel, build: m.fine.build, blob: m.fine.blob, levels: m.fine.levels.map((l) => ({ level: l.level, regions: l.regions, nodes: l.nodes, bytes: l.bytes, columns: l.columns })) } } : {}),
     ...(m.liquid !== undefined ? { liquid: { version: m.liquid.version, levels: m.liquid.levels.map((l) => ({ level: l.level, regions: l.regions, nodes: l.nodes, bytes: l.bytes })) } } : {}),
+    ...(m.gas !== undefined ? { gas: { version: m.gas.version, levels: m.gas.levels.map((l) => ({ level: l.level, regions: l.regions, nodes: l.nodes, bytes: l.bytes })) } } : {}),
   };
   return new TextEncoder().encode(`${JSON.stringify(ordered, null, 2)}\n`);
 }
@@ -216,12 +234,12 @@ export function manifestBytes(m: FarCacheManifest): Uint8Array {
  * Reads a far cache's manifest; throws when it is missing or of a format no
  * reader takes (build it again). A format-1 cache reads as one without baked
  * bricks, a format-2 one without fine levels, a format-3 one without the
- * liquid channel.
+ * liquid channel, a format-4 one without the gas channel.
  */
 export function readFarCacheManifest(cacheDir: string): FarCacheManifest {
   const o = JSON.parse(readFileSync(join(cacheDir, FAR_CACHE_MANIFEST), 'utf8')) as FarCacheManifest;
   if (!FAR_CACHE_FORMATS_READ.includes(o.format)) throw new Error(`far cache format ${String(o.format)}, expected one of ${FAR_CACHE_FORMATS_READ.join(', ')}`);
-  return o.format === 1 ? { ...o, bricks: undefined, fine: undefined, liquid: undefined } : o.format === 2 ? { ...o, fine: undefined, liquid: undefined } : o.format === 3 ? { ...o, liquid: undefined } : o;
+  return o.format === 1 ? { ...o, bricks: undefined, fine: undefined, liquid: undefined, gas: undefined } : o.format === 2 ? { ...o, fine: undefined, liquid: undefined, gas: undefined } : o.format === 3 ? { ...o, liquid: undefined, gas: undefined } : o.format === 4 ? { ...o, gas: undefined } : o;
 }
 
 /** Writes a far cache's manifest (whole, through the durable write). */
@@ -540,11 +558,16 @@ export class FarWorldSource implements FarSource {
   }
 
   chunk(cx: number, cy: number, cz: number): FarCells {
+    return this.chunkParts(cx, cy, cz).all;
+  }
+
+  /** A chunk's cells with the placed grids resampled over them (`all`), and the world grid's own (`own`: what the gas channel reads, structure grids' gas left out). */
+  chunkParts(cx: number, cy: number, cz: number): { readonly all: FarCells; readonly own: FarCells } {
     const r = this.read(cx, cy, cz);
     if (r.kind === 'damaged') throw new Error(`chunk (${cx}, ${cy}, ${cz}): ${r.reason}`);
     const own = readCells(this.grid, this.store, r);
     const over = this.placed.filter((g) => cx >= g.chunks.lo[0]! && cx <= g.chunks.hi[0]! && cy >= g.chunks.lo[1]! && cy <= g.chunks.hi[1]! && cz >= g.chunks.lo[2]! && cz <= g.chunks.hi[2]!);
-    if (over.length === 0) return own;
+    if (over.length === 0) return { all: own, own };
     const out = createDenseChunk(this.grid);
     if (typeof own === 'number') {
       out.material.fill(valueMaterial(own));
@@ -559,7 +582,7 @@ export class FarWorldSource implements FarSource {
     }
     let written = 0;
     for (const g of over) written += resampleGridInto(out, this.grid, cx, cy, cz, g.frame, g.box, (x, y, z) => this.gridRecord(g, x, y, z), VOXEL_SIZE_M);
-    return written === 0 ? own : out;
+    return { all: written === 0 ? own : out, own };
   }
 
   /** A placed grid's record at a cell of its own frame (0: air or not held). */
@@ -638,6 +661,7 @@ export class FarCacheReader {
   private readonly folders = new Map<number, RegionFolder>();
   private readonly brickFolders = new Map<number, RegionFolder>();
   private readonly liquidFolders = new Map<number, RegionFolder>();
+  private readonly gasFolders = new Map<number, RegionFolder>();
   private readonly store: PaletteStore;
 
   constructor(readonly cacheDir: string) {
@@ -647,6 +671,7 @@ export class FarCacheReader {
     for (const l of this.manifest.levels) this.folders.set(l.level, new RegionFolder(join(cacheDir, farLevelFolder(l.level)), this.grid, id, this.manifest.footprint, FAR_LAYOUT, new Set(l.regions)));
     for (const l of this.manifest.bricks?.levels ?? []) this.brickFolders.set(l.level, new RegionFolder(join(cacheDir, farBricksFolder(l.level)), this.grid, id, this.manifest.footprint, FAR_LAYOUT, new Set(l.regions)));
     for (const l of this.manifest.liquid?.levels ?? []) this.liquidFolders.set(l.level, new RegionFolder(join(cacheDir, farLiquidFolder(l.level)), this.grid, id, this.manifest.footprint, FAR_LAYOUT, new Set(l.regions)));
+    for (const l of this.manifest.gas?.levels ?? []) this.gasFolders.set(l.level, new RegionFolder(join(cacheDir, farGasFolder(l.level)), this.grid, id, this.manifest.footprint, FAR_LAYOUT, new Set(l.regions)));
     this.store = pickStore(this.grid);
   }
 
@@ -655,6 +680,13 @@ export class FarCacheReader {
     const e = folderEntry(this.liquidFolders.get(n.level), this.grid, this.manifest.footprint, n);
     if (e === null || 'uniform' in e) return null;
     return decodeFarLiquidChannel(e.raw ? e.stored : zstdDecompress(e.stored), this.grid.edge);
+  }
+
+  /** A kept node's gas channel (null: no gas over it, or the cache's channel is not built at its level). */
+  gasChannel(n: MipNode): FarGasChannel | null {
+    const e = folderEntry(this.gasFolders.get(n.level), this.grid, this.manifest.footprint, n);
+    if (e === null || 'uniform' in e) return null;
+    return decodeFarGasChannel(e.raw ? e.stored : zstdDecompress(e.stored), this.grid.edge);
   }
 
   /** A kept node's baked bricks entry (null: none stored, or the cache bakes none at its level). */
@@ -713,6 +745,8 @@ export interface FarColumnResult {
   readonly levels: ReadonlyArray<readonly [number, RegionEntry[]]>;
   /** The liquid channels of its nodes at `minLevel` (far-liquid-build.ts), from the chunks the nodes were built of. */
   readonly liquid: FarLiquidNodeChannel[];
+  /** The gas channels of its nodes at `minLevel` (far-gas-build.ts), from the same chunks' level-0 cells. */
+  readonly gas: FarGasNodeChannel[];
 }
 
 /**
@@ -729,12 +763,14 @@ export function farColumnNodes(world: FarWorldSource, rx: number, rz: number, mi
   // The liquid's tops are taken from the chunks as the nodes read them: no chunk is read twice.
   const span = world.grid.edge << top;
   const tops = new FarLiquidTops(world.grid, rx * span, rz * span, span);
+  const gas = new FarGasTops(world.grid, rx * span, rz * span, span);
   const src: FarSource = {
     grid: world.grid,
     chunk: (cx, cy, cz) => {
-      const c = world.chunk(cx, cy, cz);
-      tops.add(cx, cy, cz, c);
-      return c;
+      const c = world.chunkParts(cx, cy, cz);
+      tops.add(cx, cy, cz, c.all);
+      gas.add(cx, cy, cz, c.own);
+      return c.all;
     },
   };
   for (const ny of world.columnRows(rx, rz)) {
@@ -744,7 +780,7 @@ export function farColumnNodes(world: FarWorldSource, rx: number, rz: number, mi
       if (e !== null) out.get(n.level)!.push(e);
     });
   }
-  return { rx, rz, levels: [...out.entries()], liquid: tops.channels(minLevel) };
+  return { rx, rz, levels: [...out.entries()], liquid: tops.channels(minLevel), gas: gas.channels(minLevel) };
 }
 
 /** What a far cache build did. */
@@ -828,9 +864,11 @@ export async function buildFarCacheInto(worldDir: string, fresh: string, opts: F
   for (let l = minLevel; l <= maxLevel; l++) byLevel.set(l, new Map());
   const run = opts.run ?? ((cols, min) => cols.map(([rx, rz]) => farColumnNodes(world, rx, rz, min)));
   const lowest: FarLiquidNodeChannel[] = [];
+  const lowestGas: FarGasNodeChannel[] = [];
   for await (const r of run(columns, minLevel)) {
     for (const [level, entries] of r.levels) for (const e of entries) byLevel.get(level)!.set(mipNodeKey({ level, nx: e.cx, ny: e.cy, nz: e.cz }), e);
     lowest.push(...r.liquid);
+    lowestGas.push(...r.gas);
   }
   // The levels above a region's size, from the column level's nodes.
   const store = pickStore(world.grid);
@@ -876,7 +914,8 @@ export async function buildFarCacheInto(worldDir: string, fresh: string, opts: F
   const bakeMs = performance.now() - tb;
   writeFileSync(join(fresh, FAR_CACHE_MANIFEST), manifestBytes({ ...nodesOnly, bricks }));
   const liquid = writeFarLiquidChannels(fresh, farLiquidLevels(lowest, world.grid.edge, minLevel, maxLevel));
-  const manifest: FarCacheManifest = { ...nodesOnly, bricks, liquid };
+  const gas = writeFarGasChannels(fresh, farGasLevels(lowestGas, world.grid.edge, minLevel, maxLevel));
+  const manifest: FarCacheManifest = { ...nodesOnly, bricks, liquid, gas };
   const nodes: number[] = [];
   for (let l = 0; l <= maxLevel; l++) nodes.push(levels.find((x) => x.level === l)?.nodes ?? 0);
   return { manifest, nodes, bytes: levels.reduce((s, l) => s + l.bytes, 0), brickBytes: bricks.levels.reduce((s, l) => s + l.bytes, 0), ms: performance.now() - t0, bakeMs };
@@ -919,19 +958,34 @@ async function bakeLevels(dir: string, grid: ChunkGrid, worldId: Uint8Array, foo
  * is listed, so a level without liquid reads as built. The cache's nodes and bricks are left as they are.
  */
 export function writeFarLiquidChannels(cacheDir: string, channels: ReadonlyArray<{ readonly node: MipNode; readonly channel: FarLiquidChannel }>): FarCacheLiquid {
+  const liquid: FarCacheLiquid = { version: FAR_LIQUID_CHANNEL_VERSION, levels: writeChannelLevels(cacheDir, farLiquidFolder, channels, encodeFarLiquidChannel) };
+  writeFarCacheManifest(cacheDir, { ...readFarCacheManifest(cacheDir), format: FAR_CACHE_FORMAT, liquid });
+  return liquid;
+}
+
+/**
+ * Writes a far cache's gas channel as {@link writeFarLiquidChannels} writes the liquid's: `G<level>/` files, a node
+ * without gas left out, every kept level listed, the manifest's `gas` record (format 5).
+ */
+export function writeFarGasChannels(cacheDir: string, channels: ReadonlyArray<{ readonly node: MipNode; readonly channel: FarGasChannel }>): FarCacheGas {
+  const gas: FarCacheGas = { version: FAR_GAS_CHANNEL_VERSION, levels: writeChannelLevels(cacheDir, farGasFolder, channels, encodeFarGasChannel) };
+  writeFarCacheManifest(cacheDir, { ...readFarCacheManifest(cacheDir), format: FAR_CACHE_FORMAT, gas });
+  return gas;
+}
+
+/** A side channel's level files written afresh (a node whose columns hold none left out); the levels' records. */
+function writeChannelLevels<C extends { readonly material: Uint16Array }>(cacheDir: string, folder: (level: number) => string, channels: ReadonlyArray<{ readonly node: MipNode; readonly channel: C }>, encode: (c: C) => Uint8Array): FarCacheLevel[] {
   const m = readFarCacheManifest(cacheDir);
   const grid = chunkGrid(m.edge as 16 | 32);
   const worldId = hexToBytes(m.worldId);
   const levels: FarCacheLevel[] = [];
   for (let l = m.minLevel; l <= m.maxLevel; l++) {
-    const dir = join(cacheDir, farLiquidFolder(l));
+    const dir = join(cacheDir, folder(l));
     rmSync(dir, { recursive: true, force: true });
-    const entries = channels.filter((c) => c.node.level === l && c.channel.material.some((x) => x !== 0)).map((c) => bakedEntry(c.node, encodeFarLiquidChannel(c.channel)));
+    const entries = channels.filter((c) => c.node.level === l && c.channel.material.some((x) => x !== 0)).map((c) => bakedEntry(c.node, encode(c.channel)));
     levels.push(writeLevel(dir, grid, worldId, m.footprint, l, entries));
   }
-  const liquid: FarCacheLiquid = { version: FAR_LIQUID_CHANNEL_VERSION, levels };
-  writeFarCacheManifest(cacheDir, { ...m, format: FAR_CACHE_FORMAT, liquid });
-  return liquid;
+  return levels;
 }
 
 /** Writes a world's sea mask beside its far cache (far-liquid.ts; null: removes it, the world has no sea). */
@@ -981,7 +1035,9 @@ export interface FarRebuildReport {
   /** The baked fine levels' nodes built again or reused (absent: the cache bakes none; voxel-far-fine.ts). */
   readonly fine?: FarBricksRebuild;
   /** The liquid channel built again (voxel-far-liquid-build.ts; absent: the cache holds none). */
-  readonly liquid?: FarLiquidRebuild;
+  readonly liquid?: FarChannelRebuild;
+  /** The gas channel built again (voxel-far-liquid-build.ts `rebuildFarGas`; absent: the cache holds none). */
+  readonly gas?: FarChannelRebuild;
 }
 
 /** The world chunks placed structure grids lie over (what the far build reads of them), from their files in the world folder. */
@@ -1162,6 +1218,7 @@ export function farCacheFiles(cacheDir: string): string[] {
   for (const l of m.bricks?.levels ?? []) for (const name of l.regions) out.push(`${farBricksFolder(l.level)}/${name}`);
   for (const l of m.fine?.levels ?? []) for (const name of l.regions) out.push(`${farBricksFolder(l.level)}/${name}`);
   for (const l of m.liquid?.levels ?? []) for (const name of l.regions) out.push(`${farLiquidFolder(l.level)}/${name}`);
+  for (const l of m.gas?.levels ?? []) for (const name of l.regions) out.push(`${farGasFolder(l.level)}/${name}`);
   // The world's sea mask lies beside the cache (rebuilt from the voxels with it) and ships with it.
   if (existsSync(join(cacheDir, SEA_MASK_FILE))) out.push(SEA_MASK_FILE);
   return out;
@@ -1180,11 +1237,12 @@ export function farCacheStale(cacheDir: string, world: Pick<VoxelWorldManifest, 
     return existsSync(join(cacheDir, FAR_CACHE_MANIFEST)) ? `unreadable: ${e instanceof Error ? e.message : String(e)}` : 'not built';
   }
   if (m.worldId !== world.worldId || m.edge !== world.edge || m.footprint !== world.footprint) return 'of another world';
-  // Format 2 holds the same coarse levels as formats 3 and 4 (which add the fine levels a world bakes and the liquid channel, without which it is built again).
+  // Format 2 holds the same coarse levels as formats 3 to 5 (which add the fine levels a world bakes and the liquid and gas channels, without which it is built again).
   if (m.format < 2) return `format ${m.format}: built again with its bricks`;
   const b = bricksStale(m.bricks);
   if (b !== null) return b;
   if (m.liquid === undefined) return 'no liquid channel: built again with it';
+  if (m.gas === undefined) return 'no gas channel: built again with it';
   if (m.revision !== world.revision) return `built at revision ${m.revision}, the world is at ${world.revision}`;
   return null;
 }

@@ -2134,9 +2134,10 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 39 | refused | rebuilt, never upgraded |
 | Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
 | Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
-| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 4 (reads 1, 2, 3 and 4) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); rebuilt when its world's revision or its bricks' build differs |
+| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 5 (reads 1, 2, 3, 4 and 5) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); 5 adds the nodes' gas channel (`gas`, `G<level>/`, F2; a format-4 cache reads as format 5 without it and is built again once); rebuilt when its world's revision or its bricks' build differs |
 | Sea mask (W3; `sea.bin` beside the far cache) | `TLSM`, u16 version | 1 | refused, built again | none needed: derived from the voxels, carries the world revision it was built at (§3.10) |
 | Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 1 (`FAR_LIQUID_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.10) |
+| Far gas channel blob (F2; a node's entry in `G<level>/`) | first byte | 1 (`FAR_GAS_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.11) |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 6 | refused | rebuilt from the kits, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift); a withdrawn field (`wallTopFill`, owner 2026-11-27) is read past and never written, so no step |
 
@@ -2234,6 +2235,41 @@ work as described with a separate water level for when dug into the ground beyon
   catalog row's `far.files` lists `Q<level>/` files beside `L` and `B`, and `sea.bin`); the run-time node source reads
   past them. `@thirdlight/voxel` `encodeFarLiquidChannel`, `decodeFarLiquidChannel`; workspace
   `writeFarLiquidChannels`, `FarCacheReader.liquidChannel`.
+
+### 3.11 Fog: F1–F6 (owner, approved 2026-12-07 with plan 51 §3 and its delegate's verdict, `docs/briefs/formats-51.1.md`)
+
+No voxel record, region file or edit command changes. F1 (a gas material's `lit`, `glow`, `noiseMetres`,
+`interactive`, `regrowSeconds`) is in the [render spec](voxel-render-spec.md) §1 and `format-versions.md`'s project
+schema row; F3 (the gas part's density data, derived 42) in §3.7; F4 (the quality tier table's `fog` row) and F5 (a
+fog volume's `color` and `density` written by a script) are engine settings and run-time state; F6 (a fog body's
+`patchiness` and `patchMetres`) is in `format-versions.md`'s project schema row. Built 51.1–51.6.
+
+- **F2, the far cache's gas channel (format 5; built 51.6).** `@thirdlight/voxel` `far-gas.ts` (bytes),
+  `far-gas-build.ts` (the rules), workspace `voxel-far-cache.ts` (manifest, reader, files) and
+  `voxel-far-gas-build.ts` (the rebuild after a gas-only change). **Manifest**: `far.json` gains
+  `gas: { version, levels: [{ level, regions, nodes, bytes }] }`, region files of the far layout in `G<level>/`;
+  every kept level is listed once written, so a level without gas reads as built. **A node's entry** (zstd-packed
+  where smaller): u8 version 1 (`FAR_GAS_CHANNEL_VERSION`), u8 palette length n (≤ 255), n voxel material ids (u16
+  LE), then the node's edge × edge columns (rows of z, then x), 4 bytes a column: u8 **bottom** and u8 **top** in
+  eighths of the node's cell above its bottom (a top on the node's top face reads 255), u8 **mean density** (the run's
+  cells' mean density as a share of the full 15, × 255), u8 **palette index** (0: no gas, the other three 0). A node
+  without gas stores nothing. **What it holds**: built from **level-0 cells** with the cache's nodes (the chunks the
+  far build reads anyway; the world grid's own cells, so a structure grid's gas is not in it). A cell column's run is
+  its highest unbroken stack of gas cells; a 2 m column's run spans the runs of its 4 × 4 cell columns (bottom the
+  lowest, top the highest, density the mean over their cells, the gas holding most of the amount, a tie the lower id)
+  and lands in the node holding its top cell, clipped at that node's bottom; a coarser level's column takes the
+  2 × 2 columns under it over both child rows the same way (heights halved, bottom down and top up, the density the
+  mean weighted by each run's height). **Where it is drawn**: from the density window's edge outward, hidden inside
+  the window, never from the detail ring's edge. **Reading an older cache**: a format-4 cache reads as format 5 with
+  no `gas` record and is stale ("no gas channel: built again with it"): every world's far cache is built again once.
+  **After a gas-only change** (a fog stroke, a fog body written, their undo): only the gas channels of the node
+  columns over its chunks (read whole) and their ancestors are built again, nodes, bricks and the liquid channel
+  untouched, and the manifest moves to the world's revision; the nodes keep the gas cells they were built with, read
+  by no draw (D782). **Refused**: a blob of another version, a length that disagrees with its edge and palette, a
+  palette index past the palette (the cache is built again). Derived: never edited, never committed. **Shipped** as
+  the cache is (the catalog row's `far.files` lists `G<level>/` files beside `L`, `B`, `Q` and `sea.bin`).
+  `encodeFarGasChannel`, `decodeFarGasChannel`, `FarGasTops`, `farGasParent`, `farGasLevels`, `farGasBoxes`;
+  workspace `writeFarGasChannels`, `FarCacheReader.gasChannel`, `rebuildFarGas`.
 
 ---
 

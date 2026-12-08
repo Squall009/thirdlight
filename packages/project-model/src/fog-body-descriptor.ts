@@ -9,7 +9,7 @@
 import { GAS_DENSITY_FULL, MATERIAL_ID_MAX } from '@thirdlight/voxel';
 import { ID, int, num, obj, str, vec3 } from './descriptor-builders';
 import type { ComponentDescriptor } from './descriptor-types';
-import { FOG_BODY_FADE_DEFAULT_M } from './fog-body';
+import { FOG_BODY_FADE_DEFAULT_M, FOG_BODY_PATCH_METRES_DEFAULT, FOG_BODY_PATCH_METRES_MAX, FOG_BODY_PATCH_METRES_MIN } from './fog-body';
 
 export const fogBody: ComponentDescriptor = {
   name: 'fogBody',
@@ -22,6 +22,8 @@ export const fogBody: ComponentDescriptor = {
     int('material', 'Gas', `The gas's voxel material (its id, 1-${MATERIAL_ID_MAX}).`, { min: 1, max: MATERIAL_ID_MAX, required: true }),
     int('density', 'Density', `The density inside the box, 1-${GAS_DENSITY_FULL} (${GAS_DENSITY_FULL}: the material's full density).`, { min: 1, max: GAS_DENSITY_FULL, required: true }),
     num('fade', 'Fade', 'Metres over which the fog thins to none toward the box’s sides and top (0: a hard box). The bottom is not faded: fog lies on the ground.', { unit: 'm', min: 0, step: 0.5, default: FOG_BODY_FADE_DEFAULT_M }),
+    num('patchiness', 'Patchiness', 'The share of the ground left clear of fog: 0 an even fill, 0.3 a bank with gaps, 0.6 separate banks, 0.9 scattered low tufts. A body shows patches only when it is several patches wide; patches under 2 m blur at low quality (1 m fog texels).', { min: 0, max: 1, step: 0.05, default: 0 }),
+    num('patchMetres', 'Patch size', 'The size of a patch in metres (read while patchiness is above 0).', { unit: 'm', min: FOG_BODY_PATCH_METRES_MIN, max: FOG_BODY_PATCH_METRES_MAX, step: 1, default: FOG_BODY_PATCH_METRES_DEFAULT }),
   ]),
   add: { kind: 'tool', tool: 'The world editor’s Fill rail → Fog body (a drag on the ground lays the box), or createEntity / setComponent with the whole value' },
   handles: [],

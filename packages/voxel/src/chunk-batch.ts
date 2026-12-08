@@ -88,7 +88,7 @@ export interface ChunkDrawWire {
   readonly materials?: Uint16Array;
   /** Its liquid faces (a `draw` or a `liquid` entry of a level-0 chunk; absent: none). */
   readonly liquid?: LiquidPart;
-  /** Its gas: hull faces and runs (a `draw` or a `gas` entry of a level-0 chunk; absent: none). */
+  /** Its gas: runs and cell densities (a `draw` or a `gas` entry of a level-0 chunk; absent: none). */
   readonly gas?: GasPart;
 }
 
@@ -335,8 +335,8 @@ export function chunkDrawBatchTransfer(b: ChunkDrawBatch): ArrayBuffer[] {
     add(c.instances?.data);
     add(c.cells);
     for (const b of liquidBuffers(c.liquid)) add(b);
-    add(c.gas?.quads);
     add(c.gas?.runs);
+    add(c.gas?.densities);
   }
   for (const s of b.seams ?? []) for (const p of s.pieces ?? []) {
     add(p.ground.vertices);
@@ -384,6 +384,12 @@ export class ChunkDrawBatcher {
    * scene's readiness waits for, since a draw sent is still to be made and shown there.
    */
   private readonly unseen = new Set<number>();
+  /**
+   * Chunks of {@link sent} whose draw held nothing (no surface, instance, liquid or gas: air): the page keeps no draw
+   * for such a chunk, so a part arriving there later (a fog body's top over flat ground) goes as a whole draw, never
+   * as a part's change it has no draw to give to.
+   */
+  private readonly bare = new Set<number>();
   /** Bytes of the relief meshes in each chunk's draw sent (only chunks drawn with relief). */
   private readonly reliefSent = new Map<number, number>();
   /** Mip nodes and seams whose draw was sent and not removed since ("level,nx,ny,nz", "…,face"). */
@@ -476,6 +482,7 @@ export class ChunkDrawBatcher {
     if (e.type === 'unloaded') {
       const key = chunkKey(this.grid, e.cx, e.cy, e.cz);
       this.reliefSent.delete(key);
+      this.bare.delete(key);
       if (this.sent.delete(key)) {
         this.push({ cx: e.cx, cy: e.cy, cz: e.cz, kind: 'remove' });
         this.opts.cover?.removed(e.cx, e.cy, e.cz);
@@ -511,6 +518,7 @@ export class ChunkDrawBatcher {
   private undraw(cx: number, cy: number, cz: number): void {
     const key = chunkKey(this.grid, cx, cy, cz);
     this.unseen.delete(key);
+    this.bare.delete(key);
     if (!this.sent.delete(key)) return;
     this.push({ cx, cy, cz, kind: 'remove' });
     this.dropParts(cx, cy, cz, key);
@@ -536,6 +544,7 @@ export class ChunkDrawBatcher {
     if (!drawn) return this.undraw(cx, cy, cz);
     if (d === null) {
       this.unseen.delete(key);
+      this.bare.delete(key);
       if (this.sent.delete(key)) {
         this.push({ cx, cy, cz, kind: 'remove' });
         // The chunk stays resident with no draw: the page reports no bytes for a removed draw, so its parts go here.
@@ -548,8 +557,8 @@ export class ChunkDrawBatcher {
     const grid = { solid: d.solid, ...(cells !== undefined ? { cells } : {}), ...(d.materials !== undefined ? { materials: d.materials } : {}) };
     const own = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T): T => (this.copy ? (a.slice() as T) : a);
     const liquid = d.liquid === null ? {} : { liquid: ownLiquid(d.liquid, own) };
-    const gas = d.gas === null ? {} : { gas: { count: d.gas.count, quads: own(d.gas.quads), runCount: d.gas.runCount, runs: own(d.gas.runs) } };
-    if (shaderOnly && this.sent.has(key)) {
+    const gas = d.gas === null ? {} : { gas: { runCount: d.gas.runCount, runs: own(d.gas.runs), densities: own(d.gas.densities) } };
+    if (shaderOnly && this.sent.has(key) && !this.bare.has(key)) {
       if ((parts & DERIVED_PART.shader) !== 0) this.push({ cx, cy, cz, kind: 'shader', ...grid });
       if ((parts & DERIVED_PART.liquid) !== 0) this.push({ cx, cy, cz, kind: 'liquid', ...liquid });
       if ((parts & DERIVED_PART.gas) !== 0) this.push({ cx, cy, cz, kind: 'gas', ...gas });
@@ -561,6 +570,8 @@ export class ChunkDrawBatcher {
     // A draw sent again over one the page shows (an edit, the relief ring) leaves the chunk drawn meanwhile.
     if (!this.sent.has(key)) this.unseen.add(key);
     this.sent.add(key);
+    if (d.ground.indices.length === 0 && d.base.indices.length === 0 && d.relief === undefined && d.instances.count === 0 && d.liquid === null && d.gas === null) this.bare.add(key);
+    else this.bare.delete(key);
     const surface = (s: SurfaceBuffer): SurfaceBuffer => ({ vertexCount: s.vertexCount, vertices: own(s.vertices), indices: own(s.indices) });
     if (d.relief !== undefined) {
       // The relief mesh is drawn in place of the surfaces (the plain ones still collide, and cast where shadows are
@@ -910,6 +921,7 @@ export class ChunkDrawBatcher {
     this.farAdded = [];
     this.farRemoved = [];
     this.sent.clear();
+    this.bare.clear();
     this.unseen.clear();
     this.reliefSent.clear();
     this.nodesSent.clear();

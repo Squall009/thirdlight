@@ -2,7 +2,8 @@
  * A fog body's settings as a designer reads them: the box's width, height
  * and depth in metres (it stands on the object's position, its bottom
  * centre), the fog (a picker of the project's gas voxel materials), its
- * density and the fade toward the box's sides and top.
+ * density, the fade toward the box's sides and top, and its patches (how
+ * far the fog thins in them, and their size).
  *
  * The Inspector shows it for a `fogBody` in place of the record's raw
  * fields. Each change is one `setComponent`; the backend writes the fog
@@ -11,6 +12,7 @@
  * Browser-only (React).
  */
 import { useState, type JSX } from 'react';
+import { FOG_BODY_PATCH_METRES_DEFAULT, FOG_BODY_PATCH_METRES_MAX, FOG_BODY_PATCH_METRES_MIN } from '@thirdlight/project-model/limits';
 import { GAS_DENSITY_FULL } from '@thirdlight/voxel';
 
 import { CommitField } from '../CommitField';
@@ -71,6 +73,16 @@ export function FogBodyFields({ entityId, value, tools }: FogBodyFieldsProps): J
       {field('Fade (m)', 'fog fade', 'The metres over which the fog thins to none toward the box’s sides and top (0: a hard box); the bottom is not faded.', value.fade, 0.5, (m) => {
         if (!Number.isFinite(m) || m < 0) return 'Fade is a number of metres, 0 or more';
         send({ ...value, fade: m });
+        return null;
+      })}
+      {field('Patchiness', 'fog patchiness', 'The share of the ground left clear of fog: 0 an even fill, 0.3 a bank with gaps, 0.6 separate banks, 0.9 scattered low tufts. A body shows patches only when it is several patches wide; patches under 2 m blur at low quality (1 m fog texels).', value.patchiness ?? 0, 0.05, (m) => {
+        if (!Number.isFinite(m) || m < 0 || m > 1) return 'Patchiness is a number 0-1';
+        send({ ...value, patchiness: m });
+        return null;
+      })}
+      {field('Patch size (m)', 'fog patch size', 'The size of a patch in metres (read while patchiness is above 0).', value.patchMetres ?? FOG_BODY_PATCH_METRES_DEFAULT, 1, (m) => {
+        if (!Number.isFinite(m) || m < FOG_BODY_PATCH_METRES_MIN || m > FOG_BODY_PATCH_METRES_MAX) return `Patch size is ${FOG_BODY_PATCH_METRES_MIN}-${FOG_BODY_PATCH_METRES_MAX} metres`;
+        send({ ...value, patchMetres: m });
         return null;
       })}
       {(problem ?? tools.refusal) !== null && (

@@ -19,7 +19,7 @@
 import { chunkGrid, CHUNK_EDGES, isRegionFootprint, REGION_FOOTPRINTS, type ChunkEdge, type RegionFootprint } from './coords';
 import { parseRegionFileName, VOXEL_GRID_ID_MAX, VOXEL_WORLD_NAME_RE, WORLD_GRID_ID, WORLD_ID_BYTES, type RegionByteSource, type RegionLayout } from './region-file';
 import { RegionChunkSource } from './region-source';
-import { FAR_BAKED_LEVELS, FAR_LIQUID_LEVELS, regionFarSource, type FarNodeSource } from './far-field';
+import { FAR_BAKED_LEVELS, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, regionFarSource, type FarNodeSource } from './far-field';
 import { FAR_MAX_LEVEL } from './far-tree';
 import { SEA_MASK_FILE } from './far-liquid';
 import { hexToBytes } from '@thirdlight/shared';
@@ -144,18 +144,18 @@ function sortedFiles(files: readonly ShippedVoxelFile[]): ShippedVoxelFile[] {
 
 /**
  * A shipped far cache file's name: a kept level's folder (`L`: its nodes, `B`: their baked bricks, `Q`: their liquid
- * channel, far-liquid.ts) and a stacked region file name.
+ * channel, far-liquid.ts, `G`: their gas channel, far-gas.ts) and a stacked region file name.
  */
-const FAR_FILE_RE = /^([LBQ])(\d{1,2})\/([^/]+)$/;
+const FAR_FILE_RE = /^([LBQG])(\d{1,2})\/([^/]+)$/;
 
 /**
- * A shipped far cache file's level, region file name and whether it holds the level's baked bricks or its liquid
- * channel (null: not one).
+ * A shipped far cache file's level, region file name and whether it holds the level's baked bricks, its liquid
+ * channel or its gas channel (null: not one).
  */
-export function shippedFarFile(name: string): { level: number; region: string; bricks: boolean; liquid: boolean } | null {
+export function shippedFarFile(name: string): { level: number; region: string; bricks: boolean; liquid: boolean; gas: boolean } | null {
   const m = FAR_FILE_RE.exec(name);
   if (m === null || Number(m[2]) > FAR_MAX_LEVEL || parseRegionFileName('stacked', m[3]!) === null) return null;
-  return { level: Number(m[2]), region: m[3]!, bricks: m[1] === 'B', liquid: m[1] === 'Q' };
+  return { level: Number(m[2]), region: m[3]!, bricks: m[1] === 'B', liquid: m[1] === 'Q', gas: m[1] === 'G' };
 }
 
 /** The shipped file of a world's sea mask (far-liquid.ts; null: none ships, the world has no sea or its mask is not built). */
@@ -281,10 +281,10 @@ export function shippedFarSource(w: ShippedVoxelWorld, readFile: (file: ShippedV
   // Baked bricks files open at their level past FAR_BAKED_LEVELS (the far source's reads of them).
   const byLevel = new Map<number, Map<string, ShippedVoxelFile>>();
   for (const f of far.files) {
-    // The sea mask is read by its own reader; the liquid channel's files open past FAR_LIQUID_LEVELS.
+    // The sea mask is read by its own reader; the liquid channel's files open past FAR_LIQUID_LEVELS, the gas's past FAR_GAS_LEVELS.
     const at = shippedFarFile(f.name);
     if (at === null) continue;
-    const key = at.liquid ? FAR_LIQUID_LEVELS + at.level : at.bricks ? FAR_BAKED_LEVELS + at.level : at.level;
+    const key = at.gas ? FAR_GAS_LEVELS + at.level : at.liquid ? FAR_LIQUID_LEVELS + at.level : at.bricks ? FAR_BAKED_LEVELS + at.level : at.level;
     let m = byLevel.get(key);
     if (m === undefined) byLevel.set(key, (m = new Map()));
     m.set(at.region, f);
@@ -298,7 +298,9 @@ export function shippedFarSource(w: ShippedVoxelWorld, readFile: (file: ShippedV
   // Fine levels (below minLevel) ship whole, from the bake level up (an export never ships part of one).
   const bricks = listOf(true).filter((l) => l.level >= far.minLevel);
   const fine = listOf(true).filter((l) => l.level < far.minLevel && far.bakeLevel !== undefined && l.level >= far.bakeLevel);
-  const liquid = [...byLevel].filter(([k]) => k >= FAR_LIQUID_LEVELS).sort((a, b) => a[0] - b[0]).map(([k, m]) => ({ level: k - FAR_LIQUID_LEVELS, regions: [...m.keys()].sort() }));
+  const channel = (from: number, to: number): Array<{ level: number; regions: string[] }> => [...byLevel].filter(([k]) => k >= from && k < to).sort((a, b) => a[0] - b[0]).map(([k, m]) => ({ level: k - from, regions: [...m.keys()].sort() }));
+  const liquid = channel(FAR_LIQUID_LEVELS, FAR_GAS_LEVELS);
+  const gas = channel(FAR_GAS_LEVELS, Infinity);
   return regionFarSource({
     worldId: hexToBytes(w.worldId),
     grid: chunkGrid(w.edge),
@@ -309,6 +311,7 @@ export function shippedFarSource(w: ShippedVoxelWorld, readFile: (file: ShippedV
     ...(bricks.length > 0 ? { bricks } : {}),
     ...(fine.length > 0 ? { fine } : {}),
     ...(liquid.length > 0 ? { liquid } : {}),
+    ...(gas.length > 0 ? { gas } : {}),
     maxOpen: OPEN_REGION_FILES,
     open: (level, name) => {
       const f = byLevel.get(level)?.get(name);

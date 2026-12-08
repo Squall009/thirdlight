@@ -12,7 +12,7 @@
  * heights blend, fill with water and displace) and its blend distance
  * (`voxel.blendMetres`; absent: the world's) and its glow (`params.emissive` × `params.emissiveIntensity`, in linear
  * light: the radiance its surfaces give off, drawn times their colour and given off into the light volume times its
- * mean colour), and for a gas material its plain look (`voxel.gas`: its colour and full density per metre, the
+ * mean colour), and for a gas material its look (`voxel.gas`: its colour and full density per metre, its lit share and glow, the
  * record's defaults where it names none). What a record does not say stays the
  * base look's (by default the per-id stand-in, `voxelStandInLook`), as do
  * ids no record has. A record's surface texture sets draw from the material
@@ -70,7 +70,7 @@ export function voxelRecordLooks(materials: readonly VoxelLookRecord[], base: (m
       ...(depth !== undefined ? { heightDepthMetres: depth } : {}),
       ...(blend !== undefined ? { blendMetres: blend } : {}),
       ...(glow !== null ? { glow } : {}),
-      ...(gas !== null ? { gas: { colour: parseInt(gas.color.slice(1), 16), density: gas.density } } : {}),
+      ...(gas !== null ? { gas: { colour: parseInt(gas.color.slice(1), 16), density: gas.density, lit: gas.lit, glow: gas.glow, noiseMetres: gas.noiseMetres ?? 0, regrowSeconds: gas.interactive ? gas.regrowSeconds : 0 } } : {}),
     };
   };
 }

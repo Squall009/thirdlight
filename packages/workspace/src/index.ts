@@ -178,14 +178,17 @@ export {
   farCacheStale,
   farColumnNodes,
   farLevelFolder,
+  farGasFolder,
   farLiquidFolder,
   FarWorldSource,
   farSeaKey,
   type FarSea,
   readFarCacheManifest,
   readSeaMask,
+  writeFarGasChannels,
   writeFarLiquidChannels,
   writeSeaMask,
+  type FarCacheGas,
   type FarCacheLiquid,
   rebuildFarCache,
   runFarBakeFromCache,
@@ -206,7 +209,9 @@ export {
   type FarCacheFineLevel,
 } from './voxel-far-cache';
 export { inProcessFarJobs, rebuildFarWorldCache, type FarCacheJobs } from './voxel-far-jobs';
-export { rebuildFarLiquid, type FarLiquidRebuild } from './voxel-far-liquid-build';
+export { rebuildFarLiquid, type FarChannelRebuild } from './voxel-far-liquid-build';
+export { rebuildFarGas } from './voxel-far-gas-build';
+export type { FarChannelChunks, FarChannelsOnly } from './voxel-far-follow';
 export { worldSeaMask } from './voxel-sea';
 export { SeamOverlapIndex, seamPairsOf, type SeamOverlapPlace, type SeamPair } from './voxel-seam-scan';
 export { bakeFarFineColumn, farFineColumnKey, farFineColumns, farFineComplete, farFineContentKey, farFinePending, farFineProgress, farFineStored, inThreadFarFine, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult, type FarFineRunner, type FarFineTask } from './voxel-far-fine';

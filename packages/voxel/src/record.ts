@@ -378,7 +378,10 @@ function openPart(v: number): number {
  * part), a prop cell's material alone the shader data (the coarser levels
  * wear it); any other change feeds what its fields feed ({@link FIELD_FEEDS}),
  * but a material or wetness change of a cell that is no medium neither
- * medium's part (it wears its own material). 0 when equal.
+ * medium's part (it wears its own material), and the gas part only where a
+ * side is gas (the gas part reads a unit's own gas cells and nothing round
+ * them, so ground dug or built with no gas in the cell leaves it as it is).
+ * 0 when equal.
  */
 export function changeFeeds(before: number, after: number): number {
   if (before === after) return 0;
@@ -392,7 +395,7 @@ export function changeFeeds(before: number, after: number): number {
     if (coverFrom && coverTo && (fields & (PLANE_BIT.role | PLANE_BIT.shape)) === 0) return DERIVED_PART.shader;
     return COVER_FEEDS | Math.max(from, 0) | Math.max(to, 0);
   }
-  if ((fields & (PLANE_BIT.role | PLANE_BIT.shape)) !== 0) return fieldsFeed(fields);
+  if ((fields & (PLANE_BIT.role | PLANE_BIT.shape)) !== 0) return from === DERIVED_PART.gas || to === DERIVED_PART.gas ? fieldsFeed(fields) : fieldsFeed(fields) & ~DERIVED_PART.gas;
   return DERIVED_PART.shader;
 }
 

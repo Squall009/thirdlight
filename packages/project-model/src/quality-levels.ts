@@ -224,6 +224,26 @@ export interface FluidTierSettings {
   readonly waveRows: number;
 }
 
+/**
+ * What the fog draws at a tier: the march through the density window round the camera, its resolution and steps,
+ * the window's cells, the sun samples that give shafts, and whether the interactive ground fog runs. Engine settings,
+ * not a project's: a level picks them by its tier.
+ */
+export interface FogTierSettings {
+  /** The march's resolution, a fraction of the render size a side. */
+  readonly marchScale: number;
+  /** Steps a pixel takes through the fog. */
+  readonly marchSteps: number;
+  /** Density samples toward the sun a step (the shafts); 0 none. */
+  readonly sunSamples: number;
+  /** The density window's cell (metres). */
+  readonly windowCellM: number;
+  /** The density window's cells [x, y, z]. */
+  readonly windowCells: readonly [number, number, number];
+  /** Whether the interactive ground fog runs. */
+  readonly interactive: boolean;
+}
+
 /** What a lighting tier sets. */
 export interface LightingTierSettings {
   /** The surface cache's memory budget (MiB). */
@@ -248,6 +268,8 @@ export interface LightingTierSettings {
   readonly voxelLightVolume: Readonly<VoxelLightVolumeSettings>;
   /** What the fluids draw. */
   readonly fluid: Readonly<FluidTierSettings>;
+  /** What the fog draws. */
+  readonly fog: Readonly<FogTierSettings>;
 }
 
 /**
@@ -286,11 +308,25 @@ const FLUID_BY_TIER: Readonly<Record<LightingTier, Readonly<FluidTierSettings>>>
   high: Object.freeze({ refraction: true, caustics: true, shafts: true, rippleTexels: 512, waveRows: 8 }),
 });
 
+/**
+ * The fog by tier. Low (the Iris Xe at 720p, 30 Hz) marches at half the render size a side with 32 steps (a
+ * half-resolution march of 64 steps over the whole view read about 0.5 ms there), no sun samples, a 1 m window over
+ * 64 × 32 × 64 m, and no interactive fog (its presence field's pass alone read about 0.36 ms there, a cost the
+ * 30 Hz frame is not given; `?fogInteractive=on` shows what it would draw). Medium and high (unverified on target
+ * hardware): 0.5 m cells, more steps, sun samples for shafts, high at the full render size over a window twice as
+ * wide, and interactive fog.
+ */
+const FOG_BY_TIER: Readonly<Record<LightingTier, Readonly<FogTierSettings>>> = Object.freeze({
+  low: Object.freeze({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: Object.freeze([64, 32, 64] as const), interactive: false }),
+  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true }),
+  high: Object.freeze({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true }),
+});
+
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */
 export const LIGHTING_TIER_SETTINGS: Readonly<Record<LightingTier, Readonly<LightingTierSettings>>> = Object.freeze({
-  low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low, fluid: FLUID_BY_TIER.low }),
-  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium }),
-  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high }),
+  low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low, fluid: FLUID_BY_TIER.low, fog: FOG_BY_TIER.low }),
+  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium, fog: FOG_BY_TIER.medium }),
+  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high, fog: FOG_BY_TIER.high }),
 });
 
 /**
@@ -351,6 +387,7 @@ export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surf
     voxelSunSteps: t.voxelSunSteps,
     voxelLightVolume: levelVolume(t.voxelLightVolume, level.voxelLight),
     fluid: t.fluid,
+    fog: t.fog,
   };
 }
 
@@ -668,18 +705,19 @@ export function gpuPassIdleBudgetMs(budget: FrameBudget, pass: GpuPassCategory):
  * (near and far hide whole chunks and nodes, their liquid with them, so their
  * readings hold it too). Plants are the voxel worlds' large plants drawn as
  * stored copies (their models and impostors), apart from the near surfaces
- * whose cells they stand on.
+ * whose cells they stand on. Fog is the march through the gas density round the
+ * camera, a pass of its own.
  */
-export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids', 'plants'] as const;
+export const GPU_PASS_CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids', 'plants', 'fog'] as const;
 export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
 
 /**
  * The GPU budget row (`FrameBudget.gpu`) each measured category is held
  * against: the draws are render, shadows join the lighting (a shadow is direct
  * light, and the lighting choice is judged by both), the post stack is other,
- * the fluids and plants are drawn surfaces (render).
+ * the fluids and plants are drawn surfaces and the fog a drawn volume (render).
  */
-export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render' });
+export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render', fog: 'render' });
 
 const MIB = 1024 * 1024;
 
@@ -772,6 +810,28 @@ export const FLUID_RIPPLE_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, nu
   high: LIGHTING_TIER_SETTINGS.high.fluid.rippleTexels ** 2 * FLUID_RIPPLE_TEXEL_BYTES + FLUID_RIPPLE_RING_ROOM_BYTES,
 });
 
+/** GPU bytes a texel of the fog's density window holds: the density and the gas's material slot beside it. */
+export const FOG_WINDOW_TEXEL_BYTES = 2;
+
+/** The fog's density window's GPU memory by tier (bytes): its cells at the tier's size, two bytes a texel. */
+export const FOG_WINDOW_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze(
+  Object.fromEntries(LIGHTING_TIERS.map((tier) => {
+    const [x, y, z] = LIGHTING_TIER_SETTINGS[tier].fog.windowCells;
+    return [tier, x * y * z * FOG_WINDOW_TEXEL_BYTES];
+  })) as Record<LightingTier, number>,
+);
+
+/**
+ * GPU bytes fog's presence field holds once made: the interaction field's window (256² texels of 0.25 m, three-adapter
+ * `INTERACTION_TEXELS`), one pair of rgba16float targets (8 bytes a texel each).
+ */
+export const FOG_PRESENCE_BYTES = 256 * 256 * 2 * 8;
+
+/** Fog's presence field's GPU memory by tier (bytes): its targets where the tier runs interactive fog, else none. */
+export const FOG_PRESENCE_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze(
+  Object.fromEntries(LIGHTING_TIERS.map((tier) => [tier, LIGHTING_TIER_SETTINGS[tier].fog.interactive ? FOG_PRESENCE_BYTES : 0])) as Record<LightingTier, number>,
+);
+
 /**
  * The screen the scene-colour copy's budget is sized for (CSS pixels at a pixel ratio of 1): a 1080p display, the
  * engine's levels' design screen ({@link UPSCALED_RENDER_SCALE}). A larger screen or pixel ratio holds more; the copy
@@ -839,6 +899,8 @@ function memoryEntries(tier: LightingTier): readonly MemoryBudgetEntry[] {
     voxelCover: e('voxelCover', "voxel ground cover (chunk columns' point sets and their rows of the culled-instance table)", 'page', VOXEL_COVER_BUDGET_BYTES_BY_TIER[tier], 'VOXEL_COVER_BUDGET_BYTES_BY_TIER'),
     fluidRipples: e('fluidRipples', "fluids' ripple field round the camera (its two height targets and splashes' rings)", 'gpu', FLUID_RIPPLE_BUDGET_BYTES_BY_TIER[tier], 'FLUID_RIPPLE_BUDGET_BYTES_BY_TIER'),
     impostors: e('impostors', "plants' impostor atlases (one a model asked for by a species' impostor size)", 'gpu', IMPOSTOR_BUDGET_BYTES_BY_TIER[tier], 'IMPOSTOR_BUDGET_BYTES_BY_TIER'),
+    fogWindow: e('fogWindow', "fog's density window round the camera (a density and a material slot a cell)", 'gpu', FOG_WINDOW_BUDGET_BYTES_BY_TIER[tier], 'FOG_WINDOW_BUDGET_BYTES_BY_TIER'),
+    fogPresence: e('fogPresence', "fog's presence field round the camera (where movers cleared interactive fog, the band and the regrow rate)", 'gpu', FOG_PRESENCE_BUDGET_BYTES_BY_TIER[tier], 'FOG_PRESENCE_BUDGET_BYTES_BY_TIER'),
     sceneColour: e('sceneColour', "the scene-colour copy fluids refract (a 1080p screen at the tier's render scale)", 'gpu', SCENE_COLOUR_BUDGET_BYTES_BY_TIER[tier], 'SCENE_COLOUR_BUDGET_BYTES_BY_TIER'),
     undo: e('undo', 'voxel undo (each world, in the backend)', 'backend', UNDO_MEMORY_BUDGET_BYTES, 'UNDO_MEMORY_BUDGET_BYTES'),
   };

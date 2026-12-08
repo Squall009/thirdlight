@@ -233,6 +233,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-fog-body-fade-default-m"></a>`FOG_BODY_FADE_DEFAULT_M` | `1` | A body's fade when none is set (metres). |
+| <a id="limit-fog-body-patch-metres-default"></a>`FOG_BODY_PATCH_METRES_DEFAULT` | `8` | A patch's size when none is set (metres): a few strides across, patches a walker passes through. |
+| <a id="limit-fog-body-patch-metres-max"></a>`FOG_BODY_PATCH_METRES_MAX` | `256` |  |
+| <a id="limit-fog-body-patch-metres-min"></a>`FOG_BODY_PATCH_METRES_MIN` | `1` | The smallest patch is two cells across; the largest a hill's. |
 
 <a id="limits-project-model--frame-rate-cap"></a>
 ## `frame-rate-cap.ts`

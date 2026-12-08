@@ -1262,6 +1262,9 @@ export interface FogVolumeComponent {
   heightFalloff?: number;
 }
 
+/** A fog volume's fields a script wrote while the game runs, over the authored ones. */
+export type FogVolumeOverride = Readonly<Partial<Pick<FogVolumeComponent, 'color' | 'density'>>>;
+
 /** Fog volumes per scene: the fog shader reads them from a fixed-size uniform array. */
 export const MAX_FOG_VOLUMES = 16;
 

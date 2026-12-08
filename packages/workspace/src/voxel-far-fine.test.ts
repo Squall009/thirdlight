@@ -158,7 +158,7 @@ describe('fine far levels baked by a world', () => {
       await baked(worlds);
       const dir = farCacheDir(projectDir, 'w');
       const m = readFarCacheManifest(dir);
-      expect(m.format).toBe(4);
+      expect(m.format).toBe(5);
       expect(m.fine?.bakeLevel).toBe(levels.at(-1));
       expect(m.fine?.levels.map((l) => l.level)).toEqual(levels);
       for (const level of [0, 1]) {
@@ -355,9 +355,9 @@ describe('fine far levels baked by a world', () => {
     writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 2 }));
     expect(readFarCacheManifest(dir).fine).toBeUndefined();
     expect(readFarCacheManifest(dir).liquid).toBeUndefined();
-    // Its coarse levels are a format-4 cache's, but it has no liquid channel: the far field would draw no water.
+    // Its coarse levels are a format-5 cache's, but it has no liquid channel: the far field would draw no water.
     expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toBe('no liquid channel: built again with it');
-    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 5 }));
-    expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 5/);
+    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 6 }));
+    expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 6/);
   });
 });

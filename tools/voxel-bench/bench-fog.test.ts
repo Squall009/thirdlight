@@ -111,6 +111,13 @@ describe('the bench fog', () => {
     const left = await placeBenchFog(api({ editVoxels: [{ ok: false, error: { code: 'no_change' } }, { ok: true, cells: 5, parts: 64 }], undo: [{ ok: true, voxels: { ok: true, cells: 5 } }] }), 'far', () => undefined);
     await left.undo();
     expect(calls.filter((c) => c.startsWith('undo'))).toEqual(['undo:']);
+    // The fog bodies are placed after the strokes and undone before them (their steps are the newest).
+    calls.length = 0;
+    const withBody = await placeBenchFog(api({ editVoxels: [{ ok: true, cells: 10 }, { ok: true, cells: 5 }], createEntity: [{ ok: true }], undo: [{ ok: true }, { ok: true, voxels: { ok: true, cells: 5 } }, { ok: true, voxels: { ok: true, cells: 10 } }] }), 'far', () => undefined, ['patches']);
+    await withBody.undo();
+    expect(calls).toEqual(['setMaterial:bench-mist', 'editVoxels:brush', 'editVoxels:flood', 'createEntity:', 'undo:', 'undo:', 'undo:', 'deleteMaterial:bench-mist']);
+    // Both bodies stand on one lot: a run asks for one.
+    await expect(placeBenchFog(api({ editVoxels: [{ ok: true }, { ok: true }], undo: [] }), 'far', () => undefined, ['edge', 'patches'])).rejects.toThrow(/one lot/);
     // A leak is not swallowed.
     await expect(placeBenchFog(api({ editVoxels: [{ ok: true, cells: 1 }, { ok: false, error: { code: 'flood_leaks' } }], undo: [] }), 'far', () => undefined)).rejects.toThrow(/flood/);
   });

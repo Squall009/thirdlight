@@ -325,6 +325,20 @@ interface VoxelGasLook {
   color?: string;
   /** Per metre, 0–{@link VOXEL_MATERIAL_LIMITS.gasDensityMax} (absent: {@link VOXEL_MATERIAL_LIMITS.gasDensityDefault}). */
   density?: number;
+  /**
+   * 0–1: the share of its colour drawn by the light that reaches it (the sun's colour by the sun field's shade plus
+   * ambient); the rest is drawn flat in its colour. 0 flat, 1 wholly lit, dark at night (absent:
+   * {@link VOXEL_MATERIAL_LIMITS.gasLitDefault}).
+   */
+  lit?: number;
+  /** 0–{@link VOXEL_MATERIAL_LIMITS.gasGlowMax}: light it gives off in its own colour, a multiple of the colour; it lights nothing else (absent: 0). */
+  glow?: number;
+  /** Metres, {@link VOXEL_MATERIAL_LIMITS.gasNoiseMetresMin}–{@link VOXEL_MATERIAL_LIMITS.gasNoiseMetresMax}: the size of the detail noise that breaks up its density (absent: no noise, a smooth density). */
+  noiseMetres?: number;
+  /** Whether a subject's passage thins it (absent: false). */
+  interactive?: boolean;
+  /** Seconds a cleared spot takes to fill back, read only while `interactive` (absent: {@link VOXEL_MATERIAL_LIMITS.gasRegrowSecondsDefault}). */
+  regrowSeconds?: number;
 }
 ```
 

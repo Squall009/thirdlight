@@ -47,6 +47,21 @@ describe('the camera window', () => {
     expect(w.originX).toBe(32 - 128);
   });
 
+  it('a box window follows the eye\'s height too, its floor snapped by the same steps; a 2D window never moves up', () => {
+    const w = new CameraWindow({ texels: 64, cellM: 2, stepCells: 4, layers: 32 });
+    expect(w.follow(3, 3, 9)).toBe(true);
+    expect([w.originX, w.originY, w.originZ, w.movedY]).toEqual([-64, 8 - 32, -64, 32]);
+    expect(w.wouldMove(3, 3, 11)).toBe(false);
+    expect(w.follow(3, 3, 13)).toBe(true);
+    expect([w.moved[0], w.moved[1], w.movedY, w.originY]).toEqual([0, 0, 4, 16 - 32]);
+    expect(w.follow(3, 3, -22)).toBe(true);
+    expect([w.movedY, w.originY]).toEqual([-20, -24 - 32]);
+    const flat = new CameraWindow({ texels: 16, cellM: 1 });
+    flat.follow(0, 0, 50);
+    expect(flat.follow(0, 0, -50)).toBe(false);
+    expect([flat.layers, flat.originY, flat.movedY]).toEqual([0, 0, 0]);
+  });
+
   it('maps world points to texels and back, the CPU and the shader by the same steps', () => {
     const w = new CameraWindow({ texels: 256, cellM: 0.25 });
     w.follow(100, 200);

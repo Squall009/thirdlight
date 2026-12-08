@@ -1,6 +1,7 @@
 /**
  * The interaction field: what moving objects press into, round the camera,
- * for anything drawn there to read (foliage today; fog and water later).
+ * for anything drawn there to read (foliage, the fluids' ripples, fog's
+ * presence field).
  * Visual only: scripts and the simulation never read it.
  *
  * - A {@link CameraWindow} of `INTERACTION_TEXELS`² cells of
@@ -268,6 +269,16 @@ export class InteractionField {
   /** State texture A (velocity x, z, pressed amount, foot height), for another window's pass to read (the ripple field). */
   motionTexture(): THREE.Texture {
     return this.targets.read[0]!;
+  }
+
+  /** State texture B (top height, rate, radius, the press as stamped), for another window's pass to read (fog's presence field). */
+  spanTexture(): THREE.Texture {
+    return this.targets.read[1]!;
+  }
+
+  /** The height the field's heights are kept relative to (null before its first pass). */
+  get baseHeightM(): number | null {
+    return this.baseHeight;
   }
 
   /** The most a vertex `tall` metres above its root may be pushed now (what culling bounds grow by). */

@@ -368,6 +368,11 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
     obj('gas', 'Gas look', 'A gas\'s plain look (only with the gas use): its colour and how dense it is at full density.', [
       color('color', 'Colour', `The gas's colour (absent: ${VOXEL_MATERIAL_LIMITS.gasColorDefault}).`, { default: VOXEL_MATERIAL_LIMITS.gasColorDefault, omitDefault: true }),
       num('density', 'Full density', `Density per metre of a cell at full density, shape 15 (absent: ${VOXEL_MATERIAL_LIMITS.gasDensityDefault}); a cell of density d holds d/15 of it.`, { min: 0, max: VOXEL_MATERIAL_LIMITS.gasDensityMax, step: 0.01 }),
+      num('lit', 'Lit', `The share of its colour drawn by the light that reaches it, the rest flat: 0 a flat colour, 1 wholly lit, dark at night (absent: ${VOXEL_MATERIAL_LIMITS.gasLitDefault}).`, { min: 0, max: 1, step: 0.05 }),
+      num('glow', 'Glow', 'Light it gives off in its own colour, a multiple of the colour; it lights nothing else (absent: 0).', { min: 0, max: VOXEL_MATERIAL_LIMITS.gasGlowMax, step: 0.05 }),
+      num('noiseMetres', 'Wisp size', 'The size of the detail noise that breaks up its density (absent: smooth).', { min: VOXEL_MATERIAL_LIMITS.gasNoiseMetresMin, max: VOXEL_MATERIAL_LIMITS.gasNoiseMetresMax, step: 0.5, unit: 'm' }),
+      bool('interactive', 'Interactive', 'A subject passing through thins it (absent: off).'),
+      num('regrowSeconds', 'Regrow time', `Seconds a cleared spot takes to fill back, while interactive (absent: ${VOXEL_MATERIAL_LIMITS.gasRegrowSecondsDefault}).`, { min: VOXEL_MATERIAL_LIMITS.gasRegrowSecondsMin, max: VOXEL_MATERIAL_LIMITS.gasRegrowSecondsMax, step: 0.5, unit: 's' }),
     ], { when: when('use', 'gas') }),
     str('dressing', 'Dressing', 'The dressing whose species grow on its surfaces (a dressingId; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants.', ID),
   ]),

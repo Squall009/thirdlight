@@ -50,11 +50,14 @@ export const PICTURE_RUNS = Object.freeze({
   // The bench forest (bench-forest.ts: a km² of the Basic Kit's Woodland tree north of the town), placed for its
   // cameras alone: how plants are drawn from the detail ring's edge out to a kilometre.
   forest: Object.freeze([] as string[]),
+  // The far bank (bench-fog.ts, `BENCH_FOG_BODIES.far`: 220 × 140 m of fog south of the town), placed for its cameras
+  // alone: fog past the density window, drawn by the far fog, and the hand-over at the window's edge.
+  farFog: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt', 'impostor-handover'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt', 'impostor-handover', 'fog-wake'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -145,6 +148,10 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L59', 'forest-300m', 'forest', 'Forest from 300 m', 'the bench forest from 300 m south, 50 m over the town: the wood on the valley floor and its lower sides in the far field\'s bricks, whether it reads as a forest or as thin specks on the ground'),
   world('L60', 'forest-1km', 'forest', 'Forest from 1 km', 'the bench forest from 1 km south, 130 m over the valley\'s far side, the town in front: whether the wood shows at all as a darker patch up the valley, nothing floating'),
   world('L61', 'forest-inside', 'forest', 'Inside the forest', 'inside the bench forest 30 m from its edge, 1.7 m up, looking up the valley: the kit\'s trees as models to the detail reach (trunks, crowns, no floating), the cell trees past it, the change at the reach (a pop line)'),
+  world('L62', 'fog-edge', 'day', 'A fog body\'s edge up close', 'a fog body standing free on an empty lot, its near corner from 4 m off at eye height: its side and top thin into the open air over its outer 2 m (the march\'s trilinear density), no cell steps, no square cards, the grass seen through its thin edge'),
+  world('L64', 'fog-far-300', 'farFog', 'A fog bank at 300 m', 'a wide fog bank (220 × 140 m, up to 16 m deep, thinning over 14 m toward its sides and top, 30 % of its ground clear in 24 m patches) south of the town from 300 m south and 80 m up, past the density window: drawn by the far fog as a low bank that thins toward its rim and top, the ground showing through its thin parts, its sun side lighter than its shade; never a hole, a flat slab or hard-edged boxes'),
+  world('L65', 'fog-far-2km', 'farFog', 'A fog bank at 2 km', 'the same bank from 2 km east and 600 m up: still there as a pale streak on the ground south of the town, not vanished at the detail ring and not a hard white slab'),
+  world('L66', 'fog-handover', 'farFog', 'Fog at the window\'s edge', 'from 20 m off the bank\'s east end at 6 m up, looking west along it: the march draws the 32 m round the eye, the far fog the rest; one bank with no seam, gap or brighter band where they meet'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
@@ -174,6 +181,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E28', 'kit-glow', 'A lit kit strip', 'E22\'s view with the kit\'s project material glowing (an orange emissive × 3, masked by its sheet\'s ORM alpha, opaque here, so every piece): the edge and corner pieces bright orange over their timber grain, the voxel faces between them unlit'),
   screen('E29', 'kit-burnt', 'Burnt kit edges', 'E22\'s view with the house\'s kit-dressed materials\' colour charred (a dark grey): the edge and corner pieces darkened with the faces they dress, as a burnt material instance burns its edges; E22 is the same view by day'),
   screen('E30', 'impostor-handover', 'A tree as model and as impostor', 'the Basic Kit\'s Woodland tree from 35 m, left as its model, right as its impostor (its species given an impostor size whose switch lies just short of the camera), the same crop: the impostor\'s colour, shading and outline against the model\'s (no white, no box, no missing trunk), its edge softer at the atlas\'s resolution'),
+  screen('E31', 'fog-wake', 'A walker\'s wake in a fog bank', 'Play on the town at low with interactive fog switched on (`&fogInteractive=on`: low runs none by default) and the bench fog body\'s mist made interactive: a walker (a box with the 3D character controller) walked across the bank and stopped, seen by a follow camera low behind it: a lane cleared through the mist from its feet to about its head along its path, the bank\'s top and sides beside the lane untouched; its second angle (from high over the path) kept beside it. A still: the wake moving and filling back are the owner\'s to judge'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 

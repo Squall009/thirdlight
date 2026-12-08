@@ -1,16 +1,16 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-50`, made from
-origin/main d0cd9c0e, 49h and 53.0 merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-51`, made from
+origin/main 3827208a, 49h, 53.0 and 50 merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-50` and `git push origin phase-50`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-51` and `git push origin phase-51`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 50, vegetation rendering (docs/plan-phase-50.md; the lead's prompt names your item; the "50" section at
+CURRENT PHASE: 51, fog (docs/plan-phase-51.md; the lead's prompt names your item; the "51" section at
 the very end is your rules, with the sections it names).
-The sections before are history: read only the ones the 50 section names. NEVER start a close, a merge, or a later item.
+The sections before are history: read only the ones the 51 section names. NEVER start a close, a merge, or a later item.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -992,3 +992,63 @@ timeouts, hand off early, sizes, docs, report, done), with these changes:
   met, so 50.4 is built (impostors opt-in by `impostorSize`) and fixes D1150 (white impostors on the voxel page); a
   species collision switch is NOT built. The comparison switch `?plantsFar=` (50.1) stays a bench switch, never a
   setting. The phase run takes the forest pictures L57–L61.
+
+51 (owner: plan 51 approved 2026-12-07 with every §6 default; F1–F5 approved as §3 words them; 50 merged and deployed
+at e880c2e5). Branch `phase-51` from main 3827208a.
+CURRENT PHASE = 51: docs/plan-phase-51.md §4 is the item table (the CONTRACT: NEVER edit §1–§6; §2d says what 49h,
+53.0 and 50 changed and is read WITH §4; status in §8's row, at most 400 characters; results in §9 under
+"### 51.<n>"; decisions in §7 as "default chosen, owner to confirm"). Answers (§6 defaults): q1 the small set of gas
+fields (scatter, glow, detail noise scale, `interactive` with a regrow time); q2 far fog in the far cache (format 5,
+every far cache rebuilt once); q3 low gets lit fog and the march at reduced resolution, interactive fog only if its
+measured cost fits, no shafts, no froxels; q4 fog volumes kept, lit and script-writable (G15); q5 froxels built last
+and cut if the march carries the look. The "50", "53", "49h", "49g", "49f" and "49a" sections hold (scope fence,
+determinism, tests and gate, slow list before the check, timeouts, hand off early, sizes, docs, report, done), with
+these changes:
+- READ: AGENTS.md in full; docs/plan-phase-51.md in full; its survey
+  ~/.cache/thirdlight-plans-50-53/survey-51-fog.md (the blocks your item names; file:line at 7f4c8625: lines have
+  moved, read the code); docs/architecture/voxel-engine.md §2 on gas, §3 *Gas*, *Liquid past the detail ring* and the
+  far field, and §6 (rows 1, 3, 4, 7: derived fields, far side channels, the camera window, the budget table and
+  frame arbiter); docs/decisions/owner-decisions.md (2026-11-12 fog rows, "froxels last", 2026-11-27, 2026-11-29 fog
+  body, 2026-12-07 plan 51); docs/research/fog.md; docs/plan-phase-53.md §9 "53.0" (the before table: the baseline);
+  docs/pictures.md; this brief's "Host rules", the "47a" SCOPE FENCE and HOW YOU WORK, the "49h", "53" and "50"
+  sections; then only what the lead's prompt names.
+- FOUNDATIONS (design page §6, named before building): the camera window and region texture (`camera-window.ts`,
+  `region-texture.ts`), the interaction field, the far cache's liquid channel as the pattern of the gas channel, the
+  sun field's cover and the light volume's read, the budget table, GPU pass hides and frame arbiter, the quality tier
+  table, `TSL_SCALAR_OPS` / `ScalarOps` for one arithmetic on nodes and numbers. Fog builds no window, far channel,
+  budget or march helper of its own beside these.
+- SCOPE: your row only. Plant rings and LODs are 52's; performance tuning past fog's own is 53's; the lighting model is
+  not changed (fog reads it). Anything that comes up is one line for docs/roadmap.md's "noted for after" list.
+- FORMATS: F1–F6 as docs/briefs/formats-51.1.md words them, its "The verdict" section overriding (owner 2026-12-07, decided by the reviewer; F6 added). Before that: F1–F5 APPROVED as plan §3 words them, built ONLY after 51.1's owner stop (the entries' text on one page,
+  approved by the owner), exactly as approved. Tier and budget table entries, derived versions (F3), and run-time or
+  cache state are allowed as "default chosen". Anything else stored, shipped or validated is an OWNER STOP: do not
+  build it, report what you need and why, finish the rest.
+- NO NEW CAPS: no per-project or per-scene count limits (AGENTS.md); `MAX_FOG_VOLUMES` is not grown or copied, and
+  budgets come from the tier's memory and frame tables.
+- TEXTURE UNITS: every voxel program stays within 16 (the ratchet test `voxel-texture-units.test.ts`); the far shade is
+  full at 16: nothing adds a texture to it. Light and density reads go through storage buffers or fog's own program,
+  and a changed count is recorded in that test.
+- MEASURING: as "53": WebGPU, 1280 × 720, low at its 30 Hz cap, medium and high at 60 Hz (7G and 9G scopes), never
+  uncapped, each run alone in a capped systemd-run scope; rounds with their spread; a difference only from same-hour
+  A B A B runs; medium and high shares and scaling, "unverified on target hardware"; two measured attempts per hunt;
+  numbers in §9, NEVER in a test (tests assert counts, bytes or ratios; no pixel or timing bounds).
+- PICTURES: the baseline is phase 50's pack ~/.cache/thirdlight-pictures/gate-phase-20261207-081117/ (its read.md
+  says what is expected). New ids for a bank's edge, a wake, a bank at 300 m and 2 km, a lamp in mist (never a reused
+  id). A look feature is taken from TWO camera angles (50's mirrored impostor passed its own take from one diagonal
+  camera). Take with `node tools/voxel-bench/run.mjs pictures --only <ids> --out <work folder>`, OPEN each with the
+  Read tool and write Sees / Wrong / Sure in §9 (deviations only: docs/pictures.md). Motion (the wake, shafts under
+  a moving sun) is the owner's: write "motion unverified".
+- CHECK: one `tools/gate.sh check` an item. Before it, run the generators, `npm run build` and `npm run lint` by hand;
+  gen-reference can move anchors between manual pages, so run `node tools/check-docs.mjs` (alone, never piped or
+  chained) after it. If your item touches code a slow-list file tests, run that file once first. A red is fixed or
+  the test goes; never rerun to see if it passes; `check --failed` reruns only the last check's failures, so also
+  run the touched helper's own test.
+- PLAN ROWS — READ THIS: §4 (the contract) and §8 (progress) have rows with the SAME first cell ("| 51.0 |", …,
+  "| 51 close |"). A search-and-replace on the first match edits §4. Edit ONLY the row that comes AFTER the line
+  "## 8. Progress"; after editing, diff §1–§6 against the approval commit the lead names: they must be identical.
+- TIMEOUTS: every command one blocking call under 10 minutes: `timeout 540 ...` AND the Bash tool's timeout set to
+  600000 (in 50 an agent forgot the tool timeout and the harness backgrounded its check); never run_in_background;
+  no timers, no Monitor. Commit and push at every green build; keep progress.txt current; hand off EARLY (by about
+  2 hours of work or when your context grows heavy).
+- Work folder ~/.cache/thirdlight-phase51/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows from D1200
+  (block D1200–D1249 reserved for phase-51; grep both audit files first).

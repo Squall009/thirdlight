@@ -109,12 +109,24 @@ describe('the read', () => {
   it('parses the summary and each picture into Sees, Wrong and Sure, an unfilled field as not provided', () => {
     const r = parseRead(READ);
     expect(r.summary).toEqual(['two pictures', 'one wrong']);
-    expect(r.pictures.get('L1')).toEqual({ id: 'L1', title: 'Street at noon', sees: 'a street, two houses.', wrong: 'specks on the gable (D828).', sure: 'high' });
+    expect(r.pictures.get('L1')).toEqual({ id: 'L1', title: 'Street at noon', sees: 'a street, two houses.', wrong: 'specks on the gable (D828).', sure: 'high', against: null });
     expect(r.pictures.get('L2').wrong).toBe('nothing seen.');
     expect(readsWrong({ wrong: 'As before: no difference seen from the previous picture.' })).toBe(false);
     expect(readsWrong({ wrong: 'nothing seen.' })).toBe(false);
     expect(readsWrong({ wrong: 'Changed for the worse: specks on the roof.' })).toBe(true);
     expect(r.pictures.get('L3')).toMatchObject({ sees: null, wrong: null, sure: null });
+  });
+
+  it('flags by the verdict line when a read has one, else accepts the readers\' no-change phrasings', () => {
+    const r = parseRead('## L1 — a\nSees: x.\nWrong: Specks on the roof.\nSure: high\nAgainst the previous pack: as before\n\n## L2 — b\nSees: y.\nWrong: Nothing new.\nSure: high\nAgainst the previous pack: changed, worse\n  (the roof)\n');
+    expect(r.pictures.get('L1').against).toBe('as before');
+    expect(r.pictures.get('L2').against).toBe('changed, worse (the roof)');
+    expect(readsWrong(r.pictures.get('L1'))).toBe(false);
+    expect(readsWrong(r.pictures.get('L2'))).toBe(true);
+    for (const v of ['as before', 'changed, expected (D847)', 'Changed, better', 'new id: holds (known look)']) expect(readsWrong({ wrong: 'x', against: v })).toBe(false);
+    for (const v of ['changed, worse', 'new id: wrong (mirrored)', 'changed (Problems +2)']) expect(readsWrong({ wrong: 'nothing seen', against: v })).toBe(true);
+    for (const w of ['Nothing new.', 'Nothing wrong: D847, expected.', 'The known look: specks (D1151).', 'As before (the waves differ).']) expect(readsWrong({ wrong: w })).toBe(false);
+    expect(readsWrong({ wrong: 'The impostor shows the tree mirrored.' })).toBe(true);
   });
 
   it('orders the wrong and the unsettled pictures first, and lists a pack without pictures.json by file name', () => {

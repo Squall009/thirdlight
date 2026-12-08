@@ -47,10 +47,10 @@ describe('the far water', () => {
     const v = farView(looks);
     const node = pond();
     v.apply({ added: [node], removed: [] }, undefined);
-    expect(v.liquid!.nodes).toBe(1);
-    expect(v.liquid!.quads).toBe(1);
+    expect(v.media.liquid!.nodes).toBe(1);
+    expect(v.media.liquid!.quads).toBe(1);
     expect(v.nodes, 'no node draw for a node of water and air').toBe(0);
-    const mesh = v.liquid!.root.children[0] as THREE.Mesh;
+    const mesh = v.media.liquid!.root.children[0] as THREE.Mesh;
     const pos = mesh.geometry.getAttribute('position');
     // The surface 6 cells up (3 m), over 6 by 4 columns of 2 m (cells 0–23 by 0–15), drawn as the rectangles come (their
     // bank strips are the far brick job's, `@thirdlight/voxel` far-liquid-build.ts).
@@ -70,13 +70,13 @@ describe('the far water', () => {
     expect((mesh.material as THREE.Material).userData[VOLUME_READ_KEY]).toBe(false);
     // The record's colour changes: the water is made again in it.
     looks.setRecords([{ materialId: 'water', shader: 'standard', params: { color: '#ff0000', roughness: 0.2 }, voxel: { id: WATER, use: 'liquid' } } as never]);
-    v.liquid!.relook();
-    const again = (v.liquid!.root.children[0] as THREE.Mesh).geometry.getAttribute('farLiquidLook');
+    v.media.liquid!.relook();
+    const again = (v.media.liquid!.root.children[0] as THREE.Mesh).geometry.getAttribute('farLiquidLook');
     expect(again.getX(0)).toBeCloseTo(1, 5);
     v.apply({ added: [], removed: [{ level: 2, nx: 0, ny: 0, nz: 0 }] }, undefined);
-    expect(v.liquid!.nodes).toBe(0);
-    expect(v.liquid!.root.children.length).toBe(0);
-    expect(v.liquid!.bytes).toBe(0);
+    expect(v.media.liquid!.nodes).toBe(0);
+    expect(v.media.liquid!.root.children.length).toBe(0);
+    expect(v.media.liquid!.bytes).toBe(0);
     v.dispose();
   });
 
@@ -85,7 +85,7 @@ describe('the far water', () => {
     const v = farView(looks);
     v.apply({ added: [pond()], removed: [] }, { min: [0, 0, 0], size: [2, 1, 2], cells: new Uint8Array(4), levelZero: Uint8Array.of(1, 0, 0, 0) });
     const scene = litScene();
-    const mesh = v.liquid!.root.children[0] as THREE.Mesh;
+    const mesh = v.media.liquid!.root.children[0] as THREE.Mesh;
     scene.add(v.root);
     const wgsl = wgslOf(wgslRenderer(), scene, mesh);
     expect(wgsl).toContain('farLiquidLook');

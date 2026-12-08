@@ -164,6 +164,46 @@ describe('EntityAccess', () => {
     expect(t.access.portalOpen('door')).toBe(true);
   });
 
+  it("a fog volume's colour and density written by a script read back the next step, are saved, restored and put back by a new run; its size and edges stay fixed", () => {
+    const t = harness([ent('mist', { fogVolume: { size: [6, 3, 4], density: 0.25, color: '#dfe7ef', falloff: 0.5 } }), ent('box', {})]);
+    // Fixed fields, a value out of range, a field it has not, an object without one.
+    expect(t.h('mist').set('fogVolume', { size: [1, 1, 1] })).toMatchObject({ ok: false, code: 'field_not_writable', field: 'fogVolume.size' });
+    expect(t.h('mist').set('fogVolume', { falloff: 1 })).toMatchObject({ ok: false, code: 'field_not_writable', field: 'fogVolume.falloff' });
+    expect(t.h('mist').set('fogVolume', { heightFalloff: 1 })).toMatchObject({ ok: false, code: 'field_not_writable', field: 'fogVolume.heightFalloff' });
+    expect(t.h('mist').set('fogVolume', { density: 1.5 })).toMatchObject({ ok: false, code: 'field_value', field: 'fogVolume.density' });
+    expect(t.h('mist').set('fogVolume', { color: 'red' })).toMatchObject({ ok: false, code: 'field_value', field: 'fogVolume.color' });
+    expect(t.h('mist').set('fogVolume', { thickness: 1 })).toMatchObject({ ok: false, code: 'field_unknown' });
+    expect(t.h('box').set('fogVolume', { density: 0.5 })).toMatchObject({ ok: false, code: 'component_missing' });
+    // Accepted: applied at the end of the step; the step itself reads the authored value.
+    expect(t.h('mist').set('fogVolume', { color: '#FF2000', density: 0.75 }).ok).toBe(true);
+    expect(t.h('mist').get('fogVolume')).toMatchObject({ density: 0.25, color: '#dfe7ef' });
+    t.next();
+    expect(t.h('mist').get('fogVolume')).toEqual({ size: [6, 3, 4], density: 0.75, color: '#ff2000', falloff: 0.5, heightFalloff: 0 });
+    expect(t.access.fogVolumeOverrides().get('mist')).toEqual({ color: '#ff2000', density: 0.75 });
+    // A later write of one field keeps the other.
+    t.h('mist').set('fogVolume', { density: 0.1 });
+    t.next();
+    expect(t.access.fogVolumeOverrides().get('mist')).toEqual({ color: '#ff2000', density: 0.1 });
+    const saved = t.access.saveState();
+    expect(saved).toEqual({ mist: { fogVolume: { color: '#ff2000', density: 0.1 } } });
+    expect(t.access.digestText()).not.toBeNull();
+    expect(t.access.checkState(JSON.parse(JSON.stringify(saved)))).toBeNull();
+    // A save writing a fixed field, a value out of range, or the fog of an object without one is refused.
+    expect(t.access.checkState({ mist: { fogVolume: { size: [1, 1, 1] } } })).toMatch(/fogVolume\.size is fixed/);
+    expect(t.access.checkState({ mist: { fogVolume: { density: 3 } } })).toMatch(/fogVolume\.density must be/);
+    expect(t.access.checkState({ box: { fogVolume: { density: 0.5 } } })).toMatch(/writes the fogVolume of "box", which has none/);
+    // A new run puts the authored values back; the save brings the written ones again.
+    t.access.reset();
+    expect(t.access.fogVolumeOverrides().size).toBe(0);
+    expect(t.h('mist').get('fogVolume')).toMatchObject({ density: 0.25, color: '#dfe7ef' });
+    expect(t.access.digestText()).toBeNull();
+    t.access.restoreState(JSON.parse(JSON.stringify(saved)));
+    expect(t.h('mist').get('fogVolume')).toMatchObject({ density: 0.1, color: '#ff2000' });
+    // The object leaves: its writes go with it.
+    t.access.removed(new Set(['mist']));
+    expect(t.access.fogVolumeOverrides().size).toBe(0);
+  });
+
   it('objects that leave take their writes along', () => {
     const t = harness([ent('lamp', { light: { type: 'point', color: '#ffffff', intensity: 3 } }), ent('box', {})]);
     t.h('lamp').set('light', { intensity: 9 });

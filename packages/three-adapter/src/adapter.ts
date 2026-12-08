@@ -355,13 +355,14 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     clockStart, selectLights, regroupEntity,
     environmentFrame: {
       // A view drawing liquid draws through the post stack too: the eye may go under its surface.
-      needed: () => qualityControl.needsEnvironment() || renderControl.needsEnvironment() || occlusion.needsEnvironment() || materialLibrary?.fluid.underwater.present === true,
+      needed: () => qualityControl.needsEnvironment() || renderControl.needsEnvironment() || occlusion.needsEnvironment() || materialLibrary?.fluid.underwater.present === true || materialLibrary?.fluid.fogMarch.included === true,
       scenePasses: () => occlusion.scenePasses(),
       created: (env) => qualityControl.applyEnvironment(env),
       apply: (env) => renderControl.apply(env),
       keyDirection: () => lights.keyDirection(),
       fogVolumes: () => entities.fogVolumesNow(),
       underwater: () => (materialLibrary?.fluid.underwater.included === true ? materialLibrary.fluid.underwater.stage() : null),
+      fogMarch: () => (materialLibrary?.fluid.fogMarch.included === true ? materialLibrary.fluid.fogMarch.stage() : null),
     },
     // The scene as the frame would draw it, compiled: the environment renderer's scene pass, or the canvas.
     compileFrame: (r: AnyRenderer): Precompile => (environment.renderer !== null ? environment.renderer.compileAsync(state.camera!) : compileIntoTarget(r, scene, state.camera!, r.getRenderTarget(), r.getMRT())),

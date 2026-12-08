@@ -29,7 +29,7 @@ import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } 
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
-import { projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
+import { projectFrameRateCap, seeThroughSettingsOfProject, type FogVolumeOverride } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
 import {
@@ -343,7 +343,47 @@ export class RuntimeInstance implements Runtime {
     // The start set's graph materials (the values scripts set per object).
     this.materials = new RuntimeMaterials(args.materialCatalog);
     this.materialIds = args.materialIds !== undefined ? new Set(args.materialIds) : null;
-    this.entityAccess = this.buildEntityAccess();
+    // `ctx.entity`: what the generic component access reads and writes in this runtime.
+    this.entityAccess = new EntityAccess({
+      doc: (id) => rt.scenes.entityDocument(id),
+      stepStartTransform: (id) => rt.sim.stepStart?.get(id) ?? rt.sim.curr.get(id),
+      get curr() {
+        return rt.sim.curr;
+      },
+      order: () => rt.sim.order,
+      parentOf: (id) => rt.sim.entities.get(id)?.parentId ?? undefined,
+      get controllerIds() {
+        return rt.controllers.ids;
+      },
+      isPhysicsBody: (id) => rt.controllers.has(id) || rt.sim.entities.get(id)?.hasCollider === true,
+      isKept: (id) => rt.kept.has(id),
+      keepProblem: (id, keep) => rt.entities.keepProblem(id, keep),
+      setKept: (id, keep) => rt.entities.setKept(id, keep),
+      transformIntentWrote: (id) => rt.phases.transformIntentWrote(id),
+      hiddenAtStepStart: (id) => rt.blocks?.hiddenAtStepStart(id) ?? false,
+      setVisible: (id, visible) => rt.blocks?.setVisible(id, visible),
+      moverState: (id) => rt.blocks?.moverState(id) ?? null,
+      setMover: (id, patch) => rt.blocks?.setMover(id, patch),
+      get materials() {
+        return rt.materials;
+      },
+      materialIds: () => rt.materialIds,
+      materialsSwapped: (id, swap) => {
+        const doc = rt.scenes.entityDocument(id);
+        if (doc !== undefined) rt.materials.remap(doc, swap);
+      },
+      // Objects were switched off or on (with their children): the blocks skip them, their colliders leave the physics
+      // world (and come back where they are now), their scripts and animators stop ticking (read per step), the
+      // renderer hides them (`hiddenEntities`).
+      inactiveChanged: (off, on) => {
+        rt.blocks?.setInactive(rt.entityAccess.inactive());
+        // Their scripts stop or start ticking.
+        if (rt.script !== undefined) rt.script.ticks.invalidate();
+        rt.chars.activeChanged(off, on);
+      },
+      record: (entry) => rt.faults.record(entry),
+      stepIndex: () => rt.sim.stepIndex,
+    });
     this.materials.addEntities(args.initialEntities);
     // The environment preset blend (before the saves, whose sections read it).
     // The first start scene is the active one (its look is the base look).
@@ -755,55 +795,16 @@ export class RuntimeInstance implements Runtime {
     return this.entityAccess.lightOverrides();
   }
 
+  /** The fog volume values scripts wrote (`ctx.entity(id).set('fogVolume', …)`), by object; the renderer draws them. */
+  fogVolumeOverrides(): ReadonlyMap<string, FogVolumeOverride> {
+    return this.entityAccess.fogVolumeOverrides();
+  }
+
   /** The fields scripts wrote, as digest text (null while none: every other digest is unchanged). */
   entityFieldsState(): string | null {
     return this.entityAccess.digestText();
   }
 
-  /** `ctx.entity` — what the generic component access reads and writes in this runtime. */
-  private buildEntityAccess(): EntityAccess {
-    const rt = this;
-    return new EntityAccess({
-      doc: (id) => rt.scenes.entityDocument(id),
-      stepStartTransform: (id) => rt.sim.stepStart?.get(id) ?? rt.sim.curr.get(id),
-      get curr() {
-        return rt.sim.curr;
-      },
-      order: () => rt.sim.order,
-      parentOf: (id) => rt.sim.entities.get(id)?.parentId ?? undefined,
-      get controllerIds() {
-        return rt.controllers.ids;
-      },
-      isPhysicsBody: (id) => rt.controllers.has(id) || rt.sim.entities.get(id)?.hasCollider === true,
-      isKept: (id) => rt.kept.has(id),
-      keepProblem: (id, keep) => rt.entities.keepProblem(id, keep),
-      setKept: (id, keep) => rt.entities.setKept(id, keep),
-      transformIntentWrote: (id) => rt.phases.transformIntentWrote(id),
-      hiddenAtStepStart: (id) => rt.blocks?.hiddenAtStepStart(id) ?? false,
-      setVisible: (id, visible) => rt.blocks?.setVisible(id, visible),
-      moverState: (id) => rt.blocks?.moverState(id) ?? null,
-      setMover: (id, patch) => rt.blocks?.setMover(id, patch),
-      get materials() {
-        return rt.materials;
-      },
-      materialIds: () => rt.materialIds,
-      materialsSwapped: (id, swap) => {
-        const doc = rt.scenes.entityDocument(id);
-        if (doc !== undefined) rt.materials.remap(doc, swap);
-      },
-      // Objects were switched off or on (with their children): the blocks skip them, their colliders leave the physics
-      // world (and come back where they are now), their scripts and animators stop ticking (read per step), the
-      // renderer hides them (`hiddenEntities`).
-      inactiveChanged: (off, on) => {
-        rt.blocks?.setInactive(rt.entityAccess.inactive());
-        // Their scripts stop or start ticking.
-        if (rt.script !== undefined) rt.script.ticks.invalidate();
-        rt.chars.activeChanged(off, on);
-      },
-      record: (entry) => rt.faults.record(entry),
-      stepIndex: () => rt.sim.stepIndex,
-    });
-  }
 
 
   /** The voxel worlds' rooms, portals and newest path answers, rooms nearest the first player first (a game observation). */

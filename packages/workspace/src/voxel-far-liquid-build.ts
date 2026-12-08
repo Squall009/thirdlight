@@ -8,7 +8,9 @@
  * files, the nodes and their bricks left as they are. A change that only
  * moved liquid (a stroke of water, a body regenerated, the sea set again)
  * builds this and nothing else: the far field draws liquid from the channel
- * only, so the nodes' and bricks' bytes do not depend on it.
+ * only, so the nodes' and bricks' bytes do not depend on it. The gas channel
+ * (voxel-far-gas-build.ts) is built again the same way, through the files'
+ * patch and the world's rows here.
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,10 +33,10 @@ import {
 } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { bakedEntry } from './voxel-far-bake';
-import { countFarLevel, FAR_CACHE_MANIFEST, FAR_LAYOUT, FarCacheReader, farLiquidFolder, FarWorldSource, manifestBytes, writeFarCacheFile, type FarCacheLevel, type FarSea } from './voxel-far-cache';
+import { countFarLevel, FAR_CACHE_MANIFEST, FAR_LAYOUT, FarCacheReader, farLiquidFolder, FarWorldSource, manifestBytes, readFarCacheManifest, writeFarCacheFile, type FarCacheLevel, type FarSea } from './voxel-far-cache';
 
-/** What a rebuild of the liquid channel did: the nodes it wrote a channel for, the files it wrote, the chunks it read. */
-export interface FarLiquidRebuild {
+/** What a rebuild of a side channel (liquid or gas) did: the nodes it wrote a channel for, the files it wrote, the chunks it read. */
+export interface FarChannelRebuild {
   readonly nodes: number;
   readonly files: readonly string[];
   /** Chunks read for the tops. */
@@ -46,7 +48,7 @@ export interface FarLiquidRebuild {
  * The channel over `chunks` built again (the cache's nodes and bricks untouched) and the manifest moved to the
  * world's revision. A cache without a channel is left alone (it is stale, built again whole).
  */
-export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarLiquidRebuild | undefined {
+export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarChannelRebuild | undefined {
   const t0 = performance.now();
   const reader = new FarCacheReader(cacheDir);
   const m = reader.manifest;
@@ -55,16 +57,7 @@ export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: Rea
   const grid = world.grid;
   const e = grid.edge;
   const min = m.minLevel;
-  // The world's chunk rows (every region column's, the sea's included).
-  const shift = world.columnLevel;
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const [rx, rz] of world.columns()) {
-    for (const ry of world.columnRows(rx, rz)) {
-      lo = Math.min(lo, ry << shift);
-      hi = Math.max(hi, ((ry + 1) << shift) - 1);
-    }
-  }
+  const { lo, hi } = farWorldChunkRows(world);
   const puts = new Map<string, { node: MipNode; channel: FarLiquidChannel | null }>();
   let read = 0;
   // The lowest level: each node column over a changed chunk, its tops read from the top down.
@@ -101,33 +94,49 @@ export function rebuildFarLiquid(worldDir: string, cacheDir: string, chunks: Rea
     }
     columns = up;
   }
-  const files = patchLiquidFiles(cacheDir, grid, [...puts.values()]);
+  const files = patchChannelFiles(cacheDir, grid, [...puts.values()], farLiquidFolder, m.liquid.levels, encodeFarLiquidChannel);
   const manifest = JSON.parse(readFileSync(join(cacheDir, FAR_CACHE_MANIFEST), 'utf8')) as typeof m;
   const liquid = { version: FAR_LIQUID_CHANNEL_VERSION, levels: files.levels };
   writeFarCacheFile(cacheDir, FAR_CACHE_MANIFEST, manifestBytes({ ...manifest, revision: world.manifest.revision, liquid }));
   return { nodes: [...puts.values()].filter((p) => p.channel !== null).length, files: files.written, chunks: read, ms: performance.now() - t0 };
 }
 
-/** Writes each node's channel (null: none) into its level's `Q` file, the files' other entries carried over; the levels' records after. */
-function patchLiquidFiles(cacheDir: string, grid: ChunkGrid, puts: ReadonlyArray<{ readonly node: MipNode; readonly channel: FarLiquidChannel | null }>): { written: string[]; levels: FarCacheLevel[] } {
-  const reader = new FarCacheReader(cacheDir);
-  const m = reader.manifest;
+/** The world's chunk rows, lowest and highest (every region column's, the sea's included). */
+export function farWorldChunkRows(world: FarWorldSource): { readonly lo: number; readonly hi: number } {
+  const shift = world.columnLevel;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const [rx, rz] of world.columns()) {
+    for (const ry of world.columnRows(rx, rz)) {
+      lo = Math.min(lo, ry << shift);
+      hi = Math.max(hi, ((ry + 1) << shift) - 1);
+    }
+  }
+  return { lo, hi };
+}
+
+/**
+ * Writes each node's channel (null or holding none: no entry) into its level's file in `folder`, the files' other
+ * entries carried over; the levels' records after (`had`: the channel's levels as the manifest lists them).
+ */
+export function patchChannelFiles<C extends { readonly material: Uint16Array }>(cacheDir: string, grid: ChunkGrid, puts: ReadonlyArray<{ readonly node: MipNode; readonly channel: C | null }>, folder: (level: number) => string, had: readonly FarCacheLevel[], encode: (c: C) => Uint8Array): { written: string[]; levels: FarCacheLevel[] } {
+  const m = readFarCacheManifest(cacheDir);
   const worldId = hexToBytes(m.worldId);
   const side = chunksPerRegionSide(grid, m.footprint);
   const byFile = new Map<string, { level: number; rx: number; ry: number; rz: number; put: Map<string, RegionEntry | null> }>();
   for (const { node: n, channel } of puts) {
     const rx = Math.floor(n.nx / side), ry = Math.floor(n.ny / side), rz = Math.floor(n.nz / side);
-    const path = `${farLiquidFolder(n.level)}/${regionFileName(FAR_LAYOUT, rx, ry, rz)}`;
+    const path = `${folder(n.level)}/${regionFileName(FAR_LAYOUT, rx, ry, rz)}`;
     let f = byFile.get(path);
     if (f === undefined) byFile.set(path, (f = { level: n.level, rx, ry, rz, put: new Map() }));
-    f.put.set(mipNodeKey(n), channel === null || !channel.material.some((x) => x !== 0) ? null : bakedEntry(n, encodeFarLiquidChannel(channel)));
+    f.put.set(mipNodeKey(n), channel === null || !channel.material.some((x) => x !== 0) ? null : bakedEntry(n, encode(channel)));
   }
-  const levels = new Map((m.liquid?.levels ?? []).map((l) => [l.level, new Set(l.regions)]));
+  const levels = new Map(had.map((l) => [l.level, new Set(l.regions)]));
   const written: string[] = [];
   for (const [path, f] of [...byFile].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const regions = levels.get(f.level);
     if (regions === undefined) continue;
-    const dir = join(cacheDir, farLiquidFolder(f.level));
+    const dir = join(cacheDir, folder(f.level));
     const name = regionFileName(FAR_LAYOUT, f.rx, f.ry, f.rz);
     const entries = new Map<string, RegionEntry>();
     if (regions.has(name)) {
@@ -154,6 +163,6 @@ function patchLiquidFiles(cacheDir: string, grid: ChunkGrid, puts: ReadonlyArray
     else regions.add(name);
     written.push(path);
   }
-  const counted = [...levels].sort((a, b) => a[0] - b[0]).map(([level, regions]) => countFarLevel(join(cacheDir, farLiquidFolder(level)), grid, worldId, m.footprint, level, [...regions].sort()));
+  const counted = [...levels].sort((a, b) => a[0] - b[0]).map(([level, regions]) => countFarLevel(join(cacheDir, folder(level)), grid, worldId, m.footprint, level, [...regions].sort()));
   return { written, levels: counted };
 }

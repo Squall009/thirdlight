@@ -48,7 +48,7 @@ export interface PreviewRoutesContext {
  * scenes name from there as the backend has them now; another world of the project is not served under the
  * locator.
  */
-const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/(regions|props)\/([^/]+)|\/(far)(?:\/([LBQ]\d{1,2}|sea)\/([^/]+))?|\/grids\/(\d{1,10})\/(regions|props)\/([^/]+)|\/(plants))?$/;
+const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/(regions|props)\/([^/]+)|\/(far)(?:\/([LBQG]\d{1,2}|sea)\/([^/]+))?|\/grids\/(\d{1,10})\/(regions|props)\/([^/]+)|\/(plants))?$/;
 
 export function makePreviewRoutes(ctx: PreviewRoutesContext) {
   const { config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile, onFileChanged, voxels } = ctx;

@@ -32,7 +32,7 @@
  *                 pictures in `<out>/<name>/`, its shots in the report's `ways` (in place of `--quality`'s and `--query`'s)
  *   --hold S (default 3)  --timeout S a camera (default 180)  --edits N (default 3, 0: none)
  *   --gpu         the GPU measurement at each camera (about two minutes each)   --gpu-repeats N (default 5)
- *   --gpu-only LIST  only these categories (near,far,shadows,lighting,post,effects,fluids,plants)   --gpu-at LIST  only at these cameras
+ *   --gpu-only LIST  only these categories (near,far,shadows,lighting,post,effects,fluids,plants,fog)   --gpu-at LIST  only at these cameras
  *   --gpu-stale   a second GPU measurement at each camera while the light volume has work (every brick marked
  *                 stale every half second meanwhile: its update at its budget)
  *   --cache-edits the lighting store's edit → light times: a window dug through the room camera's wall, then a wall
@@ -48,6 +48,8 @@
  *                 shadows): the light volume's cost with many lamps
  *   --light-types a spot aimed down at a house front and a rect area light on another front at the night camera
  *                 (bench data, taken out after; no shadow maps): the light volume's bounce of the other light types
+ *   --fog-volume  a fog volume over the street ahead of street-noon's camera (bench data, taken out after): the fog
+ *                 volumes' lit look (street-noon, volume-night) and, with --gpu, their share of `post`
  *   --glow        the glowing materials (bench data: an orange lava and a cyan crystal, instances of the town's rock and
  *                 plaster with voxel ids the world does not use, deleted after) painted at run time once Play runs: a
  *                 strip in the ground, a block on a fence and a panel on a house front at the night camera, a strip
@@ -107,7 +109,7 @@ import { commandEnvelope } from '../../tests/support/commands';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { benchDir } from './bench-dirs';
 import { benchApi, cameraBehaviour, publishCameraBehaviour } from './flight-camera';
-import { shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
+import { BENCH_FOG_VOLUME, shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
 import { gpuMeasureOnPage, gpuMeasureSummary, measureGpuOnPage } from '../perf/gpu-measure-page';
 import type { Picture } from './lighting-cameras';
 import { openPlay, type PlayGame } from './travel-page';
@@ -220,7 +222,7 @@ const AFTER_GPU_SHARE = 0.005;
 const AFTER_GPU_LATER_MS = 10_000;
 
 interface WorldStats {
-  gas?: { triangles: number; program: boolean; eyeInside: boolean; overlay: boolean };
+  gas?: { eyeInside: boolean; overlay: boolean };
   chunks: number;
   levels: number[];
   kitInstances: number;
@@ -516,6 +518,13 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
     const turn = 'rotation' in lamp && lamp.rotation !== undefined ? { rotation: [...lamp.rotation] } : {};
     await b.command('createEntity', { sceneId: 'scene-main', kind: 'group', name: lamp.name, transform: { position: [...lamp.position], ...turn }, components: { light: { ...lamp.light } } });
   }
+  // The bench fog volume: placed as the lamps are (by name, one left by a stopped run replaced), taken out with them.
+  const fogVolumes = O.fogVolume ? [BENCH_FOG_VOLUME] : [];
+  for (const v of fogVolumes) {
+    const had = sceneEntities().find((e) => e.name === v.name);
+    if (had !== undefined) await b.command('deleteEntity', { entityId: had.id });
+    await b.command('createEntity', { sceneId: 'scene-main', kind: 'group', name: v.name, transform: { position: [...v.position] }, components: { fogVolume: { ...v.fogVolume, size: [...v.fogVolume.size] } } });
+  }
   const glowMaterials = O.glow || SCENE !== null;
   if (glowMaterials) for (const m of BENCH_GLOW_MATERIALS) await b.command('setMaterial', { material: m });
   const unmask = O.glow && O.glowMask ? await prepareGlowMask(b) : null;
@@ -555,7 +564,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   if (cards !== null) benchCover = { ...(benchCover ?? {}), cardKit: cards.facts };
   // The fog bank (the fog cameras' bench data), placed last and taken out first: its strokes are then the project's
   // newest undo steps when it is taken out.
-  const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
+  const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world, console.log, [...(ONLY.some((n) => n.startsWith('fog-edge')) ? ['edge' as const] : []), ...(ONLY.some((n) => n.startsWith('fog-patchy')) ? ['patches' as const] : []), ...(ONLY.some((n) => n.startsWith('fog-far') || n === 'fog-handover') ? ['far' as const] : [])]);
   benchFog = fog?.facts ?? null;
   // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
   const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
@@ -578,7 +587,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
     await cover?.undo().catch((err: unknown) => console.error(`bench cover not taken out: ${String(err)}`));
     await woods?.remove().catch((err: unknown) => console.error(`stand woods not taken out: ${String(err)}`));
     if (O.autoExposure && camEntity !== undefined && camWas !== null) await b.command('setComponent', { entityId: camEntity.id, component: 'virtualCamera', value: camWas }).catch((err: unknown) => console.error(`camera not set back: ${String(err)}`));
-    for (const lamp of lamps) {
+    for (const lamp of [...lamps, ...fogVolumes]) {
       const e = sceneEntities().find((x) => x.name === lamp.name);
       if (e !== undefined) await b.command('deleteEntity', { entityId: e.id }).catch((err: unknown) => console.error(`lamp not taken out: ${String(err)}`));
     }
@@ -866,7 +875,7 @@ async function dayRuns(game: PlayGame, problems: string[]): Promise<unknown[]> {
 async function main(): Promise<void> {
   mkdirSync(OUT, { recursive: true });
   const b = benchApi({ origin: O.origin, token: TOKEN, project: O.project, clientId: 'voxel-bench-light-shots' });
-  const out: Record<string, unknown> = { bench: 'light-shots', lamps: SCENE === null ? 0 : { size: LAMPS, counts: manyLampsCounts(SCENE) }, props: PROPS, day: O.day, extraLamps: O.extraLamps, lightTypes: O.lightTypes, glow: O.glow, autoExposure: O.autoExposure, arrivalAt: O.arrivalAt, quality: O.quality, renderer: 'webgpu', viewport: O.viewport, tierScale: TIER_SCALE, cap: LEVEL?.frameRateCap ?? null, query: O.query, world: O.world, start: host(), shots: [] as unknown[], problems: [] as string[] };
+  const out: Record<string, unknown> = { bench: 'light-shots', lamps: SCENE === null ? 0 : { size: LAMPS, counts: manyLampsCounts(SCENE) }, props: PROPS, day: O.day, extraLamps: O.extraLamps, lightTypes: O.lightTypes, fogVolume: O.fogVolume, glow: O.glow, autoExposure: O.autoExposure, arrivalAt: O.arrivalAt, quality: O.quality, renderer: 'webgpu', viewport: O.viewport, tierScale: TIER_SCALE, cap: LEVEL?.frameRateCap ?? null, query: O.query, world: O.world, start: host(), shots: [] as unknown[], problems: [] as string[] };
   const problems = out['problems'] as string[];
   const restore = await prepare(b);
   try {

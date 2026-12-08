@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { PREFAB_EXCLUDED_COMPONENTS } from './content-prefabs';
 import { DESCRIPTORS } from './descriptors';
-import { canonicalFogBody, FOG_BODY_FADE_DEFAULT_M, sceneFogBodies, type FogBodyComponent } from './fog-body';
+import { canonicalFogBody, FOG_BODY_FADE_DEFAULT_M, FOG_BODY_PATCH_METRES_DEFAULT, FOG_BODY_PATCH_METRES_MAX, FOG_BODY_PATCH_METRES_MIN, sceneFogBodies, type FogBodyComponent } from './fog-body';
 import { validateSceneV4 } from './scene-v3';
 
 const T = { position: [4, 6, -2], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
@@ -68,11 +68,31 @@ describe('fogBody', () => {
     expect(parented.map((e) => e.path)).toContain('/entities/3/parentId');
   });
 
+  it('keeps its patchiness and patch size, after the fade, and leaves them out when absent; refuses them out of range', () => {
+    const patched = { ...FULL, patchiness: 0.6, patchMetres: 12 };
+    const r = validateSceneV4(scene([bank(Object.fromEntries(Object.entries(patched).reverse()))]));
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    const kept = (r.normalized.entities[2]!.components as { fogBody?: unknown }).fogBody;
+    expect(kept).toEqual(patched);
+    expect(Object.keys(kept as object)).toEqual(['world', 'size', 'material', 'density', 'fade', 'patchiness', 'patchMetres']);
+    // Absent stays absent (a body without them is unchanged byte for byte); a 0 is kept.
+    expect(Object.keys(canonicalFogBody(FULL))).toEqual(['world', 'size', 'material', 'density', 'fade']);
+    expect(canonicalFogBody({ ...FULL, patchiness: 0 })).toEqual({ ...FULL, patchiness: 0 });
+    expect(sceneFogBodies([scene([bank(patched)])])[0]!.body).toEqual(patched);
+    expect(FOG_BODY_PATCH_METRES_DEFAULT).toBe(8);
+    const at = (c: unknown) => errorsOf([bank(c)]).find((e) => e.path.startsWith('/entities/2/components/fogBody/patch'));
+    const p = '/entities/2/components/fogBody';
+    for (const v of [-0.01, 1.01, '0.5', Number.NaN]) expect(at({ ...FULL, patchiness: v })).toMatchObject({ code: 'field_value', path: `${p}/patchiness` });
+    for (const v of [FOG_BODY_PATCH_METRES_MIN - 0.01, FOG_BODY_PATCH_METRES_MAX + 1, null]) expect(at({ ...FULL, patchMetres: v })).toMatchObject({ code: 'field_value', path: `${p}/patchMetres` });
+    for (const v of [0, 1]) expect(at({ ...FULL, patchiness: v })).toBeUndefined();
+    for (const v of [FOG_BODY_PATCH_METRES_MIN, FOG_BODY_PATCH_METRES_MAX]) expect(at({ ...FULL, patchMetres: v })).toBeUndefined();
+  });
+
   it('stays out of prefabs and scripts (authoring data)', () => {
     expect(PREFAB_EXCLUDED_COMPONENTS).toContain('fogBody');
     const c = DESCRIPTORS.components.find((x) => x.name === 'fogBody')!;
     expect(c.value.type === 'object' && c.value.fields.some((f) => 'scriptReadable' in f)).toBe(false);
-    expect(c.value.type === 'object' && c.value.fields.map((f) => f.key)).toEqual(['world', 'size', 'material', 'density', 'fade']);
+    expect(c.value.type === 'object' && c.value.fields.map((f) => f.key)).toEqual(['world', 'size', 'material', 'density', 'fade', 'patchiness', 'patchMetres']);
   });
 
   it('reads the bodies of the scenes with where they stand, a scene given twice once', () => {

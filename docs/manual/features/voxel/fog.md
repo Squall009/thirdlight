@@ -10,9 +10,11 @@ ground, water or gas, never two.
 
 What a voxel world is: [What a voxel world is](world.md); part of the [voxel chapter](index.md).
 
-This first version of fog has a **plain look**: one flat colour, see-through
-by how much of it lies behind each pixel, unlit, drawn near the camera only.
-Lit fog, drifting fog and fog seen from far away come later.
+Fog is see-through by how much of it lies behind each pixel and **lit**: the
+sun lights it where the sun reaches it, and the sky's light everywhere, so it
+is bright by day and dark at night. It is drawn near the camera only.
+A walker parts **interactive** fog as it passes (below). Fog seen from far
+away comes later.
 
 ## The gas material
 
@@ -75,6 +77,16 @@ four sides and its top over the fade (a cell `d` metres from the nearest of
 them takes density × d / fade, rounded; 0 is a hard box). The bottom is not
 faded: fog lies on the ground. It has no reach and never leaks, so a bank of
 any width is one body.
+
+**Patches**: `patchiness` (0 to 1) is the share of the body's ground left
+clear of fog, by a noise pattern of `patchMetres` (default 8 m) laid on the
+world's grid: 0 is an even fill, 0.3 a whole bank with a lumpy top and gaps,
+0.6 separate banks with clear lanes, 0.9 scattered low tufts. A cleared
+patch is clear from the ground to the box's top; around it the fog stands
+lower and fainter (down to 40 % of the box's height), the fade measured to
+that lower top. Two bodies side by side share the pattern. A body shows
+patches only when it is several patches wide, and patches under 2 m blur at
+low quality's 1 m fog texels.
 
 It **follows the ground**: dig inside the box and the hole fills with fog in
 the same undo step; raise ground there and it holds none. Moving the object,
@@ -144,7 +156,23 @@ takes water's cells.
 ## How fog looks
 
 Fog is drawn in the Scene view, in Play and in an exported game alike, in
-its material's colour and full density.
+its material's colour and full density, lit by the light that reaches it:
+
+- **The sun** lights it in the sun's colour where the sun reaches it; fog in
+  the shade of a wall, a rim or a hill is lit by the sky alone.
+- **The sky's light**: on the low quality level the scene's ambient light
+  (darker under a roof, as a room's walls are); on medium and high the light
+  the world gathers round the camera, which also carries light bounced off
+  walls and the glow of glowing materials.
+- Lit fog is as bright as a matte surface of its colour facing the sun:
+  never brighter than the ground beside it.
+- A gas's **Lit** (0–1) says how much of its colour the light draws: 0
+  keeps a flat colour by day and night (the look before fog took light),
+  a half mixes the two. **Glow** adds light in its own colour, as much as
+  the fog hides what is behind it (swamp gas, smoke over lava); it lights
+  nothing else.
+- Lamps do not light fog yet: a lamp in a bank lights the ground under it,
+  not the fog round it.
 
 - **From outside** a bank is see-through by how much of it lies behind each
   pixel: thin where it meets the ground at its edge, thick over its middle.
@@ -155,14 +183,41 @@ its material's colour and full density.
 The world editor can show fog by its density instead (**Fog in the view**:
 Density), so fog too thin to see can be found and erased.
 
-## Limits of the plain look
+## Walking through fog
+
+A gas whose material is **Interactive** (`interactive: true`) is parted by
+whatever presses the [interaction field](../environment.md#foliage-gives-way-to-interactors):
+an object with an `interactor` component, or the camera's subject (the
+player the camera follows), the same that bends grass and ripples water.
+Where it passes the fog thins, from its feet to its top, and fills back
+over the material's **Regrow time** (`regrowSeconds`, 0.5–600 s, 4 when
+left out), evenly from the moment it passed. So a walker leaves a lane
+behind it that closes over that time, and one standing still parts
+nothing. The lane drifts slowly downwind (a twentieth of the scene's wind
+speed: about 0.3 m a second in the default breeze).
+
+- **One storey.** Only the fog at the walker's own height is parted: fog
+  on a storey above or below (a bank under a bridge it crosses) stays as
+  it was.
+- **Thinned, not pushed.** The fog does not flow round the walker or pile
+  up beside it; it thins where the walker went.
+- **Medium and high only.** The low quality level draws interactive fog
+  as still fog (its cost does not fit low's frame); the page flag
+  `?fogInteractive=on` turns it on at any level, `off` turns it off.
+- **Near the camera.** The lane is kept within 32 m of the camera; past
+  that it is let go.
+- It is a look: scripts, the simulation and the fog's voxels never see
+  it.
+
+## Limits of today's look
 
 - **Near only.** Fog is drawn within the detail ring (about 45 m on the low
   quality level, 64 m on medium). Farther away a bank is not there, and it
   is not in the far field at all.
-- **Unlit.** One flat colour: the sun, lamps and shadows do not light it. A
-  pale fog stays pale at night and in a dark cave.
-- **Still.** It does not drift or react to anything.
+- **No lamps.** The sun and the sky light it; lamps, spot lights and area
+  lights do not.
+- **Still** but for an interactive gas's lanes: banks do not drift with
+  the wind.
 - **The brush's gradient is its rim.** A soft-rimmed stroke thins over the
   brush's last cell or so; a hard one writes one density to its edge. Smooth
   evens a bank out further, and a fill's fade grades it under its level.

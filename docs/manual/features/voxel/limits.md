@@ -8,7 +8,7 @@ working when these arrive. Part of the [voxel chapter](index.md).
 Each page says the limits of what it describes:
 
 - the world editor: [Limits to know](world-editor.md#limits-to-know);
-- fog's plain look: [Limits of the plain look](fog.md#limits-of-the-plain-look);
+- fog's look: [Limits of today's look](fog.md#limits-of-todays-look);
 - ground cover: [What cover does and does not do](dressing.md#what-cover-does-and-does-not-do);
 - the far field: the limits at the end of [The far field](streaming.md#the-far-field).
 
@@ -47,8 +47,8 @@ Each page says the limits of what it describes:
   worlds baked finer than 2 m; fluids mixing (lava meeting water),
   temperature or damage (a game's, on `ctx.water`); a fluid's own pressure
   (water does not rise through a U-bend).
-- **Fog**: lit, drifting fog and fog seen from far away
-  ([Fog](fog.md#limits-of-the-plain-look)).
+- **Fog**: fog lit by lamps, drifting fog and fog seen from far away
+  ([Fog](fog.md#limits-of-todays-look)).
 - **Agents**: an agent makes, edits and reads a world over MCP
   ([Build a voxel world through MCP](agents.md)); rooms, paths and light are
   read only in a running game (`ctx.voxels`).

@@ -9,7 +9,7 @@
  */
 import { Worker } from 'node:worker_threads';
 
-import { inProcessFarJobs, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarRebuildReport, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { inProcessFarJobs, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarChannelChunks, type FarRebuildReport, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 /** Where a world's structure grids stand, as the far jobs take them. */
 type GridPlacement = NonNullable<Parameters<FarCacheJobs['build']>[2]>[number];
@@ -40,12 +40,8 @@ type FarCacheJob =
       }>;
       readonly grids: readonly GridPlacement[];
       readonly sea: FarSea;
-      /** Chunks whose change only moved liquid: only the liquid channel over them is built again. */
-      readonly liquid: ReadonlyArray<{
-        readonly cx: number;
-        readonly cy: number;
-        readonly cz: number;
-      }>;
+      /** Chunks whose change only moved liquid, or gas: only the liquid or gas channel over them is built again. */
+      readonly channels: FarChannelChunks;
     };
 
 /** A job as posted, with the id its answer carries. */
@@ -115,7 +111,7 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
         w.stop();
       }
     },
-    async rebuild(worldDir, cacheDir, chunks, grids = [], sea = null, liquid = []) {
+    async rebuild(worldDir, cacheDir, chunks, grids = [], sea = null, channels = { liquid: [], gas: [] }) {
       if (idle !== null) clearTimeout(idle);
       const w = (edits ??= new FarWorker(workerUrl, () => {
         if (edits === w) edits = null;
@@ -129,7 +125,7 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
             chunks: chunks.map(({ cx, cy, cz }) => ({ cx, cy, cz })),
             grids,
             sea,
-            liquid: liquid.map(({ cx, cy, cz }) => ({ cx, cy, cz })),
+            channels: { liquid: channels.liquid.map(({ cx, cy, cz }) => ({ cx, cy, cz })), gas: channels.gas.map(({ cx, cy, cz }) => ({ cx, cy, cz })) },
           })
         ).report!;
       } finally {
