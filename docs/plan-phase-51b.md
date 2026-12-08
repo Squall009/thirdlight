@@ -218,6 +218,33 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   micrometre (a turn's rounding makes no new key). (6) The lattice rule reads the grids' boxes by
   `placedStructureGrids` (the one box rule) on every stroke only while the world holds a fog body.
 
+- 2026-12-08 (the reviewer's call, the owner's delegate; asked by the lead after 51b.4 stopped on `fog_body_parented`):
+  **51b.4 CHANGED, 51b.4b added** (before 51b.5, whose gizmo and Inspector need the rule). Root bodies stay as built
+  (a root prop's behaviour). Added: (1) **Schema**: `fog_body_parented` is refused unless the parent holds a
+  `voxelStructure` component of the same scene: a relaxation only, no stored field, every scene valid before stays
+  valid; its message and `expected` become "parentId absent, or a structure"; `water_body_parented` unchanged.
+  (2) **Meaning**: a child body's transform position is its box's bottom centre in the structure object's frame; its
+  world place is the structure's position plus that position turned by the structure's yaw (one composition; the
+  body's own rotation and scale unread). (3) **Writer**: `sceneFogBodies` alone composes and returns `at` in world
+  metres; `placeFogBody`, `latticeAt` and the clip unchanged. A child's middle inside the box gives the same grid-frame
+  key after the house moves, so nothing is written (no voxel stroke in the step); a child whose middle is outside the
+  box writes the world's lattice and is written again when the house moves; reparenting in or out is an ordinary
+  placement change, one step. (4) **Tests** (commands over HTTP): a child body accepted, refused under a
+  non-structure parent; house moved and turned 47°: grid files byte-identical, no voxel stroke, world untouched; child
+  dragged out of the box: grid cleared, world written, one undo; unparented in place: no cell changes; a reshape keeps
+  its gas, no overrides; the structure duplicated with its child: the copy's body owns the copy's gas, a regenerate
+  keeps it. (5) **D1253 fixed here**: in the copy's step the fog writer takes the source grid's bodies as `before` in
+  the copy's lattice and the copy's own bodies as `after` (`rewriteFog`, no new path): a root body's gas cleared from
+  the copy at paste, a child's kept; test: paste a house holding one root and one child body; if the paste and the
+  children's duplicate are not one command, stop and report, no second path. (6) **Elsewhere**: design page §2 and §6
+  row 5, the manual's fog page and the component reference in the same commit; 51b.5's gizmo draws from the composed
+  place, its Inspector names the lattice and whether the body is the house's child ("stays behind when the house
+  moves" when it is not); no auto-parenting. Check first: `validateStructureTransform`'s message says "a root object,
+  or in a folder" but refuses any parent; if folders carry a transform, (2) composes the structure's whole place.
+  Nothing the owner would notice in a game (gas lives in the grid's cells either way); for the acceptance page (editor
+  only): a fog body carries with its house only when it is the house's child, as a table does; a copied house keeps
+  fog only from child bodies.
+
 ## 8. Progress
 
 | Item | Status |
@@ -227,6 +254,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b.2 | DONE 2026-12-08 (48c8430a+; fix 89925e87, d003f602): far fog and fog volumes lit by lamps, gathered along the ray (volumes 4 points low, 8 medium/high, moved per pixel and frame; far fog its 8 steps), each by its share of what the eye sees; pictures volume-night(-b): a soft glow round the lamp, no panel (D1250 fixed) (§9). |
 | 51b.3 | DONE 2026-12-08 (d2fe7545+): the box travels with the place (route, catalog, page wire; none, refused), the window gives a grid's box texels its own gas resampled in its frame, world gas cut there; check green; L68 new (a house's orange smoke in its grid, pale mist round it: no mist inside), L23 and E8 as before; D1251 (room fog near black by day) (§9). |
 | 51b.4 | DONE 2026-12-08: a fog body whose middle lies in a structure's box writes that grid's cells alone (props' rule, its box on the grid's axes, clipped), written again after a reshape in the same step, never captured as overrides; dragged out it moves to the world; a body stays a root object, so a house moved places it again (following unwritten: STOP, §7) (§9). |
+| 51b.4b | not started (added by the reviewer, §7) |
 | 51b.5 | not started |
 | 51b close | not started |
 
