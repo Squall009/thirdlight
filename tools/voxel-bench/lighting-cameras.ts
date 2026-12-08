@@ -320,8 +320,8 @@ export const BENCH_FOG_BODIES = Object.freeze({
  * lot (2, 6) west of the room camera's house, its grid's cell 0 at `position` (unturned), a `footprint` of cells with
  * a window and a door in its south wall (an opening's `at`, `width`, `height` and `sill` in cells along that wall);
  * its rooms filled `smokeRows` cells deep with the bench smoke at `smokeDensity`, and the bench mist lying round it
- * as a fog body (`mist`: its bottom centre and size), so world mist stands outside the house's box and the house's
- * own smoke inside it.
+ * as fog bodies (`mists`: each one's bottom centre and size; `mist`: their density and fade) whose middles lie outside
+ * the house's box, so by the lattice rule they are the world's mist, outside the box, and the house's smoke inside it.
  */
 export const BENCH_INDOOR_FOG = Object.freeze({
   name: 'Bench indoor fog house',
@@ -331,7 +331,17 @@ export const BENCH_INDOOR_FOG = Object.freeze({
   door: Object.freeze({ id: 'door', at: 13, width: 3, height: 4, sill: 0 }),
   smokeRows: 5,
   smokeDensity: 10,
-  mist: Object.freeze({ name: 'Bench indoor fog mist', position: Object.freeze([-78.5, -1, -0.5] as const), size: Object.freeze([26, 3.5, 22] as const), density: 5, fade: 1.5 }),
+  // Four bodies round the house's box (x −84 … −73, z −4.5 … 3.5 m: its 0.5 m cells), each middle outside it so each
+  // is the world's fog: south and north the lot's whole width, west and east between them. Each runs a fade's width
+  // into the box (the window draws the house's grid there) and past its neighbours (the denser wins), so neither the
+  // box's side nor a seam between two bodies shows a fade.
+  mist: Object.freeze({ density: 5, fade: 1.5 }),
+  mists: Object.freeze([
+    Object.freeze({ name: 'Bench indoor fog mist south', position: Object.freeze([-78.5, -1, -7.25] as const), size: Object.freeze([26, 3.5, 8.5] as const) }),
+    Object.freeze({ name: 'Bench indoor fog mist north', position: Object.freeze([-78.5, -1, 6.25] as const), size: Object.freeze([26, 3.5, 8.5] as const) }),
+    Object.freeze({ name: 'Bench indoor fog mist west', position: Object.freeze([-87, -1, -0.5] as const), size: Object.freeze([9, 3.5, 11] as const) }),
+    Object.freeze({ name: 'Bench indoor fog mist east', position: Object.freeze([-70, -1, -0.5] as const), size: Object.freeze([9, 3.5, 11] as const) }),
+  ]),
 });
 
 export const REF_HOUSE = Object.freeze({ min: Object.freeze([55, 0, -4] as const), max: Object.freeze([66, 10.5, 4] as const) });

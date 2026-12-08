@@ -4,12 +4,13 @@
  * lying round it in the world grid — two gases of different colours, so a picture shows which grid's gas the density
  * window draws where (the house's inside its box, the world's outside). Written through the commands a designer's
  * tools send: the smoke's material (`setMaterial`), the house (`createEntity` with a `voxelStructure`), the smoke
- * (one `editVoxels` gas stroke naming the house's grid) and the mist (a `fogBody` object, world gas). Taken out by
+ * (one `editVoxels` gas stroke naming the house's grid) and the mist (`fogBody` objects round the house, each middle
+ * outside its box, so world gas). Taken out by
  * the project's undo, a step each (the smoke's material too), so the world's files are what they were.
  *
  * Engine-owned test data for pictures, not a product feature.
  */
-import { VOXEL_ROLE } from '@thirdlight/voxel';
+import { latticeAt, VOXEL_ROLE, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
 import { BENCH_FOG_MATERIAL } from './bench-fog';
 import { BENCH_INDOOR_FOG } from './lighting-cameras';
 
@@ -87,10 +88,17 @@ export async function placeBenchIndoorFog(b: BenchIndoorFogApi, world: string, l
     steps++;
     facts['smokeStroke'] = { cells: smoke['cells'] ?? null, parts: smoke['parts'] ?? null };
     log(`bench indoor fog: smoke written, ${String(smoke['cells'] ?? '?')} cells`);
-    const mist = await b.raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: F.mist.name, transform: { position: [...F.mist.position] }, components: { fogBody: { world, size: [...F.mist.size], material: BENCH_FOG_MATERIAL.voxel.id, density: F.mist.density, fade: F.mist.fade, patchiness: 0, patchMetres: 8 } } });
-    if (mist['ok'] !== true) throw new Error(`the mist: ${JSON.stringify(mist).slice(0, 400)}`);
-    steps++;
-    log('bench indoor fog: mist placed round the house');
+    // Each mist body's middle checked against the house's box by the lattice rule before it is placed: a middle in
+    // the box would make it the house's fog, clipped to the box, not the world's mist round it.
+    const lattice = new Map([[g.id, { place: { gridId: g.id, position: g.place!.position as [number, number, number], yawRad: g.place!.yawRad }, box: g.place!.box as CellBox }]]);
+    for (const m of F.mists) {
+      const middle: [number, number, number] = [m.position[0], m.position[1] + m.size[1] / 2, m.position[2]];
+      if (latticeAt(lattice, middle) !== WORLD_GRID_ID) throw new Error(`the mist body ${m.name}'s middle ${JSON.stringify(middle)} is in the house's box`);
+      const mist = await b.raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: m.name, transform: { position: [...m.position] }, components: { fogBody: { world, size: [...m.size], material: BENCH_FOG_MATERIAL.voxel.id, density: F.mist.density, fade: F.mist.fade, patchiness: 0, patchMetres: 8 } } });
+      if (mist['ok'] !== true) throw new Error(`the mist ${m.name}: ${JSON.stringify(mist).slice(0, 400)}`);
+      steps++;
+    }
+    log(`bench indoor fog: mist placed round the house, ${F.mists.length} bodies in the world grid`);
   } catch (err) {
     await undo();
     throw err;
