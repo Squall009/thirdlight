@@ -232,8 +232,11 @@ export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean, build
     lamps: clusters !== null,
     lampsAt: (p) => {
       if (clusters === null) return vec3(0);
-      lampNodes ??= fogClusterNodes(clusters);
-      return fogLampsNode(builder, clusters, lampNodes, vec3(p));
+      const t = (lampNodes ??= fogClusterNodes(clusters));
+      // Built where it is read (a call's own stack), as the sun's and the ambient's reads are: its loop's statements
+      // would otherwise land wherever the program stood when this node was set up (a post pass's term is set up
+      // apart from the code that gathers its point).
+      return Fn(() => fogLampsNode(builder, clusters, t, vec3(p)))();
     },
   };
 }

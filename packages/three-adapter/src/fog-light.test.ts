@@ -15,7 +15,7 @@ import { ClusterGpu } from './cluster-gpu';
 import { ClusteredLights } from './cluster-lights';
 import { ClusterTextures } from './cluster-pack';
 import { buildPostPipeline, type PostPlan } from './environment-nodes';
-import { stageTexturesOfMesh, wgslRenderer } from './test-wgsl';
+import { stageTexturesOfMesh, wgslOf, wgslRenderer } from './test-wgsl';
 import { FOG_LAMBERT, fogFlatAmbient, fogLightKey, fogLightOf, fogLightSources, fogSunColour, gasLitColourOf, type FogPointLight } from './fog-light';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { volumeReadFlag } from './voxel-light-volume-layout';
@@ -160,6 +160,15 @@ describe('the fog\'s lit term', () => {
       expect(p.passes).toContain('fogVolumes');
       p.render();
       const c = stageTexturesOfMesh(r, new THREE.Scene(), quad!);
+      if (clusters !== null) {
+        // The lamps are summed before the light reads them: their loop stands ahead of the first read of the sum
+        // (a term set up apart from the code gathering its point once put the loop after the read, so it gave none).
+        const lines = wgslOf(r, new THREE.Scene(), quad!).split('\n');
+        const loop = lines.findIndex((l) => l.includes('for ( var fogLamp'));
+        const read = lines.findIndex((l) => /\btlFogLamps\b/.test(l) && !/^(var<private> )?tlFogLamps\b/.test(l.trim()));
+        expect(loop).toBeGreaterThan(0);
+        expect(read).toBeGreaterThan(loop);
+      }
       p.dispose();
       field.field.dispose();
       return c;
