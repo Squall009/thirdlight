@@ -569,7 +569,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   benchFog = fog?.facts ?? null;
   // The house with its own smoke and the mist round it (the fog-indoor cameras' bench data), after the bench fog (its
   // mist's material is the bench fog's), so it is taken out first.
-  const indoor = !ONLY.some((n) => n.startsWith('fog-indoor')) ? null : await placeBenchIndoorFog({ command: (op, args) => b.command(op, args), raw, route: async (w) => (await b.api(`voxels/${w}`, {}, 'GET')).json, settleFar }, O.world);
+  const indoor = !ONLY.some((n) => n.startsWith('fog-indoor')) ? null : await placeBenchIndoorFog({ raw, route: async (w) => (await b.api(`voxels/${w}`, {}, 'GET')).json, settleFar }, O.world);
   if (indoor !== null) benchFog = { ...(benchFog ?? {}), indoor: indoor.facts };
   // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
   const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);

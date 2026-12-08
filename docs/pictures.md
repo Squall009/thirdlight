@@ -32,7 +32,8 @@ one line of what to look for.
   `bench-indoor-fog.ts`, a generated one-storey house with a window and a door placed by commands on the empty lot
   west of the room camera's house, its rooms filled with a warm orange smoke by one gas stroke in the house's own grid,
   and the bench mist round it as a fog body in the world grid, placed after the bench fog and undone first; a shadowed
-  lamp in the room, `BENCH_INDOOR_FOG_LAMP`, since low draws no bounce and the smoke is otherwise unlit), at noon from 13 m south; bench take `fog-indoor-b` looks in through its door from 4 m off at eye height. **L25 and L26** are the bench cover
+  street lamp in the room, `BENCH_INDOOR_FOG_LAMP`, lit at night only), at noon from 17 m east-south-east; bench take `fog-indoor-b` looks in through its door from 4 m off at eye height, and `fog-indoor-night` and
+  `fog-indoor-b-night` are the two at night, the smoke lit by the lamp. **L25 and L26** are the bench cover
   (`bench-cover.ts`), in a third run of their own (`cover`: the other runs' pictures keep the bare ground they
   have had from phase to phase): the engine's Basic Kit added to the project (its four starter plants and its
   dressings), the kit's Meadow set on the town's grass and its Gravel on the town's gravel, a gravel road painted

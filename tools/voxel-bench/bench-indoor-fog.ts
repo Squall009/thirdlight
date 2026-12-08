@@ -39,9 +39,8 @@ export function indoorSmokeStroke(grid: number): Record<string, unknown> {
   return { v: 3, grid, kind: 'brush', shape: 'box', size: [w / 2 - 1, h / 2, d / 2 - 1], points: [1 + w / 2, 0.5 + h / 2, 1 + d / 2], mode: 'gas', voxel: { material: BENCH_SMOKE_MATERIAL.voxel.id, role: VOXEL_ROLE.gas, wetness: 0 }, density: BENCH_INDOOR_FOG.smokeDensity, smooth: false };
 }
 
-/** What the bench's backend calls answer: a command (throws when refused), a raw call (the answer as it is) and the world's route. */
+/** What the bench's backend calls answer: a raw call (the answer as it is) and the world's route. */
 export interface BenchIndoorFogApi {
-  command(op: string, args: Record<string, unknown>): Promise<unknown>;
   raw(op: string, args: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** The world's route (`GET voxels/<world>`): its structure grids with their places. */
   route(world: string): Promise<Record<string, unknown>>;
@@ -55,9 +54,13 @@ export interface BenchIndoorFogApi {
  */
 export async function placeBenchIndoorFog(b: BenchIndoorFogApi, world: string, log: (s: string) => void = console.log): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
   const F = BENCH_INDOOR_FOG;
-  // The smoke's material is the first of this call's steps on the project's undo line, so the undo takes it out too.
-  await b.command('setMaterial', { material: BENCH_SMOKE_MATERIAL });
-  let steps = 1;
+  // The smoke's material is the first of this call's steps on the project's undo line, so the undo takes it out too
+  // (a deleteMaterial would be a step of its own, above the bench fog's strokes). Answered `no_change` (a run that did
+  // not finish left it), it is no step and is left as found.
+  const set = await b.raw('setMaterial', { material: BENCH_SMOKE_MATERIAL });
+  const setCode = (set['error'] as { code?: string } | undefined)?.code;
+  if (set['ok'] !== true && setCode !== 'no_change') throw new Error(`the smoke's material: ${JSON.stringify(set).slice(0, 400)}`);
+  let steps = set['ok'] === true ? 1 : 0;
   const facts: Record<string, unknown> = { smoke: BENCH_SMOKE_MATERIAL.voxel, mist: BENCH_FOG_MATERIAL.voxel, house: F };
   const undo = async (): Promise<void> => {
     for (let k = 0; k < steps; k++) {
