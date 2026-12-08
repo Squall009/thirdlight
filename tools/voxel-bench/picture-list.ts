@@ -50,6 +50,9 @@ export const PICTURE_RUNS = Object.freeze({
   // The bench forest (bench-forest.ts: a km² of the Basic Kit's Woodland tree north of the town), placed for its
   // cameras alone: how plants are drawn from the detail ring's edge out to a kilometre.
   forest: Object.freeze([] as string[]),
+  // The far bank (bench-fog.ts, `BENCH_FOG_BODIES.far`: 220 × 140 m of fog south of the town), placed for its cameras
+  // alone: fog past the density window, drawn by the far fog, and the hand-over at the window's edge.
+  farFog: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
@@ -146,6 +149,9 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L60', 'forest-1km', 'forest', 'Forest from 1 km', 'the bench forest from 1 km south, 130 m over the valley\'s far side, the town in front: whether the wood shows at all as a darker patch up the valley, nothing floating'),
   world('L61', 'forest-inside', 'forest', 'Inside the forest', 'inside the bench forest 30 m from its edge, 1.7 m up, looking up the valley: the kit\'s trees as models to the detail reach (trunks, crowns, no floating), the cell trees past it, the change at the reach (a pop line)'),
   world('L62', 'fog-edge', 'day', 'A fog body\'s edge up close', 'a fog body standing free on an empty lot, its near corner from 4 m off at eye height: its side and top thin into the open air over its outer 2 m (the march\'s trilinear density), no cell steps, no square cards, the grass seen through its thin edge'),
+  world('L64', 'fog-far-300', 'farFog', 'A fog bank at 300 m', 'a wide fog bank (220 × 140 m, 9 m deep) south of the town from 300 m south and 80 m up, past the density window: drawn by the far fog as a pale low bank with a flat top and soft sides, never a hole, an empty patch or hard-edged boxes'),
+  world('L65', 'fog-far-2km', 'farFog', 'A fog bank at 2 km', 'the same bank from 2 km east and 600 m up: still there as a pale streak on the ground south of the town, not vanished at the detail ring and not a hard white slab'),
+  world('L66', 'fog-handover', 'farFog', 'Fog at the window\'s edge', 'from 20 m off the bank\'s east end at 6 m up, looking west along it: the march draws the 32 m round the eye, the far fog the rest; one bank with no seam, gap or brighter band where they meet'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
