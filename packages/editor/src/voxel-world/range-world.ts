@@ -229,6 +229,7 @@ function rangeFarSource(url: string, grid: ChunkGrid, worldId: Uint8Array, footp
     read: async (level, nodes) => (await ready).read(level, nodes),
     baked: (level) => inner?.baked?.(level) === true,
     liquid: (level) => inner?.liquid?.(level) === true,
+    gas: (level) => inner?.gas?.(level) === true,
     fineBaked: (n) => inner?.fineBaked?.(n) === true,
     fineBakeLevel: () => inner?.fineBakeLevel?.() ?? null,
     invalidate: (level, nodes) => inner?.invalidate(level, nodes),

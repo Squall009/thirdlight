@@ -10,7 +10,7 @@
  * refused out of range; and an export ships the records the game's fluids
  * read (the water body, the river's kind and flow, the sea) in the scene
  * files where scenes ship, with none of the authoring-only ones (the
- * structure, the fog body, the river's bed), and the far cache's liquid
+ * structure, the fog body, the river's bed), and the far cache's liquid (and gas)
  * channel and sea mask beside its nodes, which the build's catalog takes.
  */
 import { randomBytes } from 'node:crypto';
@@ -18,8 +18,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { join, relative, resolve } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
-import { chunkGrid, createWorldStore, decodeSeaMask, shippedFarFile, shippedSeaMask, shippedVoxelWorldsProblem, VOXEL_ROLE, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
-import { farCacheDir, FarCacheReader, readFarCacheManifest, writeFarLiquidChannels, writeSeaMask, writeVoxelWorld } from '@thirdlight/workspace';
+import { chunkGrid, createWorldStore, decodeSeaMask, emptyFarGasChannel, shippedFarFile, shippedSeaMask, shippedVoxelWorldsProblem, VOXEL_ROLE, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
+import { farCacheDir, farCacheFiles, FarCacheReader, readFarCacheManifest, writeFarGasChannels, writeFarLiquidChannels, writeSeaMask, writeVoxelWorld } from '@thirdlight/workspace';
 import { readRuntimeContentSync } from '@thirdlight/project-model';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fogBodyCreate, splineCreate, splineStartVoxels } from '../../../packages/editor/src/session/voxel-fill';
@@ -280,7 +280,13 @@ describe('the fluid formats through the commands', () => {
     const material = new Uint16Array(32 * 32);
     material.fill(WATER, 0, 64);
     writeFarLiquidChannels(far, [{ node, channel: { edge: 32, height, material } }]);
-    expect(readFarCacheManifest(far).format).toBe(4);
+    // And a gas channel's node (the far fog's): it ships in `G<level>/` as the liquid's in `Q<level>/`.
+    const fog = emptyFarGasChannel(32);
+    fog.top.fill(40, 0, 8);
+    fog.density.fill(120, 0, 8);
+    fog.material.fill(WATER + 1, 0, 8);
+    writeFarGasChannels(far, [{ node, channel: fog }]);
+    expect(readFarCacheManifest(far).format).toBe(5);
     expect(new FarCacheReader(far).liquidChannel(node)?.material.slice(0, 65)).toEqual(Uint16Array.from([...Array(64).fill(WATER), 0]));
     writeSeaMask(far, { revision: m.revision, x0: -20, z0: -20, width: 40, depth: 40, bits: new Uint8Array(200).fill(0x0f) });
 
@@ -309,6 +315,8 @@ describe('the fluid formats through the commands', () => {
     expect(shippedVoxelWorldsProblem(worlds)).toBeNull();
     const row = worlds.find((w) => w.world === WORLD)!;
     expect(row.far!.files.filter((f) => shippedFarFile(f.name)?.liquid === true).length).toBe(1);
+    expect(row.far!.files.filter((f) => shippedFarFile(f.name)?.gas === true).map((f) => f.name).sort(), 'the gas channel files ship').toEqual(farCacheFiles(far).filter((f) => f.startsWith('G')).sort());
+    expect(row.far!.files.some((f) => f.name.startsWith('G2/'))).toBe(true);
     const sea = shippedSeaMask(row)!;
     expect(decodeSeaMask(readFileSync(join(out, 'content', 'sha256', sea.digest))).bits[0]).toBe(0x0f);
     rmSync(out, { recursive: true, force: true });
