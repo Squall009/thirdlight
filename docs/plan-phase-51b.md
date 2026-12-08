@@ -144,12 +144,20 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   whole box, a ~1 m blend at a wall at low, indoor fog not seen past the window. Verdict kept in
   `~/.cache/thirdlight-phase51b/work/plan/review-verdict.md`. Approval commit on `phase-51b`; §1–§6 are the contract
   from it. D-block D1250–D1299.
+- 2026-12-08 — 51b.0, defaults chosen, owner to confirm (item agent): (1) staging's scene holds no structure grid (its
+  town's houses are world-grid cells, its manifest lists no grids), so 51b.3–51b.5's tests and the L68 picture place a
+  generator structure by commands (the map-house pattern of `world-map-screen.ts`) and undo it, cells proven unchanged;
+  the town's houses are not converted to structures (bench data). (2) The lamp bench's baseline is the stand-alone
+  `run.mjs fog-march` at low's row (64 × 64 × 32 window, 32 steps, half a side, 7 repeats), the same flags in 51b.1 with
+  lamps added. (3) Default 5 stands with what the numbers show: a rectangular house's box is its eaves' ring (every box
+  column under its roof), an L or a wing leaves 29–38 % of its box's columns open air past the eaves, where world fog
+  will not draw (a line for the acceptance page).
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 51b.0 | not started |
+| 51b.0 | DONE 2026-12-08: three.js 0.187.0 = npm latest; disk 23 G free; march at low, no lamps: 0.31–0.32 ms whole view, 0.12–0.13 a quarter (two rounds, control ±0.02); staging holds no structure grid (houses are world cells): 0 in reach, 0 with gas; as generator houses 14–15 boxes a low/medium window, 22–44 high; rect boxes fill 79–87 %, L or wing 47–58 % (§9). |
 | 51b.1 | not started |
 | 51b.2 | not started |
 | 51b.3 | not started |
@@ -158,3 +166,69 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b close | not started |
 
 ## 9. Results
+
+### 51b.0
+
+Work folder `~/.cache/thirdlight-phase51b/work/51b.0/` (`runs/`: each march round's JSON, log and host load;
+`march.sh`; `probe/`: the throwaway town probe `probe-51b0.ts`, not committed, and its output `probe.txt`;
+`progress.txt`). 2026-12-08, 12:24–12:35 UTC, uptime 17.4 d. Host: production's backend at about 200 % CPU and
+another session's game server; 1-minute load 3.1–3.8 through both march rounds, 22 G of 32 G memory free.
+
+**three.js.** npm's newest is 0.187.0 (`latest`, published 2026-10-30), the version pinned in the lockfile: nothing to
+assess, no update.
+
+**Disk.** `df -h /`: 95 G, 69 G used, **23 G free (76 %)** (the volume grew from 63 G since 51.0).
+
+#### a. The march at low without lamps (51b.1's baseline)
+
+`run.mjs fog-march --window 64x64x32 --steps 32 --scales 0.5 --covers 0.25,1 --repeats 7`: low's row of `FOG_BY_TIER`
+(1 m texels over 64 × 32 × 64 m, one byte a texel; 32 steps; half the render size a side, 427 × 240 of 853 × 480,
+composited at 1280 × 720), WebGPU on the Iris Xe (`intel`, `gen-12lp`), a 6 G scope, alone, the ballast loading the
+frame to 50.5 ms past the cap (136 draws). ms a frame added, median (interquartile spread) of 7 repeats:
+
+| Case | round 1 (12:24, load 3.3) | round 2 (12:27, load 3.8) |
+|---|---|---|
+| control (nothing drawn) | 0.01 (0.02) | 0.00 (0.01) |
+| 32 steps, half, bank over a quarter of the view | **0.13** (0.03) | **0.12** (0.04) |
+| 32 steps, half, whole view | **0.31** (0.02) | **0.32** (0.01) |
+
+The two rounds agree within 0.01 ms and the control's noise is a tenth of 51.0's (a quieter hour): **the march at low
+costs about 0.3 ms over the whole view and 0.12 ms over a quarter** (51.0's 0.31 at a 128 × 128 × 64 window: the
+window's size does not show). 51b.1 runs the same flags with lamps added; its stride rule (§6 default 2) reads against
+these.
+
+#### b. Structure grids in staging's town
+
+Read only (the project's files, `~/thirdlight-staging-p45/projects/voxel-slice`; nothing placed). **Staging's scene
+holds no `voxelStructure` object** (5 entities: the far world, two cameras, two lights) and the far world's manifest
+lists **no grids** (`grids: []`; its `grid-1`…`grid-3` folders are empty, left by benches' placements undone): the
+8 km town's houses are world-grid cells written by the bench generator (`town.ts`), and its turned lots are empty. So
+**today no structure grid stands within the density window's reach of any eye, none holds gas, and no generator box
+exists** in staging.
+
+What the town would hold as generator structures (the probe: each of the town's houses as a building definition, its
+rectangular footprint, its storeys, 6-row storeys, 2-row foundation, a gable with 1 cell of overhang, its box by
+`BUILDING_GENERATOR.box(canonical(def))` as the props' rule reads it, placed where the town has the house): 144 lots,
+131 houses, **120 in the world grid** (11 on turned lots, absent from staging). Box sizes: x and z 18–30 cells (median
+24: 9–15 m, median 12 m), y 17–35 cells (8.5–17.5 m), 6,120–31,500 cells (median 13,728). Window reach (the window's
+origin snapped as `CameraWindow.originFor` does, 4 texels a step; low and medium both 64 m a side, high 128 m), an eye in
+the gaps between lots (town cells; world m):
+
+| Eye (world x, z m) | low 64 m | medium 64 m | high 128 m |
+|---|---|---|---|
+| town middle, lot (6, 6)'s corner (−7, −7) | 14 (15) | 14 (15) | 39 (44) |
+| lot (3, 9)'s corner (−67, 53) | 15 (15) | 15 (15) | 35 (39) |
+| lot (9, 3)'s corner (53, −67) | 14 (14) | 14 (14) | 35 (39) |
+| lot (1, 1)'s corner, by the town's edge (−107, −107) | 8 (8) | 8 (8) | 22 (22) |
+| between lots (6, 6) and (7, 6) (10.5, 2) | 14 (16) | 10 (12) | 36 (39) |
+
+(boxes meeting the window's square; in brackets with the turned lots' houses.) **A street eye has 8–15 grids' boxes in
+the low and medium window and 22–44 at high**, so 51b.3's fill meets about 15 boxes a window at low.
+
+**Open air in a box.** A rectangular house's box is its footprint widened by the eaves: **the footprint fills 79–87 %
+of the box's columns** (median 84 %; 3 of 120 under 80 %, the 16 × 16 cell houses), and **every column of every box is
+under its roof** (open air past the eaves: none). The generator takes several polygons and L outlines, where it is
+not so: an L of 24 × 24 cells with 8-cell arms fills 47 % of its box and leaves **256 of 676 columns (38 %) open air
+past the eaves** (the notch); a 24 × 16 house with an 8 × 16 wing fills 58 % and leaves 256 of 884 (29 %). The bench's
+map house (24 × 16, 2 storeys) has a box of 26 × 23 × 18 cells (13 × 11.5 × 9 m), 82 % filled, every column roofed.
+Under §6 default 5, world fog in such a notch is cut with the box (§7, 51b.0 default 3).
