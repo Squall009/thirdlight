@@ -253,6 +253,10 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   fade 14 m, 30 % of its ground clear in 24 m patches), and L64–L66 have second angles (`fog-far-300-b`,
   `fog-far-2km-b`) taken with them.
 
+- 2026-12-08 (lead, q5's default applied): 51.7 froxels CUT: the march carries the look in 51.4's pictures (L23,
+  L24, L62 two angles, the patchy body), and 51.5 and 51.6 draw on it; what froxels would add (lamps and local lights
+  in fog, haze) is noted for after. D1201 recorded (found and fixed in 51.4's fixes, 259f1513).
+
 ## 8. Progress
 
 | Item | Status |
@@ -264,7 +268,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.4 | done 2026-12-08: slab march (post stage over the density window, tier steps, sun reads, upsample, overlay); hull and eye layer deleted; D841 fixed; D1200 filed. Fixes: F6 rule corrected (cleared shares 0.32/0.59/0.91); gas into an empty chunk was dropped (E10, fixed); window height held over the gas. §9 |
 | 51.5 | done 2026-12-08: fog's presence field on the interaction field's window (carve by a mover's pass and speed, per-gas regrow, one band, wind drift by whole cells: the filtered drift had left no wake in Play), march reads it; medium/high on, low off (0.36 ms); 0/6 textures, 1 MiB; ?fogInteractive; E31 wake, motion unverified. §9 |
 | 51.6 | done 2026-12-08: F2 far gas channel (format 5, G<level>/, level-0 cells, rebuilt alone after a gas-only edit: 1.5–1.7 s on staging), far fog as soft boxes in its own program (sides blend to neighbours, top thins, 8 steps, sun-dimmed; no texture on the far shade); 365 KB a km² of bank; D782 closed; L64–L66 two angles, 2 km still a small pale patch (D1202). §9 |
-| 51.7 | not started (may be cut) |
+| 51.7 | CUT 2026-12-08 by q5's default: the march carries the look (51.4's banks, edge and patches; 51.6's far banks build on it). Lamps lighting fog, the one thing froxels would add, goes to the roadmap's "noted for after" |
 | 51 close | not started |
 
 ## 9. Results

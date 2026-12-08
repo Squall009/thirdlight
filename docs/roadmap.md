@@ -167,6 +167,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **Lamps and local lights in fog** (from 51, 2026-12-08): 51.7's froxels were cut by q5 (the march carries the look); fog takes the sun and the ambient only, so a lamp in mist lights nothing in it. Froxels or a lamp term in the march are the routes.
 - **Large stamps as a world feature** (owner, 2026-11-29): place a coarse geometry (a box, a span, a tower's shape) with a
   voxel material in the world and the backend builds the voxels under it, an easy way to lay towers, bridges, cliffs
   and the like; it is also where the model stamp's size cap is revisited (47p.3: at most 2²⁴ cells of 0.125 m, about a
