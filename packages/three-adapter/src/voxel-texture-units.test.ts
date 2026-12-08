@@ -296,8 +296,9 @@ describe('voxel programs and the texture-unit budget', () => {
     // Reading fog's presence field (interactive fog, once something pressed): one texture more, the field's state.
     expect([counts['fog march + presence']!.vertex, counts['fog march + presence']!.fragment, counts['fog march composite + presence']!.fragment]).toEqual([0, 7, 3]);
     // The far fog's own program (beside the far shade, which it adds nothing to): see-through's cell mask, the sun
-    // field's shade lines and the volume's pool and index, the field's cover in a storage buffer.
-    expect([counts['far fog']!.vertex, counts['far fog']!.fragment, counts['far fog']!.fragmentBuffers]).toEqual([0, 4, 1]);
+    // field's shade lines, the volume's pool and index and the local lights' shadow atlas; the field's cover and the
+    // lights' lists in storage buffers. No light tables.
+    expect([counts['far fog']!.vertex, counts['far fog']!.fragment, counts['far fog']!.fragmentBuffers]).toEqual([0, 5, 2]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);
 
@@ -309,8 +310,9 @@ describe('voxel programs and the texture-unit budget', () => {
     expect([counts['fog march']!.vertex, counts['fog march']!.fragment, counts['fog march']!.fragmentBuffers, counts['fog march composite']!.vertex, counts['fog march composite']!.fragment]).toEqual([0, 3 + lamps, 1 + lamps, 0, 3]);
     // With the presence field read (low's row with interactive fog on): the field's state one more.
     expect([counts['fog march + presence']!.vertex, counts['fog march + presence']!.fragment, counts['fog march composite + presence']!.fragment]).toEqual([0, 4 + lamps, 3]);
-    // The far fog at low: see-through's cell mask and the shade lines; no volume.
+    // The far fog at low: see-through's cell mask, the shade lines and the lamps' atlas (their lists and the field's
+    // cover storage buffers); no volume. It reads the lamps once a pixel at every tier (no stride).
     console.log(`far fog at low: ${counts['far fog']!.vertex}/${counts['far fog']!.fragment}, ${counts['far fog']!.fragmentBuffers}; ${counts['far fog']!.names.join(', ')}`);
-    expect([counts['far fog']!.vertex, counts['far fog']!.fragment]).toEqual([0, 2]);
+    expect([counts['far fog']!.vertex, counts['far fog']!.fragment, counts['far fog']!.fragmentBuffers]).toEqual([0, 3, 2]);
   }, 120_000);
 });

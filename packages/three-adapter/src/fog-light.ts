@@ -1,6 +1,6 @@
 /**
- * The light fog is drawn with: one term for every fog program (the gas's march, fog-march.ts, and the fog volumes'
- * post pass), written once over `ScalarOps` so the shader and the CPU reference run the same steps.
+ * The light fog is drawn with: one term for every fog program (the gas's march, fog-march.ts, the far fog,
+ * voxel-far-gas.ts, and the fog volumes' post pass), written once over `ScalarOps` so the shader and the CPU reference run the same steps.
  *
  * - **The light at a fog point** ({@link fogLight}): the key light's colour by the sun field's shade there (the shade
  *   lines every caster leaves, as a point off the ground straight up reads them: the light reaches the fog's air, not
@@ -9,7 +9,8 @@
  *   cover and share the surfaces' stand-in reads (`volumeStandInShare`), so fog in a room is as dim as the room. Low
  *   keeps no volume (direct light and shadows only): its fog reads the flat term alone and binds no volume texture.
  *   And the local lights (point, spot and area lights) where a program reads them ({@link FogLightTerms.lampsAt},
- *   fog-lamps.ts): their irradiance through the clustered lists and shadow atlas lit surfaces read.
+ *   fog-lamps.ts): their irradiance through the clustered lists and shadow atlas lit surfaces read; the march at its
+ *   row's lamp stride, the far fog and the fog volumes once a pixel at the point they read the sun at.
  *   Both terms are irradiance as three's lights give it, taken through the Lambert factor (1/π) a matte surface's
  *   diffuse takes, so lit fog is as bright as a matte surface of its colour facing that light: noon's fog is no
  *   brighter than the ground beside it, and night's is as dark as the night.
@@ -279,10 +280,11 @@ export function fogLitNode(eye: N, lights: (() => readonly THREE.Object3D[]) | n
 }
 
 /**
- * The light at world point `p` with the eye at `eye`, its sources the build's lights, or `lights` where the program
- * draws no scene (a post pass: the scene's lights handed in; its program is built again only when the post stack is).
+ * The light at world point `p` with the eye at `eye` (the sun, the ambient and the local lights), its sources the
+ * build's lights, or `lights` where the program draws no scene (a post pass: the scene's lights handed in; its program
+ * is built again only when the post stack is).
  */
 export function fogLightNode(p: N, eye: N, lights: (() => readonly THREE.Object3D[]) | null = null): N {
   const at = TSL.nodeObject(p);
-  return fogLitNode(eye, lights, 'vec3', (t) => t.light(t.shadeAt(at), t.ambientAt(at)));
+  return fogLitNode(eye, lights, 'vec3', (t) => t.light(t.shadeAt(at), t.ambientAt(at), t.lamps ? t.lampsAt(at) : undefined));
 }

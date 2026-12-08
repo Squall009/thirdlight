@@ -82,6 +82,8 @@ import type { FogMarchStage } from './fog-march';
 import type { UnderwaterStage } from './fluid-underwater';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { fogLightNode, gasLitColour } from './fog-light';
+import { TSL_FOG_OPS } from './fog-march';
+import { fogVolumeOptical, fogVolumeSpan } from './fog-volume-ray';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
 type N = any;
@@ -801,9 +803,10 @@ export function postSceneLights(renderer: WebGPURenderer, scene: THREE.Scene): r
 }
 
 /**
- * The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader's box, edge and height falloff): its node and
- * the volumes it draws. Lit by the fog term (fog-light.ts, a fog volume wholly lit and glowing not) once a pixel, at the
- * middle of its rays' fog weighted by how much each volume holds; `lights` are the scene's.
+ * The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader's box, edge and height falloff, fog-volume-ray.ts):
+ * its node and the volumes it draws. Lit by the fog term (fog-light.ts: the sun, the ambient and the local lights; a fog
+ * volume wholly lit and glowing not) once a pixel, at the middle of its rays' fog weighted by how much each volume
+ * holds; `lights` are the scene's.
  */
 function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[]): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
   const count = uniform(0, 'int');
@@ -829,37 +832,18 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights:
     const fogColor = vec3(0).toVar();
     // The fog's middle along the ray, weighted by each volume's share: where its light is read.
     const centre = vec3(0).toVar();
+    const o = TSL_FOG_OPS;
+    const xyz = (v: N): N[] => [v.x, v.y, v.z];
     Loop({ start: int(0), end: count, type: 'int', condition: '<' }, ({ i }: { i: N }) => {
-      const lo = vMin.element(i);
-      const hi = vMax.element(i);
-      const inv = vec3(1).div(dir.add(vec3(1e-6)));
-      const t0 = lo.sub(origin).mul(inv);
-      const t1 = hi.sub(origin).mul(inv);
-      const tmin: N = min(t0, t1);
-      const tmax: N = max(t0, t1);
-      const tin = max(max(tmin.x, tmin.y), max(tmin.z, 0)).toVar();
-      const tout = min(min(tmax.x, tmax.y), min(tmax.z, dist)).toVar();
-      const len = max(tout.sub(tin), 0).toVar();
-      If(len.greaterThan(0), () => {
-        // Soft edges: less fog where the ray's middle is near the box edge.
-        const mid = origin.add(dir.mul(tin.add(tout).mul(0.5)));
-        const halfSize = hi.sub(lo).mul(0.5);
-        const qv = abs(mid.sub(lo.add(hi).mul(0.5))).div(max(halfSize, vec3(1e-4)));
-        const edge = float(1).sub(vFalloff.element(i).mul(smoothstep(0, 1, max(max(qv.x, qv.y), qv.z))));
-        // Height falloff: density × e^(−k·(y − bottom)), integrated along the segment in closed form.
-        const k = vHeight.element(i);
-        const heightLen = len.toVar();
-        If(k.greaterThan(0), () => {
-          const yIn = origin.y.add(dir.y.mul(tin)).sub(lo.y);
-          const kd = k.mul(dir.y);
-          heightLen.assign(
-            select(abs(kd.mul(len)).lessThan(1e-4), exp(k.negate().mul(yIn)).mul(len), exp(k.negate().mul(yIn)).mul(float(1).sub(exp(kd.negate().mul(len)))).div(kd)),
-          );
-        });
-        const od = vDensity.element(i).mul(heightLen).mul(edge);
+      const lo = xyz(vMin.element(i));
+      const hi = xyz(vMax.element(i));
+      const [tin, tout] = fogVolumeSpan(o, xyz(origin), xyz(dir), dist, lo, hi).map((t) => t.toVar());
+      If(tout.greaterThan(tin), () => {
+        const a = fogVolumeOptical(o, xyz(origin), xyz(dir), tin, tout, lo, hi, vDensity.element(i), vFalloff.element(i), vHeight.element(i));
+        const od = a.od.toVar();
         optical.addAssign(od);
         fogColor.addAssign(vColor.element(i).mul(od));
-        centre.addAssign(mid.mul(od));
+        centre.addAssign(vec3(...a.mid).mul(od));
       });
     });
     If(optical.greaterThan(0), () => {

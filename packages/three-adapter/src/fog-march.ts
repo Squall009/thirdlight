@@ -111,6 +111,12 @@ export function fogSlab<F, B>(o: FogOps<F, B>, a: F, d: F, lo: F, hi: F): [F, F]
   return [o.min(t0, t1), o.max(t0, t1)];
 }
 
+/** Smoothstep of `x` over 0 … 1 (clamped). */
+export function fogSmoothstep<F, B>(o: FogOps<F, B>, x: F): F {
+  const c = o.min(o.max(x, o.n(0)), o.n(1));
+  return o.mul(o.mul(c, c), o.sub(o.n(3), o.mul(o.n(2), c)));
+}
+
 /** The window's edge fade on one axis at window texel coordinate `w` of `n`: none in the outer half texel, whole a texel further in. */
 export function fogEdgeFade<F, B>(o: FogOps<F, B>, w: F, n: F): F {
   return o.min(o.n(1), o.max(o.n(0), o.sub(o.min(w, o.sub(n, w)), o.n(0.5))));

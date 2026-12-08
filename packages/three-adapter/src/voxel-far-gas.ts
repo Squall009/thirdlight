@@ -18,11 +18,14 @@
  *   thins over the upper part of the run (the run's amount kept: denser low
  *   down), so a bank has no lid. The bottom stands on its ground, unfaded.
  * - **Light**: fog-light.ts's one term (the sun's colour by the sun field's
- *   shade plus the ambient) at the middle of the ray's span through the box,
+ *   shade, the ambient, and the local lights through the clustered lists
+ *   lit surfaces read) at the middle of the ray's span through the box,
  *   (an optical metre in, where most of what the eye sees of it is), the
  *   gas's `lit` share and `glow`, as the march draws the fog near; the sun's
  *   part dimmed by the box's own fog above that point toward the sun, so a
- *   bank's top and thin rim read brighter than its deep parts.
+ *   bank's top and thin rim read brighter than its deep parts. A lamp is
+ *   read where the clusters list it: a point past their last depth slice
+ *   (past every packed lamp's reach) takes none.
  * - **Where**: from the density window's edge outward. The span the ray
  *   crosses inside the window's box is taken off (the march draws that), so
  *   the hand-over at the window's edge has neither a gap nor a double, at
@@ -47,7 +50,7 @@ import { FAR_GAS_BOX_FIELDS, FAR_GAS_HEIGHT_STEPS, mipNodeKey, VOXEL_SIZE_M, typ
 import { cameraRelative } from './camera-relative';
 import type { N } from './effects-tsl';
 import { fogLitNode, gasLitColour } from './fog-light';
-import { CPU_FOG_OPS, fogSlab, TSL_FOG_OPS, type FogOps, type FogSlotLook } from './fog-march';
+import { CPU_FOG_OPS, fogSlab, fogSmoothstep, TSL_FOG_OPS, type FogOps, type FogSlotLook } from './fog-march';
 import { gpuPassHides } from './gpu-pass-hides';
 import { farClipPosition } from './voxel-far-common';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
@@ -80,17 +83,11 @@ export interface FarGasShape<F> {
 /** A box unshaped: one density through it (what a test of the span alone takes). */
 export const FAR_GAS_FLAT: FarGasShape<number> = { side: [1, 1, 1, 1], fade: [0, 0, 0] };
 
-/** Smoothstep of `x` over 0 … 1. */
-function ramp<F, B>(o: FogOps<F, B>, x: F): F {
-  const c = o.min(o.max(x, o.n(0)), o.n(1));
-  return o.mul(o.mul(c, c), o.sub(o.n(3), o.mul(o.n(2), c)));
-}
-
 /** One axis's factor at `p` of `lo` … `hi`: from `rLo` at the low face and `rHi` at the high one to 1 over `w` metres in. */
 function sideFactor<F, B>(o: FogOps<F, B>, p: F, lo: F, hi: F, rLo: F, rHi: F, w: F): F {
   const ww = o.max(w, o.n(1e-3));
-  const a = o.add(rLo, o.mul(o.sub(o.n(1), rLo), ramp(o, o.div(o.sub(p, lo), ww))));
-  const b = o.add(rHi, o.mul(o.sub(o.n(1), rHi), ramp(o, o.div(o.sub(hi, p), ww))));
+  const a = o.add(rLo, o.mul(o.sub(o.n(1), rLo), fogSmoothstep(o, o.div(o.sub(p, lo), ww))));
+  const b = o.add(rHi, o.mul(o.sub(o.n(1), rHi), fogSmoothstep(o, o.div(o.sub(hi, p), ww))));
   return o.mul(a, b);
 }
 
@@ -102,7 +99,7 @@ export function farGasShape<F, B>(o: FogOps<F, B>, p: readonly F[], lo: readonly
   const h = o.max(o.sub(hi[1]!, lo[1]!), o.n(1e-3));
   // The top's thinning takes 1/2 of what it spans off the column's mean: given back below, so the run's amount holds.
   const keep = o.div(o.n(1), o.sub(o.n(1), o.mul(o.n(0.5), o.min(o.div(o.max(shape.fade[2], o.n(0)), h), o.n(1)))));
-  return o.mul(o.mul(x, z), o.mul(ramp(o, o.div(o.sub(hi[1]!, p[1]!), wt)), keep));
+  return o.mul(o.mul(x, z), o.mul(fogSmoothstep(o, o.div(o.sub(hi[1]!, p[1]!), wt)), keep));
 }
 
 /**
@@ -161,7 +158,16 @@ export function farGasSpan<F, B>(o: FogOps<F, B>, eye: readonly F[], dir: readon
   return { t0, t1, length: o.max(o.sub(whole, o.mul(inside, on)), o.n(0)), w0, w1 };
 }
 
-/** Whether a face's fragment takes its box's span: a face toward the eye while the eye is outside the box, a face away from it while inside. */
+/**
+ * Where a pixel's far fog is lit: where most of what the eye sees of it is, an optical metre into its span from `t0`
+ * (the middle of a span thinner than that), at extinction `sigma` a metre.
+ */
+export function farGasLightPoint<F, B>(o: FogOps<F, B>, eye: readonly F[], dir: readonly F[], t0: F, t1: F, sigma: F): [F, F, F] {
+  const along = o.add(t0, o.min(o.mul(o.sub(t1, t0), o.n(0.5)), o.div(o.n(1), o.max(sigma, o.n(1e-4)))));
+  return [0, 1, 2].map((k) => o.add(eye[k]!, o.mul(dir[k]!, along))) as [F, F, F];
+}
+
+/** Whether a face's fragment takes its box's span:a face toward the eye while the eye is outside the box, a face away from it while inside. */
 export function farGasFaceCounts(front: boolean, entry: number): boolean {
   return front === entry > 0;
 }
@@ -173,14 +179,14 @@ export function farGasOpacity<F, B>(o: FogOps<F, B>, length: F, density: F, perM
 
 /**
  * The CPU twin of a pixel's far fog: its span's length outside the window, the density-weighted metres of it by the
- * box's `shape` and its opacity (`win` null: no window).
+ * box's `shape`, its opacity (`win` null: no window) and the point its light is read at ({@link farGasLightPoint}).
  */
-export function farGasPixel(eye: readonly number[], dir: readonly number[], box: { lo: readonly number[]; hi: readonly number[] }, density: number, perMetre: number, win: { lo: readonly number[]; hi: readonly number[] } | null, shape: FarGasShape<number> = FAR_GAS_FLAT): { length: number; depth: number; opacity: number } {
+export function farGasPixel(eye: readonly number[], dir: readonly number[], box: { lo: readonly number[]; hi: readonly number[] }, density: number, perMetre: number, win: { lo: readonly number[]; hi: readonly number[] } | null, shape: FarGasShape<number> = FAR_GAS_FLAT): { length: number; depth: number; opacity: number; at: [number, number, number] } {
   const o = CPU_FOG_OPS;
   const on = win === null ? 0 : 1;
   const s = farGasSpan(o, eye, dir, box.lo, box.hi, win?.lo ?? [0, 0, 0], win?.hi ?? [0, 0, 0], on);
   const depth = farGasDepth(o, eye, dir, box.lo, box.hi, s.t0, s.t1, s.w0, s.w1, on, shape);
-  return { length: s.length, depth, opacity: farGasOpacity(o, depth, density, perMetre) };
+  return { length: s.length, depth, opacity: farGasOpacity(o, depth, density, perMetre), at: farGasLightPoint(o, eye, dir, s.t0, s.t1, density * perMetre) };
 }
 
 /** A drawn node's fog: its boxes, and each column's density (0 … 1, the densest of its boxes there) for its neighbours' shapes. */
@@ -473,11 +479,10 @@ export class FarGasView {
         If(alpha.lessThan(1 / 512), () => {
           Discard();
         });
-        // Lit where most of what the eye sees of it is: an optical metre in (the middle of a thinner span).
-        const p = eye.add(dir.mul(entry.add(TSL.min(s.t1.sub(entry).mul(0.5), float(1).div(TSL.max(sigma, 1e-4)))))).toVar();
+        const p = vec3(...farGasLightPoint(o, xyz(eye), xyz(dir), entry, s.t1, sigma)).toVar();
         // The sun's part through the box's own fog above it: half its mean density on the way (the top thins).
         const selfShade = TSL.exp(farGasSunDepth(o, xyz(p), xyz(t.toSun), box.hi).mul(sigma).mul(-0.5));
-        const light = t.light(t.shadeAt(p).mul(selfShade), t.ambientAt(p));
+        const light = t.light(t.shadeAt(p).mul(selfShade), t.ambientAt(p), t.lamps ? t.lampsAt(p) : undefined);
         return vec4(gasLitColour(o, colourGlow.xyz, light, lit, colourGlow.w), alpha);
       })(),
     );

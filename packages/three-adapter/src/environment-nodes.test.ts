@@ -379,6 +379,38 @@ describe('environment renderer on WebGPURenderer', () => {
     env.dispose();
   });
 
+  it('the fog volumes\' stack is built again when the clustered lights\' shadows or areas change, not each frame and not for their other flags', async () => {
+    const { ClusteredLights } = await import('./cluster-lights');
+    const { ClusterGpu } = await import('./cluster-gpu');
+    const { ClusterTextures } = await import('./cluster-pack');
+    const clustered = new ClusteredLights(new ClusterGpu(new ClusterTextures()));
+    const lights: THREE.Object3D[] = [new THREE.AmbientLight(), clustered];
+    // The scene's lights as its last render left them (environment-nodes.ts postSceneLights).
+    const renderer = Object.assign(nodeRenderer(), { lighting: { getNode: () => ({ getLights: () => lights }) } });
+    const env = createEnvironmentRenderer(renderer, new THREE.Scene(), { loadTexture: async () => null });
+    const camera = new THREE.PerspectiveCamera();
+    env.set({ sky: { mode: 'color', color: '#808080' }, post: { toneMapping: 'none' } });
+    env.setFogVolumes([{ center: [1, 2, 3], size: [2, 4, 6], density: 0.5, color: '#ffffff' }]);
+    const frames = (n: number): void => {
+      for (let i = 0; i < n; i++) env.render(camera);
+    };
+    frames(5);
+    expect(built).toHaveLength(1);
+    // Flags no fog program reads: nothing built.
+    clustered.layered = clustered.cookies = clustered.uncached = true;
+    frames(3);
+    expect(built).toHaveLength(1);
+    clustered.shadows = true;
+    frames(5);
+    expect(built).toHaveLength(2);
+    clustered.areas = true;
+    frames(5);
+    expect(built).toHaveLength(3);
+    expect(built.map((b) => b.disposed)).toEqual([true, true, false]);
+    env.dispose();
+    clustered.gpu.dispose();
+  });
+
   it('without post, a colour or image sky is laid under the tone-mapped picture as it is (not post-processing)', () => {
     const renderer = nodeRenderer();
     const scene = new THREE.Scene();

@@ -4,8 +4,10 @@
  * gives none (one compare in a made atlas), a lamp outside fog's layer gives none, a gas with `lit` 0 is not lit by
  * them; a fog point placed through the pack's own matrices reads the same light from either camera's pack, and the
  * drawing camera's matrices on another camera's pack would not; the march's lamp stride: its read steps' weighed mean
- * stands for the ray; the programs' keys follow the clusters' `shadows` and `areas` flags alone. The march's texture
- * counts are voxel-texture-units.test.ts's.
+ * stands for the ray; the programs' keys follow the clusters' `shadows` and `areas` flags alone. The far fog and the fog
+ * volumes take the lamps once a pixel at the point they read the sun at (their CPU twins `farGasPixel`,
+ * `fogVolumesAlong`): lit by a lamp there, unlit past its reach, and a far point past the clusters' last slice unlit.
+ * The programs' texture counts are voxel-texture-units.test.ts's and fog-light.test.ts's.
  */
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
@@ -15,10 +17,12 @@ import { LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
 import { ClusterBuilder, ClusterLights, type ClusterLightValue } from './cluster-build';
 import { ClusterGpu } from './cluster-gpu';
 import { ClusteredLights } from './cluster-lights';
-import { CLUSTER_INDEX_WORDS, ClusterShadows, ClusterTextures } from './cluster-pack';
+import { CLUSTER_INDEX_WORDS, ClusterShadows, ClusterTextures, decodeClusterCell } from './cluster-pack';
 import { FOG_LIGHT_LAYERS, fogClusterNodes, fogLampsOf, type FogLampPack } from './fog-lamps';
 import { FOG_LAMBERT, fogLightKey, fogLightOf, fogLightSources, gasLitColourOf } from './fog-light';
 import { FogMarch, fogLampPhase, fogLampStep, fogMarchReference, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
+import { fogVolumesAlong, type FogVolumeShape } from './fog-volume-ray';
+import { farGasPixel } from './voxel-far-gas';
 
 type V3 = [number, number, number];
 
@@ -226,5 +230,85 @@ describe('the lamps in fog\'s term and march', () => {
     strided.dispose();
     march.dispose();
     clustered.gpu.dispose();
+  });
+});
+
+describe('the far fog and the fog volumes take the lamps at their once-a-pixel point', () => {
+  const COLOUR: V3 = [0.8, 0.85, 0.9];
+  const night = { sun: [0, 0, 0], shade: 1, flat: [0.01, 0.01, 0.012], covered: 0, indoorShare: 0.2, volume: null };
+  /** A fog point's drawn colour (a gas wholly lit) under the night look with `lamps` there. */
+  const drawn = (lamps: readonly number[]): number => gasLitColourOf(COLOUR, fogLightOf({ ...night, lamps }, CPU_SCALAR_OPS), 1, 0, CPU_SCALAR_OPS)[0];
+  const dark = drawn([0, 0, 0]);
+  /** The cell `p` falls in for `pack` (−1: none), as the read finds it through the pack's own matrices. */
+  const cellOf = (cam: THREE.PerspectiveCamera, pack: FogLampPack, p: V3): number => {
+    const v = new THREE.Vector3(...p).applyMatrix4(cam.matrixWorldInverse);
+    const c = v.clone().applyMatrix4(cam.projectionMatrix);
+    return decodeClusterCell(pack.grid, c.x * 0.5 + 0.5, c.y * 0.5 + 0.5, -v.z);
+  };
+
+  it('the far fog is lit an optical metre into its box (the middle of a thinner span): by a lamp there, not by one whose reach ends short of it', () => {
+    // From the eye along −z into a far bank 20 … 40 m ahead, extinction 0.5 a metre: lit 2 m in.
+    const eye: V3 = [0, 2, 10];
+    const dir: V3 = [0, 0, -1];
+    const box = { lo: [-10, 0, -30], hi: [10, 6, -10] };
+    const px = farGasPixel(eye, dir, box, 1, 0.5, null);
+    expect(px.at.map((v) => +v.toFixed(6))).toEqual([0, 2, -12]);
+    // A thin span (1 m deep) is lit at its middle.
+    expect(farGasPixel(eye, dir, { lo: [-10, 0, -11], hi: [10, 6, -10] }, 1, 0.5, null).at[2]).toBeCloseTo(-10.5, 6);
+    const lamp = (reach: number): ClusterLightValue => ({ kind: 'point', position: [0, 2, -15], reach, color: [3, 3, 3] });
+    const near = packFor(EYE, [lamp(8)]);
+    const lit = fogLampsOf(near, px.at);
+    // Three's falloff at 3 m, windowed to 8 m.
+    expect(lit[0]).toBeCloseTo((3 / 9) * (1 - (3 / 8) ** 4) ** 2, 5);
+    expect(drawn(lit)).toBeGreaterThan(dark + 0.05);
+    // The same lamp reaching 2.5 m: the point 3 m off takes none.
+    expect(fogLampsOf(packFor(EYE, [lamp(2.5)]), px.at)).toEqual([0, 0, 0]);
+  });
+
+  it('a far fog point past the clusters\' last depth slice takes none: the cell lookup finds no cell there', () => {
+    // A bank 300 … 320 m ahead; the clusters' slices end at the farthest packed lamp's reach (10 m ahead + 8).
+    const px = farGasPixel([0, 2, 10], [0, 0, -1], { lo: [-50, 0, -310], hi: [50, 20, -290] }, 1, 0.5, null);
+    const pack = packFor(EYE, [{ kind: 'point', position: [0, 2, 0], reach: 8, color: [3, 3, 3] }]);
+    expect(cellOf(EYE, pack, [0, 2, 0])).toBeGreaterThanOrEqual(0);
+    expect(cellOf(EYE, pack, px.at)).toBe(-1);
+    expect(fogLampsOf(pack, px.at)).toEqual([0, 0, 0]);
+    // An unbounded lamp (no range of its own) is packed to its reach as well: past it, still no cell.
+    const unbounded = packFor(EYE, [{ kind: 'point', position: [0, 2, 0], reach: 60, color: [3, 3, 3], unbounded: true }]);
+    expect(cellOf(EYE, unbounded, px.at)).toBe(-1);
+    expect(fogLampsOf(unbounded, px.at)).toEqual([0, 0, 0]);
+  });
+
+  it('a fog volume is lit at the middle of its ray\'s fog (weighed by each volume\'s share): by a lamp there, not past its reach', () => {
+    const box = (min: V3, max: V3, density: number, heightFalloff = 0): FogVolumeShape => ({ min, max, density, falloff: 0, heightFalloff });
+    const a = box([-8, 0, -4], [8, 5, 4], 0.12);
+    const origin: V3 = [-20, 2, 0];
+    const dir: V3 = [1, 0, 0];
+    // Through its 16 m: 0.12 × 16, read at its middle.
+    const one = fogVolumesAlong([a], origin, dir, 100);
+    expect(one.optical).toBeCloseTo(1.92, 9);
+    expect(one.at).toEqual([0, 2, 0]);
+    // A second volume four times as dense over 4 m: the point weighed by each one's share (x 0 and 22, equal shares).
+    const two = fogVolumesAlong([a, box([20, 0, -4], [24, 5, 4], 0.48)], origin, dir, 100);
+    expect(two.optical).toBeCloseTo(3.84, 9);
+    expect(two.at![0]).toBeCloseTo(11, 9);
+    // The ray ends at what it meets (12 m in): the span and its middle cut there; past the volumes, no fog and no point.
+    expect(fogVolumesAlong([a], origin, dir, 16).at![0]).toBeCloseTo(-6, 9);
+    expect(fogVolumesAlong([a], origin, dir, 10)).toEqual({ optical: 0, at: null });
+    // The height falloff integrated in closed form, against small steps along a sloped ray.
+    const sloped = box([-8, 0, -4], [8, 5, 4], 0.3, 0.6);
+    const up: V3 = [0.8, 0.6, 0];
+    const from: V3 = [-6, 0.5, 0];
+    const exact = fogVolumesAlong([sloped], from, up, 100).optical;
+    let sum = 0;
+    const end = Math.min((8 - from[0]) / up[0], (5 - from[1]) / up[1]);
+    const n = 20000;
+    for (let i = 0; i < n; i++) sum += 0.3 * Math.exp(-0.6 * (from[1] + up[1] * ((i + 0.5) * end) / n)) * (end / n);
+    expect(exact).toBeCloseTo(sum, 6);
+    // The lamps at that point: a lamp 1 m off lights it, one reaching half a metre does not.
+    const lamp = (reach: number): ClusterLightValue => ({ kind: 'point', position: [0, 2, 1], reach, color: [3, 3, 3] });
+    const lit = fogLampsOf(packFor(EYE, [lamp(8)]), one.at!);
+    expect(lit[0]).toBeCloseTo(3 * (1 - (1 / 8) ** 4) ** 2, 5);
+    expect(drawn(lit)).toBeGreaterThan(dark + 0.5);
+    expect(fogLampsOf(packFor(EYE, [lamp(0.5)]), one.at!)).toEqual([0, 0, 0]);
   });
 });
