@@ -1,0 +1,250 @@
+# Plan — phase 54: networking (a connection, messages in the step, networked objects)
+
+**Status: PROPOSED 2026-12-08.** The direction is the owner's (2026-12-08, §1); the item list and the §6 defaults
+wait for his approval. Written from a read of main `884ad223` (51b merged) and of the TOP Reborn client's requests
+N1–N14 (`~/projects/top-reborn-client/docs/engine-gap.md`, rev. 1). Nothing here is built. It runs after 52 and the
+rest of 53. The engine's answers to the client: `docs/requests/top-reborn-client-2026-12-08.md`.
+
+## 1. Where this comes from
+
+The owner is considering a browser remaster of a 2011 online RPG on Thirdlight, played against its own authoritative
+server (a separate repo, in Rust). The client's fourteen requests are all generic: a connection scripts can use,
+messages delivered into the fixed step, objects the engine moves from authoritative data, tools to test it.
+
+The owner's direction (2026-12-08):
+
+- **Network only, for now.** This phase builds a client's side of a game whose authority is a server the engine
+  does not know. No engine-hosted multiplayer is built.
+- **Shaped for what comes later.** Local co-op, server-hosted co-op and an exported headless server that hosts
+  games and lets clients join them are what multiplayer will mean in the end. This phase lays how objects are kept
+  in sync and who controls them, so that work adds to it and does not replace it.
+- **Networking is a component, as in Unity.** Only an object that carries the network component has any sync data.
+  A prop, a tree or a wall carries nothing and costs nothing. Authority is never a property of every object.
+- **What is left out is written down** (§10), so it is not rediscovered.
+
+The charter listed multiplayer as deferred; it is edited in this plan's commit.
+
+## 2. What the read found (to be confirmed with file:line in 54.0)
+
+| Fact | Where | What it means here |
+|---|---|---|
+| Scripts cannot reach a network: the compiled output is scanned for `WebSocket`, `fetch(` and URLs | `packages/behavior-build/src/limits.ts` (`OUTPUT_SCAN_PATTERNS`) | The scan stays. The engine owns the socket; scripts get `ctx.net` and name an endpoint by id |
+| Play's page may connect only to its own origin | `packages/backend/src/static-routes.ts` (`previewCsp`) | Declared endpoints are added to `connect-src`, exactly |
+| The export bundle is scanned too (`WebSocket`, URLs) and no policy ships with an export | `packages/exporter/src/scan.ts` | The transport module needs a named exception; endpoint URLs live in a deploy file, not the bundle |
+| The game runs in fixed steps in a simulation worker and replays from recorded input; an asset load's answer already arrives "as the game's input at the step it came" | manual `concepts/scripts-and-the-step-model.md`, `features/scripting.md` | Network events are one more kind of recorded input: the model exists |
+| The page's frame is driven by `requestAnimationFrame` | `packages/game-host/src/game-page.ts` | A hidden tab stops stepping today; the worker needs its own floor (measured first) |
+| A script may own 16 other objects' transforms; a spawned object's script cannot move an object with a collider | `MAX_OWNED_TRANSFORMS`, manual `features/scripting.md` | Networked objects are moved by the engine, not by a script's transform intents: the cap is not touched |
+| 64 spawns a step, about 0.1 ms each; 16,384 spawned objects alive | manual `features/scripting.md`, `packages/runtime/src/spawn.ts` | A crowd entering sight needs a queue by time budget and a pool |
+| Scenes change with `ctx.scenes.load` / `unload`; an object can be Keep loaded | manual `features/scenes-and-cameras.md` | A session across maps mostly exists; the connection must not belong to a scene or a run |
+| The mover and patrol components already move objects along paths | `packages/project-model/src/components.ts` | Path following is one follower shared with them, not a second |
+| The UI text input has no masked mode | manual `features/ui.md` | 54.8 |
+| Nothing measures a crowd of skinned characters | `docs/perf-recommendations.md` | N5's "500 characters" is unknown; 54.0 measures it before a number is promised |
+| Whether input is kept per player is not known | `packages/input`, `packages/runtime/src/runtime-input.ts` | 54.0 reads it; local co-op (§10 M1) depends on it, this phase does not |
+
+## 3. The design
+
+### 3a. Two components, and nothing on anything else
+
+- **`netObject`** gives an object a network identity: a network id inside a named space (one space a connection),
+  kept by the engine in one table (id → object). Only objects that carry it are in the table. It is stored like
+  any component (on a prefab or a placed object), and the canonicalizer writes it field by field.
+- **`netTransform`** (needs `netObject`) lets the engine move the object from authoritative data: snapshot
+  interpolation or path following, facing, ground height, the animator's speed parameters, and prediction with
+  correction for the object the local player drives.
+
+Unity's split (NetworkObject, NetworkTransform) is the model. Later sync components (an animator's state, a
+script's variables) are added beside these two; an object opts into each.
+
+### 3b. Authority
+
+In this phase every `netObject` is under **external** authority: a server the engine does not know decides its
+state, and the game's script feeds it to the engine (`ctx.net.objects`). That is the only mode built, so no
+authority field is stored: a field with one value would be a placeholder. When engine-hosted multiplayer arrives
+(§10 M2), authority is an add-only field on `netObject` whose absence means external; the same `netTransform`,
+clock, queue, pool and tools then serve an object whose state the engine's own replication feeds.
+
+### 3c. Transport behind one interface
+
+`ctx.net` talks to a transport interface (open, send bytes, events, close). Three implementations in this phase:
+the WebSocket one (binary messages), the **recorded** one (a replay feeds the events a run stored; no socket) and
+the **mock** one (a Node script plays the server in playtests and unit tests). The link conditioner (delay,
+jitter, loss of the link) wraps any of them. A loopback for a hosting player, WebRTC and WebTransport are later
+implementations (§10 M6), with no change to scripts.
+
+The socket lives in the simulation worker (default chosen: no hop through the page, and the worker is what must
+keep running in a hidden tab); 54.0 confirms it against the hosts that run without a worker.
+
+### 3d. Messages are input
+
+A network event (open, message, close, error) is queued as it arrives and handed to scripts at the next step
+boundary, in arrival order, with its arrival time. A step takes at most a budget of events and bytes; the rest
+waits. A recorded run stores the events and the bytes sent, so a replay needs no server and can compare what the
+client sent. **Secrets are never stored**: a send marked secret records its length only, and a masked input's
+value is replaced in the recording.
+
+### 3e. The script surface (a sketch; names are fixed in 54.2 and 54.9)
+
+```ts
+const conn = ctx.net.open('game');            // an endpoint id from project data, never a URL
+conn.state;                                   // 'connecting' | 'open' | 'closing' | 'closed'
+conn.send(bytes, { secret?: boolean });       // never blocks; false when the bounded buffer is full
+ctx.net.events('game');                       // this step's events, in arrival order
+ctx.net.time.sample('game', sent, server);    // the game's own ping/pong feeds the clock
+ctx.net.serverTime('game'); ctx.net.rtt('game');
+ctx.net.objects.spawn('game', batch);         // prefab, network id, properties, start state; queued by budget
+ctx.net.objects.find('game', netId);          // the object id, or null
+ctx.net.objects.snapshots('game', batch);     // (netId, serverTime, position, rotation) × n
+ctx.net.objects.paths('game', batch);         // (netId, waypoints, speed, startTime) × n
+ctx.net.objects.despawn('game', netIds);      // back to the pool
+```
+
+The protocol, its cipher, login, what a message means and every screen are the game's code.
+
+## 4. Items (the contract)
+
+Order inside an item: schema and commands, then runtime/adapter/host, then editor, exporter, tests, docs. Unit
+tests run a real WebSocket server in Node, real workers and real files; no browser test is added.
+
+### 54a — the connection
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 54.0 | **Opening.** three.js check (assess only); `df`; the slow list once. §2 confirmed with file:line (the worker's input path and what a recording stores, per-player input, the mover's follower, spawn cost, the export scan and policy). **Two measurements**: a hidden tab in Edge and Chrome for 30 minutes (worker timers, socket receive, the step); a **crowd bench** of 100, 250 and 500 skinned characters at low on the floor GPU at the cap. The test server chosen (a pinned dev dependency or a small one on Node's own modules). | the survey and both measurements in §9; N5's character count set from the bench |
+| 54.1 | **Endpoints as project data** (N2). An endpoint: id, `wss://` URL, an optional Play URL; commands and the Project Settings card. Play's policy adds exactly the declared URLs; an export writes them to a deploy file beside `index.html` that can be changed without exporting again; `ws://` only for localhost and private addresses in Play, never in an export. The export scan's exception for the transport module, in its own commit. | unit over HTTP: the policy header holds the declared URLs and no other; an export's deploy file changed by hand is the one read; an undeclared id is refused with a diagnostic |
+| 54.2 | **The transport and `ctx.net`** (N1). The interface, the WebSocket implementation in the worker, several connections, a bounded outgoing buffer that reports overflow, errors and closes as events (never a script error). | unit, real worker and server: a 2-byte frame every 10 s counted by the server, 16 KiB messages both ways, a clean close seen as an event, an overflow reported |
+| 54.3 | **Events as recorded input** (N3). Arrival order and time, the per-step budget with carry-over, events and sent bytes in a recorded run, the recorded transport for replays, secret sends stored as a length. | unit: a recorded session replayed with no server gives equal object positions and equal sent bytes (counts and digests); a burst of 2,000 messages spread over steps within the budget; no secret byte in the recording file |
+| 54.4 | **A hidden tab** (N4). From 54.0's measurement: the worker keeps stepping at a floor while hidden (a project setting, 2 Hz by default), drawing stops, visibility is an input event, and on return networked objects stand at their latest state (no backlog played out). | unit: steps and keep-alives counted over a hidden span on a driven clock; the return applies the latest state once. The 30-minute browser run is 54.0's, by hand: **unverified by a test** |
+| 54.5 | **A session across scenes and runs** (N8). A connection belongs to the play session, not to a scene or a run; events that arrive during a load are queued for after it; a scene reload does not close it; the game's session state lives on a Keep loaded object (a store is added only if that proves not enough). | unit: a scene swap between two voxel worlds with a server sending throughout: no event lost, the order kept, the connection open |
+| 54.6 | **The clock** (N10). The game's ping/pong samples feed a smoothed server-time estimate and round-trip time a connection. | unit on a simulated link with 150 ms of jitter: the estimate within 20 ms of the server's clock (a ratio of samples, not wall time) |
+| 54.7 | **The link conditioner and counters** (N13, part of N11). Delay, jitter, a bandwidth limit and a forced disconnect as Play and playtest settings, seeded; state, round trip, messages and bytes a second each way and queue depth in `tl_game_observe` (a `net` section) and `ctx.stats`. | unit: a seeded conditioner delivers the same order and delays twice; the counters equal the server's counts |
+| 54.8 | **A masked text input** (N14). A `password` mode on the UI text input: masked, the value given to the script once on submit, absent from recordings, `tl_game_observe`, diagnostics and saves. | unit: the value searched for in each of those outputs and not found; a replay of a login passes against the recorded transport |
+| 54a close | Review by a fresh agent, fixes, one check, the acceptance page. No phase run (nothing drawn changes); merged on the owner's word. | as every close |
+
+### 54b — networked objects
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 54.9 | **`netObject`.** The component, its canonicalizer, commands and Inspector card; the engine's table (space, network id → object); `find`. | unit: a scene of 10,000 props without the component makes no table rows and no per-object network data (counts); a duplicate id in a space is refused |
+| 54.10 | **`netTransform`: snapshot interpolation** (N5). A buffer per object of (server time, position, rotation), a draw delay, bounded extrapolation, a snap past a distance; batch input from typed arrays; moved by the engine in the transform phase. | unit: positions against a known track under jitter (error bounds), extrapolation stops at its bound, a jump past the limit snaps |
+| 54.11 | **Path following** (N5). Waypoints, speed and a start time on 54.6's clock; ground height from the world's surface read, so a server's flat position stands on the terrain; facing along travel or a set angle; progress and arrival events. One follower shared with the mover and patrol. | unit on a real voxel world: an object on a path stands on the surface at each sample; arrival at the server's time; the redefinition check finds one follower |
+| 54.12 | **Animator feed and picking** (N5). The object's animator gets speed and moving parameters (their names are component fields); a collider on a `netTransform` object answers pointer picks and queries while physics never moves it. | unit: the parameters against the path's speed; a ray picks a moving networked object |
+| 54.13 | **Prediction and correction** (N6). `predict` on the object the local player drives: it follows the predicted path at once; an authoritative position corrects it smoothly inside an error and time, and snaps beyond; a correction event. | unit on a 200 ms link: movement in the step of the command; a block partway pulls back inside the set time; key movement ends within 25 cm of the server |
+| 54.14 | **Bulk spawn, despawn and the pool** (N7). Batches with per-copy properties, a per-step time budget from the budget table with a queue, a pool a prefab, a whole space despawned at once. | unit: 400 spawns queued and all alive within the step count the budget gives; a map change returns the object count to its start (no leak) |
+| 54.15 | **The crowd.** 54.0's character count on paths in one scene at low on the floor GPU at the cap, recorded; pictures of the crowd opened. | the recorded frame, GPU and main-thread times; the pictures' read; **motion unverified** until the owner looks |
+| 54b close | Review, fixes, the phase run, the read, the acceptance page; merged on the owner's word. | as every close |
+
+### 54c — tools
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 54.16 | **Diagnostics** (N11). A Play overlay and the `net` section: networked objects, corrections a second, the spawn queue; a ring of the last N messages (time, direction, length, first bytes; a secret one its length only) saved as a file; a decoder the game registers names a message. | unit over MCP: 300 networked objects reported; the last 200 messages fetched with decoded names |
+| 54.17 | **Playtests against a recorded or mock server** (N12). `tl_playtest`, `tl_play_start` and the CLI take an endpoint's source: live, a recording, or a mock server script from the game's folder; an input script can wait for a network event by its decoded name. | unit: one playtest passes against a recording with no server, and against the mock |
+| 54.18 | **The manual.** A chapter for online games (the connection, messages in the step, networked objects, testing without a server) and the `ctx.net` reference; the answers file updated. | the docs check; the reference generated from the build |
+| 54c close | Review, fixes, one check, the acceptance page; merged on the owner's word. | as every close |
+
+## 5. How this phase is run
+
+Three sub-phases, each closed, accepted and merged by itself: a game can log in and talk after 54a, show and move
+a town after 54b, and test in CI after 54c. Foundations named first, none rebuilt: the simulation worker and its
+recorded input (events), the spawn path (the pool and queue), the mover's follower (paths), the world's surface
+read (ground height), the budget table and profiler (design page §6 row 7: the event and spawn budgets), the
+content closure and the export scan (endpoints), `tl_game_observe` and `ctx.stats` (counters). No new input path,
+no second recording, no second follower.
+
+**Estimate** (agent time, unmeasured): 125–195 h. 54a 45–70, 54b 55–85, 54c 25–40. Largest single items: 54.3,
+54.10–54.11 and 54.14. Gate time: about eight checks a sub-phase and one phase run, at 54b's close.
+
+## 6. Questions for the owner (each with the default that stands if unanswered)
+
+1. **The crowd's size.** Default: the number 54.0's bench holds at low at 30 Hz is the target; if it is under the
+   client's 500, the number is recorded with its cause and drawing many characters cheaply goes to the
+   characters phase (§10), not into 54.
+2. **A hidden tab.** Default: the game keeps stepping at 2 Hz with no drawing, and sound plays as it does today,
+   so a player hears being attacked.
+3. **A lost connection.** Default: the engine shows nothing itself; the game gets the event and decides (a
+   message, a return to login, a reconnect).
+4. **Recordings of a login.** Default: a recorded run never holds a password or a secret send; its replay shows
+   the login passing against the recorded server.
+5. **The order.** Default: 54 after 52 and the rest of 53; worlds loaded on demand (N9) is phase 55 after it.
+
+## 7. Decision log
+
+- 2026-12-08 (owner): network only for now; shaped for local co-op, server-hosted co-op and a headless server
+  export later; networking is a component an object opts into, never a property of every object; what is left
+  out is written down (§10). Register rows of the same date.
+- 2026-12-08 (default chosen, owner to confirm): two components (`netObject`, `netTransform`); no stored
+  authority field while external is the only mode; the socket in the simulation worker; the engine keeps the
+  network id table (the client asked for it, and later replication needs it); secrets stored as a length.
+- 2026-12-08 (default chosen): N6's "commands kept by sequence number and replayed on a correction" is not built:
+  with path movement the game resends from the corrected point. It is M7 in §10.
+- 2026-12-08 (default chosen): N9 is not in 54; it changes how exports are packaged and is its own phase (55).
+
+## 8. Progress
+
+| Item | State |
+|---|---|
+| 54.0 | not started |
+| 54.1 | not started |
+| 54.2 | not started |
+| 54.3 | not started |
+| 54.4 | not started |
+| 54.5 | not started |
+| 54.6 | not started |
+| 54.7 | not started |
+| 54.8 | not started |
+| 54a close | not started |
+| 54.9 | not started |
+| 54.10 | not started |
+| 54.11 | not started |
+| 54.12 | not started |
+| 54.13 | not started |
+| 54.14 | not started |
+| 54.15 | not started |
+| 54b close | not started |
+| 54.16 | not started |
+| 54.17 | not started |
+| 54.18 | not started |
+| 54c close | not started |
+
+## 9. Results
+
+Nothing yet.
+
+## 10. Left out, noted for later
+
+None of this is planned or sized. Each line says what it is and what in 54 it builds on.
+
+**Engine-hosted multiplayer (the owner's end state):**
+
+- **M1 Local co-op.** Several players on one simulation: input devices assigned to players, input kept per
+  player, several controllers, a shared or split-screen camera. It needs no networking and can run before or
+  after the rest. First question: is input per player today (54.0 reads it).
+- **M2 Replication.** Authority as an add-only field on `netObject` (host, or an owning player; absent =
+  external), the engine sending and applying state itself: transforms, an animator's state, a script's chosen
+  variables (new sync components an object opts into), spawns and despawns, ownership moving between players,
+  messages between the same script on two machines. It feeds the `netTransform`, clock, queue and pool of 54.
+- **M3 Interest.** Which client is sent which object (by distance, by cell), so a large world does not send
+  everything to everyone.
+- **M4 A headless server export.** The simulation run in Node with no renderer: physics, voxel collision,
+  content read from disk. First item: whether the runtime runs in Node unchanged (it imports no editor or page
+  code by rule; never tried).
+- **M5 Hosted games.** One server process holding several games, a list of them, clients joining and leaving
+  mid-game (a join is a snapshot, on the save path), reconnecting to a game.
+- **M6 Transports.** A loopback for a player who hosts, WebRTC data channels, WebTransport (unreliable and
+  unordered delivery), text frames. Each is one more implementation of 54.2's interface.
+- **M7 Reconciliation.** Commands kept by sequence number and replayed after a correction, for direct-control
+  movement under host authority; lag compensation for hits.
+- **M8 A server's defences.** Tokens, rate limits, checks on what a client sends. Only once the engine hosts.
+
+**For the online RPG client:**
+
+- **Phase 55, worlds and content on demand** (N9): a world and the assets only it uses fetched on first entry,
+  kept in the browser's storage by version, load progress, background preload, character parts on first use.
+  Exports ship every world whole today.
+- **The client's sections not yet written** (its note's "Sections to come"), each a later request batch:
+  modular skinned characters and drawing crowds of them; windowed UI (drag and drop, scrolling lists, name plates
+  and numbers over the world); worlds generated from imported heights and a walkable mask, weather and time of
+  day set by the game; effects triggered by id on bones; script size limits (16 files of 64 KiB a script today).
+
+**Not wanted:** mobile (owner, 2026-10-28; the client's note asks only that nothing rule it out, and nothing here
+does).

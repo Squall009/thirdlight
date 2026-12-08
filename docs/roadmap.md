@@ -166,6 +166,14 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     numbers every phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the
     measured list in `docs/perf-recommendations.md` and 53.0's baseline; last, so it covers 50–52's features
     (owner, 2026-12-06).
+14. **54 Networking** (owner, 2026-12-08; plan `docs/plan-phase-54.md`, PROPOSED): a client's side of a game whose
+    authority is a server the engine does not know. 54a a connection scripts use, messages delivered into the
+    step and recorded, a hidden tab, the clock; 54b networked objects as components an object opts into
+    (`netObject`, `netTransform`: interpolation, paths, prediction, bulk spawn); 54c diagnostics and playtests
+    against a recorded or mock server. From the TOP Reborn client's requests N1–N14
+    (`docs/requests/top-reborn-client-2026-12-08.md`).
+15. **55 Worlds and content on demand** (the same requests' N9; no plan yet): a world fetched on first entry and
+    kept in the browser's storage by version, with load progress.
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
@@ -472,6 +480,11 @@ duplication audit). Independent of the order, for an idle session: the liquid sh
 lit fog volumes in the fog node, impostor atlases as asset data.
 
 Also future:
+- **Engine-hosted multiplayer** (owner, 2026-12-08; none of it planned or sized, each line in `docs/plan-phase-54.md`
+  §10): local co-op (several players on one simulation; no networking), replication (authority as an add-only field
+  on `netObject`, the engine syncing state itself), interest, a headless server export (the simulation in Node),
+  hosted games that clients list and join, more transports, reconciliation, a server's defences. Phase 54 is shaped
+  so these add to it.
 - **A physics body pass for interaction** (owner, 2026-12-01): dynamic bodies in the engine (today the physics holds
   static colliders, kinematic movers and characters only), with buoyancy and drag in fluids on them (49a.6's owner stop:
   a stored field marking a body dynamic with its density, a save section for pose and velocity, the port's dynamic path).
