@@ -294,7 +294,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b.4 | DONE 2026-12-08: a fog body whose middle lies in a structure's box writes that grid's cells alone (props' rule, its box on the grid's axes, clipped), written again after a reshape in the same step, never captured as overrides; dragged out it moves to the world; a body stays a root object, so a house moved places it again (following unwritten: STOP, §7) (§9). |
 | 51b.4b | DONE 2026-12-08 (9956ac63): a fog body may be a structure's child (refused under any other parent); its place composes through the house, so a moved or turned house writes nothing; a pasted house keeps only its child bodies' fog (D1253 fixed); check green; D1254 (a duplicate overlapping its source: children go to the source grid) (§9). |
 | 51b.5 | DONE 2026-12-08 (e143cd37+): the structure editor fogs its rooms (Fog, Erase fog, Smooth fog, Fill on its grid, the ring in its frame); a selected fog body's box drawn where its gas goes (on a turned house's axes), the Inspector names the lattice and whether it is the house's child; a world fog stroke in a box says so; check green; E32 new (§9). |
-| 51b close | review done (11 findings), fixes 2026-12-08 (1cf0f964): thin fog lamp-lit at stride, a child takes its parent's grid (D1254 fixed), parent past folders, shared smoothstep and attenuation, lamp reads jittered over the stride (D1252 fixed: rings gone); check green; D1255 (bench mist in the house grid); phase run next |
+| 51b close | review done (11 findings), fixes 2026-12-08 (1cf0f964): thin fog lamp-lit at stride, a child takes its parent's grid (D1254 fixed), parent past folders, shared smoothstep and attenuation, lamp reads jittered (D1252 fixed: steps gone, outdoor mist too); check green; D1255 fixed (fcaa0e38, bench mist as world bodies); phase run next |
 
 ## 9. Results
 
@@ -799,4 +799,17 @@ box follows a gizmo drag only when the move lands; no Drain or fog body tool in 
 **Found.** D1255: the indoor fog bench's outdoor mist has its middle in the house's box, so since 51b.4 it is written
 in the house's grid, clipped to the box: L68 and `fog-indoor*` show no outdoor mist beside the house. Bench only.
 **Check** green at 1cf0f964 (519 s, 1077 files).
+
+**D1255 retake** (bench fcaa0e38: the mist as four world bodies round the house's box, each middle outside it).
+Staging's town, low, WebGPU 1280 × 720, run `fogIndoor`; takes in `~/.cache/thirdlight-phase51b/work/51b-close2/pics/A/`,
+each opened, crops beside them. *Sees:* L68 `fog-indoor` the house in pale mist over the lot and round its walls, the
+openings dark (as 51b.3's take, nearly pixel for pixel); `fog-indoor-b` the pale mist round the eye, the doorway
+near-black, no pale mist inside it, the smoke's dark edge in the window; at night the lamp's light leaving the door
+lights the outdoor mist in a broad warm band (`fog-indoor-night`) and lights the mist left of the door with the
+door's shadow edge straight (`fog-indoor-b-night`). *Wrong:* a fine regular grain over the lit mist and a blocky
+mottle at the beam's edge by the openings in a held frame; the mist's end beyond the house (`fog-indoor-b`, left) a
+frayed, dotted edge; the smoke dark, not orange, by day (D1251). *Sure:* high that the outdoor mist is back and stops
+at the box. *Against 51b.3's take:* the horizontal stepped bands in the beam's mist (both night takes) are gone in
+outdoor mist; D1252 stays fixed. Staging: all 7 steps undone, the 3056 region files byte-identical, grids none, 5
+objects (bench names only in the retry records).
 
