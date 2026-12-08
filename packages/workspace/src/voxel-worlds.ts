@@ -56,6 +56,7 @@ import {
   EditRefused,
   valueRole,
   isLiquidRole,
+  fogOwnsCell,
   CellSet,
   WORLD_GRID_ID,
   VOXEL_GRID_ID_MAX,
@@ -94,7 +95,8 @@ import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startF
 import { FarFollow, type FarChannelChunks, type FarChannelsOnly, type FarFollowLanded } from './voxel-far-follow';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
-import { followFog, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
+import { chunkCellBoxes, followFog, placeFogBodies, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
+import type { PropGrid } from './voxel-props';
 import { fillTableDug, tableGround } from './voxel-water-table';
 import { worldSplineChanges } from './spline-commands';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, staleSplines, splineRecordFile, SPLINE_RECORDS_FOLDER, type HeldRecord, type SplineChange, type SplineChangeReport } from './voxel-spline-writes';
@@ -154,6 +156,11 @@ function placementsOf(opts: ScenesOpt, w: OpenWorld): GridPlacement[] {
 /** Where the world's structure grids stand, each with its structure's box by `gen` (what is carried to a page or a build). */
 function placedOf(opts: ScenesOpt, w: OpenWorld, gen: StructureGenerator<StructureDefinition>): PlacedGrid[] {
   return opts.scenes === undefined ? [] : (placedStructureGrids(opts.scenes(w.projectId), gen).get(w.name) ?? []);
+}
+
+/** The world's structure grids as the props' and fog bodies' lattice rule reads them, by id. */
+function latticeGridsOf(opts: ScenesOpt, w: OpenWorld, gen: StructureGenerator<StructureDefinition>): Map<number, PropGrid> {
+  return new Map(placedOf(opts, w, gen).map((g) => [g.gridId, { place: g, box: g.box }]));
 }
 
 /**
@@ -839,14 +846,15 @@ export class VoxelWorlds {
   /**
    * A command's fog as one stroke of the world (voxel-fog.ts): the bodies it made, changed, moved or deleted
    * (`changes`, as the scenes held them before and hold them now) written again over the boxes they left and
-   * stand in, and every body's box where `boxes` (the world cells the command's structures, splines and water
+   * stand in (each in its lattice: voxel-fog.ts), and every body's box where `boxes` (the world cells the command's
+   * structures, splines and water wrote) or `gridChunks` (by structure grid, its chunks the command's structures
    * wrote) meet it. `no_change` when no cell changes.
    */
-  async writeFog(projectId: string, world: string, changes: readonly FogChange[], boxes: readonly CellBox[], requestId: string | null): Promise<VoxelCommandResult> {
-    if (changes.length === 0 && boxes.length === 0) return refuse('no_change', 'validation', 'no fog to write');
+  async writeFog(projectId: string, world: string, changes: readonly FogChange[], boxes: readonly CellBox[], gridChunks: ReadonlyMap<number, ReadonlyArray<readonly [number, number, number]>>, requestId: string | null): Promise<VoxelCommandResult> {
+    if (changes.length === 0 && boxes.length === 0 && gridChunks.size === 0) return refuse('no_change', 'validation', 'no fog to write');
     const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return w;
-    return queued(w, () => this.apply(w, FOG_WRITE_OP, { changes, boxes }, requestId));
+    return queued(w, () => this.apply(w, FOG_WRITE_OP, { changes, boxes, gridChunks }, requestId));
   }
 
   /**
@@ -1061,8 +1069,13 @@ export class VoxelWorlds {
         materialSwaps = out.materialSwaps;
         // A hand edit on a structure's grid is kept as overrides over what its generator makes there.
         const def = cmd.grid === WORLD_GRID_ID ? null : this.structureDefinition(w, cmd.grid);
+        const fogBodies = fogBodiesOf(this.opts, w);
+        const lattices = fogBodies.length === 0 ? new Map<number, PropGrid>() : latticeGridsOf(this.opts, w, this.generator);
+        const fogs = placeFogBodies(fogBodies, lattices);
         if (def !== null) {
-          const captured = capturedOverrides(host, this.generator, cmd.grid, def, out.chunks);
+          // A fog body's gas in the grid is the body's, never a hand edit: the capture reads it as air.
+          const own = fogs.filter((f) => f.lattice === cmd.grid).map((f) => f.spec);
+          const captured = capturedOverrides(host, this.generator, cmd.grid, def, out.chunks, own.length === 0 ? undefined : (x, y, z, v) => fogOwnsCell(own, x, y, z, v));
           if (captured !== null) flips.set(cmd.grid, { before: host.overrides(cmd.grid).bytes, after: captured.bytes, value: captured.value });
         }
         // The bodies whose reach the stroke meets follow it, in the same stroke: ground (or a building's hand edit) first, then water.
@@ -1084,9 +1097,9 @@ export class VoxelWorlds {
           water = mediaSide(water, seeped);
         }
         // Then the fog bodies whose boxes the stroke or its water met: last, over what the ground and water left.
-        const fogs = fogBodiesOf(this.opts, w);
         const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : []), ...(seeped?.box != null ? [seeped.box] : [])];
-        const fogged = fogReached.length === 0 ? null : followFog(await this.waterWorld(w), fogs, fogReached);
+        const fogGridEdits = new Map(fogs.length === 0 || cmd.grid === WORLD_GRID_ID ? [] : [[cmd.grid, chunkCellBoxes(out.chunks.map((c) => [c.cx, c.cy, c.cz] as const), w.world.opts.grid.shift)]]);
+        const fogged = fogReached.length === 0 && fogGridEdits.size === 0 ? null : followFog(await this.waterWorld(w), w.name, lattices, fogs, { world: fogReached, grids: fogGridEdits });
         if (fogged !== null) {
           record = [...fogged.record, ...record];
           cells += fogged.cells;
@@ -1152,7 +1165,8 @@ export class VoxelWorlds {
       materialSwaps = made.materialSwaps;
       water = { box, parts, chunks: made.chunks, bodies: made.bodies, ms: made.ms };
     } else if (op === FOG_WRITE_OP) {
-      const made = rewriteFog(await this.waterWorld(w), w.name, a.changes as readonly FogChange[], fogBodiesOf(this.opts, w), a.boxes as readonly CellBox[]);
+      const lattices = latticeGridsOf(this.opts, w, this.generator);
+      const made = rewriteFog(await this.waterWorld(w), w.name, lattices, a.changes as readonly FogChange[], placeFogBodies(fogBodiesOf(this.opts, w), lattices), { world: a.boxes as readonly CellBox[], grids: new Map([...(a.gridChunks as ReadonlyMap<number, ReadonlyArray<readonly [number, number, number]>>)].map(([id, c]) => [id, chunkCellBoxes(c, w.world.opts.grid.shift)])) });
       if (made === null) return refuse('no_change', 'validation', 'the fog bodies already hold this fog: nothing to write');
       record = made.record;
       cells = made.cells;

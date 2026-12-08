@@ -203,6 +203,21 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   from 4 m off the door, with night takes beside them. (9) The 0.5 m comparison was not taken: no page flag gives the
   fog's 0.5 m texels without the medium way (the page has `?fogInteractive` alone).
 
+- 2026-12-08 — 51b.4, defaults chosen, owner to confirm (item agent): (1) **A fog body stays a root object** (the
+  scene rule `fog_body_parented`, project-model `scene-v3.ts`), so it is placed as a prop that is *not* the house's
+  child: its world place is kept, and a structure moved or turned places it again where it now stands in the grid
+  (its gas written again in the same undo step), or into the world's lattice once its middle leaves the box. A body
+  that follows its house unwritten, as a child table does, needs a body allowed as a structure's child: a validated
+  change beyond S2, so not built (STOP, reported; roadmap "noted for after"). (2) In a grid the body's box is clipped
+  to the grid's box cell by cell; its fade is still measured to its own box (not to the clip's faces). (3) After a
+  structure's stroke its grid's bodies are written again over the chunks that stroke wrote (the regenerate writes
+  the generator's voxels over their gas), in the fog stroke of the same step. (4) A hand edit's capture reads a
+  body's gas as air (a cell of a grid body's gas inside its box, the writer's own ownership rule: `fogOwnsCell`): a
+  wall opened inside a body's box is kept as an air override and the gas fills it; fog of a body's gas painted by
+  hand inside its box is the body's (as in the world). (5) The body's place in a grid's frame is rounded to a
+  micrometre (a turn's rounding makes no new key). (6) The lattice rule reads the grids' boxes by
+  `placedStructureGrids` (the one box rule) on every stroke only while the world holds a fog body.
+
 ## 8. Progress
 
 | Item | Status |
@@ -211,7 +226,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b.1 | DONE 2026-12-08 (0f7737a2+): fog-lamps.ts (pack's own view matrix, point/spot, rect/line by centre, one atlas compare, layer 1), every `lampStride`-th step, low 4 (16 lamps: 3.6 / 1.9 / 1.1 ms at stride 1 / 2 / 4), march 0/6 (0/4 low) + 2 buffers; pictures: L67 new, lamps glow in mist, unshadowed house lamp lights mist through the wall, L23/L24 unchanged (§9). |
 | 51b.2 | DONE 2026-12-08 (48c8430a+; fix 89925e87, d003f602): far fog and fog volumes lit by lamps, gathered along the ray (volumes 4 points low, 8 medium/high, moved per pixel and frame; far fog its 8 steps), each by its share of what the eye sees; pictures volume-night(-b): a soft glow round the lamp, no panel (D1250 fixed) (§9). |
 | 51b.3 | DONE 2026-12-08 (d2fe7545+): the box travels with the place (route, catalog, page wire; none, refused), the window gives a grid's box texels its own gas resampled in its frame, world gas cut there; check green; L68 new (a house's orange smoke in its grid, pale mist round it: no mist inside), L23 and E8 as before; D1251 (room fog near black by day) (§9). |
-| 51b.4 | not started |
+| 51b.4 | DONE 2026-12-08: a fog body whose middle lies in a structure's box writes that grid's cells alone (props' rule, its box on the grid's axes, clipped), written again after a reshape in the same step, never captured as overrides; dragged out it moves to the world; a body stays a root object, so a house moved places it again (following unwritten: STOP, §7) (§9). |
 | 51b.5 | not started |
 | 51b close | not started |
 
@@ -551,3 +566,36 @@ one empty folder `grid-4` the runs left was removed (`grid-1` … `grid-3` were 
 walls seen beside it; the fog's light in a room is the flat ambient at the indoor share, and the street lamps are off
 by day. Not changed here: the fog's light is 51b.1's and 51's design, not the window's fill.
 
+### 51b.4
+
+Work folder `~/.cache/thirdlight-phase51b/work/51b.4/` (`progress.txt`). What was built and its tests: the commit's
+message; defaults in §7.
+
+**Built.** S2 with no stored field: workspace `voxel-fog.ts` places each body by the props' `latticeAt`
+(`voxel-props.ts`, imported) at its box's middle among the world's `placedStructureGrids` boxes; in a grid its spec
+is its bottom centre moved into the grid's frame (`GridFrame.toGrid`) on the grid's axes, clipped to the grid's box
+(voxel `fog/body.ts`: `FogBodySpec.clip`); a `writeFog` stroke writes each lattice in turn (world, then grids by id)
+into one record, a grid's cells read inside its box only (`StepWrites.write` into a grid). `fog-commands.ts`
+compares bodies by their placement (before against the grids as they stood, after against the grids now), so a
+house moved under a body places it again; `structure-commands.ts` hands the grids' chunks the structure stroke wrote
+to the fog, which writes those grids' bodies again in the same step. A hand edit on a grid follows its bodies over
+its chunks, and its `captureOverrides` reads a body's gas as air (`fogOwnsCell`).
+
+**Check.** Generators (descriptor rule and size text: the fog body's reference regenerated), `npm run build`,
+`npm run lint`, `node tools/check-docs.mjs`; the touched tests (`voxel-fog-structures.test.ts` new, 5;
+`voxel-fog.test.ts`, `fog/body.test.ts` +2, `regenerate.test.ts`): green; no slow-list file touches this code; then
+one `tools/gate.sh check` (uncommitted, on 5859a162): GREEN (401 s; 1074 unit files, boot 5 of 5).
+
+**Proven** (commands over HTTP, real backend, files on disk; expected cells worked out in the test from the box and
+the generator): a body inside a house turned 30° writes the grid's open cells at the fade's densities on the grid's
+axes, none of the world's (grid-0's files byte-identical), no overrides file, undo and redo byte-exact; the house
+moved and turned 47° round the root body: its gas written again where it now stands in the house, the house's own
+cells unchanged, the world untouched, one undo step; a reshape (storey height) gives the grid exactly the
+generator's cells plus the body's gas over the new room, no overrides; a hand edit (a 1 m block among the gas) keeps
+8 wall overrides and none of the gas; a second reshape over it keeps the block, writes the gas round it, overrides
+walls only; three undos byte-exact; dragged out of the door: the grid's gas cleared, its own cells unchanged, the
+world's open cells written, one stroke, undo byte-exact; a body in two houses' boxes fills the lower grid id's only.
+No picture (51b.5 takes the gizmo's).
+
+**Not built.** A body following its house unwritten (needs a fog body allowed as a structure's child: §7 default
+1). **Found.** D1253 (open, from reading the code, not run): a pasted structure copies its bodies' gas.

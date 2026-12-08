@@ -3,8 +3,11 @@
  * gas voxels the editor's backend writes.
  *
  * - **The box** stands on the object's position (its bottom centre, in the
- *   scene's frame), `size` metres wide, high and deep, axis-aligned on the
- *   world's grid: the object's rotation and scale are not read.
+ *   scene's frame), `size` metres wide, high and deep, axis-aligned on its
+ *   lattice's grid: the object's rotation and scale are not read. Its
+ *   lattice is a structure grid's when the box's middle lies in that
+ *   structure's box (the props' rule: the backend's `voxel-fog.ts`), else the
+ *   world grid's.
  * - **`material`**: the gas's voxel material.
  * - **`density`**: 1–15, the density a cell well inside the box takes.
  * - **`fade`**: metres over which the density falls to none toward the

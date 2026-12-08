@@ -18,7 +18,7 @@ export const fogBody: ComponentDescriptor = {
   category: 'Rendering',
   value: obj('fogBody', 'Fog body', 'Its box, its gas, its density and the fade; the box stands on the object’s position (its bottom centre).', [
     str('world', 'World', 'The voxel world it fills (a voxelWorld object of this scene names it).', { ...ID, required: true, readOnly: true }),
-    vec3('size', 'Size', 'The box’s width, height and depth in metres, axis-aligned on the world’s grid; it stands on the object’s position.', { required: true, min: 0, minExclusive: true, step: 0.5, unit: 'm', labels: ['w', 'h', 'd'] }),
+    vec3('size', 'Size', 'The box’s width, height and depth in metres, axis-aligned on its grid (the world’s, or a structure’s when its middle lies in the structure’s box); it stands on the object’s position.', { required: true, min: 0, minExclusive: true, step: 0.5, unit: 'm', labels: ['w', 'h', 'd'] }),
     int('material', 'Gas', `The gas's voxel material (its id, 1-${MATERIAL_ID_MAX}).`, { min: 1, max: MATERIAL_ID_MAX, required: true }),
     int('density', 'Density', `The density inside the box, 1-${GAS_DENSITY_FULL} (${GAS_DENSITY_FULL}: the material's full density).`, { min: 1, max: GAS_DENSITY_FULL, required: true }),
     num('fade', 'Fade', 'Metres over which the fog thins to none toward the box’s sides and top (0: a hard box). The bottom is not faded: fog lies on the ground.', { unit: 'm', min: 0, step: 0.5, default: FOG_BODY_FADE_DEFAULT_M }),
@@ -32,5 +32,6 @@ export const fogBody: ComponentDescriptor = {
   rules: [
     'A root object in the scene holding its world’s voxelWorld object; its position is the box’s bottom centre.',
     'The backend writes its gas voxels when it is made, changed, moved or deleted, and again after a ground edit or a structure written inside its box (ground, then buildings, then water, then fog); exports ship the voxels, never the definition.',
+    'A body whose box’s middle lies in a structure’s box fills that structure’s own grid, not the world’s, as a prop placed there does (the lowest grid id where boxes overlap); a structure moved or turned places it again where it now stands in the structure.',
   ],
 };

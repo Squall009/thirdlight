@@ -31,6 +31,8 @@
  *   material painted inside its box is the body's, and is written over.
  * - **Two bodies over a cell**: the denser wins (never a sum); between two
  *   as dense the cell's own gas stays, else the lower material id.
+ * - **A clip** (a body in a structure grid: that grid's box): cells outside
+ *   it are not the body's; the fade is still measured to the body's own box.
  *
  * Every cell's value follows from the bodies and that cell alone, so the
  * caller works a chunk at a time, writing each chunk's cells before reading
@@ -64,6 +66,8 @@ export interface FogBodySpec {
   readonly patchiness: number;
   /** A patch's size in cells (the noise's lattice; read while `patchiness` is above 0). */
   readonly patchCells: number;
+  /** The only cells it may hold (inclusive; absent: no bound but its box): a structure grid's box. */
+  readonly clip?: CellBox;
 }
 
 /**
@@ -123,7 +127,8 @@ export function fogCellBox(b: FogBodySpec): CellBox | null {
   const [minX, maxX] = span(b.minX, b.maxX);
   const [minY, maxY] = span(b.minY, b.maxY);
   const [minZ, maxZ] = span(b.minZ, b.maxZ);
-  return minX > maxX || minY > maxY || minZ > maxZ ? null : { minX, maxX, minY, maxY, minZ, maxZ };
+  const box = minX > maxX || minY > maxY || minZ > maxZ ? null : { minX, maxX, minY, maxY, minZ, maxZ };
+  return box === null || b.clip === undefined ? box : boxMeet(box, b.clip);
 }
 
 /** The density a body gives cell (x, y, z): -1 outside its box, else 0 … its density (0: faded to none at its rim). */
@@ -132,6 +137,8 @@ export function fogDensityAt(b: FogBodySpec, x: number, y: number, z: number): n
   const cy = y + 0.5;
   const cz = z + 0.5;
   if (cx < b.minX || cx >= b.maxX || cy < b.minY || cy >= b.maxY || cz < b.minZ || cz >= b.maxZ) return -1;
+  const k = b.clip;
+  if (k !== undefined && (x < k.minX || x > k.maxX || y < k.minY || y > k.maxY || z < k.minZ || z > k.maxZ)) return -1;
   if (b.patchiness <= 0) {
     if (b.fade <= 0) return b.density;
     return Math.round(b.density * Math.min(1, Math.min(cx - b.minX, b.maxX - cx, cz - b.minZ, b.maxZ - cz, b.maxY - cy) / b.fade));
@@ -208,6 +215,17 @@ export function fogCellValue(bodies: readonly FogBodySpec[], gone: readonly FogB
   if (!held || !owned || world.stops?.(x, y, z) === true) return null;
   const next = best > 0 ? recordValue(bestMat, VOXEL_ROLE.gas, best, 0) : 0;
   return next === v ? null : next;
+}
+
+/**
+ * Whether a cell's value is a body's to write (its gas, inside the box of a body of that gas): what a hand edit's
+ * capture reads as air, so a body's gas is never kept as a structure's hand edit.
+ */
+export function fogOwnsCell(bodies: readonly FogBodySpec[], x: number, y: number, z: number, v: number): boolean {
+  if (v === 0 || !isGasRole(valueRole(v))) return false;
+  const mat = valueMaterial(v);
+  for (const b of bodies) if (b.material === mat && fogDensityAt(b, x, y, z) >= 0) return true;
+  return false;
 }
 
 /**

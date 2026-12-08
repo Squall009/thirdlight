@@ -166,6 +166,17 @@ outside.
   `"grid"` set to the structure's grid id (`"grid": 7` in the brush commands
   above, cells in the structure's own frame). It turns and moves with the
   house.
+- **A fog body whose box's middle lies inside the structure's box** fills
+  the structure's own grid, not the world's: its box stands where it is in
+  the house, on the house's axes (turned with the house), cut to the
+  structure's box, in the house's open cells. Reshaping the house writes it
+  again over the new rooms in the same undo step, and a hand edit of the
+  house never keeps its fog as one of the house's edits. A fog body is a
+  root object, so it stays where it is in the world: moving or turning the
+  house fills the rooms again where the body now stands in them, and once
+  its middle is outside the house's box (dragged out of the door, or the
+  house moved away) it fills the world's grid again. Where two structures'
+  boxes overlap, the one with the lower grid id takes it.
 - **World fog does not show inside the box**, open air included: under the
   eaves, in an L-shaped house's corner and in its yard within the box.
 - On the low quality level the fog's cells are 1 m, so indoor and outdoor

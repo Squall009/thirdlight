@@ -3,7 +3,8 @@
  * backend writes it: the cells inside the box at the density the fade
  * gives, everything that is not open left as it was, a box wider than 200 m,
  * a move and a resize, a ground edit inside the box, two bodies over one
- * cell, a deletion, and a structure's wall over a cell.
+ * cell, a deletion, a structure's wall over a cell, a clip (a structure
+ * grid's box) and which cells are a body's own.
  */
 import { describe, expect, it } from 'vitest';
 import { MATERIAL_AIR, recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, VOXEL_ROLE } from '../record';
@@ -11,7 +12,7 @@ import { isGasRole } from '../role-traits';
 import type { CellBox } from '../stroke';
 import { FILL_OUTSIDE, type FillWorld } from '../water/level-fill';
 import { valueNoise01 } from '@thirdlight/shared';
-import { FOG_PATCH_SEED, fogBodySpec, fogCellBox, fogChunks, fogChunkWrites, fogDensityAt, fogPatchWeight, fogRegions, type FogBodySpec } from './body';
+import { FOG_PATCH_SEED, fogBodySpec, fogCellBox, fogChunks, fogChunkWrites, fogDensityAt, fogOwnsCell, fogPatchWeight, fogRegions, type FogBodySpec } from './body';
 
 const M = 0.5;
 const SHIFT = 5;
@@ -351,5 +352,33 @@ describe('a fog body', () => {
     backwards.runBackwards(fogRegions([b], [b], []), [b]);
     expect(fogChunks(fogRegions([b], [b], []), SHIFT).length).toBeGreaterThan(4);
     expect(backwards.snapshot()).toEqual(forwards.snapshot());
+  });
+
+  it('clipped to a grid\'s box writes only the cells inside it, its fade still measured to its own box', () => {
+    const w = new MadeWorld();
+    const whole = fogBodySpec([0, 0, 0], [4, 2, 4], MIST, 8, 1, M);
+    const clip: CellBox = { minX: -4, maxX: 1, minY: 0, maxY: 2, minZ: -3, maxZ: 3 };
+    const b: FogBodySpec = { ...whole, clip };
+    expect(fogCellBox(b)).toEqual({ minX: -4, maxX: 1, minY: 0, maxY: 2, minZ: -3, maxZ: 3 });
+    const n = make(w, b);
+    let inside = 0;
+    for (let x = -5; x <= 4; x++) for (let z = -5; z <= 4; z++) for (let y = 0; y <= 4; y++) {
+      const d = fogDensityAt(whole, x, y, z);
+      const inClip = x >= clip.minX && x <= clip.maxX && y >= clip.minY && y <= clip.maxY && z >= clip.minZ && z <= clip.maxZ;
+      expect(w.value(x, y, z), `${x},${y},${z}`).toBe(inClip && d > 0 ? gas(MIST, d) : 0);
+      if (inClip && d > 0) inside++;
+    }
+    expect(n).toBe(inside);
+    expect(inside).toBeGreaterThan(0);
+  });
+
+  it('owns its gas inside its box alone: another gas, another place or another kind of cell is not its', () => {
+    const b = fogBodySpec([0, 0, 0], [2, 1, 2], MIST, 7, 0, M);
+    expect(fogOwnsCell([b], 0, 0, 0, gas(MIST, 3))).toBe(true);
+    expect(fogOwnsCell([b], 0, 0, 0, gas(SMOKE, 3))).toBe(false);
+    expect(fogOwnsCell([b], 5, 0, 0, gas(MIST, 3))).toBe(false);
+    expect(fogOwnsCell([b], 0, 0, 0, WALL)).toBe(false);
+    expect(fogOwnsCell([b], 0, 0, 0, 0)).toBe(false);
+    expect(fogOwnsCell([{ ...b, clip: { minX: 1, maxX: 4, minY: 0, maxY: 4, minZ: -4, maxZ: 4 } }], 0, 0, 0, gas(MIST, 3))).toBe(false);
   });
 });
