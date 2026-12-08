@@ -167,6 +167,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **The fog march's CPU reference shares its steps but not its loop** (51's close review): a parity test needs the CPU TSL helper to run loops with breaks and texture reads, or the march's loop written once for both.
 - **Lamps and local lights in fog** (from 51, 2026-12-08): 51.7's froxels were cut by q5 (the march carries the look); fog takes the sun and the ambient only, so a lamp in mist lights nothing in it. Froxels or a lamp term in the march are the routes.
 - **Large stamps as a world feature** (owner, 2026-11-29): place a coarse geometry (a box, a span, a tower's shape) with a
   voxel material in the world and the backend builds the voxels under it, an easy way to lay towers, bridges, cliffs
