@@ -163,10 +163,20 @@ structure's own grid shows, and the world's fog around it does not. So a
 house can hold a warm indoor haze while a cold mist lies in the street
 outside.
 
-- **Indoor fog is painted in the structure's grid**: a gas stroke with
-  `"grid"` set to the structure's grid id (`"grid": 7` in the brush commands
-  above, cells in the structure's own frame). It turns and moves with the
-  house.
+- **Indoor fog is painted in the structure's grid**: in the editor, the
+  structure editor's **Hand edits** column (select the house, **Edit
+  structure**): **Fog** (G) paints the picked gas into the house's open
+  cells at a density, **Erase fog** (E) and **Smooth fog** (S) work as the
+  world editor's fog brush, and **Fill** (L) floods a room from the point
+  clicked to the level dragged (its reach and fade on the column; an open
+  door or window leaks past the reach, and the fill is refused and marked).
+  Through the API, a gas stroke with `"grid"` set to the structure's grid id
+  (`"grid": 7` in the brush commands above, cells in the structure's own
+  frame). It turns and moves with the house.
+- **World fog painted into a house says so**: a world editor fog stroke
+  that reaches a structure's box is written all the same, and the status
+  line names the structure ("Some of this fog lies in House's box: world fog
+  does not show inside a structure ...").
 - **A fog body whose box's middle lies inside the structure's box** fills
   the structure's own grid, not the world's: its box stands where it is in
   the house, on the house's axes (turned with the house), cut to the
@@ -183,6 +193,15 @@ outside.
   outside the house's box (dragged out of the door, or the house moved away)
   it fills the world's grid again. Where two structures' boxes overlap, the
   one with the lower grid id takes it.
+- **Selected, a fog body shows where its fog goes**: the Scene view draws
+  the box of the cells it fills, pale blue, level with the world in the
+  open and on the house's axes (turned with it) inside a house. The
+  Inspector's **Fog body** section starts with **Writes**: "The world's
+  cells", or the house by name ("Turned house's own cells (grid 2)"), and
+  under it whether the body is the house's child (it moves and turns with
+  the house) or not ("it stays behind when the house moves"). Nothing
+  makes a body a house's child for you: drag it onto the house in the
+  Hierarchy.
 - **A copied house keeps fog only from its child bodies**: a paste or a
   duplicate of a house with its children fills the copy with its child
   bodies' fog; a root body's fog standing in the first house is not copied.
