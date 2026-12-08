@@ -39,6 +39,8 @@
  *
  * Pure: no three.js, no I/O.
  */
+import { smoothstep } from '@thirdlight/shared';
+
 import { DEG, detSinCos } from './decal-math';
 import { DECAL_FADE, decalEdgeFade, decalNormalFade } from './decals';
 
@@ -117,11 +119,6 @@ class F32 {
   }
 }
 
-/** The smooth ramp the projected decals' fades use (GLSL's smoothstep). */
-function smoothstep(e0: number, e1: number, x: number): number {
-  const t = e1 === e0 ? (x < e0 ? 0 : 1) : Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
-}
 const f32 = (a: ArrayLike<number>): Float32Array => (a instanceof Float32Array ? a : new Float32Array(a));
 const sat = (x: number): number => Math.min(1, Math.max(0, x));
 const finite = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);

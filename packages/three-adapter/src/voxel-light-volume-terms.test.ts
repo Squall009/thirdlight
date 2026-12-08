@@ -7,7 +7,7 @@
  * the same steps as the CPU run here (`volumeLampTermsWgsl`).
  */
 import { describe, expect, it } from 'vitest';
-import { CPU_SCALAR_OPS } from '@thirdlight/shared';
+import { CPU_SCALAR_OPS, smoothstep } from '@thirdlight/shared';
 
 import { ClusterLights } from './cluster-build';
 import { areaLightSteps, spotConeSteps, volumeLampTermsWgsl } from './voxel-light-volume-terms';
@@ -37,12 +37,6 @@ const dirOf = (r: () => number): V => {
   const s = Math.sqrt(1 - z * z);
   return [s * Math.cos(t), s * Math.sin(t), z];
 };
-
-/** three's `smoothstep` (WGSL's): clamped Hermite between the edges. */
-function smoothstep(e0: number, e1: number, x: number): number {
-  const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
-  return t * t * (3 - 2 * t);
-}
 
 /** three's `LTC_EdgeVectorFormFactor`, line for line. */
 function ltcEdge(v1: V, v2: V): V {

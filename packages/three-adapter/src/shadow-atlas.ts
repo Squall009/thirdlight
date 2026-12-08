@@ -47,6 +47,7 @@
  *   it outranks it by {@link ATLAS_EVICT_MARGIN}: two lights of about the
  *   same rank would otherwise take the tile from each other in turn.
  */
+import { smoothstep } from '@thirdlight/shared';
 
 /** Metres from the eye at which a local light's shadow has faded out (from 3/4 of it on). */
 export const LOCAL_SHADOW_DISTANCE = 40;
@@ -86,13 +87,8 @@ export const UNBOUNDED_SHADOW_REACH = 20;
  * {@link LOCAL_SHADOW_DISTANCE}).
  */
 export function shadowRank(reach: number, distance: number, seen: boolean): { rank: number; fade: number } {
-  const fade = 1 - smoothstep(distance, LOCAL_SHADOW_DISTANCE * 0.75, LOCAL_SHADOW_DISTANCE);
+  const fade = 1 - smoothstep(LOCAL_SHADOW_DISTANCE * 0.75, LOCAL_SHADOW_DISTANCE, distance);
   return { rank: seen && fade > 0 ? reach / Math.max(distance, 1) : 0, fade };
-}
-
-function smoothstep(x: number, a: number, b: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
 }
 
 /** The tile side a rank asks for: the largest at a reach half the distance or nearer, halving as the light shrinks on screen. */

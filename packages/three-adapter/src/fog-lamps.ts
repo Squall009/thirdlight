@@ -21,6 +21,7 @@
  * A program's shape follows the clusters' `shadows` and `areas` flags alone (the atlas's compares, the area branch);
  * it never binds the light tables. {@link fogLampsOf} is the CPU twin of the read, over a pack's words.
  */
+import { distanceAttenuation, smoothstep } from '@thirdlight/shared';
 import * as TSLTyped from 'three/tsl';
 
 import { areaReachWindow } from './cluster-area';
@@ -129,17 +130,6 @@ export interface FogLampPack {
 const transform = (m: ArrayLike<number>, p: readonly number[], w: number): number[] => [0, 1, 2, 3].map((r) => m[r]! * p[0]! + m[4 + r]! * p[1]! + m[8 + r]! * p[2]! + m[12 + r]! * w);
 const rowDot = (row: readonly number[], p: readonly number[]): number => row[0]! * p[0]! + row[1]! * p[1]! + row[2]! * p[2]! + row[3]! * p[3]!;
 
-/** three's distance attenuation on numbers. */
-function attenuation(d: number, cutoff: number, decay: number): number {
-  const falloff = 1 / Math.max(Math.pow(d, decay), 0.01);
-  return cutoff > 0 ? falloff * Math.min(1, Math.max(0, 1 - Math.pow(d / cutoff, 4))) ** 2 : falloff;
-}
-
-function smoothstep(a: number, b: number, x: number): number {
-  const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return k * k * (3 - 2 * k);
-}
-
 /** One compare at `uv` clamped a texel inside the tile from `corner` across `size`: 1 where `ref` is at or before the stored depth. */
 function tap(pack: FogLampPack, uv: readonly number[], corner: readonly number[], size: number, ref: number): number {
   const a = pack.atlas!;
@@ -192,7 +182,7 @@ export function fogLampsOf(pack: FogLampPack, p: readonly number[]): [number, nu
     if (!(distance < l.reach) || (l.mask & FOG_LIGHT_LAYERS) === 0) continue;
     let k: number;
     if (l.kind < CLUSTER_RECT) {
-      k = attenuation(distance, l.unbounded ? 0 : l.reach, l.decay);
+      k = distanceAttenuation(distance, l.unbounded ? 0 : l.reach, l.decay);
       if (l.kind === CLUSTER_SPOT) {
         const dir = toLight.map((v) => v / Math.max(distance, 1e-6));
         k *= smoothstep(l.cosOuter!, l.cosInner!, -(dir[0]! * l.axis![0] + dir[1]! * l.axis![1] + dir[2]! * l.axis![2]));

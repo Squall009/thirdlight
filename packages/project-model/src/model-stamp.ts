@@ -86,6 +86,22 @@ export interface StampedObject {
   readonly assetId: string;
   /** Its world matrix (column-major), every parent's transform applied. */
   readonly matrix: Mat4;
+  /** The grid of the structure it stands under (its nearest structure ancestor; null: none): its lattice where boxes overlap. */
+  readonly grid: number | null;
+}
+
+/** The grid id of the nearest structure among `id`'s ancestors (null: none; stops on a cycle). */
+function structureGridAbove(byId: ReadonlyMap<string, HierarchyNode>, id: string): number | null {
+  const seen = new Set<string>();
+  let cur = byId.get(id)?.parentId;
+  while (cur !== undefined && cur !== null && !seen.has(cur)) {
+    seen.add(cur);
+    const node = byId.get(cur);
+    const grid = ((node?.components as Record<string, unknown> | undefined)?.['voxelStructure'] as { grid?: unknown } | undefined)?.grid;
+    if (typeof grid === 'number') return grid;
+    cur = node?.parentId;
+  }
+  return null;
 }
 
 type SceneEntity = { id?: unknown; parentId?: unknown; static?: unknown; components?: Record<string, unknown> } | null;
@@ -125,7 +141,7 @@ export function stampedObjects(scenes: readonly unknown[]): StampedObject[] {
       if (e === null || typeof e.id !== 'string' || !isStampedObject(e)) continue;
       byId ??= new Map(list.flatMap((x) => (x !== null && typeof x.id === 'string' ? [[x.id, { id: x.id, ...(typeof x.parentId === 'string' ? { parentId: x.parentId } : {}), components: (x.components ?? {}) as HierarchyNode['components'] }] as const] : [])));
       const assetId = (e.components!['model'] as { asset: { assetId: string } }).asset.assetId;
-      out.push({ sceneId, entityId: e.id, world: worlds[0]!, assetId, matrix: worldMatrix(byId, e.id) });
+      out.push({ sceneId, entityId: e.id, world: worlds[0]!, assetId, matrix: worldMatrix(byId, e.id), grid: structureGridAbove(byId, e.id) });
     }
   }
   return out;

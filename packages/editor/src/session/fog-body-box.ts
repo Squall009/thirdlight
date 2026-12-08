@@ -28,7 +28,7 @@ export interface FogBodyBox {
   readonly lattice: number;
   /** The structure object whose grid it writes (null: the world's). */
   readonly structure: string | null;
-  /** The structure object it is the child of (null: a root body, or in a folder). */
+  /** The structure object it is the child of, folders between passed over (null: none). */
   readonly parent: string | null;
   /** The cells whose middles lie in its box, in its lattice's cells (inclusive; null: none). */
   readonly cells: CellBox | null;
@@ -56,13 +56,6 @@ function structureOf(objects: readonly FogBodyObject[], world: string, grid: num
   return null;
 }
 
-/** The structure a body is the child of (null: none). */
-function parentStructure(objects: readonly FogBodyObject[], id: string): string | null {
-  const parent = objects.find((e) => e.id === id)?.parentId ?? null;
-  if (parent === null) return null;
-  return objects.find((e) => e.id === parent)?.components['voxelStructure'] !== undefined ? parent : null;
-}
-
 /** Every fog body's box (`only`: that object's alone), placed by the backend's rule. */
 export function fogBodyBoxes(objects: readonly FogBodyObject[], only?: string): FogBodyBox[] {
   const wanted = only === undefined ? objects : objects.filter((e) => e.id === only);
@@ -87,7 +80,7 @@ export function fogBodyBoxes(objects: readonly FogBodyObject[], only?: string): 
             const z = ((k & 4) !== 0 ? cells.maxZ + 1 : cells.minZ) * VOXEL_SIZE_M;
             return frame === null ? [x, y, z] : frame.toWorld(x, y, z);
           });
-    out.push({ entityId: b.entityId, world: b.body.world, lattice: p.lattice, structure: p.lattice === WORLD_GRID_ID ? null : structureOf(objects, b.body.world, p.lattice), parent: parentStructure(objects, b.entityId), cells, corners });
+    out.push({ entityId: b.entityId, world: b.body.world, lattice: p.lattice, structure: p.lattice === WORLD_GRID_ID ? null : structureOf(objects, b.body.world, p.lattice), parent: b.structure, cells, corners });
   }
   return out;
 }

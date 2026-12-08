@@ -19,7 +19,7 @@
  * Words of the lamp table, the sky's coefficients and the sun's words are the
  * GPU pass's own (`VolumeGpu`), so a page can run both on what it draws.
  */
-import { CPU_SCALAR_OPS, mulberry32 } from '@thirdlight/shared';
+import { CPU_SCALAR_OPS, distanceAttenuation, mulberry32 } from '@thirdlight/shared';
 import { OCCUPANCY, walkRay, walkVoxels, type WalkBlockView, type WalkSource } from '@thirdlight/voxel';
 
 import { CLUSTER_RECT, CLUSTER_SPOT, CLUSTER_TWO_SIDED } from './cluster-build';
@@ -145,9 +145,7 @@ export function volumeDirectLight(w: VolumeLightWorld, p: readonly number[], n: 
       const l = to.map((x) => x / d);
       const nl = n[0]! * l[0]! + n[1]! * l[1]! + n[2]! * l[2]!;
       if (nl <= 0) continue;
-      const r = d / reach;
-      const win = Math.min(Math.max(1 - r * r * r * r, 0), 1);
-      let fall = (win * win) / Math.max(d ** L[o + 7]!, 0.01);
+      let fall = distanceAttenuation(d, reach, L[o + 7]!);
       if ((field & 3) === CLUSTER_SPOT) {
         fall *= spotConeSteps(O, -(l[0]! * L[o + 8]! + l[1]! * L[o + 9]! + l[2]! * L[o + 10]!), L[o + 15]!, L[o + 19]!);
         if (fall <= 0) continue;

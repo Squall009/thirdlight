@@ -131,14 +131,14 @@ function plantMatrix(p: PropPlant): Mat4 {
 export const plantPlacementId = (id: string): string => `plant:${id}`;
 
 /** One stamped object placed in its lattice (null: its model has no stamp or no materials yet). */
-async function placementOf(r: PropRecords, o: Pick<StampedObject, 'entityId' | 'assetId' | 'matrix'> & { readonly piece?: string }, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> {
+async function placementOf(r: PropRecords, o: Pick<StampedObject, 'entityId' | 'assetId' | 'matrix'> & { readonly piece?: string; readonly grid?: number | null }, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> {
   const model = r.models.get(o.assetId);
   if (model === undefined) return null;
   const materials = stampMaterialsOf(model.voxelStamp);
   if (materials === null) return null;
   const stamp = await r.stamp(o.assetId, model, o.piece);
   if (stamp === null) return null;
-  const lattice = latticeAt(grids, applyPoint(o.matrix, stampMiddle(stamp)));
+  const lattice = latticeAt(grids, applyPoint(o.matrix, stampMiddle(stamp)), o.grid);
   const inv = lattice === WORLD_GRID_ID ? null : invert(gridMatrix(grids.get(lattice)!.place));
   const local = inv === null ? o.matrix : multiply(inv, o.matrix);
   const place = matrixPlace(local);

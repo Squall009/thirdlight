@@ -18,7 +18,8 @@
  * unparented in place nothing changes; a reshape keeps its gas, no
  * overrides; the house pasted with it and a root body standing in it: the
  * copy holds the child's gas and none of the root's, one command, and a
- * regenerate of the copy keeps it. The editor's box of a body in a turned
+ * regenerate of the copy keeps it; duplicated 0.5 m off (its box over its
+ * source's) the copy's child writes the copy's grid. The editor's box of a body in a turned
  * house (the one its Scene view draws) is the box of the cells written, on
  * the house's axes. The cells each step should hold are worked out here from
  * the box and the generator, not by the writer.
@@ -512,6 +513,27 @@ describe('a fog body as a structure\'s child', () => {
     expect(gasOf(again)).toEqual(expectedGas(BOX, c2.box, (x, y, z) => !gen.has(`${x},${y},${z}`)));
     expect(overridesOf(c.grid)).toBeNull();
     await lineStep('undo');
+    await lineStep('undo');
+    expect(folderState()).toEqual(before);
+  });
+
+  it('Duplicate (the copy 0.5 m off, its box over its source\'s): the copy\'s child writes the copy\'s grid, not the lower id it also stands in; the source untouched', async () => {
+    const empty = restOf(await latticeCells(gridId));
+    const before = folderState();
+    const sourceFiles = gridFiles();
+    const world0 = folderState('grid-0');
+    const values = [await entity(house), await entity(child)].map((e) => ({ id: e['id'], name: e['name'], ...(e['parentId'] !== undefined ? { parentId: e['parentId'] } : {}), components: e['components'] }));
+    // The editor's Duplicate: the selection with its children, 0.5 m to the right.
+    const dup = await ok('pasteEntities', { sceneId: 'scene-main', entities: values, offset: [0.5, 0, 0] });
+    const copy = dup['createdId'] as string;
+    const c = await structureOf(copy);
+    expect(c.grid).toBeGreaterThan(gridId);
+    const cells = await latticeCells(c.grid);
+    expect(restOf(cells)).toEqual(empty);
+    expect(gasOf(cells)).toEqual(expectedGas(BOX, c.box, (x, y, z) => !empty.has(`${x},${y},${z}`)));
+    expect(gasOf(cells).size).toBeGreaterThan(100);
+    expect(gridFiles()).toEqual(sourceFiles);
+    expect(folderState('grid-0')).toEqual(world0);
     await lineStep('undo');
     expect(folderState()).toEqual(before);
   });

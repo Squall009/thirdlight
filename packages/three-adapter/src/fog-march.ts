@@ -173,6 +173,16 @@ export function fogLampStep(i: number, stride: number, phase: number): boolean {
 }
 
 /**
+ * How far along the ray a read step reads the lamps at stride `stride` > 1: its own point moved by the pixel's jitter across the stride
+ * (`t + dt·(stride − 1)·(jitter − ½)`), so neighbouring pixels' reads cover the whole stride and its steps become noise
+ * the frames' resolve averages, not bands at the same depths in every pixel. Centred on the step, so the reads over the
+ * jitter stand for the steps around it without leaning deeper. Which steps read is unchanged.
+ */
+export function fogLampReadAt<F, B>(o: FogOps<F, B>, t: F, dt: F, stride: number, jitter: F): F {
+  return o.add(t, o.mul(o.mul(dt, o.n(stride - 1)), o.sub(jitter, o.n(0.5))));
+}
+
+/**
  * Which steps of a stride frame `frame` reads: the same for every pixel (a pixel's own phase would leave some pixel of a
  * GPU's thread group reading at every step, and the group with it: the bench's stride 4 cost what stride 1 did), moved
  * each frame where the stack resolves frames over time, so the steps between are read in the next frames.
@@ -340,7 +350,8 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
         sglow = o.add(sglow, o.mul(s.w, look.glow));
         sshade = o.add(sshade, o.mul(s.w, shade));
         if (fogLampStep(i, stride, phase)) {
-          const lamp = c.lamps!(p);
+          const at = stride > 1 ? fogLampReadAt(o, t, dt, stride, o.n(c.jitter)) : t;
+          const lamp = c.lamps!([0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * at));
           for (let a = 0; a < 3; a++) sl[a] = o.add(sl[a]!, o.mul(s.w, lamp[a]!));
           wl = o.add(wl, s.w);
         }
@@ -351,6 +362,14 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
   if (c.sunSamples === 0) {
     const mid = sp.map((v) => v / Math.max(W, 1e-6));
     sshade = o.mul(W, c.shadeAt?.(mid) ?? 1);
+  }
+  // Thin fog no read step met (a sheet crossed in fewer steps than the stride) reads the lamps once at its weighed
+  // middle, as low reads the sun's shade, so it is not left unlit in some frames and lit in others.
+  if (stride > 1 && W > 0 && !(wl > 0)) {
+    const mid = sp.map((v) => v / Math.max(W, 1e-6));
+    const lamp = c.lamps!(mid);
+    for (let a = 0; a < 3; a++) sl[a] = o.mul(W, lamp[a]!);
+    wl = W;
   }
   // The read steps' weighed mean stands for the ray's.
   const lampScale = o.div(W, o.max(wl, o.n(1e-6)));
@@ -744,7 +763,7 @@ export class FogMarch {
               most.assign(max(most, d));
               if (stride > 0) {
                 const read = (): void => {
-                  sl.addAssign(terms.lampsAt(p).mul(sw));
+                  sl.addAssign(terms.lampsAt(stride > 1 ? eye.add(dir.mul(fogLampReadAt(o, tt, dt, stride, jitter))) : p).mul(sw));
                   wl.addAssign(sw);
                 };
                 if (lampPhase === null) read();
@@ -757,6 +776,13 @@ export class FogMarch {
           });
           const mid = sp.div(max(W, 1e-6)).toVar();
           if (t.sunSamples === 0) sshade.assign(W.mul(terms.shadeAt(mid)));
+          // Thin fog no read step met reads the lamps once at its weighed middle (as low reads the sun's shade).
+          if (stride > 1) {
+            If(W.greaterThan(0).and(wl.lessThanEqual(0)), () => {
+              sl.assign(terms.lampsAt(mid).mul(W));
+              wl.assign(W);
+            });
+          }
           // The read steps' weighed mean stands for the ray's.
           const slamp = stride > 0 ? sl.mul(W.div(max(wl, 1e-6))) : vec3(0);
           const colour = fogResolve(o, W, sc, slit, sglow, sshade, terms.sun, terms.ambientAt(mid), slamp);

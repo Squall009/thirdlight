@@ -20,7 +20,7 @@ import { ClusteredLights } from './cluster-lights';
 import { CLUSTER_INDEX_WORDS, ClusterShadows, ClusterTextures, decodeClusterCell } from './cluster-pack';
 import { FOG_LIGHT_LAYERS, fogClusterNodes, fogLampsOf, type FogLampPack } from './fog-lamps';
 import { FOG_LAMBERT, fogLightKey, fogLightOf, fogLightSources, gasLitColourOf } from './fog-light';
-import { FogMarch, fogLampPhase, fogLampStep, fogMarchReference, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
+import { CPU_FOG_OPS, FogMarch, fogLampPhase, fogLampReadAt, fogLampStep, fogMarchReference, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
 import { fogVolumesAlong, type FogVolumeShape } from './fog-volume-ray';
 import { FAR_GAS_FLAT, farGasPixel } from './voxel-far-gas';
 
@@ -195,6 +195,14 @@ describe('the lamps in fog\'s term and march', () => {
     const lampsOnly = (stride: number, frame: number): number => fogMarchReference(win, mist, ray({ lamps: ramp, lampStride: stride, frame })).colour[0] - fogMarchReference(win, mist, ray({})).colour[0];
     const ref = lampsOnly(1, 0);
     for (const s of [2, 4]) for (let f = 0; f < s; f++) expect(Math.abs(lampsOnly(s, f) - ref)).toBeLessThan(0.15 * ref);
+    // Over the frames and the pixels' jitters, a stride's reads stand for every step's (the read points cover the stride).
+    const jitters = [0.0625, 0.1875, 0.3125, 0.4375, 0.5625, 0.6875, 0.8125, 0.9375];
+    const mean = (stride: number): number => {
+      let sum = 0;
+      for (const jitter of jitters) for (let f = 0; f < Math.max(stride, 1); f++) sum += fogMarchReference(win, mist, ray({ lamps: ramp, lampStride: stride, frame: f, jitter })).colour[0] - fogMarchReference(win, mist, ray({ jitter })).colour[0];
+      return sum / (jitters.length * Math.max(stride, 1));
+    };
+    expect(Math.abs(mean(4) - mean(1))).toBeLessThan(0.03 * mean(1));
     // Over a stride's frames the read steps cover every step once.
     const covered = (s: number): number[] => [...Array(8).keys()].filter((i) => [...Array(s).keys()].some((f) => fogLampStep(i, s, fogLampPhase(f, s))));
     expect([covered(2), covered(4)]).toEqual([[0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]]);
@@ -207,6 +215,49 @@ describe('the lamps in fog\'s term and march', () => {
     expect(read(0, 3)).toEqual([]);
     // Stride 0: none read.
     expect(fogMarchReference(win, mist, ray({ lamps: ramp, lampStride: 0 })).colour).toEqual(fogMarchReference(win, mist, ray({})).colour);
+  });
+
+  it('thin fog crossed in fewer steps than the stride is lit by the lamps in every frame: read once at its weighed middle', () => {
+    // A 1 m sheet in a 32 m column; a ray straight down meets it in 2 of its 32 steps of 1 m.
+    const [nx, ny, nz] = [4, 64, 4];
+    const data = new Uint8Array(nx * ny * nz * 2);
+    for (let i = 0; i < nx * ny * nz; i++) {
+      data[2 * i + 1] = 1;
+      if ([20, 21].includes(Math.floor(i / nx) % ny)) data[2 * i] = 255;
+    }
+    const sheet: FogWindowBytes = { size: [nx, ny, nz], texelM: 0.5, boxMin: [0, 0, 0], phase: [0, 0, 0], data };
+    const mist = new Map([[1, { ...MIST, perMetre: 0.2 }]]);
+    const down = (extra: Partial<FogMarchCase>): FogMarchCase => ({ eye: [1, 31.99, 1], dir: [0, -1, 0], sceneM: 100, steps: 32, jitter: 0.8, sunSamples: 0, ...night, ...extra });
+    let reads = 0;
+    const even = (): number[] => {
+      reads++;
+      return [0.3, 0.3, 0.3];
+    };
+    const dark = fogMarchReference(sheet, mist, down({})).colour[0];
+    const lit = (stride: number, frame: number): number => fogMarchReference(sheet, mist, down({ lamps: even, lampStride: stride, frame })).colour[0] - dark;
+    const every = lit(1, 0);
+    expect(reads).toBe(2);
+    expect(every).toBeGreaterThan(0.001);
+    // Each of stride 4's frames draws the sheet as lit as every step's reads do (an even light: exactly), never unlit.
+    for (let f = 0; f < 4; f++) expect(lit(4, f)).toBeCloseTo(every, 9);
+  });
+
+  it('a read step reads the lamps at its point moved by the pixel\'s jitter across the stride, centred on it; which steps read is unchanged', () => {
+    expect(fogLampReadAt(CPU_FOG_OPS, 10, 2, 4, 0)).toBe(7);
+    expect(fogLampReadAt(CPU_FOG_OPS, 10, 2, 4, 0.5)).toBe(10);
+    expect(fogLampReadAt(CPU_FOG_OPS, 10, 2, 4, 1)).toBe(13);
+    expect(fogLampReadAt(CPU_FOG_OPS, 10, 2, 1, 0.9)).toBe(10);
+    // Down the column of mist, a lamp that changes along the ray: the points stride 4 reads follow the jitter.
+    const at: number[] = [];
+    const spy = (p: readonly number[]): number[] => {
+      at.push(p[0]!);
+      return [0, 0, 0];
+    };
+    for (const jitter of [0, 0.5]) fogMarchReference(win, new Map([[1, MIST]]), ray({ eye: [1, 2, 4], lamps: spy, lampStride: 4, jitter }));
+    const dt = 7 / 32;
+    expect(at.length).toBe(16);
+    at.slice(0, 8).forEach((x, k) => expect(x).toBeCloseTo(1 + 4 * k * dt - 1.5 * dt, 9));
+    at.slice(8).forEach((x, k) => expect(x).toBeCloseTo(1 + (4 * k + 0.5) * dt, 9));
   });
 
   it('fog programs key on the clusters\' shadows and areas flags alone, the march also on its row\'s lamp stride', () => {

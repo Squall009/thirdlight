@@ -5,6 +5,7 @@
  *
  * Pure data.
  */
+import { nearestObjectAncestor } from './hierarchy-v3';
 
 /** An object holding the component: its scene, its id, the component's stored value and its position (null: no transform). */
 export interface SceneObjectWith {
@@ -12,7 +13,7 @@ export interface SceneObjectWith {
   readonly entityId: string;
   readonly value: unknown;
   readonly position: readonly [number, number, number] | null;
-  /** Its parent's id (null: a root object). */
+  /** Its nearest ancestor that is not a folder (null: a root object, or one in folders only): a folder carries no frame. */
   readonly parentId: string | null;
 }
 
@@ -26,12 +27,29 @@ export function sceneObjectsWith(scenes: readonly unknown[], component: string):
     const sceneId = typeof (sc as { sceneId?: unknown }).sceneId === 'string' ? (sc as { sceneId: string }).sceneId : null;
     if (sceneId !== null && seen.has(sceneId)) continue;
     if (sceneId !== null) seen.add(sceneId);
-    for (const e of entities as Array<{ id?: unknown; parentId?: unknown; components?: Record<string, unknown> } | null>) {
+    const list = entities as Array<{ id?: unknown; parentId?: unknown; components?: Record<string, unknown> } | null>;
+    let parents: Map<string, string> | null = null;
+    let folders: Set<string> | null = null;
+    for (const e of list) {
       const value = e?.components?.[component];
       if (value === undefined || typeof e?.id !== 'string') continue;
       const p = (e.components?.['transform'] as { position?: unknown } | undefined)?.position;
       const position = Array.isArray(p) && p.length >= 3 && p.slice(0, 3).every((v) => typeof v === 'number') ? ([p[0], p[1], p[2]] as [number, number, number]) : null;
-      out.push({ sceneId, entityId: e.id, value, position, parentId: typeof e.parentId === 'string' ? e.parentId : null });
+      let parentId: string | null = null;
+      if (typeof e.parentId === 'string') {
+        if (parents === null || folders === null) {
+          parents = new Map();
+          folders = new Set();
+          for (const x of list) {
+            if (typeof x?.id !== 'string') continue;
+            if (typeof x.parentId === 'string' && !parents.has(x.id)) parents.set(x.id, x.parentId);
+            if (x.components?.['folder'] !== undefined) folders.add(x.id);
+          }
+        }
+        const [pm, fs] = [parents, folders];
+        parentId = nearestObjectAncestor(e.parentId, (id) => pm.get(id), (id) => fs.has(id));
+      }
+      out.push({ sceneId, entityId: e.id, value, position, parentId });
     }
   }
   return out;

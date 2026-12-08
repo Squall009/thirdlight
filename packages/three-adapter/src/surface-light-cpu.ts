@@ -6,6 +6,8 @@
  *
  * Pure (no three.js, no device).
  */
+import { smoothstep } from '@thirdlight/shared';
+
 import { AREA_CONE, AREA_LINE, LIGHT_SHADOWS, LIGHT_WORDS, POINT_LIGHT_RADIUS, RAY_BIAS, SLICE_WORDS, SUN_DISC_RADIANS, SUN_WORDS, packLightFrame, type LightPassFrame } from './surface-light-frame';
 import { NO_ROOM, texelRoomCpu } from './surface-room-words';
 import { sceneView, traceRayCpu, type TraceOptions } from './tracer-cpu';
@@ -41,11 +43,6 @@ const cross = (a: readonly number[], b: readonly number[]): V3 => [a[1]! * b[2]!
 function windowOf(d2: number, reach: number): number {
   const w = Math.min(1, Math.max(0, 1 - (d2 / (reach * reach)) ** 2));
   return w * w;
-}
-
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
 }
 
 /**

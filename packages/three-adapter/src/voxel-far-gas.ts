@@ -171,7 +171,7 @@ export function farGasLightPoint<F, B>(o: FogOps<F, B>, eye: readonly F[], dir: 
   return [0, 1, 2].map((k) => o.add(eye[k]!, o.mul(dir[k]!, along))) as [F, F, F];
 }
 
-/** Whether a face's fragment takes its box's span:a face toward the eye while the eye is outside the box, a face away from it while inside. */
+/** Whether a face's fragment takes its box's span: a face toward the eye while the eye is outside the box, a face away from it while inside. */
 export function farGasFaceCounts(front: boolean, entry: number): boolean {
   return front === entry > 0;
 }

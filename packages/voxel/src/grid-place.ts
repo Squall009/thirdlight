@@ -121,17 +121,22 @@ export interface LatticeGrid {
 
 /**
  * The lattice a world point belongs to by the props' rule: the structure grid whose box holds the cell the point
- * falls in, in that grid's frame (the lowest grid id where boxes overlap), else the world grid. Props, fog bodies and
- * the editor's drawing of them ask this one rule.
+ * falls in, in that grid's frame, else the world grid. Where boxes overlap, `parent` (the grid of the structure the
+ * object is a child of; absent or null: none) when its box holds the point, so a duplicated house's child lands in
+ * the copy, not the source it overlaps; then the lowest grid id. Props, fog bodies and the editor's drawing of them
+ * ask this one rule.
  */
-export function latticeAt(grids: ReadonlyMap<number, LatticeGrid>, p: readonly [number, number, number]): number {
-  for (const id of [...grids.keys()].sort((a, b) => a - b)) {
-    const g = grids.get(id)!;
+export function latticeAt(grids: ReadonlyMap<number, LatticeGrid>, p: readonly [number, number, number], parent?: number | null): number {
+  const holds = (id: number): boolean => {
+    const g = grids.get(id);
+    if (g === undefined) return false;
     const [x, y, z] = new GridFrame(g.place).toGrid(p[0], p[1], p[2]);
     const c = [Math.floor(x / VOXEL_SIZE_M), Math.floor(y / VOXEL_SIZE_M), Math.floor(z / VOXEL_SIZE_M)];
     const b = g.box;
-    if (c[0]! >= b.minX && c[0]! <= b.maxX && c[1]! >= b.minY && c[1]! <= b.maxY && c[2]! >= b.minZ && c[2]! <= b.maxZ) return id;
-  }
+    return c[0]! >= b.minX && c[0]! <= b.maxX && c[1]! >= b.minY && c[1]! <= b.maxY && c[2]! >= b.minZ && c[2]! <= b.maxZ;
+  };
+  if (parent !== undefined && parent !== null && parent !== WORLD_GRID_ID && holds(parent)) return parent;
+  for (const id of [...grids.keys()].sort((a, b) => a - b)) if (holds(id)) return id;
   return WORLD_GRID_ID;
 }
 

@@ -119,15 +119,17 @@ export interface SceneFogBody {
   readonly body: FogBodyComponent;
   readonly at: readonly [number, number, number] | null;
   readonly structure: string | null;
+  /** That structure's grid id (null: not a structure's child): where its box overlaps another's, the body takes it first. */
+  readonly grid: number | null;
 }
 
-/** Each structure object's frame, by scene and object id (a structure the frame refuses left out). */
-function structureFrames(scenes: readonly unknown[]): Map<string, GridFrame> {
-  const out = new Map<string, GridFrame>();
+/** Each structure object's frame and grid id, by scene and object id (a structure the frame refuses left out). */
+function structureFrames(scenes: readonly unknown[]): Map<string, { readonly frame: GridFrame; readonly grid: number }> {
+  const out = new Map<string, { readonly frame: GridFrame; readonly grid: number }>();
   for (const s of sceneStructures(scenes)) {
     if (s.transform === null) continue;
     try {
-      out.set(`${s.sceneId}\u0000${s.entityId}`, new GridFrame(structurePlacementOf(s.component.grid, s.transform)));
+      out.set(`${s.sceneId}\u0000${s.entityId}`, { frame: new GridFrame(structurePlacementOf(s.component.grid, s.transform)), grid: s.component.grid });
     } catch {
       // A place the grid frame refuses (not finite) places nothing.
     }
@@ -138,15 +140,16 @@ function structureFrames(scenes: readonly unknown[]): Map<string, GridFrame> {
 /** Every fog body object of the scenes (as stored), in scene and entity order; a record that is not one is passed over. */
 export function sceneFogBodies(scenes: readonly unknown[]): SceneFogBody[] {
   const objects = sceneObjectsWith(scenes, 'fogBody');
-  const frames = objects.some((o) => o.parentId !== null) ? structureFrames(scenes) : new Map<string, GridFrame>();
+  const frames = objects.some((o) => o.parentId !== null) ? structureFrames(scenes) : new Map<string, { readonly frame: GridFrame; readonly grid: number }>();
   return objects.flatMap(({ sceneId, entityId, value, position, parentId }) => {
     const b = (value ?? {}) as Partial<FogBodyComponent>;
     if (typeof b.world !== 'string' || !Array.isArray(b.size) || b.size.length !== 3 || !b.size.every((v) => finite(v) && v > 0) || typeof b.material !== 'number' || typeof b.density !== 'number') return [];
     const patch = { ...(finite(b.patchiness) ? { patchiness: b.patchiness } : {}), ...(finite(b.patchMetres) ? { patchMetres: b.patchMetres } : {}) };
-    // A structure's child stands in the structure's frame (a folder carries no frame: its children's places are the scene's).
-    const frame = parentId === null ? undefined : frames.get(`${sceneId}\u0000${parentId}`);
-    const at = position === null || frame === undefined ? position : frame.toWorld(position[0], position[1], position[2]);
-    return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M, ...patch }), at, structure: frame === undefined ? null : parentId }];
+    // A structure's child stands in the structure's frame (its parent is its nearest ancestor that is not a folder, as
+    // the scene's validation reads it: a folder carries no frame).
+    const parent = parentId === null ? undefined : frames.get(`${sceneId}\u0000${parentId}`);
+    const at = position === null || parent === undefined ? position : parent.frame.toWorld(position[0], position[1], position[2]);
+    return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M, ...patch }), at, structure: parent === undefined ? null : parentId, grid: parent === undefined ? null : parent.grid }];
   });
 }
 
@@ -175,13 +178,13 @@ function fogSpecAt(b: SceneFogBody, at: readonly [number, number, number]): FogB
 
 /**
  * Where a body's gas is written, by the props' lattice rule among `grids` (its world's structure grids; null: it has no
- * place): the lattice its box's middle stands in, and its box there. A body has no turn of its own: in a grid its box
+ * place): the lattice its box's middle stands in (its own structure's first where boxes overlap), and its box there. A body has no turn of its own: in a grid its box
  * is its bottom centre moved into the grid's frame, on the grid's axes, clipped to the grid's box. The backend writes
  * by this and the editor draws the box by it.
  */
 export function fogBodyPlacement(b: SceneFogBody, grids: ReadonlyMap<number, LatticeGrid>): FogBodyPlacement | null {
   if (b.at === null) return null;
-  const lattice = latticeAt(grids, [b.at[0], b.at[1] + b.body.size[1] / 2, b.at[2]]);
+  const lattice = latticeAt(grids, [b.at[0], b.at[1] + b.body.size[1] / 2, b.at[2]], b.grid);
   const g = lattice === WORLD_GRID_ID ? undefined : grids.get(lattice)!;
   const spec = g === undefined ? fogSpecAt(b, b.at) : { ...fogSpecAt(b, new GridFrame(g.place).toGrid(b.at[0], b.at[1], b.at[2]).map(micro) as [number, number, number]), clip: g.box };
   return { lattice, spec };

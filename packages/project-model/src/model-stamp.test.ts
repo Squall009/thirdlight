@@ -4,7 +4,7 @@
  * objects it names (`stampCellsPass`: stamped objects with it on, nothing else).
  */
 import { describe, expect, it } from 'vitest';
-import { isStampedObject, stampCellsPass } from './model-stamp';
+import { isStampedObject, stampCellsPass, stampedObjects } from './model-stamp';
 import { validateSceneV3 } from './scene-v3';
 
 const T = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
@@ -46,5 +46,21 @@ describe('a model component\'s stampNoCollide', () => {
     // Not stamped (not Static, or `stamp: false`): its cells are none, so nothing passes.
     expect(stampCellsPass(deck({ stampNoCollide: true }, { static: false }))).toBe(false);
     expect(stampCellsPass(deck({ stampNoCollide: true, stamp: false }))).toBe(false);
+  });
+});
+
+describe('a stamped object under a structure', () => {
+  it('carries its nearest structure ancestor\'s grid (through a child object; none for a root prop), the lattice it takes first where boxes overlap', () => {
+    const t = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const prop = (id: string, parentId?: string): Record<string, unknown> => ({ id, ...(parentId !== undefined ? { parentId } : {}), static: true, components: { transform: t, model: { asset: { assetId: 'crate' } } } });
+    const scene = { sceneId: 's', entities: [
+      { id: 'w', components: { voxelWorld: { world: 'street' } } },
+      { id: 'house', components: { transform: t, voxelStructure: { world: 'street', grid: 7 } } },
+      { id: 'table', parentId: 'house', components: { transform: t } },
+      prop('a', 'house'),
+      prop('b', 'table'),
+      prop('c'),
+    ] };
+    expect(stampedObjects([scene]).map((o) => [o.entityId, o.grid])).toEqual([['a', 7], ['b', 7], ['c', null]]);
   });
 });

@@ -117,7 +117,29 @@ describe('fogBody', () => {
     expect(child!.at![1]).toBeCloseTo(2.5, 12);
     expect(child!.at![2]).toBeCloseTo(-1, 12);
     expect(child!.structure).toBe('house-000001');
+    expect(child!.grid).toBe(3);
     expect(filed!.at).toEqual([1, 0.5, 2]);
     expect(filed!.structure).toBeNull();
+    expect(filed!.grid).toBeNull();
+  });
+
+  it('a folder under a structure is refused, so a body in a folder is never in a structure\'s frame; its parent is read past its folders, as the validation reads it', () => {
+    const t = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const def = { footprint: [{ id: 'main', points: [[0, 0], [16, 0], [16, 12], [0, 12]] }], storeys: 1, storeyHeight: 6, foundationDepth: 2, roof: { shape: 'gable', overhang: 1, axis: 'x' }, materials: { wall: 10, floor: 14, roof: 13, foundation: 6, stair: 14 }, openings: [], stairs: [], generator: 1 };
+    const house = { id: 'house-000001', components: { transform: t, voxelStructure: { world: 'town', grid: 3, ...def } } };
+    const inHouse = { id: 'folder-000002', parentId: 'house-000001', components: { folder: {} } };
+    const body = { id: 'fog-000004', parentId: 'folder-000002', components: { transform: t, fogBody: FULL } };
+    const r = validateSceneV4(scene([house, inHouse, body]));
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r.ok ? null : r.errors)).toContain('folder_parent');
+    // Read anyway (the writers read scenes as stored), the body's parent past its folder is the house: its frame and grid.
+    const [read] = sceneFogBodies([scene([house, inHouse, body])]);
+    expect([read!.structure, read!.grid]).toEqual(['house-000001', 3]);
+    // Nested folders at the root: a root body.
+    const outer = { id: 'folder-000003', components: { folder: {} } };
+    const inner = { id: 'folder-000004', parentId: 'folder-000003', components: { folder: {} } };
+    const filed = { ...body, parentId: 'folder-000004' };
+    expect(validateSceneV4(scene([outer, inner, filed])).ok).toBe(true);
+    expect(sceneFogBodies([scene([outer, inner, filed])]).map((b) => [b.structure, b.grid])).toEqual([[null, null]]);
   });
 });
