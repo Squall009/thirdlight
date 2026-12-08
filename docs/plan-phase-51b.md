@@ -273,6 +273,16 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   **E32** (new id, the yard on a fresh backend, last of the yard's screens): staging was started and stopped by the
   pictures command and nothing was placed in it.
 
+- 2026-12-08 — 51b close fixes, defaults chosen, owner to confirm (item agent): (1) Thin fog no lamp read step met (a
+  sheet crossed in fewer steps than the stride) reads the lamps once at its weighed middle, as low reads the sun's
+  shade. (2) A read step reads the lamps at `t + dt·(stride − 1)·(jitter − ½)`: centred on the step, not the review's
+  `+ dt·(stride − 1)·jitter`, which leaned every read deeper (a lamp's ramp drawn 15 % brighter over the jitters in the
+  reference). (3) The parent's grid first: `latticeAt` takes an optional parent grid, read for a fog body from its
+  structure parent (`SceneFogBody.grid`) and for a prop from its nearest structure ancestor (`StampedObject.grid`).
+  (4) A body's parent is its nearest ancestor that is not a folder (`sceneObjectsWith`), as the scene's validation
+  reads it; the editor's "child of" comes from the same `SceneFogBody.structure`. (5) `smoothstep` and
+  `distanceAttenuation` live in `@thirdlight/shared` (`falloff.ts`), a new owned family in the redefinition check.
+
 ## 8. Progress
 
 | Item | Status |
@@ -284,7 +294,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b.4 | DONE 2026-12-08: a fog body whose middle lies in a structure's box writes that grid's cells alone (props' rule, its box on the grid's axes, clipped), written again after a reshape in the same step, never captured as overrides; dragged out it moves to the world; a body stays a root object, so a house moved places it again (following unwritten: STOP, §7) (§9). |
 | 51b.4b | DONE 2026-12-08 (9956ac63): a fog body may be a structure's child (refused under any other parent); its place composes through the house, so a moved or turned house writes nothing; a pasted house keeps only its child bodies' fog (D1253 fixed); check green; D1254 (a duplicate overlapping its source: children go to the source grid) (§9). |
 | 51b.5 | DONE 2026-12-08 (e143cd37+): the structure editor fogs its rooms (Fog, Erase fog, Smooth fog, Fill on its grid, the ring in its frame); a selected fog body's box drawn where its gas goes (on a turned house's axes), the Inspector names the lattice and whether it is the house's child; a world fog stroke in a box says so; check green; E32 new (§9). |
-| 51b close | not started |
+| 51b close | review done (11 findings), fixes 2026-12-08 (1cf0f964): thin fog lamp-lit at stride, a child takes its parent's grid (D1254 fixed), parent past folders, shared smoothstep and attenuation, lamp reads jittered over the stride (D1252 fixed: rings gone); check green; D1255 (bench mist in the house grid); phase run next |
 
 ## 9. Results
 
@@ -747,3 +757,46 @@ its child body) is the owner's to judge.
 
 **Found.** No new defect. Not built (roadmap "noted for after"): a world Fill reaching a box says nothing; the drawn
 box follows a gizmo drag only when the move lands; no Drain or fog body tool in the structure editor.
+
+### 51b close
+
+**Review** (a fresh agent that built none of 51b, read only, 1f7f5617..13e2f6c6; its page
+`~/.cache/thirdlight-phase51b/work/51b-close/review.md`). What was done to each finding (fixes in 1cf0f964):
+
+- MUST 1 (thin fog loses lamp light at stride > 1): **fixed.** A ray holding fog that no read step met reads the lamps
+  once at the fog's weighed middle (shader and CPU twin). Test: a 1 m sheet met in 2 of 32 steps, every frame of
+  stride 4 as lit as stride 1 (frames 1 and 2 were unlit before).
+- MUST 2, D1254 (a duplicate's child writes the source grid): **fixed.** `latticeAt` takes the parent's grid first when
+  its box holds the middle, then the lowest id; fog bodies (`SceneFogBody.grid`) and props (`StampedObject.grid`, the
+  nearest structure ancestor) alike. Tests: Duplicate over HTTP (the copy 0.5 m off) puts the copy's child's gas in the
+  copy's grid, the source's files unchanged (it failed before); the rule's unit test; a prop under a structure carries
+  its grid.
+- MUST 3 (the 51b.4b call not in the register): the lead added the row (53992a2d).
+- SHOULD 4 (folders): a folder sits at the root or in a folder, never under an object (`folder_parent`), so a body in a
+  folder under a structure is refused; test. `sceneObjectsWith` now gives the nearest ancestor that is not a folder,
+  matching the validation, and the editor's "child of" reads `SceneFogBody.structure` (its own walk is gone).
+- SHOULD 5 (copied helpers): **fixed.** `smoothstep` and `distanceAttenuation` in `@thirdlight/shared` `falloff.ts`,
+  imported by fog-lamps.ts, surface-light-cpu.ts, shadow-atlas.ts (its call put in edge order), decal-clip.ts,
+  voxel-light-volume-reference.ts, fade-range.ts, the terms test and the bench's world kit; the redefinition check owns
+  the names (a new family; no ratchet entry).
+- SHOULD 6 (the GPU lamp read proven by pictures only): **not done** (the cone, the cube face pick, the area rule and
+  the shadow would move onto `ScalarOps` in both fog-lamps.ts and cluster-lights.ts: more than an hour, and the lit
+  surfaces' shader with it). Roadmap "noted for after".
+- SHOULD 7 (lamp cost of the far fog and the volumes at low): left to the phase run's performance report.
+- NOTE 8, D1252: **fixed.** Each pixel's lamp read sits at its own jitter across the stride, centred on the read step
+  (§7). Retaken at low on staging's town (run `fogIndoor`'s `fog-indoor-b-night`, `fog-indoor-night`; L67 `fog-lamp`,
+  `fog-lamp-b`), with a control take at the same build with the shift off. *Sees:* the door's glow in the mist a smooth
+  falloff; the control shows nested stepped rings round it; in `fog-indoor-night` the lit mist at the windows has a
+  fine grain where the control has blocky stair steps; L67 the lamp's glow in the hollow's mist as in 51b.1's take.
+  *Wrong:* a fine grain at the window edges in a held frame; the outdoor mist beside the house is gone (D1255, below:
+  the bench, not the shift: the control is the same), so a shadowed beam into outdoor mist is in no take. *Sure:* the
+  rings are the stride (the only change between the two takes). *Against 51b.3's take:* the steps are gone; the
+  frame's left is dark where 51b.3 showed lit outdoor mist. Staging: every placement undone by the bench's own steps;
+  the 3056 region files byte-identical, grids none, 5 objects. Takes in `~/.cache/thirdlight-phase51b/work/51b-close/pics/`
+  (A: the fix, B: the control).
+- NOTE 9 (a far volume's lamp not dimmed by a nearer one): roadmap line. NOTEs 10, 11: left. NOTE 12: the typo fixed.
+
+**Found.** D1255: the indoor fog bench's outdoor mist has its middle in the house's box, so since 51b.4 it is written
+in the house's grid, clipped to the box: L68 and `fog-indoor*` show no outdoor mist beside the house. Bench only.
+**Check** green at 1cf0f964 (519 s, 1077 files).
+
