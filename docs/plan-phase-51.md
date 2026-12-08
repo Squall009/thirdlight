@@ -210,7 +210,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.0 | done 2026-12-07: three 0.187.0 is newest; 14 G free; slow list green (321 tests, 390 s); plain fog not resolved in Play (busy host); depth copy below resolution (0.04 ms), kept from the first gas part until the world goes; march at half res 0.31/0.46 ms (32/64 steps, whole view); 2 m keeps 53 % of columns; sun lines and cover bind, volume +2 textures. §9 |
 | 51.1 | done 2026-12-07: built F1 (gas lit, glow, noiseMetres, interactive, regrowSeconds; absent lit = 1), F4 (fog tier row, fogWindow 256 KiB/2/8 MiB, GPU category fog), F5 (fogVolume color/density written, saved), F6 (fog body patchiness, patchMetres), the fog brush through the mask; F2, F3 left to 51.6, 51.3; draw unchanged. §9 |
 | 51.2 | done 2026-12-07: one fog term (`fog-light.ts`, ScalarOps): key light × sun-field shade + ambient (the volume's open-air read at medium/high, flat under the stand-in at low), the gas's `lit`/`glow`; hull 2/3 textures (0/3 low), eye layer 0/4 (0/2); fog volumes on it in post. L23/L24 noon and night, two angles. Check green 455 s. §9 |
-| 51.3 | done 2026-12-08: F3 (gas part densities, a nibble a cell; derived 42); density window: toroidal RG8 3D texture (density, material slot) on the camera window (a box), region uploads, fed by the chunk view's gas changes, slabs on a move, slice `fogWindow` 1 ms, `fogWindow` bytes; nothing drawn. Bench fog: 8 / 57 KiB a chunk, whole bank 0.4–1.5 ms CPU. §9 |
+| 51.3 | done 2026-12-08: F3 (gas part densities, a nibble a cell; derived 42); density window: toroidal RG8 3D texture (density, material slot) on the camera window (a box), region uploads, fed by the chunk view's gas changes, slabs on a move, slice `fogWindow` 1 ms; nothing drawn. Bench fog: 8 / 57 KiB a chunk, bank 0.4–1.5 ms CPU. Check green after one fix. §9 |
 | 51.4 | not started |
 | 51.5 | not started |
 | 51.6 | not started |
@@ -548,4 +548,8 @@ A move's slab: 4 texels deep, 8 K texels at low to 65 K at high; not timed.
 Slow-list files that read derived bytes or the gas part, once (TL_UNIT_SET=slow, 10 G scope, 6 workers, load
 10–17): `derived`, `liquid`, `liquid-derive`, `kit-pieces`, `relief-ring`, `typecheck`, `check-size` green (121
 tests, 212 s); `stream`, `stream-levels` green (29 tests, 224 s).
+`tools/gate.sh check` (detached, at 8c6b7422): **RED** in 492 s (load mean 17.3, peak 22.7): one failure, this
+item's (`voxel-gas-draw.test.ts`: the world stats' `gas` gained the `window` read, the test's expected object
+did not have it); fixed (`window: null`: those draws name no eye, so no window is made). `check --failed`:
+**GREEN** (54 s, load mean 15.6), and `voxel-gas-draw.test.ts` alone green.
 

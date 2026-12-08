@@ -362,7 +362,7 @@ describe('the plain gas draw', () => {
     const batch = (worldName: string): ChunkDrawBatch => ({ world: worldName, edge: grid.edge, chunks: [{ kind: 'draw', cx: 0, cy: 0, cz: 0, ground: d.ground, base: d.base, instances: d.instances, solid: d.solid, ...(d.solid < 0 ? { cells: cells.slice() } : {}), gas: d.gas! }], swaps: [], sentAt: 0, joinMs: 0 });
     draws.receive(batch('w'));
     const stats = (name: string) => draws.stats().worlds[name]!.gas;
-    expect(stats('w')).toEqual({ triangles: 10, program: true, eyeInside: false, overlay: false });
+    expect(stats('w')).toEqual({ triangles: 10, program: true, eyeInside: false, overlay: false, window: null });
     const meshes: THREE.Mesh[] = [];
     scene.traverse((o) => void (o.name === 'voxel gas' && meshes.push(o as THREE.Mesh)));
     expect(meshes.length).toBe(1);
@@ -370,7 +370,7 @@ describe('the plain gas draw', () => {
     draws.setGasOverlay(true);
     expect(stats('w').overlay).toBe(true);
     draws.receive(batch('v'));
-    expect(stats('v')).toEqual({ triangles: 10, program: true, eyeInside: false, overlay: true });
+    expect(stats('v')).toEqual({ triangles: 10, program: true, eyeInside: false, overlay: true, window: null });
     draws.setGasOverlay(false);
     expect([stats('w').overlay, stats('v').overlay]).toEqual([false, false]);
     // A record's change (the mist made denser and red) reaches the fog through the table: no mesh is made again.
