@@ -63,12 +63,15 @@ export interface VoxelBrushTools {
   readonly readout: string | null;
   /** Why the last stroke was not applied (null: none since the last one applied). */
   readonly refusal: string | null;
+  /** What the last stroke should be known for (a world fog stroke in a structure's box; null: nothing). */
+  readonly note: string | null;
 }
 
 export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: ViewportRef; materials: readonly MaterialDef[]; dressings: readonly DressingDef[] }): VoxelBrushTools {
   const { clientRef, viewportRef } = deps;
   const [readout, setReadout] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [probe, setProbe] = useState<RulesProbeRead | null>(null);
   const [plants, setPlants] = useState<PlantsState | null>(null);
   const [select, setSelect] = useState<SelectState | null>(null);
@@ -99,6 +102,7 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
     },
     refused: (m) => setRefusal(m),
     readout: (t) => setReadout(t),
+    noted: (t) => setNote(t),
     send: async (op, args) => {
       const c = clientRef.current;
       if (c === null) return { ok: false, code: 'network', message: 'not connected' };
@@ -124,6 +128,7 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
     if (a === null) {
       setReadout(null);
       setRefusal(null);
+      setNote(null);
       setProbe(null);
       setPlants(null);
       setSelect(null);
@@ -138,5 +143,5 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
   const selectAction = useCallback((act: SelectAction): boolean => viewportRef.current?.voxelWorlds.selectAction(act) ?? false, [viewportRef]);
   const { dressings } = deps;
 
-  return useMemo(() => ({ arm, gasOverlay, palette, palettes, readout, refusal, probe, plants, plantAction, select, selectAction, dressings, coverClear }), [arm, gasOverlay, palette, palettes, readout, refusal, probe, plants, plantAction, select, selectAction, dressings, coverClear]);
+  return useMemo(() => ({ arm, gasOverlay, palette, palettes, readout, refusal, note, probe, plants, plantAction, select, selectAction, dressings, coverClear }), [arm, gasOverlay, palette, palettes, readout, refusal, note, probe, plants, plantAction, select, selectAction, dressings, coverClear]);
 }

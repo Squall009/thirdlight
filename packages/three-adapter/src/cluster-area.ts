@@ -100,6 +100,11 @@ export interface AreaLightArgs {
   readonly reflectedLight: { directDiffuse: N; directSpecular: N };
 }
 
+/** An area light's window over its reach at squared distance `d2` from its centre, its reach squared `r2`: the surface cache's, (1 − (d²/r²)²)² clamped. */
+export function areaReachWindow(d2: N, r2: N): N {
+  return clamp(float(1).sub(d2.div(r2).pow(2)), float(0), float(1)).pow(2);
+}
+
 /** Shade one area light into `reflectedLight` with the build's own lighting model. */
 export function shadeAreaLight(a: AreaLightArgs): void {
   const { builder, u } = a;
@@ -110,7 +115,7 @@ export function shadeAreaLight(a: AreaLightArgs): void {
   const v = select(back, a.v, a.v.negate()).toVar();
   const d2 = a.distance.mul(a.distance);
   const r2 = a.reach.mul(a.reach);
-  const window = clamp(float(1).sub(d2.div(r2).pow(2)), float(0), float(1)).pow(2);
+  const window = areaReachWindow(d2, r2);
   // Radiance: the whole intensity along the facing over the emitting area.
   const area = u.length().mul(a.v.length()).mul(4).max(1e-8);
   let radiance = a.colour.mul(window).div(area);

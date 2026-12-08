@@ -11,8 +11,11 @@ import { describe, expect, it } from 'vitest';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 import { SkyColumns } from '@thirdlight/voxel';
 
+import { ClusterGpu } from './cluster-gpu';
+import { ClusteredLights } from './cluster-lights';
+import { ClusterTextures } from './cluster-pack';
 import { buildPostPipeline, type PostPlan } from './environment-nodes';
-import { stageTexturesOfMesh, wgslRenderer } from './test-wgsl';
+import { stageTexturesOfMesh, wgslOf, wgslRenderer } from './test-wgsl';
 import { FOG_LAMBERT, fogFlatAmbient, fogLightKey, fogLightOf, fogLightSources, fogSunColour, gasLitColourOf, type FogPointLight } from './fog-light';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { volumeReadFlag } from './voxel-light-volume-layout';
@@ -141,11 +144,14 @@ describe('the fog\'s lit term', () => {
   it('the fog volumes\' post pass reads the same term: the scene\'s lights handed in, the shade lines and the volume bound with the volume, none without', () => {
     const plan: PostPlan = { ao: null, fogVolumes: true, dof: null, bloom: null, grading: null, aa: 'none', displayBackground: null, samples: 0, upscale: null };
     const tex = (): THREE.Texture => new THREE.DataTexture(new Uint32Array(4), 2, 2, THREE.RedIntegerFormat, THREE.UnsignedIntType);
-    const counts = (volume: boolean): { fragment: number; names: string[] } => {
+    const counts = (volume: boolean, clusters: { shadows: boolean; areas: boolean } | null = null): { fragment: number; names: string[]; fragmentBuffers: number } => {
       const r = wgslRenderer();
+      // The shadow atlas's compare as the worst scene asks it (test-worst-scene.ts): the renderer is not initialised.
+      (r as unknown as { hasCompatibility: () => boolean }).hasCompatibility = () => false;
       const scene = new THREE.Scene();
       const field = new SunFieldLight(new SunField(EDGE, VOXEL_M, () => []));
       const lights: THREE.Object3D[] = [...look(false), field, volume ? new VoxelVolumeLight({ pool: tex(), indexTex: tex(), originNodes: [0, 1, 2, 3].map(() => TSL.uniform(new THREE.Vector3())) }, volumeReadFlag(null)) : new VoxelIndoorLight()];
+      if (clusters !== null) lights.push(Object.assign(new ClusteredLights(new ClusterGpu(new ClusterTextures())), clusters, { layered: true, cookies: true, uncached: true }));
       // As the scene's last render left its lights node.
       (r.lighting.getNode(scene as never) as unknown as { setLights(l: unknown[]): void }).setLights(lights);
       let quad: THREE.Mesh | null = null;
@@ -154,6 +160,15 @@ describe('the fog\'s lit term', () => {
       expect(p.passes).toContain('fogVolumes');
       p.render();
       const c = stageTexturesOfMesh(r, new THREE.Scene(), quad!);
+      if (clusters !== null) {
+        // The lamps are summed before the light reads them: their loop stands ahead of the first read of the sum
+        // (a term set up apart from the code gathering its point once put the loop after the read, so it gave none).
+        const lines = wgslOf(r, new THREE.Scene(), quad!).split('\n');
+        const loop = lines.findIndex((l) => l.includes('for ( var fogLamp'));
+        const read = lines.findIndex((l) => /\btlFogLamps\b/.test(l) && !/^(var<private> )?tlFogLamps\b/.test(l.trim()));
+        expect(loop).toBeGreaterThan(0);
+        expect(read).toBeGreaterThan(loop);
+      }
       p.dispose();
       field.field.dispose();
       return c;
@@ -164,5 +179,13 @@ describe('the fog\'s lit term', () => {
     // The volume's pool and index: two more.
     expect(medium.fragment - low.fragment).toBe(2);
     expect(medium.names.filter((n) => n.includes('DataTexture 2×2'))).toHaveLength(2);
+    // With the local lights (fog-lamps.ts, read once a pixel at the same point): their lists a storage buffer, and the
+    // shadow atlas while a listed lamp casts; never the light tables (areas by their centre, no cookies).
+    const lamps = counts(true, { shadows: false, areas: false });
+    const shadowed = counts(true, { shadows: true, areas: true });
+    console.log(`fog volumes' post program (fragment textures, storage buffers): low ${low.fragment}, ${low.fragmentBuffers}; medium ${medium.fragment}, ${medium.fragmentBuffers}; + lamps ${lamps.fragment}, ${lamps.fragmentBuffers}; + shadowed and area lamps ${shadowed.fragment}, ${shadowed.fragmentBuffers}`);
+    expect([lamps.fragment - medium.fragment, lamps.fragmentBuffers - medium.fragmentBuffers]).toEqual([0, 1]);
+    expect([shadowed.fragment - medium.fragment, shadowed.fragmentBuffers - medium.fragmentBuffers]).toEqual([1, 1]);
+    expect(shadowed.fragment).toBeLessThanOrEqual(16);
   });
 });

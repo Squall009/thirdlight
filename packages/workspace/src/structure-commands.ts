@@ -30,7 +30,9 @@
  * water): a command that makes, changes, moves or deletes a `waterBody`
  * object, or writes or moves a structure inside a body's reach, writes the
  * water as its own stroke a world (voxel-water.ts), attached to the same
- * project entry.
+ * project entry. Fog bodies come after the water (fog-commands.ts),
+ * including those in a structure grid the command's structures wrote, and
+ * the source's bodies cleared from a pasted copy's grid.
  *
  * Then the stamped objects' prop overlays (prop-commands.ts): written again from the records after the command,
  * and after every undo or redo of one, on no line of strokes; a model's first stamp makes its two stamp
@@ -41,7 +43,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { MutationResult } from '@thirdlight/commands';
-import { sceneStructures, sceneWaterBodies, structureDefinitionOf, structurePlacementOf, type SceneWaterBody, type VoxelStructureComponent } from '@thirdlight/project-model';
+import { sceneStructures, sceneWaterBodies, structureDefinitionOf, structureGridBox, structurePlacementOf, type SceneWaterBody, type VoxelStructureComponent } from '@thirdlight/project-model';
 import { anchoredDefinition, StructureDefinitionError, type CellBox, type GridPlacement, type StructureDefinition } from '@thirdlight/voxel';
 import type { WorkspaceService } from './types';
 import type { AttachedStroke, TimelineStep, UndoTimeline } from './undo-timeline';
@@ -140,6 +142,26 @@ function fogEdits(structures: ReadonlyMap<string, readonly CellBox[]>, splines: 
   return out;
 }
 
+/** The structure grids' chunks a command's structure strokes wrote, by world and grid: their bodies' fog is written again there (a regenerate writes the generator's voxels over it). */
+function fogGridEdits(structures: readonly VoxelCommandApplied[]): Map<string, Map<number, Array<readonly [number, number, number]>>> {
+  const out = new Map<string, Map<number, Array<readonly [number, number, number]>>>();
+  for (const r of structures) {
+    for (const g of r.grids ?? []) {
+      const byGrid = out.get(r.world) ?? out.set(r.world, new Map()).get(r.world)!;
+      (byGrid.get(g.grid) ?? byGrid.set(g.grid, []).get(g.grid)!).push(...g.chunks);
+    }
+  }
+  return out;
+}
+
+/** The grids a command filled with another's cells, by key (world, grid): where its source's fog bodies are cleared from. */
+function fogCopies(copies: ReadonlyMap<string, number>): Map<string, { world: string; grid: number; from: number }> {
+  return new Map([...copies].map(([key, from]) => {
+    const cut = key.lastIndexOf('\u0000');
+    return [key, { world: key.slice(0, cut), grid: Number(key.slice(cut + 1)), from }];
+  }));
+}
+
 export class StructureCommands {
   /** Per project and world, the world chunks each grid was last seen over (what the far field builds again when it goes or moves). */
   private readonly farSeen = new Map<string, Map<number, Array<readonly [number, number, number]>>>();
@@ -228,7 +250,7 @@ export class StructureCommands {
       const moved = this.movedStructureBoxes(held, after);
       const wet = written.ok && splined?.ok === true ? await this.writeWater(projectId, before, scenesAfter, moved, splined.boxes) : null;
       // Then fog: the bodies the command changed, and their boxes where the structures, splines and water it wrote meet them.
-      const fogged = wet?.ok === true && splined?.ok === true ? await writeFogChanges(this.worlds, projectId, before, scenesAfter, fogEdits(moved, splined.boxes, wet.voxels)) : null;
+      const fogged = wet?.ok === true && splined?.ok === true ? await writeFogChanges(this.worlds, projectId, before, scenesAfter, fogEdits(moved, splined.boxes, wet.voxels), fogGridEdits(written.ok ? written.voxels : []), fogCopies(prepared.copies)) : null;
       if (!written.ok || (splined !== null && !splined.ok) || (wet !== null && !wet.ok) || (fogged !== null && !fogged.ok)) {
         const made = [...(written.ok ? written.voxels : []), ...(splined?.ok === true ? splined.voxels : []), ...(wet?.ok === true ? wet.voxels : [])];
         for (const done of made.reverse()) await this.worlds.step(projectId, done.world, 'undo', done.stroke, null);
@@ -573,7 +595,7 @@ export class StructureCommands {
         if (h === undefined || h.place === null) continue;
         let cells: CellBox;
         try {
-          cells = gen.box(gen.canonical(structureDefinitionOf(h.component as unknown as Record<string, unknown>)));
+          cells = structureGridBox(h.component as unknown as Record<string, unknown>, gen);
         } catch {
           continue;
         }

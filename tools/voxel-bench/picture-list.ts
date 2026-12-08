@@ -53,11 +53,17 @@ export const PICTURE_RUNS = Object.freeze({
   // The far bank (bench-fog.ts, `BENCH_FOG_BODIES.far`: 220 × 140 m of fog south of the town), placed for its cameras
   // alone: fog past the density window, drawn by the far fog, and the hand-over at the window's edge.
   farFog: Object.freeze([] as string[]),
+  // Two lamps standing in the bench fog bank (lighting-cameras.ts `BENCH_FOG_LAMPS`), placed for their camera alone:
+  // the fog lit by lamps at night.
+  fogLamps: Object.freeze([] as string[]),
+  // A generated house with its rooms full of a warm smoke painted into its own grid and the bench mist round it in the
+  // world grid (bench-indoor-fog.ts), placed for its camera alone: which grid's gas the density window draws where.
+  fogIndoor: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
 /** The editor screens (editor-screens.ts takes each). */
-export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt', 'impostor-handover', 'fog-wake'] as const;
+export const SCREEN_NAMES = ['editor', 'structure', 'water', 'spline', 'voxel-world-page', 'play-profiler', 'world-mode', 'world-fill', 'dressing-card', 'fog-body', 'large-plants', 'world-map', 'cutaway', 'starter', 'retired', 'wading', 'fluid-card', 'flow-rail', 'heightmap-world', 'heightmap-dialog', 'heightmap-close', 'kit-material', 'kit-seams', 'see-through-steep', 'see-through-level', 'see-through-storeys', 'play-profiler-volume', 'kit-glow', 'kit-burnt', 'impostor-handover', 'fog-wake', 'fog-body-house'] as const;
 export type ScreenName = (typeof SCREEN_NAMES)[number];
 
 interface PictureBase {
@@ -152,6 +158,8 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L64', 'fog-far-300', 'farFog', 'A fog bank at 300 m', 'a wide fog bank (220 × 140 m, up to 16 m deep, thinning over 14 m toward its sides and top, 30 % of its ground clear in 24 m patches) south of the town from 300 m south and 80 m up, past the density window: drawn by the far fog as a low bank that thins toward its rim and top, the ground showing through its thin parts, its sun side lighter than its shade; never a hole, a flat slab or hard-edged boxes'),
   world('L65', 'fog-far-2km', 'farFog', 'A fog bank at 2 km', 'the same bank from 2 km east and 600 m up: still there as a pale streak on the ground south of the town, not vanished at the detail ring and not a hard white slab'),
   world('L66', 'fog-handover', 'farFog', 'Fog at the window\'s edge', 'from 20 m off the bank\'s east end at 6 m up, looking west along it: the march draws the 32 m round the eye, the far fog the rest; one bank with no seam, gap or brighter band where they meet'),
+  world('L67', 'fog-lamp', 'fogLamps', 'A lamp in mist at night', 'two lamps standing in the bench fog bank at night (the west one shadowed, the east one not), from 16 m off: each a warm glow in the mist round it that fades with distance, no hard sphere edge, no banding by march steps, no speckle, the bank\'s rest dark'),
+  world('L68', 'fog-indoor', 'fogIndoor', 'Indoor fog beside different outdoor fog', 'a generated house on an empty lot at noon, its rooms filled with a warm orange smoke painted into the house\'s own grid, pale mist lying round it in the world, from 17 m east-south-east: the smoke seen through the window and the door (as dim as the room by day: low draws no bounce), the pale mist round the walls; no pale mist inside the house, no orange outside it; where the mist meets the house\'s box (past its walls under the eaves) whether a seam shows'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
@@ -182,6 +190,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   screen('E29', 'kit-burnt', 'Burnt kit edges', 'E22\'s view with the house\'s kit-dressed materials\' colour charred (a dark grey): the edge and corner pieces darkened with the faces they dress, as a burnt material instance burns its edges; E22 is the same view by day'),
   screen('E30', 'impostor-handover', 'A tree as model and as impostor', 'the Basic Kit\'s Woodland tree from 35 m, left as its model, right as its impostor (its species given an impostor size whose switch lies just short of the camera), the same crop: the impostor\'s colour, shading and outline against the model\'s (no white, no box, no missing trunk), its edge softer at the atlas\'s resolution'),
   screen('E31', 'fog-wake', 'A walker\'s wake in a fog bank', 'Play on the town at low with interactive fog switched on (`&fogInteractive=on`: low runs none by default) and the bench fog body\'s mist made interactive: a walker (a box with the 3D character controller) walked across the bank and stopped, seen by a follow camera low behind it: a lane cleared through the mist from its feet to about its head along its path, the bank\'s top and sides beside the lane untouched; its second angle (from high over the path) kept beside it. A still: the wake moving and filling back are the owner\'s to judge'),
+  screen('E32', 'fog-body-house', 'A fog body in a turned house', 'a one-storey house 8 × 6 m on the yard, turned 30°, a fog body (the Mist, 4 × 2 × 3 m) standing in its room as a root object, selected: the pale blue outline of the cells its gas is written into drawn on the house\'s axes (turned with it, not level with the world\'s), through the roof; the Inspector\'s fog body section headed by its lattice line, "Writes: Turned house\'s own cells", and that it stays behind when the house moves'),
   screen('E16', 'wading', 'A walker wading in Play', 'Play on the town with the bench lake laid: a walker (a box with the 3D character controller) walking from the lake\'s west shallows into it, seen by a follow camera: where the water meets it, its ripples and wake, the bed under it, the shore'),
 ]);
 

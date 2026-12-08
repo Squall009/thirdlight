@@ -943,6 +943,8 @@ export async function yardScreens(browser: Browser, want: readonly ScreenName[],
     for (const n of ['kit-glow', 'kit-burnt'] as const) if (want.includes(n)) out.set(n, await kitLookScreen(open, be, ids, n === 'kit-glow' ? 'glow' : 'burnt', idOf(n), files(n), facts));
     // After it: the wainscot wall and its seam kit stay in the yard (on materials of their own, never the house's).
     if (want.includes('kit-seams')) out.set('kit-seams', await kitSeamsScreen(await open(), be, ids, idOf('kit-seams'), files('kit-seams'), facts));
+    // Last: its turned house stays in the yard's south-west corner.
+    if (want.includes('fog-body-house')) out.set('fog-body-house', await fogBodyHouseScreen(await open(), be, idOf('fog-body-house'), files('fog-body-house'), facts));
     await (context as BrowserContext | null)?.close();
   } finally {
     await be.stop();
@@ -1150,6 +1152,38 @@ async function fogBodyScreen(page: Page, be: E2EBackend, ids: Record<string, str
   const gasDrawn = (await sceneVoxels(page))?.worlds[YARD]?.gas ?? null;
   const wait: Wait = !opened.ok ? opened : w;
   return shoot(page, file, wait, facts('fog-body', { fogBody: drag, densityView: density, stored: stored === null ? null : { transform: stored['transform'] ?? null, fogBody: stored['fogBody'] ?? null }, gasDrawn, revisionBefore: before, revisionAfter: await revision() }), id, 'the fog body laid by a drag on the Fill rail, the mode closed, the body selected with its Inspector section, the Scene view settled');
+}
+
+/** E32's house: 8 × 6 m, one storey, turned 30° about up, on open grass in the yard's south-west corner; its room's middle (its frame's metres) and the fog body standing there. */
+const TURNED_HOUSE = Object.freeze({ position: [-27, 0, -25] as const, yawDeg: 30, room: [4, 0, 3] as const, fog: { size: [4, 2, 3], density: 12, fade: 0.5 } });
+
+/**
+ * A fog body in a turned house (E32): the house made turned 30°, the Mist made if the project has none, a fog body
+ * made as a root object standing in its room (so it writes the house's grid), selected and framed: its outline (the
+ * cells it writes, on the house's axes) and the Inspector's lattice line. Told: the line's text, the stored places.
+ */
+async function fogBodyHouseScreen(page: Page, be: E2EBackend, id: string, file: string, facts: (screen: string, extra?: Record<string, unknown>) => Record<string, unknown>): Promise<PictureResult> {
+  const cmd = (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => mustCommand(be, op, args, { clientId: 'pictures' });
+  await cmd('setMaterial', { material: { materialId: 'mat-mist', name: 'Mist', shader: 'standard', params: { color: '#dfe6ea' }, textures: {}, voxel: { id: YARD_MAT.mist, use: 'gas', gas: { color: '#dfe6ea' } } } }).catch(() => undefined);
+  const h = TURNED_HOUSE;
+  const half = (h.yawDeg * Math.PI) / 360;
+  const house = String((await cmd('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Turned house', transform: { position: [...h.position], rotation: [0, Math.sin(half), 0, Math.cos(half)] }, components: { voxelStructure: { world: YARD, footprint: [{ id: 'main', points: [[0, 0], [16, 0], [16, 12], [0, 12]] }], storeys: 1, storeyHeight: 6, foundationDepth: 1, roof: { shape: 'gable', overhang: 1, axis: 'x' }, materials: { wall: MAT.brick, floor: MAT.stone, roof: MAT.roofTile, foundation: MAT.stone, stair: MAT.stone }, openings: [{ id: 'door-1', polygon: 'main', edge: 0, storey: 0, at: 6, width: 3, height: 4, sill: 0 }], stairs: [] } } }))['createdId']);
+  // The room's middle in the world: the house's frame turned by its yaw about up, then moved to its place.
+  const a = (h.yawDeg * Math.PI) / 180;
+  const at = [h.position[0] + Math.cos(a) * h.room[0] + Math.sin(a) * h.room[2], h.position[1] + h.room[1], h.position[2] - Math.sin(a) * h.room[0] + Math.cos(a) * h.room[2]];
+  const body = String((await cmd('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: 'Room fog', transform: { position: at }, components: { fogBody: { world: YARD, size: [...h.fog.size], material: YARD_MAT.mist, density: h.fog.density, fade: h.fog.fade } } }))['createdId']);
+  await select(page, body);
+  await frame(page, 5);
+  // The pointer off the gizmo (framing leaves it over the view's middle, where the move gizmo's hover draws its lines).
+  const view = (await page.locator('canvas.tl-viewport').boundingBox())!;
+  await page.mouse.move(view.x + view.width - 20, view.y + view.height - 20);
+  const section = page.locator('[aria-label="fog body settings"]');
+  await section.scrollIntoViewIfNeeded().catch(() => undefined);
+  const line = section.locator('[aria-label="fog body lattice"]');
+  const w = await until(page, async () => ((await line.count()) === 0 ? 'the lattice line not in the fog body section' : sceneSettled(page)));
+  const lattice = { writes: await line.textContent().catch(() => null), follows: await section.locator('[aria-label="fog body follows"]').textContent().catch(() => null) };
+  const stored = async (entityId: string): Promise<unknown> => ((await be.command({ op: 'queryEntity', projectId: be.projectId, args: { entityId } }))['entity'] as { components?: Record<string, unknown> } | undefined)?.components?.['transform'] ?? null;
+  return shoot(page, file, w, facts('fog-body-house', { house: { id: house, transform: await stored(house) }, body: { id: body, transform: await stored(body), fogBody: h.fog }, lattice }), id, 'a fog body made in a house turned 30° (commands), selected and framed, the Inspector\'s fog body section showing its lattice line, the Scene view settled');
 }
 
 /** The stand's patch of the yard (cells; the ground's top row is y = -1): open grass north of the house, clear of the hollows. */

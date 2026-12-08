@@ -11,10 +11,10 @@ ground, water or gas, never two.
 What a voxel world is: [What a voxel world is](world.md); part of the [voxel chapter](index.md).
 
 Fog is see-through by how much of it lies behind each pixel and **lit**: the
-sun lights it where the sun reaches it, and the sky's light everywhere, so it
-is bright by day and dark at night. It is drawn near the camera only.
-A walker parts **interactive** fog as it passes (below). Fog seen from far
-away comes later.
+sun lights it where the sun reaches it, the sky's light everywhere and lamps
+round them, so it is bright by day, dark at night and glows round a lamp.
+Near the camera it is drawn cell by cell; farther away from the far field,
+coarser. A walker parts **interactive** fog as it passes (below).
 
 ## The gas material
 
@@ -102,7 +102,8 @@ drag and stands on the lower of the two ends. The Inspector's **Fog body**
 section edits it afterwards. The details: [Fill](world-editor.md#fill).
 
 **Through the API**: a [`fogBody`](../../reference/components-rendering-2.md#component-fogBody)
-component on a root object of the world's scene:
+component on a root object of the world's scene (or on a structure's child,
+below):
 
 ```json
 {"op": "createEntity", "args": {"sceneId": "scene-main", "kind": "group", "name": "Moor fog",
@@ -153,6 +154,64 @@ whatever they held: list open cells only, or it replaces ground. A brush
 in `add` mode is no substitute either: it writes full density and also
 takes water's cells.
 
+## Fog inside a structure
+
+A structure (a `voxelStructure` building) keeps its own fog, the way it
+keeps props placed in it: inside the structure's box (the cells its
+definition can write, eaves to foundation), only fog painted into the
+structure's own grid shows, and the world's fog around it does not. So a
+house can hold a warm indoor haze while a cold mist lies in the street
+outside.
+
+- **Indoor fog is painted in the structure's grid**: in the editor, the
+  structure editor's **Hand edits** column (select the house, **Edit
+  structure**): **Fog** (G) paints the picked gas into the house's open
+  cells at a density, **Erase fog** (E) and **Smooth fog** (S) work as the
+  world editor's fog brush, and **Fill** (L) floods a room from the point
+  clicked to the level dragged (its reach and fade on the column; an open
+  door or window leaks past the reach, and the fill is refused and marked).
+  Through the API, a gas stroke with `"grid"` set to the structure's grid id
+  (`"grid": 7` in the brush commands above, cells in the structure's own
+  frame). It turns and moves with the house.
+- **World fog painted into a house says so**: a world editor fog stroke
+  that reaches a structure's box is written all the same, and the status
+  line names the structure ("Some of this fog lies in House's box: world fog
+  does not show inside a structure ...").
+- **A fog body whose box's middle lies inside the structure's box** fills
+  the structure's own grid, not the world's: its box stands where it is in
+  the house, on the house's axes (turned with the house), cut to the
+  structure's box, in the house's open cells. Reshaping the house writes it
+  again over the new rooms in the same undo step, and a hand edit of the
+  house never keeps its fog as one of the house's edits.
+- **A fog body that is the house's child carries with it**, as a table
+  placed in the house does: its position is in the house's frame, so moving
+  or turning the house writes nothing and the fog stays in its rooms. A body
+  may be the child of a structure and of nothing else (`"parentId"` naming
+  any other object is refused, `fog_body_parented`). A **root** fog body
+  stays where it is in the world instead: moving or turning the house fills
+  the rooms again where the body now stands in them, and once its middle is
+  outside the house's box (dragged out of the door, or the house moved away)
+  it fills the world's grid again. Where two structures' boxes overlap, the
+  one with the lower grid id takes it.
+- **Selected, a fog body shows where its fog goes**: the Scene view draws
+  the box of the cells it fills, pale blue, level with the world in the
+  open and on the house's axes (turned with it) inside a house. The
+  Inspector's **Fog body** section starts with **Writes**: "The world's
+  cells", or the house by name ("Turned house's own cells (grid 2)"), and
+  under it whether the body is the house's child (it moves and turns with
+  the house) or not ("it stays behind when the house moves"). Nothing
+  makes a body a house's child for you: drag it onto the house in the
+  Hierarchy.
+- **A copied house keeps fog only from its child bodies**: a paste or a
+  duplicate of a house with its children fills the copy with its child
+  bodies' fog; a root body's fog standing in the first house is not copied.
+- **World fog does not show inside the box**, open air included: under the
+  eaves, in an L-shaped house's corner and in its yard within the box.
+- On the low quality level the fog's cells are 1 m, so indoor and outdoor
+  fog blend over about a metre at a wall.
+- Indoor fog is not seen from beyond the camera's fog window (the far fog
+  draws the world's fog only).
+
 ## How fog looks
 
 Fog is drawn in the Scene view, in Play and in an exported game alike, in
@@ -171,8 +230,20 @@ its material's colour and full density, lit by the light that reaches it:
   a half mixes the two. **Glow** adds light in its own colour, as much as
   the fog hides what is behind it (swamp gas, smoke over lava); it lights
   nothing else.
-- Lamps do not light fog yet: a lamp in a bank lights the ground under it,
-  not the fog round it.
+- **Lamps** light fog too: point lights and spot lights (inside their cone)
+  by their colour, brightness and range, as they light the ground; an area
+  light as a soft lamp at its centre, brighter in front of it (behind it
+  only when it lights both sides). A lamp that **casts shadows** does not
+  light fog behind a wall from it; one that casts none lights fog through
+  walls, as it lights the ground through them. A spot's cookie image does
+  not pattern fog. A light whose light layers leave out layer 1 does not
+  light fog. On the low quality level the march reads lamps at every 4th of
+  its steps (medium and high at each), so a small lamp's glow is a little
+  softer there. Fog seen from far away and [fog volumes](../environment.md#grading-and-fog-volumes)
+  take lamps the same way, read at several points along the view through
+  them (4 on the low quality level, 8 above for a fog volume; 8 for far
+  fog), so a lamp inside or beside them glows round its place and their
+  box edges do not show.
 
 - **From outside** a bank is see-through by how much of it lies behind each
   pixel: thin where it meets the ground at its edge, thick over its middle.
@@ -211,11 +282,12 @@ speed: about 0.3 m a second in the default breeze).
 
 ## Limits of today's look
 
-- **Near only.** Fog is drawn within the detail ring (about 45 m on the low
-  quality level, 64 m on medium). Farther away a bank is not there, and it
-  is not in the far field at all.
-- **No lamps.** The sun and the sky light it; lamps, spot lights and area
-  lights do not.
+- **Coarse far away.** Past the camera's fog window (about 32 m round the
+  camera on the low and medium quality levels, 64 m on high) a bank is
+  drawn from the far field in 2 m columns: soft boxes, the highest bank of
+  a column only, no detail noise and no lanes.
+- **Lamps light fog simply.** No cookie patterns; an area light by its
+  centre; a lamp without shadows lights fog through walls.
 - **Still** but for an interactive gas's lanes: banks do not drift with
   the wind.
 - **The brush's gradient is its rim.** A soft-rimmed stroke thins over the

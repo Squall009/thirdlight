@@ -11,7 +11,10 @@ leave the image unchanged. A **fog volume** (Inspector) has *thins with
 height*: its density fades by e^(−k·height) above the box bottom (k per
 metre, 0–10; 0 = even fog). It is lit as voxel fog is
 ([Fog](voxel/fog.md#how-fog-looks)): its colour by the sun where the sun
-reaches its middle and by the sky's light, so it is dark at night. A script can change a fog volume's
+reaches its middle, by the sky's light and by the lamps that reach into
+it (read at several points through the box, so a lamp inside glows round
+its place and the box's faces do not show), so it is dark at night but
+round a lamp. A script can change a fog volume's
 **colour** and **density** while the game runs
 (`ctx.entity(id).set('fogVolume', { color: '#ff4020', density: 0.6 })`,
 or the graph's "Set component" node); the box's size and edges stay as

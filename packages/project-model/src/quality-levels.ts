@@ -242,6 +242,16 @@ export interface FogTierSettings {
   readonly windowCells: readonly [number, number, number];
   /** Whether the interactive ground fog runs. */
   readonly interactive: boolean;
+  /**
+   * Which march steps read the local lights: every `lampStride`-th (1: each step; 2 or 4: the read steps' weighed mean
+   * stands for the ray, the per-frame jitter moving which steps are read), 0: none.
+   */
+  readonly lampStride: number;
+  /**
+   * Points along each fog volume's span where the local lights are read (their mean weighed by the fog each holds):
+   * a lamp in a volume changes too fast across it for one read a pixel.
+   */
+  readonly volumeLampPoints: number;
 }
 
 /** What a lighting tier sets. */
@@ -312,14 +322,16 @@ const FLUID_BY_TIER: Readonly<Record<LightingTier, Readonly<FluidTierSettings>>>
  * The fog by tier. Low (the Iris Xe at 720p, 30 Hz) marches at half the render size a side with 32 steps (a
  * half-resolution march of 64 steps over the whole view read about 0.5 ms there), no sun samples, a 1 m window over
  * 64 × 32 × 64 m, and no interactive fog (its presence field's pass alone read about 0.36 ms there, a cost the
- * 30 Hz frame is not given; `?fogInteractive=on` shows what it would draw). Medium and high (unverified on target
- * hardware): 0.5 m cells, more steps, sun samples for shafts, high at the full render size over a window twice as
- * wide, and interactive fog.
+ * 30 Hz frame is not given; `?fogInteractive=on` shows what it would draw); it reads the local lights every fourth
+ * step (16 lamps, half shadowed, every one listed at every step: 3.6 ms over the whole view read at every step there,
+ * 1.9 at every second, 1.1 at every fourth). Medium and high (unverified on target hardware): 0.5 m cells, more
+ * steps, sun samples for shafts, the lamps at every step, high at the full render size over a window twice as wide,
+ * and interactive fog.
  */
 const FOG_BY_TIER: Readonly<Record<LightingTier, Readonly<FogTierSettings>>> = Object.freeze({
-  low: Object.freeze({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: Object.freeze([64, 32, 64] as const), interactive: false }),
-  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true }),
-  high: Object.freeze({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true }),
+  low: Object.freeze({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: Object.freeze([64, 32, 64] as const), interactive: false, lampStride: 4, volumeLampPoints: 4 }),
+  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true, lampStride: 1, volumeLampPoints: 8 }),
+  high: Object.freeze({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true, lampStride: 1, volumeLampPoints: 8 }),
 });
 
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */

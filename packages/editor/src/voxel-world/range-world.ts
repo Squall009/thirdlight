@@ -19,7 +19,7 @@
  */
 import { decompress } from 'fzstd';
 import { hexToBytes } from '@thirdlight/shared';
-import { chunkGrid, regionFilesColumns, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type GridPlacement, type VoxelStreamer } from '@thirdlight/voxel';
+import { chunkGrid, regionFilesColumns, type WorldColumns, ComposedChunkSource, decodeSeaMask, defaultVoxelWorkers, SEA_MASK_FILE, SeaChunkSource, type SeaMask, type SeaSpec, FAR_BAKED_LEVELS, FAR_FOLLOW_SETTLE_MS, FAR_MIN_LEVEL, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, eventTargetWorker, gridChunkExtent, OPEN_REGION_FILES, regionFarSource, RegionChunkSource, STREAM_POOL_SETTINGS, WORLD_GRID_ID, WorkerPool, type CellBox, type ChunkBox, type ChunkCoord, type ChunkEdge, type ChunkGrid, type ChunkSource, type FarNodeSource, type PlacedGrid, placedGridProblem, type VoxelStreamer } from '@thirdlight/voxel';
 import { rangeByteSource, type RangeReadStats } from './range-reads';
 
 export interface VoxelWorldManifest {
@@ -38,7 +38,7 @@ interface WorldInfo {
   /** The world grid's prop overlay files (absent: none). */
   props?: Array<{ name: string; etag: string | null }>;
   /** The structure grids' region files (format 3 worlds), their prop overlays, and where each one's structure object places it (absent: none does). */
-  grids?: Array<{ id: number; files: Array<{ name: string; etag: string | null }>; props?: Array<{ name: string; etag: string | null }>; place?: GridPlacement }>;
+  grids?: Array<{ id: number; files: Array<{ name: string; etag: string | null }>; props?: Array<{ name: string; etag: string | null }>; place?: PlacedGrid }>;
   error?: { message: string };
 }
 
@@ -262,7 +262,7 @@ export class RangeWorld {
   /** Each lattice's prop overlay files and their tags, by grid id (0 the world grid's). */
   readonly propFiles = new Map<number, Map<string, string | null>>();
   /** Where the world's structure objects placed its grids when it was opened (what Play streams them at). */
-  readonly placements: readonly GridPlacement[];
+  readonly placements: readonly PlacedGrid[];
   /** The world's cell columns as its listed region files cover them when it was opened (its edge; null: none listed). */
   readonly columns: WorldColumns | null;
   revision: number;
@@ -292,7 +292,13 @@ export class RangeWorld {
     for (const g of grids) this.gridFiles.set(g.id, new Map(g.files.map((f) => [f.name, f.etag])));
     this.propFiles.set(WORLD_GRID_ID, new Map(props.map((f) => [f.name, f.etag])));
     for (const g of grids) this.propFiles.set(g.id, new Map((g.props ?? []).map((f) => [f.name, f.etag])));
-    this.placements = grids.flatMap((g) => (g.place !== undefined ? [g.place] : []));
+    // A place is carried with its structure's box: a route without one is refused (the page cannot keep world fog out).
+    this.placements = grids.flatMap((g) => {
+      if (g.place === undefined) return [];
+      const why = placedGridProblem(g.place);
+      if (why !== null) throw new Error(`voxel world ${manifest.worldId}: grid ${g.id}'s place is refused: ${why}`);
+      return [g.place];
+    });
     this.revision = manifest.revision;
     this.grid = chunkGrid(manifest.edge as ChunkEdge);
     this.columns = regionFilesColumns(this.grid, manifest.layout, manifest.footprint, this.files.keys());

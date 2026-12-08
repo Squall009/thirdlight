@@ -47,7 +47,8 @@ Each page says the limits of what it describes:
   worlds baked finer than 2 m; fluids mixing (lava meeting water),
   temperature or damage (a game's, on `ctx.water`); a fluid's own pressure
   (water does not rise through a U-bend).
-- **Fog**: fog lit by lamps, drifting fog and fog seen from far away
+- **Fog**: drifting fog; far away only coarse (2 m columns); lamps light
+  fog without cookie patterns, an area light by its centre
   ([Fog](fog.md#limits-of-todays-look)).
 - **Agents**: an agent makes, edits and reads a world over MCP
   ([Build a voxel world through MCP](agents.md)); rooms, paths and light are

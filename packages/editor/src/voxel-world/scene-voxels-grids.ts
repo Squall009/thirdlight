@@ -13,7 +13,7 @@
  * one) names the grid's chunks: only those are read and derived again. A change reaching past the box the grid
  * streams round (a taller house) opens the grid again round its new chunks.
  */
-import { ChunkDrawBatcher, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridDrawName, gridWalkOf, grownChunkBox, streamerWalkSource, VOXEL_SIZE_M, worldStreamer, type GridWalk, type ChunkBox, type ChunkDrawBatch, type DirtyTracker, type GridPlacement, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
+import { ChunkDrawBatcher, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridDrawName, gridWalkOf, grownChunkBox, streamerWalkSource, VOXEL_SIZE_M, worldStreamer, type GridWalk, type ChunkBox, type ChunkDrawBatch, type DirtyTracker, type PlacedGrid, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 import { refreshGridChunks, type RangeWorld } from './range-world';
 import type { SceneVoxelsIn } from './scene-voxels-wire';
 
@@ -27,6 +27,8 @@ export class SceneGridStream {
   readonly streamer: VoxelStreamer;
   readonly batcher: ChunkDrawBatcher;
   readonly gridId: number;
+  /** Its world's name (what its batches' place names). */
+  private readonly worldName: string;
   /** Where its object places it now (its world's regions stamp it there). */
   frame: GridFrame;
   /** The chunks the grid's files held when opened, and the box its streamer reads (metres in its frame). */
@@ -44,7 +46,7 @@ export class SceneGridStream {
   constructor(
     world: RangeWorld,
     worldName: string,
-    place: GridPlacement,
+    place: PlacedGrid,
     source: Parameters<typeof worldStreamer>[0]['source'],
     extent: ChunkBox,
     m: OpenMessage,
@@ -60,7 +62,8 @@ export class SceneGridStream {
     const cm = world.grid.edge * VOXEL_SIZE_M;
     this.box = { min: read.min.map((v) => v * cm), max: read.max.map((v) => (v + 1) * cm) };
     this.streamer = worldStreamer({ grid: world.grid, source, pool: world.pool, gridId: place.gridId, tracker: shared.tracker, extent: read, pieces: shared.pieces, fineBricks: false }, m);
-    this.batcher = new ChunkDrawBatcher(this.name, this.streamer, m.sectionEdge, post, { place: { world: worldName, grid: place.gridId, position: place.position, yawRad: place.yawRad } });
+    this.batcher = new ChunkDrawBatcher(this.name, this.streamer, m.sectionEdge, post, { place: { world: worldName, grid: place.gridId, position: place.position, yawRad: place.yawRad, box: place.box } });
+    this.worldName = worldName;
     this.walkSource = streamerWalkSource(this.streamer, null);
     void this.loop();
   }
@@ -98,7 +101,9 @@ export class SceneGridStream {
   }
 
   /** The object moved or turned: the focus is moved into its new frame (the page has moved the draws). */
-  place(p: GridPlacement): void {
+  place(p: PlacedGrid): void {
+    // A regenerate that changed the structure's box sends it again (the page's fog gives the box to the grid).
+    this.batcher.setPlace({ world: this.worldName, grid: p.gridId, position: p.position, yawRad: p.yawRad, box: p.box });
     if (p.position.every((v, a) => v === this.frame.position[a]) && p.yawRad === this.frame.yawRad) return;
     this.frame = new GridFrame(p);
     this.told = null;

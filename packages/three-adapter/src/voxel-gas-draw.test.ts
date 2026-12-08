@@ -175,7 +175,7 @@ describe('a view\'s gas for the march', () => {
     frame(view, 4, 3, 4);
     expect(view.gases.window).not.toBeNull();
     expect(march.current()).toBe(view.gases);
-    expect(march.stage().key).toBe(`${SHAPE.marchSteps}/${SHAPE.marchScale}/${SHAPE.sunSamples}`);
+    expect(march.stage().key).toBe(`${SHAPE.marchSteps}/${SHAPE.marchScale}/${SHAPE.sunSamples}/${SHAPE.lampStride}`);
     // The march's frame: its window's texture and uniforms, the mist's look in its slot.
     march.update(cameraAt(1, 3, 1), [0, -1, 0]);
     expect(march.u.active.value).toBe(1);

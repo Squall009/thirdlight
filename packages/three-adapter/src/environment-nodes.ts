@@ -20,7 +20,7 @@
  * Pure three.js (`three/webgpu`, `three/tsl`, examples); nothing here needs a
  * GPU until a renderer builds the nodes.
  */
-import { MAX_FOG_VOLUMES } from '@thirdlight/project-model';
+import { LIGHTING_TIER_SETTINGS, MAX_FOG_VOLUMES } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import {
   abs,
@@ -81,7 +81,9 @@ import { buildTaau, type TaauStage } from './post-taau';
 import type { FogMarchStage } from './fog-march';
 import type { UnderwaterStage } from './fluid-underwater';
 import { TSL_SCALAR_OPS } from './field-ops';
-import { fogLightNode, gasLitColour } from './fog-light';
+import { fogLitNode, gasLitColour } from './fog-light';
+import { fogPixelJitter, fogStepShare, TSL_FOG_OPS } from './fog-march';
+import { fogVolumeLampStep, fogVolumeOptical, fogVolumeSpan } from './fog-volume-ray';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
 type N = any;
@@ -207,6 +209,8 @@ export interface PostPlan {
   /** Reflections on glossy surfaces at a quality, with traced rays where the screen misses or not (`post-reflections.ts`; absent or null: none). */
   reflections?: { quality: keyof typeof REFLECTION_LEVELS; traced: boolean; view?: boolean } | null;
   fogVolumes: boolean;
+  /** Points along each fog volume's span its lamps are read at (the tier's `fog.volumeLampPoints`; absent: medium's). */
+  fogVolumeLampPoints?: number;
   /** Fog's march over the voxel gas (fog-march.ts; absent or null: none: no density window holds gas). */
   fogMarch?: FogMarchStage | null;
   /** The view under a fluid's surface (fluid-underwater.ts; absent or null: none: no view draws liquid). */
@@ -421,7 +425,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     disposables.push(march);
     passes.push('fogMarch');
   }
-  const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld, () => postSceneLights(renderer, scene)) : null;
+  const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld, () => postSceneLights(renderer, scene), plan.fogVolumeLampPoints ?? LIGHTING_TIER_SETTINGS.medium.fog.volumeLampPoints, temporal) : null;
   if (fog !== null) {
     color = fog.node;
     passes.push('fogVolumes');
@@ -801,12 +805,16 @@ export function postSceneLights(renderer: WebGPURenderer, scene: THREE.Scene): r
 }
 
 /**
- * The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader's box, edge and height falloff): its node and
- * the volumes it draws. Lit by the fog term (fog-light.ts, a fog volume wholly lit and glowing not) once a pixel, at the
- * middle of its rays' fog weighted by how much each volume holds; `lights` are the scene's.
+ * The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader's box, edge and height falloff, fog-volume-ray.ts):
+ * its node and the volumes it draws. Lit by the fog term (fog-light.ts; a fog volume wholly lit and glowing not): the sun
+ * and the ambient once a pixel, at the middle of its rays' fog weighted by how much each volume holds; the local lights
+ * at `lampPoints` points along each volume's span, each by its share of what the eye sees (fog-volume-ray.ts), moved each frame
+ * where the stack is `temporal`. `lights` are the scene's.
  */
-function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[]): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
+function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[], lampPoints: number, temporal: boolean): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
   const count = uniform(0, 'int');
+  // Moves the lamps' points each frame (fog-march.ts fogPixelJitter); wrapped as the march's is.
+  const frame = uniform(0);
   const vMin: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Vector3()), 'vec3');
   const vMax: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Vector3()), 'vec3');
   const vColor: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Color()), 'color');
@@ -829,42 +837,49 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights:
     const fogColor = vec3(0).toVar();
     // The fog's middle along the ray, weighted by each volume's share: where its light is read.
     const centre = vec3(0).toVar();
+    const o = TSL_FOG_OPS;
+    const xyz = (v: N): N[] => [v.x, v.y, v.z];
     Loop({ start: int(0), end: count, type: 'int', condition: '<' }, ({ i }: { i: N }) => {
-      const lo = vMin.element(i);
-      const hi = vMax.element(i);
-      const inv = vec3(1).div(dir.add(vec3(1e-6)));
-      const t0 = lo.sub(origin).mul(inv);
-      const t1 = hi.sub(origin).mul(inv);
-      const tmin: N = min(t0, t1);
-      const tmax: N = max(t0, t1);
-      const tin = max(max(tmin.x, tmin.y), max(tmin.z, 0)).toVar();
-      const tout = min(min(tmax.x, tmax.y), min(tmax.z, dist)).toVar();
-      const len = max(tout.sub(tin), 0).toVar();
-      If(len.greaterThan(0), () => {
-        // Soft edges: less fog where the ray's middle is near the box edge.
-        const mid = origin.add(dir.mul(tin.add(tout).mul(0.5)));
-        const halfSize = hi.sub(lo).mul(0.5);
-        const qv = abs(mid.sub(lo.add(hi).mul(0.5))).div(max(halfSize, vec3(1e-4)));
-        const edge = float(1).sub(vFalloff.element(i).mul(smoothstep(0, 1, max(max(qv.x, qv.y), qv.z))));
-        // Height falloff: density × e^(−k·(y − bottom)), integrated along the segment in closed form.
-        const k = vHeight.element(i);
-        const heightLen = len.toVar();
-        If(k.greaterThan(0), () => {
-          const yIn = origin.y.add(dir.y.mul(tin)).sub(lo.y);
-          const kd = k.mul(dir.y);
-          heightLen.assign(
-            select(abs(kd.mul(len)).lessThan(1e-4), exp(k.negate().mul(yIn)).mul(len), exp(k.negate().mul(yIn)).mul(float(1).sub(exp(kd.negate().mul(len)))).div(kd)),
-          );
-        });
-        const od = vDensity.element(i).mul(heightLen).mul(edge);
+      const lo = xyz(vMin.element(i));
+      const hi = xyz(vMax.element(i));
+      const [tin, tout] = fogVolumeSpan(o, xyz(origin), xyz(dir), dist, lo, hi).map((t) => t.toVar());
+      If(tout.greaterThan(tin), () => {
+        const a = fogVolumeOptical(o, xyz(origin), xyz(dir), tin, tout, lo, hi, vDensity.element(i), vFalloff.element(i), vHeight.element(i));
+        const od = a.od.toVar();
         optical.addAssign(od);
         fogColor.addAssign(vColor.element(i).mul(od));
-        centre.addAssign(mid.mul(od));
+        centre.addAssign(vec3(...a.mid).mul(od));
       });
     });
     If(optical.greaterThan(0), () => {
       fogColor.divAssign(optical);
-      const light = fogLightNode(centre.div(optical), cameraWorld.mul(vec4(0, 0, 0, 1)).xyz, lights);
+      const at = centre.div(optical).toVar();
+      const light = fogLitNode(cameraWorld.mul(vec4(0, 0, 0, 1)).xyz, lights, 'vec3', (t) =>
+        Fn(() => {
+          if (!t.lamps) return t.light(t.shadeAt(at), t.ambientAt(at));
+          // The lamps at points along each volume's span, each by its share of what the eye sees of that volume's fog.
+          const lampSum = vec3(0).toVar();
+          const lampWeight = float(0).toVar();
+          const jitter = fogPixelJitter(temporal, frame).toVar();
+          (Loop as N)({ start: int(0), end: count, type: 'int', condition: '<', name: 'fogVolume' }, ({ fogVolume: i }: { fogVolume: N }) => {
+            const lo = xyz(vMin.element(i));
+            const hi = xyz(vMax.element(i));
+            const [tin, tout] = fogVolumeSpan(o, xyz(origin), xyz(dir), dist, lo, hi).map((v) => v.toVar());
+            If(tout.greaterThan(tin), () => {
+              const seen = float(1).toVar();
+              (Loop as N)({ start: int(0), end: int(lampPoints), type: 'int', condition: '<', name: 'fogVolumeLamp' }, ({ fogVolumeLamp: j }: { fogVolumeLamp: N }) => {
+                const s = fogVolumeLampStep(o, xyz(origin), xyz(dir), tin, tout, float(j), float(lampPoints), jitter, lo, hi, vDensity.element(i), vFalloff.element(i), vHeight.element(i));
+                const share = fogStepShare(o, seen, s.od);
+                const w = share.w.toVar();
+                seen.assign(share.seen);
+                lampSum.addAssign(t.lampsAt(vec3(...s.p)).mul(w));
+                lampWeight.addAssign(w);
+              });
+            });
+          });
+          return t.light(t.shadeAt(at), t.ambientAt(at), lampSum.div(max(lampWeight, 1e-6)));
+        })(),
+      );
       fogColor.assign(gasLitColour(TSL_SCALAR_OPS, fogColor, light, float(1), float(0)));
     });
     const f = float(1).sub(exp(optical.negate()));
@@ -873,6 +888,7 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights:
   return {
     node,
     setVolumes(volumes) {
+      frame.value = ((frame.value as number) + 1) % 1024;
       const n = Math.min(MAX_FOG_VOLUMES, volumes.length);
       count.value = n;
       for (let i = 0; i < n; i++) {

@@ -3,8 +3,14 @@
  * gas voxels the editor's backend writes.
  *
  * - **The box** stands on the object's position (its bottom centre, in the
- *   scene's frame), `size` metres wide, high and deep, axis-aligned on the
- *   world's grid: the object's rotation and scale are not read.
+ *   scene's frame; for a structure's child, in the structure object's frame:
+ *   the structure's position plus that position turned by its yaw, so the
+ *   body follows its house as a child prop does), `size` metres wide, high
+ *   and deep, axis-aligned on its lattice's grid: the object's rotation and
+ *   scale are not read. Its
+ *   lattice is a structure grid's when the box's middle lies in that
+ *   structure's box (the props' rule: the backend's `voxel-fog.ts`), else the
+ *   world grid's.
  * - **`material`**: the gas's voxel material.
  * - **`density`**: 1–15, the density a cell well inside the box takes.
  * - **`fade`**: metres over which the density falls to none toward the
@@ -26,9 +32,10 @@
  * Pure data.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { GAS_DENSITY_FULL, MATERIAL_ID_MAX, VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
+import { BUILDING_GENERATOR, fogBodySpec, GAS_DENSITY_FULL, GridFrame, latticeAt, MATERIAL_ID_MAX, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, WORLD_GRID_ID, type FogBodySpec, type LatticeGrid, type StructureDefinition, type StructureGenerator } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
 import { sceneObjectsWith } from './scene-objects';
+import { placedStructureGrids, sceneStructures, structurePlacementOf } from './voxel-structure';
 
 export interface FogBodyComponent {
   /** The voxel world it fills (a `voxelWorld` object of its scene names it). */
@@ -101,20 +108,84 @@ export function canonicalFogBody(c: FogBodyComponent): FogBodyComponent {
   };
 }
 
-/** A fog body object as a scene holds it: its id, its record and where its box stands (its position: the box's bottom centre; null: no transform). */
+/**
+ * A fog body object as a scene holds it: its id, its record, where its box stands (its box's bottom centre in world
+ * metres, composed through its structure when it is one's child; null: no transform) and the structure it is the
+ * child of (null: none).
+ */
 export interface SceneFogBody {
   readonly sceneId: string | null;
   readonly entityId: string;
   readonly body: FogBodyComponent;
   readonly at: readonly [number, number, number] | null;
+  readonly structure: string | null;
+  /** That structure's grid id (null: not a structure's child): where its box overlaps another's, the body takes it first. */
+  readonly grid: number | null;
+}
+
+/** Each structure object's frame and grid id, by scene and object id (a structure the frame refuses left out). */
+function structureFrames(scenes: readonly unknown[]): Map<string, { readonly frame: GridFrame; readonly grid: number }> {
+  const out = new Map<string, { readonly frame: GridFrame; readonly grid: number }>();
+  for (const s of sceneStructures(scenes)) {
+    if (s.transform === null) continue;
+    try {
+      out.set(`${s.sceneId}\u0000${s.entityId}`, { frame: new GridFrame(structurePlacementOf(s.component.grid, s.transform)), grid: s.component.grid });
+    } catch {
+      // A place the grid frame refuses (not finite) places nothing.
+    }
+  }
+  return out;
 }
 
 /** Every fog body object of the scenes (as stored), in scene and entity order; a record that is not one is passed over. */
 export function sceneFogBodies(scenes: readonly unknown[]): SceneFogBody[] {
-  return sceneObjectsWith(scenes, 'fogBody').flatMap(({ sceneId, entityId, value, position }) => {
+  const objects = sceneObjectsWith(scenes, 'fogBody');
+  const frames = objects.some((o) => o.parentId !== null) ? structureFrames(scenes) : new Map<string, { readonly frame: GridFrame; readonly grid: number }>();
+  return objects.flatMap(({ sceneId, entityId, value, position, parentId }) => {
     const b = (value ?? {}) as Partial<FogBodyComponent>;
     if (typeof b.world !== 'string' || !Array.isArray(b.size) || b.size.length !== 3 || !b.size.every((v) => finite(v) && v > 0) || typeof b.material !== 'number' || typeof b.density !== 'number') return [];
     const patch = { ...(finite(b.patchiness) ? { patchiness: b.patchiness } : {}), ...(finite(b.patchMetres) ? { patchMetres: b.patchMetres } : {}) };
-    return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M, ...patch }), at: position }];
+    // A structure's child stands in the structure's frame (its parent is its nearest ancestor that is not a folder, as
+    // the scene's validation reads it: a folder carries no frame).
+    const parent = parentId === null ? undefined : frames.get(`${sceneId}\u0000${parentId}`);
+    const at = position === null || parent === undefined ? position : parent.frame.toWorld(position[0], position[1], position[2]);
+    return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M, ...patch }), at, structure: parent === undefined ? null : parentId, grid: parent === undefined ? null : parent.grid }];
   });
+}
+
+/** Each world's structure grids as the lattice rule reads them (their place and box by `gen`), from the scenes. */
+export function fogBodyGrids(scenes: readonly unknown[], gen: StructureGenerator<StructureDefinition> = BUILDING_GENERATOR): Map<string, Map<number, LatticeGrid>> {
+  return new Map([...placedStructureGrids(scenes, gen)].map(([world, list]) => [world, new Map(list.map((g) => [g.gridId, { place: g, box: g.box }]))]));
+}
+
+/** A fog body placed in its lattice: 0 the world grid, else the structure grid its box's middle stands in, and its box there in cells. */
+export interface FogBodyPlacement {
+  readonly lattice: number;
+  /** Its box in its lattice's cells (in a grid: on the grid's axes, clipped to the grid's box). */
+  readonly spec: FogBodySpec;
+}
+
+/** A grid-local metre rounded to a micrometre: a turn's rounding noise makes no new place, and no cell face moves by it. */
+const MICRO = 1e6;
+const micro = (v: number): number => Math.round(v * MICRO) / MICRO;
+
+/** A body's spec standing on `at` (its lattice's metres). */
+function fogSpecAt(b: SceneFogBody, at: readonly [number, number, number]): FogBodySpec {
+  const patchiness = b.body.patchiness ?? 0;
+  const patches = patchiness > 0 ? { patchiness, metres: b.body.patchMetres ?? FOG_BODY_PATCH_METRES_DEFAULT } : undefined;
+  return fogBodySpec(at, b.body.size, b.body.material, b.body.density, b.body.fade, VOXEL_SIZE_M, patches);
+}
+
+/**
+ * Where a body's gas is written, by the props' lattice rule among `grids` (its world's structure grids; null: it has no
+ * place): the lattice its box's middle stands in (its own structure's first where boxes overlap), and its box there. A body has no turn of its own: in a grid its box
+ * is its bottom centre moved into the grid's frame, on the grid's axes, clipped to the grid's box. The backend writes
+ * by this and the editor draws the box by it.
+ */
+export function fogBodyPlacement(b: SceneFogBody, grids: ReadonlyMap<number, LatticeGrid>): FogBodyPlacement | null {
+  if (b.at === null) return null;
+  const lattice = latticeAt(grids, [b.at[0], b.at[1] + b.body.size[1] / 2, b.at[2]], b.grid);
+  const g = lattice === WORLD_GRID_ID ? undefined : grids.get(lattice)!;
+  const spec = g === undefined ? fogSpecAt(b, b.at) : { ...fogSpecAt(b, new GridFrame(g.place).toGrid(b.at[0], b.at[1], b.at[2]).map(micro) as [number, number, number]), clip: g.box };
+  return { lattice, spec };
 }

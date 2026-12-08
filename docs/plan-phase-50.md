@@ -904,5 +904,5 @@ Problems count +2 on staging's town (E6, E12, E16, E20, E27; the lines not ident
 seen, one take); new ids L57–L61 holding their known look (D1151), E30 wrong (the impostor mirrored: D1153). D1153
 fixed after the run in impostor code only (dd802dc2, check GREEN 363 s), E30 retaken and opened by the lead (as the
 model; the pack's E30 is the retake, its read.md says so); the run was not repeated (acceptance q5). Acceptance:
-`docs/briefs/acceptance-50.md`, on the review page with 49h-b (49h-s's acceptance archived). Test time about
+`archive/briefs/acceptance-50.md`, on the review page with 49h-b (49h-s's acceptance archived). Test time about
 2 h 20 min (ten checks, one `--failed`, the phase run).

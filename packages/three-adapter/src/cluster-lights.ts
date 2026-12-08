@@ -142,14 +142,27 @@ function biased(builder: N, depth: N, bias: N): N {
   return (builder.renderer.reversedDepthBuffer === true ? depth.sub(bias) : depth.add(bias)).toVar();
 }
 
-/** Four hardware depth compares 2 × 2 a texel apart round `uv`, clamped a texel inside the tile from `corner` across `size` (shares of the atlas). */
-function atlasPcf(t: ClusterNodes, uv: N, corner: N, size: N, ref: N): N {
+/**
+ * How a shadow is read: `surface`, a lit surface's (the point moved along its normal by the record's share of its
+ * distance, against acne, then four compares); `point`, a point in the air's (fog: it has no normal, and a filtered
+ * edge is lost in the fog it lights, so the point where it is and one compare, the record's bias alone).
+ */
+export type ShadowRead = 'surface' | 'point';
+
+/** Hardware depth compares round `uv` (four 2 × 2 a texel apart, or one at `uv` when `read` is `point`), clamped a texel inside the tile from `corner` across `size` (shares of the atlas). */
+function atlasPcf(t: ClusterNodes, uv: N, corner: N, size: N, ref: N, read: ShadowRead = 'surface'): N {
   const texel = t.extent.w;
   const lo = corner.add(texel);
   const hi = corner.add(size).sub(texel);
+  if (read === 'point') return t.atlas.sample(clamp(uv, lo, hi)).compare(ref);
   const half = texel.mul(0.5);
   const tap = (dx: number, dy: number): N => t.atlas.sample(clamp(uv.add(vec2(half.mul(dx), half.mul(dy))), lo, hi)).compare(ref);
   return tap(-1, -1).add(tap(1, -1)).add(tap(-1, 1)).add(tap(1, 1)).mul(0.25);
+}
+
+/** The place a shadow is read at: `surface` moved along its normal by the record's `share` of `distance` (a lit surface's), or as it is (a point's). */
+function shadowPlace(surface: N, share: N, distance: N, read: ShadowRead): N {
+  return read === 'point' ? surface : surface.add(normalView.mul(share.mul(distance)));
 }
 
 /** A spot's record at texel `at` (an int node) applied to view position `p` (vec4): the atlas place, not yet over w. */
@@ -162,16 +175,16 @@ function spotProject(t: ClusterNodes, at: N, p: N): N {
  * light): its shadow record from texel `at` (an int node), 1 where lit, 0
  * where shadowed, faded by the record's strength.
  */
-function spotShadow(builder: N, t: ClusterNodes, at: N, surface: N, distance: N): N {
+export function spotShadow(builder: N, t: ClusterNodes, at: N, surface: N, distance: N, read: ShadowRead = 'surface'): N {
   const tile = clusterTexel(t, at.add(4));
   const params = clusterTexel(t, at.add(5));
-  const c = spotProject(t, at, vec4(surface.add(normalView.mul(params.w.mul(distance))), 1));
+  const c = spotProject(t, at, vec4(shadowPlace(surface, params.w, distance, read), 1));
   const w = c.w.max(1e-6);
   const uv = c.xy.div(w).toVar();
   const reversed = builder.renderer.reversedDepthBuffer === true;
   const depth = builder.renderer.logarithmicDepthBuffer === true ? viewZToLogarithmicDepth(c.w.negate(), params.x, params.y) : c.z.div(w);
   const ref = biased(builder, depth, params.z);
-  const lit = atlasPcf(t, uv, tile.xy, tile.z, ref);
+  const lit = atlasPcf(t, uv, tile.xy, tile.z, ref, read);
   const inTile = uv.x.greaterThanEqual(tile.x).and(uv.y.greaterThanEqual(tile.y)).and(uv.x.lessThanEqual(tile.x.add(tile.z))).and(uv.y.lessThanEqual(tile.y.add(tile.z)));
   const inDepth = c.w.greaterThan(0).and(reversed ? ref.greaterThanEqual(0) : ref.lessThanEqual(1));
   return select(inTile.and(inDepth), mix(float(1), lit, tile.w), float(1));
@@ -185,10 +198,10 @@ function spotShadow(builder: N, t: ClusterNodes, at: N, surface: N, distance: N)
  * the record's strength; 1 past the faces' depth range or on a face without
  * a tile.
  */
-function cubeShadow(builder: N, t: ClusterNodes, at: N, surface: N, distance: N): N {
+export function cubeShadow(builder: N, t: ClusterNodes, at: N, surface: N, distance: N, read: ShadowRead = 'surface'): N {
   const params = clusterTexel(t, at.add(3));
   const terms = clusterTexel(t, at.add(4));
-  const p = vec4(surface.add(normalView.mul(params.w.mul(distance))), 1).toVar();
+  const p = vec4(shadowPlace(surface, params.w, distance, read), 1).toVar();
   const l = vec3(dot(clusterTexel(t, at), p), dot(clusterTexel(t, at.add(1)), p), dot(clusterTexel(t, at.add(2)), p)).toVar();
   const a = abs(l).toVar();
   const onX = a.x.greaterThanEqual(a.y).and(a.x.greaterThanEqual(a.z)).toVar();
@@ -205,7 +218,7 @@ function cubeShadow(builder: N, t: ClusterNodes, at: N, surface: N, distance: N)
   const uv = corner.add(vec2(sx.div(d).mul(0.5).add(0.5), sy.div(d).mul(-0.5).add(0.5)).mul(size)).toVar();
   const depth = builder.renderer.logarithmicDepthBuffer === true ? viewZToLogarithmicDepth(d.negate(), params.x, params.y) : terms.x.add(terms.y.div(d));
   const ref = biased(builder, depth, params.z);
-  const lit = atlasPcf(t, uv, corner, size, ref);
+  const lit = atlasPcf(t, uv, corner, size, ref, read);
   const inRange = d.greaterThanEqual(params.x).and(d.lessThanEqual(params.y)).and(corner.x.greaterThanEqual(0));
   return select(inRange, mix(float(1), lit, terms.z), float(1));
 }
@@ -227,6 +240,23 @@ function spotCookie(t: ClusterNodes, at: N, tile: N, surface: N): N {
   const origin = vec2(float(tile.mod(COOKIE_COLUMNS)), float(tile.div(COOKIE_COLUMNS))).mul(share);
   const colour = t.tables.sample(origin.add(clamp(local, vec2(half), vec2(1 - half)).mul(share))).level(float(0)).rgb;
   return select(inside, colour, vec3(1));
+}
+
+/**
+ * A point or spot light's colour at `distance` from it before its cone and shadow (its records' first two texels `r0`,
+ * `r1` and kind field `field`): three's distance attenuation, with its window toward the light's range (none for a
+ * light without one).
+ */
+export function lampAttenuated(r0: N, r1: N, field: N, distance: N): N {
+  const decay = float(field.div(CLUSTER_KIND_STEP)).div(CLUSTER_DECAY_STEPS);
+  const cutoff = select(field.bitAnd(CLUSTER_UNBOUNDED).notEqual(0), float(0), r0.w);
+  return r1.xyz.mul(getDistanceAttenuation({ lightDistance: distance, cutoffDistance: cutoff, decayExponent: decay }));
+}
+
+/** A spot's cone at unit `direction` toward it (its records' texels `r2`, the way it shines, and `r3`, its cone's cosines): three's `smoothstep`. */
+export function spotCone(r2: N, r3: N, direction: N): N {
+  // t2 holds the way it shines; three's cone compares the way back to the light.
+  return smoothstep(r3.x, r3.y, direction.dot(r2.xyz.negate()));
 }
 
 /** The drawn object's room key (-1: none, every light lights it). */
@@ -309,17 +339,14 @@ class ClusterLightsNode extends (THREE.Node as unknown as new () => { updateType
           const sinkBefore = uncachedSums !== null && uncachedSums.modelSink !== null ? vec3(uncachedSums.modelSink).toVar() : null;
           const gate = (): N | null => (layered ? this.layerTest(builder, clusterLightTexel(t, index, 2).w) : null);
           const pointOrSpot = (): void => {
-            const decay = float(field.div(CLUSTER_KIND_STEP)).div(CLUSTER_DECAY_STEPS);
-            const cutoff = select(field.bitAnd(CLUSTER_UNBOUNDED).notEqual(0), float(0), r0.w);
             const direction = toLight.div(distance.max(1e-6)).toVar();
-            const colour = r1.xyz.mul(getDistanceAttenuation({ lightDistance: distance, cutoffDistance: cutoff, decayExponent: decay })).toVar();
+            const colour = lampAttenuated(r0, r1, field, distance).toVar();
             const g = gate();
             if (g !== null) colour.mulAssign(g);
             If(kind.equal(CLUSTER_SPOT), () => {
               const r2 = clusterLightTexel(t, index, 2);
               const r3 = clusterLightTexel(t, index, 3).toVar();
-              // t2 holds the way it shines; three's cone compares the way back to the light.
-              colour.mulAssign(smoothstep(r3.x, r3.y, direction.dot(r2.xyz.negate())));
+              colour.mulAssign(spotCone(r2, r3, direction));
               // Outside its cone (most of a spot's reach) a spot lights nothing: no cookie, shadow or lighting model.
               if (cookies || shadows)
                 If(colour.x.add(colour.y).add(colour.z).greaterThan(0), () => {

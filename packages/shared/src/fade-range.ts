@@ -5,6 +5,8 @@
  * range means the same wherever it is read.
  */
 
+import { smoothstep } from './falloff';
+
 /** A condition's range: 1 within [min, max] (an absent end is open), fading to 0 over `fade` beyond each end. */
 export interface FadeRange {
   min?: number;
@@ -13,18 +15,12 @@ export interface FadeRange {
   fade?: number;
 }
 
-/** `t` eased (smoothstep), clamped to [0, 1]. */
-function ease(t: number): number {
-  if (t <= 0) return 0;
-  if (t >= 1) return 1;
-  return t * t * (3 - 2 * t);
-}
 
 /** How much `v` meets a range (0 … 1, see {@link FadeRange}). */
 export function fadeRangeAt(r: FadeRange, v: number): number {
   const fade = r.fade ?? 0;
   let k = 1;
-  if (r.min !== undefined && v < r.min) k = fade > 0 ? ease(1 - (r.min - v) / fade) : 0;
-  if (r.max !== undefined && v > r.max) k *= fade > 0 ? ease(1 - (v - r.max) / fade) : 0;
+  if (r.min !== undefined && v < r.min) k = fade > 0 ? smoothstep(0, 1, 1 - (r.min - v) / fade) : 0;
+  if (r.max !== undefined && v > r.max) k *= fade > 0 ? smoothstep(0, 1, 1 - (v - r.max) / fade) : 0;
   return k;
 }

@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { chunkGrid } from './coords';
 import { createWorldStore } from './palette-store';
-import { GridFrame, gridChunkExtent, gridPlacementProblem, gridPlacementsText, grownChunkBox, parseGridPlacements } from './grid-place';
+import { shippedVoxelWorldsProblem, type ShippedVoxelWorld } from './shipped-world';
+import { GridFrame, gridChunkExtent, latticeAt, type LatticeGrid, gridPlacementProblem, placedGridProblem, gridPlacementsText, grownChunkBox, parseGridPlacements } from './grid-place';
 import { packRegionChunk, regionFileName, writeRegion, type RegionEntry } from './region-file';
 import { RegionChunkSource } from './region-source';
 import { readOrder } from './stream-reads';
@@ -100,5 +101,45 @@ describe("a structure grid's chunks", () => {
     expect(clipped.some((w) => w.cx === 1 && w.cy === 0 && w.cz === 0)).toBe(true);
     // Far from the grid's chunks: nothing to read.
     expect(readOrder(grid, DEFAULT_STREAM_RING, { x: 4000, y: 0, z: 0 }, { x: 4000, y: 0, z: 0 }, DEFAULT_STREAM_RING.loadRadius, near)).toEqual([]);
+  });
+});
+
+describe('a placed grid carries its box', () => {
+  const place = { gridId: 2, position: [1, 2, 3], yawRad: 0.5 };
+  const box = { minX: -1, minY: 0, minZ: 0, maxX: 20, maxY: 17, maxZ: 15 };
+  const row: ShippedVoxelWorld = { world: 'town', worldId: '2a3b4c5d6e7f80918293a4b5c6d7e8f9', edge: 32, layout: 'stacked', footprint: 512, revision: 3, files: [] };
+
+  it('refuses a place without a box, or with a box that is not whole cells', () => {
+    expect(placedGridProblem({ ...place, box })).toBeNull();
+    expect(placedGridProblem(place)).toMatch(/carries its box/);
+    expect(placedGridProblem({ ...place, box: { ...box, maxX: 1.5 } })).toMatch(/box.maxX/);
+    expect(placedGridProblem({ ...place, box: { ...box, minY: 18 } })).toMatch(/not past its max/);
+  });
+
+  it('refuses a catalog grid row without its box (a build made before boxes shipped is exported again)', () => {
+    const grid = { id: 2, position: [1, 2, 3] as const, yawRad: 0.5, box, files: [] };
+    expect(shippedVoxelWorldsProblem([{ ...row, grids: [grid] }])).toBeNull();
+    const { box: _box, ...old } = grid;
+    void _box;
+    expect(shippedVoxelWorldsProblem([{ ...row, grids: [old] }])).toMatch(/has the keys id, position, yawRad, box, files/);
+    expect(shippedVoxelWorldsProblem([{ ...row, grids: [{ ...grid, box: { ...box, maxZ: 'x' } }] }])).toMatch(/box.maxZ/);
+  });
+});
+
+describe('the props\' lattice rule where boxes overlap', () => {
+  const box = { minX: 0, maxX: 15, minY: 0, maxY: 11, minZ: 0, maxZ: 11 };
+  const grids = new Map<number, LatticeGrid>([
+    [3, { place: { gridId: 3, position: [0, 0, 0], yawRad: 0 }, box }],
+    [5, { place: { gridId: 5, position: [0.5, 0, 0], yawRad: 0 }, box }],
+  ]);
+  it('takes the parent\'s grid first when its box holds the point, then the lowest id; else the world', () => {
+    expect(latticeAt(grids, [4, 1, 3])).toBe(3);
+    expect(latticeAt(grids, [4, 1, 3], 5)).toBe(5);
+    expect(latticeAt(grids, [4, 1, 3], null)).toBe(3);
+    // A parent whose box does not hold the point is passed over: the point is in grid 3's box alone.
+    expect(latticeAt(grids, [0.2, 1, 3], 5)).toBe(3);
+    // An unknown parent grid, and a point in no box.
+    expect(latticeAt(grids, [4, 1, 3], 9)).toBe(3);
+    expect(latticeAt(grids, [40, 1, 3], 5)).toBe(0);
   });
 });

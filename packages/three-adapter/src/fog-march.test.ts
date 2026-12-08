@@ -194,7 +194,7 @@ describe('the march in the post stack', () => {
     expect(march.included).toBe(false);
     expect(march.current()).toBeNull();
     const stage = march.stage();
-    expect(stage.key).toBe(`${LIGHTING_TIER_SETTINGS.medium.fog.marchSteps}/${LIGHTING_TIER_SETTINGS.medium.fog.marchScale}/${LIGHTING_TIER_SETTINGS.medium.fog.sunSamples}`);
+    expect(stage.key).toBe(`${LIGHTING_TIER_SETTINGS.medium.fog.marchSteps}/${LIGHTING_TIER_SETTINGS.medium.fog.marchScale}/${LIGHTING_TIER_SETTINGS.medium.fog.sunSamples}/${LIGHTING_TIER_SETTINGS.medium.fog.lampStride}`);
     const plan = (fogMarch: PostPlan['fogMarch']): PostPlan => ({ ao: null, fogVolumes: false, fogMarch, dof: null, bloom: null, grading: null, aa: 'none', displayBackground: null, samples: 0, upscale: null });
     const r = wgslRenderer();
     const without = buildPostPipeline(r, new THREE.Scene(), new THREE.PerspectiveCamera(), plan(null));

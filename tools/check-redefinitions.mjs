@@ -128,6 +128,8 @@ export const OWNED_FAMILIES = Object.freeze([
   // `findWalkPath`, `walkReach`) keeps its own until it retires with them; the ratchet takes no entry added by hand,
   // so its names are not listed here.
   { family: 'path-search', owner: 'packages/shared/src/path-search.ts', names: ['PathSearch', 'MinHeap', 'BinaryHeap', 'PriorityQueue', 'aStar', 'astar', 'dijkstra'] },
+  // The CPU ramps light and fade arithmetic share with the shaders they stand for.
+  { family: 'falloff', owner: 'packages/shared/src/falloff.ts', names: ['smoothstep', 'distanceAttenuation'] },
   // A stamp comparable across a page's threads (time origin + monotonic clock).
   { family: 'wall-clock', owner: 'packages/shared/src/clock.ts', names: ['wallClock'] },
   // The frame profiler's spans and the one frame arbiter every per-frame time slice comes from.

@@ -432,6 +432,9 @@ export class ChunkDrawBatcher {
   /** The shut openings last sent, and the set due with the next batch (null: none due). */
   private shutSent = '[]';
   private shutDue: ShutOpeningWire[] | null = null;
+  /** A structure grid's place and box as its batches carry them (undefined: the world grid's batcher), and whether a batch is due for them alone. */
+  private place: GridPlaceWire | undefined;
+  private placeDue = false;
 
   constructor(
     private readonly world: string,
@@ -442,12 +445,14 @@ export class ChunkDrawBatcher {
   ) {
     this.opts = typeof opts === 'function' ? { schedule: opts } : opts;
     this.grid = feed.grid;
+    this.place = this.opts.place;
     this.copy = sectionEdge === feed.grid.edge && this.opts.inPlace !== true;
     this.walkFeed = this.opts.walk !== undefined ? new WalkBlockFeed(this.opts.walk.source, feed.grid.edge) : null;
     const side = shaderGridSide(feed.grid.edge);
     this.scratch = new Uint16Array(side * side * side);
     feed.on((e) => this.onStream(e));
     this.setWalkFeed(this.opts.walkFeed ?? 0);
+    this.announce();
     this.opts.sky?.onSky(() => {
       if (!this.closed) this.queue();
     });
@@ -463,6 +468,27 @@ export class ChunkDrawBatcher {
       this.farFade = e.fineFade ?? null;
       this.queue();
     });
+  }
+
+  /**
+   * Sends a structure grid's place and box with the next batch, a batch of no chunks if nothing else is due: what the
+   * page knows of the grid (where world fog gives way to its own) from its first batch, before or with its first
+   * chunks, and again when either changed.
+   */
+  private announce(): void {
+    if (this.place === undefined || this.closed) return;
+    this.placeDue = true;
+    this.queue();
+  }
+
+  /** A structure grid's place or box changed (a regenerate that changed its box): sent at once, and with every batch after. */
+  setPlace(p: GridPlaceWire): void {
+    const was = this.place;
+    if (was === undefined) throw new Error('a world grid batcher has no place');
+    const box = (b: GridPlaceWire['box']): string => `${b.minX},${b.minY},${b.minZ},${b.maxX},${b.maxY},${b.maxZ}`;
+    if (was.yawRad === p.yawRad && was.position.every((v, a) => v === p.position[a]) && box(was.box) === box(p.box)) return;
+    this.place = p;
+    this.announce();
   }
 
   private onStream(e: StreamEvent): void {
@@ -795,8 +821,10 @@ export class ChunkDrawBatcher {
     this.shutDue = null;
     const covers = this.covers.size > 0 && !this.closed ? [...this.covers.values()] : null;
     this.covers.clear();
-    if (this.closed || (covers === null && this.chunks.length === 0 && this.seams.length === 0 && this.swaps.length === 0 && this.relief === null && far === null && cover === null && walk.length === 0 && sky.length === 0 && rooms === null && shut === null)) return;
-    const b: ChunkDrawBatch = { world: this.world, edge: this.grid.edge, ...(this.opts.place !== undefined ? { place: this.opts.place } : {}), chunks: this.chunks, ...(this.seams.length > 0 ? { seams: this.seams } : {}), swaps: this.swaps, ...(this.relief !== null ? { relief: this.relief } : {}), ...(far !== null ? { far } : {}), ...(cover !== null ? { nearCover: cover } : {}), ...(walk.length > 0 ? { walk, walkFeed: this.walkOn } : {}), ...(sky.length > 0 ? { sky } : {}), ...(rooms !== null ? { rooms } : {}), ...(shut !== null ? { shut } : {}), ...(covers !== null ? { cover: covers } : {}), sentAt: wallClock(), joinMs: this.joinMs };
+    const placeDue = this.placeDue;
+    this.placeDue = false;
+    if (this.closed || (!placeDue && covers === null && this.chunks.length === 0 && this.seams.length === 0 && this.swaps.length === 0 && this.relief === null && far === null && cover === null && walk.length === 0 && sky.length === 0 && rooms === null && shut === null)) return;
+    const b: ChunkDrawBatch = { world: this.world, edge: this.grid.edge, ...(this.place !== undefined ? { place: this.place } : {}), chunks: this.chunks, ...(this.seams.length > 0 ? { seams: this.seams } : {}), swaps: this.swaps, ...(this.relief !== null ? { relief: this.relief } : {}), ...(far !== null ? { far } : {}), ...(cover !== null ? { nearCover: cover } : {}), ...(walk.length > 0 ? { walk, walkFeed: this.walkOn } : {}), ...(sky.length > 0 ? { sky } : {}), ...(rooms !== null ? { rooms } : {}), ...(shut !== null ? { shut } : {}), ...(covers !== null ? { cover: covers } : {}), sentAt: wallClock(), joinMs: this.joinMs };
     this.farAdded = [];
     this.farRemoved = [];
     this.relief = null;
@@ -926,7 +954,7 @@ export class ChunkDrawBatcher {
     this.reliefSent.clear();
     this.nodesSent.clear();
     this.seamsSent.clear();
-    this.send({ world: this.world, edge: this.grid.edge, ...(this.opts.place !== undefined ? { place: this.opts.place } : {}), closed: true, chunks: [], swaps: [], sentAt: wallClock(), joinMs: 0 });
+    this.send({ world: this.world, edge: this.grid.edge, ...(this.place !== undefined ? { place: this.place } : {}), closed: true, chunks: [], swaps: [], sentAt: wallClock(), joinMs: 0 });
   }
 }
 

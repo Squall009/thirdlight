@@ -68,6 +68,7 @@ import {
   WorkerPool,
   type ChunkDrawBatch,
   type GridPlacement,
+  type PlacedGrid,
   type PaletteStore,
   type StructureDefinition,
 } from '@thirdlight/voxel';
@@ -116,11 +117,11 @@ const HOUSES = [
   { id: 3, yawDeg: 45, centre: [14, 0, -4] },
 ] as const;
 
-function placeOf(id: number, yawDeg: number, centre: readonly number[]): GridPlacement {
+function placeOf(id: number, yawDeg: number, centre: readonly number[]): PlacedGrid {
   const yawRad = (yawDeg * Math.PI) / 180;
   const mid = [(HOUSE.w * M) / 2, 0, (HOUSE.d * M) / 2];
   const t = new GridFrame({ gridId: id, position: [0, 0, 0], yawRad }).toWorld(mid[0]!, mid[1]!, mid[2]!);
-  return { gridId: id, position: [centre[0]! - t[0], centre[1]!, centre[2]! - t[2]], yawRad };
+  return { gridId: id, position: [centre[0]! - t[0], centre[1]!, centre[2]! - t[2]], yawRad, box: { minX: 0, minY: 0, minZ: 0, maxX: HOUSE.w - 1, maxY: HOUSE.h - 1, maxZ: HOUSE.d - 1 } };
 }
 const PLACES = HOUSES.map((h) => placeOf(h.id, h.yawDeg, h.centre));
 const frameOf = (id: number): GridFrame => new GridFrame(PLACES.find((p) => p.gridId === id)!);

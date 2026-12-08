@@ -58,8 +58,9 @@
  */
 import { flowFieldOf } from '@thirdlight/project-model/fluid-flow';
 import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
+import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
-import { BUILDING_GENERATOR, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, parseStructureDefinition, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type ReliefRingSettings } from '@thirdlight/voxel';
+import { flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import { createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
@@ -120,11 +121,8 @@ function placeOf(grid: number, t: { readonly position: readonly number[]; readon
 
 /** A structure's cells' box (inclusive, its own grid's cells) from its definition (null: one its generator refuses). */
 function structureCells(c: Record<string, unknown>): { min: number[]; max: number[] } | null {
-  const { world: _w, grid: _g, ...def } = c;
-  void _w;
-  void _g;
   try {
-    const b = BUILDING_GENERATOR.box(parseStructureDefinition(def));
+    const b = structureGridBox(c);
     return { min: [b.minX, b.minY, b.minZ], max: [b.maxX, b.maxY, b.maxZ] };
   } catch {
     return null;
@@ -544,9 +542,10 @@ export class SceneVoxels {
 
   /** Each open world's grids where their objects are stored, to the worker when they changed (what it streams, in which frame). */
   private postGrids(): void {
-    const by = new Map<string, GridPlacement[]>();
+    const by = new Map<string, PlacedGrid[]>();
     for (const name of this.posted) by.set(name, []);
-    for (const s of this.structures.values()) by.get(s.world)?.push(s.place);
+    // A grid goes with its structure's box (a definition the generator refuses writes no grid: none is drawn).
+    for (const s of this.structures.values()) if (s.box !== null) by.get(s.world)?.push({ ...s.place, box: { minX: s.box.min[0]!, minY: s.box.min[1]!, minZ: s.box.min[2]!, maxX: s.box.max[0]!, maxY: s.box.max[1]!, maxZ: s.box.max[2]! } });
     for (const [world, places] of by) {
       const key = JSON.stringify(places);
       if (this.gridsSent.get(world) === key) continue;
@@ -633,7 +632,7 @@ export class SceneVoxels {
       if (e === null) continue;
       extent = extent === null ? e : { min: [0, 1, 2].map((i) => Math.min(extent!.min[i]!, e.min[i]!)) as [number, number, number], max: [0, 1, 2].map((i) => Math.max(extent!.max[i]!, e.max[i]!)) as [number, number, number] };
     }
-    const structures = [...this.structures].map(([id, d]) => ({ id, box: d.box, place: d.drawn ?? d.place }));
+    const structures = [...this.structures].map(([id, d]) => ({ id, world: d.world, box: d.box, place: d.drawn ?? d.place }));
     return { extent, structures, plantTiles: this.plants?.tiles() ?? [] };
   }
 

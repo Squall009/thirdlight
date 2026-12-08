@@ -6,7 +6,8 @@
  * far the fog thins in them, and their size).
  *
  * The Inspector shows it for a `fogBody` in place of the record's raw
- * fields. Each change is one `setComponent`; the backend writes the fog
+ * fields, headed by the lattice it writes (the world's cells, or a
+ * structure's by name) and whether it moves with that structure. Each change is one `setComponent`; the backend writes the fog
  * with it.
  *
  * Browser-only (React).
@@ -22,6 +23,8 @@ export interface FogBodyFieldsProps {
   readonly entityId: string;
   readonly value: FogBodyValue;
   readonly tools: FogBodyTools;
+  /** The lattice it writes and whether it moves with its structure (`fogBodyLatticeText`; null: it has no place). */
+  readonly lattice: { readonly writes: string; readonly moves: string } | null;
 }
 
 const AXES = [
@@ -30,7 +33,7 @@ const AXES = [
   { i: 2, label: 'Depth (m)', hint: 'Across z, centred on the object.' },
 ] as const;
 
-export function FogBodyFields({ entityId, value, tools }: FogBodyFieldsProps): JSX.Element {
+export function FogBodyFields({ entityId, value, tools, lattice }: FogBodyFieldsProps): JSX.Element {
   const [problem, setProblem] = useState<string | null>(null);
   const send = (next: FogBodyValue): void => {
     setProblem(null);
@@ -45,6 +48,13 @@ export function FogBodyFields({ entityId, value, tools }: FogBodyFieldsProps): J
   const known = tools.gases.some((m) => m.id === value.material);
   return (
     <div className="tl-water" aria-label="fog body settings">
+      {lattice !== null && (
+        <div className="tl-field" title="Which cells the fog is written into: a body whose box's middle lies in a structure's box fills that structure's own cells (as a prop placed there joins it), else the world's.">
+          <span className="tl-field__label">Writes</span>
+          <span className="tl-input" aria-label="fog body lattice">{lattice.writes}</span>
+          <p className="tl-hint" aria-label="fog body follows">{lattice.moves}</p>
+        </div>
+      )}
       {AXES.map((a) =>
         field(a.label, `fog size ${'xyz'[a.i]}`, a.hint, value.size[a.i], 0.5, (m) => {
           if (!Number.isFinite(m) || m <= 0) return `${a.label.replace(' (m)', '')} is a number of metres above 0`;

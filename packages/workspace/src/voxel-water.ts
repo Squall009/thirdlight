@@ -244,17 +244,20 @@ export class StepWrites {
   readonly chunks = new Map<string, readonly [number, number, number]>();
   readonly bodies: WaterBodyReport[] = [];
 
-  write(w: WaterWorld, writes: CellWrites): number {
+  /** Writes into the world grid, or into structure grid `into` (whose cells are not the world's: `box` and `chunks` name the world's alone). */
+  write(w: WaterWorld, writes: CellWrites, into?: { readonly gridId: number; readonly world: RegionWorld }): number {
     if (writes.values.length === 0) return 0;
-    const done = writeCells(w.world.store, 0, writes);
+    const target = into?.world ?? w.world;
+    const done = writeCells(target.store, into?.gridId ?? 0, writes);
     if (done.cells === 0) return 0;
-    w.world.markEdited(done.chunks);
+    target.markEdited(done.chunks);
     // Newest first: an undo takes back the last body's writes before the earlier ones, and all before the edit's.
     this.record = [...[...done.chunks].reverse(), ...this.record];
     this.cells += done.cells;
     this.fields |= done.fields;
     this.parts |= done.parts;
     for (const sw of done.materialSwaps) this.swaps.add(sw);
+    if (into !== undefined) return done.cells;
     const b = done.box!;
     this.box = this.box === null ? { ...b } : { minX: Math.min(this.box.minX, b.minX), minY: Math.min(this.box.minY, b.minY), minZ: Math.min(this.box.minZ, b.minZ), maxX: Math.max(this.box.maxX, b.maxX), maxY: Math.max(this.box.maxY, b.maxY), maxZ: Math.max(this.box.maxZ, b.maxZ) };
     for (const c of done.chunks) this.chunks.set(`${c.cx},${c.cy},${c.cz}`, [c.cx, c.cy, c.cz]);

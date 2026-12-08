@@ -16,7 +16,7 @@
  * only. An edit that puts a cell back to its generated voxel so drops its
  * override.
  */
-import { CellDelta, chunkScratch, denseValue, encodeDenseChunk, exportOrAir } from '../cell-delta';
+import { CellDelta, chunkScratch, denseValue, encodeDenseChunk, exportOrAir, writeDenseValue } from '../cell-delta';
 import { chunkKey, chunkOfKey, type ChunkCoord, type ChunkGrid } from '../coords';
 import { copyDenseChunk, createDenseChunk, isAirChunk, type DenseChunk } from '../dense-chunk';
 import { UNDO_IMAGE_CHECK_BYTES, type ChunkBefore, type ChunkUndo } from '../edit-apply';
@@ -148,17 +148,26 @@ export function regenerateStructure<D extends GeneratedDefinition>(generator: St
  * The overrides after a hand edit on a structure's grid: for each chunk the
  * edit changed, the cells where the store now differs from what the
  * generator makes there (generated for those chunks only), replacing that
- * chunk's overrides; every other chunk's are kept as they are.
+ * chunk's overrides; every other chunk's are kept as they are. A cell
+ * `asAir` names is read as air (another writer's, not a hand edit).
  */
-export function captureOverrides<D extends GeneratedDefinition>(generator: StructureGenerator<D>, definition: D, store: VoxelStoreCandidate, overrides: StructureOverrides, changed: Iterable<ChunkCoord>): StructureOverrides {
+export function captureOverrides<D extends GeneratedDefinition>(generator: StructureGenerator<D>, definition: D, store: VoxelStoreCandidate, overrides: StructureOverrides, changed: Iterable<ChunkCoord>, asAir?: (x: number, y: number, z: number, value: number) => boolean): StructureOverrides {
   const grid = store.grid;
   const chunks = new Map<number, ChunkOverrides>(overrides.chunks);
   const gen = chunkScratch(grid).cells;
   const now = createDenseChunk(grid);
+  const s = grid.shift;
   for (const { cx, cy, cz } of changed) {
     const key = chunkKey(grid, cx, cy, cz);
     generator.chunk(definition, grid, cx, cy, cz, gen);
     exportOrAir(store, cx, cy, cz, now);
+    // What another writer owns (a fog body's gas) is no hand edit: read as the air it was written over.
+    if (asAir !== undefined) {
+      for (let i = 0; i < grid.cellsPerChunk; i++) {
+        const v = denseValue(now, i);
+        if (v !== 0 && asAir((cx << s) + (i >>> (s << 1)), (cy << s) + (i & grid.mask), (cz << s) + ((i >>> s) & grid.mask), v)) writeDenseValue(now, i, 0);
+      }
+    }
     const o = chunkOverridesOf(grid, cx, cy, cz, gen, now);
     if (o === null) chunks.delete(key);
     else chunks.set(key, o);

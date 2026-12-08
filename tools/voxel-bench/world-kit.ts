@@ -67,11 +67,8 @@ export function chunkRange(grid: ChunkGrid, min: number, max: number): [number, 
   return [min >> grid.shift, ((max - 1) >> grid.shift) + 1];
 }
 
-/** Hermite step of v from a to b (0 below a, 1 above b). */
-export function smoothstep(a: number, b: number, v: number): number {
-  const t = clamp01((v - a) / (b - a));
-  return t * t * (3 - 2 * t);
-}
+/** Hermite step of v from a to b (0 below a, 1 above b): the shared one, re-exported for the bench's worlds. */
+export { smoothstep } from '@thirdlight/shared';
 
 /** Clamp to [0, 1]. */
 export function clamp01(v: number): number {

@@ -1,16 +1,16 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-51`, made from
-origin/main 3827208a, 49h, 53.0 and 50 merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-51b`, made from
+origin/main 1f7f5617, 51 merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-51` and `git push origin phase-51`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-51b` and `git push origin phase-51b`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close, on the owner's word only. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 51, fog (docs/plan-phase-51.md; the lead's prompt names your item; the "51" section at
-the very end is your rules, with the sections it names).
-The sections before are history: read only the ones the 51 section names. NEVER start a close, a merge, or a later item.
+CURRENT PHASE: 51b, fog lit by lamps and a structure's own fog (docs/plan-phase-51b.md; the lead's prompt names your
+item; the "51b" section at the very end is your rules, with the sections it names).
+The sections before are history: read only the ones the 51b section names. NEVER start a close, a merge, or a later item.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -1052,3 +1052,42 @@ these changes:
   2 hours of work or when your context grows heavy).
 - Work folder ~/.cache/thirdlight-phase51/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows from D1200
   (block D1200–D1249 reserved for phase-51; grep both audit files first).
+
+51b (owner's acceptance-51 answers, 2026-12-08: fog lit by every light type; a structure grid's fog is its own, as its
+props; plan 51b approved the same day by the owner's delegate, the independent reviewer, with its changes; 51 merged
+and deployed at 1f7f5617). Branch `phase-51b` from main 1f7f5617.
+CURRENT PHASE = 51b: docs/plan-phase-51b.md §4 is the item table (the CONTRACT: NEVER edit §1–§6; status in §8's row,
+at most 400 characters; results in §9 under "### 51b.<n>"; decisions in §7 as "default chosen, owner to confirm").
+The "51" section holds (READ list, foundations, scope, texture units, measuring, pictures, check, plan rows,
+timeouts), and with it the sections it names, with these changes:
+- READ: AGENTS.md in full; docs/plan-phase-51b.md in full and its survey
+  ~/.cache/thirdlight-phase51b/work/plan/survey.md (file:line at 1f7f5617: read the code); docs/plan-phase-51.md §7
+  and the §9 blocks of the items your code touches (51.2 the fog term, 51.3 the window, 51.4 the march, 51.6 the far
+  fog); docs/architecture/voxel-engine.md §3 *Gas* and *Fog past the density window*, the structure grids and prop
+  overlay paragraphs of §2, §6 rows 3, 4, 5, 7; docs/decisions/owner-decisions.md (the 2026-12-07 and 2026-12-08 rows);
+  docs/pictures.md; then only what the lead's prompt names.
+- FOUNDATIONS (named before building): item 1 the clustered light grid and its shadow atlas (`cluster-*.ts`) through
+  fog-light.ts's one term over `ScalarOps` (no second light list or lamp loop of fog's own beside a CPU reference);
+  item 2 the one density window and its fill (`fog-density-window.ts`, `gas-window.ts`), the grid frame and resample
+  (voxel `grid-place.ts`, `grid-resample.ts`), the props' lattice rule (workspace `voxel-props.ts`) and the fog body
+  writer (voxel `fog/body.ts`, workspace `voxel-fog.ts`). No second window, march, resample or lattice rule.
+- FORMATS: S1–S3 as plan §3 words them (the reviewer's text). Tier and budget entries and run-time state are allowed as
+  "default chosen". Anything else stored, shipped or validated is a STOP: report what you need and why, finish the
+  rest.
+- PICTURES: the baseline is 51's pack ~/.cache/thirdlight-pictures/gate-phase-20261208-085447/ (its read.md says what
+  is expected). New ids (never a reused id): L67 a lamp in mist at night, L68 a structure with indoor fog beside
+  different outdoor fog; every look feature from TWO angles. A whole frame brighter or darker: retake at fixed exposure
+  first (staging's camera uses auto-exposure: 51's L23). Motion: "motion unverified".
+- STAGING is shared bench data: every bench placement is undone by its own steps; after a cut run, remove what it left
+  by commands and prove the cells match the generated world (the pattern: ~/.cache/thirdlight-phase51/work/51.4/fix/).
+  Never take the medium way in a light-shots run (it crashed in 51.4).
+- MEASURING: as "51"; the baseline is 51's phase run (GPU 10.8 ms at low, 8.08–11.05, three rounds).
+- CHECK: one `tools/gate.sh check` an item; before it, the generators, `npm run build`, `npm run lint`, then `node
+  tools/check-docs.mjs` alone (never piped or chained), and the test files you touched. Code a slow-list file tests:
+  run that file once first. A red is fixed or the test goes; never rerun to see whether it passes.
+- PLAN ROWS: §4 and §8 share first cells ("| 51b.0 |" …): edit ONLY the row after "## 8. Progress"; then diff §1–§6
+  against the approval commit the lead names: identical.
+- TIMEOUTS: every command `timeout 540 …` AND the Bash tool's timeout 600000; never run_in_background, no timers, no
+  Monitor. Commit and push at every green build; keep progress.txt current; hand off EARLY.
+- Work folder ~/.cache/thirdlight-phase51b/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item>. D-rows from D1250
+  (block D1250–D1299 reserved for phase-51b; grep both audit files first).

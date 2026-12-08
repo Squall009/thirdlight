@@ -109,7 +109,7 @@ import { commandEnvelope } from '../../tests/support/commands';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { benchDir } from './bench-dirs';
 import { benchApi, cameraBehaviour, publishCameraBehaviour } from './flight-camera';
-import { BENCH_FOG_VOLUME, shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
+import { BENCH_FOG_VOLUME, shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_FOG_LAMPS, BENCH_HOUSE_LAMP, BENCH_INDOOR_FOG_LAMP, BENCH_VOLUME_LAMP, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
 import { gpuMeasureOnPage, gpuMeasureSummary, measureGpuOnPage } from '../perf/gpu-measure-page';
 import type { Picture } from './lighting-cameras';
 import { openPlay, type PlayGame } from './travel-page';
@@ -122,6 +122,7 @@ import { placeBenchCover } from './bench-cover';
 import { placeBenchForest, type BenchForest } from './bench-forest';
 import { BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
+import { placeBenchIndoorFog } from './bench-indoor-fog';
 import { fireSheetBuildFacts, fireSheetBuildProblems, placeBenchFireSheet } from './bench-fire-sheet';
 import { placeBenchFarGlow } from './bench-far-glow';
 import { placeBenchCardKit } from './bench-card-kit';
@@ -511,7 +512,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const dug = await b.api('commands', commandEnvelope('editVoxels', O.project, undefined, { world: O.world, command: caveStroke() }, 'voxel-bench-light-shots'));
   if (dug.json['ok'] !== true && (dug.json['error'] as { code?: string } | undefined)?.code !== 'no_change') throw new Error(`the cave: ${JSON.stringify(dug.json).slice(0, 400)}`);
   console.log(`the cave: ${dug.json['ok'] === true ? `dug, ${String(dug.json['cells'] ?? '?')} cells` : 'there already'}`);
-  const lamps = [...BENCH_LAMPS.map((l) => ({ ...l, light: BENCH_LAMP_LIGHT })), ...(PARTICLES ? [BENCH_RED_LAMP] : []), ...(ONLY.some((n) => n.startsWith('far-lamp')) ? [{ ...FAR_CHECK_LAMP, light: FAR_CHECK_LAMP_LIGHT }] : []), ...(ONLY.includes('lava-night') ? [{ ...LAVA_LAMP, light: BENCH_LAMP_LIGHT }] : []), ...benchExtraLamps(O.extraLamps).map((l) => ({ ...l, light: BENCH_EXTRA_LAMP_LIGHT })), ...(O.lightTypes ? BENCH_LIGHT_TYPES : [])];
+  const lamps = [...BENCH_LAMPS.map((l) => ({ ...l, light: BENCH_LAMP_LIGHT })), ...(PARTICLES ? [BENCH_RED_LAMP] : []), ...(ONLY.some((n) => n.startsWith('far-lamp')) ? [{ ...FAR_CHECK_LAMP, light: FAR_CHECK_LAMP_LIGHT }] : []), ...(ONLY.includes('lava-night') ? [{ ...LAVA_LAMP, light: BENCH_LAMP_LIGHT }] : []), ...benchExtraLamps(O.extraLamps).map((l) => ({ ...l, light: BENCH_EXTRA_LAMP_LIGHT })), ...(O.lightTypes ? BENCH_LIGHT_TYPES : []), ...(ONLY.some((n) => n.startsWith('fog-lamp')) ? BENCH_FOG_LAMPS : []), ...(ONLY.some((n) => n.startsWith('fog-house')) ? [BENCH_HOUSE_LAMP] : []), ...(ONLY.some((n) => n.startsWith('volume-night')) ? [BENCH_VOLUME_LAMP] : []), ...(ONLY.some((n) => n.startsWith('fog-indoor')) ? [BENCH_INDOOR_FOG_LAMP] : [])];
   for (const lamp of lamps) {
     const had = sceneEntities().find((e) => e.name === lamp.name);
     if (had !== undefined) await b.command('deleteEntity', { entityId: had.id });
@@ -566,6 +567,10 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world, console.log, [...(ONLY.some((n) => n.startsWith('fog-edge')) ? ['edge' as const] : []), ...(ONLY.some((n) => n.startsWith('fog-patchy')) ? ['patches' as const] : []), ...(ONLY.some((n) => n.startsWith('fog-far') || n === 'fog-handover') ? ['far' as const] : [])]);
   benchFog = fog?.facts ?? null;
+  // The house with its own smoke and the mist round it (the fog-indoor cameras' bench data), after the bench fog (its
+  // mist's material is the bench fog's), so it is taken out first.
+  const indoor = !ONLY.some((n) => n.startsWith('fog-indoor')) ? null : await placeBenchIndoorFog({ raw, route: async (w) => (await b.api(`voxels/${w}`, {}, 'GET')).json, settleFar }, O.world);
+  if (indoor !== null) benchFog = { ...(benchFog ?? {}), indoor: indoor.facts };
   // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
   const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
   benchWater = water?.facts ?? null;
@@ -576,6 +581,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   return async () => {
     await forest?.undo().catch((err: unknown) => console.error(`bench forest not taken out: ${String(err)}`));
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
+    await indoor?.undo().catch((err: unknown) => console.error(`bench indoor fog not taken out: ${String(err)}`));
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
     await cards?.undo().catch((err: unknown) => console.error(`bench card kit not taken out: ${String(err)}`));
     await farGlow?.undo().catch((err: unknown) => console.error(`bench far glow not taken out: ${String(err)}`));

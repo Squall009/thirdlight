@@ -20,6 +20,8 @@ import { LAVA_LAMP, WATER_LAVA } from './bench-water';
 import {
   BENCH_EXTRA_LAMP_LIGHT,
   BENCH_LAMPS,
+  BENCH_FOG_VOLUME,
+  BENCH_VOLUME_LAMP,
   BENCH_LIGHT_TYPES,
   benchExtraLamps,
   CAVE,
@@ -180,6 +182,9 @@ describe('the lighting cameras', () => {
     expect(heading(room.yaw)[0]).toBeLessThan(-0.9);
     // The lamps hang in the street's air.
     for (const l of BENCH_LAMPS) expect(roleAt(...l.position), l.name).toBe(-1);
+    // The fog volume's lamp: in the street's air inside the bench fog volume's box.
+    expect(roleAt(...BENCH_VOLUME_LAMP.position), BENCH_VOLUME_LAMP.name).toBe(-1);
+    for (let k = 0; k < 3; k++) expect(Math.abs(BENCH_VOLUME_LAMP.position[k]! - BENCH_FOG_VOLUME.position[k]!)).toBeLessThan(BENCH_FOG_VOLUME.fogVolume.size[k]! / 2);
     // The lava picture's lamp: in the yard's air, seeing the trench's top and the house wall north of it, and seen
     // from the lava camera (so what it lights is in the frame).
     expect(roleAt(...LAVA_LAMP.position), LAVA_LAMP.name).toBe(-1);

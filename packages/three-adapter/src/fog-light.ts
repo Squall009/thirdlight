@@ -1,6 +1,6 @@
 /**
- * The light fog is drawn with: one term for every fog program (the gas's march, fog-march.ts, and the fog volumes'
- * post pass), written once over `ScalarOps` so the shader and the CPU reference run the same steps.
+ * The light fog is drawn with: one term for every fog program (the gas's march, fog-march.ts, the far fog,
+ * voxel-far-gas.ts, and the fog volumes' post pass), written once over `ScalarOps` so the shader and the CPU reference run the same steps.
  *
  * - **The light at a fog point** ({@link fogLight}): the key light's colour by the sun field's shade there (the shade
  *   lines every caster leaves, as a point off the ground straight up reads them: the light reaches the fog's air, not
@@ -8,6 +8,9 @@
  *   flat ambient and hemisphere light where it holds none, taken at the tier's indoor share under a roof by the same
  *   cover and share the surfaces' stand-in reads (`volumeStandInShare`), so fog in a room is as dim as the room. Low
  *   keeps no volume (direct light and shadows only): its fog reads the flat term alone and binds no volume texture.
+ *   And the local lights (point, spot and area lights) where a program reads them ({@link FogLightTerms.lampsAt},
+ *   fog-lamps.ts): their irradiance through the clustered lists and shadow atlas lit surfaces read; the march at its
+ *   row's lamp stride, the far fog and the fog volumes once a pixel at the point they read the sun at.
  *   Both terms are irradiance as three's lights give it, taken through the Lambert factor (1/π) a matte surface's
  *   diffuse takes, so lit fog is as bright as a matte surface of its colour facing that light: noon's fog is no
  *   brighter than the ground beside it, and night's is as dark as the night.
@@ -17,7 +20,7 @@
  *   nothing else.
  *
  * What a program finds to read ({@link fogLightSources}): the scene's lights as three hands them to a build (the key
- * light, the ambient and hemisphere lights, the sun field's light, the light volume's or its stand-in's), so a
+ * light, the ambient and hemisphere lights, the sun field's light, the light volume's or its stand-in's, the clustered local lights), so a
  * program is built again when the page's lights change, as a lit draw is. WebGPU only for the field and the volume
  * (WebGL 2 is not kept): elsewhere the sun is unshaded and the ambient flat.
  */
@@ -25,8 +28,11 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import type { ScalarOps } from '@thirdlight/shared';
 
+import type { ClusterNodes } from './cluster-gpu';
+import { isClusteredLights, type ClusteredLights } from './cluster-lights';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
+import { fogClusterNodes, fogLampsNode } from './fog-lamps';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { VOLUME_STAND_IN_REACH_M, volumeStandInShare } from './voxel-light-volume-layout';
 import { volumeOpenAirRead, VoxelVolumeLight } from './voxel-light-volume-read';
@@ -46,9 +52,10 @@ export function fogAmbient<F, B>(o: ScalarOps<F, B>, flat: F, share: F, volume: 
   return o.add(o.mul(o.mul(flat, share), o.sub(o.n(1), weight)), o.mul(volume, weight));
 }
 
-/** The light at a fog point: the sun's colour `sun` by its `shade` (0 … 1) plus the `ambient`, through the Lambert factor. */
-export function fogLight<F, B>(o: ScalarOps<F, B>, sun: F, shade: F, ambient: F): F {
-  return o.mul(o.add(o.mul(sun, shade), ambient), o.n(FOG_LAMBERT));
+/** The light at a fog point: the sun's colour `sun` by its `shade` (0 … 1) plus the `ambient` and the local lights' `lamps`, through the Lambert factor. */
+export function fogLight<F, B>(o: ScalarOps<F, B>, sun: F, shade: F, ambient: F, lamps?: F): F {
+  const sunAndSky = o.add(o.mul(sun, shade), ambient);
+  return o.mul(lamps === undefined ? sunAndSky : o.add(sunAndSky, lamps), o.n(FOG_LAMBERT));
 }
 
 /** A gas's colour `colour` in `light`: its `lit` share (0 … 1) lit, the rest flat, plus `glow` × its colour. */
@@ -66,12 +73,14 @@ export interface FogPointLight {
   readonly indoorShare: number;
   /** The volume's read there (null: none read, as at low). */
   readonly volume: { readonly light: readonly number[]; readonly weight: number } | null;
+  /** The local lights' irradiance there (fog-lamps.ts `fogLampsOf`; absent: none). */
+  readonly lamps?: readonly number[];
 }
 
 /** The light at a fog point from what it reads (the CPU reference of {@link fogLightAt}). */
 export function fogLightOf(p: FogPointLight, o: ScalarOps<number, boolean>): [number, number, number] {
   const share = volumeStandInShare(o, p.covered, p.indoorShare);
-  return [0, 1, 2].map((c) => fogLight(o, p.sun[c]!, p.shade, fogAmbient(o, p.flat[c]!, share, p.volume?.light[c] ?? 0, p.volume?.weight ?? 0))) as [number, number, number];
+  return [0, 1, 2].map((c) => fogLight(o, p.sun[c]!, p.shade, fogAmbient(o, p.flat[c]!, share, p.volume?.light[c] ?? 0, p.volume?.weight ?? 0), p.lamps?.[c] ?? 0)) as [number, number, number];
 }
 
 /** A gas's drawn colour in `light` (the CPU reference of the gas programs' colour, before the blend). */
@@ -88,6 +97,8 @@ export interface FogLightSources {
   readonly field: SunField | null;
   readonly volume: VoxelVolumeLight | null;
   readonly indoor: VoxelIndoorLight | null;
+  /** The clustered local lights (point, spot and area lights), read through the lists lit surfaces read. */
+  readonly clusters: ClusteredLights | null;
 }
 
 /** The fog's lights among `lights` (a build's, or a scene's). */
@@ -98,6 +109,7 @@ export function fogLightSources(lights: readonly THREE.Object3D[]): FogLightSour
   let field: SunField | null = null;
   let volume: VoxelVolumeLight | null = null;
   let indoor: VoxelIndoorLight | null = null;
+  let clusters: ClusteredLights | null = null;
   for (const o of lights) {
     const l = o as THREE.Light & { isDirectionalLight?: boolean; isAmbientLight?: boolean; isHemisphereLight?: boolean };
     if (l.isDirectionalLight === true) {
@@ -107,13 +119,19 @@ export function fogLightSources(lights: readonly THREE.Object3D[]): FogLightSour
     else if (o instanceof SunFieldLight) field = o.field;
     else if (o instanceof VoxelVolumeLight) volume = o;
     else if (o instanceof VoxelIndoorLight) indoor = o;
+    else if (isClusteredLights(o)) clusters = o;
   }
-  return { key, ambient, hemisphere, field, volume, indoor };
+  return { key, ambient, hemisphere, field, volume, indoor, clusters };
 }
 
-/** What a fog program built from `s` binds (a program is built again when it changes): the field, the volume, the stand-in. */
+/**
+ * What a fog program built from `s` binds (a program is built again when it changes): the field, the volume, the
+ * stand-in, and with local lights the clusters' `shadows` and `areas` flags (the atlas's compares, the area branch):
+ * nothing else of theirs shapes a fog program.
+ */
 export function fogLightKey(s: FogLightSources): string {
-  return `${s.field !== null ? 'f' : '-'}${s.volume !== null && s.volume.read ? 'v' : '-'}${s.indoor !== null ? 'i' : '-'}`;
+  const c = s.clusters;
+  return `${s.field !== null ? 'f' : '-'}${s.volume !== null && s.volume.read ? 'v' : '-'}${s.indoor !== null ? 'i' : '-'}${c === null ? '' : `/c${c.shadows ? 's' : '-'}${c.areas ? 'a' : '-'}`}`;
 }
 
 /** The key light's colour × intensity now (black while it is hidden: scene-lights.ts turns a scene's light off so). */
@@ -165,12 +183,19 @@ export interface FogLightTerms {
   ambientAt(q: N): N;
   /** The sun field's shade (0 … 1) at world point `p`; 1 without a field or while its march is off. */
   shadeAt(p: N): N;
-  /** The light from a shade and an ambient ({@link fogLight} on nodes). */
-  light(shade: N, ambient: N): N;
+  /** The light from a shade and an ambient ({@link fogLight} on nodes), and the local lights' irradiance where given. */
+  light(shade: N, ambient: N, lamps?: N): N;
+  /** Whether the local lights are read ({@link lampsAt} gives none otherwise). */
+  readonly lamps: boolean;
+  /** The local lights' irradiance (vec3) at world point `p` (fog-lamps.ts): the clusters' lists and shadow atlas, bound only by a program that calls it. */
+  lampsAt(p: N): N;
 }
 
-/** The fog term's parts from `s` with the eye at `eye` (TSL; {@link fogLightOf} is the reference of the whole). */
-export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean): FogLightTerms {
+/**
+ * The fog term's parts from `s` with the eye at `eye` (TSL; {@link fogLightOf} is the reference of the whole), in a
+ * program `builder` builds (null: none built yet, no local lights read).
+ */
+export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean, builder: N | null = null): FogLightTerms {
   const o = TSL_SCALAR_OPS;
   const sunC = new THREE.Color();
   const flatC = new THREE.Color();
@@ -180,6 +205,8 @@ export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean): FogL
   const flat = uniform(flatC).setGroup(renderGroup).onRenderUpdate(() => fogFlatAmbient(s, flatC));
   const field = webgpu ? s.field : null;
   const up = vec3(0, 1, 0);
+  const clusters = builder !== null ? s.clusters : null;
+  let lampNodes: ClusterNodes | null = null;
   return {
     sun,
     toSun,
@@ -201,7 +228,16 @@ export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean): FogL
           });
         return shade;
       })(),
-    light: (shade, ambient) => fogLight(o, sun, shade, ambient),
+    light: (shade, ambient, lamps) => fogLight(o, sun, shade, ambient, lamps),
+    lamps: clusters !== null,
+    lampsAt: (p) => {
+      if (clusters === null) return vec3(0);
+      const t = (lampNodes ??= fogClusterNodes(clusters));
+      // Built where it is read (a call's own stack), as the sun's and the ambient's reads are: its loop's statements
+      // would otherwise land wherever the program stood when this node was set up (a post pass's term is set up
+      // apart from the code that gathers its point).
+      return Fn(() => fogLampsNode(builder, clusters, t, vec3(p)))();
+    },
   };
 }
 
@@ -237,7 +273,7 @@ class FogLitNode extends (THREE.Node as unknown as new (type?: string | null) =>
   setup(builder: N): N {
     const lights = this.lights?.() ?? ((builder.lightsNode?.getLights?.() ?? []) as THREE.Light[]);
     const webgpu = onWebGpu(builder);
-    return this.make(fogLightTerms(fogLightSources(lights), this.eye, webgpu), webgpu);
+    return this.make(fogLightTerms(fogLightSources(lights), this.eye, webgpu, builder), webgpu);
   }
 }
 
@@ -247,10 +283,11 @@ export function fogLitNode(eye: N, lights: (() => readonly THREE.Object3D[]) | n
 }
 
 /**
- * The light at world point `p` with the eye at `eye`, its sources the build's lights, or `lights` where the program
- * draws no scene (a post pass: the scene's lights handed in; its program is built again only when the post stack is).
+ * The light at world point `p` with the eye at `eye` (the sun, the ambient and the local lights), its sources the
+ * build's lights, or `lights` where the program draws no scene (a post pass: the scene's lights handed in; its program
+ * is built again only when the post stack is).
  */
 export function fogLightNode(p: N, eye: N, lights: (() => readonly THREE.Object3D[]) | null = null): N {
   const at = TSL.nodeObject(p);
-  return fogLitNode(eye, lights, 'vec3', (t) => t.light(t.shadeAt(at), t.ambientAt(at)));
+  return fogLitNode(eye, lights, 'vec3', (t) => t.light(t.shadeAt(at), t.ambientAt(at), t.lamps ? t.lampsAt(at) : undefined));
 }

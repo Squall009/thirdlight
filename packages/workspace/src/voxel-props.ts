@@ -38,8 +38,8 @@ import {
   resamplePropStampInto,
   VOXEL_SIZE_M,
   WORLD_GRID_ID,
-  GridFrame,
-  type CellBox,
+  latticeAt,
+  type LatticeGrid,
   type ChunkGrid,
   type GridPlacement,
   type PropPlace,
@@ -56,10 +56,7 @@ export interface PropModel {
 }
 
 /** A structure grid as the lattice rule reads it: where its object stands and its generator's cells. */
-export interface PropGrid {
-  readonly place: GridPlacement;
-  readonly box: CellBox;
-}
+export type PropGrid = LatticeGrid;
 
 /** A stamped object placed in its lattice: what its cells are made of, and the cells it can write. */
 export interface PropPlacement {
@@ -119,18 +116,6 @@ const applyPoint = (m: Mat4, p: readonly number[]): [number, number, number] => 
   m[2]! * p[0]! + m[6]! * p[1]! + m[10]! * p[2]! + m[14]!,
 ];
 
-/** The structure grid whose box holds a world point (its lowest id), or the world grid. */
-export function latticeAt(grids: ReadonlyMap<number, PropGrid>, p: readonly [number, number, number]): number {
-  for (const id of [...grids.keys()].sort((a, b) => a - b)) {
-    const g = grids.get(id)!;
-    const [x, y, z] = new GridFrame(g.place).toGrid(p[0], p[1], p[2]);
-    const c = [Math.floor(x / VOXEL_SIZE_M), Math.floor(y / VOXEL_SIZE_M), Math.floor(z / VOXEL_SIZE_M)];
-    const b = g.box;
-    if (c[0]! >= b.minX && c[0]! <= b.maxX && c[1]! >= b.minY && c[1]! <= b.maxY && c[2]! >= b.minZ && c[2]! <= b.maxZ) return id;
-  }
-  return WORLD_GRID_ID;
-}
-
 /** A grid's place as a matrix (its object's position and yaw, unit scale). */
 function gridMatrix(p: GridPlacement): Mat4 {
   return compose({ position: [p.position[0], p.position[1], p.position[2]], rotation: [0, Math.sin(p.yawRad / 2), 0, Math.cos(p.yawRad / 2)], scale: [1, 1, 1] });
@@ -146,14 +131,14 @@ function plantMatrix(p: PropPlant): Mat4 {
 export const plantPlacementId = (id: string): string => `plant:${id}`;
 
 /** One stamped object placed in its lattice (null: its model has no stamp or no materials yet). */
-async function placementOf(r: PropRecords, o: Pick<StampedObject, 'entityId' | 'assetId' | 'matrix'> & { readonly piece?: string }, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> {
+async function placementOf(r: PropRecords, o: Pick<StampedObject, 'entityId' | 'assetId' | 'matrix'> & { readonly piece?: string; readonly grid?: number | null }, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> {
   const model = r.models.get(o.assetId);
   if (model === undefined) return null;
   const materials = stampMaterialsOf(model.voxelStamp);
   if (materials === null) return null;
   const stamp = await r.stamp(o.assetId, model, o.piece);
   if (stamp === null) return null;
-  const lattice = latticeAt(grids, applyPoint(o.matrix, stampMiddle(stamp)));
+  const lattice = latticeAt(grids, applyPoint(o.matrix, stampMiddle(stamp)), o.grid);
   const inv = lattice === WORLD_GRID_ID ? null : invert(gridMatrix(grids.get(lattice)!.place));
   const local = inv === null ? o.matrix : multiply(inv, o.matrix);
   const place = matrixPlace(local);

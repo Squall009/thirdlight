@@ -56,7 +56,7 @@ export function shippedVoxelPorts(o: ShippedVoxelPortsOptions): VoxelWorldPorts 
       });
       const far = shippedFarSource(w, async (f) => new Uint8Array(await read(f.digest)));
       // Its structure grids stand where the build placed them (the catalog's rows), each read from its own files.
-      const placements = (w.grids ?? []).map((g) => ({ gridId: g.id, position: g.position, yawRad: g.yawRad }));
+      const placements = (w.grids ?? []).map((g) => ({ gridId: g.id, position: g.position, yawRad: g.yawRad, box: g.box }));
       const openGrid = async (gridId: number): Promise<Awaited<ReturnType<NonNullable<VoxelWorldConnection['openGrid']>>>> => {
         const g = w.grids?.find((x) => x.id === gridId);
         if (g === undefined) return null;

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_QUALITY_LEVELS, resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { VoxelWorldHost, type VoxelGridConnection, type VoxelHostEvents } from '@thirdlight/runtime';
-import { applyWorldRings, buildPieceTable, canonicalEditCommand, chunkGrid, chunkKey, collisionRingBounds, createDenseChunk, DirtyTracker, GRID_EXTENT_MARGIN_CHUNKS, gridChunkExtent, grownChunkBox, packRegionChunk, regionFileName, RegionChunkSource, VOXEL_STREAM_BUDGET_BYTES, WorkerPool, WORLD_RULES, worldStreamer, writeRegion, type GridPlacement, type RegionEntry, type VoxelStreamer } from '@thirdlight/voxel';
+import { applyWorldRings, buildPieceTable, canonicalEditCommand, chunkBoxCells, chunkGrid, chunkKey, collisionRingBounds, createDenseChunk, DirtyTracker, GRID_EXTENT_MARGIN_CHUNKS, gridChunkExtent, grownChunkBox, packRegionChunk, regionFileName, RegionChunkSource, VOXEL_STREAM_BUDGET_BYTES, WorkerPool, WORLD_RULES, worldStreamer, writeRegion, type GridPlacement, type RegionEntry, type VoxelStreamer } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pickStore } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID, writeWorldRegions } from './stream-node';
@@ -199,7 +199,10 @@ describe('many structure grids in one world', () => {
       { gridId: 3, position: [5000, 8, 5000], yawRad: Math.PI / 4 },
     ];
     const grids: VoxelGridConnection[] = [];
-    for (const [k, place] of places.entries()) grids.push({ place, ...(await houseGridFiles(root, place.gridId, k)) });
+    for (const [k, place] of places.entries()) {
+      const files = await houseGridFiles(root, place.gridId, k);
+      grids.push({ place: { ...place, box: chunkBoxCells(files.extent, grid.edge) }, ...files });
+    }
     // A budget smaller than the town's ground round the focus (about 4 MB): the grids' chunks come out of the same bytes.
     const budget = 3 * 2 ** 20;
     let world: VoxelStreamer | null = null;

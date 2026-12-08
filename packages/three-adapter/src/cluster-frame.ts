@@ -306,7 +306,7 @@ export class AdapterClusters {
       const packed = view.textures.pack(build, input, this.atlas.shadows);
       view.packed = build.packed;
       t1 = performance.now();
-      bytes = gpu.upload(build.grid, view.textures, packed, camera.projectionMatrix.elements);
+      bytes = gpu.upload(build.grid, view.textures, packed, camera.projectionMatrix.elements, this.viewInverse.elements);
       const l = this.last;
       l.lights = build.lights;
       l.packed = build.packed;

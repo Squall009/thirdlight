@@ -54,7 +54,7 @@ import { grownCapacity } from '@thirdlight/shared';
 import { GridFrame, VOXEL_SIZE_M, type BrushShape, type GridPlacement } from '@thirdlight/voxel';
 
 import { strokeMask, type BrushStore, type BrushUse } from '../session/brush';
-import { brushCells, dabCell, dabSpacingCells, DabTrail, surfaceHeightCells, voxelStrokeCommand, type VoxelBrushKind, type VoxelBrushVoxel } from '../session/voxel-brush';
+import { brushCells, dabCell, dabSpacingCells, DabTrail, fogInStructuresNote, strokeStructures, surfaceHeightCells, voxelStrokeCommand, type StructureBoxPlace, type VoxelBrushKind, type VoxelBrushVoxel } from '../session/voxel-brush';
 import type { ScenePickHit } from '../voxel-world/scene-voxels-wire';
 import { BrushControl } from './brush-control';
 import { BrushCursor, tokenColour } from './brush-cursor';
@@ -113,6 +113,8 @@ export interface VoxelBrushHost {
   flowArrows?: FlowArrowsRead;
   /** A world's large plant nearest a point, as the view holds them; absent: the view reads none. */
   plantNear?: PlantsHost['plantNear'];
+  /** The structures of a world with their boxes, as the page knows them; absent: none known. */
+  structureBoxes?(world: string): readonly StructureBoxPlace[];
 }
 
 export interface VoxelBrushCallbacks {
@@ -122,6 +124,8 @@ export interface VoxelBrushCallbacks {
   refused(message: string): void;
   /** What the stroke in flight holds, said live (null: none). */
   readout(text: string | null): void;
+  /** What the last stroke sent should be known for (a world fog stroke in a structure's box; null: nothing). */
+  noted?(text: string | null): void;
   /** A fill's command (`editVoxels`, `createEntity`) with its answer read; absent: the mode arms no fill. */
   send?: VoxelFillCallbacks['send'];
   depth?: VoxelFillCallbacks['depth'];
@@ -169,8 +173,12 @@ export class VoxelBrushTool {
   private stroke: Stroke | null = null;
   private readonly cursor: BrushCursor;
   private readonly control: BrushControl;
-  /** The grid's frame: the cells' box and the trail are drawn in the grid's own metres. */
+  /**
+   * The grid's frame: the cells' box and the trail are drawn in the grid's own metres; a fill's ring and its leak
+   * marks too (in their own group, which stays while the pointer is the view's: the marks outlive a press).
+   */
   private readonly frameGroup = new THREE.Group();
+  private readonly fillFrame = new THREE.Group();
   private readonly box: THREE.LineSegments;
   private readonly trail: THREE.Line;
   private trailRoom = 0;
@@ -188,7 +196,10 @@ export class VoxelBrushTool {
   private readonly select: VoxelSelectGesture;
 
   constructor(private readonly host: VoxelBrushHost, private readonly cb: VoxelBrushCallbacks) {
-    this.fill = new VoxelFillGesture(host, () => ({
+    this.fillFrame.name = 'voxel-fill-frame';
+    host.overlay.add(this.fillFrame);
+    // A fill's lines and marks are in its lattice's metres (a flood's leaks come back so): drawn in the grid's frame.
+    this.fill = new VoxelFillGesture({ overlay: this.fillFrame, camera: host.camera, canvas: () => host.canvas(), requestRender: () => host.requestRender(), ...(host.flowArrows !== undefined ? { flowArrows: host.flowArrows } : {}) }, () => ({
       send: (op, args) => cb.send?.(op, args) ?? Promise.resolve({ ok: false, code: 'no_sender', message: 'nothing takes the command here' }),
       refused: (m) => cb.refused(m),
       readout: (t) => cb.readout(t),
@@ -432,7 +443,10 @@ export class VoxelBrushTool {
       this.last = { stroke: s.kind, ok: false, refused: 'mask' };
       return;
     }
-    this.send(a.world, command, s.kind, s.trail.cells.length);
+    // World fog does not draw in a structure's box: a world fog stroke that reaches one says so (it is sent all the same).
+    const inStructures = a.grid === 0 && s.kind === 'fog' ? strokeStructures(s.trail.cells, brushCells(b.size), this.host.structureBoxes?.(a.world) ?? []) : [];
+    this.cb.noted?.(fogInStructuresNote(inStructures));
+    this.send(a.world, command, s.kind, s.trail.cells.length, { stroke: s.kind, dabs: s.trail.cells.length, ok: null, ...(inStructures.length > 0 ? { inStructures } : {}) });
   }
 
   /** A stroke's one command, sent; its answer and its time are kept for tests and measurements. */
@@ -521,6 +535,9 @@ export class VoxelBrushTool {
     const at = a === null ? null : this.placeOf(a);
     const on = a !== null && !a.navigate && at !== null;
     this.frameGroup.visible = on;
+    const lattice = at?.place ?? WORLD_PLACE;
+    this.fillFrame.position.set(lattice.position[0], lattice.position[1], lattice.position[2]);
+    this.fillFrame.rotation.set(0, lattice.yawRad, 0);
     this.select.draw();
     if (!on) {
       this.cursor.hide();
@@ -658,6 +675,7 @@ export class VoxelBrushTool {
   dispose(): void {
     this.unstore?.();
     this.fill.dispose();
+    this.fillFrame.removeFromParent();
     this.select.dispose();
     this.control.dispose();
     this.cursor.dispose();

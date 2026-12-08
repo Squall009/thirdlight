@@ -27,7 +27,11 @@ four columns:
   brush. Hand edits that a later change of the building no longer fits are
   listed (**list them**; a click shows the cell); undo brings them back. A
   hand edit that should follow its wall belongs in the definition (an
-  opening).
+  opening). The same column fogs the building's rooms with its own fog:
+  **Fog**, **Erase fog** and **Smooth fog** (the world editor's fog brush, a
+  gas picked, a density) and **Fill** (click a room's floor, drag the level).
+  World fog does not show inside a structure; this does, and it moves with
+  the building ([Fog inside a structure](fog.md#fog-inside-a-structure)).
 - **Openings**: a door or window size, a ghost on the wall under the
   pointer, a click places it; click to select, drag its handle along the
   wall, Delete. The selected opening's width, height and sill are typed in

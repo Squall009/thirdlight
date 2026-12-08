@@ -70,13 +70,14 @@ A bank of fog as a box standing on the object: the editor writes its gas into th
 - Category: Rendering
 - Added: by a tool: The world editor’s Fill rail → Fog body (a drag on the ground lays the box), or createEntity / setComponent with the whole value
 - On prefab objects: no
-- Rule: A root object in the scene holding its world’s voxelWorld object; its position is the box’s bottom centre.
+- Rule: A root object in the scene holding its world’s voxelWorld object, or a structure’s child (no other parent); its position is the box’s bottom centre, in the structure’s frame when it is one’s child.
 - Rule: The backend writes its gas voxels when it is made, changed, moved or deleted, and again after a ground edit or a structure written inside its box (ground, then buildings, then water, then fog); exports ship the voxels, never the definition.
+- Rule: A body whose box’s middle lies in a structure’s box fills that structure’s own grid, not the world’s, as a prop placed there does (the lowest grid id where boxes overlap); a structure’s child follows its house unwritten, a root body is placed again where it now stands when the structure moves or turns; a pasted structure keeps only its child bodies’ fog.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `world` | string, id, 1–64 chars |  |  | **World.** The voxel world it fills (a voxelWorld object of this scene names it). (required; written by a tool; format id) |
-| `size` | vec3 [w, h, d] |  | > 0, step 0.5, m | **Size.** The box’s width, height and depth in metres, axis-aligned on the world’s grid; it stands on the object’s position. (required) |
+| `size` | vec3 [w, h, d] |  | > 0, step 0.5, m | **Size.** The box’s width, height and depth in metres, axis-aligned on its grid (the world’s, or a structure’s when its middle lies in the structure’s box); it stands on the object’s position. (required) |
 | `material` | int |  | 1 – 4095, step 1 | **Gas.** The gas's voxel material (its id, 1-4095). (required) |
 | `density` | int |  | 1 – 15, step 1 | **Density.** The density inside the box, 1-15 (15: the material's full density). (required) |
 | `fade` | number | `1` | ≥ 0, step 0.5, m | **Fade.** Metres over which the fog thins to none toward the box’s sides and top (0: a hard box). The bottom is not faded: fog lies on the ground. |

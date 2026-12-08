@@ -221,11 +221,12 @@ export async function applyStructureChanges(host: StructureGridHost, generator: 
 /**
  * A hand edit on a structure's grid kept as overrides: for each chunk the
  * edit changed, the cells where the grid now differs from what the
- * generator makes there. Null when the overrides file would not change.
+ * generator makes there, a cell `asAir` names read as air (a fog body's
+ * gas). Null when the overrides file would not change.
  */
-export function capturedOverrides(host: StructureGridHost, generator: StructureGenerator<StructureDefinition>, gridId: number, definition: StructureDefinition, chunks: readonly ChunkCoord[]): { bytes: Uint8Array | null; value: StructureOverrides } | null {
+export function capturedOverrides(host: StructureGridHost, generator: StructureGenerator<StructureDefinition>, gridId: number, definition: StructureDefinition, chunks: readonly ChunkCoord[], asAir?: (x: number, y: number, z: number, value: number) => boolean): { bytes: Uint8Array | null; value: StructureOverrides } | null {
   const held = host.overrides(gridId);
-  const value = captureOverrides(generator, definition, host.gridWorld(gridId).store, held.value, chunks);
+  const value = captureOverrides(generator, definition, host.gridWorld(gridId).store, held.value, chunks, asAir);
   const bytes = overridesBytes(value);
   return sameBytes(bytes, held.bytes) ? null : { bytes, value };
 }

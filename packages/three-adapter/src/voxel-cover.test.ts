@@ -259,7 +259,7 @@ describe('voxel ground cover through the point-set cover path', () => {
     draws.receive(batch({ cover }));
     expect(calls.filter((c) => c[0] === 'receive')).toEqual([['receive', 'town', 32, cover]]);
     // A structure grid's batches carry none: its cover is not the world grid's.
-    draws.receive(batch({ world: 'town|grid:7', place: { world: 'town', grid: 7, position: [0, 0, 0], yawRad: 0 }, cover }));
+    draws.receive(batch({ world: 'town|grid:7', place: { world: 'town', grid: 7, position: [0, 0, 0], yawRad: 0, box: { minX: 0, minY: 0, minZ: 0, maxX: 15, maxY: 15, maxZ: 15 } }, cover }));
     expect(calls.filter((c) => c[0] === 'receive').length).toBe(1);
     draws.receive(batch({ closed: true }));
     expect(calls.filter((c) => c[0] === 'close')).toEqual([['close', 'town']]);

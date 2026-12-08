@@ -69,8 +69,8 @@
 import type { ClusterLights } from './cluster-build';
 import * as THREE from 'three';
 import { frameSliceMs, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
-import type { FogWindowRenderer, FogWindowStats } from './fog-density-window';
-import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart } from '@thirdlight/voxel';
+import type { FogWindowGrid, FogWindowRenderer, FogWindowStats } from './fog-density-window';
+import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, GridFrame } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { FluidEyeAnswer } from './fluid-underwater';
@@ -279,6 +279,8 @@ interface WorldDraw {
   unlink: () => void;
   /** The sun's shadow over the grid's shut openings that stop light (null: no shadows drawn). */
   readonly casters: VoxelPortalCasters | null;
+  /** A structure grid's: its world, id, where it stands and its structure's box (what its world's fog window gives the grid). */
+  grid?: { readonly world: string; readonly id: number; position: readonly [number, number, number]; yawRad: number; box: CellBox };
 }
 
 /** A batch received and not shown yet: its stage once its draws are being made. */
@@ -300,6 +302,27 @@ const VOXEL_SUN_SPAN = threadProfiler.span('voxel sun heights', 'lighting');
 
 /** The axis a structure grid's yaw turns about. */
 const GRID_UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * The structure grids standing in world `world`, as its fog window reads them: each one's frame from the world's
+ * cells (its view's floating origin, `origin`) to its own, its box, and its view's gas.
+ */
+function fogGrids(worlds: Iterable<WorldDraw>, world: string, origin: FloatingOrigin): FogWindowGrid[] {
+  const out: FogWindowGrid[] = [];
+  const o = origin.origin;
+  for (const w of worlds) {
+    const g = w.grid;
+    if (g === undefined || g.world !== world) continue;
+    // The window's cells are the world's from its origin; the grid's root stands in the world view's frame.
+    const frame = new GridFrame({ gridId: g.id, position: [g.position[0] + o.x * VOXEL_SIZE_M, g.position[1] + o.y * VOXEL_SIZE_M, g.position[2] + o.z * VOXEL_SIZE_M], yawRad: g.yawRad });
+    const gases = w.view.gases;
+    out.push({ id: g.id, frame, box: g.box, part: (cx, cy, cz) => gases.part(cx, cy, cz), gasChunks: () => gases.gasChunks() });
+  }
+  return out;
+}
+
+/** Whether two cell boxes are the same cells. */
+const sameBox = (a: CellBox, b: CellBox): boolean => a.minX === b.minX && a.minY === b.minY && a.minZ === b.minZ && a.maxX === b.maxX && a.maxY === b.maxY && a.maxZ === b.maxZ;
 
 /** Edits kept for measurements. */
 const EDITS_KEPT = 64;
@@ -576,7 +599,7 @@ export class VoxelWorldDraws {
       this.sunFrame();
       this.volumeFrame();
       // Fog's density windows: each world's round the eye, in the tier's shape, the chunks touched read within the
-      // arbiter's `fogWindow` slice. A structure grid's gas is not in a window.
+      // arbiter's `fogWindow` slice. A structure grid's gas is in its world's window, inside the grid's box.
       const eye = this.opts.eye?.() ?? null;
       if (eye !== null) {
         const fog = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).fog;
@@ -740,7 +763,7 @@ export class VoxelWorldDraws {
       const link = shadows ? sceneShadowsOf(scene) : null;
       const grid = chunkGrid(edge as ChunkEdge);
       const origin = new FloatingOrigin({ grid });
-      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farGlows, sharedPieces: base.view.pieces });
+      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farGlows, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
       view.rebuilt = () => this.rebuilt(name);
       this.liquidHiddenIn(view);
       view.gases.setOverlay(this.shown.gasOverlay);
@@ -759,7 +782,9 @@ export class VoxelWorldDraws {
         view.setDecalLayers(decals.layersOf(place.world));
         this.opts.applied?.();
       }) ?? ((): void => undefined);
-      this.worlds.set(name, (w = { view, surface: base.surface, shared: true, coarse: 0, kits: 0, relief: null, unlink, casters: portalCastersOf(view, origin, shadows, link) }));
+      this.worlds.set(name, (w = { view, surface: base.surface, shared: true, coarse: 0, kits: 0, relief: null, unlink, casters: portalCastersOf(view, origin, shadows, link), grid: { world: place.world, id: place.grid, position: [at.position[0], at.position[1], at.position[2]], yawRad: at.yawRad, box: { ...place.box } } }));
+      // Its box is known before any of its chunks: the world's fog gives way inside it from now on.
+      base.view.gases.gridChanged(place.grid);
       return w;
     }
     const grid = chunkGrid(edge as ChunkEdge);
@@ -810,6 +835,7 @@ export class VoxelWorldDraws {
       this.opts.applied?.();
     }) ?? ((): void => undefined);
     this.worlds.set(name, (w = { view, surface, shared: false, coarse: 0, kits: 0, relief: null, unlink, casters: portalCastersOf(view, origin, shadows, link) }));
+    view.gases.setGrids(() => fogGrids(this.worlds.values(), name, origin));
     return w;
   }
 
@@ -825,6 +851,11 @@ export class VoxelWorldDraws {
     w.view.root.position.set(place.position[0], place.position[1], place.position[2]);
     w.view.root.quaternion.setFromAxisAngle(GRID_UP, place.yawRad);
     w.view.placed();
+    if (w.grid !== undefined) {
+      w.grid.position = [place.position[0], place.position[1], place.position[2]];
+      w.grid.yawRad = place.yawRad;
+      this.worlds.get(w.grid.world)?.view.gases.gridChanged(w.grid.id);
+    }
     this.opts.applied?.();
   }
 
@@ -928,6 +959,8 @@ export class VoxelWorldDraws {
     if (w === undefined) return;
     for (const q of this.waiting) if (q.stage?.view === w.view) q.stage.discard();
     this.worlds.delete(name);
+    // A grid gone: its box's texels hold the world's gas again.
+    if (w.grid !== undefined) this.worlds.get(w.grid.world)?.view.gases.gridChanged(w.grid.id);
     w.unlink();
     w.casters?.dispose();
     w.view.root.removeFromParent();
@@ -957,6 +990,11 @@ export class VoxelWorldDraws {
     this.staging.prepareMsMax = Math.max(this.staging.prepareMsMax, performance.now() - t0);
     if (!ready) return false;
     const w = this.worlds.get(b.world)!;
+    if (b.place !== undefined && w.grid !== undefined && !sameBox(w.grid.box, b.place.box)) {
+      // A regenerate changed the structure's box: the world's fog gives way in the new one.
+      w.grid.box = { ...b.place.box };
+      this.worlds.get(w.grid.world)?.view.gases.gridChanged(w.grid.id);
+    }
     if (b.relief !== undefined) this.giveRelief(w, b.relief);
     if (b.shut !== undefined) w.casters?.set(b.shut);
     if (b.world === this.volumeWorld && this.volume !== null) {
@@ -1006,7 +1044,7 @@ export class VoxelWorldDraws {
       this.fluidLooks.setRecords(this.fluidRecords);
       // The underwater view and the listener ask these worlds where the eye stands in their liquid.
       if (library !== null) this.unregister.push(library.underwater.watch((at) => this.liquidEye(at), () => this.fluidLooks?.built === true));
-      // Fog's march draws the gas of these worlds' views (a structure grid's gas is not in a window).
+      // Fog's march draws the gas of these worlds' views (a structure grid's gas is drawn in its world's window).
       const worlds = this.worlds;
       if (library !== null)
         this.unregister.push(
