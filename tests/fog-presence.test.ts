@@ -175,13 +175,13 @@ describe('the pocket the reference makes', () => {
     const at = calm.field.centroid()!;
     rest(calm.press, calm.field, 0.6, 0.1, [0, 0], slow);
     expect(Math.abs(calm.field.centroid()![1] - at[1])).toBeLessThan(0.03);
-    // 4 m/s along +z for 0.6 s: the pocket drifts 4 × the wind's share × 0.6 m downstream.
+    // 10 m/s along +z for 0.6 s: the pocket drifts 10 × the wind's share × 0.6 m downstream.
     const windy = walk(30, slow);
     rest(windy.press, windy.field, 1.1, 0.1, [0, 0], slow);
     const from = windy.field.centroid()!;
-    rest(windy.press, windy.field, 0.6, 0.1, [0, 4], slow);
+    rest(windy.press, windy.field, 0.6, 0.1, [0, 10], slow);
     const shift = windy.field.centroid()![1] - from[1];
-    expect(shift).toBeGreaterThan(4 * FOG_WAKE_WIND_SHARE * 0.6 * 0.8);
-    expect(shift).toBeLessThan(4 * FOG_WAKE_WIND_SHARE * 0.6 * 1.2);
+    expect(shift).toBeGreaterThan(10 * FOG_WAKE_WIND_SHARE * 0.6 * 0.8);
+    expect(shift).toBeLessThan(10 * FOG_WAKE_WIND_SHARE * 0.6 * 1.2);
   });
 });

@@ -56,10 +56,13 @@ const TSL: N = TSLTyped;
 
 /** A mover at this speed (m/s) and faster clears the fog it presses fully; slower, less; standing still, none. */
 export const FOG_WAKE_FULL_SPEED_MS = 1;
-/** The share of the mover's velocity a cleared pocket drifts at (the fog is dragged behind it). */
-export const FOG_WAKE_DRAG = 0.5;
-/** The share of the global wind's speed a cleared pocket drifts at (ground fog moves slower than the wind aloft). */
-export const FOG_WAKE_WIND_SHARE = 0.2;
+/** The share of the mover's velocity a cleared pocket drifts at (the fog is dragged a little behind it, the lane kept). */
+export const FOG_WAKE_DRAG = 0.3;
+/**
+ * The share of the global wind's speed (its gust pattern's travel, 6 m/s at the default wind) a cleared pocket drifts
+ * at: ground fog moves far slower than the wind aloft, so a lane drifts about 0.3 m a second in the default breeze.
+ */
+export const FOG_WAKE_WIND_SHARE = 0.05;
 /** Metres above a band's top and under its feet over which its thinning fades out. */
 export const FOG_WAKE_FADE_M = 0.5;
 /** Metres in from a band's feet and top the slot of the gas it crosses is read at (and its middle). */
@@ -183,6 +186,9 @@ export class FogPresence {
     press: TSL.uniform(new THREE.Vector4()),
     /** The drift the wind gives a pocket (m/s, x and z). */
     wind: TSL.uniform(new THREE.Vector2()),
+    /** The window's corner (world x, z) and the base height, as the pass's own uniforms (the readers' are render-group ones). */
+    origin: TSL.uniform(new THREE.Vector2()),
+    base: TSL.uniform(0),
   };
   private pass: N = null;
   private baseHeight: number | null = null;
@@ -233,6 +239,8 @@ export class FogPresence {
     this.u.shift.value = this.baseHeight === null ? 0 : this.baseHeight - base;
     this.baseHeight = base;
     this.base.value = base;
+    this.u.base.value = base;
+    (this.u.origin.value as THREE.Vector2).set(this.window.originX, this.window.originZ);
     this.u.shiftIn.value = (this.interaction.baseHeightM ?? base) - base;
     const iw = this.interaction.window;
     (this.u.press.value as THREE.Vector4).set(iw.originX, iw.originZ, 1 / iw.side, this.interaction.isLive() ? 1 : 0);
@@ -289,15 +297,13 @@ export class FogPresence {
     const write = this.targets.write[0]!;
     const motion = untransformedTexture(this.interaction.motionTexture());
     const span = untransformedTexture(this.interaction.spanTexture());
-    const { moved, dt, shift, shiftIn, press, wind } = this.u;
-    const win = this.window;
-    const base = this.base;
+    const { moved, dt, shift, shiftIn, press, wind, origin, base } = this.u;
     return TSL.Fn(() => {
       const index = TSL.instanceIndex;
       const x = index.mod(T);
       const y = index.div(T);
       const texel = TSL.ivec2(x, y);
-      const p = win.texelCentreNode(texel).toVar();
+      const p = TSL.vec2(origin.x, origin.y).add(TSL.vec2(texel).add(0.5).mul(INTERACTION_CELL_M)).toVar();
       // The interaction field's press at the texel's centre (none outside its window or while it holds nothing).
       const pu = windowUvSteps(TSL_SCALAR_OPS, p.x, p.y, press.x, press.y, press.z);
       const puv = TSL.vec2(pu.u, pu.v).toVar();
@@ -311,7 +317,16 @@ export class FogPresence {
       const sx = presenceDriftSteps(TSL_SCALAR_OPS, TSL.float(x).add(moved.x).add(0.5), vx, dt);
       const sz = presenceDriftSteps(TSL_SCALAR_OPS, TSL.float(y).add(moved.y).add(0.5), vz, dt);
       const inside = sx.greaterThanEqual(0).and(sz.greaterThanEqual(0)).and(sx.lessThanEqual(T)).and(sz.lessThanEqual(T));
-      const h = TSL.select(inside, read.sample(TSL.vec2(sx, sz).div(T)).level(0), TSL.vec4(0)).toVar();
+      // Filtered by four loads (as the sampler would, clamped to the edge): the state is read and written by this pass alone.
+      const fx = sx.sub(0.5).toVar();
+      const fz = sz.sub(0.5).toVar();
+      const i0 = TSL.int(TSL.floor(fx)).toVar();
+      const j0 = TSL.int(TSL.floor(fz)).toVar();
+      const tx = fx.sub(TSL.floor(fx));
+      const tz = fz.sub(TSL.floor(fz));
+      const at = (di: number, dj: number): N => read.load(TSL.ivec2(TSL.clamp(i0.add(di), 0, T - 1), TSL.clamp(j0.add(dj), 0, T - 1)));
+      const filtered = TSL.mix(TSL.mix(at(0, 0), at(1, 0), tx), TSL.mix(at(0, 1), at(1, 1), tx), tz);
+      const h = TSL.select(inside, filtered, TSL.vec4(0)).toVar();
       // The regrow rate of the gas the band crosses, read only where the mover clears.
       const rate = TSL.float(0).toVar();
       TSL.If(presenceCarveSteps(TSL_SCALAR_OPS, m.z, m.x, m.y).greaterThan(0), () => {

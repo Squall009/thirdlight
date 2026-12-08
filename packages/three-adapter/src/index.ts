@@ -405,6 +405,7 @@ export { SURFACE_READ_URL_PARAM } from './adapter-surface-light';
 export { VOLUME_SETTINGS_URL_PARAM } from './voxel-light-volume-settings';
 export { FLUID_LOOK_URL_PARAM } from './fluid-shader';
 export { FLUID_UNDERWATER_URL_PARAM } from './fluid-underwater';
+export { FOG_INTERACTIVE_URL_PARAM } from './fog-presence';
 export { VOXEL_GAS_URL_PARAM, VOXEL_LIGHT_STORES, VOXEL_LIGHT_URL_PARAM, VOXEL_LIQUID_URL_PARAM, VOXEL_PATHS_URL_PARAM, VOXEL_SHADOWS_URL_PARAM, VOXEL_SUN_URL_PARAM, voxelLightStoreFor, voxelLightStoreFromUrl, type VoxelLightStore } from './voxel-surface-path';
 export { FAR_FEEDBACK_URL_PARAM } from './voxel-far-feedback';
 export { FINE_BRICKS_URL_PARAM, FINE_BUILD_CELLS_PER_FRAME, FINE_BUILD_SLOTS, FineBrickBuilder, fineBricksFromUrl, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';

@@ -102,10 +102,10 @@ describe("fog's presence field", () => {
     walkThrough(march, interaction, countingRenderer(), 2);
     const wgsl = computeWgsl((march.presence as unknown as { pass: N }).pass);
     expect((wgsl.match(/textureStore/g) ?? []).length).toBe(1);
-    // Upstream (filtered), the press's velocity and amount, its top.
-    expect((wgsl.match(/textureSampleLevel/g) ?? []).length).toBe(3);
-    // The gas's slot at three heights up the band.
-    expect((wgsl.match(/textureLoad/g) ?? []).length).toBeGreaterThanOrEqual(3);
+    // The press's velocity and amount, its top.
+    expect((wgsl.match(/textureSampleLevel/g) ?? []).length).toBe(2);
+    // Upstream (four texels, filtered by hand) and the gas's slot at three heights up the band.
+    expect((wgsl.match(/textureLoad/g) ?? []).length).toBeGreaterThanOrEqual(7);
     expect(wgsl).toMatch(/rgba16float/);
     march.dispose();
   });

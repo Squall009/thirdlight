@@ -169,8 +169,8 @@ one line of what to look for.
   and everything taken out by the project's undo, newest first, the far cache read once after; the facts hold what
   was laid), a walker's wake in a fog bank (E31, on staging's town after E16, `fog-wake-screen.ts`: the bench fog
   body `edge` laid with the bench mist made interactive for the run (a 30 s regrow), a walker (E16's box with the
-  controller) in the bank's north-west corner and a follow camera on it; Play started with `&fogInteractive=on` (low
-  runs no interactive fog by default) and settled as E6's, the walker walked across the bank (W held 2 s) and the
+  controller) in the bank's corner toward −x, −z and a follow camera on it; Play started with `&fogInteractive=on` (low
+  runs no interactive fog by default) and settled as E6's, the walker walked across the bank (W held 4 s) and the
   picture taken 0.5 s after it stopped; then again from high over its path (kept beside it, `-above`), Play started
   again; everything taken out by the project's undo and the bench fog's own; a still: motion is unverified), the Fluid card (E17, `fluidCardScreen`, after the yard's others on a page of its own: the lake framed,
   the water material shown from the Project window, the Lake preset picked and applied with the real pointer, the
