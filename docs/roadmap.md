@@ -158,7 +158,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 11. **51 Fog** (plan `docs/plan-phase-51.md`, APPROVED 2026-12-07 with its defaults; done 2026-12-08, froxels cut): lit fog in the fog node, the slab march, the interactive ground fog on the interaction field;
     painted fog seen at distance (the far channel of 49); froxels last.
     **51b** (owner's acceptance-51 answers; plan `docs/plan-phase-51b.md`, approved 2026-12-08 by the reviewer): fog
-    lit by every light type, and a structure's own fog (D1200).
+    lit by every light type, and a structure's own fog (D1200); done 2026-12-08.
 12. **52 Draw rings and LODs** (owner, 2026-11-26): the ring radii, LOD stages and smooth fades between model,
     mesh ring and brick for terrain, props and plants; ground cover past the detail ring; tuned on the demo
     scene's real assets.
@@ -174,7 +174,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - **A structure's fog past the density window, and world fog in a box's open air** (51b.3): a structure grid's gas is drawn by the march's window only (the far fog's channel holds the world's gas), so it is not seen past about 32 m at low; and the window gives a grid's whole box to that grid, so world fog is cut under its eaves and in its open parts too (a box, not the building's shape).
 - **The fog editor's edges** (51b.5): a world Fill (a fog flood) whose cells reach a structure's box says nothing (only a fog brush stroke does); a fog body's drawn box follows a gizmo drag when the move lands, not while dragging; the structure editor has no Drain and no fog body tool of its own (a body is laid in the world editor and moved into the house).
 - **Fog's lamp read against its CPU twin, and stacked fog volumes** (51b's close review): the GPU lamp read (cone, cube face, area rule, shadow) and `fogLampsOf` are two hand-kept copies, the tests check the twin only (one source over `ScalarOps` would prove both); a lamp in a far fog volume is not dimmed by a nearer volume's fog.
-- **Fog lit by every light type, and a structure's fog its own** (owner, acceptance 51, 2026-12-08): lamps, point, spot and area lights light fog by default; world fog is not drawn inside a structure grid, which shows only the fog placed in its own grid (as props), so one area has separate indoor and outdoor looks (D1200). Being built as **51b** (plan `docs/plan-phase-51b.md`, approved 2026-12-08), before 52.
+- **Fog lit by every light type, and a structure's fog its own** (owner, acceptance 51, 2026-12-08): lamps, point, spot and area lights light fog by default; world fog is not drawn inside a structure grid, which shows only the fog placed in its own grid (as props), so one area has separate indoor and outdoor looks (D1200). Built as **51b** (plan `docs/plan-phase-51b.md`, done 2026-12-08, merged).
 - **Large stamps as a world feature** (owner, 2026-11-29): place a coarse geometry (a box, a span, a tower's shape) with a
   voxel material in the world and the backend builds the voxels under it, an easy way to lay towers, bridges, cliffs
   and the like; it is also where the model stamp's size cap is revisited (47p.3: at most 2²⁴ cells of 0.125 m, about a

@@ -294,7 +294,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b.4 | DONE 2026-12-08: a fog body whose middle lies in a structure's box writes that grid's cells alone (props' rule, its box on the grid's axes, clipped), written again after a reshape in the same step, never captured as overrides; dragged out it moves to the world; a body stays a root object, so a house moved places it again (following unwritten: STOP, §7) (§9). |
 | 51b.4b | DONE 2026-12-08 (9956ac63): a fog body may be a structure's child (refused under any other parent); its place composes through the house, so a moved or turned house writes nothing; a pasted house keeps only its child bodies' fog (D1253 fixed); check green; D1254 (a duplicate overlapping its source: children go to the source grid) (§9). |
 | 51b.5 | DONE 2026-12-08 (e143cd37+): the structure editor fogs its rooms (Fog, Erase fog, Smooth fog, Fill on its grid, the ring in its frame); a selected fog body's box drawn where its gas goes (on a turned house's axes), the Inspector names the lattice and whether it is the house's child; a world fog stroke in a box says so; check green; E32 new (§9). |
-| 51b close | review done (11 findings), fixes 2026-12-08 (1cf0f964): thin fog lamp-lit at stride, a child takes its parent's grid (D1254 fixed), parent past folders, shared smoothstep and attenuation, lamp reads jittered (D1252 fixed: steps gone, outdoor mist too); check green; D1255 fixed (fcaa0e38, bench mist as world bodies); phase run next |
+| 51b close | done 2026-12-08: review (3 MUST, SHOULD 4–5 fixed; 6 noted, 7 not measured), D1250, D1252–D1255 fixed; phase run GREEN at 3b990b06 (5,321 s, 99/99 pictures; GPU categories as 51's, intercept host noise); read 86 as before, 9 expected, 3 new hold, L54 a pre-existing flake (D1256); acceptance-51b on the review page with 51; merged and deployed |
 
 ## 9. Results
 
@@ -813,3 +813,23 @@ at the box. *Against 51b.3's take:* the horizontal stepped bands in the beam's m
 outdoor mist; D1252 stays fixed. Staging: all 7 steps undone, the 3056 region files byte-identical, grids none, 5
 objects (bench names only in the retry records).
 
+**The phase run** (`tools/gate.sh start phase` at 3b990b06, 19:42–21:11 UTC): **GREEN** in 5,321 s (memory peak
+12.1 GB, load mean 8.3, peak 26.3): build 29 s, lint clean 109 s, every unit file 1,106 passed (4 skipped) 710 s, boot
+5/5, perf 551 s, pictures 99 of 99 taken and settled 3,892 s; pack `~/.cache/thirdlight-pictures/gate-phase-20261208-194207/`.
+**Perf** (town, low, 1280 × 720, 30 Hz cap; the town holds no fog, so fog's code is absent from the frame): GPU frame
+(the ballast line's intercept) 17.43 ms (13.08–21.78, 2 rounds: one of three gave no reading) against 51's 10.8 ms
+(8.08–11.05, 3 rounds); the host's load was 11.9–14.4 at the start and the control's noise 0.6 ms against 0.24, and
+the categories that read agree with 51's: near 4.25 (4.18), far 3.11 (3.19), shadows 1.83 (1.73), post 1.13 (1.01),
+sum 10.32 (10.11) ms; page heap 600 MiB (573), GPU 1,049 MiB (1,074), world fill 8.2 s (9.3). The intercept's rise is
+the shared host's noise, not a cost: no change measured. The far fog's and fog volumes' lamp cost (the review's SHOULD
+7) is not in this report (no fog in the town); the stand-alone march bench (51b.0, 51b.1) is the only fog number.
+Medium and high: unverified on target hardware.
+**The read** (a fresh agent, the pack's `read.md`): 86 as before, 9 changed as expected (E10 the body's box and the
+Inspector's lattice line, E6/E12/E16/E20/E27/E31 two more Problems lines from the two new bench runs' camera
+behaviours, L33's eye above the waves, E11's gizmo hovered, E20 D1204), 3 new ids that hold (L67, L68, E32), 1
+changed for the worse, L54 (the fires' lights missing, the ground black). **L54 after the read** (an agent, read only):
+not caused by 51b. A retake alone at 3b990b06 from a clean build lit the ground warm with 8 lights (5 packed), opened;
+phase 50's run logged the same 5 / 2 counts on a lit picture: the bench fire's one-particle light blinks off on some
+frames (the age grows in float32, a birth is refused while the one slot is full): D1256 (open, the engine's effects;
+not this phase's). Every call site 1cf0f964 changed was read again and keeps its result. The read's L54 verdict was
+set to "as before" with the lead's note.
