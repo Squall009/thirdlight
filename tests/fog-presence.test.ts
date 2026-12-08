@@ -186,8 +186,11 @@ describe('the pocket the reference makes', () => {
 
   it('a lane a walker leaves in a breeze holds along its whole length, filling back only at the regrow rate', () => {
     // A walker of a person's size crossing 8 m at 2 m/s through a 30 s fog, the eye following behind it, the default
-    // breeze (6 m/s) across its path; then 0.5 s standing. A drift by a fraction of a cell a frame, read through the
-    // filter, smeared such a lane to under half cleared within a few metres of the walker.
+    // breeze (6 m/s) across its path; then 0.6 s standing; in steps of a fifth of a second (the reference runs every
+    // texel on the CPU; the stamp is swept, so a step's 0.4 m leaves no gap). A drift by a fraction of a cell a step, read through the filter, smeared such a lane to under
+    // half cleared within a few metres of the walker.
+    const step = 0.2;
+    const stand = 3;
     const regrow = 30;
     const rate = (_x: number, y: number): number => (y >= 0 && y < 4 ? 1 / regrow : 0);
     const wind: [number, number] = [4.2, 4.2];
@@ -195,24 +198,24 @@ describe('the pocket the reference makes', () => {
     const field = new FogPresenceReference();
     const speed = 2;
     let x = -4;
-    for (let k = 0; k < 120; k++) {
-      const nx = x + speed * DT;
+    for (let k = 0; k < 4 / step; k++) {
+      const nx = x + speed * step;
       const eye: [number, number, number] = [nx - 3, 3.4, -2.8];
-      press.step(walker(nx, x, speed, 0, 0.6), eye, DT);
-      field.step(press, eye, DT, wind, rate);
+      press.step(walker(nx, x, speed, 0, 0.6), eye, step);
+      field.step(press, eye, step, wind, rate);
       x = nx;
     }
-    for (let k = 0; k < 15; k++) {
+    for (let k = 0; k < stand; k++) {
       const eye: [number, number, number] = [x - 3, 3.4, -2.8];
-      press.step(walker(x, x, 0, 0, 0.6), eye, DT);
-      field.step(press, eye, DT, wind, rate);
+      press.step(walker(x, x, 0, 0, 0.6), eye, step);
+      field.step(press, eye, step, wind, rate);
     }
     // Along the lane (a metre in from either end), the most cleared across it: what has had time to fill back, less a
     // tenth for the press's edge and the texel rows; the wind carried it 0.3 m a second, so read up to 3 m downstream.
     for (let px = -3; px <= x - 1; px += 0.5) {
       let most = 0;
       for (let dz = -1; dz <= 3; dz += 0.05) for (let dx = 0; dx <= 3; dx += 0.05) most = Math.max(most, field.clearedAt(px + dx, 0.2 + dz) * (dx <= dz + 0.3 && dx >= dz - 0.3 ? 1 : 0));
-      const since = (x - px) / speed + 0.5;
+      const since = (x - px) / speed + stand * step;
       expect(most, `${px} m`).toBeGreaterThan(1 - since / regrow - 0.1);
     }
   });

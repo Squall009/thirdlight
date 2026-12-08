@@ -776,7 +776,7 @@ cleared within a few metres. The CPU reference did the same (a lane 0.35 cleared
 drift is by whole cells only (the wind's share carried over frames until it makes a cell, added to the window's
 move; the pass reads one texel upstream, `scrolledSource`), and the mover's drag is dropped. New test: a walker of a
 person's size crossing 8 m at 2 m/s through a 30 s fog in the default breeze leaves a lane that holds along its
-whole length, cleared ≥ 1 − (time since it passed) / regrow − 0.1 (failed before the fix at 0.35 < 0.77).
+whole length, cleared ≥ 1 − (time since it passed) / regrow − 0.1 (failed before the fix: 0.40 < 0.76).
 
 **Texture units** (`voxel-texture-units.test.ts`): the march reading the field **0 / 6** at medium and high (one
 more than without), 0 / 4 at low with the flag. The pass's WGSL: one store, two filtered reads of the interaction
@@ -816,3 +816,12 @@ below, of 8 stamps 0.30 / 0.39; the march's 32 steps over the whole view at half
 field read a step 0.46 / 0.36. **Low stays off** (§7). Measured with the first build's filtered drift (four loads a
 texel); the fix's pass reads one: not measured again. In Play the routine cannot resolve under a millisecond on
 this host (51.0, 51.4). Medium and high not measured: unverified on target hardware.
+
+**Checks.** Generators run (no change); `npm run build` (after the STATUS row was cut to 400), `npm run lint` green;
+`node tools/check-docs.mjs` OK; the slow-list files the change reaches (typecheck, check-size: 48 tests) green.
+`tools/gate.sh check` at 618aef62 **RED** (512 s; build 33 s, lint cached, 1,063 of 1,066 unit files, boot 5/5; load
+mean 15.7, peak 21.0): the lane test timed out at 30 s in the shared pool (135 reference steps of every texel; now
+23 steps of 0.2 s, 3 s alone, still failing on the old code); the hide test read the page's shared registry, where
+another file's march still held a presence hide (it now counts its own going); `manual-links` found
+`vertex-paint.md`'s two links to anchors the item's generated limits moved to `limits-project-model-3.md` (fixed).
+`check --failed` **GREEN** (88 s; the 3 files; load mean 16.7).

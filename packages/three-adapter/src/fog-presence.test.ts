@@ -93,8 +93,11 @@ describe("fog's presence field", () => {
     gpuPassHides.showAll();
     walkThrough(march, interaction, r, 1, 2);
     expect(march.presence!.passes).toBe(passes + 1);
+    // Disposed, its hide goes (the page's registry is shared: another file's march may still hold one of its own).
+    const held = (): number => (gpuPassHides.present().fog ?? []).filter((n) => n === 'fog presence field').length;
+    const before = held();
     march.dispose();
-    expect(gpuPassHides.present().fog ?? []).not.toContain('fog presence field');
+    expect(held()).toBe(before - 1);
   });
 
   it('steps in one compute program: the state read upstream, the interaction field\'s two states, the window\'s gas up the band', () => {
