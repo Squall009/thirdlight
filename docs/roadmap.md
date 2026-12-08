@@ -249,6 +249,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   GPU (the march reads the table's entry on the CPU); the standalone voxel world page draws no fog (no post stack); the
   march's cost in Play not resolved on this host, and headroom outside the bank with `&voxelGas=off` got no GPU frame
   times in 3 runs of 3 (not explained).
+- 51.6 far fog: a gas-only edit's far rebuild reads every chunk of its node columns up to level 8 (21,504 for the
+  220 × 140 m bench bank, 1.5–1.7 s); the far fog reads no depth (a hill inside a coarse column is fogged through);
+  a bank at 2 km draws as a small pale rectangle (D1202); a far bank's blend is by columns, its boxes rectangles.
 - From 49h.4 (2026-12-05): E92 (Static props unseen in Play) not reproduced with neutral fixtures; if Skyforge's
   `viewDrawn` count shows it on 49h-a, trace with its case rebuilt as a fixture (its models' LOD levels, `trim-sheet`).
 - From 49h.3 (2026-12-05): the light tables (LTC tables, cookie atlas) and the decals' records are still textures

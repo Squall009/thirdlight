@@ -692,8 +692,13 @@ page in the same commit.
   far water in `FarMediaViews`) draws its runs as **boxes** in their own program beside the far shade, adding no
   texture to it (0 / 4 textures at medium and high: see-through's mask, the sun field's shade lines, the volume's
   pool and index; 0 / 2 at low): at each pixel the ray's span through the box (the face toward the eye from outside,
-  away from it from inside, so a ray takes a box once), its opacity 1 − e^(−span × mean density × the gas's
-  extinction), lit by the fog term (fog-light.ts) at the span's middle with the gas's `lit` and `glow`. **Where**:
+  away from it from inside, so a ray takes a box once), its opacity 1 − e^(−the density gathered in 8 steps along
+  the span × the gas's extinction). A box is **shaped**, not a slab: each side blends toward the columns past it (to
+  their mean where gas goes on, at whatever level is drawn there; to none where they are empty) over 3 columns, its
+  top thins over the upper 0.6 of its run (the run's amount kept), its bottom stands on its ground; so a bank thins
+  toward its rim and top and node seams do not show. Lit by the fog term (fog-light.ts) an optical metre in, with the
+  gas's `lit` and `glow`, the sun's part dimmed by the fog above that point toward the sun (through the top only:
+  light through a side would draw box seams). **Where**:
   from the **density window's edge** out: the span inside the window's box (the march's) is taken off, so the
   hand-over has no gap and no double at whatever size the tier gives the window; no window (no gas near): every box
   whole. Not the detail ring's edge (fog between the window and the ring would be lost). Its depth is the far draws'

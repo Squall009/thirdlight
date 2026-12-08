@@ -239,6 +239,20 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   30 s regrow, a walker box with the character controller, Play with `&fogInteractive=on`), not a lighting camera
   L63: a walk needs Play and a controller. (8) Memory `fogPresence` 1 MiB where it runs (0 at low).
 
+- 2026-12-08 — 51.6, defaults chosen, owner to confirm (item agents): (1) **Gas-only nodes** (a node holding only a
+  gas run's top) join the far index, so the fog is drawn where no ground node is. (2) A run's **density** is its
+  cells' amount over its cells; a parent's is weighted by run height. (3) **Structure grids' gas** is left out of
+  the channel (the far world's own cells only; D1200's kind). (4) The far fog draws **boxes in its own program**
+  (no texture on the far shade; 0 / 4 at medium and high, 0 / 2 at low) by the face rule (toward the eye from
+  outside, away from it from inside), reads **no depth** (a hill inside a coarse column is fogged through). (5) The
+  far water and fog are held as one `FarMediaViews` member (the 80-member class limit). (6) **The soft shape**: each
+  box side blends to the mean with the columns past it (to none where they are empty) over 3 columns, its top thins
+  over the upper 0.6 of its run (amount kept), the density gathered in 8 steps; lit an optical metre in, the sun's
+  part dimmed by half the run's density above that point toward the sun (through the top only); the key light's
+  direction joins the shared fog term (`FogLightTerms.toSun`). (7) The bench's far bank is a soft bank (18 m tall,
+  fade 14 m, 30 % of its ground clear in 24 m patches), and L64–L66 have second angles (`fog-far-300-b`,
+  `fog-far-2km-b`) taken with them.
+
 ## 8. Progress
 
 | Item | Status |
@@ -249,7 +263,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.3 | done 2026-12-08: F3 (gas part densities, a nibble a cell; derived 42); density window: toroidal RG8 3D texture (density, material slot) on the camera window (a box), region uploads, fed by the chunk view's gas changes, slabs on a move, slice `fogWindow` 1 ms; nothing drawn. Bench fog: 8 / 57 KiB a chunk, bank 0.4–1.5 ms CPU. Check green after one fix. §9 |
 | 51.4 | done 2026-12-08: slab march (post stage over the density window, tier steps, sun reads, upsample, overlay); hull and eye layer deleted; D841 fixed; D1200 filed. Fixes: F6 rule corrected (cleared shares 0.32/0.59/0.91); gas into an empty chunk was dropped (E10, fixed); window height held over the gas. §9 |
 | 51.5 | done 2026-12-08: fog's presence field on the interaction field's window (carve by a mover's pass and speed, per-gas regrow, one band, wind drift by whole cells: the filtered drift had left no wake in Play), march reads it; medium/high on, low off (0.36 ms); 0/6 textures, 1 MiB; ?fogInteractive; E31 wake, motion unverified. §9 |
-| 51.6 | not started |
+| 51.6 | done 2026-12-08: F2 far gas channel (format 5, G<level>/, level-0 cells, rebuilt alone after a gas-only edit: 1.5–1.7 s on staging), far fog as soft boxes in its own program (sides blend to neighbours, top thins, 8 steps, sun-dimmed; no texture on the far shade); 365 KB a km² of bank; D782 closed; L64–L66 two angles, 2 km still a small pale patch (D1202). §9 |
 | 51.7 | not started (may be cut) |
 | 51 close | not started |
 
@@ -825,3 +839,84 @@ mean 15.7, peak 21.0): the lane test timed out at 30 s in the shared pool (135 r
 another file's march still held a presence hide (it now counts its own going); `manual-links` found
 `vertex-paint.md`'s two links to anchors the item's generated limits moved to `limits-project-model-3.md` (fixed).
 `check --failed` **GREEN** (88 s; the 3 files; load mean 16.7).
+
+### 51.6
+
+Commits 3d3b0522 (the gas channel's data), 328d3517 (export test, format 5 in the far tests, the editor's range
+source), 8acea7c6 (the far fog draw), 376b1bdb (bench bank, cameras, format spec §3.11, format versions, design
+page), 30bc4b17 (the draw made soft, the bench bank soft), the docs commit after them. Work folder
+`~/.cache/thirdlight-phase51/work/51.6/` (`progress.txt`; `pics1`–`pics4-nopatch` the takes with their logs;
+`measure.log`).
+
+**Built.** `@thirdlight/voxel` `far-gas.ts` (the channel: a 2 m column's run, bottom and top in eighths of the
+node's cell, mean density, gas; its blob) and `far-gas-build.ts` (built from level-0 cells with the nodes, coarser
+levels from the finer, `farGasBoxes`: a channel's columns merged into boxes). Far cache **format 5** (F2): the
+manifest's `gas` record, `G<level>/` region files; a format-4 cache reads as 5 with no gas channel and is stale
+(built again once). A gas-only edit (a fog stroke, a fog body written, their undo) gathers its chunks as gas-only in
+the far follow and rebuilds only the gas channels of their node columns (`voxel-far-gas-build.ts`
+`rebuildFarGas`): no node, no brick. The far field reads the channel into its brick jobs (`FarNodeDraw.gas`); the
+shipped world, the editor's served and range sources and the export carry `G` files. Three-adapter
+`voxel-far-gas.ts` (`FarGasView`, in `FarMediaViews` beside the far water): each node's boxes drawn in groups of 8 ×
+8 node columns, its own program, from the density window's edge out (the window's span taken off). **The soft
+shape** (the look's fix): a box's sides blend toward the columns past them (to their mean where gas goes on, at
+whatever level is drawn there, to none where they are empty) over 3 columns, its top thins over the upper 0.6 of
+its run with the run's amount kept, and the density is gathered in 8 steps along the ray's span; lit by the shared
+fog term an optical metre in, the sun's part dimmed by the fog above that point toward the sun (`fog-light.ts`
+`FogLightTerms.toSun`). Diagnostics `far.fog`; texture units (`voxel-texture-units.test.ts`): far fog **0 / 4**
+(medium, high), **0 / 2** (low); the far shade unchanged.
+
+**The look** (the owner's complaint: the first take, `pics1`, drew the 300 m bank as an opaque, flat, uniformly
+grey slab with hard straight edges). Attempt 1 (`pics2`): the rim soft, but the top a translucent plate ruled by
+lighter lines with darker panels between: the sun's dimming took the way out through a box's side, and box sides
+are mostly seams. Attempt 2 (`pics3`): the dimming through the top only, the light an optical metre in, and the
+bench bank made a soft one (it was a 220 × 140 × 11 m box with a 2 m fade: a hard box; now 18 m, fade 14 m, 30 %
+clear in 24 m patches). A diagnostic take with the bank unpatched (`pics4-nopatch`) shows the soft rim and a plain
+translucent top: the patches are what make it read as a bank.
+
+**Pictures** (light-shots low, WebGPU, 1280 × 720, staging's town, one placement of the far bank, all undone;
+`pics3`, all opened; load 5–10). Against phase 50's pack (`gate-phase-20261207-081117`): L64–L66 are new ids.
+
+- **L64 fog-far-300** (`pics3/fog-far-300.png`) — Sees: south of the town, the bank as soft pale lumps on the
+  meadow, their rims thinning into the grass, the ground showing through its clear patches, tops brighter than
+  their lower parts. Wrong: some lumps still read as rounded rectangles (the runs' boxes are rectangles of 2 m+
+  columns; the shape blends only 3 columns at a side), a few with flat tops and a straight lower edge. Sure:
+  medium. Against the previous pack: new id: holds.
+- **L64 second angle fog-far-300-b** (`pics3/fog-far-300-b.png`) — Sees: from the south-west over the road, a soft
+  cloud-like bank beside the town, edges feathered, the road showing through a thin gap, its tops lighter and its
+  underside greyer. Wrong: nothing. Sure: high. Against the previous pack: new id: holds.
+- **L65 fog-far-2km** (`pics3/fog-far-2km.png`) and **fog-far-2km-b** (`pics3/fog-far-2km-b.png`) — Sees: the bank
+  still there beside the town from both angles, not vanished. Wrong: at 2 km it is a small pale patch (about 40 × 15
+  pixels) with straight edges, a slab more than a bank: the coarse levels join the patches and their 3-column blend
+  is a few pixels (D1202). Sure: medium. Against the previous pack: new id: wrong.
+- **L66 fog-handover** (`pics3/fog-handover.png`) — Sees: the bank across the view from its east end, soft-topped;
+  a vertical step in its middle, a lower, darker part left of a taller, lighter one. The same camera with the bank
+  unpatched (`pics4-nopatch/fog-handover.png`) shows one continuous soft bank, no seam, gap or band where the march
+  hands over: the step is a patch's edge, not the hand-over. Wrong: that patch edge reads as a straight vertical
+  step. Sure: medium (the window's edge is not marked in the picture). Against the previous pack: new id: holds.
+
+**Measured** (staging's 8 km town, one run, load 5–10; `measure.log`). The bench bank placed (220 × 140 m,
+0.0308 km²): the gas channel **11,238 bytes** over levels 2–8 (level 2 6,386; 3 2,386; 4 1,120; 5 513; 6 350; 7
+257; 8 226), **365 KB a km² of bank** (level 2 alone 207 KB). A **gas-only edit's rebuild**: **1,711 ms** (the body
+placed) and **1,457 ms** (its undo), 106 chunks changed, 21,504 chunks read for the tops of their node columns up to
+level 8, no node or brick built. The whole cache built again once to format 5: 38 min 58 s (10G unit, load 9–20).
+No frame cost measured (the far fog's boxes draw only where a far node holds gas); medium and high unverified on
+target hardware.
+
+**Staging** after the takes and the measurement (four placements of the far bank, each undone, the hollow and its
+fill undone with them): the scene holds its 5 objects, none the bench's; the bank's ground (x −112 … 112 m, y −3 …
+18 m, z −302 … −158 m) matches the world as generated in five narrow boxes read cell by cell (its middle row and its
+four rims, 4–8 cells deep): **0 cells differ** (the whole box read was over 500 s and was stopped).
+
+**Tests.** `voxel/src/far-gas-build.test.ts` (4), `workspace/src/voxel-far-gas.test.ts` (3: format 5 from level-0
+cells, format 4 stale, a gas-only edit's counts and its G files equal a full build's), `three-adapter/src/
+voxel-far-gas.test.ts` (4: the hand-over's CPU twin, no gap and no double for rays out of the window in every
+direction; a box once a ray; a node's boxes; **the soft bank**: two nodes side by side, the opacity of rays straight
+down rising from the rim inward, the rim under a tenth of the middle, equal either side of the nodes' seam, depth
+level through it falling toward the top with the column's amount kept, the faces shaped again when the neighbour
+comes and goes, the sun's way through the top), texture units, the export test's G files.
+
+**Checks.** Generators run (no change); `npm run build`, `npm run lint` green; `node tools/check-docs.mjs` OK; the
+slow-list files the item reaches run once first (agent 1: `voxel-fluid-formats`, `far-world`, `far-liquid-channel`,
+`voxel-far-fine`; after the soft draw: `typecheck`, `check-size`, 48 tests) green. `tools/gate.sh check` at 30bc4b17
+with the docs uncommitted **GREEN** (437 s; build 28 s, lint cached, 1,069 unit files passed and 4 skipped, boot 5/5;
+memory peak 10.7 GB; load mean 13.4, peak 18.2).
