@@ -122,6 +122,7 @@ import { placeBenchCover } from './bench-cover';
 import { placeBenchForest, type BenchForest } from './bench-forest';
 import { BENCH_STATIC_PROPS, placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchFog } from './bench-fog';
+import { placeBenchIndoorFog } from './bench-indoor-fog';
 import { fireSheetBuildFacts, fireSheetBuildProblems, placeBenchFireSheet } from './bench-fire-sheet';
 import { placeBenchFarGlow } from './bench-far-glow';
 import { placeBenchCardKit } from './bench-card-kit';
@@ -566,6 +567,10 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // newest undo steps when it is taken out.
   const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world, console.log, [...(ONLY.some((n) => n.startsWith('fog-edge')) ? ['edge' as const] : []), ...(ONLY.some((n) => n.startsWith('fog-patchy')) ? ['patches' as const] : []), ...(ONLY.some((n) => n.startsWith('fog-far') || n === 'fog-handover') ? ['far' as const] : [])]);
   benchFog = fog?.facts ?? null;
+  // The house with its own smoke and the mist round it (the fog-indoor cameras' bench data), after the bench fog (its
+  // mist's material is the bench fog's), so it is taken out first.
+  const indoor = !ONLY.some((n) => n.startsWith('fog-indoor')) ? null : await placeBenchIndoorFog({ command: (op, args) => b.command(op, args), raw, route: async (w) => (await b.api(`voxels/${w}`, {}, 'GET')).json, settleFar }, O.world);
+  if (indoor !== null) benchFog = { ...(benchFog ?? {}), indoor: indoor.facts };
   // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
   const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
   benchWater = water?.facts ?? null;
@@ -576,6 +581,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   return async () => {
     await forest?.undo().catch((err: unknown) => console.error(`bench forest not taken out: ${String(err)}`));
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
+    await indoor?.undo().catch((err: unknown) => console.error(`bench indoor fog not taken out: ${String(err)}`));
     await fog?.undo().catch((err: unknown) => console.error(`bench fog not taken out: ${String(err)}`));
     await cards?.undo().catch((err: unknown) => console.error(`bench card kit not taken out: ${String(err)}`));
     await farGlow?.undo().catch((err: unknown) => console.error(`bench far glow not taken out: ${String(err)}`));

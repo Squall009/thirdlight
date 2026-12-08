@@ -56,6 +56,9 @@ export const PICTURE_RUNS = Object.freeze({
   // Two lamps standing in the bench fog bank (lighting-cameras.ts `BENCH_FOG_LAMPS`), placed for their camera alone:
   // the fog lit by lamps at night.
   fogLamps: Object.freeze([] as string[]),
+  // A generated house with its rooms full of a warm smoke painted into its own grid and the bench mist round it in the
+  // world grid (bench-indoor-fog.ts), placed for its camera alone: which grid's gas the density window draws where.
+  fogIndoor: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
@@ -156,6 +159,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L65', 'fog-far-2km', 'farFog', 'A fog bank at 2 km', 'the same bank from 2 km east and 600 m up: still there as a pale streak on the ground south of the town, not vanished at the detail ring and not a hard white slab'),
   world('L66', 'fog-handover', 'farFog', 'Fog at the window\'s edge', 'from 20 m off the bank\'s east end at 6 m up, looking west along it: the march draws the 32 m round the eye, the far fog the rest; one bank with no seam, gap or brighter band where they meet'),
   world('L67', 'fog-lamp', 'fogLamps', 'A lamp in mist at night', 'two lamps standing in the bench fog bank at night (the west one shadowed, the east one not), from 16 m off: each a warm glow in the mist round it that fades with distance, no hard sphere edge, no banding by march steps, no speckle, the bank\'s rest dark'),
+  world('L68', 'fog-indoor', 'fogIndoor', 'Indoor fog beside different outdoor fog', 'a generated house on an empty lot at noon, its rooms filled with a warm orange smoke painted into the house\'s own grid, pale mist lying round it in the world, from 15 m south-east: the orange seen through the window and the door, the pale mist round the walls; no pale mist inside the house, no orange outside it; where the mist meets the house\'s box (past its walls under the eaves) whether a seam shows'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),

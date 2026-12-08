@@ -20,7 +20,7 @@ import { settleAfter, type CountSample, type Stillness } from './travel';
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'volume-night-b', 'fog-edge', 'fog-edge-b', 'fog-patchy', 'fog-patchy-b', 'fog-far-300', 'fog-far-300-b', 'fog-far-2km', 'fog-far-2km-b', 'fog-handover', 'fog-lamp', 'fog-lamp-b', 'fog-house-night', 'fog-house-night-b', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'volume-night-b', 'fog-edge', 'fog-edge-b', 'fog-patchy', 'fog-patchy-b', 'fog-far-300', 'fog-far-300-b', 'fog-far-2km', 'fog-far-2km-b', 'fog-handover', 'fog-lamp', 'fog-lamp-b', 'fog-house-night', 'fog-house-night-b', 'fog-indoor', 'fog-indoor-b', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -309,6 +309,25 @@ export const BENCH_FOG_BODIES = Object.freeze({
   far: Object.freeze({ name: 'Bench fog far', position: [0, -2, -230] as const, size: [220, 18, 140] as const, density: 6, fade: 14, patchiness: 0.3, patchMetres: 24 }),
 });
 
+/**
+ * The bench's indoor fog (bench-indoor-fog.ts; metres, cells where named): a generated one-storey house on the empty
+ * lot (2, 6) west of the room camera's house, its grid's cell 0 at `position` (unturned), a `footprint` of cells with
+ * a window and a door in its south wall (an opening's `at`, `width`, `height` and `sill` in cells along that wall);
+ * its rooms filled `smokeRows` cells deep with the bench smoke at `smokeDensity`, and the bench mist lying round it
+ * as a fog body (`mist`: its bottom centre and size), so world mist stands outside the house's box and the house's
+ * own smoke inside it.
+ */
+export const BENCH_INDOOR_FOG = Object.freeze({
+  name: 'Bench indoor fog house',
+  position: Object.freeze([-84, 0, -4.5] as const),
+  footprint: Object.freeze([20, 14] as const),
+  window: Object.freeze({ id: 'window', at: 4, width: 4, height: 3, sill: 2 }),
+  door: Object.freeze({ id: 'door', at: 13, width: 3, height: 4, sill: 0 }),
+  smokeRows: 5,
+  smokeDensity: 10,
+  mist: Object.freeze({ name: 'Bench indoor fog mist', position: Object.freeze([-78.5, -1, -0.5] as const), size: Object.freeze([26, 3.5, 22] as const), density: 5, fade: 1.5 }),
+});
+
 export const REF_HOUSE = Object.freeze({ min: Object.freeze([55, 0, -4] as const), max: Object.freeze([66, 10.5, 4] as const) });
 /** The bearing from the house's middle to the eyes (rad, x toward z: south-west), and the height the cameras look at. */
 const REF_BEARING = (-145 * Math.PI) / 180;
@@ -361,6 +380,10 @@ const FOG_LIT_TAKES: readonly LightingCamera[] = (() => {
     take('fog-lamp-b', 'shot76', toward([-30, 3, -9], [-18, -2, 1.75]), true, 'the same two lamps in the mist from 17 m south-west: the glows from the other side'),
     take('fog-house-night', 'shot77', toward([-21, 4, -10], [-8, -1.5, 1.5]), true, 'an unshadowed lamp inside the house east of the fog bank: the mist outside the house\'s west wall lit through it (an unshadowed light is not stopped by walls)'),
     take('fog-house-night-b', 'shot78', toward([-13, 5, 15], [-8, -1.5, 1]), true, 'the same lamp in the house from the north over the bank\'s east end: the mist by the wall lit'),
+    // The bench's indoor fog (BENCH_INDOOR_FOG) by day: the house from 15 m south-east over the mist round it, its
+    // window and door in view; and from 4 m off its door at eye height, looking in through it.
+    take('fog-indoor', 'shot80', toward([-68, 3, -16], [-78, 1.2, -4]), false, 'a house standing in pale mist with its rooms full of a warm orange smoke (the house\'s own grid\'s gas), from 15 m south-east: the smoke seen through the window and the door, the mist round the walls; no pale mist inside, no orange outside'),
+    take('fog-indoor-b', 'shot81', toward([-76.25, 1.6, -8.5], [-76.25, 1.1, 1]), false, 'the same house from 4 m off its door at eye height, looking in through it: the orange smoke filling the room past the doorway, the pale mist round the eye'),
     take('fog-patchy-b', 'shot69', { eye: [-68, 14, -26], yaw: yawOf(0, 1), pitch: Math.atan2(14, 28) }, false, 'the same patchy body from 28 m south and 14 m up, looking north across it: its banks and the clear lanes between them from above'),
   ];
 })();
