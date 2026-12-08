@@ -105,6 +105,8 @@ export class FogDensityWindow {
   readonly box: N = TSL.uniform(new THREE.Vector4()).setGroup(TSL.renderGroup);
   /** For shaders: where the first corner lies in the texture (texels x, y, z), w metres a texel. */
   readonly phase: N = TSL.uniform(new THREE.Vector4()).setGroup(TSL.renderGroup);
+  /** The chunks holding gas met with the window, in view-root local metres (lo = hi: none): where a march may find gas. */
+  private bounds: { lo: [number, number, number]; hi: [number, number, number] } = { lo: [0, 0, 0], hi: [0, 0, 0] };
   readonly stats: FogWindowStats = { regions: 0, texels: 0, bytes: 0, chunkReads: 0, slabs: 0, clears: 0, slotOverflow: 0 };
   /** Chunks holding gas the window knows of (inside it or not), and chunks to read again. */
   private readonly chunks = new Map<string, readonly [number, number, number]>();
@@ -198,9 +200,32 @@ export class FogDensityWindow {
       this.readChunk(renderer, box, c);
       read++;
     }
+    this.bounds = this.gasMeet(box, origin);
     const b = this.box.value as THREE.Vector4;
     b.set((box.lo[0] * this.k - origin[0]!) * VOXEL_SIZE_M, (box.lo[1] * this.k - origin[1]!) * VOXEL_SIZE_M, (box.lo[2] * this.k - origin[2]!) * VOXEL_SIZE_M, this.chunks.size > 0 ? 1 : 0);
     (this.phase.value as THREE.Vector4).set(mod(box.lo[0], this.size[0]), mod(box.lo[1], this.size[1]), mod(box.lo[2], this.size[2]), this.texelM);
+  }
+
+  /** Where the gas the window holds may be ({@link frame}'s; view-root local metres; lo = hi: none). */
+  gasBounds(): { readonly lo: readonly [number, number, number]; readonly hi: readonly [number, number, number] } {
+    return this.bounds;
+  }
+
+  /** The chunks holding gas, each met with the window's `box`, as one box in view-root local metres. */
+  private gasMeet(box: GasWindowBox, origin: readonly number[]): { lo: [number, number, number]; hi: [number, number, number] } {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const c of this.chunks.values()) {
+      const m = gasBoxMeet(gasChunkBox(c[0], c[1], c[2], this.source.chunkEdge, this.k), box);
+      if (gasWindowBoxTexels(m) === 0) continue;
+      for (let a = 0; a < 3; a++) {
+        lo[a] = Math.min(lo[a]!, m.lo[a]!);
+        hi[a] = Math.max(hi[a]!, m.hi[a]!);
+      }
+    }
+    if (!(lo[0]! < hi[0]!)) return { lo: [0, 0, 0], hi: [0, 0, 0] };
+    const metres = (t: number, a: number): number => (t * this.k - origin[a]!) * VOXEL_SIZE_M;
+    return { lo: [metres(lo[0]!, 0), metres(lo[1]!, 1), metres(lo[2]!, 2)], hi: [metres(hi[0]!, 0), metres(hi[1]!, 1), metres(hi[2]!, 2)] };
   }
 
   /** A gas material's slot (given the first time; past the byte, the last slot). */

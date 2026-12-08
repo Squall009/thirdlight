@@ -76,7 +76,7 @@ async function until(page: Page, ready: () => Promise<string | null>, ms = SETTL
 }
 
 interface SceneVoxels {
-  readonly worlds: Record<string, { chunks: number; gas?: { triangles: number; program: boolean; eyeInside: boolean; overlay: boolean } }>;
+  readonly worlds: Record<string, { chunks: number; gas?: { eyeInside: boolean; overlay: boolean } }>;
   readonly states: Record<string, { settled: boolean; revision?: number; grids?: Record<string, { settled: boolean }> }>;
   readonly problems: Record<string, string>;
 }

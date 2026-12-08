@@ -5,7 +5,7 @@
  * shadows and the sun field's march, the light volume, the local lights' clusters with their shadows and tables,
  * ambient occlusion and reflections, the environment, projected decals and see-through armed with its cell mask. The
  * programs are drawn by the real views over a real derive: the near surface with texture sets, kit pieces wearing a
- * textured kit material, the liquid and the gas of a chunk, the far shade (the visibility pass's one shade), the far
+ * textured kit material, the liquid of a chunk, the fog march and its composite (fog-march.ts), the far shade (the visibility pass's one shade), the far
  * bricks' direct march (the pass off: `?farVisibility=off`, or no visibility pass), the far meshes, and a ground-cover
  * species' draw.
  *
@@ -19,9 +19,10 @@
  * variant), and its fragment stage within WebGPU's default storage buffers, where the tables read by index went.
  */
 import * as THREE from 'three';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import * as TSL from 'three/tsl';
-import { SEE_THROUGH_DEFAULTS, type ScatterRule } from '@thirdlight/project-model';
+import { LIGHTING_TIER_SETTINGS, SEE_THROUGH_DEFAULTS, type FogTierSettings, type ScatterRule } from '@thirdlight/project-model';
 import {
   buildApron,
   chunkGrid,
@@ -64,6 +65,7 @@ import { voxelRecordLooks, type VoxelLookRecord } from './voxel-material-looks';
 import { createVoxelSurface, type VoxelGridRenderer } from './voxel-surface';
 import { VoxelIndoorLight } from './voxel-indoor-light';
 import { VoxelVolumeLight } from './voxel-light-volume-read';
+import { FogMarch } from './fog-march';
 
 const grid = chunkGrid(32);
 const GROUND = 1;
@@ -149,8 +151,6 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
     if (m.isMesh !== true) return;
     if (m.userData['voxelKitPiece'] === true) programs['kit pieces'] ??= m;
     else if (m.name === 'voxel liquid') programs['liquid'] ??= m;
-    else if (m.name === 'voxel gas') programs['gas'] ??= m;
-    else if (m.name === 'voxel gas eye') programs['gas eye'] ??= m;
     else if (m.material === surface.material) programs['near surface'] ??= m;
   });
   // The pieces wear a kit material's textured look (a kit naming a project material), as a kit with a set draws, tinted
@@ -192,8 +192,32 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
 }
 
 /**
+ * The fog march's two programs under `scene`'s lights at a tier's fog row: the march (its target's quad) and its
+ * composite over the picture (the picture a texture here, as the stack's scene pass hands it).
+ */
+function marchPrograms(r: ReturnType<typeof worstRenderer>, scene: THREE.Scene, row: FogTierSettings): Record<string, THREE.Mesh> {
+  const lights = scene.children.filter((o) => (o as { isLight?: boolean }).isLight === true);
+  const march = new FogMarch(() => row);
+  const built = march.stage().build({
+    color: TSL.texture(new THREE.DataTexture(new Uint8Array(4), 1, 1)),
+    depth: TSL.texture(new THREE.DepthTexture(4, 4)),
+    invProjection: TSL.uniform(new THREE.Matrix4()),
+    cameraWorld: TSL.uniform(new THREE.Matrix4()),
+    lights: () => lights,
+    scale: 1,
+    temporal: true,
+  });
+  const composite = new THREE.Mesh(new THREE.PlaneGeometry(), new MeshBasicNodeMaterial());
+  (composite.material as MeshBasicNodeMaterial).fragmentNode = built.node;
+  // Its target's program is given its march when the composite's program is built (three's RTTNode.setup).
+  stageTexturesOfMesh(r, scene, composite);
+  return { 'fog march': (built.target as { _quadMesh: THREE.Mesh })._quadMesh, 'fog march composite': composite };
+}
+
+/**
  * Each voxel program's sampled textures by stage under the worst scene, with decals on the programs decals reach.
- * `low`: the scene as the low tier lights it (no light volume: its stand-in in its place), the gas programs alone.
+ * `low`: the scene as the low tier lights it (no light volume: its stand-in in its place), the fog march's programs
+ * alone at low's fog row; else at high's (the most sun reads a step).
  */
 async function countUnits(low = false): Promise<Record<string, { vertex: number; fragment: number; names: string[]; fragmentBuffers: number }>> {
   const r = worstRenderer();
@@ -204,11 +228,11 @@ async function countUnits(low = false): Promise<Record<string, { vertex: number;
   }
   // See-through armed on the renderer (a camera's Occlusion "See through"): every program is built with its mask.
   new SeeThroughView({ matrix: () => false, drawn: () => [], components: () => ({}), cameraTarget: () => null }, { ...SEE_THROUGH_DEFAULTS, enabled: true }).update(r, new THREE.PerspectiveCamera(), 0);
-  const programs = await voxelPrograms(scene);
+  const programs = { ...(await voxelPrograms(scene)), ...marchPrograms(r, scene, LIGHTING_TIER_SETTINGS[low ? 'low' : 'high'].fog) };
   const decals = new ProjectedDecals();
   const counts: Record<string, { vertex: number; fragment: number; names: string[]; fragmentBuffers: number }> = {};
   for (const [name, mesh] of Object.entries(programs)) {
-    if (low && !name.startsWith('gas')) continue;
+    if (low && !name.startsWith('fog march')) continue;
     mesh.receiveShadow = true;
     // The material the renderer draws the object with: its local-light mode's variant where it sets one.
     const given = mesh.material as THREE.Material;
@@ -237,7 +261,7 @@ describe('voxel programs and the texture-unit budget', () => {
     const counts = await countUnits();
     console.log(`voxel program texture units (vertex/fragment, fragment storage buffers): ${Object.entries(counts).map(([k, c]) => `${k} ${c.vertex}/${c.fragment}, ${c.fragmentBuffers}`).join('; ')}`);
     for (const [k, c] of Object.entries(counts)) console.log(`${k} fragment textures: ${c.names.join(', ')}`);
-    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'liquid', 'gas', 'gas eye', 'ground cover'];
+    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'liquid', 'fog march', 'fog march composite', 'ground cover'];
     for (const name of named) expect(counts[name], `${name} was not built`).toBeDefined();
     const wrong: string[] = [];
     for (const [name, c] of Object.entries(counts)) {
@@ -250,17 +274,16 @@ describe('voxel programs and the texture-unit budget', () => {
     const tinted = counts['kit pieces']!;
     const untinted = counts['kit pieces (untinted)']!;
     expect([tinted.fragment, tinted.fragmentBuffers]).toEqual([untinted.fragment, untinted.fragmentBuffers + 1]);
-    // The gas programs lit with the light volume (medium and high): the hull reads the ambient at its vertices (the
-    // volume's pool and index there), its pixels the see-through mask, the scene's depth and the sun field's shade
-    // lines; the eye's layer (no see-through mask) reads the depth, the lines and the volume at its pixels. Neither
-    // binds a texture of the key light's map or the clusters.
-    expect([counts['gas']!.vertex, counts['gas']!.fragment, counts['gas eye']!.vertex, counts['gas eye']!.fragment]).toEqual([2, 3, 0, 4]);
+    // The fog march lit with the light volume (medium and high): the density window, the scene's depth, the sun
+    // field's shade lines and the volume's pool and index; no texture of the key light's map or the clusters. Its
+    // composite reads the picture, the march's target and the depth.
+    expect([counts['fog march']!.vertex, counts['fog march']!.fragment, counts['fog march composite']!.vertex, counts['fog march composite']!.fragment]).toEqual([0, 5, 0, 3]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);
 
-  it('the gas programs at low (no light volume: the flat term under the stand-in) bind no volume texture: the shade lines alone', async () => {
+  it('the fog march at low (no light volume: the flat term under the stand-in) binds no volume texture: the window, the depth and the shade lines', async () => {
     const counts = await countUnits(true);
-    console.log(`gas at low (vertex/fragment, fragment storage buffers): ${['gas', 'gas eye'].map((k) => `${k} ${counts[k]!.vertex}/${counts[k]!.fragment}, ${counts[k]!.fragmentBuffers}; ${counts[k]!.names.join(', ')}`).join('; ')}`);
-    expect([counts['gas']!.vertex, counts['gas']!.fragment, counts['gas eye']!.vertex, counts['gas eye']!.fragment]).toEqual([0, 3, 0, 2]);
+    console.log(`fog march at low (vertex/fragment, fragment storage buffers): ${['fog march', 'fog march composite'].map((k) => `${k} ${counts[k]!.vertex}/${counts[k]!.fragment}, ${counts[k]!.fragmentBuffers}; ${counts[k]!.names.join(', ')}`).join('; ')}`);
+    expect([counts['fog march']!.vertex, counts['fog march']!.fragment, counts['fog march composite']!.vertex, counts['fog march composite']!.fragment]).toEqual([0, 3, 0, 3]);
   }, 120_000);
 });

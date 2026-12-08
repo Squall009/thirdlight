@@ -222,7 +222,7 @@ const AFTER_GPU_SHARE = 0.005;
 const AFTER_GPU_LATER_MS = 10_000;
 
 interface WorldStats {
-  gas?: { triangles: number; program: boolean; eyeInside: boolean; overlay: boolean };
+  gas?: { eyeInside: boolean; overlay: boolean };
   chunks: number;
   levels: number[];
   kitInstances: number;

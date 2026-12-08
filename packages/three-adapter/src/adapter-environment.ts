@@ -11,6 +11,7 @@ import type { EnvironmentBlendView, ResourceManager } from '@thirdlight/runtime'
 
 import type { SceneAdapterOptions } from './adapter-types';
 import type { UnderwaterStage } from './fluid-underwater';
+import type { FogMarchStage } from './fog-march';
 import { createEnvironmentRenderer, environmentTextureIds, type EnvironmentLike, type EnvironmentRenderer, type FogVolumeLike } from './environment';
 import { EnvironmentLook } from './environment-look';
 import type { LightmapSet } from './lightmaps';
@@ -34,6 +35,8 @@ export interface EnvironmentFrameHost {
   fogVolumes(): FogVolumeLike[];
   /** The view under a fluid's surface (null: no view draws liquid). */
   underwater?(): UnderwaterStage | null;
+  /** Fog's march (null: no view's density window holds gas). */
+  fogMarch?(): FogMarchStage | null;
 }
 
 export class AdapterEnvironment {
@@ -108,7 +111,7 @@ export class AdapterEnvironment {
       const envTextures = textureHolds(this.resources, this.opts.environment?.loadTexture ?? (async () => null));
       const onChange = this.opts.onChange;
       // A sky image that arrives later is drawn by the next frame (a host drawing on demand is told).
-      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), scenePasses: () => host.scenePasses(), underwater: () => host.underwater?.() ?? null, ...(onChange !== undefined ? { onChange } : {}) });
+      this.renderer = createEnvironmentRenderer(renderer, this.scene, { loadTexture: (id) => envTextures.get(id, 'environment'), scenePasses: () => host.scenePasses(), underwater: () => host.underwater?.() ?? null, fogMarch: () => host.fogMarch?.() ?? null, ...(onChange !== undefined ? { onChange } : {}) });
       this.holds = envTextures;
       this.renderer.set(this.effective());
       host.created(this.renderer);

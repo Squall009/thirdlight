@@ -671,7 +671,7 @@ async function main(): Promise<void> {
         reliefCasters,
         textures: { ...materials.textures, textured: surface.textured },
         liquid: { triangles: meshes.liquids.triangles, sets: meshes.liquids.sets, program: meshes.liquids.looks.built },
-        gas: { triangles: meshes.gases.triangles, sets: meshes.gases.sets, program: meshes.gases.look.built, eye: meshes.gases.eyeRun },
+        gas: { sets: meshes.gases.sets, window: meshes.gases.window !== null, eye: meshes.gases.eyeRun },
         surface: { shading, blendM: surface.blendMetres, tableUploads: surface.tableUploads, tableMs: surface.tableMs, meshBuilds: meshes.meshBuilds, shaderSets: meshes.shaderSets, regions: meshes.regions, gridGpuBytes: surface.grids.gpuBytes, gridUploads: surface.grids.uploads, gridUploadedBytes: surface.grids.uploadedBytes, gridGrown: surface.grids.grown, uploadMs: { p50: q(meshes.uploadMs, 0.5), p95: q(meshes.uploadMs, 0.95), n: meshes.uploadMs.count } },
         swaps: meshes.meshBuilds,
         section: sectionEdge,

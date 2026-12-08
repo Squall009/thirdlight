@@ -91,7 +91,7 @@ import { gridPhases } from './voxel-surface-projection';
 import { AXIS_PROJECTION_LEVEL, voxelDrawPath } from './voxel-surface-path';
 import { MOVING_CASTER_KEY, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
 import { disposeObjectTree } from './dispose';
-import { VOXEL_GAS_KEY, VoxelGasDraws } from './voxel-gas-draw';
+import { VoxelGasDraws } from './voxel-gas-draw';
 import { VOXEL_LIQUID_KEY, VoxelLiquidDraws, type VoxelFluidLooks } from './voxel-liquid-draw';
 import { geometryBytes } from './voxel-medium-geometry';
 import { markOccludee, markOccludeeGroup } from './occludees';
@@ -260,8 +260,7 @@ export interface ChunkDraw extends KitDraw {
   /** Its liquid faces' mesh (a level-0 chunk's; null: none) and its liquid part (the runs the eye is looked up in), replaced alone when only the liquid part changes. */
   liquid: THREE.Mesh | null;
   liquidPart: LiquidPart | null;
-  /** Its gas faces' mesh (a level-0 chunk's; null: none) and its gas part (the runs the eye is looked up in), replaced alone when only the gas part changes. */
-  gas: THREE.Mesh | null;
+  /** Its gas part (a level-0 chunk's; null: none): what fog's density window reads, replaced alone when only the gas part changes. */
   gasPart: GasPart | null;
 }
 
@@ -683,17 +682,12 @@ export class VoxelChunkView {
       group.add(liquid);
       bytes += geometryBytes(liquid.geometry);
     }
-    const gas = level === 0 ? this.gases.mesh(d.gas) : null;
-    if (gas !== null) {
-      group.add(gas);
-      bytes += geometryBytes(gas.geometry);
-    }
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
     const liquidPart = level === 0 ? this.liquids.kept(d.liquid) : null;
     const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
-    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, gridMaterials: d.materials ?? NO_MATERIALS, liquid, liquidPart, gas, gasPart };
+    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, gridMaterials: d.materials ?? NO_MATERIALS, liquid, liquidPart, gasPart };
     const runs = this.kitPieces.runs(m);
-    // Gas or liquid with no face to draw (closed in, or under the surface) still keeps its chunk's draw: the eye may stand in it.
+    // Gas (drawn by the march, from the parts) or liquid with no face to draw still keeps its chunk's draw.
     const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null && liquidPart === null;
     // The grid goes into a region of its own now; the draw it replaces is shown with its old one until the commit.
     if (!empty) this.applyShader(m, d.solid);
@@ -720,10 +714,7 @@ export class VoxelChunkView {
     }
     for (const c of m.group.children) if (c instanceof THREE.Mesh && c.userData[VOXEL_CASTER_KEY] === true) this.casterTriangles += ((c.geometry as THREE.BufferGeometry).index?.count ?? 0) / 3;
     this.liquids.shown(m.liquid);
-    if (m.gasPart !== null) {
-      this.gases.shown(m.gas);
-      this.gases.changed(p.cx, p.cy, p.cz);
-    }
+    if (m.gasPart !== null) this.gases.changed(p.cx, p.cy, p.cz);
     this.kitPieces.give(m, p.kits === this.kitPieces.set && !p.runs.waiting ? p.runs : this.kitPieces.runs(m));
     this.place(m.group, m.cell);
     m.group.visible = this.nearShown;
@@ -876,7 +867,6 @@ export class VoxelChunkView {
     this.kitPieces.flush();
     if (m.decalSurface !== null) this.decalSurfaces?.removed(m.decalSurface);
     if (m.region !== null) this.shading.grids.release(m.region);
-    if (m.gasPart !== null && m.gas === null) this.gases.dropped();
     if (m.gasPart !== null) this.gases.changed(Math.floor(m.cell[0] / this.grid.edge), Math.floor(m.cell[1] / this.grid.edge), Math.floor(m.cell[2] / this.grid.edge));
     for (const child of m.group.children) {
       const i = this.pickable.indexOf(child);
@@ -886,8 +876,6 @@ export class VoxelChunkView {
         (child.geometry as THREE.BufferGeometry).dispose();
       } else if (child instanceof THREE.Mesh && child.userData[VOXEL_LIQUID_KEY] === true) {
         this.liquids.gone(child, false);
-      } else if (child instanceof THREE.Mesh && child.userData[VOXEL_GAS_KEY] === true) {
-        this.gases.gone(child, false);
       } else if (child instanceof THREE.Mesh) {
         const g = child.geometry as THREE.BufferGeometry;
         this.triangles -= (g.index?.count ?? 0) / 3;

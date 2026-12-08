@@ -9,7 +9,8 @@
  * - `buildPostPipeline`: the post stack as a `RenderPipeline` (three's node
  *   post-processing, renamed from `PostProcessing` in r183) in the archived WebGL
  *   pass order: scene (its lit materials taking the last frame's ambient
- *   occlusion into their indirect light, `post-ao.ts`) → fog volumes → depth of
+ *   occlusion into their indirect light, `post-ao.ts`) → the voxel gas's march
+ *   (`fog-march.ts`) → fog volumes → depth of
  *   field → bloom → output (tone mapping + sRGB) → grading / LUT / vignette →
  *   SMAA / FXAA → upscale (render scale below 1, `post-upscale.ts`), or the
  *   temporal upscale in place of both (`post-taau.ts`). The fog
@@ -77,6 +78,7 @@ import type { ScenePasses } from './occlusion-passes';
 import { atScale, buildUpscale, scaledTexture, type ScaledTexture, type UpscaleFilter, type UpscaleStage } from './post-upscale';
 import { installMotionVectors, MOTION_TARGET, motionVectorOutput } from './motion-vectors';
 import { buildTaau, type TaauStage } from './post-taau';
+import type { FogMarchStage } from './fog-march';
 import type { UnderwaterStage } from './fluid-underwater';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { fogLightNode, gasLitColour } from './fog-light';
@@ -205,6 +207,8 @@ export interface PostPlan {
   /** Reflections on glossy surfaces at a quality, with traced rays where the screen misses or not (`post-reflections.ts`; absent or null: none). */
   reflections?: { quality: keyof typeof REFLECTION_LEVELS; traced: boolean; view?: boolean } | null;
   fogVolumes: boolean;
+  /** Fog's march over the voxel gas (fog-march.ts; absent or null: none: no density window holds gas). */
+  fogMarch?: FogMarchStage | null;
   /** The view under a fluid's surface (fluid-underwater.ts; absent or null: none: no view draws liquid). */
   underwater?: UnderwaterStage | null;
   dof: { focus: number; aperture: number; maxBlur: number } | null;
@@ -409,7 +413,14 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
 
   const screen = screenStages(renderer, scene, camera, scenePass, { aoLight: wantsAo ? aoLight : null, contactLight: perspective && plan.contactShadows === true ? contactLight : null, reflectionsLight: wantsReflections ? reflectionsLight : null }, plan, passes, disposables);
 
-  // ---- fog volumes ------------------------------------------------------------------------------
+  // ---- the voxel gas's march, then the fog volumes -----------------------------------------------
+  // Over everything the scene pass drew (transparent draws too: none writes the depth it marches to).
+  const march = plan.fogMarch != null ? plan.fogMarch.build({ color, depth, invProjection, cameraWorld, lights: () => postSceneLights(renderer, scene), scale, temporal: plan.aa === 'taau' }) : null;
+  if (march !== null) {
+    color = march.node;
+    disposables.push(march);
+    passes.push('fogMarch');
+  }
   const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld, () => postSceneLights(renderer, scene)) : null;
   if (fog !== null) {
     color = fog.node;
@@ -595,6 +606,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     scenePass.setResolutionScale(scale);
     bgPass?.setResolutionScale(scale);
     screen.setScale(scale);
+    march?.setScale(scale);
     for (const t of scaled) t.setScale(scale);
     bloomNode?.setResolutionScale(BLOOM_RESOLUTION_SCALE * scale);
     upscale?.setScale(scale);
@@ -643,6 +655,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
       invProjection.value.copy(cam.projectionMatrixInverse);
       cameraWorld.value.copy(cam.matrixWorld);
       fog?.setVolumes(volumes);
+      plan.fogMarch?.update(cam, keyLight ?? null);
       plan.underwater?.update(cam, keyLight ?? null);
     },
     setLut(lut) {

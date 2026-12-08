@@ -18,6 +18,7 @@ import type { N } from './effects-tsl';
 import { applyFluidShader, FluidUniforms, type FluidEnv, type FluidSurface } from './fluid-shader';
 import type { RippleField } from './fluid-ripples';
 import { fluidUnderwaterFromUrl, Underwater } from './fluid-underwater';
+import { FogMarch } from './fog-march';
 import { pageSearch } from './renderer-factory';
 import { recordGlow } from './material-glow';
 import type { GraphFluid } from './material-graph-types';
@@ -47,6 +48,8 @@ export interface FluidLibrary {
   meshWater(): THREE.Material;
   /** The eye under a fluid's surface: the views that draw liquid answer it, the post stack's underwater pass and the page's sound read it. */
   readonly underwater: Underwater;
+  /** Fog's march: the views that draw gas hand it their density windows, the post stack draws it at the tier's fog row. */
+  readonly fogMarch: FogMarch;
 }
 
 /**
@@ -74,6 +77,8 @@ export class LibraryFluids {
   private water: { readonly material: MeshStandardNodeMaterial; readonly release: () => void } | null = null;
   /** The eye under a fluid's surface (the views' answers, the underwater pass, the listener's muffle). */
   readonly underwater: Underwater;
+  /** Fog's march over the views' density windows (a post stage, as the underwater pass is). */
+  readonly fogMarch: FogMarch;
   /** The ripple field's GPU bytes counted against its row of the memory budget. */
   private readonly offBytes: () => void;
   /** The ripple pass and the underwater stage in the GPU measurement's `fluids` category. */
@@ -86,6 +91,7 @@ export class LibraryFluids {
     private readonly changed: () => void,
   ) {
     this.underwater = new Underwater(env, () => this.terms(), fluidUnderwaterFromUrl(pageSearch()));
+    this.fogMarch = new FogMarch(() => LIGHTING_TIER_SETTINGS[this.tier].fog, () => this.changed());
     env.ripples.resize(this.terms().rippleTexels);
     this.offBytes = residentBytes.register('fluidRipples', () => env.ripples.bytes());
     // Hidden with the liquid draws (voxel-world-draws.ts registers those): the ripples held still, the underwater stage at
@@ -187,6 +193,7 @@ export class LibraryFluids {
       },
       meshWater: () => this.meshWater(),
       underwater: this.underwater,
+      fogMarch: this.fogMarch,
     };
   }
 
@@ -236,6 +243,7 @@ export class LibraryFluids {
   dispose(): void {
     this.offBytes();
     this.offGpu();
+    this.fogMarch.dispose();
     this.env.ripples.dispose();
     this.water?.release();
     this.water = null;

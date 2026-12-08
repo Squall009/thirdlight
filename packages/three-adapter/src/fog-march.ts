@@ -1,0 +1,619 @@
+/**
+ * Fog's march: gas (a `gas` voxel: fog, smoke, mist) drawn by marching each
+ * pixel's view ray through fog's density window (fog-density-window.ts), a
+ * stage of the post stack placed before the fog volumes.
+ *
+ * - **Where it marches**: from the eye (or where the ray enters) to the
+ *   scene's depth behind the pixel, inside the window's box tightened to the
+ *   chunks holding gas. So a bank standing free ends where its gas ends, a
+ *   small blob round the eye fogs only the metres of it the ray crosses, and
+ *   the march ends at the window's edge (fog past it is the far fog's).
+ * - **Density**: the window's filtered (trilinear) read, so a bank thins
+ *   over its last cells toward its edges and ends in the air instead of at a
+ *   cell's face; faded to none over the window's outer texel (the texture
+ *   repeats, and its neighbour across the seam is the window's other side).
+ *   A gas's `noiseMetres` breaks it up with procedural noise of that size
+ *   ({@link FOG_NOISE_STRENGTH}, the engine's one strength); no texture.
+ * - **Steps**: the tier's `marchSteps` spread evenly over the span it
+ *   crosses, each started at a per-pixel offset that changes every frame
+ *   where the stack resolves frames over time (the temporal upscale), so the
+ *   steps' banding averages away; a still offset elsewhere. A ray stops once
+ *   almost nothing behind shows through ({@link FOG_MARCH_CLEAR}).
+ * - **Light**: fog-light.ts's one term. The sun's shade by the sun field at
+ *   each step and, at `sunSamples` above 0 (medium and high), the gas
+ *   toward the sun from each step (a few reads, each twice as far as the
+ *   last), so fog in a building's shadow and behind thicker fog is dark and
+ *   the sun falls through gaps in shafts. At low the shade is read once a
+ *   ray, at the middle of the fog it crossed (no shafts). The ambient is read
+ *   once a ray there. A ray crossing two gases takes their weighed mean
+ *   colour, lit share and glow ({@link fogResolve}).
+ * - **Resolution**: drawn into its own target at the tier's `marchScale` of
+ *   the scene pass's size, colour premultiplied and the light let through,
+ *   then laid over the picture at full size by a four-texel upsample weighed
+ *   by how near each texel's depth is to the pixel's (fog does not bleed
+ *   across a wall's silhouette). It reads the scene pass's own depth target:
+ *   no copy of the depth buffer.
+ * - **Order**: over everything the scene pass drew, transparent draws
+ *   included (none writes depth, so the fog behind a pane is laid over the
+ *   pane too); liquid is opaque and in the depth, so fog over water is exact.
+ *   The fog volumes and the underwater view come after it.
+ * - **The density overlay** (the editor's switch): each pixel in a colour for
+ *   the densest gas its ray crosses (blue the thinnest, magenta half, yellow
+ *   the full density), nearly opaque.
+ * - **Cost**: nothing while no view's window holds gas: the stage is not in
+ *   the post stack (no program built), which is built again when gas
+ *   arrives or leaves and when the tier's row changes.
+ *
+ * The arithmetic is written once over {@link FogOps} (`ScalarOps` with an
+ * exponential): the shader runs it on nodes and {@link fogMarchReference}
+ * on numbers, over a window's bytes as the texture holds them.
+ */
+import * as THREE from 'three/webgpu';
+import * as TSLTyped from 'three/tsl';
+import { CPU_SCALAR_OPS, type ScalarOps } from '@thirdlight/shared';
+import type { FogTierSettings } from '@thirdlight/project-model';
+import { GAS_WINDOW_SLOTS } from '@thirdlight/voxel';
+
+import type { N } from './effects-tsl';
+import { TSL_SCALAR_OPS } from './field-ops';
+import type { FogDensityWindow } from './fog-density-window';
+import { fogLight, fogLitNode, gasLitColour, type FogLightTerms } from './fog-light';
+import { gpuPassHides } from './gpu-pass-hides';
+
+const TSL: N = TSLTyped;
+const { Break, Fn, If, Loop, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec3, length, max, min, mix, mod, mx_noise_float, round, rtt, screenCoordinate, select, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
+
+/** How far a gas's detail noise moves its density either way (a share of it): the engine's one strength. */
+export const FOG_NOISE_STRENGTH = 0.7;
+
+/** The light let through below which a ray stops marching: nothing behind shows any more. */
+export const FOG_MARCH_CLEAR = 0.01;
+
+/** The density overlay's opacity and its colours from the thinnest density through half to the full one. */
+export const FOG_OVERLAY_ALPHA = 0.85;
+const FOG_OVERLAY_RAMP: ReadonlyArray<readonly [number, number, number]> = [
+  [0.05, 0.2, 1],
+  [0.9, 0.08, 0.65],
+  [1, 0.9, 0.1],
+];
+
+/** How sharply the upsample prefers texels at the pixel's depth: a texel 1/k of the pixel's distance off weighs half. */
+const UPSAMPLE_DEPTH_SHARPNESS = 40;
+
+/** `ScalarOps` with the exponential the march's light falloff takes. */
+export interface FogOps<F, B> extends ScalarOps<F, B> {
+  exp(a: F): F;
+}
+
+export const CPU_FOG_OPS: FogOps<number, boolean> = { ...CPU_SCALAR_OPS, exp: Math.exp };
+export const TSL_FOG_OPS: FogOps<N, N> = { ...TSL_SCALAR_OPS, exp: (a) => TSL.exp(a) };
+
+/** Where a ray from `a` along `d` (one axis) is between `lo` and `hi`: its entry and exit distances (a ray along the slab: ±a large number). */
+export function fogSlab<F, B>(o: FogOps<F, B>, a: F, d: F, lo: F, hi: F): [F, F] {
+  const eps = o.n(1e-6);
+  const safe = o.select(o.lt(d, o.n(0)), o.min(d, o.sub(o.n(0), eps)), o.max(d, eps));
+  const t0 = o.div(o.sub(lo, a), safe);
+  const t1 = o.div(o.sub(hi, a), safe);
+  return [o.min(t0, t1), o.max(t0, t1)];
+}
+
+/** The window's edge fade on one axis at window texel coordinate `w` of `n`: none in the outer half texel, whole a texel further in. */
+export function fogEdgeFade<F, B>(o: FogOps<F, B>, w: F, n: F): F {
+  return o.min(o.n(1), o.max(o.n(0), o.sub(o.min(w, o.sub(n, w)), o.n(0.5))));
+}
+
+/** The detail noise's factor on a density: `n01` the noise (0 … 1), `on` 1 where the gas has noise, else 0. */
+export function fogNoiseFactor<F, B>(o: FogOps<F, B>, n01: F, on: F): F {
+  return o.max(o.n(0), o.add(o.n(1), o.mul(o.mul(on, o.n(FOG_NOISE_STRENGTH)), o.sub(o.mul(o.n(2), n01), o.n(1)))));
+}
+
+/** One step through gas of extinction `sigma` a metre over `dt` metres with `T` let through before it: its weight and what is let through after it. */
+export function fogStep<F, B>(o: FogOps<F, B>, T: F, sigma: F, dt: F): { readonly w: F; readonly T: F } {
+  const through = o.exp(o.sub(o.n(0), o.mul(sigma, dt)));
+  return { w: o.mul(T, o.sub(o.n(1), through)), T: o.mul(T, through) };
+}
+
+/**
+ * A ray's colour, premultiplied by its opacity, from its sums over its steps: `W` the weights' sum (its opacity), and
+ * the weighed sums of the gas's colour `sc`, lit share `slit`, glow `sglow` and the sun's shade `sshade`; `sun` the key
+ * light's colour, `ambient` the ambient at the ray's fog. A colour channel each on the CPU, a vec3 on the GPU.
+ */
+export function fogResolve<F, B>(o: FogOps<F, B>, W: F, sc: F, slit: F, sglow: F, sshade: F, sun: F, ambient: F): F {
+  const k = o.div(o.n(1), o.max(W, o.n(1e-6)));
+  const light = fogLight(o, sun, o.mul(sshade, k), ambient);
+  return o.mul(gasLitColour(o, o.mul(sc, k), light, o.mul(slit, k), o.mul(sglow, k)), W);
+}
+
+/** Toward the sun, read `k` (0 …): its middle and its length in window texels (lengths 2, 4, 8, 16: each twice the last). */
+export function fogSunRead(k: number): { readonly at: number; readonly len: number } {
+  return { at: 3 * 2 ** k - 2, len: 2 ** (k + 1) };
+}
+
+/** A gas's look as the march reads it by its window slot. */
+export interface FogSlotLook {
+  readonly colour: readonly [number, number, number];
+  /** Its extinction a metre at the full density. */
+  readonly perMetre: number;
+  readonly lit: number;
+  readonly glow: number;
+  /** Its detail noise's size in metres (0: none). */
+  readonly noiseMetres: number;
+}
+
+/** A density window as numbers (the CPU reference's): its bytes as the texture holds them (RG8, x fastest, then y, then z). */
+export interface FogWindowBytes {
+  readonly size: readonly [number, number, number];
+  readonly texelM: number;
+  /** The window's first corner (metres, the ray's frame) and where it lies in the texture (texels). */
+  readonly boxMin: readonly [number, number, number];
+  readonly phase: readonly [number, number, number];
+  readonly data: Uint8Array;
+}
+
+/** The window's filtered density at window texel coordinate `w` (repeat-wrapped, as the GPU's linear sampler reads it), 0 … 1. */
+export function fogWindowDensity(win: FogWindowBytes, w: readonly number[]): number {
+  const [nx, ny, nz] = win.size;
+  const at = [0, 1, 2].map((a) => w[a]! + win.phase[a]! - 0.5);
+  const i = at.map(Math.floor);
+  const f = at.map((v, a) => v - i[a]!);
+  const m = (v: number, n: number): number => ((v % n) + n) % n;
+  let sum = 0;
+  for (let c = 0; c < 8; c++) {
+    const x = m(i[0]! + (c & 1), nx);
+    const y = m(i[1]! + ((c >> 1) & 1), ny);
+    const z = m(i[2]! + ((c >> 2) & 1), nz);
+    const k = (c & 1 ? f[0]! : 1 - f[0]!) * ((c >> 1) & 1 ? f[1]! : 1 - f[1]!) * ((c >> 2) & 1 ? f[2]! : 1 - f[2]!);
+    sum += k * win.data[2 * (x + nx * (y + ny * z))]!;
+  }
+  return sum / 255;
+}
+
+/**
+ * The slot a filtered read at window texel coordinate `w` takes its gas from: the nearest texel's, or where that holds
+ * none (the outer half texel of a bank's rim, which the filtered read still reaches) the highest of the eight texels
+ * the read blends.
+ */
+export function fogWindowSlot(win: FogWindowBytes, w: readonly number[]): number {
+  const [nx, ny, nz] = win.size;
+  const m = (v: number, n: number): number => ((v % n) + n) % n;
+  const at = (x: number, y: number, z: number): number => win.data[2 * (m(x + win.phase[0], nx) + nx * (m(y + win.phase[1], ny) + ny * m(z + win.phase[2], nz))) + 1]!;
+  const near = at(Math.floor(w[0]!), Math.floor(w[1]!), Math.floor(w[2]!));
+  if (near !== 0) return near;
+  const i = w.map((v) => Math.floor(v - 0.5));
+  let most = 0;
+  for (let c = 0; c < 8; c++) most = Math.max(most, at(i[0]! + (c & 1), i[1]! + ((c >> 1) & 1), i[2]! + ((c >> 2) & 1)));
+  return most;
+}
+
+/** What one reference ray marches with. */
+export interface FogMarchCase {
+  /** The eye and the ray's direction (unit), in the window's frame; the scene's distance along it (metres). */
+  readonly eye: readonly [number, number, number];
+  readonly dir: readonly [number, number, number];
+  readonly sceneM: number;
+  readonly steps: number;
+  /** The first step's offset in a step (0 … 1). */
+  readonly jitter: number;
+  /** Reads toward the sun a step (0: the shade once a ray), toward the sun (unit). */
+  readonly sunSamples: number;
+  readonly sunDir?: readonly [number, number, number];
+  /** Where gas may be (metres; absent: the window's box). */
+  readonly bounds?: { readonly lo: readonly number[]; readonly hi: readonly number[] };
+  /** The key light's colour, the ambient (a constant here), the sun field's shade at a point (absent: 1). */
+  readonly sun: readonly [number, number, number];
+  readonly ambient: readonly [number, number, number];
+  readonly shadeAt?: (p: readonly number[]) => number;
+  /** The detail noise (0 … 1) at a point over a gas's noise size (absent: 0.5, no change). */
+  readonly noise?: (p: readonly number[]) => number;
+}
+
+/** A reference ray's result: its colour premultiplied, what it lets through, the span it marched (metres; null: none). */
+export interface FogMarchResult {
+  readonly colour: [number, number, number];
+  readonly through: number;
+  readonly span: readonly [number, number] | null;
+}
+
+/** The march of one ray on the CPU: {@link FogMarch}'s program's steps over numbers. */
+export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number, FogSlotLook>, c: FogMarchCase, o: FogOps<number, boolean> = CPU_FOG_OPS): FogMarchResult {
+  const lo = c.bounds?.lo ?? win.boxMin;
+  const hi = c.bounds?.hi ?? win.boxMin.map((v, a) => v + win.size[a]! * win.texelM);
+  let tNear = 0;
+  let tFar = c.sceneM;
+  for (let a = 0; a < 3; a++) {
+    const [t0, t1] = fogSlab(o, c.eye[a]!, c.dir[a]!, lo[a]!, hi[a]!);
+    tNear = o.max(tNear, t0);
+    tFar = o.min(tFar, t1);
+  }
+  if (!(tFar > tNear)) return { colour: [0, 0, 0], through: 1, span: null };
+  const dt = o.div(o.sub(tFar, tNear), o.n(c.steps));
+  const density = (p: readonly number[]): { d: number; w: number[] } => {
+    const w = p.map((v, a) => (v - win.boxMin[a]!) / win.texelM);
+    const fade = o.min(o.min(fogEdgeFade(o, w[0]!, win.size[0]), fogEdgeFade(o, w[1]!, win.size[1])), fogEdgeFade(o, w[2]!, win.size[2]));
+    return { d: o.mul(fogWindowDensity(win, w), fade), w };
+  };
+  let T = 1;
+  let W = 0;
+  const sc = [0, 0, 0];
+  let slit = 0;
+  let sglow = 0;
+  let sshade = 0;
+  const sp = [0, 0, 0];
+  for (let i = 0; i < c.steps; i++) {
+    const t = o.add(tNear, o.mul(o.add(o.n(i), o.n(c.jitter)), dt));
+    const p = [0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * t);
+    const { d, w } = density(p);
+    if (d > 0) {
+      const look = slots.get(fogWindowSlot(win, w));
+      if (look !== undefined) {
+        const n = look.noiseMetres > 0 ? (c.noise?.(p.map((v) => v / look.noiseMetres)) ?? 0.5) : 0.5;
+        const sigma = o.mul(o.mul(d, look.perMetre), fogNoiseFactor(o, n, look.noiseMetres > 0 ? 1 : 0));
+        let shade = 1;
+        if (c.sunSamples > 0) {
+          let tau = 0;
+          for (let k = 0; k < c.sunSamples; k++) {
+            const r = fogSunRead(k);
+            const q = p.map((v, a) => v + c.sunDir![a]! * r.at * win.texelM);
+            tau = o.add(tau, o.mul(o.mul(density(q).d, look.perMetre), o.n(r.len * win.texelM)));
+          }
+          shade = o.mul(c.shadeAt?.(p) ?? 1, o.exp(o.sub(0, tau)));
+        }
+        const s = fogStep(o, T, sigma, dt);
+        T = s.T;
+        W = o.add(W, s.w);
+        for (let a = 0; a < 3; a++) {
+          sc[a] = o.add(sc[a]!, o.mul(s.w, look.colour[a]!));
+          sp[a] = o.add(sp[a]!, o.mul(s.w, p[a]!));
+        }
+        slit = o.add(slit, o.mul(s.w, look.lit));
+        sglow = o.add(sglow, o.mul(s.w, look.glow));
+        sshade = o.add(sshade, o.mul(s.w, shade));
+      }
+    }
+    if (T < FOG_MARCH_CLEAR) break;
+  }
+  if (c.sunSamples === 0) {
+    const mid = sp.map((v) => v / Math.max(W, 1e-6));
+    sshade = o.mul(W, c.shadeAt?.(mid) ?? 1);
+  }
+  const colour = [0, 1, 2].map((a) => fogResolve(o, W, sc[a]!, slit, sglow, sshade, c.sun[a]!, c.ambient[a]!)) as [number, number, number];
+  return { colour, through: T, span: [tNear, tFar] };
+}
+
+/** A view whose gas the march draws: its density window and the frame it is placed in. */
+export interface FogMarchSource {
+  /** The density window (null: none: no gas). */
+  readonly window: FogDensityWindow | null;
+  /** The view's root: the window's box and bounds are in its frame. */
+  readonly root: THREE.Object3D;
+  /** The view's floating origin in metres (the detail noise is laid on the world's grid). */
+  originM(): readonly [number, number, number];
+  /** Whether the density overlay draws. */
+  readonly overlay: boolean;
+  /** A gas material's look (by its material id). */
+  gasLook(material: number): FogSlotLook;
+  /** Before a frame the march draws it (the eye's place for the view's diagnostics). */
+  frame?(camera: THREE.Camera): void;
+}
+
+/** What the post stack hands the stage: the picture so far, the scene pass's depth, the drawn camera's matrices, the scene's lights. */
+export interface FogMarchInput {
+  readonly color: N;
+  readonly depth: N;
+  readonly invProjection: N;
+  readonly cameraWorld: N;
+  readonly lights: () => readonly THREE.Object3D[];
+  /** The scene pass's render scale now. */
+  readonly scale: number;
+  /** Whether the stack resolves frames over time (the start offset changes every frame). */
+  readonly temporal: boolean;
+}
+
+/** The stage's nodes as built: the composite over the picture, and the march's own target (its program is the target's quad's). */
+export interface FogMarchBuilt {
+  readonly node: N;
+  readonly target: N;
+  setScale(scale: number): void;
+  dispose(): void;
+}
+
+/** The stage as the post stack takes it. */
+export interface FogMarchStage {
+  /** The march's tier row it was built for (the stack is built again when it changes). */
+  readonly key: string;
+  build(input: FogMarchInput): FogMarchBuilt;
+  /** Before a frame: the window's uniforms, the slots' looks and the sun's direction (`keyLight`: away from the sun). */
+  update(camera: THREE.Camera, keyLight: readonly [number, number, number] | null): void;
+}
+
+/** The stage's numbers (uniforms; set before each frame, no program change). */
+class FogMarchUniforms {
+  /** 1 while a window holds gas to draw (and the pass is not hidden). */
+  readonly active = uniform(0);
+  readonly overlay = uniform(0);
+  /** The window's first corner (the root's frame, metres), its texels, where its corner lies in the texture (w: metres a texel). */
+  readonly boxMin = uniform(new THREE.Vector3());
+  readonly size = uniform(new THREE.Vector3(1, 1, 1));
+  readonly phase = uniform(new THREE.Vector4(0, 0, 0, 1));
+  /** The chunks holding gas, met with the window (the root's frame, metres). */
+  readonly lo = uniform(new THREE.Vector3());
+  readonly hi = uniform(new THREE.Vector3());
+  /** World to the root's frame; the floating origin (metres); toward the sun in the root's frame. */
+  readonly toRoot = uniform(new THREE.Matrix4());
+  readonly originM = uniform(new THREE.Vector3());
+  readonly sunDir = uniform(new THREE.Vector3(0, 1, 0));
+  /** A frame count for the start offset. */
+  readonly frame = uniform(0);
+  /** Each slot's colour and extinction a metre, and its lit share, glow and noise size. */
+  readonly looks: N = uniformArray(Array.from({ length: GAS_WINDOW_SLOTS + 1 }, () => new THREE.Vector4()), 'vec4');
+  readonly lights: N = uniformArray(Array.from({ length: GAS_WINDOW_SLOTS + 1 }, () => new THREE.Vector4()), 'vec4');
+}
+
+/** A 1-texel window in the stage's texture until a window's texture is there (its format and kind are the window's). */
+function blankWindow(): THREE.Data3DTexture {
+  const t = new THREE.Data3DTexture(new Uint8Array(2), 1, 1, 1);
+  t.format = THREE.RGFormat;
+  t.type = THREE.UnsignedByteType;
+  t.minFilter = THREE.LinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.unpackAlignment = 1;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * The march and the views that hand it their gas: the views register as sources ({@link watch}), the post stack takes
+ * the stage while one's window holds gas ({@link included}). One window is drawn: the first source's that holds gas
+ * (a page draws one voxel world's gas).
+ */
+export class FogMarch {
+  private readonly sources = new Set<() => Iterable<FogMarchSource>>();
+  readonly u = new FogMarchUniforms();
+  private readonly blank = blankWindow();
+  /** The texture node every read of the window derives from (its value the drawn window's texture). */
+  private readonly windowTex: N = texture3D(this.blank);
+  /** Held at rest for a GPU measurement (the `fog` category's hide): the stage stays in the stack, its body skipped. */
+  hidden = false;
+  private frames = 0;
+  private readonly sun = new THREE.Vector3();
+  private readonly m = new THREE.Matrix4();
+  private readonly offGpu: () => void;
+
+  constructor(
+    /** The tier's fog row now. */
+    private readonly terms: () => FogTierSettings,
+    private readonly changed: () => void = () => undefined,
+  ) {
+    this.offGpu = gpuPassHides.register({
+      category: 'fog',
+      name: 'voxel fog march',
+      present: () => this.included,
+      hide: (h) => {
+        this.hidden = h;
+        this.changed();
+      },
+    });
+  }
+
+  /** A page's views hand their gas to the march from now on (`views`: those drawing now); returns the release. */
+  watch(views: () => Iterable<FogMarchSource>): () => void {
+    this.sources.add(views);
+    return () => void this.sources.delete(views);
+  }
+
+  /** The source drawn: the first whose window holds gas and has its texture. */
+  current(): FogMarchSource | null {
+    for (const views of this.sources)
+      for (const s of views()) {
+        const w = s.window;
+        if (w !== null && w.texture !== null && w.gasChunks > 0) return s;
+      }
+    return null;
+  }
+
+  /** The post stack takes the stage: some view's window holds gas. */
+  get included(): boolean {
+    return this.current() !== null;
+  }
+
+  /** The stage the post stack draws (its key the tier's march row). */
+  stage(): FogMarchStage {
+    const t = this.terms();
+    return {
+      key: `${t.marchSteps}/${t.marchScale}/${t.sunSamples}`,
+      build: (input) => this.build(input, t),
+      update: (camera, keyLight) => this.update(camera, keyLight),
+    };
+  }
+
+  /** Before a frame: the drawn window's uniforms and texture, its slots' looks, the sun. */
+  update(camera: THREE.Camera, keyLight: readonly [number, number, number] | null): void {
+    const u = this.u;
+    const s = this.current();
+    const w = s?.window ?? null;
+    if (s === null || w === null) {
+      u.active.value = 0;
+      return;
+    }
+    s.frame?.(camera);
+    u.active.value = this.hidden ? 0 : 1;
+    u.overlay.value = s.overlay ? 1 : 0;
+    if (this.windowTex.value !== w.texture) this.windowTex.value = w.texture;
+    const box = w.box.value as THREE.Vector4;
+    const phase = w.phase.value as THREE.Vector4;
+    (u.boxMin.value as THREE.Vector3).set(box.x, box.y, box.z);
+    (u.size.value as THREE.Vector3).set(w.size[0], w.size[1], w.size[2]);
+    (u.phase.value as THREE.Vector4).copy(phase);
+    const b = w.gasBounds();
+    (u.lo.value as THREE.Vector3).set(b.lo[0], b.lo[1], b.lo[2]);
+    (u.hi.value as THREE.Vector3).set(b.hi[0], b.hi[1], b.hi[2]);
+    s.root.updateWorldMatrix(true, false);
+    (u.toRoot.value as THREE.Matrix4).copy(this.m.copy(s.root.matrixWorld).invert());
+    const o = s.originM();
+    (u.originM.value as THREE.Vector3).set(o[0], o[1], o[2]);
+    const sun = keyLight === null ? this.sun.set(0, 1, 0) : this.sun.set(-keyLight[0], -keyLight[1], -keyLight[2]);
+    (u.sunDir.value as THREE.Vector3).copy(sun.transformDirection(this.m));
+    u.frame.value = this.frames = (this.frames + 1) % 1024;
+    const looks = u.looks.array as THREE.Vector4[];
+    const lights = u.lights.array as THREE.Vector4[];
+    for (let slot = 1; slot <= GAS_WINDOW_SLOTS; slot++) {
+      const material = w.slotMaterials[slot]!;
+      if (material === 0) break;
+      const g = s.gasLook(material);
+      looks[slot]!.set(g.colour[0], g.colour[1], g.colour[2], g.perMetre);
+      lights[slot]!.set(g.lit, g.glow, g.noiseMetres, 0);
+    }
+  }
+
+  /** The march's target and its composite over `input.color`. */
+  private build(input: FogMarchInput, t: FogTierSettings): FogMarchBuilt {
+    const { depth, invProjection, cameraWorld } = input;
+    const eye = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz;
+    const march = fogLitNode(eye, input.lights, 'vec4', (terms) => this.marchNode(terms, input, t));
+    const target: N = rtt(march, null, null, { type: THREE.HalfFloatType, resolutionScale: input.scale * t.marchScale });
+    const u = this.u;
+    const base = input.color;
+    const node = Fn(() => {
+      const src = vec4(base).toVar();
+      const out = src.toVar();
+      If(u.active.greaterThan(0.5), () => {
+        const coord = uv();
+        const viewZ = (c: N): N => getViewPosition(c, depth.sample(c).x, invProjection).z;
+        const z = viewZ(coord).negate().toVar();
+        const lowSize = vec2(target.size(int(0)));
+        const p = coord.mul(lowSize).sub(0.5);
+        const i = floor(p);
+        const f = p.sub(i);
+        const sum = vec4(0).toVar();
+        const weight = float(0).toVar();
+        for (const [cx, cy] of [
+          [0, 0],
+          [1, 0],
+          [0, 1],
+          [1, 1],
+        ] as const) {
+          const at = i.add(vec2(cx, cy)).add(0.5).div(lowSize);
+          const bil = (cx === 1 ? f.x : f.x.oneMinus()).mul(cy === 1 ? f.y : f.y.oneMinus());
+          const off = viewZ(at).negate().sub(z).abs().div(max(z, 1e-3));
+          const k = bil.div(off.mul(UPSAMPLE_DEPTH_SHARPNESS).add(1)).add(1e-5);
+          sum.addAssign(target.sample(at).mul(k));
+          weight.addAssign(k);
+        }
+        const fog = sum.div(weight);
+        out.assign(vec4(src.rgb.mul(fog.a).add(fog.rgb), src.a.mul(fog.a).add(fog.a.oneMinus())));
+      });
+      return out;
+    })();
+    return {
+      node,
+      target,
+      setScale: (scale) => target.setResolutionScale(scale * t.marchScale),
+      dispose: () => target.dispose(),
+    };
+  }
+
+  /** One pixel's march (vec4: its colour premultiplied, the light let through). */
+  private marchNode(terms: FogLightTerms, input: FogMarchInput, t: FogTierSettings): N {
+    const o = TSL_FOG_OPS;
+    const u = this.u;
+    const win = this.windowTex;
+    const { depth, invProjection, cameraWorld } = input;
+    return Fn(() => {
+      const out = vec4(0, 0, 0, 1).toVar();
+      If(u.active.greaterThan(0.5), () => {
+        const coord = uv();
+        const view = getViewPosition(coord, depth.sample(coord).x, invProjection);
+        const eye = cameraWorld.mul(vec4(0, 0, 0, 1)).xyz.toVar();
+        const toScene = cameraWorld.mul(vec4(view, 1)).xyz.sub(eye);
+        const sceneM = length(toScene).toVar();
+        const dir = toScene.div(max(sceneM, 1e-5)).toVar();
+        const eyeL = u.toRoot.mul(vec4(eye, 1)).xyz.toVar();
+        const dirL = u.toRoot.mul(vec4(dir, 0)).xyz.toVar();
+        const tNear = float(0).toVar();
+        const tFar = sceneM.toVar();
+        for (const a of ['x', 'y', 'z'] as const) {
+          const [t0, t1] = fogSlab(o, eyeL[a], dirL[a], u.lo[a], u.hi[a]);
+          tNear.assign(max(tNear, t0));
+          tFar.assign(min(tFar, t1));
+        }
+        If(tFar.greaterThan(tNear), () => {
+          const dt = tFar.sub(tNear).div(t.marchSteps).toVar();
+          const cell = screenCoordinate.xy.add(input.temporal ? vec2(u.frame.mul(5.588238)) : vec2(0));
+          const jitter = interleavedGradientNoise(cell).toVar();
+          const texelM = u.phase.w;
+          const winAt = (pL: N): N => pL.sub(u.boxMin).div(texelM);
+          const density = (w: N): N => {
+            const fade = o.min(o.min(fogEdgeFade(o, w.x, u.size.x), fogEdgeFade(o, w.y, u.size.y)), fogEdgeFade(o, w.z, u.size.z));
+            return win.sample(w.add(u.phase.xyz).div(u.size)).r.mul(fade);
+          };
+          const T = float(1).toVar();
+          const W = float(0).toVar();
+          const sc = vec3(0).toVar();
+          const slit = float(0).toVar();
+          const sglow = float(0).toVar();
+          const sshade = float(0).toVar();
+          const sp = vec3(0).toVar();
+          const most = float(0).toVar();
+          Loop(t.marchSteps, ({ i }: { i: N }) => {
+            const tt = tNear.add(float(i).add(jitter).mul(dt));
+            const pL = eyeL.add(dirL.mul(tt)).toVar();
+            const w = winAt(pL).toVar();
+            const d = density(w).toVar();
+            If(d.greaterThan(0), () => {
+              const slotAt = (t: N): N => win.load(ivec3(mod(t.add(u.phase.xyz), u.size))).g;
+              const near = slotAt(floor(w)).toVar();
+              // The rim's outer half texel: the nearest texel holds none, the highest of the eight the read blends.
+              If(near.lessThan(0.5 / 255), () => {
+                const i = floor(w.sub(0.5));
+                for (let c = 0; c < 8; c++) near.assign(max(near, slotAt(i.add(vec3(c & 1, (c >> 1) & 1, (c >> 2) & 1)))));
+              });
+              const slot = int(round(near.mul(255)));
+              const look = u.looks.element(slot);
+              const light = u.lights.element(slot);
+              const noisy = select(light.z.greaterThan(0), float(1), float(0));
+              const n = clamp(mx_noise_float(pL.add(u.originM).div(max(light.z, 1e-3))).mul(0.5).add(0.5), 0, 1);
+              const sigma = d.mul(look.w).mul(fogNoiseFactor(o, n, noisy));
+              const p = eye.add(dir.mul(tt));
+              let shade: N = float(1);
+              if (t.sunSamples > 0) {
+                const tau = float(0).toVar();
+                for (let k = 0; k < t.sunSamples; k++) {
+                  const r = fogSunRead(k);
+                  tau.addAssign(density(winAt(pL.add(u.sunDir.mul(texelM.mul(r.at))))).mul(look.w).mul(texelM.mul(r.len)));
+                }
+                shade = terms.shadeAt(p).mul(o.exp(tau.negate()));
+              }
+              const s = fogStep(o, T, sigma, dt);
+              const sw = s.w.toVar();
+              T.assign(s.T);
+              W.addAssign(sw);
+              sc.addAssign(look.xyz.mul(sw));
+              slit.addAssign(light.x.mul(sw));
+              sglow.addAssign(light.y.mul(sw));
+              sshade.addAssign(shade.mul(sw));
+              sp.addAssign(p.mul(sw));
+              most.assign(max(most, d));
+            });
+            If(T.lessThan(FOG_MARCH_CLEAR), () => {
+              Break();
+            });
+          });
+          const mid = sp.div(max(W, 1e-6)).toVar();
+          if (t.sunSamples === 0) sshade.assign(W.mul(terms.shadeAt(mid)));
+          const colour = fogResolve(o, W, sc, slit, sglow, sshade, terms.sun, terms.ambientAt(mid));
+          const [thin, half, full] = FOG_OVERLAY_RAMP.map((c) => vec3(...c));
+          const ramp = mix(mix(thin, half, min(most.mul(2), 1)), full, max(most.mul(2).sub(1), 0));
+          const shown = select(most.greaterThan(0), float(FOG_OVERLAY_ALPHA), float(0));
+          out.assign(select(u.overlay.greaterThan(0.5), vec4(ramp.mul(shown), shown.oneMinus()), vec4(colour, T)));
+        });
+      });
+      return out;
+    })();
+  }
+
+  dispose(): void {
+    this.offGpu();
+    this.blank.dispose();
+  }
+}

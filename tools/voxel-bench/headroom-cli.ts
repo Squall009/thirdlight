@@ -224,7 +224,7 @@ interface MeterSettings {
 }
 interface Hook {
   meter: { set(s: MeterSettings): boolean; state(): { copyCpuMs: number; lightsHidden: number; frames: number; size: number[]; completions?: unknown } | null; record(seconds: number, clock?: 'presented' | 'gpu'): Promise<number[]> };
-  stats(): { worlds: Record<string, { far: { nodes: number; bricks: number } ; chunks: number; gas?: { triangles: number; program: boolean; eyeInside: boolean } }> };
+  stats(): { worlds: Record<string, { far: { nodes: number; bricks: number } ; chunks: number; gas?: { eyeInside: boolean } }> };
 }
 
 async function openPlay(page: Page): Promise<{ canvas: Locator; psid: string; control: (body: unknown) => Promise<void> }> {
