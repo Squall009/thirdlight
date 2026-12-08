@@ -502,7 +502,7 @@ built and its tests: that commit's message; defaults in §7); bench at 54611695 
 
 **Check.** Generators (no change), `npm run build`, `npm run lint`, `node tools/check-docs.mjs`, then one
 `tools/gate.sh check` at d2fe7545: GREEN (409 s; 1073 unit files, boot 5 of 5). Texture counts unchanged (the ratchet
-test in the set). Slow-list `structure-grid.test.ts` run once before (green).
+test in the set). Slow-list `structure-grid.test.ts` run once before (green). The bench's files (typechecked by the build) changed after it: build, lint and their tests again, then one more check at faa775ce: GREEN (414 s).
 
 **Pictures** (staging's 8 km town, low, WebGPU, 1280 × 720, `light-shots --quality low --edits 0`; bench added:
 `bench-indoor-fog.ts`, `BENCH_INDOOR_FOG`, `BENCH_INDOOR_FOG_LAMP`, takes `fog-indoor`, `fog-indoor-b`,
