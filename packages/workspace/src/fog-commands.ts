@@ -10,7 +10,11 @@
  * A body is compared with before by its record and where it is placed (its
  * lattice and its place there: voxel-fog.ts, each side by the structure
  * grids as they stood then, so a house moved under a body that is not its
- * child places the body again); one
+ * child places the body again; its child keeps its place in the grid, so
+ * nothing is written for it). A pasted structure's grid holds its source's
+ * cells, its bodies' gas with them: the source grid's bodies are cleared
+ * from the copy as bodies it left, and the copy's own (its pasted children)
+ * written as bodies it holds, in the same stroke. One
  * whose scene holds no `voxelWorld` object naming its world is refused
  * (`reference_missing`) and the command taken back, as a water body is.
  */
@@ -28,10 +32,11 @@ export function scenesHoldFogBodies(scenes: readonly unknown[]): boolean {
 /**
  * The command's fog, a stroke a world in world name order: each body it made, changed, moved or deleted, and the
  * bodies' boxes where `edits` (by world: the cells its structures, splines and water wrote) or `gridEdits` (by
- * world and structure grid: the grid's chunks its structures wrote) meet them. A refusal takes back the strokes it
- * made and answers why.
+ * world and structure grid: the grid's chunks its structures wrote) meet them; `copies` the structure grids it filled
+ * with another's cells (a paste: the source's bodies cleared from the copy). A refusal takes back the strokes it made
+ * and answers why.
  */
-export async function writeFogChanges(worlds: VoxelWorlds, projectId: string, scenesBefore: readonly unknown[], scenes: readonly unknown[], edits: ReadonlyMap<string, readonly CellBox[]>, gridEdits: ReadonlyMap<string, ReadonlyMap<number, ReadonlyArray<readonly [number, number, number]>>> = new Map()): Promise<{ ok: true; voxels: VoxelCommandApplied[] } | { ok: false; error: VoxelWorldError }> {
+export async function writeFogChanges(worlds: VoxelWorlds, projectId: string, scenesBefore: readonly unknown[], scenes: readonly unknown[], edits: ReadonlyMap<string, readonly CellBox[]>, gridEdits: ReadonlyMap<string, ReadonlyMap<number, ReadonlyArray<readonly [number, number, number]>>> = new Map(), copies: ReadonlyMap<string, { readonly world: string; readonly grid: number; readonly from: number }> = new Map()): Promise<{ ok: true; voxels: VoxelCommandApplied[] } | { ok: false; error: VoxelWorldError }> {
   const was = new Map(sceneFogBodies(scenesBefore).map((b) => [b.entityId, b]));
   const now = new Map(sceneFogBodies(scenes).map((b) => [b.entityId, b]));
   if (was.size === 0 && now.size === 0) return { ok: true, voxels: [] };
@@ -39,6 +44,16 @@ export async function writeFogChanges(worlds: VoxelWorlds, projectId: string, sc
   const gridsNow = fogGrids(scenes, worlds.generator);
   const changes = new Map<string, FogChange[]>();
   const add = (world: string, ch: FogChange): void => void (changes.get(world) ?? changes.set(world, []).get(world)!).push(ch);
+  // A copy's grid holds its source's bodies' gas: each is a body that left the copy's lattice (its spec is the
+  // grid's own cells, the same in both).
+  for (const c of copies.values()) {
+    for (const b of was.values()) {
+      if (b.body.world !== c.world) continue;
+      const p = placeFogBody(b, gridsWas.get(c.world) ?? new Map());
+      if (p === null || p.lattice !== c.from) continue;
+      add(c.world, { before: { ...p, lattice: c.grid, key: JSON.stringify([c.grid, p.spec]) }, after: null });
+    }
+  }
   for (const id of [...new Set([...was.keys(), ...now.keys()])].sort()) {
     const a = was.get(id) ?? null;
     const b = now.get(id) ?? null;

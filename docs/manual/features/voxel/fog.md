@@ -102,7 +102,8 @@ drag and stands on the lower of the two ends. The Inspector's **Fog body**
 section edits it afterwards. The details: [Fill](world-editor.md#fill).
 
 **Through the API**: a [`fogBody`](../../reference/components-rendering-2.md#component-fogBody)
-component on a root object of the world's scene:
+component on a root object of the world's scene (or on a structure's child,
+below):
 
 ```json
 {"op": "createEntity", "args": {"sceneId": "scene-main", "kind": "group", "name": "Moor fog",
@@ -171,12 +172,20 @@ outside.
   the house, on the house's axes (turned with the house), cut to the
   structure's box, in the house's open cells. Reshaping the house writes it
   again over the new rooms in the same undo step, and a hand edit of the
-  house never keeps its fog as one of the house's edits. A fog body is a
-  root object, so it stays where it is in the world: moving or turning the
-  house fills the rooms again where the body now stands in them, and once
-  its middle is outside the house's box (dragged out of the door, or the
-  house moved away) it fills the world's grid again. Where two structures'
-  boxes overlap, the one with the lower grid id takes it.
+  house never keeps its fog as one of the house's edits.
+- **A fog body that is the house's child carries with it**, as a table
+  placed in the house does: its position is in the house's frame, so moving
+  or turning the house writes nothing and the fog stays in its rooms. A body
+  may be the child of a structure and of nothing else (`"parentId"` naming
+  any other object is refused, `fog_body_parented`). A **root** fog body
+  stays where it is in the world instead: moving or turning the house fills
+  the rooms again where the body now stands in them, and once its middle is
+  outside the house's box (dragged out of the door, or the house moved away)
+  it fills the world's grid again. Where two structures' boxes overlap, the
+  one with the lower grid id takes it.
+- **A copied house keeps fog only from its child bodies**: a paste or a
+  duplicate of a house with its children fills the copy with its child
+  bodies' fog; a root body's fog standing in the first house is not copied.
 - **World fog does not show inside the box**, open air included: under the
   eaves, in an L-shaped house's corner and in its yard within the box.
 - On the low quality level the fog's cells are 1 m, so indoor and outdoor

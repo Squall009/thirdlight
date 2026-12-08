@@ -12,8 +12,14 @@
  * reshape nor a hand edit of the grid keeps any of the gas as the house's
  * overrides; dragged out of the door the body moves to the world's lattice
  * (the grid's gas cleared, the world's written, one undo step); a body in two
- * houses' boxes takes the lower grid id's. The cells each step should hold
- * are worked out here from the box and the generator, not by the writer.
+ * houses' boxes takes the lower grid id's. A body as a house's child: refused
+ * under any other object; the house moved and turned writes nothing (its grid
+ * and the world byte-identical); dragged out it moves to the world's lattice;
+ * unparented in place nothing changes; a reshape keeps its gas, no
+ * overrides; the house pasted with it and a root body standing in it: the
+ * copy holds the child's gas and none of the root's, one command, and a
+ * regenerate of the copy keeps it. The cells each step should hold are worked
+ * out here from the box and the generator, not by the writer.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -22,7 +28,7 @@ import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { hexToBytes } from '@thirdlight/shared';
 import { structureDefinitionOf } from '@thirdlight/project-model';
-import { BUILDING_GENERATOR, chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, decodeOverrides, denseValue, exportOrAir, recordValue, valueOf, valueRole, VOXEL_ROLE, type CellBox, type StructureDefinition, type VoxelRecord } from '@thirdlight/voxel';
+import { BUILDING_GENERATOR, chunkGrid, chunkOfKey, createDenseChunk, createWorldStore, decodeOverrides, denseValue, exportOrAir, recordValue, valueMaterial, valueOf, valueRole, VOXEL_ROLE, type CellBox, type StructureDefinition, type VoxelRecord } from '@thirdlight/voxel';
 import { readVoxelWorldManifest, RegionWorld, writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { flatGround } from '../../../tools/voxel-bench/scenes';
@@ -344,5 +350,142 @@ describe('fog bodies in structures through the commands', () => {
     expect(gasOf(inA).size).toBeGreaterThan(0);
     expect(await latticeCells(sb.grid)).toEqual(gb);
     expect(gasOf(await latticeCells(0, { minX: 70, maxX: 110, minY: -2, maxY: 24, minZ: -90, maxZ: -60 })).size).toBe(0);
+  });
+});
+
+describe('a fog body as a structure\'s child', () => {
+  let house = '';
+  let gridId = 0;
+  let child = '';
+  /** The child's box in the house's frame (its position as stored: its bottom centre, metres). */
+  let BOX: Box = { at: [0, 0, 0], size: [4, 2, 3], density: 9, fade: 0.5 };
+  /** A root body in the same house, of another gas. */
+  const ROOT_MAT = 23;
+  let ROOT: Box = { at: [0, 0, 0], size: [1.5, 1.5, 1.5], density: 6, fade: 0 };
+  /** Where the house stands first, and after it is moved. */
+  const P1 = [5, 0, -10] as const;
+  const P2 = [7, 0, -12] as const;
+  /** The world cells round the house, read for any gas. */
+  const NEAR: CellBox = { minX: -10, maxX: 50, minY: -2, maxY: 24, minZ: -60, maxZ: 10 };
+  const gridFiles = (): Record<string, string> => folderState(`grid-${gridId}`);
+  const entity = async (entityId: string): Promise<Record<string, unknown>> => (await query('queryEntity', { entityId }))['entity'] as Record<string, unknown>;
+  const fog = (b: Box, material = MIST): Record<string, unknown> => ({ fogBody: { world: WORLD, size: [...b.size], material, density: b.density, fade: b.fade } });
+
+  it('a body is accepted as a structure\'s child and writes the house grid from its place in the house; refused under any other object', async () => {
+    house = (await ok('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'House C', transform: { position: [...P1], rotation: yawQ(30) }, components: { voxelStructure: HOUSE } }))['createdId'] as string;
+    const s = await structureOf(house);
+    gridId = s.grid;
+    const empty = await latticeCells(gridId);
+    BOX = { ...BOX, at: [4, (floorTopOf(empty) + 1) * M, 3] };
+    const marker = (await ok('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Marker', transform: { position: [...P1] } }))['createdId'] as string;
+    const refused = await post(commandEnvelope('createEntity', PROJECT, await revision(), { sceneId: 'scene-main', kind: 'group', name: 'Stray fog', parentId: marker, transform: { position: [...BOX.at] }, components: fog(BOX) }, null));
+    expect(refused.status).not.toBe(200);
+    expect(JSON.stringify(refused.json)).toContain('fog_body_parented');
+    const worldFiles = folderState('grid-0');
+    const made = await ok('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Room fog', parentId: house, transform: { position: [...BOX.at] }, components: fog(BOX) });
+    child = made['createdId'] as string;
+    expect(opsOf(made)).toEqual(['writeFog']);
+    const now = await latticeCells(gridId);
+    expect(gasOf(now)).toEqual(expectedGas(BOX, s.box, (x, y, z) => !empty.has(`${x},${y},${z}`)));
+    expect(gasOf(now).size).toBeGreaterThan(100);
+    expect(restOf(now)).toEqual(empty);
+    expect(folderState('grid-0')).toEqual(worldFiles);
+  });
+
+  it('the house moved and turned 47°: no voxel stroke, its grid and the world byte-identical; one undo step', async () => {
+    const grid0 = gridFiles();
+    const world0 = folderState('grid-0');
+    const rev = await revision();
+    const moved = await ok('setTransform', { entityId: house, transform: { position: [...P2], rotation: yawQ(47) } });
+    expect(opsOf(moved)).toEqual([]);
+    expect(gridFiles()).toEqual(grid0);
+    expect(folderState('grid-0')).toEqual(world0);
+    expect(gasOf(await latticeCells(0, NEAR)).size).toBe(0);
+    await lineStep('undo');
+    expect(await revision()).toBe(rev + 2);
+    expect(((await entity(house))['components'] as { transform: { position: number[] } }).transform.position).toEqual([...P1]);
+    await lineStep('redo');
+    expect(gridFiles()).toEqual(grid0);
+  });
+
+  it('dragged out of the box: the grid\'s gas cleared, the world\'s written where it stands; one undo step, byte-exact', async () => {
+    const before = folderState();
+    const gridRest = restOf(await latticeCells(gridId));
+    // 6 m out of the door (z under 0 in the house's frame), on the ground: its place is the house's frame still.
+    const local = [4, 0, -6] as const;
+    const r = await ok('setTransform', { entityId: child, transform: { position: [...local] } });
+    expect(opsOf(r)).toEqual(['writeFog']);
+    const inGrid = await latticeCells(gridId);
+    expect(gasOf(inGrid).size).toBe(0);
+    expect(restOf(inGrid)).toEqual(gridRest);
+    const gas = gasOf(await latticeCells(0, NEAR));
+    expect(gas).toEqual(expectedGas({ ...BOX, at: inWorld(P2, 47, local) }, NEAR, (x, y) => y >= 0));
+    expect(gas.size).toBeGreaterThan(100);
+    await lineStep('undo');
+    expect(folderState()).toEqual(before);
+  });
+
+  it('unparented in place and parented again: no cell changes', async () => {
+    const before = folderState();
+    const out = await ok('moveEntities', { entityIds: [child], parentId: null });
+    expect(opsOf(out)).toEqual([]);
+    const at = ((await entity(child))['components'] as { transform: { position: number[] } }).transform.position;
+    inWorld(P2, 47, BOX.at).forEach((v, i) => expect(at[i]).toBeCloseTo(v, 5));
+    expect(folderState()).toEqual(before);
+    const back = await ok('moveEntities', { entityIds: [child], parentId: house });
+    expect(opsOf(back)).toEqual([]);
+    expect(folderState()).toEqual(before);
+  });
+
+  it('a reshape keeps the child\'s gas over the new room, none of it an override', async () => {
+    const before = folderState();
+    const s0 = await structureOf(house);
+    const taller = await ok('setComponent', { entityId: house, component: 'voxelStructure', value: { ...s0.component, storeyHeight: 8 } });
+    expect(opsOf(taller)).toContain('writeFog');
+    const s = await structureOf(house);
+    const gen = generated(s.def);
+    const now = await latticeCells(gridId);
+    expect(restOf(now)).toEqual(gen);
+    expect(gasOf(now)).toEqual(expectedGas(BOX, s.box, (x, y, z) => !gen.has(`${x},${y},${z}`)));
+    expect(overridesOf(gridId)).toBeNull();
+    await lineStep('undo');
+    expect(folderState()).toEqual(before);
+  });
+
+  it('the house pasted with its child and a root body standing in it: one command, the copy keeps the child\'s gas and none of the root\'s; a regenerate of the copy keeps it', async () => {
+    const empty = restOf(await latticeCells(gridId));
+    // A root body of another gas in the house's far corner, clear of the child's box.
+    ROOT = { ...ROOT, at: [7, BOX.at[1], 1.5] };
+    const rootMade = await ok('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Corner fog', transform: { position: inWorld(P2, 47, ROOT.at) }, components: fog(ROOT, ROOT_MAT) });
+    expect(opsOf(rootMade)).toEqual(['writeFog']);
+    const source = await latticeCells(gridId);
+    const rootGas = [...gasOf(source).values()].filter((v) => valueMaterial(v) === ROOT_MAT).length;
+    expect(rootGas).toBeGreaterThan(0);
+    const before = folderState();
+    const sourceFiles = gridFiles();
+    const world0 = folderState('grid-0');
+    const values = [await entity(house), await entity(child)].map((e) => ({ id: e['id'], name: e['name'], ...(e['parentId'] !== undefined ? { parentId: e['parentId'] } : {}), components: e['components'] }));
+    const pasted = await ok('pasteEntities', { sceneId: 'scene-main', entities: values, offset: [0, 0, 30] });
+    expect(opsOf(pasted)).toEqual(['writeStructures', 'writeFog']);
+    const copy = pasted['createdId'] as string;
+    const c = await structureOf(copy);
+    expect(c.grid).not.toBe(gridId);
+    const cells = await latticeCells(c.grid);
+    expect(restOf(cells)).toEqual(empty);
+    expect(gasOf(cells)).toEqual(expectedGas(BOX, c.box, (x, y, z) => !empty.has(`${x},${y},${z}`)));
+    expect(gridFiles()).toEqual(sourceFiles);
+    expect(folderState('grid-0')).toEqual(world0);
+    // A regenerate of the copy (a taller storey) writes its child's gas again over the new room, none kept as overrides.
+    const taller = await ok('setComponent', { entityId: copy, component: 'voxelStructure', value: { ...c.component, storeyHeight: 8 } });
+    expect(opsOf(taller)).toContain('writeFog');
+    const c2 = await structureOf(copy);
+    const gen = generated(c2.def);
+    const again = await latticeCells(c.grid);
+    expect(restOf(again)).toEqual(gen);
+    expect(gasOf(again)).toEqual(expectedGas(BOX, c2.box, (x, y, z) => !gen.has(`${x},${y},${z}`)));
+    expect(overridesOf(c.grid)).toBeNull();
+    await lineStep('undo');
+    await lineStep('undo');
+    expect(folderState()).toEqual(before);
   });
 });

@@ -697,6 +697,8 @@ export function validateEntityComponentsV3(
   errors: ModelErrorV3[],
   version: 3 | 4 = 3,
   merged = false,
+  /** Whether an object of the same scene holds a `voxelStructure` (a fog body may be its child). */
+  isStructure: (id: string) => boolean = () => false,
 ): EntityV3Counts {
   const path = `${ePath}/components`;
   const registry: readonly string[] = version === 4 ? V4_REGISTRY : V3_REGISTRY;
@@ -841,8 +843,9 @@ export function validateEntityComponentsV3(
   }
   if (comps['fogBody'] !== undefined) {
     validateFogBodyComponent(comps['fogBody'], `${path}/fogBody`, errors);
-    // The box stands on the object's position in the scene, never composed with a parent's.
-    if (parentId !== undefined && parentId !== null) errors.push(withFound({ code: 'component_conflict', path: `${ePath}/parentId`, message: "a fog body stands in its scene's frame (a root object): its position is its box's bottom centre", reason: 'fog_body_parented', expected: 'parentId absent' }, parentId));
+    // The box stands on the object's position in the scene, or in its structure's frame when it is a structure's
+    // child (it follows its house as a prop does); under any other parent its place would mean nothing the writer reads.
+    if (parentId !== undefined && parentId !== null && !(typeof parentId === 'string' && isStructure(parentId))) errors.push(withFound({ code: 'component_conflict', path: `${ePath}/parentId`, message: "a fog body stands in its scene's frame (a root object) or in its structure's (a structure's child): its position is its box's bottom centre", reason: 'fog_body_parented', expected: 'parentId absent, or a structure' }, parentId));
   }
   // Vertex paint: a model's meshes, or the paths of the object's architecture or spline.
   const vp = comps['vertexPaint'];
@@ -1140,10 +1143,12 @@ export function validateSceneV3Value(doc: Record<string, unknown>, version: 3 | 
     // (zones, spawns, physics) look at the nearest non-folder ancestor.
     const rawParent = new Map<string, string>();
     const rawFolders = new Set<string>();
+    const rawStructures = new Set<string>();
     for (const e of entities) {
       if (!isPlainObject(e) || typeof e['id'] !== 'string') continue;
       if (typeof e['parentId'] === 'string' && !rawParent.has(e['id'])) rawParent.set(e['id'], e['parentId']);
       if (isPlainObject(e['components']) && e['components']['folder'] !== undefined) rawFolders.add(e['id']);
+      if (isPlainObject(e['components']) && e['components']['voxelStructure'] !== undefined) rawStructures.add(e['id']);
     }
     const objectParent = (pid: unknown): string | null =>
       typeof pid === 'string' ? nearestObjectAncestor(pid, (id) => rawParent.get(id), (id) => rawFolders.has(id)) : null;
@@ -1203,7 +1208,7 @@ export function validateSceneV3Value(doc: Record<string, unknown>, version: 3 | 
       } else if (!isPlainObject(comps)) {
         errors.push(fieldType(`${base}/components`, comps, 'object'));
       } else {
-        const c = validateEntityComponentsV3(comps, objectParent(pid) ?? undefined, base, errors, version, merged);
+        const c = validateEntityComponentsV3(comps, objectParent(pid) ?? undefined, base, errors, version, merged, (id) => rawStructures.has(id));
         counts.spawns += c.spawns;
         counts.directional += c.directional;
         counts.ambient += c.ambient;

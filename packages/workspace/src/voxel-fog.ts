@@ -12,12 +12,13 @@
  *   world grid's. Nothing is stored for it. A body has no turn of its own:
  *   in a grid its box is its middle and size on the grid's axes, its place
  *   taken relative to the structure object (as a prop's transform is),
- *   clipped to the grid's box. A body is a root object (its scene's rule),
- *   so it is placed as a prop that is not the house's child is: it keeps
- *   its place in the world, and when the house moves or turns it is placed
- *   again where it now stands in the house's frame (its cells in the grid
- *   written again in the same step), or in the world's once its middle
- *   leaves the box.
+ *   clipped to the grid's box. A body is placed as a prop is: a root body
+ *   keeps its place in the world, and when the house moves or turns it is
+ *   placed again where it now stands in the house's frame (its cells in the
+ *   grid written again in the same step), or in the world's once its middle
+ *   leaves the box; a structure's child (its place composed through the
+ *   structure by `sceneFogBodies`, the one composition) keeps its place in
+ *   the grid, so the same key and nothing written when the house moves.
  * - **A command** that makes, changes, moves or deletes a body writes its
  *   gas as its own stroke after the water's: the boxes it left cleared of
  *   its gas (in the lattice it left), the box it has written, attached to

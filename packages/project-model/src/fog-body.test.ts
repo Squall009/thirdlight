@@ -2,8 +2,9 @@
  * The `fogBody` component through the whole scene validator: every field
  * kept by the canonical form, rebuilt field by field (the fade given its
  * default), unknown fields and bad values refused by their pointer, the
- * object kept at the scene's root, out of prefabs and scripts, and the
- * bodies read back with where they stand.
+ * object kept at the scene's root or under a structure, out of prefabs and
+ * scripts, and the bodies read back with where they stand (a structure's
+ * child through the structure's frame).
  */
 import { describe, expect, it } from 'vitest';
 import { PREFAB_EXCLUDED_COMPONENTS } from './content-prefabs';
@@ -102,5 +103,21 @@ describe('fogBody', () => {
       ['fog-000001', [4, 6, -2], 2.5],
       ['mist-000001', null, FOG_BODY_FADE_DEFAULT_M],
     ]);
+  });
+
+  it('reads a structure\'s child body at its place turned and moved by the structure; under a folder, its own place', () => {
+    const yaw = Math.PI / 2;
+    const house = { id: 'house-000001', components: { transform: { position: [10, 2, 0], rotation: [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], scale: [1, 1, 1] }, voxelStructure: { world: 'town', grid: 3 } } };
+    const folder = { id: 'folder-000001', components: { folder: {} } };
+    const local = { position: [1, 0.5, 2], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    const sc = scene([house, folder, { id: 'fog-000002', parentId: 'house-000001', components: { transform: local, fogBody: FULL } }, { id: 'fog-000003', parentId: 'folder-000001', components: { transform: local, fogBody: FULL } }]);
+    const [child, filed] = sceneFogBodies([sc]);
+    // A quarter turn about up takes the frame's +x to the world's -z and its +z to the world's +x.
+    expect(child!.at![0]).toBeCloseTo(12, 12);
+    expect(child!.at![1]).toBeCloseTo(2.5, 12);
+    expect(child!.at![2]).toBeCloseTo(-1, 12);
+    expect(child!.structure).toBe('house-000001');
+    expect(filed!.at).toEqual([1, 0.5, 2]);
+    expect(filed!.structure).toBeNull();
   });
 });

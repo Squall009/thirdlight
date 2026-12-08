@@ -31,7 +31,8 @@
  * object, or writes or moves a structure inside a body's reach, writes the
  * water as its own stroke a world (voxel-water.ts), attached to the same
  * project entry. Fog bodies come after the water (fog-commands.ts),
- * including those in a structure grid the command's structures wrote.
+ * including those in a structure grid the command's structures wrote, and
+ * the source's bodies cleared from a pasted copy's grid.
  *
  * Then the stamped objects' prop overlays (prop-commands.ts): written again from the records after the command,
  * and after every undo or redo of one, on no line of strokes; a model's first stamp makes its two stamp
@@ -153,6 +154,14 @@ function fogGridEdits(structures: readonly VoxelCommandApplied[]): Map<string, M
   return out;
 }
 
+/** The grids a command filled with another's cells, by key (world, grid): where its source's fog bodies are cleared from. */
+function fogCopies(copies: ReadonlyMap<string, number>): Map<string, { world: string; grid: number; from: number }> {
+  return new Map([...copies].map(([key, from]) => {
+    const cut = key.lastIndexOf('\u0000');
+    return [key, { world: key.slice(0, cut), grid: Number(key.slice(cut + 1)), from }];
+  }));
+}
+
 export class StructureCommands {
   /** Per project and world, the world chunks each grid was last seen over (what the far field builds again when it goes or moves). */
   private readonly farSeen = new Map<string, Map<number, Array<readonly [number, number, number]>>>();
@@ -241,7 +250,7 @@ export class StructureCommands {
       const moved = this.movedStructureBoxes(held, after);
       const wet = written.ok && splined?.ok === true ? await this.writeWater(projectId, before, scenesAfter, moved, splined.boxes) : null;
       // Then fog: the bodies the command changed, and their boxes where the structures, splines and water it wrote meet them.
-      const fogged = wet?.ok === true && splined?.ok === true ? await writeFogChanges(this.worlds, projectId, before, scenesAfter, fogEdits(moved, splined.boxes, wet.voxels), fogGridEdits(written.ok ? written.voxels : [])) : null;
+      const fogged = wet?.ok === true && splined?.ok === true ? await writeFogChanges(this.worlds, projectId, before, scenesAfter, fogEdits(moved, splined.boxes, wet.voxels), fogGridEdits(written.ok ? written.voxels : []), fogCopies(prepared.copies)) : null;
       if (!written.ok || (splined !== null && !splined.ok) || (wet !== null && !wet.ok) || (fogged !== null && !fogged.ok)) {
         const made = [...(written.ok ? written.voxels : []), ...(splined?.ok === true ? splined.voxels : []), ...(wet?.ok === true ? wet.voxels : [])];
         for (const done of made.reverse()) await this.worlds.step(projectId, done.world, 'undo', done.stroke, null);

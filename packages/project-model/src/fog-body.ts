@@ -3,8 +3,11 @@
  * gas voxels the editor's backend writes.
  *
  * - **The box** stands on the object's position (its bottom centre, in the
- *   scene's frame), `size` metres wide, high and deep, axis-aligned on its
- *   lattice's grid: the object's rotation and scale are not read. Its
+ *   scene's frame; for a structure's child, in the structure object's frame:
+ *   the structure's position plus that position turned by its yaw, so the
+ *   body follows its house as a child prop does), `size` metres wide, high
+ *   and deep, axis-aligned on its lattice's grid: the object's rotation and
+ *   scale are not read. Its
  *   lattice is a structure grid's when the box's middle lies in that
  *   structure's box (the props' rule: the backend's `voxel-fog.ts`), else the
  *   world grid's.
@@ -29,9 +32,10 @@
  * Pure data.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { GAS_DENSITY_FULL, MATERIAL_ID_MAX, VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
+import { GAS_DENSITY_FULL, GridFrame, MATERIAL_ID_MAX, VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
 import { sceneObjectsWith } from './scene-objects';
+import { sceneStructures, structurePlacementOf } from './voxel-structure';
 
 export interface FogBodyComponent {
   /** The voxel world it fills (a `voxelWorld` object of its scene names it). */
@@ -104,20 +108,44 @@ export function canonicalFogBody(c: FogBodyComponent): FogBodyComponent {
   };
 }
 
-/** A fog body object as a scene holds it: its id, its record and where its box stands (its position: the box's bottom centre; null: no transform). */
+/**
+ * A fog body object as a scene holds it: its id, its record, where its box stands (its box's bottom centre in world
+ * metres, composed through its structure when it is one's child; null: no transform) and the structure it is the
+ * child of (null: none).
+ */
 export interface SceneFogBody {
   readonly sceneId: string | null;
   readonly entityId: string;
   readonly body: FogBodyComponent;
   readonly at: readonly [number, number, number] | null;
+  readonly structure: string | null;
+}
+
+/** Each structure object's frame, by scene and object id (a structure the frame refuses left out). */
+function structureFrames(scenes: readonly unknown[]): Map<string, GridFrame> {
+  const out = new Map<string, GridFrame>();
+  for (const s of sceneStructures(scenes)) {
+    if (s.transform === null) continue;
+    try {
+      out.set(`${s.sceneId}\u0000${s.entityId}`, new GridFrame(structurePlacementOf(s.component.grid, s.transform)));
+    } catch {
+      // A place the grid frame refuses (not finite) places nothing.
+    }
+  }
+  return out;
 }
 
 /** Every fog body object of the scenes (as stored), in scene and entity order; a record that is not one is passed over. */
 export function sceneFogBodies(scenes: readonly unknown[]): SceneFogBody[] {
-  return sceneObjectsWith(scenes, 'fogBody').flatMap(({ sceneId, entityId, value, position }) => {
+  const objects = sceneObjectsWith(scenes, 'fogBody');
+  const frames = objects.some((o) => o.parentId !== null) ? structureFrames(scenes) : new Map<string, GridFrame>();
+  return objects.flatMap(({ sceneId, entityId, value, position, parentId }) => {
     const b = (value ?? {}) as Partial<FogBodyComponent>;
     if (typeof b.world !== 'string' || !Array.isArray(b.size) || b.size.length !== 3 || !b.size.every((v) => finite(v) && v > 0) || typeof b.material !== 'number' || typeof b.density !== 'number') return [];
     const patch = { ...(finite(b.patchiness) ? { patchiness: b.patchiness } : {}), ...(finite(b.patchMetres) ? { patchMetres: b.patchMetres } : {}) };
-    return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M, ...patch }), at: position }];
+    // A structure's child stands in the structure's frame (a folder carries no frame: its children's places are the scene's).
+    const frame = parentId === null ? undefined : frames.get(`${sceneId}\u0000${parentId}`);
+    const at = position === null || frame === undefined ? position : frame.toWorld(position[0], position[1], position[2]);
+    return [{ sceneId, entityId, body: canonicalFogBody({ world: b.world, size: b.size, material: b.material, density: b.density, fade: finite(b.fade) ? b.fade : FOG_BODY_FADE_DEFAULT_M, ...patch }), at, structure: frame === undefined ? null : parentId }];
   });
 }

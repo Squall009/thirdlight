@@ -70,9 +70,9 @@ A bank of fog as a box standing on the object: the editor writes its gas into th
 - Category: Rendering
 - Added: by a tool: The world editor’s Fill rail → Fog body (a drag on the ground lays the box), or createEntity / setComponent with the whole value
 - On prefab objects: no
-- Rule: A root object in the scene holding its world’s voxelWorld object; its position is the box’s bottom centre.
+- Rule: A root object in the scene holding its world’s voxelWorld object, or a structure’s child (no other parent); its position is the box’s bottom centre, in the structure’s frame when it is one’s child.
 - Rule: The backend writes its gas voxels when it is made, changed, moved or deleted, and again after a ground edit or a structure written inside its box (ground, then buildings, then water, then fog); exports ship the voxels, never the definition.
-- Rule: A body whose box’s middle lies in a structure’s box fills that structure’s own grid, not the world’s, as a prop placed there does (the lowest grid id where boxes overlap); a structure moved or turned places it again where it now stands in the structure.
+- Rule: A body whose box’s middle lies in a structure’s box fills that structure’s own grid, not the world’s, as a prop placed there does (the lowest grid id where boxes overlap); a structure’s child follows its house unwritten, a root body is placed again where it now stands when the structure moves or turns; a pasted structure keeps only its child bodies’ fog.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
