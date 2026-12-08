@@ -20,7 +20,7 @@ import { settleAfter, type CountSample, type Stillness } from './travel';
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'fog-edge', 'fog-edge-b', 'fog-patchy', 'fog-patchy-b', 'fog-far-300', 'fog-far-300-b', 'fog-far-2km', 'fog-far-2km-b', 'fog-handover', 'fog-lamp', 'fog-lamp-b', 'fog-house-night', 'fog-house-night-b', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'volume-night-b', 'fog-edge', 'fog-edge-b', 'fog-patchy', 'fog-patchy-b', 'fog-far-300', 'fog-far-300-b', 'fog-far-2km', 'fog-far-2km-b', 'fog-handover', 'fog-lamp', 'fog-lamp-b', 'fog-house-night', 'fog-house-night-b', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -211,6 +211,13 @@ export const BENCH_LIGHT_TYPES: ReadonlyArray<{ readonly name: string; readonly 
 ] as const);
 
 /**
+ * The lamp in the bench fog volume (`volume-night` takes; bench data, placed before Play and taken out after, as the
+ * street lamps are, with or without `--fog-volume`, so a run without the volume shows its light alone): a street
+ * lamp's light 3 m up in the volume's west half, over the street's south side.
+ */
+export const BENCH_VOLUME_LAMP = Object.freeze({ name: 'Bench volume lamp', position: Object.freeze([-30, 3, -27] as const), light: BENCH_LAMP_LIGHT });
+
+/**
  * `--fog-volume`: one fog volume (bench data, a scene object placed before Play and taken out after) over the street
  * ahead of street-noon's camera: 16 m along the street from 4 m ahead, 6 m across, 5 m high, soft-edged; seen at noon
  * by street-noon and at night by volume-night, and what its post pass costs read there.
@@ -330,7 +337,8 @@ const FOG_LIT_TAKES: readonly LightingCamera[] = (() => {
     take('fog-inside-b', 'shot63', insideB, false, 'from inside the bank looking west at the hollow\'s far side, nearly level: the mist round the eye lit'),
     take('fog-inside-b-night', 'shot64', insideB, true, 'from inside the bank looking west, nearly level: the mist dark'),
     // The bench fog volume (`--fog-volume`) from street-noon's place at night.
-    take('volume-night', 'shot65', { eye: [-40, 1.7, STREET_Z], yaw: yawOf(1, 0), pitch: 0.05 }, true, 'the street from street-noon\'s place with the bench fog volume over it: the volume dim under the night\'s ambient, not the flat bright box of before'),
+    take('volume-night', 'shot65', { eye: [-40, 1.7, STREET_Z], yaw: yawOf(1, 0), pitch: 0.05 }, true, 'the street from street-noon\'s place with the bench fog volume over it and a lamp in it (BENCH_VOLUME_LAMP): the volume dim under the night\'s ambient, lit warm round the lamp'),
+    take('volume-night-b', 'shot79', { eye: [-14, 1.7, STREET_Z], yaw: yawOf(-1, 0), pitch: 0.05 }, true, 'the bench fog volume and its lamp from 6 m past its east end, looking west along the street: the volume lit warm round the lamp'),
     // The bench fog bodies (BENCH_FOG_BODIES): the even one's south-east corner from 4 m off at eye height, and its
     // south side from 6 m off and 4 m up, over its top; the patchy one from its south-east corner 5 m up, along its
     // length, and from 28 m south and 14 m up over the empty lot (3, 5), looking north across it.
