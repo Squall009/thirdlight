@@ -269,7 +269,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.5 | done 2026-12-08: fog's presence field on the interaction field's window (carve by a mover's pass and speed, per-gas regrow, one band, wind drift by whole cells: the filtered drift had left no wake in Play), march reads it; medium/high on, low off (0.36 ms); 0/6 textures, 1 MiB; ?fogInteractive; E31 wake, motion unverified. §9 |
 | 51.6 | done 2026-12-08: F2 far gas channel (format 5, G<level>/, level-0 cells, rebuilt alone after a gas-only edit: 1.5–1.7 s on staging), far fog as soft boxes in its own program (sides blend to neighbours, top thins, 8 steps, sun-dimmed; no texture on the far shade); 365 KB a km² of bank; D782 closed; L64–L66 two angles, 2 km still a small pale patch (D1202). §9 |
 | 51.7 | CUT 2026-12-08 by q5's default: the march carries the look (51.4's banks, edge and patches; 51.6's far banks build on it). Lamps lighting fog, the one thing froxels would add, goes to the roadmap's "noted for after" |
-| 51 close | not started |
+| 51 close | review done (fresh agent, ~/.cache/thirdlight-phase51/work/51-close/review.md), fixes in: far gas rebuilt only where gas moved (gas part reads its own cells, derived 43), window slots freed, blank texture once the window goes, gas light on the CPU, HEIGHT_MAX once; D1200 left open as an owner question; march parity test not built. Phase run next. §9 |
 
 ## 9. Results
 
@@ -924,3 +924,42 @@ slow-list files the item reaches run once first (agent 1: `voxel-fluid-formats`,
 `voxel-far-fine`; after the soft draw: `typecheck`, `check-size`, 48 tests) green. `tools/gate.sh check` at 30bc4b17
 with the docs uncommitted **GREEN** (437 s; build 28 s, lint cached, 1,069 unit files passed and 4 skipped, boot 5/5;
 memory peak 10.7 GB; load mean 13.4, peak 18.2).
+
+### 51 close
+
+**Review** (a fresh agent that built none of 51, read only, 3827208a..0add1ac9; its page
+`~/.cache/thirdlight-phase51/work/51-close/review.md`). What was done to each finding:
+
+- MUST 1, D1200 (structure grids' gas not drawn): **left open, an owner question.** A structure grid is placed by a
+  yaw of any angle and a position in metres (`GridFrame`), so its cells do not fall on the window's texels: filling
+  the window from it is a resample, not a small fix. For the owner's page: *Fog painted inside a house's or a ship's
+  own grid is not drawn at the moment. Fog bodies, the fog brush on the world and world fog all draw as before.*
+- MUST 2 (far gas rebuilt on every solid edit, columns read whole): **fixed.** The gas part reads only its unit's own
+  cells (its hull quads, drawn by nothing since the march, dropped: derived version 43), so `changeFeeds` feeds it only
+  where a side of the change is gas; the far follow passes only chunks whose change fed gas to the gas rebuild (a
+  structure's move and the sea's change none; chunks gathered during a full build all, as before), and the rebuild
+  skips a chunk column once each of its cell columns found its highest run closed below (`FarGasTops.closed`; a column
+  with no gas is still read to the bottom). Tests over real files: a dig away from the bank builds no gas channel and
+  writes no G file; rock set into the bank builds its node column and the G files equal a full build's.
+- SHOULD 1 (march parity with its reference): **not done.** `tests/support/tsl-cpu.ts` evaluates expressions only;
+  the march is a loop with breaks, variables and texture loads, and a single-source loop would rebuild the shader
+  (pictures again). Left for after (one line in the roadmap's list at the phase's close).
+- SHOULD 2 (window slots never freed): **fixed.** When the byte's slots are all given, the slots of gases no known
+  chunk holds are freed and the known chunks read again; the march's slot loops skip holes. Test: 300 gases met one
+  after another each drawn as itself, no overflow (it failed at gas 254 before); 256 held at once still overflow.
+- SHOULD 3 (`windowTex` on a disposed texture): **fixed**, the blank texture once no window is drawn; test.
+- SHOULD 4 (dead data): **fixed.** Hull quads gone (above); a gas's light (`lit`, `glow`, noise, regrow) kept in a CPU
+  array beside the material table (only `tableEntry` read it), the table's last block dropped (64 KiB of GPU table).
+- SHOULD 5: the 2026-12-08 row in owner-decisions.md (F6's corrected fill rule, 51.7 cut).
+- SHOULD 6: `FAR_CHANNEL_HEIGHT_MAX` defined once (voxel `far-liquid.ts`), both channel builds import it.
+- NOTEs: the chunk view's class doc moved back over its class; "F6" references out of test titles, comments and the
+  bench cameras. Not changed: `FogPresence.rest()` keeps its targets (freeing them needs the march's program rebuilt
+  without the field: not a one-line fix); the far fog groups rebuilt on any table upload; one window a page; the far
+  gas encoder's 255 gases a node (approved format); fog volumes' runtime overlay untested; D1202 open.
+
+**Needs the owner's eyes** (from the review): the wake (E31) in motion; shafts at medium and high under a moving sun;
+all fog now lit (greyer by day, near black at night, no env-map ambient, no lamps); the near and far hand-over while
+moving, and the 2 km bank; patchy bodies (straight patch edges in L66); fog in structure grids (D1200).
+
+**Checks.** Slow-list files reached run once first: `liquid` (14), `liquid-derive` (10), `far-world` (9, 231 s) green.
+
