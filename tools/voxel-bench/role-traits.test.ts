@@ -125,7 +125,8 @@ const OLD = {
     if (before === after) return 0;
     if (OLD.airOrLiquid(before) && OLD.airOrLiquid(after)) return DERIVED_PART.liquid;
     const fields = changedFields(before, after);
-    if ((fields & (PLANE_BIT.role | PLANE_BIT.shape)) !== 0) return fieldsFeed(fields);
+    // The gas part reads only its own gas cells: a change with no gas on either side never feeds it.
+    if ((fields & (PLANE_BIT.role | PLANE_BIT.shape)) !== 0) return valueRole(before) === R.gas || valueRole(after) === R.gas ? fieldsFeed(fields) : fieldsFeed(fields) & ~DERIVED_PART.gas;
     return DERIVED_PART.shader;
   },
   stampClass: (v: number): number => {

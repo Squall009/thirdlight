@@ -100,6 +100,8 @@ import { transcodeKtx2Levels } from '../../../tools/voxel-bench/three-basis';
 
 /** Every derived part there is (a geometry change feeds them all, the gas part too, which no derive builds yet). */
 const EVERY_PART = Object.values(DERIVED_PART).reduce((m, bit) => m | bit, 0);
+/** What a change of geometry with no gas on either side feeds: every part but the gas part (it reads only gas cells). */
+const SOLID_PARTS = EVERY_PART & ~DERIVED_PART.gas;
 
 const ORIGIN = 'http://127.0.0.1:8501';
 const TOKEN = 'voxel-authoring-token';
@@ -463,17 +465,18 @@ describe('voxel world routes', () => {
     expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: SET } })).json).toMatchObject({ ok: true, revision: 4, undoable: 1 });
     applyEdit({ store: () => expected }, canonicalEditCommand(SET));
     expectSame(await readChunks(SCENE_CHUNKS), expected, SCENE_CHUNKS);
-    // Every answer names the derived parts its change makes stale: a geometry change all of them, a change of only
-    // wetness or only material the shader data alone (and their undos the same). The material changes ride along
+    // Every answer names the derived parts its change makes stale: a geometry change all of them but the gas part (no
+    // gas on either side), a change of only wetness or only material the shader data alone (and their undos the
+    // same). The material changes ride along
     // (from << 12 | to), turned round by an undo: what tells a client whether a paint moves cells to another kit.
-    expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: { ...SET, cells: [0, 13, 0] } } })).json).toMatchObject({ ok: true, parts: EVERY_PART });
+    expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: { ...SET, cells: [0, 13, 0] } } })).json).toMatchObject({ ok: true, parts: SOLID_PARTS });
     const WET = { v: 2, grid: 0, kind: 'fill', min: [0, 12, 0], max: [1, 12, 0], mode: 'paint', voxel: { material: 3, role: 3, wetness: 6 } };
     expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: WET } })).json).toMatchObject({ ok: true, cells: 2, parts: DERIVED_PART.shader, materialSwaps: [] });
     const MATERIAL = { ...WET, voxel: { ...WET.voxel, material: 4 } };
     expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: MATERIAL } })).json).toMatchObject({ ok: true, cells: 2, parts: DERIVED_PART.shader, materialSwaps: [materialSwap(3, 4)] });
     expect((await step()).voxels).toMatchObject({ ok: true, parts: DERIVED_PART.shader, materialSwaps: [materialSwap(4, 3)] });
     expect((await step()).voxels).toMatchObject({ ok: true, parts: DERIVED_PART.shader, materialSwaps: [] });
-    expect((await step()).voxels).toMatchObject({ ok: true, parts: EVERY_PART });
+    expect((await step()).voxels).toMatchObject({ ok: true, parts: SOLID_PARTS });
     expectSame(await readChunks(SCENE_CHUNKS), expected, SCENE_CHUNKS);
     // A change only between air and gas (role 10, its shape a density), or of a gas's density or material, feeds the
     // gas part alone, and so do their undos.
@@ -488,8 +491,8 @@ describe('voxel world routes', () => {
     const WATER = { v: 2, grid: 0, kind: 'set', cells: [0, 14, 0, 1, 14, 0], voxel: { material: 3, role: 2, wetness: 0, shape: 15 } };
     expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: WATER } })).json).toMatchObject({ ok: true, cells: 2, parts: DERIVED_PART.liquid });
     expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: { ...WATER, voxel: { ...WATER.voxel, material: 4, shape: 6 } } } })).json).toMatchObject({ ok: true, cells: 2, parts: DERIVED_PART.liquid, materialSwaps: [materialSwap(3, 4)] });
-    expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: { ...WATER, cells: [0, 12, 0] } } })).json).toMatchObject({ ok: true, cells: 1, parts: EVERY_PART });
-    expect((await step()).voxels).toMatchObject({ ok: true, parts: EVERY_PART });
+    expect((await command({ op: 'editVoxels', projectId: PROJECT, args: { world: WORLD, command: { ...WATER, cells: [0, 12, 0] } } })).json).toMatchObject({ ok: true, cells: 1, parts: SOLID_PARTS });
+    expect((await step()).voxels).toMatchObject({ ok: true, parts: SOLID_PARTS });
     expect((await step()).voxels).toMatchObject({ ok: true, parts: DERIVED_PART.liquid });
     expect((await step()).voxels).toMatchObject({ ok: true, parts: DERIVED_PART.liquid });
     expectSame(await readChunks(SCENE_CHUNKS), expected, SCENE_CHUNKS);
@@ -1113,8 +1116,8 @@ describe('voxel world routes', () => {
       { cmd: { ...flood, level: 6, value: { material: 0, role: 0 } }, parts: DERIVED_PART.liquid | DERIVED_PART.gas },
       { cmd: { ...flood, level: 4, value: GAS }, parts: DERIVED_PART.gas, cells: 300 },
       { cmd: { ...brush, points: [5, 3, 5], mode: 'smooth', voxel: { ...GAS, wetness: 0 } }, parts: DERIVED_PART.gas },
-      { cmd: { ...brush, mode: 'smooth' }, parts: EVERY_PART },
-      { cmd: { ...brush, shape: 'cylinder', size: [4, 5, 4], points: [32, 6, 8], mode: 'flatten', height: 5.5, smooth: false }, parts: EVERY_PART },
+      { cmd: { ...brush, mode: 'smooth' }, parts: SOLID_PARTS },
+      { cmd: { ...brush, shape: 'cylinder', size: [4, 5, 4], points: [32, 6, 8], mode: 'flatten', height: 5.5, smooth: false }, parts: SOLID_PARTS },
       { cmd: { v: 3, grid: 0, kind: 'fill', min: [20, 3, 6], max: [24, 6, 10], mode: 'paint', voxel: { material: 9, wetness: 2 } }, parts: DERIVED_PART.shader },
     ];
     const states: PaletteStore[] = [];

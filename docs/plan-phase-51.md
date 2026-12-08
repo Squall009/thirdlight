@@ -961,5 +961,10 @@ memory peak 10.7 GB; load mean 13.4, peak 18.2).
 all fog now lit (greyer by day, near black at night, no env-map ambient, no lamps); the near and far hand-over while
 moving, and the 2 km bank; patchy bodies (straight patch edges in L66); fog in structure grids (D1200).
 
-**Checks.** Slow-list files reached run once first: `liquid` (14), `liquid-derive` (10), `far-world` (9, 231 s) green.
+**Checks.** Generators run (no change); `npm run build`, `npm run lint` green; `node tools/check-docs.mjs` OK.
+Slow-list files reached run once first: `liquid` (14), `liquid-derive` (10), `far-world` (9, 231 s) green.
+`tools/gate.sh check` at 6c3bcace **RED** (502 s; build 48 s, lint cached, 1,068 unit files passed, 2 failed, boot
+5/5; load mean 19.4, peak 27.9): `role-traits.test.ts` and `voxel-world.test.ts` still expected a geometry change
+with no gas to feed the gas part (the old rule); their oracle and expectations moved to the new rule (every part
+but gas). `check --failed` GREEN (62 s, the two files alone).
 
