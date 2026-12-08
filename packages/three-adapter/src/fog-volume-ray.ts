@@ -5,11 +5,12 @@
  * holds ({@link fogVolumesAlong}): there the fog term (fog-light.ts) reads the sun and the ambient, which change slowly
  * across a box. A lamp in or near a box does not: read at one point, rays leaving by the far face would read it from
  * beside the lamp and rays leaving by a side from nearer the eye, drawing the box's faces. So the lamps are gathered at
- * points spread along each box's span ({@link fogVolumeLampStep}), weighed by the fog each holds.
+ * points spread along each box's span ({@link fogVolumeLampStep}), each by its share of what the eye sees of the box's
+ * fog (the fog it holds, less what the fog before it hides).
  *
  * Written once over `FogOps`: the post pass runs it on nodes, {@link fogVolumesAlong} on numbers.
  */
-import { CPU_FOG_OPS, fogSlab, fogSmoothstep, type FogOps } from './fog-march';
+import { CPU_FOG_OPS, fogSlab, fogSmoothstep, fogStepShare, type FogOps } from './fog-march';
 
 /** A fog volume as the pass draws it: a world box, its density a metre, its edge's softness and its height falloff. */
 export interface FogVolumeShape {
@@ -58,28 +59,33 @@ export function fogVolumeOptical<F, B>(o: FogOps<F, B>, origin: readonly F[], di
 }
 
 /**
- * Step `i` (0 … `n` − 1) of the lamps' gather along a box's span `tin` … `tout`: the middle of its `n`th of the span,
- * and its weight, the fog that part holds (`density` there by the box's soft edge and height falloff, × its metres).
- * The steps' weighed mean of the lamps there stands for the span's.
+ * Step `i` (0 … `n` − 1) of the lamps' gather along a box's span `tin` … `tout`: a point in its `n`th of the span
+ * (`jitter` of the way along it, 0 … 1: the pixel's, moved each frame), and the fog that part holds, its optical depth
+ * `od` (`density` there by the box's soft edge and height falloff, × its metres): weighed by its share of what the eye
+ * sees (fog-march.ts `fogStepShare`), the steps' mean of the lamps there stands for the span's. The points scale with the span, so where the span's end turns a corner (a ray leaving by
+ * another face) they all turn with it: near a lamp, a fixed offset would draw that corner; the moving one averages to
+ * the whole span over the frames.
  */
-export function fogVolumeLampStep<F, B>(o: FogOps<F, B>, origin: readonly F[], dir: readonly F[], tin: F, tout: F, i: F, n: F, lo: readonly F[], hi: readonly F[], density: F, falloff: F, k: F): { readonly p: [F, F, F]; readonly w: F } {
+export function fogVolumeLampStep<F, B>(o: FogOps<F, B>, origin: readonly F[], dir: readonly F[], tin: F, tout: F, i: F, n: F, jitter: F, lo: readonly F[], hi: readonly F[], density: F, falloff: F, k: F): { readonly p: [F, F, F]; readonly od: F } {
   const dt = o.div(o.max(o.sub(tout, tin), o.n(0)), n);
-  const along = o.add(tin, o.mul(dt, o.add(i, o.n(0.5))));
+  const along = o.add(tin, o.mul(dt, o.add(i, jitter)));
   const p = [0, 1, 2].map((a) => o.add(origin[a]!, o.mul(dir[a]!, along))) as [F, F, F];
   const height = o.exp(o.sub(o.n(0), o.mul(k, o.max(o.sub(p[1], lo[1]!), o.n(0)))));
-  return { p, w: o.mul(o.mul(o.mul(density, height), fogVolumeEdge(o, p, lo, hi, falloff)), dt) };
+  return { p, od: o.mul(o.mul(o.mul(density, height), fogVolumeEdge(o, p, lo, hi, falloff)), dt) };
 }
 
-/** What the CPU twin reads of the lamps: their irradiance at a world point, and how many points a box's span takes. */
+/** What the CPU twin reads of the lamps: their irradiance at a world point, how many points a box's span takes, and the pixel's offset (absent: 0.5, each point in its part's middle). */
 export interface FogVolumeLampRead {
   at(p: readonly number[]): readonly number[];
   readonly points: number;
+  readonly jitter?: number;
 }
 
 /**
  * The CPU twin of a pixel's fog volumes: the optical depth its ray (from `origin` along unit `dir`, `dist` metres to
  * what it meets) gathers through `volumes`, the point its sun and ambient are read at (null: no fog on the ray), and
- * with `lamps` the lamps' irradiance gathered along each box's span (their steps' weighed mean; zero without fog).
+ * with `lamps` the lamps' irradiance gathered along each box's span (their steps' mean by each one's share of what the
+ * eye sees; zero without fog).
  */
 export function fogVolumesAlong(volumes: readonly FogVolumeShape[], origin: readonly number[], dir: readonly number[], dist: number, lamps?: FogVolumeLampRead): { optical: number; at: [number, number, number] | null; lamps: [number, number, number] } {
   const o = CPU_FOG_OPS;
@@ -93,11 +99,14 @@ export function fogVolumesAlong(volumes: readonly FogVolumeShape[], origin: read
     const a = fogVolumeOptical(o, origin, dir, tin, tout, v.min, v.max, v.density, v.falloff, v.heightFalloff);
     optical += a.od;
     for (let k = 0; k < 3; k++) centre[k] = centre[k]! + a.mid[k]! * a.od;
+    let seen = 1;
     for (let i = 0; lamps !== undefined && i < lamps.points; i++) {
-      const s = fogVolumeLampStep(o, origin, dir, tin, tout, i, lamps.points, v.min, v.max, v.density, v.falloff, v.heightFalloff);
+      const s = fogVolumeLampStep(o, origin, dir, tin, tout, i, lamps.points, lamps.jitter ?? 0.5, v.min, v.max, v.density, v.falloff, v.heightFalloff);
+      const share = fogStepShare(o, seen, s.od);
+      seen = share.seen;
       const l = lamps.at(s.p);
-      for (let c = 0; c < 3; c++) lampSum[c] = lampSum[c]! + l[c]! * s.w;
-      lampWeight += s.w;
+      for (let c = 0; c < 3; c++) lampSum[c] = lampSum[c]! + l[c]! * share.w;
+      lampWeight += share.w;
     }
   }
   const mean = lampWeight > 0 ? (lampSum.map((v) => v / lampWeight) as [number, number, number]) : lampSum;

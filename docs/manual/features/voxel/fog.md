@@ -181,7 +181,10 @@ its material's colour and full density, lit by the light that reaches it:
   light fog. On the low quality level the march reads lamps at every 4th of
   its steps (medium and high at each), so a small lamp's glow is a little
   softer there. Fog seen from far away and [fog volumes](../environment.md#grading-and-fog-volumes)
-  take lamps the same way.
+  take lamps the same way, read at several points along the view through
+  them (4 on the low quality level, 8 above for a fog volume; 8 for far
+  fog), so a lamp inside or beside them glows round its place and their
+  box edges do not show.
 
 - **From outside** a bank is see-through by how much of it lies behind each
   pixel: thin where it meets the ground at its edge, thick over its middle.

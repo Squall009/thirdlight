@@ -51,7 +51,7 @@ import { FAR_GAS_BOX_FIELDS, FAR_GAS_HEIGHT_STEPS, mipNodeKey, VOXEL_SIZE_M, typ
 import { cameraRelative } from './camera-relative';
 import type { N } from './effects-tsl';
 import { fogLitNode, gasLitColour } from './fog-light';
-import { CPU_FOG_OPS, fogSlab, fogSmoothstep, TSL_FOG_OPS, type FogOps, type FogSlotLook } from './fog-march';
+import { CPU_FOG_OPS, fogSlab, fogSmoothstep, fogStepShare, TSL_FOG_OPS, type FogOps, type FogSlotLook } from './fog-march';
 import { gpuPassHides } from './gpu-pass-hides';
 import { farClipPosition } from './voxel-far-common';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
@@ -126,17 +126,6 @@ export function farGasStep<F, B>(o: FogOps<F, B>, eye: readonly F[], dir: readon
 }
 
 /**
- * The share of what the eye sees of a box's fog that one step of {@link farGasDepth} holds (its `depth` at extinction
- * `sigma`), the light of the steps before it having passed with `seen` (1 at the entry); and what passes it on. The
- * lamps are gathered at the steps by these shares: a lamp changes too fast across a bank for one read a pixel, whose
- * point slides from deep in to the rim as the ray nears a box's edge.
- */
-export function farGasStepShare<F, B>(o: FogOps<F, B>, seen: F, depth: F, sigma: F): { readonly w: F; readonly seen: F } {
-  const pass = o.exp(o.sub(o.n(0), o.mul(depth, sigma)));
-  return { w: o.mul(seen, o.sub(o.n(1), pass)), seen: o.mul(seen, pass) };
-}
-
-/**
  * Metres from `p` along unit `toSun` up to its box's top: the fog the sun's light crosses to reach it. Through the top
  * alone, not the sides: a box's side is mostly a seam with the next box, and light through it would draw the seams as
  * lighter lines (a sun under a fifth up is taken as a fifth up).
@@ -195,7 +184,9 @@ export function farGasOpacity<F, B>(o: FogOps<F, B>, length: F, density: F, perM
 /**
  * The CPU twin of a pixel's far fog: its span's length outside the window, the density-weighted metres of it by the
  * box's `shape`, its opacity (`win` null: no window), the point its sun and ambient are read at
- * ({@link farGasLightPoint}), and with `lampsAt` the lamps gathered at its steps ({@link farGasStepShare}; zero without fog).
+ * ({@link farGasLightPoint}), and with `lampsAt` the lamps gathered at its steps, each by its share of what the eye
+ * sees (fog-march.ts `fogStepShare`; zero without fog): a lamp changes too fast across a bank for one read a pixel,
+ * whose point slides from deep in to the rim as the ray nears a box's edge.
  */
 export function farGasPixel(eye: readonly number[], dir: readonly number[], box: { lo: readonly number[]; hi: readonly number[] }, density: number, perMetre: number, win: { lo: readonly number[]; hi: readonly number[] } | null, shape: FarGasShape<number> = FAR_GAS_FLAT, lampsAt?: (p: readonly number[]) => readonly number[]): { length: number; depth: number; opacity: number; at: [number, number, number]; lamps: [number, number, number] } {
   const o = CPU_FOG_OPS;
@@ -206,7 +197,7 @@ export function farGasPixel(eye: readonly number[], dir: readonly number[], box:
   let seen = 1;
   for (let i = 0; lampsAt !== undefined && i < FAR_GAS_STEPS; i++) {
     const step = farGasStep(o, eye, dir, box.lo, box.hi, s.t0, s.t1, s.w0, s.w1, on, shape, i);
-    const share = farGasStepShare(o, seen, step.depth, density * perMetre);
+    const share = fogStepShare(o, seen, o.mul(step.depth, density * perMetre));
     seen = share.seen;
     const l = lampsAt(step.p);
     for (let c = 0; c < 3; c++) lamps[c] = lamps[c]! + l[c]! * share.w;
@@ -515,7 +506,7 @@ export class FarGasView {
           const seen = float(1).toVar();
           Loop({ start: int(0), end: int(FAR_GAS_STEPS), type: 'int', condition: '<', name: 'farGasLamp' }, ({ farGasLamp }: { farGasLamp: N }) => {
             const step = farGasStep(o, xyz(eye), xyz(dir), box.lo, box.hi, entry, s.t1, s.w0, s.w1, winOn, shape, float(farGasLamp));
-            const share = farGasStepShare(o, seen, step.depth, sigma);
+            const share = fogStepShare(o, seen, step.depth.mul(sigma));
             const w = share.w.toVar();
             seen.assign(share.seen);
             sum.addAssign(t.lampsAt(vec3(...step.p)).mul(w));

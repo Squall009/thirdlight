@@ -325,36 +325,53 @@ describe('the far fog and the fog volumes take the lamps at their once-a-pixel p
   };
 
   it('a lamp in a fog volume lights rays leaving by its far face, a side and the top smoothly: gathered along each span at the tier\'s points, not read at the fog\'s middle', () => {
-    // The bench's volume (16 × 5 × 6 m, soft edges), its lamp 3 m up off its middle, the eye 4 m past its west end.
+    // The bench's volume (16 × 5 × 6 m, soft edges), its lamp 3 m up in its west half; the eye 4 m past its west end
+    // looking east (`volume-night`), and 6 m past its east end looking west (`volume-night-b`).
     const box: FogVolumeShape = { min: [-8, 0, -3], max: [8, 5, 3], density: 0.12, falloff: 0.5, heightFalloff: 0 };
+    const lamp: ClusterLightValue = { kind: 'point', position: [-2, 3, 1], reach: 14, color: [3, 3, 3] };
+    for (const [eye, s] of [[[-12, 1.7, 0], 1], [[14, 1.7, 0], -1]] as [V3, number][]) {
+      const pack = packFor(camera(eye, [0, 1.7, 0]), [lamp]);
+      const lamps = (p: readonly number[]): V3 => fogLampsOf(pack, p);
+      // Rays 0.003 rad apart (about two pixels of a 720p frame), up and down (the far face, then the top) and across
+      // (a side, the far face, the other side).
+      const sweeps = [0, 1].map((axis) =>
+        Array.from({ length: 401 }, (_, j) => {
+          const a = -0.6 + j * 0.003;
+          return (axis === 0 ? [s * Math.cos(a), Math.sin(a), 0] : [s * Math.cos(a), 0, Math.sin(a)]) as V3;
+        }),
+      );
+      const exits = new Set<string>();
+      for (const dir of sweeps.flat()) {
+        const out = [(8 * s - eye[0]) / dir[0], dir[1] > 0 ? (5 - eye[1]) / dir[1] : dir[1] < 0 ? -eye[1] / dir[1] : Infinity, dir[2] !== 0 ? (3 * Math.sign(dir[2]) - eye[2]) / dir[2] : Infinity];
+        const k = out.indexOf(Math.min(...out));
+        if (fogVolumesAlong([box], eye, dir, 1000).at !== null) exits.add(k === 0 ? 'far' : k === 1 ? (dir[1] > 0 ? 'top' : 'bottom') : 'side');
+      }
+      expect([...exits].sort()).toEqual(['bottom', 'far', 'side', 'top']);
+      const oneRead = Math.max(...sweeps.map((w) => worstStep(w.map((d) => { const at = fogVolumesAlong([box], eye, d, 1000).at; return at === null ? null : lamps(at)[0]; }))));
+      // The pixel's offset in the middle (one frame), and 16 frames' offsets averaged as the temporal upscale resolves them.
+      const gathered = (points: number, frames: number): number =>
+        Math.max(...sweeps.map((w) => worstStep(w.map((d) => {
+          let sum = 0;
+          for (let f = 0; f < frames; f++) {
+            const r = fogVolumesAlong([box], eye, d, 1000, { at: lamps, points, jitter: (f + 0.5) / frames });
+            if (r.at === null) return null;
+            sum += r.lamps[0] / frames;
+          }
+          return sum;
+        }))));
+      const lowPoints = LIGHTING_TIER_SETTINGS.low.fog.volumeLampPoints;
+      const mediumPoints = LIGHTING_TIER_SETTINGS.medium.fog.volumeLampPoints;
+      const [low, medium, lowFrames] = [gathered(lowPoints, 1), gathered(mediumPoints, 1), gathered(lowPoints, 16)];
+      console.log(`fog volume, lamp inside, eye at x ${eye[0]}: neighbouring rays' worst ratio, read at the fog's middle ${oneRead.toFixed(3)}, gathered at ${lowPoints} points ${low.toFixed(3)} (over 16 frames' offsets ${lowFrames.toFixed(3)}), at ${mediumPoints} ${medium.toFixed(3)}`);
+      expect(oneRead).toBeGreaterThan(1.1);
+      expect(low).toBeLessThan(1.1);
+      expect(medium).toBeLessThan(1.1);
+      expect(medium).toBeLessThanOrEqual(low);
+      expect(lowFrames).toBeLessThanOrEqual(medium);
+    }
     const eye: V3 = [-12, 1.7, 0];
     const cam = camera(eye, [0, 1.7, 0]);
-    const pack = packFor(cam, [{ kind: 'point', position: [-2, 3, 1], reach: 14, color: [3, 3, 3] }]);
-    const lamps = (p: readonly number[]): V3 => fogLampsOf(pack, p);
-    // Rays 0.003 rad apart (about two pixels of a 720p frame), up and down (the far face, then the top) and across
-    // (a side, the far face, the other side).
-    const sweeps = [0, 1].map((axis) =>
-      Array.from({ length: 401 }, (_, j) => {
-        const a = -0.6 + j * 0.003;
-        return (axis === 0 ? [Math.cos(a), Math.sin(a), 0] : [Math.cos(a), 0, Math.sin(a)]) as V3;
-      }),
-    );
-    const exits = new Set<string>();
-    for (const dir of sweeps.flat()) {
-      const out = [(8 - eye[0]) / dir[0], dir[1] > 0 ? (5 - eye[1]) / dir[1] : dir[1] < 0 ? -eye[1] / dir[1] : Infinity, dir[2] !== 0 ? (3 * Math.sign(dir[2]) - eye[2]) / dir[2] : Infinity];
-      const k = out.indexOf(Math.min(...out));
-      if (fogVolumesAlong([box], eye, dir, 1000).at !== null) exits.add(k === 0 ? 'far' : k === 1 ? (dir[1] > 0 ? 'top' : 'bottom') : 'side');
-    }
-    expect([...exits].sort()).toEqual(['bottom', 'far', 'side', 'top']);
-    const oneRead = Math.max(...sweeps.map((s) => worstStep(s.map((d) => { const at = fogVolumesAlong([box], eye, d, 1000).at; return at === null ? null : lamps(at)[0]; }))));
-    const gathered = (points: number): number => Math.max(...sweeps.map((s) => worstStep(s.map((d) => { const r = fogVolumesAlong([box], eye, d, 1000, { at: lamps, points }); return r.at === null ? null : r.lamps[0]; }))));
-    const low = gathered(LIGHTING_TIER_SETTINGS.low.fog.volumeLampPoints);
-    const medium = gathered(LIGHTING_TIER_SETTINGS.medium.fog.volumeLampPoints);
-    console.log(`fog volume, lamp inside: neighbouring rays' worst ratio, read at the fog's middle ${oneRead.toFixed(3)}, gathered at ${LIGHTING_TIER_SETTINGS.low.fog.volumeLampPoints} points ${low.toFixed(3)}, at ${LIGHTING_TIER_SETTINGS.medium.fog.volumeLampPoints} ${medium.toFixed(3)}`);
-    expect(oneRead).toBeGreaterThan(1.1);
-    expect(low).toBeLessThan(1.1);
-    expect(medium).toBeLessThan(1.1);
-    expect(medium).toBeLessThanOrEqual(low);
+    const lamps = (p: readonly number[]): V3 => fogLampsOf(packFor(cam, [lamp]), p);
     // Without fog on the ray, no lamps; a lamp past every point's reach, none.
     expect(fogVolumesAlong([box], eye, [-1, 0, 0], 1000, { at: lamps, points: 8 }).lamps).toEqual([0, 0, 0]);
     const far = packFor(cam, [{ kind: 'point', position: [30, 3, 1], reach: 14, color: [3, 3, 3] }]);

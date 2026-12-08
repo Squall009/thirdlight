@@ -82,7 +82,7 @@ import type { FogMarchStage } from './fog-march';
 import type { UnderwaterStage } from './fluid-underwater';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { fogLitNode, gasLitColour } from './fog-light';
-import { TSL_FOG_OPS } from './fog-march';
+import { fogPixelJitter, fogStepShare, TSL_FOG_OPS } from './fog-march';
 import { fogVolumeLampStep, fogVolumeOptical, fogVolumeSpan } from './fog-volume-ray';
 
 /** TSL nodes are loosely typed here (three's node typings are generic-heavy); values stay three objects. */
@@ -425,7 +425,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     disposables.push(march);
     passes.push('fogMarch');
   }
-  const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld, () => postSceneLights(renderer, scene), plan.fogVolumeLampPoints ?? LIGHTING_TIER_SETTINGS.medium.fog.volumeLampPoints) : null;
+  const fog = plan.fogVolumes ? fogVolumes(color, depth, invProjection, cameraWorld, () => postSceneLights(renderer, scene), plan.fogVolumeLampPoints ?? LIGHTING_TIER_SETTINGS.medium.fog.volumeLampPoints, temporal) : null;
   if (fog !== null) {
     color = fog.node;
     passes.push('fogVolumes');
@@ -808,11 +808,13 @@ export function postSceneLights(renderer: WebGPURenderer, scene: THREE.Scene): r
  * The fog volumes over a picture (the archived (WebGL) TlFogVolumeShader's box, edge and height falloff, fog-volume-ray.ts):
  * its node and the volumes it draws. Lit by the fog term (fog-light.ts; a fog volume wholly lit and glowing not): the sun
  * and the ambient once a pixel, at the middle of its rays' fog weighted by how much each volume holds; the local lights
- * at `lampPoints` points along each volume's span, weighed by the fog each holds (fog-volume-ray.ts). `lights` are the
- * scene's.
+ * at `lampPoints` points along each volume's span, each by its share of what the eye sees (fog-volume-ray.ts), moved each frame
+ * where the stack is `temporal`. `lights` are the scene's.
  */
-function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[], lampPoints: number): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
+function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights: () => readonly THREE.Object3D[], lampPoints: number, temporal: boolean): { node: N; setVolumes(volumes: readonly FogVolumeBox[]): void } {
   const count = uniform(0, 'int');
+  // Moves the lamps' points each frame (fog-march.ts fogPixelJitter); wrapped as the march's is.
+  const frame = uniform(0);
   const vMin: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Vector3()), 'vec3');
   const vMax: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Vector3()), 'vec3');
   const vColor: N = uniformArray(Array.from({ length: MAX_FOG_VOLUMES }, () => new THREE.Color()), 'color');
@@ -855,17 +857,21 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights:
       const light = fogLitNode(cameraWorld.mul(vec4(0, 0, 0, 1)).xyz, lights, 'vec3', (t) =>
         Fn(() => {
           if (!t.lamps) return t.light(t.shadeAt(at), t.ambientAt(at));
-          // The lamps at points along each volume's span, weighed by the fog each holds.
+          // The lamps at points along each volume's span, each by its share of what the eye sees of that volume's fog.
           const lampSum = vec3(0).toVar();
           const lampWeight = float(0).toVar();
+          const jitter = fogPixelJitter(temporal, frame).toVar();
           (Loop as N)({ start: int(0), end: count, type: 'int', condition: '<', name: 'fogVolume' }, ({ fogVolume: i }: { fogVolume: N }) => {
             const lo = xyz(vMin.element(i));
             const hi = xyz(vMax.element(i));
             const [tin, tout] = fogVolumeSpan(o, xyz(origin), xyz(dir), dist, lo, hi).map((v) => v.toVar());
             If(tout.greaterThan(tin), () => {
+              const seen = float(1).toVar();
               (Loop as N)({ start: int(0), end: int(lampPoints), type: 'int', condition: '<', name: 'fogVolumeLamp' }, ({ fogVolumeLamp: j }: { fogVolumeLamp: N }) => {
-                const s = fogVolumeLampStep(o, xyz(origin), xyz(dir), tin, tout, float(j), float(lampPoints), lo, hi, vDensity.element(i), vFalloff.element(i), vHeight.element(i));
-                const w = s.w.toVar();
+                const s = fogVolumeLampStep(o, xyz(origin), xyz(dir), tin, tout, float(j), float(lampPoints), jitter, lo, hi, vDensity.element(i), vFalloff.element(i), vHeight.element(i));
+                const share = fogStepShare(o, seen, s.od);
+                const w = share.w.toVar();
+                seen.assign(share.seen);
                 lampSum.addAssign(t.lampsAt(vec3(...s.p)).mul(w));
                 lampWeight.addAssign(w);
               });
@@ -882,6 +888,7 @@ function fogVolumes(base: N, depth: N, invProjection: N, cameraWorld: N, lights:
   return {
     node,
     setVolumes(volumes) {
+      frame.value = ((frame.value as number) + 1) % 1024;
       const n = Math.min(MAX_FOG_VOLUMES, volumes.length);
       count.value = n;
       for (let i = 0; i < n; i++) {

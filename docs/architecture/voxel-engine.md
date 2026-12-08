@@ -513,7 +513,8 @@ page in the same commit.
   liquid answer where the camera stands in it (voxel `liquid-eye.ts`, `liquidEyeIn`: in it, or up to 2 m over a
   surface) to the material library's fluid side (three-adapter `fluid-underwater.ts`, `Underwater`). The post stack
   draws an underwater pass after the fog volumes (a scene's `fogVolume` boxes, a post pass lit by the same fog term
-  since 51.2: once a pixel at the middle of its rays' fog, the scene's lights handed in, `lit` 1 and no glow; their
+  since 51.2: the sun and ambient once a pixel at the middle of its rays' fog, the lamps gathered along it (above),
+  the scene's lights handed in, `lit` 1 and no glow; their
   `color` and `density` written by scripts since 51.1): the split where the near plane crosses the moving surface (the one
   wave sum, its height over a world point), the fluid's tint and fog by the metres of water a ray runs through,
   caustics on the ground and light shafts in screen space while the eye is in it (each by tier, above). The surface
@@ -555,9 +556,12 @@ page in the same commit.
   fog row: 4 at low, 1 at medium and high; 0 none): the read steps' weighed mean stands for the ray, the same steps for
   every pixel of a frame (a pixel's own would keep its thread group reading at every step), moved by the frame. The programs
   key on the clusters' `shadows` and `areas` flags alone and never bind the light tables. The far fog and the fog
-  volumes take the same lamps once a pixel at the point they read the sun at (51b.2; below, and the post pass's fog
-  volumes: the middle of the ray's fog weighed by each volume's share, `fog-volume-ray.ts`, their stack built again
-  when those two flags change). A ray crossing two gases
+  volumes read the sun and ambient once a pixel (the far fog an optical metre in, the fog volumes at the middle of the
+  ray's fog weighed by each volume's share) and gather the same lamps along the ray, each point by its share of what
+  the eye sees (`fogStepShare`): the far fog at its 8 density steps, a fog volume at the tier's `volumeLampPoints`
+  (4 at low, 8 at medium and high) along each box's span, moved per pixel and frame (`fogPixelJitter`, the march's);
+  one read a pixel drew a lamp-lit box's faces (D1250). The volumes' stack is built again when those two flags or the
+  tier's points change (`fog-volume-ray.ts`). A ray crossing two gases
   takes their weighed mean colour, lit share and glow. **Resolution**: drawn into its own target at the tier's `marchScale` (0.5 / 0.5 / 1) of
   the scene pass's size (half float: the colour premultiplied, what is let through), then laid over the picture by a
   four-texel upsample weighed by how near each texel's depth is to the pixel's. The look's numbers per window slot

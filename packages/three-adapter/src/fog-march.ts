@@ -111,6 +111,25 @@ export function fogSlab<F, B>(o: FogOps<F, B>, a: F, d: F, lo: F, hi: F): [F, F]
   return [o.min(t0, t1), o.max(t0, t1)];
 }
 
+/**
+ * A pixel's offset (0 … 1) for the points a fog program reads along its ray: interleaved gradient noise over the
+ * screen, moved every `frame` where the stack resolves frames over time (`temporal`), so the points' spacing leaves no
+ * bands and the frames between average to the whole span.
+ */
+export function fogPixelJitter(temporal: boolean, frame: N): N {
+  return interleavedGradientNoise(screenCoordinate.xy.add(temporal ? vec2(TSL.float(frame).mul(5.588238)) : vec2(0)));
+}
+
+/**
+ * The share of what the eye sees of a ray's fog that one step holds (its optical depth `od`), the light of the steps
+ * before it having passed with `seen` (1 where the fog begins); and what passes it on. Points read along a ray are
+ * weighed by it, so fog seen through fog counts for less.
+ */
+export function fogStepShare<F, B>(o: FogOps<F, B>, seen: F, od: F): { readonly w: F; readonly seen: F } {
+  const pass = o.exp(o.sub(o.n(0), od));
+  return { w: o.mul(seen, o.sub(o.n(1), pass)), seen: o.mul(seen, pass) };
+}
+
 /** Smoothstep of `x` over 0 … 1 (clamped). */
 export function fogSmoothstep<F, B>(o: FogOps<F, B>, x: F): F {
   const c = o.min(o.max(x, o.n(0)), o.n(1));
@@ -662,8 +681,7 @@ export class FogMarch {
         }
         If(tFar.greaterThan(tNear), () => {
           const dt = tFar.sub(tNear).div(t.marchSteps).toVar();
-          const cell = screenCoordinate.xy.add(input.temporal ? vec2(u.frame.mul(5.588238)) : vec2(0));
-          const jitter = interleavedGradientNoise(cell).toVar();
+          const jitter = fogPixelJitter(input.temporal, u.frame).toVar();
           const texelM = u.phase.w;
           const winAt = (pL: N): N => pL.sub(u.boxMin).div(texelM);
           const density = (w: N): N => {
