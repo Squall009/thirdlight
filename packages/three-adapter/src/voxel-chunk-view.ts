@@ -348,6 +348,10 @@ export interface VoxelChunkViewOptions {
 }
 
 /** Every drawn chunk, mip node and seam of a voxel world, in one scene group. */
+
+/** Scratch for the window's corners in world metres. */
+const FAR_GAS_LO = new THREE.Vector3();
+const FAR_GAS_HI = new THREE.Vector3();
 export class VoxelChunkView {
   readonly root = new THREE.Group();
   /** The surfaces raycasts hit (picking a cell to edit): level-0 chunks only, the cells an edit names. */
@@ -424,9 +428,9 @@ export class VoxelChunkView {
     }
     // Its chunk, node and seam surfaces are occlusion culling's draws, though they sit below this root.
     markOccludeeGroup(this.root);
-    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}) });
+    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
-    this.offFarLooks = opts.fluids?.onRecords(() => this.far.liquid?.relook()) ?? null;
+    this.offFarLooks = opts.fluids?.onRecords(() => this.far.media.liquid?.relook()) ?? null;
     const levels = this.levels;
     this.kitPieces = new ChunkKits({
       pieces: this.pieces,
@@ -955,6 +959,24 @@ export class VoxelChunkView {
     disposeObjectTree(s.mesh);
     this.triangles -= s.triangles;
     this.seamTriangles -= s.triangles;
+  }
+
+  /**
+   * Before a frame: the far fog's hand-over (it is hidden inside the density window's box, which the march draws) and
+   * the gases' looks (made again when the material table was uploaded again).
+   */
+  farGasFrame(): void {
+    const gas = this.far.media.gas;
+    if (gas === null) return;
+    const w = this.gases.window;
+    const b = w?.box.value as THREE.Vector4 | undefined;
+    if (w === null || b === undefined) {
+      gas.frame(null, this.shading.tableUploads);
+      return;
+    }
+    const lo = this.root.localToWorld(FAR_GAS_LO.set(b.x, b.y, b.z));
+    const hi = this.root.localToWorld(FAR_GAS_HI.set(b.x + w.size[0] * w.texelM, b.y + w.size[1] * w.texelM, b.z + w.size[2] * w.texelM));
+    gas.frame({ lo: [lo.x, lo.y, lo.z], hi: [hi.x, hi.y, hi.z] }, this.shading.tableUploads);
   }
 
   /** Removes every chunk, node and seam; the stand-in pieces and the piece materials are disposed (the surface and a kit's pieces are their owners'). */

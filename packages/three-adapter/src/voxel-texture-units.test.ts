@@ -5,7 +5,7 @@
  * shadows and the sun field's march, the light volume, the local lights' clusters with their shadows and tables,
  * ambient occlusion and reflections, the environment, projected decals and see-through armed with its cell mask. The
  * programs are drawn by the real views over a real derive: the near surface with texture sets, kit pieces wearing a
- * textured kit material, the liquid of a chunk, the fog march and its composite (fog-march.ts), the far shade (the visibility pass's one shade), the far
+ * textured kit material, the liquid of a chunk, the fog march and its composite (fog-march.ts), the far fog (voxel-far-gas.ts), the far shade (the visibility pass's one shade), the far
  * bricks' direct march (the pass off: `?farVisibility=off`, or no visibility pass), the far meshes, and a ground-cover
  * species' draw.
  *
@@ -142,8 +142,9 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
   const d = deriveWithApron(grid, WORLD_RULES, buildApron(s, 0, 0, 0, jobRadius(WORLD_RULES)), (out) => s.exportChunk(0, 0, 0, out), undefined, 0, { table, chunk: [0, 0, 0] });
   const j = joinSectionsForDraw(grid.edge, grid.edge, [d], view.cells);
   view.set(0, 0, 0, { ground: j.ground, base: j.base, instances: j.instances, solid: j.solid, liquid: j.liquid ?? null, gas: j.gas ?? null }, 0);
-  const far = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: gpuLike() });
-  far.apply({ added: [brickNode()], removed: [] }, undefined);
+  const far = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: gpuLike(), gasLook: (id) => view.gases.gasLook(id) });
+  // The brick node with a bank of mist over it (its gas channel's boxes): the far fog's own program beside the shade.
+  far.apply({ added: [{ ...brickNode(), gas: Uint16Array.of(0, 0, 8, 8, 0, 40, 128, MIST) }], removed: [] }, undefined);
   scene.add(far.root);
   scene.updateMatrixWorld();
   const programs: Record<string, THREE.Mesh> = {};
@@ -165,6 +166,8 @@ async function voxelPrograms(scene: THREE.Scene): Promise<Record<string, THREE.M
   }
   const shade = far.root.children.find((c) => c.name === 'voxel-far shade') as THREE.Mesh | undefined;
   if (shade !== undefined) programs['far shade'] = shade;
+  const fog = far.media.gas?.root.children.find((c) => c.name.startsWith('voxel-far-gas')) as THREE.Mesh | undefined;
+  if (fog !== undefined) programs['far fog'] = fog;
   // The visibility pass off: the bricks march and shade each fragment in the frame; a node drawn as a mesh beside them.
   const direct = new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer: gpuLike(), visibility: false });
   direct.apply({ added: [brickNode(), meshNode()], removed: [] }, undefined);
@@ -243,7 +246,7 @@ async function countUnits(low = false): Promise<Record<string, { vertex: number;
   const decals = new ProjectedDecals();
   const counts: Record<string, { vertex: number; fragment: number; names: string[]; fragmentBuffers: number }> = {};
   for (const [name, mesh] of Object.entries(programs)) {
-    if (low && !name.startsWith('fog march')) continue;
+    if (low && !name.startsWith('fog march') && name !== 'far fog') continue;
     mesh.receiveShadow = true;
     // The material the renderer draws the object with: its local-light mode's variant where it sets one.
     const given = mesh.material as THREE.Material;
@@ -272,7 +275,7 @@ describe('voxel programs and the texture-unit budget', () => {
     const counts = await countUnits();
     console.log(`voxel program texture units (vertex/fragment, fragment storage buffers): ${Object.entries(counts).map(([k, c]) => `${k} ${c.vertex}/${c.fragment}, ${c.fragmentBuffers}`).join('; ')}`);
     for (const [k, c] of Object.entries(counts)) console.log(`${k} fragment textures: ${c.names.join(', ')}`);
-    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'liquid', 'fog march', 'fog march composite', 'fog march + presence', 'ground cover'];
+    const named = ['near surface', 'near surface + decals', 'kit pieces', 'kit pieces + decals', 'far shade', 'far direct march', 'far meshes', 'far fog', 'liquid', 'fog march', 'fog march composite', 'fog march + presence', 'ground cover'];
     for (const name of named) expect(counts[name], `${name} was not built`).toBeDefined();
     const wrong: string[] = [];
     for (const [name, c] of Object.entries(counts)) {
@@ -291,6 +294,9 @@ describe('voxel programs and the texture-unit budget', () => {
     expect([counts['fog march']!.vertex, counts['fog march']!.fragment, counts['fog march composite']!.vertex, counts['fog march composite']!.fragment]).toEqual([0, 5, 0, 3]);
     // Reading fog's presence field (interactive fog, once something pressed): one texture more, the field's state.
     expect([counts['fog march + presence']!.vertex, counts['fog march + presence']!.fragment, counts['fog march composite + presence']!.fragment]).toEqual([0, 6, 3]);
+    // The far fog's own program (beside the far shade, which it adds nothing to): see-through's cell mask, the sun
+    // field's shade lines and the volume's pool and index, the field's cover in a storage buffer.
+    expect([counts['far fog']!.vertex, counts['far fog']!.fragment, counts['far fog']!.fragmentBuffers]).toEqual([0, 4, 1]);
     // It builds about ten large programs: past vitest's 5 s on a loaded host.
   }, 120_000);
 
@@ -300,5 +306,8 @@ describe('voxel programs and the texture-unit budget', () => {
     expect([counts['fog march']!.vertex, counts['fog march']!.fragment, counts['fog march composite']!.vertex, counts['fog march composite']!.fragment]).toEqual([0, 3, 0, 3]);
     // With the presence field read (low's row with interactive fog on): the field's state one more.
     expect([counts['fog march + presence']!.vertex, counts['fog march + presence']!.fragment, counts['fog march composite + presence']!.fragment]).toEqual([0, 4, 3]);
+    // The far fog at low: see-through's cell mask and the shade lines; no volume.
+    console.log(`far fog at low: ${counts['far fog']!.vertex}/${counts['far fog']!.fragment}, ${counts['far fog']!.fragmentBuffers}; ${counts['far fog']!.names.join(', ')}`);
+    expect([counts['far fog']!.vertex, counts['far fog']!.fragment]).toEqual([0, 2]);
   }, 120_000);
 });
