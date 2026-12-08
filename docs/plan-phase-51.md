@@ -269,7 +269,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.5 | done 2026-12-08: fog's presence field on the interaction field's window (carve by a mover's pass and speed, per-gas regrow, one band, wind drift by whole cells: the filtered drift had left no wake in Play), march reads it; medium/high on, low off (0.36 ms); 0/6 textures, 1 MiB; ?fogInteractive; E31 wake, motion unverified. §9 |
 | 51.6 | done 2026-12-08: F2 far gas channel (format 5, G<level>/, level-0 cells, rebuilt alone after a gas-only edit: 1.5–1.7 s on staging), far fog as soft boxes in its own program (sides blend to neighbours, top thins, 8 steps, sun-dimmed; no texture on the far shade); 365 KB a km² of bank; D782 closed; L64–L66 two angles, 2 km still a small pale patch (D1202). §9 |
 | 51.7 | CUT 2026-12-08 by q5's default: the march carries the look (51.4's banks, edge and patches; 51.6's far banks build on it). Lamps lighting fog, the one thing froxels would add, goes to the roadmap's "noted for after" |
-| 51 close | review done (fresh agent, ~/.cache/thirdlight-phase51/work/51-close/review.md), fixes in: far gas rebuilt only where gas moved (gas part reads its own cells, derived 43), window slots freed, blank texture once the window goes, gas light on the CPU, HEIGHT_MAX once; D1200 left open as an owner question; march parity test not built. Phase run next. §9 |
+| 51 close | done 2026-12-08: review (2 MUST fixed, D1200 open), phase run GREEN at 29fdf0e8 (5,065 s, 96/96 pictures, GPU 10.8 ms low), read (L23 lift = auto-exposure, E11/E20 bench: D1203, D1204), acceptance-51 on the review page with 50; D841, D782, D1201 moved to audit-closed; merged and deployed |
 
 ## 9. Results
 
