@@ -230,7 +230,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.1 | done 2026-12-07: built F1 (gas lit, glow, noiseMetres, interactive, regrowSeconds; absent lit = 1), F4 (fog tier row, fogWindow 256 KiB/2/8 MiB, GPU category fog), F5 (fogVolume color/density written, saved), F6 (fog body patchiness, patchMetres), the fog brush through the mask; F2, F3 left to 51.6, 51.3; draw unchanged. §9 |
 | 51.2 | done 2026-12-07: one fog term (`fog-light.ts`, ScalarOps): key light × sun-field shade + ambient (the volume's open-air read at medium/high, flat under the stand-in at low), the gas's `lit`/`glow`; hull 2/3 textures (0/3 low), eye layer 0/4 (0/2); fog volumes on it in post. L23/L24 noon and night, two angles. Check green 455 s. §9 |
 | 51.3 | done 2026-12-08: F3 (gas part densities, a nibble a cell; derived 42); density window: toroidal RG8 3D texture (density, material slot) on the camera window (a box), region uploads, fed by the chunk view's gas changes, slabs on a move, slice `fogWindow` 1 ms; nothing drawn. Bench fog: 8 / 57 KiB a chunk, bank 0.4–1.5 ms CPU. Check green after one fix. §9 |
-| 51.4 | done 2026-12-08: slab march (post stage over the density window, trilinear, tier steps and scale, sun reads at medium/high, noise, depth-aware upsample, density overlay); hull and eye layer deleted; D841 fixed (L62 and its second angle, E8); D1200 filed (structure gas undrawn); cost in Play not resolved on this host. §9 |
+| 51.4 | done 2026-12-08: slab march (post stage over the density window, tier steps, sun reads, upsample, overlay); hull and eye layer deleted; D841 fixed; D1200 filed. Fixes: F6 rule corrected (cleared shares 0.32/0.59/0.91); gas into an empty chunk was dropped (E10, fixed); window height held over the gas. §9 |
 | 51.5 | not started |
 | 51.6 | not started |
 | 51.7 | not started (may be cut) |
@@ -671,3 +671,57 @@ After the bench and docs (agent 2): generators unchanged; `npm run build`, `npm 
 tools/check-docs.mjs` OK; `tools/gate.sh check` **GREEN** (detached, at 35587655 with this commit's changes
 uncommitted: build 41 s, lint cached, 1,064 unit files passed / 4 skipped, boot 5/5; 588 s, memory peak 10.9 GB,
 load mean 27.4, peak 39.4: over the 5 minutes by the host's load).
+
+**Fixes** (a second agent, 2026-12-08; work folder `~/.cache/thirdlight-phase51/work/51.4fix/`). **F6's fill rule
+corrected** as the reviewer's verdict writes it (`formats-51.1.md`, "F6's rule CORRECTED"; `fog/body.ts`
+`fogPatchWeight`): a column's 2D noise at its middle, the smoothstep remap, w 0 below p and 1 above p + min(p, 0.25),
+w 0 no gas at any height, else the top lowered to T = minY + h × (0.4 + 0.6 w), the fade measured to T, each cell
+round(density × fade × w); p 0 is the even fill byte for byte (its test kept). The noise is `valueNoise01` on the
+engine's `FOG_PATCH_SEED` (the verdict's third argument read as "2D", the seed kept). Tests (`body.test.ts`): the
+cleared share of a 64 × 64 m body at 4 m patches **0.317 / 0.592 / 0.914 at p 0.3 / 0.6 / 0.9** (bound: within
+0.06), a cleared column empty at every height, thin columns' tops lower and no denser than round(density × w), each
+cell against the rule written out, two bodies side by side equal to one, chunk order; `fog-march.test.ts`'s patchy
+case at p 0.6 (a cleared column passes clear); the HTTP command test (`voxel-fog.test.ts`) writes the new rule out. Manual (`fog.md` "Patches", the generated reference) and the
+Inspector hint say a body shows patches only when several patches wide, and patches under 2 m blur at low's 1 m
+texels. **E10's lost mist** had none of the suspected causes: the window held it (eye 7.1 m up, window −14 … 18 m),
+the bytes were right (a CPU chain from the real derive and window gave 18–25 % over the grass) and nothing was below
+an 8-bit step, the 1 % stop or the edge fade. The density overlay showed the march found no gas over the grass:
+the body's top metre lies in the chunks over the ground, which were all air before and drawn empty (the page keeps
+no draw for such a chunk), and a gas-only change there went as a `gas` entry to a draw that did not exist and was
+dropped (`chunk-batch.ts`). Phase 50's take drew it because its yard had the earlier screens' kit and grass in those
+chunks; 51.4's ran `--only E8,E10`. Fixed: the batcher keeps the chunks it drew empty (`bare`) and sends a part
+arriving there as a whole draw (test `voxel-gas-draw.test.ts`, real derive and batcher: gas written into an air
+chunk by a gas-only change reaches the window). The suspected window fault is real too, for an eye over about 16 m
+above a bank (an editor camera, a cliff): its height now follows the eye only within the gas chunks' span under its
+square, a step past it each way (`fog-density-window.ts` `heightFor`; no texel added; test: a bank 2–3.5 m up held
+at every tier for eyes 3, 25, 28 and the window's height + 12 m up; it failed at low with the eye 25 m up, floor
+8 m); `fog-window.test.ts`'s move case now reads the window's own move (its vertical step no longer moves a window
+whose bank fits its height). The page diagnostic now tells the window's corner, the eye it was placed from, the gas bounds and the chunks
+it knows; the fog-body screen keeps a density take beside its picture.
+
+**Fixes' pictures** (opened; against the 51.4 pack and phase 50's):
+
+- **E10** (`51.4fix/pe10f/pack/E10-fog-body.png`) — Sees: a faint, soft mist sheet over the grass filling the box
+  round the hollow, its rim fading, the hollow greyer. Wrong: the sheet is faint (the box's top metre holds 5 and 2
+  of 15 under its 1.5 m fade; the march draws it at its depth, about a fifth, where the hull drew a pale slab to the
+  ground behind). Sure: high. Against 51.4's: fixed (the mist over the grass is back); against phase 50's: changed,
+  expected (soft and thin, no box faces). Its density take (`pack.raw/screen-fog-body-density.png`) shows the whole
+  box, the hollow densest; 51.4's showed the hollow only.
+- **E8** (`pe10f/pack/E08-world-fill.png`) — Sees: the brush's blob in the near hollow now also stands as a soft cloud
+  over the ground beside it. Wrong: nothing. Sure: high. Against 51.4's: changed, better (the same fault hid its part
+  over the ground).
+- **Patchy body** (`pp1/shots/low/fog-patchy.png`, `fog-patchy-b.png`; the bench body now 32 × 18 m over two empty
+  lots, p 0.6, 4 m patches; low) — Sees: separate low soft banks with clear grass lanes between them, from the
+  south-east corner 5 m up along its length and from 28 m south 14 m up. Wrong: the banks are small and soft (4 m
+  patches at 1 m texels), and the south take's right side is cut by a house roof. Sure: high. Against 51.4's: fixed
+  (no longer an even bank).
+- **L23** (`pp2/shots/low/fog-bank.png`) — Sees and against 51.4's: the same picture (nothing moved).
+
+Staging: each run's bench fog undone by its own steps; after both, the world's cells over x −180 … −14, y −14 … 14,
+z −24 … 30 (cells) equal the generated world (0 differ, `51.4fix/fix/diff.ts`) and the scene holds its 5 objects.
+
+Fixes' checks: generators unchanged but the fog body's reference row; `npm run build`, `npm run lint` green; `node
+tools/check-docs.mjs` OK; the touched files' own tests green (body, chunk batch, gas window, gas draw, march, bench
+fog, the HTTP fog test). `tools/gate.sh check` **RED** (488 s; build 44 s, 1,063 of 1,064 unit files, boot 5/5; load
+mean 19.5, peak 33.5): `fog-window.test.ts` asserted the window rising with the eye over a bank that fits it; the
+test reads the window's own move now; `check --failed` **GREEN** (50 s).

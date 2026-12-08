@@ -88,7 +88,7 @@ export class CameraWindow {
   }
 
   /** The origin (x, z) the window takes round a camera at (x, z). */
-  private originFor(x: number, z: number): [number, number] {
+  originFor(x: number, z: number): [number, number] {
     const half = this.side / 2;
     return [Math.round(x / this.step) * this.step - half, Math.round(z / this.step) * this.step - half];
   }

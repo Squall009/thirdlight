@@ -11,12 +11,19 @@
  * - **Its density**: round(density × min(1, d / fade)), d the distance in
  *   cells from the cell's middle to the nearest of the four sides and the
  *   top. The bottom is not faded: fog lies on the ground. A fade of 0 is a
- *   hard box; a cell whose density rounds to none is air. With patchiness
- *   p above 0 the density is round(density × the fade's share × (1 − p ×
- *   (1 − n))), n the 0–1 value noise at the cell's middle, its lattice a
- *   patch's size, anchored to the world's grid with the engine's one seed:
- *   two bodies side by side agree, and a cell's value still follows from
- *   the bodies and that cell alone.
+ *   hard box; a cell whose density rounds to none is air.
+ * - **Patches**: patchiness p is the share of the body's ground left clear.
+ *   Each cell column reads 2D value noise at its middle (its lattice a
+ *   patch's size, on the world's grid with the engine's one seed, so two
+ *   bodies side by side agree and a cell's value still follows from the
+ *   bodies and that cell alone), spread toward even ranks by a smoothstep,
+ *   and gives a weight w: 0 below p, 1 above p + min(p, 0.25), soft
+ *   between. A column of weight 0 holds no gas at any height (a hole runs
+ *   the bank's whole height, so it reads as a gap, not a thin place); the
+ *   others are lowered to a top at 40 % to 100 % of the box's height by w,
+ *   the fade measured to that top, and thinned by w: thin columns are low
+ *   tufts, not even sheets. p = 0 skips all of it (the even fill, byte for
+ *   byte).
  * - **What a body owns**: its gas material's cells inside its box. A rewrite
  *   reads the bodies as they are now and the boxes of the records they left
  *   (`gone`: a body moved, resized, given another gas, deleted): a cell of
@@ -53,7 +60,7 @@ export interface FogBodySpec {
   readonly density: number;
   /** Cells over which the density falls to none toward the sides and the top (0: a hard box). */
   readonly fade: number;
-  /** 0–1: how far the density falls in the patches' thin places (0: an even fill). */
+  /** 0–1: the share of the body's ground left clear of gas (0: an even fill). */
   readonly patchiness: number;
   /** A patch's size in cells (the noise's lattice; read while `patchiness` is above 0). */
   readonly patchCells: number;
@@ -65,7 +72,23 @@ export interface FogBodySpec {
  */
 export const FOG_PATCH_SEED = 0x51f06;
 
-/** A body's patches: how far the density falls in their thin places (0–1) and a patch's size in metres. */
+/** The noise's ends cut off before the remap (value noise seldom reaches 0 or 1, so the clear share would fall short of p). */
+const PATCH_NOISE_TRIM = 0.02;
+/** The widest soft band between a cleared column and a full one, as a share of the remapped noise. */
+const PATCH_BAND_MAX = 0.25;
+/** A thinnest column's top as a share of the box's height (a full column's top is the box's). */
+const PATCH_LOW_TOP = 0.4;
+
+/** A column's weight from a body's patches (0: no gas; 1: the full column). */
+export function fogPatchWeight(b: FogBodySpec, x: number, z: number): number {
+  const n = valueNoise01((x + 0.5) / b.patchCells, (z + 0.5) / b.patchCells, FOG_PATCH_SEED);
+  const t = Math.min(1, Math.max(0, (n - PATCH_NOISE_TRIM) / (1 - 2 * PATCH_NOISE_TRIM)));
+  const u = t * t * (3 - 2 * t);
+  const p = b.patchiness;
+  return Math.min(1, Math.max(0, (u - p) / Math.min(p, PATCH_BAND_MAX)));
+}
+
+/** A body's patches: the share of its ground left clear (0–1) and a patch's size in metres. */
 export interface FogPatches {
   readonly patchiness: number;
   readonly metres: number;
@@ -109,10 +132,16 @@ export function fogDensityAt(b: FogBodySpec, x: number, y: number, z: number): n
   const cy = y + 0.5;
   const cz = z + 0.5;
   if (cx < b.minX || cx >= b.maxX || cy < b.minY || cy >= b.maxY || cz < b.minZ || cz >= b.maxZ) return -1;
-  const fade = b.fade <= 0 ? 1 : Math.min(1, Math.min(cx - b.minX, b.maxX - cx, cz - b.minZ, b.maxZ - cz, b.maxY - cy) / b.fade);
-  if (b.patchiness <= 0) return b.fade <= 0 ? b.density : Math.round(b.density * fade);
-  const n = valueNoise01(cx / b.patchCells, cz / b.patchCells, FOG_PATCH_SEED, cy / b.patchCells);
-  return Math.round(b.density * fade * (1 - b.patchiness * (1 - n)));
+  if (b.patchiness <= 0) {
+    if (b.fade <= 0) return b.density;
+    return Math.round(b.density * Math.min(1, Math.min(cx - b.minX, b.maxX - cx, cz - b.minZ, b.maxZ - cz, b.maxY - cy) / b.fade));
+  }
+  const w = fogPatchWeight(b, x, z);
+  if (w <= 0) return 0;
+  const top = b.minY + (b.maxY - b.minY) * (PATCH_LOW_TOP + (1 - PATCH_LOW_TOP) * w);
+  if (cy >= top) return 0;
+  const fade = b.fade <= 0 ? 1 : Math.min(1, Math.min(cx - b.minX, b.maxX - cx, cz - b.minZ, b.maxZ - cz, top - cy) / b.fade);
+  return Math.round(b.density * fade * w);
 }
 
 /** Two boxes' common cells (null: none). */

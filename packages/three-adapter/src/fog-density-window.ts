@@ -7,7 +7,12 @@
  *
  * - **Placement** is the shared camera window's (camera-window.ts, a box with
  *   `layers`): its origin snapped to whole steps of texels round the eye, in
- *   the view's grid cells, so a texel always holds the same cells.
+ *   the view's grid cells, so a texel always holds the same cells. Its
+ *   height is not the eye's alone: it follows the eye only as far as the gas
+ *   under the window's square lets it (the gas chunks' span, a step past it
+ *   each way), so an eye high over a bank (an editor camera, a cliff) still
+ *   holds the bank, and an eye inside a bank taller than the window holds
+ *   the part round it.
  * - **Toroidal**: a world texel t lies at t mod n in the texture on each
  *   axis, so when the window moves only the slabs it entered are read and
  *   sent (none of the rest is copied); the texture wraps (repeat), so a
@@ -107,6 +112,8 @@ export class FogDensityWindow {
   readonly phase: N = TSL.uniform(new THREE.Vector4()).setGroup(TSL.renderGroup);
   /** The chunks holding gas met with the window, in view-root local metres (lo = hi: none): where a march may find gas. */
   private bounds: { lo: [number, number, number]; hi: [number, number, number] } = { lo: [0, 0, 0], hi: [0, 0, 0] };
+  /** The eye of the last frame in view-root local metres (a page diagnostic's read: where the window was placed from). */
+  readonly eyeM: [number, number, number] = [0, 0, 0];
   readonly stats: FogWindowStats = { regions: 0, texels: 0, bytes: 0, chunkReads: 0, slabs: 0, clears: 0, slotOverflow: 0 };
   /** Chunks holding gas the window knows of (inside it or not), and chunks to read again. */
   private readonly chunks = new Map<string, readonly [number, number, number]>();
@@ -179,7 +186,7 @@ export class FogDensityWindow {
    */
   frame(renderer: FogWindowRenderer | null, eye: readonly number[], origin: readonly number[], now?: () => number): void {
     if (renderer === null) return;
-    const moved = this.place.follow(eye[0]!, eye[2]!, eye[1]!);
+    const moved = this.place.follow(eye[0]!, eye[2]!, this.heightFor(eye));
     if (this.texture === null) this.texture = makeTexture(this.size);
     const box = this.windowBox();
     if (moved) {
@@ -201,9 +208,40 @@ export class FogDensityWindow {
       read++;
     }
     this.bounds = this.gasMeet(box, origin);
+    for (let a = 0; a < 3; a++) this.eyeM[a] = (eye[a]! - origin[a]!) * VOXEL_SIZE_M;
     const b = this.box.value as THREE.Vector4;
     b.set((box.lo[0] * this.k - origin[0]!) * VOXEL_SIZE_M, (box.lo[1] * this.k - origin[1]!) * VOXEL_SIZE_M, (box.lo[2] * this.k - origin[2]!) * VOXEL_SIZE_M, this.chunks.size > 0 ? 1 : 0);
     (this.phase.value as THREE.Vector4).set(mod(box.lo[0], this.size[0]), mod(box.lo[1], this.size[1]), mod(box.lo[2], this.size[2]), this.texelM);
+  }
+
+  /**
+   * The height (cells) the window centres on for an eye at `eye`: the eye's, held within the span of the gas chunks
+   * under the window's square (a step past it each way, so neither the snap nor the edge fade cuts the gas). A span
+   * the window's height holds is held whole; a taller one, the part nearest the eye. No gas known: the eye's.
+   */
+  private heightFor(eye: readonly number[]): number {
+    const [x0, z0] = this.place.originFor(eye[0]!, eye[2]!);
+    const side = this.place.side;
+    const e = this.source.chunkEdge;
+    let lo = Infinity;
+    let hi = -Infinity;
+    const meet = (c: readonly [number, number, number]): void => {
+      if ((c[0] + 1) * e <= x0 || c[0] * e >= x0 + side || (c[2] + 1) * e <= z0 || c[2] * e >= z0 + side) return;
+      lo = Math.min(lo, c[1] * e);
+      hi = Math.max(hi, (c[1] + 1) * e);
+    };
+    for (const c of this.chunks.values()) meet(c);
+    for (const [key, c] of this.dirty) {
+      if (this.chunks.has(key)) continue;
+      const part = this.source.part(c[0], c[1], c[2]);
+      if (part !== null && part.runCount > 0) meet(c);
+    }
+    if (!(lo < hi)) return eye[1]!;
+    const pad = FOG_WINDOW_STEP_TEXELS * this.k;
+    const half = (this.size[1] * this.k) / 2;
+    const a = hi + pad - half;
+    const b = lo - pad + half;
+    return Math.min(Math.max(eye[1]!, Math.min(a, b)), Math.max(a, b));
   }
 
   /** Where the gas the window holds may be ({@link frame}'s; view-root local metres; lo = hi: none). */

@@ -110,9 +110,9 @@ describe('fog\'s march (CPU reference)', () => {
     expect(1 - a).toBeGreaterThan(0.5);
   });
 
-  it('a patchy fog body\'s densities show through (F6): rays down through it differ as their columns\' gas does; an even body\'s do not', () => {
+  it('a patchy fog body\'s densities show through (F6): rays down through a cleared column pass clear, through a full one they fog; an even body\'s rays agree', () => {
     const at: [number, number][] = [];
-    for (let x = 8; x <= 16; x += 1.5) for (let z = 8; z <= 16; z += 1.5) at.push([x, z]);
+    for (let x = 5; x <= 19; x += 1.5) for (let z = 5; z <= 19; z += 1.5) at.push([x, z]);
     const columns = (patchiness: number): { op: number[]; sum: number[] } => {
       const body = fogBodySpec([12, 0, 12], [16, 4, 16], 1, 12, 0, TEXEL_M, { patchiness, metres: 3 });
       const win = windowOf((x, y, z) => Math.max(0, fogDensityAt(body, x, y, z)));
@@ -126,11 +126,12 @@ describe('fog\'s march (CPU reference)', () => {
     };
     const even = columns(0);
     expect(Math.max(...even.op) - Math.min(...even.op)).toBeLessThan(0.02);
-    const patchy = columns(0.9);
+    const patchy = columns(0.6);
     expect(Math.max(...patchy.op) - Math.min(...patchy.op)).toBeGreaterThan(0.15);
-    // The thickest column fogs more than the thinnest.
+    // The thickest column fogs more than the thinnest, and a column the patches cleared lets the ground through.
     const thick = patchy.sum.indexOf(Math.max(...patchy.sum));
     const thin = patchy.sum.indexOf(Math.min(...patchy.sum));
+    expect(patchy.sum[thin]).toBe(0);
     expect(patchy.op[thick]!).toBeGreaterThan(patchy.op[thin]! + 0.1);
   });
 

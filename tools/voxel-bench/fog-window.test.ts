@@ -262,7 +262,7 @@ describe('fog\'s density window from real derive workers', () => {
       view.gases.windowFrame(rec.renderer, eye, shapeOf(tier));
       const w = view.gases.window!;
       const [nx, ny, nz] = w.size;
-      // A step along x, then along x and z at once, then up: each a whole number of the window's steps.
+      // A step along x, then along x and z at once, then up (the window holds the bank and stays), then all three: each a whole number of the window's steps.
       const stepM = FOG_WINDOW_STEP_TEXELS * w.texelM;
       const moves: Array<[number, number, number]> = [[stepM, 0, 0], [-2 * stepM, 0, stepM], [0, stepM, 0], [3 * stepM, -stepM, -stepM]];
       const at = eye.clone();
@@ -270,7 +270,10 @@ describe('fog\'s density window from real derive workers', () => {
         const before = { ...w.stats };
         at.add(new THREE.Vector3(dx, dy, dz));
         view.gases.windowFrame(rec.renderer, at, shapeOf(tier));
-        const m = [Math.abs(dx), Math.abs(dy), Math.abs(dz)].map((v) => Math.round(v / w.texelM));
+        // Across the ground the window follows the eye; up and down only as far as the gas under it lets it (the bank
+        // here fits the window's height, so it stays): the slabs are the window's own move.
+        const m = [Math.abs(w.place.moved[0]), Math.abs(w.place.movedY), Math.abs(w.place.moved[1])];
+        expect([m[0], m[2]], `${tier} ${dx},${dy},${dz}`).toEqual([Math.abs(dx), Math.abs(dz)].map((v) => Math.round(v / w.texelM)));
         // The entered texels: the union of the three slabs, none read twice.
         const entered = nx * ny * nz - (nx - m[0]!) * (ny - m[1]!) * (nz - m[2]!);
         expect(w.stats.texels - before.texels, `${tier} ${dx},${dy},${dz}`).toBe(entered);

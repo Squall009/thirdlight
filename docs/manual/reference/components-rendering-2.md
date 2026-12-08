@@ -80,7 +80,7 @@ A bank of fog as a box standing on the object: the editor writes its gas into th
 | `material` | int |  | 1 – 4095, step 1 | **Gas.** The gas's voxel material (its id, 1-4095). (required) |
 | `density` | int |  | 1 – 15, step 1 | **Density.** The density inside the box, 1-15 (15: the material's full density). (required) |
 | `fade` | number | `1` | ≥ 0, step 0.5, m | **Fade.** Metres over which the fog thins to none toward the box’s sides and top (0: a hard box). The bottom is not faded: fog lies on the ground. |
-| `patchiness` | number | `0` | 0 – 1, step 0.05 | **Patchiness.** How far the fog thins in its patches: 0 an even fill, 1 patches that clear to nothing between them. |
+| `patchiness` | number | `0` | 0 – 1, step 0.05 | **Patchiness.** The share of the ground left clear of fog: 0 an even fill, 0.3 a bank with gaps, 0.6 separate banks, 0.9 scattered low tufts. A body shows patches only when it is several patches wide; patches under 2 m blur at low quality (1 m fog texels). |
 | `patchMetres` | number | `8` | 1 – 256, step 1, m | **Patch size.** The size of a patch in metres (read while patchiness is above 0). |
 
 <a id="component-voxelPortal"></a>

@@ -10,9 +10,9 @@
  * - **`fade`**: metres over which the density falls to none toward the
  *   box's four sides and its top (the bottom is not faded: fog lies on the
  *   ground); 0 is a hard box.
- * - **`patchiness`** (0–1, absent 0): how far the density falls in the thin
- *   places of a noise anchored to the world's grid, so a bank breaks into
- *   patches of thicker and thinner fog (a cell that falls to none is air).
+ * - **`patchiness`** (0–1, absent 0): the share of the body's ground left
+ *   clear, by a noise anchored to the world's grid: cleared columns hold no
+ *   gas at any height, the thinner ones stand lower and fainter.
  * - **`patchMetres`** (1–256, absent 8): the size of a patch; read only
  *   while `patchiness` is above 0, kept when it is 0.
  *

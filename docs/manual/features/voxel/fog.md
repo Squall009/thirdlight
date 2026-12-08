@@ -77,6 +77,16 @@ them takes density × d / fade, rounded; 0 is a hard box). The bottom is not
 faded: fog lies on the ground. It has no reach and never leaks, so a bank of
 any width is one body.
 
+**Patches**: `patchiness` (0 to 1) is the share of the body's ground left
+clear of fog, by a noise pattern of `patchMetres` (default 8 m) laid on the
+world's grid: 0 is an even fill, 0.3 a whole bank with a lumpy top and gaps,
+0.6 separate banks with clear lanes, 0.9 scattered low tufts. A cleared
+patch is clear from the ground to the box's top; around it the fog stands
+lower and fainter (down to 40 % of the box's height), the fade measured to
+that lower top. Two bodies side by side share the pattern. A body shows
+patches only when it is several patches wide, and patches under 2 m blur at
+low quality's 1 m fog texels.
+
 It **follows the ground**: dig inside the box and the hole fills with fog in
 the same undo step; raise ground there and it holds none. Moving the object,
 changing its size, fog, density or fade, or deleting it writes the fog

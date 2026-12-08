@@ -93,19 +93,28 @@ type Box = { at: readonly [number, number, number]; size: readonly [number, numb
 
 /**
  * The density a box gives a cell's middle, worked out here (metres): -1 outside; else density × min(1, d / fade), d
- * the metres to the nearest side or the top, rounded.
+ * the metres to the nearest side or the top, rounded; with patches, F6's corrected rule.
  */
 function want(b: Box, x: number, y: number, z: number): number {
   const p = [(x + 0.5) * M, (y + 0.5) * M, (z + 0.5) * M] as const;
   const lo = [b.at[0] - b.size[0] / 2, b.at[1], b.at[2] - b.size[2] / 2];
   const hi = [b.at[0] + b.size[0] / 2, b.at[1] + b.size[1], b.at[2] + b.size[2] / 2];
   for (let i = 0; i < 3; i++) if (p[i]! < lo[i]! || p[i]! >= hi[i]!) return -1;
-  const d = Math.min(p[0] - lo[0]!, hi[0]! - p[0], p[2] - lo[2]!, hi[2]! - p[2], hi[1]! - p[1]);
-  const fade = b.fade === 0 ? 1 : Math.min(1, d / b.fade);
-  if ((b.patchiness ?? 0) === 0) return b.fade === 0 ? b.density : Math.round(b.density * fade);
-  // The patches: value noise at the cell's middle on the world's grid, its lattice a patch's size, the engine's seed.
-  const n = valueNoise01(p[0] / b.patchMetres!, p[2] / b.patchMetres!, FOG_PATCH_SEED, p[1] / b.patchMetres!);
-  return Math.round(b.density * fade * (1 - b.patchiness! * (1 - n)));
+  const pc = b.patchiness ?? 0;
+  if (pc === 0) {
+    const d = Math.min(p[0] - lo[0]!, hi[0]! - p[0], p[2] - lo[2]!, hi[2]! - p[2], hi[1]! - p[1]);
+    return b.fade === 0 ? b.density : Math.round(b.density * Math.min(1, d / b.fade));
+  }
+  // The patches (F6 as corrected): 2D value noise at the column's middle on the world's grid, its lattice a patch's
+  // size, the engine's seed; remapped, a weight w by the share p cleared; w 0 no gas, else the top lowered by w.
+  const n = valueNoise01(p[0] / b.patchMetres!, p[2] / b.patchMetres!, FOG_PATCH_SEED);
+  const t = Math.min(1, Math.max(0, (n - 0.02) / 0.96));
+  const w = Math.min(1, Math.max(0, (t * t * (3 - 2 * t) - pc) / Math.min(pc, 0.25)));
+  if (w === 0) return 0;
+  const top = lo[1]! + (hi[1]! - lo[1]!) * (0.4 + 0.6 * w);
+  if (p[1] >= top) return 0;
+  const d = Math.min(p[0] - lo[0]!, hi[0]! - p[0], p[2] - lo[2]!, hi[2]! - p[2], top - p[1]);
+  return Math.round(b.density * (b.fade === 0 ? 1 : Math.min(1, d / b.fade)) * w);
 }
 
 /** The world's cells over [-lim, lim) × [-12, top) × [-lim, lim) as two sets: "x,y,z" → value of every gas cell, and a hash of every other cell with its place. */

@@ -37,6 +37,7 @@ import {
 } from '@thirdlight/voxel';
 
 import { DEFAULT_LIGHTING_TIER, LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
+import { fogWindowTexel, FOG_WINDOW_STEP_TEXELS } from './fog-density-window';
 import { FogMarch } from './fog-march';
 import { applyChunkDrawBatch } from './voxel-batch-stage';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
@@ -255,6 +256,58 @@ describe('a view\'s gas for the march', () => {
     emit(0, 1, 0, DERIVED_PART.gas);
     view.gases.frame(cameraAt(2.6, 4, 2.6));
     expect(view.gases.eyeRun).toBeNull();
+    view.dispose();
+  });
+
+  it('holds a bank on the ground for an eye far above it (an editor camera 25 m up): the window\'s height placed over the gas, not on the eye', () => {
+    // Each tier's window shape: its height in metres is what an eye far above a bank is tested against.
+    for (const tier of ['low', 'medium', 'high'] as const) {
+      const shape = LIGHTING_TIER_SETTINGS[tier].fog;
+      const s = world();
+      const { view, emit } = setup(s);
+      // A bank on the ground, 2 m to 3.5 m up (cells 4 to 6), its chunk drawn; the chunks over it hold none.
+      gas(s, 4, 9, 4, 6, 4, 9, 15);
+      emit(0, 0, 0);
+      emit(0, 1, 0);
+      emit(0, 2, 0);
+      const tall = shape.windowCells[1] * shape.windowCellM;
+      for (const eyeY of [3, 25, 28, tall + 12]) {
+        view.gases.windowFrame(renderer(), new THREE.Vector3(4, eyeY, 4), shape);
+        const w = view.gases.window!;
+        const lo = (w.box.value as THREE.Vector4).y;
+        const at = `${tier}, eye ${eyeY} m`;
+        // The bank's cells lie inside the window, a texel in from its floor and its ceiling (the edge fade's).
+        expect(lo, at).toBeLessThanOrEqual(2 - w.texelM);
+        expect(lo + tall, at).toBeGreaterThanOrEqual(3.5 + w.texelM);
+        const phase = (w.phase.value as THREE.Vector4).toArray();
+        expect(fogWindowTexel([4.25, 2.75, 4.25], [(w.box.value as THREE.Vector4).x, lo, (w.box.value as THREE.Vector4).z], phase, w.texelM, w.size), at).not.toBeNull();
+        // Where a march looks for gas: the bank's chunk met with the window, the bank's height inside it.
+        const b = w.gasBounds();
+        expect(b.lo[1], at).toBeLessThanOrEqual(2);
+        expect(b.hi[1], at).toBeGreaterThanOrEqual(3.5);
+      }
+      // Near the ground the window still follows the eye (centred on it, as before).
+      view.gases.windowFrame(renderer(), new THREE.Vector3(4, 3, 4), shape);
+      const lo = (view.gases.window!.box.value as THREE.Vector4).y;
+      expect(Math.abs(lo + tall / 2 - 3)).toBeLessThanOrEqual(FOG_WINDOW_STEP_TEXELS * shape.windowCellM);
+      view.dispose();
+    }
+  });
+
+  it('takes gas written into a chunk that was drawn empty (all air: a fog body\'s top over flat ground) by a gas-only change', () => {
+    const s = world();
+    const { view, emit } = setup(s);
+    // The chunk over the ground holds only air: drawn, and the view keeps nothing of it.
+    emit(0, 0, 0);
+    emit(0, 1, 0);
+    // A fog body's top: gas from the ground (y 4, in the chunk below) up through the upper chunk's floor (y 32, 33).
+    gas(s, 4, 9, 4, 33, 4, 9, 6);
+    emit(0, 0, 0, DERIVED_PART.gas);
+    emit(0, 1, 0, DERIVED_PART.gas);
+    frame(view, 4, 20, 4);
+    expect(view.gases.window?.gasChunks).toBe(2);
+    expect([...view.gases.window!.known()].map((c) => c.join(',')).sort()).toEqual(['0,0,0', '0,1,0']);
+    expect(view.gases.runAt(5, 33, 5)).toMatchObject({ y0: 4, y1: 34 });
     view.dispose();
   });
 

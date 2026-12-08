@@ -75,7 +75,7 @@ export function FogBodyFields({ entityId, value, tools }: FogBodyFieldsProps): J
         send({ ...value, fade: m });
         return null;
       })}
-      {field('Patchiness', 'fog patchiness', 'How far the fog thins in its patches: 0 an even fill, 1 patches that clear to nothing between them.', value.patchiness ?? 0, 0.05, (m) => {
+      {field('Patchiness', 'fog patchiness', 'The share of the ground left clear of fog: 0 an even fill, 0.3 a bank with gaps, 0.6 separate banks, 0.9 scattered low tufts. A body shows patches only when it is several patches wide; patches under 2 m blur at low quality (1 m fog texels).', value.patchiness ?? 0, 0.05, (m) => {
         if (!Number.isFinite(m) || m < 0 || m > 1) return 'Patchiness is a number 0-1';
         send({ ...value, patchiness: m });
         return null;

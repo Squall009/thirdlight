@@ -1137,6 +1137,8 @@ async function fogBodyScreen(page: Page, be: E2EBackend, ids: Record<string, str
   const before = await revision();
   const drag = opened.ok ? await fogBodyDrag(page, mode) : { dragged: false, why: opened.what };
   if (drag['answered'] === true) await until(page, async () => ((await revision()) !== before ? null : 'the view\'s world still at the revision before the fog body'), 30_000);
+  // The fog view switched to Density for a second picture kept beside this one (the raw folder): where the march finds the body's gas.
+  const density = opened.ok ? await densityView(page, mode, file.replace(/\.png$/, '-density.png')) : { switched: false, why: 'the mode did not open' };
   await mode.getByRole('button', { name: /^Done/ }).click().catch(() => undefined);
   const created = typeof drag['created'] === 'string' ? drag['created'] : null;
   if (created !== null) await select(page, created);
@@ -1146,7 +1148,7 @@ async function fogBodyScreen(page: Page, be: E2EBackend, ids: Record<string, str
   const stored = created === null ? null : ((await be.command({ op: 'queryEntity', projectId: be.projectId, args: { entityId: created } }))['entity'] as { components?: Record<string, unknown> } | undefined)?.components ?? null;
   const gasDrawn = (await sceneVoxels(page))?.worlds[YARD]?.gas ?? null;
   const wait: Wait = !opened.ok ? opened : w;
-  return shoot(page, file, wait, facts('fog-body', { fogBody: drag, stored: stored === null ? null : { transform: stored['transform'] ?? null, fogBody: stored['fogBody'] ?? null }, gasDrawn, revisionBefore: before, revisionAfter: await revision() }), id, 'the fog body laid by a drag on the Fill rail, the mode closed, the body selected with its Inspector section, the Scene view settled');
+  return shoot(page, file, wait, facts('fog-body', { fogBody: drag, densityView: density, stored: stored === null ? null : { transform: stored['transform'] ?? null, fogBody: stored['fogBody'] ?? null }, gasDrawn, revisionBefore: before, revisionAfter: await revision() }), id, 'the fog body laid by a drag on the Fill rail, the mode closed, the body selected with its Inspector section, the Scene view settled');
 }
 
 /** The stand's patch of the yard (cells; the ground's top row is y = -1): open grass north of the house, clear of the hollows. */

@@ -269,15 +269,16 @@ function farLampCamera(name: 'far-lamp-a' | 'far-lamp-b', command: string, side:
  */
 /**
  * The bench fog bodies (bench data, placed with the bench fog when a camera of theirs runs, taken out first): fog that
- * stands free on the empty lot west of the meadow camera (x about −72 … −52 m), nothing round it, so its sides and
- * top thin into open air. `edge` is even (its box's fade alone: the fog-edge cameras); `patches` breaks into thicker
- * and thinner patches (F6: the fog-patchy cameras). Both stand on the same lot, so a run asks for one of them. A
- * body's box stands on its position (its bottom centre); its bottom a metre under the lot's ground so it lies on the
+ * stands free on the empty lots west of the meadow camera, nothing round it, so its sides and top thin into open air.
+ * `edge` is even (its box's fade alone: the fog-edge cameras), on lot (3, 6) (x about −72 … −52 m); `patches` leaves
+ * 60 % of its ground clear in 4 m patches (F6: the fog-patchy cameras), 32 × 18 m over lots (2, 6) and (3, 6) (x −84
+ * … −52, z −7 … 11): several patches wide, or patches would not show. They overlap, so a run asks for one of them. A
+ * body's box stands on its position (its bottom centre); its bottom a metre under the lots' ground so it lies on the
  * grass wherever the ground is.
  */
 export const BENCH_FOG_BODIES = Object.freeze({
   edge: Object.freeze({ name: 'Bench fog edge', position: [-62, -1, 1] as const, size: [12, 4, 12] as const, density: 12, fade: 2, patchiness: 0, patchMetres: 8 }),
-  patches: Object.freeze({ name: 'Bench fog patches', position: [-62, -1, 1] as const, size: [16, 5, 14] as const, density: 12, fade: 1.5, patchiness: 0.8, patchMetres: 4 }),
+  patches: Object.freeze({ name: 'Bench fog patches', position: [-68, -1, 2] as const, size: [32, 5, 18] as const, density: 12, fade: 1.5, patchiness: 0.6, patchMetres: 4 }),
 });
 
 export const REF_HOUSE = Object.freeze({ min: Object.freeze([55, 0, -4] as const), max: Object.freeze([66, 10.5, 4] as const) });
@@ -309,12 +310,12 @@ const FOG_LIT_TAKES: readonly LightingCamera[] = (() => {
     // The bench fog volume (`--fog-volume`) from street-noon's place at night.
     take('volume-night', 'shot65', { eye: [-40, 1.7, STREET_Z], yaw: yawOf(1, 0), pitch: 0.05 }, true, 'the street from street-noon\'s place with the bench fog volume over it: the volume dim under the night\'s ambient, not the flat bright box of before'),
     // The bench fog bodies (BENCH_FOG_BODIES): the even one's south-east corner from 4 m off at eye height, and its
-    // south side from 6 m off and 4 m up, over its top; the patchy one from 17 m south-east and 3 m up, and from 15 m
-    // south and 6 m up.
+    // south side from 6 m off and 4 m up, over its top; the patchy one from its south-east corner 5 m up, along its
+    // length, and from 28 m south and 14 m up over the empty lot (3, 5), looking north across it.
     take('fog-edge', 'shot66', { eye: [-53, 1.8, 10], yaw: yawOf(-9, -9), pitch: 0.02 }, false, 'a free-standing fog body on an empty lot, its near corner from 4 m off at eye height: its side and top thin into the open air over its outer 2 m, no cell steps, no cards'),
     take('fog-edge-b', 'shot67', { eye: [-62, 4, -11], yaw: yawOf(0, 1), pitch: Math.atan2(3, 12) }, false, 'the same body from 6 m off its south side and 4 m up: its side and top fading into the air, the grass through its thin edge'),
-    take('fog-patchy', 'shot68', { eye: [-49, 3, 12], yaw: yawOf(-13, -11), pitch: Math.atan2(2, Math.hypot(13, 11)) }, false, 'a patchy fog body (patchiness 0.8, 4 m patches) on an empty lot from 17 m south-east and 3 m up: thick and thin patches, clear gaps, soft everywhere'),
-    take('fog-patchy-b', 'shot69', { eye: [-62, 6, -14], yaw: yawOf(0, 1), pitch: Math.atan2(5, 15) }, false, 'the same patchy body from 15 m south and 6 m up, looking north over it: its patches from above'),
+    take('fog-patchy', 'shot68', { eye: [-49, 5, 12], yaw: yawOf(-19, -10), pitch: Math.atan2(5, Math.hypot(19, 10)) }, false, 'a patchy fog body 32 × 18 m (patchiness 0.6: 60 % of its ground clear; 4 m patches) over two empty lots from its south-east corner 5 m up, along its length: separate low banks with clear lanes of grass between them, soft everywhere'),
+    take('fog-patchy-b', 'shot69', { eye: [-68, 14, -26], yaw: yawOf(0, 1), pitch: Math.atan2(14, 28) }, false, 'the same patchy body from 28 m south and 14 m up, looking north across it: its banks and the clear lanes between them from above'),
   ];
 })();
 
