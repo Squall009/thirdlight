@@ -20,7 +20,7 @@ one line of what to look for.
   window, whether the eye stood in gas) and what the bench wrote. **L62** is a fog body standing free on the empty
   lot west of the meadow camera (`BENCH_FOG_BODIES`, placed with the bench fog and undone first), its near corner from 4 m
   off at eye height: its side and top thin into the open air. **L64–L66** are the far bank (`BENCH_FOG_BODIES.far`, a run of
-  their own, `farFog`: a fog body 220 × 140 m and 9 m deep on the ground south of the town, placed with the bench fog
+  their own, `farFog`: a soft fog body 220 × 140 m, up to 16 m deep, thinning over 14 m, 30 % of its ground clear in 24 m patches, south of the town, placed with the bench fog
   and undone first): L64 from 300 m south and 80 m up, L65 from 2 km east and 600 m up (both past the density window:
   the far fog's boxes), L66 from 20 m off its east end looking along it, where the march hands it to the far fog at
   the window's edge. Bench takes `fog-far-300-b` and `fog-far-2km-b` are their second angles. **L25 and L26** are the bench cover
