@@ -254,6 +254,25 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   child alike (a child's clear and rewrite give the same cells: nothing written for it). (4) The structure validator's
   check is per scene: a body whose parent is a structure of another scene is refused (parentId cannot cross scenes).
 
+- 2026-12-08 — 51b.5, defaults chosen, owner to confirm (item agent): (1) The structure editor's **Hand edits** column
+  holds the fog tools beside Dig, Add and Paint: Fog (G), Erase fog (E), Smooth fog (S) and Fill (L), armed by
+  `session/structure-hand.ts` on the one voxel brush tool and fill gesture with the structure's grid; the hand brush's
+  sizes (0.5–8 m), a soft rim for the fog brush, density 8 to start; Fill floods fog only (no Drain, no fog body tool
+  in the structure editor: a body is laid in the world editor), depth 1 m, reach 16 m (to 32), fade 0.5 m to start.
+  (2) A fill's ring and its leak marks are drawn in the lattice's frame (they stood in world metres, wrong on a turned
+  grid). (3) The box is drawn for the **selected** fog body only, pale blue, through walls, from the stored places (a
+  gizmo drag shows it when the move lands); the world map's fog marker takes the same box. (4) The one placement:
+  `latticeAt` moved to voxel `grid-place.ts`, `fogBodyPlacement` and `fogBodyGrids` to project-model `fog-body.ts`
+  (the backend's `placeFogBody` wraps it); the editor reads it through a new value subpath `fog-body` (boundary rule,
+  its own commit fd777fad). (5) The world note is said for a **Fog** paint stroke of the world's lattice whose dabs
+  (a ball of half the brush round each) reach a structure's box in its grid's frame, by the boxes the page draws
+  (S1's), on the status line until the next stroke; Erase, Smooth and the world Fill say nothing (roadmap). (6) The
+  Inspector's lines: "Writes: The world's cells" or "<name>'s own cells (grid n)", then "<name>'s child: it moves and
+  turns with it.", "Not <name>'s child: it stays behind when the house moves (make it the house's child in the
+  Hierarchy to carry it).", or for a child whose middle left the box that it writes the world's cells. (7) Picture
+  **E32** (new id, the yard on a fresh backend, last of the yard's screens): staging was started and stopped by the
+  pictures command and nothing was placed in it.
+
 ## 8. Progress
 
 | Item | Status |
@@ -264,7 +283,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b.3 | DONE 2026-12-08 (d2fe7545+): the box travels with the place (route, catalog, page wire; none, refused), the window gives a grid's box texels its own gas resampled in its frame, world gas cut there; check green; L68 new (a house's orange smoke in its grid, pale mist round it: no mist inside), L23 and E8 as before; D1251 (room fog near black by day) (§9). |
 | 51b.4 | DONE 2026-12-08: a fog body whose middle lies in a structure's box writes that grid's cells alone (props' rule, its box on the grid's axes, clipped), written again after a reshape in the same step, never captured as overrides; dragged out it moves to the world; a body stays a root object, so a house moved places it again (following unwritten: STOP, §7) (§9). |
 | 51b.4b | DONE 2026-12-08 (9956ac63): a fog body may be a structure's child (refused under any other parent); its place composes through the house, so a moved or turned house writes nothing; a pasted house keeps only its child bodies' fog (D1253 fixed); check green; D1254 (a duplicate overlapping its source: children go to the source grid) (§9). |
-| 51b.5 | not started |
+| 51b.5 | DONE 2026-12-08 (e143cd37+): the structure editor fogs its rooms (Fog, Erase fog, Smooth fog, Fill on its grid, the ring in its frame); a selected fog body's box drawn where its gas goes (on a turned house's axes), the Inspector names the lattice and whether it is the house's child; a world fog stroke in a box says so; check green; E32 new (§9). |
 | 51b close | not started |
 
 ## 9. Results
@@ -676,3 +695,55 @@ No picture (51b.5 takes the gizmo's).
 the boxes overlap and the copy's child bodies (and child props) whose middles lie in both boxes go to the source's
 grid (the lower id, the props' rule): the copy shows no fog there and the source grid holds a second body's gas until
 the copy is moved apart, which places them again.
+
+### 51b.5
+
+Work folder `~/.cache/thirdlight-phase51b/work/51b.5/` (`pics/A`, `pics/B`: the E32 runs and logs; the build, lint and
+check logs; `progress.txt`). Code at fd777fad (the boundary rule), e143cd37 (the editor), 85861869 and 1f017452 (the
+picture, docs, the picture list's bound). Defaults in §7.
+
+**Found first.** The voxel brush tool and the fill gesture already carried `command.grid` and the fog kinds; the
+structure editor's Hand edits offered Dig, Add and Paint only, so the fog brush and Fill were missing there. The fill's
+ring and leak marks were drawn in world metres, wrong on a turned grid. No fog body's box was drawn in the Scene view
+(the move gizmo alone; the world map's marker drew it level with the world at the object's place).
+
+**Built.** The Hand edits column's Fog, Erase fog, Smooth fog and Fill (`session/structure-hand.ts`), the same brush
+tool and fill gesture armed with the structure's grid; the fill's lines in a group placed at the lattice's frame. The
+placement the backend writes by moved where the editor can read it (voxel `latticeAt`, project-model
+`fogBodyPlacement`, `fogBodyGrids`); the editor's `session/fog-body-box.ts` places a body by it over the objects as the
+editor holds them (`sceneFogBodies` composes a child through its house) and gives the box of the cells it writes
+(`fogCellBox`) and its world corners through the grid's frame; `viewport/fog-body-outline.ts` (in the helper overlay)
+draws the selected body's box, the world map's marker the same box. The Inspector's fog body section starts with
+**Writes** and the child line (`fogBodyLatticeText`). A world Fog stroke reaching a structure's box (`strokeStructures`
+over the page's structure boxes) is sent and said on the status line (`fogInStructuresNote`).
+
+**Check.** Generators (no change), `npm run build`, `npm run lint`, `node tools/check-docs.mjs`; the touched tests
+(`voxel-brush-grid-fog.test.ts` new, 6; `fog-body-box.test.ts` new, 4; `world-map-pose.test.ts`, `voxel-fill-tool`,
+`voxel-brush-tool`, `helper-overlay`, `world-map`; integration `voxel-fog-structures` +1, `voxel-fog`, `voxel-props`,
+`voxel-structures`; project-model `fog-body`; `picture-list`) green; no slow-list file tests this code. One
+`tools/gate.sh check` at 1f017452: GREEN (444 s; 1076 unit files, boot 5 of 5). The picture list's bound went to 99
+after a red at 85861869 (committed before its test was run; fixed in the next commit).
+
+**Proven.** Pointer-driven in Node over a grid turned 30°: Fog, Erase fog and Smooth fog are each one brush command
+naming the armed grid (`gas`, `degas`, `smooth`), its dabs on the grid's own cells in the open row over the floor;
+Fill is one `flood` naming it (seed, level, gas, reach, fade), its ring's group at the grid's place and yaw; no gas, no
+fog stroke. A world Fog stroke into the house's box is sent and names the house; one clear of it says nothing. Over
+HTTP (real backend, files on disk): a root body in a house turned 47° gives the editor's box equal to the box of the gas
+cells the writer put in the grid, its corners those cells' faces turned with the house; the Inspector names the house
+and says it stays behind. Unit: a child gives the same cells and "moves and turns with it"; a child outside the box the
+world's lattice; a body in the open, cells and corners level with the world.
+
+**Picture E32** (`pics/B/E32-fog-body-house.png`, new; `light: game`, WebGPU, 1600 × 900, the yard on a fresh
+backend, run alone) — Sees: a brick house with a red gable roof on the grass, turned against the view; the selected
+"Room fog" body's pale blue box outline inside it, seen through the roof and front wall, its edges running with the
+house's walls and eaves (turned with the house), the move gizmo at its middle with the world's red, green and blue
+arrows, which the box's edges do not follow; the Inspector's Fog body section headed "Writes: Turned house's own cells
+(grid 2)" and "Not Turned house's child: it stays behind when the house moves (make it the house's child in the
+Hierarchy to carry it)", then the body's size, Mist, density 12, fade 0.5. Wrong: the fog itself does not show (the
+house is closed but for its door, on the far side); in run A the pointer left over the gizmo drew its long hover lines
+across the view (run B moves the pointer off first). Sure: high (the outline turned with the house: medium-high, from
+the eaves' and the box's edges compared by eye at 1:1). Against the previous pack: new id. Motion (a house moved with
+its child body) is the owner's to judge.
+
+**Found.** No new defect. Not built (roadmap "noted for after"): a world Fill reaching a box says nothing; the drawn
+box follows a gizmo drag only when the move lands; no Drain or fog body tool in the structure editor.
