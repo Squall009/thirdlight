@@ -185,6 +185,24 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   arithmetic (its point an optical metre in slides from 20 m deep to the rim near a thin bank's top edge, neighbouring
   rays a third of a pixel apart 1.107 against 1.026 gathered), so it takes the same gather.
 
+- 2026-12-08 — 51b.3, defaults chosen, owner to confirm (item agent): (1) A bench's `?voxelGrids=` override moves the
+  place only; the box is the route's (or the catalog's) for that grid id, and a grid the route gives no box is left out
+  with a warning (game-host `voxel-play.ts`). (2) "Before any chunk": a grid's batcher queues a batch of no chunks
+  carrying its place and box when it is made (a microtask: sent at once it broke callers whose send names the
+  batcher) and again from `setPlace` when the box or place changes; the page takes the box from every batch. (3) The
+  box is required where a place is carried (the route's `grids[].place`, the catalog's `grids[]` row, the page's wire,
+  the editor worker's grids message, the runtime's connections); the far cache, plants, water and queries keep
+  `structurePlacements` (no box); a structure whose definition the generator refuses gets no place in the route. (4)
+  The editor's `RangeWorld` throws on a route place without a box. (5) The window's grid frame is the grid root's place
+  plus the world view's floating origin. (6) A world chunk's read runs the grid overlay again over the box texels inside
+  it (same values); a grid's change reads its texel box alone (old and new). (7) `movedStructureBoxes` reads
+  `structureGridBox` too (one rule). (8) Bench: L68 and its takes stand a generated one-storey house (window and door)
+  on the empty lot west of the room camera's house, its room filled with an orange smoke (`bench-smoke`, voxel id 4014)
+  by one gas stroke in its grid, the bench mist round it as a fog body, and a shadowed street lamp in the room (lit at
+  night only, as the street lamps are); the cameras look from 17 m east-south-east (a town house stands 7 m south) and
+  from 4 m off the door, with night takes beside them. (9) The 0.5 m comparison was not taken: no page flag gives the
+  fog's 0.5 m texels without the medium way (the page has `?fogInteractive` alone).
+
 ## 8. Progress
 
 | Item | Status |
@@ -192,7 +210,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | 51b.0 | DONE 2026-12-08: three.js 0.187.0 = npm latest; disk 23 G free; march at low, no lamps: 0.31–0.32 ms whole view, 0.12–0.13 a quarter (two rounds, control ±0.02); staging holds no structure grid (houses are world cells): 0 in reach, 0 with gas; as generator houses 14–15 boxes a low/medium window, 22–44 high; rect boxes fill 79–87 %, L or wing 47–58 % (§9). |
 | 51b.1 | DONE 2026-12-08 (0f7737a2+): fog-lamps.ts (pack's own view matrix, point/spot, rect/line by centre, one atlas compare, layer 1), every `lampStride`-th step, low 4 (16 lamps: 3.6 / 1.9 / 1.1 ms at stride 1 / 2 / 4), march 0/6 (0/4 low) + 2 buffers; pictures: L67 new, lamps glow in mist, unshadowed house lamp lights mist through the wall, L23/L24 unchanged (§9). |
 | 51b.2 | DONE 2026-12-08 (48c8430a+; fix 89925e87, d003f602): far fog and fog volumes lit by lamps, gathered along the ray (volumes 4 points low, 8 medium/high, moved per pixel and frame; far fog its 8 steps), each by its share of what the eye sees; pictures volume-night(-b): a soft glow round the lamp, no panel (D1250 fixed) (§9). |
-| 51b.3 | not started |
+| 51b.3 | DONE 2026-12-08 (d2fe7545+): the box travels with the place (route, catalog, page wire; none, refused), the window gives a grid's box texels its own gas resampled in its frame, world gas cut there; check green; L68 new (a house's orange smoke in its grid, pale mist round it: no mist inside), L23 and E8 as before; D1251 (room fog near black by day) (§9). |
 | 51b.4 | not started |
 | 51b.5 | not started |
 | 51b close | not started |
@@ -475,3 +493,61 @@ far bank (extinction 0.05), rays a third of a pixel apart over its top edge: an 
 Staging: every run's placements taken out by their own steps (lamps, the fog volume, bench props); after the runs the
 cells over x −96 … −16, y −8 … 16, z −72 … −40 equal the generated world (0 differ) and the scene holds its 5 objects
 (none bench-named). Motion (the jitter's frames resolving) unverified.
+
+### 51b.3
+
+Work folder `~/.cache/thirdlight-phase51b/work/51b.3/` (`pics/`: each run's takes and log, `shots.sh`; `fix/`: the cell
+diff, the file checksums before and after, run A's repair; `progress.txt`). Code at 1365979d and d2fe7545 (what was
+built and its tests: that commit's message; defaults in §7); bench at 54611695 to c6430eb6.
+
+**Check.** Generators (no change), `npm run build`, `npm run lint`, `node tools/check-docs.mjs`, then one
+`tools/gate.sh check` at d2fe7545: GREEN (409 s; 1073 unit files, boot 5 of 5). Texture counts unchanged (the ratchet
+test in the set). Slow-list `structure-grid.test.ts` run once before (green).
+
+**Pictures** (staging's 8 km town, low, WebGPU, 1280 × 720, `light-shots --quality low --edits 0`; bench added:
+`bench-indoor-fog.ts`, `BENCH_INDOOR_FOG`, `BENCH_INDOOR_FOG_LAMP`, takes `fog-indoor`, `fog-indoor-b`,
+`fog-indoor-night`, `fog-indoor-b-night`, run `fogIndoor`). The house's box in the route: cells 0 … 21, −2 … 13,
+0 … 15; the smoke stroke 1 080 cells; the window read the grid once (1 320 box texels). Runs A–D: A's L68 camera stood
+behind a town house and its undo broke (below); B's L68 eye stood inside the town house south of the bench house; D
+lit the room's lamp twelve times as strong and showed the street lamps are off by day (no change by day), so run C
+(lamp as a street lamp's) is kept. Each picture opened.
+
+- **L68 `fog-indoor`** (`pics/C/fog-indoor.png`) — Sees: the bench house (brick, gable roof) standing in a pale low
+  mist that lies over the lot and round its walls, the town behind; its door and window on the south wall seen edge-on,
+  dark. Wrong: from this angle the smoke shows only as the dark of the two openings; no orange reads. Sure: high (that
+  the openings are dark; that the dark is the smoke: from `-b` below). Against the previous pack: new.
+- **`fog-indoor-b`** (`pics/C/fog-indoor-b.png`) — Sees: the south wall 4 m off through the pale mist, the doorway a
+  flat near-black from 0.3 m up to its top, the floor's first row lit below it; through the window (right) a sunlit
+  inner wall with the smoke's rounded dark edge across it. No pale mist inside the doorway: the world's mist stops at
+  the wall. Wrong: the smoke reads near-black, not orange, by day (D1251); its edge in the window is soft and rounded
+  over about a metre (the 1 m texels). Sure: high.
+- **`fog-indoor-b-night`** (`pics/C/fog-indoor-b-night.png`) — Sees: the room through the door lit warm by its lamp, a
+  bright peach haze over the floor's tiles, the inner wall through the window lit; the lamp's light out of the door
+  lights the mist and grass east of it in a warm band. Wrong: the smoke reads peach, not orange (near the lamp the
+  frame is bright and the tone map pales it); the mist in the door's beam is drawn in horizontal steps and a dotted
+  grain (the lamp's shadow read at the march's every fourth step, jittered). Sure: medium (peach is the smoke and not
+  world mist: the window's tests prove world gas zero in the box; the picture cannot tell the two whites apart).
+- **`fog-indoor-night`** (`pics/C/fog-indoor-night.png`) — Sees: the town dark, the house's openings and the band of
+  lamp-lit mist outside its door warm, dotted at its edge. Wrong: nothing else reads at this distance by night. Sure:
+  medium.
+- **L23** (`pics/E/fog-bank.png`) — Sees: the hollow's mist by day as in 51b.1. Against the previous pack
+  (`gate-phase-20261208-085447/L23-fog-bank.png`): unchanged (mean |Δ| 0.15 a channel, max 45).
+- **E8** (`pics/E8/E08-world-fill.png`) — Sees: the yard's farther hollow filled with fog, the nearer one's fill refused
+  with its leak marked in red, the Fill panel and status line. Against the previous pack: the same fog and leak; taken
+  with `--only E8`, so E7's hill is not in the yard (the dark mound behind the house is gone, revision 13 against 15)
+  and the panel's tool rows sit 26 px lower. Sure: high.
+- **0.5 m texels**: not taken (§7 default 9).
+
+**Run A's undo.** The smoke's material was set by command and deleted after its three undos, so the delete stood as a
+step above the bench fog's strokes and the fog's undo stopped on it, leaving the hollow and its fog. Repaired by
+commands (51.4's pattern: the fog drained by an air flood, the hollow's three ground layers added back; 4 372 and
+5 150 cells) and the leftover smoke material deleted; the bench now undoes its material as its first step (runs B–E
+undid cleanly, 4 + 2 steps). Staging after every run and the repair (staging stopped): the far world's 3 056 region
+files byte-identical to before the first run, `world.json` differing in its revision alone (`grids` empty), the cells
+round the hollow and the house's lot equal the generated world (0 differ), the scene's 5 objects, no bench material;
+one empty folder `grid-4` the runs left was removed (`grid-1` … `grid-3` were there before, empty).
+
+**Found.** D1251 (open): a structure's fog in a room reads near-black by day at low, darker than the room's sunlit
+walls seen beside it; the fog's light in a room is the flat ambient at the indoor share, and the street lamps are off
+by day. Not changed here: the fog's light is 51b.1's and 51's design, not the window's fill.
+
