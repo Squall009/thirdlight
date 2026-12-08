@@ -170,6 +170,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
 - **The fog march's CPU reference shares its steps but not its loop** (51's close review): a parity test needs the CPU TSL helper to run loops with breaks and texture reads, or the march's loop written once for both.
+- **A fog volume lit by a lamp inside it shows its box** (51b.2, D1250): its light is read once a pixel at the middle of the ray's fog, so a lamp within the box draws its edges as creases and its far face as a brighter panel; a few lamp reads along the span (as the march's steps) would smooth it.
 - **Fog lit by every light type, and a structure's fog its own** (owner, acceptance 51, 2026-12-08): lamps, point, spot and area lights light fog by default; world fog is not drawn inside a structure grid, which shows only the fog placed in its own grid (as props), so one area has separate indoor and outdoor looks (D1200). Being built as **51b** (plan `docs/plan-phase-51b.md`, approved 2026-12-08), before 52.
 - **Large stamps as a world feature** (owner, 2026-11-29): place a coarse geometry (a box, a span, a tower's shape) with a
   voxel material in the world and the backend builds the voxels under it, an easy way to lay towers, bridges, cliffs

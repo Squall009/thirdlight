@@ -162,13 +162,21 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   the march without lamps): stride 4 is the smallest near 1 ms (the bench lists every lamp at every step, an upper
   bound). Medium and high 1 (unverified on target hardware).
 
+- 2026-12-08 — 51b.2, defaults chosen, owner to confirm (item agent): (1) the far fog and the fog volumes read the lamps
+  once a pixel at every tier, low included (no stride: one read a pixel, at the point they read the sun at). (2) A lamp
+  inside a fog volume shows the box (its far face a brighter panel, its edges creases: the read at the ray's fog
+  middle); left as the contract's rule, D1250, noted for after. (3) The bench: `volume-night` gains a lamp in the bench
+  fog volume (`BENCH_VOLUME_LAMP`, a shadowed street lamp's light 3 m up in its west half) and a second angle
+  `volume-night-b`; the street lamp beside the volume (4 m past its east end) lit its fog middle too little to see.
+  (4) The optional far bank by night near a lamp was not taken.
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 51b.0 | DONE 2026-12-08: three.js 0.187.0 = npm latest; disk 23 G free; march at low, no lamps: 0.31–0.32 ms whole view, 0.12–0.13 a quarter (two rounds, control ±0.02); staging holds no structure grid (houses are world cells): 0 in reach, 0 with gas; as generator houses 14–15 boxes a low/medium window, 22–44 high; rect boxes fill 79–87 %, L or wing 47–58 % (§9). |
 | 51b.1 | DONE 2026-12-08 (0f7737a2+): fog-lamps.ts (pack's own view matrix, point/spot, rect/line by centre, one atlas compare, layer 1), every `lampStride`-th step, low 4 (16 lamps: 3.6 / 1.9 / 1.1 ms at stride 1 / 2 / 4), march 0/6 (0/4 low) + 2 buffers; pictures: L67 new, lamps glow in mist, unshadowed house lamp lights mist through the wall, L23/L24 unchanged (§9). |
-| 51b.2 | not started |
+| 51b.2 | DONE 2026-12-08 (48c8430a+): far fog and fog volumes read the lamps once a pixel (fog-volume-ray.ts); a fix: lampsAt built at its read (volumes took none, loop after the read); far fog 0/5 (0/3 low), volumes +1 buffer, +1 texture shadowed; pictures volume-night(-b): the volume glows round its lamp, the box's edges show (D1250) (§9). |
 | 51b.3 | not started |
 | 51b.4 | not started |
 | 51b.5 | not started |
@@ -343,3 +351,72 @@ Staging: each run's bench fog undone by its own steps (two undos each), the lamp
 deleted; after the three runs the world's cells over x −180 … −14, y −14 … 14, z −24 … 30 (cells) equal the
 generated world (0 differ, 51.4fix's `diff.mjs`) and the scene holds its 5 objects. Motion unverified.
 
+
+### 51b.2
+
+Work folder `~/.cache/thirdlight-phase51b/work/51b.2/` (`pics/`: each run's takes, log and host load, `shots.sh`;
+`fix/`: the cell diffs and the in-page probe notes; `progress.txt`). Code at 48c8430a and 7a04300d.
+
+**What was built.** The far fog (`voxel-far-gas.ts`) reads the lamps through fog-light's one term at its once-a-pixel
+point, an optical metre into its box (`farGasLightPoint`, over `FogOps`, also what `farGasPixel` reports as `at`);
+the fog volumes (`environment-nodes.ts` `fogVolumes`) at the middle of their rays' fog weighed by each volume's share,
+their span and optical depth written once over `FogOps` in `fog-volume-ray.ts` (`fogVolumeSpan`, `fogVolumeOptical`,
+the CPU twin `fogVolumesAlong`); `fogLightNode` adds `lampsAt` beside the sun and the ambient. Both read the scene
+pass's clusters through their pack's own matrices (51b.1's `fogLampsNode`), at every tier, no stride; a far point
+past the clusters' last slice finds no cell. No light list, no light tables; the far fog's program follows the
+clusters' flags through the scene's lights node (`localLightsCacheKey`), the fog volumes' stack through `fogLightKey`
+in `PostWanted.fogVolumes` (built again on `shadows` or `areas`, not each frame and not on `layered`, `cookies` or
+`uncached`: `environment-nodes.test.ts`). `fogSmoothstep` (fog-march.ts) is the far fog's former private `ramp`, now
+shared with the volumes' edge.
+
+**A fault found by the pictures and fixed (7a04300d).** The first `volume-night` take with a lamp in the volume drew
+the volume no brighter than without lamps. Probed in the page (temporary colour outputs, reverted): the pack's view
+matrix, grid and cell were right and the lists held the lamp (the CPU twin over the same lamps lit every probed
+point), but the fragment program summed the lamps after the light had read the sum: `lampsAt`'s loop was built into
+whatever stack stood when the volumes' term was set up, not where its point is gathered. `lampsAt` is now a call of
+its own (`Fn`), as the sun's and the ambient's reads are. `fog-light.test.ts` checks the order in the volumes'
+program's WGSL (red before the fix). The march and the far fog built their whole term inside the call and were not
+affected.
+
+**Texture units** (`voxel-texture-units.test.ts`, worst scene): the far fog **0 / 5** at medium and high (see-through's
+mask, shade lines, volume pool and index, the lamps' shadow atlas) and **0 / 3** at low, 2 fragment storage buffers
+(the field's cover, the light lists); the far shade unchanged at 0 / 16. Fog volumes' post program
+(`fog-light.test.ts`): low 3 textures 1 buffer, medium 5 and 1, with lamps 5 and 2, with shadowed and area lamps 6 and
+2. Every program ≤ 16; the light tables never bound.
+
+**Tests.** `fog-lamps.test.ts`: the far fog lit an optical metre in (the middle of a thinner span), by a lamp there by
+three's falloff, none from a lamp whose reach ends short of it; a far point 300 m out past the clusters' last slice
+finds no cell and no light (a bounded and an unbounded lamp); a fog volume lit at the middle of its ray's fog
+(weighed by two volumes' shares, cut where the ray meets the scene, none past the volumes), its height falloff's
+closed form against small steps, a lamp 1 m off lighting it and one reaching half a metre not.
+`voxel-texture-units.test.ts`, `fog-light.test.ts` (counts and the WGSL order), `environment-nodes.test.ts` (the
+stack's rebuilds), `lighting-cameras.test.ts` (the bench lamp in the street's air inside the volume).
+
+**Pictures** (staging's 8 km town, low, WebGPU, 1280 × 720, `light-shots --quality low --edits 0 --props 2 --rooms
+off`, with `--fog-volume` where said; host load 2–9). Bench added (no engine change): `BENCH_VOLUME_LAMP`, a shadowed
+street lamp's light 3 m up in the bench fog volume's west half, placed for the `volume-night` takes with or without
+`--fog-volume`; take `volume-night-b` from 6 m past the volume's east end looking west. Run V (before the bench lamp:
+only street lamp 5, 4 m past the volume's east end) drew `volume-night` as 51's (|Δ| 0.10 a pixel): that lamp is 12 m
+from the volume's fog middle. Runs W4 (volume and lamp) and X (lamp, no volume) are the pair read here; each picture
+opened.
+
+- **`volume-night`** (`pics/W4/volume-night.png`; the lamp alone `pics/X/volume-night.png`; the volume alone
+  `pics/W4/volume-night-voxels-hidden.png`) — Sees: the volume over the street a warm cream glow in the night, densest
+  and brightest round the lamp's place in its middle, the houses and fence beyond it veiled, the ground under it lit
+  by the lamp through the mist; outside the box the night as before. Wrong: the box shows — its far face reads as a
+  brighter panel with a hard rim, and with the voxels hidden its edges run as creases in from the corners: the light
+  is read once a pixel at the middle of the ray's fog, and rays leaving by the far face read it from beside the lamp,
+  those leaving by a side from nearer the eye (D1250, noted for after). Sure: high. Against the previous pack (51's
+  `51.2/pics/volume/low/volume-night.png`, no lamp in the volume): the frame much brighter (mean 81 against 3) from the
+  new lamp and the auto-exposure; against the same frame without the volume (X, mean 38) the volume adds the glow
+  (|Δ| 43 a pixel, half the picture), so it is the fog, not the exposure, that brightened.
+- **`volume-night-b`** (`pics/W4/volume-night-b.png`) — Sees: from past the east end, the street under a warm glowing
+  haze, brightest toward the lamp, the near houses' fronts clear and the far ones veiled. Wrong: the same panel at the
+  volume's far (west) face, softer from here. Sure: high. Against: new take (X's frame without the volume: mean 67
+  against 94).
+- **A far bank by night near a lamp**: not taken (optional; the far fog's lamp read is proven by its unit tests).
+
+Staging: every run's placements taken out by their own steps (lamps, the fog volume, bench props; run Y's bench fog by
+its two undos and its material deleted, a control take of L67 equal to 51b.1's, |Δ| 0.04); after the runs the world's
+cells over x −96 … −16, y −8 … 16, z −72 … −40 (the street and the volume) and 51.4's box round the hollow equal the
+generated world (0 differ) and the scene holds its 5 objects. Motion unverified.
