@@ -203,6 +203,21 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   their limit. (5) Structure grids' gas is not in the window (their frames are their own; noted for after).
   (6) Diagnostics: `voxelWorlds().worlds[name].gas.window` (its shape, gas chunks, GPU bytes and what it sent).
 
+- 2026-12-08 — 51.4, defaults chosen, owner to confirm (item agents): (1) **The march's place**: a post stage after
+  the screen stages, before the fog volumes and the underwater stage, over the transparent draws (a pane in front of
+  fog gets fogged). (2) One window drawn a page (the first world with gas). (3) A ray crossing two gases takes their
+  weighed means of colour, `lit` and `glow`. (4) Low shades once a ray at the fog's weighed middle (no shafts);
+  medium and high shade each step and read `sunSamples` toward the sun at 2, 4, 8 and 16 texels; the ambient once a
+  ray. (5) A rim texel's slot is the highest of its 8 blended texels' when the nearest holds none. (6) The start
+  offset moves each frame only under TAAU (still in the Scene view). (7) Detail noise: `FOG_NOISE_STRENGTH` 0.7,
+  three's `mx_noise_float` on the world's grid, static (no drift). (8) Upsample: 4 texels weighed by bilinear ÷
+  (1 + 40 × the relative depth difference). (9) **Structure grids' gas is not drawn** (not in the window; the hull drew
+  it before): filed D1200 (M), fixed at the close if small, else after. (10) The standalone voxel world page draws no
+  fog (no post stack). (11) The gas part's quads are still derived, drawn by nothing (noted for after). (12) The
+  material table's GPU gas blocks are read by nothing on the GPU (noted for after). (13) Bench: two fog bodies
+  (`BENCH_FOG_BODIES`, even and patchy, one a run on the empty lot at x −62 m) placed with the bench fog and undone
+  first; picture L62 (`fog-edge`) added to the list (92); takes `fog-edge-b`, `fog-patchy`, `fog-patchy-b`.
+
 ## 8. Progress
 
 | Item | Status |
@@ -211,7 +226,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.1 | done 2026-12-07: built F1 (gas lit, glow, noiseMetres, interactive, regrowSeconds; absent lit = 1), F4 (fog tier row, fogWindow 256 KiB/2/8 MiB, GPU category fog), F5 (fogVolume color/density written, saved), F6 (fog body patchiness, patchMetres), the fog brush through the mask; F2, F3 left to 51.6, 51.3; draw unchanged. §9 |
 | 51.2 | done 2026-12-07: one fog term (`fog-light.ts`, ScalarOps): key light × sun-field shade + ambient (the volume's open-air read at medium/high, flat under the stand-in at low), the gas's `lit`/`glow`; hull 2/3 textures (0/3 low), eye layer 0/4 (0/2); fog volumes on it in post. L23/L24 noon and night, two angles. Check green 455 s. §9 |
 | 51.3 | done 2026-12-08: F3 (gas part densities, a nibble a cell; derived 42); density window: toroidal RG8 3D texture (density, material slot) on the camera window (a box), region uploads, fed by the chunk view's gas changes, slabs on a move, slice `fogWindow` 1 ms; nothing drawn. Bench fog: 8 / 57 KiB a chunk, bank 0.4–1.5 ms CPU. Check green after one fix. §9 |
-| 51.4 | in progress 2026-12-08: the march built (a893e56e: a post stage over the density window, hull and eye layer deleted; CPU reference tests; texture units recorded; check green 527 s); design page §3 Gas (bea807f5). Pictures, measurements and §9 to come. |
+| 51.4 | done 2026-12-08: slab march (post stage over the density window, trilinear, tier steps and scale, sun reads at medium/high, noise, depth-aware upsample, density overlay); hull and eye layer deleted; D841 fixed (L62 and its second angle, E8); D1200 filed (structure gas undrawn); cost in Play not resolved on this host. §9 |
 | 51.5 | not started |
 | 51.6 | not started |
 | 51.7 | not started (may be cut) |
@@ -553,3 +568,102 @@ item's (`voxel-gas-draw.test.ts`: the world stats' `gas` gained the `window` rea
 did not have it); fixed (`window: null`: those draws name no eye, so no window is made). `check --failed`:
 **GREEN** (54 s, load mean 15.6), and `voxel-gas-draw.test.ts` alone green.
 
+
+### 51.4
+
+Commits a893e56e (the march, its tests, the hull and the eye's layer deleted), bea807f5 (design page §3 Gas), the
+bench and docs commit after them. Work folder `~/.cache/thirdlight-phase51/work/51.4/` (`progress.txt`; `pics1`–`pics5`:
+the takes and their logs; `runs/`: the measurements; `fix/`: the staging clean-up below).
+
+**Built.** `three-adapter/src/fog-march.ts`: `FogMarch` (in `LibraryFluids`, one a page) takes the views' gas
+(`watch`), draws the first window holding gas, and gives the post stack a stage keyed by the tier's `marchSteps`,
+`marchScale` and `sunSamples`. The march renders into a half-float target at the render scale × `marchScale` (rgb
+premultiplied, a = transmittance); each pixel's ray runs from the eye to the scene's depth (the scene pass's depth
+target: no copy) clipped to the gas's bounds (chunks holding gas ∩ the window), `marchSteps` even steps with an
+interleaved-gradient start offset (moved each frame only under TAAU), an early exit under 1 % transmittance; density
+trilinear × the window's edge fade × detail noise (`noiseMetres`, factor 1 ± 0.7); light from fog-light's one term
+(`fogLitNode`, `fogLightTerms`): low shades once a ray at the fog's weighed middle, medium and high each step ×
+exp(−τ) from `sunSamples` reads toward the sun. The composite is a 4-tap depth-weighed upsample. The density overlay
+ramps the densest density along the ray. The GPU pass hide is category `fog`, pass `voxel fog march`. The hull, the
+eye's layer, their depth copy and `VoxelGasLook`/`gasGeometry`/`GAS_DEPTH_CAP_M`/`GAS_EYE_FADE_M` are deleted;
+`VoxelGasDraws` is now the window's feed and the march's source. A CPU reference (`fogMarchReference`) runs the
+same arithmetic over the window's bytes.
+
+**Texture units** (`voxel-texture-units.test.ts`, vertex / fragment): the march at medium and high **0 / 5**
+(window, depth, the shade lines, the volume's pool and index), at low **0 / 3**; the composite **0 / 3** at every
+tier. Before: the hull 2 / 3 (0 / 3 low), the eye's layer 0 / 4 (0 / 2).
+
+**Tests.** New `fog-march.test.ts` (10, against the CPU reference): a box in air ends where the gas ends whatever the
+scene behind (1 m or 190 m: the D841 case), its edge thins over about a texel with no step over 0.2 between rays
+5 cm apart; a fog body's soft rim has no step over 0.06 between rays 10 cm apart; inside a 2 m blob the far scene is
+more than half seen at 50 m; a patchy body (F6) spreads its opacity (> 0.15) where an even one does not (< 0.02); the
+noise factor exactly 1.7 / 0.3; sun reads darken deeper fog at medium (2) and high (4), low the same at any depth;
+the colour is fog-light's term exactly (lit 1, 0, 0.5, glow 2); the window's edge fade; the post stack has a
+`fogMarch` pass only with a stage. `voxel-gas-draw.test.ts` rewritten (8 tests; its old 10 tested the deleted hull and
+eye layer). `voxel-texture-units.test.ts`: the gas rows replaced by the march's and the composite's, built per tier.
+`bench-fog.test.ts` +2 cases (a fog body placed after the strokes and undone first; two bodies on one lot refused).
+
+**Pictures** (low, WebGPU, 1280 × 720, staging's 8 km town; editor screens on a fresh backend; all opened; host load
+8–30). Against phase 50's pack (`gate-phase-20261207-081117`):
+
+- **L23** (`pics3/shots/low/fog-bank.png`) — Sees: the bank in the hollow from 17 m, grey, its rim a soft edge into
+  the hollow's sides, a little darker along the near-left rim. Wrong: nothing. Sure: high. Against the previous pack:
+  changed, better (the sawtooth cell edges along the near rim are gone; the mist greyer as 51.2 lit it).
+- **L23 second angle** (`pics3/shots/low/fog-bank-b.png`) — Sees: the bank across the hollow from 15 m north-west,
+  grey, smooth, its far rim soft. Wrong: nothing. Sure: high. Against the previous pack: new id: holds.
+- **L24** (`pics4/shots/low/fog-inside.png`) — Sees: from inside the bank, houses and sky through mist, clearer
+  upward. Wrong: nothing. Sure: high. Against the previous pack: changed, better (the sky and the house above the rim
+  clearer, the haze no longer a flat veil to the top).
+- **L24 second angle** (`pics4/shots/low/fog-inside-b.png`) — Sees: the mist round the eye even and grey, the roofs
+  above the far rim greyed, sky above. Wrong: nothing. Sure: high. Against the previous pack: new id: holds.
+- **L62** (`pics3/shots/low/fog-edge.png`, the new picture) — Sees: a fog body standing free on an empty lot from
+  4 m off its corner: a soft grey bank whose sides and top thin into the air, houses behind seen through its thin
+  parts, no cell steps, no cards. Wrong: its edge reads very soft (more a cloud than a bank). Sure: high. Against the
+  previous pack: new id: holds. (The first take stood the body on a lot with a house in it, x −40 m; moved to x −62.)
+- **L62 second angle** (`pics3/shots/low/fog-edge-b.png`) — Sees: the same body from 6 m off its south side and 4 m
+  up: its top fading into the air, the grass through its near edge, no steps. Wrong: nothing. Sure: high. Against the
+  previous pack: new id: holds.
+- **Patchy body** (`pics2/shots/low/fog-patchy.png`, `fog-patchy-b.png`; patchiness 0.8, 4 m patches) — Sees: a soft
+  bank on the empty lot, a little uneven in thickness from above, its sides thinning into the air. Wrong: the patches
+  read weakly (the body looks mostly even from 17 m). Sure: medium. Against the previous pack: new id: wrong (patches
+  faint).
+- **E8** (`pics5/pack/E08-world-fill.png`) — Sees: the Fill rail on the yard; the fog brush's blob in the near hollow
+  a soft grey cloud; the far hollow's fill a thinner grey; the leak's red ring and the status line as before. Wrong:
+  nothing. Sure: high. Against the previous pack: changed, better (the blob's bright square cards and stepped outline,
+  D841, are gone).
+- **E8 density overlay** (`pics5/pack.raw/screen-world-fill-density.png`) — Sees: both fogs drawn in the ramp's
+  colours, the blob pink to blue at its rim, the far fill yellow to blue. Wrong: the overlay's outline shows small
+  steps a texel wide. Sure: high. Against the previous pack: new id: holds (no density take in the pack).
+- **E10** (`pics5/pack/E10-fog-body.png`) — Sees: the body laid by the drag, its mist grey in the dug hollow, the
+  Inspector's fog body section. Wrong: the mist lying on the grass round the hollow (the box's top metre, inside its
+  1.5 m fade) is not seen at all; the hull drew it as a pale slab before. Sure: medium. Against the previous pack:
+  changed, expected (the hull's slab was D841's look; a body this thin over the ground reads as nothing; the take ran
+  alone, `--only E8,E10`, so the yard lacks the earlier screens' hill, grass and kit assets).
+- **Medium** (one shafts take): not taken. The run's medium way (`low@low;medium@medium`, fog-inside) lost its browser
+  and then the backend's connection after the low takes; its clean-up could not run (below). Shafts are proven by
+  unit only (`fog-march.test.ts`); **motion unverified**.
+
+**The staging clean-up.** That cut run left the bench fog, five lamps, two props and the subject in staging's
+`voxel-slice`. Taken out by commands (`fix/fix.ts`): the fog drained by the flood's own walk, the hollow's three ground
+layers added back into the open cells only (`fill`, mode `add`, by layer: 1,639 + 2,733 + 778 = the dig's 5,150
+cells), the objects and the mist material deleted, the far cache read. `fix/diff.ts` compared the world's cells over
+x −60 … −14, y −14 … 6, z −20 … 24 with the world as generated (`farWorldChunks`): **0 cells differ**.
+
+**Measured** (headroom, low, WebGPU, 1280 × 720, 30 Hz cap, `--copies none --scales none`, 6 G scope, 01:54–02:14
+UTC, load 8–17, the host shared): A `--fog` 1: no reading (the ballast unit negative); A 2: the routine's resolution
+9.1 ms (`fog` 12.8, `post` 20.2: the shared GPU), no reading; C `--fog-inside` 1: `fog` **below resolution** (median
+0.58, spread 1.22); D (inside, `&voxelGas=off`) 1: no reading; B (outside, `&voxelGas=off`) **failed 3 runs of 3**:
+"no GPU frame times arrived" at the first ballast, its no-load window with 10–12 stalls against none in A, C and D
+(not explained; noted for after). A third round not run (time; every reading so far inside the host's noise).
+`run.mjs fog-march` at low's row (64 × 64 × 32 window, 32 steps, half a side, a shade read a step; 02:14 UTC, load
+14): control 0.89 ms (spread 8.79): bank over a quarter 0.42 (7.83), whole view 1.84 (4.95), both below resolution.
+**No change measured**; the march's cost in Play is not resolved on this host (51.0 d's stand-alone bound stands:
+about 0.3–0.5 ms for a half-resolution march over the whole view). Medium not measured.
+
+**Checks.** At a893e56e (agent 1): generators unchanged; `npm run build`, `npm run lint` green; the slow-list files
+the change reaches (typecheck, check-size, light-volume glow and reference: 71 tests) green; `tools/gate.sh check`
+GREEN 527 s (build 35 s, 1,064 unit files, boot 5/5; load mean 19.9, peak 32.5).
+After the bench and docs (agent 2): generators unchanged; `npm run build`, `npm run lint` green; `node
+tools/check-docs.mjs` OK; `tools/gate.sh check` **GREEN** (detached, at 35587655 with this commit's changes
+uncommitted: build 41 s, lint cached, 1,064 unit files passed / 4 skipped, boot 5/5; 588 s, memory peak 10.9 GB,
+load mean 27.4, peak 39.4: over the 5 minutes by the host's load).

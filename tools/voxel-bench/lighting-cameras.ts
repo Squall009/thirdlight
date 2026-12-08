@@ -20,7 +20,7 @@ import { settleAfter, type CountSample, type Stillness } from './travel';
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'fog-edge', 'fog-edge-b', 'fog-patchy', 'fog-patchy-b', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -267,6 +267,19 @@ function farLampCamera(name: 'far-lamp-a' | 'far-lamp-b', command: string, side:
  * front (found by a sight-line search over town.ts's houses; the test marches the town's cells), looking at its first
  * storey. Taken on the town as generated: nothing is dug for them.
  */
+/**
+ * The bench fog bodies (bench data, placed with the bench fog when a camera of theirs runs, taken out first): fog that
+ * stands free on the empty lot west of the meadow camera (x about −72 … −52 m), nothing round it, so its sides and
+ * top thin into open air. `edge` is even (its box's fade alone: the fog-edge cameras); `patches` breaks into thicker
+ * and thinner patches (F6: the fog-patchy cameras). Both stand on the same lot, so a run asks for one of them. A
+ * body's box stands on its position (its bottom centre); its bottom a metre under the lot's ground so it lies on the
+ * grass wherever the ground is.
+ */
+export const BENCH_FOG_BODIES = Object.freeze({
+  edge: Object.freeze({ name: 'Bench fog edge', position: [-62, -1, 1] as const, size: [12, 4, 12] as const, density: 12, fade: 2, patchiness: 0, patchMetres: 8 }),
+  patches: Object.freeze({ name: 'Bench fog patches', position: [-62, -1, 1] as const, size: [16, 5, 14] as const, density: 12, fade: 1.5, patchiness: 0.8, patchMetres: 4 }),
+});
+
 export const REF_HOUSE = Object.freeze({ min: Object.freeze([55, 0, -4] as const), max: Object.freeze([66, 10.5, 4] as const) });
 /** The bearing from the house's middle to the eyes (rad, x toward z: south-west), and the height the cameras look at. */
 const REF_BEARING = (-145 * Math.PI) / 180;
@@ -295,6 +308,13 @@ const FOG_LIT_TAKES: readonly LightingCamera[] = (() => {
     take('fog-inside-b-night', 'shot64', insideB, true, 'from inside the bank looking west, nearly level: the mist dark'),
     // The bench fog volume (`--fog-volume`) from street-noon's place at night.
     take('volume-night', 'shot65', { eye: [-40, 1.7, STREET_Z], yaw: yawOf(1, 0), pitch: 0.05 }, true, 'the street from street-noon\'s place with the bench fog volume over it: the volume dim under the night\'s ambient, not the flat bright box of before'),
+    // The bench fog bodies (BENCH_FOG_BODIES): the even one's south-east corner from 4 m off at eye height, and its
+    // south side from 6 m off and 4 m up, over its top; the patchy one from 17 m south-east and 3 m up, and from 15 m
+    // south and 6 m up.
+    take('fog-edge', 'shot66', { eye: [-53, 1.8, 10], yaw: yawOf(-9, -9), pitch: 0.02 }, false, 'a free-standing fog body on an empty lot, its near corner from 4 m off at eye height: its side and top thin into the open air over its outer 2 m, no cell steps, no cards'),
+    take('fog-edge-b', 'shot67', { eye: [-62, 4, -11], yaw: yawOf(0, 1), pitch: Math.atan2(3, 12) }, false, 'the same body from 6 m off its south side and 4 m up: its side and top fading into the air, the grass through its thin edge'),
+    take('fog-patchy', 'shot68', { eye: [-49, 3, 12], yaw: yawOf(-13, -11), pitch: Math.atan2(2, Math.hypot(13, 11)) }, false, 'a patchy fog body (patchiness 0.8, 4 m patches) on an empty lot from 17 m south-east and 3 m up: thick and thin patches, clear gaps, soft everywhere'),
+    take('fog-patchy-b', 'shot69', { eye: [-62, 6, -14], yaw: yawOf(0, 1), pitch: Math.atan2(5, 15) }, false, 'the same patchy body from 15 m south and 6 m up, looking north over it: its patches from above'),
   ];
 })();
 

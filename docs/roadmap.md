@@ -244,6 +244,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   share of `post` not resolved on this host.
 - 51.3 the density window: structure grids' gas is not in it (their frames are their own); a window meeting more
   than 255 gases in its life draws the rest as its last slot (counted); its fill in Play not timed.
+- 51.4 the slab march: structure grids' gas is no longer drawn (D1200); the gas part's quads are still derived but
+  drawn by nothing (dropping them is a derived step); the material table's GPU gas blocks are read by nothing on the
+  GPU (the march reads the table's entry on the CPU); the standalone voxel world page draws no fog (no post stack); the
+  march's cost in Play not resolved on this host, and headroom outside the bank with `&voxelGas=off` got no GPU frame
+  times in 3 runs of 3 (not explained).
 - From 49h.4 (2026-12-05): E92 (Static props unseen in Play) not reproduced with neutral fixtures; if Skyforge's
   `viewDrawn` count shows it on 49h-a, trace with its case rebuilt as a fixture (its models' LOD levels, `trim-sheet`).
 - From 49h.3 (2026-12-05): the light tables (LTC tables, cookie atlas) and the decals' records are still textures

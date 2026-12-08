@@ -564,7 +564,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   if (cards !== null) benchCover = { ...(benchCover ?? {}), cardKit: cards.facts };
   // The fog bank (the fog cameras' bench data), placed last and taken out first: its strokes are then the project's
   // newest undo steps when it is taken out.
-  const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world);
+  const fog = !ONLY.some((n) => n.startsWith('fog-')) ? null : await placeBenchFog({ command: (op, args) => b.command(op, args), raw, settleFar }, O.world, console.log, [...(ONLY.some((n) => n.startsWith('fog-edge')) ? ['edge' as const] : []), ...(ONLY.some((n) => n.startsWith('fog-patchy')) ? ['patches' as const] : [])]);
   benchFog = fog?.facts ?? null;
   // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
   const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);

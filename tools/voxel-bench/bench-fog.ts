@@ -8,7 +8,7 @@
  * Engine-owned test data for pictures and measuring, not a product feature.
  */
 import { VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
-import { FOG_HOLLOW } from './lighting-cameras';
+import { BENCH_FOG_BODIES, FOG_HOLLOW } from './lighting-cameras';
 
 /** The bench's mist: a gas with a voxel id the world does not use, pale grey, at the gas record's default density. */
 export const BENCH_FOG_MATERIAL = Object.freeze({ materialId: 'bench-mist', name: 'Bench mist', shader: 'standard', params: {}, textures: {}, voxel: { id: 4010, use: 'gas', gas: { color: '#dfe6ea' } } });
@@ -44,7 +44,7 @@ export interface BenchFogApi {
  * Places the bench fog in `world`; returns what was written and the undo. A stroke answered `no_change` (the fog of
  * a run that did not finish is still there) is left as found and said: only the strokes this call wrote are undone.
  */
-export async function placeBenchFog(b: BenchFogApi, world: string, log: (s: string) => void = console.log): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
+export async function placeBenchFog(b: BenchFogApi, world: string, log: (s: string) => void = console.log, bodies: readonly (keyof typeof BENCH_FOG_BODIES)[] = []): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
   await b.command('setMaterial', { material: BENCH_FOG_MATERIAL });
   let written = 0;
   const facts: Record<string, unknown> = { material: BENCH_FOG_MATERIAL.voxel, hollow: FOG_HOLLOW };
@@ -56,9 +56,28 @@ export async function placeBenchFog(b: BenchFogApi, world: string, log: (s: stri
     facts[name] = r['ok'] === true ? { cells: r['cells'] ?? null, parts: r['parts'] ?? null } : 'there already (a run before this one left it)';
     log(`bench fog: ${name} ${r['ok'] === true ? `written, ${String(r['cells'] ?? '?')} cells, parts ${String(r['parts'] ?? '?')}` : 'there already'}`);
   }
+  // The fog body after the strokes, so its step (each a scene object and its gas, one step) are undone first.
+  if (bodies.length > 1) throw new Error(`the bench fog bodies stand on one lot: one a run, not ${bodies.join(' and ')}`);
+  let bodiesMade = 0;
+  for (const key of bodies) {
+    const body = BENCH_FOG_BODIES[key];
+    const r = await b.raw('createEntity', { sceneId: 'scene-main', parentId: null, kind: 'group', name: body.name, transform: { position: [...body.position] }, components: { fogBody: { world, size: [...body.size], material: BENCH_FOG_MATERIAL.voxel.id, density: body.density, fade: body.fade, patchiness: body.patchiness, patchMetres: body.patchMetres } } });
+    if (r['ok'] !== true) throw new Error(`the bench fog body ${body.name}: ${JSON.stringify(r).slice(0, 400)}`);
+    bodiesMade++;
+    facts[`body:${key}`] = body;
+    log(`bench fog: body ${body.name} placed`);
+  }
   return {
     facts,
     undo: async () => {
+      for (let k = 0; k < bodiesMade; k++) {
+        const r = await b.raw('undo', {});
+        if (r['ok'] !== true) {
+          log(`bench fog: NOT TAKEN OUT: the undo of a fog body was refused (${JSON.stringify(r).slice(0, 300)}); the hollow and its fog are left too`);
+          return;
+        }
+        log(`bench fog: body undo ${k + 1} of ${bodiesMade}`);
+      }
       // The strokes written here are the project's newest steps (the fog is placed last and taken out first).
       for (let k = 0; k < written; k++) {
         const r = await b.raw('undo', {});
