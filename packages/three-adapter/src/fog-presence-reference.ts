@@ -1,17 +1,17 @@
 /**
  * Test-only: fog's presence field on the CPU — the pass of `fog-presence.ts`
  * run with numbers over the same steps (`presenceCarveSteps`,
- * `presenceDriftSteps`, `presenceStepSteps`, `presenceBandReads`,
+ * `PresenceDrift`, `presenceStepSteps`, `presenceBandReads`,
  * `presenceThinSteps`) and the same window (`CameraWindow`), with float32
- * state and the sampler's bilinear filter. Its press an
+ * state, and the sampler's bilinear filter where the march reads it. Its press an
  * {@link InteractionFieldReference}; the regrow rate of the gas at a point a
  * function (the density window's slot and its material's time on the GPU).
  * NOT part of the public surface — imported only by tests.
  */
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 
-import { CameraWindow } from './camera-window';
-import { FOG_WAKE_DRAG, FOG_WAKE_WIND_SHARE, presenceBandReads, presenceCarveSteps, presenceDriftSteps, presenceStepSteps, presenceThinSteps } from './fog-presence';
+import { CameraWindow, scrolledSourceAt } from './camera-window';
+import { PresenceDrift, presenceBandReads, presenceCarveSteps, presenceStepSteps, presenceThinSteps } from './fog-presence';
 import { INTERACTION_CELL_M, INTERACTION_TEXELS } from './interaction-field';
 import type { InteractionFieldReference } from './interaction-field-reference';
 
@@ -22,6 +22,7 @@ export class FogPresenceReference {
   /** Cleared, ×feet, ×top, ×rate, a texel each (row by row; heights relative to `base`). */
   s = new Float32Array(INTERACTION_TEXELS * INTERACTION_TEXELS * 4);
   base: number | null = null;
+  private readonly drift = new PresenceDrift();
 
   /**
    * One pass round the eye (`dt` seconds): the press of `press` (stepped already this frame), the global wind (m/s,
@@ -31,6 +32,7 @@ export class FogPresenceReference {
     const T = INTERACTION_TEXELS;
     this.window.follow(eye[0], eye[2]);
     const moved = this.window.moved;
+    const drift = this.drift.step(wind, dt);
     const base = Math.round(eye[1]);
     const shift = this.base === null ? 0 : this.base - base;
     this.base = base;
@@ -45,10 +47,8 @@ export class FogPresenceReference {
         const [vxM, vzM, pressed] = [a(0), a(1), a(2)];
         const foot = a(3) + shiftIn;
         const top = (pressIn ? press.sample('b', 0, pu, pv) : 0) + shiftIn;
-        const sx = presenceDriftSteps(O, i + moved[0] + 0.5, vxM * FOG_WAKE_DRAG + wind[0] * FOG_WAKE_WIND_SHARE, dt);
-        const sz = presenceDriftSteps(O, j + moved[1] + 0.5, vzM * FOG_WAKE_DRAG + wind[1] * FOG_WAKE_WIND_SHARE, dt);
-        const inside = sx >= 0 && sz >= 0 && sx <= T && sz <= T;
-        const held = inside ? this.sampleTexel(sx, sz) : [0, 0, 0, 0];
+        const source = scrolledSourceAt(i, j, [moved[0] - drift[0], moved[1] - drift[1]], T);
+        const held = source === null ? [0, 0, 0, 0] : Array.from(this.s.subarray((source[1] * T + source[0]) * 4, (source[1] * T + source[0]) * 4 + 4));
         let rate = 0;
         if (presenceCarveSteps(O, pressed, vxM, vzM) > 0) for (const at of presenceBandReads(O, foot, top)) rate = Math.max(rate, rateAt(px, at + base, pz));
         const amount = presenceCarveSteps(O, pressed, vxM, vzM);

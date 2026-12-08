@@ -16,9 +16,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { N } from '../packages/three-adapter/src/effects-tsl';
 import { CPU_FOG_OPS, fogMarchReference, type FogSlotLook, type FogWindowBytes } from '../packages/three-adapter/src/fog-march';
-import { FOG_WAKE_DRAG, FOG_WAKE_WIND_SHARE, presenceBandReads, presenceCarveSteps, presenceDriftSteps, presenceTexelNode } from '../packages/three-adapter/src/fog-presence';
+import { FOG_WAKE_WIND_SHARE, presenceBandReads, presenceCarveSteps, presenceTexelNode } from '../packages/three-adapter/src/fog-presence';
 import { FogPresenceReference } from '../packages/three-adapter/src/fog-presence-reference';
-import { INTERACTION_TEXELS, STAMP_FLOATS, type InteractionStamps } from '../packages/three-adapter/src/interaction-field';
+import { INTERACTION_CELL_M, INTERACTION_TEXELS, STAMP_FLOATS, type InteractionStamps } from '../packages/three-adapter/src/interaction-field';
 import { InteractionFieldReference } from '../packages/three-adapter/src/interaction-field-reference';
 import { evaluate } from './support/tsl-cpu';
 
@@ -31,10 +31,10 @@ const FOG_TOP_M = 3;
 const fogRate = (_x: number, y: number): number => (y >= 0 && y < FOG_TOP_M ? 1 / REGROW_S : 0);
 const NONE: InteractionStamps = { packed: new Float32Array(STAMP_FLOATS), count: 0, longestRecovery: 0 };
 
-/** A walker's stamp swept from (fx, 0.2) to (x, 0.2) at (vx, 0): radius 0.4 m, feet at `foot`, 1.8 m tall, recovery 1 s. */
-function walker(x: number, fx: number, vx: number, foot = 0): InteractionStamps {
+/** A walker's stamp swept from (fx, 0.2) to (x, 0.2) at (vx, 0): radius `radius` m, feet at `foot`, 1.8 m tall, recovery 1 s. */
+function walker(x: number, fx: number, vx: number, foot = 0, radius = 0.4): InteractionStamps {
   const packed = new Float32Array(STAMP_FLOATS);
-  packed.set([fx, 0.2, x, 0.2, foot, foot + 1.8, 0.4, 1, vx, 0, 1, 0]);
+  packed.set([fx, 0.2, x, 0.2, foot, foot + 1.8, radius, 1, vx, 0, 1, 0]);
   return { packed, count: 1, longestRecovery: 1 };
 }
 
@@ -87,9 +87,8 @@ describe("fog's presence field's step", () => {
       const a = (c: number): number => press.sample('a', c, pu, pv);
       const foot = a(3);
       const top = press.sample('b', 0, pu, pv);
-      const sx = presenceDriftSteps(CPU_FOG_OPS, i + 0.5, a(0) * FOG_WAKE_DRAG, DT);
-      const sz = presenceDriftSteps(CPU_FOG_OPS, j + 0.5, a(1) * FOG_WAKE_DRAG, DT);
-      const held = before.sampleTexel(sx, sz);
+      // The window stood and no wind blew: the texel reads what it held.
+      const held = Array.from(before.s.subarray((j * T + i) * 4, (j * T + i) * 4 + 4));
       let rate = 0;
       if (presenceCarveSteps(CPU_FOG_OPS, a(2), a(0), a(1)) > 0) for (const at of presenceBandReads(CPU_FOG_OPS, foot, top)) rate = Math.max(rate, fogRate(px, at + field.base!));
       const node = presenceTexelNode({ c: u(held[0]!), cf: u(held[1]!), ct: u(held[2]!), cr: u(held[3]!) }, u(0), { x: u(a(0)), y: u(a(1)), z: u(a(2)), w: u(foot) }, u(top), u(rate), u(DT));
@@ -180,8 +179,41 @@ describe('the pocket the reference makes', () => {
     rest(windy.press, windy.field, 1.1, 0.1, [0, 0], slow);
     const from = windy.field.centroid()!;
     rest(windy.press, windy.field, 0.6, 0.1, [0, 10], slow);
+    // By whole cells: within one of the wind's travel.
     const shift = windy.field.centroid()![1] - from[1];
-    expect(shift).toBeGreaterThan(10 * FOG_WAKE_WIND_SHARE * 0.6 * 0.8);
-    expect(shift).toBeLessThan(10 * FOG_WAKE_WIND_SHARE * 0.6 * 1.2);
+    expect(Math.abs(shift - 10 * FOG_WAKE_WIND_SHARE * 0.6)).toBeLessThan(INTERACTION_CELL_M);
+  });
+
+  it('a lane a walker leaves in a breeze holds along its whole length, filling back only at the regrow rate', () => {
+    // A walker of a person's size crossing 8 m at 2 m/s through a 30 s fog, the eye following behind it, the default
+    // breeze (6 m/s) across its path; then 0.5 s standing. A drift by a fraction of a cell a frame, read through the
+    // filter, smeared such a lane to under half cleared within a few metres of the walker.
+    const regrow = 30;
+    const rate = (_x: number, y: number): number => (y >= 0 && y < 4 ? 1 / regrow : 0);
+    const wind: [number, number] = [4.2, 4.2];
+    const press = new InteractionFieldReference();
+    const field = new FogPresenceReference();
+    const speed = 2;
+    let x = -4;
+    for (let k = 0; k < 120; k++) {
+      const nx = x + speed * DT;
+      const eye: [number, number, number] = [nx - 3, 3.4, -2.8];
+      press.step(walker(nx, x, speed, 0, 0.6), eye, DT);
+      field.step(press, eye, DT, wind, rate);
+      x = nx;
+    }
+    for (let k = 0; k < 15; k++) {
+      const eye: [number, number, number] = [x - 3, 3.4, -2.8];
+      press.step(walker(x, x, 0, 0, 0.6), eye, DT);
+      field.step(press, eye, DT, wind, rate);
+    }
+    // Along the lane (a metre in from either end), the most cleared across it: what has had time to fill back, less a
+    // tenth for the press's edge and the texel rows; the wind carried it 0.3 m a second, so read up to 3 m downstream.
+    for (let px = -3; px <= x - 1; px += 0.5) {
+      let most = 0;
+      for (let dz = -1; dz <= 3; dz += 0.05) for (let dx = 0; dx <= 3; dx += 0.05) most = Math.max(most, field.clearedAt(px + dx, 0.2 + dz) * (dx <= dz + 0.3 && dx >= dz - 0.3 ? 1 : 0));
+      const since = (x - px) / speed + 0.5;
+      expect(most, `${px} m`).toBeGreaterThan(1 - since / regrow - 0.1);
+    }
   });
 });

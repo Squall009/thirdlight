@@ -10,15 +10,16 @@
  *   {@link WindowTargets} (rgba16float): the share of the fog cleared
  *   (0 … 1), and the height band it was cleared in (the mover's feet and
  *   top) and its regrow rate, those three kept multiplied by the share so a
- *   filtered read and the drift blend them by how much was cleared. Heights
+ *   filtered read blends them by how much was cleared. Heights
  *   are kept relative to a base that follows the eye in whole metres, as
  *   the interaction field's are.
  * - **Each frame one compute pass** over every texel: what the texel held,
- *   moved with the window by whole cells and drifted
- *   ({@link presenceDriftSteps}: semi-Lagrangian, read from upstream with
- *   the filter) by the interaction field's velocity there (a share of the
- *   mover's: the fog is dragged behind it) and the scene's global wind (a
- *   share of its speed); then filling back at its rate; then cleared again
+ *   moved with the window by whole cells and drifted downstream with the
+ *   scene's global wind (a share of its speed), also by whole cells
+ *   ({@link PresenceDrift}: the drift is carried over frames until it makes a
+ *   cell). Never by a fraction: a filtered read each frame smears a lane a
+ *   few texels wide into nothing long before it fills back. Then filling
+ *   back at its rate; then cleared again
  *   where a mover presses ({@link presenceCarveSteps}: the pressed amount by
  *   the mover's share of walking pace, so one standing still clears
  *   nothing), the band the mover's and the rate the fog's: the regrow time
@@ -46,7 +47,7 @@ import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { residentBytes, type ScalarOps } from '@thirdlight/shared';
 
-import { CameraWindow, windowEdgeSteps, windowUvSteps, WindowTargets } from './camera-window';
+import { CameraWindow, scrolledSource, windowEdgeSteps, windowUvSteps, WindowTargets } from './camera-window';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { fallSteps, INTERACTION_CELL_M, INTERACTION_TEXELS, PRESSED_EPSILON, type InteractionField } from './interaction-field';
@@ -56,8 +57,6 @@ const TSL: N = TSLTyped;
 
 /** A mover at this speed (m/s) and faster clears the fog it presses fully; slower, less; standing still, none. */
 export const FOG_WAKE_FULL_SPEED_MS = 1;
-/** The share of the mover's velocity a cleared pocket drifts at (the fog is dragged a little behind it, the lane kept). */
-export const FOG_WAKE_DRAG = 0.3;
 /**
  * The share of the global wind's speed (its gust pattern's travel, 6 m/s at the default wind) a cleared pocket drifts
  * at: ground fog moves far slower than the wind aloft, so a lane drifts about 0.3 m a second in the default breeze.
@@ -109,9 +108,29 @@ export function presenceCarveSteps<F, B>(o: ScalarOps<F, B>, pressed: F, vx: F, 
   return o.mul(o.min(o.mul(pressed, share), o.n(1)), on);
 }
 
-/** Where (texels, in the window before it moved) a texel's centre `t` read from upstream: drifted against velocity (vx, vz) m/s over `dt`. */
-export function presenceDriftSteps<F, B>(o: ScalarOps<F, B>, t: F, v: F, dt: F): F {
-  return o.sub(t, o.div(o.mul(v, dt), o.n(INTERACTION_CELL_M)));
+/**
+ * The wind's drift of the field in whole cells: each frame's share of the wind's travel is carried until it makes a
+ * cell, and the field moves by that cell as it moves with the window (the pass reads upstream by whole texels, never
+ * filtered).
+ */
+export class PresenceDrift {
+  private readonly carry: [number, number] = [0, 0];
+
+  /** The whole cells (x, z) the field drifts downstream this step under global wind `wind` (m/s) over `dt` seconds. */
+  step(wind: readonly [number, number], dt: number): [number, number] {
+    const cells: [number, number] = [0, 0];
+    for (const k of [0, 1] as const) {
+      this.carry[k] += (wind[k] * FOG_WAKE_WIND_SHARE * dt) / INTERACTION_CELL_M;
+      cells[k] = Math.trunc(this.carry[k]);
+      this.carry[k] -= cells[k];
+    }
+    return cells;
+  }
+
+  reset(): void {
+    this.carry[0] = 0;
+    this.carry[1] = 0;
+  }
 }
 
 /**
@@ -184,8 +203,6 @@ export class FogPresence {
     shiftIn: TSL.uniform(0),
     /** The interaction field's window (x, z of its corner, 1 / side) and whether it holds presses (1). */
     press: TSL.uniform(new THREE.Vector4()),
-    /** The drift the wind gives a pocket (m/s, x and z). */
-    wind: TSL.uniform(new THREE.Vector2()),
     /** The window's corner (world x, z) and the base height, as the pass's own uniforms (the readers' are render-group ones). */
     origin: TSL.uniform(new THREE.Vector2()),
     base: TSL.uniform(0),
@@ -194,6 +211,7 @@ export class FogPresence {
   private baseHeight: number | null = null;
   private quietUntil = -Infinity;
   private lastNow: number | null = null;
+  private readonly drift = new PresenceDrift();
   private renderer: FieldRenderer | null = null;
   private readonly offBytes: () => void;
   /** Passes run so far (diagnostics, tests). */
@@ -234,7 +252,8 @@ export class FogPresence {
     }
     this.window.follow(eye[0], eye[2]);
     const moved = this.window.moved;
-    (this.u.moved.value as THREE.Vector2).set(clampMove(moved[0]), clampMove(moved[1]));
+    const drift = this.drift.step(wind, dt);
+    (this.u.moved.value as THREE.Vector2).set(clampMove(moved[0] - drift[0]), clampMove(moved[1] - drift[1]));
     const base = Math.round(eye[1]);
     this.u.shift.value = this.baseHeight === null ? 0 : this.baseHeight - base;
     this.baseHeight = base;
@@ -244,7 +263,6 @@ export class FogPresence {
     this.u.shiftIn.value = (this.interaction.baseHeightM ?? base) - base;
     const iw = this.interaction.window;
     (this.u.press.value as THREE.Vector4).set(iw.originX, iw.originZ, 1 / iw.side, this.interaction.isLive() ? 1 : 0);
-    (this.u.wind.value as THREE.Vector2).set(wind[0] * FOG_WAKE_WIND_SHARE, wind[1] * FOG_WAKE_WIND_SHARE);
     this.u.dt.value = dt;
     this.pass ??= this.makePass();
     this.renderer = renderer;
@@ -259,6 +277,7 @@ export class FogPresence {
   /** No interactive fog to clear (or nothing pressed for long enough): the march skips the field. */
   rest(): void {
     this.lastNow = null;
+    this.drift.reset();
     if (this.isLive()) {
       this.live.value = 0;
       this.window.setOn(false);
@@ -297,7 +316,7 @@ export class FogPresence {
     const write = this.targets.write[0]!;
     const motion = untransformedTexture(this.interaction.motionTexture());
     const span = untransformedTexture(this.interaction.spanTexture());
-    const { moved, dt, shift, shiftIn, press, wind, origin, base } = this.u;
+    const { moved, dt, shift, shiftIn, press, origin, base } = this.u;
     return TSL.Fn(() => {
       const index = TSL.instanceIndex;
       const x = index.mod(T);
@@ -311,22 +330,9 @@ export class FogPresence {
       const m = TSL.select(pressIn, motion.sample(puv).level(0), TSL.vec4(0)).toVar();
       const top = TSL.select(pressIn, span.sample(puv).level(0).x, TSL.float(0)).add(shiftIn).toVar();
       const foot = m.w.add(shiftIn).toVar();
-      // Upstream, in the window as it stood before it moved: the mover's drag and the wind.
-      const vx = m.x.mul(FOG_WAKE_DRAG).add(wind.x);
-      const vz = m.y.mul(FOG_WAKE_DRAG).add(wind.y);
-      const sx = presenceDriftSteps(TSL_SCALAR_OPS, TSL.float(x).add(moved.x).add(0.5), vx, dt);
-      const sz = presenceDriftSteps(TSL_SCALAR_OPS, TSL.float(y).add(moved.y).add(0.5), vz, dt);
-      const inside = sx.greaterThanEqual(0).and(sz.greaterThanEqual(0)).and(sx.lessThanEqual(T)).and(sz.lessThanEqual(T));
-      // Filtered by four loads (as the sampler would, clamped to the edge): the state is read and written by this pass alone.
-      const fx = sx.sub(0.5).toVar();
-      const fz = sz.sub(0.5).toVar();
-      const i0 = TSL.int(TSL.floor(fx)).toVar();
-      const j0 = TSL.int(TSL.floor(fz)).toVar();
-      const tx = fx.sub(TSL.floor(fx));
-      const tz = fz.sub(TSL.floor(fz));
-      const at = (di: number, dj: number): N => read.load(TSL.ivec2(TSL.clamp(i0.add(di), 0, T - 1), TSL.clamp(j0.add(dj), 0, T - 1)));
-      const filtered = TSL.mix(TSL.mix(at(0, 0), at(1, 0), tx), TSL.mix(at(0, 1), at(1, 1), tx), tz);
-      const h = TSL.select(inside, filtered, TSL.vec4(0)).toVar();
+      // Upstream by whole cells, in the window as it stood before it moved and the wind's drift: none outside it.
+      const { source, inside } = scrolledSource(texel, TSL.ivec2(moved), T);
+      const h = TSL.select(inside, read.load(TSL.ivec2(TSL.clamp(source.x, 0, T - 1), TSL.clamp(source.y, 0, T - 1))), TSL.vec4(0)).toVar();
       // The regrow rate of the gas the band crosses, read only where the mover clears.
       const rate = TSL.float(0).toVar();
       TSL.If(presenceCarveSteps(TSL_SCALAR_OPS, m.z, m.x, m.y).greaterThan(0), () => {
