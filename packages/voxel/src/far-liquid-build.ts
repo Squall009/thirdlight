@@ -20,15 +20,12 @@
  *   surface lands in one node at every level.
  */
 import type { ChunkGrid } from './coords';
-import { FAR_LIQUID_HEIGHT_STEPS, type FarLiquidChannel } from './far-liquid';
+import { FAR_CHANNEL_HEIGHT_MAX, FAR_LIQUID_HEIGHT_STEPS, type FarLiquidChannel } from './far-liquid';
 import type { FarCells } from './far-tree';
 import { localIndex } from './coords';
 import { MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
 import { isFarBodyRole, isLiquidRole } from './role-traits';
 import { mipNodeKey, type MipNode } from './voxel-mips';
-
-/** The highest step a channel column's height holds (a byte). */
-const HEIGHT_MAX = 255;
 
 /** A node's channel with the node it belongs to. */
 export interface FarLiquidNodeChannel {
@@ -138,7 +135,7 @@ export class FarLiquidTops {
         // The row of the top cell (a full cell's surface lies on its top face).
         const row = Math.ceil(best / SHAPE_FULL) - 1;
         const ny = Math.floor(row / span);
-        const height = Math.min(HEIGHT_MAX, Math.round(((best / SHAPE_FULL - ny * span) / s) * FAR_LIQUID_HEIGHT_STEPS));
+        const height = Math.min(FAR_CHANNEL_HEIGHT_MAX, Math.round(((best / SHAPE_FULL - ny * span) / s) * FAR_LIQUID_HEIGHT_STEPS));
         const nx = Math.floor((this.x0 + i0) / span);
         const nz = Math.floor((this.z0 + j0) / span);
         const key = `${nx},${ny},${nz}`;
@@ -191,7 +188,7 @@ export function farLiquidParent(parent: MipNode, edge: number, childOf: (n: MipN
     }
   }
   if (!any) return null;
-  for (let i = 0; i < best.length; i++) if (best[i]! >= 0) height[i] = Math.min(HEIGHT_MAX, Math.round(best[i]! / 2));
+  for (let i = 0; i < best.length; i++) if (best[i]! >= 0) height[i] = Math.min(FAR_CHANNEL_HEIGHT_MAX, Math.round(best[i]! / 2));
   return { edge, height, material };
 }
 

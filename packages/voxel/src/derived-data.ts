@@ -310,8 +310,13 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * runs' order (derived-gas.ts `densities`): what the fog's density window is
  * filled from. Outside the canonical bytes, as the part is; every other
  * output is v41's.
+ *
+ * v43: the gas part drops its hull quads (nothing drew them since the fog
+ * march reads the density window) and reads only its unit's own cells: its
+ * runs and densities as v42's, no apron; a change with no gas on either side
+ * no longer feeds it (record.ts `changeFeeds`). Every other output is v42's.
  */
-export const DERIVED_FORMAT_VERSION = 42;
+export const DERIVED_FORMAT_VERSION = 43;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
@@ -423,7 +428,7 @@ export interface DerivedData {
    */
   readonly liquid?: LiquidPart | null;
   /**
-   * The gas's faces against air and its runs (derived-gas.ts): level 0
+   * The gas's runs and cell densities (derived-gas.ts): level 0
    * only; null when the unit holds no gas (absent in a result made by
    * hand). Outside the canonical bytes, as the liquid part.
    */
@@ -1022,7 +1027,7 @@ export function derivedPartBytes(d: DerivedData): { occupancy: number; light: nu
 export function derivedTransfer(d: DerivedData, out: ArrayBuffer[] = []): ArrayBuffer[] {
   for (const a of arraysOf(d)) if (a.buffer instanceof ArrayBuffer && !out.includes(a.buffer)) out.push(a.buffer);
   if (d.relief !== undefined) reliefTransfer(d.relief, out);
-  for (const q of [...liquidBuffers(d.liquid).map((b) => b.buffer), d.gas?.quads.buffer, d.gas?.runs.buffer, d.gas?.densities.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
+  for (const q of [...liquidBuffers(d.liquid).map((b) => b.buffer), d.gas?.runs.buffer, d.gas?.densities.buffer]) if (q instanceof ArrayBuffer && q.byteLength > 0 && !out.includes(q)) out.push(q);
   return out;
 }
 

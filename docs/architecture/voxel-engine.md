@@ -311,8 +311,9 @@ page in the same commit.
   light stop, occupancy, open regions and sky columns, shader data, liquid faces, the mesh rings' nodes, far faces
   and far ground, byte for byte), so a change only between air and gas, or of a gas cell's density or material,
   feeds the **gas part** alone (`DERIVED_PART.gas`; built since 47b.7, §3 *Gas*): such an edit derives the gas
-  part of the sections within its one-cell reach and nothing else, and the page replaces the chunks' gas meshes
-  alone. The gas part reads a liquid cell as air (as the liquid part reads a gas cell), so neither medium's change
+  part of the sections holding its cells and nothing else (the part reads no cell round them), and the page
+  replaces the chunks' gas alone; a change with no gas on either side (ground dug or built where no gas is) feeds no
+  gas part, and the backend builds the far gas channel again only over chunks whose change fed it. The gas part reads a liquid cell as air (as the liquid part reads a gas cell), so neither medium's change
   feeds the other's part. Water written over gas takes its cells (the level fill passes gas as air); the coarser
   levels and the far nodes keep a gas-only edit's old gas, read by no draw: far fog is drawn from the far gas channel,
   which the backend's far cache rebuilds alone for such an edit (no node, no brick, no liquid channel; D782). Fog is
@@ -524,7 +525,7 @@ page in the same commit.
 - **Gas** (47b.7; lit since 51.2; **marched since 51.4**, which replaced the hull and the eye's layer; the material's
   `interactive` and `regrowSeconds` exist since 51.1 and are read since 51.5 by **fog's presence field**, below): inside the detail ring each level-0
   chunk's gas part (`derived-gas.ts`: the sections' gas as runs up their columns with their per-cell densities, F3;
-  its gas-face quads are still derived and no longer drawn) feeds **the density window** (below), and **fog's march**
+  the hull quads are no longer derived, derived version 43) feeds **the density window** (below), and **fog's march**
   (three-adapter `fog-march.ts`, `FogMarch`, held by the material library's fluid side beside the underwater view)
   draws it as a **stage of the post stack** after the scene pass and its screen stages, before the fog volumes and
   the underwater view. **The march**: each pixel's view ray from the eye (or where it enters) to the scene's depth

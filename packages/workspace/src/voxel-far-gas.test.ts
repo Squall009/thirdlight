@@ -152,4 +152,40 @@ describe('the far gas channel on disk', () => {
     expect(names.filter((f) => f.startsWith('G')).sort()).toEqual(farCacheFiles(dir).filter((f) => f.startsWith('G')).sort());
     expect(names.some((f) => f.startsWith('G'))).toBe(true);
   }, 120_000);
+
+  it('a solid edit with no gas in its cells builds no gas channel; one that buries fog builds its columns, equal to a full build', async () => {
+    const { projectDir, worldDir } = project('solid');
+    const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null), farJobs: inProcessFarJobs(), farFollowSettleMs: 600_000 });
+    let info = await worlds.farInfo('p', 'w');
+    for (let i = 0; i < 400 && !info.ok; i++) {
+      await new Promise((ok) => setTimeout(ok, 20));
+      info = await worlds.farInfo('p', 'w');
+    }
+    expect(info.ok).toBe(true);
+    const dir = farCacheDir(projectDir, 'w');
+    // Ground dug away from the bank: nodes and bricks built again, the gas channel not read or written.
+    const dig = { v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [-60, 4, -60], mode: 'dig', smooth: false };
+    const before = filesOf(dir);
+    const r = await worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: dig } });
+    expect(r.ok && r.parts !== undefined && (r.parts & 64) === 0, 'the dig feeds no gas part').toBe(true);
+    const dug = await worlds.farSettled('p', 'w');
+    if (dug === null || 'stale' in dug) throw new Error(`no rebuild: ${JSON.stringify(dug)}`);
+    expect(dug.nodes).toBeGreaterThan(0);
+    expect(dug.gas, 'no gas channel built').toBeUndefined();
+    const after = filesOf(dir);
+    expect(Object.keys({ ...before, ...after }).filter((f) => f.startsWith('G') && before[f] !== after[f])).toEqual([]);
+    // Rock set into the bank's cells (row 6 over the whole bank): its node column's gas channel built again.
+    const bury = { v: 2, grid: 0, kind: 'brush', shape: 'box', size: [18, 1, 18], points: [16, 6, 16], mode: 'add', voxel: { material: 2, role: VOXEL_ROLE.terrain, wetness: 0 }, smooth: false };
+    const b = await worlds.command('p', { op: 'editVoxels', projectId: 'p', args: { world: 'w', command: bury } });
+    expect(b.ok && (b.parts & 64) !== 0, 'burying fog feeds the gas part').toBe(true);
+    const buried = await worlds.farSettled('p', 'w');
+    if (buried === null || 'stale' in buried) throw new Error(`no rebuild: ${JSON.stringify(buried)}`);
+    expect(buried.gas?.chunks, 'the gas channel built over its node column').toBeGreaterThan(0);
+    expect(buried.gas?.files.length).toBeGreaterThan(0);
+    const fresh = join(root, 'solid-fresh');
+    await buildFarCache(worldDir, fresh);
+    const gasOf = (files: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(files).filter(([f]) => f.startsWith('G')));
+    expect(gasOf(filesOf(dir))).toEqual(gasOf(filesOf(fresh)));
+    expect(gasOf(filesOf(dir))).not.toEqual(gasOf(after));
+  }, 120_000);
 });

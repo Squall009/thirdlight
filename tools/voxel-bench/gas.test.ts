@@ -232,8 +232,8 @@ describe('the feeds rule for gas: what one cell\'s change makes stale', () => {
     expect(changeFeeds(0, water)).toBe(DERIVED_PART.liquid);
   });
 
-  it('feeds the gas part besides what it fed before for a change of a cell that is no medium (ground dug beside fog bares its side)', () => {
-    expect(changeFeeds(rock, 0)).toBe(geometry | DERIVED_PART.shader | DERIVED_PART.liquid | DERIVED_PART.gas);
+  it('feeds the gas part for a change of a cell that is no medium only where a side is gas (the part reads its own gas cells only)', () => {
+    expect(changeFeeds(rock, 0)).toBe(geometry | DERIVED_PART.shader | DERIVED_PART.liquid);
     expect(changeFeeds(rock, gas()) & (geometry | DERIVED_PART.gas)).toBe(geometry | DERIVED_PART.gas);
     // A material or wetness change of ground: the shader data alone (a gas wears its own material).
     expect(changeFeeds(rock, recordValue(MAT.sand, R.terrain, SHAPE_FULL, 0))).toBe(DERIVED_PART.shader);

@@ -25,12 +25,10 @@ import type { ChunkGrid } from './coords';
 import { localIndex } from './coords';
 import { emptyFarGasChannel, FAR_GAS_HEIGHT_STEPS, type FarGasChannel } from './far-gas';
 import type { FarCells } from './far-tree';
+import { FAR_CHANNEL_HEIGHT_MAX } from './far-liquid';
 import { MATERIAL_ID_MAX, ROLE_MASK, ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT } from './record';
 import { isGasRole } from './role-traits';
 import { mipNodeKey, type MipNode } from './voxel-mips';
-
-/** The highest step a channel column's height holds (a byte). */
-const HEIGHT_MAX = 255;
 
 /** A node's gas channel with the node it belongs to. */
 export interface FarGasNodeChannel {
@@ -102,6 +100,24 @@ export class FarGasTops {
     }
   }
 
+  /**
+   * Whether chunk column (cx, cz) can add nothing more to what the box hands over, read from the top down to cell row
+   * `floor` (the lowest row read): each of its cell columns holds a run whose bottom lies above `floor`, so the cell
+   * under its highest run was read and holds no gas, and nothing lower is that run's.
+   */
+  closed(cx: number, cz: number, floor: number): boolean {
+    const e = this.grid.edge;
+    const bx = cx * e - this.x0;
+    const bz = cz * e - this.z0;
+    for (let lz = Math.max(0, -bz); lz < e && bz + lz < this.side; lz++) {
+      for (let lx = Math.max(0, -bx); lx < e && bx + lx < this.side; lx++) {
+        const r = this.highest((bz + lz) * this.side + bx + lx);
+        if (r === null || r.y0 <= floor) return false;
+      }
+    }
+    return true;
+  }
+
   private put(col: number, r: Run): void {
     const list = this.runs.get(col);
     if (list === undefined) this.runs.set(col, [r]);
@@ -167,7 +183,7 @@ export class FarGasTops {
         if (c === undefined) out.set(key, (c = { node: { level, nx, ny, nz }, channel: emptyFarGasChannel(e) }));
         const at = ((this.z0 + j0) / s - nz * e) * e + ((this.x0 + i0) / s - nx * e);
         c.channel.bottom[at] = Math.floor(((Math.max(bottom, base) - base) / s) * FAR_GAS_HEIGHT_STEPS);
-        c.channel.top[at] = Math.min(HEIGHT_MAX, Math.ceil(((top + 1 - base) / s) * FAR_GAS_HEIGHT_STEPS));
+        c.channel.top[at] = Math.min(FAR_CHANNEL_HEIGHT_MAX, Math.ceil(((top + 1 - base) / s) * FAR_GAS_HEIGHT_STEPS));
         c.channel.density[at] = Math.min(255, Math.round((sum / cells / SHAPE_FULL) * 255));
         c.channel.material[at] = mostOf(amount);
       }
@@ -228,8 +244,8 @@ export function farGasParent(parent: MipNode, edge: number, childOf: (n: MipNode
   if (!any) return null;
   const out = emptyFarGasChannel(edge);
   for (const [at, a] of amounts) {
-    out.bottom[at] = Math.min(HEIGHT_MAX, Math.floor(lo[at]! / 2));
-    out.top[at] = Math.min(HEIGHT_MAX, Math.ceil(hi[at]! / 2));
+    out.bottom[at] = Math.min(FAR_CHANNEL_HEIGHT_MAX, Math.floor(lo[at]! / 2));
+    out.top[at] = Math.min(FAR_CHANNEL_HEIGHT_MAX, Math.ceil(hi[at]! / 2));
     out.density[at] = height[at]! > 0 ? Math.min(255, Math.round(weighed[at]! / height[at]!)) : 0;
     out.material[at] = mostOf(a);
   }

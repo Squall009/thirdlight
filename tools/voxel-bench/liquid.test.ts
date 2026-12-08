@@ -12,6 +12,7 @@ import {
   DERIVED_PART,
   deriveSectionFromStore,
   joinLiquid,
+  GAS_REACH_CELLS,
   LIQUID_FACE,
   LIQUID_REACH_CELLS,
   LIQUID_STEPS_PER_CELL,
@@ -448,7 +449,6 @@ describe('a liquid edit where the world runs: real workers, region files on disk
         const [aq, av, ar] = liquidBuffers(a.liquid);
         const [fq, fv, fr] = liquidBuffers(fresh.liquid);
         for (const [what, p, q] of [['faces', aq, fq], ['vertices', av, fv], ['runs', ar, fr]] as const) expect(Buffer.from(p ?? []).equals(Buffer.from(q ?? [])), `liquid ${what} of ${d.cx},${d.cy},${d.cz}`).toBe(true);
-        expect(Buffer.from(a.gas?.quads ?? []).equals(Buffer.from(fresh.gas?.quads ?? [])), `gas faces of ${d.cx},${d.cy},${d.cz}`).toBe(true);
         expect(Buffer.from(a.gas?.runs ?? []).equals(Buffer.from(fresh.gas?.runs ?? [])), `gas runs of ${d.cx},${d.cy},${d.cz}`).toBe(true);
         n++;
       }
@@ -457,8 +457,8 @@ describe('a liquid edit where the world runs: real workers, region files on disk
     expect(expectFresh()).toBeGreaterThan(50);
     const counters = (): number[] => [s.counters.derives, s.counters.shaderDerives, s.counters.liquidDerives, s.counters.collisionDerives];
 
-    // Gas written over the water where the four chunks meet: it feeds the gas part alone, so the sections within the
-    // gas part's one-cell reach derive that part and nothing else (no mesh, shader data, liquid or collision), and
+    // Gas written over the water where the four chunks meet: it feeds the gas part alone, so the sections holding its
+    // cells (the part reads no cell round them) derive that part and nothing else (no mesh, shader data, liquid or collision), and
     // what stands is what a fresh derive of the world with the gas gives.
     const over: number[] = [];
     for (let x = CX - 2; x < CX + 2; x++) for (let z = CZ - 2; z < CZ + 2; z++) for (const y of [TOP + 1, TOP + 2]) over.push(x, y, z);
@@ -469,7 +469,7 @@ describe('a liquid edit where the world runs: real workers, region files on disk
     expect(fogged.parts).toBe(DERIVED_PART.gas);
     expect(new Set(fogged.chunks.map((u) => `${u.cx},${u.cz}`)).size).toBe(4);
     await s.settle();
-    const fogWant = dependentChunks(sections, editBounds(grid, mist), 1).map((c) => `${c.cx},${c.cy},${c.cz}`).sort();
+    const fogWant = dependentChunks(sections, editBounds(grid, mist), GAS_REACH_CELLS).map((c) => `${c.cx},${c.cy},${c.cz}`).sort();
     expect(fogWant.length).toBeGreaterThan(3);
     expect([...derived]).toEqual([]);
     expect([...liquid]).toEqual([]);
@@ -478,10 +478,10 @@ describe('a liquid edit where the world runs: real workers, region files on disk
     expect(s.counters.gasDerives).toBe(fogWant.length);
     expect(s.voxelAt(CX, TOP + 1, CZ, v).role).toBe(C.gas);
     expect(expectFresh()).toBeGreaterThan(50);
-    // The four sections at the corner hold the mist's faces now: tops against the air, none against the water under it.
-    let fogFaces = 0;
-    for (const d of s.derivedChunks()) fogFaces += d.result.assembly?.gas?.count ?? 0;
-    expect(fogFaces).toBeGreaterThan(4);
+    // The four sections at the corner hold the mist's runs now.
+    let fogRuns = 0;
+    for (const d of s.derivedChunks()) fogRuns += d.result.assembly?.gas?.runCount ?? 0;
+    expect(fogRuns, 'a run a column at least').toBeGreaterThanOrEqual(16);
     gas.clear();
 
     // The lake's top cells round the corner where four chunks meet, taken out (liquid to air), then the water put back lower.

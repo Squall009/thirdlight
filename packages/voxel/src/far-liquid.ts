@@ -41,6 +41,9 @@ export interface FarLiquidChannel {
 /** Eighths of a cell a channel's height counts in: 32 rows of a node × 8 fills a byte. */
 export const FAR_LIQUID_HEIGHT_STEPS = 8;
 
+/** The highest step a far side channel's column height holds (a byte): the liquid's and the gas channel's. */
+export const FAR_CHANNEL_HEIGHT_MAX = 255;
+
 /** A channel's bytes (throws when it names more than 255 liquids, a height past a byte or an id out of range). */
 export function encodeFarLiquidChannel(c: FarLiquidChannel): Uint8Array {
   const n = c.edge * c.edge;

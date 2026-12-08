@@ -365,7 +365,8 @@ export class VoxelWorlds {
         swapFarCache(fresh, w.farDir);
         w.farTags.clear();
         this.writeSea(w, sea);
-        if (!job.lost && job.changed.size > 0) await this.farRebuild(w, [...job.changed.values()]);
+        // Which of them moved gas is not kept: the gas channel over all of them too.
+        if (!job.lost && job.changed.size > 0) await this.farRebuild(w, [...job.changed.values()], { liquid: [], gas: [...job.changed.values()] });
       });
       if (!job.cancelled && this.wantedBake(w) < FAR_MIN_LEVEL) void this.bakeFine(w);
     })()
@@ -600,7 +601,7 @@ export class VoxelWorlds {
    * instead; else the reason it is now stale (built again whole when next
    * read).
    */
-  private async farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, only: FarChannelsOnly | null = null): Promise<VoxelCommandApplied['far']> {
+  private async farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, only: FarChannelsOnly | null = null, gasMoved = true): Promise<VoxelCommandApplied['far']> {
     // A column of a fine bake under way may have read these chunks before they changed: built again when it lands
     // (fine bricks read no liquid or gas: a change of only those is not one for them).
     if (only === null) this.fineBakes.get(worldKey(w))?.changed.push(...chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
@@ -620,7 +621,7 @@ export class VoxelWorlds {
       if (stale !== null) return { stale };
     }
     this.farFollowing.set(key, w);
-    return { queued: this.farGather.add(key, base, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), only) };
+    return { queued: this.farGather.add(key, base, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), only, gasMoved) };
   }
 
   /** A world's gathered far changes built (voxel-far-follow.ts), in its queue: on the cache as it is when their turn comes. */
@@ -950,7 +951,8 @@ export class VoxelWorlds {
   async farFollow(projectId: string, world: string, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']> {
     const w = await this.worlds.load(projectId, world);
     if ('ok' in w || chunks.length === 0) return null;
-    return this.farAfter(w, w.manifest.revision, [...new Map(chunks.map((c) => [c.join(','), c])).values()]);
+    // No world grid cell changed, and the far gas channel reads only the world grid's: it stays as it is.
+    return this.farAfter(w, w.manifest.revision, [...new Map(chunks.map((c) => [c.join(','), c])).values()], null, false);
   }
 
   /**
@@ -1247,7 +1249,8 @@ export class VoxelWorlds {
     const media = DERIVED_PART.liquid | DERIVED_PART.gas;
     const mediaOnly = !structural && gridIds.length === 0 && seaChunks.length === 0 && moved !== 0 && (moved & ~media) === 0;
     const only: FarChannelsOnly | null = mediaOnly ? { liquid: (moved & DERIVED_PART.liquid) !== 0, gas: (moved & DERIVED_PART.gas) !== 0 } : null;
-    const far = await this.farAfter(w, w.manifest.revision - 1, [...chunks, ...(structural ? [] : this.farChunksOf(w, record))], only);
+    // The far gas channel reads the world grid's gas cells only: built again only where the change moved gas.
+    const far = await this.farAfter(w, w.manifest.revision - 1, [...chunks, ...(structural ? [] : this.farChunksOf(w, record))], only, (moved & DERIVED_PART.gas) !== 0);
     const files = [...new Set(record.map((u) => fileName(w, u)))].sort().map((name) => ({ name, etag: saved.tags.get(name) ?? fileTag(w, name) }));
     const answer: VoxelCommandApplied = {
       ok: true,
@@ -1479,7 +1482,7 @@ export class VoxelWorlds {
       if (!saved.ok) return null;
       // Built whole, nodes and all, though only liquid moved: the far levels keep the sea's cells where no ground shares
       // their cell (a sea with no floor under it in the mask's box holds node rows of its own), which the far index lists.
-      const far = chunks.length === 0 ? null : await this.farAfter(w, w.manifest.revision - 1, chunks);
+      const far = chunks.length === 0 ? null : await this.farAfter(w, w.manifest.revision - 1, chunks, null, false);
       const side = this.seaSide(w, chunks);
       return { ok: true, op: SEA_CHANGE_OP, requestId: null, world: w.name, revision: w.manifest.revision, far, cells: 0, chunks, box: side.box ?? NO_CELLS, parts: side.parts, materialSwaps: [], files: [], water: { box: side.box ?? NO_CELLS, parts: side.parts, chunks }, undoable: w.history.length, redoable: w.redo.length, stroke: NO_STROKE, duplicated: false, ms: { apply: performance.now() - t0, save: 0 } };
     });

@@ -149,4 +149,21 @@ describe('the far gas channel from cells', () => {
     expect([...seen].every((n, i) => n === (ch.material[i] !== 0 ? 1 : 0))).toBe(true);
     expect(r.length / FAR_GAS_BOX_FIELDS).toBe(4);
   });
+
+  it('a chunk column is closed once each of its cell columns found its highest run with a cell under it read: rows below add nothing', () => {
+    const tops = new FarGasTops(grid, 0, 0, 64);
+    // Chunk column (0, 0): every cell column holds mist at rows 40-45 (chunk row 1) over rock; (1, 0) holds none.
+    const fog = chunk((_x, y) => (y >= 8 && y <= 13 ? [VOXEL_ROLE.gas, 6, MIST] : null));
+    tops.add(0, 1, 0, fog);
+    tops.add(1, 1, 0, chunk(() => null));
+    expect(tops.closed(0, 0, 32), 'the run starts at row 40, read to row 32').toBe(true);
+    expect(tops.closed(1, 0, 32), 'no gas: read to the bottom').toBe(false);
+    // A run reaching the bottom of what was read is not closed: the cells under it may be its.
+    const low = new FarGasTops(grid, 0, 0, 32);
+    low.add(0, 1, 0, chunk((_x, y) => (y <= 3 ? [VOXEL_ROLE.gas, 6, MIST] : null)));
+    expect(low.closed(0, 0, 32)).toBe(false);
+    low.add(0, 0, 0, chunk((_x, y) => (y >= 30 ? [VOXEL_ROLE.gas, 4, MIST] : [VOXEL_ROLE.terrain, SHAPE_FULL, ROCK])));
+    expect(low.closed(0, 0, 0)).toBe(true);
+    expect(low.runAt(5, 5)).toMatchObject({ bottom: 30, top: 35 });
+  });
 });

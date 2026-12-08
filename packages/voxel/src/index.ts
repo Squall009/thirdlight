@@ -385,7 +385,7 @@ export {
   type PieceTableKit,
 } from './piece-table';
 export { cropNeighbourhood, type ChunkFlow, type ChunkPieces, deriveFromStore, deriveSectionCollisionsWithApron, deriveSectionFromStore, deriveSectionPartsWithApron, deriveSectionsWithApron, deriveWithApron, sectionIdOf, sectionLocalOrigin, type SectionResult } from './derive-assembly';
-export { checkGasDensities, GAS_DENSITY_FULL, GAS_REACH_CELLS, GAS_RUN_BYTES, GAS_STEPS_PER_CELL, gasBytes, gasCellCount, gasCellDensity, gasOfNeighbourhood, gasQuad, gasRun, gasRunAt, joinGas, type GasPart, type GasRun } from './derived-gas';
+export { checkGasDensities, GAS_DENSITY_FULL, GAS_REACH_CELLS, GAS_RUN_BYTES, gasBytes, gasCellCount, gasCellDensity, gasOfNeighbourhood, gasRun, gasRunAt, joinGas, type GasPart, type GasRun } from './derived-gas';
 export { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet, gasChunkBox, gasWindowBoxTexels, GasWindowScratch, type GasWindowBox, type GasWindowChunk } from './gas-window';
 export { closesMedium, joinMediumQuads, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, MEDIUM_RUN_BYTES, mediumQuad, MediumQuadWriter, mediumRun, mergeLayerRects, type MediumQuads } from './derived-medium';
 export { LIQUID_BANK, LIQUID_BANK_RINGS } from './derived-liquid-bank';

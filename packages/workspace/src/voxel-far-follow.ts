@@ -39,7 +39,10 @@ interface Gathered<R> {
   readonly chunks: Map<string, ChunkCoord>;
   /** Chunks whose every gathered change only moved liquid or gas (none of {@link chunks}): only their liquid channel is built. */
   readonly liquid: Map<string, ChunkCoord>;
-  /** The same for gas: only their gas channel is built. */
+  /**
+   * Chunks whose gas channel is built: every chunk a gathered change moved gas in, of {@link chunks} or not (the gas
+   * channel reads only gas cells, so a change with no gas on either side leaves it as it is).
+   */
   readonly gas: Map<string, ChunkCoord>;
   /** Commands gathered into it. */
   commands: number;
@@ -65,10 +68,15 @@ export interface FarChannelsOnly {
   readonly gas: boolean;
 }
 
-/** The chunks a rebuild builds only the side channels of. */
+/** The chunks a rebuild builds the side channels over: `liquid` beside the rebuild's own chunks (whose liquid is built anyway), `gas` every chunk whose gas moved. */
 export interface FarChannelChunks {
   readonly liquid: ChunkCoord[];
   readonly gas: ChunkCoord[];
+}
+
+/** The chunks a gathering names, each once. */
+function waiting<R>(g: Gathered<R>): number {
+  return new Set([...g.chunks.keys(), ...g.liquid.keys(), ...g.gas.keys()]).size;
 }
 
 export class FarFollow<R> {
@@ -96,9 +104,10 @@ export class FarFollow<R> {
 
   /**
    * Gathers a command's chunks (`before`: the far cache's revision if none are gathered yet; `only`: the side channels
-   * the command alone moved there, null: more); answers how many wait.
+   * the command alone moved there, null: more; `gasMoved`, for a change that moved more: whether it moved gas too);
+   * answers how many wait.
    */
-  add(key: string, before: number, chunks: Iterable<ChunkCoord>, only: FarChannelsOnly | null = null): number {
+  add(key: string, before: number, chunks: Iterable<ChunkCoord>, only: FarChannelsOnly | null = null, gasMoved = true): number {
     let g = this.gathered.get(key);
     if (g === undefined) {
       let resolve!: (r: FarFollowResult<R>) => void;
@@ -110,9 +119,9 @@ export class FarFollow<R> {
       if (only === null) {
         g.chunks.set(k, c);
         g.liquid.delete(k);
-        g.gas.delete(k);
-      } else if (!g.chunks.has(k)) {
-        if (only.liquid) g.liquid.set(k, c);
+        if (gasMoved) g.gas.set(k, c);
+      } else {
+        if (only.liquid && !g.chunks.has(k)) g.liquid.set(k, c);
         if (only.gas) g.gas.set(k, c);
       }
     }
@@ -120,7 +129,7 @@ export class FarFollow<R> {
     if (g.timer !== null) clearTimeout(g.timer);
     const held = g;
     held.timer = setTimeout(() => void this.start(key, held), this.settleMs);
-    return g.chunks.size + new Set([...g.liquid.keys(), ...g.gas.keys()]).size;
+    return waiting(g);
   }
 
   /** Builds what the world has gathered now and resolves once it and any rebuild under way landed (null: nothing waited). */
@@ -161,7 +170,7 @@ export class FarFollow<R> {
       .then(() => this.rebuild(key, g.before, [...g.chunks.values()], { liquid: [...g.liquid.values()], gas: [...g.gas.values()] }))
       .then(
         (l) => {
-          this.last.set(key, { result: l.result, commands: g.commands, chunks: g.chunks.size + new Set([...g.liquid.keys(), ...g.gas.keys()]).size, at: Date.now() });
+          this.last.set(key, { result: l.result, commands: g.commands, chunks: waiting(g), at: Date.now() });
           return l;
         },
         (): FarFollowLanded<R> => ({ result: null, revision: null }),

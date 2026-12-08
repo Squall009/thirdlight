@@ -2,8 +2,10 @@
  * A far cache's gas channel built from the world (`@thirdlight/voxel`
  * far-gas-build.ts): with the cache's nodes in a full build (the region
  * columns hand over their level-0 runs, the levels above are made from
- * those), and alone after a change: the node columns over the changed chunks
- * read whole (a column's highest run may lie under anything), their channels
+ * those), and alone after a change that moved gas: the node columns over the
+ * changed chunks read from the top down (a column's highest run may lie under
+ * anything) until each chunk column's cell columns found their highest run,
+ * closed below (a column with no gas is read to the bottom), their channels
  * and their ancestors' written into the `G<level>/` files, the nodes, their
  * bricks and the liquid channel left as they are. A change that only moved
  * gas (a fog stroke, a fog body regenerated) builds this and nothing else:
@@ -20,7 +22,8 @@ import { farWorldChunkRows, patchChannelFiles, type FarChannelRebuild } from './
 
 /**
  * The gas channel over `chunks` built again (the cache's nodes, bricks and liquid channel untouched) and the manifest
- * moved to the world's revision. A cache without a gas channel is left alone (it is stale, built again whole).
+ * moved to the world's revision. A cache without a gas channel is left alone (it is stale, built again whole). Called
+ * for chunks whose change moved gas only (voxel-far-jobs.ts).
  */
 export function rebuildFarGas(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, sea: FarSea | null = null): FarChannelRebuild | undefined {
   const t0 = performance.now();
@@ -39,9 +42,11 @@ export function rebuildFarGas(worldDir: string, cacheDir: string, chunks: Readon
   const side = 1 << min;
   for (const [nx, nz] of columns.values()) {
     const tops = new FarGasTops(grid, nx * side * e, nz * side * e, side * e);
+    // From the top down; a chunk column whose cell columns each found their highest run, closed below, is done.
     for (let cy = hi; cy >= lo; cy--) {
       for (let cz = nz * side; cz < (nz + 1) * side; cz++) {
         for (let cx = nx * side; cx < (nx + 1) * side; cx++) {
+          if (tops.closed(cx, cz, (cy + 1) * e)) continue;
           tops.add(cx, cy, cz, world.chunk(cx, cy, cz));
           read++;
         }

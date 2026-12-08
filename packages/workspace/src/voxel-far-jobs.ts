@@ -18,7 +18,7 @@ export interface FarCacheJobs {
   build(worldDir: string, fresh: string, grids?: readonly GridPlacement[], sea?: FarSea | null): Promise<void>;
   /**
    * The kept ancestors of `chunks` and the baked fine nodes over them built again in place ({@link rebuildFarWorldCache}), the grids where `grids`
-   * place them; the liquid and gas channels over them and over `channels` (chunks whose change only moved liquid, or gas).
+   * place them; the liquid channel over them and over `channels.liquid` (chunks whose change only moved liquid), the gas channel over `channels.gas` (every chunk whose change moved gas).
    */
   rebuild(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids?: readonly GridPlacement[], sea?: FarSea | null, channels?: FarChannelChunks): Promise<FarRebuildReport>;
   /** Fine bake jobs (voxel-far-fine.ts), each answered as it is built (nothing is written: the caller writes the columns). */
@@ -34,9 +34,12 @@ export interface FarCacheJobs {
  * baked bricks ({@link rebuildFarCache}), then the fine nodes over them in
  * the baked fine columns ({@link rebakeFarFine}), then the liquid channel
  * over them and over `channels.liquid`, the chunks whose change moved only
- * liquid (voxel-far-liquid-build.ts), and the gas channel over them and over
- * `channels.gas` (voxel-far-gas-build.ts): for those no node or brick is
- * built, and a channel with no chunk of its own is not touched.
+ * liquid (voxel-far-liquid-build.ts), and the gas channel over
+ * `channels.gas` alone, the chunks whose change moved gas
+ * (voxel-far-gas-build.ts: the channel reads gas cells only, so ground dug or
+ * built where no gas was or is leaves it as it is): for the channels' own
+ * chunks no node or brick is built, and a channel with no chunk is not
+ * touched.
  */
 export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, grids: readonly GridPlacement[] = [], sea: FarSea | null = null, channels: FarChannelChunks = { liquid: [], gas: [] }): FarRebuildReport {
   const t0 = performance.now();
@@ -44,8 +47,7 @@ export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks:
   const fine = chunks.length > 0 ? rebakeFarFine(worldDir, cacheDir, chunks, undefined, grids, sea) : undefined;
   const wet = [...chunks, ...channels.liquid];
   const liquid = wet.length > 0 ? rebuildFarLiquid(worldDir, cacheDir, wet, grids, sea) : undefined;
-  const foggy = [...chunks, ...channels.gas];
-  const gas = foggy.length > 0 ? rebuildFarGas(worldDir, cacheDir, foggy, sea) : undefined;
+  const gas = channels.gas.length > 0 ? rebuildFarGas(worldDir, cacheDir, channels.gas, sea) : undefined;
   return { ...coarse, ms: performance.now() - t0, ...(fine !== undefined ? { fine } : {}), ...(liquid !== undefined ? { liquid } : {}), ...(gas !== undefined ? { gas } : {}) };
 }
 
