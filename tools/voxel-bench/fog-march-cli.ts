@@ -29,6 +29,11 @@
  *                    and writes, then the copy back), alone and after an interaction-field-like pass of 1 and of 8
  *                    stamps (a capsule a stamp a texel); and the march's one more read a step (the field, filtered),
  *                    32 steps at half the render size over the whole view, with and without it
+ *   --lamps LIST     also march with this many point lamps (half of them shadowed: one compare a lamp in a depth
+ *                    texture standing in for the shadow atlas), read every --strides LIST-th step (default 1,2,4), over
+ *                    the whole view only: a step reads a cell's header, then each listed lamp's record (a range test,
+ *                    three's falloff, the compare where shadowed) from one storage buffer, as the engine's fog does;
+ *                    every lamp is listed in every cell (an upper bound: the clusters list only the lamps reaching it)
  *   --frame MS       the loaded frame the ballast is tuned to (default 50)  --repeats N (default 5)  --window-s S (default 1.5)
  *   --out FILE       (default ~/.cache/thirdlight-voxel-bench/fog-march/<tag>.json)  --tag NAME
  *
@@ -56,6 +61,8 @@ const COVERS = nums(arg('covers', '0.25,1'));
 const SHADE = process.argv.includes('--shade');
 const DEPTH_COPY = process.argv.includes('--depth-copy');
 const PRESENCE = process.argv.includes('--presence');
+const LAMPS = process.argv.includes('--lamps') ? nums(arg('lamps', '4,16')) : [];
+const STRIDES = nums(arg('strides', '1,2,4'));
 const FRAME_MS = Number(arg('frame', '50'));
 const REPEATS = Number(arg('repeats', '5'));
 const WINDOW_S = Number(arg('window-s', '1.5'));
@@ -75,6 +82,9 @@ interface Case {
   readonly presence?: { readonly stamps: number };
   /** The march also reads the presence field a step. */
   readonly presenceRead?: boolean;
+  /** Point lamps the march reads (half shadowed), every `stride`-th step. */
+  readonly lamps?: number;
+  readonly stride?: number;
 }
 
 const PAGE = `<!doctype html><html><body style="margin:0;background:#000"><canvas id="c" width="${VIEWPORT.width}" height="${VIEWPORT.height}"></canvas><script type="module">
@@ -107,6 +117,26 @@ const depth = device.createTexture({ size: RENDER, format: 'r32float', usage: GP
 }
 const lines = device.createTexture({ size: [1024, 512], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
 device.queue.writeTexture({ texture: lines }, new Float32Array(1024 * 512).map((_, i) => (i % 97) * 0.1), { bytesPerRow: 4096 }, [1024, 512]);
+// The lamps' lists as the clusters pack them: a header a cell (16 × 9 tiles × 24 slices: offset << 10 | count), one
+// index list holding every lamp (an upper bound), then each lamp's record (position and reach, colour and its shadow).
+const CELLS = 16 * 9 * 24, MAX_LAMPS = 64;
+const lampWords = new Uint32Array((CELLS + MAX_LAMPS + MAX_LAMPS * 2) * 4);
+const lampFloats = new Float32Array(lampWords.buffer);
+for (let c = 0; c < CELLS; c++) lampWords[c * 4] = 0; // count filled per case
+for (let i = 0; i < MAX_LAMPS; i++) {
+  lampWords[(CELLS + i) * 4] = i;
+  const r = (CELLS + MAX_LAMPS + i * 2) * 4;
+  lampFloats.set([20 + (i % 4) * 8, 3, 8 + Math.floor(i / 4) * 10, 14, 2, 1.6, 1.1, i % 2], r);
+}
+const lampBuf = device.createBuffer({ size: lampWords.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+const atlasT = device.createTexture({ size: [2048, 2048], format: 'depth16unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT });
+{
+  const e = device.createCommandEncoder();
+  const p = e.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: atlasT.createView(), depthLoadOp: 'clear', depthStoreOp: 'store', depthClearValue: 0.6 } });
+  p.end();
+  device.queue.submit([e.finish()]);
+}
+const cmpSmp = device.createSampler({ compare: 'less-equal', magFilter: 'linear', minFilter: 'linear' });
 const lin = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' });
 const tri = 'struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f }; @vertex fn vs(@builtin(vertex_index) i: u32) -> V { let x = f32((i << 1u) & 2u); let y = f32(i & 2u); var o: V; o.p = vec4f(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0); o.uv = vec2f(x, y); return o; }';
 // The ballast: a fixed full-screen load (a loop of arithmetic a pixel), drawn n times into a target of the canvas's size.
@@ -177,13 +207,39 @@ function pressBind(count) {
   device.queue.writeBuffer(ubuf, 0, new Float32Array([count, 0, 0, 0]));
   return (pressBinds[count] = device.createBindGroup({ layout: pressPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: stampBuf } }, { binding: 1, resource: { buffer: ubuf } }, { binding: 2, resource: motionT.createView() }, { binding: 3, resource: spanT.createView() }] }));
 }
-const marchCode = (shade, presenceRead) => tri + \`
+const marchCode = (shade, presenceRead, stride) => tri + \`
 @group(0) @binding(0) var win: texture_3d<f32>;
 @group(0) @binding(1) var smp: sampler;
 @group(0) @binding(2) var depthT: texture_2d<f32>;
 @group(0) @binding(3) var<uniform> u: vec4f; // steps, cover (share of the view, a centred square of it), target w, h
 @group(0) @binding(4) var linesT: texture_2d<f32>;
 \${presenceRead ? '@group(0) @binding(5) var presT: texture_2d<f32>;' : ''}
+\${stride > 0 ? '@group(0) @binding(6) var<storage, read> lamps: array<vec4u>; @group(0) @binding(7) var atlasT: texture_depth_2d; @group(0) @binding(8) var cmpSmp: sampler_comparison;' : ''}
+\${stride > 0 ? \`fn lampsAt(p: vec3f, uv: vec2f, t: f32) -> vec3f {
+  let tile = vec2u(min(uv * vec2f(16.0, 9.0), vec2f(15.0, 8.0)));
+  let slice = u32(clamp(log2(max(t, 0.25)) * 3.0, 0.0, 23.0));
+  let head = lamps[tile.x + 16u * (tile.y + 9u * slice)].x;
+  let at = ${16 * 9 * 24}u + (head >> 10u);
+  let count = head & 1023u;
+  var sum = vec3f(0.0);
+  for (var k = 0u; k < count; k++) {
+    let idx = lamps[at + k].x;
+    let r0 = bitcast<vec4f>(lamps[${16 * 9 * 24 + 64}u + idx * 2u]);
+    let to = r0.xyz - p;
+    let d = length(to);
+    if (d < r0.w) {
+      let r1 = bitcast<vec4f>(lamps[${16 * 9 * 24 + 64}u + idx * 2u + 1u]);
+      let w = clamp(1.0 - pow(d / r0.w, 4.0), 0.0, 1.0);
+      var c = r1.xyz * (w * w / max(d * d, 0.01));
+      if (r1.w > 0.5) {
+        let q = clamp(fract((p.xz - r0.xz) / 32.0 + 0.5), vec2f(0.01), vec2f(0.99)) * 0.125 + vec2f(f32(idx % 8u), f32(idx / 8u)) * 0.125;
+        c *= textureSampleCompareLevel(atlasT, cmpSmp, q, clamp(d / 30.0, 0.0, 1.0));
+      }
+      sum += c;
+    }
+  }
+  return sum;
+}\` : ''}
 @fragment fn fs(v: V) -> @location(0) vec4f {
   let d = textureLoad(depthT, vec2i(v.uv * vec2f(\${RENDER[0]}.0, \${RENDER[1]}.0)), 0).r;
   let hw = sqrt(u.y) * 0.5;
@@ -197,6 +253,10 @@ const marchCode = (shade, presenceRead) => tri + \`
   let j = fract(sin(dot(v.p.xy, vec2f(12.9898, 78.233))) * 43758.5453);
   var tr = 1.0;
   var col = vec3f(0.0);
+  var sl = vec3f(0.0);
+  var wl = 0.0;
+  // The steps read are the same for every pixel (the engine moves them by the frame): a pixel's own would diverge in a SIMD group.
+  let phase = 0;
   for (var i = 0; i < n; i++) {
     let p = ro + rd * ((f32(i) + j) * dt);
     var dens = textureSampleLevel(win, smp, p / vec3f(64.0, 32.0, 64.0), 0.0).r * 0.5;
@@ -205,17 +265,19 @@ const marchCode = (shade, presenceRead) => tri + \`
     \${shade ? 'light = textureLoad(linesT, vec2i(i32(p.x * 4.0) & 1023, i32(p.z * 4.0) & 511), 0).r;' : ''}
     let a = exp(-dens * dt);
     col += tr * (1.0 - a) * vec3f(0.85, 0.9, 0.92) * light;
+    \${stride > 0 ? \`if ((i + phase) % \${stride} == 0) { let sw = tr * (1.0 - a); sl += lampsAt(p, v.uv, (f32(i) + j) * dt) * sw; wl += sw; }\` : ''}
     tr *= a;
   }
+  \${stride > 0 ? 'col += sl * ((1.0 - tr) / max(wl, 1e-6)) * 0.318;' : ''}
   return vec4f(col, 1.0 - tr);
 }\`;
 const compositeModule = device.createShaderModule({ code: tri + ' @group(0) @binding(0) var fogT: texture_2d<f32>; @group(0) @binding(1) var smp: sampler; @fragment fn fs(v: V) -> @location(0) vec4f { return textureSampleLevel(fogT, smp, v.uv, 0.0); }' });
 const compositePipe = device.createRenderPipeline({ layout: 'auto', vertex: { module: compositeModule, entryPoint: 'vs' }, fragment: { module: compositeModule, entryPoint: 'fs', targets: [{ format, blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }] } });
 const marchPipes = {};
-function marchPipe(shade, presenceRead) {
-  const key = String(shade) + String(presenceRead);
+function marchPipe(shade, presenceRead, stride) {
+  const key = String(shade) + String(presenceRead) + stride;
   if (marchPipes[key]) return marchPipes[key];
-  const m = device.createShaderModule({ code: marchCode(shade, presenceRead) });
+  const m = device.createShaderModule({ code: marchCode(shade, presenceRead, stride) });
   return (marchPipes[key] = device.createRenderPipeline({ layout: 'auto', vertex: { module: m, entryPoint: 'vs' }, fragment: { module: m, entryPoint: 'fs', targets: [{ format: 'rgba16float' }] } }));
 }
 let drawn = null; // { pipe, bind, target, compositeBind }
@@ -228,13 +290,19 @@ function setCase(c) {
   copying = c !== null && c.copy === true;
   presence = c !== null && c.presence ? c.presence : null;
   if (c === null || copying || presence !== null) { drawn = null; return; }
-  const pipe = marchPipe(c.shade, c.presenceRead === true);
+  const stride = c.lamps ? c.stride : 0;
+  const pipe = marchPipe(c.shade, c.presenceRead === true, stride);
+  if (stride > 0) {
+    for (let cell = 0; cell < CELLS; cell++) lampWords[cell * 4] = c.lamps;
+    device.queue.writeBuffer(lampBuf, 0, lampWords);
+  }
   const target = device.createTexture({ size: [c.w, c.h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
   const ubuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   device.queue.writeBuffer(ubuf, 0, new Float32Array([c.steps, c.cover, c.w, c.h]));
   const entries = [{ binding: 0, resource: win.createView() }, { binding: 1, resource: lin }, { binding: 2, resource: depth.createView() }, { binding: 3, resource: { buffer: ubuf } }];
   if (c.shade) entries.push({ binding: 4, resource: lines.createView() });
   if (c.presenceRead) entries.push({ binding: 5, resource: pRead.createView() });
+  if (stride > 0) entries.push({ binding: 6, resource: { buffer: lampBuf } }, { binding: 7, resource: atlasT.createView() }, { binding: 8, resource: cmpSmp });
   const bind = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries });
   const compositeBind = device.createBindGroup({ layout: compositePipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: target.createView() }, { binding: 1, resource: lin }] });
   drawn = { pipe, bind, target, compositeBind };
@@ -348,6 +416,9 @@ try {
     const w = Math.round(RENDER[0] * scale);
     const h = Math.round(RENDER[1] * scale);
     cases.push({ name: `${steps} steps, ${w}×${h} (${scale} a side), bank over ${cover * 100}% of the view${SHADE ? ', a shade read a step' : ''}`, c: { w, h, steps, cover, shade: SHADE } });
+    if (cover === 1)
+      for (const lamps of LAMPS)
+        for (const stride of STRIDES) cases.push({ name: `${steps} steps, ${w}×${h} (${scale} a side), whole view, ${lamps} lamps (half shadowed) every ${stride === 1 ? '' : `${stride}th `}step`, c: { w, h, steps, cover, shade: SHADE, lamps, stride } });
   }
   const samples = new Map<string, number[]>(cases.map((k) => [k.name, []]));
   for (let r = 0; r < REPEATS; r++) {

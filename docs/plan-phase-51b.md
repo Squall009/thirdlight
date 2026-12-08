@@ -153,12 +153,21 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
   column under its roof), an L or a wing leaves 29–38 % of its box's columns open air past the eaves, where world fog
   will not draw (a line for the acceptance page).
 
+- 2026-12-08 — 51b.1, defaults chosen, owner to confirm (item agent): (1) fog is in light layer 1 (`FOG_LIGHT_LAYERS`):
+  a lamp whose mask leaves out layer 1 lights no fog. (2) An area light's "half-size" is its half diagonal (d² not
+  below |u|² + |v|²). (3) The steps a stride reads are the same for every pixel of a frame, moved by the frame
+  counter (where the stack resolves frames over time; a still Scene view reads the first of each stride): a per-pixel
+  phase made stride 4 cost what stride 1 did on the Iris Xe (thread groups diverge). (4) Low's `lampStride` is **4**
+  by §6 default 2's rule: 16 lamps at stride 1 cost 3.6 ms over the whole view, stride 2 1.9, stride 4 1.1 (0.8 over
+  the march without lamps): stride 4 is the smallest near 1 ms (the bench lists every lamp at every step, an upper
+  bound). Medium and high 1 (unverified on target hardware).
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 51b.0 | DONE 2026-12-08: three.js 0.187.0 = npm latest; disk 23 G free; march at low, no lamps: 0.31–0.32 ms whole view, 0.12–0.13 a quarter (two rounds, control ±0.02); staging holds no structure grid (houses are world cells): 0 in reach, 0 with gas; as generator houses 14–15 boxes a low/medium window, 22–44 high; rect boxes fill 79–87 %, L or wing 47–58 % (§9). |
-| 51b.1 | not started |
+| 51b.1 | CODE + BENCH DONE 2026-12-08 (0f7737a2+): fog-lamps.ts (pack's own view matrix, point/spot, rect/line by centre, one atlas compare, layer 1), march reads every `lampStride`-th step (phase per frame), low 4 (16 lamps at low: 3.6 / 1.9 / 1.1 ms whole view at stride 1 / 2 / 4, two rounds), march 0/6 (0/4 low) + 2 buffers; pictures not taken (§9). |
 | 51b.2 | not started |
 | 51b.3 | not started |
 | 51b.4 | not started |
@@ -232,3 +241,70 @@ not so: an L of 24 × 24 cells with 8-cell arms fills 47 % of its box and leaves
 past the eaves** (the notch); a 24 × 16 house with an 8 × 16 wing fills 58 % and leaves 256 of 884 (29 %). The bench's
 map house (24 × 16, 2 storeys) has a box of 26 × 23 × 18 cells (13 × 11.5 × 9 m), 82 % filled, every column roofed.
 Under §6 default 5, world fog in such a notch is cut with the box (§7, 51b.0 default 3).
+
+### 51b.1
+
+Work folder `~/.cache/thirdlight-phase51b/work/51b.1/` (`runs/`: each march round's JSON, log and host load;
+`march.sh`; `progress.txt`). Code at 0f7737a2 and the commit after it (the stride's phase per frame, low's stride 4).
+
+**What was built.** `ClusterGpu.view` (the view matrix the lists were packed with, beside their projection;
+`ClusterNodes.view`); fog-lamps.ts: `fogLampsNode` (the fog point into the pack's view space, `clusterCellAt` through
+the pack's projection, the list, a loop: point and spot by `lampAttenuated` and `spotCone`, moved out of
+cluster-lights.ts and imported by both; rect and line by their centre with `areaReachWindow`, moved out of
+cluster-area.ts; a shadowed light by `spotShadow` / `cubeShadow` read as `'point'`: no normal offset, one compare;
+the layer word's layer-1 bit; no cookie, no room) and `fogLampsOf`, its CPU twin over a pack's words; fog-light.ts:
+`FogLightSources.clusters`, `fogLightKey` + `/c` and the `shadows` and `areas` flags, `FogLightTerms.lampsAt`,
+`fogLight(…, lamps)` (beside the sun and ambient, one 1/π); fog-march.ts: `fogResolve(…, slamp)`, the lamps read at
+every `lampStride`-th step (`fogLampStep`, `fogLampPhase`: the frame's phase), the read steps' weighed sum scaled by
+W over their weights, the stage key + the stride; project-model `FOG_BY_TIER.lampStride` (low 4, medium and high 1).
+The clusters' own programs are unchanged (the moved helpers build the same nodes; the stored WGSL digests pass).
+
+**Freshness.** The clusters are built and uploaded per drawing camera in `AdapterClusters.frame` before that
+camera's scene draw; the post stack (the march) runs after it in the same render, so the GPU lists then hold that
+camera's pack, and the fog's nodes sync the lists, the atlas and both matrices from `light.gpu` at each render
+(`fogClusterNodes`, the view uniform's render update). The march's quad camera is never used to place a point.
+
+**Texture units** (`voxel-texture-units.test.ts`, worst scene): the march 0 / 6 at high (window, depth, shade lines,
+volume pool and index, the shadow atlas) with 2 fragment storage buffers (the sun field's cover, the light lists);
+0 / 4 at low with 2; + presence 0 / 7 and 0 / 5; the composite 0 / 3. Every program ≤ 16. The light tables (LTC or
+cookie atlas) are never bound by fog.
+
+**Bench** (`run.mjs fog-march --window 64x64x32 --steps 32 --scales 0.5 --covers 0.25,1 --repeats 7 --lamps 4,16
+--strides 1,2,4`; new flags in `fog-march-cli.ts`: a cell header, an index list and two texels a lamp in one storage
+buffer, the march reading them every n-th step; half the lamps shadowed, one compare a lamp in a 2048² depth16
+texture standing in for the atlas; **every lamp listed in every cell**, an upper bound on what the clusters list).
+WebGPU on the Iris Xe (`intel`, `gen-12lp`), 6 G scope, alone, at the 30 Hz cap with the ballast at 50.5 ms (136
+draws). ms a frame added, median (interquartile spread) of 7:
+
+| Case (32 steps, 427 × 240, whole view unless said) | round 1 (13:03, load 4.3) | round 2 (13:10, load 2.9) |
+|---|---|---|
+| control | 0.01 (0.03) | 0.00 (0.04) |
+| no lamps, a quarter of the view | 0.14 (0.01) | 0.14 (0.02) |
+| no lamps | 0.28 (0.06) | 0.30 (0.04) |
+| 4 lamps, every step | 1.07 (0.04) | 1.05 (0.01) |
+| 4 lamps, every 2nd | 0.71 (0.03) | 0.70 (0.06) |
+| 4 lamps, every 4th | 0.52 (0.05) | 0.53 (0.02) |
+| 16 lamps, every step | **3.56** (0.02) | **3.55** (0.05) |
+| 16 lamps, every 2nd | **1.90** (0.02) | **1.92** (0.02) |
+| 16 lamps, every 4th | **1.10** (0.05) | **1.09** (0.03) |
+
+A first round with each pixel's phase from its own jitter (`runs/r0-perpixel-phase.*`, load 12) cost the same at
+every stride (16 lamps 3.59 / 3.55 / 3.51): the thread group runs the read whenever any of its pixels does. With one
+phase a frame the cost scales with the stride. **§6 default 2: 16 lamps at stride 1 are 3.6 ms, stride 2 1.9, stride
+4 1.1 (0.8 over the march without lamps): low's `lampStride` is 4** (§7). Medium and high read every step: their
+cost is these shares scaled by their steps (48, 64) and size (high full size), unverified on target hardware. The
+real clusters list a lamp only in the cells it reaches, so Play's cost is at or below these; the phase run's
+headroom bench measures the engine's march with the many-lamps scene.
+
+**Tests** (fog-lamps.test.ts, against `fogLampsOf` over real packs and `fogMarchReference`): three's falloff
+(inverse square windowed to the reach, none past it, unbounded), the cone, the rect's centre rule (cosine, one side,
+two-sided, the half-diagonal floor), a shadowed spot lights fog before a wall and none behind it (one compare in a
+made atlas) while unshadowed it lights both, a mask without layer 1 none and the room not read, the same lamp read at
+a point from either camera's pack and a wrong one through the other camera's matrices, `ClusterGpu.view` kept and
+synced, `lit` 0 unchanged by lamps, the stride's weighed mean (even light exact at every stride, a ramp within 15 %,
+the frames' phases covering every step), the keys (`shadows`, `areas` only; the stride in the march's key).
+
+**Pictures: not taken** in this session (handed off: see progress.txt). Owed: L67 (a lamp in mist at night, two
+angles: L67 and `fog-lamp-b`), an unshadowed lamp inside a house with mist outside, L23 and L24 at night
+(`fog-bank-night`, `fog-inside-night`), each opened and read against 51's pack. Motion unverified.
+

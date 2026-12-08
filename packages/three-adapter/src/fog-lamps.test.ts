@@ -180,7 +180,7 @@ describe('the lamps in fog\'s term and march', () => {
     expect(fogMarchReference(win, mist, ray({ lamps: ramp })).colour[0]).toBeGreaterThan(fogMarchReference(win, mist, ray({})).colour[0] + 0.01);
   });
 
-  it('reads the lamps every lampStride-th step, the read steps\' weighed mean standing for the ray; the start offset moves which', () => {
+  it('reads the lamps every lampStride-th step, the read steps\' weighed mean standing for the ray; the frame moves which', () => {
     const mist = new Map([[1, MIST]]);
     const even = (): number[] => [0.3, 0.3, 0.3];
     // An even light: every stride draws it exactly as every step does.
@@ -188,16 +188,19 @@ describe('the lamps in fog\'s term and march', () => {
     for (const s of [2, 4]) fogMarchReference(win, mist, ray({ lamps: even, lampStride: s })).colour.forEach((v, c) => expect(v).toBeCloseTo(one[c]!, 9));
     // A light changing along the ray: stride 2 and 4 near every step's, and the steps read follow the offset.
     const full = fogMarchReference(win, mist, ray({ lamps: ramp, lampStride: 1 })).colour[0];
-    const lampsOnly = (stride: number, jitter: number): number => fogMarchReference(win, mist, ray({ lamps: ramp, lampStride: stride, jitter })).colour[0] - fogMarchReference(win, mist, ray({ jitter })).colour[0];
-    const ref = lampsOnly(1, 0.3);
-    for (const s of [2, 4]) expect(Math.abs(lampsOnly(s, 0.3) - ref)).toBeLessThan(0.15 * ref);
+    const lampsOnly = (stride: number, frame: number): number => fogMarchReference(win, mist, ray({ lamps: ramp, lampStride: stride, frame })).colour[0] - fogMarchReference(win, mist, ray({})).colour[0];
+    const ref = lampsOnly(1, 0);
+    for (const s of [2, 4]) for (let f = 0; f < s; f++) expect(Math.abs(lampsOnly(s, f) - ref)).toBeLessThan(0.15 * ref);
+    // Over a stride's frames the read steps cover every step once.
+    const covered = (s: number): number[] => [...Array(8).keys()].filter((i) => [...Array(s).keys()].some((f) => fogLampStep(i, s, fogLampPhase(f, s))));
+    expect([covered(2), covered(4)]).toEqual([[0, 1, 2, 3, 4, 5, 6, 7], [0, 1, 2, 3, 4, 5, 6, 7]]);
     expect(full).toBeGreaterThan(0);
-    const read = (stride: number, jitter: number): number[] => [...Array(8).keys()].filter((i) => fogLampStep(i, stride, fogLampPhase(jitter, stride)));
-    expect(read(1, 0.9)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(read(2, 0.2)).toEqual([0, 2, 4, 6]);
-    expect(read(2, 0.7)).toEqual([1, 3, 5, 7]);
-    expect(read(4, 0.6)).toEqual([2, 6]);
-    expect(read(0, 0.5)).toEqual([]);
+    const read = (stride: number, frame: number): number[] => [...Array(8).keys()].filter((i) => fogLampStep(i, stride, fogLampPhase(frame, stride)));
+    expect(read(1, 7)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(read(2, 0)).toEqual([0, 2, 4, 6]);
+    expect(read(2, 1)).toEqual([1, 3, 5, 7]);
+    expect(read(4, 2)).toEqual([2, 6]);
+    expect(read(0, 3)).toEqual([]);
     // Stride 0: none read.
     expect(fogMarchReference(win, mist, ray({ lamps: ramp, lampStride: 0 })).colour).toEqual(fogMarchReference(win, mist, ray({})).colour);
   });
@@ -218,7 +221,7 @@ describe('the lamps in fog\'s term and march', () => {
     const row = LIGHTING_TIER_SETTINGS.low.fog;
     const march = new FogMarch(() => row);
     expect(march.stage().key).toBe(`${row.marchSteps}/${row.marchScale}/${row.sunSamples}/${row.lampStride}`);
-    const strided = new FogMarch(() => ({ ...row, lampStride: 4 }));
+    const strided = new FogMarch(() => ({ ...row, lampStride: row.lampStride === 1 ? 2 : 1 }));
     expect(strided.stage().key).not.toBe(march.stage().key);
     strided.dispose();
     march.dispose();

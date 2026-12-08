@@ -552,7 +552,8 @@ page in the same commit.
   their facing over d², both sides where two-sided, d² not below the half diagonal's square; no LTC), a shadowed light
   by one compare in the shadow atlas at the point (bias only), no cookie, no room test, a light whose mask leaves out
   layer 1 none; an unshadowed lamp lights fog through walls, as surfaces. Read every `lampStride`-th step (the tier's
-  fog row; 0 none): the read steps' weighed mean stands for the ray, the per-frame offset moving which. The programs
+  fog row: 4 at low, 1 at medium and high; 0 none): the read steps' weighed mean stands for the ray, the same steps for
+  every pixel of a frame (a pixel's own would keep its thread group reading at every step), moved by the frame. The programs
   key on the clusters' `shadows` and `areas` flags alone and never bind the light tables. A ray crossing two gases
   takes their weighed mean colour, lit share and glow. **Resolution**: drawn into its own target at the tier's `marchScale` (0.5 / 0.5 / 1) of
   the scene pass's size (half float: the colour premultiplied, what is let through), then laid over the picture by a

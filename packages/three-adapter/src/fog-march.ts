@@ -26,7 +26,8 @@
  *   the sun falls through gaps in shafts. At low the shade is read once a
  *   ray, at the middle of the fog it crossed (no shafts). The ambient is read
  *   once a ray there. The local lights (fog-lamps.ts) every `lampStride`-th
- *   step, the per-frame start offset moving which ({@link fogLampStep}):
+ *   step, the frame moving which ({@link fogLampStep}; the same steps for
+ *   every pixel of a frame, so a GPU's thread group skips them together):
  *   the read steps' weighed mean stands for the ray (a lamp's light changes
  *   over metres, a step's span or a few), so a stride of 2 or 4 halves or
  *   quarters their cost. A ray crossing two gases takes their weighed mean
@@ -140,15 +141,19 @@ export function fogResolve<F, B>(o: FogOps<F, B>, W: F, sc: F, slit: F, sglow: F
 
 /**
  * Whether step `i` reads the local lights at stride `stride` (1: every step; 0: none), the read steps moved by `phase`
- * (0 … stride − 1: the ray's start offset's share of a stride, so they move with the per-frame jitter).
+ * (0 … stride − 1: the frame's, {@link fogLampPhase}).
  */
 export function fogLampStep(i: number, stride: number, phase: number): boolean {
   return stride > 0 && (i + phase) % stride === 0;
 }
 
-/** The read steps' share of a stride a ray takes from its start offset `jitter` (0 … 1). */
-export function fogLampPhase(jitter: number, stride: number): number {
-  return stride > 1 ? Math.min(stride - 1, Math.floor(jitter * stride)) : 0;
+/**
+ * Which steps of a stride frame `frame` reads: the same for every pixel (a pixel's own phase would leave some pixel of a
+ * GPU's thread group reading at every step, and the group with it: the bench's stride 4 cost what stride 1 did), moved
+ * each frame where the stack resolves frames over time, so the steps between are read in the next frames.
+ */
+export function fogLampPhase(frame: number, stride: number): number {
+  return stride > 1 ? frame % stride : 0;
 }
 
 /** Toward the sun, read `k` (0 …): its middle and its length in window texels (lengths 2, 4, 8, 16: each twice the last). */
@@ -236,9 +241,10 @@ export interface FogMarchCase {
   readonly noise?: (p: readonly number[]) => number;
   /** How much the presence field thins interactive gas at a point (0 … 1; absent: none). */
   readonly thin?: (p: readonly number[]) => number;
-  /** The local lights' irradiance at a point (absent: none), read every `lampStride`-th step (absent: 1). */
+  /** The local lights' irradiance at a point (absent: none), read every `lampStride`-th step (absent: 1) from the frame `frame`'s phase (absent: 0). */
   readonly lamps?: (p: readonly number[]) => readonly number[];
   readonly lampStride?: number;
+  readonly frame?: number;
 }
 
 /** A reference ray's result: its colour premultiplied, what it lets through, the span it marched (metres; null: none). */
@@ -277,7 +283,7 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
   const sl = [0, 0, 0];
   let wl = 0;
   const stride = c.lamps === undefined ? 0 : (c.lampStride ?? 1);
-  const phase = fogLampPhase(c.jitter, stride);
+  const phase = fogLampPhase(c.frame ?? 0, stride);
   for (let i = 0; i < c.steps; i++) {
     const t = o.add(tNear, o.mul(o.add(o.n(i), o.n(c.jitter)), dt));
     const p = [0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * t);
@@ -670,7 +676,7 @@ export class FogMarch {
           const stride = terms.lamps ? t.lampStride : 0;
           const sl = vec3(0).toVar();
           const wl = float(0).toVar();
-          const lampPhase = stride > 1 ? int(min(floor(jitter.mul(stride)), float(stride - 1))).toVar() : null;
+          const lampPhase = stride > 1 ? (input.temporal ? int(u.frame).mod(stride) : int(0)).toVar() : null;
           Loop(t.marchSteps, ({ i }: { i: N }) => {
             const tt = tNear.add(float(i).add(jitter).mul(dt));
             const pL = eyeL.add(dirL.mul(tt)).toVar();
