@@ -968,3 +968,37 @@ Slow-list files reached run once first: `liquid` (14), `liquid-derive` (10), `fa
 with no gas to feed the gas part (the old rule); their oracle and expectations moved to the new rule (every part
 but gas). `check --failed` GREEN (62 s, the two files alone).
 
+
+**After the phase run** (phase run GREEN at 29fdf0e8; its read found three things against 50's pack). Diagnostic takes
+in `~/.cache/thirdlight-phase51/work/51-after/` (the pack left as taken; bench switches only, the bench's placings
+undone each run, staging's scene and the hollow's cells checked equal to before and to the generated world).
+
+- **L23 paler all over (+16 levels off the bank, L12 +3): the camera's auto-exposure, not fog.** Staging's Perf far
+  camera has `autoExposure` on (the bench's `--auto-exposure` only forces it on; the read took it as off). With voxel
+  gas off the frame is still +14 against 50's, and hiding the far field darkens the near ground by 34: the meter.
+  With the exposure held fixed for a run (the camera's flag set off by a temporary bench edit, set back, not
+  committed) gas on and gas off differ only in the bank's rows (0.0 elsewhere, both angles and L12): the march and
+  the far fog add nothing where no gas is. 50's bank was a bright white slab; 51's lit bank is grey, the frame meters
+  darker and the exposure rises. No code change, no row; whether the lit bank should be brighter by day is the
+  owner's look (all fog now lit).
+  - L23, exposure fixed (`d2/shots/a/fog-bank.png`, beside `d2/shots/b/fog-bank.png` gas off) — Sees: the bank a
+    soft grey pool in the hollow, its far rim's wall faint through it; houses, grass and sky as with gas off. Wrong:
+    nothing. Against the previous pack: darker overall than 50's (fixed exposure, not the adapted one); off the bank
+    identical to gas off.
+  - L23 second angle (`d3/shots/a/fog-bank-b.png`) — Sees: the bank across the hollow, grey, smooth, the houses
+    behind. Wrong: nothing. Against: off the bank identical to gas off (`d3/shots/b/`).
+  - L12 (`d2/shots/a/house-above.png`) — Sees: the roof from 18 m, the pool at the left grey with a darker rim at its
+    upper left. Wrong: nothing. Against 50's: the pool greyer and soft-edged (no sawtooth), the rest the same.
+- **E11's Plants edit took a bush: not caused by 51; D1203 (L).** The Pick takes the plant whose foot stands nearest
+  the hit point (2.5 m), not the plant whose cells were hit: the pack's press landed on tree `1:0,2`'s trunk and the
+  bush `2:1,4` 1.1 m off stood nearer (50's own drag moved a bush by the same rule). Which pixel the bench presses
+  varies with how fast the hover pick answers: the pack skipped the crown rows. Retaken alone (`e11/`, hover cells
+  logged by a temporary edit, removed): it pressed the crown as 50 did and erased the aimed tree; its drag then took
+  no plant and the view moved (`e11.raw/screen-large-plants-edited.png`). The bench's aim stays as it is.
+- **E20's background from under the ground: not caused by 51; D1204 (L).** The editor's camera is the same in 50's and
+  51's takes (gizmo and camera marker at the same pixels); the screen shoots 0.8 s after the preview without waiting
+  for the Scene view, so it shows what has streamed: 50 the near ring, 51 far terrain round an undrawn patch at the
+  camera, a retake alone (`e20/E20-heightmap-dialog.png`, opened) nothing drawn yet. Whether the far field leaves a
+  hole round the eye while the near ring arrives is the row's question.
+
+No code changed: no check run; `node tools/check-docs.mjs` OK.
