@@ -257,6 +257,11 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
   L24, L62 two angles, the patchy body), and 51.5 and 51.6 draw on it; what froxels would add (lamps and local lights
   in fog, haze) is noted for after. D1201 recorded (found and fixed in 51.4's fixes, 259f1513).
 
+- 2026-12-08 (owner, acceptance 51): q1 CHANGED: fog lit by every light type, not only the sun and sky; q2 CHANGED:
+  a structure grid's fog is its own (as props placed into a grid): world fog not drawn inside a structure, the
+  structure's fog only where placed in its grid (separate indoor and outdoor looks; D1200); q3–q5 defaults stand.
+  Both changes are work after 51's merge (a follow-up, not reopened here).
+
 ## 8. Progress
 
 | Item | Status |
