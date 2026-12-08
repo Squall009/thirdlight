@@ -174,6 +174,12 @@ export const BENCH_FOG_LAMPS = Object.freeze([
  * stopped by walls, so the mist outside is lit through the wall: what the takes show.
  */
 export const BENCH_HOUSE_LAMP = Object.freeze({ name: 'Bench house lamp', position: Object.freeze([-4, 2, 1] as const), light: Object.freeze({ ...BENCH_LAMP_LIGHT, castShadow: false }) });
+/**
+ * The lamp in the bench's indoor fog house (`fog-indoor` takes): a shadowed street lamp's light in the middle of its
+ * room, 2 m over the floor. The room is out of the sun and low draws no bounce, so without it the house's smoke is
+ * an unlit dark; the shadow keeps its light off the mist outside the walls.
+ */
+export const BENCH_INDOOR_FOG_LAMP = Object.freeze({ name: 'Bench indoor fog lamp', position: Object.freeze([-78.5, 2, -0.5] as const), light: BENCH_LAMP_LIGHT });
 
 /** Metres round the night camera's eye (across and along) the bench's extra lamps are scattered over: the light volume's 0.5 m window (±48 m) less a margin. */
 const EXTRA_LAMP_SPREAD_M = 44;
@@ -380,9 +386,9 @@ const FOG_LIT_TAKES: readonly LightingCamera[] = (() => {
     take('fog-lamp-b', 'shot76', toward([-30, 3, -9], [-18, -2, 1.75]), true, 'the same two lamps in the mist from 17 m south-west: the glows from the other side'),
     take('fog-house-night', 'shot77', toward([-21, 4, -10], [-8, -1.5, 1.5]), true, 'an unshadowed lamp inside the house east of the fog bank: the mist outside the house\'s west wall lit through it (an unshadowed light is not stopped by walls)'),
     take('fog-house-night-b', 'shot78', toward([-13, 5, 15], [-8, -1.5, 1]), true, 'the same lamp in the house from the north over the bank\'s east end: the mist by the wall lit'),
-    // The bench's indoor fog (BENCH_INDOOR_FOG) by day: the house from 15 m south-east over the mist round it, its
-    // window and door in view; and from 4 m off its door at eye height, looking in through it.
-    take('fog-indoor', 'shot80', toward([-68, 3, -16], [-78, 1.2, -4]), false, 'a house standing in pale mist with its rooms full of a warm orange smoke (the house\'s own grid\'s gas), from 15 m south-east: the smoke seen through the window and the door, the mist round the walls; no pale mist inside, no orange outside'),
+    // The bench's indoor fog (BENCH_INDOOR_FOG, its lamp BENCH_INDOOR_FOG_LAMP) by day: the house from 13 m south over
+    // the mist round it, its window and door in view; and from 4 m off its door at eye height, looking in through it.
+    take('fog-indoor', 'shot80', toward([-80, 3.5, -17], [-78, 1.2, -4]), false, 'a house standing in pale mist with its room full of a warm orange smoke (the house\'s own grid\'s gas) lit by a lamp, from 13 m south: the smoke seen through the window and the door, the mist round the walls; no pale mist inside, no orange outside'),
     take('fog-indoor-b', 'shot81', toward([-76.25, 1.6, -8.5], [-76.25, 1.1, 1]), false, 'the same house from 4 m off its door at eye height, looking in through it: the orange smoke filling the room past the doorway, the pale mist round the eye'),
     take('fog-patchy-b', 'shot69', { eye: [-68, 14, -26], yaw: yawOf(0, 1), pitch: Math.atan2(14, 28) }, false, 'the same patchy body from 28 m south and 14 m up, looking north across it: its banks and the clear lanes between them from above'),
   ];

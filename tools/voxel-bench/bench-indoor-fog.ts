@@ -5,7 +5,7 @@
  * window draws where (the house's inside its box, the world's outside). Written through the commands a designer's
  * tools send: the smoke's material (`setMaterial`), the house (`createEntity` with a `voxelStructure`), the smoke
  * (one `editVoxels` gas stroke naming the house's grid) and the mist (a `fogBody` object, world gas). Taken out by
- * the project's undo, a step each, and the smoke's material deleted, so the world's files are what they were.
+ * the project's undo, a step each (the smoke's material too), so the world's files are what they were.
  *
  * Engine-owned test data for pictures, not a product feature.
  */
@@ -55,8 +55,9 @@ export interface BenchIndoorFogApi {
  */
 export async function placeBenchIndoorFog(b: BenchIndoorFogApi, world: string, log: (s: string) => void = console.log): Promise<{ readonly facts: Record<string, unknown>; undo(): Promise<void> }> {
   const F = BENCH_INDOOR_FOG;
+  // The smoke's material is the first of this call's steps on the project's undo line, so the undo takes it out too.
   await b.command('setMaterial', { material: BENCH_SMOKE_MATERIAL });
-  let steps = 0;
+  let steps = 1;
   const facts: Record<string, unknown> = { smoke: BENCH_SMOKE_MATERIAL.voxel, mist: BENCH_FOG_MATERIAL.voxel, house: F };
   const undo = async (): Promise<void> => {
     for (let k = 0; k < steps; k++) {
@@ -65,9 +66,8 @@ export async function placeBenchIndoorFog(b: BenchIndoorFogApi, world: string, l
         log(`bench indoor fog: NOT TAKEN OUT: undo ${k + 1} of ${steps} refused (${JSON.stringify(r).slice(0, 300)})`);
         break;
       }
-      log(`bench indoor fog: undo ${k + 1} of ${steps}`);
+      log(`bench indoor fog: undo ${k + 1} of ${steps} (${String((r['change'] as { type?: string } | undefined)?.type ?? (r['voxels'] !== undefined ? 'voxels' : '?'))})`);
     }
-    await b.command('deleteMaterial', { materialId: BENCH_SMOKE_MATERIAL.materialId }).catch((e: unknown) => log(`bench indoor fog: the smoke's material was not deleted: ${String(e)}`));
     await b.settleFar?.().catch((e: unknown) => log(`bench indoor fog: the far cache was not read after the undo: ${String(e)}`));
   };
   try {
