@@ -167,7 +167,7 @@ look feature from two angles. Motion (lamps moving in fog, a body turning with i
 | Item | Status |
 |---|---|
 | 51b.0 | DONE 2026-12-08: three.js 0.187.0 = npm latest; disk 23 G free; march at low, no lamps: 0.31–0.32 ms whole view, 0.12–0.13 a quarter (two rounds, control ±0.02); staging holds no structure grid (houses are world cells): 0 in reach, 0 with gas; as generator houses 14–15 boxes a low/medium window, 22–44 high; rect boxes fill 79–87 %, L or wing 47–58 % (§9). |
-| 51b.1 | CODE + BENCH DONE 2026-12-08 (0f7737a2+): fog-lamps.ts (pack's own view matrix, point/spot, rect/line by centre, one atlas compare, layer 1), march reads every `lampStride`-th step (phase per frame), low 4 (16 lamps at low: 3.6 / 1.9 / 1.1 ms whole view at stride 1 / 2 / 4, two rounds), march 0/6 (0/4 low) + 2 buffers; pictures not taken (§9). |
+| 51b.1 | DONE 2026-12-08 (0f7737a2+): fog-lamps.ts (pack's own view matrix, point/spot, rect/line by centre, one atlas compare, layer 1), every `lampStride`-th step, low 4 (16 lamps: 3.6 / 1.9 / 1.1 ms at stride 1 / 2 / 4), march 0/6 (0/4 low) + 2 buffers; pictures: L67 new, lamps glow in mist, unshadowed house lamp lights mist through the wall, L23/L24 unchanged (§9). |
 | 51b.2 | not started |
 | 51b.3 | not started |
 | 51b.4 | not started |
@@ -304,7 +304,42 @@ a point from either camera's pack and a wrong one through the other camera's mat
 synced, `lit` 0 unchanged by lamps, the stride's weighed mean (even light exact at every stride, a ramp within 15 %,
 the frames' phases covering every step), the keys (`shadows`, `areas` only; the stride in the march's key).
 
-**Pictures: not taken** in this session (handed off: see progress.txt). Owed: L67 (a lamp in mist at night, two
-angles: L67 and `fog-lamp-b`), an unshadowed lamp inside a house with mist outside, L23 and L24 at night
-(`fog-bank-night`, `fog-inside-night`), each opened and read against 51's pack. Motion unverified.
+**Pictures** (a second agent, work folder `pics/`: runs A, B, C; staging's 8 km town, low, WebGPU, 1280 × 720,
+`light-shots --quality low --edits 0`, A with `--props 2 --rooms off` as the pack's day run; host load 4–5). Bench
+added (no engine change): **L67** "a lamp in mist at night" (a run of its own, `fogLamps`; docs/pictures.md, 97
+pictures), take `fog-lamp-b`, takes `fog-house-night` and `fog-house-night-b`; `BENCH_FOG_LAMPS`: two of the street
+lamps' lights (60 cd at night, reach 14 m) in the bank's mist 3 m over the hollow's floor, the west one shadowed, the
+east one not; `BENCH_HOUSE_LAMP`: the same light unshadowed inside the room camera's house, 1 m in from its west wall.
+The five street lamps (`BENCH_LAMPS`) are shadowed; none reaches the bank (the nearest is 30 m off). Each picture
+opened; against 51's pack (`gate-phase-20261208-085447`) and 51's night takes (`51.2/pics2`, `51.2/pics`).
+
+- **L67** (`pics/B/fog-lamp.png`, the mist alone in `fog-lamp-voxels-hidden.png`) — Sees: from 16 m north-east the
+  whole bank glows warm cream in a black night, brightest round two soft spots: the unshadowed lamp's (nearer, lower,
+  wider) and the shadowed one's (farther, upper, smaller); the hollow's sides lit through the mist, the rim's grass a
+  little green at the bank's edge, the near rim cutting the glow off cleanly. Wrong: nothing against the item; the
+  glow fills nearly the whole bank (two 60 cd lamps inside 13 m of dense mist), so the falloff reads only near the
+  spots; a fine dark dither along the bank's lower edge in the mist-alone take. No banding by march steps and no
+  speckle seen at stride 4. Sure: high (a still: motion unverified). Against the previous pack: new id.
+- **`fog-lamp-b`** (`pics/B/fog-lamp-b.png`) — Sees: the same bank from 17 m south-west, the shadowed lamp now the
+  nearer glow, both soft; the west fronts of two houses behind lit by the lamps, their windows dark. Wrong: nothing.
+  The shadowed and unshadowed glows look alike: in open mist nothing stands between a lamp and the fog, so the
+  shadow tap has nothing to cut here. Sure: high. Against: new take.
+- **Unshadowed lamp in the house** (`pics/C/fog-house-night.png`, `fog-house-night-b.png`) — Sees: the house's
+  windows lit from inside, its outer walls dark, the grass round its foot lit outside the walls, and the bank's east
+  end beyond the west wall lit warm, fading over about 8 m into the dark blue of the bank's west part. So yes: an
+  unshadowed lamp's light shows in the outside mist through the wall (the accepted look), as it does on the ground
+  outside. Wrong: nothing against the accepted look. Sure: high. Against: new takes.
+- **L23 at night** (`pics/A/fog-bank-night.png`) — Sees: the bank a faint dark blue in a dark lot, the room
+  house's lit windows and lit grass at the top right (the street lamps). Wrong: nothing. Sure: high. Against 51's
+  `pics2` take: unchanged (mean level 0.93 against 0.89, |Δ| 0.06 a pixel, none over 8).
+- **L24 at night** (`pics/A/fog-inside-night.png`) — Sees: nearly black, the house's outline barely there. Wrong:
+  nothing. Sure: high. Against 51's `pics` take: unchanged (|Δ| 0.12).
+- **L23 and L24 at noon** (`pics/A/fog-bank.png`, `fog-inside.png`) — Sees: as the pack: the grey pool in the
+  hollow; houses and sky through the mist from inside. Wrong: nothing. Sure: high. Against the previous pack:
+  unchanged (|Δ| 0.15 and 0.20 a pixel; no frame brighter or darker, so no fixed-exposure retake). The lamps are off
+  by day: the noon look sets every point light to 0.
+
+Staging: each run's bench fog undone by its own steps (two undos each), the lamps deleted, the mist material
+deleted; after the three runs the world's cells over x −180 … −14, y −14 … 14, z −24 … 30 (cells) equal the
+generated world (0 differ, 51.4fix's `diff.mjs`) and the scene holds its 5 objects. Motion unverified.
 

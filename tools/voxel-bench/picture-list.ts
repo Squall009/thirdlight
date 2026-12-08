@@ -53,6 +53,9 @@ export const PICTURE_RUNS = Object.freeze({
   // The far bank (bench-fog.ts, `BENCH_FOG_BODIES.far`: 220 × 140 m of fog south of the town), placed for its cameras
   // alone: fog past the density window, drawn by the far fog, and the hand-over at the window's edge.
   farFog: Object.freeze([] as string[]),
+  // Two lamps standing in the bench fog bank (lighting-cameras.ts `BENCH_FOG_LAMPS`), placed for their camera alone:
+  // the fog lit by lamps at night.
+  fogLamps: Object.freeze([] as string[]),
 });
 export type PictureRun = keyof typeof PICTURE_RUNS;
 
@@ -152,6 +155,7 @@ export const PICTURES: readonly PictureEntry[] = Object.freeze([
   world('L64', 'fog-far-300', 'farFog', 'A fog bank at 300 m', 'a wide fog bank (220 × 140 m, up to 16 m deep, thinning over 14 m toward its sides and top, 30 % of its ground clear in 24 m patches) south of the town from 300 m south and 80 m up, past the density window: drawn by the far fog as a low bank that thins toward its rim and top, the ground showing through its thin parts, its sun side lighter than its shade; never a hole, a flat slab or hard-edged boxes'),
   world('L65', 'fog-far-2km', 'farFog', 'A fog bank at 2 km', 'the same bank from 2 km east and 600 m up: still there as a pale streak on the ground south of the town, not vanished at the detail ring and not a hard white slab'),
   world('L66', 'fog-handover', 'farFog', 'Fog at the window\'s edge', 'from 20 m off the bank\'s east end at 6 m up, looking west along it: the march draws the 32 m round the eye, the far fog the rest; one bank with no seam, gap or brighter band where they meet'),
+  world('L67', 'fog-lamp', 'fogLamps', 'A lamp in mist at night', 'two lamps standing in the bench fog bank at night (the west one shadowed, the east one not), from 16 m off: each a warm glow in the mist round it that fades with distance, no hard sphere edge, no banding by march steps, no speckle, the bank\'s rest dark'),
   screen('E1', 'editor', 'The editor with a scene', 'the default editor: Scene and Game tabs, Hierarchy, Inspector, Project dock, a house selected with its gizmo, panels not overlapping'),
   screen('E2', 'structure', 'Structure mode', 'a two-storey house with a door and a window, the Shape tool\'s corner and edge handles on it, the mode\'s panel and Done button'),
   screen('E3', 'water', 'A water body', 'a lake filling a dug hollow, selected: its level handle, the Inspector\'s water state, the water surface drawn'),
