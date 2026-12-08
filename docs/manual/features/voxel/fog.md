@@ -11,10 +11,10 @@ ground, water or gas, never two.
 What a voxel world is: [What a voxel world is](world.md); part of the [voxel chapter](index.md).
 
 Fog is see-through by how much of it lies behind each pixel and **lit**: the
-sun lights it where the sun reaches it, and the sky's light everywhere, so it
-is bright by day and dark at night. It is drawn near the camera only.
-A walker parts **interactive** fog as it passes (below). Fog seen from far
-away comes later.
+sun lights it where the sun reaches it, the sky's light everywhere and lamps
+round them, so it is bright by day, dark at night and glows round a lamp.
+Near the camera it is drawn cell by cell; farther away from the far field,
+coarser. A walker parts **interactive** fog as it passes (below).
 
 ## The gas material
 
@@ -171,8 +171,17 @@ its material's colour and full density, lit by the light that reaches it:
   a half mixes the two. **Glow** adds light in its own colour, as much as
   the fog hides what is behind it (swamp gas, smoke over lava); it lights
   nothing else.
-- Lamps do not light fog yet: a lamp in a bank lights the ground under it,
-  not the fog round it.
+- **Lamps** light fog too: point lights and spot lights (inside their cone)
+  by their colour, brightness and range, as they light the ground; an area
+  light as a soft lamp at its centre, brighter in front of it (behind it
+  only when it lights both sides). A lamp that **casts shadows** does not
+  light fog behind a wall from it; one that casts none lights fog through
+  walls, as it lights the ground through them. A spot's cookie image does
+  not pattern fog. A light whose light layers leave out layer 1 does not
+  light fog. On the low quality level the march reads lamps at every 4th of
+  its steps (medium and high at each), so a small lamp's glow is a little
+  softer there. Fog seen from far away and [fog volumes](../environment.md#grading-and-fog-volumes)
+  take lamps the same way.
 
 - **From outside** a bank is see-through by how much of it lies behind each
   pixel: thin where it meets the ground at its edge, thick over its middle.
@@ -211,11 +220,12 @@ speed: about 0.3 m a second in the default breeze).
 
 ## Limits of today's look
 
-- **Near only.** Fog is drawn within the detail ring (about 45 m on the low
-  quality level, 64 m on medium). Farther away a bank is not there, and it
-  is not in the far field at all.
-- **No lamps.** The sun and the sky light it; lamps, spot lights and area
-  lights do not.
+- **Coarse far away.** Past the camera's fog window (about 32 m round the
+  camera on the low and medium quality levels, 64 m on high) a bank is
+  drawn from the far field in 2 m columns: soft boxes, the highest bank of
+  a column only, no detail noise and no lanes.
+- **Lamps light fog simply.** No cookie patterns; an area light by its
+  centre; a lamp without shadows lights fog through walls.
 - **Still** but for an interactive gas's lanes: banks do not drift with
   the wind.
 - **The brush's gradient is its rim.** A soft-rimmed stroke thins over the

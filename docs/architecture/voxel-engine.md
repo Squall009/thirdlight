@@ -554,7 +554,10 @@ page in the same commit.
   layer 1 none; an unshadowed lamp lights fog through walls, as surfaces. Read every `lampStride`-th step (the tier's
   fog row: 4 at low, 1 at medium and high; 0 none): the read steps' weighed mean stands for the ray, the same steps for
   every pixel of a frame (a pixel's own would keep its thread group reading at every step), moved by the frame. The programs
-  key on the clusters' `shadows` and `areas` flags alone and never bind the light tables. A ray crossing two gases
+  key on the clusters' `shadows` and `areas` flags alone and never bind the light tables. The far fog and the fog
+  volumes take the same lamps once a pixel at the point they read the sun at (51b.2; below, and the post pass's fog
+  volumes: the middle of the ray's fog weighed by each volume's share, `fog-volume-ray.ts`, their stack built again
+  when those two flags change). A ray crossing two gases
   takes their weighed mean colour, lit share and glow. **Resolution**: drawn into its own target at the tier's `marchScale` (0.5 / 0.5 / 1) of
   the scene pass's size (half float: the colour premultiplied, what is let through), then laid over the picture by a
   four-texel upsample weighed by how near each texel's depth is to the pixel's. The look's numbers per window slot
@@ -702,15 +705,18 @@ page in the same commit.
   liquid channel built, `voxel-far-gas-build.ts`). The far field reads it with each brick node (a node holding only a
   gas run's top is in its index for it) and the far fog (three-adapter `voxel-far-gas.ts`, `FarGasView`, beside the
   far water in `FarMediaViews`) draws its runs as **boxes** in their own program beside the far shade, adding no
-  texture to it (0 / 4 textures at medium and high: see-through's mask, the sun field's shade lines, the volume's
-  pool and index; 0 / 2 at low): at each pixel the ray's span through the box (the face toward the eye from outside,
+  texture to it (0 / 5 textures at medium and high: see-through's mask, the sun field's shade lines, the volume's
+  pool and index, the lamps' shadow atlas; 0 / 3 at low; the field's cover and the light lists two storage buffers):
+  at each pixel the ray's span through the box (the face toward the eye from outside,
   away from it from inside, so a ray takes a box once), its opacity 1 − e^(−the density gathered in 8 steps along
   the span × the gas's extinction). A box is **shaped**, not a slab: each side blends toward the columns past it (to
   their mean where gas goes on, at whatever level is drawn there; to none where they are empty) over 3 columns, its
   top thins over the upper 0.6 of its run (the run's amount kept), its bottom stands on its ground; so a bank thins
   toward its rim and top and node seams do not show. Lit by the fog term (fog-light.ts) an optical metre in, with the
   gas's `lit` and `glow`, the sun's part dimmed by the fog above that point toward the sun (through the top only:
-  light through a side would draw box seams). **Where**:
+  light through a side would draw box seams), and the lamps there as the march reads them (51b.2: the scene pass's
+  own clusters through their pack's matrices, at every tier, no stride: one read a pixel; a point past the clusters'
+  last depth slice, past every packed lamp's reach, finds no cell and takes none). **Where**:
   from the **density window's edge** out: the span inside the window's box (the march's) is taken off, so the
   hand-over has no gap and no double at whatever size the tier gives the window; no window (no gas near): every box
   whole. Not the detail ring's edge (fog between the window and the ring would be lost). Its depth is the far draws'
