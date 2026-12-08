@@ -275,13 +275,15 @@ function farLampCamera(name: 'far-lamp-a' | 'far-lamp-b', command: string, side:
  * … −52, z −7 … 11): several patches wide, or patches would not show. They overlap, so a run asks for one of them. A
  * body's box stands on its position (its bottom centre); its bottom a metre under the lots' ground so it lies on the
  * grass wherever the ground is. `far` is a wide bank for the far fog's cameras (fog-far-*, fog-handover): 220 × 140 m
- * on the flat and rolling ground south of the town (x −110 … 110, z −300 … −160; the ground there 0 … 7 m), 9 m over
- * its lowest ground, big enough to read from 2 km.
+ * on the flat and rolling ground south of the town (x −110 … 110, z −300 … −160; the ground there 0 … 7 m), 16 m over
+ * its lowest ground, big enough to read from 2 km; a soft bank, not a box: it thins over 14 m toward its sides and
+ * its top (a bank of fog thins over tens of metres; a hard box would read as a slab), 30 % of its ground clear in 24 m
+ * patches so its top rolls and the ground shows through it.
  */
 export const BENCH_FOG_BODIES = Object.freeze({
   edge: Object.freeze({ name: 'Bench fog edge', position: [-62, -1, 1] as const, size: [12, 4, 12] as const, density: 12, fade: 2, patchiness: 0, patchMetres: 8 }),
   patches: Object.freeze({ name: 'Bench fog patches', position: [-68, -1, 2] as const, size: [32, 5, 18] as const, density: 12, fade: 1.5, patchiness: 0.6, patchMetres: 4 }),
-  far: Object.freeze({ name: 'Bench fog far', position: [0, -2, -230] as const, size: [220, 11, 140] as const, density: 10, fade: 2, patchiness: 0, patchMetres: 8 }),
+  far: Object.freeze({ name: 'Bench fog far', position: [0, -2, -230] as const, size: [220, 18, 140] as const, density: 6, fade: 14, patchiness: 0.3, patchMetres: 24 }),
 });
 
 export const REF_HOUSE = Object.freeze({ min: Object.freeze([55, 0, -4] as const), max: Object.freeze([66, 10.5, 4] as const) });

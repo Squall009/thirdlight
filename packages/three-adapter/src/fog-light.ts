@@ -141,6 +141,17 @@ export function fogFlatAmbient(s: FogLightSources, out: THREE.Color): THREE.Colo
   return out;
 }
 
+const targetScratch = new THREE.Vector3();
+
+/** The unit direction from the key light's target toward the light now (straight up without a key light). */
+export function fogToSun(s: FogLightSources, out: THREE.Vector3): THREE.Vector3 {
+  const k = s.key;
+  if (k === null) return out.set(0, 1, 0);
+  k.getWorldPosition(out);
+  out.sub(k.target.getWorldPosition(targetScratch));
+  return out.lengthSq() > 0 ? out.normalize() : out.set(0, 1, 0);
+}
+
 /** Whether a build may read the sun field and the volume (their buffers and textures are WebGPU's). */
 const onWebGpu = (builder: N): boolean => builder?.renderer?.backend?.isWebGPUBackend === true;
 
@@ -148,6 +159,8 @@ const onWebGpu = (builder: N): boolean => builder?.renderer?.backend?.isWebGPUBa
 export interface FogLightTerms {
   /** The key light's colour × intensity (a colour uniform). */
   readonly sun: N;
+  /** The unit direction toward the key light (straight up without one): what a draw that shades its own fog toward the sun reads. */
+  readonly toSun: N;
   /** The ambient at world point `q` (the cover's share and the volume, or the flat term). */
   ambientAt(q: N): N;
   /** The sun field's shade (0 … 1) at world point `p`; 1 without a field or while its march is off. */
@@ -162,11 +175,14 @@ export function fogLightTerms(s: FogLightSources, eye: N, webgpu: boolean): FogL
   const sunC = new THREE.Color();
   const flatC = new THREE.Color();
   const sun = uniform(sunC).setGroup(renderGroup).onRenderUpdate(() => fogSunColour(s, sunC));
+  const toSunV = new THREE.Vector3(0, 1, 0);
+  const toSun = uniform(toSunV).setGroup(renderGroup).onRenderUpdate(() => fogToSun(s, toSunV));
   const flat = uniform(flatC).setGroup(renderGroup).onRenderUpdate(() => fogFlatAmbient(s, flatC));
   const field = webgpu ? s.field : null;
   const up = vec3(0, 1, 0);
   return {
     sun,
+    toSun,
     ambientAt: (q) =>
       Fn(() => {
         const at = vec3(q).toVar();
