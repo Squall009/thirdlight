@@ -211,7 +211,7 @@ brings it within 16, so 51.6 adds nothing to it. Pictures: new ids for a bank's 
 | 51.1 | done 2026-12-07: built F1 (gas lit, glow, noiseMetres, interactive, regrowSeconds; absent lit = 1), F4 (fog tier row, fogWindow 256 KiB/2/8 MiB, GPU category fog), F5 (fogVolume color/density written, saved), F6 (fog body patchiness, patchMetres), the fog brush through the mask; F2, F3 left to 51.6, 51.3; draw unchanged. §9 |
 | 51.2 | done 2026-12-07: one fog term (`fog-light.ts`, ScalarOps): key light × sun-field shade + ambient (the volume's open-air read at medium/high, flat under the stand-in at low), the gas's `lit`/`glow`; hull 2/3 textures (0/3 low), eye layer 0/4 (0/2); fog volumes on it in post. L23/L24 noon and night, two angles. Check green 455 s. §9 |
 | 51.3 | done 2026-12-08: F3 (gas part densities, a nibble a cell; derived 42); density window: toroidal RG8 3D texture (density, material slot) on the camera window (a box), region uploads, fed by the chunk view's gas changes, slabs on a move, slice `fogWindow` 1 ms; nothing drawn. Bench fog: 8 / 57 KiB a chunk, bank 0.4–1.5 ms CPU. Check green after one fix. §9 |
-| 51.4 | not started |
+| 51.4 | in progress 2026-12-08: the march built (a893e56e: a post stage over the density window, hull and eye layer deleted; CPU reference tests; texture units recorded; check green 527 s); design page §3 Gas (bea807f5). Pictures, measurements and §9 to come. |
 | 51.5 | not started |
 | 51.6 | not started |
 | 51.7 | not started (may be cut) |
