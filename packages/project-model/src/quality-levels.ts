@@ -242,6 +242,11 @@ export interface FogTierSettings {
   readonly windowCells: readonly [number, number, number];
   /** Whether the interactive ground fog runs. */
   readonly interactive: boolean;
+  /**
+   * Which march steps read the local lights: every `lampStride`-th (1: each step; 2 or 4: the read steps' weighed mean
+   * stands for the ray, the per-frame jitter moving which steps are read), 0: none.
+   */
+  readonly lampStride: number;
 }
 
 /** What a lighting tier sets. */
@@ -317,9 +322,9 @@ const FLUID_BY_TIER: Readonly<Record<LightingTier, Readonly<FluidTierSettings>>>
  * wide, and interactive fog.
  */
 const FOG_BY_TIER: Readonly<Record<LightingTier, Readonly<FogTierSettings>>> = Object.freeze({
-  low: Object.freeze({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: Object.freeze([64, 32, 64] as const), interactive: false }),
-  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true }),
-  high: Object.freeze({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true }),
+  low: Object.freeze({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: Object.freeze([64, 32, 64] as const), interactive: false, lampStride: 1 }),
+  medium: Object.freeze({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: Object.freeze([128, 64, 128] as const), interactive: true, lampStride: 1 }),
+  high: Object.freeze({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: Object.freeze([256, 64, 256] as const), interactive: true, lampStride: 1 }),
 });
 
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */

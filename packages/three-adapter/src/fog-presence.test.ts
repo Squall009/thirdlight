@@ -24,7 +24,7 @@ const PLAIN: FogSlotLook = { colour: [0.8, 0.85, 0.9], perMetre: 0.5, lit: 1, gl
 const INTERACTIVE: FogSlotLook = { ...PLAIN, regrowSeconds: 3 };
 const NONE: InteractionStamps = { packed: new Float32Array(STAMP_FLOATS), count: 0, longestRecovery: 0 };
 const MEDIUM = LIGHTING_TIER_SETTINGS.medium.fog;
-const KEY = `${MEDIUM.marchSteps}/${MEDIUM.marchScale}/${MEDIUM.sunSamples}`;
+const KEY = `${MEDIUM.marchSteps}/${MEDIUM.marchScale}/${MEDIUM.sunSamples}/${MEDIUM.lampStride}`;
 
 describe("fog's presence field", () => {
   it('is made and run only once a drawn window holds an interactive gas and something presses; then a pass a frame until the regrow is over', () => {

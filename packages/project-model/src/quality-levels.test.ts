@@ -347,9 +347,9 @@ describe('the voxel light volume\'s settings per tier', () => {
 describe("the fog's settings per tier", () => {
   it("holds each tier's row, a level reads its tier's, and each row's density window fits its memory entry", () => {
     const f = (t: 'low' | 'medium' | 'high') => LIGHTING_TIER_SETTINGS[t].fog;
-    expect(f('low')).toEqual({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: [64, 32, 64], interactive: false });
-    expect(f('medium')).toEqual({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: [128, 64, 128], interactive: true });
-    expect(f('high')).toEqual({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: [256, 64, 256], interactive: true });
+    expect(f('low')).toEqual({ marchScale: 0.5, marchSteps: 32, sunSamples: 0, windowCellM: 1, windowCells: [64, 32, 64], interactive: false, lampStride: 1 });
+    expect(f('medium')).toEqual({ marchScale: 0.5, marchSteps: 48, sunSamples: 2, windowCellM: 0.5, windowCells: [128, 64, 128], interactive: true, lampStride: 1 });
+    expect(f('high')).toEqual({ marchScale: 1, marchSteps: 64, sunSamples: 4, windowCellM: 0.5, windowCells: [256, 64, 256], interactive: true, lampStride: 1 });
     for (const t of LIGHTING_TIERS) {
       expect(levelLighting({ lighting: t }).fog).toBe(f(t));
       // A level's own lighting values leave the fog its tier's.

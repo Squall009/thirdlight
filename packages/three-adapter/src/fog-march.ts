@@ -25,7 +25,11 @@
  *   last), so fog in a building's shadow and behind thicker fog is dark and
  *   the sun falls through gaps in shafts. At low the shade is read once a
  *   ray, at the middle of the fog it crossed (no shafts). The ambient is read
- *   once a ray there. A ray crossing two gases takes their weighed mean
+ *   once a ray there. The local lights (fog-lamps.ts) every `lampStride`-th
+ *   step, the per-frame start offset moving which ({@link fogLampStep}):
+ *   the read steps' weighed mean stands for the ray (a lamp's light changes
+ *   over metres, a step's span or a few), so a stride of 2 or 4 halves or
+ *   quarters their cost. A ray crossing two gases takes their weighed mean
  *   colour, lit share and glow ({@link fogResolve}).
  * - **Resolution**: drawn into its own target at the tier's `marchScale` of
  *   the scene pass's size, colour premultiplied and the light let through,
@@ -124,13 +128,27 @@ export function fogStep<F, B>(o: FogOps<F, B>, T: F, sigma: F, dt: F): { readonl
 
 /**
  * A ray's colour, premultiplied by its opacity, from its sums over its steps: `W` the weights' sum (its opacity), and
- * the weighed sums of the gas's colour `sc`, lit share `slit`, glow `sglow` and the sun's shade `sshade`; `sun` the key
- * light's colour, `ambient` the ambient at the ray's fog. A colour channel each on the CPU, a vec3 on the GPU.
+ * the weighed sums of the gas's colour `sc`, lit share `slit`, glow `sglow`, the sun's shade `sshade` and the local
+ * lights' irradiance `slamp`; `sun` the key light's colour, `ambient` the ambient at the ray's fog. A colour channel
+ * each on the CPU, a vec3 on the GPU.
  */
-export function fogResolve<F, B>(o: FogOps<F, B>, W: F, sc: F, slit: F, sglow: F, sshade: F, sun: F, ambient: F): F {
+export function fogResolve<F, B>(o: FogOps<F, B>, W: F, sc: F, slit: F, sglow: F, sshade: F, sun: F, ambient: F, slamp: F): F {
   const k = o.div(o.n(1), o.max(W, o.n(1e-6)));
-  const light = fogLight(o, sun, o.mul(sshade, k), ambient);
+  const light = fogLight(o, sun, o.mul(sshade, k), ambient, o.mul(slamp, k));
   return o.mul(gasLitColour(o, o.mul(sc, k), light, o.mul(slit, k), o.mul(sglow, k)), W);
+}
+
+/**
+ * Whether step `i` reads the local lights at stride `stride` (1: every step; 0: none), the read steps moved by `phase`
+ * (0 … stride − 1: the ray's start offset's share of a stride, so they move with the per-frame jitter).
+ */
+export function fogLampStep(i: number, stride: number, phase: number): boolean {
+  return stride > 0 && (i + phase) % stride === 0;
+}
+
+/** The read steps' share of a stride a ray takes from its start offset `jitter` (0 … 1). */
+export function fogLampPhase(jitter: number, stride: number): number {
+  return stride > 1 ? Math.min(stride - 1, Math.floor(jitter * stride)) : 0;
 }
 
 /** Toward the sun, read `k` (0 …): its middle and its length in window texels (lengths 2, 4, 8, 16: each twice the last). */
@@ -218,6 +236,9 @@ export interface FogMarchCase {
   readonly noise?: (p: readonly number[]) => number;
   /** How much the presence field thins interactive gas at a point (0 … 1; absent: none). */
   readonly thin?: (p: readonly number[]) => number;
+  /** The local lights' irradiance at a point (absent: none), read every `lampStride`-th step (absent: 1). */
+  readonly lamps?: (p: readonly number[]) => readonly number[];
+  readonly lampStride?: number;
 }
 
 /** A reference ray's result: its colour premultiplied, what it lets through, the span it marched (metres; null: none). */
@@ -252,6 +273,11 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
   let sglow = 0;
   let sshade = 0;
   const sp = [0, 0, 0];
+  // The lamps' weighed sum over the steps that read them, and those steps' weights.
+  const sl = [0, 0, 0];
+  let wl = 0;
+  const stride = c.lamps === undefined ? 0 : (c.lampStride ?? 1);
+  const phase = fogLampPhase(c.jitter, stride);
   for (let i = 0; i < c.steps; i++) {
     const t = o.add(tNear, o.mul(o.add(o.n(i), o.n(c.jitter)), dt));
     const p = [0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * t);
@@ -282,6 +308,11 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
         slit = o.add(slit, o.mul(s.w, look.lit));
         sglow = o.add(sglow, o.mul(s.w, look.glow));
         sshade = o.add(sshade, o.mul(s.w, shade));
+        if (fogLampStep(i, stride, phase)) {
+          const lamp = c.lamps!(p);
+          for (let a = 0; a < 3; a++) sl[a] = o.add(sl[a]!, o.mul(s.w, lamp[a]!));
+          wl = o.add(wl, s.w);
+        }
       }
     }
     if (T < FOG_MARCH_CLEAR) break;
@@ -290,7 +321,9 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
     const mid = sp.map((v) => v / Math.max(W, 1e-6));
     sshade = o.mul(W, c.shadeAt?.(mid) ?? 1);
   }
-  const colour = [0, 1, 2].map((a) => fogResolve(o, W, sc[a]!, slit, sglow, sshade, c.sun[a]!, c.ambient[a]!)) as [number, number, number];
+  // The read steps' weighed mean stands for the ray's.
+  const lampScale = o.div(W, o.max(wl, o.n(1e-6)));
+  const colour = [0, 1, 2].map((a) => fogResolve(o, W, sc[a]!, slit, sglow, sshade, c.sun[a]!, c.ambient[a]!, o.mul(sl[a]!, lampScale))) as [number, number, number];
   return { colour, through: T, span: [tNear, tFar] };
 }
 
@@ -450,7 +483,7 @@ export class FogMarch {
     const t = this.terms();
     const presence = this.presenceRead(t) ? this.presence : null;
     return {
-      key: `${t.marchSteps}/${t.marchScale}/${t.sunSamples}${presence !== null ? '/presence' : ''}`,
+      key: `${t.marchSteps}/${t.marchScale}/${t.sunSamples}/${t.lampStride}${presence !== null ? '/presence' : ''}`,
       build: (input) => this.build(input, t, presence),
       update: (camera, keyLight) => this.update(camera, keyLight),
     };
@@ -633,6 +666,11 @@ export class FogMarch {
           const sshade = float(0).toVar();
           const sp = vec3(0).toVar();
           const most = float(0).toVar();
+          // The local lights, every `lampStride`-th step: their weighed sum over those steps and those steps' weights.
+          const stride = terms.lamps ? t.lampStride : 0;
+          const sl = vec3(0).toVar();
+          const wl = float(0).toVar();
+          const lampPhase = stride > 1 ? int(min(floor(jitter.mul(stride)), float(stride - 1))).toVar() : null;
           Loop(t.marchSteps, ({ i }: { i: N }) => {
             const tt = tNear.add(float(i).add(jitter).mul(dt));
             const pL = eyeL.add(dirL.mul(tt)).toVar();
@@ -674,6 +712,14 @@ export class FogMarch {
               sshade.addAssign(shade.mul(sw));
               sp.addAssign(p.mul(sw));
               most.assign(max(most, d));
+              if (stride > 0) {
+                const read = (): void => {
+                  sl.addAssign(terms.lampsAt(p).mul(sw));
+                  wl.addAssign(sw);
+                };
+                if (lampPhase === null) read();
+                else If(int(i).add(lampPhase).mod(stride).equal(0), read);
+              }
             });
             If(T.lessThan(FOG_MARCH_CLEAR), () => {
               Break();
@@ -681,7 +727,9 @@ export class FogMarch {
           });
           const mid = sp.div(max(W, 1e-6)).toVar();
           if (t.sunSamples === 0) sshade.assign(W.mul(terms.shadeAt(mid)));
-          const colour = fogResolve(o, W, sc, slit, sglow, sshade, terms.sun, terms.ambientAt(mid));
+          // The read steps' weighed mean stands for the ray's.
+          const slamp = stride > 0 ? sl.mul(W.div(max(wl, 1e-6))) : vec3(0);
+          const colour = fogResolve(o, W, sc, slit, sglow, sshade, terms.sun, terms.ambientAt(mid), slamp);
           const [thin, half, full] = FOG_OVERLAY_RAMP.map((c) => vec3(...c));
           const ramp = mix(mix(thin, half, min(most.mul(2), 1)), full, max(most.mul(2).sub(1), 0));
           const shown = select(most.greaterThan(0), float(FOG_OVERLAY_ALPHA), float(0));

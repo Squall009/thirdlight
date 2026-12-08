@@ -544,8 +544,17 @@ page in the same commit.
   high the shade is read at every step and `sunSamples` (2 / 4) reads of the gas toward the sun a step (each twice as
   far as the last: 2, 4, 8, 16 texels) darken it (`exp(−τ)`), so fog under thicker fog and in a building's shadow is
   dark and the sun falls through gaps in shafts; at low the shade is read once a ray at the middle of the fog it
-  crossed (no shafts). The ambient is read once a ray there. A ray crossing two gases takes their weighed mean
-  colour, lit share and glow. **Resolution**: drawn into its own target at the tier's `marchScale` (0.5 / 0.5 / 1) of
+  crossed (no shafts). The ambient is read once a ray there. **Lamps** (51b.1, `fog-lamps.ts`): the local lights'
+  irradiance at a step's point, added in the term beside the sun and the ambient (the same 1/π; `lit` applies), read
+  through the clustered light grid lit surfaces read: the point into view space by the view matrix the lists were packed
+  with (`ClusterGpu.view`, beside their projection: the post pass's quad is not the packing camera), its cell, its list;
+  point and spot lights by three's falloff and cone, rect and line lights by their centre (colour × the cosine from
+  their facing over d², both sides where two-sided, d² not below the half diagonal's square; no LTC), a shadowed light
+  by one compare in the shadow atlas at the point (bias only), no cookie, no room test, a light whose mask leaves out
+  layer 1 none; an unshadowed lamp lights fog through walls, as surfaces. Read every `lampStride`-th step (the tier's
+  fog row; 0 none): the read steps' weighed mean stands for the ray, the per-frame offset moving which. The programs
+  key on the clusters' `shadows` and `areas` flags alone and never bind the light tables. A ray crossing two gases
+  takes their weighed mean colour, lit share and glow. **Resolution**: drawn into its own target at the tier's `marchScale` (0.5 / 0.5 / 1) of
   the scene pass's size (half float: the colour premultiplied, what is let through), then laid over the picture by a
   four-texel upsample weighed by how near each texel's depth is to the pixel's. The look's numbers per window slot
   (colour, extinction a metre, lit, glow, noise size) are uniform arrays set each frame from the surface's material
@@ -553,8 +562,9 @@ page in the same commit.
   reaches the fog with no part read again. **Cost and absence**: the stage is in the stack only while a view's window
   holds gas (`FogMarch.included`; the stack is built again when gas arrives or leaves and when the tier's fog row or
   what its light reads changes): a world without gas builds no program. GPU pass category `fog` (`voxel fog march`:
-  its hide skips the stage's body). Texture units (`voxel-texture-units.test.ts`): the march 0 / 5 at medium and
-  high (window, depth, shade lines, the volume's pool and index), 0 / 3 at low; its composite 0 / 3. **Order**: over
+  its hide skips the stage's body). Texture units (`voxel-texture-units.test.ts`): the march 0 / 6 at medium and
+  high (window, depth, shade lines, the volume's pool and index, the lamps' shadow atlas) and two storage buffers (the
+  sun field's cover, the light lists), 0 / 4 at low (no volume) with the same two buffers; its composite 0 / 3. **Order**: over
   everything the scene pass drew, transparent draws too (none writes depth, so fog behind a pane is laid over the
   pane); liquid is opaque and in the depth, so fog over water is exact. One window is drawn a page (the first world
   whose window holds gas). **The density overlay** (`VoxelWorldDraws.setGasOverlay`, the world mode's fog view

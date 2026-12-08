@@ -123,6 +123,11 @@ export class ClusterGpu {
   readonly tablesShare = new THREE.Vector2(1, 1);
   /** The projection the lists were built with (the camera's, unjittered). */
   readonly projection = new THREE.Matrix4();
+  /**
+   * The view matrix the lists were built with (world to that camera's view): the records are in its view space, so a
+   * reader not drawn by that camera (a post pass's quad) places a world point through it and the projection above.
+   */
+  readonly view = new THREE.Matrix4();
   /** Bumped when the buffer was made again, or the atlas or tables changed (its readers rebind). */
   revision = 0;
 
@@ -132,9 +137,10 @@ export class ClusterGpu {
   }
 
   /** This frame's grid and packed lists on the GPU; the bytes sent. */
-  upload(grid: ClusterGrid, textures: ClusterTextures, packed: ClusterPackResult, projection: ArrayLike<number>): number {
+  upload(grid: ClusterGrid, textures: ClusterTextures, packed: ClusterPackResult, projection: ArrayLike<number>, view: ArrayLike<number>): number {
     this.grid.set(grid.tilesX, grid.tilesY, grid.scale, grid.bias);
     this.projection.fromArray(projection);
+    this.view.fromArray(view);
     this.extent.set(grid.slices, grid.clusters, packed.listWord, 1 / Math.max(1, this.atlas.image.width ?? 1));
     const a = this.lists.upload(textures.data, packed.texels);
     if (a.remade) this.revision = ++gpuRevision;
@@ -170,6 +176,8 @@ export interface ClusterNodes {
   readonly grid: N;
   readonly extent: N;
   readonly projection: N;
+  /** The view matrix the lists were built with (world to view). */
+  readonly view: N;
   /** The shadow atlas's depth (compare reads). */
   readonly atlas: N;
   /** The light tables, and the share of them the LTC tables take (vec2). */
@@ -186,6 +194,7 @@ export function clusterNodes(gpu: ClusterGpu): ClusterNodes {
     grid: uniform(new THREE.Vector4()).setGroup(renderGroup),
     extent: uniform(new THREE.Vector4()).setGroup(renderGroup),
     projection: uniform(new THREE.Matrix4()).setGroup(renderGroup),
+    view: uniform(new THREE.Matrix4()).setGroup(renderGroup),
     atlas: targetTexture(gpu.atlas),
     tables: texelTexture(gpu.tables),
     tablesShare: uniform(new THREE.Vector2(1, 1)).setGroup(renderGroup),
@@ -197,6 +206,7 @@ export function clusterNodes(gpu: ClusterGpu): ClusterNodes {
       nodes.grid.value.copy(g.grid);
       nodes.extent.value.copy(g.extent);
       nodes.projection.value.copy(g.projection);
+      nodes.view.value.copy(g.view);
     },
   };
   return nodes;
