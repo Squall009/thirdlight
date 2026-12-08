@@ -455,6 +455,7 @@ export const NODE_SIDE_ALLOWED = {
         'shape-2d-3d', // a flat collider is drawn as the solid the game makes of it
         'voxel-world', // the Scene view streams a world with the settings the game resolves for it
         'voxel-structure', // the Scene view gives a structure's grid the box the backend's props rule and route give it
+        'fog-body', // a fog body's box is drawn and its lattice named by the rule the backend writes its gas by
         'fluid-flow', // the Scene view's liquid flows by the guides and scales Play and an export read
         'voxel-materials', // the views bind kit pieces to voxel materials as the build ships them
         'voxel-fluid', // the Fluid card edits a liquid's block by the fields, ranges and defaults the model checks

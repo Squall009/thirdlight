@@ -12,6 +12,7 @@
     "./limits": "./src/limits.ts",
     "./voxel-world": "./src/voxel-world.ts",
     "./voxel-structure": "./src/voxel-structure.ts",
+    "./fog-body": "./src/fog-body.ts",
     "./fluid-flow": "./src/fluid-flow.ts",
     "./input": "./src/input.ts",
     "./graph": "./src/graph.ts",
