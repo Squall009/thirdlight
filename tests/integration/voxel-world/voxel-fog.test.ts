@@ -93,7 +93,8 @@ type Box = { at: readonly [number, number, number]; size: readonly [number, numb
 
 /**
  * The density a box gives a cell's middle, worked out here (metres): -1 outside; else density × min(1, d / fade), d
- * the metres to the nearest side or the top, rounded; with patches, F6's corrected rule.
+ * the metres to the nearest side or the top, rounded; with patches, each column of the box clear or not by the patch
+ * noise (the share of ground left clear).
  */
 function want(b: Box, x: number, y: number, z: number): number {
   const p = [(x + 0.5) * M, (y + 0.5) * M, (z + 0.5) * M] as const;
@@ -105,7 +106,7 @@ function want(b: Box, x: number, y: number, z: number): number {
     const d = Math.min(p[0] - lo[0]!, hi[0]! - p[0], p[2] - lo[2]!, hi[2]! - p[2], hi[1]! - p[1]);
     return b.fade === 0 ? b.density : Math.round(b.density * Math.min(1, d / b.fade));
   }
-  // The patches (F6 as corrected): 2D value noise at the column's middle on the world's grid, its lattice a patch's
+  // The patches, a column at a time: 2D value noise at the column's middle on the world's grid, its lattice a patch's
   // size, the engine's seed; remapped, a weight w by the share p cleared; w 0 no gas, else the top lowered by w.
   const n = valueNoise01(p[0] / b.patchMetres!, p[2] / b.patchMetres!, FOG_PATCH_SEED);
   const t = Math.min(1, Math.max(0, (n - 0.02) / 0.96));

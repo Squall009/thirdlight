@@ -347,11 +347,11 @@ export interface VoxelChunkViewOptions {
   readonly gas?: boolean;
 }
 
-/** Every drawn chunk, mip node and seam of a voxel world, in one scene group. */
-
 /** Scratch for the window's corners in world metres. */
 const FAR_GAS_LO = new THREE.Vector3();
 const FAR_GAS_HI = new THREE.Vector3();
+
+/** Every drawn chunk, mip node and seam of a voxel world, in one scene group. */
 export class VoxelChunkView {
   readonly root = new THREE.Group();
   /** The surfaces raycasts hit (picking a cell to edit): level-0 chunks only, the cells an edit names. */

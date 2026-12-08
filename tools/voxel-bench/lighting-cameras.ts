@@ -271,7 +271,7 @@ function farLampCamera(name: 'far-lamp-a' | 'far-lamp-b', command: string, side:
  * The bench fog bodies (bench data, placed with the bench fog when a camera of theirs runs, taken out first): fog that
  * stands free on the empty lots west of the meadow camera, nothing round it, so its sides and top thin into open air.
  * `edge` is even (its box's fade alone: the fog-edge cameras), on lot (3, 6) (x about −72 … −52 m); `patches` leaves
- * 60 % of its ground clear in 4 m patches (F6: the fog-patchy cameras), 32 × 18 m over lots (2, 6) and (3, 6) (x −84
+ * 60 % of its ground clear in 4 m patches (the fog-patchy cameras), 32 × 18 m over lots (2, 6) and (3, 6) (x −84
  * … −52, z −7 … 11): several patches wide, or patches would not show. They overlap, so a run asks for one of them. A
  * body's box stands on its position (its bottom centre); its bottom a metre under the lots' ground so it lies on the
  * grass wherever the ground is. `far` is a wide bank for the far fog's cameras (fog-far-*, fog-handover): 220 × 140 m

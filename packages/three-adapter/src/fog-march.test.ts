@@ -2,7 +2,7 @@
  * Fog's march against its CPU reference (the same steps over numbers, `CPU_FOG_OPS`) on made windows: a box standing
  * in the air ends where its gas ends (the fog no longer runs on to the scene behind); its edge and a fog body's
  * soft rim thin with no step between neighbouring rays; from inside a small blob the far scene is clear; a patchy
- * fog body's (F6) densities show through; the detail noise breaks a slab up around its mean; the sun's reads through
+ * fog body's densities show through; the detail noise breaks a slab up around its mean; the sun's reads through
  * the gas darken the fog under thicker fog; a ray's colour is fog-light.ts's term exactly; the window's outer texel
  * fades to none. Then the stage as the post stack takes it: not in the stack without gas, in it with. The programs'
  * texture counts are voxel-texture-units.test.ts's.
@@ -17,6 +17,7 @@ import { buildPostPipeline, type PostPlan } from './environment-nodes';
 import { FOG_LAMBERT, fogLight, gasLitColour } from './fog-light';
 import { CPU_FOG_OPS, FogMarch, fogMarchReference, fogNoiseFactor, fogWindowDensity, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
 import { wgslRenderer } from './test-wgsl';
+import type { FogDensityWindow } from './fog-density-window';
 
 const o = CPU_FOG_OPS;
 /** The bench's 0.5 m texels, 48 × 24 × 48 of them, the texture's corner placed off its origin (a toroidal window). */
@@ -110,7 +111,7 @@ describe('fog\'s march (CPU reference)', () => {
     expect(1 - a).toBeGreaterThan(0.5);
   });
 
-  it('a patchy fog body\'s densities show through (F6): rays down through a cleared column pass clear, through a full one they fog; an even body\'s rays agree', () => {
+  it('a patchy fog body\'s densities show through: rays down through a cleared column pass clear, through a full one they fog; an even body\'s rays agree', () => {
     const at: [number, number][] = [];
     for (let x = 5; x <= 19; x += 1.5) for (let z = 5; z <= 19; z += 1.5) at.push([x, z]);
     const columns = (patchiness: number): { op: number[]; sum: number[] } => {
@@ -202,6 +203,33 @@ describe('the march in the post stack', () => {
     const withGas = buildPostPipeline(r, new THREE.Scene(), new THREE.PerspectiveCamera(), plan(stage));
     expect(withGas.passes.slice(0, 2)).toEqual(['render', 'fogMarch']);
     withGas.dispose();
+    march.dispose();
+  });
+
+  it('reads a blank texture once the drawn window is gone, never the texture it disposed', () => {
+    const march = new FogMarch(() => LIGHTING_TIER_SETTINGS.medium.fog);
+    const texture = new THREE.Data3DTexture(new Uint8Array(2 * 8), 2, 2, 2);
+    const window = {
+      texture,
+      gasChunks: 1,
+      size: [2, 2, 2],
+      box: { value: new THREE.Vector4() },
+      phase: { value: new THREE.Vector4() },
+      slotMaterials: new Uint16Array(256),
+      gasBounds: () => ({ lo: [0, 0, 0], hi: [0, 0, 0] }),
+    };
+    const source = { window: window as unknown as FogDensityWindow | null, root: new THREE.Object3D(), originM: () => [0, 0, 0] as const, overlay: false, gasLook: () => ({ colour: [1, 1, 1] as const, perMetre: 1, lit: 1, glow: 0, noiseMetres: 0, regrowSeconds: 0 }) };
+    const off = march.watch(() => [source]);
+    const read = (): unknown => (march as unknown as { windowTex: { value: unknown } }).windowTex.value;
+    const blank = read();
+    march.update(new THREE.PerspectiveCamera(), null);
+    expect(read()).toBe(texture);
+    source.window = null;
+    texture.dispose();
+    march.update(new THREE.PerspectiveCamera(), null);
+    expect(march.u.active.value).toBe(0);
+    expect(read()).toBe(blank);
+    off();
     march.dispose();
   });
 });

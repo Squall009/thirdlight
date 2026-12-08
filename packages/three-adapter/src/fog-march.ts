@@ -467,7 +467,7 @@ export class FogMarch {
     let most = 0;
     for (let slot = 1; slot <= GAS_WINDOW_SLOTS; slot++) {
       const material = w.slotMaterials[slot]!;
-      if (material === 0) break;
+      if (material === 0) continue;
       most = Math.max(most, s.gasLook(material).regrowSeconds);
     }
     return most;
@@ -510,6 +510,8 @@ export class FogMarch {
     const w = s?.window ?? null;
     if (s === null || w === null) {
       u.active.value = 0;
+      // The window's texture is disposed with it: a program still in the stack reads the blank one.
+      if (this.windowTex.value !== this.blank) this.windowTex.value = this.blank;
       return;
     }
     s.frame?.(camera);
@@ -535,7 +537,7 @@ export class FogMarch {
     const lights = u.lights.array as THREE.Vector4[];
     for (let slot = 1; slot <= GAS_WINDOW_SLOTS; slot++) {
       const material = w.slotMaterials[slot]!;
-      if (material === 0) break;
+      if (material === 0) continue; // A freed slot is a hole: the window frees the slots of gases it no longer holds.
       const g = s.gasLook(material);
       looks[slot]!.set(g.colour[0], g.colour[1], g.colour[2], g.perMetre);
       lights[slot]!.set(g.lit, g.glow, g.noiseMetres, g.regrowSeconds);

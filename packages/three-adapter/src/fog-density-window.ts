@@ -26,9 +26,11 @@
  * - **Slots**: a gas material gets a slot (1 … 255) the first time the window
  *   meets it; {@link FogDensityWindow.slotMaterials} names each slot's
  *   material id, which indexes the surface's material table (`gasLook`,
- *   `gasLight`). A window that meets more gases than a byte names draws the
- *   rest as its last slot and counts them (`slotOverflow`); the slots start
- *   again when the window is made again (a world with no gas left lets it go).
+ *   `gasLight`). When the byte's slots are all given and a new gas comes,
+ *   the slots of gases no chunk the window knows holds any more are freed
+ *   (`slotsFreed`) and every known chunk is read again, so a window that
+ *   meets gases a few at a time never runs out; only more than a byte's gases
+ *   held at once draws the rest as its last slot (`slotOverflow`).
  * - **Cost**: a chunk's box is read within the frame arbiter's `fogWindow`
  *   slice (at least one a frame); the slabs of a move are read whole on the
  *   frame it moves. Nothing is made for a world that never held gas: the view
@@ -38,7 +40,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { frameSliceMs, residentBytes } from '@thirdlight/shared';
-import { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet, gasChunkBox, gasWindowBoxTexels, GasWindowScratch, VOXEL_SIZE_M, type GasPart, type GasWindowBox, type GasWindowChunk } from '@thirdlight/voxel';
+import { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet, gasChunkBox, gasRun, gasWindowBoxTexels, GasWindowScratch, VOXEL_SIZE_M, type GasPart, type GasWindowBox, type GasWindowChunk } from '@thirdlight/voxel';
 
 import { CameraWindow } from './camera-window';
 import type { N } from './effects-tsl';
@@ -73,6 +75,8 @@ export interface FogWindowStats {
   clears: number;
   /** Texels a gas past the slots' byte was drawn as the last slot in. */
   slotOverflow: number;
+  /** Slots freed because no chunk the window knows held their gas any more. */
+  slotsFreed: number;
 }
 
 /** What an upload calls (three's renderer; a test's recorder). */
@@ -114,7 +118,7 @@ export class FogDensityWindow {
   private bounds: { lo: [number, number, number]; hi: [number, number, number] } = { lo: [0, 0, 0], hi: [0, 0, 0] };
   /** The eye of the last frame in view-root local metres (a page diagnostic's read: where the window was placed from). */
   readonly eyeM: [number, number, number] = [0, 0, 0];
-  readonly stats: FogWindowStats = { regions: 0, texels: 0, bytes: 0, chunkReads: 0, slabs: 0, clears: 0, slotOverflow: 0 };
+  readonly stats: FogWindowStats = { regions: 0, texels: 0, bytes: 0, chunkReads: 0, slabs: 0, clears: 0, slotOverflow: 0, slotsFreed: 0 };
   /** Chunks holding gas the window knows of (inside it or not), and chunks to read again. */
   private readonly chunks = new Map<string, readonly [number, number, number]>();
   private readonly dirty = new Map<string, readonly [number, number, number]>();
@@ -266,20 +270,46 @@ export class FogDensityWindow {
     return { lo: [metres(lo[0]!, 0), metres(lo[1]!, 1), metres(lo[2]!, 2)], hi: [metres(hi[0]!, 0), metres(hi[1]!, 1), metres(hi[2]!, 2)] };
   }
 
-  /** A gas material's slot (given the first time; past the byte, the last slot). */
+  /** A gas material's slot (given the first time; all given: those of gases no known chunk holds freed; past the byte, the last slot). */
   private readonly slotOf = (material: number): number => {
     const s = this.slots.get(material);
     if (s !== undefined) return s;
+    if (this.slots.size >= GAS_WINDOW_SLOTS) this.freeSlots();
     if (this.slots.size >= GAS_WINDOW_SLOTS) {
       this.stats.slotOverflow++;
       return GAS_WINDOW_SLOTS;
     }
-    const slot = this.slots.size + 1;
+    let slot = 1;
+    while (this.slotMaterials[slot] !== 0) slot++;
     this.slots.set(material, slot);
     this.slotMaterials[slot] = material;
     this.slotsVersion++;
     return slot;
   };
+
+  /**
+   * Frees the slots of gases no chunk the window knows holds now, and has every known chunk read again: a texel sent
+   * before with a freed slot (a chunk whose gas changed and is not read yet) is written again before the slot is
+   * seen as another gas for long.
+   */
+  private freeSlots(): void {
+    const held = new Set<number>();
+    for (const c of this.known()) {
+      const part = this.source.part(c[0], c[1], c[2]);
+      for (let k = 0; k < (part?.runCount ?? 0); k++) held.add(gasRun(part!, k).material);
+    }
+    let freed = 0;
+    for (const [material, slot] of this.slots) {
+      if (held.has(material)) continue;
+      this.slots.delete(material);
+      this.slotMaterials[slot] = 0;
+      freed++;
+    }
+    if (freed === 0) return;
+    this.stats.slotsFreed += freed;
+    this.slotsVersion++;
+    for (const [key, c] of this.chunks) this.dirty.set(key, c);
+  }
 
   private readChunk(renderer: FogWindowRenderer, box: GasWindowBox, c: readonly [number, number, number]): void {
     const part = this.source.part(c[0], c[1], c[2]);

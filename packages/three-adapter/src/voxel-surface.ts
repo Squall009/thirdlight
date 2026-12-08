@@ -132,7 +132,7 @@ import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type Regio
 import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
-import { addHeaviest, GAS_LIGHT_BLOCK, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
+import { addHeaviest, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
 import type { VoxelSlotValues } from './voxel-material-pool';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
 import { heightBlend, WET_DARKEN, WET_WATER_ROUGHNESS, wetLook } from './voxel-surface-wetness';
@@ -450,24 +450,24 @@ export interface VoxelMaterialLook {
   readonly gas?: { readonly colour: number; readonly density: number; readonly lit: number; readonly glow: number; readonly noiseMetres?: number; readonly regrowSeconds?: number };
 }
 
-/** A material's look as a gas into the table's fifth block, its light into the gas light block. */
-function writeGasLook(tdata: Float32Array, m: number, gas: NonNullable<VoxelMaterialLook['gas']>, c: THREE.Color): void {
+/** A material's look as a gas into the table's fifth block, its light into `gasLight` (four floats a material). */
+function writeGasLook(tdata: Float32Array, gasLight: Float32Array, m: number, gas: NonNullable<VoxelMaterialLook['gas']>, c: THREE.Color): void {
   if (!(gas.density >= 0) || !Number.isFinite(gas.density)) throw new RangeError(`voxel material ${m}: a gas density of ${gas.density} a metre`);
   const noise = gas.noiseMetres ?? 0;
   const regrow = gas.regrowSeconds ?? 0;
   if (!(gas.lit >= 0 && gas.lit <= 1) || !(gas.glow >= 0) || !Number.isFinite(gas.glow) || !(noise >= 0) || !Number.isFinite(noise) || !(regrow >= 0) || !Number.isFinite(regrow)) throw new RangeError(`voxel material ${m}: a gas lit ${gas.lit}, glow ${gas.glow}, noise ${noise} m, regrow ${regrow} s`);
   c.setHex(gas.colour);
   tdata.set([c.r, c.g, c.b, gas.density], (GAS_BLOCK + m) * 4);
-  tdata.set([gas.lit, gas.glow, noise, regrow], (GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4);
+  gasLight.set([gas.lit, gas.glow, noise, regrow], m * 4);
 }
 
 /** What the table holds for a material ({@link VoxelSurface.tableEntry}). */
-function tableEntryOf(tdata: Float32Array, m: number): ReturnType<VoxelSurface['tableEntry']> {
+function tableEntryOf(tdata: Float32Array, gasLight: Float32Array, m: number): ReturnType<VoxelSurface['tableEntry']> {
   const a = m * 4;
   const t = (TABLE_ROWS * TABLE_WIDTH + m) * 4;
   const r = (2 * TABLE_ROWS * TABLE_WIDTH + m) * 4;
   const ly = (LAYER_BLOCK + m) * 4;
-  return { colour: [tdata[a]!, tdata[a + 1]!, tdata[a + 2]!], pattern: tdata[a + 3]!, constructionTileMetres: tdata[t]!, terrainTileMetres: tdata[t + 1]!, crackLayer: tdata[t + 2]!, reliefLayer: tdata[r]!, reliefDepthM: tdata[r + 1]!, blendM: tdata[r + 2]!, layers: [tdata[ly]!, tdata[ly + 1]!, tdata[ly + 2]!], glow: [tdata[t + 3]!, tdata[r + 3]!, tdata[ly + 3]!], gas: [tdata[GAS_BLOCK * 4 + a]!, tdata[GAS_BLOCK * 4 + a + 1]!, tdata[GAS_BLOCK * 4 + a + 2]!, tdata[GAS_BLOCK * 4 + a + 3]!], gasLight: [tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4]!, tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 1]!, tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 2]!, tdata[(GAS_LIGHT_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4 + 3]!], means: [0, 1, 2].map((side) => {
+  return { colour: [tdata[a]!, tdata[a + 1]!, tdata[a + 2]!], pattern: tdata[a + 3]!, constructionTileMetres: tdata[t]!, terrainTileMetres: tdata[t + 1]!, crackLayer: tdata[t + 2]!, reliefLayer: tdata[r]!, reliefDepthM: tdata[r + 1]!, blendM: tdata[r + 2]!, layers: [tdata[ly]!, tdata[ly + 1]!, tdata[ly + 2]!], glow: [tdata[t + 3]!, tdata[r + 3]!, tdata[ly + 3]!], gas: [tdata[GAS_BLOCK * 4 + a]!, tdata[GAS_BLOCK * 4 + a + 1]!, tdata[GAS_BLOCK * 4 + a + 2]!, tdata[GAS_BLOCK * 4 + a + 3]!], gasLight: [gasLight[m * 4]!, gasLight[m * 4 + 1]!, gasLight[m * 4 + 2]!, gasLight[m * 4 + 3]!], means: [0, 1, 2].map((side) => {
     const i = ((MEAN_BLOCK + side) * TABLE_BLOCK_ENTRIES + m) * 4;
     return [tdata[i]!, tdata[i + 1]!, tdata[i + 2]!] as [number, number, number];
   }) };
@@ -576,8 +576,9 @@ function bandTexture(): THREE.DataTexture {
  * colour × strength; 0 none) is the a of the second, third and fourth
  * blocks (r, g, b): texels a pixel reads for its materials already. A fifth
  * block is its look as a gas (linear colour in rgb, its full density per
- * metre in a), and the block after the means its light as a gas (its lit
- * share in r, its glow in g), read by the gas draws alone.
+ * metre in a). A gas's light (its lit share, glow, noise size and regrow
+ * time) is kept on the CPU beside the table: only the fog's draws read it,
+ * through {@link VoxelSurface.tableEntry}.
  */
 function materialTable(): VoxelMaterialTable {
   const t = new VoxelMaterialTable(TABLE_BLOCK_ENTRIES * TABLE_BLOCKS);
@@ -957,7 +958,7 @@ function farSurfaceRead(s: FarSurfaceInputs, at: FarSurfacePoint, maps: SetMaps)
  * deepest height depth a relief may recess by. A tile size that does not divide the phase, a height depth, relief
  * layer, blend or glow out of range is refused.
  */
-function writeMaterialLooks(tdata: Float32Array, ids: number, layout: VoxelSurfaceLayout, opts: VoxelSurfaceOptions, textured: boolean, look: (material: number) => VoxelMaterialLook, c: THREE.Color): number {
+function writeMaterialLooks(tdata: Float32Array, gasLight: Float32Array, ids: number, layout: VoxelSurfaceLayout, opts: VoxelSurfaceOptions, textured: boolean, look: (material: number) => VoxelMaterialLook, c: THREE.Color): number {
   const phaseM = PHASE_CELLS * layout.cellMetres;
   const tile = (m: number, what: string, metres: number): number => {
     if (!(metres > 0) || Math.abs(phaseM / metres - Math.round(phaseM / metres)) > 1e-9) throw new RangeError(`voxel material ${m}: a ${what} tile of ${metres} m does not divide the ${phaseM} m phase`);
@@ -982,7 +983,7 @@ function writeMaterialLooks(tdata: Float32Array, ids: number, layout: VoxelSurfa
     tdata.set([layer ?? -1, depth, blend ?? -1, glow[1]], (2 * TABLE_ROWS * TABLE_WIDTH + m) * 4);
     tdata[t + 3] = glow[0];
     tdata[(LAYER_BLOCK + m) * 4 + 3] = glow[2];
-    writeGasLook(tdata, m, l.gas ?? STAND_IN_GAS, c);
+    writeGasLook(tdata, gasLight, m, l.gas ?? STAND_IN_GAS, c);
     // Under the patterns only a material with a test layer has a height; with texture sets any may.
     if (textured || layer !== undefined) deepest = Math.max(deepest, depth);
   }
@@ -1013,6 +1014,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   const grids = new VoxelShaderGrids(layout);
   const table = materialTable();
   const tdata = table.data;
+  const gasLight = new Float32Array(TABLE_BLOCK_ENTRIES * 4);
   let reliefDepthM = 0;
   const c = new THREE.Color();
   const ids = Math.min(4096, 2 ** layout.materialBits);
@@ -1021,7 +1023,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   const textured = opts.patterns !== true && opts.shading !== 'flat';
   /** Writes every material's look into the table (its crack layer, set by the kits, is kept). */
   const fill = (look: (material: number) => VoxelMaterialLook): void => {
-    const deepest = writeMaterialLooks(tdata, ids, layout, opts, textured, look, c);
+    const deepest = writeMaterialLooks(tdata, gasLight, ids, layout, opts, textured, look, c);
     reliefDepthM = opts.relief === true ? deepest : 0;
   };
   fill(opts.look);
@@ -1330,7 +1332,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     get tableMs() {
       return tableMs;
     },
-    tableEntry: (m) => tableEntryOf(tdata, m),
+    tableEntry: (m) => tableEntryOf(tdata, gasLight, m),
     get textured() {
       return textured;
     },
