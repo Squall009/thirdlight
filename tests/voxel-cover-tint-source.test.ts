@@ -25,7 +25,7 @@ function fileFactor(bytes: Uint8Array): number[] {
 
 const COVER_MATERIAL = { materialId: 'cover-plants', name: 'Cover plants', shader: 'foliage', params: { color: '#ffffff' }, textures: { map: 'cover-atlas' } } as unknown as MaterialDef;
 /** The atlas's texels: one sRGB colour, opaque (2 × 2). */
-const ATLAS = new Uint8Array([200, 100, 50, 255, 200, 100, 50, 255, 200, 100, 50, 255, 200, 100, 50, 255]);
+const ATLAS = { data: new Uint8Array([200, 100, 50, 255, 200, 100, 50, 255, 200, 100, 50, 255, 200, 100, 50, 255]), width: 2, height: 2 };
 const srgb = (v: number): number => ((v / 255 + 0.055) / 1.055) ** 2.4;
 
 /** Reads over the kit's files: the grass maps its material onto the project's (the atlas), the flower draws its file's own colour. */
@@ -110,6 +110,21 @@ describe('every covered material gets its tint', () => {
     expect(t.reachM).toBe(40);
     // A large species is never read; each model once.
     expect(r.asked.sort()).toEqual(['flower', 'grass']);
+  });
+
+  it('two plants sharing one atlas each take the colour of their own part of it, not the atlas mean', async () => {
+    // The kit's atlas is a column a plant part (the reeds' left of 0.375, the grass's right of it): red on the left only.
+    const w = 32;
+    const strip = { data: Uint8Array.from({ length: w * 4 }, (_, i) => [(i >> 2) < 12 ? 255 : 0, 128, 128, 255][i % 4]!), width: w, height: 1 };
+    const both: CoverTintReads = { ...reads({}), model: (id) => Promise.resolve(id === 'grass' ? models.grass : id === 'reed' ? { bytes: glb('basic-reed'), materials: { cover: 'cover-plants' } } : null), texels: () => Promise.resolve(strip) };
+    const one = (species: DressingSpecies): VoxelCoverTable => ({ dressings: [{ dressingId: 'd', species: [species] }], materials: [[1, 0]] });
+    const g = (await voxelCoverTints(one(grass), both)).get(1)!.rgb;
+    const f = (await voxelCoverTints(one({ ...grass, model: 'reed' }), both)).get(1)!.rgb;
+    // The atlas's mean red is 12/32 for both; each reads its own columns.
+    expect(g[0]).toBe(0);
+    expect(f[0]).toBeCloseTo(1, 6);
+    // Green and blue are the strip's one value everywhere.
+    expect(g[1]).toBeCloseTo(srgb(128), 6);
   });
 
   it('a species whose model does not read leaves the others to tint; none that reads, no tint', async () => {

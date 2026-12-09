@@ -319,7 +319,9 @@ from data.
   much as the clumps have thinned away, the whole tint at the reach and
   everywhere farther (far terrain included), so a meadow keeps its colour
   where its grass ends. The colour is read from the species' models as drawn
-  (a mapped material's colour and texture, else the file's own), weighed by
+  (a mapped material's colour and texture, else the file's own; the texture
+  where the model's UVs fall, so plants sharing one atlas each keep their
+  own colour), weighed by
   how much ground each species covers (density, no more than its spacing
   lets stand, × the model's footprint × its mean size²; at most the whole
   ground). Conditions are not weighed: a species that grows in patches counts

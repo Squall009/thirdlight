@@ -3,17 +3,17 @@
  * and the editor's Scene view call this one function with their own reads (a build's verified bytes, the backend's
  * asset routes), so both draw the same tints from the same project.
  *
- * The colours are the stamp's reading of each cover species' model (project-model `voxelCoverTints`); a texture is read
- * as the voxel materials' means read theirs: only the file's tail (its head part, when cut into mip parts), transcoded
- * to RGBA by the page's decoder, the level of at most {@link MEANS_LEVEL_TEXELS} a side averaged. An embedded image
- * that is not a KTX2 is not decoded: its material's factor stands for it.
+ * The colours are what each cover species' model draws (project-model `voxelCoverTints`, its texture read at its UVs);
+ * a texture is read as the voxel materials' means read theirs: only the file's tail (its head part, when cut into mip
+ * parts), transcoded to RGBA by the page's decoder, its largest level kept. An embedded image that is not a KTX2 is
+ * not decoded: its material's factor stands for it.
  */
-import { voxelCoverTints, type CoverModelRead, type MaterialDef, type VoxelCoverTable } from '@thirdlight/project-model';
+import { voxelCoverTints, type CoverModelRead, type CoverTexels, type MaterialDef, type VoxelCoverTable } from '@thirdlight/project-model';
 
 import { decodeKtx2Rgba } from './ktx2';
 import type { StreamSource } from './texture-streaming';
 import type { CoverTint } from './voxel-cover-tint';
-import { levelAtMost, MEANS_LEVEL_TEXELS, tailRgba } from './voxel-material-means';
+import { tailRgba } from './voxel-material-means';
 import { openFile, wholeFileSource, type DecodedLevels } from './voxel-slot-files';
 
 /** What a page reads for its cover tints. */
@@ -28,16 +28,16 @@ export interface CoverTintHost {
   readonly decodeRgba?: (ktx2: Uint8Array) => Promise<DecodedLevels>;
 }
 
-/** A KTX2 source's mean level as RGBA bytes (null: not a KTX2, or not decoded). */
-async function texelsOf(src: StreamSource | null, decode: (ktx2: Uint8Array) => Promise<DecodedLevels>): Promise<Uint8Array | null> {
+/** A KTX2 source's tail's largest level as RGBA (null: not a KTX2, or not decoded): fine enough to read a plant's part of an atlas at its UVs. */
+async function texelsOf(src: StreamSource | null, decode: (ktx2: Uint8Array) => Promise<DecodedLevels>): Promise<CoverTexels | null> {
   if (src === null) return null;
   const f = await openFile(src).catch(() => null);
   if (f === null) return null;
   const d = await tailRgba(f, decode).catch(() => null);
   if (d === null) return null;
   try {
-    const l = d.mipmaps[levelAtMost(d.mipmaps, MEANS_LEVEL_TEXELS)];
-    return l === undefined ? null : new Uint8Array(l.data.buffer, l.data.byteOffset, l.data.byteLength).slice();
+    const l = d.mipmaps[0];
+    return l === undefined || l.data.byteLength < l.width * l.height * 4 ? null : { data: new Uint8Array(l.data.buffer, l.data.byteOffset, l.width * l.height * 4).slice(), width: l.width, height: l.height };
   } finally {
     d.dispose();
   }

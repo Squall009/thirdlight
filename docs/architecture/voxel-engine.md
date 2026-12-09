@@ -703,9 +703,10 @@ page in the same commit.
   cover hides, as much as the clumps have thinned away (`voxel-cover-tint.ts`: the material table's cover tint
   block, the near surface and mesh rings by distance, every far draw's `farColour` whole). The values are made at
   run time where a page makes its cover table, by one function Play and the Scene view both call (three-adapter
-  `coverTintsOf` over project-model `voxelCoverTints`): a species' colour is the stamp's reading of its model
-  (`stampColourPicks` → `materialMeanAlbedo` → `modelStampAlbedo`'s cover part; a texture's tail decoded as the
-  material means read theirs), its share its density (at most one a spacing²) × its drawn level's footprint × its
+  `coverTintsOf` over project-model `voxelCoverTints`): a species' colour is what its model draws (the stamp's
+  `stampColourPicks` for which colour and texture each material draws, the texture read at each triangle's UVs,
+  `modelDrawnAlbedo`, not its mean: the kit's plants share one atlas; a texture's tail decoded as the material means
+  read theirs), its share its density (at most one a spacing²) × its drawn level's footprint × its
   mean scale², the dressing's species weighed by share, summed and capped at 1, its reach the farthest species'
   `coverDistance` (the world's reach caps it where drawn). Nothing stored or shipped; conditions are not weighed. **First draw**: the path knows the page's scene, so the scene's table takes a species with its first sets
   and no ring of the other path is made; the rows' draws are handed to the program warmer and built by a

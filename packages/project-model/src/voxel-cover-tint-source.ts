@@ -4,11 +4,13 @@
  * `voxel-cover-tint.ts`). Worked out where a page makes its cover table, from what the page already reads: the cover
  * species' model files and the textures their materials draw.
  *
- * **Colour** is the stamp's own reading of a model ({@link modelColourSources} → {@link stampColourPicks} →
- * {@link materialMeanAlbedo} → {@link modelStampAlbedo}'s cover part): each material read as the page draws it (its
- * mapped project material's colour × its map's mean texel, else its extracted texture's, else the file's own), each
- * texel weighed by how much of it the material draws, the materials weighed by triangle count. A material's cover
- * colour is its species' colours weighed by how much ground each covers.
+ * **Colour** is what the model draws: each of its materials read as the stamp reads it ({@link modelColourSources} →
+ * {@link stampColourPicks}: its mapped project material's colour and map, else its extracted texture, else the file's
+ * own), but the texture read where the model's own UVs fall, a texel a triangle of its drawn level (the texel under
+ * the triangle's middle, weighed by how much of it the material draws, `texelOpacity`), not the texture's mean: cover
+ * plants share one atlas, and its mean is every plant's colour at once (a meadow's tint would be its pebbles' and
+ * flowers' too). A primitive without UVs, or a texture that did not read, gives its factor. A material's cover colour
+ * is its species' colours weighed by how much ground each covers.
  *
  * **Share**: a species covers its density (no more than its spacing lets stand: one a spacing²) × its model's
  * footprint (the drawn level's extent across the ground) × its mean scale², the species summed and capped at 1.
@@ -21,7 +23,7 @@
 import type { DressingSpecies } from './dressing';
 import { resolveMaterialInstances, type MaterialDef } from './materials';
 import { modelRenderPrimitives, readModelGeometry, type ModelGeometry } from './model-collision';
-import { materialMeanAlbedo, modelColourSources, modelStampAlbedo, stampColourPicks, type StampColourPick, type StampMaterialLike } from './prop-stamp-build';
+import { modelColourSources, stampColourPicks, texelOpacity, type StampColourPick, type StampMaterialLike } from './prop-stamp-build';
 import { SCATTER_COVER_DISTANCE_DEFAULT } from './scatter';
 import type { VoxelCoverTable } from './voxel-dressing-source';
 
@@ -43,10 +45,56 @@ export interface CoverModelRead {
 export interface CoverTintReads {
   /** A model asset's current file and row (null: not readable). */
   model(assetId: string): Promise<CoverModelRead | null>;
-  /** The RGBA texels (sRGB bytes) of a texture a model's material draws, any level (null: not read: the factor alone). */
-  texels(texture: NonNullable<StampColourPick['texture']>): Promise<Uint8Array | null>;
+  /** A level of a texture a model's material draws, RGBA (sRGB bytes, row 0 the image's top; null: not read: the factor alone). */
+  texels(texture: NonNullable<StampColourPick['texture']>): Promise<CoverTexels | null>;
   /** The project's material records, as stored (instances resolved here). */
   readonly materials: readonly MaterialDef[];
+}
+
+/** A texture level's RGBA texels. */
+export interface CoverTexels {
+  readonly data: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** An sRGB byte as linear light. */
+const linear = (v: number): number => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+/**
+ * The colour a model draws (linear rgb): over its drawn level's triangles, each the colour of its material's pick
+ * (by material index) × the texel under its UVs' middle (repeating, nearest), weighed by how much of that texel the
+ * material draws; mid grey when nothing is drawn.
+ */
+export function modelDrawnAlbedo(g: ModelGeometry, picks: readonly StampColourPick[], texels: readonly (CoverTexels | null)[]): [number, number, number] {
+  const sum = [0, 0, 0];
+  let weight = 0;
+  for (const p of modelRenderPrimitives(g, null)) {
+    const m = typeof p.materialIndex === 'number' ? p.materialIndex : -1;
+    const pick = picks[m];
+    const t = texels[m] ?? null;
+    const factor = pick?.factor ?? [0.5, 0.5, 0.5];
+    for (const tri of p.triangles) {
+      let w = 1;
+      let c: readonly number[] = factor;
+      if (t !== null && p.uv !== undefined && p.uv !== null && pick !== undefined) {
+        const u = (p.uv[tri[0] * 2]! + p.uv[tri[1] * 2]! + p.uv[tri[2] * 2]!) / 3;
+        const v = (p.uv[tri[0] * 2 + 1]! + p.uv[tri[1] * 2 + 1]! + p.uv[tri[2] * 2 + 1]!) / 3;
+        const x = ((Math.floor(u * t.width) % t.width) + t.width) % t.width;
+        const y = ((Math.floor(v * t.height) % t.height) + t.height) % t.height;
+        const i = (y * t.width + x) * 4;
+        w = texelOpacity(pick.alpha, t.data[i + 3]!);
+        c = [factor[0]! * linear(t.data[i]!), factor[1]! * linear(t.data[i + 1]!), factor[2]! * linear(t.data[i + 2]!)];
+      }
+      if (w === 0) continue;
+      weight += w;
+      for (let k = 0; k < 3; k++) sum[k]! += c[k]! * w;
+    }
+  }
+  return weight > 0 ? [sum[0]! / weight, sum[1]! / weight, sum[2]! / weight] : [0.5, 0.5, 0.5];
 }
 
 /** One cover species as the tint weighs it: its colour, the share of ground it covers and its reach. */
@@ -104,7 +152,7 @@ interface ModelLook {
   readonly footprint: number;
 }
 
-/** A cover model's colour (the stamp's reading, its cover part) and footprint (null: its file does not read). */
+/** A cover model's colour (as it draws, {@link modelDrawnAlbedo}) and footprint (null: its file does not read). */
 async function modelLook(assetId: string, piece: string | null, reads: CoverTintReads, materials: readonly StampMaterialLike[]): Promise<ModelLook | null> {
   const m = await reads.model(assetId).catch(() => null);
   if (m === null) return null;
@@ -112,8 +160,8 @@ async function modelLook(assetId: string, piece: string | null, reads: CoverTint
   const sources = modelColourSources(m.bytes);
   if (!g.ok || typeof sources === 'string') return null;
   const picks = stampColourPicks(sources, { ...(m.materials !== undefined ? { materials: m.materials } : {}), ...(m.textures !== undefined ? { textures: m.textures } : {}) }, materials);
-  const albedos = await Promise.all(picks.map(async (p) => materialMeanAlbedo(p, p.texture === null ? null : await reads.texels(p.texture).catch(() => null))));
-  return { rgb: modelStampAlbedo(g.geometry, albedos).cover, footprint: modelFootprintM2(g.geometry, piece) };
+  const texels = await Promise.all(picks.map(async (p) => (p.texture === null ? null : await reads.texels(p.texture).catch(() => null))));
+  return { rgb: modelDrawnAlbedo(g.geometry, picks, texels), footprint: modelFootprintM2(g.geometry, piece) };
 }
 
 /** Every covered voxel material's ground tint (by voxel material id): a material whose dressing grows no cover, or none that reads, has none. */

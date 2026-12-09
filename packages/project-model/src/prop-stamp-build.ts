@@ -56,7 +56,7 @@ export type TexelAlpha = Pick<ModelAlphaSource, 'alphaMode' | 'factor' | 'cutoff
  * How much of a texel of alpha byte `alpha` a material draws (0 … 1): opaque, all of it; cut out, all or none by its
  * alpha × the factor against the cutoff; blended, its alpha × the factor.
  */
-function texelOpacity(a: TexelAlpha, alpha: number): number {
+export function texelOpacity(a: TexelAlpha, alpha: number): number {
   if (a.alphaMode === 'OPAQUE') return 1;
   const v = (a.factor * alpha) / 255;
   return a.alphaMode === 'MASK' ? (v >= a.cutoff ? 1 : 0) : v;
