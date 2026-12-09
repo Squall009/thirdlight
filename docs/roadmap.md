@@ -166,7 +166,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     numbers every phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the
     measured list in `docs/perf-recommendations.md` and 53.0's baseline; last, so it covers 50–52's features
     (owner, 2026-12-06).
-14. **54 Networking** (owner, 2026-12-08; plan `docs/plan-phase-54.md`, PROPOSED): a client's side of a game whose
+14. **54 Networking** (owner, 2026-12-08; plan `docs/plan-phase-54.md`, APPROVED 2026-12-09): a client's side of a game whose
     authority is a server the engine does not know. 54a a connection scripts use, messages delivered into the
     step and recorded, a hidden tab, the clock; 54b networked objects as components an object opts into
     (`netObject`, `netTransform`: interpolation, paths, prediction, bulk spawn); 54c diagnostics and playtests

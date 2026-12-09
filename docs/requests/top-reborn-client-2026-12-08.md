@@ -4,8 +4,8 @@ The engine's answers to the client's `docs/engine-gap.md` (rev. 1, N1–N14), ch
 `884ad223` (phase 51b merged and deployed). Thirdlight never edits the client's repo; the client updates its own
 table after its own check.
 
-**Nothing here is built.** Every request below is planned in `docs/plan-phase-54.md` (proposed, waiting for the
-owner's approval), which runs after phases 52 and the rest of 53. Until then the status of each is `answered`.
+**Nothing here is built.** Every request below is planned in `docs/plan-phase-54.md` (approved by the owner
+2026-12-09), which runs after phases 52 and the rest of 53. Until then the status of each is `answered`.
 The phase has three parts, each merged by itself: 54a the connection, 54b networked objects, 54c tools. The first
 milestone (log in, walk and fight in one town) is possible after 54b.
 
@@ -32,8 +32,9 @@ milestone (log in, walk and fight in one town) is possible after 54b.
 - **N5 (objects the engine moves).** Built as two components an object opts into, as Unity does: `netObject` (a
   network identity) and `netTransform` (interpolation, path following, facing, ground height, the animator's speed
   parameters). Put them on your character prefabs; nothing else in a scene carries any network data. There is no
-  cap on their number. **The acceptance's 500 characters is not promised**: nothing in the engine measures a
-  crowd of skinned characters today. 54.0 benches 100, 250 and 500 on the floor GPU and that sets the number.
+  cap on their number. The path is built for your 500 characters, but **their frame time on the Iris Xe is not promised**: nothing
+  in the engine measures a crowd of skinned characters today. 100, 250 and 500 are benched and recorded as a
+  baseline (owner, 2026-12-09: a baseline, not a decision point).
   Drawing many modular characters cheaply belongs to your Characters section, not to networking.
 - **N6 (prediction and correction).** Predicted path at once, smooth correction inside an error, a snap beyond,
   a correction event: planned (54.13). **Not built:** commands kept by sequence number and replayed on a

@@ -1,7 +1,7 @@
 # Plan — phase 54: networking (a connection, messages in the step, networked objects)
 
-**Status: PROPOSED 2026-12-08.** The direction is the owner's (2026-12-08, §1); the item list and the §6 defaults
-wait for his approval. Written from a read of main `884ad223` (51b merged) and of the TOP Reborn client's requests
+**Status: APPROVED 2026-12-09** by the owner, with one change: the crowd bench is a baseline, never a decision
+point (§6 q1); the other §6 defaults stand. The direction is the owner's (2026-12-08, §1). Written from a read of main `884ad223` (51b merged) and of the TOP Reborn client's requests
 N1–N14 (`~/projects/top-reborn-client/docs/engine-gap.md`, rev. 1). Nothing here is built. It runs after 52 and the
 rest of 53. The engine's answers to the client: `docs/requests/top-reborn-client-2026-12-08.md`.
 
@@ -38,7 +38,7 @@ The charter listed multiplayer as deferred; it is edited in this plan's commit.
 | Scenes change with `ctx.scenes.load` / `unload`; an object can be Keep loaded | manual `features/scenes-and-cameras.md` | A session across maps mostly exists; the connection must not belong to a scene or a run |
 | The mover and patrol components already move objects along paths | `packages/project-model/src/components.ts` | Path following is one follower shared with them, not a second |
 | The UI text input has no masked mode | manual `features/ui.md` | 54.8 |
-| Nothing measures a crowd of skinned characters | `docs/perf-recommendations.md` | N5's "500 characters" is unknown; 54.0 measures it before a number is promised |
+| Nothing measures a crowd of skinned characters | `docs/perf-recommendations.md` | N5's "500 characters" has no number behind it; 54.0 records a baseline |
 | Whether input is kept per player is not known | `packages/input`, `packages/runtime/src/runtime-input.ts` | 54.0 reads it; local co-op (§10 M1) depends on it, this phase does not |
 
 ## 3. The design
@@ -109,7 +109,7 @@ tests run a real WebSocket server in Node, real workers and real files; no brows
 
 | Item | Builds | Proven by |
 |---|---|---|
-| 54.0 | **Opening.** three.js check (assess only); `df`; the slow list once. §2 confirmed with file:line (the worker's input path and what a recording stores, per-player input, the mover's follower, spawn cost, the export scan and policy). **Two measurements**: a hidden tab in Edge and Chrome for 30 minutes (worker timers, socket receive, the step); a **crowd bench** of 100, 250 and 500 skinned characters at low on the floor GPU at the cap. The test server chosen (a pinned dev dependency or a small one on Node's own modules). | the survey and both measurements in §9; N5's character count set from the bench |
+| 54.0 | **Opening.** three.js check (assess only); `df`; the slow list once. §2 confirmed with file:line (the worker's input path and what a recording stores, per-player input, the mover's follower, spawn cost, the export scan and policy). **Two measurements**: a hidden tab in Edge and Chrome for 30 minutes (worker timers, socket receive, the step); a **crowd bench** of 100, 250 and 500 skinned characters at low on the floor GPU at the cap, recorded as a baseline (it decides nothing). The test server chosen (a pinned dev dependency or a small one on Node's own modules). | the survey and both measurements in §9 |
 | 54.1 | **Endpoints as project data** (N2). An endpoint: id, `wss://` URL, an optional Play URL; commands and the Project Settings card. Play's policy adds exactly the declared URLs; an export writes them to a deploy file beside `index.html` that can be changed without exporting again; `ws://` only for localhost and private addresses in Play, never in an export. The export scan's exception for the transport module, in its own commit. | unit over HTTP: the policy header holds the declared URLs and no other; an export's deploy file changed by hand is the one read; an undeclared id is refused with a diagnostic |
 | 54.2 | **The transport and `ctx.net`** (N1). The interface, the WebSocket implementation in the worker, several connections, a bounded outgoing buffer that reports overflow, errors and closes as events (never a script error). | unit, real worker and server: a 2-byte frame every 10 s counted by the server, 16 KiB messages both ways, a clean close seen as an event, an overflow reported |
 | 54.3 | **Events as recorded input** (N3). Arrival order and time, the per-step budget with carry-over, events and sent bytes in a recorded run, the recorded transport for replays, secret sends stored as a length. | unit: a recorded session replayed with no server gives equal object positions and equal sent bytes (counts and digests); a burst of 2,000 messages spread over steps within the budget; no secret byte in the recording file |
@@ -130,7 +130,7 @@ tests run a real WebSocket server in Node, real workers and real files; no brows
 | 54.12 | **Animator feed and picking** (N5). The object's animator gets speed and moving parameters (their names are component fields); a collider on a `netTransform` object answers pointer picks and queries while physics never moves it. | unit: the parameters against the path's speed; a ray picks a moving networked object |
 | 54.13 | **Prediction and correction** (N6). `predict` on the object the local player drives: it follows the predicted path at once; an authoritative position corrects it smoothly inside an error and time, and snaps beyond; a correction event. | unit on a 200 ms link: movement in the step of the command; a block partway pulls back inside the set time; key movement ends within 25 cm of the server |
 | 54.14 | **Bulk spawn, despawn and the pool** (N7). Batches with per-copy properties, a per-step time budget from the budget table with a queue, a pool a prefab, a whole space despawned at once. | unit: 400 spawns queued and all alive within the step count the budget gives; a map change returns the object count to its start (no leak) |
-| 54.15 | **The crowd.** 54.0's character count on paths in one scene at low on the floor GPU at the cap, recorded; pictures of the crowd opened. | the recorded frame, GPU and main-thread times; the pictures' read; **motion unverified** until the owner looks |
+| 54.15 | **The crowd.** 500 networked characters on paths in one scene (the client's number), at low on the floor GPU at the cap, recorded beside 54.0's baseline; pictures of the crowd opened. The time is recorded, not gating. | the recorded frame, GPU and main-thread times at 100, 250 and 500; the pictures' read; **motion unverified** until the owner looks |
 | 54b close | Review, fixes, the phase run, the read, the acceptance page; merged on the owner's word. | as every close |
 
 ### 54c — tools
@@ -156,9 +156,9 @@ no second recording, no second follower.
 
 ## 6. Questions for the owner (each with the default that stands if unanswered)
 
-1. **The crowd's size.** Default: the number 54.0's bench holds at low at 30 Hz is the target; if it is under the
-   client's 500, the number is recorded with its cause and drawing many characters cheaply goes to the
-   characters phase (§10), not into 54.
+1. **The crowd's size.** Answered 2026-12-09: the bench on the local Iris Xe is a baseline only, not a decision
+   point. The networked-object path is built for the client's 500; what the floor GPU makes of them is recorded
+   with its cause, and drawing many characters cheaply is the characters phase's work (§10).
 2. **A hidden tab.** Default: the game keeps stepping at 2 Hz with no drawing, and sound plays as it does today,
    so a player hears being attacked.
 3. **A lost connection.** Default: the engine shows nothing itself; the game gets the event and decides (a
@@ -178,6 +178,9 @@ no second recording, no second follower.
 - 2026-12-08 (default chosen): N6's "commands kept by sequence number and replayed on a correction" is not built:
   with path movement the game resends from the corrected point. It is M7 in §10.
 - 2026-12-08 (default chosen): N9 is not in 54; it changes how exports are packaged and is its own phase (55).
+
+- 2026-12-09 (owner): plan approved. The crowd bench is a baseline, not a hard decision point ("the local Iris Xe
+  kinda sucks"); q2–q5's defaults stand. Register row of the same date.
 
 ## 8. Progress
 
