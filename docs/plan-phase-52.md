@@ -250,13 +250,20 @@ placement. A 0.5 m world is pictured on the bench town only.
   integrated graphics are `intel-integrated` → low, Apple and AMD APUs stay `integrated` → medium; Intel Arc stays
   discrete → high. The demo's cameras are bench data a run places and deletes (a fixed-rig camera object and a
   timeline each, cut to by an engine signal: no script published into the project).
+- 2026-12-09 — the lead, default chosen, owner to confirm: production's backend (thirdlight.service) has held the demo
+  since 00:33 (the owner's open session); a fresh backend's claim is refused (`ownership_conflict`) and releasing it
+  needs production's token in ~/thirdlight, which this run may not touch. The phase goes on with the town and the bench
+  forest; the lock is checked again before each look item and the demo's takes and frame are taken once it is free
+  (at the latest after the close's deploy restart); 52.2 keeps a bench switch for today's cut so the demo's "before"
+  can be pictured on the branch. The check's two reds were this item's own stale expectations (the cover run's new
+  ids L69, L72; a medium test on an Intel device): fixed, `check --failed` green.
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 52.0 | part done (item agent): ring split, L69–L73, tall tree, band, D945, fog hole, low/medium shares in §9; the demo's hand-over takes not taken (next agent) |
-| 52.0b | part done (item agent): device rule (Intel integrated → low) built, tested, manual and reference follow (e7050ff5); demo measurement not taken: production holds the demo (§9 52.0) |
+| 52.0 | DONE 2026-12-09 on the town (e2ba5290+; check green 07b8bab8+): GPU by ring (low L0 2.3, mesh rings 0.5, pieces 0.9, coarse 3.4–3.8 ms), L69–L73, a 20 m tree, 132–633 of 1,681 props drawn by neither to 81.5 m, D945 superseded, no fog hole; the demo's takes wait (production holds it, §7) |
+| 52.0b | part done 2026-12-09: Intel integrated GPUs start at low, Apple and AMD keep medium (e7050ff5; manual, reference); check green; the demo's frame not measured: production holds it (§7), taken when free |
 | 52.1 | not started |
 | 52.2 | not started |
 | 52.3 | not started |
