@@ -35,8 +35,8 @@ detail is in [Lighting](../features/lighting.md).
   lamps share; it never caps how many lamps there are), ambient occlusion, and the
   **lighting tier** — low (saved light), medium (live within a budget) or
   high (more rays, reach and memory). A device starts at the highest level
-  whose tier it fits (WebGL 2 low, an integrated GPU medium, a discrete one
-  high) unless the player or the game picks one ([Lighting tiers](../features/debugging.md#lighting-tiers)).
+  whose tier it fits (WebGL 2 and Intel's integrated graphics low, an Apple
+  or AMD integrated GPU medium, a discrete one high) unless the player or the game picks one ([Lighting tiers](../features/debugging.md#lighting-tiers)).
   Scripts wait for the light with `ctx.lighting.settled` / `justSettled`.
 
 ## In the editor

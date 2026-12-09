@@ -50,12 +50,12 @@ decides only what a bake saves; live, every light lights the cache.
 **Live or saved.** Which one a device draws is its quality level's
 [lighting tier](debugging.md#lighting-tiers):
 
-- **Low** (WebGL 2 always; any device on a level whose `surfaceLightMs` is
-  0): the saved bake — cache pages and probes — plus the sun's shadow map and
+- **Low** (WebGL 2 always; WebGPU on Intel's integrated graphics; any device
+  on a level whose `surfaceLightMs` is 0): the saved bake — cache pages and probes — plus the sun's shadow map and
   the per-pixel lights. Nothing is lit live; a scene without a bake has its
   per-pixel lights and the sky's, ambient and hemisphere light only (no
   bounce).
-- **Medium** (WebGPU, integrated GPU, the engine's default): the cache and
+- **Medium** (WebGPU, an Apple or AMD integrated GPU, the engine's default): the cache and
   the probes are lit live within 1.5 ms of GPU a frame, contact shadows,
   reflections, temporal upscaling from a 0.667 render scale (where the
   project sets no render scale of its own).

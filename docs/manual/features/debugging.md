@@ -339,8 +339,10 @@ written to the console once (`[thirdlight] quality: …`):
 - WebGL 2 or a software adapter (SwiftShader, llvmpipe): low — no compute,
   so the light is the saved light whatever the level.
 - WebGPU on a phone or tablet GPU (Qualcomm, ARM, Imagination, Samsung): low.
-- WebGPU on an integrated GPU (Intel's integrated parts, Apple, an AMD APU
-  that names itself one): medium.
+- WebGPU on Intel's integrated graphics (Iris Xe, UHD; not Arc): low — the
+  engine's floor GPU.
+- WebGPU on another integrated GPU (Apple, an AMD APU that names itself
+  one): medium.
 - WebGPU on a discrete GPU (NVIDIA, Intel Arc, AMD Radeon RX or Pro): high.
 - Anything the adapter does not tell apart: medium.
 

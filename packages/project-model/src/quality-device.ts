@@ -10,8 +10,11 @@
  *   whatever the level.
  * - WebGPU on a phone or tablet GPU (Qualcomm, ARM, Imagination, Samsung):
  *   low — live light costs more than such a GPU has beside the frame.
- * - WebGPU on an integrated GPU (Intel's integrated parts, Apple, an AMD
- *   APU named as one): medium.
+ * - WebGPU on Intel's integrated graphics (Iris Xe, UHD, Arc-less Core
+ *   Ultra parts): low — the engine's floor GPU, whose frame holds only the
+ *   low tier's work at 720p.
+ * - WebGPU on another integrated GPU (Apple, an AMD APU named as one):
+ *   medium.
  * - WebGPU on a discrete GPU (NVIDIA, Intel Arc, an AMD Radeon RX or Pro):
  *   high.
  * - Anything the adapter does not tell apart: medium.
@@ -42,7 +45,7 @@ export interface DeviceGpuInfo {
 }
 
 /** The kinds of GPU the rule tells apart. */
-export type DeviceGpuClass = 'software' | 'mobile' | 'integrated' | 'discrete' | 'unknown';
+export type DeviceGpuClass = 'software' | 'mobile' | 'intel-integrated' | 'integrated' | 'discrete' | 'unknown';
 
 /** A device's tier and why. */
 export interface DeviceLightingTier {
@@ -67,13 +70,13 @@ export function deviceGpuClassOf(info: DeviceGpuInfo): DeviceGpuClass {
   if (info.isFallbackAdapter === true || SOFTWARE_RE.test(`${text} ${vendor} ${info.architecture ?? ''}`)) return 'software';
   if (MOBILE_VENDORS.has(vendor)) return 'mobile';
   if (vendor === 'nvidia') return 'discrete';
-  if (vendor === 'intel') return INTEL_DISCRETE_RE.test(info.architecture ?? '') || /\barc\b/i.test(text) ? 'discrete' : 'integrated';
+  if (vendor === 'intel') return INTEL_DISCRETE_RE.test(info.architecture ?? '') || /\barc\b/i.test(text) ? 'discrete' : 'intel-integrated';
   if (vendor === 'apple') return 'integrated';
   if (vendor === 'amd' || vendor === 'ati') return AMD_DISCRETE_RE.test(text) ? 'discrete' : AMD_INTEGRATED_RE.test(text) ? 'integrated' : 'unknown';
   return 'unknown';
 }
 
-const TIER_OF_CLASS: Readonly<Record<DeviceGpuClass, LightingTier>> = { software: 'low', mobile: 'low', integrated: 'medium', discrete: 'high', unknown: 'medium' };
+const TIER_OF_CLASS: Readonly<Record<DeviceGpuClass, LightingTier>> = { software: 'low', mobile: 'low', 'intel-integrated': 'low', integrated: 'medium', discrete: 'high', unknown: 'medium' };
 
 /** The device's lighting tier by the rule above. */
 export function deviceLightingTier(info: DeviceGpuInfo): DeviceLightingTier {
