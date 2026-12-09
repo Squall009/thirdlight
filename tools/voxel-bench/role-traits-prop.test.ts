@@ -16,6 +16,7 @@ import {
   EDGE_RULES,
   FAR_BODY_ROLE,
   FAR_OPEN_ROLE,
+  farDrawnFill,
   MIP_FAR_HOLD_SHAPE,
   MIP_FAR_ROLES,
   MIP_ROLE_PRIORITY,
@@ -173,7 +174,7 @@ describe('the prop role, value 11 of the role field', () => {
     }
   });
 
-  it('holds a crown in the coarser levels by the far kind and drops a one-cell trunk, drawn there as a body that the walk passes', () => {
+  it('holds a crown in the coarser levels by the far kind at its mean coverage, drawn there as a body that the walk passes', () => {
     const grid = chunkGrid(E);
     const child = createDenseChunk(grid);
     const put = (c: DenseChunk, x: number, y: number, z: number, role: number, shape: number, material: number): void => {
@@ -182,7 +183,7 @@ describe('the prop role, value 11 of the role field', () => {
       c.role[i] = role;
       c.shape[i] = shape;
     };
-    // A crown 4 cells a side, most of it in material 6, its rim covered by just over half; a trunk one cell thick.
+    // A crown 4 cells a side, most of it in material 6, its rim covered by the far hold share; a trunk one cell thick.
     for (let x = 4; x < 8; x++) for (let y = 8; y < 12; y++) for (let z = 4; z < 8; z++) put(child, x, y, z, P, x === 4 ? MIP_FAR_HOLD_SHAPE : SHAPE_FULL, z === 4 ? 7 : 6);
     for (let y = 0; y < 8; y++) put(child, 1, y, 1, P, SHAPE_FULL, 5);
     const level1 = createDenseChunk(grid);
@@ -191,13 +192,20 @@ describe('the prop role, value 11 of the role field', () => {
       const i = localIndex(grid, x, y, z);
       return [c.role[i]!, c.shape[i]!, c.material[i]!];
     };
-    for (let x = 2; x < 4; x++) for (let y = 4; y < 6; y++) for (let z = 2; z < 4; z++) expect(cellOf(level1, x, y, z), `level 1 crown ${key(x, y, z)}`).toEqual([P, SHAPE_FULL, 6]);
-    for (let y = 0; y < 4; y++) expect(cellOf(level1, 0, y, 0), `level 1 trunk at ${y}`).toEqual([R.air, 0, 0]);
+    // Each coarse cell carries the mean coverage of its 8: the rim's parents (4 rim cells, 4 whole) round to 10.
+    const rim = Math.round((4 * MIP_FAR_HOLD_SHAPE + 4 * SHAPE_FULL) / 8);
+    for (let x = 2; x < 4; x++) for (let y = 4; y < 6; y++) for (let z = 2; z < 4; z++) expect(cellOf(level1, x, y, z), `level 1 crown ${key(x, y, z)}`).toEqual([P, x === 2 ? rim : SHAPE_FULL, 6]);
+    // The trunk crosses its parents in 2 of 8 whole cells: a mean of 4, held, drawn where that reaches the hold share.
+    for (let y = 0; y < 4; y++) expect(cellOf(level1, 0, y, 0), `level 1 trunk at ${y}`).toEqual([P, 4, 5]);
+    expect(farDrawnFill(P, 4)).toBe(4 >= MIP_FAR_HOLD_SHAPE ? SHAPE_FULL : 0);
     const level2 = createDenseChunk(grid);
     expect(downsampleMip(grid, [level1, null, null, null, null, null, null, null], level2)).toBe(true);
-    expect(cellOf(level2, 1, 2, 1)).toEqual([P, SHAPE_FULL, 6]);
-    expect(cellOf(level2, 0, 0, 0)).toEqual([R.air, 0, 0]);
-    // Half the 8 at half cover hold; fewer, or less cover, do not; any other body holds first.
+    expect(cellOf(level2, 1, 2, 1)).toEqual([P, Math.round((4 * rim + 4 * SHAPE_FULL) / 8), 6]);
+    // The trunk's level-2 parent: 2 of 8 cells at 4, one step: held, not drawn.
+    expect(cellOf(level2, 0, 0, 0)).toEqual([P, 1, 5]);
+    expect(farDrawnFill(P, 1)).toBe(0);
+    // The mean of the 8 (at least one step while any has cover); any other body holds first; under the hold share a
+    // medium among the 8 takes the cell.
     const parentOf = (cells: ReadonlyArray<readonly [number, number, number]>): [number, number, number] => {
       const c = createDenseChunk(grid);
       cells.forEach(([role, shape, material], k) => put(c, k & 1, (k >> 1) & 1, (k >> 2) & 1, role, shape, material));
@@ -206,13 +214,15 @@ describe('the prop role, value 11 of the role field', () => {
       return cellOf(out, 0, 0, 0);
     };
     const air = [0, 0, 0] as const;
-    expect(parentOf([[P, 8, 4], [P, 8, 4], [P, 8, 3], [P, 8, 4], air, air, air, air])).toEqual([P, SHAPE_FULL, 4]);
-    expect(parentOf([[P, 8, 4], [P, 8, 4], [P, 7, 4], [P, 8, 4], [P, 7, 4], air, air, air])).toEqual([R.air, 0, 0]);
-    expect(parentOf([[P, 15, 4], [P, 15, 4], [P, 15, 4], air, air, air, air, air])).toEqual([R.air, 0, 0]);
+    expect(parentOf([[P, 8, 4], [P, 8, 4], [P, 8, 3], [P, 8, 4], air, air, air, air])).toEqual([P, 4, 4]);
+    expect(parentOf([[P, 8, 4], [P, 8, 4], [P, 7, 4], [P, 8, 4], [P, 7, 4], air, air, air])).toEqual([P, 5, 4]);
+    expect(parentOf([[P, 15, 4], [P, 15, 4], [P, 15, 4], air, air, air, air, air])).toEqual([P, 6, 4]);
+    expect(parentOf([[P, 1, 4], air, air, air, air, air, air, air])).toEqual([P, 1, 4]);
     expect(parentOf([[P, 15, 4], [P, 15, 4], [P, 15, 4], [P, 15, 4], [R.terrain, 15, 2], air, air, air])[0]).toBe(R.terrain);
     // Ground too thin to round to a level holds nothing: the prop cells do.
-    expect(parentOf([[P, 15, 4], [P, 15, 4], [P, 15, 4], [P, 15, 4], [R.terrain, 3, 2], air, air, air])).toEqual([P, SHAPE_FULL, 4]);
+    expect(parentOf([[P, 15, 4], [P, 15, 4], [P, 15, 4], [P, 15, 4], [R.terrain, 3, 2], air, air, air])).toEqual([P, 8, 4]);
     expect(parentOf([[P, 15, 4], [P, 15, 4], [P, 15, 4], [P, 15, 4], [R.liquid, 15, 9], [R.liquid, 15, 9], [R.liquid, 15, 9], [R.liquid, 15, 9]])[0]).toBe(P);
+    expect(parentOf([[P, 15, 4], [R.liquid, 15, 9], [R.liquid, 15, 9], [R.liquid, 15, 9], [R.liquid, 15, 9], [R.liquid, 15, 9], [R.liquid, 15, 9], [R.liquid, 15, 9]])[0]).toBe(R.liquid);
     // The level-1 node derived: the crown is drawn as a body, in its material, and is solid to nothing else.
     const cells: Cell[] = [];
     for (let x = 0; x < E; x++) for (let y = 0; y < E; y++) for (let z = 0; z < E; z++) {

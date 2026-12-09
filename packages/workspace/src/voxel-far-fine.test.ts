@@ -8,8 +8,8 @@
  * to one that never stopped; an edit builds again exactly the fine nodes
  * over its chunks and leaves the cache equal to a fresh bake of the edited
  * world; an export ships the fine levels the scenes ask, whole, and no finer;
- * a format-2 cache still reads and is current for a world baked to 2 m; an
- * unknown format is refused.
+ * a cache with no fine levels is current for a world baked to 2 m, built again
+ * when its liquid channel is missing; an older or unknown format is refused.
  */
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -158,7 +158,7 @@ describe('fine far levels baked by a world', () => {
       await baked(worlds);
       const dir = farCacheDir(projectDir, 'w');
       const m = readFarCacheManifest(dir);
-      expect(m.format).toBe(5);
+      expect(m.format).toBe(6);
       expect(m.fine?.bakeLevel).toBe(levels.at(-1));
       expect(m.fine?.levels.map((l) => l.level)).toEqual(levels);
       for (const level of [0, 1]) {
@@ -347,17 +347,19 @@ describe('fine far levels baked by a world', () => {
     coarse.close();
   });
 
-  it('reads a format-2 cache (built again for its liquid channel) and refuses an unknown format', async () => {
+  it('reads a cache with no fine levels nor liquid channel (built again for the channel) and refuses an older or unknown format', async () => {
     const { projectDir, worldDir } = project('format');
     const dir = farCacheDir(projectDir, 'w');
     await buildFarCache(worldDir, dir);
     const m = JSON.parse(readFileSync(join(dir, FAR_CACHE_MANIFEST), 'utf8')) as Record<string, unknown>;
-    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 2 }));
+    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, fine: undefined, liquid: undefined }));
     expect(readFarCacheManifest(dir).fine).toBeUndefined();
     expect(readFarCacheManifest(dir).liquid).toBeUndefined();
-    // Its coarse levels are a format-5 cache's, but it has no liquid channel: the far field would draw no water.
+    // Its coarse levels are current, but it has no liquid channel: the far field would draw no water.
     expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toBe('no liquid channel: built again with it');
-    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 6 }));
-    expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 6/);
+    for (const format of [2, 5, 7]) {
+      writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format }));
+      expect(() => readFarCacheManifest(dir)).toThrow(new RegExp(`far cache format ${format}`));
+    }
   });
 });

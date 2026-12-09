@@ -1838,6 +1838,14 @@ planes are appended to it (v15) and damage holes draw no faces (v16; v25 by the 
   one cell thick is gone from the 1 m level up; a crown holds the 1 m and 2 m levels. The far faces read the finer
   cells themselves, so a prop cell covered by half or more is solid in a brick's field built from faces at any scale,
   a 0.5 m bake's level-0 cells included.
+  **Amended by V2 (plan 52 §3, approved 2026-12-09 by the owner's delegate; built 52.7; far cache format 6).** The
+  node cell carries the **mean coverage** of the 8 (their prop shapes summed over 8, rounded, at least 1 while any has
+  cover) in place of the vote, so a level keeps the coverage of the level-0 cells under it instead of eroding it a
+  level at a time. It is drawn, whole, where that coverage is `MIP_FAR_HOLD_SHAPE` (4) or more (`far-hold.ts`:
+  the far bricks above level 0, the far floor, the far mesh's looks, the derive of a level that draws prop cells); one under it is drawn
+  nowhere and yields to a medium or an opening of the 8 (a fog bank or a lake under a crown keeps the cell). 4 is the
+  share that keeps the drawn volume nearest the covered volume over the five test crowns at 2 m and 4 m
+  (`far-keep-share.test.ts`). Light, walkers and collision read coarse prop cells as before (open).
   (Derived 31 adds narrow openings closing and wider ones kept as openings, and the far cache keeps levels 2 and
   up of the mips as a derived cache: [voxel-render-spec.md](voxel-render-spec.md) §4.)
 - Its material is the one its surface shows (derived 8). Among the counted cells nearest the surface it takes the
@@ -2138,7 +2146,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 39 | refused | rebuilt, never upgraded |
 | Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
 | Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
-| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 5 (reads 1, 2, 3, 4 and 5) | refused, built again | add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); 5 adds the nodes' gas channel (`gas`, `G<level>/`, F2; a format-4 cache reads as format 5 without it and is built again once); rebuilt when its world's revision or its bricks' build differs |
+| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 6 (reads 6) | refused, built again | 6 (V2, plan 52 §3; D1151): the nodes' coarse prop cells carry the mean coverage of the cells under them (the mip kind `far`, §2), nothing listed added; every older cache is refused and built again once. Before it, add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); 5 adds the nodes' gas channel (`gas`, `G<level>/`, F2; a format-4 cache reads as format 5 without it and is built again once); rebuilt when its world's revision or its bricks' build differs |
 | Sea mask (W3; `sea.bin` beside the far cache) | `TLSM`, u16 version | 1 | refused, built again | none needed: derived from the voxels, carries the world revision it was built at (§3.10) |
 | Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 1 (`FAR_LIQUID_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.10) |
 | Far gas channel blob (F2; a node's entry in `G<level>/`) | first byte | 1 (`FAR_GAS_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.11) |

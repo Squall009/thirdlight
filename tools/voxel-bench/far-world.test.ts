@@ -292,28 +292,28 @@ describe('the far cache', () => {
     expect(readFarCacheManifest(cache).revision).toBe(readVoxelWorldManifest(editedWorld).revision);
   }, 180_000);
 
-  it('bakes bricks byte for byte as the far field builds them in its workers, and draws a format-1 cache (no bricks) by building them', async () => {
+  it('bakes bricks byte for byte as the far field builds them in its workers, and draws a cache without bricks by building them', async () => {
     const p = join(root, 'baked');
     cpSync(projectDir, p, { recursive: true });
     const world = join(p, 'voxels', 'far');
     const cacheDir = farCacheDir(p, 'far');
     const b = await buildFarCacheInPool(pool, world, cacheDir);
-    // A build writes the current format (5: fine levels baked only when a world asks, none here; the liquid and gas
+    // A build writes the current format (6: fine levels baked only when a world asks, none here; the liquid and gas
     // channels built with every kept level, as the nodes are).
-    expect(b.manifest.format).toBe(5);
+    expect(b.manifest.format).toBe(6);
     expect(b.manifest.liquid!.levels.map((l) => l.level)).toEqual(b.manifest.levels.map((l) => l.level));
     expect(b.manifest.gas!.levels.map((l) => l.level)).toEqual(b.manifest.levels.map((l) => l.level));
     expect(b.manifest.fine).toBeUndefined();
     expect(b.manifest.bricks!.levels.map((l) => l.nodes)).toEqual(b.manifest.levels.map((l) => l.nodes));
     expect(b.brickBytes).toBeGreaterThan(0);
-    // The same cache as format 1: its nodes only, as a cache built before bricks were baked.
+    // The same cache with its nodes only, as a cache whose bricks were not baked (stale: built again by the backend).
     const old = join(root, 'baked-v1');
     cpSync(cacheDir, old, { recursive: true });
     for (const l of b.manifest.bricks!.levels) rmSync(join(old, `B${l.level}`), { recursive: true, force: true });
     const { bricks: _baked, ...nodesOnly } = b.manifest;
-    writeFileSync(join(old, 'far.json'), `${JSON.stringify({ ...nodesOnly, format: 1 }, null, 2)}\n`);
+    writeFileSync(join(old, 'far.json'), `${JSON.stringify(nodesOnly, null, 2)}\n`);
     expect(readFarCacheManifest(old).bricks).toBeUndefined();
-    expect(farCacheStale(old, readVoxelWorldManifest(world))).toMatch(/format 1/);
+    expect(farCacheStale(old, readVoxelWorldManifest(world))).toBe('no baked bricks');
     expect(farCacheStale(cacheDir, readVoxelWorldManifest(world))).toBeNull();
     expect(farCacheFiles(cacheDir).filter((f) => f.startsWith('B')).length).toBeGreaterThan(0);
     const file = await bundleWorker('stream-worker-node', join(REPO, 'dist', 'voxel-bench', `far-baked-worker-${process.pid}.mjs`));

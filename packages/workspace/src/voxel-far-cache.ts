@@ -232,14 +232,12 @@ export function manifestBytes(m: FarCacheManifest): Uint8Array {
 
 /**
  * Reads a far cache's manifest; throws when it is missing or of a format no
- * reader takes (build it again). A format-1 cache reads as one without baked
- * bricks, a format-2 one without fine levels, a format-3 one without the
- * liquid channel, a format-4 one without the gas channel.
+ * reader takes (an older one: it is built again).
  */
 export function readFarCacheManifest(cacheDir: string): FarCacheManifest {
   const o = JSON.parse(readFileSync(join(cacheDir, FAR_CACHE_MANIFEST), 'utf8')) as FarCacheManifest;
-  if (!FAR_CACHE_FORMATS_READ.includes(o.format)) throw new Error(`far cache format ${String(o.format)}, expected one of ${FAR_CACHE_FORMATS_READ.join(', ')}`);
-  return o.format === 1 ? { ...o, bricks: undefined, fine: undefined, liquid: undefined, gas: undefined } : o.format === 2 ? { ...o, fine: undefined, liquid: undefined, gas: undefined } : o.format === 3 ? { ...o, liquid: undefined, gas: undefined } : o.format === 4 ? { ...o, gas: undefined } : o;
+  if (!FAR_CACHE_FORMATS_READ.includes(o.format)) throw new Error(`far cache format ${String(o.format)}, expected ${FAR_CACHE_FORMATS_READ.join(' or ')}: built again`);
+  return o;
 }
 
 /** Writes a far cache's manifest (whole, through the durable write). */
@@ -1237,8 +1235,6 @@ export function farCacheStale(cacheDir: string, world: Pick<VoxelWorldManifest, 
     return existsSync(join(cacheDir, FAR_CACHE_MANIFEST)) ? `unreadable: ${e instanceof Error ? e.message : String(e)}` : 'not built';
   }
   if (m.worldId !== world.worldId || m.edge !== world.edge || m.footprint !== world.footprint) return 'of another world';
-  // Format 2 holds the same coarse levels as formats 3 to 5 (which add the fine levels a world bakes and the liquid and gas channels, without which it is built again).
-  if (m.format < 2) return `format ${m.format}: built again with its bricks`;
   const b = bricksStale(m.bricks);
   if (b !== null) return b;
   if (m.liquid === undefined) return 'no liquid channel: built again with it';

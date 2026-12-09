@@ -30,9 +30,10 @@ import { chunkGrid, VOXEL_SIZE_M, type ChunkCoord, type ChunkEdge, type ChunkGri
 import { createDenseChunk } from './dense-chunk';
 import type { FarNodeSource } from './far-field';
 import type { FarNodeIndex } from './far-tree';
-import { fillLevel, SHAPE_FULL } from './record';
+import { SHAPE_FULL } from './record';
 import { isMediumRole } from './role-traits';
 import type { StoredChunk } from './stream-job';
+import { farDrawnFill } from './far-hold';
 import { decodeStoredChunk, surfaceFieldsOfColumn, type SurfaceFieldsChunk } from './surface-fields-job';
 import type { SurfaceFieldColumns } from './surface-fields';
 import type { WorkerPool } from './worker-pool';
@@ -79,7 +80,10 @@ export function farGroundTops(input: FarGroundInput, decompress: (b: Uint8Array)
       for (let y = e - 1; y >= 0; y--) {
         const li = ((x * e + z) * e) + y;
         if (d.material[li] === 0 || d.shape[li] === 0 || !standsOn(d.role[li]!)) continue;
-        tops[k] = (n.ny * e + y + fillLevel(d.role[li]!, d.shape[li]!) / SHAPE_FULL) * cellM;
+        // The floor is what the far field draws: a coarse cell of a body drawn only far whole at the hold share, else none.
+        const fill = farDrawnFill(d.role[li]!, d.shape[li]!);
+        if (fill === 0) continue;
+        tops[k] = (n.ny * e + y + fill / SHAPE_FULL) * cellM;
         left--;
         break;
       }

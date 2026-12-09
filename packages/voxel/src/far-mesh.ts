@@ -34,7 +34,8 @@ import { deriveWithApron } from './derive-assembly';
 import { POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, type SurfaceBuffer } from './derived-mesh';
 import type { FarBrickBuild } from './far-bricks';
 import type { PaletteStore } from './palette-store';
-import { fillLevel, MATERIAL_AIR, MATERIAL_BITS, SHAPE_FULL, type VoxelRecord } from './record';
+import { fillLevel, MATERIAL_AIR, MATERIAL_BITS, readValue, SHAPE_FULL, valueOf, type VoxelRecord } from './record';
+import { farDrawnValue } from './far-hold';
 import { regionChunkCodecBytes } from './region-file';
 import { assemblyRules } from './rule-registry';
 import type { StoredChunk } from './stream-job';
@@ -263,6 +264,9 @@ export function farMeshOf(g: ChunkGrid, store: PaletteStore, node: readonly [num
     /** Whether the cell at (x, y, z) is not air (its record in `v`). */
     const cellAt = (x: number, y: number, z: number): boolean => {
       store.voxelAt(base[0]! + Math.floor(x), base[1]! + Math.floor(y), base[2]! + Math.floor(z), v);
+      // A far node's cells are a coarse level's: a body drawn only far is read as drawn (whole or air), so a crown held
+      // under the hold share lends no look to the ground under it.
+      readValue(farDrawnValue(valueOf(v)), v);
       return v.material !== MATERIAL_AIR;
     };
     const at = (x: number, y: number, z: number): boolean => {

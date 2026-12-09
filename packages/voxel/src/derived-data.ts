@@ -323,8 +323,14 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * draws instead: no body, no face and no shader entry there, and the ground
  * and walls round them read them as open. A level from `propCellsLevel` up is
  * v43's, as is every level-0 output.
+ *
+ * v45: a level that draws prop cells reads each as it is drawn there
+ * (far-hold.ts `farDrawnValue`): whole where its coverage, the mean of the
+ * cells under it, reaches the far hold share, else air (v44 drew any prop cell
+ * of such a level whole). Level-0 outputs and levels that leave prop cells
+ * open are v44's.
  */
-export const DERIVED_FORMAT_VERSION = 44;
+export const DERIVED_FORMAT_VERSION = 45;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });
