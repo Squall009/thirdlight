@@ -367,6 +367,12 @@ placement. A 0.5 m world is pictured on the bench town only.
   is run to run (one commit takes it both ways); D1302 stays open on the mesh rings' glow against the far palette's.
   D1303's stalls did not repeat: the host's. No code changed.
 
+- 2026-12-09 — the demo's after-deploy agent, defaults chosen, owner to confirm (§9 "52 after the deploy: the
+  demo"): the takes are kept as 960 × 540 JPEGs (the bench's PNGs are about 0.9 MB each; disk); the takes are read from
+  the runs after the far cache's rebuild (the first ones drew no far field); the frame is measured at the start view
+  only; the owner's ~3 fps, not reproduced in Play on this host's Iris Xe, is filed with what was measured (D1304) and
+  the far field's flat sheet and dropped pass at low as their own row (D1305); neither is fixed here.
+
 ## 8. Progress
 
 | Item | Status |
@@ -1182,3 +1188,69 @@ tests, with `large-plants-km` and `prop-cut-band`), build and lint green; the ch
   either Play, E12's Problems 1 (the retired-systems line). Verdict `as before`; D1303 closed (superseded: host load).
 - Staging's region files byte-identical after every take (`regions-before.sha`); no code changed, so no build, lint or
   test beyond the takes' builds (the branch rebuilt at its head after the bisect).
+
+### 52 after the deploy: the demo
+
+Taken 2026-12-09 after production's restart released the demo (ownership `released`), on a fresh staging backend from
+`phase-52` (f55bd8d9's code; `TL_STAGING_ROOT=work/52.0b/demo-root`), the demo registered, taken over, released and
+unregistered by each run. Play, WebGPU, 1280 × 720, this host's Iris Xe (Alder Lake-P GT2), the weather held at `t` 0.
+**The demo's own `environment.quality` is `low`**; medium is a play control (`--quality medium`), its frame times
+unverified on target hardware. Each run alone in a 7G scope at the display cap.
+
+**Bench fixes (scene-shots).** The camera lookup read a scene route that does not exist (the create's `createdId` is
+used now; the failed first run left one camera object, deleted by its own `deleteEntity`); a camera kept after a
+timeline's end loses to the game's higher-priority camera (each timeline now plays for `TIMELINE_LIMITS.duration`, the
+latest play's camera winning); at most `TIMELINE_LIMITS.playing` (8) timelines play at once, so a run takes at most 8
+cameras (refused above; the set taken in two runs, `--only`).
+
+**The far cache (format 6).** Rebuilt across the first opens: the first two takes runs drew 0 far nodes (the files
+written 21:17 and 21:21, about 19 minutes after the first open at 21:02, the demo's Play running meanwhile); from the
+third open on, 537 nodes and 9,459 bricks at the start view. The takes below are from after it (the far field drawn).
+
+**The frame at the start view** (`--measure`, 10 s of presented frames, the GPU by category and by ring, 5 repeats
+each, median and spread):
+
+| | low (30 Hz) | medium (60 Hz, unverified on target hardware) |
+| --- | --- | --- |
+| presented | 28.2 fps; median 35.8 ms, p10 8.9, p90 61.7, worst 83.2 | 20.7 fps; median 31.0 ms, p10 10.7, p90 106.1, worst 130.3 |
+| GPU frame | 34.0 ms (resolution 0.86) | 48.0 ms (resolution 0.88) |
+| near / far / shadows | 4.85 (2.73) / ≥ 2.29 (0.54) / 2.10 (1.61) | 5.53 (0.15) / below resolution / ≥ 2.86 (0.30) |
+| lighting / post | absent / **≥ 22.78 (1.53)** | ≥ 2.72 (0.97) / **25.33 (0.20)** |
+| plants | **≥ 24.0 (2.58)** | **≥ 31.17 (0.61)** |
+| rings | level 0 4.74 (0.40), mesh rings, pieces, coarse bricks below resolution; stamped 12.76 (0.49), cover 11.95 (0.18) | stamped 38.69 (20.8), the rest below resolution (spreads 4 to 42 ms) |
+| page thread | 9.5 ms a frame, 27 % busy: draw submit 7.6, culling 0.9 | |
+| simulation | 16.4 ms a step, 25 % busy: gameplay blocks 5.5, voxel streaming 4.1, scripts 1.8, physics 1.5 | |
+| drawn | 146 chunks (64 level 0, 82 level 1), 72 kit instances; plants 2,340 drawn of 10,713 | 306 chunks (228 / 78), far 1,244 nodes |
+
+**The cause (D1304).** On this host, the floor GPU's class, the demo plays at 28 fps at low, not 3: GPU-bound just
+over the cap, held by post (23 ms; the bench worlds' post at low is about 1 ms: 51b's 1.13, 53.0's 0.99) and the plants
+(24 ms: stamped models 12.8, cover 12.0); the page and simulation threads are each about a quarter busy, so not
+CPU-bound. Memory was not read. The owner's ~3 fps is not reproduced in Play; what was not measured: the editor's
+Scene view, a play during the far cache's rebuild, and D1305's dropped pass (at low every play with the far field drawn
+loses one render context's command buffer, so low's numbers are of a frame missing a pass). Why post costs twenty
+times the bench worlds' is not traced.
+
+**The takes** (`~/.cache/thirdlight-phase52/work/52.0/demo-baseline/`, 960 × 540 JPEG from 1280 × 720, `cameras.json`):
+
+- `start`: Sees the ranger before the trailhead store, grass and dirt patches, forest both sides. Wrong: nothing seen.
+  Sure: yes.
+- `demo-cut-w`, `demo-cut-s` (30 m up): Sees the forest's trees as models to about 50 m on brown ground; past it a
+  flat grey-green sheet with a grid of square dark holes, walled by grey far-field skirts, no trees on it; the far
+  field's ground, bushes and (south) a blue lake beyond. Wrong: the sheet (D1305); no trees as cells past the cut.
+  Sure: yes, the sheet; what it is (water, a ring drawn flat, a dropped pass): no.
+- `demo-level1-w`, `demo-level1-sw` (20 m up): the same sheet at the level-1 edge, the far field past it continuous.
+  Wrong: the sheet (D1305). Sure: yes.
+- `demo-mesh-end-w`, `demo-mesh-end-s` (30 m up): the sheet fills the frame's middle; past the skirts the far field's
+  plain, a sandy wash with bushes, hills and (south) the lake reading blue. Wrong: the sheet (D1305). Sure: yes.
+- `demo-cover-w`, `demo-cover-s` (eye height): ferns and litter thinning toward the frame's middle, trunks with bark,
+  grey skirts glimpsed between the trunks at the frame's left (west). Wrong: the skirts through the trees. Sure:
+  mostly (the cover's end is hidden by trunks).
+- `demo-trees-eye`: a stand of spruces and pines as models, ferns, the ground rising; Wrong: nothing seen. Sure: yes.
+- `demo-trees-above` (25 m up): crowns as models; past them the same sheet and skirts. Wrong: the sheet (D1305).
+  Sure: yes.
+
+The first takes (no far field yet) drew continuous ground and trees to the crest in the same frames; their pictures were
+deleted after the read (disk). **The demo after**: its 1,775 voxels region files byte-identical (sha256 before and
+after); the bench cameras and timelines deleted by their own commands (none left: 30 objects in the start scene);
+`content.json` and both scene files rewritten by the backend with the advanced revision (521 → 643; `scene-main.json`
+at the first open, before any command); its far cache rebuilt to format 6 (119 MB). Staging stopped.

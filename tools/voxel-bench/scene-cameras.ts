@@ -1,10 +1,10 @@
 /**
  * Fixed camera sets for a project's own scene (the demo's hand-over takes, scene-shots-cli.ts), placed as bench data
  * that a game's own scripts never see: one fixed-rig virtual camera an object (priority 0, under the game's camera)
- * and one timeline a camera, played by an engine signal, whose camera track cuts to it and keeps it. Signals need no
+ * and one timeline a camera, played by an engine signal, whose camera track cuts to it and holds it. Signals need no
  * script, so nothing is published into the project and the placement is taken out by deleting what it made.
  */
-import type { TimelineAsset } from '@thirdlight/project-model';
+import { TIMELINE_LIMITS, type TimelineAsset } from '@thirdlight/project-model';
 import { yawOf } from './lighting-cameras';
 
 export interface SceneCamera {
@@ -77,12 +77,16 @@ export function sceneCameraEntity(sceneId: string, c: SceneCamera): Record<strin
   };
 }
 
-/** The timeline that cuts to the camera placed as `entityId` when its signal fires and keeps it after. */
+/**
+ * The timeline that cuts to the camera placed as `entityId` when its signal fires and holds it while it plays. It plays
+ * as long as a timeline may: a camera kept after a timeline's end is only the most recent of its priority, and the
+ * game's own camera (a higher priority) takes the view back; the latest play's camera wins, so the next signal cuts on.
+ */
 export function sceneCameraTimeline(c: SceneCamera, entityId: string): TimelineAsset {
   return {
     timelineId: `bench-camera-${c.name}`,
     name: `Bench camera ${c.name}`,
-    duration: 0.1,
+    duration: TIMELINE_LIMITS.duration,
     slots: [{ name: 'cam', entity: entityId }],
     playOnSignal: sceneCameraSignal(c.name),
     tracks: [{ trackId: 'cut', type: 'camera', end: 'keep', keys: [{ time: 0, camera: 'cam', blend: 'cut' }] }],

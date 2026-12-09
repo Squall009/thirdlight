@@ -12,7 +12,7 @@ The merge into main and the deploy follow this close; the defaults below stand u
 - One table now holds every draw distance a world uses at a tier; the profiler splits the GPU time by ring (level 0, mesh rings, pieces, fine and coarse bricks, plants, cover).
 
 ## What is wrong
-- **The demo was never pictured or measured during the phase**: production held it open the whole day (your session since 00:33), so its hand-over takes and its frame at low were taken after the deploy (below, when added); its ~3 fps cause is not named yet.
+- **The demo at low draws a flat grey-green sheet in the middle distance** (D1305, pictures D3–D6): past the trees' models, where the mesh rings' ground should be, a sheet with square holes and grey walls; one material's shader fails to compile at low and a render pass is dropped every frame. Whether 52 caused it is unknown: production held the demo all phase, so it was first pictured after the deploy. Its frame here is 28 fps at low, GPU-bound (post 23 ms, plants 24 ms: D1304); your ~3 fps did not reproduce.
 - **At low, shallow water shows its bed's colour** (E17, E18: the yard's lake reads green, D1301): this host's editor now draws at low (the Intel rule), and low's water draws no tint over the bed.
 - Far crowns draw paler than their models, impostors darker; a mesh-ring roof row glows redder with black gaps at night when the take catches it streaming (L55, D1302); a cut-out leaf texture thins with distance (D1300).
 - Kit trims are not drawn past the detail ring (log fronts at 60–150 m lose their window trims: L11, L14, L41); a fading prop casts no shadow while it fades.
@@ -29,4 +29,4 @@ The merge into main and the deploy follow this close; the defaults below stand u
 2. **Far forests kept from their leaves' coverage** (D1151): woods read as woods at 300 m, crowns paler than the models in front. Default: kept; the colour step goes to the lighting revisit.
 3. **Grass ends at the detail ring** (no plants past it), the ground taking its colour at shallow angles only; kit trims end at about 45 m with a dither. Default: kept.
 4. **Intel integrated graphics start at low**, so on the Iris Xe shallow water shows its bed's colour (the green lake, D1301). Default: kept; low's water over a coloured bed goes to the water/lighting revisit after the merge.
-5. **The close**: the review's one MUST (long, low objects vanished between their end and the load ring) and six SHOULDs fixed; the demo measured only after the deploy. Default: accepted as recorded; merged and deployed.
+5. **The demo's middle-distance sheet and its frame** (D1305, D1304) were found only after the deploy. Default: D1305 is the first fix after this phase (trace the failing material, then the sheet), before the rest of 53; D1304's post and plant cost go to 53. The close (the review's MUST and six SHOULDs fixed) accepted as recorded.
