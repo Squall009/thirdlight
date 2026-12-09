@@ -269,7 +269,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 |---|---|
 | 52.0 | DONE 2026-12-09 on the town (e2ba5290+; check green 07b8bab8+): GPU by ring (low L0 2.3, mesh rings 0.5, pieces 0.9, coarse 3.4–3.8 ms), L69–L73, a 20 m tree, 132–633 of 1,681 props drawn by neither to 81.5 m, D945 superseded, no fog hole; the demo's takes wait (production holds it, §7) |
 | 52.0b | part done 2026-12-09: Intel integrated GPUs start at low, Apple and AMD keep medium (e7050ff5; manual, reference); check green; the demo's frame not measured: production holds it (§7), taken when free |
-| 52.1 | built 2026-12-09 (1567d67a+; the lead's check to come): `resolveVoxelWorld` answers a `draw` block (every §2a row, `propCellsLevel` 3, the band's end, fade 0.25 s and band 0.1, pieces' and cover's reach the detail ring, `objectDrawEndM`); the cut, plants, cover's cap, fine fade share and level hysteresis read it; redefinition check owns every name; no look change |
+| 52.1 | DONE 2026-12-09 (1567d67a+; check green 6a94f513): `resolveVoxelWorld` answers a `draw` block (every §2a row, `propCellsLevel` 3, the band's end, fade 0.25 s and band 0.1, pieces' and cover's reach the detail ring, `objectDrawEndM`); the cut, plants, cover's cap, fine fade share and level hysteresis read it; redefinition check owns every name; no look change |
 | 52.2 | not started |
 | 52.3 | not started |
 | 52.4 | not built (the reviewer, §7) |
