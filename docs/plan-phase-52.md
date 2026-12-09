@@ -298,6 +298,13 @@ placement. A 0.5 m world is pictured on the bench town only.
   the stamped models' fade group stood in the scene with nothing fading; it now joins the scene only while a copy is
   drawn (`PartFades.attachTo`); `check --failed` green.
 
+- 2026-12-09 — 52.5, defaults chosen, owner to confirm (item agent): the pieces' end is measured across the ground from
+  the camera (as the plants' copies), not from the streamer's focus; the band is the shared share (0.1: 40.7–45.25 m at
+  low); the term is `endBandGone` in `@thirdlight/shared` (the copies' end by size now reads it too, the same steps);
+  the end reaches the surface's tinted piece copies (`VoxelPieceTint.setEnd`, two uniforms) once a frame through the
+  page's levels bridge (`VoxelDrawnLevels.setPiecesEnd`); **shadows keep the pieces whole** (the material's shadow mask
+  is its own: the static shadow maps are cached for every view); a world with no resolved draw thins nothing.
+
 ## 8. Progress
 
 | Item | Status |
@@ -308,7 +315,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.2 | DONE 2026-12-09 (91a0e394+): one mask (`NearCoverWire.levels`); levels 1–2 leave prop cells out below `propCellsLevel` (derived v44); models and plants draw where their chunk's level leaves cells open; neither 132/387/633 → 0; L69 whole; `?propCells=level0` the before; check: 1,079 files passed, 4 hit the host's full disk (ENOSPC), each passes alone |
 | 52.3 | DONE but the demo 2026-12-09 (d1a10218+, bba59b1d+): plants and stamped models one band: last level/impostor kept, end by size dithered, node-edge swap faded 0.25 s; pictures (forest both trees, L69, L28, E30) as 52.2 but impostors past 155 m; `plants` at low 0.5–2.0 ms (before 0, the cut at the ring); check green (an empty fade group fixed); demo held |
 | 52.4 | not built (the reviewer, §7) |
-| 52.5 | not started |
+| 52.5 | DONE 2026-12-09 (42e99a28+): the piece material dithers kit pieces out across the ground over the last tenth of `piecesEndM` (40.7–45.25 m at low) and draws none past it (shared `endBandGone`, the copies' end too; shadows whole); unit by kept-pixel counts; L73 alone and L11 opened (far sills, a balcony, fence posts stippled); demo held; check not run |
 | 52.6 | not started |
 | 52.7 | not started |
 | 52.8 | not started |
@@ -727,3 +734,54 @@ a hitch at the level-1 edge, the fader's variants want the precompile gate; (3) 
 its impostor disagree (above): 52.8 chooses `impostorSize` with that in view; (4) the second angle for the forest
 cameras was taken from the list's own forest cameras (L61 beside L57, L59 beside L58) and L28 beside L69: no camera was
 added to the list.
+
+
+### 52.5
+
+Work folder `~/.cache/thirdlight-phase52/work/52.5/` (`progress.txt`, `pics/` the takes and crops, `far-before.sha` /
+`far-after.sha`). Commit `42e99a28` (code, test, design page, manual) and this one. The demo: production still holds it
+(`ownership.json` state `owned`, pid 1952014): no demo takes.
+
+**The term** (three-adapter `voxel-piece-tint.ts`): the surface's tinted copy of each kit piece material (the material
+every piece draw wears) ANDs `ditherKeep(piecesGone(end, share))` into its mask, where `piecesGone` is the pixel's
+distance from the camera across the ground (`positionWorld.xz − cameraPosition.xz`) through `endBandGone` (new,
+`@thirdlight/shared` `end-band.ts`, over `ScalarOps`: whole before `end × (1 − share)`, linear to gone at `end`, gone past
+it). The copies' end by size (`copyGoneSteps`) now calls the same function (its steps unchanged). The end and share are
+two uniforms of the surface's `VoxelPieceTint` (`setEnd`), set once a frame from the world's resolved `piecesEndM` and
+`fadeBandShare` (`adapter-frame.ts` `cutStamped` → `VoxelDrawnLevels.setPiecesEnd` → `VoxelWorldDraws.setPiecesEnd`);
+with no resolved draw the end stays at 1 km past any ring (nothing thins). The shadow pass keeps the piece whole
+(`maskShadowNode` the material's own mask, or none). No texture, no new program per value, no rank, thinning, table or
+LOD change. `VoxelWorldDraws` stays at 80 members (its liquid helper moved out to a function).
+
+**Proof (unit; `voxel-piece-end.test.ts`).** The CPU twin (`endBandGone` on numbers against `ditherThresholdAt`, the
+CPU form of the shared threshold) counts kept pixels of a 64 × 64 block at low's resolved end (45.25 m, share 0.1):
+4,096 kept at 0 m and at the band's start (40.725 m), 0 at the end and 20 m past it, 45–55 % half-way, never more
+kept a step farther across the band; with no end known all kept at 10 km. The real tinted material built to WGSL: the
+dither and one discard in its fragment program, the same program digest for two ends (a uniform); a material's own mask
+kept in the test and used alone for its shadow, a mask-less material's shadow mask a constant true; a plain material
+untouched. Run green with every test file of the changed modules (31 files: copy rows, plants, stamped band and cut,
+cover, dither fade, texture units, piece batches, kit pieces, adapter, chunk view, decals and paint digests, shared).
+No stored WGSL digest covers the piece program (none retaken); `voxel-texture-units.test.ts` green (the pieces add no
+texture). Slow-list files over the touched code: `voxel-light-volume-glow` green once (no other imports them).
+
+**Pictures** (picture set on staging's town, low, WebGPU 1280 × 720 at its cap, opened; before = 52.0's L73 and 51b's
+pack L11; crops enlarged and diff masks in `pics/`):
+- L73 (`street-far-end`, taken alone: `pics/l73/`; 141 level-0 chunks as 52.0's). Sees: the street from its west end,
+  near fronts with their beams and sills, the fence and pond, the far houses at the detail ring. Against 52.0's take the
+  frame is the same but at the ring: the right-hand houses' balcony, window frames and the fence posts at their feet are
+  stippled thin (a dither, about 41–45 m), the log house's window pieces down the left row gone; nearer pieces whole.
+  Wrong: little shows at this angle (the street's far end past 45 m is level-1 mesh, which never had pieces); a take
+  with L11 first held level 0 smaller (91 chunks) and is not a before/after pair (`pics/pieces/L73…`, kept as a
+  caution). Sure: medium (a thin band at 1280 × 720; the dither under the upscale is motion's).
+- L11 (`house-60m`, the second angle: the fronts from 60 m back and 40 m up). Sees: the town from above; the fence posts
+  and the wooden house's sills at about 41–45 m across the ground stippled, farther pieces gone, nearer ones whole.
+  Other changes from 51b's take are not this item's: the bench fog hollow is not placed in a pictures-only run, and the
+  far-right roofs are meshes now where 51b had far bricks. Wrong: none from the pieces. Sure: medium.
+**Motion unverified** (the stipple's crawl under the temporal upscale is the owner's to fly).
+
+**Staging**: the 3,056 region files of the 8 km world byte-identical before and after (to 52.3's after list); the
+pictures runs place nothing outside their own undo; staging stopped; raw takes deleted.
+
+**For 52.6–52.8**: (1) at low the pieces' end equals the fog window's corner and cover's reach: the three end together
+at 45.25 m; (2) a camera high over the town (L11) ends pieces by horizontal distance, so a roof under a high camera keeps
+its eaves to 45 m across the ground whatever its height; 52.8 may prefer a 3D distance if the owner sees a line.
