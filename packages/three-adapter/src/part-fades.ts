@@ -29,13 +29,23 @@ const keepNode = ditherKeep(objectFade(PART_FADE_KEY));
 const makeVariant = (src: THREE.Material): THREE.Material | null => fadeVariant(src, keepNode, 'draw fade');
 
 export class PartFades implements PartFader {
-  /** The copies' parent: put in the scene once by its owner (the copies place themselves, it never moves). */
+  /**
+   * The copies' parent (the copies place themselves, it never moves): in the owner's scene only while a copy is
+   * drawn, so a scene with nothing fading holds no empty container.
+   */
   readonly group = new THREE.Group();
+  private home: THREE.Object3D | null = null;
   private readonly variants = new FadeVariants<THREE.Object3D>(makeVariant);
   private readonly copies = new Map<THREE.Object3D, THREE.Mesh>();
 
   constructor() {
     this.group.name = 'draw fades';
+  }
+
+  /** The scene the copies' group joins while any copy is drawn. */
+  attachTo(scene: THREE.Object3D): void {
+    this.home = scene;
+    if (this.copies.size > 0 && this.group.parent !== scene) scene.add(this.group);
   }
 
   show(o: THREE.Object3D, fade: number): boolean {
@@ -49,6 +59,7 @@ export class PartFades implements PartFader {
       copy = fadeCopy(mesh, variant, `${mesh.name} (fade)`);
       this.copies.set(o, copy);
       this.group.add(copy);
+      if (this.home !== null && this.group.parent !== this.home) this.home.add(this.group);
     } else if (copy.material !== variant) copy.material = variant;
     copy.matrixWorld.copy(mesh.matrixWorld);
     copy.userData[PART_FADE_KEY] = fade;
@@ -60,6 +71,7 @@ export class PartFades implements PartFader {
     if (copy === undefined) return;
     copy.removeFromParent();
     this.copies.delete(o);
+    if (this.copies.size === 0) this.group.removeFromParent();
   }
 
   drop(o: THREE.Object3D): void {

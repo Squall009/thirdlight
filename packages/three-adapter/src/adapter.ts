@@ -192,7 +192,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false,
   });
   // A stamped model coming, going or near its end is drawn by its fade copies (beside the scene's listed drawables).
-  scene.add(entities.partFades.group);
+  entities.partFades.attachTo(scene);
   graph.setFader(entities.partFades);
   {
     // The start scenes' entities, each with its scene (the snapshot's own scene when the runtime has no scene set).

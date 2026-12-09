@@ -294,6 +294,9 @@ placement. A 0.5 m world is pictured on the bench town only.
   frame); the render graph keeps a stamped model's LOD's last level (`setKeepLastLevel`) only where the page has a mask
   for its world; the GPU "before" is `?propCells=level0` (the cut before 52.2, plants cut at the detail ring), not
   52.2's head (a second build and forest placing: about 35 minutes, not spent).
+- 2026-12-09 — the lead: 52.3's check was red in one file (`adapter.test.ts`: an empty scene reported a container):
+  the stamped models' fade group stood in the scene with nothing fading; it now joins the scene only while a copy is
+  drawn (`PartFades.attachTo`); `check --failed` green.
 
 ## 8. Progress
 
@@ -303,7 +306,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.0b | part done 2026-12-09: Intel integrated GPUs start at low, Apple and AMD keep medium (e7050ff5; manual, reference); check green; the demo's frame not measured: production holds it (§7), taken when free |
 | 52.1 | DONE 2026-12-09 (1567d67a+; check green 6a94f513): `resolveVoxelWorld` answers a `draw` block (every §2a row, `propCellsLevel` 3, the band's end, fade 0.25 s and band 0.1, pieces' and cover's reach the detail ring, `objectDrawEndM`); the cut, plants, cover's cap, fine fade share and level hysteresis read it; redefinition check owns every name; no look change |
 | 52.2 | DONE 2026-12-09 (91a0e394+): one mask (`NearCoverWire.levels`); levels 1–2 leave prop cells out below `propCellsLevel` (derived v44); models and plants draw where their chunk's level leaves cells open; neither 132/387/633 → 0; L69 whole; `?propCells=level0` the before; check: 1,079 files passed, 4 hit the host's full disk (ENOSPC), each passes alone |
-| 52.3 | DONE but the demo 2026-12-09 (d1a10218+, bba59b1d+): plants and stamped models one band: last level/impostor kept, end by size dithered, node-edge swap faded 0.25 s; pictures (forest both trees, L69, L28, E30) as 52.2 but impostors past 155 m; `plants` at low 0.5–2.0 ms (before 0, the cut at the ring); check not run; demo held |
+| 52.3 | DONE but the demo 2026-12-09 (d1a10218+, bba59b1d+): plants and stamped models one band: last level/impostor kept, end by size dithered, node-edge swap faded 0.25 s; pictures (forest both trees, L69, L28, E30) as 52.2 but impostors past 155 m; `plants` at low 0.5–2.0 ms (before 0, the cut at the ring); check green (an empty fade group fixed); demo held |
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | not started |
 | 52.6 | not started |
