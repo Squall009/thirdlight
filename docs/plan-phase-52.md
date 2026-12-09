@@ -337,6 +337,10 @@ placement. A 0.5 m world is pictured on the bench town only.
   forest reads as a wood at 300 m for the 20 m tree; the town's far pictures and far cache bytes unchanged), so V2
   stays: far cache format 6, D1151 fixed. For the acceptance page: far trees past the models are pale rounded shapes,
   lighter than the models in front of them.
+- 2026-12-09 — the lead, default chosen, owner to confirm: production still holds the demo (15 h, the owner's open
+  session). 52.8 tunes at low on the town and the bench forest (both trees); the demo's takes and frame are taken
+  right after the close's deploy restart releases it, on the merged engine, against 52.0b's plan (no "before" on the
+  demo: it was never free during the phase), and are read for the acceptance page.
 
 ## 8. Progress
 
