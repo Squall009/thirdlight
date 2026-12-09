@@ -318,7 +318,10 @@ from data.
   whose dressing grows cover is tinted toward the cover's mean colour by as
   much as the clumps have thinned away, the whole tint at the reach and
   everywhere farther (far terrain included), so a meadow keeps its colour
-  where its grass ends. The colour is read from the species' models as drawn
+  where its grass ends. Only at shallow view angles: seen from above or on
+  a hillside facing you the ground keeps its own green (the plants would not
+  hide it there), and the farthest terrain (the coarsest far bricks) is never
+  tinted. The colour is read from the species' models as drawn
   (a mapped material's colour and texture, else the file's own; the texture
   where the model's UVs fall, so plants sharing one atlas each keep their
   own colour), weighed by

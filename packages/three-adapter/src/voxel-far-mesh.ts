@@ -61,12 +61,13 @@ import { FarLiquidView, type FarLiquidLook } from './voxel-far-liquid';
 import { FarGasView } from './voxel-far-gas';
 import { FarRingHides } from './voxel-far-rings';
 import type { FogSlotLook } from './fog-march';
+import { viewGrazeCosine } from './voxel-cover-tint';
 import { FarVisibility } from './voxel-far-visibility';
 import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
 import type { VoxelGridRenderer, VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
-const { Discard, Fn, If, attribute, floor, mod, positionWorld, varying, vec4 } = TSL;
+const { Discard, Fn, If, attribute, floor, mod, normalLocal, positionWorld, varying, vec4 } = TSL;
 
 /** The far geometry's attribute holding a vertex's material id + wetness · 4096 (far-mesh.ts's look word). */
 export const VOXEL_FAR_LOOK_ATTRIBUTE = 'voxelFarLook';
@@ -733,7 +734,7 @@ export class VoxelFarView {
     const surface = this.opts.surface;
     const look = attribute(VOXEL_FAR_LOOK_ATTRIBUTE, 'float');
     const top = 2 ** MATERIAL_BITS;
-    const colour = varying(surface.farColour(mod(look, top), floor(look.div(top))));
+    const colour = varying(surface.farColour(mod(look, top), floor(look.div(top)), viewGrazeCosine(normalLocal)));
     const cover = this.cover;
     m.colorNode = Fn(() => {
       If(cover.covered(positionWorld), () => {

@@ -2,13 +2,14 @@
  * The ground's colour past cover's end: a covered material's ground takes its cover's mean colour by the cover's
  * share as the clumps thin away, whole at the reach and past it (near surface and mesh rings by distance, the far
  * colour whole). Proven on the CPU twins (the same `ScalarOps` steps the program runs, and the far colour's mix), on
- * the table's texels as written, and on the cover plan's reach (no clump past it).
+ * the table's texels as written, and on the cover plan's reach (no clump past it). Only where the view grazes the
+ * ground: the weight falls to none as the surface turns toward the eye.
  */
 import { describe, expect, it } from 'vitest';
 import { COVER_FADE_START, coverReachOf, DEFAULT_QUALITY_LEVELS, resolveVoxelWorld } from '@thirdlight/project-model';
 
 import { coverShare, coverShrinkAt, planCover } from './cover-placement';
-import { coverTintAt, coverTinted, coverTintIndex, CoverTintNodes, coverTintWord, writeCoverTints, type CoverTint } from './voxel-cover-tint';
+import { COVER_GRAZE_FULL_NV, COVER_GRAZE_NONE_NV, coverGrazeAt, coverTintAt, coverTinted, coverTintIndex, CoverTintNodes, coverTintWord, writeCoverTints, type CoverTint } from './voxel-cover-tint';
 import { COVER_TINT_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS } from './voxel-surface-sets';
 
 const low = resolveVoxelWorld({ world: 'w' }, DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low')!).draw;
@@ -54,6 +55,37 @@ describe('the tint across the ground (CPU twin of the near program)', () => {
     expect(own).toBe(20);
     expect(coverTintAt(20, own, 0.5)).toBe(0.5);
     expect(coverTintAt(11, own, 0.5)).toBe(0);
+  });
+});
+
+describe('only where the view grazes the ground', () => {
+  it('lays the whole tint at a grazing view, half at a cosine of 0.2, none from 0.35 toward the eye, never rising', () => {
+    expect([COVER_GRAZE_FULL_NV, COVER_GRAZE_NONE_NV]).toEqual([0.05, 0.35]);
+    for (const nv of [-1, -0.2, 0, 0.02, 0.05]) expect(coverGrazeAt(nv)).toBe(1);
+    expect(coverGrazeAt(0.2)).toBeCloseTo(0.5, 12);
+    for (const nv of [0.35, 0.5, 0.8, 1]) expect(coverGrazeAt(nv)).toBe(0);
+    let was = 1;
+    for (let nv = -0.1; nv <= 1; nv += 0.005) {
+      const k = coverGrazeAt(nv);
+      expect(k).toBeLessThanOrEqual(was);
+      expect(k).toBeGreaterThanOrEqual(0);
+      was = k;
+    }
+  });
+
+  it('grazing (a cosine of 0), the tint still comes in exactly as the clumps go out', () => {
+    const share = 0.45;
+    const thinning = { full: reach, reach, min: 0 };
+    for (let d = 0; d <= 60; d += 0.25) expect(coverTintAt(d, reach, share) * coverGrazeAt(0) + share * coverShare(thinning, d)).toBeCloseTo(share, 12);
+  });
+
+  it('seen face-on (a cosine of 1) the far colour is the untinted ground, near past the reach as well', () => {
+    const share = 0.7;
+    expect(coverTinted(ground, grass, share * coverGrazeAt(1))).toEqual([...ground]);
+    expect(coverTinted(ground, grass, coverTintAt(100, reach, share) * coverGrazeAt(1))).toEqual([...ground]);
+    // Half-turned, half the tint: between the ground and its tint past the reach.
+    const half = coverTinted(ground, grass, share * coverGrazeAt(0.2));
+    for (let k = 0; k < 3; k++) expect(half[k]).toBeCloseTo(ground[k]! + (grass[k]! - ground[k]!) * share * 0.5, 12);
   });
 });
 

@@ -73,7 +73,8 @@ export class FarBrickPalette {
     this.words.outputNode = vec4(mod(word, 256).div(255), floor(word.div(256)).div(255), float(0), float(1));
     this.colours = new NodeMaterial();
     const top = 2 ** MATERIAL_BITS;
-    this.colours.outputNode = vec4(surface.farColour(mod(word, top), floor(word.div(top))), float(1));
+    // A palette colour has no view (the coarse bricks bake it): the face-on one, which takes no cover tint.
+    this.colours.outputNode = vec4(surface.farColour(mod(word, top), floor(word.div(top)), float(1)), float(1));
     for (const m of [this.words, this.colours]) {
       m.toneMapped = false;
       m.depthTest = m.depthWrite = false;

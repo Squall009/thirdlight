@@ -14,9 +14,15 @@
  *
  * The thinning is the cover's own (`coverShareSteps`, the share of clumps kept across the ground), so the colour comes in
  * exactly as the clumps go out.
+ *
+ * Only where the view grazes the ground: there the cover, had it been drawn, would hide its ground and show its own
+ * colour, and the tint joins the meadow past the clumps into one field. Seen from above or on a hillside facing the eye
+ * the ground shows between the plants, so the cover's paler colour there drew a band where the clumps end and dulled
+ * the hills; the weight falls to none as the surface turns toward the eye ({@link coverGrazeSteps}). A colour drawn
+ * with no view (the far palette, baked into the coarse bricks) is the face-on one: untinted.
  */
 import * as TSLTyped from 'three/tsl';
-import { CPU_SCALAR_OPS, type ScalarOps } from '@thirdlight/shared';
+import { CPU_SCALAR_OPS, smoothstepSteps, type ScalarOps } from '@thirdlight/shared';
 
 import { coverShareSteps } from './cover-placement';
 import type { N } from './effects-tsl';
@@ -24,7 +30,7 @@ import { TSL_SCALAR_OPS } from './field-ops';
 import { COVER_TINT_BLOCK, TABLE_BLOCK_ENTRIES } from './voxel-surface-sets';
 
 const TSL: N = TSLTyped;
-const { cameraPosition, float, floor, max, min, mix, positionWorld, uniform } = TSL;
+const { cameraPosition, dot, float, floor, max, min, mix, normalize, positionView, positionWorld, transformNormalToView, uniform } = TSL;
 
 /** A material's cover tint: its cover's mean colour (linear), the share of the ground it covers (0 … 1) and its reach (metres). */
 export interface CoverTint {
@@ -48,6 +54,27 @@ export function coverTintWord(share: number, reachM: number): number {
 export function coverTintSteps<F, B>(o: ScalarOps<F, B>, d: F, reach: F, share: F): F {
   return o.mul(share, o.sub(o.n(1), coverShareSteps(o, d, reach, reach, o.n(0))));
 }
+
+/** The cosine between the surface and the eye below which the tint is whole: the view grazes the ground. */
+export const COVER_GRAZE_FULL_NV = 0.05;
+/** The cosine at and past which no tint is laid: a surface this much turned toward the eye shows its own ground. */
+export const COVER_GRAZE_NONE_NV = 0.35;
+
+/**
+ * How much of a cover tint a surface takes for `nv`, the cosine between its normal and the direction to the eye: 1
+ * where the view grazes it, easing to 0 as it turns toward the eye.
+ */
+export function coverGrazeSteps<F, B>(o: ScalarOps<F, B>, nv: F): F {
+  return o.sub(o.n(1), smoothstepSteps(o, o.n(COVER_GRAZE_FULL_NV), o.n(COVER_GRAZE_NONE_NV), nv));
+}
+
+/** {@link coverGrazeSteps} on numbers. */
+export function coverGrazeAt(nv: number): number {
+  return coverGrazeSteps(CPU_SCALAR_OPS, nv);
+}
+
+/** The cosine between a surface's object-space normal `n` and the direction to the eye, at the pixel or vertex (view space). */
+export const viewGrazeCosine = (n: N): N => dot(normalize(transformNormalToView(n)), normalize(positionView.negate()));
 
 /** {@link coverTintSteps} on numbers. */
 export function coverTintAt(d: number, reachM: number, share: number): number {
@@ -97,28 +124,36 @@ export class CoverTintNodes {
     return writeCoverTints(data, tints);
   }
 
-  /** Material `m`'s tint colour and how far it is laid at this pixel (`full`: past every reach, the far field). */
-  private at(m: N, full: boolean): { rgb: N; w: N } {
+  /**
+   * Material `m`'s tint colour and how far it is laid at this pixel (`full`: past every reach, the far field), seen at
+   * cosine `nv` between the surface and the eye.
+   */
+  private at(m: N, full: boolean, nv: N): { rgb: N; w: N } {
     const t = this.look(m, COVER_TINT_BLOCK).toVar();
     const own = floor(t.w);
     const share = t.w.sub(own);
-    if (full) return { rgb: t.rgb, w: share };
+    const graze = coverGrazeSteps(TSL_SCALAR_OPS, nv);
+    if (full) return { rgb: t.rgb, w: share.mul(graze) };
     const d = positionWorld.xz.sub(cameraPosition.xz).length();
-    return { rgb: t.rgb, w: coverTintSteps(TSL_SCALAR_OPS, d, min(own, this.worldReach), share) };
+    return { rgb: t.rgb, w: coverTintSteps(TSL_SCALAR_OPS, d, min(own, this.worldReach), share).mul(graze) };
   }
 
-  /** The near surface's colour `blended` (materials `a`, `b` mixed by `share`) tinted by their covers at the pixel. */
-  near(blended: N, a: N, b: N, share: N): N {
-    const ta = this.at(a, false);
-    const tb = this.at(b, false);
+  /**
+   * The near surface's colour `blended` (materials `a`, `b` mixed by `share`) tinted by their covers at the pixel, `n`
+   * its object-space normal (the surface's own, which the light's normal is bent from).
+   */
+  near(blended: N, a: N, b: N, share: N, n: N): N {
+    const nv = viewGrazeCosine(n).toVar();
+    const ta = this.at(a, false, nv);
+    const tb = this.at(b, false, nv);
     const w = mix(ta.w, tb.w, share);
     const tint = mix(ta.rgb.mul(ta.w), tb.rgb.mul(tb.w), share).div(max(w, float(1e-6)));
     return mix(blended, tint, w);
   }
 
-  /** A far draw's colour `colour` of material `m`, tinted by its cover's whole share. */
-  far(colour: N, m: N): N {
-    const t = this.at(m, true);
+  /** A far draw's colour `colour` of material `m`, tinted by its cover's whole share as seen at cosine `nv` (surface to eye). */
+  far(colour: N, m: N, nv: N): N {
+    const t = this.at(m, true, nv);
     return mix(colour, t.rgb, t.w);
   }
 }

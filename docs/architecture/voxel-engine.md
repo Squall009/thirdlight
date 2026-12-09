@@ -701,7 +701,10 @@ page in the same commit.
   placement's per-draw reach, the view only), to nothing at the reach. **The ground's colour past it**: a voxel
   material whose dressing grows cover tints its ground toward the cover's mean colour by the share of ground the
   cover hides, as much as the clumps have thinned away (`voxel-cover-tint.ts`: the material table's cover tint
-  block, the near surface and mesh rings by distance, every far draw's `farColour` whole). The values are made at
+  block, the near surface and mesh rings by distance, every far draw's `farColour` whole), and only where the view
+  grazes the ground: the weight × `1 − smoothstep(0.05, 0.35, N·V)` (`coverGrazeSteps`, N the surface's own normal,
+  V toward the eye), so from above and on hillsides facing the eye the ground keeps its own colour; the far palette
+  (baked into the coarse bricks, no view) is face-on, untinted. The values are made at
   run time where a page makes its cover table, by one function Play and the Scene view both call (three-adapter
   `coverTintsOf` over project-model `voxelCoverTints`): a species' colour is what its model draws (the stamp's
   `stampColourPicks` for which colour and texture each material draws, the texture read at each triangle's UVs,
