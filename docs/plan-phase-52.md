@@ -240,11 +240,17 @@ placement. A 0.5 m world is pictured on the bench town only.
   grass ends at the ring, the ground keeps its colour; terrain still swaps whole between rings; low on Intel graphics
   and the demo's frame rate. Approval commit on `phase-52`; §1–§6 are the contract from it. D-block D1300–D1349.
 
+- 2026-12-09 — 52.0, defaults chosen, owner to confirm (item agent): the GPU measure reads seven draw rings inside
+  the categories (no budget row); stamped scene models and ground cover, unmeasured before, read inside `plants`; the
+  tall bench tree is a 20 m conifer (crown 4–20 m, 6 m across, 45 % leaf mask, 730 / 146 / 8 triangles, `impostorSize`
+  0.1, 0.008 a m²); the hand-over cameras' poses as `HANDOVER_CAMERAS`; "level 0 held back" is a page switch
+  `?voxelDetail=held` (bench only).
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
-| 52.0 | not started |
+| 52.0 | part done (item agent): ring split, L69–L73, tall tree, band, D945, fog hole, low/medium shares in §9; the demo's hand-over takes not taken (next agent) |
 | 52.0b | not started |
 | 52.1 | not started |
 | 52.2 | not started |
@@ -258,4 +264,88 @@ placement. A 0.5 m world is pictured on the bench town only.
 
 ## 9. Results
 
-Nothing yet.
+### 52.0
+
+Work folder `~/.cache/thirdlight-phase52/work/52.0/` (`progress.txt`, `measure/` the headroom JSON and logs, `pics/`
+the hand-over takes, `forest-tall/` and `fog-hole/` the light-shots takes, `tree-facts.json`, `demo-trees.json`).
+2026-12-09, 01:37–03:20 UTC, uptime 18 d; the host shared (1-minute load 2–8, highest during the medium runs).
+Commits `e2ba5290`, `7611313d`, `fb2d6b99`, `16d4e499`, `10223953`.
+
+**three.js.** npm's newest is 0.187.0, the version pinned: nothing to assess, no update. **Disk.** `df -h /`: 95 G,
+70 G used, 22 G free (77 %). **Slow list** (29 files), once, two parts, 10 G scope, 6 workers, `TL_UNIT_SET=slow`:
+6 files 77 tests green 204 s; 23 files 244 tests green 146 s.
+
+**The GPU measure by ring** (built). `GPU_PASS_RINGS` (project-model, beside the categories): `level0`, `meshRings`
+(levels 1–2 and their seams), `pieces`, `fineBricks` (far nodes to the fine top), `coarseBricks` (every coarser far
+draw), `stamped` (the large plants' copies and the stamped scene models), `cover`; `GPU_PASS_RING_CATEGORY` puts each
+in a category, and a registered pass carries its ring (`gpu-pass-hides.ts`). `measureGpu(…, { by: 'ring' })` hides
+one ring a window (benches: `headroom --gpu-by ring`, `light-shots --gpu-by ring`); hiding a category still hides its
+rings. Default chosen: stamped scene models and ground cover, which no category measured, are read inside `plants`
+(so `plants` is not comparable with 51b's). No budget row added. Tests: `gpu-pass-hides`, `gpu-measure` (rings read
+apart inside their categories, absent rings listed), `voxel-chunk-view` (level 0, the node and its seam hidden apart),
+`voxel-far-view` (coarse and fine apart; a group made while hidden starts hidden), `stamped-draw-cut`, `cover-view`.
+
+**Per-ring GPU ms** (headroom, town orbit, WebGPU 1280 × 720, one round a run, 5 interleaved repeats; ms with the
+interquartile spread; "br" below the run's resolution):
+
+| run | level0 | meshRings | pieces | coarseBricks | stamped | cover | resolution |
+|---|---|---|---|---|---|---|---|
+| low ring A | 2.26 ± 1.03 | br (0.20) | br (0.59) | 3.37 ± 0.19 | — | — | 0.69 |
+| low ring B | 2.34 ± 0.14 | 0.49 ± 0.44 | 0.89 ± 0.54 | 3.78 ± 0.21 | — | — | 0.37 |
+| low, meadow orbit with the bench cover | br (0.82) | br (0.26) | br (0.65) | ≥ 1.84 ± 0.14 | — | ≥ 2.33 ± 0.97 | 0.17 |
+| low, bench forest (20 m tree), forest-inside | 1.12 ± 0.14 | br (−0.33) | — | 0.92 ± 0.20 | 0.65 ± 0.12 | — | 0.21 |
+| medium ring A (60 Hz, 7 G) | br (4.19) | br (1.69) | br (3.04) | 7.48 ± 1.29 | — | — | 4.95 |
+| medium ring B | ≥ 7.25 ± 4.18 | br (0.80) | br (0.13) | ≥ 3.87 ± 1.27 | — | — | 1.21 |
+
+Low by category between the two ring runs (same hour): near ≥ 3.94 ± 0.72, far ≥ 3.12 ± 1.07, shadows ≥ 1.49, post
+≥ 1.28, fluids br (51b's: near 4.25, far 3.11, shadows 1.83, post 1.13). Shares of near at low (ring B): level 0 about
+63 %, the mesh rings 13 %, pieces 24 %; the far category is all coarse bricks on the town (fine bricks absent: no fine
+node drawn at low). Medium: shares only, unverified on target hardware; run B unusable (its frame was past the cap
+with no ballast, load 7.8). The forest-ring camera's measurement read nothing (no frame past the cap at the most
+ballast); not hunted. The frame intercept moved 9–35 ms while the rings held: host noise.
+
+**Hand-over cameras** (L69–L73, `HANDOVER_CAMERAS`; the list's bound 104), taken alone, low, opened
+(`pics/{day,cover,cut}`):
+- L69 stamped-prop cut. Sees: the stand from 43 m east, 45 m up, over the roofs: a sphere-crowned tree, a small tree
+  and a rock as models, one dark green block. Wrong: the stand's west half (past 45 m) is not drawn at all: no
+  model and no cells (the band below). Sure: medium (part of the stand is under a roof).
+- L70 level-1 edge. Sees: the town down the street from 130 m east, 20 m up. Wrong: no seam seen at 128 m; a pale
+  box floats on the valley floor about 300 m off (not traced). Sure: medium.
+- L71 mesh rings' end. Sees: the town from 190 m north. Wrong: the back rows' roofs turn into rounded far-brick
+  blobs past the middle (the hand-over at 192 m); the same pale box. Sure: high.
+- L72 cover edge. Sees: the meadow's clumps thinning toward the houses. Wrong: none ending in a line; no bare band
+  past 40 m is plain at this angle. Sure: medium.
+- L73 street's far end. Sees: the row's sills, beams and logs near, plain fronts farther. Wrong: nothing; the eye
+  stands over a lot's fence row, not the street's middle. Sure: medium.
+
+**Trees.** The tall tree (`bench-tall-tree.ts`, made by code): a 20 m conifer, crown 4–20 m, 6 m across; three
+levels 730 / 146 / 8 triangles (trunk and tiers of branch cards; the last two crossed cone cards), `tree_COL` a
+12-triangle box to the crown, no hidden face (trunk open at its foot, cards from the bark out); one 20 × 20 PNG leaf
+mask in the file (45 % opaque speckle; compressed with the project's textures on import), bark a colour; the GLB
+68,852 bytes. Its stamp: 32 whole cells (trunk), 1,293 partly covered, 69 of them at half cover or more, mean 0.18.
+`impostorSize` 0.1 (about 170 m at 720 rows), 0.008 a m², spacing 8 m (`--forest-tree tall`; 5,080 trees on the
+bench square). The Basic Kit tree: 718 / 318 / 120, 192,056 bytes, the kit's 256 px KTX2 atlas; 3.7 × 5.1 m; stamp 24
+whole, 160 partial (93 at half or more), mean 0.58. The demo's (read from `vegetation-trees-dressing.glb`, 8,552,296
+bytes, read only): Spruce_01 13.6 m (4.3 × 4.5 m), Spruce_02 10.4 m, Pine_01 15.0 m (7.0 × 6.5 m), Pine_02 11.5 m;
+four levels each (Spruce_01 6,436 / 2,572 / 964 / 290). Tall-tree forest pictures (`forest-tall/`, low): inside,
+the models read as tall stippled conifers to the reach; past it every tree is a pale grey-green pillar of cells
+about a metre wide (the crown's cone lost), at 45 m and at 100 m. Sure: high.
+
+**The both-or-neither band** (`prop-cut-band.ts`, unit-tested): 1,681 props every 2 m on an 80 × 80 m stand, the
+camera 1.7 m up walking 48 m across the level-1 node edge, low's reach 45.25 m and rings (one focus, the previous
+choice's hysteresis). Walking: drawn by neither 132 / 387 / 633 props a step (min / median / max), out to 81.5 m
+(36 m past the reach); by both only a prop exactly on the reach (1). Level 0 held: none by neither, every prop
+drawn (49–961) also by its cells. L69 shows the neither band.
+
+**D945** traced: not a ring seam. L37 has read 0 specks and no dotted line since 49h's close (D1052's guard on the
+widened derivatives, "lines on far grass"), in 51's and 51b's packs and at fb2d6b99 (67 level-0 and 89 level-1 chunks
+as before). Set superseded (→ D1052).
+
+**Fog hole** (`fog-hole/`, the far bank, L66's camera and fog-far-300, low): default against `?voxelDetail=held` (a
+bench switch built here: every world's level 0 held as past the detail speed; 0 level-0 chunks drawn). Not seen:
+with no level-0 chunk the density window is not made, the far fog is not cut, and it draws the bank to the eye
+(coarser, a box edge or two in the near part). The partial case (a window made from a few chunks with level 0
+narrower than its box) is not pictured. Sure: medium.
+
+**Staging** after every run: the 3,056 region files of the 8 km world byte-identical to 51b's close list; the tall
+tree's folder gone. **The demo's cameras: not taken** (handed on, §8).
