@@ -146,8 +146,16 @@ async function main(): Promise<void> {
   if (FOLDER !== null) {
     const reg = await b.api('admin/projects/register', { folder: FOLDER });
     if (reg.status !== 200 && reg.status !== 201) throw new Error(`register: ${JSON.stringify(reg.json).slice(0, 300)}`);
+    // A takeover from a live owner is refused: that backend releases it first (its admin `release`). A project no
+    // live backend holds needs none: the first command claims it.
     const take = await b.api(`admin/projects/${PROJECT}/takeover`, {});
-    if (take.status !== 200) throw new Error(`takeover: ${JSON.stringify(take.json).slice(0, 300)}`);
+    if (take.status !== 200) {
+      const code = (take.json['error'] as { code?: string } | undefined)?.code;
+      await b.api(`admin/projects/${PROJECT}/unregister`, {});
+      if (code === 'ownership_conflict') throw new Error(`takeover: another live backend holds ${PROJECT}; release it there first`);
+      console.log(`takeover: ${JSON.stringify(take.json).slice(0, 200)} (going on: the first command claims it)`);
+      await b.api('admin/projects/register', { folder: FOLDER });
+    }
   }
   report['revisionBefore'] = await b.revision();
   // The cameras, placed as bench data: their objects, then a timeline each naming its object.
