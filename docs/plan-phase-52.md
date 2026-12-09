@@ -283,6 +283,18 @@ placement. A 0.5 m world is pictured on the bench town only.
   a world the page has no mask for keeps the cut by distance with no fade and no end; plants only, stamped scene models
   are still cut whole.
 
+- 2026-12-09 — 52.3 (second part), defaults chosen, owner to confirm (item agent): stamped scene models take the
+  plants' band on the CPU, a model at a time (`StampedDrawCut`: its place against the mask and the plants' presence
+  word, `copyGoneSteps` for the share gone; on level 0 no end); a fading model is drawn by **fade copies** (the shared
+  dither's `FadeVariants`, `fadeCopy` and `objectFade`: `part-fades.ts`), its own parts out of the scene and their
+  static batch meanwhile (a batch's one draw cannot carry a fade per object); a copy **casts no shadow** (the model's
+  shadow is off while it fades; where it leaves for its cells they cast at once); a multi-material, skinned or
+  instanced part cannot fade and is drawn whole until it is cut; a fade variant is held while its part is held (a
+  second fade builds no program) but **is not precompiled** (the first fade of a material builds its program in that
+  frame); the render graph keeps a stamped model's LOD's last level (`setKeepLastLevel`) only where the page has a mask
+  for its world; the GPU "before" is `?propCells=level0` (the cut before 52.2, plants cut at the detail ring), not
+  52.2's head (a second build and forest placing: about 35 minutes, not spent).
+
 ## 8. Progress
 
 | Item | Status |
@@ -291,7 +303,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.0b | part done 2026-12-09: Intel integrated GPUs start at low, Apple and AMD keep medium (e7050ff5; manual, reference); check green; the demo's frame not measured: production holds it (§7), taken when free |
 | 52.1 | DONE 2026-12-09 (1567d67a+; check green 6a94f513): `resolveVoxelWorld` answers a `draw` block (every §2a row, `propCellsLevel` 3, the band's end, fade 0.25 s and band 0.1, pieces' and cover's reach the detail ring, `objectDrawEndM`); the cut, plants, cover's cap, fine fade share and level hysteresis read it; redefinition check owns every name; no look change |
 | 52.2 | DONE 2026-12-09 (91a0e394+): one mask (`NearCoverWire.levels`); levels 1–2 leave prop cells out below `propCellsLevel` (derived v44); models and plants draw where their chunk's level leaves cells open; neither 132/387/633 → 0; L69 whole; `?propCells=level0` the before; check: 1,079 files passed, 4 hit the host's full disk (ENOSPC), each passes alone |
-| 52.3 | part done 2026-12-09 (d1a10218, 6ed7608f): plants one path to the band's end, last level/impostor kept, end by size dithered, a node-edge swap faded 0.25 s (presence word, share gone in the copy state); `?plantsFar=` gone; unit counts both trees. Left: pictures, GPU at low, stamped scene models' fade and kept level; demo held |
+| 52.3 | DONE but the demo 2026-12-09 (d1a10218+, bba59b1d+): plants and stamped models one band: last level/impostor kept, end by size dithered, node-edge swap faded 0.25 s; pictures (forest both trees, L69, L28, E30) as 52.2 but impostors past 155 m; `plants` at low 0.5–2.0 ms (before 0, the cut at the ring); check not run; demo held |
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | not started |
 | 52.6 | not started |
@@ -631,3 +643,84 @@ after takes), the `plants` GPU share and draw count at low before and after, the
 and their kept last level (they are still cut whole by the render graph's cut set; their cull level stands), the demo's
 counts and takes (held). **Motion unverified.**
 
+
+**Second part** (a second item agent; `progress.txt`, `far-before.sha` / `far-after.sha`, `pics/` in the same work
+folder). Commits `bba59b1d` (code, tests), `47374c63` (design page, manual) and this one. The demo: production still
+holds it (`ownership.json` state `owned`, pid 1952014): no demo takes or counts. The check was not run (the lead's).
+
+**Stamped scene models in the band.** `StampedDrawCut` keeps, for each stamped model of a world the page has a mask for,
+its place (its chunk drawn at a level below `propCellsLevel`) and a presence word (the plants' `copyPresenceWord`, now
+read by both through `copyPresenceAt`, moved to `copy-rows-rule.ts`): a flip of its place starts a fade in or out over
+the world's `fadeS` from where the last had come; a model seen first takes its place at once. The share gone is the
+plants' own `copyGoneSteps` (presence, and off level 0 its end by size or the band's end, the last `fadeBandShare`
+dithered across the ground). Gone whole: cut (the render graph's cut set, as before); partly: `fades` → the render
+graph's `setFades`, whose fader (`part-fades.ts`) draws each part of the model as a copy wearing its material's fade
+variant on the shared dither (`FadeVariants`, `fadeCopy`, `objectFade` from `dither-fade.ts`: no new pattern), the part
+itself out of the scene and its batch while it fades. The models drawn under a mask are `keepLast` → the render graph's
+`setKeepLastLevel`: their LODs pick among their levels without the empty cull level, so a model past its own cull
+distance inside the band keeps its last level. A world with no mask (or `?propCells=level0`) keeps the cut by distance,
+no fade, its cull size standing.
+
+**Proof (unit; counts).** `stamped-band.test.ts` (new; a real render graph, its real fader, one stamped model under a
+stand-in mask answering one level): a 20 m model on a level-1 chunk at 100 m whose node goes to the far field is whole
+at the flip, drawn only by its copy at half the fade time (fade term 0.5, the mesh out of the scene), at the fade time
+cut with no copy and no fade term (`fades` empty after); flipped back, from gone to 0.75 at a quarter, flipped out again
+there it leaves from where it had come (0.75, then 0.875 an eighth later), whole and listed after the fade; level 0
+never fades it. A 1.5 m model walked from the detail ring to the band's end: whole to 0.9 of its end (116.9 m at low),
+drawn only by its copy with its share gone the distance into the last tenth, nowhere from its end on. A model of two
+levels culled at 40 m: level 0 at 10 m, level 1 at 30, 45, 100 and 170 m inside the band (kept past its cull), cut past
+the band's end; without a mask its cull stands (nothing drawn at 44 m) and nothing is kept. `stamped-draw-cut-levels
+.test.ts`'s walk now reads each step once its fades are done (the cut looked at again a fade time later): neither and
+both 0 at every step as before. Run green with the tests of every changed module (26 files, 225 tests: render graph,
+stamped cut, plants, copy rows, LOD switch, dither fade, static merge, occlusion, see-through and the rest that import
+them). Slow-list files over the touched code: none import the render graph, the cut or the fader.
+
+**Pictures** (light-shots and the picture set on staging's town, low, WebGPU 1280 × 720 at its cap, all opened;
+`pics/forest-kit/{before,after}/`, `pics/forest-tall/after/`, `pics/pack/`; before = 52.2's after takes):
+- Forest, Basic Kit tree, L57 (`forest-ring`). Sees: the edge row and the wood behind it as the kit's models, the far
+  bricks' specks up the slope. The same frame as 52.2's after, tree for tree (the kit tree's levels switch at 98 m and
+  its end is the band's end, so nothing in this view reaches the kept level or a dither). Wrong: nothing new. Sure: high.
+- L58 (`forest-100m`). Sees: the rows as small models to the mesh rings' end, then specks. Same as 52.2's after: the
+  models' end at the band's end is a thin tenth whose dither does not read at this size, the hand-over to specks as
+  before. Wrong: models to specks is still a change of look at about 192 m (52.7). Sure: high.
+- L61 (`forest-inside`). Sees: models throughout, as 52.2's after. Sure: high. L59 (`forest-300m`, the second far angle):
+  specks, as before. Sure: high.
+- The way `?propCells=level0` of the same run (the GPU "before") draws the pre-52.2 look: the edge row past 45 m as dark
+  blocky cell trees, as 52.2's before takes.
+- Forest, the 20 m tree with `impostorSize` 0.15 (its switch at about 155 m at low). L57: near trees as models with
+  their crowns, the mid rows as near-bare trunks with thin crown cards, the back rows as impostors (darker, fuller
+  cones). L58: a row of near-bare trunks to about 155 m with solid dark impostor cones among and behind them (40
+  impostors in view); 52.2's after had only the trunks. L61: models throughout (24 impostors at the back). L59: specks.
+  Wrong: **the model's far levels and the impostor do not match**: past about 100 m the model's crown cards nearly
+  vanish while the impostor beside it is a full dark cone, so a row reads as trunks and trees mixed (the crowns' look at
+  distance, not the band; 52.8's `impostorSize` and the tree's levels). Sure: high.
+- L69 (`cover-stand-cut`). Sees: all 10 stamped props as models (every one on a level-0 chunk; `fading` 0), the same
+  frame as 52.2's after. L28 (`cover-stand-far`, the second angle): the stand a pale speck of far-brick cells, all 10 cut
+  (level none), as before. Sure: high (L28 medium, a speck).
+- E30 (`impostor-handover`). Sees: the kit tree at 35 m as its model and as its impostor, the impostor slightly darker
+  and softer, trunk and outline whole: unchanged from 50.4. Sure: high.
+- None of the takes holds a stamped model in a fade or past its cull distance (the town's stand stands on level 0 at
+  L69 and in the far field at L28): **the stamped models' band is proven by the unit tests only. Motion unverified.**
+
+**Staging**: the 3,056 region files of the 8 km world byte-identical before and after the three runs (and to 52.2's
+after list); every bench placement taken out by its run's own undo; staging stopped.
+
+**GPU and draws** (`plants`, low, 30 Hz cap, each run alone in a 10 GB scope, five rounds; before = `?propCells=level0`
+in the same placing):
+
+| Camera | before: plants ms, copies drawn | after, Basic Kit tree: ms (spread), listed / drawn, triangles | after, 20 m tree, impostor 0.15 |
+|---|---|---|---|
+| L57 `forest-ring` | absent (0 copies) | 0.88 (0.15), 235 / 197, 80,646 (L0 45, L1 152) | 1.96 (0.55), 168 / 140, 73,808 (L0 101, impostors 39) |
+| L58 `forest-100m` | absent (0 copies) | 0.50 (0.04), 161 / 157, 51,126 (L0 3, L1 154) | 1.28 (0.47), 110 / 101, 44,610 (L0 61, impostors 40) |
+
+The first round at `forest-ring` was a warm-up outlier both times (5.44, 8.13 ms; the median leaves it). The frame held
+its cap meanwhile (windows' mean 33.3 ms). The 20 m tree costs about twice the kit tree for fewer copies: its level 0
+(730 triangles) is drawn to its impostor's switch. Stamped models: none on the forest (the town's stand is 10 props).
+
+**For 52.5–52.8**: (1) the fade copies are the shared dither's per-object path, which 52.5's kit-piece end can read the
+same way only for placed meshes (pieces are instanced: its own shader term, as the plan says); (2) a stamped model's
+shadow is off while it fades and its first fade compiles a variant in its frame (no precompile): if 52.8's tuning sees
+a hitch at the level-1 edge, the fader's variants want the precompile gate; (3) the tall tree's crown at distance and
+its impostor disagree (above): 52.8 chooses `impostorSize` with that in view; (4) the second angle for the forest
+cameras was taken from the list's own forest cameras (L61 beside L57, L59 beside L58) and L28 beside L69: no camera was
+added to the list.
