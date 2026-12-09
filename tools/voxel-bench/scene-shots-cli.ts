@@ -17,7 +17,7 @@
  *   --origin URL (default http://127.0.0.1:4180)  --token-file FILE (default ~/thirdlight-staging-p45/owner-token)
  *   --folder DIR   a folder project (holding thirdlight.json) registered, taken over, released and unregistered after
  *   --project ID (default demo)  --scene ID (default scene-echo-watershed)  --world NAME (default echo-watershed-survey)
- *   --cameras NAME (default demo: DEMO_CAMERAS)  --only LIST  cameras by name (`none`: the start alone)
+ *   --cameras NAME (default demo: DEMO_CAMERAS)  --only LIST  cameras by name (`none`: the start alone; at most 8 a run)
  *   --quality low|medium|high (default low)  --viewport WxH (default 1280x720)  --query Q (more of the page's query)
  *   --debug NAME=JSON  a game debug command run once Play has started (repeatable; the demo's weather held:
  *                  `--debug 'weather-set={"t":0}' --debug 'weather-pause={"on":true}'`)
@@ -37,8 +37,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, loadavg, uptime } from 'node:os';
 import { join, resolve } from 'node:path';
 import { profileSummary, type ProfileReport } from '@thirdlight/game-host';
+import { TIMELINE_LIMITS } from '@thirdlight/project-model';
 import { launchGpuBrowser, parseViewport } from '../perf/frame-run';
 import { gpuMeasureOnPage, gpuMeasureSummary, measureGpuOnPage } from '../perf/gpu-measure-page';
+import { commandEnvelope } from '../../tests/support/commands';
 import { benchDir } from './bench-dirs';
 import { benchApi } from './flight-camera';
 import { SCENE_CAMERA_SETS, sceneCameraEntity, sceneCameraSignal, sceneCameraTimeline } from './scene-cameras';
@@ -60,6 +62,9 @@ const SET = SCENE_CAMERA_SETS[arg('cameras', 'demo')];
 if (SET === undefined) throw new Error(`no camera set ${arg('cameras', 'demo')} (${Object.keys(SCENE_CAMERA_SETS).join(', ')})`);
 const ONLY = arg('only', '');
 const CAMERAS = ONLY === 'none' ? [] : ONLY === '' ? SET : SET.filter((c) => ONLY.split(',').includes(c.name));
+// Each camera's timeline plays from its signal to the play's end, and only so many play at once: more cameras are
+// taken in further runs (`--only`).
+if (CAMERAS.length > TIMELINE_LIMITS.playing) throw new Error(`${CAMERAS.length} cameras: at most ${TIMELINE_LIMITS.playing} a run (TIMELINE_LIMITS.playing); split them with --only`);
 const QUALITY = arg('quality', 'low');
 const VIEWPORT = parseViewport(arg('viewport', '1280x720'));
 const QUERY = arg('query', '');
@@ -168,12 +173,12 @@ async function main(): Promise<void> {
   const browser = await launchGpuBrowser({ vsync: true });
   try {
     for (const c of CAMERAS) {
-      await b.command('createEntity', sceneCameraEntity(SCENE, c));
-      const entities = ((await b.api(`scenes/${SCENE}`, {}, 'GET')).json['scene'] as { entities: Array<{ id: string; name: string }> }).entities;
-      const e = entities.find((x) => x.name === `Bench camera ${c.name}`);
-      if (e === undefined) throw new Error(`camera ${c.name} not found after its create`);
-      placed.push({ name: c.name, id: e.id });
-      const t = sceneCameraTimeline(c, e.id);
+      // The create answers with the new object's id: a lookup by name would read a scene route that is not there.
+      const made = await b.api('commands', commandEnvelope('createEntity', PROJECT, await b.revision(), sceneCameraEntity(SCENE, c), 'voxel-bench-scene-shots'));
+      const id = made.json['createdId'];
+      if (made.json['ok'] !== true || typeof id !== 'string') throw new Error(`camera ${c.name}: ${JSON.stringify(made.json).slice(0, 300)}`);
+      placed.push({ name: c.name, id });
+      const t = sceneCameraTimeline(c, id);
       await b.command('setTimeline', { timeline: t });
       timelines.push(t.timelineId);
     }
