@@ -273,6 +273,16 @@ placement. A 0.5 m world is pictured on the bench town only.
   answers (an export's writes, an import's quota of free space); `check --failed` passed each alone. Not called green:
   the phase run is the whole proof; the lead's own work folders were trimmed (old phases' takes).
 
+- 2026-12-09 — 52.3, defaults chosen, owner to confirm (item agent): the swap is decided on the CPU a plant at a time
+  (the reviewer's check 2: the copies' selection pass serves every set and has no binding to a world's mask, so the
+  mask stays 52.2's CPU twin); a flip is carried to the GPU as a presence word in the copy's pools (float 14, the page's
+  clock in seconds, signed: in or out) and the share gone (presence and end, 6 bits) rides in the copy's state beside
+  its levels (levels now 5 bits: 30 a group); the draw ANDs it into the one dither in the view only (shadows stay whole
+  until the copy is listed nowhere); a plant's end is its model's level-0 box height times the copy's scale against the
+  tier's far error, measured across the ground; the model's own cull level is left out for plants (`keepLastLevel`);
+  a world the page has no mask for keeps the cut by distance with no fade and no end; plants only, stamped scene models
+  are still cut whole.
+
 ## 8. Progress
 
 | Item | Status |
@@ -281,7 +291,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.0b | part done 2026-12-09: Intel integrated GPUs start at low, Apple and AMD keep medium (e7050ff5; manual, reference); check green; the demo's frame not measured: production holds it (§7), taken when free |
 | 52.1 | DONE 2026-12-09 (1567d67a+; check green 6a94f513): `resolveVoxelWorld` answers a `draw` block (every §2a row, `propCellsLevel` 3, the band's end, fade 0.25 s and band 0.1, pieces' and cover's reach the detail ring, `objectDrawEndM`); the cut, plants, cover's cap, fine fade share and level hysteresis read it; redefinition check owns every name; no look change |
 | 52.2 | DONE 2026-12-09 (91a0e394+): one mask (`NearCoverWire.levels`); levels 1–2 leave prop cells out below `propCellsLevel` (derived v44); models and plants draw where their chunk's level leaves cells open; neither 132/387/633 → 0; L69 whole; `?propCells=level0` the before; check: 1,079 files passed, 4 hit the host's full disk (ENOSPC), each passes alone |
-| 52.3 | not started |
+| 52.3 | part done 2026-12-09 (d1a10218, 6ed7608f): plants one path to the band's end, last level/impostor kept, end by size dithered, a node-edge swap faded 0.25 s (presence word, share gone in the copy state); `?plantsFar=` gone; unit counts both trees. Left: pictures, GPU at low, stamped scene models' fade and kept level; demo held |
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | not started |
 | 52.6 | not started |
@@ -556,3 +566,68 @@ have none); (2) the tall tree's last levels read as bare trunks at 100 m, so the
 fade; (3) a high camera (L28) has almost no near field (the load ring's height), so its plants are cells whatever the
 band: the band is a ground-level thing; (4) at low the level-2 mesh draws almost nothing on the town (`l2 0` in every
 take), so `propCellsLevel` 2 versus 3 changes little at low (52.8).
+
+
+### 52.3
+
+Work folder `~/.cache/thirdlight-phase52/work/52.3/` (`progress.txt`, `build.log`). Commits `d1a10218` (code, tests),
+`6ed7608f` (design page, manual) and this one. The demo: production still holds it (`ownership.json` state `owned`, pid
+1952014): no demo takes, no demo counts.
+
+**The check first** (the reviewer's part 4, check 2): the copies' selection pass (`copy-rows-select.ts`) reads only the
+table's pools and its selection data; a set has no world, and the mask is a world's (the far view's `FarCover`), so
+the pass cannot read a copy's level. The cut stays on the CPU a plant at a time (52.2's `modelDrawnAt` over
+`FarCover.levelAt`); the GPU gets what the CPU decided.
+
+**How the band works now, end to end** (low): a plant whose foot's chunk is drawn at level 0, 1 or 2 (below
+`propCellsLevel` 3) and within the band's end (192 m) is a copy in its species' set; the levels 1–2 meshes leave its
+cells out (52.2). In the set its model keeps its levels by screen size (the shared rule, hysteresis, the 0.25 s level
+cross-fade), its own cull level left out (`keepLastLevel`, instancing.ts), the impostor its last level where the
+species has `impostorSize` (and is baked within the `impostors` entry; past it the last model level and the
+`impostor_budget` line, unchanged from 50.4). The selection ends each copy at `objectDrawEndM` of its model's height
+× its scale (the source's `ScatterBand` → the set's `CopyDrawEnd` → four selection floats, `SELECTION_F32` 28 → 32),
+across the ground, and thins its last tenth by the dither; past it the copy is listed nowhere. When the mask flips a
+plant's chunk (cells take over: a node to the far field or to a level at or above `propCellsLevel`), `VoxelPlants`
+keeps it in the copies with a negative presence word (float 14 of its pools' row: since-time + 1, seconds of
+`performance.now()`, the clock the selection's new `now` uniform reads) and the selection thins it out over 0.25 s
+while its cells, opaque, draw under it; the world is looked at again when the fade is done and the plant leaves the
+copies. A plant whose cells give way comes in with a positive word, from nothing to whole over 0.25 s. A flip in the
+middle of a fade starts from where it had come (no jump). The share gone is kept in the copy's state (bits 10–15) and
+the row draw keeps a pixel only at or past it on the shared dither (`copy-rows-draw.ts`, the view; level fades as
+before). `?plantsFar=`, `PLANTS_FAR_URL_PARAM`, `farthestLevel` and the `|farthest` twin rule are gone (scatter-host,
+adapter-frame, Play's query list, the light-shots `--ways` example).
+
+**Proof (unit; counts).** `plant-band.test.ts` (new; the real plants, stored scatter and copies sets, then the
+selection's CPU reference over each set's own rows: its copies' floats, switches and end), 50 plants every 5 m from 5 to
+250 m, low's mask (level 0 to 45.25 m, 1 to 128, 2 to 192, the far field past it), trees with three levels at the
+default screen sizes and a cull level at 0.045:
+
+| Tree | switches (m) | model's cull | listed by level, impostor from 120 m | listed by level, no impostor | end |
+|---|---|---|---|---|---|
+| Basic Kit size, 3.7 × 5.1 m | 98, 261 | 174 m (left out) | L0 19, L1 4, impostor 15 | L0 19, L1 19 (the last kept past 174 m) | 192 m |
+| 20 m tree, 6 × 20 m | 291, 777 | 518 m | L0 23, impostor 15 | L0 38 | 192 m |
+
+Every plant past 192 m is cut (its cells); none listed at or past the end. A 1.5 m plant ends at 116.9 m: none
+listed past it, whole to 105.2 m, thinning from there. A flip (nodes from 150 m to the far field): the 9 plants
+150–190 m stay copies with a negative word, share gone 0 at the flip, 40–60 % at half the fade time, listed nowhere at
+its end, out of the copies at the next look; the nearer plants never carry a word; flipped back, the 9 come in at
+all-gone, half at half-time, whole (level 0) at the end; the plants count none coming or leaving after. Changed tests:
+`copy-rows.test.ts` (the state's new fields), `voxel-plants-draw.test.ts` (the switch's tests gone; the mask's draw
+block), `lighting-cameras.test.ts` (the `--ways` example). Run green with every test file of the modules changed (30
+files, 246 tests: copy rows, copies, instancing, stored scatter, cover rows, impostor, plants, stamped cut, view cull,
+wind reach, see-through, lights, the bench forest and cover). No stored WGSL digest covers the copies' select or row
+draw (none retaken); the row draw adds no texture.
+
+**What it means for the trees** (arithmetic on the engine's rule: an impostor or level switches where the model's
+level-0 sphere covers the share of a 50° view): the bench's 20 m tree (`impostorSize` 0.1, sphere 10.9 m) switches to
+its impostor at about 233 m, past low's and medium's band end (192 m): at low and medium it draws its level 0 (730
+triangles) all the way to 192 m and hands to cells there with no impostor between (high's band, 271.5 m, shows it from
+233 m). The bench's "about 170 m at 720 rows" (`bench-forest.ts`) is the tree's height over a 60° view, not the
+engine's rule. The Basic Kit tree's levels switch at 98 and 261 m. For the impostor to show inside low's band the
+tall tree needs `impostorSize` ≥ about 0.13 (52.8's choice; the species' own field).
+
+**Not done (handed back)**: the picture pairs (bench forest, both trees, L57, L58, L61, E30, two angles, before = 52.2's
+after takes), the `plants` GPU share and draw count at low before and after, the stamped scene models' fade in time
+and their kept last level (they are still cut whole by the render graph's cut set; their cull level stands), the demo's
+counts and takes (held). **Motion unverified.**
+
