@@ -696,7 +696,18 @@ page in the same commit.
   (40 m, thinning from 60 % of it), or the species' own `coverDistance`, never past its world's cover reach at the
   level drawn (the draw block's `coverReachM`, the detail ring: `CoverView.setReach`, once a frame), lowered by its
   `sink` and bent by its `bendAway` (a dressing species' drawing fields, render spec §1); a mesh's cover is in no
-  world and keeps its rule's own distance. **First draw**: the path knows the page's scene, so the scene's table takes a species with its first sets
+  world and keeps its rule's own distance. **Its end**: over the band from 60 % of the reach to the reach the
+  share of clumps kept falls and each clump drawn is scaled down by the same ease (`coverFadeSteps`, the row
+  placement's per-draw reach, the view only), to nothing at the reach. **The ground's colour past it**: a voxel
+  material whose dressing grows cover tints its ground toward the cover's mean colour by the share of ground the
+  cover hides, as much as the clumps have thinned away (`voxel-cover-tint.ts`: the material table's cover tint
+  block, the near surface and mesh rings by distance, every far draw's `farColour` whole). The values are made at
+  run time where a page makes its cover table, by one function Play and the Scene view both call (three-adapter
+  `coverTintsOf` over project-model `voxelCoverTints`): a species' colour is the stamp's reading of its model
+  (`stampColourPicks` → `materialMeanAlbedo` → `modelStampAlbedo`'s cover part; a texture's tail decoded as the
+  material means read theirs), its share its density (at most one a spacing²) × its drawn level's footprint × its
+  mean scale², the dressing's species weighed by share, summed and capped at 1, its reach the farthest species'
+  `coverDistance` (the world's reach caps it where drawn). Nothing stored or shipped; conditions are not weighed. **First draw**: the path knows the page's scene, so the scene's table takes a species with its first sets
   and no ring of the other path is made; the rows' draws are handed to the program warmer and built by a
   precompile before any frame draws them (rules of one material and layout share one program). Both faces of a
   blade are shaded with the model's normal (the foliage program turns three's back-face normal back, D847).

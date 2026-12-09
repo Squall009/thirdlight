@@ -24,8 +24,10 @@ import { StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
 
 import { COPY_FADE_FULL, COPY_GONE_FULL } from './copy-rows-rule';
 import type { CopyRowBinding } from './occlusion-instances';
+import { coverFadeSteps } from './cover-placement';
 import { ditherThreshold } from './dither-fade';
 import type { N } from './effects-tsl';
+import { TSL_SCALAR_OPS } from './field-ops';
 import { setCopyBend, setCopyKeep, setCopyRoot } from './node-materials';
 import { addRefreshRule, type NeedsRefresh } from './observer-refresh';
 
@@ -43,6 +45,8 @@ export interface CopyRowDraw {
   /** The mesh's place in the model, and how readily the copies give way to subjects. */
   readonly local: THREE.Matrix4;
   readonly bend: number;
+  /** Ground cover: its reach (m across the ground), where its copies have shrunk to nothing (absent: drawn at their size). */
+  readonly shrinkReach?: number;
   /** The table's pools and counts it reads now (null: none yet). */
   pools(): { readonly matrices: StorageBufferAttribute; readonly slots: StorageBufferAttribute; readonly lists: StorageBufferAttribute; readonly visible: StorageBufferAttribute; readonly counts: StorageBufferAttribute } | null;
 }
@@ -92,6 +96,18 @@ const uLevel: N = ru((d) => (d.binding.row?.level ?? -1) + 1);
 const uBend: N = TSL.uniform(1).onObjectUpdate(({ object }: { object: THREE.Object3D }) => rowOf(object)?.bend ?? 1);
 const IDENTITY = new THREE.Matrix4();
 const uLocal: N = TSL.uniform(new THREE.Matrix4()).onObjectUpdate(({ object }: { object: THREE.Object3D }) => rowOf(object)?.local ?? IDENTITY);
+const uShrinkReach: N = TSL.uniform(0).onObjectUpdate(({ object }: { object: THREE.Object3D }) => rowOf(object)?.shrinkReach ?? 0);
+
+/**
+ * The scale a copy placed at `pos` (the draw's own space) is drawn at: ground cover shrinks over the same end band its
+ * share of copies thins over (`coverFadeSteps`), so a clump left near the reach is small, never full sized at the line.
+ * In the view only: a shadow camera's distance is not the view's, and a shadow stays whole as the copy's dither does.
+ */
+function shrinkOf(pos: N): N {
+  const world = TSL.modelWorldMatrix.mul(TSL.vec4(pos, 1)).xyz;
+  const k = coverFadeSteps(TSL_SCALAR_OPS, TSL.length(world.xz.sub(TSL.cameraPosition.xz)), uShrinkReach);
+  return TSL.select(uMode.equal(0).and(uShrinkReach.greaterThan(0)), k, TSL.float(1));
+}
 
 /**
  * This instance's copy (vertex stage): its slot in the set, its four vec4s, and its fade toward this draw's level
@@ -133,7 +149,7 @@ export const rowsPlacement = {
     const c = rowNodes();
     const pos = c.v[0]!.xyz;
     const quat = c.v[1]!;
-    const scale = c.v[2]!.xyz;
+    const scale = c.v[2]!.xyz.mul(shrinkOf(pos)).toVar();
     setCopyRoot(builder, pos);
     setCopyBend(builder, uBend);
     const fade = TSL.varying(c.fade, 'tlCopyFade');

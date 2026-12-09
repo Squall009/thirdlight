@@ -12,7 +12,7 @@
 import { TEXTURE_STREAM_TAIL_PX, type VoxelTextureMap } from '@thirdlight/project-model';
 
 import { layerMeansOfSums } from './voxel-light-volume-colours';
-import { MAP_FILE_UNLISTED, openFile, slotFileEdge, subsetOf, type DecodedLevels, type VoxelMapFile } from './voxel-slot-files';
+import { MAP_FILE_UNLISTED, openFile, slotFileEdge, subsetOf, type DecodedLevels, type OpenFile, type VoxelMapFile } from './voxel-slot-files';
 
 /**
  * The mean a texture draws before its own is known (linear rgb): a neutral mid grey (sRGB 128), never white, so a
@@ -54,7 +54,7 @@ const LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
 });
 
 /** The first level of at most `texels` a side (the last where none is). */
-function levelAtMost(levels: DecodedLevels['mipmaps'], texels: number): number {
+export function levelAtMost(levels: DecodedLevels['mipmaps'], texels: number): number {
   let i = 0;
   while (i < levels.length - 1 && Math.max(levels[i]!.width, levels[i]!.height) > texels) i++;
   return i;
@@ -98,6 +98,17 @@ export function rgbaPairMeans(albedo: DecodedLevels['mipmaps'], mask: DecodedLev
     col.map((v) => v / nf),
     (v) => v,
   );
+}
+
+/**
+ * A file's tail (its levels of at most {@link TEXTURE_STREAM_TAIL_PX} a side) as RGBA, reading only the parts that hold
+ * them: the head of a file cut into mip parts.
+ */
+export function tailRgba(f: OpenFile, decode: (ktx2: Uint8Array) => Promise<DecodedLevels>): Promise<DecodedLevels> {
+  const n = f.layout.levels.length;
+  let first = 0;
+  while (first < n - 1 && Math.max(f.layout.width >> first, (f.layout.height || 1) >> first) > TEXTURE_STREAM_TAIL_PX) first++;
+  return subsetOf(f, first, n - 1).then(decode);
 }
 
 const pairKey = (p: MeansPair): string => `${p.albedo}\n${p.orm ?? ''}`;
@@ -245,12 +256,7 @@ export class VoxelMaterialMeans {
     const f = await openFile(src).catch(() => null);
     if (f === null) return null;
     if (map === 'albedo') this.widest = Math.max(this.widest, slotFileEdge(f.layout) ?? 0);
-    const n = f.layout.levels.length;
-    let first = 0;
-    while (first < n - 1 && Math.max(f.layout.width >> first, (f.layout.height || 1) >> first) > TEXTURE_STREAM_TAIL_PX) first++;
-    return subsetOf(f, first, n - 1)
-      .then((b) => this.source.decodeRgba(b))
-      .catch(() => null);
+    return tailRgba(f, (b) => this.source.decodeRgba(b)).catch(() => null);
   }
 
   private async readPair(p: MeansPair): Promise<readonly number[] | 'missing' | null> {

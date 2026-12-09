@@ -10,7 +10,7 @@
  * a project material draws that material's texture set, read from the
  * backend as the kit's extracted images are.
  */
-import { decodeTexture, resolveMaterialInstancesLike, setKtx2DecoderBase, VoxelKitMeshes, type MaterialDefLike, type VoxelKitBytes, type VoxelKitRecordLike, type VoxelKitSet, type VoxelKitTextures } from '@thirdlight/three-adapter';
+import { decodeTexture, resolveMaterialInstancesLike, setKtx2DecoderBase, VoxelKitMeshes, wholeFileSource, type CoverTintHost, type MaterialDefLike, type VoxelKitBytes, type VoxelKitRecordLike, type VoxelKitSet, type VoxelKitTextures } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { voxelPieceSeedOf } from '@thirdlight/project-model/voxel-world';
 import { boundVoxelKits } from '@thirdlight/project-model/voxel-materials';
@@ -76,6 +76,34 @@ export function backendKitTextures(r: KitRoute): VoxelKitTextures {
     } catch {
       return null;
     }
+  };
+}
+
+/**
+ * What the ground cover tints read from the backend: a cover species' model at its current version with its material
+ * mapping and extracted textures, a texture asset's current file, and the project's material records.
+ */
+export function backendCoverTintHost(r: KitRoute, materials: readonly MaterialDef[]): CoverTintHost {
+  setKtx2DecoderBase('./decoders/');
+  const current = async (assetId: string): Promise<{ bytes: Uint8Array; asset: { kind?: string; materials?: Record<string, string>; textures?: Record<string, string> } } | null> => {
+    const rec = await fetch(`${r.api}/content/assets/${encodeURIComponent(assetId)}`, { headers: r.headers });
+    if (!rec.ok) return null;
+    const asset = ((await rec.json()) as { asset?: { kind?: string; currentVersion?: number; materials?: Record<string, string>; textures?: Record<string, string> } }).asset;
+    if (asset?.currentVersion === undefined) return null;
+    const bytes = await fetch(`${r.api}/content/assets/${encodeURIComponent(assetId)}/versions/${asset.currentVersion}/bytes`, { headers: r.headers });
+    return bytes.ok ? { bytes: new Uint8Array(await bytes.arrayBuffer()), asset } : null;
+  };
+  return {
+    model: async (assetId) => {
+      const c = await current(assetId);
+      if (c === null || (c.asset.kind !== undefined && c.asset.kind !== 'model')) return null;
+      return { bytes: c.bytes, ...(c.asset.materials !== undefined ? { materials: c.asset.materials } : {}), ...(c.asset.textures !== undefined ? { textures: c.asset.textures } : {}) };
+    },
+    texture: async (assetId) => {
+      const c = await current(assetId);
+      return c === null ? null : wholeFileSource(c.bytes);
+    },
+    materials,
   };
 }
 

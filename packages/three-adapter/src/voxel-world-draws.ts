@@ -370,11 +370,12 @@ export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: 
 
 /**
  * The one mask of the levels `draws`' worlds are drawn at, as the stamped models' and plants' cut reads it (the scene
- * adapter's `voxelLevels`); `draws` a function where the page makes its draws again.
+ * adapter's `voxelLevels`); `draws` a function where the page makes its draws again. `coverTints`: the page's ground
+ * cover tints now (`CoverTintsHeld.now`), handed to the surfaces with the ends when the frame names none.
  */
-export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws)): VoxelDrawnLevels {
+export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws), coverTints?: () => ReadonlyMap<number, CoverTint> | undefined): VoxelDrawnLevels {
   const d = typeof draws === 'function' ? draws : () => draws;
-  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints) };
+  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()) };
 }
 
 /** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */

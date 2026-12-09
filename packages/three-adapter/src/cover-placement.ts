@@ -96,10 +96,23 @@ export interface CoverThinning {
  */
 export function coverShareSteps<F, B>(o: ScalarOps<F, B>, d: F, full: F, reach: F, min: F): F {
   const screen = o.select(o.lt(full, d), o.div(o.mul(full, full), o.max(o.mul(d, d), o.n(1e-6))), o.n(1));
+  return o.select(o.lt(d, reach), o.max(min, o.mul(screen, coverFadeSteps(o, d, reach))), o.n(0));
+}
+
+/**
+ * The cover's end band at distance `d` for cover reaching `reach`: 1 short of {@link COVER_FADE_START} of the reach,
+ * easing to 0 at the reach. The share of clumps kept falls by it, and each clump drawn is scaled by it, so cover thins
+ * and shrinks to nothing together at its reach (no full-sized clump stands at the line).
+ */
+export function coverFadeSteps<F, B>(o: ScalarOps<F, B>, d: F, reach: F): F {
   const from = o.mul(reach, o.n(COVER_FADE_START));
   const t = o.min(o.max(o.div(o.sub(d, from), o.max(o.sub(reach, from), o.n(1e-9))), o.n(0)), o.n(1));
-  const fade = o.sub(o.n(1), o.mul(o.mul(t, t), o.sub(o.n(3), o.mul(o.n(2), t))));
-  return o.select(o.lt(d, reach), o.max(min, o.mul(screen, fade)), o.n(0));
+  return o.sub(o.n(1), o.mul(o.mul(t, t), o.sub(o.n(3), o.mul(o.n(2), t))));
+}
+
+/** {@link coverFadeSteps} on numbers: the scale a cover clump `d` metres across the ground is drawn at. */
+export function coverShrinkAt(d: number, reach: number): number {
+  return coverFadeSteps(CPU_SCALAR_OPS, d, reach);
 }
 
 /** The share of candidates kept at distance `d`. */

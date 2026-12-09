@@ -34,9 +34,9 @@ import { pageFlagOn, sha256HexAsync } from '@thirdlight/shared';
 import { audioSpatialOf, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, PHYSICS_3D_MODULE_ID, scanDependencies, textureBudgetBytesOf, voxelPieceSeedOf, type MaterialDef, type ModelColliderTable, type SaveSchema, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, voxelCoverTable, type VoxelCoverTable, ownRenderSettingsOf, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelOf, qualityLevelsOf, renderSettingsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation } from '@thirdlight/runtime';
 import { attachBrowserInput, DEFAULT_INPUT_CONFIG, DEFAULT_INPUT_CONFIG_3D, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
+import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, SCATTER_URL_PARAM, SPLINES_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
-import { drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
+import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import type { ShippedVoxelWorld } from './voxel-shipped';
 import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
@@ -512,11 +512,43 @@ function voxelTexturesOf(manifest: GamePageManifest, reader: VerifiedAssetReader
     const shipped = rows.get(voxelMaterialMapKey(map, texture));
     const row = shipped === undefined ? undefined : await catalog.lookup(shipped.id);
     if (row === undefined || row.kind !== 'texture') return MAP_FILE_UNLISTED;
-    const parts = mipPartsOf(row);
-    if (parts !== null) return { parts, read: (index) => reader.part(row, index) };
-    return wholeFileSource(new Uint8Array(await reader.bytes(row.assetId, row.version)));
+    return textureFileOf(row, reader);
   };
   return { file, edge };
+}
+
+/** A texture row's file as a stream source: by its mip parts (the head with the smallest levels first), else whole. */
+async function textureFileOf(row: Parameters<VerifiedAssetReader['part']>[0], reader: VerifiedAssetReader): Promise<StreamSource | null> {
+  const parts = mipPartsOf(row);
+  if (parts !== null) return { parts, read: (index) => reader.part(row, index) };
+  return wholeFileSource(new Uint8Array(await reader.bytes(row.assetId, row.version)));
+}
+
+/**
+ * The ground's colour where its cover ends: read from the cover species' models once the page has them (none until
+ * then; none at all with `?coverTint=off`). The tints now, for the drawn levels to hand the surfaces.
+ */
+function pageCoverTints(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog): () => ReadonlyMap<number, CoverTint> | undefined {
+  const held = new CoverTintsHeld();
+  if (!coverTintOffFromUrl(pageSearch())) void held.load(voxelCoverOf(manifest), pageCoverTintHost(manifest, reader, catalog));
+  return held.now;
+}
+
+/** What the ground cover tints read of the build: the cover species' models and their textures, by their catalog rows. */
+function pageCoverTintHost(manifest: GamePageManifest, reader: VerifiedAssetReader, catalog: RuntimeCatalog): CoverTintHost {
+  return {
+    model: async (assetId) => {
+      const row = await catalog.lookup(assetId);
+      if (row === undefined || row.kind !== 'model') return null;
+      const { materials, textures } = row as { materials?: Record<string, string>; textures?: Record<string, string> };
+      return { bytes: new Uint8Array(await reader.bytes(row.assetId, row.version)), ...(materials !== undefined ? { materials } : {}), ...(textures !== undefined ? { textures } : {}) };
+    },
+    texture: async (assetId) => {
+      const row = await catalog.lookup(assetId);
+      return row === undefined || row.kind !== 'texture' ? null : textureFileOf(row, reader);
+    },
+    materials: (manifest.materials ?? []) as readonly MaterialDef[],
+  };
 }
 
 /** The build's voxel kits (none: every world draws plain voxel edges). */
@@ -1273,7 +1305,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
           // See-through as the project sets it (scripts change it through the view); ?seethrough=on|off pins it (a look and cost comparison).
           // With the setting on the mask is built at load (a script turning it off and on rebuilds nothing); off, nothing is built
           // and a script that turns it on anyway rebuilds every program then (reported).
-          seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: drawnLevelsOf(voxels.draws) } : {}),
+          seeThrough: ((on, cut, st) => ({ settings: st, prebuild: st.enabled, ...(on !== null ? { pinned: on } : {}), ...(cut !== null ? { pinnedCut: cut } : {}), ...(voxels !== null ? { rooms: voxels.rooms } : {}), ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) }))(seeThroughFromUrl(pageSearch()), seeThroughCutFromUrl(pageSearch()), seeThroughSettingsOfProject(settings)), ...(voxels !== null ? { voxelLevels: drawnLevelsOf(voxels.draws, pageCoverTints(manifest, assetReader, content.catalog)) } : {}),
           // The first frame, slow frames and scene attaches for the start timings.
           ...(timings !== undefined ? { onFrameDrawn: (f: FrameDrawnInfo) => timings.frame(f) } : {}),
           // A model's extracted images draw from their texture assets, streamed like a material's.

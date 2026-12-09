@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { COVER_FADE_START, coverReachOf, DEFAULT_QUALITY_LEVELS, resolveVoxelWorld } from '@thirdlight/project-model';
 
-import { coverShare, planCover } from './cover-placement';
+import { coverShare, coverShrinkAt, planCover } from './cover-placement';
 import { coverTintAt, coverTinted, coverTintIndex, CoverTintNodes, coverTintWord, writeCoverTints, type CoverTint } from './voxel-cover-tint';
 import { COVER_TINT_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS } from './voxel-surface-sets';
 
@@ -67,6 +67,30 @@ describe('no clump drawn past the reach', () => {
       expect(plan.thinning.reach).toBeLessThanOrEqual(low.coverReachM);
       for (const d of [r, r + 0.01, r + 50]) expect(coverShare(plan.thinning, d)).toBe(0);
     }
+  });
+});
+
+describe('cover shrinks to nothing at its reach', () => {
+  it('draws each clump whole to the band start, smaller farther, at no size at the reach and past it', () => {
+    for (const reach of [20, 40, 45.25]) {
+      const from = reach * COVER_FADE_START;
+      for (const d of [0, from / 2, from]) expect(coverShrinkAt(d, reach)).toBe(1);
+      expect(coverShrinkAt(reach, reach)).toBe(0);
+      expect(coverShrinkAt(reach + 10, reach)).toBe(0);
+      let was = 1;
+      for (let d = from; d <= reach; d += 0.25) {
+        const k = coverShrinkAt(d, reach);
+        expect(k).toBeLessThanOrEqual(was);
+        was = k;
+      }
+      expect(coverShrinkAt((from + reach) / 2, reach)).toBeCloseTo(0.5, 12);
+    }
+  });
+
+  it('shrinks over the band the clumps thin over: past the screen share, the share kept is the scale drawn', () => {
+    const reach = 40;
+    const thinning = { full: reach, reach, min: 0 };
+    for (let d = 0; d < reach; d += 0.25) expect(coverShare(thinning, d)).toBeCloseTo(coverShrinkAt(d, reach), 12);
   });
 });
 

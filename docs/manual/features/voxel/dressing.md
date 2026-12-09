@@ -310,9 +310,22 @@ from data.
 
 ## What cover does and does not do
 
-- **It is drawn near the camera only**: within 40 m, thinning from 24 m. Past
-  that the ground is bare. Level-of-detail rings beyond it are not built
-  yet.
+- **It is drawn near the camera only**: within 40 m (a species'
+  `coverDistance`; never past the quality level's cover reach). From 60 % of
+  that reach it thins and each clump shrinks, to nothing at the reach: no
+  full-sized clump stands at the line.
+- **Past it the ground takes the cover's colour.** The ground of a material
+  whose dressing grows cover is tinted toward the cover's mean colour by as
+  much as the clumps have thinned away, the whole tint at the reach and
+  everywhere farther (far terrain included), so a meadow keeps its colour
+  where its grass ends. The colour is read from the species' models as drawn
+  (a mapped material's colour and texture, else the file's own), weighed by
+  how much ground each species covers (density, no more than its spacing
+  lets stand, × the model's footprint × its mean size²; at most the whole
+  ground). Conditions are not weighed: a species that grows in patches counts
+  as if it grew everywhere. Nothing is stored; edit a species and the tint
+  follows the next time the page reads its cover. `?coverTint=off` on a
+  page's address leaves the ground untinted, to compare.
 - **It keeps clear of static props.** An object marked **Static** that has a
   model keeps the plants out of its box (its collider, else its model's
   bounds). An object not marked Static is grown over. A tree model with no

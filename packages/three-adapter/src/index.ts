@@ -432,6 +432,8 @@ export { placedUse, VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_NEAR_METRES, VOXEL_POOL_UP
 export { VoxelMaterialPool, type VoxelMaterialPoolSource, type VoxelMaterialPoolStats, type VoxelRefusedTexture, type VoxelSlotValues } from './voxel-material-pool';
 export { MaterialResidency, type ResidencyUse } from './voxel-material-residency';
 export { MAP_FILE_UNLISTED, SLOT_FILE_WORDS, wholeFileSource, type DecodedLevels, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
+export { COVER_TINT_URL_PARAM, coverTintOffFromUrl, coverTintsOf, CoverTintsHeld, type CoverTintHost } from './voxel-cover-tint-reads';
+export type { CoverTint } from './voxel-cover-tint';
 export { voxelQualityLevelAt, voxelTexelDensityAt, VoxelWorldDraws, drawnLevelsOf, farSolidAt, type VoxelEditToScreen, type VoxelWorldDrawStats, type VoxelWorldDrawsOptions } from './voxel-world-draws';
 // GPU time per frame from timestamp queries (where the renderer records them).
 export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';
