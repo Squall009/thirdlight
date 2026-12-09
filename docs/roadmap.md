@@ -163,7 +163,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     mesh ring and brick for terrain, props and plants; ground cover past the detail ring; tuned on the demo
     scene's real assets. Plan `docs/plan-phase-52.md` APPROVED 2026-12-09 by the reviewer (the owner's delegate):
     models and impostors through the mesh rings, cover's colour past the ring, D1151 (format 6); the detail ring's
-    fade into bricks not built.
+    fade into bricks not built; done 2026-12-09, merged.
 13. **The rest of 53: post-stack performance**, then the performance pass over the whole voxel world from the
     numbers every phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the
     measured list in `docs/perf-recommendations.md` and 53.0's baseline; last, so it covers 50–52's features

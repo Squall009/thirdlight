@@ -381,7 +381,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.6 | DONE 2026-12-09 (0a47aa7c, ef5aa55e–9c4a54ae; grazing only 29d6007b+): ground past cover tinted toward its drawn colour as clumps thin, only where the view grazes (1 − smoothstep(0.05, 0.25, N·V)); clumps shrink to nothing; from 12 m the band and grey hills gone, a faint paler patch on far flat ground left; L72, L25 kept; check green |
 | 52.7 | DONE 2026-12-09 (9d7ea320): coarse prop cells carry their mean coverage, drawn at share 4 (nearest the covered volume over the five crowns); far cache 6 (staging rebuilt, 355 MB); far mesh looks fixed; the forest reads as a wood at 300 m for both trees, town's far pictures unchanged: stop rule not met, D1151 fixed; check green (09efd900) |
 | 52.8 | DONE 2026-12-09 (0f2696e3+): 52.1's values stand at every tier (pcl 3, 0.25 s, band 0.1, cover the ring): low holds plants to 192 m (plants 0.6–1.3 ms, frame GPU 9–11 ms); town rings as 52.0's; bench 20 m tree keeps its crown (D1300: cut-out mips lose coverage), impostor 0.15; L69–L73 opened; L5's softer hill not bisected; demo held |
-| 52 close | not started |
+| 52 close | done 2026-12-09: review (1 MUST, 7 SHOULD fixed; notes to the roadmap); check green; phase run at 727d1ebc 5,565 s (8 forest/far-fog pictures retaken alone, the forest's limit raised); read 75 as before, 15 expected, 8 better, L55 worse (D1302), L69–L73 hold; D1301 low's water; acceptance-52 with 51b; demo after the deploy |
 
 ## 9. Results
 
@@ -1164,7 +1164,7 @@ away is for the close's pictures. **Tests**: every touched file and the tests of
 tests, with `large-plants-km` and `prop-cut-band`), build and lint green; the check is the lead's.
 
 **The four worse pictures (E12, E17, E18, L55), retaken alone at 30aa89fb.** Retakes in
-`~/.cache/thirdlight-pictures/retake-52-*` (the pack's PNGs kept; read.md's four blocks and its summary updated).
+`~/.cache/thirdlight-pictures/retake-52-*` (deleted by the lead after this record: disk) (the pack's PNGs kept; read.md's four blocks and its summary updated).
 - **E17, E18 (D1301): real, not from 52's rendering.** The lake reads green in the retake too. With the cover tint
   switched off in a build (`retake-52-notint`) the same green: not the tint. 5e20e6ac draws it blue-teal
   (`retake-52-pre52`); bisected by E17 alone: 10223953 blue, e7050ff5 green (1567d67a, 91a0e394, 3d564cb3 green).
