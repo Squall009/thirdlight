@@ -246,12 +246,17 @@ placement. A 0.5 m world is pictured on the bench town only.
   0.1, 0.008 a m²); the hand-over cameras' poses as `HANDOVER_CAMERAS`; "level 0 held back" is a page switch
   `?voxelDetail=held` (bench only).
 
+- 2026-12-09 — 52.0b, defaults chosen, owner to confirm (item agent): the device class `integrated` split: Intel's
+  integrated graphics are `intel-integrated` → low, Apple and AMD APUs stay `integrated` → medium; Intel Arc stays
+  discrete → high. The demo's cameras are bench data a run places and deletes (a fixed-rig camera object and a
+  timeline each, cut to by an engine signal: no script published into the project).
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 52.0 | part done (item agent): ring split, L69–L73, tall tree, band, D945, fog hole, low/medium shares in §9; the demo's hand-over takes not taken (next agent) |
-| 52.0b | not started |
+| 52.0b | part done (item agent): device rule (Intel integrated → low) built, tested, manual and reference follow (e7050ff5); demo measurement not taken: production holds the demo (§9 52.0) |
 | 52.1 | not started |
 | 52.2 | not started |
 | 52.3 | not started |
@@ -349,3 +354,30 @@ narrower than its box) is not pictured. Sure: medium.
 
 **Staging** after every run: the 3,056 region files of the 8 km world byte-identical to 51b's close list; the tall
 tree's folder gone. **The demo's cameras: not taken** (handed on, §8).
+
+**The pale box** in L70 and L71 (and in 51b's L14 and L16, among the town's back rows): the bench's floating L-shaped
+room (`bench-rooms.ts` `L_ROOM`, plaster, 9 × 4 × 9 m, 24 m over the town at x 33–41, z −15 to −7), built by the day
+run's camera behaviour with `ctx.voxels` at run time (`--rooms off`) and never written to the world: bench data, not a
+product defect and not a staging leftover; no D-row.
+
+**Demo** (2026-12-09, second item agent): the cameras are built and not taken. `DEMO_CAMERAS` (`scene-cameras.ts`,
+unit-tested: ten poses, two a hand-over: the cut at 45 m, the level-1 edge, the mesh rings' end, cover's end, a stand
+of spruces and pines; each aimed at a ground point read from the world's plant tiles) and `run.mjs scene-shots`
+(the project used in place: registered and taken over on a fresh backend, the cameras placed as fixed-rig objects
+with one timeline each played by an engine signal, deleted after; the start still with the game's camera; `--measure`
+for the frame). Not taken: the production backend (pid 1952014) holds the demo since 00:33 and a takeover from a
+live owner is refused (`ownership_conflict`); releasing it needs production's admin call. The demo's 1,775 voxel files
+and its 1,801 project files hash the same before and after the try.
+
+### 52.0b
+
+**The device rule** (`quality-device.ts`): the class `intel-integrated` (Intel vendor, not an Arc or Xe-HP
+architecture) starts at low; `integrated` (Apple, an AMD APU naming itself one) keeps medium; the rule's line names
+the class (`WebGPU, intel gen-12lp: intel-integrated GPU → low`). Tests: `quality-device` (Iris Xe gen-12lp and
+Xe-LPG and gen-9 low, Arc A770 high, Apple and AMD Radeon Graphics medium), `quality-control` (the adapter's level
+from an Intel device low, from an Apple device medium as before). The manual (`debugging.md` device list,
+`features/lighting.md` tiers, `guides/lighting.md`) and the MCP reference (`tool-docs.ts`, generated `mcp-tools-2.md`)
+follow; a register row. **The demo's frame at low and at medium: not measured** (production holds the demo: §9
+52.0's demo paragraph); `scene-shots --measure` is the run (presented frames, the profile's page, simulation and job
+threads and their spans, the GPU by category and by ring).
+
