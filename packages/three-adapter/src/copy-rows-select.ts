@@ -22,7 +22,7 @@ import { lodLevelStep, lodSwitchMargin, type LodLevelAcc } from '@thirdlight/sha
 import type { StorageBufferAttribute } from 'three/webgpu';
 
 import { copyDensitySteps } from './copies-prepare';
-import { COPY_FADE_FULL, copySphereCentre } from './copy-rows-rule';
+import { COPY_FADE_FULL, COPY_GONE_FULL, COPY_LEVEL_FADE_S, copyGoneSteps, copySphereCentre } from './copy-rows-rule';
 import { coverShareSteps } from './cover-placement';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
@@ -54,10 +54,11 @@ export const SELECT_COVER = 4;
 /**
  * Floats a selection's parameters take before its switch distances: the set's world matrix (16), its largest
  * world scale, metres → level units, the hysteresis share, the model's sphere radius (scale 1), how far its
- * vertices move (m; huge: no bound), the near list's reach (m), the falloff's start, end and least share, and the
- * model's sphere centre (model space, scale 1; `modelSphereOf`).
+ * vertices move (m; huge: no bound), the near list's reach (m), the falloff's start, end and least share, the
+ * model's sphere centre (model space, scale 1; `modelSphereOf`), and the set's end by its model's size (metres a
+ * unit of scale, 0: none; its least and most; the share dithered: `CopyDrawEnd`).
  */
-export const SELECTION_F32 = 28;
+export const SELECTION_F32 = 32;
 const F_WORLD = 0;
 const F_SCALE = 16;
 const F_TO_DISTANCE = 17;
@@ -67,6 +68,7 @@ const F_VERTEX_REACH = 20;
 const F_NEAR = 21;
 const F_DENSITY = 22;
 const F_CENTRE = 25;
+export const F_END = 28;
 
 /** What the passes read and write (the table's pools and buffers). */
 export interface SelectBuffers {
@@ -89,6 +91,8 @@ export interface SelectView {
   readonly planes: N;
   /** How far a fade runs down since the last select (`copyFadeStep`, a uint). */
   readonly fadeStep: N;
+  /** The page's clock (seconds) the copies' presence words are read at. */
+  readonly now: N;
   readonly rowCount: N;
   /**
    * The selection data's layout (u32): the chunks (selection, first copy) from 0, `chunkCount` of them; the
@@ -150,7 +154,7 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         const d = metres.mul(fl(F_TO_DISTANCE)).toVar();
         // The level: the shared rule, step by step over the group's switches (state: level + 1, left + 1, fade left).
         const was = state.element(stateAt).toVar();
-        const cur = was.bitAnd(0xff).toVar();
+        const cur = was.bitAnd(0x1f).toVar();
         const fade = was.shiftRight(16).toVar();
         const curF = TSL.float(cur).sub(1).toVar();
         const level = TSL.float(0).toVar();
@@ -167,7 +171,7 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
           target.assign(data.element(blocks.add(TSL.uint(v3.y))));
         });
         // `nextCopyState` (copy-rows-rule.ts).
-        const nextLeft = was.shiftRight(8).bitAnd(0xff).toVar();
+        const nextLeft = was.shiftRight(5).bitAnd(0x1f).toVar();
         const nextFade = fade.toVar();
         TSL.If(cur.equal(0), () => {
           nextLeft.assign(0);
@@ -183,7 +187,11 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         TSL.If(nextFade.equal(0), () => {
           nextLeft.assign(0);
         });
-        state.element(stateAt).assign(target.add(1).bitOr(nextLeft.shiftLeft(8)).bitOr(nextFade.shiftLeft(16)));
+        // How much of it is gone (`copyGoneSteps`): on its way in or out (its presence word), or past its end.
+        const across = TSL.length(wp.xz.sub(v.eye.xz)).toVar();
+        const goneF = copyGoneSteps(o, v3.z, v.now, TSL.float(COPY_LEVEL_FADE_S), across, s, fl(F_END), fl(F_END + 1), fl(F_END + 2), fl(F_END + 3));
+        const gone = TSL.uint(TSL.min(TSL.float(COPY_GONE_FULL), TSL.ceil(goneF.mul(COPY_GONE_FULL).sub(1e-6)))).toVar();
+        state.element(stateAt).assign(target.add(1).bitOr(nextLeft.shiftLeft(5)).bitOr(gone.shiftLeft(10)).bitOr(nextFade.shiftLeft(16)));
         // Its world sphere around the model's centre as placed (the late pass tests the pyramid with it) and the frustum.
         const v1 = matrices.element(at.add(1)).toVar();
         const v2 = matrices.element(at.add(2)).toVar();
@@ -204,7 +212,7 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         }).ElseIf(thins, () => {
           share.assign(copyDensitySteps(o, d, fl(F_DENSITY).mul(s), fl(F_DENSITY + 1).mul(s), fl(F_DENSITY + 2)));
         });
-        const kept = s.greaterThan(0).and(v0.w.lessThan(share).or(thins.or(cover).not())).toVar();
+        const kept = s.greaterThan(0).and(gone.lessThan(COPY_GONE_FULL)).and(v0.w.lessThan(share).or(thins.or(cover).not())).toVar();
         const last = levels.sub(1);
         const culls = flags.bitAnd(SELECT_CULLS).notEqual(0);
         const culled = culls.and(target.equal(last)).toVar();

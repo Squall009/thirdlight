@@ -10,7 +10,9 @@
  * - A cached static shadow map reads every copy of the set in place order (its most detailed level's draws).
  *
  * A copy switching levels is drawn by both levels' draws for a moment: each keeps the complementary pixels of
- * one dither (`dither-fade.ts`), as far as the copy's fade has come.
+ * one dither (`dither-fade.ts`), as far as the copy's fade has come. A copy partly gone (on its way in or out as a
+ * whole, or near its end: the selection's share gone) keeps fewer pixels of the same dither, in the view only (a
+ * shadow stays whole until the copy is listed nowhere).
  *
  * Every row draw of every set shares one program per material and vertex layout: what differs per draw is bound
  * per object.
@@ -20,7 +22,7 @@ import * as TSLTyped from 'three/tsl';
 import { RenderObjectRefreshType } from 'three';
 import { StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
 
-import { COPY_FADE_FULL } from './copy-rows-rule';
+import { COPY_FADE_FULL, COPY_GONE_FULL } from './copy-rows-rule';
 import type { CopyRowBinding } from './occlusion-instances';
 import { ditherThreshold } from './dither-fade';
 import type { N } from './effects-tsl';
@@ -91,7 +93,10 @@ const uBend: N = TSL.uniform(1).onObjectUpdate(({ object }: { object: THREE.Obje
 const IDENTITY = new THREE.Matrix4();
 const uLocal: N = TSL.uniform(new THREE.Matrix4()).onObjectUpdate(({ object }: { object: THREE.Object3D }) => rowOf(object)?.local ?? IDENTITY);
 
-/** This instance's copy (vertex stage): its slot in the set, its four vec4s, and its fade toward this draw's level (x: share, y: +1 keep at or past it, −1 below it). */
+/**
+ * This instance's copy (vertex stage): its slot in the set, its four vec4s, and its fade toward this draw's level
+ * (x: share, y: +1 keep at or past it, −1 below it; z: the share of it gone, kept at or past it).
+ */
 function rowNodes(): { slot: N; v: N[]; fade: N } {
   const i = TSL.instanceIndex;
   const front = rCounts.element(uOutput.mul(2));
@@ -103,13 +108,14 @@ function rowNodes(): { slot: N; v: N[]; fade: N } {
   const at = uCopies.add(slot).mul(4);
   const v = [0, 1, 2, 3].map((k) => rMatrices.element(at.add(k)).toVar());
   const state = rState.element(uStateAt.add(slot)).toVar();
-  const level = state.bitAnd(0xff);
-  const left = state.shiftRight(8).bitAnd(0xff);
+  const level = state.bitAnd(0x1f);
+  const left = state.shiftRight(5).bitAnd(0x1f);
+  const gone = TSL.select(uMode.equal(0), TSL.float(state.shiftRight(10).bitAnd(0x3f)).div(COPY_GONE_FULL), TSL.float(0));
   const done = TSL.float(1).sub(TSL.float(state.shiftRight(16)).div(COPY_FADE_FULL));
   const fading = uMode.equal(0).and(uLevel.greaterThan(0)).and(left.notEqual(0)).and(left.notEqual(level));
   // Coming in (this draw's level is the copy's): keep below the share; going out (the level it left): keep at or past it.
   const fade = TSL.select(fading.and(level.equal(uLevel)), TSL.vec2(done, -1), TSL.select(fading.and(left.equal(uLevel)), TSL.vec2(done, 1), TSL.vec2(0, 1)));
-  return { slot, v, fade };
+  return { slot, v, fade: TSL.vec3(fade, gone) };
 }
 
 /** `v` turned by unit quaternion `q`. */
@@ -131,7 +137,8 @@ export const rowsPlacement = {
     setCopyRoot(builder, pos);
     setCopyBend(builder, uBend);
     const fade = TSL.varying(c.fade, 'tlCopyFade');
-    setCopyKeep(builder, TSL.select(fade.y.greaterThan(0), ditherThreshold.greaterThanEqual(fade.x), ditherThreshold.lessThan(fade.x)));
+    // The level's cross-fade and the share gone on one dither: a pixel the copy keeps keeps both.
+    setCopyKeep(builder, TSL.select(fade.y.greaterThan(0), ditherThreshold.greaterThanEqual(fade.x), ditherThreshold.lessThan(fade.x)).and(ditherThreshold.greaterThanEqual(fade.z)));
     const p = uLocal.mul(TSL.vec4(TSL.positionLocal, 1)).xyz;
     TSL.positionLocal.assign(rotate(quat, p.mul(scale)).add(pos));
     const b = builder as unknown as { needsPreviousData?: () => boolean; hasGeometryAttribute?: (name: string) => boolean };

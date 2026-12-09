@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
-import { applyStampedCut, coverReach, meshRingsReach } from './stamped-draw-cut';
+import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
@@ -452,7 +452,7 @@ export class AdapterFrame {
     const eye = camera.matrixWorld.elements;
     const draws = new Map<string, ResolvedVoxelDraw | null>();
     const mask = levels === null ? null : { levels, draw: (world: string) => (draws.has(world) ? draws.get(world)! : (draws.set(world, cut.reachOf(world, level, (c, l) => resolveVoxelWorld(c, l).draw)), draws.get(world)!)) };
-    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => cut.reachOf(world, level), (world) => cut.reachOf(world, level, meshRingsReach), mask);
+    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => cut.reachOf(world, level), mask);
     const covers = new Map<string, number | null>();
     p.level.scatter.cover.setReach((world) => {
       if (!covers.has(world)) covers.set(world, cut.reachOf(world, level, coverReach));

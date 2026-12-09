@@ -21,7 +21,7 @@ import * as TSLTyped from 'three/tsl';
 import { ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import type { CulledCopies, CulledDepth } from './attribute-instancing';
-import { COPY_LEVEL_FADE_S, COPY_ROW_FLOATS, copyFadeStep } from './copy-rows-rule';
+import { COPY_LEVEL_FADE_S, COPY_ROW_FLOATS, copyFadeStep, type CopyDrawEnd } from './copy-rows-rule';
 import { copySelectKernels, NO_OUTPUT, SELECT_COVER, SELECT_DISPATCH_ROW, SELECT_THINS, SELECT_CULLS, SELECT_WORKGROUP, SELECTION_F32, SELECTION_U32, type SelectTableLayout } from './copy-rows-select';
 import type { CoverThinning } from './cover-placement';
 import { releaseStorage } from './dispose';
@@ -78,6 +78,8 @@ export interface CopyRowsSource {
   readonly density: { readonly from: number; readonly to: number; readonly min: number } | null;
   /** The near-shadow draws' reach (m; null: none). */
   readonly nearReach: number | null;
+  /** Where its copies end by its model's size (absent or null: no end; the copies' own cull level stands). */
+  readonly end?: CopyDrawEnd | null;
   /**
    * Where each block of copies draws one level (the set's copies do not pick their own): its blocks' levels per
    * group, block-major (`[block × groups + group]`, -1: none picked yet), picked on the page with the hysteresis;
@@ -245,11 +247,12 @@ export interface CopyRowsDiagnostics {
 
 
 /** The selection passes' uniform nodes (see `SelectView`). */
-function selectUniforms(): { eye: N; planes: N; fadeStep: N; rowCount: N; chunkCount: N; headersAt: N; outsAt: N; outputCount: N } {
+function selectUniforms(): { eye: N; planes: N; fadeStep: N; now: N; rowCount: N; chunkCount: N; headersAt: N; outsAt: N; outputCount: N } {
   return {
     eye: TSL.uniform(new THREE.Vector3()),
     planes: TSL.uniformArray(Array.from({ length: 6 }, () => new THREE.Vector4())),
     fadeStep: TSL.uniform(0, 'uint'),
+    now: TSL.uniform(0),
     rowCount: TSL.uniform(0, 'uint'),
     chunkCount: TSL.uniform(0, 'uint'),
     headersAt: TSL.uniform(0, 'uint'),
@@ -565,6 +568,8 @@ export class CopyRowsTable {
     const planes = view.planes;
     (u.planes.array as THREE.Vector4[]).forEach((p, i) => p.set(planes[i * 4]!, planes[i * 4 + 1]!, planes[i * 4 + 2]!, planes[i * 4 + 3]!));
     u.fadeStep.value = copyFadeStep(dt);
+    // The clock the copies' presence words were written by (voxel-plants-draw.ts reads the same one).
+    u.now.value = now / 1000;
     u.rowCount.value = rowCount;
     u.chunkCount.value = chunks;
     u.headersAt.value = this.layoutAt.headers;
@@ -695,6 +700,11 @@ export class CopyRowsTable {
         put(c?.reach ?? d?.to ?? 0);
         put(c?.min ?? d?.min ?? 1);
         for (const k of src.modelCentre) put(k);
+        const end = src.end ?? null;
+        put(end?.perScale ?? 0);
+        put(end?.min ?? 0);
+        put(end?.max ?? 0);
+        put(end?.share ?? 0);
         const dist = src.groups[g]?.distances ?? [0];
         for (let k = 0; k < sel.levels.length; k += 1) put(dist[k] ?? 0);
       }

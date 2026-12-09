@@ -708,7 +708,7 @@ function forestImpostorSize(what: string, v: string): number {
 export function parseLightShotsWays(v: string): LightShotsWay[] {
   const out = v.split(';').filter((x) => x !== '').map((w) => {
     const m = /^([a-z0-9][a-z0-9-]*)@(low|medium|high)(?:\+impostorSize=([^&;]*))?(&.*)?$/.exec(w);
-    if (m === null) throw new Error(`--ways: name@quality, +impostorSize=S if the forest's differs, then more of the page's query (e.g. b-low@low&plantsFar=models, i-low@low+impostorSize=0.12), not ${w}`);
+    if (m === null) throw new Error(`--ways: name@quality, +impostorSize=S if the forest's differs, then more of the page's query (e.g. b-low@low&propCells=level0, i-low@low+impostorSize=0.12), not ${w}`);
     return { name: m[1]!, quality: m[2] as LightShotsWay['quality'], query: m[4] ?? '', ...(m[3] !== undefined ? { impostorSize: forestImpostorSize(`--ways ${m[1]!}`, m[3]) } : {}) };
   });
   if (out.length === 0) throw new Error('--ways: at least one way');

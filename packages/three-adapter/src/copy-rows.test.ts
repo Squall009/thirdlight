@@ -72,12 +72,12 @@ describe('a copy picked for the view (the selection pass, on the CPU)', () => {
   });
 
   it('packs its state so that zero is fresh, and runs a fade down by the frame time', () => {
-    expect(unpackCopyState(0)).toEqual({ level: -1, left: -1, remaining: 0 });
+    expect(unpackCopyState(0)).toEqual({ level: -1, left: -1, remaining: 0, gone: 0 });
     const a = nextCopyState(0, 2, copyFadeStep(1 / 30));
-    expect(unpackCopyState(a)).toEqual({ level: 2, left: -1, remaining: 0 });
+    expect(unpackCopyState(a)).toEqual({ level: 2, left: -1, remaining: 0, gone: 0 });
     const b = nextCopyState(a, 3, copyFadeStep(1 / 30));
-    expect(unpackCopyState(b)).toEqual({ level: 3, left: 2, remaining: COPY_FADE_FULL });
-    expect(unpackCopyState(nextCopyState(b, 3, copyFadeStep(COPY_LEVEL_FADE_S)))).toEqual({ level: 3, left: -1, remaining: 0 });
+    expect(unpackCopyState(b)).toEqual({ level: 3, left: 2, remaining: COPY_FADE_FULL, gone: 0 });
+    expect(unpackCopyState(nextCopyState(b, 3, copyFadeStep(COPY_LEVEL_FADE_S)))).toEqual({ level: 3, left: -1, remaining: 0, gone: 0 });
     expect(packCopyState(3, -1, 0)).toBe(4);
   });
 });

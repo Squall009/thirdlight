@@ -278,7 +278,7 @@ export {
 export { drawOwner, VIEW_OWNER_KEY, type IsolationDiagnostics } from './isolation-view';
 export { isStaticCaster, SHADOW_CACHE_URL_PARAM, STATIC_CASTER_KEY } from './shadow-casters';
 export { SCATTER_GROUP_METRES, SCATTER_URL_PARAM, type StoredScatter, type StoredScatterDiagnostics } from './stored-scatter';
-export { PLANTS_FAR_URL_PARAM, plantSpeciesRules, plantTileCopies, VOXEL_PLANTS_SOURCE, VoxelPlants, type PlantCellSink, type PlantLevelMask, type PlantsFar, type VoxelPlantsCounts } from './voxel-plants-draw';
+export { plantSpeciesRules, plantTileCopies, VOXEL_PLANTS_SOURCE, VoxelPlants, type PlantCellSink, type PlantLevelMask, type VoxelPlantsCounts } from './voxel-plants-draw';
 export { cutBeyondReach, modelDrawnAt, PROP_CELLS_URL_PARAM, propCellsFromUrl, stampedDrawReach, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
 export { SPLINES_URL_PARAM, type SplineViewDiagnostics } from './spline-view';
 export { snapToLightGrid, staticShadowSize, STATIC_SHADOW_STEP, STATIC_SHADOW_TURN_DEGREES, type CachedShadowCounts } from './cached-shadow';

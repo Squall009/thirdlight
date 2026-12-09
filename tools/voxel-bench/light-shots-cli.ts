@@ -28,7 +28,7 @@
  *   --only LIST   cameras by name (default all five; also far-lamp-a, far-lamp-b, far-view-1m, street-noon-1m, street-noon-2m, room-window-2m)   --query Q   more of the editor page's query (Play is
  *                 passed its flags: a later item's lighting arrangement), starting with `&`
  *   --ways LIST   the shots taken once a way, all over one placing of the bench data: `name@quality&query;…`, each its
- *                 own Play at that quality level with that query (e.g. `a-low@low;b-low@low&plantsFar=models`), its
+ *                 own Play at that quality level with that query (e.g. `before@low&propCells=level0;after@low`), its
  *                 pictures in `<out>/<name>/`, its shots in the report's `ways` (in place of `--quality`'s and `--query`'s)
  *   --hold S (default 3)  --timeout S a camera (default 180)  --edits N (default 3, 0: none)
  *   --gpu         the GPU measurement at each camera (about two minutes each)   --gpu-repeats N (default 5)

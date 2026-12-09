@@ -25,11 +25,11 @@
 import * as THREE from 'three';
 
 import { frameSliceMs } from '@thirdlight/shared';
-import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, scatterCellBytes, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
+import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, scatterCellBytes, type ScatterCell, type ScatterCopies, type ScatterRule } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
 import { COVER_FADE_START } from './cover-placement';
-import { buildGpuCopySet, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
+import { buildGpuCopySet, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import type { CopyChunking } from './copies-prepare';
 import type { InstanceSetStats } from './instancing';
 import { blobCopies, blobShadowTemplate } from './scatter-shadows';
@@ -50,12 +50,17 @@ export const SCATTER_GROUP_METRES = 2048;
 /** The page query that leaves the scatter out (`?scatter=off`: a diagnostic comparison). */
 export const SCATTER_URL_PARAM = 'scatter';
 
-
 /**
- * A rule whose id ends so draws every copy at its model's last level (its impostor, with an `impostorSize`): made at
- * run time only, as a comparison switch for choosing how plants draw past the detail ring (voxel-plants-draw.ts).
+ * How a source's copies draw past the detail ring (a voxel world's large plants, voxel-plants-draw.ts): each
+ * model keeps its last level (its impostor, where its rule asks for one) where its own cull level would have left
+ * it, and ends by its size (`end`; null: no end of its own).
  */
-export const FARTHEST_LEVEL_RULE_SUFFIX = '|farthest';
+export interface ScatterBand {
+  readonly end: CopyBandEnd | null;
+}
+
+/** A rule's copies in a cell, with each copy's presence word where some are on their way in or out (run time only). */
+export type BandCopies = ScatterCopies & { readonly presence?: Float32Array };
 
 /** What the view needs from its host. */
 export interface ScatterViewDeps {
@@ -141,6 +146,8 @@ interface Build {
   readonly template: ModelInstance;
   readonly count: number;
   readonly addrs: Int32Array;
+  /** Each gathered copy's presence word (null: every copy simply there). */
+  readonly presence: Float32Array | null;
   readonly jobs: number[];
   main: ScatterPrepareReply | null;
   blob: ScatterPrepareReply | null | 'none';
@@ -166,6 +173,8 @@ interface Source {
   readonly id: string;
   rules: readonly ScatterRule[];
   rulesKey: string;
+  /** How its copies draw past the detail ring (null: as their rules and models say). */
+  band: ScatterBand | null;
   origin: [number, number, number];
   hidden: boolean;
   readonly cells: Map<string, Cell>;
@@ -208,10 +217,11 @@ export class StoredScatter {
   /**
    * A source whose copies arrive made (a voxel world's large plants, voxel-plants-draw.ts): its rules, the side of
    * its square cells (m, keyed "x,z" from the world origin) and the cells that changed, each one's copies by rule
-   * (null: none there). Only the groups holding a changed cell are made again.
+   * (null: none there; {@link BandCopies} with presence words), and how they draw past the detail ring (`band`; a
+   * change makes every group again). Only the groups holding a changed cell are made again.
    */
-  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>): void {
-    const src = this.source(id, rules, [0, 0, 0], cellSize);
+  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>, band: ScatterBand | null = null): void {
+    const src = this.source(id, rules, [0, 0, 0], cellSize, band);
     if (src === null) return;
     for (const [key, cell] of cells) {
       const c = this.cellOf(src, key);
@@ -457,17 +467,19 @@ export class StoredScatter {
   // ---- internals ------------------------------------------------------------------------
 
   /** The source of `id`, made or updated (its rules changed: every group is built again). Null: it has no rules and none was drawn. */
-  private source(id: string, rules: readonly ScatterRule[], origin: readonly number[], cellSize: number): Source | null {
+  private source(id: string, rules: readonly ScatterRule[], origin: readonly number[], cellSize: number, band: ScatterBand | null = null): Source | null {
     let src = this.sources.get(id);
     if (src === undefined && rules.length === 0) return null;
+    // The band is part of how every set of the source is made: a change makes them again, as a rule's does.
+    const key = JSON.stringify([rules, band]);
     if (src === undefined) {
-      src = { id, rules, rulesKey: JSON.stringify(rules), origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], hidden: false, cells: new Map(), groups: new Map(), cellSize };
+      src = { id, rules, rulesKey: key, band, origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], hidden: false, cells: new Map(), groups: new Map(), cellSize };
       this.sources.set(id, src);
       return src;
     }
-    const key = JSON.stringify(rules);
     if (key !== src.rulesKey || cellSize !== src.cellSize) {
       src.rules = rules;
+      src.band = band;
       src.rulesKey = key;
       src.cellSize = cellSize;
       for (const g of src.groups.values()) {
@@ -525,16 +537,17 @@ export class StoredScatter {
     return src.rules.some((r) => r.castShadow === true);
   }
 
-  /** A rule's set options (the copies' with their impostor and near shadows, and the blobs'). */
-  private options(rule: ScatterRule, blob: boolean, impostor: THREE.Mesh | null = null): GpuCopySetOptions {
+  /** A rule's set options (the copies' with their impostor and near shadows and the source's band, and the blobs'). */
+  private options(rule: ScatterRule, blob: boolean, impostor: THREE.Mesh | null = null, band: ScatterBand | null = null, presence: Float32Array | null = null): GpuCopySetOptions {
     const tuning = this.deps.tuning !== undefined ? { tuning: this.deps.tuning } : {};
     if (blob) return { densityDistance: { start: SCATTER_BLOB_DISTANCE * COVER_FADE_START, end: SCATTER_BLOB_DISTANCE, min: 0 }, ...tuning };
     const far = impostor !== null && rule.impostorSize !== undefined ? { impostor: { mesh: impostor, size: rule.impostorSize } } : {};
     // A rule that casts near the camera only: its copies there cast into the moving shadow map, the rest never.
     const near = rule.castShadow === true && rule.shadowDistance !== undefined ? { shadowDistance: rule.shadowDistance } : {};
     const bend = rule.bendAway !== undefined ? { bendAway: rule.bendAway } : {};
-    const farthest = rule.id.endsWith(FARTHEST_LEVEL_RULE_SUFFIX) ? { farthestLevel: true } : {};
-    return { density: instanceDensityOf(rule), lodPerCopy: rule.lodPerCopy ?? true, ...far, ...near, ...bend, ...farthest, ...tuning };
+    const banded = band === null ? {} : { keepLastLevel: true, ...(band.end !== null ? { end: band.end } : {}) };
+    const fading = presence !== null ? { presence } : {};
+    return { density: instanceDensityOf(rule), lodPerCopy: rule.lodPerCopy ?? true, ...far, ...near, ...bend, ...banded, ...fading, ...tuning };
   }
 
   /** Gather a rule's copies in a group (hidden ones shrunk to nothing, removed ones left out) and send them to be prepared. */
@@ -550,6 +563,7 @@ export class StoredScatter {
     for (const c of cells) n += (c.cell!.get(rule.id)?.cells.length ?? 0) / 2;
     const floats = new Float32Array(n * INSTANCE_FLOATS);
     const addrs = new Int32Array(n * 2);
+    let presence: Float32Array | null = null;
     let k = 0;
     for (const c of cells) {
       const copies = c.cell!.get(rule.id);
@@ -563,12 +577,14 @@ export class StoredScatter {
         if (state === 'hidden') floats[k * INSTANCE_FLOATS + 7] = floats[k * INSTANCE_FLOATS + 8] = floats[k * INSTANCE_FLOATS + 9] = 0;
         addrs[k * 2] = ix;
         addrs[k * 2 + 1] = iz;
+        const word = (copies as BandCopies).presence?.[i] ?? 0;
+        if (word !== 0) (presence ??= new Float32Array(n))[k] = word;
         k += 1;
       }
     }
     const gen = (g.gens.get(rule.id) ?? 0) + 1;
     g.gens.set(rule.id, gen);
-    const b: Build = { gen, rule, template, count: k, addrs: addrs.subarray(0, k * 2), jobs: [], main: null, blob: rule.blobShadow !== undefined && k > 0 ? null : 'none', late: [] };
+    const b: Build = { gen, rule, template, count: k, addrs: addrs.subarray(0, k * 2), presence, jobs: [], main: null, blob: rule.blobShadow !== undefined && k > 0 ? null : 'none', late: [] };
     g.builds.set(rule.id, b);
     if (k === 0) {
       // Nothing left: the old sets go when this "build" is made.
@@ -659,7 +675,7 @@ export class StoredScatter {
     const blob = b.blob !== null && b.blob !== 'none' && b.blob.ok ? b.blob : null;
     // Until the model's impostor is baked its far copies draw its meshes; the group is made again once it is.
     const impostor = this.impostorOf(src, b.rule);
-    const main = buildGpuCopySet(b.template, b.main.floats, b.count, `scatter:${src.id}:${rule}`, { ...this.options(b.rule, false, impostor), preparedCopies: b.main.prepared });
+    const main = buildGpuCopySet(b.template, b.main.floats, b.count, `scatter:${src.id}:${rule}`, { ...this.options(b.rule, false, impostor, src.band, b.presence), preparedCopies: b.main.prepared });
     const unhold = impostor !== null ? (this.deps.impostors?.hold(impostor) ?? null) : null;
     const blobs = blob !== null ? buildGpuCopySet(blobShadowTemplate(), blob.floats, b.count, `scatter-blob:${src.id}:${rule}`, { ...this.options(b.rule, true), preparedCopies: blob.prepared }) : null;
     let casts = this.replaceRule(src, g, (r) => r === rule, { b, main, blob: blobs, unhold });

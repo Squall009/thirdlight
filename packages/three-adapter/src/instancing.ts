@@ -103,10 +103,10 @@ export interface InstancePlanOptions {
    */
   readonly impostor?: { readonly mesh: THREE.Mesh; readonly size: number };
   /**
-   * Every copy draws the model's last level (the impostor, where there is one) whatever its distance, its cull
-   * level kept: a comparison switch for choosing how plants draw past the detail ring, never set from a project.
+   * The model's cull level left out: a copy far enough keeps its last level (the impostor, where there is one) and
+   * ends where the set's own end says (a voxel world's plants: their end by size and the band's end).
    */
-  readonly farthestLevel?: boolean;
+  readonly keepLastLevel?: boolean;
 }
 
 /** How a set is built: its chunk size (m), the project's LOD tuning, and what its copies tell. */
@@ -219,8 +219,8 @@ export function instanceSetPlan(template: ModelInstance, options: InstanceSetOpt
       groups[0] = { distances, culls: cull };
     }
   }
-  // Every switch but a cull passed at once: each copy's pick ends on the last level it may draw.
-  if (options.farthestLevel === true) groups = groups.map((g) => ({ culls: g.culls, distances: g.distances.map((d, l) => (g.culls && l === g.distances.length - 1 ? d : 0)) }));
+  // No cull level: the last level drawn is kept (the cull level is an empty level, no part draws at it).
+  if (options.keepLastLevel === true) groups = groups.map((g) => (g.culls && g.distances.length > 1 ? { culls: false, distances: g.distances.slice(0, -1) } : g));
   // A falloff by distance is the screen sizes the model's radius covers at those distances.
   const dd = options.densityDistance;
   const falloff: InstanceDensity | null | undefined = dd !== undefined && radius > 0 ? { start: radius / (TAN_HALF_REFERENCE * dd.start), end: radius / (TAN_HALF_REFERENCE * Math.max(dd.start, dd.end)), min: dd.min } : options.density;

@@ -20,11 +20,18 @@
  * cross-fade is done: the two draws keep complementary pixels of one dither
  * (`dither-fade.ts`), so the switch shows no pop.
  *
- * Per copy the pass keeps one u32 of state: the level drawn, the level left
- * and the fade's progress.
+ * A copy can also be on its way in or out as a whole (its presence word, set
+ * where the copies are made: a plant whose cells took over, or gave way, at a
+ * ring's node edge fades over the same time) and can end by distance (a
+ * set's end by its model's size, dithered out over the last share of it):
+ * the pass keeps how much of it is gone, and the draw thins it by the same
+ * dither. Past its end, or once it has faded out, it is listed nowhere.
+ *
+ * Per copy the pass keeps one u32 of state: the level drawn, the level left,
+ * the share gone and the fade's progress.
  */
 import { COPY_LEVEL_FADE_S } from '@thirdlight/project-model';
-import { lodLevelOf, type ScalarOps } from '@thirdlight/shared';
+import { CPU_SCALAR_OPS, lodLevelOf, type ScalarOps } from '@thirdlight/shared';
 
 import { copyDensityAt } from './copies-prepare';
 import { coverShare, type CoverThinning } from './cover-placement';
@@ -35,20 +42,71 @@ export { COPY_LEVEL_FADE_S };
 /** The fade's remaining share is kept in 16 bits: a switch starts it here, 0 is a finished fade. */
 export const COPY_FADE_FULL = 65535;
 
-/** Floats a copy takes in the pools (as `COPY_FLOATS`): place and rank, turn, scale and paint slot, largest scale. */
+/** Floats a copy takes in the pools (as `COPY_FLOATS`): place and rank, turn, scale and paint slot, largest scale, block, presence word. */
 export const COPY_ROW_FLOATS = 16;
+
+/** The share of a copy gone is kept in 6 bits: 0 drawn whole … {@link COPY_GONE_FULL} gone (listed nowhere). */
+export const COPY_GONE_FULL = 63;
+
+/** Levels a group may have (the level drawn and the level left are kept in 5 bits each, + 1). */
+export const COPY_STATE_LEVELS = 30;
 
 /**
  * One copy's state packed in a u32, all zero when fresh (a place newly given to a set is zeroed): the level drawn
- * + 1 (bits 0–7; 0: none picked yet), the level left + 1 (8–15; 0: none) and the fade's remaining share (16–31).
+ * + 1 (bits 0–4; 0: none picked yet), the level left + 1 (5–9; 0: none), the share gone (10–15, of
+ * {@link COPY_GONE_FULL}) and the fade's remaining share (16–31).
  */
-export function packCopyState(level: number, left: number, remaining: number): number {
-  return (((level + 1) & 0xff) | (((left + 1) & 0xff) << 8) | ((Math.round(remaining) & 0xffff) << 16)) >>> 0;
+export function packCopyState(level: number, left: number, remaining: number, gone = 0): number {
+  return (((level + 1) & 0x1f) | (((left + 1) & 0x1f) << 5) | ((gone & 0x3f) << 10) | ((Math.round(remaining) & 0xffff) << 16)) >>> 0;
 }
 
-/** A state's level drawn and level left (-1: none) and its fade's remaining share. */
-export function unpackCopyState(s: number): { level: number; left: number; remaining: number } {
-  return { level: (s & 0xff) - 1, left: ((s >>> 8) & 0xff) - 1, remaining: s >>> 16 };
+/** A state's level drawn and level left (-1: none), its share gone and its fade's remaining share. */
+export function unpackCopyState(s: number): { level: number; left: number; remaining: number; gone: number } {
+  return { level: (s & 0x1f) - 1, left: ((s >>> 5) & 0x1f) - 1, remaining: s >>> 16, gone: (s >>> 10) & 0x3f };
+}
+
+/**
+ * A copy's presence word (its pools' float 14): 0 for a copy simply there; a copy that came in at `sinceS` (seconds
+ * of the page's clock) `sinceS + 1`, one on its way out since then its negative. The + 1 keeps a fade begun at 0 apart
+ * from none.
+ */
+export function copyPresenceWord(sinceS: number, coming: boolean): number {
+  const w = Math.max(0, sinceS) + 1;
+  return coming ? w : -w;
+}
+
+/** A set's end by its model's size: metres a copy of scale 1 ends at (0: no end), clamped to [min, max], dithered over the last `share`. */
+export interface CopyDrawEnd {
+  readonly perScale: number;
+  readonly min: number;
+  readonly max: number;
+  readonly share: number;
+}
+
+/**
+ * How much of a copy is gone (0 whole … 1 gone) over scalar ops, as the selection pass and its CPU reference run it:
+ * its presence word at `now` (seconds; a fade of `fadeS`) and its end (`perScale` metres a unit of scale, 0 or less
+ * none, within `min`…`max`, the last `share` of it a dither) at `across` metres from the eye across the ground.
+ */
+export function copyGoneSteps<F, B>(o: ScalarOps<F, B>, word: F, now: F, fadeS: F, across: F, scale: F, perScale: F, min: F, max: F, share: F): F {
+  const zero = o.n(0);
+  const one = o.n(1);
+  const clamp01 = (v: F): F => o.min(one, o.max(zero, v));
+  const leaving = o.lt(word, zero);
+  const since = o.sub(o.select(leaving, o.sub(zero, word), word), one);
+  const run = clamp01(o.div(o.sub(now, since), o.max(fadeS, o.n(1e-6))));
+  const present = o.select(o.lt(zero, word), run, o.select(leaving, o.sub(one, run), one));
+  const end = o.min(max, o.max(min, o.mul(perScale, scale)));
+  const band = o.max(o.mul(end, share), o.n(1e-6));
+  const past = clamp01(o.div(o.sub(across, o.sub(end, band)), band));
+  const byEnd = o.select(o.lt(zero, perScale), o.select(o.lt(across, end), past, one), zero);
+  return o.max(o.sub(one, present), byEnd);
+}
+
+/** {@link copyGoneSteps} on numbers (`end` null: none), in the state's steps ({@link COPY_GONE_FULL} gone). */
+export function copyGoneAt(word: number, nowS: number, across: number, scale: number, end: CopyDrawEnd | null, fadeS = COPY_LEVEL_FADE_S): number {
+  const g = copyGoneSteps(CPU_SCALAR_OPS, word, nowS, fadeS, across, scale, end?.perScale ?? 0, end?.min ?? 0, end?.max ?? 0, end?.share ?? 0);
+  return Math.min(COPY_GONE_FULL, Math.max(0, Math.ceil(g * COPY_GONE_FULL - 1e-6)));
 }
 
 /** The share of {@link COPY_FADE_FULL} a fade runs down by in `dt` seconds. */
@@ -60,7 +118,7 @@ export function copyFadeStep(dt: number): number {
  * The state after a pick of level `target`: a first pick takes it at once; a new level starts a fade from the
  * one drawn; the same level runs the fade down by `step` (the level left is forgotten once it is done).
  */
-export function nextCopyState(state: number, target: number, step: number): number {
+export function nextCopyState(state: number, target: number, step: number, gone = 0): number {
   const was = unpackCopyState(state);
   let left = was.left;
   let remaining = was.remaining;
@@ -72,7 +130,7 @@ export function nextCopyState(state: number, target: number, step: number): numb
     remaining = COPY_FADE_FULL;
   } else remaining = Math.max(0, remaining - step);
   if (remaining === 0) left = -1;
-  return packCopyState(target, left, remaining);
+  return packCopyState(target, left, remaining, gone);
 }
 
 type Vec3Like = { readonly x: number; readonly y: number; readonly z: number };
@@ -126,6 +184,8 @@ export interface CopySelection {
   readonly ungrouped: boolean;
   /** Each level has draws of its own (false for a group none of whose meshes draws at a level). */
   readonly levels: readonly boolean[];
+  /** The set's end by its model's size (absent or null: none). */
+  readonly end?: CopyDrawEnd | null;
 }
 
 /** Where a copy is listed this frame: the levels' lists (front: the view sees it), the ungrouped list, the near list. */
@@ -138,22 +198,26 @@ export interface CopyListing {
   readonly near: boolean;
   /** Its level's fade for the view (0 … 1: how far it has come in; 1 done). */
   readonly fade: number;
+  /** How much of it is gone, in steps of {@link COPY_GONE_FULL} (its presence and its end; the draw thins it so). */
+  readonly gone: number;
 }
 
 /**
  * The CPU reference of one copy's pick: `metres` from the eye, its largest scale `scale` (before the world's),
- * thinning `rank`, whether the frustum holds its sphere, its state as kept, the seconds since the last pick, and
- * its metres from the eye across the ground (ground cover thins by them; absent: `metres`).
+ * thinning `rank`, whether the frustum holds its sphere, its state as kept, the seconds since the last pick, its
+ * metres from the eye across the ground (ground cover thins by them and a set ends by them; absent: `metres`), and
+ * its presence word with the page's clock (seconds) it is read at.
  */
-export function selectCopy(sel: CopySelection, metres: number, scale: number, rank: number, inView: boolean, state: number, dt: number, across = metres): CopyListing {
+export function selectCopy(sel: CopySelection, metres: number, scale: number, rank: number, inView: boolean, state: number, dt: number, across = metres, presence = 0, nowS = 0): CopyListing {
   const s = scale * sel.worldScale;
   const d = metres * sel.toDistance;
   const target = lodLevelOf(sel.switches, d, s, unpackCopyState(state).level, sel.hysteresis);
-  const next = nextCopyState(state, target, copyFadeStep(dt));
+  const gone = copyGoneAt(presence, nowS, across, s, sel.end ?? null);
+  const next = nextCopyState(state, target, copyFadeStep(dt), gone);
   const { level, left, remaining } = unpackCopyState(next);
   const cover = sel.cover ?? null;
   const share = cover !== null ? coverShare(cover, across) : sel.density !== null ? copyDensityAt(d, sel.density.from * s, sel.density.to * s, sel.density.min) : 1;
-  const kept = s > 0 && (cover === null && sel.density === null ? true : rank < share);
+  const kept = s > 0 && gone < COPY_GONE_FULL && (cover === null && sel.density === null ? true : rank < share);
   const last = sel.switches.length - 1;
   const culled = sel.culls && level === last;
   const levels: [number, boolean][] = [];
@@ -161,5 +225,5 @@ export function selectCopy(sel: CopySelection, metres: number, scale: number, ra
   if (kept && inView && left >= 0 && left !== level && !(sel.culls && left === last) && sel.levels[left] === true) levels.push([left, true]);
   const ungrouped = sel.ungrouped && kept && !culled ? inView : null;
   const near = sel.nearReach !== null && kept && !culled && metres <= sel.nearReach;
-  return { state: next, levels, ungrouped, near, fade: 1 - remaining / COPY_FADE_FULL };
+  return { state: next, levels, ungrouped, near, fade: 1 - remaining / COPY_FADE_FULL, gone };
 }

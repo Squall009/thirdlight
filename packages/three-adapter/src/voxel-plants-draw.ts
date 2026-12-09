@@ -16,7 +16,23 @@
  * drawn), out to the band's end; the levels from `propCellsLevel` up and the
  * far field draw its cells. Where the page knows no mask for the world (or
  * under `?propCells=level0`), the plants within the detail reach round the
- * camera draw, as before the mask. Only the copies drawn are handed to the
+ * camera draw, as before the mask.
+ *
+ * **Model, impostor, far voxels.** Past the detail ring a plant keeps its
+ * model's levels by screen size, its last level kept where its own cull level
+ * would have left it (the impostor, where the species asks for one:
+ * `impostorSize`), out to its end by size (its model's height over the tier's
+ * far error, `objectDrawEndM`) or the band's end, the last share of either
+ * dithered out by distance in the copies' selection; past that the far
+ * voxels draw it. **A swap at a node edge fades in time**: a plant whose chunk
+ * changes level so that its cells take over (or give way) stays in, or comes
+ * into, the copies with a presence word, and the selection thins it out (or
+ * in) by the shared dither over the copies' fade time; its cells, opaque,
+ * are drawn under it at once. The swap is decided here on the CPU, a plant at
+ * a time: the copies' selection pass has no binding to the mask (it serves
+ * every set of copies, the mask is a world's).
+ *
+ * Only the copies drawn are handed to the
  * path, a tile's cell at a time, so a forest of a large world holds rows only
  * round the camera, and a tile whose drawn plants did not change is not
  * touched.
@@ -28,47 +44,22 @@
  * plant-tiles.ts) and the tiles the feed names again, an export its catalog's
  * world row whole.
  */
-import { copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ResolvedVoxelDraw, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
+import { COPY_LEVEL_FADE_S, copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ResolvedVoxelDraw, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
 import { plantTileDistance } from '@thirdlight/voxel';
+import { copyPresenceWord } from './copy-rows-rule';
 import { modelDrawnAt, type VoxelDrawnLevels } from './stamped-draw-cut';
-import { FARTHEST_LEVEL_RULE_SUFFIX } from './stored-scatter';
+import type { BandCopies, ScatterBand } from './stored-scatter';
 
 /** The prefix of the stored scatter's sources voxel worlds' plants are (no object id starts with it). */
 export const VOXEL_PLANTS_SOURCE = 'voxel-plants|';
 
 /** What the plants use of the stored copies' path (`StoredScatter`). */
 export interface PlantCellSink {
-  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>): void;
+  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>, band?: ScatterBand | null): void;
   remove(id: string): void;
   /** A source's draws left out (a GPU measurement reading the plants' own time) or back. */
   setHidden(id: string, hidden: boolean): void;
 }
-
-/**
- * The page query that also draws plants past the detail ring, out to the end of the mesh rings, as their models' last
- * level (`?plantsFar=models`) or as their impostors (`?plantsFar=impostors`): a comparison switch for choosing how
- * plants draw past the detail ring, beside today's cells there. Never a setting and never stored; absent, nothing
- * changes. The coarser levels still draw the plants' cells under them.
- */
-export const PLANTS_FAR_URL_PARAM = 'plantsFar';
-
-/** How plants past the detail ring are drawn under {@link PLANTS_FAR_URL_PARAM}. */
-export type PlantsFar = 'models' | 'impostors';
-
-/** The comparison a page's query asks for (null: none, plants stop at the detail ring). */
-export function plantsFarFromUrl(search: string): PlantsFar | null {
-  const v = new URLSearchParams(search).get(PLANTS_FAR_URL_PARAM);
-  return v === 'models' || v === 'impostors' ? v : null;
-}
-
-/**
- * The screen size the impostor comparison's rule names: every copy of its set draws the impostor whatever this is
- * (the set draws its last level), so it only has to be one the impostor path takes.
- */
-const PLANTS_FAR_IMPOSTOR_SIZE = 0.03;
-
-/** The rule a species' copies past the detail ring are drawn by under the comparison switch. */
-const farRuleId = (id: string): string => `${id}${FARTHEST_LEVEL_RULE_SUFFIX}`;
 
 /** The rule a species' copies are drawn by, by its dressing's id and its place in the list. */
 export const plantRuleId = (dressing: string, species: number): string => `${dressing}~${species}`;
@@ -90,30 +81,33 @@ export function plantSpeciesRules(table: VoxelCoverTable | null): Map<string, Sc
 
 /**
  * A tile's drawn plants as stored copies, by rule: each copy its plant's foot, its turn about up and its uniform size
- * (10 floats: place, quaternion, scale), its address its place in the tile's list. A plant of a species the rules lack
- * (its dressing gone, its species no longer large) is not drawn.
+ * (10 floats: place, quaternion, scale), its address its place in the tile's list, and, where some are on their way in
+ * or out (`presence`: a plant's place → its presence word, `copyPresenceWord`), each copy's word. A plant of a species
+ * the rules lack (its dressing gone, its species no longer large) is not drawn.
  */
-export function plantTileCopies(plants: readonly ShippedPlant[], drawn: ReadonlySet<number> | null, rules: ReadonlyMap<string, ScatterRule>, far: ReadonlySet<number> | null = null): ScatterCell {
+export function plantTileCopies(plants: readonly ShippedPlant[], drawn: ReadonlySet<number> | null, rules: ReadonlyMap<string, ScatterRule>, presence: ReadonlyMap<number, number> | null = null): ScatterCell {
   const by = new Map<string, number[]>();
   plants.forEach((p, i) => {
-    const isFar = far?.has(i) === true;
-    if (drawn !== null && !drawn.has(i) && !isFar) return;
+    if (drawn !== null && !drawn.has(i)) return;
     const id = plantRuleId(p.dressing, p.species);
     if (!rules.has(id)) return;
-    const as = isFar ? farRuleId(id) : id;
-    (by.get(as) ?? by.set(as, []).get(as)!).push(i);
+    (by.get(id) ?? by.set(id, []).get(id)!).push(i);
   });
   const cell: ScatterCell = new Map();
   for (const [id, list] of by) {
     const copies = new Float32Array(list.length * INSTANCE_FLOATS);
     const cells = new Int32Array(list.length * 2);
+    let words: Float32Array | null = null;
     list.forEach((i, k) => {
       const p = plants[i]!;
       const q = copyRotation(0, 1, 0, 0, p.yaw);
       copies.set([p.at[0], p.at[1], p.at[2], q[0], q[1], q[2], q[3], p.scale, p.scale, p.scale], k * INSTANCE_FLOATS);
       cells[k * 2] = i;
+      const w = presence?.get(i) ?? 0;
+      if (w !== 0) (words ??= new Float32Array(list.length))[k] = w;
     });
-    cell.set(id, { copies, cells, added: new Int32Array(0), erased: new Int32Array(0) });
+    const entry: BandCopies = { copies, cells, added: new Int32Array(0), erased: new Int32Array(0), ...(words !== null ? { presence: words } : {}) };
+    cell.set(id, entry);
   }
   return cell;
 }
@@ -122,14 +116,15 @@ export function plantTileCopies(plants: readonly ShippedPlant[], drawn: Readonly
 export interface VoxelPlantsCounts {
   readonly worlds: number;
   readonly plants: number;
+  /** Drawn as models (their cells left open), and cut (their cells drawn, or past the band). */
   readonly drawn: number;
   readonly cut: number;
-  /** Of those cut, the plants drawn past the detail reach under the comparison switch (0 without it). */
-  readonly far: number;
+  /** Of those cut, the plants still in the copies on their way out (their cells took over within the fade time). */
+  readonly leaving: number;
+  /** Of those drawn, the plants on their way in (their cells gave way within the fade time). */
+  readonly coming: number;
   /** Tiles handed to the path since the start (made or replaced): a tile whose drawn plants stay the same is not. */
   readonly tilesSent: number;
-  /** The comparison drawn past the detail reach (absent: none), and the impostors' store with it. */
-  readonly farWay?: PlantsFar;
   readonly impostors?: unknown;
 }
 
@@ -138,50 +133,64 @@ interface PlantTile {
   plants: readonly ShippedPlant[];
   /** The drawn plants as last handed over (their places in the list, joined; null: nothing handed over). */
   sent: string | null;
-  /** How many of them are drawn within the reach and how many past it (the comparison switch's). */
+  /** The plants drawn as models at the last update (null: the tile was not looked at, so nothing flips into a fade). */
+  models: Set<number> | null;
+  /** Plants on their way in or out: place → presence word (`copyPresenceWord`). */
+  readonly fades: Map<number, number>;
   drawn: number;
-  far: number;
+  leaving: number;
+  coming: number;
 }
 
 interface PlantWorld {
   readonly tiles: Map<string, PlantTile>;
   /** Where the camera stood at the last update (x, z), the reach, the outer reach and the levels' mask version then (-1: none); null: to be worked out again. */
   at: readonly [number, number, number, number, number] | null;
+  /** When the next fade is done (seconds): a plant on its way out leaves the copies then. */
+  expires: number;
 }
 
 /** The levels a page draws its worlds at, as the plants' cut reads them, with each world's resolved draw distances. */
 export interface PlantLevelMask {
   readonly levels: VoxelDrawnLevels;
-  /** A world's prop cells' level and the band's end (null: no scene draws it). */
-  draw(world: string): Pick<ResolvedVoxelDraw, 'propCellsLevel' | 'bandEndM'> | null;
+  /** A world's prop cells' level, the band's end and what an end by size reads (null: no scene draws it). */
+  draw(world: string): Pick<ResolvedVoxelDraw, 'propCellsLevel' | 'bandEndM' | 'detailM' | 'pixelsPerRadian' | 'farErrorPixels' | 'fadeBandShare'> | null;
 }
 
 /** A move of the camera across the ground (m) that may change which plants are within the reach. */
 const RECHECK_M = 0.25;
 
+/** How a fade of `word` stands at `now` (s): 0 … 1 present, and whether it is done. */
+function presenceAt(word: number, now: number): { present: number; done: boolean } {
+  const since = Math.abs(word) - 1;
+  const run = Math.min(1, Math.max(0, (now - since) / COPY_LEVEL_FADE_S));
+  return { present: word > 0 ? run : 1 - run, done: run >= 1 };
+}
+
+/** The band a world's plants draw with (their end by size, the band's end, the dither's share). */
+function bandOf(draw: ReturnType<PlantLevelMask['draw']>): ScatterBand | null {
+  if (draw === null) return null;
+  return { end: { metresPerHeight: draw.pixelsPerRadian / draw.farErrorPixels, min: draw.detailM, max: draw.bandEndM, share: draw.fadeBandShare } };
+}
+
 export class VoxelPlants {
   private readonly worlds = new Map<string, PlantWorld>();
   private rules = new Map<string, ScatterRule>();
   private ruleList: ScatterRule[] = [];
-  private counts: VoxelPlantsCounts = { worlds: 0, plants: 0, drawn: 0, cut: 0, far: 0, tilesSent: 0 };
+  private counts: VoxelPlantsCounts = { worlds: 0, plants: 0, drawn: 0, cut: 0, leaving: 0, coming: 0, tilesSent: 0 };
   private sent = 0;
   /** Told where each world is seen from and its reach whenever that is worked out again (a tile reader follows it). */
   private watcher: ((world: string, x: number, z: number, reach: number | null) => void) | null = null;
   private hidden = false;
-  private readonly far: PlantsFar | null;
 
   /** Plants cut at the detail reach round the camera whatever the levels drawn (the page's `?propCells=level0`). */
   private readonly levelZeroCut: boolean;
 
-  /**
-   * `far`: the comparison switch's way past the detail reach (absent or null: none); `impostors`: their store's figures;
-   * `levelZeroCut`: the cut as before the levels' mask (a bench switch).
-   */
+  /** `impostors`: their store's figures; `levelZeroCut`: the cut as before the levels' mask (a bench switch). */
   constructor(
     private readonly sink: PlantCellSink,
-    private readonly opts: { readonly far?: PlantsFar | null; readonly impostors?: () => unknown; readonly levelZeroCut?: boolean } = {},
+    private readonly opts: { readonly impostors?: () => unknown; readonly levelZeroCut?: boolean } = {},
   ) {
-    this.far = opts.far ?? null;
     this.levelZeroCut = opts.levelZeroCut === true;
   }
 
@@ -196,13 +205,7 @@ export class VoxelPlants {
     const key = JSON.stringify([...rules]);
     if (key === JSON.stringify([...this.rules])) return;
     this.rules = rules;
-    // The comparison's twin draws its way whatever the species asks: the models' last level never turns impostor.
-    const twin = (r: ScatterRule): ScatterRule => {
-      const { impostorSize: _own, ...rest } = r;
-      void _own;
-      return { ...rest, ...(this.far === 'impostors' ? { impostorSize: PLANTS_FAR_IMPOSTOR_SIZE } : {}), id: farRuleId(r.id) };
-    };
-    this.ruleList = [...rules.values(), ...(this.far === null ? [] : [...rules.values()].map(twin))];
+    this.ruleList = [...rules.values()];
     // Every tile drawn is handed over again with the new rules.
     for (const w of this.worlds.values()) {
       w.at = null;
@@ -233,7 +236,10 @@ export class VoxelPlants {
       if (had !== undefined) {
         had.plants = t.plants;
         had.sent = had.sent === null ? null : '\u0000';
-      } else w.tiles.set(k, { tile: [t.tile[0], t.tile[1]], plants: t.plants, sent: null, drawn: 0, far: 0 });
+        // A new list's places name other plants: nothing of the old one fades.
+        had.models = null;
+        had.fades.clear();
+      } else w.tiles.set(k, { tile: [t.tile[0], t.tile[1]], plants: t.plants, sent: null, models: null, fades: new Map(), drawn: 0, leaving: 0, coming: 0 });
     }
     w.at = null;
   }
@@ -261,84 +267,131 @@ export class VoxelPlants {
 
   private world(name: string): PlantWorld {
     let w = this.worlds.get(name);
-    if (w === undefined) this.worlds.set(name, (w = { tiles: new Map(), at: null }));
+    if (w === undefined) this.worlds.set(name, (w = { tiles: new Map(), at: null, expires: Infinity }));
     return w;
   }
 
   /**
    * Once a frame: each world's plants drawn as models where the levels drawn leave their cells open (`mask`: the page's
-   * one mask of the levels and each world's prop cells' level and band's end; a world it knows no level for, or
-   * under the bench switch, within its detail reach, `reachOf`: metres at the quality level drawn, null: no scene draws
-   * the world, nothing drawn) of the camera at (x, z); the tiles whose drawn plants changed go to the path. Under the
-   * comparison switch the plants not drawn so and within `farReachOf` (the end of the world's mesh rings) are drawn too,
-   * by their species' farthest-level rule.
+   * one mask of the levels and each world's draw distances; a world it knows no level for, or under the bench switch,
+   * within its detail reach, `reachOf`: metres at the quality level drawn, null: no scene draws the world, nothing
+   * drawn) of the camera at (x, z), out to the band's end; a plant whose cells take over or give way fades out or in
+   * over the copies' fade time (`nowS`: the page's clock, seconds, as the copies' selection reads it). The tiles whose
+   * drawn plants changed go to the path.
    */
-  update(camX: number, camZ: number, reachOf: (world: string) => number | null, farReachOf?: (world: string) => number | null, mask: PlantLevelMask | null = null): void {
+  update(camX: number, camZ: number, reachOf: (world: string) => number | null, mask: PlantLevelMask | null = null, nowS = performance.now() / 1000): void {
     let plants = 0;
     let drawn = 0;
-    let far = 0;
+    let leaving = 0;
+    let coming = 0;
     for (const [name, w] of this.worlds) {
       const reach = reachOf(name) ?? -1;
       // The levels drawn decide, where the page knows them for the world (and the bench switch does not keep the old cut).
       const version = this.levelZeroCut || mask === null ? undefined : mask.levels.version(name);
       const draw = version === undefined || reach < 0 ? null : mask!.draw(name);
-      const band = draw === null ? reach : Math.max(reach, draw.bandEndM);
-      const outer = this.far === null || reach < 0 ? band : Math.max(band, farReachOf?.(name) ?? band);
+      const outer = draw === null ? reach : Math.max(reach, draw.bandEndM);
       let n = 0;
       for (const t of w.tiles.values()) n += t.plants.length;
       plants += n;
       const at = w.at;
-      if (at !== null && at[2] === reach && at[3] === outer && at[4] === (version ?? -1) && Math.hypot(at[0] - camX, at[1] - camZ) < RECHECK_M) {
+      if (at !== null && at[2] === reach && at[3] === outer && at[4] === (version ?? -1) && Math.hypot(at[0] - camX, at[1] - camZ) < RECHECK_M && nowS < w.expires) {
         for (const t of w.tiles.values()) {
           drawn += t.drawn;
-          far += t.far;
+          leaving += t.leaving;
+          coming += t.coming;
         }
         continue;
       }
       w.at = [camX, camZ, reach, outer, version ?? -1];
+      w.expires = Infinity;
       // What reads the tiles reads as far as anything is drawn.
       this.watcher?.(name, camX, camZ, outer >= 0 ? outer : null);
       const changes: Array<readonly [string, ScatterCell | null]> = [];
       for (const [k, t] of w.tiles) {
-        let keep: Set<number> | null = null;
-        let past: Set<number> | null = null;
-        if (outer >= 0 && plantTileDistance(t.tile, camX, camZ) <= outer) {
-          keep = new Set<number>();
-          past = new Set<number>();
+        const keep = new Set<number>();
+        const inReach = outer >= 0 && plantTileDistance(t.tile, camX, camZ) <= outer;
+        if (inReach) {
           for (let i = 0; i < t.plants.length; i++) {
             const p = t.plants[i]!.at;
             const dist = Math.hypot(p[0] - camX, p[2] - camZ);
             const model = draw === null ? dist <= reach : modelDrawnAt(mask!.levels.at(name, p[0], p[1], p[2]) ?? null, dist, draw.bandEndM, draw.propCellsLevel);
             if (model) keep.add(i);
-            else if (this.far !== null && dist <= outer) past.add(i);
           }
         }
-        const none = (keep?.size ?? 0) + (past?.size ?? 0) === 0;
-        const mark = none ? null : `${[...keep!].join(',')}|${[...past!].join(',')}`;
-        t.drawn = none ? 0 : keep!.size;
-        t.far = none ? 0 : past!.size;
+        // Without the mask (the cut by distance round the camera) a plant comes and goes whole, as before it.
+        const out = this.flip(t, inReach ? keep : null, nowS, draw !== null);
+        if (out.expires < w.expires) w.expires = out.expires;
+        t.drawn = keep.size;
+        t.leaving = out.leaving.size;
+        t.coming = out.coming;
         drawn += t.drawn;
-        far += t.far;
+        leaving += t.leaving;
+        coming += t.coming;
+        const all = out.leaving.size === 0 ? keep : new Set([...keep, ...out.leaving]);
+        const mark = all.size === 0 ? null : `${[...keep].join(',')}|${[...out.leaving].join(',')}`;
         if (mark === t.sent) continue;
         t.sent = mark;
-        changes.push([k, mark === null ? null : plantTileCopies(t.plants, keep, this.rules, past)]);
+        changes.push([k, mark === null ? null : plantTileCopies(t.plants, all, this.rules, t.fades)]);
         if (t.plants.length === 0 && mark === null) w.tiles.delete(k);
       }
       if (changes.length > 0) {
         this.sent += changes.length;
         const id = `${VOXEL_PLANTS_SOURCE}${name}`;
-        this.sink.setCells(id, this.ruleList, PLANT_TILE_M, changes);
+        this.sink.setCells(id, this.ruleList, PLANT_TILE_M, changes, bandOf(draw));
         // A source made while the plants are hidden starts hidden.
         if (this.hidden) this.sink.setHidden(id, true);
       }
     }
-    this.counts = { worlds: this.worlds.size, plants, drawn, cut: plants - drawn, far, tilesSent: this.sent };
+    this.counts = { worlds: this.worlds.size, plants, drawn, cut: plants - drawn, leaving, coming, tilesSent: this.sent };
   }
 
-  /** The plants held, drawn and cut at the last update (with the comparison drawn past the reach, and its impostors). */
+  /**
+   * A tile's fades after this update (`keep`: the plants drawn as models now; null: the tile is out of reach, nothing
+   * of it drawn or fading; `fades` false: none, every plant comes and goes whole): a plant that was drawn and is not starts out, one that was not and is starts in, each from
+   * where a fade it was in had come (no jump); finished fades are forgotten. Returns the plants still on their way out
+   * (drawn too, as they go), how many are on their way in, and when the first fade is done (the world is looked at again
+   * then: one out leaves the copies, one in is counted whole).
+   */
+  private flip(t: PlantTile, keep: Set<number> | null, now: number, fades: boolean): { leaving: Set<number>; coming: number; expires: number } {
+    const was = t.models;
+    t.models = keep;
+    if (keep === null || !fades) {
+      t.fades.clear();
+      return { leaving: new Set(), coming: 0, expires: Infinity };
+    }
+    if (was !== null) {
+      for (const i of keep) {
+        if (was.has(i)) continue;
+        const f = t.fades.get(i);
+        const present = f === undefined ? 0 : presenceAt(f, now).present;
+        t.fades.set(i, copyPresenceWord(now - present * COPY_LEVEL_FADE_S, true));
+      }
+      for (const i of was) {
+        if (keep.has(i)) continue;
+        const f = t.fades.get(i);
+        const present = f === undefined ? 1 : presenceAt(f, now).present;
+        t.fades.set(i, copyPresenceWord(now - (1 - present) * COPY_LEVEL_FADE_S, false));
+      }
+    }
+    const leaving = new Set<number>();
+    let coming = 0;
+    let expires = Infinity;
+    for (const [i, f] of t.fades) {
+      if (presenceAt(f, now).done) {
+        t.fades.delete(i);
+        continue;
+      }
+      expires = Math.min(expires, Math.abs(f) - 1 + COPY_LEVEL_FADE_S);
+      if (f < 0) leaving.add(i);
+      else coming += 1;
+    }
+    return { leaving, coming, expires };
+  }
+
+  /** The plants held, drawn and cut at the last update, those on their way in and out, and the impostors' store. */
   stats(): VoxelPlantsCounts {
     const impostors = this.opts.impostors !== undefined ? { impostors: this.opts.impostors() } : {};
-    return this.far === null ? { ...this.counts, ...impostors } : { ...this.counts, farWay: this.far, ...impostors };
+    return { ...this.counts, ...impostors };
   }
 
   dispose(): void {
