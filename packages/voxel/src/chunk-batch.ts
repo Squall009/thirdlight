@@ -137,6 +137,9 @@ export const NEAR_COVER_HIDDEN = 2;
 /** A {@link NearCoverWire} chunk of the near field's edge ring: the far field draws there, behind the near field. */
 export const NEAR_COVER_EDGE = 1;
 
+/** A {@link NearCoverWire.levels} chunk the near field draws at no level (the far field draws it, or nothing). */
+export const NEAR_LEVEL_NONE = 255;
+
 /**
  * Where the near field draws, for the far field to leave to it: a box of
  * storage chunks (`min`, `size` in chunks) and one byte a chunk (index
@@ -154,10 +157,12 @@ export interface NearCoverWire {
   readonly size: readonly [number, number, number];
   readonly cells: Uint8Array;
   /**
-   * The chunks the near field draws at level 0 (1, as `cells` is laid out; not eroded): where its liquid draws, so the
-   * far liquid surface leaves them to it and draws over the coarser rings' ground, which draw no liquid.
+   * The level the near field draws each chunk at (0, 1, 2, …; {@link NEAR_LEVEL_NONE} where it draws none), as `cells`
+   * is laid out, not eroded: the one mask of where each level is. Level 0 is where the liquid draws, so the far liquid
+   * surface leaves it there and draws over the coarser rings' ground, which draw no liquid; a stamped object's model
+   * draws where its chunk's level leaves its cells open, and its cells draw everywhere else.
    */
-  readonly levelZero: Uint8Array;
+  readonly levels: Uint8Array;
 }
 
 /** The far field's change in a batch (far-field.ts): nodes drawn (or drawn again) and nodes no longer drawn. */
@@ -355,6 +360,7 @@ export function chunkDrawBatchTransfer(b: ChunkDrawBatch): ArrayBuffer[] {
     add(a.fine?.words);
   }
   add(b.nearCover?.cells);
+  add(b.nearCover?.levels);
   for (const w of b.walk ?? []) {
     add(w.packed?.page ?? undefined);
     add(w.packed?.cover ?? undefined);
@@ -500,8 +506,9 @@ export class ChunkDrawBatcher {
       else if (e.type === 'node') walk.touch(e.level, e.nx, e.ny, e.nz);
       if (walk.pending) this.queue();
     }
-    // What the near field draws changes with the levels drawn (and, without mip levels, with each chunk drawn or gone).
-    if (this.feed.far != null && (e.type === 'unloaded' || e.type === 'levels' || (e.type === 'chunk' && this.feed.mips == null))) {
+    // What the near field draws changes with the levels drawn (and, without mip levels, with each chunk drawn or gone):
+    // the far field and the stamped objects' cut both read it, so it is sent with or without a far field.
+    if (e.type === 'unloaded' || e.type === 'levels' || (e.type === 'chunk' && this.feed.mips == null)) {
       this.coverDirty = true;
       this.queue();
     }
@@ -843,20 +850,20 @@ export class ChunkDrawBatcher {
    * whose draws were sent.
    */
   private nearCover(): NearCoverWire | null {
-    const boxes: Array<readonly [number, number, number, number]> = [];
-    // Level-0 chunks are the boxes of side 1.
+    // Each box: its corner and side in chunks, and its level (a node of level L is 2^L chunks a side).
+    const boxes: Array<readonly [number, number, number, number, number]> = [];
     const drawnNodes = this.feed.mips?.lod.drawn.nodes?.();
     if (drawnNodes !== undefined) {
-      for (const n of drawnNodes) boxes.push([n.nx << n.level, n.ny << n.level, n.nz << n.level, 1 << n.level]);
+      for (const n of drawnNodes) boxes.push([n.nx << n.level, n.ny << n.level, n.nz << n.level, 1 << n.level, n.level]);
     } else {
       const c = { cx: 0, cy: 0, cz: 0 };
       for (const key of this.sent) {
         chunkOfKey(this.grid, key, c);
-        boxes.push([c.cx, c.cy, c.cz, 1]);
+        boxes.push([c.cx, c.cy, c.cz, 1, 0]);
       }
     }
     let wire: NearCoverWire;
-    if (boxes.length === 0) wire = { min: [0, 0, 0], size: [1, 1, 1], cells: new Uint8Array(1), levelZero: new Uint8Array(1) };
+    if (boxes.length === 0) wire = { min: [0, 0, 0], size: [1, 1, 1], cells: new Uint8Array(1), levels: new Uint8Array([NEAR_LEVEL_NONE]) };
     else {
       const lo = [Infinity, Infinity, Infinity];
       const hi = [-Infinity, -Infinity, -Infinity];
@@ -871,12 +878,12 @@ export class ChunkDrawBatcher {
       const size: [number, number, number] = [hi[0]! - lo[0]! + 1, hi[1]! - lo[1]! + 1, hi[2]! - lo[2]! + 1];
       const [sx, sy, sz] = size;
       let cells = new Uint8Array(sx * sy * sz);
-      const levelZero = new Uint8Array(sx * sy * sz);
-      for (const [x, y, z, s] of boxes) if (s === 1) levelZero[x - lo[0]! + sx * (y - lo[1]! + sy * (z - lo[2]!))] = 1;
-      for (const [x, y, z, s] of boxes) {
+      const levels = new Uint8Array(sx * sy * sz).fill(NEAR_LEVEL_NONE);
+      for (const [x, y, z, s, level] of boxes) {
         for (let dz = 0; dz < s; dz++) for (let dy = 0; dy < s; dy++) {
           const row = x - lo[0]! + sx * (y + dy - lo[1]! + sy * (z + dz - lo[2]!));
           cells.fill(1, row, row + s);
+          levels.fill(level, row, row + s);
         }
       }
       // Eroded by one chunk (a chunk counts when it and every chunk round it is drawn): a minimum over three
@@ -894,9 +901,9 @@ export class ChunkDrawBatcher {
         cells = out;
       }
       for (let i = 0; i < cells.length; i++) cells[i] = cells[i] !== 0 ? NEAR_COVER_HIDDEN : drawn[i] !== 0 ? NEAR_COVER_EDGE : 0;
-      wire = { min: [lo[0]!, lo[1]!, lo[2]!], size, cells, levelZero };
+      wire = { min: [lo[0]!, lo[1]!, lo[2]!], size, cells, levels };
     }
-    const sig = `${wire.min.join(',')}/${wire.size.join(',')}/${wire.cells.length}:${crc32(wire.cells)}:${crc32(wire.levelZero)}`;
+    const sig = `${wire.min.join(',')}/${wire.size.join(',')}/${wire.cells.length}:${crc32(wire.cells)}:${crc32(wire.levels)}`;
     if (sig === this.coverSent) return null;
     this.coverSent = sig;
     return wire;

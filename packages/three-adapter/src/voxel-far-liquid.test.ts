@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { chunkGrid, createDenseChunk, farLiquidRects, FarLiquidTops, FloatingOrigin, localIndex, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
+import { chunkGrid, NEAR_LEVEL_NONE, createDenseChunk, farLiquidRects, FarLiquidTops, FloatingOrigin, localIndex, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { VoxelFarView } from './voxel-far-mesh';
@@ -83,7 +83,7 @@ describe('the far water', () => {
   it("compiles for WebGPU: lit, its depth the far draws', hidden in the near field's level-0 chunks", () => {
     const looks = new VoxelFluidLooks(null, () => 0x2a5fc0, false);
     const v = farView(looks);
-    v.apply({ added: [pond()], removed: [] }, { min: [0, 0, 0], size: [2, 1, 2], cells: new Uint8Array(4), levelZero: Uint8Array.of(1, 0, 0, 0) });
+    v.apply({ added: [pond()], removed: [] }, { min: [0, 0, 0], size: [2, 1, 2], cells: new Uint8Array(4), levels: Uint8Array.of(0, NEAR_LEVEL_NONE, NEAR_LEVEL_NONE, NEAR_LEVEL_NONE) });
     const scene = litScene();
     const mesh = v.media.liquid!.root.children[0] as THREE.Mesh;
     scene.add(v.root);

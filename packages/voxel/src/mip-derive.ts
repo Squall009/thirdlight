@@ -131,10 +131,11 @@ export class MipTree {
 /**
  * Derives node `n` of the tree with `rules`: its cells and an apron of the
  * same level's neighbours, through the chunk derive. The result's `level`
- * is the node's.
+ * is the node's; its prop cells are open below `propCellsLevel` (as the
+ * streamer's jobs are told: stream-job.ts `propCellsLevel`).
  */
-export function deriveMipNode(tree: MipTree, n: MipNode, rules: AssemblyRuleSet, times?: DeriveTimes, table: PieceTable | null = null): DerivedData {
+export function deriveMipNode(tree: MipTree, n: MipNode, rules: AssemblyRuleSet, times?: DeriveTimes, table: PieceTable | null = null, propCellsLevel = 1): DerivedData {
   const view = tree.level(n.level);
   const apron = buildApron(view, n.nx, n.ny, n.nz, jobRadius(rules));
-  return deriveWithApron(tree.grid, rules, apron, (out) => view.exportChunk(n.nx, n.ny, n.nz, out), times, n.level, { table, chunk: [n.nx, n.ny, n.nz] });
+  return deriveWithApron(tree.grid, rules, apron, (out) => view.exportChunk(n.nx, n.ny, n.nz, out), times, n.level, { table, chunk: [n.nx, n.ny, n.nz] }, null, null, propCellsLevel);
 }

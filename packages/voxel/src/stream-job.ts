@@ -170,6 +170,12 @@ export interface DeriveInput {
    */
   readonly level?: number;
   /**
+   * The lowest level whose cells draw prop cells (default 1): a node of a
+   * level below it leaves them open, as level 0 does, since the objects'
+   * models draw there (the world's resolved draw distances).
+   */
+  readonly propCellsLevel?: number;
+  /**
    * The world's kit piece table (piece-table.ts bytes; absent: no kit, the
    * default pieces), with the rules: a worker decodes it once and keeps it
    * by hash.

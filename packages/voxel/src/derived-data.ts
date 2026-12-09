@@ -21,9 +21,11 @@
  *
  * A prop cell (a role read by its coverage, shape `cover`) is drawn by no
  * surface at level 0 and hides none of its neighbours' faces; "whole" is its
- * row's (`collides`: always, or only a cell covered whole). At a coarser level
- * it is a body the base surface draws where its row is drawn far, solid for
- * nothing else (no occupancy, no light: the walk's coarse levels pass it).
+ * row's (`collides`: always, or only a cell covered whole). A coarser level
+ * below the derive's `propCellsLevel` reads it the same way (the object's
+ * model draws there). From that level up it is a body the base surface draws
+ * where its row is drawn far, solid for nothing else (no occupancy, no light:
+ * the walk's coarse levels pass it). Light coverage reads it at level 0 only.
  *
  * A class without a case takes the form its class stands for: a wall the
  * box, a beam a bar, a rail a panel (a post a post).
@@ -315,8 +317,14 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * march reads the density window) and reads only its unit's own cells: its
  * runs and densities as v42's, no apron; a change with no gas on either side
  * no longer feeds it (record.ts `changeFeeds`). Every other output is v42's.
+ *
+ * v44: a coarser level's derive may leave prop cells open as level 0 does
+ * (the job's `propCellsLevel`: every level below it), where the object's model
+ * draws instead: no body, no face and no shader entry there, and the ground
+ * and walls round them read them as open. A level from `propCellsLevel` up is
+ * v43's, as is every level-0 output.
  */
-export const DERIVED_FORMAT_VERSION = 43;
+export const DERIVED_FORMAT_VERSION = 44;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });

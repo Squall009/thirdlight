@@ -8,7 +8,7 @@
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
-import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type NearCoverWire } from '@thirdlight/voxel';
+import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type NearCoverWire } from '@thirdlight/voxel';
 
 import type { N } from './effects-tsl';
 import { farNdcDepthOf } from './far-depth';
@@ -74,6 +74,8 @@ export class FarCover {
   state = { min: [0, 0, 0] as number[], size: [1, 1, 1] as number[], covered: 0, edge: 0 };
   /** The cover's chunks as sent (the CPU's copy, for {@link hides}). */
   private cells: Uint8Array = new Uint8Array(1);
+  /** The level each of its chunks is drawn at as sent (`NearCoverWire.levels`: the CPU's copy, for {@link levelAt}). */
+  private levels: Uint8Array = Uint8Array.of(NEAR_LEVEL_NONE);
   /** Changes when the cover or its place changes (what {@link hides} answers may have). */
   version = 0;
 
@@ -93,12 +95,13 @@ export class FarCover {
     (this.node as unknown as { value: THREE.Texture }).value = this.texture;
     old.dispose();
     const oldZero = this.zeroTexture;
-    // A level-0 chunk reads as hidden (1) in its own texture.
-    this.zeroTexture = coverTexture(c.levelZero.map((v) => (v !== 0 ? NEAR_COVER_HIDDEN : 0)), c.size);
+    // A level-0 chunk of the one level mask reads as hidden (1) in its own texture.
+    this.zeroTexture = coverTexture(c.levels.map((v) => (v === 0 ? NEAR_COVER_HIDDEN : 0)), c.size);
     (this.zeroNode as unknown as { value: THREE.Texture }).value = this.zeroTexture;
     oldZero.dispose();
     this.min = [c.min[0], c.min[1], c.min[2]];
     this.cells = c.cells;
+    this.levels = c.levels;
     let covered = 0;
     let edge = 0;
     for (let i = 0; i < c.cells.length; i++) {
@@ -138,6 +141,23 @@ export class FarCover {
     }
     for (let z = from[2]!; z <= to[2]!; z++) for (let y = from[1]!; y <= to[1]!; y++) for (let x = from[0]!; x <= to[0]!; x++) if (this.cells[x + size[0]! * (y + size[1]! * z)] !== NEAR_COVER_HIDDEN) return false;
     return true;
+  }
+
+  /**
+   * The level the near field draws the chunk at a page position (metres) at, as last sent: 0, 1, 2, …, or null where it
+   * draws none (outside its box, or a chunk the far field draws). The CPU twin of {@link levelZero}, for what is drawn
+   * instead of a chunk's cells (a stamped object's model).
+   */
+  levelAt(x: number, y: number, z: number): number | null {
+    const at = this.at.value as THREE.Vector3;
+    const chunkM = this.grid.edge * VOXEL_SIZE_M;
+    const size = this.state.size;
+    const cx = Math.floor((x - at.x) / chunkM);
+    const cy = Math.floor((y - at.y) / chunkM);
+    const cz = Math.floor((z - at.z) / chunkM);
+    if (cx < 0 || cy < 0 || cz < 0 || cx >= size[0]! || cy >= size[1]! || cz >= size[2]!) return null;
+    const v = this.levels[cx + size[0]! * (cy + size[1]! * cz)]!;
+    return v === NEAR_LEVEL_NONE ? null : v;
   }
 
   /** The cover's value at a world position (metres): 0 outside, ½ in the edge ring, 1 where the far field is hidden. */

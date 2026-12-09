@@ -198,6 +198,42 @@ function levelsSeen(set: GpuCopySet): number[] {
   return set.stats().byLevel;
 }
 
+describe('the large plants drawn where the levels drawn leave their cells open', () => {
+  it('draws a plant on a chunk drawn below the prop cells level out to the band\'s end, none where its cells draw, and again when the mask changes', () => {
+    const { stored, plants } = host();
+    const cut = new StampedDrawCut();
+    const world: VoxelWorldComponent = { world: 'w' } as VoxelWorldComponent;
+    cut.realized({ id: 'world', components: { voxelWorld: world } }, 'scene');
+    const reach = cut.reachOf('w', null)!;
+    // Forty plants along x, 5 m apart from the camera's x on.
+    const line = Array.from({ length: 40 }, (_, i) => plant(200 + 5 * i, 100, 0, 1));
+    plants.setWorld('w', line);
+    // The mask: level 0 to 80 m, level 1 to 120 m, level 2 to 160 m, none past it (the far field's).
+    let version = 1;
+    let edges = [80, 120, 160];
+    const levels = { at: (_w: string, x: number) => { const d = x - 200; const l = edges.findIndex((e) => d < e); return l < 0 ? null : l; }, version: () => version };
+    const mask = (pcl: number) => ({ levels, draw: () => ({ propCellsLevel: pcl, bandEndM: 1000 }) });
+    const drawnAt = (): number[] => line.map((p, i) => [p, i] as const).filter(([p]) => boxes(stored).some((b) => Math.abs((b.min.x + b.max.x) / 2 - p.at[0]) < 0.5)).map(([, i]) => i);
+    plants.update(200, 100, (w) => cut.reachOf(w, null), undefined, mask(3));
+    stored.update();
+    // Levels 0, 1 and 2 leave the cells open: every plant to 160 m (past the 45 m reach), none on the far field's.
+    expect(plants.stats()).toMatchObject({ drawn: 32, cut: 8 });
+    expect(drawnAt()).toEqual(Array.from({ length: 32 }, (_, i) => i));
+    expect(reach).toBeLessThan(80);
+    // The mask moves (level 0 held back: the mesh rings from the camera): the plants follow it, though the camera did not.
+    edges = [0, 120, 160];
+    version++;
+    plants.update(200, 100, (w) => cut.reachOf(w, null), undefined, mask(2));
+    stored.update();
+    // Prop cells drawn from level 2: plants only on level-1 chunks (to 120 m).
+    expect(plants.stats()).toMatchObject({ drawn: 24, cut: 16 });
+    // No mask for the world (not drawn here): the detail reach round the camera, as before.
+    plants.update(200, 100, (w) => cut.reachOf(w, null), undefined, { levels: { at: () => undefined, version: () => undefined }, draw: () => null });
+    stored.update();
+    expect(plants.stats().drawn).toBe(line.filter((p) => p.at[0] - 200 <= reach).length);
+  });
+});
+
 describe('the comparison switch: plants drawn past the detail ring to the mesh rings\' end', () => {
   const world: VoxelWorldComponent = { world: 'w' } as VoxelWorldComponent;
   // Forty plants along x, 5 m apart, the camera 50 m short of the first: from inside the detail reach to past the rings.

@@ -62,7 +62,7 @@ import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
 import { flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
-import { createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
+import { createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
 import { pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
 import * as THREE from 'three';
@@ -202,6 +202,8 @@ export class SceneVoxels {
   private readonly plants: ScenePlants | null;
   /** The View menu's voxel debug views, and the rooms the see-through subjects stand in (both answered by the worker). */
   readonly views: SceneVoxelViews;
+  /** The levels the worlds are drawn at (their batches' one mask): where stamped models and large plants draw instead of their cells. */
+  readonly levels: VoxelDrawnLevels = drawnLevelsOf(() => this.draws);
 
   constructor(private readonly host: SceneVoxelsHost) {
     this.textureStreamer = createTextureStreamer({ budgetBytes: textureBudgetBytesOf(undefined), onChange: () => host.requestRender() });

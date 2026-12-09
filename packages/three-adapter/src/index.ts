@@ -278,8 +278,8 @@ export {
 export { drawOwner, VIEW_OWNER_KEY, type IsolationDiagnostics } from './isolation-view';
 export { isStaticCaster, SHADOW_CACHE_URL_PARAM, STATIC_CASTER_KEY } from './shadow-casters';
 export { SCATTER_GROUP_METRES, SCATTER_URL_PARAM, type StoredScatter, type StoredScatterDiagnostics } from './stored-scatter';
-export { PLANTS_FAR_URL_PARAM, plantSpeciesRules, plantTileCopies, VOXEL_PLANTS_SOURCE, VoxelPlants, type PlantCellSink, type PlantsFar, type VoxelPlantsCounts } from './voxel-plants-draw';
-export { cutBeyondReach, stampedDrawReach } from './stamped-draw-cut';
+export { PLANTS_FAR_URL_PARAM, plantSpeciesRules, plantTileCopies, VOXEL_PLANTS_SOURCE, VoxelPlants, type PlantCellSink, type PlantLevelMask, type PlantsFar, type VoxelPlantsCounts } from './voxel-plants-draw';
+export { cutBeyondReach, modelDrawnAt, PROP_CELLS_URL_PARAM, propCellsFromUrl, stampedDrawReach, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
 export { SPLINES_URL_PARAM, type SplineViewDiagnostics } from './spline-view';
 export { snapToLightGrid, staticShadowSize, STATIC_SHADOW_STEP, STATIC_SHADOW_TURN_DEGREES, type CachedShadowCounts } from './cached-shadow';
 // Static batching: static objects' meshes merged per material and world cell.
@@ -432,7 +432,7 @@ export { placedUse, VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_NEAR_METRES, VOXEL_POOL_UP
 export { VoxelMaterialPool, type VoxelMaterialPoolSource, type VoxelMaterialPoolStats, type VoxelRefusedTexture, type VoxelSlotValues } from './voxel-material-pool';
 export { MaterialResidency, type ResidencyUse } from './voxel-material-residency';
 export { MAP_FILE_UNLISTED, SLOT_FILE_WORDS, wholeFileSource, type DecodedLevels, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
-export { voxelQualityLevelAt, voxelTexelDensityAt, VoxelWorldDraws, type VoxelEditToScreen, type VoxelWorldDrawStats, type VoxelWorldDrawsOptions } from './voxel-world-draws';
+export { voxelQualityLevelAt, voxelTexelDensityAt, VoxelWorldDraws, drawnLevelsOf, farSolidAt, type VoxelEditToScreen, type VoxelWorldDrawStats, type VoxelWorldDrawsOptions } from './voxel-world-draws';
 // GPU time per frame from timestamp queries (where the renderer records them).
 export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';
 export { BALLAST_MAX, BALLAST_SIZE, BALLAST_STEPS, GpuLoad, HEADROOM_LAYER, type GpuLoadClock, type GpuLoadSettings, type GpuLoadState } from './gpu-headroom';

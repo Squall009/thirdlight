@@ -227,7 +227,7 @@ export function terrainSurface(n: Neighbourhood): SurfaceBuffer {
   }
   call++;
   const F = field;
-  const open = openRolesAt(n.level);
+  const open = openRolesAt(n.level, n.propCellsLevel);
   /** Cells of a body other than the fill (a wall, a footing): the soft fit counts them whole. */
   let built = 0;
   // Read as int32: values past 2^31 would be heap numbers in the loop; the role bits are the same either way.

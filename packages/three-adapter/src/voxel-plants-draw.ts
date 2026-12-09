@@ -8,15 +8,18 @@
  * lists with the overrides applied, `ShippedPlant` by tile), never from
  * entities.
  *
- * **Drawn within the world's detail reach, cut there** as a stamped object's
- * model is (stamped-draw-cut.ts: its reach, `stampedDrawReach`, and its cut,
- * `cutBeyondReach`, one rule): a plant is also cells of the world's prop
- * overlay, which the near mesher draws no face for, so inside the reach its
- * model is what shows; past it the world's coarser levels draw its cells
- * (the mesh rings, then the bricks), a pop with no fade until the rings
- * phase. Only the copies within the reach are handed to the path, a tile's
- * cell at a time, so a forest of a large world holds rows only round the
- * camera, and a tile whose drawn plants did not change is not touched.
+ * **Drawn where its cells are not**, as a stamped object's model is
+ * (stamped-draw-cut.ts `modelDrawnAt`, one rule): a plant is also cells of
+ * the world's prop overlay, which level 0 and every level below the world's
+ * resolved `propCellsLevel` leave open, so the model draws where the chunk
+ * its foot stands in is drawn at such a level (the one mask of the levels
+ * drawn), out to the band's end; the levels from `propCellsLevel` up and the
+ * far field draw its cells. Where the page knows no mask for the world (or
+ * under `?propCells=level0`), the plants within the detail reach round the
+ * camera draw, as before the mask. Only the copies drawn are handed to the
+ * path, a tile's cell at a time, so a forest of a large world holds rows only
+ * round the camera, and a tile whose drawn plants did not change is not
+ * touched.
  *
  * **A tile's rows are replaced when its list changes**: the Scene view reads
  * the tiles a change's feed names again and hands them here
@@ -25,9 +28,9 @@
  * plant-tiles.ts) and the tiles the feed names again, an export its catalog's
  * world row whole.
  */
-import { copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
+import { copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ResolvedVoxelDraw, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
 import { plantTileDistance } from '@thirdlight/voxel';
-import { cutBeyondReach } from './stamped-draw-cut';
+import { modelDrawnAt, type VoxelDrawnLevels } from './stamped-draw-cut';
 import { FARTHEST_LEVEL_RULE_SUFFIX } from './stored-scatter';
 
 /** The prefix of the stored scatter's sources voxel worlds' plants are (no object id starts with it). */
@@ -142,8 +145,15 @@ interface PlantTile {
 
 interface PlantWorld {
   readonly tiles: Map<string, PlantTile>;
-  /** Where the camera stood at the last update (x, z), the reach and the comparison's reach then; null: to be worked out again. */
-  at: readonly [number, number, number, number] | null;
+  /** Where the camera stood at the last update (x, z), the reach, the outer reach and the levels' mask version then (-1: none); null: to be worked out again. */
+  at: readonly [number, number, number, number, number] | null;
+}
+
+/** The levels a page draws its worlds at, as the plants' cut reads them, with each world's resolved draw distances. */
+export interface PlantLevelMask {
+  readonly levels: VoxelDrawnLevels;
+  /** A world's prop cells' level and the band's end (null: no scene draws it). */
+  draw(world: string): Pick<ResolvedVoxelDraw, 'propCellsLevel' | 'bandEndM'> | null;
 }
 
 /** A move of the camera across the ground (m) that may change which plants are within the reach. */
@@ -160,12 +170,19 @@ export class VoxelPlants {
   private hidden = false;
   private readonly far: PlantsFar | null;
 
-  /** `far`: the comparison switch's way past the detail reach (absent or null: none); `impostors`: their store's figures. */
+  /** Plants cut at the detail reach round the camera whatever the levels drawn (the page's `?propCells=level0`). */
+  private readonly levelZeroCut: boolean;
+
+  /**
+   * `far`: the comparison switch's way past the detail reach (absent or null: none); `impostors`: their store's figures;
+   * `levelZeroCut`: the cut as before the levels' mask (a bench switch).
+   */
   constructor(
     private readonly sink: PlantCellSink,
-    private readonly opts: { readonly far?: PlantsFar | null; readonly impostors?: () => unknown } = {},
+    private readonly opts: { readonly far?: PlantsFar | null; readonly impostors?: () => unknown; readonly levelZeroCut?: boolean } = {},
   ) {
     this.far = opts.far ?? null;
+    this.levelZeroCut = opts.levelZeroCut === true;
   }
 
   /** Whether a stored scatter source is a voxel world's plants. */
@@ -254,25 +271,29 @@ export class VoxelPlants {
    * whose drawn plants changed go to the path. Under the comparison switch the plants past the reach and within
    * `farReachOf` (the end of the world's mesh rings) are drawn too, by their species' farthest-level rule.
    */
-  update(camX: number, camZ: number, reachOf: (world: string) => number | null, farReachOf?: (world: string) => number | null): void {
+  update(camX: number, camZ: number, reachOf: (world: string) => number | null, farReachOf?: (world: string) => number | null, mask: PlantLevelMask | null = null): void {
     let plants = 0;
     let drawn = 0;
     let far = 0;
     for (const [name, w] of this.worlds) {
       const reach = reachOf(name) ?? -1;
-      const outer = this.far === null || reach < 0 ? reach : Math.max(reach, farReachOf?.(name) ?? reach);
+      // The levels drawn decide, where the page knows them for the world (and the bench switch does not keep the old cut).
+      const version = this.levelZeroCut || mask === null ? undefined : mask.levels.version(name);
+      const draw = version === undefined || reach < 0 ? null : mask!.draw(name);
+      const band = draw === null ? reach : Math.max(reach, draw.bandEndM);
+      const outer = this.far === null || reach < 0 ? band : Math.max(band, farReachOf?.(name) ?? band);
       let n = 0;
       for (const t of w.tiles.values()) n += t.plants.length;
       plants += n;
       const at = w.at;
-      if (at !== null && at[2] === reach && at[3] === outer && Math.hypot(at[0] - camX, at[1] - camZ) < RECHECK_M) {
+      if (at !== null && at[2] === reach && at[3] === outer && at[4] === (version ?? -1) && Math.hypot(at[0] - camX, at[1] - camZ) < RECHECK_M) {
         for (const t of w.tiles.values()) {
           drawn += t.drawn;
           far += t.far;
         }
         continue;
       }
-      w.at = [camX, camZ, reach, outer];
+      w.at = [camX, camZ, reach, outer, version ?? -1];
       // What reads the tiles reads as far as anything is drawn.
       this.watcher?.(name, camX, camZ, outer >= 0 ? outer : null);
       const changes: Array<readonly [string, ScatterCell | null]> = [];
@@ -280,14 +301,14 @@ export class VoxelPlants {
         let keep: Set<number> | null = null;
         let past: Set<number> | null = null;
         if (outer >= 0 && plantTileDistance(t.tile, camX, camZ) <= outer) {
-          const places = (r: number): Array<readonly [string, number, number, number]> => t.plants.map((p, i) => [String(i), p.at[0], p.at[2], r] as const);
-          const cut = cutBeyondReach(places(reach), camX, camZ);
-          const gone = outer > reach ? cutBeyondReach(places(outer), camX, camZ) : cut;
           keep = new Set<number>();
           past = new Set<number>();
           for (let i = 0; i < t.plants.length; i++) {
-            if (!cut.has(String(i))) keep.add(i);
-            else if (!gone.has(String(i))) past.add(i);
+            const p = t.plants[i]!.at;
+            const dist = Math.hypot(p[0] - camX, p[2] - camZ);
+            const model = draw === null ? dist <= reach : modelDrawnAt(mask!.levels.at(name, p[0], p[1], p[2]) ?? null, dist, draw.bandEndM, draw.propCellsLevel);
+            if (model) keep.add(i);
+            else if (this.far !== null && dist <= outer) past.add(i);
           }
         }
         const none = (keep?.size ?? 0) + (past?.size ?? 0) === 0;

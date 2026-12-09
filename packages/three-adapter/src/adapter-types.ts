@@ -254,6 +254,12 @@ export interface SceneAdapterOptions {
    */
   shadowCache?: boolean;
   /**
+   * The levels the page draws its voxel worlds at (the batches' one mask, `VoxelWorldDraws.drawnLevelAt`): where a
+   * stamped model or large plant draws instead of its cells. Absent: none known, each is cut at its world's detail ring
+   * round the camera.
+   */
+  voxelLevels?: import('./stamped-draw-cut').VoxelDrawnLevels;
+  /**
    * Called after each drawn frame, with the scenes that frame
    * attached (loaded scenes realized in it). The page's start and scene-load
    * timings read it; absent: nothing is called.

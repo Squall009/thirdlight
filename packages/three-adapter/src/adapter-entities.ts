@@ -21,7 +21,8 @@ import { disposeObjectTree } from './dispose';
 import type { EffectComponentLike } from './effects-player';
 import { materialParamsOf, modelRefsOf, pathPaintOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
-import { StampedDrawCut } from './stamped-draw-cut';
+import { propCellsFromUrl, StampedDrawCut } from './stamped-draw-cut';
+import { pageSearch } from './renderer-factory';
 import type { FogVolumeLike } from './environment';
 import type { WindZoneLike } from './wind-field';
 import type { FogVolumeOverride, WindZoneComponent } from '@thirdlight/project-model';
@@ -81,7 +82,8 @@ export class AdapterEntities {
   private readonly interactorIds = new Set<string>();
   private readonly tmpWorld: number[] = [0, 0, 0];
   /** The stamped objects among the realized ones, cut past their world's detail reach (each frame, by the camera). */
-  readonly stampCut = new StampedDrawCut();
+  // The page's bench switch keeps the cut as before the levels' mask (`?propCells=level0`).
+  readonly stampCut = new StampedDrawCut(propCellsFromUrl(pageSearch()) !== null);
   /** The stamped models' own GPU time is read by cutting them all (the plants' category, the `stamped` ring). */
   private readonly offStampedGpu = gpuPassHides.register({ category: 'plants', ring: 'stamped', name: 'stamped scene models', present: () => this.stampCut.counts.drawn > 0, hide: (h) => this.stampCut.hide(h) });
 

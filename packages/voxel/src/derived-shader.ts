@@ -27,7 +27,7 @@
 import type { Neighbourhood } from './assembly';
 import { packedWidth } from './packed-width';
 import { isConstructionRole, MATERIAL_BITS, valueMaterial, valueRole, valueWetness, WETNESS_BITS, WETNESS_MAX } from './record';
-import { isCoverRole, isFarBodyRole, isMediumRole } from './role-traits';
+import { isCoverRole, isFarBodyRole, isMediumRole, propCellsOpenAt } from './role-traits';
 
 /** Cells of neighbouring chunks the shader data holds around its chunk, on every side. */
 export const SHADER_BORDER_CELLS = 1;
@@ -68,11 +68,12 @@ export function shaderGridSide(edge: number): number {
  * A shader palette entry: material in the low bits, wetness above it, then the construction bit of the cell's role.
  * A liquid cell is air here: the surfaces it stands on blend from the ground and walls round it, never toward the
  * liquid (the liquid part, derived-liquid.ts, draws it in its own material), so an air ↔ liquid change leaves the
- * shader data as it is. A prop cell (shape `cover`) is air here where no surface draws it (at level 0, and at a
- * coarser level for a row not drawn far): the ground round a stamped object never blends toward its material.
+ * shader data as it is. A prop cell (shape `cover`) is air here where no surface draws it (at level 0 and every level
+ * below `propCellsLevel`, where its model draws, and for a row not drawn far): the ground round a stamped object never
+ * blends toward its material.
  */
-export function shaderEntry(material: number, wetness: number, role: number, level = 0): number {
-  return material === 0 || isMediumRole(role) || (isCoverRole(role) && (level === 0 || !isFarBodyRole(role))) ? 0 : material | (wetness << MATERIAL_BITS) | (isConstructionRole(role) ? SHADER_CONSTRUCTION_BIT : 0);
+export function shaderEntry(material: number, wetness: number, role: number, level = 0, propCellsLevel = 1): number {
+  return material === 0 || isMediumRole(role) || (isCoverRole(role) && (propCellsOpenAt(level, propCellsLevel) || !isFarBodyRole(role))) ? 0 : material | (wetness << MATERIAL_BITS) | (isConstructionRole(role) ? SHADER_CONSTRUCTION_BIT : 0);
 }
 
 /** The wetness level (0 … `WETNESS_MAX`) of a shader palette entry ({@link shaderEntry}). */
@@ -135,7 +136,7 @@ export function shaderOfNeighbourhood(n: Neighbourhood): ShaderOut {
       const v = n.values[row + y]!;
       // Runs of one value along y are common (ground, air): the palette lookup is skipped for them.
       if (v !== prev) {
-        const e = shaderEntry(valueMaterial(v), valueWetness(v), valueRole(v), n.level);
+        const e = shaderEntry(valueMaterial(v), valueWetness(v), valueRole(v), n.level, n.propCellsLevel);
         let id = seen.get(e);
         if (id === undefined) {
           id = entries.length;

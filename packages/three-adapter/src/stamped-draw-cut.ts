@@ -1,28 +1,35 @@
 /**
- * Where a stamped object's model stops being drawn: at its voxel world's
- * detail reach. A stamped object (project-model `isStampedObject`: Static,
- * a model whose row names stamp materials, in its scene's one voxel world)
- * is also cells of the world's prop overlay; the near mesher draws no face
- * for those cells, so inside the reach the model is what shows. Past it the
- * world's coarser levels draw the cells (the mesh rings, then the bricks),
- * and the model is cut there: a pop, since nothing fades the model into
- * the rings' cells yet.
+ * Where a stamped object's model is drawn: where its chunk's cells are left
+ * open. A stamped object (project-model `isStampedObject`: Static, a model
+ * whose row names stamp materials, in its scene's one voxel world) is also
+ * cells of the world's prop overlay. Level 0 draws no face for those cells,
+ * and nor does any level below the world's resolved `propCellsLevel` (the
+ * derive reads them as level 0 does); the levels from it up and the far
+ * field draw them. So the model draws exactly where its cells do not: where
+ * the chunk its origin stands in is drawn at a level below `propCellsLevel`,
+ * read from the one mask of the levels drawn (the batches' near cover,
+ * `NearCoverWire.levels`, through {@link VoxelDrawnLevels}). The mask is the
+ * streamer's own choice, so it holds with a second focus and with level 0
+ * held back at speed, and on a world with no mesh rings (baked to 0.5 m or
+ * 1 m, near-only) the cut is the level-0 edge of the same mask.
  *
- * **The reach** is the world's detail ring as its resolved draw distances
- * name it at the quality level drawn (project-model `resolveVoxelWorld`'s
- * `draw.detailM`: the level-0 distance, never inside the collision ring, as
- * the streamer draws it), measured across the ground from the camera to the
- * object's origin. The streamer chooses its levels a chunk at a time
- * round where the camera looks, so the two can disagree by about a chunk
- * near the edge (both drawn, or neither: the known pop).
+ * Inside the mesh rings a model also ends by its size (project-model
+ * `objectDrawEndM`: where its height falls under the tier's far error); never
+ * on a level-0 chunk. Its cells are not drawn there either: something that
+ * small is not seen.
+ *
+ * Where no mask is known for the world (no page draws it here) the model is
+ * cut at the world's detail ring round the camera, across the ground, as
+ * before the mask; `?propCells=level0` (a bench switch, never stored) keeps
+ * that cut and draws prop cells from level 1 up, a "before" to picture.
  *
  * Kept apart from the models' realization: it knows nothing of files or
  * materials, only which realized objects are stamped, where they stand and
- * how far the camera is; the render graph takes the set it cuts
+ * what the mask says; the render graph takes the set it cuts
  * (`RenderGraph.setCut`), as the simulation's hidden objects.
  */
-import { isStampedObject, resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } from '@thirdlight/project-model';
-import type * as THREE from 'three';
+import { isStampedObject, objectDrawEndM, resolveVoxelWorld, type QualityLevelConfig, type ResolvedVoxelDraw, type VoxelWorldComponent } from '@thirdlight/project-model';
+import * as THREE from 'three';
 import type { SceneAdapterModels } from './models';
 import type { RenderGraph } from './render-graph';
 
@@ -31,6 +38,43 @@ export interface StampCandidateDoc {
   readonly id: string;
   readonly static?: boolean;
   readonly components: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The one mask of the levels a page draws its voxel worlds at, as the stamped models' cut reads it: `at` the level a
+ * world's near field draws the chunk at a page position (metres) at (null: none, the far field's or nothing's;
+ * undefined: the world is not drawn here), `version` what changes whenever `at`'s answers may have.
+ */
+export interface VoxelDrawnLevels {
+  at(world: string, x: number, y: number, z: number): number | null | undefined;
+  version(world: string): number | undefined;
+}
+
+/**
+ * The page query that restores the cut as it was before the mask (`?propCells=level0`): prop cells drawn in the mesh
+ * rings and the models cut at the detail ring round the camera, a "before" to picture. A bench switch, never stored.
+ */
+export const PROP_CELLS_URL_PARAM = 'propCells';
+
+/** The level prop cells are drawn from that a page's query asks for (1 for `?propCells=level0`; null: the world's). */
+export function propCellsFromUrl(search: string): number | null {
+  return new URLSearchParams(search).get(PROP_CELLS_URL_PARAM) === 'level0' ? 1 : null;
+}
+
+/**
+ * Whether a stamped object's model draws on a chunk drawn at `level` (null: none, its cells are the far field's) at
+ * `distM` from the camera: on level 0 always; on a coarser level that leaves its cells open (below `propCellsLevel`)
+ * while inside its end (`endM`); never where its cells draw.
+ */
+export function modelDrawnAt(level: number | null, distM: number, endM: number, propCellsLevel: number): boolean {
+  if (level === null) return false;
+  if (level === 0) return true;
+  return level < propCellsLevel && distM <= endM;
+}
+
+/** Where an object `heightM` tall ends at a world's draw distances (0 or less: unknown, the band's end). */
+export function stampedEndM(heightM: number, draw: Pick<ResolvedVoxelDraw, 'detailM' | 'bandEndM' | 'pixelsPerRadian' | 'farErrorPixels'>): number {
+  return heightM > 0 ? objectDrawEndM(heightM, draw) : draw.bandEndM;
 }
 
 /** The detail reach of a world (metres): its detail ring at `level` (null: the scene's own), as the streamer draws it. */
@@ -62,6 +106,12 @@ export function cutBeyondReach(objects: Iterable<readonly [string, number, numbe
 const NONE: ReadonlySet<string> = new Set();
 
 export class StampedDrawCut {
+  /**
+   * `levelZeroCut`: the cut as before the mask (the page's `?propCells=level0` bench switch): every stamped model past
+   * its world's detail ring round the camera is cut, whatever the levels drawn.
+   */
+  constructor(readonly levelZeroCut = false) {}
+
   /** The model rows given at creation that are stamped (read once; rows found later are asked of `rowOf`). */
   givenStamped: ReadonlySet<string> | null = null;
   /** Each loaded scene's voxel world objects (its one world names the reach; none or several: nothing is stamped). */
@@ -98,7 +148,7 @@ export class StampedDrawCut {
    * The detail reach of world `world` at `level` (metres): as its stamped objects' (a scene whose voxel world objects
    * name it alone); null: no loaded scene draws it so. The large plants are cut at it too (voxel-plants-draw.ts).
    */
-  reachOf(world: string, level: QualityLevelConfig | null, of: (c: VoxelWorldComponent, level: QualityLevelConfig | null) => number = stampedDrawReach): number | null {
+  reachOf<T = number>(world: string, level: QualityLevelConfig | null, of: (c: VoxelWorldComponent, level: QualityLevelConfig | null) => T = stampedDrawReach as (c: VoxelWorldComponent, level: QualityLevelConfig | null) => T): T | null {
     for (const m of this.worlds.values()) {
       const first = m.values().next().value!;
       if (first.world === world && [...m.values()].every((c) => c.world === world)) return of(first, level);
@@ -106,38 +156,60 @@ export class StampedDrawCut {
     return null;
   }
 
+  /** Each stamped model's height once known (metres; what its end by size reads). */
+  private readonly heights = new Map<string, number>();
+
+  /** A stamped model's height, read from `node` until it is known (its mesh arrived), then kept. */
+  heightOf(id: string, node: () => THREE.Object3D | null | undefined): number {
+    let h = this.heights.get(id);
+    if (h === undefined) {
+      h = nodeHeight(node());
+      if (h > 0) this.heights.set(id, h);
+    }
+    return h;
+  }
+
   /** An object went. */
   released(id: string): void {
     this.candidates.delete(id);
+    this.heights.delete(id);
     for (const [scene, m] of this.worlds) if (m.delete(id) && m.size === 0) this.worlds.delete(scene);
   }
 
   /**
-   * The objects cut for a camera at (x, z): each stamped one (its model's row says so, `stamped`) farther than its
-   * world's reach at `level`. Returns the new set when it changed, else null. `positionOf`: an object's world position
-   * (null: not placed yet, drawn).
+   * The objects cut for a camera at (x, z): each stamped one (its model's row says so, `stamped`) whose chunk the mask
+   * `levels` says draws its cells (or that is past its end inside the mesh rings), or, where no mask is known for its
+   * world, that is farther than its world's detail ring at `level`. Returns the new set when it changed, else null.
+   * `positionOf`: an object's world position (null: not placed yet, drawn); `heightOf`: its model's height (metres;
+   * 0 or null: not known yet, it ends at the band's end).
    */
-  update(camX: number, camZ: number, level: QualityLevelConfig | null, stamped: (assetId: string) => boolean, positionOf: (id: string) => readonly number[] | null): ReadonlySet<string> | null {
-    const reaches = new Map<string, number | null>();
-    const reachOf = (sceneId: string): number | null => {
-      let r = reaches.get(sceneId);
+  update(camX: number, camZ: number, level: QualityLevelConfig | null, stamped: (assetId: string) => boolean, positionOf: (id: string) => readonly number[] | null, levels: VoxelDrawnLevels | null = null, heightOf: ((id: string) => number | null) | null = null): ReadonlySet<string> | null {
+    const draws = new Map<string, { readonly world: string; readonly draw: ResolvedVoxelDraw } | null>();
+    const drawOf = (sceneId: string): { readonly world: string; readonly draw: ResolvedVoxelDraw } | null => {
+      let r = draws.get(sceneId);
       if (r === undefined) {
         const m = this.worlds.get(sceneId);
-        r = m === undefined || new Set([...m.values()].map((c) => c.world)).size !== 1 ? null : stampedDrawReach(m.values().next().value!, level);
-        reaches.set(sceneId, r);
+        const first = m?.values().next().value;
+        r = m === undefined || first === undefined || new Set([...m.values()].map((c) => c.world)).size !== 1 ? null : { world: first.world, draw: resolveVoxelWorld(first, level).draw };
+        draws.set(sceneId, r);
       }
       return r;
     };
-    const placed: [string, number, number, number][] = [];
+    const next = new Set<string>();
+    const placed: string[] = [];
     for (const [id, c] of this.candidates) {
-      const reach = reachOf(c.sceneId);
-      if (reach === null || !stamped(c.assetId)) continue;
+      const w = drawOf(c.sceneId);
+      if (w === null || !stamped(c.assetId)) continue;
       const p = positionOf(id);
-      if (p !== null) placed.push([id, p[0]!, p[2]!, reach]);
+      if (p === null) continue;
+      placed.push(id);
+      const dist = Math.hypot(p[0]! - camX, p[2]! - camZ);
+      const at = this.levelZeroCut || levels === null ? undefined : levels.at(w.world, p[0]!, p[1]!, p[2]!);
+      const drawn = at === undefined ? dist <= w.draw.detailM : modelDrawnAt(at, dist, stampedEndM(heightOf?.(id) ?? 0, w.draw), w.draw.propCellsLevel);
+      if (!drawn) next.add(id);
     }
-    const byReach = cutBeyondReach(placed, camX, camZ);
-    this.counts = { drawn: placed.length - byReach.size, cut: byReach.size };
-    const next = this.hidden ? new Set(placed.map((p) => p[0])) : byReach;
+    this.counts = { drawn: placed.length - next.size, cut: next.size };
+    if (this.hidden) for (const id of placed) next.add(id);
     const same = next.size === this.cut.size && [...next].every((id) => this.cut.has(id));
     if (same) return null;
     this.cut = next;
@@ -145,12 +217,20 @@ export class StampedDrawCut {
   }
 }
 
+/** A model's height (metres) from its realized node's bounds, once it has any (0 while its mesh has not arrived). */
+export function nodeHeight(node: THREE.Object3D | null | undefined): number {
+  if (node == null) return 0;
+  const box = new THREE.Box3().setFromObject(node);
+  return box.isEmpty() ? 0 : box.max.y - box.min.y;
+}
+
 /**
- * A frame's cut: the stamped objects of `cut` past their world's reach from `camera` at `level`, given the render graph
- * when the set changed. Whether a model is stamped is its row's word (`stamped`): a row given at creation (Play and
- * exports) or one `rowOf` answers (the Scene view's live rows, rows a build's catalog found later).
+ * A frame's cut: the stamped objects of `cut` whose cells the levels drawn (`levels`; null: none known, each world's
+ * detail ring round `camera` at `level`) say are drawn, given the render graph when the set changed. Whether a model
+ * is stamped is its row's word (`stamped`): a row given at creation (Play and exports) or one `rowOf` answers (the
+ * Scene view's live rows, rows a build's catalog found later).
  */
-export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'world' | 'setCut'>, models: SceneAdapterModels | undefined, level: QualityLevelConfig | null, camera: THREE.Camera): void {
+export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'world' | 'setCut' | 'node'>, models: SceneAdapterModels | undefined, level: QualityLevelConfig | null, camera: THREE.Camera, levels: VoxelDrawnLevels | null = null): void {
   if (models === undefined) return;
   const given = (cut.givenStamped ??= new Set(models.assets.filter((r) => r.stamped === true).map((r) => r.assetId)));
   const stamped = (assetId: string): boolean => given.has(assetId) || models.rowOf?.(assetId)?.stamped === true;
@@ -160,6 +240,6 @@ export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'w
   const next = cut.update(eye[12]!, eye[14]!, level, stamped, (id) => {
     const i = world.indexOf(id);
     return i === undefined ? null : [world.world[i * 16 + 12]!, world.world[i * 16 + 13]!, world.world[i * 16 + 14]!];
-  });
+  }, levels, (id) => cut.heightOf(id, () => graph.node(id)));
   if (next !== null) graph.setCut(next);
 }

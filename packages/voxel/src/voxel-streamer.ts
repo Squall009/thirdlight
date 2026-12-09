@@ -187,6 +187,12 @@ export interface VoxelStreamerOptions {
    */
   readonly levels?: LevelRings;
   /**
+   * The lowest level whose nodes draw prop cells (default 1): below it they
+   * are open, as at level 0, and the objects' models draw there instead
+   * (`mips.setPropCellsLevel` changes it).
+   */
+  readonly propCellsLevel?: number;
+  /**
    * The world's kit piece table (piece-table.ts, built for `rules`): what
    * the derives choose detail pieces from. Absent: no kit, no pieces
    * (`pieces.set` changes it).
@@ -646,6 +652,7 @@ export class VoxelStreamer {
             opts.levels ?? DEFAULT_LEVEL_RINGS,
           )
         : null;
+    if (opts.propCellsLevel !== undefined) this.mips?.setPropCellsLevel(opts.propCellsLevel);
     if (opts.far !== undefined && opts.rules === undefined) throw new RangeError('the far field needs a streamer deriving with assembly rules');
     const fineHost: FarFineHost = {
       // Outside the world is air: a fine node at the world's edge reads it as such.

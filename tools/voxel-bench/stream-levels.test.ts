@@ -88,7 +88,7 @@ describe('streamer: detail levels (workers, region files on disk)', () => {
       const tree = new MipTree(truth);
       const n = [0, 0, 0];
       for (const d of mips.derived()) {
-        const want = deriveMipNode(tree, { level: d.level, nx: d.nx, ny: d.ny, nz: d.nz }, WORLD_RULES);
+        const want = deriveMipNode(tree, { level: d.level, nx: d.nx, ny: d.ny, nz: d.nz }, WORLD_RULES, undefined, null, mips.propCellsLevel);
         if (d.result === null) {
           // Nothing to draw: air with air around it.
           expect(want.ground.vertexCount + want.base.vertexCount + want.instances.count).toBe(0);
@@ -130,6 +130,20 @@ describe('streamer: detail levels (workers, region files on disk)', () => {
     expect(inRings).toBe(12 * ((maxCy >> 1) - (minCy >> 1) + 1) + 4 * ((maxCy >> 2) - (minCy >> 2) + 1));
     expect(counts[1]! + counts[2]!).toBe(keys.size);
     overResident();
+    // Prop cells left to the models below level 3 (the resolved draw distances' word): every node with a result is
+    // derived again, told the level, and equals a fresh derive told it; back to 1, the same again; the same level twice
+    // derives nothing.
+    for (const level of [3, 1]) {
+      const derives = mips.counters.derives;
+      mips.setPropCellsLevel(level);
+      await s.settle();
+      expect(mips.counters.derives - derives, `prop cells from level ${level}`).toBe(counts[1]! + counts[2]!);
+      expect(sameAsFresh()).toEqual(counts);
+    }
+    const derives = mips.counters.derives;
+    mips.setPropCellsLevel(1);
+    await s.settle();
+    expect(mips.counters.derives).toBe(derives);
     expect(mips.counters.staleRefused).toBe(0);
     // Mip bytes are a budget part: node cells, results and bookkeeping.
     let derived = 0;

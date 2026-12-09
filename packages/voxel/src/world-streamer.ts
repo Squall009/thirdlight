@@ -92,7 +92,7 @@ export interface WorldRingSettings {
   /** How the world is drawn past its near rings (absent: meshes at the default error, where the connection has a far cache). */
   readonly far?: { readonly mode: FarFieldMode; readonly errorPixels: number; readonly gpuBudgetBytes?: number; readonly fineHoldM?: number; readonly fineFadeShare?: number };
   /** The world's resolved draw distances the streamer reads (project-model `resolveVoxelWorld`'s `draw`; absent: the voxel defaults). */
-  readonly draw?: { readonly levelHysteresisM: number };
+  readonly draw?: { readonly levelHysteresisM: number; readonly propCellsLevel?: number };
   /** Fine far bricks past the detail ring built while playing (the world's fine build; VoxelStreamer.setFineBricks; absent: off). */
   readonly fineBricks?: boolean;
 }
@@ -114,6 +114,8 @@ export function worldReliefRing(settings: Pick<WorldRingSettings, 'levels' | 're
 export function applyWorldRings(streamer: VoxelStreamer, settings: WorldRingSettings): void {
   // The level rings first: a baked world's read ring ends at the detail ring's reach.
   streamer.mips?.lod.setRings(worldLevelRings(settings.levels, settings.collision?.radius, settings.draw?.levelHysteresisM));
+  // The levels that leave prop cells to the objects' models (their nodes derive again where that changed).
+  streamer.mips?.setPropCellsLevel(settings.draw?.propCellsLevel ?? 1);
   streamer.setRing(worldStreamRing(settings.ring));
   if (settings.budgetBytes !== undefined && settings.budgetBytes !== null) streamer.budgetBytes = settings.budgetBytes;
   streamer.relief?.set(worldReliefRing(settings));
@@ -156,6 +158,7 @@ export function worldStreamer(conn: { readonly grid: ChunkGrid; readonly source:
     rules: WORLD_RULES,
     sectionEdge: settings.sectionEdge,
     levels: worldLevelRings(settings.levels, settings.collision?.radius, settings.draw?.levelHysteresisM),
+    ...(settings.draw?.propCellsLevel !== undefined ? { propCellsLevel: settings.draw.propCellsLevel } : {}),
     relief: worldReliefRing(settings),
     ...(conn.pieces !== undefined ? { pieces: conn.pieces } : {}),
     // The far field is made wherever the world has a far cache, so a level switching it on needs no reload.

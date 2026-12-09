@@ -101,9 +101,10 @@ export interface VoxelPresentation {
  * bench switch; false: each world's own `fineBuild`, until {@link VoxelPresentation.setFine} says otherwise); `walkFeed`
  * the page's walk feed to start with ({@link VoxelPresentation.setWalkFeed}; 0: off); `stampedModels` the models whose
  * static objects the worlds hold as prop cells (absent: the ports'); `detailHeld` every world's level 0 held back as at
- * speed (the page's `?voxelDetail=held` bench switch).
+ * speed (the page's `?voxelDetail=held` bench switch); `propCellsLevel` every world's prop cells drawn from that level
+ * up (the page's `?propCells=level0` bench switch; absent: each world's resolved level).
  */
-export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDrawBatch) => void, kits: readonly PieceKitSource[], seed: number, qualityLevels?: readonly QualityLevelConfig[], materials?: VoxelMaterialSources, fineBricks = false, walkFeed = 0, grids: ReadonlyMap<string, readonly GridPlacement[]> = new Map(), gridStamp?: StructureStampRule | null, cover?: VoxelCoverTable, stampedModels?: readonly string[], detailHeld = false): VoxelPresentation {
+export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDrawBatch) => void, kits: readonly PieceKitSource[], seed: number, qualityLevels?: readonly QualityLevelConfig[], materials?: VoxelMaterialSources, fineBricks = false, walkFeed = 0, grids: ReadonlyMap<string, readonly GridPlacement[]> = new Map(), gridStamp?: StructureStampRule | null, cover?: VoxelCoverTable, stampedModels?: readonly string[], detailHeld = false, propCellsLevel?: number): VoxelPresentation {
   const batchers = new Map<string, ChunkDrawBatcher>();
   let walk = walkFeed;
   // The page's last focus: a world opened later answers it too.
@@ -160,6 +161,7 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
             return fine;
           },
           ...(detailHeld ? { detailHeld: true } : {}),
+          ...(propCellsLevel !== undefined ? { propCellsLevel } : {}),
           pieces: (table ??= worldPieceTable(kits, seed)),
           grids: placed.filter((g) => g !== null),
           ...(gridStamp !== undefined ? { gridStamp } : {}),

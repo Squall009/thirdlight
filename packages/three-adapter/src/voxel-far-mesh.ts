@@ -144,7 +144,8 @@ export class VoxelFarView {
   private readonly groups = new Map<string, FarGroup>();
   private readonly groupOf = new Map<string, string>();
   private material: THREE.Material | null = null;
-  private readonly cover: FarCover;
+  /** The near cover: where the near field draws, and at which level (its `levelAt`: what a stamped model is cut by). */
+  readonly cover: FarCover;
   /** The bricks on the GPU and their one material (made with the first brick node). */
   private atlas: FarBrickAtlas | null = null;
   private brickMaterial: FarBrickMaterial | null = null;

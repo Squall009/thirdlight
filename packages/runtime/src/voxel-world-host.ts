@@ -215,6 +215,12 @@ export interface VoxelWorldConnection {
   readonly fineBricks?: boolean;
   /** Level 0 held back whatever the focus's speed (the page's `?voxelDetail=held` bench switch; absent: by speed). */
   readonly detailHeld?: boolean;
+  /**
+   * The lowest level whose meshes draw prop cells, over the world's resolved one (the page's `?propCells=level0`
+   * bench switch: 1, the cells in the mesh rings and the models cut at level 0, a "before" to picture; absent: the
+   * world's).
+   */
+  readonly propCellsLevel?: number;
   /** Lets go of what the source holds (open files, connections); called once when the world unloads. */
   close?(): void;
   /**
@@ -547,6 +553,7 @@ export class VoxelWorldHost {
       return;
     }
     this.conn = conn;
+    this.settings = withPropCells(this.settings, conn);
     const s = this.settings;
     const streamer = worldStreamer(conn, s);
     this.streamer = streamer;
@@ -643,7 +650,7 @@ export class VoxelWorldHost {
 
   /** Resolves the distances again and hands them to the running streamer and collision ring. */
   private applyRings(): void {
-    this.settings = resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.level);
+    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.level), this.conn);
     if (this.streamer === null || this.disposed) return;
     applyWorldRings(this.streamer, this.settings);
     const fine = this.conn?.fineBricks ?? this.settings.fineBricks;
@@ -1377,4 +1384,10 @@ function walkEditChunks(grid: ChunkGrid, cmd: VoxelEditCommand): (readonly [numb
     out.push([cx, cy, cz]);
   }
   return out;
+}
+
+/** A world's resolved distances with its connection's word over the level its prop cells are drawn from (a bench switch). */
+function withPropCells(s: ResolvedVoxelWorld, conn: Pick<VoxelWorldConnection, 'propCellsLevel'> | null): ResolvedVoxelWorld {
+  const at = conn?.propCellsLevel;
+  return at === undefined || at === s.draw.propCellsLevel ? s : { ...s, draw: { ...s.draw, propCellsLevel: at } };
 }

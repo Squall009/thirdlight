@@ -1,6 +1,7 @@
 /**
  * The stamped-prop cut against the level choice on a stand of props, the camera walked across a level-1 node's edge
- * at low (prop-cut-band.ts): what the band of props drawn by neither or by both is today. Counts, not pixels.
+ * at low (prop-cut-band.ts): the band of props drawn by neither or by both under the cut by distance (before the mask,
+ * `?propCells=level0`), and none under the cut by the levels drawn. Counts, not pixels.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -46,6 +47,35 @@ describe('the stamped-prop cut against the level choice', () => {
       expect(s.both).toBe(s.drawn);
     }
     record('held', steps);
+  });
+});
+
+describe('the stamped-prop cut by the levels drawn (the mask)', () => {
+  const PCL = world.draw.propCellsLevel;
+  const cases: Array<[string, Partial<Parameters<typeof propCutBand>[0]>]> = [
+    ['walk', {}],
+    ['held', { detailHeld: true }],
+    // A character 60 m to the side holds level 0 round it, away from the camera.
+    ['second', { secondFocus: [40, 60] }],
+  ];
+  it.each(cases)('%s: every prop drawn by exactly one of its model and its cells, at every step', (name, extra) => {
+    expect(PCL).toBe(3);
+    const steps = propCutBand({ reachM: REACH, rings: RINGS, props: PROPS, eyeY: 1.7, eyeZ: 0, walk: WALK, rule: 'after', propCellsLevel: PCL, endM: world.draw.bandEndM, ...extra });
+    for (const s of steps) {
+      expect([s.neither, s.both], `x ${s.x}`).toEqual([0, 0]);
+      // Every prop of the stand stands inside the mesh rings: each draws as its model.
+      expect(s.drawn).toBe(PROPS.length);
+    }
+    record(`after-${name}`, steps);
+  });
+
+  it('with prop cells drawn from level 1 (models only on level 0) a second focus still gives exactly one, and the old cut does not', () => {
+    const after = propCutBand({ reachM: REACH, rings: RINGS, props: PROPS, eyeY: 1.7, eyeZ: 0, walk: WALK, rule: 'after', propCellsLevel: 1, secondFocus: [40, 60] });
+    for (const s of after) expect([s.neither, s.both]).toEqual([0, 0]);
+    expect(Math.max(...after.map((s) => s.cut))).toBeGreaterThan(0);
+    const before = propCutBand({ reachM: REACH, rings: RINGS, props: PROPS, eyeY: 1.7, eyeZ: 0, walk: WALK, secondFocus: [40, 60] });
+    expect(Math.max(...before.map((s) => s.neither))).toBeGreaterThan(0);
+    record('before-second', before);
   });
 });
 

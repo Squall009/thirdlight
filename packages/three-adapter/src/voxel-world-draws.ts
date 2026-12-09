@@ -93,6 +93,7 @@ import { sceneShadowsOf, type SceneShadowLink } from './shadow-casters';
 import { VoxelPortalCasters } from './voxel-portal-casters';
 import { farFeedbackFromUrl } from './voxel-far-feedback';
 import type { VoxelFarView } from './voxel-far-mesh';
+import type { VoxelDrawnLevels } from './stamped-draw-cut';
 import { farVisibilityFromUrl } from './voxel-far-visibility';
 import { fineTextureFromUrl } from './voxel-far-fine-shade';
 import { pageSearch } from './renderer-factory';
@@ -360,6 +361,20 @@ function voxelRingPasses(views: () => readonly VoxelChunkView[], applied: () => 
 /** Scratch for the eye handed to the fog windows. */
 const FOG_EYE = new THREE.Vector3();
 
+/** Where world `world`'s far field is solid at a page position (metres; null: the world is not drawn here, or nothing there). */
+export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: number, z: number): { level: number; inside: boolean } | null {
+  return draws.farOf(world)?.solidAt(x / VOXEL_SIZE_M, y / VOXEL_SIZE_M, z / VOXEL_SIZE_M) ?? null;
+}
+
+/**
+ * The one mask of the levels `draws`' worlds are drawn at, as the stamped models' and plants' cut reads it (the scene
+ * adapter's `voxelLevels`); `draws` a function where the page makes its draws again.
+ */
+export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws)): VoxelDrawnLevels {
+  const d = typeof draws === 'function' ? draws : () => draws;
+  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version };
+}
+
 export class VoxelWorldDraws {
   private readonly worlds = new Map<string, WorldDraw>();
   /** Where structure grids stand when told so over what their batches name (their objects moved): by draw name, kept until the draws are disposed (a grid drawn again stands there). */
@@ -493,8 +508,13 @@ export class VoxelWorldDraws {
   }
 
   /** The far node drawn at a world point (metres) of a world and whether the point is inside its solid (null: none drawn there; a coverage check). */
-  farSolidAt(world: string, x: number, y: number, z: number): { level: number; inside: boolean } | null {
-    return this.worlds.get(world)?.view.far.solidAt(x / VOXEL_SIZE_M, y / VOXEL_SIZE_M, z / VOXEL_SIZE_M) ?? null;
+  /**
+   * World `world`'s far view (undefined: the world is not drawn here): where its far field is solid (`solidAt`, cells)
+   * and its near cover, the one mask of the levels its near field draws (`cover.levelAt`, page metres: what a stamped
+   * object's model is cut by).
+   */
+  farOf(world: string): VoxelFarView | undefined {
+    return this.worlds.get(world)?.view.far;
   }
 
   /** Every world's next visibility feedback round also reduces its target on the CPU (`feedback.check` in the stats: the GPU's reduction checked). */

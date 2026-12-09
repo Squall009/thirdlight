@@ -79,6 +79,12 @@ export interface Neighbourhood {
    * far rows above: role-traits.ts `openRolesAt`).
    */
   level: number;
+  /**
+   * The lowest level whose cells draw the bodies drawn only far (prop cells), set with `level` (absent: 1, so only
+   * level 0 leaves them open): below it a level reads them as level 0 does, open, since the object's model draws
+   * there instead (role-traits.ts `propCellsOpenAt`).
+   */
+  propCellsLevel?: number;
   /** Voxel values (record.ts). */
   readonly values: Uint32Array;
   /**
@@ -153,16 +159,18 @@ for (let bx = 0; bx < 3; bx++) for (let bz = 0; bz < 3; bz++) for (let by = 0; b
 
 /**
  * Fills a neighbourhood from a chunk's cells (null: air) and its apron,
- * which must be exactly `pad` deep, read at chunk-tree level `level`. The
- * chunk's cells land in the middle, each strip in its slab.
+ * which must be exactly `pad` deep, read at chunk-tree level `level` with
+ * prop cells drawn from `propCellsLevel` up ({@link Neighbourhood.propCellsLevel}).
+ * The chunk's cells land in the middle, each strip in its slab.
  */
-export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: DenseChunk | null, apron: Apron, level = 0): void {
+export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: DenseChunk | null, apron: Apron, level = 0, propCellsLevel = 1): void {
   const e = grid.edge;
   const p = n.pad;
   const s = n.side;
   if (n.edge !== e || apron.edge !== e || apron.radius !== p) throw new RangeError(`neighbourhood: edge ${n.edge}/${apron.edge} vs ${e}, apron ${apron.radius} deep for a pad of ${p}`);
   checkApron(apron);
   n.level = level;
+  n.propCellsLevel = propCellsLevel;
   const vals = n.values;
   const shapes = n.shapes;
   for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
@@ -251,7 +259,7 @@ export const PLACEHOLDER_RULES: AssemblyRuleSet = Object.freeze({
     const SX = s * s;
     const SZ = s;
     const vals = n.values;
-    const OPEN = openRolesAt(n.level);
+    const OPEN = openRolesAt(n.level, n.propCellsLevel);
     const role = (i: number): number => valueRole(vals[i]!);
     const open = (i: number): boolean => OPEN[role(i)] === 1;
     const construction = (i: number): boolean => BUILT_ROLE[role(i)] === 1;

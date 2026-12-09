@@ -27,7 +27,7 @@
  * 3–5 the transform (kit-cases.ts fold), 6–7 the base.
  */
 import { ASSEMBLY_CLASS, CLASS_MASK, CONSUMER_REACH, type AssemblyRuleSet, type Neighbourhood } from './assembly';
-import { isFarBodyRole, openRolesAt, roleBlocksAt } from './role-traits';
+import { isFarBodyRole, openRolesAt, propCellsOpenAt, roleBlocksAt } from './role-traits';
 import { DAMAGE_STAGE } from './damage-stages';
 import { damageStageOf, type PieceTable } from './piece-table';
 import { SHAPE_FULL, valueRole, valueShape } from './record';
@@ -184,20 +184,22 @@ export function rulesDrawDamage(rules: AssemblyRuleSet): boolean {
 }
 
 /**
- * The form of a prop-class cell (a role read by its coverage): at level 0 the
- * whole box, drawn by no surface, where its row collides and blocks walkers
- * at its shape (a `whole` row only where the cell is covered whole), else
- * none; at a coarser level the body, drawn as one, where its row is drawn far.
+ * The form of a prop-class cell (a role read by its coverage): where its
+ * level leaves prop cells open (level 0, and a level below `propCellsLevel`:
+ * the object's model draws there) the whole box, drawn by no surface, where
+ * its row collides and blocks walkers at its shape (a `whole` row only where
+ * the cell is covered whole), else none; at a level that draws prop cells the
+ * body, drawn as one, where its row is drawn far.
  */
-export function propForm(v: number, level: number): number {
+export function propForm(v: number, level: number, propCellsLevel = 1): number {
   const role = valueRole(v);
-  if (level !== 0) return isFarBodyRole(role) ? FORM_BODY : FORM_NONE;
+  if (!propCellsOpenAt(level, propCellsLevel)) return isFarBodyRole(role) ? FORM_BODY : FORM_NONE;
   return roleBlocksAt(role, valueShape(v) === SHAPE_FULL) ? FORM_PROP_WHOLE : FORM_NONE;
 }
 
 /** Whether a cell is solid to look through: a role that is not open at the cells' level, filled to the surface. */
 function seeSolid(n: Neighbourhood, i: number): boolean {
-  return openRolesAt(n.level)[valueRole(n.values[i]!)] !== 1 && n.shapes[i]! >= SURFACE_ISO;
+  return openRolesAt(n.level, n.propCellsLevel)[valueRole(n.values[i]!)] !== 1 && n.shapes[i]! >= SURFACE_ISO;
 }
 
 /**
@@ -235,7 +237,7 @@ export function evaluateForms(n: Neighbourhood, rules: AssemblyRuleSet, classes:
     for (let y = lo; y < hi; y++) {
       const i = row + y;
       const c = cases[i]!;
-      if ((classes[i]! & CLASS_MASK) === ASSEMBLY_CLASS.prop) out[i] = propForm(n.values[i]!, n.level);
+      if ((classes[i]! & CLASS_MASK) === ASSEMBLY_CLASS.prop) out[i] = propForm(n.values[i]!, n.level, n.propCellsLevel);
       else if (damage && isHoleCell(n, i, table)) out[i] = FORM_HOLE;
       else out[i] = c === NO_CASE || caseForms === undefined ? classForm(classes[i]!) : caseForms[caseIndexOf(c)]! | (caseFoldOf(c) << 3);
     }
