@@ -342,6 +342,12 @@ placement. A 0.5 m world is pictured on the bench town only.
   right after the close's deploy restart releases it, on the merged engine, against 52.0b's plan (no "before" on the
   demo: it was never free during the phase), and are read for the acceptance page.
 
+- 2026-12-09 — 52.8, default chosen, owner to confirm (item agent): 52.1's draw values stand at every tier
+  (`propCellsLevel` 3/3/3, fade 0.25 s, band share 0.1, cover's reach the detail ring): low's frame holds the plants to
+  the rings' end (plants 0.6–1.3 ms, frame GPU 9–11 ms at the 30 Hz cap), and fades are the owner's to fly. The bench's
+  20 m tree keeps its crown at a distance (its mask's clear texels at alpha 70) and draws its impostor from about 155 m
+  (`impostorSize` 0.15). D1300 (cut-out mips lose coverage) open.
+
 ## 8. Progress
 
 | Item | Status |
@@ -355,7 +361,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.5 | DONE 2026-12-09 (42e99a28+): the piece material dithers kit pieces out across the ground over the last tenth of `piecesEndM` (40.7–45.25 m at low) and draws none past it (shared `endBandGone`, the copies' end too; shadows whole); unit by kept-pixel counts; L73 alone and L11 opened (far sills, a balcony, fence posts stippled); demo held; check green (9ebd58c5) |
 | 52.6 | DONE 2026-12-09 (0a47aa7c, ef5aa55e–9c4a54ae; grazing only 29d6007b+): ground past cover tinted toward its drawn colour as clumps thin, only where the view grazes (1 − smoothstep(0.05, 0.25, N·V)); clumps shrink to nothing; from 12 m the band and grey hills gone, a faint paler patch on far flat ground left; L72, L25 kept; check green |
 | 52.7 | DONE 2026-12-09 (9d7ea320): coarse prop cells carry their mean coverage, drawn at share 4 (nearest the covered volume over the five crowns); far cache 6 (staging rebuilt, 355 MB); far mesh looks fixed; the forest reads as a wood at 300 m for both trees, town's far pictures unchanged: stop rule not met, D1151 fixed; check green (09efd900) |
-| 52.8 | not started |
+| 52.8 | DONE 2026-12-09 (0f2696e3+): 52.1's values stand at every tier (pcl 3, 0.25 s, band 0.1, cover the ring): low holds plants to 192 m (plants 0.6–1.3 ms, frame GPU 9–11 ms); town rings as 52.0's; bench 20 m tree keeps its crown (D1300: cut-out mips lose coverage), impostor 0.15; L69–L73 opened; L5's softer hill not bisected; demo held |
 | 52 close | not started |
 
 ## 9. Results
@@ -1000,3 +1006,95 @@ after; `pics/before-*`, `pics/after-*`, all opened):
 (the same far cache bytes, the same pictures as the format-5 before). D1151 fixed. Staging: every bench placement
 undone by the runs; the 3,070 region files byte-identical to `regions-before.sha`; its far caches left at format 6;
 staging stopped; uncited takes deleted.
+
+### 52.8
+
+Item agent, 2026-12-09, 15:40–17:40 UTC (uptime 18 d, 1-minute load 2–3 through the runs). Work folder
+`~/.cache/thirdlight-phase52/work/52.8/` (`progress.txt`, `measure/` the headroom JSON and logs, `forest-kit/` and
+`forest-tall/` the light-shots takes and JSON, `pics/` the hand-over set and `L05-crop-now-52.7-51b.png`). Commit
+`0f2696e3` (bench) and this one. The demo: held by production (§7), not opened.
+
+**Values chosen (default chosen, owner to confirm): 52.1's stand at every tier**; no table entry changed.
+`propCellsLevel` 3 / 3 / 3; fade time 0.25 s; band share 0.1 (low: the pieces' band 40.7–45.25 m, the plant band's end
+172.8–192 m); cover's reach the detail ring (45.25 / 64 / 90.5 m). Why: at low the forest's frame holds plants to the
+rings' end (below: plants 0.6–1.3 ms, frame GPU 9.2–10.9 ms against the 33.3 ms cap, the ballast's room 42–46 ms), so
+the plan's fall-back to 2 is not needed; at low level 2 draws almost nothing on the town (`l2` 0–1 in every take), so 2
+against 3 would change little there; the fade time and the bands are motion questions stills cannot settle (§5) and are
+left to the owner's flight; cover's 40 m default sits under low's ring, which is the fog window's corner.
+
+**Bench data** (`0f2696e3`): the tall tree's leaf mask keeps its clear texels at alpha 70 of 255 (under the cutoff), so
+its mean alpha (0.60) stays over 0.5 in the imported texture's mips: its crowns no longer thin to bare trunks from about
+60 m (D1300). The stamp reads the cutoff, so its cells and 52.7's crown table are unchanged (`far-keep-share`,
+`bench-tall-tree` green; a new test: the mask cuts at 0.45, its mean is over the cutoff). Levels 730 / 146 / 8
+triangles, one 20 × 20 PNG mask in the file (compressed on import), bark a colour, the GLB 68,852 bytes as before. Its
+species' `impostorSize` 0.1 → 0.15: the impostor from about 155 m, inside low's and medium's band (at 0.1 it switched at
+233 m, past the band, 52.3).
+
+**GPU by ring at low** (WebGPU 1280 × 720, 30 Hz cap, each run alone in a 10 G scope; ms, median and interquartile
+spread of 5 interleaved repeats; "br" below the run's resolution). Town orbit (headroom, two rounds), before = 52.0:
+
+| run | level0 | meshRings | pieces | coarseBricks | frame GPU | resolution |
+|---|---|---|---|---|---|---|
+| 52.0 ring A | 2.26 ± 1.03 | br (0.20) | br (0.59) | 3.37 ± 0.19 | — | 0.69 |
+| 52.0 ring B | 2.34 ± 0.14 | 0.49 ± 0.44 | 0.89 ± 0.54 | 3.78 ± 0.21 | 9.07 | 0.37 |
+| 52.8 round 0 | 2.32 ± 0.74 | 0.64 ± 0.51 | 0.95 ± 0.43 | 2.85 ± 0.07 | 10.66 | 0.37 |
+| 52.8 round 1 | 1.92 ± 0.90 | br (0.05) | 0.65 ± 0.06 | 3.27 ± 0.26 | 12.20 | 0.32 |
+
+The town orbit draws no plant or stamped model (`stamped`, `cover`, `fineBricks` absent), so 52 leaves its rings as they
+were: the same within the spread. Round 0's edge (5 ballast units against round 1's 176 and 52.0's 88) while its GPU
+measurement held 333 units: host noise. **By category** (two rounds): near 4.24 ± 0.48 / 3.66 ± 1.01, far 2.75 ± 1.06 /
+3.69 ± 0.19, shadows 0.88 ± 0.23 / 0.78 ± 0.73, post 0.55 ± 0.24 / 0.62 ± 0.48, fluids br / 0.35 ± 0.24 ms (51b: near
+4.25, far 3.11, shadows 1.83, post 1.13; 52.0: ≥ 3.94, ≥ 3.12, ≥ 1.49, ≥ 1.28). Near and far as before; shadows and post
+read lower than both with nothing in 52 on their paths that I know of: not traced, a baseline difference (the host's load
+was lower than at 52.0's runs).
+
+Bench forest (light-shots `--gpu-by ring`, one measurement a camera; plants to the band's end at `propCellsLevel` 3):
+
+| camera, tree | level0 | meshRings | coarseBricks | stamped (plants) | frame GPU | copies drawn |
+|---|---|---|---|---|---|---|
+| forest-inside, 20 m tree, 52.0 (cut at the ring) | 1.12 ± 0.14 | br | 0.92 ± 0.20 | 0.65 ± 0.12 | — | — |
+| forest-inside, 20 m tree | 1.44 ± 0.28 | br (−0.17) | 0.74 ± 0.35 | 1.34 ± 0.28 | 9.27 | 159 (24 impostors), 98,598 triangles |
+| forest-100m, 20 m tree | 3.39 ± 0.32 | br (0.16) | 2.73 ± 0.29 | 0.64 ± 0.55 | 9.23 | 103 (41 impostors), 45,342 |
+| forest-inside, Basic Kit tree | 1.37 ± 0.14 | br (−0.31) | 1.06 ± 0.10 | 1.33 ± 0.07 | 9.26 | 391 |
+| forest-100m, Basic Kit tree | 3.22 ± 0.21 | 0.32 ± 0.19 | 2.88 ± 0.10 | 0.73 ± 0.19 | 10.85 | 161 |
+
+Plants drawn to the rings' end cost about 0.7 ms more than the cut at the ring inside the 20 m wood (1.34 against 0.65),
+inside the spread of the frame's room. **Medium** (60 Hz, 7 G scope, one round; unverified on target hardware): level0
+5.33 ± 0.85, meshRings 1.13 ± 0.58, pieces 1.73 ± 0.36, coarseBricks 4.17 ± 0.33, frame GPU 23.38 ms (past its 16.7 ms
+cap); near's shares 65 / 14 / 21 % (low: 59 / 16 / 24 %), as 52.0's (whose medium run read the near rings under its
+4.95 ms resolution). High not run.
+
+**Pictures** (all opened; low, WebGPU 1280 × 720 at the cap; the forest from the light-shots runs above, the town from
+`pictures --only L4,L5,L69,L28,L70,L71,L72,L25,L73,L11`; mean differences per pixel of 765):
+- Forest, Basic Kit tree (`forest-kit/`: forest-ring = L57's camera, forest-inside, forest-100m, forest-300m). Sees:
+  the kit's models to the band's end, dark-olive far cells up the slope; the same as 52.7's after takes. Wrong: none
+  new. Sure: high.
+- Forest, 20 m tree (`forest-tall/`). Sees: at the ring and inside, full conifer crowns of stippled cards (52.7's were
+  near-bare trunks); at 100 m the rows as full conifers, the impostors from about 155 m as darker cones among them,
+  pale mint far cells behind; at 300 m the pale far wood as 52.7. Wrong: the impostors read darker than the models
+  (52.3's mismatch now the other way round); the far cells are still lighter than the models, a smaller step than
+  52.7's. Sure: high.
+- L69 (`cover-stand-cut`) and L28 (second angle). Sees: all 10 stamped props as models; 52.0's take had the west half
+  missing (the neither band, gone since 52.2). L28 the stand a speck among far roofs (1.17 from 51b's). Sure: high.
+- L70 (level-1 edge) and L71 (mesh rings' end): the same as 52.0's takes (0.68, 0.27): no seam at 128 m, the back rows
+  as far-brick blobs past 192 m, the bench's floating room as before. Sure: high.
+- L72 (cover edge) and L25: L72 as 52.0's (2.64); 52.6's take showed the right-hand houses with their windows (that run
+  held more level-0 chunks), here they stand on level 1 without them; L25 as 52.6's after (1.61). Sure: medium.
+- L73 (street's far end) and L11: as 52.5's (the pieces stippled out at 41–45 m). L4 as 51b's (0.20). Sure: medium.
+Motion unverified. Staging: every bench placement undone by its run; the 3,070 region files byte-identical to 52.7's
+`regions-before.sha` after each of the five runs; staging stopped; uncited takes deleted.
+
+**The three looks.**
+- *The 20 m tree's pale far crowns*: not the stamp's colour reading. The tree's leaves have their own texture (no shared
+  atlas): opaque texels white, weighed by opacity, so the stamp's colour is the material's factor (linear 0.14, 0.27,
+  0.12; sRGB about #688F61, a light sage) as the model's. The models read darker because their crowns had vanished:
+  the mask, 45 % opaque, falls under the cutoff in its mips (D1300), leaving trunks and dark slivers. With the bench fix
+  the models read sage and the step is smaller; what is left is lighting (a far cell's sunlit top and the haze against
+  the cards' own shade). Sure: medium (inferred from the code and the takes; no colour was read off the far cells).
+- *L5's softer left hillside*: not the run's order (L5 taken after L4 at 49 s equals 52.7's take alone: 0.57 in the
+  hillside crop, both 1.9–2.3 from 51b's) and not the cover tint (52.7: the same with it off); 52.7's format-5 before on
+  a5cc6b51 was the same, so it lies in the 20 code commits 5e20e6ac..a5cc6b51. Not bisected (a build and a format-5 far
+  cache, about 26 min to rebuild, a take): for the close's read.
+- *The 20 m tree's far levels losing their crown*: every level does (at low its level 0 draws to the band's end), the mipped
+  mask (D1300);
+  fixed in the bench asset as above.

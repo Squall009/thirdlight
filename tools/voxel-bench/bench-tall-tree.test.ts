@@ -50,7 +50,7 @@ describe("the bench's tall tree", () => {
     if (!r.ok) throw new Error(r.message);
     const png = r.png;
     // What the stamp and the near cards keep: the texels at or over the cutoff.
-    expect(materialMeanAlpha(leaves.alpha, png.rgba)).toBeCloseTo(TALL_TREE.leafCover, 2);
+    expect(materialMeanAlpha({ ...leaves.alpha, image: leaves.image }, png.rgba)).toBeCloseTo(TALL_TREE.leafCover, 2);
     // A coarse mip's texel is the mean of the texels under it: over the cutoff, so the far cards are still drawn.
     let sum = 0;
     for (let i = 3; i < png.rgba.length; i += 4) sum += png.rgba[i]! / 255;
