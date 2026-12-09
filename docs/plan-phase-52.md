@@ -305,6 +305,14 @@ placement. A 0.5 m world is pictured on the bench town only.
   page's levels bridge (`VoxelDrawnLevels.setPiecesEnd`); **shadows keep the pieces whole** (the material's shadow mask
   is its own: the static shadow maps are cached for every view); a world with no resolved draw thins nothing.
 
+- 2026-12-09 — 52.6 (first part), defaults chosen, owner to confirm (item agent): the tint is a table block
+  (`COVER_TINT_BLOCK`, the table's eleventh: rgb the cover's mean colour, a = whole metres of the material's own cover
+  reach + its share below 1), read twice more a near pixel (its two materials); the ramp is the cover's own thinning
+  (`1 − coverShareSteps` from the cover's reach × 0.6 to its reach, the reach the nearer of the material's own and the
+  world's `coverReachM`, a surface uniform), so tint plus clumps kept is the share at every distance; the far colour
+  (palette, meshes, fine bricks' flat and textured reads) takes the whole share; the tints reach the surfaces with the
+  pieces' end (`setDrawEnds(of, coverTints)`), written only when the map is a new one.
+
 ## 8. Progress
 
 | Item | Status |
@@ -316,7 +324,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.3 | DONE but the demo 2026-12-09 (d1a10218+, bba59b1d+): plants and stamped models one band: last level/impostor kept, end by size dithered, node-edge swap faded 0.25 s; pictures (forest both trees, L69, L28, E30) as 52.2 but impostors past 155 m; `plants` at low 0.5–2.0 ms (before 0, the cut at the ring); check green (an empty fade group fixed); demo held |
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | DONE 2026-12-09 (42e99a28+): the piece material dithers kit pieces out across the ground over the last tenth of `piecesEndM` (40.7–45.25 m at low) and draws none past it (shared `endBandGone`, the copies' end too; shadows whole); unit by kept-pixel counts; L73 alone and L11 opened (far sills, a balcony, fence posts stippled); demo held; check not run |
-| 52.6 | not started |
+| 52.6 | part done 2026-12-09 (0a47aa7c): the engine side (a table block of each material's cover colour, share and reach; the near surface and mesh rings tint the ground as clumps thin, the far colour whole; unit twins); no host computes tints yet, no look change, no pictures; left: the tints' source, the cover's shrink, docs, L72/L25 pictures |
 | 52.7 | not started |
 | 52.8 | not started |
 | 52 close | not started |
@@ -785,3 +793,35 @@ pictures runs place nothing outside their own undo; staging stopped; raw takes d
 **For 52.6–52.8**: (1) at low the pieces' end equals the fog window's corner and cover's reach: the three end together
 at 45.25 m; (2) a camera high over the town (L11) ends pieces by horizontal distance, so a roof under a high camera keeps
 its eaves to 45 m across the ground whatever its height; 52.8 may prefer a 3D distance if the owner sees a line.
+
+
+### 52.6
+
+**First part** (item agent; work folder `~/.cache/thirdlight-phase52/work/52.5/`). Commit `0a47aa7c`. Not finished: the
+second agent's list is below.
+
+**Built** (three-adapter `voxel-cover-tint.ts`, `voxel-surface.ts`): the material table's cover tint block; the near
+program (level 0 and the mesh rings) mixes its blended albedo toward the two materials' cover colours by
+`coverTintSteps` (share × the clumps thinned away at the pixel's distance across the ground from the camera), before
+the wetness; `farColour` (the far palette, far meshes, the fine bricks' flat read) and the fine bricks' textured albedo
+take the whole share. The world's cover reach is a surface uniform set each frame from the resolved draw with the
+pieces' end; with no tints written every material's share is 0 (no change). No texture: the block is in the table's
+storage buffer (`voxel-texture-units.test.ts` green); the near program reads two table entries more
+(`voxel-surface.test.ts`: 14 → 16 buffer reads). No stored WGSL digest covers the surface or far programs.
+
+**Proof so far (unit; `voxel-cover-tint.test.ts`)**: none inside 0.6 of the reach, the whole share at it and at 50, 192
+and 2,000 m, never less a step out; tint plus the share of clumps kept equals the share at every 0.25 m from 0 to 60 m;
+past the reach the near twin and the far colour both equal ground × (1 − share) + mean × share; a species of 20 m tints
+from 12 to 20 m; the cover plan's rings end at the species' reach capped by the world's (20, 40 → 40, 500 → 45.25 m at
+low) with no share kept at it or past it (no clump drawn past the reach); the block's texels read back (colour, reach
+10,000 m with the share to a thousandth); a surface writes a map once. The three-adapter fast set green (176 files).
+
+**Left** (for the next agent): (1) the tints' source: the dressing's cover species' mean colour (the stamp's own
+reading, project-model `modelColourSources` → `stampColourPicks` → `materialMeanAlbedo` → `modelStampAlbedo`, over the
+species model's bytes and its mapped material's texture, decoded on the page by `decodeKtx2Rgba`), the share from the
+species' density × footprint (1 − e^−Σ), the reach the largest of the species' own distances; computed by the host
+where the cover table is made (`game-page.ts` `voxelCoverTable`, editor `kit-pieces.ts` / scene voxels) and handed to
+`drawnLevelsOf(draws, tints)` so `setDrawEnds` passes them; (2) cover's shrink to nothing at the reach (today it thins
+by count only, to none at the reach); (3) design page §3 *Ground cover* and the manual with the visible behaviour;
+(4) pictures L72, L25 and a second angle, before (52.0's L72, 51b's L25) and after, clumps and triangles recorded.
+
