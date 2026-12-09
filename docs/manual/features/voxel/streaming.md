@@ -53,7 +53,10 @@ player characters, so a large view costs a fraction of drawing every cell:
   house keeps its walls and roof and looks a little larger. A sloped roof
   stays one smooth slope at every distance, its eaves at one height. Kit
   pieces (edges, corners, roof edges, damage) are drawn only at full
-  detail; from the 1 m ring out the edges are plain square voxels; fences
+  detail: they dissolve over the last few metres of the detail ring
+  (about 41–45 m at low) and none are drawn past it, so a street's trim
+  thins out instead of cutting off in a line (their shadows stay whole);
+  from the 1 m ring out the edges are plain square voxels; fences
   and lone posts thinner than the level's cell leave; damage shows near by
   only.
   The ground's colours are the same at every distance.

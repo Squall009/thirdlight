@@ -31,7 +31,7 @@
  * the share gone and the fade's progress.
  */
 import { COPY_LEVEL_FADE_S } from '@thirdlight/project-model';
-import { CPU_SCALAR_OPS, lodLevelOf, type ScalarOps } from '@thirdlight/shared';
+import { CPU_SCALAR_OPS, endBandGone, lodLevelOf, type ScalarOps } from '@thirdlight/shared';
 
 import { copyDensityAt } from './copies-prepare';
 import { coverShare, type CoverThinning } from './cover-placement';
@@ -109,9 +109,7 @@ export function copyGoneSteps<F, B>(o: ScalarOps<F, B>, word: F, now: F, fadeS: 
   const run = clamp01(o.div(o.sub(now, since), o.max(fadeS, o.n(1e-6))));
   const present = o.select(o.lt(zero, word), run, o.select(leaving, o.sub(one, run), one));
   const end = o.min(max, o.max(min, o.mul(perScale, scale)));
-  const band = o.max(o.mul(end, share), o.n(1e-6));
-  const past = clamp01(o.div(o.sub(across, o.sub(end, band)), band));
-  const byEnd = o.select(o.lt(zero, perScale), o.select(o.lt(across, end), past, one), zero);
+  const byEnd = o.select(o.lt(zero, perScale), endBandGone(o, across, end, share), zero);
   return o.max(o.sub(one, present), byEnd);
 }
 

@@ -82,11 +82,12 @@ import type { ResidencyUse } from './voxel-material-residency';
 import type { LevelCopyRenderer } from './region-texture';
 import type { VoxelMapFile } from './voxel-slot-files';
 import { VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
-import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type ResolvedVoxelDraw, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 import type { VoxelLookRecord } from './voxel-material-looks';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import { createVoxelSurface, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
+import { NO_PIECES_END_M } from './voxel-piece-tint';
 import { LightStoreChoice, voxelGasFromUrl, voxelLightStoreFromUrl, voxelLiquidFromUrl, voxelPathsFromUrl, voxelShadowsFromUrl, voxelSunFromUrl, type VoxelLightStore } from './voxel-surface-path';
 import { SunFieldHost, type SunFieldRenderer } from './voxel-sun-field';
 import { sceneShadowsOf, type SceneShadowLink } from './shadow-casters';
@@ -372,7 +373,13 @@ export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: 
  */
 export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws)): VoxelDrawnLevels {
   const d = typeof draws === 'function' ? draws : () => draws;
-  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version };
+  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setPiecesEnd: (of) => d().setPiecesEnd(of) };
+}
+
+/** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */
+function liquidHiddenIn(view: VoxelChunkView, hidden: boolean): void {
+  view.liquids.setHidden(hidden);
+  view.far.media.liquid?.setHidden(hidden);
 }
 
 export class VoxelWorldDraws {
@@ -501,6 +508,19 @@ export class VoxelWorldDraws {
     this.opts.applied?.();
   }
 
+  /**
+   * Each world's kit pieces end where `of` says (the world's resolved pieces' end and band share at the level drawn;
+   * null: none known, the pieces are not thinned). A structure grid's pieces draw with its world's surface.
+   */
+  setPiecesEnd(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare'> | null): void {
+    for (const [name, w] of this.worlds) {
+      if (w.shared) continue;
+      const d = of(name);
+      if (d === null) w.surface.pieceTint.setEnd(NO_PIECES_END_M, 0);
+      else w.surface.pieceTint.setEnd(d.piecesEndM, d.fadeBandShare);
+    }
+  }
+
   /** Shows or hides every world's near field draws (chunks, seams, kit pieces; nothing is rebuilt). */
   showNear(on: boolean): void {
     for (const w of this.worlds.values()) w.view.showNear(on);
@@ -537,14 +557,8 @@ export class VoxelWorldDraws {
   /** Hides or shows every world's liquid, near and far (a GPU measurement's `fluids` hide; nothing is rebuilt). */
   hideLiquid(hidden: boolean): void {
     this.liquidHidden = hidden;
-    for (const w of this.worlds.values()) this.liquidHiddenIn(w.view);
+    for (const w of this.worlds.values()) liquidHiddenIn(w.view, this.liquidHidden);
     this.opts.applied?.();
-  }
-
-  /** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */
-  private liquidHiddenIn(view: VoxelChunkView): void {
-    view.liquids.setHidden(this.liquidHidden);
-    view.far.media.liquid?.setHidden(this.liquidHidden);
   }
 
   /** A world's surface displaces by the ring as told: its steps, and the fade over the metres before where it displaces now. */
@@ -808,7 +822,7 @@ export class VoxelWorldDraws {
       const origin = new FloatingOrigin({ grid });
       const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farGlows, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
       view.rebuilt = () => this.rebuilt(name);
-      this.liquidHiddenIn(view);
+      liquidHiddenIn(view, this.liquidHidden);
       view.gases.setOverlay(this.shown.gasOverlay);
       view.root.name = `voxel-world ${name}`;
       const at = this.places.get(name) ?? place;
@@ -846,7 +860,7 @@ export class VoxelWorldDraws {
     const origin = new FloatingOrigin({ grid });
     const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farGlows, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
-    this.liquidHiddenIn(view);
+    liquidHiddenIn(view, this.liquidHidden);
     view.gases.setOverlay(this.shown.gasOverlay);
     // `?voxelSun=off` makes none (a comparison draws as before the field).
     if (webgpu && link !== null && edge === SUN_TILE_TEXELS && voxelSunFromUrl(pageSearch())) {

@@ -60,6 +60,8 @@ export interface StampCandidateDoc {
 export interface VoxelDrawnLevels {
   at(world: string, x: number, y: number, z: number): number | null | undefined;
   version(world: string): number | undefined;
+  /** Each drawn world's kit pieces end where `of` says (its resolved pieces' end and band share; null: unknown, none). */
+  setPiecesEnd?(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare'> | null): void;
 }
 
 /**

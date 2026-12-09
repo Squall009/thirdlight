@@ -374,7 +374,7 @@ page in the same commit.
 
 | Band | Drawn as | Built |
 |---|---|---|
-| The detail ring: level 0 to 64 m at medium, about 45 m at low; collision to 48 m (34 m at low) | the terrain mesher's surface and merged construction faces, kit detail pieces instanced across chunks, the voxel surface shader (triplanar texture sets, material blend, wetness) | workers, from resident voxels |
+| The detail ring: level 0 to 64 m at medium, about 45 m at low; collision to 48 m (34 m at low) | the terrain mesher's surface and merged construction faces, kit detail pieces instanced across chunks (dithered out across the ground over the last tenth of the pieces' end, the detail ring, by a distance term in the piece material on the shared dither, and none drawn past it; their shadows whole), the voxel surface shader (triplanar texture sets, material blend, wetness) | workers, from resident voxels |
 | Past it on a world baked to 2 m | level 1 meshes to 128 m and level 2 meshes to 192 m (the mesh rings), then bricks; stamped models and large plants as models to the mesh rings' end (their cells left out of levels 1–2 below `propCellsLevel`), then their cells in the bricks. Large plants: model levels by screen size, the impostor last where the species asks (`impostorSize`), else the model's last level kept; ended by size or at the band's end, dithered over its last tenth; a swap at a node edge fades in time (0.25 s) | workers, from voxels downsampled at run time |
 | Past it on a world baked to 0.5 m or 1 m | baked fine bricks, textured as the near surface; the read ring ends at the detail reach | decoded from the far cache, nothing built |
 | Finer than the bake, where a world asks for it (`fineBuild: compute`) | fine bricks built on the GPU | compute, from the chunks' voxel grids |
@@ -389,8 +389,8 @@ page in the same commit.
   tier) and the plant band's end it gives, the fade time (0.25 s) and band share (0.1), and the kit pieces' end (the
   detail ring); `objectDrawEndM` gives an object's end by its height. Each value is a constant of the package that
   owns it (voxel `stream-ring.ts`, `far-field.ts`, `far-fine.ts`, project-model `scatter.ts`), composed there once;
-  the stamped models' cut, the large plants, ground cover's cap, the fine fade and the streamer's level hysteresis
-  read the block, and `tools/check-redefinitions.mjs` owns every name. Code tables by tier, nothing stored.
+  the stamped models' cut, the large plants, ground cover's cap, the kit pieces' end (the piece material's distance
+  dither, `voxel-piece-tint.ts`), the fine fade and the streamer's level hysteresis read the block, and `tools/check-redefinitions.mjs` owns every name. Code tables by tier, nothing stored.
 - **The far selection's view is nominal**: its screen error and an object's end by size are pixels of a 720-row,
   60° view (`FAR_VIEW_PIXELS_PER_RADIAN`), the floor GPU's, not the real viewport, render scale or field of view; no
   host passes its own.

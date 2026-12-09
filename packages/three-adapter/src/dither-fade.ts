@@ -35,6 +35,12 @@ const { uniform, screenCoordinate, vec2, float } = TSL;
 /** The screen-space threshold every fade compares with (interleaved gradient noise, 0 … 1 per pixel). */
 export const ditherThreshold: N = float(52.9829189).mul(screenCoordinate.xy.dot(vec2(0.06711056, 0.00583715)).fract()).fract();
 
+/** {@link ditherThreshold} at the pixel whose centre is (`x`, `y`) in screen pixels, on the CPU (a fade's tests count kept pixels with it). */
+export function ditherThresholdAt(x: number, y: number): number {
+  const f = (v: number): number => v - Math.floor(v);
+  return f(52.9829189 * f(x * 0.06711056 + y * 0.00583715));
+}
+
 /** Keep a pixel while the threshold is at least `fade` (0 every pixel kept … 1 every pixel gone). */
 export function ditherKeep(fade: N): N {
   return ditherThreshold.greaterThanEqual(fade);
