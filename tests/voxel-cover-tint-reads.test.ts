@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { readKtx2Layout, type MaterialDef, type VoxelCoverTable } from '@thirdlight/project-model';
 
-import { coverTintOffFromUrl, coverTintsOf, CoverTintsHeld, type CoverTintHost } from './voxel-cover-tint-reads';
-import { wholeFileSource, type DecodedLevels } from './voxel-slot-files';
+import { coverTintOffFromUrl, coverTintsOf, CoverTintsHeld, type CoverTintHost } from '../packages/three-adapter/src/voxel-cover-tint-reads';
+import { wholeFileSource, type DecodedLevels } from '../packages/three-adapter/src/voxel-slot-files';
 
-const KIT = new URL('../../../packs/basic-kit/assets/', import.meta.url);
+const KIT = new URL('../packs/basic-kit/assets/', import.meta.url);
 const file = (p: string): Uint8Array => new Uint8Array(readFileSync(fileURLToPath(new URL(p, KIT))));
 
 const table: VoxelCoverTable = { dressings: [{ dressingId: 'meadow', species: [{ model: 'grass', class: 'cover', density: 7 }] }], materials: [[4, 0]] };

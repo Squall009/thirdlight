@@ -7,13 +7,13 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import type { DressingSpecies } from './dressing';
-import type { MaterialDef } from './materials';
-import { readModelGeometry } from './model-collision';
-import { coverGroundTint, coverSpeciesCoverage, modelFootprintM2, voxelCoverTints, type CoverModelRead, type CoverTintReads } from './voxel-cover-tint-source';
-import type { VoxelCoverTable } from './voxel-dressing-source';
+import type { DressingSpecies } from '../packages/project-model/src/dressing';
+import type { MaterialDef } from '../packages/project-model/src/materials';
+import { readModelGeometry } from '../packages/project-model/src/model-collision';
+import { coverGroundTint, coverSpeciesCoverage, modelFootprintM2, voxelCoverTints, type CoverModelRead, type CoverTintReads } from '../packages/project-model/src/voxel-cover-tint-source';
+import type { VoxelCoverTable } from '../packages/project-model/src/voxel-dressing-source';
 
-const KIT = new URL('../../../packs/basic-kit/assets/models/', import.meta.url);
+const KIT = new URL('../packs/basic-kit/assets/models/', import.meta.url);
 const glb = (name: string): Uint8Array => new Uint8Array(readFileSync(fileURLToPath(new URL(`${name}.glb`, KIT))));
 
 /** The GLB's first material's base colour factor (linear rgb), read from its JSON chunk. */
