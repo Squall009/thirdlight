@@ -313,6 +313,18 @@ placement. A 0.5 m world is pictured on the bench town only.
   (palette, meshes, fine bricks' flat and textured reads) takes the whole share; the tints reach the surfaces with the
   pieces' end (`setDrawEnds(of, coverTints)`), written only when the map is a new one.
 
+- 2026-12-09 — 52.6 (second part), defaults chosen, owner to confirm (item agent): the colour is what a species' model
+  draws, not the stamp's mean reading: the stamp's picks (`stampColourPicks`), each triangle of the drawn level reading
+  the texel under its UVs' middle (`modelDrawnAlbedo`; the tail's largest level, 128 px at most), because the kit's
+  cover plants share one atlas whose mean turned the far ground khaki (first take); the share is density (at most one a
+  spacing²) × what the drawn level hides seen from above (its triangles projected on the ground, not its box: the box
+  gave the meadow a share of 1 and grey hills, second take) × mean scale², capped at 1; conditions are not weighed;
+  the reach is the farthest species' `coverDistance`, the world's reach capping it in the shader. One function for
+  Play and the Scene view (`coverTintsOf`, each host its own reads); the tints arrive when read (none before);
+  `?coverTint=off` is the bench switch (Play passes it). The shrink scales each copy by the same ease the share thins
+  by (`coverFadeSteps`), in the view only (cover casts no shadow). Large plants' stamp colours read the same shared
+  atlas by its mean: not changed here.
+
 ## 8. Progress
 
 | Item | Status |
@@ -324,7 +336,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.3 | DONE but the demo 2026-12-09 (d1a10218+, bba59b1d+): plants and stamped models one band: last level/impostor kept, end by size dithered, node-edge swap faded 0.25 s; pictures (forest both trees, L69, L28, E30) as 52.2 but impostors past 155 m; `plants` at low 0.5–2.0 ms (before 0, the cut at the ring); check green (an empty fade group fixed); demo held |
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | DONE 2026-12-09 (42e99a28+): the piece material dithers kit pieces out across the ground over the last tenth of `piecesEndM` (40.7–45.25 m at low) and draws none past it (shared `endBandGone`, the copies' end too; shadows whole); unit by kept-pixel counts; L73 alone and L11 opened (far sills, a balcony, fence posts stippled); demo held; check not run |
-| 52.6 | part done 2026-12-09 (0a47aa7c): the engine side (a table block of each material's cover colour, share and reach; the near surface and mesh rings tint the ground as clumps thin, the far colour whole; unit twins); no host computes tints yet, no look change, no pictures; left: the tints' source, the cover's shrink, docs, L72/L25 pictures |
+| 52.6 | built 2026-12-09 (0a47aa7c, ef5aa55e–9c4a54ae): ground tinted toward its cover's drawn colour by its share as clumps thin, whole past the reach; clumps shrink to nothing at it; Play and Scene view one function; L72, L25 and a 12 m take before/after opened; from above a greyer band past 40 m (owner); lead's check pending |
 | 52.7 | not started |
 | 52.8 | not started |
 | 52 close | not started |
@@ -824,4 +836,49 @@ where the cover table is made (`game-page.ts` `voxelCoverTable`, editor `kit-pie
 `drawnLevelsOf(draws, tints)` so `setDrawEnds` passes them; (2) cover's shrink to nothing at the reach (today it thins
 by count only, to none at the reach); (3) design page §3 *Ground cover* and the manual with the visible behaviour;
 (4) pictures L72, L25 and a second angle, before (52.0's L72, 51b's L25) and after, clumps and triangles recorded.
+
+**Second part** (item agent, 2026-12-09; commits `ef5aa55e`, `8809f25e`, `b43f4556`, `2aa856b6`, `9c4a54ae`). Built:
+the tints' source, project-model `voxel-cover-tint-source.ts` (`voxelCoverTints`: a covered material's colour the
+species' drawn colours weighed by share, share Σ density × top-down footprint × mean scale² capped at 1, reach the
+farthest `coverDistance`; `modelDrawnAlbedo`, `modelFootprintM2`), read by three-adapter `voxel-cover-tint-reads.ts`
+(`coverTintsOf`, one function the game page and the Scene view call with their own reads: the build's verified bytes
+and mip parts, the backend's asset routes; `CoverTintsHeld` hands the map to `drawnLevelsOf`); the texture read shares
+the material means' tail read (`tailRgba`). The shrink: `coverFadeSteps` (the end band, factored out of
+`coverShareSteps`) scales each cover copy in `rowsPlacement` by its distance across the ground, the reach per draw
+(`CopyRowDraw.shrinkReach`), the view only. Bench switch `?coverTint=off` (Play passes it); bench take `cover-edge-b`.
+
+**Proof (unit)**: `tests/voxel-cover-tint-source.test.ts` (the kit's real GLBs): a meadow of grass and flowers tints to
+their colours weighed by share, a large species never read, a material without cover none, a model that does not read
+leaves the others; two plants sharing one atlas (grass, reeds) each read their own columns (0 and 1 red where the mean
+is 12/32); the top-down footprint (a unit square 1 m², the grass tuft under a third of its box); the share's rule and
+cap. `tests/voxel-cover-tint-reads.test.ts`: the KTX2 tail handed to the transcoder (a valid KTX2, disposed), the tint
+its level's colour, a failed decode its factor, a late older read dropped, the switch. `voxel-cover-tint.test.ts`:
+scale 1 to the band start, 0.5 mid-band, 0 at and past the reach (20, 40, 45.25 m), never growing; past the screen
+share the share kept equals the scale. Play and the Scene view build the tints by the same call (structural: no
+browser test). Fast sets of three-adapter, game-host, editor viewport/voxel-world and the cover benches green; no
+slow-list file imports the touched code.
+
+**Pictures** (staging's town, the cover run, low, WebGPU 1280 × 720 at its cap, opened; before = the same run with
+`?coverTint=off`, the shrink on in both; `~/.cache/thirdlight-phase52/work/52.6/pics/final/`). Clumps / triangles in
+view (cover rows, both ways alike): L72 6,112 / 74,518; L25 6,271 / 77,240; `cover-edge-b` 3,924 / 31,328.
+- L72 (`cover-edge`). Sees: the meadow along its diagonal, clumps thinning toward the houses. Against before, the ground
+  just past the cover's end and the strip at the houses' feet turn from saturated green to the clumps' sage, so the line
+  where the grass ends is softer; the hills a little duller. Wrong: the far hills (the same grass material) lose some of
+  their green. Sure: medium (the band is 40 m off at a grazing angle).
+- L25 (`cover-meadow`). Sees: the meadow and the road; near clumps unchanged; the hills slightly duller sage. Wrong:
+  none new. Sure: medium.
+- `cover-edge-b` (bench take, 12 m over the meadow). Sees: before, the clumps from above read as the ground's own green
+  and end with no visible line; after, the ground past about 40 m and the hills are a lighter, greyer green than the
+  near carpet: a soft band the tint itself makes. Wrong: from above the tint shows where the cover ends (the clumps'
+  drawn colour is paler than the ground's texture, and from above little of the ground is hidden). Sure: high. For the
+  owner: keep, weaken (a share factor), or tint only at grazing views.
+- No whole frame changed in exposure (the sky and roofs identical). The first way of a run holds fewer level-0 chunks
+  (112 against 189) as 52.5 saw; the cover's 40 m is inside both. **Motion unverified** (the shrink's crawl at the
+  band is the owner's to fly).
+Earlier takes (not kept): the atlas-mean colour turned the far ground khaki; the box footprint gave share 1 and grey
+hills; both fixed before the takes above.
+
+**Staging**: the 3,056 region files of the 8 km world byte-identical before and after (equal to 52.5's after list);
+every bench placement undone by the run; staging stopped; raw takes deleted. The demo is held by production (owned):
+no demo take.
 
