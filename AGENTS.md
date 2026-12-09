@@ -16,7 +16,9 @@ Thirdlight is a self-hosted browser game editor and engine built on three.js, be
   path. They may stop loading until their migration; do not spend effort keeping them working or answering
   their open requests. They live outside this repo and are never edited from here; their requests reach the
   engine through their own docs (read only to plan), and the engine's answers go in
-  `docs/requests/<game>-<date>.md`.
+  `docs/requests/<game>-<date>.md`. The demo (`~/projects/thirdlight-demo`) is the one exception: it exists only
+  to test the engine, so a phase may open and play it in place as a test scene (no copy); every bench placement
+  is undone and its cells proven unchanged, and nothing is committed to its repo (owner 2026-12-09).
 - Pace: prefer the quick, reversible route over ceremony. No compatibility shims, migration safety nets or
   extra review steps unless the owner asks (the voxel formats' versioned, add-only steps are the approved spec,
   not a shim). Honest reporting is not ceremony: it stays.
