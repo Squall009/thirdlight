@@ -155,19 +155,19 @@ const STREET_Z = -28;
 /**
  * The hand-over cameras: one at each edge where a ring hands to the next on the town at low, each looking across the
  * edge so both sides are in the frame (the distances are low's, from the camera across the ground). The stamped
- * stand (bench-stand.ts) from 43 m east and 25 m up, its nearest objects inside the detail reach (45.3 m) and its
+ * stand (bench-stand.ts) from 43 m east and 45 m up (over the houses between), its nearest objects inside the detail reach (45.3 m) and its
  * farthest past it; the town from 130 m east of its middle down the street between rows 4 and 5, the ground at the
  * level-1 edge (128 m) in the frame's middle; the town from 190 m north and 30 m up, its middle at the mesh rings'
  * end (192 m, past it the far field); the bench meadow from its north-east corner along its diagonal, cover thinning
  * from 24 m and ending at 40 m with 19 m of the meadow's bare grass past it; the same street from its west end at eye
- * height, its houses' kit pieces ending at the detail reach.
+ * height (2 m off the fence on the lots' edge, toward the fronts), its houses' kit pieces ending at the detail reach.
  */
 export const HANDOVER_CAMERAS: readonly LightingCamera[] = Object.freeze([
-  { name: 'cover-stand-cut', command: 'shot84', eye: [25, 25, 1.5], yaw: yawOf(-1, 0), pitch: Math.atan2(25, 43), preset: 'bench-noon', near: true, shows: 'at noon, the stamped stand from 43 m east and 25 m up: its east trees and rocks inside the detail reach drawn as models, its west ones past it drawn by their cells (or by neither, or both, where the chunk the level choice takes and the cut\'s circle disagree)' },
+  { name: 'cover-stand-cut', command: 'shot84', eye: [25, 45, 1.5], yaw: yawOf(-1, 0), pitch: Math.atan2(45, 43), preset: 'bench-noon', near: true, shows: 'at noon, the stamped stand from 43 m east and 45 m up (over the roofs between): its east trees and rocks inside the detail reach drawn as models, its west ones past it drawn by their cells (or by neither, or both, where the chunk the level choice takes and the cut\'s circle disagree)' },
   { name: 'ring-level1', command: 'shot85', eye: [130, 20, STREET_Z], yaw: yawOf(-1, 0), pitch: Math.atan2(20, 128), preset: 'bench-noon', near: true, shows: 'at noon, the town from 130 m east of its middle, 20 m up, looking west down the street between rows 4 and 5: the level-1 edge 128 m off at the frame\'s middle, level-1 houses before it and level-2 past it' },
   { name: 'ring-mesh-end', command: 'shot86', eye: [0, 30, 190], yaw: yawOf(0, -1), pitch: Math.atan2(30, 192), preset: 'bench-noon', near: false, shows: 'at noon, the town from 190 m north and 30 m up, looking south over its middle: the mesh rings\' end 192 m off at the frame\'s middle, the level-2 meshes before it and the far field\'s bricks past it' },
   { name: 'cover-edge', command: 'shot87', eye: [-46, 1.8, 14], yaw: yawOf(-42, -42), pitch: Math.atan2(1.8, 40), preset: 'bench-noon', near: true, shows: 'at noon, the bench meadow from its north-east corner, 1.8 m up, along its diagonal: the grass clumps thinning from 24 m and ending at 40 m, the meadow\'s bare grass past the end to its far corner' },
-  { name: 'street-far-end', command: 'shot88', eye: [-110, 1.7, STREET_Z], yaw: yawOf(1, 0), pitch: 0.02, preset: 'bench-noon', near: true, shows: 'at noon, down the street between rows 4 and 5 from its west end at eye height: the houses\' kit pieces (corners, sills, roof edges) drawn to the detail reach (45 m) and the plain faces past it' },
+  { name: 'street-far-end', command: 'shot88', eye: [-110, 2.5, STREET_Z + 2], yaw: yawOf(1, 0), pitch: 0.03, preset: 'bench-noon', near: true, shows: 'at noon, down the street between rows 4 and 5 from its west end at eye height: the houses\' kit pieces (corners, sills, roof edges) drawn to the detail reach (45 m) and the plain faces past it' },
 ]);
 
 /** The street lamps (point lights, warm, 3 m up beside the house fronts and the fences), the night camera's view. */

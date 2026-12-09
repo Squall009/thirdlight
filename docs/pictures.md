@@ -126,7 +126,7 @@ one line of what to look for.
   Placing it takes about 10 minutes and taking it out by the project's undo about 9 (the run is about 25 minutes
   without a GPU measurement). The shot's JSON holds the plants held, drawn and cut and the copy rows by level.
   **L69–L73 are the hand-over cameras** (52): one at each edge where a ring hands to the next at low, the edge in the
-  frame's middle: the stamped stand (`cover` run) from 43 m east and 25 m up across the stamped-prop cut (L69); the
+  frame's middle: the stamped stand (`cover` run) from 43 m east and 45 m up across the stamped-prop cut (L69); the
   town down the street between rows 4 and 5 from 130 m east, 20 m up, across the level-1 edge at 128 m (L70); the town
   from 190 m north and 30 m up across the mesh rings' end at 192 m (L71); the bench meadow (`cover` run) along its
   diagonal from 1.8 m up, its cover ending at 40 m (L72); the same street from its west end at eye height, the kit
