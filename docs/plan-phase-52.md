@@ -350,7 +350,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | DONE 2026-12-09 (42e99a28+): the piece material dithers kit pieces out across the ground over the last tenth of `piecesEndM` (40.7–45.25 m at low) and draws none past it (shared `endBandGone`, the copies' end too; shadows whole); unit by kept-pixel counts; L73 alone and L11 opened (far sills, a balcony, fence posts stippled); demo held; check green (9ebd58c5) |
 | 52.6 | DONE 2026-12-09 (0a47aa7c, ef5aa55e–9c4a54ae; grazing only 29d6007b+): ground past cover tinted toward its drawn colour as clumps thin, only where the view grazes (1 − smoothstep(0.05, 0.25, N·V)); clumps shrink to nothing; from 12 m the band and grey hills gone, a faint paler patch on far flat ground left; L72, L25 kept; check green |
-| 52.7 | DONE 2026-12-09 (9d7ea320): coarse prop cells carry their mean coverage, drawn at share 4 (nearest the covered volume over the five crowns); far cache 6 (staging rebuilt, 355 MB); far mesh looks fixed; the forest reads as a wood at 300 m for both trees, town's far pictures unchanged: stop rule not met, D1151 fixed; no check run |
+| 52.7 | DONE 2026-12-09 (9d7ea320): coarse prop cells carry their mean coverage, drawn at share 4 (nearest the covered volume over the five crowns); far cache 6 (staging rebuilt, 355 MB); far mesh looks fixed; the forest reads as a wood at 300 m for both trees, town's far pictures unchanged: stop rule not met, D1151 fixed; check green (09efd900) |
 | 52.8 | not started |
 | 52 close | not started |
 
