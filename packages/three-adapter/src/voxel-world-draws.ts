@@ -88,6 +88,7 @@ import type { VoxelKitSet } from './voxel-kit-pieces';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import { createVoxelSurface, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
 import { NO_PIECES_END_M } from './voxel-piece-tint';
+import type { CoverTint } from './voxel-cover-tint';
 import { LightStoreChoice, voxelGasFromUrl, voxelLightStoreFromUrl, voxelLiquidFromUrl, voxelPathsFromUrl, voxelShadowsFromUrl, voxelSunFromUrl, type VoxelLightStore } from './voxel-surface-path';
 import { SunFieldHost, type SunFieldRenderer } from './voxel-sun-field';
 import { sceneShadowsOf, type SceneShadowLink } from './shadow-casters';
@@ -373,7 +374,7 @@ export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: 
  */
 export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws)): VoxelDrawnLevels {
   const d = typeof draws === 'function' ? draws : () => draws;
-  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setPiecesEnd: (of) => d().setPiecesEnd(of) };
+  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints) };
 }
 
 /** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */
@@ -509,15 +510,18 @@ export class VoxelWorldDraws {
   }
 
   /**
-   * Each world's kit pieces end where `of` says (the world's resolved pieces' end and band share at the level drawn;
-   * null: none known, the pieces are not thinned). A structure grid's pieces draw with its world's surface.
+   * Each world's draw ends from `of` (the world's resolved draw at the level drawn; null: none known): its kit pieces'
+   * end and band share, and its cover's reach, where the ground's cover tint is whole. A structure grid draws with its
+   * world's surface. `coverTints`: the voxel materials' ground cover tints (by id, the same for every world; absent:
+   * as they were), written to a surface's table only when the map is a new one.
    */
-  setPiecesEnd(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare'> | null): void {
+  setDrawEnds(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare' | 'coverReachM'> | null, coverTints?: ReadonlyMap<number, CoverTint>): void {
     for (const [name, w] of this.worlds) {
       if (w.shared) continue;
       const d = of(name);
-      if (d === null) w.surface.pieceTint.setEnd(NO_PIECES_END_M, 0);
-      else w.surface.pieceTint.setEnd(d.piecesEndM, d.fadeBandShare);
+      w.surface.pieceTint.setEnd(d?.piecesEndM ?? NO_PIECES_END_M, d?.fadeBandShare ?? 0);
+      w.surface.setCoverReach(d?.coverReachM ?? NO_PIECES_END_M);
+      if (coverTints !== undefined) w.surface.setCoverTints(coverTints);
     }
   }
 

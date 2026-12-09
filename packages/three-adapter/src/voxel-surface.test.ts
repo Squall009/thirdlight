@@ -48,7 +48,7 @@ const bufferReads = (wgsl: string): number => (wgsl.match(/\bnodeUniform\d+\.val
 const reads = (wgsl: string): number => (wgsl.match(/\btexture(?:Load|Sample\w*)\s*\(/g) ?? []).length;
 
 describe('the voxel surface program', () => {
-  it('reads ten grid texels (the eight round the pixel, the one under them for a pixel above its roof, an owned face\'s owner cell), thirteen table entries (the eight cells\' blend distances among them) and one crack entry from the table\'s buffer, six pattern samples a pixel, and binds two textures (the bands: two samples and a texture more)', async () => {
+  it('reads ten grid texels (the eight round the pixel, the one under them for a pixel above its roof, an owned face\'s owner cell), fifteen table entries (the eight cells\' blend distances and the two materials\' cover tints among them) and one crack entry from the table\'s buffer, six pattern samples a pixel, and binds two textures (the bands: two samples and a texture more)', async () => {
     await settle();
     // Both programs also read three's BRDF table (the standard material's environment term): one read, one binding.
     const flat = program('flat');
@@ -58,10 +58,11 @@ describe('the voxel surface program', () => {
     // The crack overlay (a cracked block's faces): the material's crack layer from the table, one crack entry (the
     // crack maps sit in the table's storage buffer, read by index: no texture).
     // An owned face (a roof plane, a wall under or beside a roof) reads its owner cell: one grid texel more. Each of the
-    // eight cells' materials says how wide the blend is (the smallest wins): eight table entries.
+    // eight cells' materials says how wide the blend is (the smallest wins): eight table entries. The two materials'
+    // ground cover tints (voxel-cover-tint.ts): two entries more.
     expect(reads(blend) - reads(flat)).toBe(16);
     expect((blend.match(/\btextureLoad\s*\(/g) ?? []).length).toBe(10);
-    expect(bufferReads(blend) - bufferReads(flat)).toBe(14);
+    expect(bufferReads(blend) - bufferReads(flat)).toBe(16);
     // The grid is a 3D texture read at whole 3D texel coordinates (no flip, no transform).
     expect(blend).toMatch(/:\s*texture_3d<f32>\s*;/);
     expect((blend.match(/\btextureLoad\(\s*\w+,\s*vec3<i32>\(/g) ?? []).length).toBe(10);

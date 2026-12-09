@@ -44,6 +44,7 @@ import * as THREE from 'three';
 import { copyGoneSteps, copyPresenceAt, copyPresenceWord } from './copy-rows-rule';
 import type { SceneAdapterModels } from './models';
 import type { RenderGraph } from './render-graph';
+import type { CoverTint } from './voxel-cover-tint';
 
 /** A realized object as the cut reads it: its id, its Static flag and its components. */
 export interface StampCandidateDoc {
@@ -60,8 +61,11 @@ export interface StampCandidateDoc {
 export interface VoxelDrawnLevels {
   at(world: string, x: number, y: number, z: number): number | null | undefined;
   version(world: string): number | undefined;
-  /** Each drawn world's kit pieces end where `of` says (its resolved pieces' end and band share; null: unknown, none). */
-  setPiecesEnd?(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare'> | null): void;
+  /**
+   * Each drawn world's ends from `of` (its kit pieces' end and band share, its cover's reach; null: unknown, none), and
+   * the voxel materials' ground cover tints (absent: as they were; voxel-cover-tint.ts).
+   */
+  setDrawEnds?(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare' | 'coverReachM'> | null, coverTints?: ReadonlyMap<number, CoverTint>): void;
 }
 
 /**

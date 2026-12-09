@@ -440,7 +440,7 @@ export class AdapterFrame {
   /**
    * The stamped objects cut for this camera (stamped-draw-cut.ts): the render graph takes the set when it changed;
    * the large plants by the same rule (voxel-plants-draw.ts), both read from the levels the page draws its worlds at
-   * where it knows them; ground cover within its world's cover reach; the kit pieces to their end. Every distance is the world's resolved draw
+   * where it knows them; ground cover within its world's cover reach (the ground's cover tint by it); the kit pieces to their end. Every distance is the world's resolved draw
    * distances at the level drawn.
    */
   private cutStamped(camera: THREE.PerspectiveCamera): void {
@@ -453,8 +453,9 @@ export class AdapterFrame {
     const draws = new Map<string, ResolvedVoxelDraw | null>();
     const drawOf = (world: string): ResolvedVoxelDraw | null => (draws.has(world) ? draws.get(world)! : (draws.set(world, cut.reachOf(world, level, (c, l) => resolveVoxelWorld(c, l).draw)), draws.get(world)!));
     const mask = levels === null ? null : { levels, draw: drawOf };
-    // The kit pieces end at their world's resolved end (they draw only on level-0 chunks, so the end is the ring's).
-    levels?.setPiecesEnd?.(drawOf);
+    // The kit pieces end at their world's resolved end (they draw only on level-0 chunks, so the end is the ring's), and
+    // the ground takes its cover's colour by its world's cover reach.
+    levels?.setDrawEnds?.(drawOf);
     p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => cut.reachOf(world, level), mask);
     const covers = new Map<string, number | null>();
     p.level.scatter.cover.setReach((world) => {
