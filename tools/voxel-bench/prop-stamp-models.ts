@@ -100,6 +100,12 @@ export interface TestMaterial {
   readonly pattern?: 'rows' | 'speckle';
   /** The opaque texels' colour (sRGB bytes; default a leaf green). */
   readonly opaque?: readonly [number, number, number];
+  /**
+   * The clear texels' alpha (0 … 255, under the cutoff; default 0). The imported texture's mips average alpha, so a
+   * mask under half opaque falls under the cutoff a few mips down and the cards vanish with distance; a clear alpha
+   * that lifts the mean over the cutoff keeps them drawn there, while the stamp and the near draw still cut them out.
+   */
+  readonly clearAlpha?: number;
 }
 
 /** A node of a test model: its name (`trunk_LOD0`, `trunk_COL`), its mesh and its material's index. */
@@ -115,7 +121,7 @@ export interface TestNode {
  * A cut-out texture 20 × 20 whose first `share` × 400 texels are opaque (alpha 255), the rest clear. Its sides are a
  * multiple of 4, the block of the compressed formats a page's GPU takes the imported texture in.
  */
-function maskPng(share: number, clear: readonly [number, number, number] = [60, 140, 60], pattern: 'rows' | 'speckle' = 'rows', colour: readonly [number, number, number] = [60, 140, 60]): Buffer {
+function maskPng(share: number, clear: readonly [number, number, number] = [60, 140, 60], pattern: 'rows' | 'speckle' = 'rows', colour: readonly [number, number, number] = [60, 140, 60], clearAlpha = 0): Buffer {
   const opaque = Math.round(share * 400);
   // A speckle keeps exactly `opaque` texels too: the texels ranked by a fixed hash, the first `opaque` of them.
   const rank = new Map<number, number>();
@@ -123,7 +129,7 @@ function maskPng(share: number, clear: readonly [number, number, number] = [60, 
     const hash = (i: number): number => (Math.imul(i ^ 0x9e3779b9, 0x85ebca6b) >>> 0) ^ (i * 2654435761);
     Array.from({ length: 400 }, (_, i) => i).sort((a, b) => (hash(a) >>> 0) - (hash(b) >>> 0)).forEach((i, k) => rank.set(i, k));
   }
-  return makePng(20, 20, (x, y) => ((pattern === 'speckle' ? rank.get(y * 20 + x)! : y * 20 + x) < opaque ? [colour[0], colour[1], colour[2], 255] : [clear[0], clear[1], clear[2], 0]));
+  return makePng(20, 20, (x, y) => ((pattern === 'speckle' ? rank.get(y * 20 + x)! : y * 20 + x) < opaque ? [colour[0], colour[1], colour[2], 255] : [clear[0], clear[1], clear[2], clearAlpha]));
 }
 
 /** A mesh's vertex normals (each the sum of its triangles' normals, unit length) and planar coordinates (x + z, y). */
@@ -191,7 +197,7 @@ export function testModelGlb(nodes: readonly TestNode[], materials: readonly Tes
   const mats = materials.map((m) => {
     const pbr: Record<string, unknown> = { baseColorFactor: [...m.colour, 1], metallicFactor: 0, roughnessFactor: 1 };
     if (m.mask === undefined) return { name: m.name, pbrMetallicRoughness: pbr };
-    images.push({ bufferView: view(maskPng(m.mask, m.clear, m.pattern, m.opaque)), mimeType: 'image/png' });
+    images.push({ bufferView: view(maskPng(m.mask, m.clear, m.pattern, m.opaque, m.clearAlpha)), mimeType: 'image/png' });
     textures.push({ source: images.length - 1, sampler: 0 });
     return { name: m.name, pbrMetallicRoughness: { ...pbr, baseColorTexture: { index: textures.length - 1 } }, alphaMode: 'MASK', alphaCutoff: 0.5, doubleSided: true };
   });

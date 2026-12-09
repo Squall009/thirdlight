@@ -39,9 +39,11 @@ export const BENCH_FOREST = Object.freeze({
   seed: 1,
   /**
    * The tall tree's species (bench-tall-tree.ts, about 20 m): the kit tree's conditions, spaced for a crown 6 m
-   * across, and drawn as its impostor once it is under a tenth of the view's height (about 170 m at 720 rows).
+   * across, and drawn as its impostor from about 155 m (the engine's switch for its 10.9 m sphere at 0.15): inside
+   * low's and medium's plant band (192 m), so the band shows the impostor between the model and the far cells (at
+   * 0.1 the switch fell at 233 m, past the band, and the model drew to its end).
    */
-  tall: Object.freeze({ density: 0.008, spacing: 8, impostorSize: 0.1 }),
+  tall: Object.freeze({ density: 0.008, spacing: 8, impostorSize: 0.15 }),
 });
 
 /** The kit's Woodland tree as its pack holds it. */

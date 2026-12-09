@@ -3,7 +3,7 @@
  * import-time stamp resampled into world cells as a placement is: the trunk whole from its foot to the crown (its
  * `_COL`), the crown partly covered cells only, at under half cover on the mean.
  */
-import { modelLevelFacts, readModelGeometry } from '@thirdlight/project-model';
+import { decodePngRgba, materialMeanAlpha, modelColourSources, modelLevelFacts, readModelGeometry } from '@thirdlight/project-model';
 import { SHAPE_FULL, valueShape } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
@@ -40,5 +40,20 @@ describe("the bench's tall tree", () => {
     expect(Math.max(...partial.map(([k]) => parse(k)[1]))).toBeGreaterThan(GROUND_ROWS + (TALL_TREE.height - 3) / M);
     const meanShare = partial.reduce((n, [, v]) => n + valueShape(v) / SHAPE_FULL, 0) / partial.length;
     expect(meanShare).toBeLessThan(0.5);
+  });
+
+  it('cuts its leaves out under half at full size, while its mask\'s mean alpha, what its mips average to, stays over the cutoff', () => {
+    const sources = modelColourSources(tallTreeGlb());
+    if (typeof sources === 'string') throw new Error(sources);
+    const leaves = sources.find((s) => s.name === 'leaves')!;
+    const r = decodePngRgba(leaves.image!.bytes);
+    if (!r.ok) throw new Error(r.message);
+    const png = r.png;
+    // What the stamp and the near cards keep: the texels at or over the cutoff.
+    expect(materialMeanAlpha(leaves.alpha, png.rgba)).toBeCloseTo(TALL_TREE.leafCover, 2);
+    // A coarse mip's texel is the mean of the texels under it: over the cutoff, so the far cards are still drawn.
+    let sum = 0;
+    for (let i = 3; i < png.rgba.length; i += 4) sum += png.rgba[i]! / 255;
+    expect(sum / (png.rgba.length / 4)).toBeGreaterThan(leaves.alpha.cutoff);
   });
 });

@@ -17,6 +17,12 @@ export const TALL_TREE = Object.freeze({
   trunkRadius: 0.32,
   /** The share of the leaf mask's texels that are opaque (under half: the crown stamps as partly covered cells). */
   leafCover: 0.45,
+  /**
+   * The leaf mask's clear texels' alpha (of 255): under the cutoff (128), so the stamp and the near cards cut them out
+   * as before, but enough that the mips' mean alpha (0.45 + 0.55 × 0.27 ≈ 0.6) stays over it: the crown keeps its
+   * cards at a distance instead of thinning to bare trunks from about 60 m.
+   */
+  leafClearAlpha: 70,
   /** Each level: crown tiers, cards a tier, trunk sides and trunk rings. */
   levels: Object.freeze([
     Object.freeze({ tiers: 20, cards: 16, sides: 10, rings: 5 }),
@@ -29,7 +35,7 @@ export const TALL_TREE = Object.freeze({
 });
 
 const BARK: TestMaterial = { name: 'bark', colour: [0.3, 0.2, 0.12] };
-const LEAVES: TestMaterial = { name: 'leaves', colour: [0.14, 0.27, 0.12], mask: TALL_TREE.leafCover, pattern: 'speckle', opaque: [255, 255, 255], clear: [36, 70, 30] };
+const LEAVES: TestMaterial = { name: 'leaves', colour: [0.14, 0.27, 0.12], mask: TALL_TREE.leafCover, pattern: 'speckle', opaque: [255, 255, 255], clear: [36, 70, 30], clearAlpha: TALL_TREE.leafClearAlpha };
 
 /**
  * A trunk tapering from `r0` at the foot to a point at `top`: `sides` round, `rings` bands, no cap (its foot is in the
