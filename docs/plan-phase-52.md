@@ -262,6 +262,12 @@ placement. A 0.5 m world is pictured on the bench town only.
   the fade time and cover's thinning share moved to project-model unchanged (0.25 s, 0.6) so the resolver composes them;
   a mesh's cover (no world) keeps its rule's own distance; the read ring and fine fade reported for 16 m chunks and a
   0.5 m bake; the editor's bench page keeps its own level-ring setter.
+- 2026-12-09 — 52.2, defaults chosen, owner to confirm (item agent): the mask is `NearCoverWire.levels` (a byte a chunk,
+  255 none), sent with or without a far field; the derive's rule is one predicate (`propCellsOpenAt`: level 0, or
+  below `propCellsLevel`) read by the open rows, the prop form and the shader entry, derived data v44; a stamped
+  model's end by size from its node's bounds, a plant's not yet (no height on the page: the band's end); a page with
+  no mask cuts by distance as before; the bench switch `?propCells=level0` (Play, passed from the editor page) gives
+  the old cut and cells from level 1.
 
 ## 8. Progress
 
@@ -270,7 +276,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.0 | DONE 2026-12-09 on the town (e2ba5290+; check green 07b8bab8+): GPU by ring (low L0 2.3, mesh rings 0.5, pieces 0.9, coarse 3.4–3.8 ms), L69–L73, a 20 m tree, 132–633 of 1,681 props drawn by neither to 81.5 m, D945 superseded, no fog hole; the demo's takes wait (production holds it, §7) |
 | 52.0b | part done 2026-12-09: Intel integrated GPUs start at low, Apple and AMD keep medium (e7050ff5; manual, reference); check green; the demo's frame not measured: production holds it (§7), taken when free |
 | 52.1 | DONE 2026-12-09 (1567d67a+; check green 6a94f513): `resolveVoxelWorld` answers a `draw` block (every §2a row, `propCellsLevel` 3, the band's end, fade 0.25 s and band 0.1, pieces' and cover's reach the detail ring, `objectDrawEndM`); the cut, plants, cover's cap, fine fade share and level hysteresis read it; redefinition check owns every name; no look change |
-| 52.2 | not started |
+| 52.2 | DONE 2026-12-09 (91a0e394+): one mask (`NearCoverWire.levels`, the far liquid's level 0 and the cut's); levels 1–2 leave prop cells out below `propCellsLevel` (derived v44); models and plants draw where their chunk's level leaves cells open; band 132/387/633 neither → 0 (walk, held, second focus); L69's hole gone; `?propCells=level0` the before; GPU not measured |
 | 52.3 | not started |
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | not started |
@@ -454,3 +460,95 @@ to low's 45.25 m, absent 40 m, a 32 m scene ring clamps the default, another wor
 second copy of any of the 19 names. Slow-list files over the touched code run once, green: far-world, roof-mesher,
 stream, far-fine, workspace voxel-far-fine, structure-grid.
 
+
+### 52.2
+
+Work folder `~/.cache/thirdlight-phase52/work/52.2/` (`progress.txt`, `pics/` the takes, `far-before.sha`). Commits
+`91a0e394`, `cc2888fc`, `6076f32f` and this one. The demo: production still holds it (`ownership.json` state `owned`,
+pid 1952014): no demo takes.
+
+**One mask.** `NearCoverWire.levels` (voxel `chunk-batch.ts`) replaces `levelZero`: a byte a storage chunk, the level the
+near field draws it at (0, 1, 2; `NEAR_LEVEL_NONE` 255 where it draws none), as `cells` is laid out, not eroded; built
+from the drawn nodes (a level-L node fills its 2^L chunks), or from the chunks sent where a world has no mip levels
+(all 0). It is now sent with or without a far field (the cut needs it everywhere). Its readers: the far liquid's
+level-0 test (`FarCover.levelZero`, its texture made from `levels === 0`; unchanged look), and the CPU twin
+`FarCover.levelAt` (page metres → level or null), reached through `VoxelWorldDraws.farOf(world).cover`,
+`drawnLevelsOf(draws)` → the scene adapter's new `voxelLevels` option (Play's game page, the Scene view's viewport) →
+`StampedDrawCut` and `VoxelPlants`.
+
+**The derive rule** (R2). One predicate, role-traits `propCellsOpenAt(level, propCellsLevel)`: level 0, or any level
+below `propCellsLevel`. `openRolesAt(level, propCellsLevel)` reads the near rows there (the near and far rows differ
+only in the bodies drawn only far: the prop role; a test holds it), `propForm` gives the level-0 form (no body; whole
+box undrawn where it blocks) and `shaderEntry` no entry; the neighbourhood carries the level (`propCellsLevel`, set by
+`fillNeighbourhood`), the derive job carries it (`DeriveInput.propCellsLevel`), the mip levels send it
+(`StreamMips.setPropCellsLevel`: nodes of a level whose rule flips derive again), the streamer takes it from the
+resolved draw block (`applyWorldRings`, `worldStreamer`: 3 at every tier). Light coverage and occupancy of a coarser
+level's prop cells were already 0 and stay so (a test compares them at pcl 1 and 3): light, the sun heights, the walk
+and collision read cells (level 0's derive, the far bricks), not the levels' meshes. **Derived data version 43 → 44.**
+Levels from `propCellsLevel` up, and level 0, derive byte for byte as before (tested).
+
+**The cut.** `modelDrawnAt(level, dist, end, propCellsLevel)`: on level 0 always; on a level below `propCellsLevel`
+while inside its end; never where the cells draw (a level at or above it, or none). A stamped model's end by size is
+`objectDrawEndM` of its node's bounds' height (cached once its mesh arrived; unknown: the band's end). Plants read the
+same rule per plant at its foot, out to the band's end (no height on the page: their end by size is 52.3's, where the
+copies' models are). A world the page has no mask for is cut by distance at the detail ring (as before).
+**Bench switch** `?propCells=level0` (Play; the editor page passes it on): the cut by distance and prop cells from
+level 1 up — today's look before 52.2. The stamped models' counts now name the level each stood on (`levels`).
+
+**Proof (unit).** `prop-cells-level.test.ts` (a real mip tree and derive under the world rules): a trunk at levels 1
+and 2 with the level at 3 has no face in its cells, no trunk material in the shader data, and the ground and base
+surfaces are byte-identical to the same ground with no trunk (the ground under the trunk closed); at pcl 1 it draws.
+`stamped-draw-cut-levels.test.ts` (real `chooseLevels`, a real `ChunkDrawBatcher`'s near cover, a real `FarCover`,
+`StampedDrawCut` through `applyStampedCut`): 966 trees 20 m tall walked across the level-1 node edge at low, one focus,
+a second focus 60 m aside, level 0 held back: drawn by neither 0 and by both 0 at every step, every tree a model; a
+0.5 m model ends at its end by size (neither past it, never both); a near-only world (no mip levels) cuts at the
+level-0 edge and the far field keeps the cells; the bench switch keeps the band. `chunk-batch.test.ts` (the levels
+wire, no far field), `voxel-plants-draw.test.ts` (plants follow the mask and its changes; no mask: the reach),
+`stream-levels.test.ts` (a running streamer told pcl 3 then 1 derives every node again, each equal to a fresh derive
+told the level; the same level twice derives nothing). Slow files over the touched code run once, green:
+stream-levels, derived, mesh-cases, roof-mesher, case-forms, kit-pieces, world-host, stream, structure-grid,
+stream-speed, far-world.
+
+**The band again** (`prop-cut-band.ts`, the same stand and walk as 52.0, 1,681 props, low): the cut by distance
+(before) drawn by neither 132 / 387 / 633 a step to 81.5 m (as 52.0), with a second focus 482 / 804 / 1,039 to 124.6 m;
+held, both 49 / 469 / 961. The mask (after): neither 0 and both 0 at every step walking, held and with the second
+focus; every prop a model (all stand inside the mesh rings).
+
+**Pictures** (light-shots on staging's town, low, WebGPU 1280 × 720 at its cap, one placing a run with two ways:
+`before` = `?propCells=level0`, `after` = default; `pics/{cover,forest-kit,forest-tall}/{before,after}/`, all opened):
+- L69 (`cover-stand-cut`). Before: the stand's west props missing, 4 of 10 cut on level-0 chunks (the neither band).
+  After: all 10 models (every one on a level-0 chunk), nothing missing. Wrong: nothing seen. Sure: high.
+- L28 (`cover-stand-far`, 150 m, 45° down). Before and after the same: the stand a pale speck of far-brick cells among
+  the town's far-field roofs. The camera is so high that the near field draws one chunk (`l0 1`): all 10 props stand
+  on chunks the far field draws (level none), so the models are cut and the bricks' cells show: exactly one, as the
+  rule says. Wrong: nothing new. Sure: medium (a speck).
+- Forest, Basic Kit tree, L57 (`forest-ring`). Before: the edge row past 45 m as dark blocky cell trees. After: the
+  same row as the kit's models (trunks, round crowns; 235 plants drawn), no cell tree under any. Past the models, up
+  the valley side beyond the mesh rings, the far bricks' specks as before. Sure: high.
+- L61 (`forest-inside`). Before: models to the reach, blocky cell trees behind them. After: models all the way to the
+  wood's back rows (391 drawn), no blocks. Sure: high.
+- L58 (`forest-100m`). Before: the wood's edge row as blocky cells. After: the edge row and the rows behind it as
+  small models (161 drawn) to the mesh rings' end, then the far bricks' specks up the hill: the hand-over at about
+  192 m is a change from models to specks (no fade; 52.3, 52.7). Sure: high.
+- L59 (`forest-300m`). Before and after the same: every tree past the mesh rings, far-brick specks (0 drawn, 601 on
+  the far field's chunks). Sure: high.
+- Forest, the 20 m tree (`--forest-tree tall`), the same four cameras. `forest-ring` before: pale grey-green pillars of
+  cells; after: the conifer models (168 drawn), crowns and trunks. `forest-inside` before: models near, pillars behind;
+  after: models throughout (282). `forest-100m` before: a row of pale pillars; after: the trees as models, but at 100 m
+  and more they are bare trunks with faint crowns (the model's farther levels: the crossed cone cards nearly vanish
+  at this size) — an impostor's job (52.3). `forest-300m`: the same both ways (far specks). Sure: high.
+What shows past the cut: models to the mesh rings' end (at low about 192 m on the ground), then the far field's
+specks; plants end only there (no end by size for plants yet, no fade). The pale box of 52.0 is not in these frames.
+
+**Staging**: the 3,056 region files of the 8 km world byte-identical before and after the three runs (and to 51b's
+close list); every bench placement taken out by its run's own undo. Staging stopped.
+
+**Cost**: not measured (no GPU run in this item). The plants read now reaches to the band's end: the plant tiles read
+and the copies drawn grew (forest-ring at low: 1,550 plants listed against 601, 235 drawn against 0) — the `plants`
+share is 52.3's and 52.8's to measure.
+
+**For 52.3**: (1) a plant's end by size needs its model's height where the copies' path knows it (the page's plants
+have none); (2) the tall tree's last levels read as bare trunks at 100 m, so the impostor matters there more than the
+fade; (3) a high camera (L28) has almost no near field (the load ring's height), so its plants are cells whatever the
+band: the band is a ground-level thing; (4) at low the level-2 mesh draws almost nothing on the town (`l2 0` in every
+take), so `propCellsLevel` 2 versus 3 changes little at low (52.8).
