@@ -129,12 +129,14 @@ export function worldBudgetBytes(settings: Pick<WorldRingSettings, 'budgetBytes'
  * chosen from `pieces` (absent: no kit, plain voxel faces). A structure grid's names its `gridId`, the world's
  * `tracker` (one id space for every job of the pool they share) and the chunks it reads (`extent`).
  */
-export function worldStreamer(conn: { readonly grid: ChunkGrid; readonly source: ChunkSource; readonly pool: WorkerPool; readonly budgetBytes?: number; readonly pieces?: PieceTable | null; readonly far?: FarNodeSource; readonly fineBricks?: boolean; readonly gridId?: number; readonly tracker?: DirtyTracker; readonly extent?: ChunkBox | null }, settings: WorldRingSettings & { readonly sectionEdge: SectionEdge }): VoxelStreamer {
+export function worldStreamer(conn: { readonly grid: ChunkGrid; readonly source: ChunkSource; readonly pool: WorkerPool; readonly budgetBytes?: number; readonly pieces?: PieceTable | null; readonly far?: FarNodeSource; readonly fineBricks?: boolean; readonly detailHeld?: boolean; readonly gridId?: number; readonly tracker?: DirtyTracker; readonly extent?: ChunkBox | null }, settings: WorldRingSettings & { readonly sectionEdge: SectionEdge }): VoxelStreamer {
   // The connection's word (the page's: a bench's switch, or a renderer that cannot build) over the world's setting.
   const fine = conn.fineBricks ?? settings.fineBricks === true;
   return new VoxelStreamer({
     store: createWorldStore(conn.grid),
     ...(conn.gridId !== undefined ? { gridId: conn.gridId } : {}),
+    // The connection's word only: a bench holds level 0 back to see what a fast flight draws.
+    ...(conn.detailHeld === true ? { detailHeld: true } : {}),
     ...(conn.tracker !== undefined ? { tracker: conn.tracker } : {}),
     ...(conn.extent != null ? { extent: conn.extent } : {}),
     source: conn.source,

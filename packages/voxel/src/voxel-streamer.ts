@@ -152,6 +152,8 @@ export interface VoxelStreamerOptions {
    * The lead is capped at the near radius.
    */
   readonly prefetchSeconds?: number;
+  /** Level 0 held back whatever the focus's speed, as past the detail speed (a bench's switch; absent: by speed). */
+  readonly detailHeld?: boolean;
   /**
    * Main-thread milliseconds an update may spend building aprons for derive
    * jobs (default: the frame arbiter's `voxelDerive` slice): the rest wait
@@ -480,6 +482,7 @@ export class VoxelStreamer {
       ring,
     );
     this.plan = new StreamReadPlan(this.grid, ring, opts.prefetchSeconds ?? STREAM_PREFETCH_SECONDS);
+    this.plan.detailPinned = opts.detailHeld === true;
     this.source = new StreamSource({
       grid: this.grid,
       gridId: this.gridId,

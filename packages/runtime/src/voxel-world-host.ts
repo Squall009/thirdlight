@@ -213,6 +213,8 @@ export interface VoxelWorldConnection {
    * `?fineBricks=1` bench switch), false (the page's renderer cannot build them: WebGL 2), absent: the world's.
    */
   readonly fineBricks?: boolean;
+  /** Level 0 held back whatever the focus's speed (the page's `?voxelDetail=held` bench switch; absent: by speed). */
+  readonly detailHeld?: boolean;
   /** Lets go of what the source holds (open files, connections); called once when the world unloads. */
   close?(): void;
   /**

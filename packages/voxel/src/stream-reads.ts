@@ -242,6 +242,9 @@ export function readOrder(grid: ChunkGrid, ring: StreamRing, focus: Focus, lead:
   return out;
 }
 
+/** The page query that pins {@link StreamReadPlan.detailPinned} in every world it plays (`?voxelDetail=held`; a bench's switch). */
+export const VOXEL_DETAIL_URL_PARAM = 'voxelDetail';
+
 /**
  * A streamer's read planning state: the focus's motion and lead point, the
  * chunks of both (so the read list is rebuilt only when either crosses a
@@ -266,6 +269,11 @@ export class StreamReadPlan<Held> {
   detailFast = false;
   /** Since when the focus's speed has been under {@link STREAM_DETAIL_SPEED} while level 0 is held (NaN: it has not). */
   private slowSince = Number.NaN;
+  /**
+   * Level 0 held whatever the speed, as past {@link STREAM_DETAIL_SPEED} (a bench's switch: what a fast flight draws,
+   * seen from a still camera).
+   */
+  detailPinned = false;
   private motion: FocusMotion;
   private focusChunk = Number.NaN;
   private leadChunk = Number.NaN;
@@ -392,7 +400,7 @@ export class StreamReadPlan<Held> {
   private holdDetail(speed: number, now: number): void {
     const held = this.detailHeld;
     const stopped = this.motion.stillFor(now) >= STREAM_STOPPED_MS;
-    this.detailFast = !stopped && speed > STREAM_DETAIL_SPEED;
+    this.detailFast = this.detailPinned || (!stopped && speed > STREAM_DETAIL_SPEED);
     if (this.detailFast) {
       this.slowSince = Number.NaN;
       this.detailHeld = true;

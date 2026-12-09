@@ -210,7 +210,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       relay.setEffectSink((effect) => post({ t: 'relay.effect', effect }));
       // Each swap's chunk draws go to the page in one message, their buffers handed over.
       for (const [id, w] of Object.entries(m.voxels?.winds?.scenes ?? {})) sceneWinds.set(id, w);
-      if (m.voxels !== undefined && deps.voxelPorts !== undefined) voxels = presentVoxelWorlds(deps.voxelPorts(m.voxels.root, m.voxels.worlds ?? [], (worlds) => post({ t: 'voxels.streams', worlds: [...worlds] })), (batch) => post({ t: 'voxels', batch }, chunkDrawBatchTransfer(batch)), m.voxels.kits ?? [], m.voxels.pieceSeed ?? 0, m.voxels.qualityLevels, m.voxels.materials, m.voxels.fineBricks === true, m.voxels.walkFeed ?? 0, gridPlacementsOf(m.voxels.grids), m.voxels.gridStamp, m.voxels.cover, m.voxels.stampedModels);
+      if (m.voxels !== undefined && deps.voxelPorts !== undefined) voxels = presentVoxelWorlds(deps.voxelPorts(m.voxels.root, m.voxels.worlds ?? [], (worlds) => post({ t: 'voxels.streams', worlds: [...worlds] })), (batch) => post({ t: 'voxels', batch }, chunkDrawBatchTransfer(batch)), m.voxels.kits ?? [], m.voxels.pieceSeed ?? 0, m.voxels.qualityLevels, m.voxels.materials, m.voxels.fineBricks === true, m.voxels.walkFeed ?? 0, gridPlacementsOf(m.voxels.grids), m.voxels.gridStamp, m.voxels.cover, m.voxels.stampedModels, m.voxels.detailHeld === true);
       const composed = composeGameRuntime({
         snapshot: m.snapshot,
         settings: m.settings,

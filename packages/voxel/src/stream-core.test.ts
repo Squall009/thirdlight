@@ -416,6 +416,20 @@ describe('read order and prefetch', () => {
     expect(plan.detailHeld).toBe(false);
     expect(STREAM_STOPPED_MS).toBeLessThan(STREAM_WIDEN_AFTER_MS / 2);
   });
+
+  it('pinned (a bench\'s switch), holds level 0 back with the focus standing still, as at speed', () => {
+    const base = { loadRadius: 384, unloadRadius: 448, loadHeight: 192, unloadHeight: 256, nearRadius: 192 };
+    const plan = new StreamReadPlan<never>(g, base, 1);
+    plan.detailPinned = true;
+    const f = { x: 0, y: 100, z: 0 };
+    plan.moved(f, 1000);
+    plan.update(f, 1000);
+    expect([plan.detailHeld, plan.detailFast, plan.detailChanged]).toEqual([true, true, true]);
+    plan.update(f, 1000 + STREAM_STOPPED_MS + STREAM_WIDEN_AFTER_MS + 1);
+    expect([plan.detailHeld, plan.detailFast, plan.detailChanged]).toEqual([true, true, false]);
+    // The ring itself is not narrowed: the focus is not fast.
+    expect(plan.ring).toBe(base);
+  });
 });
 
 describe('floating origin', () => {
