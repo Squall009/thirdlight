@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
-import { applyStampedCut, meshRingsReach } from './stamped-draw-cut';
+import { applyStampedCut, coverReach, meshRingsReach } from './stamped-draw-cut';
 
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
@@ -439,14 +439,21 @@ export class AdapterFrame {
 
   /**
    * The stamped objects cut for this camera (stamped-draw-cut.ts): the render graph takes the set when it changed;
-   * and the large plants within the same reach (voxel-plants-draw.ts).
+   * the large plants within the same reach (voxel-plants-draw.ts); ground cover within its world's cover reach. Every
+   * reach is the world's resolved draw distances at the level drawn.
    */
   private cutStamped(camera: THREE.PerspectiveCamera): void {
     const p = this.p;
     const level = p.qualityControl.level();
-    applyStampedCut(p.entities.stampCut, p.graph, p.opts.models, level, camera);
+    const cut = p.entities.stampCut;
+    applyStampedCut(cut, p.graph, p.opts.models, level, camera);
     const eye = camera.matrixWorld.elements;
-    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => p.entities.stampCut.reachOf(world, level), (world) => p.entities.stampCut.reachOf(world, level, meshRingsReach));
+    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => cut.reachOf(world, level), (world) => cut.reachOf(world, level, meshRingsReach));
+    const covers = new Map<string, number | null>();
+    p.level.scatter.cover.setReach((world) => {
+      if (!covers.has(world)) covers.set(world, cut.reachOf(world, level, coverReach));
+      return covers.get(world)!;
+    });
   }
 
   /** LODs, batches, the view cull, rooms, isolation, shadow budgets, cover, occlusion, see-through. */

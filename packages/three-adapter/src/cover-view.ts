@@ -158,6 +158,18 @@ export class CoverView {
 
   // ---- the frame ------------------------------------------------------------------------
 
+  /**
+   * The farthest each voxel world's cover reaches (`of(world)`: its draw distances' cover reach at the level drawn;
+   * null: none known, each species' own distance). A species draws to the nearer of its own and its world's; a mesh's
+   * cover is in no world and keeps its rules' own.
+   */
+  setReach(of: (world: string) => number | null): void {
+    this.gpu.setReach((id) => {
+      const world = this.voxels.worldOf(id);
+      return world === null ? null : of(world);
+    });
+  }
+
   /** List the GPU's patches and blocks round the view's eye (call once a frame). */
   update(view: CullView): void {
     if (this.disposed) return;

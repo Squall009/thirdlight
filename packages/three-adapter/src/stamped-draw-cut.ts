@@ -8,10 +8,11 @@
  * and the model is cut there: a pop, since nothing fades the model into
  * the rings' cells yet.
  *
- * **The reach** is the world's level-0 ring as its streamer resolves it at
- * the quality level drawn (`worldLevelRings`: the level-0 distance, never
- * inside the collision ring), measured across the ground from the camera to
- * the object's origin. The streamer chooses its levels a chunk at a time
+ * **The reach** is the world's detail ring as its resolved draw distances
+ * name it at the quality level drawn (project-model `resolveVoxelWorld`'s
+ * `draw.detailM`: the level-0 distance, never inside the collision ring, as
+ * the streamer draws it), measured across the ground from the camera to the
+ * object's origin. The streamer chooses its levels a chunk at a time
  * round where the camera looks, so the two can disagree by about a chunk
  * near the edge (both drawn, or neither: the known pop).
  *
@@ -21,7 +22,6 @@
  * (`RenderGraph.setCut`), as the simulation's hidden objects.
  */
 import { isStampedObject, resolveVoxelWorld, type QualityLevelConfig, type VoxelWorldComponent } from '@thirdlight/project-model';
-import { VOXEL_SIZE_M, worldLevelRings } from '@thirdlight/voxel';
 import type * as THREE from 'three';
 import type { SceneAdapterModels } from './models';
 import type { RenderGraph } from './render-graph';
@@ -33,15 +33,19 @@ export interface StampCandidateDoc {
   readonly components: Readonly<Record<string, unknown>>;
 }
 
-/** The detail reach of a world (metres): its level-0 ring as the streamer resolves it at `level` (null: the scene's own). */
+/** The detail reach of a world (metres): its detail ring at `level` (null: the scene's own), as the streamer draws it. */
 export function stampedDrawReach(c: VoxelWorldComponent, level: QualityLevelConfig | null): number {
-  const w = resolveVoxelWorld(c, level);
-  return worldLevelRings(w.levels, w.collision.radius).radii[0]! * VOXEL_SIZE_M;
+  return resolveVoxelWorld(c, level).draw.detailM;
 }
 
 /** Where a world's mesh rings end (metres): its load ring at `level`, past which the far field draws it. */
 export function meshRingsReach(c: VoxelWorldComponent, level: QualityLevelConfig | null): number {
-  return resolveVoxelWorld(c, level).ring.loadRadius;
+  return resolveVoxelWorld(c, level).draw.meshRingsEndM;
+}
+
+/** The farthest a world's ground cover reaches at `level` (metres): its detail ring, cover's host. */
+export function coverReach(c: VoxelWorldComponent, level: QualityLevelConfig | null): number {
+  return resolveVoxelWorld(c, level).draw.coverReachM;
 }
 
 /** The objects of `objects` (id, x, z, reach) farther than their reach from the camera at (x, z), across the ground. */

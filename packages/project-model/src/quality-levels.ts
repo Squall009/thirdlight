@@ -63,7 +63,7 @@
  * Pure: no I/O.
  */
 import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, type FrameSlice, type FrameSliceId, type MemoryBudgetId, type SpanCategory } from '@thirdlight/shared';
-import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_CELLS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
+import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, PROP_CELLS_LEVEL_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_CELLS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
 import { TEXTURE_BUDGET_DEFAULT_MB } from './texture-streaming';
 import type { FrameRateCap } from './frame-rate-cap';
 import type { PostConfig } from './materials';
@@ -465,10 +465,10 @@ export interface QualityLevelConfig {
 
 /**
  * What a level sets for the voxel worlds: the scale of their ring distances, their stream memory budget (bytes), the
- * most texels a metre their surfaces keep resident and the relief lattice steps a cell in their relief rings, each by
- * its tier unless the level sets it.
+ * most texels a metre their surfaces keep resident, the relief lattice steps a cell in their relief rings, how their
+ * far field draws and the lowest level drawing prop cells, each by its tier unless the level sets it.
  */
-export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError'>): { readonly ringScale: number; readonly reachScale: number; readonly reliefScale: number; readonly budgetBytes: number; readonly texelDensity: number; readonly relief: number; readonly farField: FarFieldMode; readonly farError: number; readonly farGpuBudget: number; readonly farFineHoldM: number } {
+export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError'>): { readonly ringScale: number; readonly reachScale: number; readonly reliefScale: number; readonly budgetBytes: number; readonly texelDensity: number; readonly relief: number; readonly farField: FarFieldMode; readonly farError: number; readonly farGpuBudget: number; readonly farFineHoldM: number; readonly propCellsLevel: number } {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
   return {
     ringScale: level.voxelRings ?? VOXEL_RING_SCALES[tier],
@@ -483,6 +483,7 @@ export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelR
     farError: level.voxelFarError ?? FAR_ERROR_PIXELS_BY_TIER[tier],
     farGpuBudget: FAR_GPU_BUDGET_BYTES_BY_TIER[tier],
     farFineHoldM: FAR_FINE_HOLD_M_BY_TIER[tier],
+    propCellsLevel: PROP_CELLS_LEVEL_BY_TIER[tier],
   };
 }
 

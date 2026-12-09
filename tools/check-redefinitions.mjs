@@ -231,6 +231,13 @@ export const OWNED_FAMILIES = Object.freeze([
   { family: 'region-texture', owner: 'packages/three-adapter/src/region-texture.ts', names: ['uploadTextureRegion', 'copyTextureInto', 'freshTexture'] },
   // Fast 64-bit text hashes for cache keys and layout digests (not SHA-256's job).
   { family: 'text-hash', owner: 'packages/shared/src/text-hash.ts', names: ['textDigest', 'hashText64'] },
+  // A voxel world's draw distances: each constant in the package that owns it, composed once into the resolved draw
+  // block (project-model voxel-draw.ts) that the cut, the plants, cover, the pieces and the far fade read.
+  { family: 'stream-rings', owner: 'packages/voxel/src/stream-ring.ts', names: ['DEFAULT_STREAM_RING', 'DEFAULT_COLLISION_RING', 'DEFAULT_LEVEL_RINGS', 'MIP_RING_HYSTERESIS_CELLS', 'VOXEL_RING_SCALES', 'VOXEL_REACH_SCALES', 'PROP_CELLS_LEVEL_BY_TIER'] },
+  { family: 'far-error', owner: 'packages/voxel/src/far-field.ts', names: ['FAR_ERROR_PIXELS_BY_TIER', 'FAR_VIEW_PIXELS_PER_RADIAN'] },
+  { family: 'far-fine-reach', owner: 'packages/voxel/src/far-fine.ts', names: ['FAR_FINE_HOLD_M_BY_TIER', 'FAR_FINE_FADE_START_SHARE', 'farFineFade'] },
+  { family: 'cover-reach', owner: 'packages/project-model/src/scatter.ts', names: ['SCATTER_COVER_DISTANCE_DEFAULT', 'COVER_FADE_START'] },
+  { family: 'draw-distances', owner: 'packages/project-model/src/voxel-draw.ts', names: ['resolveVoxelDraw', 'objectDrawEndM', 'coverReachOf', 'COPY_LEVEL_FADE_S', 'DRAW_FADE_BAND_SHARE'] },
   // Level of detail by screen size with hysteresis, for the CPU and shaders (voxel rings keep their own rings).
   { family: 'lod-level', owner: 'packages/shared/src/lod-level.ts', names: ['lodLevelOf', 'lodLevelStep', 'lodSwitchMargin', 'copyLevel'] },
   // The module ids; the runtime's and the exporter's named ids alias these (a string literal id is not caught by name).

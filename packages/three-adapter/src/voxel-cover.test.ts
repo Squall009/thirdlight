@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { afterEach, describe, expect, it } from 'vitest';
-import { COVER_POINT_FLOATS, COVER_POINT_STEPS, dressingSpeciesRule, INTERACTOR_DEFAULTS, memoryBudgetBytes, MEMORY_BUDGET_BY_TIER, SCATTER_COVER_DISTANCE_DEFAULT, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_COVER_POINT_BYTES, type CoverPointSet, type DressingSpecies, type ScatterRule } from '@thirdlight/project-model';
+import { COVER_POINT_FLOATS, COVER_POINT_STEPS, DEFAULT_QUALITY_LEVELS, dressingSpeciesRule, INTERACTOR_DEFAULTS, memoryBudgetBytes, MEMORY_BUDGET_BY_TIER, resolveVoxelWorld, SCATTER_COVER_DISTANCE_DEFAULT, type VoxelWorldComponent, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_COVER_POINT_BYTES, type CoverPointSet, type DressingSpecies, type ScatterRule } from '@thirdlight/project-model';
 import { FRAME_SLICE_DEFAULTS, frameArbiter, residentBytes } from '@thirdlight/shared';
 import { chunkGrid, type ChunkCoverWire, type ChunkDrawBatch } from '@thirdlight/voxel';
 
@@ -269,8 +269,9 @@ describe('voxel ground cover through the point-set cover path', () => {
 
 describe('a cover species\' drawing fields at the cover\'s draw', () => {
   /** The rows of species `species` (its rule as the dressing makes it) over chunk column (0, 0), drawn from an eye at (x, z). */
-  function rowsOf(species: DressingSpecies, x: number, z: number): { src: CopyRowsSource; rows: Float32Array[]; meshes: THREE.Mesh[] } {
+  function rowsOf(species: DressingSpecies, x: number, z: number, reach?: (world: string) => number | null): { src: CopyRowsSource; rows: Float32Array[]; meshes: THREE.Mesh[] } {
     const s = stage();
+    if (reach !== undefined) s.cover.setReach(reach);
     s.cover.voxels.receive('town', EDGE, [wire(0, 0, set('meadow', 0, dressingSpeciesRule(species, 0), pointSet(400, 0, 0)))]);
     s.frames(x, z, 4);
     expect(s.table.taken.length).toBe(1);
@@ -306,5 +307,22 @@ describe('a cover species\' drawing fields at the cover\'s draw', () => {
     expect(listed(plain.src, plain.rows, -10, 8, 20, 26)).toBeGreaterThan(0);
     for (const r of plain.rows) expect(r[1]).toBe(4.5);
     for (const m of plain.meshes) expect((m.userData[COPY_ROW_KEY] as CopyRowDraw).bend).toBe(INTERACTOR_DEFAULTS.ruleBend);
+  });
+
+  it('draws to the nearer of its own distance and its world\'s cover reach at the level (the detail ring); absent, 40 m clamped the same', () => {
+    const GRASS_SPECIES: DressingSpecies = { model: 'tuft', class: 'cover', density: 4 };
+    const low = DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low')!;
+    const reachAt = (c: VoxelWorldComponent, level: typeof low | null) => (world: string): number | null => (world === c.world ? resolveVoxelWorld(c, level).draw.coverReachM : null);
+    const town: VoxelWorldComponent = { world: 'town' };
+    const lowReach = resolveVoxelWorld(town, low).draw.coverReachM;
+    expect(lowReach).toBeCloseTo(45.25, 2);
+    expect(rowsOf({ ...GRASS_SPECIES, coverDistance: 20 }, -10, 8, reachAt(town, low)).src.cover!.reach).toBe(20);
+    expect(rowsOf({ ...GRASS_SPECIES, coverDistance: 500 }, -10, 8, reachAt(town, low)).src.cover!.reach).toBe(lowReach);
+    expect(rowsOf(GRASS_SPECIES, -10, 8, reachAt(town, low)).src.cover!.reach).toBe(SCATTER_COVER_DISTANCE_DEFAULT);
+    // A scene's own detail ring inside 40 m (level 0 at 20 m, widened to its 24 m collision ring and hysteresis: 32 m) clamps the default too.
+    const small: VoxelWorldComponent = { world: 'town', levels: { level0: 20 }, collision: { radius: 24 } };
+    expect(rowsOf(GRASS_SPECIES, -10, 8, reachAt(small, null)).src.cover!.reach).toBe(32);
+    // Another world's reach does not touch it.
+    expect(rowsOf({ ...GRASS_SPECIES, coverDistance: 500 }, -10, 8, reachAt({ world: 'other' }, low)).src.cover!.reach).toBe(500);
   });
 });

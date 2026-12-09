@@ -59,15 +59,16 @@ export interface WorldLevelsMetres {
 /**
  * The level rings in cells. Level 0 reaches at least as far as a chunk keeps
  * its collision body (the collision radius and its hysteresis), so what a
- * character touches is what is drawn; level 1 is never inside level 0.
+ * character touches is what is drawn; level 1 is never inside level 0. The hysteresis is the world's resolved one
+ * (`hysteresisM`, metres; absent: the voxel default's).
  */
-export function worldLevelRings(levels: WorldLevelsMetres | undefined, collisionRadius: number | undefined): LevelRings {
+export function worldLevelRings(levels: WorldLevelsMetres | undefined, collisionRadius: number | undefined, hysteresisM?: number): LevelRings {
   const cells = (m: number): number => m / VOXEL_SIZE_M;
   const D = DEFAULT_LEVEL_RINGS.radii;
   const keep = collisionRadius === undefined ? 0 : cells(collisionRadius) + COLLISION_RING_HYSTERESIS_CELLS;
   const r0 = Math.max(levels === undefined ? D[0]! : cells(levels.level0), keep);
   const r1 = Math.max(levels === undefined ? D[1]! : cells(levels.level1), r0);
-  return { radii: [r0, r1], hysteresis: DEFAULT_LEVEL_RINGS.hysteresis };
+  return { radii: [r0, r1], hysteresis: hysteresisM === undefined ? DEFAULT_LEVEL_RINGS.hysteresis : cells(hysteresisM) };
 }
 
 /**
@@ -89,7 +90,9 @@ export interface WorldRingSettings {
   readonly budgetBytes?: number | null;
   readonly reliefSteps?: number;
   /** How the world is drawn past its near rings (absent: meshes at the default error, where the connection has a far cache). */
-  readonly far?: { readonly mode: FarFieldMode; readonly errorPixels: number; readonly gpuBudgetBytes?: number; readonly fineHoldM?: number };
+  readonly far?: { readonly mode: FarFieldMode; readonly errorPixels: number; readonly gpuBudgetBytes?: number; readonly fineHoldM?: number; readonly fineFadeShare?: number };
+  /** The world's resolved draw distances the streamer reads (project-model `resolveVoxelWorld`'s `draw`; absent: the voxel defaults). */
+  readonly draw?: { readonly levelHysteresisM: number };
   /** Fine far bricks past the detail ring built while playing (the world's fine build; VoxelStreamer.setFineBricks; absent: off). */
   readonly fineBricks?: boolean;
 }
@@ -110,13 +113,18 @@ export function worldReliefRing(settings: Pick<WorldRingSettings, 'levels' | 're
  */
 export function applyWorldRings(streamer: VoxelStreamer, settings: WorldRingSettings): void {
   // The level rings first: a baked world's read ring ends at the detail ring's reach.
-  streamer.mips?.lod.setRings(worldLevelRings(settings.levels, settings.collision?.radius));
+  streamer.mips?.lod.setRings(worldLevelRings(settings.levels, settings.collision?.radius, settings.draw?.levelHysteresisM));
   streamer.setRing(worldStreamRing(settings.ring));
   if (settings.budgetBytes !== undefined && settings.budgetBytes !== null) streamer.budgetBytes = settings.budgetBytes;
   streamer.relief?.set(worldReliefRing(settings));
-  if (settings.far !== undefined) streamer.far?.setView({ ...farViewOf(settings.far.mode), errorPixels: settings.far.errorPixels, ...(settings.far.gpuBudgetBytes !== undefined ? { gpuBudgetBytes: settings.far.gpuBudgetBytes } : {}), ...(settings.far.fineHoldM !== undefined ? { fineHoldM: settings.far.fineHoldM } : {}) });
+  if (settings.far !== undefined) streamer.far?.setView({ ...farViewOf(settings.far.mode), ...farSettings(settings.far) });
   // A far mode or bake level change may give the near rings up or back, and with them the read ring.
   fineLevelsChanged(streamer);
+}
+
+/** The far view a world's settings give beyond its mode: the error, and the GPU budget, baked hold and fine fade share where set. */
+function farSettings(far: NonNullable<WorldRingSettings['far']>): { errorPixels: number; gpuBudgetBytes?: number; fineHoldM?: number; fineFadeShare?: number } {
+  return { errorPixels: far.errorPixels, ...(far.gpuBudgetBytes !== undefined ? { gpuBudgetBytes: far.gpuBudgetBytes } : {}), ...(far.fineHoldM !== undefined ? { fineHoldM: far.fineHoldM } : {}), ...(far.fineFadeShare !== undefined ? { fineFadeShare: far.fineFadeShare } : {}) };
 }
 
 /** A world's memory budget (bytes): its settings', else its connection's, else the low tier's. Its grids share it. */
@@ -147,10 +155,10 @@ export function worldStreamer(conn: { readonly grid: ChunkGrid; readonly source:
     derive: true,
     rules: WORLD_RULES,
     sectionEdge: settings.sectionEdge,
-    levels: worldLevelRings(settings.levels, settings.collision?.radius),
+    levels: worldLevelRings(settings.levels, settings.collision?.radius, settings.draw?.levelHysteresisM),
     relief: worldReliefRing(settings),
     ...(conn.pieces !== undefined ? { pieces: conn.pieces } : {}),
     // The far field is made wherever the world has a far cache, so a level switching it on needs no reload.
-    ...(conn.far !== undefined ? { far: { source: conn.far, ...farViewOf(settings.far?.mode ?? FAR_FIELD_BY_TIER.medium), ...(settings.far !== undefined ? { errorPixels: settings.far.errorPixels, ...(settings.far.gpuBudgetBytes !== undefined ? { gpuBudgetBytes: settings.far.gpuBudgetBytes } : {}), ...(settings.far.fineHoldM !== undefined ? { fineHoldM: settings.far.fineHoldM } : {}) } : {}), ...(fine ? { fine: true } : {}) } } : {}),
+    ...(conn.far !== undefined ? { far: { source: conn.far, ...farViewOf(settings.far?.mode ?? FAR_FIELD_BY_TIER.medium), ...(settings.far !== undefined ? farSettings(settings.far) : {}), ...(fine ? { fine: true } : {}) } } : {}),
   });
 }

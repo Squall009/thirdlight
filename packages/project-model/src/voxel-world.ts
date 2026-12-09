@@ -78,6 +78,7 @@ import { validateDecalLayerMask } from './decals';
 import { isVoxelBlendMetres, VOXEL_MATERIAL_LIMITS } from './voxel-materials';
 import type { ModelErrorV2 } from './errors';
 import { STREAMING_RADIUS_LIMITS } from './streaming-limits';
+import { resolveVoxelDraw, type ResolvedVoxelDraw } from './voxel-draw';
 
 /** The project settings key of the voxel piece seed: which of a kit slot's meshes each piece draws, and its jitter. */
 export const VOXEL_PIECE_SEED_KEY = 'voxel_piece_seed';
@@ -279,9 +280,11 @@ export interface ResolvedVoxelWorld {
   /** Relief lattice steps a cell in the relief ring (the level's `voxelRelief`; 0: none, and with no level known). */
   readonly reliefSteps: number;
   /** How the world is drawn past its near rings, the far nodes' on-screen error (the level's `voxelFarField`, `voxelFarError`) the GPU bytes they may hold and the metres it holds baked 0.5 m bricks to (the tier's); with no level known, the medium tier's. */
-  readonly far: { readonly mode: FarFieldMode; readonly errorPixels: number; readonly gpuBudgetBytes: number; readonly fineHoldM: number };
+  readonly far: { readonly mode: FarFieldMode; readonly errorPixels: number; readonly gpuBudgetBytes: number; readonly fineHoldM: number; readonly fineFadeShare: number };
   /** Whether fine far bricks the bake does not hold are built while playing (`fineBuild: 'compute'`; the page turns it off where it cannot). */
   readonly fineBricks: boolean;
+  /** Every distance the world is drawn by at the level (voxel-draw.ts): the one authority its readers take them from. */
+  readonly draw: ResolvedVoxelDraw;
 }
 
 /** The planes of a `PLANE_BIT` mask, in the voxel planes' order. */
@@ -343,18 +346,24 @@ export function resolveVoxelWorld(c: VoxelWorldComponent, level?: QualityLevelCo
   const loadRadius = pick('ring', 'loadRadius');
   const loadHeight = pick('ring', 'loadHeight');
   const level0 = pick('levels', 'level0');
+  const ring = Object.freeze({ loadRadius, unloadRadius: Math.max(loadRadius, pick('ring', 'unloadRadius')), loadHeight, unloadHeight: Math.max(loadHeight, pick('ring', 'unloadHeight')) });
+  const collision = Object.freeze({ radius: pick('collision', 'radius'), height: pick('collision', 'height') });
+  const levels = Object.freeze({ level0, level1: Math.max(level0, pick('levels', 'level1')), relief: Math.min(level0, pick('levels', 'relief')) });
+  const v = at ?? NO_LEVEL_VOXELS;
+  const draw = resolveVoxelDraw({ ring, collision, levels, farErrorPixels: v.farError, fineHoldM: v.farFineHoldM, propCellsLevel: v.propCellsLevel });
   return Object.freeze({
     world: c.world,
-    ring: Object.freeze({ loadRadius, unloadRadius: Math.max(loadRadius, pick('ring', 'unloadRadius')), loadHeight, unloadHeight: Math.max(loadHeight, pick('ring', 'unloadHeight')) }),
-    collision: Object.freeze({ radius: pick('collision', 'radius'), height: pick('collision', 'height') }),
-    levels: Object.freeze({ level0, level1: Math.max(level0, pick('levels', 'level1')), relief: Math.min(level0, pick('levels', 'relief')) }),
+    ring,
+    collision,
+    levels,
     sectionEdge: c.sectionEdge ?? D.sectionEdge,
     savedFields: c.savedFields !== undefined ? planeMaskOf(c.savedFields) : DEFAULT_SAVED_FIELDS,
     quality: level?.id ?? null,
     budgetBytes: at?.budgetBytes ?? null,
     reliefSteps: at?.relief ?? 0,
-    far: Object.freeze({ mode: (at ?? NO_LEVEL_VOXELS).farField, errorPixels: (at ?? NO_LEVEL_VOXELS).farError, gpuBudgetBytes: (at ?? NO_LEVEL_VOXELS).farGpuBudget, fineHoldM: (at ?? NO_LEVEL_VOXELS).farFineHoldM }),
+    far: Object.freeze({ mode: v.farField, errorPixels: draw.farErrorPixels, gpuBudgetBytes: v.farGpuBudget, fineHoldM: draw.fineHoldM, fineFadeShare: draw.fineFadeShare }),
     fineBricks: (c.fineBuild ?? D.fineBuild) === 'compute',
+    draw,
   });
 }
 

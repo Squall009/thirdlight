@@ -886,6 +886,7 @@ export { FLUID_EFFECT_IDS, FLUID_EFFECT_SPRITE, FLUID_EFFECTS, type FluidEffectK
 export * from './interactor';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.
 export * from './voxel-world';
+export * from './voxel-draw';
 // A building's definition on a scene object: the voxel package's structure record and the grid it owns.
 export * from './voxel-structure';
 export * from './voxel-portal';

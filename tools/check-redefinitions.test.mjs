@@ -149,3 +149,25 @@ describe('the ratchet, as the build runs it', () => {
     expect(run(root).status).toBe(0);
   });
 });
+
+describe('a voxel world\'s draw distances', () => {
+  const DRAW_FAMILIES = ['stream-rings', 'far-error', 'far-fine-reach', 'cover-reach', 'draw-distances'];
+  const repo = fileURLToPath(new URL('..', import.meta.url));
+
+  it('are owned where they are defined: each owner file holds every name of its family', () => {
+    for (const family of DRAW_FAMILIES) {
+      const f = OWNED_FAMILIES.find((x) => x.family === family);
+      // Read as if it were another file: every owned name it defines is found.
+      const found = definitionsIn(readFileSync(join(repo, f.owner), 'utf8'), 'packages/elsewhere/src/copy.ts').filter((d) => d.family === family);
+      expect(names(found), family).toEqual([...f.names].sort());
+    }
+  });
+
+  it('a second definition of any of them, in any package, is a copy (the ratchet then refuses it, above)', () => {
+    for (const family of DRAW_FAMILIES) {
+      for (const name of OWNED_FAMILIES.find((x) => x.family === family).names) {
+        expect(definitionsIn(`export const ${name} = 40;\n`, 'packages/three-adapter/src/x.ts'), name).toEqual([{ name, family, line: 1 }]);
+      }
+    }
+  });
+});

@@ -23,13 +23,14 @@
  * Per copy the pass keeps one u32 of state: the level drawn, the level left
  * and the fade's progress.
  */
+import { COPY_LEVEL_FADE_S } from '@thirdlight/project-model';
 import { lodLevelOf, type ScalarOps } from '@thirdlight/shared';
 
 import { copyDensityAt } from './copies-prepare';
 import { coverShare, type CoverThinning } from './cover-placement';
 
-/** Seconds a copy's switch between two levels is cross-faded over. */
-export const COPY_LEVEL_FADE_S = 0.25;
+// The fade time is one of a voxel world's draw distances (project-model voxel-draw.ts), read here and by the rows.
+export { COPY_LEVEL_FADE_S };
 
 /** The fade's remaining share is kept in 16 bits: a switch starts it here, 0 is a finished fade. */
 export const COPY_FADE_FULL = 65535;

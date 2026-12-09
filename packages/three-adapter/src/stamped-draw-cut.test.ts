@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_QUALITY_LEVELS, resolveVoxelWorld } from '@thirdlight/project-model';
 
 import type { SceneAdapterModelAsset, SceneAdapterModels } from './models';
 import { RenderGraph } from './render-graph';
-import { applyStampedCut, StampedDrawCut, stampedDrawReach } from './stamped-draw-cut';
+import { applyStampedCut, coverReach, meshRingsReach, StampedDrawCut, stampedDrawReach } from './stamped-draw-cut';
 
 /** A world whose level-0 ring is 40 m (its collision ring, 16 m and its hysteresis, inside it). */
 const WORLD = { world: 'a', levels: { level0: 40 }, collision: { radius: 16 } };
@@ -56,6 +57,20 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
     expect(stampedDrawReach(WORLD as never, null)).toBe(40);
     // A collision ring wider than level 0 holds level 0 out to it and its hysteresis (16 cells).
     expect(stampedDrawReach({ world: 'a', levels: { level0: 20 }, collision: { radius: 24 } } as never, null)).toBe(32);
+  });
+
+  it('reads the cut, the plants\' reach and cover\'s reach from the world\'s one draw block: a scene\'s own level 0 moves them together', () => {
+    const cut = new StampedDrawCut();
+    for (const level of [...DEFAULT_QUALITY_LEVELS, null]) {
+      for (const level0 of [undefined, 30, 80, 120]) {
+        const c = { world: 'a', ...(level0 !== undefined ? { levels: { level0 } } : {}) };
+        cut.realized({ id: 'w', components: { voxelWorld: c } }, 'main');
+        const draw = resolveVoxelWorld(c, level).draw;
+        // The cut and the large plants (which read the cut's reach of the world), cover's cap, and the mesh rings' end.
+        expect([stampedDrawReach(c, level), cut.reachOf('a', level), cut.reachOf('a', level, coverReach), coverReach(c, level)]).toEqual([draw.detailM, draw.detailM, draw.detailM, draw.detailM]);
+        expect([meshRingsReach(c, level), cut.reachOf('a', level, meshRingsReach)]).toEqual([draw.meshRingsEndM, draw.meshRingsEndM]);
+      }
+    }
   });
 
   for (const [name, models] of [['Play', PLAY], ['the Scene view', SCENE_VIEW]] as const) {

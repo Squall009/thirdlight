@@ -30,6 +30,15 @@ import type { StreamSeams } from './stream-seams';
 import { SampleRing } from './worker-pool';
 
 /** Nodes drawn and no longer drawn together (`swap`: a change of the choice, built whole; `lost`: nodes that can no longer be drawn). */
+/**
+ * Cells round the stream focus a world baked to 0.5 m reads chunks to: the level-0 ring `r0` and its `hysteresis`, one
+ * chunk of `edge` cells more (a node at the edge is ready before the ring reaches it), and the 3.5 chunks from a level-1
+ * node's nearest point to the far side of its chunks and their derive's neighbours ({@link StreamLod.detailReadReach}).
+ */
+export function detailReadReachCells(r0: number, hysteresis: number, edge: number): number {
+  return r0 + hysteresis + edge + Math.ceil(3.5 * edge);
+}
+
 export interface LevelEvent {
   readonly type: 'levels';
   readonly reason: 'swap' | 'lost';
@@ -149,8 +158,7 @@ export class StreamLod {
    * (world-streamer.ts `worldLevelRings`).
    */
   detailReadReach(): number {
-    const e = this.host.grid.edge;
-    return this.rings.radii[0]! + this.rings.hysteresis + e + Math.ceil(3.5 * e);
+    return detailReadReachCells(this.rings.radii[0]!, this.rings.hysteresis, this.host.grid.edge);
   }
 
   /** Whether level 0 is drawn ({@link setDetail}). */

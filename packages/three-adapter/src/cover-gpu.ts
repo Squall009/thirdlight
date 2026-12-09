@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
-import { COVER_POINT_STEPS, INTERACTOR_DEFAULTS, SCATTER_COVER_DISTANCE_DEFAULT, scatterRuleSeed, type CoverPointSet, type RuleRange, type ScatterRule } from '@thirdlight/project-model';
+import { COVER_POINT_STEPS, coverReachOf, INTERACTOR_DEFAULTS, scatterRuleSeed, type CoverPointSet, type RuleRange, type ScatterRule } from '@thirdlight/project-model';
 
 import { COVER_FADE_START, COVER_LANES, COVER_MIN_NORMAL_Y, coverMaskSide, listCoverPatches, planCover, type CoverPatch, type CoverPlan, type CoverRing, type CoverTileRef } from './cover-placement';
 import { COVER_POINT_BLOCK, COVER_POINT_ROW, CoverPointAtlas, listCoverPointBlocks } from './cover-points-gpu';
@@ -291,6 +291,8 @@ export class CoverGpu {
   private readonly tuning: LodTuning;
   /** The row draws' programs built so far, by what three keys them by (rules of one material and layout share one). */
   private readonly rowPrograms = new Set<string>();
+  /** The farthest a source's cover may reach (its world's cover reach; null: its rules' own distance). */
+  private reachOf: (id: string) => number | null = () => null;
 
   constructor(private readonly deps: CoverGpuDeps) {
     installCoverPlacement();
@@ -335,6 +337,11 @@ export class CoverGpu {
     this.sources.set(id, src);
     this.deps.changed?.();
     return src;
+  }
+
+  /** The farthest each source's cover reaches from now on (`of(id)`; null: its rules' own); a change plans it again. */
+  setReach(of: (id: string) => number | null): void {
+    this.reachOf = of;
   }
 
   setHidden(id: string, hidden: boolean): void {
@@ -412,9 +419,10 @@ export class CoverGpu {
 
   private updatePoints(src: PointSource, view: CullView): void {
     const [W, D] = src.chunk;
-    const planned = `${W}|${this.deps.tuning?.bias ?? 1}`;
+    const cap = this.reachOf(src.id);
+    const planned = `${W}|${this.deps.tuning?.bias ?? 1}|${cap}`;
     if (src.draws !== null && src.planned !== planned) this.clear(src);
-    if (src.draws === null && !this.plan(src, W)) return;
+    if (src.draws === null && !this.plan(src, W, cap)) return;
     src.planned = planned;
     const o = src.origin;
     const ex = view.eye[0]! - o[0];
@@ -579,8 +587,11 @@ export class CoverGpu {
 
   // ---- internals ------------------------------------------------------------------------
 
-  /** Plan a source's rules once their models loaded (false: one is loading); `tile` the side (m) patches are cut to fit. */
-  private plan(src: Source, tile: number): boolean {
+  /**
+   * Plan a source's rules once their models loaded (false: one is loading); `tile` the side (m) patches are cut to fit,
+   * `cap` the farthest its cover reaches (null: each rule's own distance).
+   */
+  private plan(src: Source, tile: number, cap: number | null): boolean {
     const out: RuleDraws[] = [];
     for (const rule of src.rules) {
       const template = this.deps.template(rule.asset.assetId, rule.asset.piece, () => this.deps.changed?.());
@@ -589,7 +600,7 @@ export class CoverGpu {
       const g = model.groups[0];
       const levels = { distances: g?.distances ?? [0], culls: g?.culls ?? false, radius: model.radius };
       const screenFull = rule.densityStart !== undefined && model.radius > 0 ? model.radius / (TAN_HALF_REFERENCE * rule.densityStart) : undefined;
-      const plan = planCover(rule, rule.coverDistance ?? SCATTER_COVER_DISTANCE_DEFAULT, levels, tile, this.deps.tuning?.bias ?? 1, screenFull);
+      const plan = planCover(rule, coverReachOf(rule.coverDistance, cap), levels, tile, this.deps.tuning?.bias ?? 1, screenFull);
       // Each ring's meshes: those of its level in the first LOD, another LOD's at its level there, and those in none.
       const parts = plan.rings.map((ring) =>
         model.parts.filter((p) => {
