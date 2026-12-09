@@ -79,7 +79,8 @@ species:
 | `bendAway` | how readily the plants give way to a passing interactor, a factor on its push (0: never; 1 when left out) |
 
 **What an impostor costs, and what you see.** An impostor is opt-in: a species
-without `impostorSize` draws its model's levels as far as plants are drawn. With
+without `impostorSize` draws its model's levels as far as plants are drawn (its
+last level kept, not culled at the model's cull size). With
 it, the page bakes one atlas a model (about 10.7 MiB of GPU memory: two 1,024²
 textures with their mips) the first time a plant of it is drawn, once the model's
 textures have arrived, spread over a few frames; until it is baked the plants
@@ -367,8 +368,9 @@ object**: a large world holds them by the hundred thousand.
   later regeneration (an edit whose plant is gone is kept and reported).
 - **Drawn** as models, by their levels of detail, wherever their cells are not
   drawn: to the mesh rings' end on a world baked to 2 m, to the detail reach on
-  one baked finer ([Stamped props](props-and-plants.md#stamped-props)); beyond
-  it their cells are drawn. They
+  one baked finer ([Stamped props](props-and-plants.md#stamped-props)), their
+  last level (or impostor) kept to their end by size, faded in time where their
+  cells take over; beyond it their cells are drawn. They
   cast no sun shadow unless the species' `castShadow` is on (then only
   within its `shadowDistance` of the camera), may have a `blobShadow` disc
   under each plant, and draw as impostors below their `impostorSize`.

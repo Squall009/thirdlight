@@ -117,7 +117,13 @@ or an added one by `+<n>`. `tl_content_query target="voxels"` with
 **Drawn** as models, by their levels of detail, wherever their cells are not
 drawn (as a stamped prop's model is, above): to the mesh rings' end on a world
 baked to 2 m, to the detail reach on one baked finer; beyond it their cells are
-drawn. The
+drawn. Far off a plant keeps its model's last level (its impostor, where the
+species has an `impostorSize`) instead of vanishing at the model's own cull
+size, and ends where it gets too small to see (its height against the quality
+level's far error: at low a 1.5 m bush at about 117 m, a 5 m or a 20 m tree at
+the mesh rings' end), thinning out by a dither over the last tenth of that
+distance. Where its cells take over or give way as the rings move, the model
+thins out (or in) over a quarter of a second rather than swapping. The
 Scene view and Play read the plants a tile at a time, round where they look,
 not the whole world at once.
 
