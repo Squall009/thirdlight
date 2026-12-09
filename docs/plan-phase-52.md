@@ -1,7 +1,9 @@
 # Plan — phase 52: draw rings and LODs
 
-**Status: PROPOSED 2026-12-05, waiting for the owner.** Written from a read-only survey of main 7f4c8625 (49g
-merged). Nothing here is built. Roadmap item 11 (owner, 2026-11-26), numbered 52 here: "the ring radii, LOD stages
+**Status: APPROVED 2026-12-09** by the owner's delegate, the independent reviewer (the owner answers no plan question
+this phase; its changes are in §3–§6 as it wrote them, §7). Branch `phase-52` from main 5e20e6ac (51b merged and
+deployed); merged into main and deployed at the close. Written from a read-only survey of main 7f4c8625 (49g merged);
+§2d re-reads it at 5e20e6ac. Roadmap item 11 (owner, 2026-11-26), numbered 52 here: "the ring radii, LOD stages
 and smooth fades between model, mesh ring and brick for terrain, props and plants; ground cover past the detail
 ring; tuned on the demo scene's real assets."
 
@@ -48,8 +50,8 @@ Read from constants in code; low and high are arithmetic on them, not measuremen
 - The far selection uses a nominal view (720 rows, 60°); no host passes the real one.
 - The GPU measure splits only `near` and `far`, not by ring, so nothing here can be costed yet.
 - No picture of the set stands at the cut distance.
-- Reported only (open rows the phase reads again at its opening): D830, D937, D945, D844, D871, D922, D462, D468,
-  D585, D594, D601, D613, D620, D628, D629, D631, D632, D634.
+- Reported only (open rows the phase reads again at its opening): D830, D937, D945, D871, D922, D462, D585, D594,
+  D613, D620, D628, D629, D631, D632, D634, D1151, D1202, D1053. (D844 fixed in 50.6; D468, D601 superseded.)
 
 ### 2c. Owner notes 2026-12-07 (after phase 50; the plan's re-read against main builds them into §3–§6)
 
@@ -81,11 +83,60 @@ after reading it:
   forest (`tools/voxel-bench/bench-forest.ts`, `--impostor-size`, light-shots `--ways`) and the comparison switch
   `?plantsFar=models|impostors` (to the mesh rings' end, a bench switch only); a `plants` GPU category.
 
-## 3. Format entries
+### 2d. What 49h, 53.0, 50, 51 and 51b changed (re-read at approval, main 5e20e6ac; read §4 with it)
 
-**None required.** Every radius stays resolved from the world's levels and the quality level, as today. Optional
-add-only fields, built only on the owner's word (§6 q4): a fade band or a cover reach on `voxelWorld.levels`, a cover
-scale on a quality level, a draw reach on a model or a species.
+The full re-read with file:line at 5e20e6ac: `~/.cache/thirdlight-phase52/work/plan/reread.md`. The ring files
+(`stream-ring.ts`, `world-streamer.ts`, `lod-select.ts`, `stream-lod.ts`, `derived-mesh.ts`, `cover-stream.ts`,
+`voxel-mips.ts`, `quality-device.ts`, `dither-fade.ts`, `copy-rows-rule.ts`, `lod-switch.ts`, `voxel-far-common.ts`)
+did not change: every value in §2a's table stands at the same line.
+
+- **Stale lines.** `chunk-batch.ts` `levelZero` is at `:160` (52.2 cites `:158`); `levelVoxels` `quality-levels.ts:471`;
+  `GPU_PASS_BUDGET` `:732`; `cover-gpu.ts`' cover plan `:573`; far-tree lines +1; the design page's cut note `:118`, §6
+  at `:937`. The survey's `voxel-chunk-view.ts` is three-adapter's, `gpu-measure.ts` game-host's. "A species has no
+  distance of its own" is stale: a cover species has `coverDistance` since 50.2 (V1, `dressing.ts:114`), so 52.1's
+  cover reach and q4 meet a stored per-species distance already. §2b's rows: D844 is fixed (50.6), D468 and D601 were
+  superseded before the survey (perf rows 29, 35); D1151, D1202 (far fog a slab at 2 km) and D1053 (a coarse far shape
+  at the eye before the near chunks) are open and on this phase's ground. No picture stands at the stamped-prop cut,
+  the level-1 edge, the mesh rings' end, cover's end or the pieces' end; L57 stands at the plants' cut and L61 looks
+  across it (50), L66 at the fog window's edge (51).
+- **Counts that grew.** `FAR_CACHE_FORMAT` is **5** (51's gas channel): D1151's fix would be format 6. GPU categories are
+  nine (`plants` 50, `fog` 51; none per ring yet); frame slices sixteen (`impostorBake`, `fogWindow`); memory entries 21
+  (`voxelMaterials`, `impostors`, `fogWindow`, `fogPresence`). The picture list holds 99 ids and its bound test is at 99
+  (`picture-list.test.ts:13`): 52.0's cameras raise it.
+- **Impostors (50).** A large species' `impostorSize` makes an octahedral impostor the copies' last level
+  (`stored-scatter.ts`), baked in the `impostorBake` slice within the `impostors` entry. Plants draw as copies only to
+  the detail reach (`adapter-frame.ts:449`); `?plantsFar=models|impostors` draws them to `meshRingsReach` (the load
+  ring, `stamped-draw-cut.ts:43`) with the cells under them still drawn, a bench switch. Stamped models that are not
+  plants have no path past level 0. Wind fades by level (`wind-reach.ts`).
+- **Fog (51, 51b).** The density window is filled from level-0 chunks' gas parts only, its size the tier's fog row (low
+  1 m × 64 × 32 × 64, ±32 m; medium ±32 m; high ±64 m), not the ring; the far fog draws from the window's box edge out.
+  Inferred, not run: a level-0 area narrower than the window (a smaller ring, or level 0 held back above 40 m/s) leaves
+  window texels with no gas while the far fog is still cut there. Low's window corner (45.25 m) is about low's ring
+  (45.3 m), with level 0 chosen by 32 m nodes. 52.1 keeps the detail ring at least the window's reach, or the far
+  fog's hand-over follows `levelZero`.
+- **Kit pieces** are `VoxelPieceBatches` / `PieceDraw` (one instanced draw a kind across chunks), adopted by the
+  occlusion culler for its pyramid test only: they are not copy rows and carry no rank or fade word. 52.5's thinning
+  adds a rank and a fade to the piece path (or moves pieces into the rows): new work, not reuse.
+- **The device rule** (`quality-device.ts:70-76`): Intel integrated, Apple and AMD APUs are one class, `integrated` →
+  medium. 52.0b splits it. The rule's words: `docs/manual/features/debugging.md:331`, `lighting.md:58`,
+  `guides/lighting.md:37`, `mcp-adapter` `tool-docs.ts:297`.
+- **The demo** (read only): start scene `scene-echo-watershed`; its world sets no ring, level or bake field, so it is a
+  **2 m bake with `fineBuild: off`**: past its detail ring it draws the level 1–2 mesh rings, not 0.5 m bricks (q2's
+  default says the demo is tuned on a 0.5 m bake). Its `environment.quality` is `low`, so it starts at low whatever the
+  device. Real trees: `echo-forest`'s spruces and pines carry `impostorSize` 0.08; 9,038 large plants; three voxel kits.
+- **Baseline numbers.** 53.0's before table (plan-53 §9: low near 3.89, far 3.80, shadows 1.53, post 0.99 ms) and 51b's
+  phase run (near 4.25, far 3.11, shadows 1.83, post 1.13 ms at low; its intercept 17.4 ms host noise, 51's 10.8).
+
+## 3. Format entries (decided by the reviewer, §7)
+
+| # | Entry | What changes |
+|---|---|---|
+| R1 | The resolved `draw` block | No stored field. `resolveVoxelWorld` answers every draw distance of a world at a quality level (§4 52.1). Code tables by tier, add-only. |
+| R2 | Prop cells in the mesh rings | No stored field. The derive of levels 1 and 2 leaves prop cells out below the resolved `propCellsLevel`, as level 0 does. The derived data's version steps. |
+| V2 | The far keep rule (D1151) | A coarse cell of a body drawn only far carries the **mean coverage** of the cells under it (kept at least one step while any cell under it has cover), and is drawn where that coverage reaches the far hold share, not by "4 of 8 at half cover". The role table's `far` kind, the mips and the far build change together. `FAR_CACHE_FORMAT` 5 → 6; every far cache is built again once. Built in 52.7 only. |
+
+No voxel record, region file, edit command, dressing or scene field changes. No distance field is added to a
+model, a species, a world or a quality level (q4). The optional fields this section listed before are not built.
 
 ## 4. Items (the contract)
 
@@ -93,26 +144,29 @@ Order inside an item: schema and commands, then runtime/adapter/host, then edito
 
 | Item | Builds | Proven by |
 |---|---|---|
-| 52.0 | **Opening.** three.js check (assess only); `df`; the slow list once; the GPU measure split by ring (level 0, level 1–2 meshes, fine bricks, coarse bricks, stamped models and plants, cover) on the profiler's existing pass list; four or five **hand-over cameras** added to the picture set (at the cut, at the level 1 edge, at the mesh rings' end, a cover edge), and the same on the demo scene (§5); the size of the both-or-neither band counted on a stand of stamped props; D945 traced (a ring seam or not). | the per-ring shares and the band's size in §9; the new pictures opened |
-| 52.0b | **Low on the floor GPU, and the demo's 3 fps** (owner, 2026-12-09; quick). The device rule (project-model `quality-device.ts`) starts Intel integrated GPUs at **low**, as the floor GPU's tier is (it chose medium; Apple and AMD APUs keep medium); the manual's device list follows. Then the demo scene (`thirdlight-demo`, read only) measured once at low and at the level the device picks, at the cap: the frame, the GPU categories and the page's threads, and the cause of its ~3 fps named (a D-row) before 52.0's ring split is read against it. | unit: the rule's table gives low for an Intel integrated adapter and keeps the others; the demo's numbers and the named cause in §9 |
-| 52.1 | **One authority for every distance.** `resolveVoxelWorld` answers a resolved `draw` block (every row of §2a's table); the cut, the plants, cover's reach, the fine fade and the hysteresis read it and their own constants go. | unit: one resolver call gives every radius a tier; the redefinition check finds no second copy; cover's reach follows the detail ring at each tier |
-| 52.2 | **The cut follows the level choice.** A stamped model or plant is cut by the batch's own `levelZero` mask (`chunk-batch.ts:158`), not by the camera's distance, so exactly one of model or cells draws. | unit at a real batch: exactly one of the two for each object across node edges, with a second focus and with detail held back at speed (counts) |
-| 52.3 | **Model to cells, faded.** The model kept one band past the level-0 edge and dithered out over its opaque cells (the shared dither fade); the band's width from 52.1. | unit: the band's rows carry a fade term and none outside it; a picture pair at the cut; **motion unverified** |
-| 52.4 | **Detail ring to bricks, faded.** On worlds baked to 0.5 m or 1 m: the near cover's edge overlap widened to a band and the near surface dithered out over the bricks under it. | unit at the near cover's edge (the band's width, the far march only inside it: counts); pictures at the ring's edge; the band's GPU cost recorded |
-| 52.5 | **Kit pieces' end.** Pieces thinned by rank and dithered out over the last band through the instance table; no piece LODs (deferred by the owner, 2026-11-11). | unit: pieces drawn by rank against distance (counts); picture of a street's far end |
-| 52.6 | **Ground cover past the detail ring** (q3). Cover's reach from the resolver; a sparse outer share where voxels are resident; the far colour of a covered material tinted toward its cover's mean colour so a meadow does not change colour at the ring. | unit: points by distance band (counts), the tint equal to the cover's mean; pictures of a meadow across the ring; clumps, triangles and page time at 40, 64 and 96 m recorded |
-| 52.7 | **The far selection's real view.** Hosts pass their pixels per radian to the far selection, or the design page states the error is nominal. | unit: a 1440-row view picks finer bricks than a 720-row one at one distance |
-| 52.8 | **Tuning on real assets.** With the per-ring shares of 52.0: the bands and reaches set at low within its frame, on the bench forest of phase 50 and on the demo when it holds real art; recorded for medium and high as pass shares, "unverified on target hardware". | the recorded shares before and after; the hand-over pictures read against 52.0's |
-| 52 close | Review by a fresh agent, fixes, the phase run, the read, the acceptance page; merged on the owner's word. | as every close |
+| 52.0 | **Opening.** three.js check (assess only); `df`; the slow list once; the GPU measure split by ring (level 0, level 1–2 meshes, kit pieces, fine bricks, coarse bricks, stamped models and plants, cover) on the profiler's existing pass list; five **hand-over cameras** added to the picture set (at the cut, at the level 1 edge, at the mesh rings' end, a cover edge, a street's far end; the list's bound raised 99 → 104), and the same on the demo scene (§5); **a realistic tree** made by code in `tools/voxel-bench` beside the Basic Kit one (about 20 m, trunk and a card crown under half cover, three levels, `impostorSize` set; its triangles a level reported) and the bench forest able to plant either; the demo's spruce and pine heights read from their models; the size of the both-or-neither band counted on a stand of stamped props; D945 traced (a ring seam or not); one picture of a fog bank at low with level 0 held back (the fog hole of §2d: seen or not). | the per-ring shares and the band's size in §9; the new pictures opened; both trees' sizes and triangles in §9 |
+| 52.0b | **Low on the floor GPU, and the demo's 3 fps** (owner, 2026-12-09; quick). The device rule (project-model `quality-device.ts`) starts Intel integrated GPUs at **low**, as the floor GPU's tier is (it chose medium; Apple and AMD APUs keep medium); the manual's device list follows. Then the demo scene (`thirdlight-demo`, read only) measured once at low and at the level the device picks, at the cap: the frame, the GPU categories and the page's threads, and the cause of its ~3 fps named (a D-row) before 52.0's ring split is read against it. | unit: the rule's table gives low for an Intel integrated adapter and keeps the others; the demo's numbers and the named cause in §9; the demo's own `environment.quality` (low) stated beside the numbers, measured at low and at medium; the page's main-thread and worker spans read from the profiler so a CPU-bound cause is told from a GPU-bound one |
+| 52.1 | **One authority for every distance.** `resolveVoxelWorld` answers a resolved `draw` block: every row of §2a's table, plus the plant rings (`propCellsLevel`: 3 at every tier to start, so models and impostors run to the mesh rings' end; the object end by size: height × pixels per radian ÷ the tier's far error, never inside level 0), the fade time and band share, the pieces' end and cover's reach (the detail ring). The cut, the plants, cover, the pieces, the fine fade and the hysteresis read it and their own constants go. A cover species draws to the smaller of its `coverDistance` and the tier's cover reach; absent, 40 m as today, clamped the same. The design page states the far selection's view is nominal (720 rows, 60°). | unit: one resolver call gives every radius a tier; the redefinition check finds no second copy; a species' `coverDistance` of 20 m draws to 20 m and one of 500 m to the tier's reach; at each tier's defaults the detail ring is at least the fog window's corner reach |
+| 52.2 | **One mask, and prop cells out of the mesh rings** (R2). The near cover carries each chunk's drawn level (its `levelZero` readers read level 0 from it; one mask, not two). A stamped model or plant draws while its chunk's drawn level is below `propCellsLevel` and it is inside its end by size; the derive of levels 1–2 leaves prop cells out below that level; so exactly one of model or cells draws, at every tier, with a second focus and at speed. On a world with no mesh rings the cut is the level-0 edge of the same mask. | unit at a real batch and a real derive: for each object exactly one of the two across node edges, with a second focus and with detail held back (counts); a level-1 node's mesh holds no prop face and closes the ground under a trunk; a world baked to 0.5 m keeps today's cells |
+| 52.3 | **Model → impostor → far voxels** (§2c). Plants draw as stored copies to the band's end by default: levels by screen size as today, the impostor last where the species has `impostorSize` (opt-in, as decided 2026-12-07), else the model's last level; stamped scene models keep their last level the same way. `?plantsFar=` and the `\|farthest` twin rule are removed (one path). A swap at a node edge is a cross-fade in time over the copies' existing fade length (the shared dither; cells are opaque under it); the end by size and the band's end dither out by distance over the band share. An atlas past the `impostors` budget keeps the last level and its problem line, as built in 50.4. | unit: copies listed by level and impostor against distance for both tree sizes (counts); a flipped object's row carries a fade term for the fade time and none after; none drawn past its end; picture pairs at the cut and at the rings' end on the bench forest (both trees) and the demo; the `plants` GPU share and the draw count at low before and after; **motion unverified** |
+| 52.4 | **Not built in 52** (reviewer). Detail ring to bricks, faded, on worlds baked to 0.5 m or 1 m: noted for a later phase. | — |
+| 52.5 | **Kit pieces' end.** The piece material dithers out by distance over the last band inside the detail ring and draws nothing past it (the resolved pieces' end; one shader term, the shared dither). No rank, no thinning, no instance-table change, no piece LODs. | unit: the term is 1 inside the band's start, 0 at the end, by counts of kept pixels on the CPU twin; picture of a street's far end, town and demo |
+| 52.6 | **Ground colour past cover's end** (q3). Cover thins and shrinks to nothing at its resolved reach (52.1). The ground of a covered material is tinted toward its cover's mean colour by the cover's share, from where cover starts to thin and everywhere farther (near surface, mesh rings, far palette: a material-table value, no format step), so a meadow does not change colour where the grass ends. No cover geometry past the detail ring. | unit: no point drawn past the reach; the tint equals the cover's mean at the given share; pictures of a meadow across the ring, town and demo; clumps and triangles in view recorded |
+| 52.7 | **The far keep rule** (V2; D1151). Built as §3 V2. The hold share is the one value that keeps the held volume nearest the true covered volume over 50.5's five test shapes at 2 m and 4 m. Before and after pictures of the bench forest with both tree sizes at 100 m, 300 m and 1 km, at low. **Stop rule:** if the after at 300 m does not read as a wood for the 20 m tree, or the town's far pictures change, the item is reverted whole (format stays 5) and D1151 stays open with the pictures. | unit: 50.5's crown table under the new rule (cells held a level); a region file reads the same; a format-5 cache is refused and built again; the six before/after pairs opened; the far caches' sizes before and after |
+| 52.8 | **Tuning on real assets.** With 52.0's per-ring shares: `propCellsLevel`, the fade values, the pieces' band and cover's reach set at low within its frame, on the bench forest (both trees) and the demo as it is (2 m bake, mesh rings). If low's frame does not hold plants to the rings' end, low takes `propCellsLevel` 2 (models to the level-1 edge, cells from there). Medium and high recorded as pass shares, "unverified on target hardware". | the recorded shares before and after; the hand-over pictures read against 52.0's |
+| 52 close | Review by a fresh agent, fixes, the phase run, the read, the acceptance page; merged and deployed (the owner's word of 2026-12-09: no stop). | as every close |
 
-Not in 52 (q2): fades between the mesh rings (levels 1 and 2). A true cross-dissolve there doubles the band's
-triangles (20–30 h); the mesh rings keep whole swaps and are used only by worlds baked to 2 m.
+Not in 52: a cross-dissolve of terrain between the mesh rings (q2), the detail ring's fade into bricks (52.4), cover
+geometry past the detail ring (q3), hiding prop cells in baked fine bricks (a far-cache step), real pixels per
+radian in the far selection (the floor's 720p is the nominal view), detail-piece LODs (deferred 2026-11-11).
 
 ## 5. How this phase is run
 
-As 49g and 49h (`docs/briefs/voxel-agent-brief.md`, a "52" section). Foundations named first (design page §6): the
-level resolver (`resolveVoxelWorld`, `worldLevelRings`), the culled table and instance rows, the shared dither fade,
-the near cover (`FarCover`), the profiler's pass list and the budget table. No new window, budget or instance path.
+As 51b (`docs/briefs/voxel-agent-brief.md`, a "52" section). Foundations named first (design page §6): the level
+resolver (`resolveVoxelWorld`, `worldLevelRings`), the near cover mask, the role traits table and the derive (row 1),
+the culled table and copy rows with their cross-fade (row 6), the shared dither fade, the far cache and its bake
+runner (row 3, 52.7 only), the profiler's pass list and the budget table (row 7). No new window, budget, instance path
+or mask. The design page's §3 band table and its cut note change in the commit that changes the behaviour.
 **Stills cannot settle pops or stipple under the temporal upscale**: each fade is proven by counts and a picture
 pair, and stays "motion unverified" until the owner flies it by hand; the acceptance page says so for each.
 
@@ -126,21 +180,35 @@ and read as every look picture. Every look item (52.3–52.6) retakes them besid
 and the close takes them once more for the acceptance page. The demo's frame at low is measured at 52.0b and at the
 close against it.
 
-**Estimate** (agent time, unmeasured): 65–100 h. 52.0 8–12, 52.1 4–6, 52.2 6–10, 52.3 10–16, 52.4 16–24, 52.5 6–10,
-52.6 12–18, 52.7 2–3, 52.8 10–16, close 6–8. It is the largest of the four; 52.4 is the natural place to split it in
-two if wanted.
+The demo is tuned as it stands: a 2 m bake with mesh rings. Its bake level is not changed, even as a bench
+placement. A 0.5 m world is pictured on the bench town only.
 
-## 6. Questions for the owner (each with the default that stands if unanswered)
+**Tests**: one `tools/gate.sh check` each for 52.0+52.0b, 52.1, 52.2, 52.3, 52.5+52.6, 52.7, and one at the close
+(seven), then the phase run. 52.8 changes table values and rides the close's check.
 
-1. **The fade's look.** Default: **dither**, not alpha blending (no sorting, no second pass; the temporal upscale
-   softens the stipple at 0.667 render scale, to be seen in motion).
-2. **Fades between the mesh rings.** Default: **no**. Fades are built for model to cells and for the detail ring to
-   bricks; the mesh rings keep whole swaps, and the demo is tuned on a 0.5 m bake.
-3. **Ground cover past the ring.** Default: sparse plants where voxels are resident, plus the far colour's tint; no
-   far cover geometry.
-4. **Distances of its own for an asset.** Default: **none** this phase: one resolved reach a world and tier.
-5. **Low's spare frame time.** Default: the 45 m detail ring stays; the time goes to the fade bands and cover's
-   outer share.
+**Estimate** (agent time, unmeasured): 60–88 h. 52.0 8–11, 52.0b 3–5, 52.1 5–7, 52.2 8–12, 52.3 10–16, 52.5 3–4,
+52.6 6–9, 52.7 6–10, 52.8 6–8, close 5–6. If the run must be cut short, 52.7 goes first (D1151 stays open).
+
+## 6. Defaults (confirmed by the reviewer, §7; the owner answers no plan question this phase)
+
+1. **The fade's look: dither.** Not alpha blending. A swap at a node edge fades in time (the copies' fade length);
+   an end by distance fades over a band. Seen in motion by the owner only.
+2. **Mesh rings.** No cross-dissolve of terrain between levels 0, 1 and 2: whole swaps, joined by seams. The mesh
+   rings do carry the plant and model band (52.2, 52.3). The demo is tuned as it is, on its 2 m bake.
+3. **Ground cover past the ring: colour only.** Cover ends at the detail ring at the latest and the ground takes
+   its colour past it. No plants past the ring this phase (changes the roadmap's line; on the acceptance page).
+4. **Distances of its own for an asset: none stored.** An object's end comes from its size and the tier. The two
+   species fields of phase 50 stand: `coverDistance` (the tier's reach caps it) and `impostorSize`.
+5. **Low's spare frame time.** The 45 m detail ring stays. The time goes to plants in the band; if it does not
+   fit, low's band ends at the level-1 edge (128 m). The ring is never shrunk under the fog window's reach; a fog
+   hole at speed, if 52.0's picture shows one, is a D-row fixed by the far fog's hand-over following the mask.
+6. **Three plant rings a tier** (§2c): model by screen size, then the impostor (species that ask for one) or the
+   last model level, to the mesh rings' end or the object's end by size; then the far voxels. Cells under a drawn
+   model or impostor are not drawn (R2). Impostors stay opt-in.
+7. **Tree sizes.** A 20 m tree made by code stands beside the Basic Kit tree in every plant picture and number;
+   the demo's own spruces and pines are the third.
+8. **The far keep rule (D1151): built** as V2 in 52.7, with its stop rule; the before/after goes on the acceptance page.
+9. **Cut or shrunk:** 52.4 not built; kit pieces end by a dither only; the far selection keeps its nominal view.
 
 ## 7. Decision log
 
@@ -151,6 +219,27 @@ two if wanted.
 
 - 2026-12-09 (owner): the demo scene is the look's test scene beside the bench (§5), opened in place (the owner: it exists only to test the engine; a copy wastes disk), hand-over cameras on it from 52.0, retaken by every look item and at the close.
 
+- 2026-12-09: §2d written (the lead's re-read at main 5e20e6ac, `~/.cache/thirdlight-phase52/work/plan/reread.md`): the
+  demo is a 2 m bake with mesh rings, cover species carry `coverDistance`, kit pieces have no rank or fade, the far
+  cache is at format 5, fog's window is filled from level 0.
+
+- 2026-12-09 (the reviewer's call; a fresh Fable agent, the owner's delegate: the owner answers no plan question this
+  phase and its answers to §6 stand as his): plan **APPROVED with changes**, followed as written
+  (`~/.cache/thirdlight-phase52/work/plan/review-verdict.md`). §2c built into 52.1–52.3: plants and stamped models
+  draw past the detail ring through the mesh rings (model → impostor or last level → far voxels), their cells left
+  out of levels 1–2 by the derive below a resolved `propCellsLevel` (R2: run time, no far-cache step); an object's
+  end by its size and the tier's far error (no stored field; "a large tree hands to cells sooner" cut: it would mean
+  cells at 45 m); on worlds baked to 0.5 m or 1 m no band (cut at the level-0 edge of the one mask). The demo tuned
+  as it is (2 m bake, mesh rings; no bake change, even as a bench placement). 52.4 not built (the costliest item, for
+  a layout neither the demo nor the default world draws). 52.5 shrunk to a distance dither in the piece material.
+  52.6 shrunk to the ground's colour (no cover geometry past the ring; a species' `coverDistance` capped by the
+  tier's reach). Old 52.7 (the far selection's real view) cut to a sentence on the design page. D1151 built as V2
+  (format 5 → 6) in a new 52.7 with a stop rule. A 20 m tree made by code in 52.0; one fog picture with level 0 held
+  back. Seven checks and the phase run; 60–88 h. 52.0b and §5's demo paragraph unchanged (a line added to 52.0b's
+  proof). For the acceptance page: trees and props as models or impostors to about 190 m; forests past 200 m (D1151);
+  grass ends at the ring, the ground keeps its colour; terrain still swaps whole between rings; low on Intel graphics
+  and the demo's frame rate. Approval commit on `phase-52`; §1–§6 are the contract from it. D-block D1300–D1349.
+
 ## 8. Progress
 
 | Item | Status |
@@ -160,7 +249,7 @@ two if wanted.
 | 52.1 | not started |
 | 52.2 | not started |
 | 52.3 | not started |
-| 52.4 | not started |
+| 52.4 | not built (the reviewer, §7) |
 | 52.5 | not started |
 | 52.6 | not started |
 | 52.7 | not started |
