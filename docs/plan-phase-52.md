@@ -332,6 +332,12 @@ placement. A 0.5 m world is pictured on the bench town only.
   from above, the upper edge goes to 0.25 once. For the acceptance page: "Ground past the grass takes the grass's
   colour only at shallow view angles; seen from above or on facing hillsides it keeps its own green."
 
+- 2026-12-09 (52.7; default chosen, owner to confirm): the far hold share is 4 of 15, the share nearest the covered
+  volume over 50.5's five crowns at 2 m and 4 m (5 by raw volume, nearly equal); the stop rule was not met (the bench
+  forest reads as a wood at 300 m for the 20 m tree; the town's far pictures and far cache bytes unchanged), so V2
+  stays: far cache format 6, D1151 fixed. For the acceptance page: far trees past the models are pale rounded shapes,
+  lighter than the models in front of them.
+
 ## 8. Progress
 
 | Item | Status |
@@ -344,7 +350,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | DONE 2026-12-09 (42e99a28+): the piece material dithers kit pieces out across the ground over the last tenth of `piecesEndM` (40.7–45.25 m at low) and draws none past it (shared `endBandGone`, the copies' end too; shadows whole); unit by kept-pixel counts; L73 alone and L11 opened (far sills, a balcony, fence posts stippled); demo held; check green (9ebd58c5) |
 | 52.6 | DONE 2026-12-09 (0a47aa7c, ef5aa55e–9c4a54ae; grazing only 29d6007b+): ground past cover tinted toward its drawn colour as clumps thin, only where the view grazes (1 − smoothstep(0.05, 0.25, N·V)); clumps shrink to nothing; from 12 m the band and grey hills gone, a faint paler patch on far flat ground left; L72, L25 kept; check green |
-| 52.7 | not started |
+| 52.7 | DONE 2026-12-09 (9d7ea320): coarse prop cells carry their mean coverage, drawn at share 4 (nearest the covered volume over the five crowns); far cache 6 (staging rebuilt, 355 MB); far mesh looks fixed; the forest reads as a wood at 300 m for both trees, town's far pictures unchanged: stop rule not met, D1151 fixed; no check run |
 | 52.8 | not started |
 | 52 close | not started |
 
@@ -912,3 +918,81 @@ shading tests and both cover-tint test files green.
   no longer dulled. Wrong: none new. Sure: medium.
 Motion unverified. Staging: every bench placement undone by the run; the 3,056 region files byte-identical before and
 after; staging stopped; raw takes deleted.
+
+### 52.7
+
+Item agents (two; the first cut by a usage limit). Work folder `~/.cache/thirdlight-phase52/work/52.7/`. Commit
+`9d7ea320` (code and docs). Built as §3 V2: voxel `far-hold.ts` (`MIP_FAR_HOLD_SHAPE`, `farDrawnFill`,
+`farDrawnValue`), the mip's far kind in `voxel-mips.ts`, `FAR_CACHE_FORMAT` 6 (reads 6 only), derived data v45.
+
+**Readers (the reviewer's check 4).** Every reader of a coarse level that draws or stands on a prop cell reads it
+through `far-hold.ts`: the far bricks' cell block above level 0, the far floor's tops, the derive's neighbourhood at a
+level that draws prop cells, and the far mesh's looks. The last one was found by the readers' test: a whole layer of
+leaf cells held under the share over stone gave all 841 upward ground vertices of a level-1 far mesh the leaf
+material; fixed (0 leaf, stone only). Light and collision read prop cells at level 0 only (derived-data's light term
+and the chunk bodies), where a cell's shape is its own coverage; the liquid and gas channels and the fine bricks build
+from level-0 cells. `far-hold.test.ts` (5 tests), `crown-mips.test.ts`, `role-traits-prop.test.ts`.
+
+**The hold share: 4 of 15** (`tools/voxel-bench/far-keep-share.test.ts`). Chosen as the share whose drawn volume
+(cells drawn × their size) is nearest the covered volume (each level-0 cell's coverage summed), as a share of each
+crown's own volume, summed over 50.5's five crowns at 2 m and 4 m; the test fails if the constant is not that best.
+Error by share: 1: 165.5, 2: 21.8, 3: 10.9, **4: 7.09**, 5: 7.13, 6–15: 8.4–10.0. Weighted by raw volume (the largest
+crown weighs most) it would be 5; 4 stands as the plan's measure.
+
+**Crown table** (coarse cells drawn, of those the crown passes through; "before" is the rule before, 4 of 8 at half
+cover, counted in the same test on the same stamps; every passed cell is now held, at least one step):
+
+| Crown (0.5 m cells, covered volume) | 1 m before → after | 2 m | 4 m |
+|---|---|---|---|
+| made shell, cover 14 (376, 351) | 61 → 94 of 122 | 3 → 9 of 38 | 0 → 0 of 11 |
+| filled ball, cover 14 (902, 842) | 118 → 142 of 161 | 14 → 20 of 39 | 1 → 2 of 11 |
+| Basic Kit tree (184, 117) | 11 → 28 of 46 | 0 → 2 of 12 | 0 → 0 of 8 |
+| card tree, cards cut to half (248, 147) | 36 → 52 of 64 | 4 → 4 of 16 | 0 → 0 of 12 |
+| dense tree (192, 137) | 12 → 36 of 52 | 0 → 4 of 16 | 0 → 0 of 12 |
+| 20 m tree, cards under half (1,325, 267) | 0 → 64 of 288 | 0 → 0 of 80 | 0 → 0 of 24 |
+
+The made crowns match 50.5's table exactly (61/3/0, 118/14/1); the Basic Kit tree stands at another placement here
+(184 cells, before 11/0/0; 50.5's 185 cells 12/1/0). One 20 m tree alone draws nothing at 2 m; in the bench forest
+(8 m spacing, scale 0.8–1.25) the crowns meet and the stand is drawn at 300 m (below): the summed coverage of
+neighbouring crowns in one coarse cell reaches the share (inferred, not counted).
+
+**Formats.** A format-5 cache is refused ("far cache format 5, expected 6: built again"), built again whole by the
+backend on open, equal to a first build byte for byte, the world's region files unchanged (`voxel-far-gas.test.ts`);
+older formats and 7 refused (`voxel-far-fine`, `voxel-far-liquid`). Build, lint, check-docs, generators (no diff), the
+29 test files of the changed modules (172 tests) and the slow files over the far cache and mips (far-world, far-fine
+×2, far-liquid-channel, voxel-fluid-formats, large-plants-km, case-forms, derived, stream-levels) green.
+
+**Staging's far caches** (built again by the backend on the first far read, about 26 min): `far` 422,177,656 B
+(format 5 as found) → 355,089,764 B (format 6); features 30,764 → 31,471, slice 828,615 → 829,289, town 217,053 →
+217,405. The 67 MB drop is not the rule: a fresh format-5 build of the same world at the same revision (a5cc6b51) is
+355,089,764 B and equal to the format-6 one file for file (457 files) but `far.json`. The town at rest holds no partly
+covered prop cell, so the rule changes none of its far data; the found cache carried slack from incremental edits.
+
+**Pictures** (staging, low, WebGPU, 1280 × 720; `light-shots --only forest-100m,forest-300m,forest-1km`, the tall
+tree with `--forest-tree tall`, as the befores' `light-shots.json`; the same 30 strokes and plant counts before and
+after; `pics/before-*`, `pics/after-*`, all opened):
+
+- Tall tree, 300 m (`before-tall/forest-300m.png` → `after-tall/forest-300m.png`). Sees: before, a hillside of grass
+  with scattered small specks; after, the slope covered by rows of tree shapes to the ridge: **a wood**. Both vanish
+  with the voxels hidden (`*-voxels-hidden.png`): the far cells draw them. Wrong: the crowns are pale mint, rounded
+  columns ("pills"), no conifer outline, much lighter than the models' dark green. Sure: high.
+- Tall tree, 100 m. Sees: the near rows as models (trunks, dark crowns) in both; behind them before only specks, after
+  the pale crowns from about the models' end on, filling the slope. Wrong: a colour step at the hand-over (dark models
+  in front of pale cells); one camera's still, motion unverified. Sure: high.
+- Tall tree, 1 km. Sees: before, the forest's square is bare grass; after, a speckled grey-green patch where the wood
+  stands. Wrong: reads as ground texture more than trees. Sure: medium.
+- Kit tree, 300 m. Sees: before, sparse small dark specks; after, more and larger dark-olive clumps over the same
+  slope, a thin wood. Wrong: none new. Sure: high.
+- Kit tree, 100 m. Sees: the models in front the same; behind them more and fuller far crowns than before. Wrong:
+  none new (its settle took 64 s against 20 s before; the host's load not separated). Sure: high.
+- Kit tree, 1 km. Sees: before nothing; after a faint texture on the far slope. Wrong: none. Sure: medium.
+- The town's far pictures L5, L16, L17, L18 (`pictures --only`, `pics/after-town/`). Against a format-5 before taken on
+  a5cc6b51 the same afternoon (`pics/before-town-f5/`): the same in each (L5 266 pixels off by more than 8 of 256,
+  L16–L18 under 60, all in noise). Against 51b's pack: L16–L18 the same; L5's left hillside rock patches are softer
+  than 51b's, the same in the format-5 before and with `coverTint=off` (`pics/L05-crop-tintoff-over-51b.png`): a change
+  from before this item, not its own. Sure: high (the far cache is the same bytes).
+
+**Stop rule: not met.** The after at 300 m reads as a wood for the 20 m tree, and the town's far pictures do not change
+(the same far cache bytes, the same pictures as the format-5 before). D1151 fixed. Staging: every bench placement
+undone by the runs; the 3,070 region files byte-identical to `regions-before.sha`; its far caches left at format 6;
+staging stopped; uncited takes deleted.
