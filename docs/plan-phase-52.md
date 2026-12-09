@@ -348,6 +348,18 @@ placement. A 0.5 m world is pictured on the bench town only.
   20 m tree keeps its crown at a distance (its mask's clear texels at alpha 70) and draws its impostor from about 155 m
   (`impostorSize` 0.15). D1300 (cut-out mips lose coverage) open.
 
+- 2026-12-09 — the close-fix agent, default chosen, owner to confirm (the review's findings, §9 "52 close"): (1) an
+  object's end by size reads its box's largest extent, not its height (a 1 m fence 40 m long ends where a 40 m object
+  would); (2) the band's end at `propCellsLevel` 3 is the unload ring plus half a chunk's diagonal (235 m at low and
+  medium, 328 m at high), not the load ring: walking away, a mesh node stays drawn while its chunks stay resident and
+  its cells are left open, so a model ended at the load ring left a ring of trees drawn by neither; the mask cuts the
+  models where the far field takes over, so walking forward nothing changes; (3) on level 0 a stamped model keeps its
+  last level whatever its own cull level: level 0 draws no face for its cells, so its cull there would open a hole
+  nearer the camera than a coarser chunk that keeps the model (a dense clutter's small models draw to level 0's edge);
+  (4) a copy set's level chain longer than 30 draws its first 30 and is named once in Problems (`copy_levels_limit`);
+  (5) Intel's integrated "Arc Graphics" (Xe-LPG, Xe2-LPG) starts at low, an Arc A- or B-series card at high: the
+  adapter's architecture decides first, the card's model number only without one.
+
 ## 8. Progress
 
 | Item | Status |
@@ -1098,3 +1110,48 @@ Motion unverified. Staging: every bench placement undone by its run; the 3,070 r
 - *The 20 m tree's far levels losing their crown*: every level does (at low its level 0 draws to the band's end), the mipped
   mask (D1300);
   fixed in the bench asset as above.
+
+### 52 close
+
+**Review** (a fresh agent that built none of 52, read only, at 1936e953; its page
+`~/.cache/thirdlight-phase52/work/52-close/review.md`). What was done to each finding (fixes in be2ccc1e):
+
+- MUST M1 (a wide, low object vanishes between its height end and the load ring): **fixed.** `objectDrawEndM` takes a
+  size, the stamped models' `nodeSize` and the copies' end (`GpuCopySet`, `metresPerSize`) read the box's largest
+  extent. Test (`stamped-band`): a 1 × 1 × 40 m wall walked from the detail ring is whole at 120 m and to the band's last
+  share, thinned over it, gone past it (by its height it ended at 78 m).
+- SHOULD S1 (a stamped model's fade stalls in the Scene view): **fixed.** `StampedDrawCut.animating` (a presence word
+  not done); `applyStampedCut` asks its host for a frame while it holds, and the frame's cut passes the adapter's
+  `onChange`. Test by counts: none asked for when still; one at the flip; a host drawing each frame asked runs through the
+  fade time (within a frame of 0.25 s), ends cut, and is asked for none after.
+- SHOULD S2 (level 0 ignores a stamped model's own cull level): **kept**, the reason in the source and the design page
+  (§3): level 0 draws no face for its cells, so its cull there opens a hole nearer the camera than a coarser chunk that
+  keeps the model. §7.
+- SHOULD S3 (the level cap not enforced): **fixed.** A set's selections hold at most `COPY_STATE_LEVELS` levels (its
+  meshes past them are not drawn, the last kept level stands in), named once in Problems (`copy_levels_limit`, through
+  the instance table's problem path as `copy_pool_limit`; the manual's debugging page); the pass clamps its target to
+  the selection's levels and masks the state's level to its 5 bits. Tests: a 31-level chain is named once (a 30-level one
+  not), its rows stop at level 29, its header says 30, the written state's WGSL is clamped and masked, every level packs
+  without touching the other fields; through `InstanceOcclusion` one Problem line and nothing refused.
+- SHOULD S4 (a second copy of the dither): **fixed.** The noise's three constants are one object read by
+  `ditherThreshold` and its CPU twin `ditherThresholdAt` (the WGSL unchanged).
+- SHOULD S5 (the "exactly one" test never crossed the swap edge): **done, and it found a defect, fixed.** A walk 96 m
+  towards a stand of 20 m trees at 150–270 m and back, chunks resident as the streamer keeps them (read in the load ring
+  by their centres, kept to the unload ring), a node drawn only over resident chunks, the cells' side read from what
+  each field draws (the near field from `propCellsLevel` up, the far field where the cover does not hide it), both
+  counted apart in the far cover's edge ring. Walking back, nodes held past the load ring carried trees past 192 m that
+  the band's end had ended: 4–48 trees drawn by neither at x 48–32. The band's end at `propCellsLevel` 3 is now the unload
+  ring and half a chunk's diagonal (§7): neither 0 and both 0 outside the edge ring at every step; `voxel-draw`'s and
+  `plant-band`'s expectations moved with it (the plants' line drawn to the load ring, where its mask hands over).
+- SHOULD S6 (the register lacked the tint call): the row added (`owner-decisions.md`, 2026-12-09, 52.6).
+- SHOULD S7: both comments name the mask.
+- NOTE N3: **fixed.** The plants' presence fades read the world's `fadeS` (`CopyDrawEnd.fadeS`, CPU flips and the GPU
+  selection: one float more a selection, `SELECTION_F32` 33).
+- NOTE N6: **fixed.** Intel: an HPG/HPC architecture is discrete, an LP one (Gen, Xe-LPG, Xe2-LPG) integrated; without
+  one, an Arc card's model number (A770, B580, Pro A60) marks discrete; "Intel Arc Graphics" and "Arc 140V" integrated.
+  Tests both ways; the manual's device rule.
+- NOTEs N1, N2, N4, N5, N7–N9: left (the lead lists them under the roadmap's "noted for after").
+
+**Found.** The band's end ring (S5 above), fixed here; no D-row. Not seen in a picture: a look at the rings' end walking
+away is for the close's pictures. **Tests**: every touched file and the tests of every changed module (25 files, 143
+tests, with `large-plants-km` and `prop-cut-band`), build and lint green; the check is the lead's.
