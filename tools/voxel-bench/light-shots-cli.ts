@@ -86,6 +86,8 @@
  *   --forest-impostor-size S  the forest's species' `impostorSize` (the share of the view's height below which a tree
  *                 draws as its impostor; default none); a way's `+impostorSize=S` (`--ways i-low@low+impostorSize=0.12`)
  *                 sets it before that way's Play (one more dressing step, taken out with the forest)
+ *   --forest-tree kit|tall  the forest's tree: the Basic Kit's small one (default) or the bench's 20 m conifer
+ *                 (bench-tall-tree.ts: imported before the forest is planted, taken out with it; impostorSize 0.1 its own)
  *   --cells-at FILE  the light volume's cells read back at points at each camera (`{ <camera>: [{ level, points }] }`)
  *   --walk-check  at each camera the page's GPU walk against the CPU walk over the same blocks, 1,200 rays from the eye
  *                 (hit, distance and the transmittance partly covered cells leave), kept in its shot as `walkCheck`
@@ -576,7 +578,7 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
   benchWater = water?.facts ?? null;
   // The bench forest (the forest cameras' bench data) last, so its many strokes are undone first.
-  const forest = !ONLY.some((n) => n.startsWith('forest-')) ? null : await placeBenchForest({ raw, settleFar, projectDir: PROJECT_DIR, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world, { ...(O.forestSeed !== null ? { seed: O.forestSeed } : {}), ...(O.forestDensity !== null ? { density: O.forestDensity } : {}), ...(O.forestImpostorSize !== null ? { impostorSize: O.forestImpostorSize } : {}) });
+  const forest = !ONLY.some((n) => n.startsWith('forest-')) ? null : await placeBenchForest({ raw, settleFar, projectDir: PROJECT_DIR, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world, { ...(O.forestSeed !== null ? { seed: O.forestSeed } : {}), ...(O.forestDensity !== null ? { density: O.forestDensity } : {}), ...(O.forestImpostorSize !== null ? { impostorSize: O.forestImpostorSize } : {}), tree: O.forestTree });
   if (forest !== null) benchCover = { ...(benchCover ?? {}), forest: forest.facts };
   benchForest = forest;
   return async () => {

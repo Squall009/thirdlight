@@ -66,6 +66,20 @@ describe('the bench forest', () => {
     expect(() => benchForestDressing({ impostorSize: 0 })).toThrow(/impostorSize/);
     expect(() => benchForestDressing({ impostorSize: Number.NaN })).toThrow(/impostorSize/);
   });
+  it('grows the tall tree when asked: its model, spacing, density and its own impostor size on the kit tree\'s conditions', () => {
+    const kit = kitTreeSpecies();
+    expect(() => benchForestDressing({ tree: 'tall' })).toThrow(/imported/);
+    const d = benchForestDressing({ tree: 'tall', seed: 3 }, 'asset-tall');
+    expect(d.species).toEqual([{ ...kit, model: 'asset-tall', seed: 3, density: BENCH_FOREST.tall.density, spacing: BENCH_FOREST.tall.spacing, impostorSize: BENCH_FOREST.tall.impostorSize }]);
+    const errors: ModelErrorV2[] = [];
+    validateDressing(d, '/dressing', errors);
+    expect(errors).toEqual([]);
+    expect(canonicalDressing(d)).toEqual(d);
+    // An impostor size given still wins; the kit tree is the default.
+    expect(benchForestDressing({ tree: 'tall', impostorSize: 0.05 }, 'asset-tall').species[0]!.impostorSize).toBe(0.05);
+    expect(benchForestDressing({}, 'asset-tall').species[0]!.model).toBe(kit.model);
+  });
+
   it('is the kit\'s Woodland tree at the seed and density given, grown by the engine: same seed same plants, another seed others, the count following the density', () => {
     const kit = kitTreeSpecies();
     const d = benchForestDressing({ seed: 7, density: 0.02 });

@@ -100,7 +100,7 @@ export interface BenchCoverApi {
 const MATERIALS = ['voxel-grass', 'voxel-gravel'] as const;
 
 /** A step a bench put on the project's undo line: a voxel stroke, or another command. */
-export type BenchUndoStep = 'pack' | 'dressing' | 'material' | 'options' | 'stroke';
+export type BenchUndoStep = 'pack' | 'dressing' | 'material' | 'options' | 'stroke' | 'import';
 
 /**
  * Adds the kit to the project for a bench (`what` names it in the log): whether this call added it (one undo step; a

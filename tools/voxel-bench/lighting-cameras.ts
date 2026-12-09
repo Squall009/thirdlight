@@ -20,7 +20,7 @@ import { settleAfter, type CountSample, type Stillness } from './travel';
 /** The pictures' names, fixed (a later item compares files of the same name). */
 export const LIGHT_SHOT_NAMES = ['street-noon', 'room-window', 'cave', 'night-lamps', 'far-view'] as const;
 /** Checks beside the five, taken only when named (`--only`): a far lamp from two places, two cameras moved 1 m, the lit props' two readings (bench-props.ts). */
-export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'volume-night-b', 'fog-edge', 'fog-edge-b', 'fog-patchy', 'fog-patchy-b', 'fog-far-300', 'fog-far-300-b', 'fog-far-2km', 'fog-far-2km-b', 'fog-handover', 'fog-lamp', 'fog-lamp-b', 'fog-house-night', 'fog-house-night-b', 'fog-indoor', 'fog-indoor-b', 'fog-indoor-night', 'fog-indoor-b-night', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside'] as const;
+export const LIGHT_CHECK_NAMES = ['far-lamp-a', 'far-lamp-b', 'far-view-1m', 'street-noon-1m', 'street-noon-2m', 'room-window-2m', 'props-cart', 'props-table', 'house-60m', 'house-above', 'lroom-above', 'town-100m', 'town-150m', 'town-250m', 'town-600m', 'town-2km', 'ref-30m', 'ref-60m', 'ref-100m', 'ref-150m', 'fog-bank', 'fog-inside', 'fog-bank-night', 'fog-inside-night', 'fog-bank-b', 'fog-bank-b-night', 'fog-inside-b', 'fog-inside-b-night', 'volume-night', 'volume-night-b', 'fog-edge', 'fog-edge-b', 'fog-patchy', 'fog-patchy-b', 'fog-far-300', 'fog-far-300-b', 'fog-far-2km', 'fog-far-2km-b', 'fog-handover', 'fog-lamp', 'fog-lamp-b', 'fog-house-night', 'fog-house-night-b', 'fog-indoor', 'fog-indoor-b', 'fog-indoor-night', 'fog-indoor-b-night', 'cover-meadow', 'cover-reeds', 'cover-stand-near', 'cover-stand-far', 'water-lake', 'water-river', 'water-fall', 'water-under', 'water-line', 'lava-night', 'sea-shore', 'sea-far', 'hills-close', 'water-bank', 'cave-mouth', 'water-river-bank', 'water-pond', 'static-props', 'sets-near', 'sets-200m', 'fires-night', 'glow-far', 'cards-box', 'forest-ring', 'forest-100m', 'forest-300m', 'forest-1km', 'forest-inside', 'cover-stand-cut', 'ring-level1', 'ring-mesh-end', 'cover-edge', 'street-far-end'] as const;
 /** The many-lamps scene's cameras (`--lamps N`, many-lamps.ts): a street with many lamps at night, a lamp-lit room, a high view over the lit town. */
 export const MANY_LAMP_SHOT_NAMES = ['lamps-street', 'lamps-room', 'lamps-high'] as const;
 export type LightShotName = (typeof LIGHT_SHOT_NAMES)[number] | (typeof LIGHT_CHECK_NAMES)[number] | (typeof MANY_LAMP_SHOT_NAMES)[number];
@@ -150,6 +150,25 @@ export const FOREST_CAMERAS: readonly LightingCamera[] = Object.freeze([
  * facing it), fences 1 m tall at the lots' edges.
  */
 const STREET_Z = -28;
+
+
+/**
+ * The hand-over cameras: one at each edge where a ring hands to the next on the town at low, each looking across the
+ * edge so both sides are in the frame (the distances are low's, from the camera across the ground). The stamped
+ * stand (bench-stand.ts) from 43 m east and 25 m up, its nearest objects inside the detail reach (45.3 m) and its
+ * farthest past it; the town from 130 m east of its middle down the street between rows 4 and 5, the ground at the
+ * level-1 edge (128 m) in the frame's middle; the town from 190 m north and 30 m up, its middle at the mesh rings'
+ * end (192 m, past it the far field); the bench meadow from its north-east corner along its diagonal, cover thinning
+ * from 24 m and ending at 40 m with 19 m of the meadow's bare grass past it; the same street from its west end at eye
+ * height, its houses' kit pieces ending at the detail reach.
+ */
+export const HANDOVER_CAMERAS: readonly LightingCamera[] = Object.freeze([
+  { name: 'cover-stand-cut', command: 'shot84', eye: [25, 25, 1.5], yaw: yawOf(-1, 0), pitch: Math.atan2(25, 43), preset: 'bench-noon', near: true, shows: 'at noon, the stamped stand from 43 m east and 25 m up: its east trees and rocks inside the detail reach drawn as models, its west ones past it drawn by their cells (or by neither, or both, where the chunk the level choice takes and the cut\'s circle disagree)' },
+  { name: 'ring-level1', command: 'shot85', eye: [130, 20, STREET_Z], yaw: yawOf(-1, 0), pitch: Math.atan2(20, 128), preset: 'bench-noon', near: true, shows: 'at noon, the town from 130 m east of its middle, 20 m up, looking west down the street between rows 4 and 5: the level-1 edge 128 m off at the frame\'s middle, level-1 houses before it and level-2 past it' },
+  { name: 'ring-mesh-end', command: 'shot86', eye: [0, 30, 190], yaw: yawOf(0, -1), pitch: Math.atan2(30, 192), preset: 'bench-noon', near: false, shows: 'at noon, the town from 190 m north and 30 m up, looking south over its middle: the mesh rings\' end 192 m off at the frame\'s middle, the level-2 meshes before it and the far field\'s bricks past it' },
+  { name: 'cover-edge', command: 'shot87', eye: [-46, 1.8, 14], yaw: yawOf(-42, -42), pitch: Math.atan2(1.8, 40), preset: 'bench-noon', near: true, shows: 'at noon, the bench meadow from its north-east corner, 1.8 m up, along its diagonal: the grass clumps thinning from 24 m and ending at 40 m, the meadow\'s bare grass past the end to its far corner' },
+  { name: 'street-far-end', command: 'shot88', eye: [-110, 1.7, STREET_Z], yaw: yawOf(1, 0), pitch: 0.02, preset: 'bench-noon', near: true, shows: 'at noon, down the street between rows 4 and 5 from its west end at eye height: the houses\' kit pieces (corners, sills, roof edges) drawn to the detail reach (45 m) and the plain faces past it' },
+]);
 
 /** The street lamps (point lights, warm, 3 m up beside the house fronts and the fences), the night camera's view. */
 export const BENCH_LAMPS: ReadonlyArray<{ readonly name: string; readonly position: readonly [number, number, number] }> = Object.freeze(
@@ -488,6 +507,7 @@ export const LIGHT_CHECK_CAMERAS: readonly LightingCamera[] = Object.freeze([
   { name: 'sets-200m', command: 'shot50', eye: [0, 70, 200], yaw: yawOf(0, -1), pitch: Math.atan2(70, 200), preset: 'bench-noon', near: true, shows: 'the many-sets bench world from 200 m south and 70 m up: the pillar grid, near ones textured, farther ones in their mean colours' },
   { name: 'props-table', command: 'shot16', eye: [0.5, 1.9, 3.5], yaw: yawOf(-3.9, -2.7), pitch: 0.3, preset: 'bench-noon', near: true, shows: 'at noon, the bench table under the room camera’s window wall and the floor under it' },
   ...FOREST_CAMERAS,
+  ...HANDOVER_CAMERAS,
 ]);
 
 /**
@@ -742,6 +762,8 @@ export interface LightShotsOptions {
   readonly forestDensity: number | null;
   /** `--forest-impostor-size S`: the bench forest's species' `impostorSize` (null: none, the model all the way; a way's own wins). */
   readonly forestImpostorSize: number | null;
+  /** `--forest-tree kit|tall`: the bench forest's tree, the Basic Kit's small one (default) or the bench's 20 m one. */
+  readonly forestTree: 'kit' | 'tall';
   /** `--light-types`: the spot and the area light of {@link BENCH_LIGHT_TYPES} placed too. */
   readonly lightTypes: boolean;
   /** `--fog-volume`: {@link BENCH_FOG_VOLUME} placed too. */
@@ -835,6 +857,7 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     forestSeed: arg('forest-seed') === null ? null : num('forest-seed', 0, 0, 2 ** 31),
     forestDensity: arg('forest-density') === null ? null : num('forest-density', 0, 1e-6, 10),
     forestImpostorSize: arg('forest-impostor-size') === null ? null : forestImpostorSize('--forest-impostor-size', arg('forest-impostor-size')!),
+    forestTree: arg('forest-tree') === 'tall' ? 'tall' : 'kit',
     lightTypes: argv.includes('--light-types'),
     fogVolume: argv.includes('--fog-volume'),
     glow: argv.includes('--glow'),

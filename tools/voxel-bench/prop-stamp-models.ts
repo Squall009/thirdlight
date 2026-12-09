@@ -11,6 +11,8 @@ import { makePng } from '../../tests/support/png-make';
 export interface TestMesh {
   readonly pos: readonly number[];
   readonly idx: readonly number[];
+  /** Texture coordinates a vertex (u, v flat; absent: planar, x + z and y, in metres). */
+  readonly uv?: readonly number[];
 }
 
 /** A closed box from `min` to `max` (8 corners, 12 triangles, faces outward). */
@@ -76,12 +78,15 @@ export function cardsMesh(min: readonly number[], max: readonly number[], spacin
 export function joinMeshes(...ms: readonly TestMesh[]): TestMesh {
   const pos: number[] = [];
   const idx: number[] = [];
+  const uv: number[] = [];
   for (const m of ms) {
     const b = pos.length / 3;
     pos.push(...m.pos);
     for (const i of m.idx) idx.push(b + i);
+    if (m.uv !== undefined) uv.push(...m.uv);
   }
-  return { pos, idx };
+  // Texture coordinates kept only when every part has its own.
+  return ms.every((m) => m.uv !== undefined) && ms.length > 0 ? { pos, idx, uv } : { pos, idx };
 }
 
 /** A material of a test model: a colour, opaque or cut out (`mask`: the share of its texture's texels that are opaque). */
@@ -91,6 +96,10 @@ export interface TestMaterial {
   readonly mask?: number;
   /** The colour (sRGB bytes) of a cut-out texture's clear texels (default: the opaque texels' own). */
   readonly clear?: readonly [number, number, number];
+  /** Which texels are opaque: the first rows' (default) or a fixed scatter over the whole texture (leaves seen at a distance). */
+  readonly pattern?: 'rows' | 'speckle';
+  /** The opaque texels' colour (sRGB bytes; default a leaf green). */
+  readonly opaque?: readonly [number, number, number];
 }
 
 /** A node of a test model: its name (`trunk_LOD0`, `trunk_COL`), its mesh and its material's index. */
@@ -98,15 +107,23 @@ export interface TestNode {
   readonly name: string;
   readonly mesh: TestMesh;
   readonly material?: number;
+  /** More primitives of the node's one mesh, each with its own material (a level of bark and leaves). */
+  readonly more?: readonly { readonly mesh: TestMesh; readonly material: number }[];
 }
 
 /**
  * A cut-out texture 20 × 20 whose first `share` × 400 texels are opaque (alpha 255), the rest clear. Its sides are a
  * multiple of 4, the block of the compressed formats a page's GPU takes the imported texture in.
  */
-function maskPng(share: number, clear: readonly [number, number, number] = [60, 140, 60]): Buffer {
+function maskPng(share: number, clear: readonly [number, number, number] = [60, 140, 60], pattern: 'rows' | 'speckle' = 'rows', colour: readonly [number, number, number] = [60, 140, 60]): Buffer {
   const opaque = Math.round(share * 400);
-  return makePng(20, 20, (x, y) => (y * 20 + x < opaque ? [60, 140, 60, 255] : [clear[0], clear[1], clear[2], 0]));
+  // A speckle keeps exactly `opaque` texels too: the texels ranked by a fixed hash, the first `opaque` of them.
+  const rank = new Map<number, number>();
+  if (pattern === 'speckle') {
+    const hash = (i: number): number => (Math.imul(i ^ 0x9e3779b9, 0x85ebca6b) >>> 0) ^ (i * 2654435761);
+    Array.from({ length: 400 }, (_, i) => i).sort((a, b) => (hash(a) >>> 0) - (hash(b) >>> 0)).forEach((i, k) => rank.set(i, k));
+  }
+  return makePng(20, 20, (x, y) => ((pattern === 'speckle' ? rank.get(y * 20 + x)! : y * 20 + x) < opaque ? [colour[0], colour[1], colour[2], 255] : [clear[0], clear[1], clear[2], 0]));
 }
 
 /** A mesh's vertex normals (each the sum of its triangles' normals, unit length) and planar coordinates (x + z, y). */
@@ -125,8 +142,8 @@ function drawnAttributes(m: TestMesh): { normals: Float32Array; uvs: Float32Arra
     const len = Math.hypot(normals[v * 3]!, normals[v * 3 + 1]!, normals[v * 3 + 2]!) || 1;
     for (let k = 0; k < 3; k++) normals[v * 3 + k]! /= len;
     if (len === 1 && normals[v * 3]! === 0 && normals[v * 3 + 1]! === 0 && normals[v * 3 + 2]! === 0) normals[v * 3 + 1] = 1;
-    uvs[v * 2] = m.pos[v * 3]! + m.pos[v * 3 + 2]!;
-    uvs[v * 2 + 1] = m.pos[v * 3 + 1]!;
+    uvs[v * 2] = m.uv?.[v * 2] ?? m.pos[v * 3]! + m.pos[v * 3 + 2]!;
+    uvs[v * 2 + 1] = m.uv?.[v * 2 + 1] ?? m.pos[v * 3 + 1]!;
   }
   return { normals, uvs };
 }
@@ -144,8 +161,8 @@ export function testModelGlb(nodes: readonly TestNode[], materials: readonly Tes
     offset += data.length + pad;
     return views.length - 1;
   };
-  const meshes = nodes.map((n) => {
-    const p = new Float32Array(n.mesh.pos);
+  const primitive = (mesh: TestMesh, drawn: boolean, material: number | undefined): Record<string, unknown> => {
+    const p = new Float32Array(mesh.pos);
     const min = [Infinity, Infinity, Infinity];
     const max = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < p.length; i++) {
@@ -156,22 +173,25 @@ export function testModelGlb(nodes: readonly TestNode[], materials: readonly Tes
     const pa = accessors.length - 1;
     // Normals (the faces' summed at each vertex) and planar texture coordinates, as a drawn model has them: a page's
     // materials read both (without them its shaders take screen-space derivatives where a vertex stage cannot).
-    const { normals, uvs } = drawnAttributes(n.mesh);
+    const { normals, uvs } = drawnAttributes(mesh);
     accessors.push({ bufferView: view(Buffer.from(normals.buffer), 34962), componentType: 5126, count: normals.length / 3, type: 'VEC3' });
     const na = accessors.length - 1;
     accessors.push({ bufferView: view(Buffer.from(uvs.buffer), 34962), componentType: 5126, count: uvs.length / 2, type: 'VEC2' });
     const ua = accessors.length - 1;
-    accessors.push({ bufferView: view(Buffer.from(new Uint32Array(n.mesh.idx).buffer), 34963), componentType: 5125, count: n.mesh.idx.length, type: 'SCALAR' });
+    accessors.push({ bufferView: view(Buffer.from(new Uint32Array(mesh.idx).buffer), 34963), componentType: 5125, count: mesh.idx.length, type: 'SCALAR' });
+    return { attributes: { POSITION: pa, ...(drawn ? { NORMAL: na, TEXCOORD_0: ua } : {}) }, indices: accessors.length - 1, ...(material !== undefined ? { material } : {}) };
+  };
+  const meshes = nodes.map((n) => {
     // A `_COL` part is collision geometry, never drawn: positions alone.
     const drawn = !n.name.endsWith('_COL');
-    return { primitives: [{ attributes: { POSITION: pa, ...(drawn ? { NORMAL: na, TEXCOORD_0: ua } : {}) }, indices: accessors.length - 1, ...(n.material !== undefined ? { material: n.material } : {}) }] };
+    return { primitives: [primitive(n.mesh, drawn, n.material), ...(n.more ?? []).map((m) => primitive(m.mesh, drawn, m.material))] };
   });
   const images: Record<string, unknown>[] = [];
   const textures: Record<string, unknown>[] = [];
   const mats = materials.map((m) => {
     const pbr: Record<string, unknown> = { baseColorFactor: [...m.colour, 1], metallicFactor: 0, roughnessFactor: 1 };
     if (m.mask === undefined) return { name: m.name, pbrMetallicRoughness: pbr };
-    images.push({ bufferView: view(maskPng(m.mask, m.clear)), mimeType: 'image/png' });
+    images.push({ bufferView: view(maskPng(m.mask, m.clear, m.pattern, m.opaque)), mimeType: 'image/png' });
     textures.push({ source: images.length - 1, sampler: 0 });
     return { name: m.name, pbrMetallicRoughness: { ...pbr, baseColorTexture: { index: textures.length - 1 } }, alphaMode: 'MASK', alphaCutoff: 0.5, doubleSided: true };
   });
