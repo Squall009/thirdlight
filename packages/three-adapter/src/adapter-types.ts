@@ -610,7 +610,7 @@ export interface SceneAdapter {
   scatter?(): import('./stored-scatter').StoredScatter;
   /** The ground cover near the camera (tests read it). */
   cover?(): import('./cover-view').CoverView;
-  /** The voxel worlds' large plants (their lists handed over by the host; drawn within each world's detail reach). */
+  /** The voxel worlds' large plants (their lists handed over by the host; drawn where the levels drawn leave their cells open). */
   plants?(): import('./voxel-plants-draw').VoxelPlants;
   /** The renderer drawing now (null before it is ready). */
   currentRenderer?(): AnyRenderer | null;

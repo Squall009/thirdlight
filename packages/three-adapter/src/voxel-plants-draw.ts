@@ -266,10 +266,12 @@ export class VoxelPlants {
   }
 
   /**
-   * Once a frame: each world's plants within its detail reach (`reachOf`: the world's reach in metres at the quality
-   * level drawn, null: no scene draws the world, nothing drawn) of the camera at (x, z), across the ground; the tiles
-   * whose drawn plants changed go to the path. Under the comparison switch the plants past the reach and within
-   * `farReachOf` (the end of the world's mesh rings) are drawn too, by their species' farthest-level rule.
+   * Once a frame: each world's plants drawn as models where the levels drawn leave their cells open (`mask`: the page's
+   * one mask of the levels and each world's prop cells' level and band's end; a world it knows no level for, or
+   * under the bench switch, within its detail reach, `reachOf`: metres at the quality level drawn, null: no scene draws
+   * the world, nothing drawn) of the camera at (x, z); the tiles whose drawn plants changed go to the path. Under the
+   * comparison switch the plants not drawn so and within `farReachOf` (the end of the world's mesh rings) are drawn too,
+   * by their species' farthest-level rule.
    */
   update(camX: number, camZ: number, reachOf: (world: string) => number | null, farReachOf?: (world: string) => number | null, mask: PlantLevelMask | null = null): void {
     let plants = 0;

@@ -109,13 +109,25 @@ page in the same commit.
   (`stampCellOfValue`, `STAMP_COVER_BASE`); ground cover keeps off a surface a whole prop cell stands on and the
   surface fields read prop cells as open (a crown closes no sky). A stamped object is neither a lit prop nor a
   keep-clear box (runtime `RuntimeVoxels`, told the stamped models by the worlds' ports, `stampedModels`, from the
-  build's asset facts; the Scene view's `staticModelBoxes`). **Its model is drawn to the world's detail reach and cut
-  there** (three-adapter `stamped-draw-cut.ts`, beside the models' realization: the scene's one world's detail ring,
-  its draw block's `detailM` at the quality level drawn, across the ground from the camera; the render graph's
-  `setCut` takes the entity's own drawables out, not its children or lights; the model row's `stamped` from the asset
-  row's `voxelStamp`): past it its cells are drawn by the mesh rings or bricks, a pop with no fade (the rings phase).
-  The levels choose by chunk round the focus, the cut by the camera's distance, so near the edge both or neither can
-  show for a chunk's width. The large plants are drawn to the same reach and cut there (§3 *Large plants*).
+  build's asset facts; the Scene view's `staticModelBoxes`). **Its model is drawn exactly where its cells are not**
+  (52.2, R2; three-adapter `stamped-draw-cut.ts`, beside the models' realization; the render graph's `setCut` takes
+  the entity's own drawables out, not its children or lights; the model row's `stamped` from the asset row's
+  `voxelStamp`). **One mask**: the batches' near cover carries each chunk's drawn level (`NearCoverWire.levels`: 0, 1,
+  2, or none where the far field draws; sent with or without a far field), which the far liquid reads as level 0 and
+  the cut reads on the CPU (`FarCover.levelAt`). The derive of a level below the world's resolved `propCellsLevel` (3
+  at every tier: levels 0, 1 and 2) reads prop cells as level 0 does, open (role-traits `propCellsOpenAt`,
+  `openRolesAt`: no body, no face, no shader entry, the ground under a trunk closed; derived data v44; the streamer's
+  jobs are told the level and its nodes derive again when it changes); from that level up, and in the far field,
+  the cells are drawn. The model draws while the chunk its origin stands in is drawn at a level below
+  `propCellsLevel`, inside the mesh rings also only to its end by size (`objectDrawEndM`, from its node's bounds; never
+  cut on level 0). The mask is the streamer's own choice, so exactly one of model or cells draws for every object with
+  a second focus and with level 0 held back at speed. On a world with no mesh rings (baked to 0.5 m or 1 m, near-only)
+  the mask holds level 0 alone and the cut is its edge: the baked bricks keep the cells (hiding them there is a
+  far-cache step, not built). The cut is a whole swap, no fade (52.3). A page that draws no mask for the world cuts at
+  the detail ring round the camera, as `?propCells=level0` does (a bench switch, never stored: the cut before the mask,
+  prop cells drawn from level 1). Light, collision, the walk and the sun read cells, not the mesh: a coarser level's
+  prop cells give no light coverage or occupancy whichever level draws them. The large plants follow the same rule (§3
+  *Large plants*).
   **What it is written from: a model's prop stamp** (47p.3, P2): each model file voxelized once after its import into
   a box of 0.125 m cells in its own frame (cover by the drawn parts' fill and the cards' alpha, solid from its `_COL`
   parts by touch, or where filled to half without them, a part bit naming the solid or cover material), kept in the
@@ -356,7 +368,7 @@ page in the same commit.
 | Band | Drawn as | Built |
 |---|---|---|
 | The detail ring: level 0 to 64 m at medium, about 45 m at low; collision to 48 m (34 m at low) | the terrain mesher's surface and merged construction faces, kit detail pieces instanced across chunks, the voxel surface shader (triplanar texture sets, material blend, wetness) | workers, from resident voxels |
-| Past it on a world baked to 2 m | level 1 meshes to 128 m and level 2 meshes to 192 m (the mesh rings), then bricks | workers, from voxels downsampled at run time |
+| Past it on a world baked to 2 m | level 1 meshes to 128 m and level 2 meshes to 192 m (the mesh rings), then bricks; stamped models and large plants as models to the mesh rings' end (their cells left out of levels 1–2 below `propCellsLevel`), then their cells in the bricks | workers, from voxels downsampled at run time |
 | Past it on a world baked to 0.5 m or 1 m | baked fine bricks, textured as the near surface; the read ring ends at the detail reach | decoded from the far cache, nothing built |
 | Finer than the bake, where a world asks for it (`fineBuild: compute`) | fine bricks built on the GPU | compute, from the chunks' voxel grids |
 | To the horizon | bricks at 2 m and coarser, chosen by screen error (8 px low, 4 medium, 3 high) | the far cache |
@@ -693,13 +705,15 @@ page in the same commit.
   cannot do**: be seen past its reach or the detail ring (the rings phase); cast a shadow; draw its first frame
   without a hitch (D844); follow a static prop a script moves. Looked at: pictures L25, L26 and the Scene view
   (plan-47b §9 "47b.9").
-- **Large plants** (47p.7, P6; drawn to the detail reach and cut there as a stamped object's model is, §2; three-adapter
+- **Large plants** (47p.7, P6; drawn where their cells are not, by the one mask of the levels drawn, as a stamped
+  object's model is, §2; three-adapter
   `voxel-plants-draw.ts`, `VoxelPlants`): never scene objects, each species of a world a set of stored copies of its
   model in the stored scatter's path (`StoredScatter.setCells`: rows of the culled-instance table, each copy's level by
   the model's LODs and the shared screen-size rule, §6 row 6), a copy at each plant's foot with its own turn and size,
-  only the plants within the world's detail reach handed over (the stamped objects' reach, `StampedDrawCut.reachOf`,
-  and their cut, `cutBeyondReach`: one rule), a 256 m tile's cell at a time, so a tile whose drawn plants did not
-  change is not touched and a forest holds rows only round the camera; past the reach their cells are drawn. **Where
+  only the plants whose foot's chunk is drawn below `propCellsLevel` handed over, out to the plant band's end (the
+  stamped objects' rule, `modelDrawnAt`; no end by size yet: a plant's height is not read here), a 256 m tile's cell
+  at a time, so a tile whose drawn plants did not change is not touched and a forest holds rows only round the camera;
+  where the levels draw them, their cells are drawn. **Where
   the lists come from**: the backend's plants route (`…/voxels/<world>/plants`, by tile, overrides applied; Play's
   under its locator, `?tiles=`: the tiles within the plants' reach of where the adapter sees the world from, read as
   they come within it and let go as they leave, `@thirdlight/voxel` `plant-tiles.ts` `PlantTileReader`, game-host

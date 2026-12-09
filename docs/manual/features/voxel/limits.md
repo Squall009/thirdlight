@@ -34,8 +34,8 @@ Each page says the limits of what it describes:
 - **The world map**: saved places or bookmarks; its plant markers show the
   tiles the Scene view has read round where it looks, not the whole world
   ([The world map](map-and-views.md#the-world-map)).
-- **Props**: a fade between a stamped prop's model and its cells at the
-  detail reach ([Stamped props](props-and-plants.md#stamped-props)).
+- **Props**: a fade between a stamped prop's model and its cells where one
+  hands over to the other ([Stamped props](props-and-plants.md#stamped-props)).
 - **Plants**: ground cover farther than 40 m from the camera; a gizmo for a
   large plant (the world editor's Plants rail moves them).
 - **Fluids** ([Fluids](fluids.md), [Fluids in a game](fluids-in-games.md)):

@@ -365,8 +365,10 @@ object**: a large world holds them by the hundred thousand.
   ([world editor](world-editor.md#plants)) picks one, moves it, deletes it,
   restores it or adds one of a species; a hand edit is kept through every
   later regeneration (an edit whose plant is gone is kept and reported).
-- **Drawn** within the world's detail reach (about 45 m on the low tier) as
-  models, by their levels of detail; beyond it their cells are drawn. They
+- **Drawn** as models, by their levels of detail, wherever their cells are not
+  drawn: to the mesh rings' end on a world baked to 2 m, to the detail reach on
+  one baked finer ([Stamped props](props-and-plants.md#stamped-props)); beyond
+  it their cells are drawn. They
   cast no sun shadow unless the species' `castShadow` is on (then only
   within its `shadowDistance` of the camera), may have a `blobShadow` disc
   under each plant, and draw as impostors below their `impostorSize`.
