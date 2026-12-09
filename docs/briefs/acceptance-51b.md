@@ -27,7 +27,12 @@ you answer otherwise.
 
 ## Questions
 1. **Lamps light fog by default**, every lamp type; an unshadowed lamp lights mist through walls as it lights the ground, a shadowed one does not; at low a fine grain in still frames. Default: kept as built.
+   Answer: default approved (owner, 2026-12-09).
 2. **Street fog stops at a house's whole box** (the box props use), so a house's yard inside its box shows no street fog; indoor fog is painted in the Structure editor or laid as a fog body inside the house. Default: kept.
+   Answer: default approved (owner, 2026-12-09).
 3. **A fog body moves with its house only when it is the house's child** (as a table); a copied house keeps only its child bodies' fog. Default: kept.
+   Answer: default approved (owner, 2026-12-09).
 4. **Indoor smoke is near-black by day at low** (D1251). Default: left for the lighting revisit after the merge.
+   Answer: default approved (owner, 2026-12-09).
 5. **The close**: the review's three MUST items fixed, D1250, D1252–D1255 fixed, L54's dark take not caused by 51b (D1256 open). Default: accepted as recorded; merged and deployed.
+   Answer: default approved (owner, 2026-12-09).
