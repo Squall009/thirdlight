@@ -63,7 +63,7 @@
  * Pure: no I/O.
  */
 import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, type FrameSlice, type FrameSliceId, type MemoryBudgetId, type SpanCategory } from '@thirdlight/shared';
-import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_CELLS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
+import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, PROP_CELLS_LEVEL_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_CELLS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
 import { TEXTURE_BUDGET_DEFAULT_MB } from './texture-streaming';
 import type { FrameRateCap } from './frame-rate-cap';
 import type { PostConfig } from './materials';
@@ -465,10 +465,10 @@ export interface QualityLevelConfig {
 
 /**
  * What a level sets for the voxel worlds: the scale of their ring distances, their stream memory budget (bytes), the
- * most texels a metre their surfaces keep resident and the relief lattice steps a cell in their relief rings, each by
- * its tier unless the level sets it.
+ * most texels a metre their surfaces keep resident, the relief lattice steps a cell in their relief rings, how their
+ * far field draws and the lowest level drawing prop cells, each by its tier unless the level sets it.
  */
-export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError'>): { readonly ringScale: number; readonly reachScale: number; readonly reliefScale: number; readonly budgetBytes: number; readonly texelDensity: number; readonly relief: number; readonly farField: FarFieldMode; readonly farError: number; readonly farGpuBudget: number; readonly farFineHoldM: number } {
+export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelRings' | 'voxelTexelDensity' | 'voxelRelief' | 'voxelFarField' | 'voxelFarError'>): { readonly ringScale: number; readonly reachScale: number; readonly reliefScale: number; readonly budgetBytes: number; readonly texelDensity: number; readonly relief: number; readonly farField: FarFieldMode; readonly farError: number; readonly farGpuBudget: number; readonly farFineHoldM: number; readonly propCellsLevel: number } {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
   return {
     ringScale: level.voxelRings ?? VOXEL_RING_SCALES[tier],
@@ -483,6 +483,7 @@ export function levelVoxels(level: Pick<QualityLevelConfig, 'lighting' | 'voxelR
     farError: level.voxelFarError ?? FAR_ERROR_PIXELS_BY_TIER[tier],
     farGpuBudget: FAR_GPU_BUDGET_BYTES_BY_TIER[tier],
     farFineHoldM: FAR_FINE_HOLD_M_BY_TIER[tier],
+    propCellsLevel: PROP_CELLS_LEVEL_BY_TIER[tier],
   };
 }
 
@@ -730,6 +731,24 @@ export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
  * the fluids and plants are drawn surfaces and the fog a drawn volume (render).
  */
 export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render', fog: 'render' });
+
+/**
+ * The draw rings a GPU measurement can read apart instead of by category (a
+ * measurement `by: 'ring'`): what the frame saves with one ring's passes hidden.
+ * Level 0 is the near surfaces of the detail ring, mesh rings the near surfaces
+ * of levels 1 and 2 and their seams, pieces the kit pieces, fine and coarse
+ * bricks the far field's brick nodes below and from level 2, stamped the
+ * stamped models and the large plants drawn as models or impostors, cover the
+ * ground cover. Each ring sits inside one category (`GPU_PASS_RING_CATEGORY`):
+ * hiding the category hides its rings with the rest of it. The rings are a
+ * reading of where the time goes before their distances are tuned, not budget
+ * rows: a ring's reading is held against its category's row.
+ */
+export const GPU_PASS_RINGS = ['level0', 'meshRings', 'pieces', 'fineBricks', 'coarseBricks', 'stamped', 'cover'] as const;
+export type GpuPassRing = (typeof GPU_PASS_RINGS)[number];
+
+/** The category a draw ring is measured inside of. Stamped models and ground cover are plants' (drawn surfaces of the dressing). */
+export const GPU_PASS_RING_CATEGORY: Readonly<Record<GpuPassRing, GpuPassCategory>> = Object.freeze({ level0: 'near', meshRings: 'near', pieces: 'near', fineBricks: 'far', coarseBricks: 'far', stamped: 'plants', cover: 'plants' });
 
 const MIB = 1024 * 1024;
 

@@ -24,7 +24,8 @@ function drawn(env: EnvironmentConfig | undefined, render: { renderScale: number
     { renderControl, lodTuning: new LodTuning(), setLightLimits: () => false, reselectLights: () => undefined, setPixelRatioCap: () => undefined, environment: () => null, changed: () => undefined },
     { project: env ?? null },
   );
-  q.setDevice({ api: 'webgpu', vendor: 'intel', architecture: 'gen-12lp' });
+  // An integrated GPU the device rule starts at medium (Intel's integrated graphics start at low).
+  q.setDevice({ api: 'webgpu', vendor: 'apple', architecture: 'metal-3' });
   return { level: q.level().id, ...renderControl.diagnostics() };
 }
 

@@ -15,11 +15,21 @@ voxel world: its cells are written as the world's *prop* cells (or, for an objec
 standing in a structure, into that structure's own grid), and the running world
 reads them as follows, in Play, in an export and in the Scene view alike:
 
-- **Drawn.** Near the camera the model is drawn and its cells are not (the near
-  surface draws no face in a prop cell). Past the world's detail reach (its
-  level-0 distance, about 45 m on the low tier) the model is cut and its cells are
-  drawn by the mesh rings or the far bricks in its two stamp materials' colours:
-  a pop, with no fade between the two (a fade is not built yet).
+- **Drawn.** The model is drawn wherever its cells are not, and only there:
+  near the camera and through the mesh rings (to about 192 m on a world baked to
+  2 m), where the near surface and the level 1 and 2 meshes draw no face in a
+  prop cell. Far off it keeps its model's last level of detail instead of
+  vanishing at the model's own cull size, and a small model ends earlier, where
+  its height is too small to see on the tier, thinning out by a dither over the
+  last tenth of that distance. Past the mesh rings the model is cut and its
+  cells are drawn by the far bricks in its two stamp materials' colours. Where
+  its cells take over or give way as the rings move, the model thins out (or
+  in) over a quarter of a second rather than swapping; while it thins it casts
+  no shadow of its own. On a world baked to 0.5 m or 1 m (no mesh
+  rings) the model is cut at the edge of the detail ring (its level-0 distance,
+  about 45 m on the low tier) and the baked bricks draw its cells. The page
+  query `?propCells=level0` draws the cut as it was before (models to the detail
+  ring, cells in the mesh rings), to compare.
 - **Collided** as rough boxes: each cell its collision parts touch is a whole
   cell, so a body rests on a rock's cells, up to a cell larger than its model.
   An object with a `collider` keeps its own body as well. To have bodies meet
@@ -108,8 +118,16 @@ or an added one by `+<n>`. `tl_content_query target="voxels"` with
 `plants {tiles}` reads the plants of some tiles as the editor reads them
 ([Build a voxel world through MCP](agents.md)).
 
-**Drawn** within the world's detail reach (about 45 m on the low tier) as
-models, by their levels of detail; beyond it their cells are drawn. The
+**Drawn** as models, by their levels of detail, wherever their cells are not
+drawn (as a stamped prop's model is, above): to the mesh rings' end on a world
+baked to 2 m, to the detail reach on one baked finer; beyond it their cells are
+drawn. Far off a plant keeps its model's last level (its impostor, where the
+species has an `impostorSize`) instead of vanishing at the model's own cull
+size, and ends where it gets too small to see (its height against the quality
+level's far error: at low a 1.5 m bush at about 117 m, a 5 m or a 20 m tree at
+the mesh rings' end), thinning out by a dither over the last tenth of that
+distance. Where its cells take over or give way as the rings move, the model
+thins out (or in) over a quarter of a second rather than swapping. The
 Scene view and Play read the plants a tile at a time, round where they look,
 not the whole world at once.
 

@@ -83,6 +83,14 @@ export const DEFAULT_MIP_RINGS: readonly MipRing[] = Object.freeze(mipRingsFor(D
  */
 export const DEFAULT_LEVEL_RINGS: Readonly<{ radii: readonly number[]; hysteresis: number }> = Object.freeze({ radii: Object.freeze([128, 256]), hysteresis: 16 });
 
+/**
+ * The lowest derived level whose meshes draw prop cells, by tier: below it a stamped object's cells are left out and
+ * its model (or its impostor) is what shows, as level 0 always has. 3 is past the mesh rings (levels 1 and 2), so a
+ * model or impostor stands for its cells to the mesh rings' end and the far bricks take over there; 1 is level 0
+ * alone. The same at every tier until frame time on the floor GPU says otherwise.
+ */
+export const PROP_CELLS_LEVEL_BY_TIER: Readonly<Record<StreamTier, number>> = Object.freeze({ low: 3, medium: 3, high: 3 });
+
 /** Cells past its ring's radius a node's derived result is kept, so a focus moving back and forth does not drop and rebuild it (8 m). */
 export const MIP_RING_HYSTERESIS_CELLS = 16;
 

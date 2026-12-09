@@ -10,13 +10,13 @@
 import * as THREE from 'three';
 import type { ExposureLook } from '@thirdlight/runtime';
 import { threadProfiler as P } from '@thirdlight/shared';
-import { applyStampedCut, meshRingsReach } from './stamped-draw-cut';
+import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import type { LightValueOverride } from './lights-shadows';
-import type { FogVolumeOverride } from '@thirdlight/project-model';
+import { resolveVoxelWorld, type FogVolumeOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
@@ -439,14 +439,30 @@ export class AdapterFrame {
 
   /**
    * The stamped objects cut for this camera (stamped-draw-cut.ts): the render graph takes the set when it changed;
-   * and the large plants within the same reach (voxel-plants-draw.ts).
+   * the large plants by the same rule (voxel-plants-draw.ts), both read from the levels the page draws its worlds at
+   * where it knows them; ground cover within its world's cover reach (the ground's cover tint by it); the kit pieces to their end. Every distance is the world's resolved draw
+   * distances at the level drawn.
    */
   private cutStamped(camera: THREE.PerspectiveCamera): void {
     const p = this.p;
     const level = p.qualityControl.level();
-    applyStampedCut(p.entities.stampCut, p.graph, p.opts.models, level, camera);
+    const cut = p.entities.stampCut;
+    const levels = p.opts.voxelLevels ?? null;
+    // A model's fade runs on the clock: the Scene view, drawing on demand, is asked for frames until it is done.
+    applyStampedCut(cut, p.graph, p.opts.models, level, camera, levels, undefined, () => p.opts.onChange?.());
     const eye = camera.matrixWorld.elements;
-    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => p.entities.stampCut.reachOf(world, level), (world) => p.entities.stampCut.reachOf(world, level, meshRingsReach));
+    const draws = new Map<string, ResolvedVoxelDraw | null>();
+    const drawOf = (world: string): ResolvedVoxelDraw | null => (draws.has(world) ? draws.get(world)! : (draws.set(world, cut.reachOf(world, level, (c, l) => resolveVoxelWorld(c, l).draw)), draws.get(world)!));
+    const mask = levels === null ? null : { levels, draw: drawOf };
+    // The kit pieces end at their world's resolved end (they draw only on level-0 chunks, so the end is the ring's), and
+    // the ground takes its cover's colour by its world's cover reach.
+    levels?.setDrawEnds?.(drawOf);
+    p.level.scatter.plants.update(eye[12]!, eye[14]!, (world) => cut.reachOf(world, level), mask);
+    const covers = new Map<string, number | null>();
+    p.level.scatter.cover.setReach((world) => {
+      if (!covers.has(world)) covers.set(world, cut.reachOf(world, level, coverReach));
+      return covers.get(world)!;
+    });
   }
 
   /** LODs, batches, the view cull, rooms, isolation, shadow budgets, cover, occlusion, see-through. */

@@ -73,14 +73,16 @@ function unitPieces(edge: number, p: ChunkPieces | undefined, lx = 0, ly = 0, lz
  * Derives a chunk of `store` (resident, or absent = air) whose apron is
  * already built (radius = jobRadius(rules)); `exportChunk` writes its cells.
  * A mip node of chunk-tree level `level` derives the same way from its own
- * cells and apron (mip-derive.ts); the result records the level.
+ * cells and apron (mip-derive.ts); the result records the level. Prop cells
+ * are drawn from level `propCellsLevel` up (absent: 1, every level but 0):
+ * below it they are open, as at level 0, where the object's model draws.
  */
-export function deriveWithApron(grid: ChunkGrid, rules: AssemblyRuleSet, apron: Apron, exportChunk: (out: DenseChunk) => boolean, times?: DeriveTimes, level = 0, pieces?: ChunkPieces, relief: ReliefOptions | null = null, flow: ChunkFlow | null = null): DerivedData {
+export function deriveWithApron(grid: ChunkGrid, rules: AssemblyRuleSet, apron: Apron, exportChunk: (out: DenseChunk) => boolean, times?: DeriveTimes, level = 0, pieces?: ChunkPieces, relief: ReliefOptions | null = null, flow: ChunkFlow | null = null, propCellsLevel = 1): DerivedData {
   const pad = jobRadius(rules);
   if (apron.radius !== pad) throw new RangeError(`assembly derive: apron ${apron.radius} deep, rules need ${pad}`);
   const s = scratchFor(grid, pad);
   const has = exportChunk(s.dense);
-  fillNeighbourhood(s.n, grid, has ? s.dense : null, apron, level);
+  fillNeighbourhood(s.n, grid, has ? s.dense : null, apron, level, propCellsLevel);
   return deriveChunk(s.n, rules, s.classes, times, level, unitPieces(grid.edge, pieces), relief, unitFlow(grid.edge, flow));
 }
 
@@ -163,6 +165,7 @@ export function cropNeighbourhood(full: Neighbourhood, lx: number, ly: number, l
     out.shapes.set(full.shapes.subarray(src, src + os), dst);
   }
   out.level = full.level;
+  out.propCellsLevel = full.propCellsLevel ?? 1;
 }
 
 /**

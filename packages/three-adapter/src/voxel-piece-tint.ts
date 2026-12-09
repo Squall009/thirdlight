@@ -7,28 +7,55 @@
  * The table is a world's surface's and the piece materials are the page's kit meshes' (shared by every world), so a
  * surface keeps one tinted copy of each piece material it was asked for: the copy reads its own table, no texture
  * unit (the table is a storage buffer), and its colour is the original's colour node times the tint.
+ *
+ * The copies also end the pieces by distance: pieces are drawn only on level-0 chunks, and a chunk leaving level 0
+ * would take its pieces in one step, so the copy dithers them out across the ground over the last band of the
+ * world's pieces' end and draws none past it ({@link VoxelPieceTint.setEnd}; the shared dither, two uniforms of the
+ * surface, no texture). Shadows keep the pieces whole: the static shadow maps are cached for every view, so a
+ * camera's distance must not shape them.
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
+import { endBandGone } from '@thirdlight/shared';
+
+import { andMask, ditherKeep } from './dither-fade';
 import type { N } from './effects-tsl';
+import { TSL_SCALAR_OPS } from './field-ops';
 import { pieceMaterialOf } from './voxel-trim-u';
 
 const TSL: N = TSLTyped;
-const { int, materialColor, select, vec3 } = TSL;
+const { bool, cameraPosition, int, materialColor, positionWorld, select, uniform, vec3 } = TSL;
+
+/** The pieces' end while no world's is known: far past any ring, so nothing thins. */
+export const NO_PIECES_END_M = 1e9;
 
 /** A surface's tinted copies of piece materials. */
 export class VoxelPieceTint {
   private readonly made = new Map<THREE.Material, THREE.Material>();
+  /** Where the pieces end (metres from the eye across the ground) and the share of it they thin over. */
+  private readonly endM: N = uniform(NO_PIECES_END_M);
+  private readonly share: N = uniform(0);
 
   /** `colour`: material `m`'s (an int node) linear colour in the surface's table. */
   constructor(private readonly colour: (m: N) => N) {}
+
+  /** The pieces end at `endM` from the eye, thinning over its last `share` (the world's resolved pieces' end and band). */
+  setEnd(endM: number, share: number): void {
+    this.endM.value = endM;
+    this.share.value = share;
+  }
+
+  /** The end and band share as set (diagnostics, tests). */
+  get end(): { readonly endM: number; readonly share: number } {
+    return { endM: this.endM.value as number, share: this.share.value as number };
+  }
 
   /** The copy of piece material `m` tinted by its copies' cell materials (made once; a material that is not a node material as it is). */
   of(m: THREE.Material): THREE.Material {
     let t = this.made.get(m);
     if (t === undefined) {
-      t = tinted(m, this.colour);
+      t = tinted(m, this.colour, ditherKeep(piecesGone(this.endM, this.share)));
       this.made.set(m, t);
     }
     return t;
@@ -45,10 +72,20 @@ export class VoxelPieceTint {
   }
 }
 
-function tinted(m: THREE.Material, colour: (m: N) => N): THREE.Material {
+/** The share of a piece gone at the pixel: its distance from the eye across the ground against the end's band. */
+export function piecesGone(endM: N, share: N): N {
+  const across = positionWorld.xz.sub(cameraPosition.xz).length();
+  return endBandGone(TSL_SCALAR_OPS, across, endM, share);
+}
+
+function tinted(m: THREE.Material, colour: (m: N) => N, keep: N): THREE.Material {
   const own = m as THREE.NodeMaterial;
   if (own.isNodeMaterial !== true) return m;
   const t = own.clone();
+  // A shadow pass draws with its own mask: the material's own (or none), never the eye's distance.
+  const shadow = t as { maskNode?: N; maskShadowNode?: N };
+  if (shadow.maskShadowNode === null || shadow.maskShadowNode === undefined) shadow.maskShadowNode = shadow.maskNode ?? bool(true);
+  andMask(t, keep);
   const id = pieceMaterialOf();
   // Material 0 (no cell material: a geometry drawn without copies) keeps the piece's own colour.
   const tint = select(id.greaterThan(0.5), colour(int(id)), vec3(1));

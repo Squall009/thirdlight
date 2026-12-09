@@ -286,7 +286,7 @@ describe('the fluid formats through the commands', () => {
     fog.density.fill(120, 0, 8);
     fog.material.fill(WATER + 1, 0, 8);
     writeFarGasChannels(far, [{ node, channel: fog }]);
-    expect(readFarCacheManifest(far).format).toBe(5);
+    expect(readFarCacheManifest(far).format).toBe(6);
     expect(new FarCacheReader(far).liquidChannel(node)?.material.slice(0, 65)).toEqual(Uint16Array.from([...Array(64).fill(WATER), 0]));
     writeSeaMask(far, { revision: m.revision, x0: -20, z0: -20, width: 40, depth: 40, bits: new Uint8Array(200).fill(0x0f) });
 

@@ -55,7 +55,7 @@ import { farHitBrickOf, farVisibilityMaterial, farVisibilityOutput } from './vox
 import { VoxelShaderGrids, type RegionTexels, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
-const { Break, Discard, Fn, If, Loop, abs, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, length, max, min, mod, modelWorldMatrix, modelWorldMatrixInverse, normalize, positionGeometry, property, round, screenCoordinate, screenSize, select, varying, vec3, vec4 } = TSL;
+const { Break, Discard, Fn, If, Loop, abs, cameraPosition, cameraProjectionMatrix, clamp, dot, float, floor, int, ivec3, length, max, min, mod, modelWorldMatrix, modelWorldMatrixInverse, normalize, positionGeometry, property, round, screenCoordinate, screenSize, select, varying, vec3, vec4 } = TSL;
 
 /** A packed box corner (voxel-far-cull.ts) in node cells. */
 /** A page's origin (texels) as a key of the page tables' CPU copy. */
@@ -577,7 +577,7 @@ export class FarBrickMaterial {
       hitGlow.assign(shaded.glow);
       // Here a fine hit takes its palette's colour (the visibility pass's shade textures it); only its fragments read it.
       If(isFine, () => {
-        const flat = fine.palette(region, p, look);
+        const flat = fine.palette(region, p, look, dot(hitNormal, normalize(view.xyz.negate())));
         hitColour.assign(flat.colour);
         hitGlow.assign(flat.glow);
       });

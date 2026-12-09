@@ -45,7 +45,7 @@
  * a change of any other world is never sent. An export's ports have none.
  */
 import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
-import { ChunkCoverStream, ChunkDrawBatcher, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, VOXEL_DETAIL_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 
 /**
  * A change of a voxel world applied by the backend while a play runs, as the editor forwards it (its feed's
@@ -100,9 +100,11 @@ export interface VoxelPresentation {
  * voxel materials (absent: the ports'); `fineBricks` fine far bricks past the detail ring built in every world (the page's
  * bench switch; false: each world's own `fineBuild`, until {@link VoxelPresentation.setFine} says otherwise); `walkFeed`
  * the page's walk feed to start with ({@link VoxelPresentation.setWalkFeed}; 0: off); `stampedModels` the models whose
- * static objects the worlds hold as prop cells (absent: the ports').
+ * static objects the worlds hold as prop cells (absent: the ports'); `detailHeld` every world's level 0 held back as at
+ * speed (the page's `?voxelDetail=held` bench switch); `propCellsLevel` every world's prop cells drawn from that level
+ * up (the page's `?propCells=level0` bench switch; absent: each world's resolved level).
  */
-export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDrawBatch) => void, kits: readonly PieceKitSource[], seed: number, qualityLevels?: readonly QualityLevelConfig[], materials?: VoxelMaterialSources, fineBricks = false, walkFeed = 0, grids: ReadonlyMap<string, readonly GridPlacement[]> = new Map(), gridStamp?: StructureStampRule | null, cover?: VoxelCoverTable, stampedModels?: readonly string[]): VoxelPresentation {
+export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDrawBatch) => void, kits: readonly PieceKitSource[], seed: number, qualityLevels?: readonly QualityLevelConfig[], materials?: VoxelMaterialSources, fineBricks = false, walkFeed = 0, grids: ReadonlyMap<string, readonly GridPlacement[]> = new Map(), gridStamp?: StructureStampRule | null, cover?: VoxelCoverTable, stampedModels?: readonly string[], detailHeld = false, propCellsLevel?: number): VoxelPresentation {
   const batchers = new Map<string, ChunkDrawBatcher>();
   let walk = walkFeed;
   // The page's last focus: a world opened later answers it too.
@@ -158,6 +160,8 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
           get fineBricks() {
             return fine;
           },
+          ...(detailHeld ? { detailHeld: true } : {}),
+          ...(propCellsLevel !== undefined ? { propCellsLevel } : {}),
           pieces: (table ??= worldPieceTable(kits, seed)),
           grids: placed.filter((g) => g !== null),
           ...(gridStamp !== undefined ? { gridStamp } : {}),
@@ -247,6 +251,11 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
       for (const b of batchers.values()) b.setFocus(n, cells);
     },
   };
+}
+
+/** Whether the page's query holds level 0 back (`?voxelDetail=held`). */
+export function voxelDetailHeldFromUrl(search: string): boolean {
+  return new URLSearchParams(search).get(VOXEL_DETAIL_URL_PARAM) === 'held';
 }
 
 /**

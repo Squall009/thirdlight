@@ -430,6 +430,8 @@ export class Viewport {
       ...this.look.adapterOptions(),
       // The voxel worlds answer the rooms the previews' subject stands in, as a game page's do (see-through-preview.ts).
       seeThrough: { rooms: this.voxels.views.rooms },
+      // Stamped models and large plants draw where the levels the worlds are drawn at leave their cells open, as in Play.
+      voxelLevels: this.voxels.levels,
       // Occlusion culling as Play culls; `?occlusion=` and `?portals=off` on the editor page compare, as in Play.
       occlusion: occlusionFromUrl(pageSearch()),
       occlusionPyramid: occlusionPyramidFromUrl(pageSearch()),

@@ -49,7 +49,7 @@ import { vertexReachOf } from './vertex-reach';
 import { CUTAWAY_LAYER } from './cutaway-layer';
 import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyDensitySteps, copyRank, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
 import { COVER_DRAW_KEY, installCoverPlacement, type CoverPlacement } from './cover-gpu';
-import { COPY_ROW_FLOATS, modelSphereOf } from './copy-rows-rule';
+import { COPY_ROW_FLOATS, modelSphereOf, type CopyDrawEnd } from './copy-rows-rule';
 import { disposeSharingGeometry } from './dispose';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
@@ -322,6 +322,23 @@ export interface GpuCopySetOptions extends InstanceSetOptions, InstancePlanOptio
   readonly shadowDistance?: number;
   /** How readily a foliage material's copies give way to the view's subjects (a scatter rule's `bendAway`; absent: 1). */
   readonly bendAway?: number;
+  /**
+   * Where the copies end by their model's size (the culled table's path): metres of end a metre of the model's size
+   * (at scale 1, times each copy's scale), within `min`…`max`, the last `share` dithered out. Absent: no end.
+   */
+  readonly end?: CopyBandEnd;
+  /** Each copy's presence word (`copyPresenceWord`, by the copies' order as given; absent: every copy simply there). */
+  readonly presence?: Float32Array;
+}
+
+/** A set's end by its model's size before the model is known (`GpuCopySetOptions.end`). */
+export interface CopyBandEnd {
+  readonly metresPerSize: number;
+  readonly min: number;
+  readonly max: number;
+  readonly share: number;
+  /** Seconds a copy's presence word fades over (its world's draw block's). */
+  readonly fadeS: number;
 }
 
 /** A built copies set: an instance set's surface, culled once a frame through its draws. */
@@ -383,6 +400,8 @@ export class GpuCopySet {
   private readonly reach: number;
   /** The model's sphere around its centre (scale 1), which the culled-instance table tests each copy with. */
   private readonly sphere: ReturnType<typeof modelSphereOf>;
+  /** Where its copies end by the model's size (null: no end). */
+  private readonly end: CopyDrawEnd | null;
   private readonly tuning: LodTuning;
   private view: CullView | null = null;
   private stamp = -1;
@@ -439,6 +458,8 @@ export class GpuCopySet {
     }
     this.reach = box.isEmpty() ? 0 : Math.max(box.min.length(), box.max.length(), Math.hypot(box.max.x, box.min.y, box.min.z), Math.hypot(box.min.x, box.max.y, box.max.z), Math.hypot(box.min.x, box.min.y, box.max.z), Math.hypot(box.max.x, box.max.y, box.min.z), Math.hypot(box.max.x, box.min.y, box.max.z), Math.hypot(box.min.x, box.max.y, box.min.z));
     this.sphere = modelSphereOf(box);
+    const e = options.end;
+    this.end = e === undefined || box.isEmpty() ? null : { perScale: Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) * e.metresPerSize, min: e.min, max: e.max, share: e.share, fadeS: e.fadeS };
     const dens = this.plan.density;
     if (dens !== null && this.plan.radius > 0) this.density.set(this.plan.radius / (TAN_HALF_REFERENCE * dens.start), this.plan.radius / (TAN_HALF_REFERENCE * dens.end), dens.min, 1);
     const blocks = p.blocks.length / BLOCK_FLOATS;
@@ -551,6 +572,7 @@ export class GpuCopySet {
         return set.revision;
       },
       writeCopies: (target, at) => {
+        const presence = set.options.presence;
         for (let slot = 0; slot < p.count; slot += 1) {
           const t = slot * COPY_TEXEL_FLOATS;
           const o = (at + slot) * COPY_ROW_FLOATS;
@@ -558,7 +580,7 @@ export class GpuCopySet {
           target[o + 12] = Math.max(Math.abs(p.texels[t + 8]!), Math.abs(p.texels[t + 9]!), Math.abs(p.texels[t + 10]!));
           // Its block's place among the blocks' levels (block-major, a level per group), where blocks pick for their copies.
           target[o + 13] = set.blockOf[slot]! * Math.max(1, groups.length);
-          target[o + 14] = 0;
+          target[o + 14] = presence?.[p.order[slot]!] ?? 0;
           target[o + 15] = 1;
         }
         return null;
@@ -573,6 +595,7 @@ export class GpuCopySet {
         return d.w > 0.5 ? { from: d.x, to: d.y, min: d.z } : null;
       },
       nearReach: this.options.shadowDistance ?? null,
+      end: this.end,
       blockLevels: () => (set.perCopy ? null : set.blockLevels),
       tuning: this.tuning,
       vertexReach: () => {

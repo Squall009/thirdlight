@@ -211,6 +211,8 @@ function derive(raw: unknown): JobResult {
     const level = input.level ?? 0;
     if (!Number.isInteger(level) || level < 0) throw new RangeError(`derive job: level ${String(level)}`);
     if (level > 0 && (input.rules === undefined || input.sections !== undefined || parts !== ALL_DERIVED_PARTS)) throw new RangeError('derive job: a chunk-tree node derives whole, with rules');
+    const propCellsLevel = input.propCellsLevel ?? 1;
+    if (!Number.isInteger(propCellsLevel) || propCellsLevel < 1) throw new RangeError(`derive job: prop cells from level ${String(propCellsLevel)}`);
     if (input.sections !== undefined) return deriveSections(store, input, parts);
     if (parts === DERIVED_PART.collision) throw new RangeError('derive job: collision alone is derived by sections');
     if ((parts & ~SURFACE_KEEPING_PARTS) === 0) {
@@ -223,7 +225,7 @@ function derive(raw: unknown): JobResult {
     if (input.rules !== undefined) {
       const rules = assemblyRules(input.rules);
       if (jobRadius(rules) !== r) throw new RangeError(`derive job: radius ${r} for rules ${rules.id} v${rules.version} (needs ${jobRadius(rules)})`);
-      const assembly = deriveWithApron(g, rules, input.apron, (out) => store.exportChunk(c.cx, c.cy, c.cz, out), undefined, level, jobPieces(input), level === 0 ? jobRelief(input, 0) : null, level === 0 ? jobFlow(input) : null);
+      const assembly = deriveWithApron(g, rules, input.apron, (out) => store.exportChunk(c.cx, c.cy, c.cz, out), undefined, level, jobPieces(input), level === 0 ? jobRelief(input, 0) : null, level === 0 ? jobFlow(input) : null, propCellsLevel);
       const output: DeriveOutput = { solid: 0, exposed: 0, mask: null, hash: crc32(encodeDerived(assembly)), assembly, shader: null };
       return { output, transfer: derivedTransfer(assembly) };
     }

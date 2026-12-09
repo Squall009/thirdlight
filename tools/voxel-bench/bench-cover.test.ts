@@ -180,7 +180,7 @@ describe('the bench cover', () => {
       expect(y * M).toBeGreaterThan(1.5);
     }
     const ids = PICTURES.filter((q) => q.kind === 'world' && q.run === 'cover').map((q) => [q.id, q.kind === 'world' ? q.camera : '']);
-    expect(ids).toEqual([['L25', 'cover-meadow'], ['L26', 'cover-reeds'], ['L27', 'cover-stand-near'], ['L28', 'cover-stand-far']]);
+    expect(ids).toEqual([['L25', 'cover-meadow'], ['L26', 'cover-reeds'], ['L27', 'cover-stand-near'], ['L28', 'cover-stand-far'], ['L69', 'cover-stand-cut'], ['L72', 'cover-edge']]);
     expect(PICTURE_RUNS.cover).toEqual([]);
   });
 

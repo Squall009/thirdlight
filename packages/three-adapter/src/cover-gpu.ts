@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
-import { COVER_POINT_STEPS, INTERACTOR_DEFAULTS, SCATTER_COVER_DISTANCE_DEFAULT, scatterRuleSeed, type CoverPointSet, type RuleRange, type ScatterRule } from '@thirdlight/project-model';
+import { COVER_POINT_STEPS, coverReachOf, INTERACTOR_DEFAULTS, scatterRuleSeed, type CoverPointSet, type RuleRange, type ScatterRule } from '@thirdlight/project-model';
 
 import { COVER_FADE_START, COVER_LANES, COVER_MIN_NORMAL_Y, coverMaskSide, listCoverPatches, planCover, type CoverPatch, type CoverPlan, type CoverRing, type CoverTileRef } from './cover-placement';
 import { COVER_POINT_BLOCK, COVER_POINT_ROW, CoverPointAtlas, listCoverPointBlocks } from './cover-points-gpu';
@@ -279,6 +279,8 @@ export interface CoverGpuDiagnostics {
 /** Ground cover drawn on the GPU from baked point sets. */
 export class CoverGpu {
   private readonly sources = new Map<string, Source>();
+  /** Every source hidden (a GPU measurement's `cover` ring). */
+  private allHidden = false;
   private listMs = 0;
   private disposed = false;
   private readonly lists = new Map<number, CoverPatch[]>();
@@ -289,6 +291,8 @@ export class CoverGpu {
   private readonly tuning: LodTuning;
   /** The row draws' programs built so far, by what three keys them by (rules of one material and layout share one). */
   private readonly rowPrograms = new Set<string>();
+  /** The farthest a source's cover may reach (its world's cover reach; null: its rules' own distance). */
+  private reachOf: (id: string) => number | null = () => null;
 
   constructor(private readonly deps: CoverGpuDeps) {
     installCoverPlacement();
@@ -335,11 +339,33 @@ export class CoverGpu {
     return src;
   }
 
+  /** The farthest each source's cover reaches from now on (`of(id)`; null: its rules' own); a change plans it again. */
+  setReach(of: (id: string) => number | null): void {
+    this.reachOf = of;
+  }
+
   setHidden(id: string, hidden: boolean): void {
     const src = this.sources.get(id);
     if (src === undefined || src.hidden === hidden) return;
     src.hidden = hidden;
-    for (const r of src.draws ?? []) for (const ring of r.rings) for (const pp of ring.values()) this.deps.place(pp.root, !hidden && pp.count > 0 && pp.meshes.length > 0);
+    this.placeAll(src);
+  }
+
+  /** Every source drawn as its own flag says (false) or none at all (true: a GPU measurement's `cover` ring hidden). */
+  hideAll(hidden: boolean): void {
+    if (this.allHidden === hidden) return;
+    this.allHidden = hidden;
+    for (const src of this.sources.values()) this.placeAll(src);
+    this.deps.changed?.();
+  }
+
+  /** Whether a source draws nothing now: hidden itself, or every source is. */
+  private off(src: Source): boolean {
+    return src.hidden || this.allHidden;
+  }
+
+  private placeAll(src: Source): void {
+    for (const r of src.draws ?? []) for (const ring of r.rings) for (const pp of ring.values()) this.deps.place(pp.root, !this.off(src) && pp.count > 0 && pp.meshes.length > 0);
   }
 
   remove(id: string): void {
@@ -393,9 +419,10 @@ export class CoverGpu {
 
   private updatePoints(src: PointSource, view: CullView): void {
     const [W, D] = src.chunk;
-    const planned = `${W}|${this.deps.tuning?.bias ?? 1}`;
+    const cap = this.reachOf(src.id);
+    const planned = `${W}|${this.deps.tuning?.bias ?? 1}|${cap}`;
     if (src.draws !== null && src.planned !== planned) this.clear(src);
-    if (src.draws === null && !this.plan(src, W)) return;
+    if (src.draws === null && !this.plan(src, W, cap)) return;
     src.planned = planned;
     const o = src.origin;
     const ex = view.eye[0]! - o[0];
@@ -417,7 +444,7 @@ export class CoverGpu {
       rd.rows ??= this.rowsFor(src, rd, atlas);
       const scene = this.deps.scene?.() ?? null;
       if (scene !== null) rd.rows.offer(scene);
-      const rows = rd.rows.update(view, src.hidden);
+      const rows = rd.rows.update(view, this.off(src));
       if (rows) for (const byPage of rd.rings) for (const [page, pp] of byPage) {
         this.dropPage(pp);
         byPage.delete(page);
@@ -514,14 +541,14 @@ export class CoverGpu {
       for (const rd of src.draws ?? []) {
         const r = rd.rows?.diagnostics();
         rowTakes += r?.takes ?? 0;
-        if (r?.active === true && !src.hidden) {
+        if (r?.active === true && !this.off(src)) {
           rowRules += 1;
           rowPlaces += r.places;
           draws += r.draws;
         }
         rd.rings.forEach((byPage) => {
           for (const pp of byPage.values()) {
-            if (pp.count === 0 || src.hidden) continue;
+            if (pp.count === 0 || this.off(src)) continue;
             draws += pp.meshes.length;
             patches += pp.count;
             candidates += pp.count * pp.perPatch;
@@ -560,8 +587,11 @@ export class CoverGpu {
 
   // ---- internals ------------------------------------------------------------------------
 
-  /** Plan a source's rules once their models loaded (false: one is loading); `tile` the side (m) patches are cut to fit. */
-  private plan(src: Source, tile: number): boolean {
+  /**
+   * Plan a source's rules once their models loaded (false: one is loading); `tile` the side (m) patches are cut to fit,
+   * `cap` the farthest its cover reaches (null: each rule's own distance).
+   */
+  private plan(src: Source, tile: number, cap: number | null): boolean {
     const out: RuleDraws[] = [];
     for (const rule of src.rules) {
       const template = this.deps.template(rule.asset.assetId, rule.asset.piece, () => this.deps.changed?.());
@@ -570,7 +600,7 @@ export class CoverGpu {
       const g = model.groups[0];
       const levels = { distances: g?.distances ?? [0], culls: g?.culls ?? false, radius: model.radius };
       const screenFull = rule.densityStart !== undefined && model.radius > 0 ? model.radius / (TAN_HALF_REFERENCE * rule.densityStart) : undefined;
-      const plan = planCover(rule, rule.coverDistance ?? SCATTER_COVER_DISTANCE_DEFAULT, levels, tile, this.deps.tuning?.bias ?? 1, screenFull);
+      const plan = planCover(rule, coverReachOf(rule.coverDistance, cap), levels, tile, this.deps.tuning?.bias ?? 1, screenFull);
       // Each ring's meshes: those of its level in the first LOD, another LOD's at its level there, and those in none.
       const parts = plan.rings.map((ring) =>
         model.parts.filter((p) => {
@@ -649,7 +679,7 @@ export class CoverGpu {
   /** A page's draws as its list says: sized to its copies, a draw of one or none hidden, in the scene while it lists any. */
   private show(src: Source, pp: PagePatches): void {
     this.size(pp);
-    this.deps.place(pp.root, !src.hidden && pp.count > 0 && pp.meshes.length > 0);
+    this.deps.place(pp.root, !this.off(src) && pp.count > 0 && pp.meshes.length > 0);
   }
 
   /** A list texture of `rows` rows swapped in for a page's shorter one (its entries kept). */
@@ -681,7 +711,7 @@ export class CoverGpu {
       pp.count = n;
     }
     this.size(pp);
-    if ((was > 0) !== (pp.count > 0)) this.deps.place(pp.root, !src.hidden && pp.count > 0 && pp.meshes.length > 0);
+    if ((was > 0) !== (pp.count > 0)) this.deps.place(pp.root, !this.off(src) && pp.count > 0 && pp.meshes.length > 0);
   }
 
   /** A page's draws sized to its copies. */

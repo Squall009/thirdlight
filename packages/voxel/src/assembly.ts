@@ -28,7 +28,8 @@ import type { EdgeMasks } from './edge-cases';
 import type { CaseCatalogueDef } from './kit-cases';
 import type { PieceTable } from './piece-table';
 import { valueDensity, valueRole } from './record';
-import { openRolesAt, ROLE_SLOTS, ROLE_TRAITS, roleLookup } from './role-traits';
+import { openRolesAt, propCellsOpenAt, ROLE_SLOTS, ROLE_TRAITS, roleLookup } from './role-traits';
+import { farDrawnValue } from './far-hold';
 
 /** Resolved classes (the low 4 bits of a resolved cell byte). */
 export const ASSEMBLY_CLASS = Object.freeze({
@@ -79,6 +80,12 @@ export interface Neighbourhood {
    * far rows above: role-traits.ts `openRolesAt`).
    */
   level: number;
+  /**
+   * The lowest level whose cells draw the bodies drawn only far (prop cells), set with `level` (absent: 1, so only
+   * level 0 leaves them open): below it a level reads them as level 0 does, open, since the object's model draws
+   * there instead (role-traits.ts `propCellsOpenAt`).
+   */
+  propCellsLevel?: number;
   /** Voxel values (record.ts). */
   readonly values: Uint32Array;
   /**
@@ -153,16 +160,21 @@ for (let bx = 0; bx < 3; bx++) for (let bz = 0; bz < 3; bz++) for (let by = 0; b
 
 /**
  * Fills a neighbourhood from a chunk's cells (null: air) and its apron,
- * which must be exactly `pad` deep, read at chunk-tree level `level`. The
- * chunk's cells land in the middle, each strip in its slab.
+ * which must be exactly `pad` deep, read at chunk-tree level `level` with
+ * prop cells drawn from `propCellsLevel` up ({@link Neighbourhood.propCellsLevel}).
+ * The chunk's cells land in the middle, each strip in its slab. At a level
+ * that draws prop cells each is read as it is drawn there ({@link farDrawnValue}:
+ * its coverage, a mean of the cells under it, whole at the far hold share, else air).
  */
-export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: DenseChunk | null, apron: Apron, level = 0): void {
+export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: DenseChunk | null, apron: Apron, level = 0, propCellsLevel = 1): void {
   const e = grid.edge;
   const p = n.pad;
   const s = n.side;
   if (n.edge !== e || apron.edge !== e || apron.radius !== p) throw new RangeError(`neighbourhood: edge ${n.edge}/${apron.edge} vs ${e}, apron ${apron.radius} deep for a pad of ${p}`);
   checkApron(apron);
   n.level = level;
+  n.propCellsLevel = propCellsLevel;
+  const drawn = propCellsOpenAt(level, propCellsLevel) ? (v: number): number => v : farDrawnValue;
   const vals = n.values;
   const shapes = n.shapes;
   for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) {
@@ -174,7 +186,7 @@ export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: Dens
     }
     const src = ((x << grid.shift) | z) << grid.shift;
     for (let y = 0; y < e; y++) {
-      const v = denseValue(chunk, src + y);
+      const v = drawn(denseValue(chunk, src + y));
       vals[row + y] = v;
       shapes[row + y] = valueDensity(v);
     }
@@ -191,7 +203,7 @@ export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: Dens
     const sy = size(by);
     if (sx === 0 || sy === 0 || sz === 0) continue;
     if (apron.dense[k] === 0) {
-      const value = apron.uniform[k]!;
+      const value = drawn(apron.uniform[k]!);
       const shape = valueDensity(value);
       for (let x = 0; x < sx; x++) for (let z = 0; z < sz; z++) {
         const row = ((x0 + x) * s + (z0 + z)) * s + y0;
@@ -204,7 +216,7 @@ export function fillNeighbourhood(n: Neighbourhood, grid: ChunkGrid, chunk: Dens
     for (let x = 0; x < sx; x++) for (let z = 0; z < sz; z++) {
       const row = ((x0 + x) * s + (z0 + z)) * s + y0;
       for (let y = 0; y < sy; y++, i++) {
-        const v = apron.values[i]!;
+        const v = drawn(apron.values[i]!);
         vals[row + y] = v;
         shapes[row + y] = valueDensity(v);
       }
@@ -251,7 +263,7 @@ export const PLACEHOLDER_RULES: AssemblyRuleSet = Object.freeze({
     const SX = s * s;
     const SZ = s;
     const vals = n.values;
-    const OPEN = openRolesAt(n.level);
+    const OPEN = openRolesAt(n.level, n.propCellsLevel);
     const role = (i: number): number => valueRole(vals[i]!);
     const open = (i: number): boolean => OPEN[role(i)] === 1;
     const construction = (i: number): boolean => BUILT_ROLE[role(i)] === 1;

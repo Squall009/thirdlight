@@ -53,7 +53,10 @@ player characters, so a large view costs a fraction of drawing every cell:
   house keeps its walls and roof and looks a little larger. A sloped roof
   stays one smooth slope at every distance, its eaves at one height. Kit
   pieces (edges, corners, roof edges, damage) are drawn only at full
-  detail; from the 1 m ring out the edges are plain square voxels; fences
+  detail: they dissolve over the last few metres of the detail ring
+  (about 41–45 m at low) and none are drawn past it, so a street's trim
+  thins out instead of cutting off in a line (their shadows stay whole);
+  from the 1 m ring out the edges are plain square voxels; fences
   and lone posts thinner than the level's cell leave; damage shows near by
   only.
   The ground's colours are the same at every distance.
@@ -180,7 +183,12 @@ are built into it when it lands, and the far field appears once it is there.
 The far cache holds each node's bricks ready made (baked when it is built, and
 built again for the nodes an edit changes), so a game only unpacks and uploads
 them; a far cache from before baking still draws, its bricks made as the game
-runs, and the backend builds it again.
+runs, and the backend builds it again. A far cache from before the far keep
+rule (format 5 or older) is not read: the backend builds it again once, the
+far field appearing when it lands. A stamped object's cells (a tree, a rock)
+are kept in each coarser cell by how much of it they cover, and drawn where
+they cover about a quarter of it or more, so a sparse crown thins with
+distance and a dense one stays.
 
 - **Brick bake level.** A scene's voxel world chooses how fine its far cache
   bakes bricks (**Brick bake**, `bakeLevel`): 2 m by default, or 1 m, or

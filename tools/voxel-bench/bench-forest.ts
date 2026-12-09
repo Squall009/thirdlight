@@ -11,11 +11,16 @@
  *
  * Engine-owned test data for pictures and measuring, not a product feature.
  */
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { SCATTER_LIMITS, type DressingDef, type DressingSpecies } from '@thirdlight/project-model';
 import { canonicalEditCommand, chunkGrid, editChunks, EditRefused, VOXEL_SIZE_M, type ChunkEdge } from '@thirdlight/voxel';
 import { QUERY_POINTS_MAX } from '@thirdlight/workspace';
 
 import { addBenchKit, basicKitDressings, undoBenchSteps, type BenchCoverApi, type BenchUndoStep } from './bench-cover';
+import { assetIdOf } from './bench-stand';
+import { TALL_TREE, tallTreeGlb } from './bench-tall-tree';
 import { BENCH_FOREST_SQUARE } from './lighting-cameras';
 
 /**
@@ -32,6 +37,13 @@ export const BENCH_FOREST = Object.freeze({
   floor: Object.freeze({ materialId: 'mat-bench-forest-floor', name: 'Bench forest floor', id: 4020, instanceOf: 'voxel-grass' }),
   /** The seed the species is grown with when none is given. */
   seed: 1,
+  /**
+   * The tall tree's species (bench-tall-tree.ts, about 20 m): the kit tree's conditions, spaced for a crown 6 m
+   * across, and drawn as its impostor from about 155 m (the engine's switch for its 10.9 m sphere at 0.15): inside
+   * low's and medium's plant band (192 m), so the band shows the impostor between the model and the far cells (at
+   * 0.1 the switch fell at 233 m, past the band, and the model drew to its end).
+   */
+  tall: Object.freeze({ density: 0.008, spacing: 8, impostorSize: 0.15 }),
 });
 
 /** The kit's Woodland tree as its pack holds it. */
@@ -51,6 +63,16 @@ export interface BenchForestGrow {
   readonly seed?: number;
   readonly density?: number;
   readonly impostorSize?: number;
+  /** Which tree grows: the Basic Kit's small one (default) or the bench's tall one (bench-tall-tree.ts). */
+  readonly tree?: BenchForestTree;
+}
+
+export type BenchForestTree = 'kit' | 'tall';
+
+/** The tall tree's species: the kit tree's conditions and scale, the tall tree's model, spacing and impostor size. */
+export function tallTreeSpecies(model: string): DressingSpecies {
+  const t = BENCH_FOREST.tall;
+  return { ...kitTreeSpecies(), model, density: t.density, spacing: t.spacing, impostorSize: t.impostorSize };
 }
 
 /** The forest's species with `impostorSize` set (null: left out, the model all the way), refused outside the format's bounds. */
@@ -63,8 +85,9 @@ export function withImpostorSize(species: DressingSpecies, size: number | null):
 }
 
 /** The forest's dressing: the kit's Woodland tree as its one species, at the seed, density and impostor size given. */
-export function benchForestDressing(grow: BenchForestGrow = {}): DressingDef {
-  const tree = kitTreeSpecies();
+export function benchForestDressing(grow: BenchForestGrow = {}, tallModel: string | null = null): DressingDef {
+  if (grow.tree === 'tall' && tallModel === null) throw new Error('the bench forest\'s tall tree needs its model imported first');
+  const tree = grow.tree === 'tall' ? tallTreeSpecies(tallModel!) : kitTreeSpecies();
   const density = grow.density ?? tree.density;
   if (!(density > 0)) throw new Error(`the bench forest's density is a number over 0 (plants a square metre), not ${String(grow.density)}`);
   const grown = { ...tree, seed: grow.seed ?? BENCH_FOREST.seed, density };
@@ -203,19 +226,35 @@ export interface BenchForest {
  */
 export async function placeBenchForest(b: BenchForestApi, world: string, grow: BenchForestGrow = {}, log: (s: string) => void = console.log): Promise<BenchForest> {
   const F = BENCH_FOREST;
-  const dressing = benchForestDressing(grow);
-  let drawn = dressing;
   const steps: BenchUndoStep[] = [];
   const kit = await addBenchKit(b, 'bench forest', log);
   if (kit.added) steps.push('pack');
-  const undo = async (): Promise<void> => void (await undoBenchSteps(b, steps, 'bench forest', log, (kind) => kind === 'pack' && kit.removeFiles()));
+  // The tall tree's file written into its own folder and imported (one undo step; the folder goes with it).
+  const tallFolder = join(b.projectDir, ...TALL_TREE.folder.split('/'));
+  const tall = grow.tree === 'tall';
+  if (tall && existsSync(tallFolder)) throw new Error(`the bench forest's tall tree folder ${TALL_TREE.folder} is there already (a stopped run's?): take it out first`);
+  const undo = async (): Promise<void> => void (await undoBenchSteps(b, steps, 'bench forest', log, (kind) => {
+    if (kind === 'pack') kit.removeFiles();
+    if (kind === 'import') rmSync(tallFolder, { recursive: true, force: true });
+  }));
   const step = async (kind: BenchUndoStep, op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
     const r = await b.raw(op, args);
     if (r['ok'] !== true) throw new Error(`the bench forest's ${op}: ${codeOf(r) === 'no_change' ? 'there already (a stopped run\'s?): take it out first' : JSON.stringify(r).slice(0, 400)}`);
     steps.push(kind);
     return r;
   };
+  let dressing: DressingDef;
+  let drawn: DressingDef;
   try {
+    let tallModel: string | null = null;
+    if (tall) {
+      mkdirSync(tallFolder, { recursive: true });
+      writeFileSync(join(tallFolder, TALL_TREE.file), tallTreeGlb());
+      await step('import', 'importAssets', { folder: TALL_TREE.folder });
+      tallModel = assetIdOf(b.projectDir, TALL_TREE.folder, TALL_TREE.file);
+    }
+    dressing = benchForestDressing(grow, tallModel);
+    drawn = dressing;
     await step('dressing', 'setDressing', { dressing });
     const t0 = performance.now();
     const named = await step('material', 'setMaterial', { material: { materialId: F.floor.materialId, name: F.floor.name, shader: 'standard', params: {}, textures: {}, instanceOf: F.floor.instanceOf, voxel: { id: F.floor.id, dressing: F.dressing } } });
@@ -250,7 +289,7 @@ export async function placeBenchForest(b: BenchForestApi, world: string, grow: B
       log(`bench forest: impostorSize ${size === null ? 'left out' : String(size)}`);
       return true;
     };
-    return { facts: { square: F.square, seed: dressing.species[0]!.seed, density: dressing.species[0]!.density, species: dressing.species[0], columns: heights.heights.length, unread, named: named['plants'] ?? null, painted }, undo, setImpostorSize };
+    return { facts: { tree: tall ? 'tall' : 'kit', square: F.square, seed: dressing.species[0]!.seed, density: dressing.species[0]!.density, species: dressing.species[0], columns: heights.heights.length, unread, named: named['plants'] ?? null, painted }, undo, setImpostorSize };
   } catch (e) {
     await undo().catch((err: unknown) => log(`bench forest: not all taken out after a failed placing: ${String(err)}`));
     throw e;

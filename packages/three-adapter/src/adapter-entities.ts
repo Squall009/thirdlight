@@ -21,7 +21,9 @@ import { disposeObjectTree } from './dispose';
 import type { EffectComponentLike } from './effects-player';
 import { materialParamsOf, modelRefsOf, pathPaintOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
-import { StampedDrawCut } from './stamped-draw-cut';
+import { PartFades } from './part-fades';
+import { propCellsFromUrl, StampedDrawCut } from './stamped-draw-cut';
+import { pageSearch } from './renderer-factory';
 import type { FogVolumeLike } from './environment';
 import type { WindZoneLike } from './wind-field';
 import type { FogVolumeOverride, WindZoneComponent } from '@thirdlight/project-model';
@@ -31,6 +33,7 @@ import type { SceneLights } from './lights-shadows';
 import type { ModelsRealization } from './models';
 import { markHostDrawing } from './occludees';
 import { releaseEmissiveLooks, SHARED_MATERIAL_KEY } from './node-materials';
+import { gpuPassHides } from './gpu-pass-hides';
 import type { RenderGraph } from './render-graph';
 import type { SplineView } from './spline-view';
 import { STATIC_KEY } from './static-merge';
@@ -79,8 +82,13 @@ export class AdapterEntities {
   /** Objects with an `interactor` component (they press into the interaction field). */
   private readonly interactorIds = new Set<string>();
   private readonly tmpWorld: number[] = [0, 0, 0];
-  /** The stamped objects among the realized ones, cut past their world's detail reach (each frame, by the camera). */
-  readonly stampCut = new StampedDrawCut();
+  /** The stamped objects among the realized ones, cut where the mask of the levels drawn draws their cells (each frame). */
+  // The page's bench switch keeps the cut as before the levels' mask (`?propCells=level0`).
+  readonly stampCut = new StampedDrawCut(propCellsFromUrl(pageSearch()) !== null);
+  /** Stamped models coming, going or near their end, drawn thinned by the shared dither (the render graph's fader). */
+  readonly partFades = new PartFades();
+  /** The stamped models' own GPU time is read by cutting them all (the plants' category, the `stamped` ring). */
+  private readonly offStampedGpu = gpuPassHides.register({ category: 'plants', ring: 'stamped', name: 'stamped scene models', present: () => this.stampCut.counts.drawn > 0, hide: (h) => this.stampCut.hide(h) });
 
   /** `docs`: the documents of every realized entity (the loaded scenes), read by the other parts. */
   constructor(
@@ -306,6 +314,8 @@ export class AdapterEntities {
 
   /** Every entity's own geometry and the shared box materials (the rest goes with the scene). */
   dispose(): void {
+    this.offStampedGpu();
+    this.partFades.dispose();
     for (const own of this.resources.values()) {
       for (const g of own.geometries) {
         try { g.dispose(); } catch { /* best effort */ }

@@ -47,6 +47,13 @@ const STAGING = { origin: arg('origin') ?? 'http://127.0.0.1:4180', root: join(h
 const secs = (): number => Math.round((Date.now() - t0) / 1000);
 const log = (s: string): void => console.log(`pictures (${secs()} s): ${s}`);
 
+/**
+ * A bench run's own time limit where the default is too short: the forest places a km² of trees, takes its views with
+ * the plants drawn out to the mesh rings' end, and undoes every stroke, which passed 30 minutes; a run killed inside
+ * its undo leaves its last command landing under the next run's first.
+ */
+const RUN_TIMEOUT_MS: Readonly<Record<string, number>> = { forest: 45 * 60_000 };
+
 function run(cmd: string, args: readonly string[], logFile: string, env: Record<string, string> = {}, timeoutMs = 30 * 60_000): number {
   const r = spawnSync(cmd, args, { cwd: REPO, env: { ...process.env, ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
   writeFileSync(logFile, `${r.stdout ?? ''}${r.stderr ?? ''}${r.error !== undefined ? `\n${String(r.error)}` : ''}`);
@@ -92,7 +99,7 @@ async function main(): Promise<number> {
         }
         const out = join(RAW, runName);
         log(`light-shots ${runName}: ${cams.join(', ')}`);
-        const rc = run(process.execPath, ['tools/voxel-bench/run.mjs', 'light-shots', '--quality', 'low', '--edits', '0', ...PICTURE_RUNS[runName], '--only', cams.join(','), '--out', out], join(RAW, `${runName}.log`));
+        const rc = run(process.execPath, ['tools/voxel-bench/run.mjs', 'light-shots', '--quality', 'low', '--edits', '0', ...PICTURE_RUNS[runName], '--only', cams.join(','), '--out', out], join(RAW, `${runName}.log`), {}, RUN_TIMEOUT_MS[runName]);
         const file = join(out, 'light-shots.json');
         const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
         results.push(...worldResults(worlds, runName, json, `the bench wrote no result (exit ${rc}, ${runName}.log)`));

@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 
-import { COPY_FADE_FULL, COPY_LEVEL_FADE_S, copyFadeStep, copySphereCentre, modelSphereOf, nextCopyState, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
+import { COPY_FADE_FULL, COPY_LEVEL_FADE_S, COPY_STATE_LEVELS, copyFadeStep, copySphereCentre, modelSphereOf, nextCopyState, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
 import { CopyRowsTable, tallyCopyCounts, type CopyRow, type CopyRowsHost, type CopyRowsSource } from './copy-rows';
 import { NO_OUTPUT, SELECT_COVER, SELECTION_U32 } from './copy-rows-select';
 import { LodTuning } from './lod-switch';
@@ -72,12 +72,12 @@ describe('a copy picked for the view (the selection pass, on the CPU)', () => {
   });
 
   it('packs its state so that zero is fresh, and runs a fade down by the frame time', () => {
-    expect(unpackCopyState(0)).toEqual({ level: -1, left: -1, remaining: 0 });
+    expect(unpackCopyState(0)).toEqual({ level: -1, left: -1, remaining: 0, gone: 0 });
     const a = nextCopyState(0, 2, copyFadeStep(1 / 30));
-    expect(unpackCopyState(a)).toEqual({ level: 2, left: -1, remaining: 0 });
+    expect(unpackCopyState(a)).toEqual({ level: 2, left: -1, remaining: 0, gone: 0 });
     const b = nextCopyState(a, 3, copyFadeStep(1 / 30));
-    expect(unpackCopyState(b)).toEqual({ level: 3, left: 2, remaining: COPY_FADE_FULL });
-    expect(unpackCopyState(nextCopyState(b, 3, copyFadeStep(COPY_LEVEL_FADE_S)))).toEqual({ level: 3, left: -1, remaining: 0 });
+    expect(unpackCopyState(b)).toEqual({ level: 3, left: 2, remaining: COPY_FADE_FULL, gone: 0 });
+    expect(unpackCopyState(nextCopyState(b, 3, copyFadeStep(COPY_LEVEL_FADE_S)))).toEqual({ level: 3, left: -1, remaining: 0, gone: 0 });
     expect(packCopyState(3, -1, 0)).toBe(4);
   });
 });
@@ -282,6 +282,42 @@ describe('a set of copies as the table rows', () => {
     table.writeCopies();
     const at = rows.find((r) => r.output.cover)!.copies;
     expect(dirty).toEqual([[(at + 64) * 16, (at + 128) * 16]]);
+  });
+
+  it('clamps a level chain longer than a copy\'s state holds to its first levels, names it once, and masks the level it writes', () => {
+    const renderer = { compute: () => undefined } as never;
+    const told: Array<[string, number]> = [];
+    const h = { ...host(), tooManyLevels: (src: CopyRowsSource, levels: number) => void told.push([src.name ?? '?', levels]) };
+    const table = new CopyRowsTable(renderer, h, LAYOUT);
+    const long = { ...source(10, COPY_STATE_LEVELS + 1, false), name: 'chain' };
+    expect(table.adopt(long)).toBe(true);
+    expect(told).toEqual([['chain', COPY_STATE_LEVELS + 1]]);
+    // A chain that fits is not named.
+    expect(table.adopt(source(10, COPY_STATE_LEVELS, false))).toBe(true);
+    expect(told).toHaveLength(1);
+    const rows: CopyRow[] = [];
+    table.list(rows as unknown[], () => true);
+    // The long set's rows: its first levels only (two meshes a level), none past them.
+    const longRows = rows.filter((r) => r.copies === rows[0]!.copies);
+    expect(Math.max(...longRows.map((r) => r.level))).toBe(COPY_STATE_LEVELS - 1);
+    expect(longRows).toHaveLength(2 * COPY_STATE_LEVELS);
+    const view = new CullView();
+    const cam = new THREE.PerspectiveCamera();
+    cam.updateMatrixWorld(true);
+    view.set(cam);
+    table.run(view, rows.length, { table: new StorageBufferAttribute(new Uint32Array(12 * 128), 1), args: new StorageBufferAttribute(new Uint32Array(15 * 128), 1) }, 0);
+    // Its selection header says 30 levels, so the pass picks no level past the state's bits.
+    const data = (table as unknown as { data: StorageBufferAttribute }).data.array as Uint32Array;
+    // One chunk of copies a set (two words each), then the headers.
+    const headers = 2 * 2;
+    expect(data[headers + 3]).toBe(COPY_STATE_LEVELS);
+    // The state the pass writes: the level clamped to the selection's and masked to its bits, as `packCopyState`.
+    const k = (table as unknown as { kernels: { select: unknown } }).kernels;
+    const wgsl = computeWgsl(k.select);
+    expect(wgsl).toMatch(/(\w+) = min\( \1, \( \w+ - 1u \) \);/);
+    expect(wgsl).toMatch(/\( \( \w+ \+ 1u \) & 31u \) \| \( \w+ << 5u \)/);
+    // Every level the state holds packs and unpacks without touching the other fields.
+    for (let l = 0; l < COPY_STATE_LEVELS; l += 1) expect(unpackCopyState(packCopyState(l, COPY_STATE_LEVELS - 1, 7, 5))).toEqual({ level: l, left: COPY_STATE_LEVELS - 1, remaining: 7, gone: 5 });
   });
 
   it('builds its three compute passes (WGSL: atomic counters, the shared level steps, the frustum)', () => {

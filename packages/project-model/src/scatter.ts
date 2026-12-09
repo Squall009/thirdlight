@@ -155,6 +155,9 @@ export const FOLIAGE_NEAR_METRES = 40;
 /** How far (m) ground cover reaches from the camera when its rule says nothing. */
 export const SCATTER_COVER_DISTANCE_DEFAULT = 40;
 
+/** Where a rule's copies begin to fade out at the end of their reach, as a share of it (cover's thinning, scatter blobs). */
+export const COVER_FADE_START = 0.6;
+
 /** The rules whose copies are stored (baked into tiles and chunks). */
 export function storedScatterRules(rules: readonly ScatterRule[] | undefined): ScatterRule[] {
   return (rules ?? []).filter((r) => r.cover !== true);

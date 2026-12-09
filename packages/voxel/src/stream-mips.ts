@@ -72,6 +72,7 @@ import { MIP_RING_HYSTERESIS_CELLS, RESIDENT_CHUNK_OVERHEAD_BYTES, type Focus, t
 import { StreamLod, type LevelEvent } from './stream-lod';
 import { StreamSeams, type EditHold, type HeldNode, type SeamEvent, type SeamHold } from './stream-seams';
 import { MipStaleSet, type MipNode } from './voxel-mips';
+import { propCellsOpenAt } from './role-traits';
 import { SampleRing, type JobOutcome, type WorkerPool } from './worker-pool';
 
 /** A node's derived result changed (`removed`: it has none now). */
@@ -199,6 +200,8 @@ export class StreamMips {
   private total = 0;
   private stampSeq = 0;
   private dormant = false;
+  /** The lowest level whose nodes draw prop cells ({@link setPropCellsLevel}). */
+  private propCells = 1;
 
   constructor(
     private readonly host: MipHost,
@@ -393,6 +396,35 @@ export class StreamMips {
         else n.edited = true;
       }
     }
+  }
+
+  /** The lowest level whose nodes draw prop cells (1: every level does; below it the objects' models draw instead). */
+  get propCellsLevel(): number {
+    return this.propCells;
+  }
+
+  /**
+   * Prop cells drawn from level `level` up (the world's resolved draw distances at the quality level drawn): every node
+   * of a level that now leaves them open, or now draws them, and that has or awaits a result is derived again; its
+   * cells are unchanged, and so is every other node. The new results go in as any other (with the seams reading them).
+   */
+  setPropCellsLevel(level: number): void {
+    if (!Number.isInteger(level) || level < 1) throw new RangeError(`prop cells from level ${level}`);
+    const was = this.propCells;
+    if (level === was) return;
+    this.propCells = level;
+    if (this.dormant) return;
+    for (let l = 1; l <= this.maxLevel; l++) {
+      if (propCellsOpenAt(l, was) === propCellsOpenAt(l, level)) continue;
+      for (const n of this.levels[l]!.values()) {
+        if (!(n.fresh || n.deriveJob !== 0)) continue;
+        n.deriveStamp = ++this.stampSeq;
+        n.fresh = false;
+        this.release(n);
+        this.wantDerive(n);
+      }
+    }
+    this.host.poke();
   }
 
   /**
@@ -862,7 +894,7 @@ export class StreamMips {
     const pieces = levelDrawsPieces(n.level) ? host.pieceTable() : null;
     n.deriveJob = id;
     this.jobs.set(id, n);
-    const input: DeriveInput = { edge: host.grid.edge, chunk: { grid: host.gridId, cx: n.nx, cy: n.ny, cz: n.nz }, payload, radius: host.radius, apron, rules: rulesRef(host.rules), level: n.level, ...(pieces === null ? {} : { pieces: pieces.bytes }) };
+    const input: DeriveInput = { edge: host.grid.edge, chunk: { grid: host.gridId, cx: n.nx, cy: n.ny, cz: n.nz }, payload, radius: host.radius, apron, rules: rulesRef(host.rules), level: n.level, ...(this.propCells !== 1 ? { propCellsLevel: this.propCells } : {}), ...(pieces === null ? {} : { pieces: pieces.bytes }) };
     void host.pool.submit<DeriveOutput>({ id, kind: 'derive', ...this.laneOf(n), input, transfer: payloadTransfer(payload, apronTransfer(apron)) }).then((o) => this.answered(n, id, stamp, o));
     return 1;
   }

@@ -62,9 +62,9 @@ import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
 import { flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
-import { createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
+import { CoverTintsHeld, createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
-import { pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
+import { backendCoverTintHost, pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
 import * as THREE from 'three';
 import type { ProjectedEntity } from '../session/projection';
 import type { ScenePickHit, SceneSurfaceRead, SceneVoxelsIn, SceneVoxelsOut, WorldExtent } from '../voxel-world/scene-voxels-wire';
@@ -202,6 +202,12 @@ export class SceneVoxels {
   private readonly plants: ScenePlants | null;
   /** The View menu's voxel debug views, and the rooms the see-through subjects stand in (both answered by the worker). */
   readonly views: SceneVoxelViews;
+  /** The levels the worlds are drawn at (their batches' one mask): where stamped models and large plants draw instead of their cells. */
+  readonly levels: VoxelDrawnLevels = drawnLevelsOf(() => this.draws, () => this.coverTints.now());
+  /** The ground's colour where its cover ends, read from the cover species' models as Play reads them (`coverTintsOf`). */
+  private readonly coverTints = new CoverTintsHeld();
+  /** The cover table and materials the tints were last read from. */
+  private coverTintsKey: string | null = null;
 
   constructor(private readonly host: SceneVoxelsHost) {
     this.textureStreamer = createTextureStreamer({ budgetBytes: textureBudgetBytesOf(undefined), onChange: () => host.requestRender() });
@@ -238,6 +244,7 @@ export class SceneVoxels {
       this.kitsKey = kitsKeyOf(kits);
       this.draws.setKits(this.kitSet(kits));
       this.setCover(kits.cover ?? null);
+      this.readCoverTints(kits);
       // The large plants' models are their dressings' species, read with the kits as the cover's are.
       this.plants?.setTable(kits.cover ?? null);
     });
@@ -288,6 +295,7 @@ export class SceneVoxels {
       if (this.kits !== read) return;
       // What grows changes with a dressing or a material's dressing: the worlds' cover is made again, no chunk derived.
       this.setCover(kits.cover ?? null);
+      this.readCoverTints(kits);
       this.plants?.setTable(kits.cover ?? null);
       const key = kitsKeyOf(kits);
       if (key === this.kitsKey) return;
@@ -300,6 +308,15 @@ export class SceneVoxels {
       }
       this.drawPending();
     });
+  }
+
+  /** The ground cover tints of `kits`' cover table and materials, read again when either changed. */
+  private readCoverTints(kits: ProjectVoxelKits): void {
+    const route = this.host.source?.kits;
+    const key = JSON.stringify([kits.cover ?? null, kits.materials ?? []]);
+    if (route === undefined || key === this.coverTintsKey) return;
+    this.coverTintsKey = key;
+    void this.coverTints.load(kits.cover ?? null, backendCoverTintHost(route, kits.materials ?? [])).then(() => this.host.requestRender());
   }
 
   /** What grows on the project's voxel ground (null: nothing): told to the worker when it differs from what it holds. */

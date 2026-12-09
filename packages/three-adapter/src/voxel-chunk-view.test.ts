@@ -516,6 +516,23 @@ describe('the voxel chunk view', () => {
     expect(batches.at(-1)!.seams!.map((w) => w.kind)).toEqual(['draw']);
     expect(view.levelCounts()).toEqual([level0, 1]);
     expect(view.seamCount).toBe(1);
+    // The near rings hidden apart (a GPU measurement by ring): the node and its seam, then the level-0 chunks.
+    const visibleNear = (): number => view.nearObjects().filter((o) => o.visible && o !== view.pieces.root).length;
+    expect([view.nearRingDrawn('level0'), view.nearRingDrawn('meshRings'), view.nearRingDrawn('pieces')]).toEqual([true, true, false]);
+    const all = visibleNear();
+    expect(all).toBe(level0 + 2);
+    view.hideNearRing('meshRings', true);
+    expect(visibleNear()).toBe(level0);
+    view.hideNearRing('level0', true);
+    expect(visibleNear()).toBe(0);
+    view.hideNearRing('meshRings', false);
+    expect(visibleNear()).toBe(2);
+    // The whole near field hidden and shown again keeps the ring still hidden.
+    view.showNear(false);
+    view.showNear(true);
+    expect(visibleNear()).toBe(2);
+    view.hideNearRing('level0', false);
+    expect(visibleNear()).toBe(all);
     // Copied for the hop (the streamer keeps the node's result for its seams).
     expect(batches.at(-1)!.chunks[0]!.ground!.vertices).not.toBe(node.ground.vertices);
 

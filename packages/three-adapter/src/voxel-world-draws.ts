@@ -82,21 +82,24 @@ import type { ResidencyUse } from './voxel-material-residency';
 import type { LevelCopyRenderer } from './region-texture';
 import type { VoxelMapFile } from './voxel-slot-files';
 import { VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
-import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, levelLighting, levelVoxels, memoryBudgetBytes, qualityLevelOf, voxelWorldBlendMetres, type QualityLevelConfig, type ResolvedVoxelDraw, type TextureSlotSet, type VoxelTextureMap } from '@thirdlight/project-model';
 import type { VoxelLookRecord } from './voxel-material-looks';
 import type { VoxelKitSet } from './voxel-kit-pieces';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import { createVoxelSurface, type VoxelGridRenderer, type VoxelSurface } from './voxel-surface';
+import { NO_PIECES_END_M } from './voxel-piece-tint';
+import type { CoverTint } from './voxel-cover-tint';
 import { LightStoreChoice, voxelGasFromUrl, voxelLightStoreFromUrl, voxelLiquidFromUrl, voxelPathsFromUrl, voxelShadowsFromUrl, voxelSunFromUrl, type VoxelLightStore } from './voxel-surface-path';
 import { SunFieldHost, type SunFieldRenderer } from './voxel-sun-field';
 import { sceneShadowsOf, type SceneShadowLink } from './shadow-casters';
 import { VoxelPortalCasters } from './voxel-portal-casters';
 import { farFeedbackFromUrl } from './voxel-far-feedback';
 import type { VoxelFarView } from './voxel-far-mesh';
+import type { VoxelDrawnLevels } from './stamped-draw-cut';
 import { farVisibilityFromUrl } from './voxel-far-visibility';
 import { fineTextureFromUrl } from './voxel-far-fine-shade';
 import { pageSearch } from './renderer-factory';
-import { gpuPassHides } from './gpu-pass-hides';
+import { gpuPassHides, type GpuPassHide } from './gpu-pass-hides';
 import { fineDeviceOf } from './voxel-fine-bricks';
 import { VoxelWalkGpu } from './voxel-walk-gpu';
 import { VoxelIndoorTerm } from './voxel-indoor-light';
@@ -336,8 +339,50 @@ function frameInterval(t: readonly number[]): number | null {
 /** Frame times kept (wall-clock ms): a few seconds at a high refresh rate. */
 const FRAMES_KEPT = 600;
 
+/** The draw rings of the worlds' near and far fields as GPU passes (level 0, the mesh rings, pieces, fine and coarse bricks). */
+function voxelRingPasses(views: () => readonly VoxelChunkView[], applied: () => void): GpuPassHide[] {
+  const near = (ring: 'level0' | 'meshRings' | 'pieces', name: string): GpuPassHide => ({
+    category: 'near', ring, name,
+    present: () => views().some((v) => v.nearRingDrawn(ring)),
+    hide: (h) => {
+      for (const v of views()) v.hideNearRing(ring, h);
+      applied();
+    },
+  });
+  const far = (which: 'fine' | 'coarse', name: string): GpuPassHide => ({
+    category: 'far', ring: which === 'fine' ? 'fineBricks' : 'coarseBricks', name,
+    present: () => views().some((v) => v.far.rings.drawn(which)),
+    hide: (h) => {
+      for (const v of views()) v.far.rings.hide(which, h);
+      applied();
+    },
+  });
+  return [near('level0', 'voxel level-0 surfaces'), near('meshRings', 'voxel level 1–2 meshes and seams'), near('pieces', 'voxel kit pieces'), far('fine', 'voxel fine bricks'), far('coarse', 'voxel coarse far nodes')];
+}
+
 /** Scratch for the eye handed to the fog windows. */
 const FOG_EYE = new THREE.Vector3();
+
+/** Where world `world`'s far field is solid at a page position (metres; null: the world is not drawn here, or nothing there). */
+export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: number, z: number): { level: number; inside: boolean } | null {
+  return draws.farOf(world)?.solidAt(x / VOXEL_SIZE_M, y / VOXEL_SIZE_M, z / VOXEL_SIZE_M) ?? null;
+}
+
+/**
+ * The one mask of the levels `draws`' worlds are drawn at, as the stamped models' and plants' cut reads it (the scene
+ * adapter's `voxelLevels`); `draws` a function where the page makes its draws again. `coverTints`: the page's ground
+ * cover tints now (`CoverTintsHeld.now`), handed to the surfaces with the ends when the frame names none.
+ */
+export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws), coverTints?: () => ReadonlyMap<number, CoverTint> | undefined): VoxelDrawnLevels {
+  const d = typeof draws === 'function' ? draws : () => draws;
+  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()) };
+}
+
+/** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */
+function liquidHiddenIn(view: VoxelChunkView, hidden: boolean): void {
+  view.liquids.setHidden(hidden);
+  view.far.media.liquid?.setHidden(hidden);
+}
 
 export class VoxelWorldDraws {
   private readonly worlds = new Map<string, WorldDraw>();
@@ -417,6 +462,8 @@ export class VoxelWorldDraws {
     this.unregister.push(
       gpuPassHides.register({ category: 'near', name: 'voxel near surfaces and kit pieces', present: () => [...this.worlds.values()].some((w) => w.view.count > 0), hide: (h) => this.showNear(!h) }),
       gpuPassHides.register({ category: 'far', name: 'voxel far field', present: () => [...this.worlds.values()].some((w) => w.view.far.nodes > 0), hide: (h) => this.showFar(!h) }),
+      // The rings inside near and far, read apart only by a measurement by ring (each hides with its category too).
+      ...voxelRingPasses(() => [...this.worlds.values()].map((w) => w.view), () => this.opts.applied?.()).map((p) => gpuPassHides.register(p)),
       gpuPassHides.register({ category: 'fluids', name: 'voxel liquid surfaces, near and far', present: () => [...this.worlds.values()].some((w) => w.view.liquids.triangles > 0 || (w.view.far.media.liquid?.quads ?? 0) > 0), hide: (h) => this.hideLiquid(h) }),
       // The walk's blocks are a share of the chunks drawn (a page a mixed block): the page's copy with the stream, the
       // GPU's against the walk's own row.
@@ -463,6 +510,22 @@ export class VoxelWorldDraws {
     this.opts.applied?.();
   }
 
+  /**
+   * Each world's draw ends from `of` (the world's resolved draw at the level drawn; null: none known): its kit pieces'
+   * end and band share, and its cover's reach, where the ground's cover tint is whole. A structure grid draws with its
+   * world's surface. `coverTints`: the voxel materials' ground cover tints (by id, the same for every world; absent:
+   * as they were), written to a surface's table only when the map is a new one.
+   */
+  setDrawEnds(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare' | 'coverReachM'> | null, coverTints?: ReadonlyMap<number, CoverTint>): void {
+    for (const [name, w] of this.worlds) {
+      if (w.shared) continue;
+      const d = of(name);
+      w.surface.pieceTint.setEnd(d?.piecesEndM ?? NO_PIECES_END_M, d?.fadeBandShare ?? 0);
+      w.surface.setCoverReach(d?.coverReachM ?? NO_PIECES_END_M);
+      if (coverTints !== undefined) w.surface.setCoverTints(coverTints);
+    }
+  }
+
   /** Shows or hides every world's near field draws (chunks, seams, kit pieces; nothing is rebuilt). */
   showNear(on: boolean): void {
     for (const w of this.worlds.values()) w.view.showNear(on);
@@ -470,8 +533,13 @@ export class VoxelWorldDraws {
   }
 
   /** The far node drawn at a world point (metres) of a world and whether the point is inside its solid (null: none drawn there; a coverage check). */
-  farSolidAt(world: string, x: number, y: number, z: number): { level: number; inside: boolean } | null {
-    return this.worlds.get(world)?.view.far.solidAt(x / VOXEL_SIZE_M, y / VOXEL_SIZE_M, z / VOXEL_SIZE_M) ?? null;
+  /**
+   * World `world`'s far view (undefined: the world is not drawn here): where its far field is solid (`solidAt`, cells)
+   * and its near cover, the one mask of the levels its near field draws (`cover.levelAt`, page metres: what a stamped
+   * object's model is cut by).
+   */
+  farOf(world: string): VoxelFarView | undefined {
+    return this.worlds.get(world)?.view.far;
   }
 
   /** Every world's next visibility feedback round also reduces its target on the CPU (`feedback.check` in the stats: the GPU's reduction checked). */
@@ -494,14 +562,8 @@ export class VoxelWorldDraws {
   /** Hides or shows every world's liquid, near and far (a GPU measurement's `fluids` hide; nothing is rebuilt). */
   hideLiquid(hidden: boolean): void {
     this.liquidHidden = hidden;
-    for (const w of this.worlds.values()) this.liquidHiddenIn(w.view);
+    for (const w of this.worlds.values()) liquidHiddenIn(w.view, this.liquidHidden);
     this.opts.applied?.();
-  }
-
-  /** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */
-  private liquidHiddenIn(view: VoxelChunkView): void {
-    view.liquids.setHidden(this.liquidHidden);
-    view.far.media.liquid?.setHidden(this.liquidHidden);
   }
 
   /** A world's surface displaces by the ring as told: its steps, and the fade over the metres before where it displaces now. */
@@ -765,7 +827,7 @@ export class VoxelWorldDraws {
       const origin = new FloatingOrigin({ grid });
       const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farGlows, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
       view.rebuilt = () => this.rebuilt(name);
-      this.liquidHiddenIn(view);
+      liquidHiddenIn(view, this.liquidHidden);
       view.gases.setOverlay(this.shown.gasOverlay);
       view.root.name = `voxel-world ${name}`;
       const at = this.places.get(name) ?? place;
@@ -803,7 +865,7 @@ export class VoxelWorldDraws {
     const origin = new FloatingOrigin({ grid });
     const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farGlows, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
-    this.liquidHiddenIn(view);
+    liquidHiddenIn(view, this.liquidHidden);
     view.gases.setOverlay(this.shown.gasOverlay);
     // `?voxelSun=off` makes none (a comparison draws as before the field).
     if (webgpu && link !== null && edge === SUN_TILE_TEXELS && voxelSunFromUrl(pageSearch())) {

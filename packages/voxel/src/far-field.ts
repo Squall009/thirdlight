@@ -373,6 +373,8 @@ export interface FarFieldOptions {
    * baked 0.5 m bricks cost no build, only memory and drawing, so a tier holds them farther than its error would.
    */
   readonly fineHoldM?: number;
+  /** Share of the fine fade's end where fine bricks' textures begin to fade (absent: far-fine.ts `FAR_FINE_FADE_START_SHARE`). */
+  readonly fineFadeShare?: number;
 }
 
 /**
@@ -539,7 +541,7 @@ export class FarField {
   }
 
   /** The selection's settings changed (a quality level): selects again. */
-  setView(o: Pick<FarFieldOptions, 'enabled' | 'errorPixels' | 'budgetBytes' | 'gpuBudgetBytes' | 'pixelsPerRadian' | 'draw' | 'fine' | 'fineHoldM'>): void {
+  setView(o: Pick<FarFieldOptions, 'enabled' | 'errorPixels' | 'budgetBytes' | 'gpuBudgetBytes' | 'pixelsPerRadian' | 'draw' | 'fine' | 'fineHoldM' | 'fineFadeShare'>): void {
     const drawWas = this.opts.draw ?? 'mesh';
     Object.assign(this.opts as { -readonly [K in keyof FarFieldOptions]: FarFieldOptions[K] }, o);
     this.gpu.overReselects = 0;
@@ -1163,7 +1165,7 @@ export class FarField {
       // Baked fine levels need no chunk resident: the load ring does not end them.
       const ring = fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) !== null ? Infinity : (this.look.near?.radius ?? Infinity);
       const holdM = fineBakeLevelDrawn(this.fineNodes, this.draw, this.opts.source) === 0 ? (this.opts.fineHoldM ?? 0) : 0;
-      const fade = this.fineNodes.selecting ? farFineFade(this.opts.errorPixels ?? FAR_ERROR_PIXELS, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, ring, this.host.grid.edge, holdM) : null;
+      const fade = this.fineNodes.selecting ? farFineFade(this.opts.errorPixels ?? FAR_ERROR_PIXELS, this.opts.pixelsPerRadian ?? FAR_VIEW_PIXELS_PER_RADIAN, ring, this.host.grid.edge, holdM, this.opts.fineFadeShare) : null;
       const e: FarEvent = { type: 'far', seq: this.counters.events, added, removed, ...(fade !== null ? { fineFade: fade } : {}) };
       for (const l of this.listeners) l(e);
     }

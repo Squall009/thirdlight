@@ -254,6 +254,12 @@ export interface SceneAdapterOptions {
    */
   shadowCache?: boolean;
   /**
+   * The levels the page draws its voxel worlds at (the batches' one mask, `VoxelWorldDraws.drawnLevelAt`): where a
+   * stamped model or large plant draws instead of its cells. Absent: none known, each is cut at its world's detail ring
+   * round the camera.
+   */
+  voxelLevels?: import('./stamped-draw-cut').VoxelDrawnLevels;
+  /**
    * Called after each drawn frame, with the scenes that frame
    * attached (loaded scenes realized in it). The page's start and scene-load
    * timings read it; absent: nothing is called.
@@ -405,10 +411,12 @@ export interface SceneAdapterDiagnostics {
    */
   sceneGraph?: SceneGraphCounts;
   /**
-   * The stamped objects' models at the last frame (stamped-draw-cut.ts): those drawn (inside their voxel world's
-   * detail reach) and those cut past it; ABSENT where the loaded scenes hold none.
+   * The stamped objects' models at the last frame (stamped-draw-cut.ts): those drawn (where the mask of the levels
+   * drawn leaves their cells open, inside their end) and those cut (their cells drawn, or past their end; without a
+   * mask, past their world's detail reach), and how many stood on each level the mask answered; ABSENT where the
+   * loaded scenes hold none.
    */
-  stampedModels?: { readonly drawn: number; readonly cut: number };
+  stampedModels?: { readonly drawn: number; readonly cut: number; readonly levels?: Readonly<Record<string, number>> };
   /**
    * The environment renderer — its post passes drawn (in order; `post` false: none), the quality level, the
    * MSAA samples, why it fell back to the direct path (null: it did not), and the image-based lighting re-bakes
@@ -604,7 +612,7 @@ export interface SceneAdapter {
   scatter?(): import('./stored-scatter').StoredScatter;
   /** The ground cover near the camera (tests read it). */
   cover?(): import('./cover-view').CoverView;
-  /** The voxel worlds' large plants (their lists handed over by the host; drawn within each world's detail reach). */
+  /** The voxel worlds' large plants (their lists handed over by the host; drawn where the levels drawn leave their cells open). */
   plants?(): import('./voxel-plants-draw').VoxelPlants;
   /** The renderer drawing now (null before it is ready). */
   currentRenderer?(): AnyRenderer | null;

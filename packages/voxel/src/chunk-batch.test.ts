@@ -4,7 +4,7 @@
  * stays resident takes its part with it.
  */
 import { describe, expect, it } from 'vitest';
-import { ChunkDrawBatcher, MESH_PART, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, type ChunkDrawBatch, type ChunkDrawFeed } from './chunk-batch';
+import { ChunkDrawBatcher, MESH_PART, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, type ChunkDrawBatch, type ChunkDrawFeed } from './chunk-batch';
 import type { JoinedDraw } from './chunk-join';
 import { chunkGrid } from './coords';
 import { ALL_DERIVED_PARTS } from './record';
@@ -105,6 +105,22 @@ describe('ChunkDrawBatcher', () => {
     expect(sent.at(-1)!.nearCover).toBeUndefined();
     expect(sent.at(-1)!.far!.added.map((a) => [a.level, a.nx])).toEqual([[2, 5]]);
   });
+  it('carries the level each chunk is drawn at (the one mask), with or without a far field', () => {
+    const f = feed();
+    const drawn: Array<{ level: number; nx: number; ny: number; nz: number }> = [{ level: 0, nx: 0, ny: 0, nz: 0 }, { level: 0, nx: 1, ny: 0, nz: 0 }, { level: 1, nx: 1, ny: 0, nz: 0 }, { level: 2, nx: 1, ny: 0, nz: 0 }];
+    const levels = { lod: { drawn: { drawn: () => true, nodes: () => drawn } }, derivedOf: () => null, seams: { seamOf: () => null }, gpuBytes: 0 };
+    const sent: ChunkDrawBatch[] = [];
+    let flush: () => void = () => {};
+    // No far field: the stamped models' cut reads the mask all the same.
+    new ChunkDrawBatcher('w', { ...f.feed, mips: levels }, 16, (x) => sent.push(x), (fn) => (flush = fn));
+    f.emit({ type: 'levels', reason: 'swap', added: drawn, removed: [] });
+    flush();
+    const c = sent.at(-1)!.nearCover!;
+    expect([c.min, c.size]).toEqual([[0, 0, 0], [8, 4, 4]]);
+    const at = (x: number, y: number, z: number): number => c.levels[x + c.size[0] * (y + c.size[1] * z)]!;
+    expect([at(0, 0, 0), at(1, 0, 0), at(2, 1, 1), at(3, 0, 1), at(4, 3, 3), at(7, 0, 0), at(0, 1, 0), at(2, 2, 0)]).toEqual([0, 0, 1, 1, 2, 2, NEAR_LEVEL_NONE, NEAR_LEVEL_NONE]);
+  });
+
   it("answers the rooms of the page's focus points from the regions as kept: once a change, again after the regions moved, never for nothing", () => {
     const f = feed();
     const sent: ChunkDrawBatch[] = [];

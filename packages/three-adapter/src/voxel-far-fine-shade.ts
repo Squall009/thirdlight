@@ -142,10 +142,10 @@ export class FarFineShade {
     return { p: local.clone().add(this.phase.value as THREE.Vector3), ps: local.clone().add(this.slope.value as THREE.Vector3), ps5: local.clone().add(this.slope5.value as THREE.Vector3) };
   }
 
-  /** A word's material id and wetness (the construction bit above them dropped): the far colour's inputs. */
-  private farColour(word: N): N {
+  /** A word's material id and wetness (the construction bit above them dropped): the far colour's inputs, seen at cosine `nv`. */
+  private farColour(word: N, nv: N): N {
     const top = 2 ** MATERIAL_BITS;
-    return this.surface.farColour(mod(word, top), mod(floor(word.div(top)), 2 ** WETNESS_BITS));
+    return this.surface.farColour(mod(word, top), mod(floor(word.div(top)), 2 ** WETNESS_BITS), nv);
   }
 
   /** Two words' far glows blended by the second's share. */
@@ -154,11 +154,14 @@ export class FarFineShade {
     return mix(this.glows.glow(mod(a, top)), this.glows.glow(mod(b, top)), share);
   }
 
-  /** The palette's colour of a fine hit (its two heaviest words' far colours blended, the occlusion applied) and its glow: what the direct march draws. */
-  palette(region: N, p: N, inside: N): { colour: N; glow: N } {
+  /**
+   * The palette's colour of a fine hit (its two heaviest words' far colours blended, the occlusion applied) and its glow:
+   * what the direct march draws. `nv`: the cosine between the hit's surface and the eye.
+   */
+  palette(region: N, p: N, inside: N, nv: N): { colour: N; glow: N } {
     const w = this.textures.fineLooks(region, p);
     const occ = select(inside, float(1), this.textures.occlusion(region, p));
-    return { colour: mix(this.farColour(w.a), this.farColour(w.b), w.share).mul(occ), glow: this.glowOf(w.a, w.b, w.share) };
+    return { colour: mix(this.farColour(w.a, nv), this.farColour(w.b, nv), w.share).mul(occ), glow: this.glowOf(w.a, w.b, w.share) };
   }
 
   /** A fine hit's look (TSL, inside the shade's program): textured near, the palette's colour past the fade. */
@@ -168,7 +171,10 @@ export class FarFineShade {
     const b = w.b.toVar();
     const share = w.share.toVar();
     const occ = select(h.inside, float(1), this.textures.occlusion(h.region, h.p)).toVar();
-    const flat = mix(this.farColour(a), this.farColour(b), share).toVar();
+    const local = this.localFromView.mul(vec4(h.view, 1)).xyz.toVar();
+    const eye = this.localFromView.mul(vec4(0, 0, 0, 1)).xyz.toVar();
+    const nv = dot(h.n, normalize(eye.sub(local))).toVar();
+    const flat = mix(this.farColour(a, nv), this.farColour(b, nv), share).toVar();
     const colour = flat.mul(occ).toVar();
     const normal = vec3(h.n).toVar();
     const roughness = float(1).toVar();
@@ -178,12 +184,10 @@ export class FarFineShade {
     const dist = length(h.view).toVar();
     const t = float(1).sub(smoothstep(this.fade.x, this.fade.y, dist)).mul(this.on).toVar();
     If(t.greaterThan(0), () => {
-      const local = this.localFromView.mul(vec4(h.view, 1)).xyz;
-      const eye = this.localFromView.mul(vec4(0, 0, 0, 1)).xyz;
       // Radians a pixel covers at the screen's centre, over the slant: the metres it covers on the surface.
       const pixelAngle = float(2).div(cameraProjectionMatrix.element(1).y.mul(screenSize.y));
-      const slant = max(abs(dot(h.n, normalize(local.sub(eye)))), FOOTPRINT_COS_MIN);
-      const s = this.surface.farSurface({ a, b, share, n: h.n, p: this.phase.add(local), ps: this.slope.add(local), ps5: this.slope5.add(local), footprintM: dist.mul(pixelAngle).div(slant) }, this.texture as SetMaps);
+      const slant = max(abs(nv), FOOTPRINT_COS_MIN);
+      const s = this.surface.farSurface({ a, b, share, n: h.n, p: this.phase.add(local), ps: this.slope.add(local), ps5: this.slope5.add(local), footprintM: dist.mul(pixelAngle).div(slant), nv }, this.texture as SetMaps);
       colour.assign(mix(flat, s.albedo, t).mul(occ));
       normal.assign(normalize(mix(h.n, s.normal, t)));
       roughness.assign(mix(float(1), s.roughness, t));

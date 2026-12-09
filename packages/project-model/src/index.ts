@@ -679,6 +679,7 @@ export {
 export { canonicalDressing, canonicalDressings, DRESSING_CLASSES, DRESSING_COVER_FIELDS, DRESSING_DRAWING_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, validateDressings, type DressingAreaBox, type DressingClass, type DressingConditions, type DressingDef, type DressingNoise, type DressingSpecies } from './dressing';
 // The voxel source of the rule scatter core: a chunk's cover points from its cells and its materials' dressings.
 export { bakedSpeciesRule, VOXEL_COVER_JOB, VOXEL_COVER_REACH_M, voxelCoverJobHandlers, voxelCoverOfCells, voxelCoverPoints, voxelCoverTable, voxelCoverTransfer, voxelPointScatterSurface, voxelScatterSurface, voxelSurfaceReader, type PointSurfaceSource, type VoxelCoverDressing, type VoxelCoverInput, type VoxelCoverOutput, type VoxelCoverSet, type VoxelCoverTable, type VoxelSpeciesSurface, type VoxelSurfaceReader } from './voxel-dressing-source';
+export { coverGroundTint, coverSpeciesCoverage, coverSpeciesReachM, modelDrawnAlbedo, modelFootprintM2, voxelCoverTints, type CoverGroundTint, type CoverModelRead, type CoverTexels, type CoverSpeciesPart, type CoverTintReads } from './voxel-cover-tint-source';
 // The large-plant set: the dressings' large species placed by their rules on a voxel world's ground, tile by tile, with overrides.
 export { canonicalPlantOverrides, changedLargeAreaBoxes, changedLargeMaterials, changedPlantTiles, decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantOverrides, encodePlantTile, largePlantsOfTile, largePlantTable, NO_PLANT_OVERRIDES, parsePlantKey, PLANT_TILE_M, plantKey, plantPoseError, plantReachM, plantsByTile, plantTileKey, plantTileOf, plantTilesOfRect, PLANTS_FORMAT, shippedPlantOf, tableHasPlants, type AddedPlant, type LargePlant, type PlacedPlant, type PlantOverrides, type PlantPose, type PlantTileList } from './large-plants';
 // Voxel kits (content.voxelKits): a material type's detail pieces as slots (one a case), shipped whole.
@@ -886,6 +887,7 @@ export { FLUID_EFFECT_IDS, FLUID_EFFECT_SPRITE, FLUID_EFFECTS, type FluidEffectK
 export * from './interactor';
 // A scene's voxel world: which world streams and its settings over the voxel format's defaults.
 export * from './voxel-world';
+export * from './voxel-draw';
 // A building's definition on a scene object: the voxel package's structure record and the grid it owns.
 export * from './voxel-structure';
 export * from './voxel-portal';
@@ -1222,9 +1224,12 @@ export {
   frameBudgetMs,
   GPU_PASS_BUDGET,
   GPU_PASS_CATEGORIES,
+  GPU_PASS_RING_CATEGORY,
+  GPU_PASS_RINGS,
   gpuPassBudgetMs,
   gpuPassIdleBudgetMs,
   type GpuPassCategory,
+  type GpuPassRing,
   levelFrameBudget,
   type FrameBudget,
   type FrameBudgetShares,

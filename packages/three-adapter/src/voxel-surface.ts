@@ -132,7 +132,8 @@ import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type Regio
 import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
-import { addHeaviest, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
+import { CoverTintNodes, type CoverTint } from './voxel-cover-tint';
+import { addHeaviest, COVER_TINT_BLOCK, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureHeightAt, textureSetAt, triplanarWeights, type SetMaps, type SetProjectionMode } from './voxel-surface-sets';
 import type { VoxelSlotValues } from './voxel-material-pool';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
 import { heightBlend, WET_DARKEN, WET_WATER_ROUGHNESS, wetLook } from './voxel-surface-wetness';
@@ -587,7 +588,7 @@ function materialTable(): VoxelMaterialTable {
   for (let m = 0; m < TABLE_BLOCK_ENTRIES; m++) t.data[(LAYER_BLOCK + m) * 4 + 3] = 0;
   t.data.fill(-1, NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES * 4, MEAN_BLOCK * TABLE_BLOCK_ENTRIES * 4);
   // No mean known: white, the material's own colour.
-  t.data.fill(1, MEAN_BLOCK * TABLE_BLOCK_ENTRIES * 4);
+  t.data.fill(1, MEAN_BLOCK * TABLE_BLOCK_ENTRIES * 4, COVER_TINT_BLOCK * TABLE_BLOCK_ENTRIES * 4);
   return t;
 }
 
@@ -726,8 +727,10 @@ export interface VoxelSurface {
    * A far draw's colour (linear) of material `m` (a node): its table colour, times its wall set's albedo as the
    * array's coarsest level holds it (the set's mean colour) where it has one, darkened by wetness `wet` (0 … max).
    * Read from the same table and arrays as the surface, so a record's change reaches far draws with no mesh change.
+   * `nv`: the cosine between the surface and the eye where it is drawn (1, face-on, where no view is known), which
+   * the cover tint follows (voxel-cover-tint.ts).
    */
-  farColour(m: N, wet: N): N;
+  farColour(m: N, wet: N, nv: N): N;
   /**
    * A fine far hit's surface as this surface draws its own: the two materials' texture sets on their projection (the
    * grid's 4 m tiles and wall/floor/ceiling sets by the normal on construction, one axis's 2 m tiles on terrain), at a
@@ -738,6 +741,10 @@ export interface VoxelSurface {
   farSurface(at: FarSurfacePoint, maps: SetMaps): { albedo: N; normal: N; roughness: N; ao: N };
   /** Kit piece materials tinted by their copies' cell materials' colours in this table (voxel-piece-tint.ts). */
   readonly pieceTint: VoxelPieceTint;
+  /** Each voxel material's ground cover tint from now on (by id; every other none; the same map again writes nothing): voxel-cover-tint.ts. */
+  setCoverTints(tints: ReadonlyMap<number, CoverTint>): void;
+  /** The world's cover reach (metres from the eye across the ground): no material's cover passes it. */
+  setCoverReach(m: number): void;
   dispose(): void;
 }
 
@@ -755,6 +762,8 @@ export interface FarSurfacePoint {
   readonly ps5: N;
   /** Metres a pixel covers on the surface there: what the reads' mip level follows. */
   readonly footprintM: N;
+  /** The cosine between its normal and the direction to the eye: what the cover tint follows. */
+  readonly nv: N;
 }
 
 /** A face's crack strength: the geometry's attribute (absent on a geometry without one: no cracks). */
@@ -916,7 +925,9 @@ interface FarSurfaceInputs {
   decode(entry: N): { mat: N; wet: N };
   /** Texels along an albedo layer's side. */
   readonly heightEdge: N;
-  farColour(m: N, wet: N): N;
+  farColour(m: N, wet: N, nv: N): N;
+  /** A far colour of material `m` (a node) tinted by its cover's whole share as seen at cosine `nv`. */
+  tint(colour: N, m: N, nv: N): N;
 }
 
 /** {@link VoxelSurface.farSurface}. */
@@ -926,7 +937,7 @@ function farSurfaceRead(s: FarSurfaceInputs, at: FarSurfacePoint, maps: SetMaps)
   const b = decode(at.b);
   const wet = mix(a.wet, b.wet, at.share).div(layout.wetnessMax);
   if (s.arrays === null) {
-    const flat = mix(s.farColour(mod(a.mat, matMask), a.wet), s.farColour(mod(b.mat, matMask), b.wet), at.share);
+    const flat = mix(s.farColour(mod(a.mat, matMask), a.wet, at.nv), s.farColour(mod(b.mat, matMask), b.wet, at.nv), at.share);
     return { albedo: flat, normal: at.n, roughness: float(1), ao: float(1) };
   }
   const src = { maps: s.arrays, look, matMask };
@@ -946,7 +957,7 @@ function farSurfaceRead(s: FarSurfaceInputs, at: FarSurfacePoint, maps: SetMaps)
   const w = wetLook(NODE_OPS, wet, hb.height);
   const orm = mix(s1.orm, s2.orm, hs).toVar();
   return {
-    albedo: mix(s1.albedo, s2.albedo, hs).mul(w.albedo),
+    albedo: mix(s.tint(mix(s1.albedo, s2.albedo, hs), mod(a.mat, matMask), at.nv), s.tint(mix(s1.albedo, s2.albedo, hs), mod(b.mat, matMask), at.nv), hs).mul(w.albedo),
     normal: mix(mix(s1.normal, s2.normal, hs).normalize(), n, w.flatten).normalize(),
     roughness: mix(orm.y.mul(w.roughness), float(WET_WATER_ROUGHNESS), w.water),
     ao: orm.x,
@@ -1089,6 +1100,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   });
   // Texel (m mod 64, m / 64 + the block's first row) of the table's 64-wide rows: entry m of the block.
   const look = (m: N, block: number): N => table.look(int(m).add(block * TABLE_ROWS * TABLE_WIDTH));
+  const coverTint = new CoverTintNodes(look);
   const blendOf = (m: N): N => look(mod(m, matMask), 2).z;
   const blendCtx: BlendInputs = { layout, cellU, blendM, blendOf, gridNode, slotU, phaseU, slopePhaseU, slope5PhaseU, decode };
   // What a program of this surface draws with where it would pass the device's texture units: each pixel's materials'
@@ -1205,6 +1217,8 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
             blended = mix(a1, a2, share);
           }
         }
+        // Past where its cover thins the ground takes the cover's colour (voxel-cover-tint.ts), before the wetness darkens it.
+        blended = coverTint.near(blended, mod(mA, matMask), mod(mB, matMask), share, n);
         // Wetness (R111): darker, smoother, flatter, and water standing in the low parts first.
         const wet = wetLook(NODE_OPS, wetness, select(seen, height, float(1)).toVar());
         roughKeepOut.assign(wet.roughness);
@@ -1279,7 +1293,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   program(material, FULL_PATH);
   // A far draw's colour: the table colour times the wall set's mean (white: none), measured once from its file, so a
   // material far off draws the same whether its texture is resident or not.
-  const farColour = (m: N, wet: N): N => look(m, 0).rgb.mul(look(m, MEAN_BLOCK).rgb).mul(float(1).sub(wet.div(layout.wetnessMax).mul(WET_DARKEN)));
+  const farColour = (m: N, wet: N, nv: N): N => coverTint.far(look(m, 0).rgb.mul(look(m, MEAN_BLOCK).rgb), m, nv).mul(float(1).sub(wet.div(layout.wetnessMax).mul(WET_DARKEN)));
   // The position node moves only relief vertices, and a relief geometry's bounds already hold its deepest relief
   // (voxel-chunk-view.ts): no vertex leaves its geometry's bounds, so occlusion culling may test a draw whole.
   declareVertexReach(material, () => 0);
@@ -1308,6 +1322,8 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       return variants.size;
     },
     grids,
+    setCoverTints: (tints) => void ((r) => r !== null && table.upload([r]))(coverTint.write(table.data, tints)),
+    setCoverReach: (m) => void (coverTint.worldReach.value = m),
     setBlendMetres(m) {
       blendM.value = Math.max(0, m);
     },
@@ -1380,7 +1396,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       table.upload();
     },
     objectValues: (cellMetres = layout.cellMetres) => ({ slot: new THREE.Vector4(0, 0, 0, -1), phase: new THREE.Vector3(), slopePhase: new THREE.Vector3(), slope5Phase: new THREE.Vector3(), cellMetres }),
-    farSurface: (at, maps) => farSurfaceRead({ layout, arrays: arrayNodes, look, matMask, decode, heightEdge: heightEdgeU, farColour }, at, maps),
+    farSurface: (at, maps) => farSurfaceRead({ layout, arrays: arrayNodes, look, matMask, decode, heightEdge: heightEdgeU, farColour, tint: (c, m, nv) => coverTint.far(c, m, nv) }, at, maps),
     farColour,
     dispose() {
       grids.dispose();

@@ -26,10 +26,14 @@
  *   takes the first body role among those cells;
  *   terrain, drawn from its fill, holds it with any fill. Where no such body
  *   holds, a body drawn only far ({@link MIP_FAR_ROLES}: an object's cells)
- *   holds it when at least half of the 8 are its cells covered by half or
- *   more ({@link MIP_FAR_HOLD_SHAPE}), whole, in the material most of its
- *   cells carry: a crown stays, a trunk one cell thick leaves the level (it
- *   is drawn as a body there, read as open by everything else). A parent
+ *   holds it with the mean coverage of the 8 (its cells' shapes summed over
+ *   8, at least one step while any of them has cover), in the material most
+ *   of its cells carry: each level carries the coverage of the cells under
+ *   it rather than a vote of the level below, so a thin crown is not eroded
+ *   level by level. The cell is drawn (whole) where that coverage reaches
+ *   {@link MIP_FAR_HOLD_SHAPE} ({@link farDrawnFill}); one under it is not
+ *   drawn and yields to a medium or an opening of the 8 that holds (a fog
+ *   or a lake under a crown stays). A parent
  *   with no solid role is liquid when its liquid cells fill it to at least one level
  *   (the shape is then the liquid's share); else an opening when it holds
  *   one (below); else gas when the mean density of its 8 cells rounds to a
@@ -59,6 +63,7 @@
  * ({@link MipStaleSet}); the editor rebuilds them in the background, a
  * running game only the low levels near the edit.
  */
+import { MIP_FAR_HOLD_SHAPE } from './far-hold';
 import { mipBodyRoles, mipFarRoles, mipMediumRoles, mipOpenRoles, OPEN_ROLE, PORTAL_ROLES, roleLookup } from './role-traits';
 import { localIndex, type ChunkGrid } from './coords';
 import { copyDenseChunk, createDenseChunk, type DenseChunk } from './dense-chunk';
@@ -81,8 +86,7 @@ export const MIP_ROLE_PRIORITY: readonly number[] = Object.freeze(mipBodyRoles()
  */
 export const MIP_FAR_ROLES: readonly number[] = Object.freeze(mipFarRoles());
 
-/** The shape from which a cell of a body drawn only far counts toward holding its parent: covered by half or more. */
-export const MIP_FAR_HOLD_SHAPE = Math.ceil(SHAPE_FULL / 2);
+export { farDrawnFill, farDrawnValue, MIP_FAR_HOLD_SHAPE } from './far-hold';
 
 /** The media a parent with no body may be (a liquid, a gas), first wins: one whose share of the 8 cells rounds to a level. */
 export const MIP_MEDIUM_ROLES: readonly number[] = Object.freeze(mipMediumRoles());
@@ -755,16 +759,23 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
       }
       let shape = role < 0 ? 0 : Math.round(solid / 8);
       let counts = solidRole;
+      // No other body holds it: a body drawn only far with the mean coverage of the 8 (at least one step while any
+      // cell has cover). One under the hold share is not drawn, so a medium or an opening of the 8 takes it first.
+      let farRole = -1;
+      let farShape = 0;
       if (shape === 0) {
-        // No other body holds it: a body drawn only far, by half of the 8 covered by half or more, whole.
         for (const r of MIP_FAR_ROLES) {
-          let held = 0;
-          for (let c = 0; c < 8; c++) if (roles[cells[c]!] === r && material[cells[c]!] !== MATERIAL_AIR && shapes[cells[c]!]! >= MIP_FAR_HOLD_SHAPE) held++;
-          if (held < HALF_PARENT_CELLS) continue;
-          role = r;
-          shape = SHAPE_FULL;
-          counts = (x: number): boolean => x === r;
+          let sum = 0;
+          for (let c = 0; c < 8; c++) if (roles[cells[c]!] === r && material[cells[c]!] !== MATERIAL_AIR) sum += shapes[cells[c]!]!;
+          if (sum === 0) continue;
+          farRole = r;
+          farShape = Math.max(1, Math.round(sum / 8));
           break;
+        }
+        if (farShape >= MIP_FAR_HOLD_SHAPE) {
+          role = farRole;
+          shape = farShape;
+          counts = (x: number): boolean => x === farRole;
         }
       }
       if (shape === 0) {
@@ -782,6 +793,11 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
           role = m;
           counts = (r: number): boolean => r === m;
           break;
+        }
+        if (shape === 0 && opening < 0 && farRole >= 0) {
+          role = farRole;
+          shape = farShape;
+          counts = (x: number): boolean => x === farRole;
         }
         if (opening >= 0) {
           // An opening stays an opening (drawn as open space), so the levels above still see how wide it is.

@@ -33,6 +33,7 @@ import type { PaletteStore } from './palette-store';
 import { SHADER_CONSTRUCTION_BIT } from './derived-shader';
 import { fillLevel, isConstructionRole, MATERIAL_AIR, MATERIAL_BITS, recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, valueWetness } from './record';
 import { OPEN_ROLE, isMediumRole } from './role-traits';
+import { farDrawnFill } from './far-hold';
 import { FAR_ROOF_COLUMN, FAR_ROOF_READ_PAD, farRoofColumns, farRoofDistance, type FarRoofColumns } from './far-bricks-roofs';
 import { isRoofCellValue, isRoofRole } from './roof-words';
 import { regionChunkCodecBytes } from './region-file';
@@ -79,7 +80,7 @@ function bricksBy(store: PaletteStore, input: Pick<FarMeshInput, 'cells' | 'leve
   const side = g.edge / DISTANCE_BRICK_CELLS;
   const none = (): FarBricks => ({ side, bricks: new Int32Array(side ** 3).fill(DISTANCE_BRICK_OUTSIDE), samples: new Uint8Array(0), looks: new Uint16Array(0), blocks: new Uint8Array(0), bounds: new Uint8Array(0) });
   const f = input.fine;
-  if (f === undefined || f.scale === 1) return withFarNeighbourhood(store, input, decompress, () => farBricksFromFaces(g, store, input.node, 1), none);
+  if (f === undefined || f.scale === 1) return withFarNeighbourhood(store, input, decompress, () => farBricksFromFaces(g, store, input.node, 1, input.level), none);
   const S = f.scale;
   if (f.cells.length !== (S + 2) ** 3) throw new RangeError(`far bricks: ${f.cells.length} finer cells for scale ${S}`);
   // The finer entries are decoded straight to dense cells as the build reads them, never put in a store: a store
@@ -109,7 +110,7 @@ function bricksBy(store: PaletteStore, input: Pick<FarMeshInput, 'cells' | 'leve
     decodeDenseChunk(g, codec, out);
     return true;
   };
-  return facesFromChunks(g, chunkCells, input.node, S);
+  return facesFromChunks(g, chunkCells, input.node, S, input.level - Math.log2(S));
 }
 
 /** A job's cells a chunk at a time: chunk (cx, cy, cz) into `out`; false when it holds none (air, absent, not kept). */
@@ -118,10 +119,10 @@ export type ChunkCells =(cx: number, cy: number, cz: number, out: DenseChunk) =>
 /**
  * The bricks of the node at `node` (its level's coordinates) from `store`,
  * which holds the cells `scale` times finer (the node's descendants and
- * theirs round it, at least one fine node deep on every side).
+ * theirs round it, at least one fine node deep on every side), of chunk-tree level `cellsLevel`.
  */
-export function farBricksFromFaces(g: ChunkGrid, store: PaletteStore, node: readonly [number, number, number], scale: number): FarBricks {
-  return facesFromChunks(g, (cx, cy, cz, out) => chunkInWorld(g, cx, cy, cz) && store.exportChunk(cx, cy, cz, out), node, scale);
+export function farBricksFromFaces(g: ChunkGrid, store: PaletteStore, node: readonly [number, number, number], scale: number, cellsLevel = 0): FarBricks {
+  return facesFromChunks(g, (cx, cy, cz, out) => chunkInWorld(g, cx, cy, cz) && store.exportChunk(cx, cy, cz, out), node, scale, cellsLevel);
 }
 
 /**
@@ -161,8 +162,10 @@ let roofScratch = new Uint8Array(0);
  * {@link SHADER_CONSTRUCTION_BIT} (the near surface's grid entry, above the wetness), so the samples know a wall from
  * the ground of the same material, and sloped roofs are the roof mesher's planes ({@link FarCellBlock.roofs}). The
  * far cache's builds leave both out (their words index the far palette; their levels re-lay roofs in the mip).
+ * `cellsLevel`: the chunk-tree level of the cells read; above level 0 a body drawn only far is read as it is drawn
+ * there ({@link farDrawnFill}: whole at the far hold share, else not).
  */
-export function gatherFarCells(g: ChunkGrid, chunkCells: ChunkCells, node: readonly [number, number, number], scale: number, fine = false): FarCellBlock {
+export function gatherFarCells(g: ChunkGrid, chunkCells: ChunkCells, node: readonly [number, number, number], scale: number, fine = false, cellsLevel = 0): FarCellBlock {
   if (!Number.isInteger(scale) || scale < 1 || scale > FAR_BRICK_SCALE_MAX || (scale & (scale - 1)) !== 0) throw new RangeError(`far bricks: scale ${scale}`);
   const e = g.edge;
   if (e % DISTANCE_BRICK_CELLS !== 0) throw new RangeError(`far bricks: a chunk edge of ${e} cells is not whole bricks`);
@@ -202,7 +205,8 @@ export function gatherFarCells(g: ChunkGrid, chunkCells: ChunkCells, node: reado
         const m = material[li]!;
         const r = role[li]!;
         if (m === MATERIAL_AIR || isMediumRole(r)) continue;
-        const fill = fillLevel(r, shape[li]!);
+        // A coarse level's cell of a body drawn only far carries a mean coverage: drawn whole at the hold share, else not.
+        const fill = cellsLevel > 0 ? farDrawnFill(r, shape[li]!) : fillLevel(r, shape[li]!);
         if (fine) {
           const f = ((z - pz0) * np + (y - py0)) * np + (x - px0);
           // Only a roof cell's value is read (its damage stage): the rest of the block pays a flag.
@@ -239,8 +243,8 @@ export function gatherFarCells(g: ChunkGrid, chunkCells: ChunkCells, node: reado
 }
 
 /** {@link farBricksFromFaces} from cells read a chunk at a time. */
-function facesFromChunks(g: ChunkGrid, chunkCells: ChunkCells, node: readonly [number, number, number], scale: number): FarBricks {
-  return farBricksFromBlock(g, gatherFarCells(g, chunkCells, node, scale));
+function facesFromChunks(g: ChunkGrid, chunkCells: ChunkCells, node: readonly [number, number, number], scale: number, cellsLevel: number): FarBricks {
+  return farBricksFromBlock(g, gatherFarCells(g, chunkCells, node, scale, false, cellsLevel));
 }
 
 /** A far node's bricks from its cell block ({@link gatherFarCells}): the CPU build. */

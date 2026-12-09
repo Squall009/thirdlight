@@ -41,12 +41,15 @@ import { downsampleMip, isRelaidRole, MIP_ROLE_PRIORITY, mipChildren, mipNodeKey
  * one builds its bricks itself). Format 3 adds the fine levels a world bakes (its bake level, far-fine-bake.ts):
  * a format-2 cache is a format-3 cache with none baked. Format 4 adds the kept nodes' liquid channel (far-liquid.ts):
  * a format-3 cache is a format-4 cache whose channel is not built. Format 5 adds the kept nodes' gas channel
- * (far-gas.ts): a format-4 cache is a format-5 cache whose gas channel is not built.
+ * (far-gas.ts): a format-4 cache is a format-5 cache whose gas channel is not built. Format 6 changes what the
+ * coarse levels hold, not what the cache lists: a coarse cell of a body drawn only far carries the mean coverage of
+ * the cells under it, drawn at the far hold share (voxel-mips.ts, far-hold.ts), where formats up to 5 kept it whole
+ * by a vote of the level below. No older cache holds those cells, so every one is refused and built again.
  */
-export const FAR_CACHE_FORMAT = 5;
+export const FAR_CACHE_FORMAT = 6;
 
-/** The far cache formats a reader takes: 1 (no baked bricks), 2 (no fine levels baked), 3 (no liquid channel), 4 (no gas channel) and {@link FAR_CACHE_FORMAT}. */
-export const FAR_CACHE_FORMATS_READ: readonly number[] = [1, 2, 3, 4, FAR_CACHE_FORMAT];
+/** The far cache formats a reader takes: {@link FAR_CACHE_FORMAT} only (an older cache's coarse cells hold the keep rule before it). */
+export const FAR_CACHE_FORMATS_READ: readonly number[] = [FAR_CACHE_FORMAT];
 
 /** The lowest level the far tree keeps (2 m cells, 64 m nodes at the 32-cell edge): the near rings draw what is finer. */
 export const FAR_MIN_LEVEL = 2;

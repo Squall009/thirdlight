@@ -100,6 +100,11 @@ export class VoxelCover {
     return id.startsWith(VOXEL_COVER_SOURCE);
   }
 
+  /** The world a point source of the path is a species of (null: not one held here). */
+  worldOf(id: string): string | null {
+    return this.species.get(id)?.world ?? null;
+  }
+
   /**
    * The memory the points may take from now on (the tier's `voxelCover` entry of the memory budget table): past it
    * each set hands over a share of its points.

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_QUALITY_LEVELS, resolveVoxelWorld } from '@thirdlight/project-model';
 
 import type { SceneAdapterModelAsset, SceneAdapterModels } from './models';
 import { RenderGraph } from './render-graph';
-import { applyStampedCut, StampedDrawCut, stampedDrawReach } from './stamped-draw-cut';
+import { applyStampedCut, coverReach, meshRingsReach, StampedDrawCut, stampedDrawReach } from './stamped-draw-cut';
 
 /** A world whose level-0 ring is 40 m (its collision ring, 16 m and its hysteresis, inside it). */
 const WORLD = { world: 'a', levels: { level0: 40 }, collision: { radius: 16 } };
@@ -58,6 +59,20 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
     expect(stampedDrawReach({ world: 'a', levels: { level0: 20 }, collision: { radius: 24 } } as never, null)).toBe(32);
   });
 
+  it('reads the cut, the plants\' reach and cover\'s reach from the world\'s one draw block: a scene\'s own level 0 moves them together', () => {
+    const cut = new StampedDrawCut();
+    for (const level of [...DEFAULT_QUALITY_LEVELS, null]) {
+      for (const level0 of [undefined, 30, 80, 120]) {
+        const c = { world: 'a', ...(level0 !== undefined ? { levels: { level0 } } : {}) };
+        cut.realized({ id: 'w', components: { voxelWorld: c } }, 'main');
+        const draw = resolveVoxelWorld(c, level).draw;
+        // The cut and the large plants (which read the cut's reach of the world), cover's cap, and the mesh rings' end.
+        expect([stampedDrawReach(c, level), cut.reachOf('a', level), cut.reachOf('a', level, coverReach), coverReach(c, level)]).toEqual([draw.detailM, draw.detailM, draw.detailM, draw.detailM]);
+        expect([meshRingsReach(c, level), cut.reachOf('a', level, meshRingsReach)]).toEqual([draw.meshRingsEndM, draw.meshRingsEndM]);
+      }
+    }
+  });
+
   for (const [name, models] of [['Play', PLAY], ['the Scene view', SCENE_VIEW]] as const) {
     it(`cuts the stamped models past the reach across the ground, and only them (${name}: drawn instances counted against distance)`, () => {
       const { graph, cut, drawn } = scene();
@@ -68,11 +83,20 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
         const want = Array.from({ length: 20 }, (_, k) => 5 * (k + 1)).filter((d) => Math.hypot(d - x, 3 - z) <= 40).length;
         expect(want, `camera at ${x}, ${z}`).toBe(inReach);
         expect(drawn('rock-'), `camera at ${x}, ${z}`).toBe(want);
-        expect(cut.counts).toEqual({ drawn: want, cut: 20 - want });
+        expect(cut.counts).toMatchObject({ drawn: want, cut: 20 - want });
         // The rest are drawn wherever the camera is.
         for (const p of ['lamp-', 'off-', 'loose-', 'spawned', 'child']) expect(drawn(p), `${p} at ${x}`).toBe(p === 'spawned' || p === 'child' ? 1 : 20);
       }
       // Back near: every rock is drawn again.
+      applyStampedCut(cut, graph, models, null, camera(50));
+      expect(drawn('rock-')).toBe(15);
+      // Hidden (a GPU measurement's stamped ring): every stamped rock cut, the rest drawn, the counts still the reach's.
+      cut.hide(true);
+      applyStampedCut(cut, graph, models, null, camera(50));
+      expect(drawn('rock-')).toBe(0);
+      expect(drawn('lamp-')).toBe(20);
+      expect(cut.counts).toMatchObject({ drawn: 15, cut: 5 });
+      cut.hide(false);
       applyStampedCut(cut, graph, models, null, camera(50));
       expect(drawn('rock-')).toBe(15);
     });

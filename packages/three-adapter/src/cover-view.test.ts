@@ -81,6 +81,15 @@ describe('ground cover on meshes', () => {
     expect(cover.diagnostics().gpu!.pointsPending).toBe(0);
     expect(drawsOf().length).toBeGreaterThan(0);
     expect(at()).toEqual(drawsOf().map(() => [60, 1, 20]));
+    // All cover hidden (a GPU measurement's cover ring): nothing in the scene, its draws back where they were after.
+    const shownBefore = drawsOf().length;
+    cover.hideAll(true);
+    expect(drawsOf().length).toBe(0);
+    await run(2);
+    expect(drawsOf().length).toBe(0);
+    cover.hideAll(false);
+    await run(1);
+    expect(drawsOf().length).toBe(shownBefore);
     // The object let go (and not realized again): its cover goes.
     cover.setModel('rock', null);
     await run(2);

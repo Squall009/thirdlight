@@ -80,14 +80,14 @@ export const FAR_FINE_FADE_START_SHARE = 0.5;
  * 2 begins, so the level 1 → 2 hand-over joins two palette colours, not a texture and a flat colour: where a level-2
  * cell is the selection's error on screen (`errorPixels` at `pixelsPerRadian`), or nearer where the load ring
  * (`loadRadiusCells`) keeps level 2 closed sooner ({@link FAR_FINE_REACH_CHUNKS}); no nearer than a baked level 0's hold
- * (`holdM`).
+ * (`holdM`). The fade starts at `share` of its end (a world's resolved draw distances name it).
  */
-export function farFineFade(errorPixels: number, pixelsPerRadian: number, loadRadiusCells: number, edge: number, holdM = 0): readonly [number, number] {
+export function farFineFade(errorPixels: number, pixelsPerRadian: number, loadRadiusCells: number, edge: number, holdM = 0, share = FAR_FINE_FADE_START_SHARE): readonly [number, number] {
   // A tier holding baked level 0 farther (far-field.ts `fineHoldM`) opens level 2 that far too.
   const handover = Math.max(holdM, (2 ** FAR_MIN_LEVEL * VOXEL_SIZE_M * pixelsPerRadian) / errorPixels);
   const reach = Math.max(0, (loadRadiusCells - FAR_FINE_REACH_CHUNKS * edge) * VOXEL_SIZE_M);
   const end = Math.min(handover, reach);
-  return [FAR_FINE_FADE_START_SHARE * end, end];
+  return [share * end, end];
 }
 
 /** Bytes of fine blocks one far event may carry (the page builds them over frames; the coarse levels keep their own budget). */

@@ -371,6 +371,8 @@ export class VoxelChunkView {
   private readonly offFarLooks: (() => void) | null;
   /** Whether the near field (everything under {@link root} but the far field) is drawn; draws added while hidden come hidden. */
   private nearShown = true;
+  /** Near draw rings hidden on their own (a GPU measurement read by ring): level 0, the mesh rings, the kit pieces. */
+  private readonly ringsHidden = { level0: false, meshRings: false, pieces: false };
   /** The kit set and each draw's kit pieces in the piece draws (voxel-chunk-kits.ts). */
   private readonly kitPieces: ChunkKits;
   /** Told when kit meshes arrived (or the kits changed) and the pieces that waited were built: the draws' bytes changed, for the stream budget. */
@@ -723,7 +725,7 @@ export class VoxelChunkView {
     if (m.gasPart !== null) this.gases.changed(p.cx, p.cy, p.cz);
     this.kitPieces.give(m, p.kits === this.kitPieces.set && !p.runs.waiting ? p.runs : this.kitPieces.runs(m));
     this.place(m.group, m.cell);
-    m.group.visible = this.nearShown;
+    m.group.visible = this.levelShown(m.level);
     this.root.add(m.group);
     // A draw it replaced was reported as it went (the same box); a new one is reported here.
     this.statics?.changed(m.cell, m.level);
@@ -928,7 +930,7 @@ export class VoxelChunkView {
     // The node's draw is replaced on its own (a new result, a shader change): the seam reads whichever is drawn.
     Object.defineProperty(mesh.userData, VOXEL_SURFACE_KEY, { get: () => map()?.get(key)?.surface ?? NO_SURFACE, enumerable: false });
     this.place(mesh, cell);
-    mesh.visible = this.nearShown;
+    mesh.visible = this.levelShown(level);
     this.root.add(mesh);
     const triangles = (geo.index?.count ?? 0) / 3;
     const bytes = geometryBytes(geo);
@@ -947,7 +949,34 @@ export class VoxelChunkView {
   showNear(on: boolean): void {
     if (on !== this.nearShown) this.statics?.to.bump();
     this.nearShown = on;
-    for (const c of this.nearObjects()) c.visible = on;
+    this.applyNearShown();
+  }
+
+  /** Hides or shows one near draw ring (level 0, levels 1 and up with their seams, or the kit pieces); nothing is rebuilt. */
+  hideNearRing(ring: 'level0' | 'meshRings' | 'pieces', hidden: boolean): void {
+    if (this.ringsHidden[ring] === hidden) return;
+    this.statics?.to.bump();
+    this.ringsHidden[ring] = hidden;
+    this.applyNearShown();
+  }
+
+  /** Whether a draw ring has anything drawn now (a level-0 chunk, a coarser node, a piece instance). */
+  nearRingDrawn(ring: 'level0' | 'meshRings' | 'pieces'): boolean {
+    if (ring === 'pieces') return this.pieces.root.parent === this.root && this.pieces.instances > 0;
+    if (ring === 'level0') return (this.levels[0]?.size ?? 0) > 0;
+    return this.levels.some((m, l) => l > 0 && m.size > 0);
+  }
+
+  /** Whether a near draw of `level` is drawn as the near field and its rings are shown or hidden now. */
+  private levelShown(level: number): boolean {
+    return this.nearShown && !this.ringsHidden[level === 0 ? 'level0' : 'meshRings'];
+  }
+
+  private applyNearShown(): void {
+    for (const c of this.nearObjects()) c.visible = this.nearShown;
+    for (const [l, map] of this.levels.entries()) for (const m of map.values()) m.group.visible = this.levelShown(l);
+    for (const sd of this.seams.values()) sd.mesh.visible = this.levelShown(sd.level);
+    if (this.pieces.root.parent === this.root) this.pieces.root.visible = this.nearShown && !this.ringsHidden.pieces;
   }
 
   removeSeam(level: number, nx: number, ny: number, nz: number, face: number): void {

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { GpuPassHides } from './gpu-pass-hides';
 
-function pass(category: 'near' | 'far' | 'lighting', name: string, present = true) {
-  const p = { category, name, hidden: false, calls: 0, present: () => present, hide: (h: boolean) => void ((p.hidden = h), (p.calls += 1)) };
+function pass(category: 'near' | 'far' | 'lighting', name: string, present = true, ring?: 'level0' | 'meshRings' | 'fineBricks') {
+  const p = { category, name, hidden: false, calls: 0, present: () => present, hide: (h: boolean) => void ((p.hidden = h), (p.calls += 1)), ...(ring !== undefined ? { ring } : {}) };
   return p;
 }
 
@@ -82,5 +82,28 @@ describe('GPU pass hides', () => {
     r.hold([]);
     expect([cache.hidden, volume.hidden, late.hidden]).toEqual([false, false, false]);
     expect(r.holding()).toEqual([]);
+  });
+
+  it('a ring hides on its own or with its category, and rings are listed apart from the passes of none', () => {
+    const r = new GpuPassHides();
+    const whole = pass('near', 'near field');
+    const level0 = pass('near', 'level 0', true, 'level0');
+    const rings = pass('near', 'mesh rings', true, 'meshRings');
+    const fine = pass('far', 'fine bricks', false, 'fineBricks');
+    for (const p of [whole, level0, rings, fine]) r.register(p);
+    const state = (p: { hidden: boolean }) => p.hidden;
+    r.set(['level0']);
+    expect([state(whole), state(level0), state(rings)]).toEqual([false, true, false]);
+    r.set(['near']);
+    expect([state(whole), state(level0), state(rings)]).toEqual([true, true, true]);
+    r.set([]);
+    expect([state(whole), state(level0), state(rings), state(fine)]).toEqual([false, false, false, false]);
+    expect(r.presentRings()).toEqual({ level0: ['level 0'], meshRings: ['mesh rings'] });
+    expect(r.present()).toEqual({ near: ['near field', 'level 0', 'mesh rings'] });
+    // A pass registered while its ring is hidden starts hidden.
+    r.set(['meshRings']);
+    const late = pass('near', 'late seam', true, 'meshRings');
+    r.register(late);
+    expect(state(late)).toBe(true);
   });
 });

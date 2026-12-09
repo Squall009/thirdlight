@@ -59,13 +59,15 @@ import { FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRend
 import { FarFineShade, type FarFineTexture } from './voxel-far-fine-shade';
 import { FarLiquidView, type FarLiquidLook } from './voxel-far-liquid';
 import { FarGasView } from './voxel-far-gas';
+import { FarRingHides } from './voxel-far-rings';
 import type { FogSlotLook } from './fog-march';
+import { viewGrazeCosine } from './voxel-cover-tint';
 import { FarVisibility } from './voxel-far-visibility';
 import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResult } from './voxel-fine-bricks';
 import type { VoxelGridRenderer, VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
-const { Discard, Fn, If, attribute, floor, mod, positionWorld, varying, vec4 } = TSL;
+const { Discard, Fn, If, attribute, floor, mod, normalLocal, positionWorld, varying, vec4 } = TSL;
 
 /** The far geometry's attribute holding a vertex's material id + wetness · 4096 (far-mesh.ts's look word). */
 export const VOXEL_FAR_LOOK_ATTRIBUTE = 'voxelFarLook';
@@ -143,7 +145,8 @@ export class VoxelFarView {
   private readonly groups = new Map<string, FarGroup>();
   private readonly groupOf = new Map<string, string>();
   private material: THREE.Material | null = null;
-  private readonly cover: FarCover;
+  /** The near cover: where the near field draws, and at which level (its `levelAt`: what a stamped model is cut by). */
+  readonly cover: FarCover;
   /** The bricks on the GPU and their one material (made with the first brick node). */
   private atlas: FarBrickAtlas | null = null;
   private brickMaterial: FarBrickMaterial | null = null;
@@ -153,7 +156,8 @@ export class VoxelFarView {
   private readonly pages = new Map<string, THREE.Vector3>();
   /** Octants of a drawn coarse node left out of its brick table because fine nodes draw there (absent: none). */
   private readonly masks = new Map<string, number>();
-  private hidden = false;
+  /** The whole far field hidden, or its fine or coarse ring alone (a GPU measurement by ring). */
+  readonly rings = new FarRingHides(() => this.groups.values());
   /** The atlas's texture nodes every brick program reads (made with the atlas). */
   private textures: FarBrickTextures | null = null;
   /** The bricks' visibility pass and shade (null: they shade in the frame). */
@@ -279,14 +283,14 @@ export class VoxelFarView {
   }
 
   setVisible(on: boolean): void {
-    this.hidden = !on;
+    this.rings.all = !on;
     this.root.visible = on;
     // The visibility pass's draws sit in their own scene: hidden with the shade, so the culler lists none of them.
     if (this.vis !== null) this.vis.root.visible = on;
   }
 
   get visible(): boolean {
-    return !this.hidden;
+    return !this.rings.all;
   }
 
   /**
@@ -529,7 +533,7 @@ export class VoxelFarView {
     if (want) {
       this.brickAtlas();
       this.vis = new FarVisibility(this.textures!, this.cover, this.root, this.opts.origin, this.fineShade!);
-      this.vis.root.visible = !this.hidden;
+      this.vis.root.visible = !this.rings.all;
       this.root.add(this.vis.shade);
       if (this.opts.onSeen !== undefined) {
         const feedback = (this.feedback = new FarFeedback((r) => this.seenRound(r), (brick) => this.textures!.hitRegion(brick)));
@@ -695,6 +699,7 @@ export class VoxelFarView {
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = false;
     mesh.userData['voxelFar'] = g.key;
+    mesh.visible = this.rings.shown(g.level);
     const parent = g.kind !== 'bricks' || this.vis === null ? this.root : this.vis.root;
     parent.add(mesh);
     this.vis?.sync();
@@ -729,7 +734,7 @@ export class VoxelFarView {
     const surface = this.opts.surface;
     const look = attribute(VOXEL_FAR_LOOK_ATTRIBUTE, 'float');
     const top = 2 ** MATERIAL_BITS;
-    const colour = varying(surface.farColour(mod(look, top), floor(look.div(top))));
+    const colour = varying(surface.farColour(mod(look, top), floor(look.div(top)), viewGrazeCosine(normalLocal)));
     const cover = this.cover;
     m.colorNode = Fn(() => {
       If(cover.covered(positionWorld), () => {

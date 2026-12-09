@@ -266,11 +266,11 @@ describe('the light-shots options', () => {
   });
   it('take several ways in one run, each its own quality level and query, or one way as before', () => {
     expect(parseLightShotsArgs([]).ways).toBeNull();
-    const o = parseLightShotsArgs(['--ways', 'a-low@low;b-low@low&plantsFar=models;c-medium@medium&plantsFar=impostors&x=1']);
+    const o = parseLightShotsArgs(['--ways', 'a-low@low;b-low@low&propCells=level0;c-medium@medium&voxelDetail=held&x=1']);
     expect(o.ways).toEqual([
       { name: 'a-low', quality: 'low', query: '' },
-      { name: 'b-low', quality: 'low', query: '&plantsFar=models' },
-      { name: 'c-medium', quality: 'medium', query: '&plantsFar=impostors&x=1' },
+      { name: 'b-low', quality: 'low', query: '&propCells=level0' },
+      { name: 'c-medium', quality: 'medium', query: '&voxelDetail=held&x=1' },
     ]);
     expect(() => parseLightShotsArgs(['--ways', 'a@ultra'])).toThrow(/--ways/);
     expect(() => parseLightShotsArgs(['--ways', 'a@low;a@medium'])).toThrow(/once/);

@@ -178,6 +178,7 @@ export class CoverRows {
       binding,
       local: part.local.clone(),
       bend: this.o.rule.bendAway ?? INTERACTOR_DEFAULTS.ruleBend,
+      shrinkReach: this.o.plan.thinning.reach,
       pools: () => {
         const t = this.table;
         if (t === null || binding.row === null) return null;

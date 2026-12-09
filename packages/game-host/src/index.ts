@@ -142,7 +142,7 @@ export { openRuntimeContent, type CatalogRow, type RuntimeCatalog, type RuntimeC
 export { createScenePreloader, pageScenePreparation, SCENES_READ_AHEAD, SCENE_PREPARE_WAIT_MS, type ScenePreloader, type ScenePreparation, type ScenePreparingAdapter, type ScenePreloadHooks } from './scene-preload';
 // The simulation worker (runs the deterministic simulation off the page) and its page-side mirror.
 export { runSimWorker, type SimWorkerDeps } from './sim-worker';
-export { gridPlacementsFromUrl, gridPlacementsOf, gridStampFromUrl, presentVoxelWorlds, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
+export { gridPlacementsFromUrl, voxelDetailHeldFromUrl, gridPlacementsOf, gridStampFromUrl, presentVoxelWorlds, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
 export { shippedVoxelPorts, type ShippedVoxelPortsOptions } from './voxel-shipped';
 export { startRemoteSimulation, remoteStartError, type RemoteSimulation, type RemoteSimulationOptions, type SimPipelineStats } from './sim-remote';
 export { createLocalSimAccess, type RelayPage, type SimAccess, type SimRay } from './sim-access';
@@ -178,4 +178,4 @@ export type { DialogueObservation } from './host';
 // The page's frame profile: every thread's recent frames, counters, the tier's budget against use, spikes (one read).
 export { memoryReport, type ProfileMemory, type ProfileMemoryRow, type ProfileMemorySide } from './page-memory';
 export { pageProfile, PROFILE_HOOK, PROFILE_SPIKE_FACTOR, PROFILE_SPIKES, profileSummary, type ProfileCursor, type ProfileSummary, type ProfileBudgetRow, type ProfileFrameCounters, type ProfileReport, type ProfileSources, type ProfileSpike, type ProfileVoxels } from './page-profile';
-export { categoryReading, measureGpu, readingStats, resolutionOf, windowMean, type GpuCategoryReading, type GpuBudgetReading, type GpuMeasureOptions, type GpuMeasureState, type GpuMeasureTarget, type GpuMeasurement } from './gpu-measure';
+export { categoryReading, measureGpu, readingStats, resolutionOf, windowMean, type GpuCategoryReading, type GpuRingReading, type GpuBudgetReading, type GpuMeasureOptions, type GpuMeasureState, type GpuMeasureTarget, type GpuMeasurement } from './gpu-measure';

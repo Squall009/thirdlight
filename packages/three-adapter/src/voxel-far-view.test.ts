@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { chunkGrid, createWorldStore, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_SAMPLE_BYTES, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_VERTEX_BYTES, farBricksFromFaces, farNodeMarchedBox, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
+import { chunkGrid, NEAR_LEVEL_NONE, createWorldStore, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_SAMPLE_BYTES, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_VERTEX_BYTES, farBricksFromFaces, farNodeMarchedBox, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
 
 import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, type CulledCopies } from './attribute-instancing';
 import { OccludeeRegistry } from './occludees';
@@ -209,6 +209,25 @@ describe('the far view', () => {
     v.dispose();
   });
 
+  it('hides its coarse nodes or its fine ones apart (a GPU measurement by ring); a group made while hidden starts hidden', () => {
+    const v = view(recorder());
+    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    const groups = (): THREE.Mesh[] => [...v.root.children].filter((c): c is THREE.Mesh => c instanceof THREE.Mesh && typeof c.userData['voxelFar'] === 'string');
+    expect([v.rings.drawn('coarse'), v.rings.drawn('fine')]).toEqual([true, false]);
+    v.rings.hide('fine', true);
+    expect(groups().map((m) => m.visible)).toEqual([true]);
+    v.rings.hide('coarse', true);
+    expect(groups().map((m) => m.visible)).toEqual([false]);
+    // A change makes the group again: still hidden, still counted as drawn.
+    v.apply({ added: [brickNode(1)], removed: [] }, undefined);
+    expect(groups().map((m) => m.visible)).toEqual([false]);
+    expect(v.rings.drawn('coarse')).toBe(true);
+    v.rings.hide('coarse', false);
+    v.rings.hide('fine', false);
+    expect(groups().map((m) => m.visible)).toEqual([true]);
+    v.dispose();
+  });
+
   it('leaves nodes the near field hides whole out of the culled draw (kept resident), and back when the cover goes', () => {
     const v = view(recorder());
     v.apply({ added: [brickNode(0), brickNode(1)], removed: [] }, undefined);
@@ -229,7 +248,7 @@ describe('the far view', () => {
     // lip reaches a metre into the chunks either side: x −1 … 4), not under node 1 (x 3 … 8).
     const size = [10, 8, 6] as const;
     const cells = new Uint8Array(size[0] * size[1] * size[2]).map((_, i) => (i % size[0] <= 5 ? 2 : 0));
-    v.apply(undefined, { min: [-1, 0, -1], size, cells, levelZero: new Uint8Array(cells.length) });
+    v.apply(undefined, { min: [-1, 0, -1], size, cells, levels: new Uint8Array(cells.length).fill(NEAR_LEVEL_NONE) });
     frame.instances.update([], cam);
     expect(copies.n, 'node 0 left out').toBe(1);
     expect(v.coveredNodes).toBe(1);
@@ -239,7 +258,7 @@ describe('the far view', () => {
     const slots = (frame.instances as unknown as { pools: { slots: THREE.BufferAttribute } }).pools.slots.array as Uint32Array;
     expect(pool[(copies.base + slots[copies.base]!) * FAR_NODE_FLOATS]).toBe(64);
     // An edge ring there (the far field drawn behind the near field) is no hiding.
-    v.apply(undefined, { min: [-1, 0, -1], size, cells: cells.map((c) => (c === 2 ? 1 : 0)), levelZero: new Uint8Array(cells.length) });
+    v.apply(undefined, { min: [-1, 0, -1], size, cells: cells.map((c) => (c === 2 ? 1 : 0)), levels: new Uint8Array(cells.length).fill(NEAR_LEVEL_NONE) });
     frame.instances.update([], cam);
     expect(copies.n).toBe(2);
     expect(v.coveredNodes).toBe(0);

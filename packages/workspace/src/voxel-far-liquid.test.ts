@@ -1,10 +1,10 @@
 /**
  * The far cache's fluid side files on real files: a cache built now is
- * format 5 with its liquid channel (none on this dry ground, every level
+ * format 6 with its liquid channel (none on this dry ground, every level
  * listed); channels written beside its nodes read back column for column (a
  * node with no liquid on top stores nothing and reads as none), are listed
- * in the manifest for every kept level and ship with the cache; a format-3
- * cache reads as one whose channel is not built, and is built again; the sea mask beside the cache reads back
+ * in the manifest for every kept level and ship with the cache; a cache
+ * whose channel is not built is built again, one of an older format refused; the sea mask beside the cache reads back
  * bit for bit, ships with it and goes when written as none. The codecs
  * refuse what they cannot hold.
  */
@@ -42,11 +42,11 @@ function channel(n: number, material: number, height: number): { edge: number; h
 }
 
 describe('the far liquid channel and the sea mask on disk', () => {
-  it('a built cache is format 5 with an empty channel; channels written read back column for column and ship with the cache', async () => {
+  it('a built cache is format 6 with an empty channel; channels written read back column for column and ship with the cache', async () => {
     const { dir, worldDir } = await builtCache('channel');
     const m = readFarCacheManifest(dir);
     expect(m.format).toBe(FAR_CACHE_FORMAT);
-    expect(FAR_CACHE_FORMAT).toBe(5);
+    expect(FAR_CACHE_FORMAT).toBe(6);
     expect(m.liquid?.levels.map((l) => l.nodes)).toEqual(Array.from({ length: m.maxLevel - m.minLevel + 1 }, () => 0));
     const lake = { level: m.minLevel, nx: 0, ny: -1, nz: 0 };
     const dry = { level: m.minLevel, nx: -1, ny: -1, nz: 0 };
@@ -71,15 +71,17 @@ describe('the far liquid channel and the sea mask on disk', () => {
     expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toBeNull();
   }, 60_000);
 
-  it('a format-3 cache reads as one whose channel is not built, built again for it; format 6 is refused', async () => {
+  it('a cache whose liquid channel is not built is built again for it; formats 3 and 7 are refused', async () => {
     const { dir, worldDir } = await builtCache('format');
     const m = JSON.parse(readFileSync(join(dir, FAR_CACHE_MANIFEST), 'utf8')) as Record<string, unknown>;
-    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 3, liquid: { version: 1, levels: [] } }));
+    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, liquid: undefined }));
     expect(readFarCacheManifest(dir).liquid).toBeUndefined();
     expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toBe('no liquid channel: built again with it');
     expect(new FarCacheReader(dir).liquidChannel({ level: 2, nx: 0, ny: -1, nz: 0 })).toBeNull();
-    writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 6 }));
-    expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 6/);
+    for (const format of [3, 7]) {
+      writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format }));
+      expect(() => readFarCacheManifest(dir)).toThrow(new RegExp(`far cache format ${format}`));
+    }
   }, 60_000);
 
   it('the sea mask beside the cache reads back bit for bit, ships with it, and goes when written as none', async () => {

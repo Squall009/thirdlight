@@ -121,12 +121,24 @@ const AIR = roleLookup((t) => t.name === 'air');
 const DRY = roleLookup((t) => t.medium === 'gas' || t.shape === 'cover');
 
 /**
- * The per-role open lookup of a chunk-tree level: level 0 reads the near
- * rows ({@link OPEN_ROLE}), every coarser level the far rows
- * ({@link FAR_OPEN_ROLE}).
+ * Whether the cells of a chunk-tree level leave a body drawn only far (a prop
+ * cell) open, as level 0 does: every level below `propCellsLevel` (the
+ * world's resolved draw distances: the levels where the object's model is
+ * drawn instead of its cells), and level 0 always (its model draws there).
  */
-export function openRolesAt(level: number): Uint8Array {
-  return level === 0 ? OPEN_ROLE : FAR_OPEN_ROLE;
+export function propCellsOpenAt(level: number, propCellsLevel = 1): boolean {
+  return level === 0 || level < propCellsLevel;
+}
+
+/**
+ * The per-role open lookup of a chunk-tree level: a level that leaves prop
+ * cells open ({@link propCellsOpenAt}: level 0, and the levels below
+ * `propCellsLevel`) reads the near rows ({@link OPEN_ROLE}), every other
+ * level the far rows ({@link FAR_OPEN_ROLE}). The two differ only in the
+ * bodies drawn only far, so ground and walls read alike at every level.
+ */
+export function openRolesAt(level: number, propCellsLevel = 1): Uint8Array {
+  return propCellsOpenAt(level, propCellsLevel) ? OPEN_ROLE : FAR_OPEN_ROLE;
 }
 
 /** Whether a role is air: no voxel. */

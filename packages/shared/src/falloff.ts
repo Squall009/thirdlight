@@ -2,11 +2,21 @@
  * The ramps the engine's CPU light and fade arithmetic share with its shaders: a CPU twin that keeps its own copy
  * drifts from the others and from the GPU program it stands for.
  */
+import { CPU_SCALAR_OPS, type ScalarOps } from './scalar-ops';
 
 /** WGSL's and GLSL's `smoothstep`: `x` clamped between the edges, eased (Hermite); equal edges step at them. */
 export function smoothstep(e0: number, e1: number, x: number): number {
-  const t = e1 === e0 ? (x < e0 ? 0 : 1) : Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
+  if (e1 === e0) return x < e0 ? 0 : 1;
+  return smoothstepSteps(CPU_SCALAR_OPS, e0, e1, x);
+}
+
+/**
+ * {@link smoothstep} written over {@link ScalarOps}, so a shader's ease and its CPU twin are one set of steps. The edges
+ * must differ (a shader's equal edges divide by zero, as WGSL's own does).
+ */
+export function smoothstepSteps<F, B>(o: ScalarOps<F, B>, e0: F, e1: F, x: F): F {
+  const t = o.min(o.max(o.div(o.sub(x, e0), o.sub(e1, e0)), o.n(0)), o.n(1));
+  return o.mul(o.mul(t, t), o.sub(o.n(3), o.mul(o.n(2), t)));
 }
 
 /**

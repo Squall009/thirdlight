@@ -152,6 +152,8 @@ export interface VoxelStreamerOptions {
    * The lead is capped at the near radius.
    */
   readonly prefetchSeconds?: number;
+  /** Level 0 held back whatever the focus's speed, as past the detail speed (a bench's switch; absent: by speed). */
+  readonly detailHeld?: boolean;
   /**
    * Main-thread milliseconds an update may spend building aprons for derive
    * jobs (default: the frame arbiter's `voxelDerive` slice): the rest wait
@@ -184,6 +186,12 @@ export interface VoxelStreamerOptions {
    * {@link DEFAULT_LEVEL_RINGS}): `mips.lod` chooses, from it and the foci.
    */
   readonly levels?: LevelRings;
+  /**
+   * The lowest level whose nodes draw prop cells (default 1): below it they
+   * are open, as at level 0, and the objects' models draw there instead
+   * (`mips.setPropCellsLevel` changes it).
+   */
+  readonly propCellsLevel?: number;
   /**
    * The world's kit piece table (piece-table.ts, built for `rules`): what
    * the derives choose detail pieces from. Absent: no kit, no pieces
@@ -480,6 +488,7 @@ export class VoxelStreamer {
       ring,
     );
     this.plan = new StreamReadPlan(this.grid, ring, opts.prefetchSeconds ?? STREAM_PREFETCH_SECONDS);
+    this.plan.detailPinned = opts.detailHeld === true;
     this.source = new StreamSource({
       grid: this.grid,
       gridId: this.gridId,
@@ -643,6 +652,7 @@ export class VoxelStreamer {
             opts.levels ?? DEFAULT_LEVEL_RINGS,
           )
         : null;
+    if (opts.propCellsLevel !== undefined) this.mips?.setPropCellsLevel(opts.propCellsLevel);
     if (opts.far !== undefined && opts.rules === undefined) throw new RangeError('the far field needs a streamer deriving with assembly rules');
     const fineHost: FarFineHost = {
       // Outside the world is air: a fine node at the world's edge reads it as such.

@@ -6,7 +6,7 @@
 import type { GpuMeasureState, GpuMeasurement } from '@thirdlight/game-host';
 
 /** Runs `start` (with the options) or `state` on the page and answers its state (a Frame's or a Locator's evaluate, wrapped). */
-export type GpuMeasureCall = (call: 'start' | 'state', options?: { readonly repeats?: number; readonly windowS?: number; readonly only?: readonly string[] }) => Promise<GpuMeasureState>;
+export type GpuMeasureCall = (call: 'start' | 'state', options?: { readonly repeats?: number; readonly windowS?: number; readonly only?: readonly string[]; readonly by?: 'category' | 'ring' }) => Promise<GpuMeasureState>;
 
 /** What a page evaluates for {@link GpuMeasureCall}. */
 export function gpuMeasureOnPage(arg: { call: 'start' | 'state'; options?: unknown }): GpuMeasureState {
@@ -15,7 +15,7 @@ export function gpuMeasureOnPage(arg: { call: 'start' | 'state'; options?: unkno
   return arg.call === 'start' ? g.start(arg.options ?? {}) : g.state();
 }
 
-export async function measureGpuOnPage(call: GpuMeasureCall, wait: (ms: number) => Promise<void>, options: { readonly repeats?: number; readonly windowS?: number; readonly only?: readonly string[] } = {}, timeoutMs = 600_000): Promise<GpuMeasurement> {
+export async function measureGpuOnPage(call: GpuMeasureCall, wait: (ms: number) => Promise<void>, options: { readonly repeats?: number; readonly windowS?: number; readonly only?: readonly string[]; readonly by?: 'category' | 'ring' } = {}, timeoutMs = 600_000): Promise<GpuMeasurement> {
   const started = await call('start', options);
   if (started.state === 'unavailable') throw new Error(`GPU measurement: ${started.reason}`);
   const t0 = Date.now();
@@ -32,7 +32,7 @@ export async function measureGpuOnPage(call: GpuMeasureCall, wait: (ms: number) 
 export function gpuMeasureSummary(g: GpuMeasurement): string {
   return [
     `GPU measurement (${g.seconds} s): ballast ${g.ballast.n} × ${String(g.ballast.msPerUnit)} ms, frame ${g.ballast.frameMs} ms past the cap; frame GPU ${String(g.frameMs)} ms; resolution ${g.resolutionMs} ms (control ${g.noise.medianMs} ± ${g.noise.spreadMs}; ${g.noise.samples.join(' ')})`,
-    ...g.categories.map((c) => `  ${c.category}: ${c.ms === null ? 'below resolution' : `${c.lowerBound ? '≥ ' : ''}${c.ms} ms`} (median ${c.medianMs}, spread ${c.spreadMs}; ${c.samples.join(' ')})`),
+    ...[...g.categories, ...g.rings].map((c) => `  ${'ring' in c ? `${c.ring} (${c.category})` : c.category}: ${c.ms === null ? 'below resolution' : `${c.lowerBound ? '≥ ' : ''}${c.ms} ms`} (median ${c.medianMs}, spread ${c.spreadMs}; ${c.samples.join(' ')})`),
     `  absent: ${g.absent.join(', ') || 'none'}; budget ${g.budget.rows.map((b) => `${b.budget} ${String(b.ms)}/${b.budgetMs}`).join(', ')}`,
   ].join('\n');
 }

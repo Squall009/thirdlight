@@ -79,7 +79,8 @@ species:
 | `bendAway` | how readily the plants give way to a passing interactor, a factor on its push (0: never; 1 when left out) |
 
 **What an impostor costs, and what you see.** An impostor is opt-in: a species
-without `impostorSize` draws its model's levels as far as plants are drawn. With
+without `impostorSize` draws its model's levels as far as plants are drawn (its
+last level kept, not culled at the model's cull size). With
 it, the page bakes one atlas a model (about 10.7 MiB of GPU memory: two 1,024²
 textures with their mips) the first time a plant of it is drawn, once the model's
 textures have arrived, spread over a few frames; until it is baked the plants
@@ -309,9 +310,27 @@ from data.
 
 ## What cover does and does not do
 
-- **It is drawn near the camera only**: within 40 m, thinning from 24 m. Past
-  that the ground is bare. Level-of-detail rings beyond it are not built
-  yet.
+- **It is drawn near the camera only**: within 40 m (a species'
+  `coverDistance`; never past the quality level's cover reach). From 60 % of
+  that reach it thins and each clump shrinks, to nothing at the reach: no
+  full-sized clump stands at the line.
+- **Past it the ground takes the cover's colour.** The ground of a material
+  whose dressing grows cover is tinted toward the cover's mean colour by as
+  much as the clumps have thinned away, the whole tint at the reach and
+  everywhere farther (far terrain included), so a meadow keeps its colour
+  where its grass ends. Only at shallow view angles: seen from above or on
+  a hillside facing you the ground keeps its own green (the plants would not
+  hide it there), and the farthest terrain (the coarsest far bricks) is never
+  tinted. The colour is read from the species' models as drawn
+  (a mapped material's colour and texture, else the file's own; the texture
+  where the model's UVs fall, so plants sharing one atlas each keep their
+  own colour), weighed by
+  how much ground each species covers (density, no more than its spacing
+  lets stand, × the area the model's triangles hide seen from above × its mean size²; at most the whole
+  ground). Conditions are not weighed: a species that grows in patches counts
+  as if it grew everywhere. Nothing is stored; edit a species and the tint
+  follows the next time the page reads its cover. `?coverTint=off` on a
+  page's address leaves the ground untinted, to compare.
 - **It keeps clear of static props.** An object marked **Static** that has a
   model keeps the plants out of its box (its collider, else its model's
   bounds). An object not marked Static is grown over. A tree model with no
@@ -365,8 +384,11 @@ object**: a large world holds them by the hundred thousand.
   ([world editor](world-editor.md#plants)) picks one, moves it, deletes it,
   restores it or adds one of a species; a hand edit is kept through every
   later regeneration (an edit whose plant is gone is kept and reported).
-- **Drawn** within the world's detail reach (about 45 m on the low tier) as
-  models, by their levels of detail; beyond it their cells are drawn. They
+- **Drawn** as models, by their levels of detail, wherever their cells are not
+  drawn: to the mesh rings' end on a world baked to 2 m, to the detail reach on
+  one baked finer ([Stamped props](props-and-plants.md#stamped-props)), their
+  last level (or impostor) kept to their end by size, faded in time where their
+  cells take over; beyond it their cells are drawn. They
   cast no sun shadow unless the species' `castShadow` is on (then only
   within its `shadowDistance` of the camera), may have a `blobShadow` disc
   under each plant, and draw as impostors below their `impostorSize`.

@@ -1205,7 +1205,7 @@ draw a group), opaque, in the main scene beside the far shade and sorted against
 (`farClipPosition`, never pushed behind the near field), the scene's lights and environment at the liquid's roughness
 (the sky reflected; no light volume read), its deep colour and its glow × the deep colour (the near fluid's block,
 `VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
-hidden in the chunks the near field draws at level 0 (the near cover's `levelZero`, where the fluid shader draws the
+hidden in the chunks the near field draws at level 0 (the near cover's level mask at level 0, where the fluid shader draws the
 liquid itself) and drawn everywhere else a far node is, over the coarser near rings' ground too (they draw no
 liquid). Each rectangle is carried one column of its level further on a side, in strips of the columns beside it,
 where the node's own ground (its bricks) lies under the surface at the column's middle and stands at or above it at

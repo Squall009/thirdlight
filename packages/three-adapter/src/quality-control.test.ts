@@ -128,30 +128,34 @@ describe('quality control', () => {
   });
 
   it('the device picks the level when nobody chose one: its tier\'s lighting reaches the surface cache, the level\'s scale the render control', () => {
-    const intel = { api: 'webgpu' as const, vendor: 'intel', architecture: 'gen-12lp' };
+    const apple = { api: 'webgpu' as const, vendor: 'apple', architecture: 'metal-3' };
     const h = harness(null);
     // Before the renderer is up: the highest, as before.
     expect(h.q.level().id).toBe('high');
     expect(h.surface()).toEqual({ mib: 128, ms: 3, rays: 2, reach: 2 });
-    h.q.setDevice(intel);
+    h.q.setDevice(apple);
     expect(h.q.diagnostics()).toMatchObject({ level: 'medium', source: 'device', tier: 'medium', surfaceCacheMiB: 64, surfaceLightMs: 1.5, device: { tier: 'medium', gpu: 'integrated' } });
     expect(h.surface()).toEqual({ mib: 64, ms: 1.5, rays: 1, reach: 1 });
     expect(h.renderControl.diagnostics()).toMatchObject({ renderScale: 0.667, dynamicResolution: true });
     // The engine level's scale is a default: a project's own render_scale and dynamic_resolution stay its own.
     const own = harness(null, { render: { renderScale: 0.5, dynamicResolution: false } });
-    own.q.setDevice(intel);
+    own.q.setDevice(apple);
     expect(own.renderControl.diagnostics()).toMatchObject({ renderScale: 0.5, dynamicResolution: false });
     expect(h.envQuality.at(-1)).toBe('medium');
     // The same device again (a renderer made again after a lost device) changes nothing.
     const changes = h.changes();
-    h.q.setDevice(intel);
+    h.q.setDevice(apple);
     expect(h.changes()).toBe(changes);
+    // The floor GPU (Intel's integrated graphics, this host's Iris Xe) starts at low.
+    const floor = harness(null);
+    floor.q.setDevice({ api: 'webgpu', vendor: 'intel', architecture: 'gen-12lp' });
+    expect(floor.q.diagnostics()).toMatchObject({ level: 'low', source: 'device', tier: 'low', device: { tier: 'low', gpu: 'intel-integrated' } });
     // A player's choice wins over the device.
     expect(h.q.choose('high')).toBe(true);
     expect(h.q.diagnostics()).toMatchObject({ level: 'high', source: 'chosen', tier: 'high' });
     // A project's starting level wins over the device; WebGL 2 is low, its tier low whatever the level.
     const p = harness({ quality: 'high' });
-    p.q.setDevice(intel);
+    p.q.setDevice(apple);
     expect(p.q.diagnostics()).toMatchObject({ level: 'high', source: 'project' });
     const gl = harness(null);
     gl.q.setDevice({ api: 'webgl2' });
@@ -168,10 +172,10 @@ describe('quality control', () => {
     expect(untieredGl.q.diagnostics()).toMatchObject({ level: 'a', source: 'device', tier: 'low' });
     // A `?quality=` (or a project's level) the levels lack is passed over for the device's choice, not the highest.
     const typo = harness(null, { pinned: 'ultra' });
-    typo.q.setDevice(intel);
+    typo.q.setDevice(apple);
     expect(typo.q.diagnostics()).toMatchObject({ level: 'medium', source: 'device' });
     const gone = harness({ quality: 'gone' });
-    gone.q.setDevice(intel);
+    gone.q.setDevice(apple);
     expect(gone.q.diagnostics()).toMatchObject({ level: 'medium', source: 'device' });
   });
 });
