@@ -268,6 +268,10 @@ placement. A 0.5 m world is pictured on the bench town only.
   model's end by size from its node's bounds, a plant's not yet (no height on the page: the band's end); a page with
   no mask cuts by distance as before; the bench switch `?propCells=level0` (Play, passed from the editor page) gives
   the old cut and cells from level 1.
+- 2026-12-09 — the lead: 52.2's check ran out of disk twice (the shared host's other projects' builds took the last
+  free gigabytes mid-run): the first stopped at once, the second gave 1,079 files passed and 4 red with ENOSPC in their
+  answers (an export's writes, an import's quota of free space); `check --failed` passed each alone. Not called green:
+  the phase run is the whole proof; the lead's own work folders were trimmed (old phases' takes).
 
 ## 8. Progress
 
@@ -276,7 +280,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.0 | DONE 2026-12-09 on the town (e2ba5290+; check green 07b8bab8+): GPU by ring (low L0 2.3, mesh rings 0.5, pieces 0.9, coarse 3.4–3.8 ms), L69–L73, a 20 m tree, 132–633 of 1,681 props drawn by neither to 81.5 m, D945 superseded, no fog hole; the demo's takes wait (production holds it, §7) |
 | 52.0b | part done 2026-12-09: Intel integrated GPUs start at low, Apple and AMD keep medium (e7050ff5; manual, reference); check green; the demo's frame not measured: production holds it (§7), taken when free |
 | 52.1 | DONE 2026-12-09 (1567d67a+; check green 6a94f513): `resolveVoxelWorld` answers a `draw` block (every §2a row, `propCellsLevel` 3, the band's end, fade 0.25 s and band 0.1, pieces' and cover's reach the detail ring, `objectDrawEndM`); the cut, plants, cover's cap, fine fade share and level hysteresis read it; redefinition check owns every name; no look change |
-| 52.2 | DONE 2026-12-09 (91a0e394+): one mask (`NearCoverWire.levels`, the far liquid's level 0 and the cut's); levels 1–2 leave prop cells out below `propCellsLevel` (derived v44); models and plants draw where their chunk's level leaves cells open; band 132/387/633 neither → 0 (walk, held, second focus); L69's hole gone; `?propCells=level0` the before; GPU not measured |
+| 52.2 | DONE 2026-12-09 (91a0e394+): one mask (`NearCoverWire.levels`); levels 1–2 leave prop cells out below `propCellsLevel` (derived v44); models and plants draw where their chunk's level leaves cells open; neither 132/387/633 → 0; L69 whole; `?propCells=level0` the before; check: 1,079 files passed, 4 hit the host's full disk (ENOSPC), each passes alone |
 | 52.3 | not started |
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | not started |
