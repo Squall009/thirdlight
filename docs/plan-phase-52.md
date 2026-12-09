@@ -94,6 +94,7 @@ Order inside an item: schema and commands, then runtime/adapter/host, then edito
 | Item | Builds | Proven by |
 |---|---|---|
 | 52.0 | **Opening.** three.js check (assess only); `df`; the slow list once; the GPU measure split by ring (level 0, level 1–2 meshes, fine bricks, coarse bricks, stamped models and plants, cover) on the profiler's existing pass list; four or five **hand-over cameras** added to the picture set (at the cut, at the level 1 edge, at the mesh rings' end, a cover edge); the size of the both-or-neither band counted on a stand of stamped props; D945 traced (a ring seam or not). | the per-ring shares and the band's size in §9; the new pictures opened |
+| 52.0b | **Low on the floor GPU, and the demo's 3 fps** (owner, 2026-12-09; quick). The device rule (project-model `quality-device.ts`) starts Intel integrated GPUs at **low**, as the floor GPU's tier is (it chose medium; Apple and AMD APUs keep medium); the manual's device list follows. Then the demo scene (`thirdlight-demo`, read only) measured once at low and at the level the device picks, at the cap: the frame, the GPU categories and the page's threads, and the cause of its ~3 fps named (a D-row) before 52.0's ring split is read against it. | unit: the rule's table gives low for an Intel integrated adapter and keeps the others; the demo's numbers and the named cause in §9 |
 | 52.1 | **One authority for every distance.** `resolveVoxelWorld` answers a resolved `draw` block (every row of §2a's table); the cut, the plants, cover's reach, the fine fade and the hysteresis read it and their own constants go. | unit: one resolver call gives every radius a tier; the redefinition check finds no second copy; cover's reach follows the detail ring at each tier |
 | 52.2 | **The cut follows the level choice.** A stamped model or plant is cut by the batch's own `levelZero` mask (`chunk-batch.ts:158`), not by the camera's distance, so exactly one of model or cells draws. | unit at a real batch: exactly one of the two for each object across node edges, with a second focus and with detail held back at speed (counts) |
 | 52.3 | **Model to cells, faded.** The model kept one band past the level-0 edge and dithered out over its opaque cells (the shared dither fade); the band's width from 52.1. | unit: the band's rows carry a fade term and none outside it; a picture pair at the cut; **motion unverified** |
@@ -136,11 +137,14 @@ two if wanted.
 - 2026-12-05: plan proposed from the survey; no owner decision yet.
 - 2026-12-07 (owner, after phase 50): impostors are a dedicated part of 52 (model → impostor band → far voxels a tier, cells under an impostor not drawn, the band by the plant's size); realistic tree sizes beside the Basic Kit tree; the far keep rule for props (D1151) put to the owner at the re-read. §2c. The plan is still not approved.
 
+- 2026-12-09 (owner): a quick item 52.0b added after the opening: Intel integrated GPUs start at low (the device rule put the floor GPU at medium), and the demo scene's ~3 fps measured and its cause named.
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 52.0 | not started |
+| 52.0b | not started |
 | 52.1 | not started |
 | 52.2 | not started |
 | 52.3 | not started |
