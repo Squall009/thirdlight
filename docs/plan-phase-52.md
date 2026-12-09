@@ -93,7 +93,7 @@ Order inside an item: schema and commands, then runtime/adapter/host, then edito
 
 | Item | Builds | Proven by |
 |---|---|---|
-| 52.0 | **Opening.** three.js check (assess only); `df`; the slow list once; the GPU measure split by ring (level 0, level 1–2 meshes, fine bricks, coarse bricks, stamped models and plants, cover) on the profiler's existing pass list; four or five **hand-over cameras** added to the picture set (at the cut, at the level 1 edge, at the mesh rings' end, a cover edge); the size of the both-or-neither band counted on a stand of stamped props; D945 traced (a ring seam or not). | the per-ring shares and the band's size in §9; the new pictures opened |
+| 52.0 | **Opening.** three.js check (assess only); `df`; the slow list once; the GPU measure split by ring (level 0, level 1–2 meshes, fine bricks, coarse bricks, stamped models and plants, cover) on the profiler's existing pass list; four or five **hand-over cameras** added to the picture set (at the cut, at the level 1 edge, at the mesh rings' end, a cover edge), and the same on a copy of the demo scene (§5); the size of the both-or-neither band counted on a stand of stamped props; D945 traced (a ring seam or not). | the per-ring shares and the band's size in §9; the new pictures opened |
 | 52.0b | **Low on the floor GPU, and the demo's 3 fps** (owner, 2026-12-09; quick). The device rule (project-model `quality-device.ts`) starts Intel integrated GPUs at **low**, as the floor GPU's tier is (it chose medium; Apple and AMD APUs keep medium); the manual's device list follows. Then the demo scene (`thirdlight-demo`, read only) measured once at low and at the level the device picks, at the cap: the frame, the GPU categories and the page's threads, and the cause of its ~3 fps named (a D-row) before 52.0's ring split is read against it. | unit: the rule's table gives low for an Intel integrated adapter and keeps the others; the demo's numbers and the named cause in §9 |
 | 52.1 | **One authority for every distance.** `resolveVoxelWorld` answers a resolved `draw` block (every row of §2a's table); the cut, the plants, cover's reach, the fine fade and the hysteresis read it and their own constants go. | unit: one resolver call gives every radius a tier; the redefinition check finds no second copy; cover's reach follows the detail ring at each tier |
 | 52.2 | **The cut follows the level choice.** A stamped model or plant is cut by the batch's own `levelZero` mask (`chunk-batch.ts:158`), not by the camera's distance, so exactly one of model or cells draws. | unit at a real batch: exactly one of the two for each object across node edges, with a second focus and with detail held back at speed (counts) |
@@ -115,6 +115,16 @@ level resolver (`resolveVoxelWorld`, `worldLevelRings`), the culled table and in
 the near cover (`FarCover`), the profiler's pass list and the budget table. No new window, budget or instance path.
 **Stills cannot settle pops or stipple under the temporal upscale**: each fade is proven by counts and a picture
 pair, and stays "motion unverified" until the owner flies it by hand; the acceptance page says so for each.
+
+**The demo scene is the look's test scene** (owner, 2026-12-09), beside the bench town and forest. The demo project
+(`~/projects/thirdlight-demo`) is a game repo: never opened, edited or built in place. 52.0 makes one copy of it on
+disk (`~/.cache/thirdlight-phase52/demo-copy/`, without its `art/` sources, `backups/` and `benchmarks/`; `df` first,
+the copy's size recorded) and opens only the copy (staging or a fresh backend), refreshed only if the demo's repo
+changes. On the copy 52.0 places the same hand-over cameras as on the town (at the cut, the level-1 edge, the mesh
+rings' end, a cover edge, a stand of its real trees), at low, two angles each, plus a still over the demo's own
+start view: these are bench takes in the work folder (not the fixed picture list), opened and read as every look
+picture. Every look item (52.3–52.6) retakes them beside its town pictures, 52.8 tunes on them, and the close takes
+them once more for the acceptance page. The demo's frame at low is measured at 52.0b and at the close against it.
 
 **Estimate** (agent time, unmeasured): 65–100 h. 52.0 8–12, 52.1 4–6, 52.2 6–10, 52.3 10–16, 52.4 16–24, 52.5 6–10,
 52.6 12–18, 52.7 2–3, 52.8 10–16, close 6–8. It is the largest of the four; 52.4 is the natural place to split it in
@@ -138,6 +148,8 @@ two if wanted.
 - 2026-12-07 (owner, after phase 50): impostors are a dedicated part of 52 (model → impostor band → far voxels a tier, cells under an impostor not drawn, the band by the plant's size); realistic tree sizes beside the Basic Kit tree; the far keep rule for props (D1151) put to the owner at the re-read. §2c. The plan is still not approved.
 
 - 2026-12-09 (owner): a quick item 52.0b added after the opening: Intel integrated GPUs start at low (the device rule put the floor GPU at medium), and the demo scene's ~3 fps measured and its cause named.
+
+- 2026-12-09 (owner): the demo scene is the look's test scene beside the bench (§5): a copy on disk, hand-over cameras on it from 52.0, retaken by every look item and at the close.
 
 ## 8. Progress
 
