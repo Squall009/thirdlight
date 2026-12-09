@@ -257,6 +257,11 @@ placement. A 0.5 m world is pictured on the bench town only.
   (at the latest after the close's deploy restart); 52.2 keeps a bench switch for today's cut so the demo's "before"
   can be pictured on the branch. The check's two reds were this item's own stale expectations (the cover run's new
   ids L69, L72; a medium test on an Intel device): fixed, `check --failed` green.
+- 2026-12-09 — 52.1, defaults chosen, owner to confirm (item agent): the band share 0.1 (`DRAW_FADE_BAND_SHARE`, the
+  last tenth of an end); `propCellsLevel` a voxel tier table (`PROP_CELLS_LEVEL_BY_TIER`, 3/3/3), read by nothing yet;
+  the fade time and cover's thinning share moved to project-model unchanged (0.25 s, 0.6) so the resolver composes them;
+  a mesh's cover (no world) keeps its rule's own distance; the read ring and fine fade reported for 16 m chunks and a
+  0.5 m bake; the editor's bench page keeps its own level-ring setter.
 
 ## 8. Progress
 
@@ -264,7 +269,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 |---|---|
 | 52.0 | DONE 2026-12-09 on the town (e2ba5290+; check green 07b8bab8+): GPU by ring (low L0 2.3, mesh rings 0.5, pieces 0.9, coarse 3.4–3.8 ms), L69–L73, a 20 m tree, 132–633 of 1,681 props drawn by neither to 81.5 m, D945 superseded, no fog hole; the demo's takes wait (production holds it, §7) |
 | 52.0b | part done 2026-12-09: Intel integrated GPUs start at low, Apple and AMD keep medium (e7050ff5; manual, reference); check green; the demo's frame not measured: production holds it (§7), taken when free |
-| 52.1 | not started |
+| 52.1 | built 2026-12-09 (1567d67a+; the lead's check to come): `resolveVoxelWorld` answers a `draw` block (every §2a row, `propCellsLevel` 3, the band's end, fade 0.25 s and band 0.1, pieces' and cover's reach the detail ring, `objectDrawEndM`); the cut, plants, cover's cap, fine fade share and level hysteresis read it; redefinition check owns every name; no look change |
 | 52.2 | not started |
 | 52.3 | not started |
 | 52.4 | not built (the reviewer, §7) |
@@ -387,4 +392,65 @@ from an Intel device low, from an Apple device medium as before). The manual (`d
 follow; a register row. **The demo's frame at low and at medium: not measured** (production holds the demo: §9
 52.0's demo paragraph); `scene-shots --measure` is the run (presented frames, the profile's page, simulation and job
 threads and their spans, the GPU by category and by ring).
+
+### 52.1
+
+**What reads the block now** (`ResolvedVoxelWorld.draw`, project-model `voxel-draw.ts`, composed once from the
+constants where they are owned: voxel `stream-ring.ts` the rings, scales, hysteresis and `PROP_CELLS_LEVEL_BY_TIER`,
+`far-field.ts` the error and the nominal view, `far-fine.ts` the hold and fade share, project-model `scatter.ts`
+cover's 40 m and its 0.6 thinning share, `voxel-draw.ts` the fade time and band share):
+- the stamped models' cut (`stampedDrawReach` = `draw.detailM`; it called `worldLevelRings` itself before);
+- the large plants (their reach is the cut's, `StampedDrawCut.reachOf`; the bench switch's far reach `meshRingsReach` =
+  `draw.meshRingsEndM`);
+- ground cover: `CoverView.setReach` once a frame from the adapter (`coverReach` = `draw.coverReachM` of the species'
+  world at the level drawn); `CoverGpu` plans each species to `coverReachOf(coverDistance, reach)`, the nearer of its
+  own (absent 40 m) and the world's, and plans again when the reach changes;
+- the fine fade: `farFineFade` takes the share, the far field's view carries `fineFadeShare` from the resolved `far`
+  (whose error, hold and share are the block's);
+- the level hysteresis: `worldLevelRings` takes the block's `levelHysteresisM` (streamer, structure grids,
+  `applyWorldRings`);
+- the read ring: the streamer's `detailReadReach` and the block's `readRingM` are one function
+  (`detailReadReachCells`);
+- not read yet (their consumers are 52.2, 52.3, 52.5): `propCellsLevel`, `bandEndM`, `objectDrawEndM`, `fadeBandShare`,
+  `piecesEndM`. The fade time is the copies' `COPY_LEVEL_FADE_S`, the same constant (moved, value unchanged).
+
+**The table per tier, as resolved** (`voxel-draw.test.ts`, a world with no distances of its own; metres):
+
+| | low | medium | high |
+|---|---|---|---|
+| load / unload | 192 / 224 | 192 / 224 | 271.5 / 316.8 |
+| collision | 33.9 | 48 | 67.9 |
+| detail ring (level 0; cover's reach; pieces' end) | 45.25 | 64 | 90.5 |
+| level 1 edge | 128 | 128 | 181 |
+| mesh rings' end (= the plant band's end, `propCellsLevel` 3) | 192 | 192 | 271.5 |
+| level hysteresis | 8 | 8 | 8 |
+| far error (px, 720 rows over 60°) | 8 | 4 | 3 |
+| baked 0.5 m hold | 156 | 156 | 156 |
+| fine fade, 0.5 m bake (start–end) | 78–156 | 155.9–311.8 | 207.8–415.7 |
+| read ring, 0.5 m bake, 16 m chunks | 125.25 | 144 | 170.5 |
+| cover thinning from (share) | 0.6 | 0.6 | 0.6 |
+| fade time / band share | 0.25 s / 0.1 | same | same |
+| object end by size | 77.9 m a metre of height, within 45.25–192 | 155.9 m a metre, within 64–192 | 207.8 m a metre, within 90.5–271.5 |
+
+A 1.5 m bush ends at 116.9 m at low; a 5 m and a 20 m tree reach the rings' end at every tier.
+
+**Fog window**: the detail ring is at least the density window's corner reach at each tier's defaults; at low and
+high they coincide exactly (45.25 m, 90.5 m), medium has 18.7 m to spare. A scene or level with a smaller ring goes
+under it (not refused: a scene's own distance).
+
+**Looks**: none changed on any world known. The cover clamp changes a species only where its `coverDistance` passes
+its world's detail ring (45.25 m at low): no species in the engine's packs, the benches sets one, nor do the demo's meadow, shore
+and rocky dressings (the plan's re-read, read only): they draw 40 m as before. A scene whose own level 0 resolves under 40 m (with its collision ring and
+hysteresis) now ends its default cover there; cover is made only for level-0 columns anyway.
+
+**Tests**: `voxel-draw.test.ts` (new: the table at each tier; the streamer's far view equals the block; a scene's
+own level 0 and a level's own entry move the detail ring, cover's reach and the pieces' end together; the band's end
+by `propCellsLevel`; an object's end by size; `coverReachOf`; the fog window corner); `stamped-draw-cut.test.ts` (the
+cut, the plants' reach of the world and cover's reach are the block's detail ring at every level and a scene's own
+level 0; the mesh rings' end); `voxel-cover.test.ts` (through the real cover view: a species' 20 m draws to 20 m, 500 m
+to low's 45.25 m, absent 40 m, a 32 m scene ring clamps the default, another world's reach does not touch it);
+`check-redefinitions.test.mjs` (each owner file defines its family's names; a second definition anywhere is a copy);
+`voxel-world.test.ts` (the far view's share, `levelVoxels`' `propCellsLevel`). The build's redefinition check finds no
+second copy of any of the 19 names. Slow-list files over the touched code run once, green: far-world, roof-mesher,
+stream, far-fine, workspace voxel-far-fine, structure-grid.
 

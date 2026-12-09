@@ -110,8 +110,8 @@ page in the same commit.
   surface fields read prop cells as open (a crown closes no sky). A stamped object is neither a lit prop nor a
   keep-clear box (runtime `RuntimeVoxels`, told the stamped models by the worlds' ports, `stampedModels`, from the
   build's asset facts; the Scene view's `staticModelBoxes`). **Its model is drawn to the world's detail reach and cut
-  there** (three-adapter `stamped-draw-cut.ts`, beside the models' realization: the scene's one world's level-0 ring
-  as `worldLevelRings` resolves it at the quality level drawn, across the ground from the camera; the render graph's
+  there** (three-adapter `stamped-draw-cut.ts`, beside the models' realization: the scene's one world's detail ring,
+  its draw block's `detailM` at the quality level drawn, across the ground from the camera; the render graph's
   `setCut` takes the entity's own drawables out, not its children or lights; the model row's `stamped` from the asset
   row's `voxelStamp`): past it its cells are drawn by the mesh rings or bricks, a pop with no fade (the rings phase).
   The levels choose by chunk round the focus, the cut by the camera's distance, so near the edge both or neither can
@@ -360,6 +360,21 @@ page in the same commit.
 | Past it on a world baked to 0.5 m or 1 m | baked fine bricks, textured as the near surface; the read ring ends at the detail reach | decoded from the far cache, nothing built |
 | Finer than the bake, where a world asks for it (`fineBuild: compute`) | fine bricks built on the GPU | compute, from the chunks' voxel grids |
 | To the horizon | bricks at 2 m and coarser, chosen by screen error (8 px low, 4 medium, 3 high) | the far cache |
+
+- **One authority for every distance** (52.1, R1; project-model `voxel-draw.ts`): `resolveVoxelWorld` answers, beside
+  the scene's own distances, a resolved `draw` block holding every distance a world is drawn by at a quality level:
+  the load and unload ring, collision, the detail ring (level 0 as the streamer draws it, never inside the collision
+  ring and its hysteresis), level 1's edge, the mesh rings' end (the load ring), the level hysteresis (8 m), the far
+  error, the baked 0.5 m hold and the fine fade (start share 0.5), the read ring of a world baked to 0.5 m, cover's
+  reach (the detail ring) and thinning share (0.6), the lowest level drawing prop cells (`propCellsLevel`, 3 at every
+  tier) and the plant band's end it gives, the fade time (0.25 s) and band share (0.1), and the kit pieces' end (the
+  detail ring); `objectDrawEndM` gives an object's end by its height. Each value is a constant of the package that
+  owns it (voxel `stream-ring.ts`, `far-field.ts`, `far-fine.ts`, project-model `scatter.ts`), composed there once;
+  the stamped models' cut, the large plants, ground cover's cap, the fine fade and the streamer's level hysteresis
+  read the block, and `tools/check-redefinitions.mjs` owns every name. Code tables by tier, nothing stored.
+- **The far selection's view is nominal**: its screen error and an object's end by size are pixels of a 720-row,
+  60° view (`FAR_VIEW_PIXELS_PER_RADIAN`), the floor GPU's, not the real viewport, render scale or field of view; no
+  host passes its own.
 
 - **Every voxel program within 16 textures** (the low tier's GPUs sample 16 a fragment stage; 49h.3,
   `voxel-texture-units.test.ts` holds it as a bound under the worst scene: near, near + decals, kit, kit + decals,
@@ -659,9 +674,10 @@ page in the same commit.
   `CoverGpu`, its columns' sets stored in the rule's point atlas and written as rows by `CoverRows`
   (`writeCoverPointRow`), drawn with the species' model and its materials (wind and the interaction field where a
   material reads them), receiving shadows and casting none, out to the scatter rule's default cover distance
-  (40 m, thinning from 60 % of it), or the species' own `coverDistance`, lowered by its `sink` and bent by its
-  `bendAway` (a dressing species' drawing fields, render spec §1); the default ends inside the low tier's detail
-  ring. **First draw**: the path knows the page's scene, so the scene's table takes a species with its first sets
+  (40 m, thinning from 60 % of it), or the species' own `coverDistance`, never past its world's cover reach at the
+  level drawn (the draw block's `coverReachM`, the detail ring: `CoverView.setReach`, once a frame), lowered by its
+  `sink` and bent by its `bendAway` (a dressing species' drawing fields, render spec §1); a mesh's cover is in no
+  world and keeps its rule's own distance. **First draw**: the path knows the page's scene, so the scene's table takes a species with its first sets
   and no ring of the other path is made; the rows' draws are handed to the program warmer and built by a
   precompile before any frame draws them (rules of one material and layout share one program). Both faces of a
   blade are shaded with the model's normal (the foliage program turns three's back-face normal back, D847).
