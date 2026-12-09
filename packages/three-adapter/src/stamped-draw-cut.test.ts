@@ -75,6 +75,15 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
       // Back near: every rock is drawn again.
       applyStampedCut(cut, graph, models, null, camera(50));
       expect(drawn('rock-')).toBe(15);
+      // Hidden (a GPU measurement's stamped ring): every stamped rock cut, the rest drawn, the counts still the reach's.
+      cut.hide(true);
+      applyStampedCut(cut, graph, models, null, camera(50));
+      expect(drawn('rock-')).toBe(0);
+      expect(drawn('lamp-')).toBe(20);
+      expect(cut.counts).toEqual({ drawn: 15, cut: 5 });
+      cut.hide(false);
+      applyStampedCut(cut, graph, models, null, camera(50));
+      expect(drawn('rock-')).toBe(15);
     });
   }
 

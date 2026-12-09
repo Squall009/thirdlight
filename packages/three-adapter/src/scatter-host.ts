@@ -69,8 +69,10 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   const stored = new StoredScatter({ template: deps.template, dress: deps.dress, place: deps.place, shapeChanged: deps.shapeChanged, tuning: deps.tuning, changed: deps.changed, impostors, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
   const plants = new VoxelPlants(stored, { far: plantsFarFromUrl(pageSearch()), impostors: () => impostors.diagnostics() });
   // The large plants' own GPU time is read by hiding their copies (their selection pass is the culled table's).
-  const offPlants = gpuPassHides.register({ category: 'plants', name: 'large plants (stored copies)', present: () => plants.stats().drawn + plants.stats().far > 0, hide: (h) => plants.hide(h) });
+  const offPlants = gpuPassHides.register({ category: 'plants', ring: 'stamped', name: 'large plants (stored copies)', present: () => plants.stats().drawn + plants.stats().far > 0, hide: (h) => plants.hide(h) });
   const cover = new CoverView({ template: deps.template, dress: deps.dress, place: deps.place, ...(deps.worker !== undefined ? { worker: deps.worker } : {}), tuning: deps.tuning, changed: deps.changed, ...(deps.worldMatrix !== undefined ? { worldMatrix: deps.worldMatrix } : {}), ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scene !== undefined ? { scene: deps.scene } : {}) });
+  // Ground cover was in no category: its time is read with the plants', as a ring of its own.
+  const offCover = gpuPassHides.register({ category: 'plants', ring: 'cover', name: 'ground cover', present: () => cover.ids().length > 0, hide: (h) => cover.hideAll(h) });
   return {
     stored,
     cover,
@@ -82,6 +84,7 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
     },
     dispose(): void {
       offPlants();
+      offCover();
       plants.dispose();
       stored.dispose();
       cover.dispose();

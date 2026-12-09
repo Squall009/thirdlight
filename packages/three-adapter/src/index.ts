@@ -436,6 +436,6 @@ export { voxelQualityLevelAt, voxelTexelDensityAt, VoxelWorldDraws, type VoxelEd
 // GPU time per frame from timestamp queries (where the renderer records them).
 export { createGpuTiming, measuresGpuTime, type GpuTiming } from './gpu-timing';
 export { BALLAST_MAX, BALLAST_SIZE, BALLAST_STEPS, GpuLoad, HEADROOM_LAYER, type GpuLoadClock, type GpuLoadSettings, type GpuLoadState } from './gpu-headroom';
-export { gpuPassHides, GpuPassHides, type GpuPassHide } from './gpu-pass-hides';
+export { gpuPassHides, GpuPassHides, type GpuPassHide, type GpuPassKey } from './gpu-pass-hides';
 export type { GpuMeasureTargetLike } from './gpu-measure-target';
 export type { LevelCopyRenderer } from './region-texture';

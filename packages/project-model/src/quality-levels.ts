@@ -731,6 +731,24 @@ export type GpuPassCategory = (typeof GPU_PASS_CATEGORIES)[number];
  */
 export const GPU_PASS_BUDGET: Readonly<Record<GpuPassCategory, SpanCategory>> = Object.freeze({ near: 'render', far: 'render', shadows: 'lighting', lighting: 'lighting', post: 'other', effects: 'effects', fluids: 'render', plants: 'render', fog: 'render' });
 
+/**
+ * The draw rings a GPU measurement can read apart instead of by category (a
+ * measurement `by: 'ring'`): what the frame saves with one ring's passes hidden.
+ * Level 0 is the near surfaces of the detail ring, mesh rings the near surfaces
+ * of levels 1 and 2 and their seams, pieces the kit pieces, fine and coarse
+ * bricks the far field's brick nodes below and from level 2, stamped the
+ * stamped models and the large plants drawn as models or impostors, cover the
+ * ground cover. Each ring sits inside one category (`GPU_PASS_RING_CATEGORY`):
+ * hiding the category hides its rings with the rest of it. The rings are a
+ * reading of where the time goes before their distances are tuned, not budget
+ * rows: a ring's reading is held against its category's row.
+ */
+export const GPU_PASS_RINGS = ['level0', 'meshRings', 'pieces', 'fineBricks', 'coarseBricks', 'stamped', 'cover'] as const;
+export type GpuPassRing = (typeof GPU_PASS_RINGS)[number];
+
+/** The category a draw ring is measured inside of. Stamped models and ground cover are plants' (drawn surfaces of the dressing). */
+export const GPU_PASS_RING_CATEGORY: Readonly<Record<GpuPassRing, GpuPassCategory>> = Object.freeze({ level0: 'near', meshRings: 'near', pieces: 'near', fineBricks: 'far', coarseBricks: 'far', stamped: 'plants', cover: 'plants' });
+
 const MIB = 1024 * 1024;
 
 /**

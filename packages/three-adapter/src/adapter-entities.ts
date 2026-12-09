@@ -31,6 +31,7 @@ import type { SceneLights } from './lights-shadows';
 import type { ModelsRealization } from './models';
 import { markHostDrawing } from './occludees';
 import { releaseEmissiveLooks, SHARED_MATERIAL_KEY } from './node-materials';
+import { gpuPassHides } from './gpu-pass-hides';
 import type { RenderGraph } from './render-graph';
 import type { SplineView } from './spline-view';
 import { STATIC_KEY } from './static-merge';
@@ -81,6 +82,8 @@ export class AdapterEntities {
   private readonly tmpWorld: number[] = [0, 0, 0];
   /** The stamped objects among the realized ones, cut past their world's detail reach (each frame, by the camera). */
   readonly stampCut = new StampedDrawCut();
+  /** The stamped models' own GPU time is read by cutting them all (the plants' category, the `stamped` ring). */
+  private readonly offStampedGpu = gpuPassHides.register({ category: 'plants', ring: 'stamped', name: 'stamped scene models', present: () => this.stampCut.counts.drawn > 0, hide: (h) => this.stampCut.hide(h) });
 
   /** `docs`: the documents of every realized entity (the loaded scenes), read by the other parts. */
   constructor(
@@ -306,6 +309,7 @@ export class AdapterEntities {
 
   /** Every entity's own geometry and the shared box materials (the rest goes with the scene). */
   dispose(): void {
+    this.offStampedGpu();
     for (const own of this.resources.values()) {
       for (const g of own.geometries) {
         try { g.dispose(); } catch { /* best effort */ }

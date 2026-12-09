@@ -209,6 +209,25 @@ describe('the far view', () => {
     v.dispose();
   });
 
+  it('hides its coarse nodes or its fine ones apart (a GPU measurement by ring); a group made while hidden starts hidden', () => {
+    const v = view(recorder());
+    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    const groups = (): THREE.Mesh[] => [...v.root.children].filter((c): c is THREE.Mesh => c instanceof THREE.Mesh && typeof c.userData['voxelFar'] === 'string');
+    expect([v.rings.drawn('coarse'), v.rings.drawn('fine')]).toEqual([true, false]);
+    v.rings.hide('fine', true);
+    expect(groups().map((m) => m.visible)).toEqual([true]);
+    v.rings.hide('coarse', true);
+    expect(groups().map((m) => m.visible)).toEqual([false]);
+    // A change makes the group again: still hidden, still counted as drawn.
+    v.apply({ added: [brickNode(1)], removed: [] }, undefined);
+    expect(groups().map((m) => m.visible)).toEqual([false]);
+    expect(v.rings.drawn('coarse')).toBe(true);
+    v.rings.hide('coarse', false);
+    v.rings.hide('fine', false);
+    expect(groups().map((m) => m.visible)).toEqual([true]);
+    v.dispose();
+  });
+
   it('leaves nodes the near field hides whole out of the culled draw (kept resident), and back when the cover goes', () => {
     const v = view(recorder());
     v.apply({ added: [brickNode(0), brickNode(1)], removed: [] }, undefined);

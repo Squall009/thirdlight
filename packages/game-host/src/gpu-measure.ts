@@ -26,8 +26,13 @@
  * routine's own noise: a category whose median is not above its spread and
  * that noise is reported "below resolution", never as a number (and never as
  * a negative one).
+ *
+ * Read `by: 'ring'`, the same windows hide one draw ring at a time instead
+ * (project-model `GPU_PASS_RINGS`: level 0, the mesh rings, kit pieces, fine
+ * and coarse bricks, stamped models and plants, cover), each inside its
+ * category, so where a category's time goes by distance is read apart.
  */
-import { frameBudgetMs, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, type FrameBudget, type GpuPassCategory } from '@thirdlight/runtime';
+import { frameBudgetMs, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, GPU_PASS_RING_CATEGORY, GPU_PASS_RINGS, type FrameBudget, type GpuPassCategory, type GpuPassRing } from '@thirdlight/runtime';
 import type { SpanCategory } from '@thirdlight/shared';
 
 /** What of a page's renderer a measurement drives (three-adapter gpu-measure-target.ts makes it; this module stays free of three). */
@@ -36,8 +41,10 @@ export interface GpuMeasureTarget {
   unavailable(): string | null;
   /** The passes registered and present now, by category. */
   present(): Partial<Record<GpuPassCategory, readonly string[]>>;
-  /** Exactly these categories hidden (every other shown). */
-  hide(categories: readonly GpuPassCategory[]): void;
+  /** The passes registered and present now, by draw ring (absent: the page reads no ring apart). */
+  presentRings?(): Partial<Record<GpuPassRing, readonly string[]>>;
+  /** Exactly these categories or rings hidden (every other shown). */
+  hide(keys: readonly (GpuPassCategory | GpuPassRing)[]): void;
   /** Ballast copies a frame (0: none). */
   ballast(n: number): void;
   readonly ballastMax: number;
@@ -54,8 +61,10 @@ export interface GpuMeasureOptions {
   readonly settleS?: number;
   /** Times the interleaved sequence runs (default 5). */
   readonly repeats?: number;
-  /** Only these categories (default every one with a pass present): a later pass's own reading in less time. */
+  /** Only these categories (default every one with a pass present): a later pass's own reading in less time. By ring: the rings inside them. */
   readonly only?: readonly GpuPassCategory[];
+  /** What a window hides: a whole category (default) or one draw ring. */
+  readonly by?: 'category' | 'ring';
 }
 
 /** One category's reading. */
@@ -74,6 +83,12 @@ export interface GpuCategoryReading {
   readonly ms: number | null;
   /** Some window with it hidden left the GPU no longer past the cap: the reading is at least this. */
   readonly lowerBound: boolean;
+}
+
+/** One draw ring's reading (a measurement `by: 'ring'`), with the category it is inside of. */
+export interface GpuRingReading extends Omit<GpuCategoryReading, 'category'> {
+  readonly ring: GpuPassRing;
+  readonly category: GpuPassCategory;
 }
 
 /** The measured categories held against one GPU budget row. */
@@ -98,9 +113,12 @@ export interface GpuMeasurement {
   readonly noise: { readonly samples: readonly number[]; readonly medianMs: number; readonly spreadMs: number };
   /** The smallest reading the run can tell from none (ms): the control's spread or its offset, whichever is larger. */
   readonly resolutionMs: number;
+  /** The categories' readings (by ring: none). */
   readonly categories: readonly GpuCategoryReading[];
-  /** Categories no pass is registered for or present in on this page. */
-  readonly absent: readonly GpuPassCategory[];
+  /** The draw rings' readings (by category: none). */
+  readonly rings: readonly GpuRingReading[];
+  /** Categories (by ring: rings) no pass is registered for or present in on this page. */
+  readonly absent: readonly (GpuPassCategory | GpuPassRing)[];
   readonly budget: { readonly tier: FrameBudget['tier']; readonly rows: readonly GpuBudgetReading[] };
   readonly options: Required<GpuMeasureOptions>;
   /** Every window in order: what it measured, its frames, mean and quantiles of the frame intervals (ms). */
@@ -123,7 +141,7 @@ export type GpuMeasureState =
   | { readonly state: 'done'; readonly result: GpuMeasurement }
   | { readonly state: 'failed'; readonly error: string; readonly last: GpuMeasurement | null };
 
-const DEFAULTS: Required<GpuMeasureOptions> = { windowS: 1.5, settleS: 0.4, repeats: 5, only: GPU_PASS_CATEGORIES };
+const DEFAULTS: Required<GpuMeasureOptions> = { windowS: 1.5, settleS: 0.4, repeats: 5, only: GPU_PASS_CATEGORIES, by: 'category' };
 /** A window's mean over the cap by this share is past it (the GPU sets the interval). */
 const PAST_CAP = 1.15;
 /** A frame this long is a stall (a program built), not the GPU's time. */
@@ -163,7 +181,7 @@ export function categoryReading(category: GpuPassCategory, passes: readonly stri
 }
 
 /** The GPU budget rows with the readings above resolution held against them. */
-export function budgetReadings(budget: FrameBudget, readings: readonly GpuCategoryReading[]): GpuBudgetReading[] {
+export function budgetReadings(budget: FrameBudget, readings: readonly Pick<GpuCategoryReading, 'category' | 'ms'>[]): GpuBudgetReading[] {
   return Object.keys(budget.gpu).map((b) => {
     const budgetCat = b as SpanCategory;
     const cats = GPU_PASS_CATEGORIES.filter((c) => GPU_PASS_BUDGET[c] === budgetCat);
@@ -225,6 +243,19 @@ function line(points: readonly { n: number; ms: number }[]): { slope: number; in
   return { slope: sxy / sxx, intercept: my - (sxy / sxx) * mx };
 }
 
+type GpuPassKey = GpuPassCategory | GpuPassRing;
+
+/** Every category, or ring, a run with these options may read (by ring: the rings inside `only`'s categories). */
+function allKeys(o: Required<GpuMeasureOptions>): GpuPassKey[] {
+  return o.by === 'ring' ? GPU_PASS_RINGS.filter((r) => o.only.includes(GPU_PASS_RING_CATEGORY[r])) : GPU_PASS_CATEGORIES.filter((c) => o.only.includes(c));
+}
+
+/** The categories or rings a run reads on `target` now (those with a pass present), and the passes of each. */
+function measuredKeys(target: GpuMeasureTarget, o: Required<GpuMeasureOptions>): { present: Partial<Record<GpuPassKey, readonly string[]>>; keys: GpuPassKey[] } {
+  const present: Partial<Record<GpuPassKey, readonly string[]>> = o.by === 'ring' ? (target.presentRings?.() ?? {}) : target.present();
+  return { present, keys: allKeys(o).filter((k) => (present[k]?.length ?? 0) > 0) };
+}
+
 /** The number of windows (each a step of progress) a run takes for `k` categories. */
 export function measureSteps(k: number, repeats: number): number {
   return k * 2 + 6 + repeats * (2 * (k + 1) + 1);
@@ -238,8 +269,7 @@ export function measureSteps(k: number, repeats: number): number {
 export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, budget: FrameBudget, options: GpuMeasureOptions = {}, progress: (step: number, steps: number, doing: string) => void = () => undefined, cancelled: () => boolean = () => false): Promise<GpuMeasurement> {
   const o: Required<GpuMeasureOptions> = { ...DEFAULTS, ...options };
   const t0 = Date.now();
-  const present = target.present();
-  const cats = GPU_PASS_CATEGORIES.filter((c) => (present[c]?.length ?? 0) > 0 && o.only.includes(c));
+  const { present, keys: cats } = measuredKeys(target, o);
   const steps = measureSteps(cats.length, o.repeats);
   let step = 0;
   const wait = (s: number): Promise<void> => new Promise((r) => setTimeout(r, s * 1000));
@@ -258,7 +288,7 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
   try {
     // Programs built for every hidden state before anything is timed (a light that stops casting builds again).
     for (const c of cats) {
-      for (const hidden of [[c], []] as GpuPassCategory[][]) {
+      for (const hidden of [[c], []] as GpuPassKey[][]) {
         target.hide(hidden);
         for (let i = 0; i < WARM_TRIES; i++) if ((await window(`warming ${c}`, 1)).every((d) => d < STALL_MS)) break;
       }
@@ -286,9 +316,9 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
     const at = fit !== null && fit.slope > 0 ? Math.max(1, Math.min(target.ballastMax, Math.round((aimMs - fit.intercept) / fit.slope))) : n;
     target.ballast(at);
     // The interleaved sequence: shown, hidden, shown, … ; the control ('none') hides nothing.
-    const order: (GpuPassCategory | 'none')[] = [...cats, 'none'];
-    const samples = new Map<GpuPassCategory | 'none', number[]>(order.map((c) => [c, []]));
-    const lowered = new Set<GpuPassCategory>();
+    const order: (GpuPassKey | 'none')[] = [...cats, 'none'];
+    const samples = new Map<GpuPassKey | 'none', number[]>(order.map((c) => [c, []]));
+    const lowered = new Set<GpuPassKey>();
     const baseMeans: number[] = [];
     for (let r = 0; r < o.repeats; r++) {
       const turn = order.map((_, i) => order[(i + r) % order.length]!);
@@ -309,7 +339,9 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
     }
     const noise = samples.get('none')!;
     const resolutionMs = resolutionOf(noise);
-    const categories = cats.map((c) => categoryReading(c, present[c] ?? [], samples.get(c)!, resolutionMs, lowered.has(c)));
+    const read = (c: GpuPassKey): GpuCategoryReading => categoryReading(c as GpuPassCategory, present[c] ?? [], samples.get(c)!, resolutionMs, lowered.has(c));
+    const categories = o.by === 'ring' ? [] : cats.map(read);
+    const rings: GpuRingReading[] = o.by !== 'ring' ? [] : cats.map((r) => ({ ...read(r), ring: r as GpuPassRing, category: GPU_PASS_RING_CATEGORY[r as GpuPassRing] }));
     const base = baseMeans.filter(Number.isFinite);
     return {
       at: Date.now(),
@@ -320,8 +352,9 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
       noise: { samples: noise.map(round2), ...readingStats(noise) },
       resolutionMs,
       categories,
-      absent: GPU_PASS_CATEGORIES.filter((c) => o.only.includes(c) && !cats.includes(c)),
-      budget: { tier: budget.tier, rows: budgetReadings(budget, categories) },
+      rings,
+      absent: allKeys(o).filter((c) => !cats.includes(c)),
+      budget: { tier: budget.tier, rows: budgetReadings(budget, o.by === 'ring' ? rings : categories) },
       options: o,
       windows: trace,
     };
@@ -354,7 +387,7 @@ export class GpuMeasureRun {
     }
     this.stop = false;
     const startedAt = Date.now();
-    const k = GPU_PASS_CATEGORIES.filter((c) => (target.present()[c]?.length ?? 0) > 0 && (options.only ?? GPU_PASS_CATEGORIES).includes(c)).length;
+    const k = measuredKeys(target, { ...DEFAULTS, ...options }).keys.length;
     this.now = { state: 'running', startedAt, step: 0, steps: measureSteps(k, options.repeats ?? DEFAULTS.repeats), doing: 'starting', last: this.last };
     void measureGpu(target, intervalMs, budget, options, (step, steps, doing) => {
       this.now = { state: 'running', startedAt, step, steps, doing, last: this.last };

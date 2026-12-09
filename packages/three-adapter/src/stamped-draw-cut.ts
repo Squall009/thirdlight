@@ -67,6 +67,13 @@ export class StampedDrawCut {
   private cut: ReadonlySet<string> = NONE;
   /** Objects drawn at the last update (stamped, inside the reach) and cut (stamped, past it): what a test counts. */
   counts = { drawn: 0, cut: 0 };
+  /** Every stamped object cut whatever its distance (a GPU measurement's `stamped` ring hidden; the counts stay the reach's). */
+  private hidden = false;
+
+  /** Cuts every stamped object from the next update on (true), or only those past their reach again (false). */
+  hide(hidden: boolean): void {
+    this.hidden = hidden;
+  }
 
   /** An object realized with its scene (null: spawned, never stamped). */
   realized(e: StampCandidateDoc, sceneId: string | null): void {
@@ -124,8 +131,9 @@ export class StampedDrawCut {
       const p = positionOf(id);
       if (p !== null) placed.push([id, p[0]!, p[2]!, reach]);
     }
-    const next = cutBeyondReach(placed, camX, camZ);
-    this.counts = { drawn: placed.length - next.size, cut: next.size };
+    const byReach = cutBeyondReach(placed, camX, camZ);
+    this.counts = { drawn: placed.length - byReach.size, cut: byReach.size };
+    const next = this.hidden ? new Set(placed.map((p) => p[0])) : byReach;
     const same = next.size === this.cut.size && [...next].every((id) => this.cut.has(id));
     if (same) return null;
     this.cut = next;

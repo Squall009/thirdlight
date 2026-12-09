@@ -142,6 +142,11 @@ export class CoverView {
     this.gpu.setHidden(id, hidden);
   }
 
+  /** All cover hidden (true) or drawn as each source's own flag says (a GPU measurement's `cover` ring). */
+  hideAll(hidden: boolean): void {
+    this.gpu.hideAll(hidden);
+  }
+
   remove(id: string): void {
     if (this.meshSources.delete(id)) this.send({ t: 'coverDrop', id });
     this.gpu.remove(id);

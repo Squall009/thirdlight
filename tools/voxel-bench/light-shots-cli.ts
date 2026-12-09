@@ -33,6 +33,7 @@
  *   --hold S (default 3)  --timeout S a camera (default 180)  --edits N (default 3, 0: none)
  *   --gpu         the GPU measurement at each camera (about two minutes each)   --gpu-repeats N (default 5)
  *   --gpu-only LIST  only these categories (near,far,shadows,lighting,post,effects,fluids,plants,fog)   --gpu-at LIST  only at these cameras
+ *   --gpu-by ring  the measurement reads the draw rings apart (level 0, mesh rings, pieces, fine and coarse bricks, stamped, cover)
  *   --gpu-stale   a second GPU measurement at each camera while the light volume has work (every brick marked
  *                 stale every half second meanwhile: its update at its budget)
  *   --cache-edits the lighting store's edit → light times: a window dug through the room camera's wall, then a wall
@@ -1065,7 +1066,7 @@ async function playWay(b: ReturnType<typeof benchApi>, way: { readonly quality: 
       }
       if (gpuHere) {
         try {
-          const g = await measureGpuOnPage((call, options) => game.frame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => page.waitForTimeout(ms), { repeats: O.gpuRepeats, ...(O.gpuOnly !== null ? { only: O.gpuOnly } : {}) });
+          const g = await measureGpuOnPage((call, options) => game.frame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => page.waitForTimeout(ms), { repeats: O.gpuRepeats, by: O.gpuBy, ...(O.gpuOnly !== null ? { only: O.gpuOnly } : {}) });
           gpu = g;
           console.log(`${cam.name}: ${gpuMeasureSummary(g)}`);
           // The meter's pin again (the measurement let go of its own hold), then the same view once more.
@@ -1093,7 +1094,7 @@ async function playWay(b: ReturnType<typeof benchApi>, way: { readonly quality: 
           // The light volume's own reading of its pass (timestamps: ms and bricks timed so far) beside the measurement's.
           const volumeDiag = (): Promise<unknown> => game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.volume?.() ?? null).catch(() => null);
           const volumeBefore = await volumeDiag();
-          const g = await measureGpuOnPage((call, options) => game.frame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => page.waitForTimeout(ms), { repeats: O.gpuRepeats, ...(O.gpuOnly !== null ? { only: O.gpuOnly } : {}) });
+          const g = await measureGpuOnPage((call, options) => game.frame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => page.waitForTimeout(ms), { repeats: O.gpuRepeats, by: O.gpuBy, ...(O.gpuOnly !== null ? { only: O.gpuOnly } : {}) });
           const after = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null);
           const staleProfile = await game.frame.evaluate(() => (window as unknown as { __tlProfiler?: { read(): unknown } }).__tlProfiler?.read() ?? null);
           const volumeAfter = await volumeDiag();

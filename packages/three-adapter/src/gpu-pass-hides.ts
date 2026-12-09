@@ -18,10 +18,18 @@
  * One registry a page, like the page's profiler: every adapter on it and the
  * voxel worlds' draws register into the same one.
  */
-import type { GpuPassCategory } from '@thirdlight/project-model';
+import type { GpuPassCategory, GpuPassRing } from '@thirdlight/project-model';
+
+/** What a measurement hides: whole categories, or draw rings (each inside one category). */
+export type GpuPassKey = GpuPassCategory | GpuPassRing;
 
 export interface GpuPassHide {
   readonly category: GpuPassCategory;
+  /**
+   * The draw ring the pass is (project-model `GPU_PASS_RINGS`; absent: none). Hidden with its category, and on its
+   * own when a measurement reads the rings apart; the ring must sit in `category` (`GPU_PASS_RING_CATEGORY`).
+   */
+  readonly ring?: GpuPassRing;
   /** What the pass is, for a reader (`surface light`, `voxel near surfaces`). */
   readonly name: string;
   /** Whether it has anything to draw or dispatch now. */
@@ -36,7 +44,7 @@ interface Entry {
 
 export class GpuPassHides {
   private readonly entries = new Set<Entry>();
-  private readonly hiddenNow = new Set<GpuPassCategory>();
+  private readonly hiddenNow = new Set<GpuPassKey>();
   /** Passes held hidden by name whatever the categories (a measurement of one of two passes sharing a category). */
   private readonly held = new Set<string>();
 
@@ -44,22 +52,22 @@ export class GpuPassHides {
   register(pass: GpuPassHide): () => void {
     const e: Entry = { pass, hidden: false };
     this.entries.add(e);
-    if (this.hiddenNow.has(pass.category) || this.held.has(pass.name)) this.apply(e, true);
+    if (this.hides(pass, this.hiddenNow)) this.apply(e, true);
     return () => {
       this.entries.delete(e);
     };
   }
 
   /**
-   * Exactly these categories hidden, every other shown. A pass whose hide
+   * Exactly these categories or rings hidden, every other shown. A pass whose hide
    * throws leaves nothing hidden: every pass is shown again before the error
    * goes on, so a failed measurement never leaves the page drawing less.
    */
-  set(hidden: Iterable<GpuPassCategory>): void {
+  set(hidden: Iterable<GpuPassKey>): void {
     const want = new Set(hidden);
     try {
       for (const e of this.entries) {
-        const h = want.has(e.pass.category) || this.held.has(e.pass.name);
+        const h = this.hides(e.pass, want);
         if (e.hidden !== h) this.apply(e, h);
       }
       this.hiddenNow.clear();
@@ -99,25 +107,37 @@ export class GpuPassHides {
     }
   }
 
-  /** The categories hidden now. */
-  hidden(): GpuPassCategory[] {
+  /** The categories and rings hidden now. */
+  hidden(): GpuPassKey[] {
     return [...this.hiddenNow];
   }
 
   /** The passes present now, by category (a category with none is left out). */
   present(): Partial<Record<GpuPassCategory, string[]>> {
     const out: Partial<Record<GpuPassCategory, string[]>> = {};
-    for (const e of this.entries) {
-      if (this.held.has(e.pass.name)) continue;
-      let on = false;
-      try {
-        on = e.pass.present();
-      } catch {
-        on = false;
-      }
-      if (on) (out[e.pass.category] ??= []).push(e.pass.name);
-    }
+    for (const e of this.entries) if (this.on(e)) (out[e.pass.category] ??= []).push(e.pass.name);
     return out;
+  }
+
+  /** The passes present now, by draw ring (passes of no ring left out; a ring with none is left out). */
+  presentRings(): Partial<Record<GpuPassRing, string[]>> {
+    const out: Partial<Record<GpuPassRing, string[]>> = {};
+    for (const e of this.entries) if (e.pass.ring !== undefined && this.on(e)) (out[e.pass.ring] ??= []).push(e.pass.name);
+    return out;
+  }
+
+  /** Present and not held (a pass whose `present` throws is not). */
+  private on(e: Entry): boolean {
+    if (this.held.has(e.pass.name)) return false;
+    try {
+      return e.pass.present();
+    } catch {
+      return false;
+    }
+  }
+
+  private hides(pass: GpuPassHide, want: ReadonlySet<GpuPassKey>): boolean {
+    return want.has(pass.category) || (pass.ring !== undefined && want.has(pass.ring)) || this.held.has(pass.name);
   }
 
   private apply(e: Entry, hidden: boolean): void {

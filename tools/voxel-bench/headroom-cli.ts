@@ -40,6 +40,7 @@
  *   --window S           seconds a window (default 3)   --settle S (default 1)
  *   --copies LIST        passes drawn again (default near,far; `none`)
  *   --repeats N          the GPU measurement's interleaved repeats (default 5)   --gpu-window S (default 1.5)
+ *   --gpu-by ring        the GPU measurement reads the draw rings apart instead of the categories (GPU_PASS_RINGS)
  *   --scales LIST        render scales at no load (default low 0.833,1; medium 0.75,0.833,0.917,1; high 0.9,0.8,0.667; `none`)
  *   --query Q            more of the editor page's query (`&voxelShadows=off`: page flags Play is passed)
  *   --orbit R,W          the camera R m from the town square at W rad/s (default 12,0.15; e.g. 60,0.25 moves the eye 15 m/s)
@@ -121,6 +122,7 @@ const SETTLE_S = Number(arg('settle', '1'));
 const COPIES = list(arg('copies', 'near,far')) as Array<'near' | 'far'>;
 const REPEATS = Number(arg('repeats', '5'));
 const GPU_WINDOW_S = Number(arg('gpu-window', '1.5'));
+const GPU_BY = arg('gpu-by', 'category') === 'ring' ? 'ring' : 'category';
 const SCALES = list(arg('scales', QUALITY === 'high' ? '0.9,0.8,0.667' : QUALITY === 'medium' ? '0.75,0.833,0.917,1' : QUALITY === 'low' ? '0.833,1' : 'none')).map(Number);
 const VIEWPORT = parseViewport(arg('viewport', '1280x720'));
 const QUERY = arg('query', '');
@@ -444,7 +446,7 @@ async function main(): Promise<void> {
       console.log(`  GPU clock at no load: ${JSON.stringify(r['noLoadGpuClock'])}; completions ${JSON.stringify(r['completions'])}`);
       const gameFrame = await (await canvas.elementHandle())!.ownerFrame();
       if (gameFrame === null) throw new Error('the canvas has no frame');
-      r['gpu'] = await measureGpuOnPage((call, options) => gameFrame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => page.waitForTimeout(ms), { repeats: REPEATS, windowS: GPU_WINDOW_S });
+      r['gpu'] = await measureGpuOnPage((call, options) => gameFrame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => page.waitForTimeout(ms), { repeats: REPEATS, windowS: GPU_WINDOW_S, by: GPU_BY });
       // The copies the frame holds at no load (how many times each pass could be drawn).
       const copies: Record<string, LimitResult> = {};
       for (const pass of COPIES) {

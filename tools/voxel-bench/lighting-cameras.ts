@@ -721,6 +721,8 @@ export interface LightShotsOptions {
   readonly gpuRepeats: number;
   /** `--gpu-only LIST`: only these categories (default every one present). */
   readonly gpuOnly: readonly string[] | null;
+  /** `--gpu-by ring`: the measurement reads the draw rings apart instead of the categories (default `category`). */
+  readonly gpuBy: 'category' | 'ring';
   /** `--gpu-at LIST`: the GPU measurement at these cameras only (null: at every camera shot). */
   readonly gpuAt: readonly string[] | null;
   /** `--gpu-stale`: a second GPU measurement at each camera while the light volume has work (every brick kept stale). */
@@ -818,6 +820,7 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     gpu: argv.includes('--gpu'),
     gpuRepeats: num('gpu-repeats', 5, 3, 15),
     gpuOnly: arg('gpu-only')?.split(',').filter((x) => x !== '') ?? null,
+    gpuBy: arg('gpu-by') === 'ring' ? 'ring' : 'category',
     gpuAt: arg('gpu-at')?.split(',').filter((x) => x !== '') ?? null,
     gpuStale: argv.includes('--gpu-stale'),
     cacheEdits: argv.includes('--cache-edits'),

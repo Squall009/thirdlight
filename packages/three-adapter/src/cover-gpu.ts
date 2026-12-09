@@ -279,6 +279,8 @@ export interface CoverGpuDiagnostics {
 /** Ground cover drawn on the GPU from baked point sets. */
 export class CoverGpu {
   private readonly sources = new Map<string, Source>();
+  /** Every source hidden (a GPU measurement's `cover` ring). */
+  private allHidden = false;
   private listMs = 0;
   private disposed = false;
   private readonly lists = new Map<number, CoverPatch[]>();
@@ -339,7 +341,24 @@ export class CoverGpu {
     const src = this.sources.get(id);
     if (src === undefined || src.hidden === hidden) return;
     src.hidden = hidden;
-    for (const r of src.draws ?? []) for (const ring of r.rings) for (const pp of ring.values()) this.deps.place(pp.root, !hidden && pp.count > 0 && pp.meshes.length > 0);
+    this.placeAll(src);
+  }
+
+  /** Every source drawn as its own flag says (false) or none at all (true: a GPU measurement's `cover` ring hidden). */
+  hideAll(hidden: boolean): void {
+    if (this.allHidden === hidden) return;
+    this.allHidden = hidden;
+    for (const src of this.sources.values()) this.placeAll(src);
+    this.deps.changed?.();
+  }
+
+  /** Whether a source draws nothing now: hidden itself, or every source is. */
+  private off(src: Source): boolean {
+    return src.hidden || this.allHidden;
+  }
+
+  private placeAll(src: Source): void {
+    for (const r of src.draws ?? []) for (const ring of r.rings) for (const pp of ring.values()) this.deps.place(pp.root, !this.off(src) && pp.count > 0 && pp.meshes.length > 0);
   }
 
   remove(id: string): void {
@@ -417,7 +436,7 @@ export class CoverGpu {
       rd.rows ??= this.rowsFor(src, rd, atlas);
       const scene = this.deps.scene?.() ?? null;
       if (scene !== null) rd.rows.offer(scene);
-      const rows = rd.rows.update(view, src.hidden);
+      const rows = rd.rows.update(view, this.off(src));
       if (rows) for (const byPage of rd.rings) for (const [page, pp] of byPage) {
         this.dropPage(pp);
         byPage.delete(page);
@@ -514,14 +533,14 @@ export class CoverGpu {
       for (const rd of src.draws ?? []) {
         const r = rd.rows?.diagnostics();
         rowTakes += r?.takes ?? 0;
-        if (r?.active === true && !src.hidden) {
+        if (r?.active === true && !this.off(src)) {
           rowRules += 1;
           rowPlaces += r.places;
           draws += r.draws;
         }
         rd.rings.forEach((byPage) => {
           for (const pp of byPage.values()) {
-            if (pp.count === 0 || src.hidden) continue;
+            if (pp.count === 0 || this.off(src)) continue;
             draws += pp.meshes.length;
             patches += pp.count;
             candidates += pp.count * pp.perPatch;
@@ -649,7 +668,7 @@ export class CoverGpu {
   /** A page's draws as its list says: sized to its copies, a draw of one or none hidden, in the scene while it lists any. */
   private show(src: Source, pp: PagePatches): void {
     this.size(pp);
-    this.deps.place(pp.root, !src.hidden && pp.count > 0 && pp.meshes.length > 0);
+    this.deps.place(pp.root, !this.off(src) && pp.count > 0 && pp.meshes.length > 0);
   }
 
   /** A list texture of `rows` rows swapped in for a page's shorter one (its entries kept). */
@@ -681,7 +700,7 @@ export class CoverGpu {
       pp.count = n;
     }
     this.size(pp);
-    if ((was > 0) !== (pp.count > 0)) this.deps.place(pp.root, !src.hidden && pp.count > 0 && pp.meshes.length > 0);
+    if ((was > 0) !== (pp.count > 0)) this.deps.place(pp.root, !this.off(src) && pp.count > 0 && pp.meshes.length > 0);
   }
 
   /** A page's draws sized to its copies. */

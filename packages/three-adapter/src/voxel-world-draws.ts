@@ -96,7 +96,7 @@ import type { VoxelFarView } from './voxel-far-mesh';
 import { farVisibilityFromUrl } from './voxel-far-visibility';
 import { fineTextureFromUrl } from './voxel-far-fine-shade';
 import { pageSearch } from './renderer-factory';
-import { gpuPassHides } from './gpu-pass-hides';
+import { gpuPassHides, type GpuPassHide } from './gpu-pass-hides';
 import { fineDeviceOf } from './voxel-fine-bricks';
 import { VoxelWalkGpu } from './voxel-walk-gpu';
 import { VoxelIndoorTerm } from './voxel-indoor-light';
@@ -336,6 +336,27 @@ function frameInterval(t: readonly number[]): number | null {
 /** Frame times kept (wall-clock ms): a few seconds at a high refresh rate. */
 const FRAMES_KEPT = 600;
 
+/** The draw rings of the worlds' near and far fields as GPU passes (level 0, the mesh rings, pieces, fine and coarse bricks). */
+function voxelRingPasses(views: () => readonly VoxelChunkView[], applied: () => void): GpuPassHide[] {
+  const near = (ring: 'level0' | 'meshRings' | 'pieces', name: string): GpuPassHide => ({
+    category: 'near', ring, name,
+    present: () => views().some((v) => v.nearRingDrawn(ring)),
+    hide: (h) => {
+      for (const v of views()) v.hideNearRing(ring, h);
+      applied();
+    },
+  });
+  const far = (which: 'fine' | 'coarse', name: string): GpuPassHide => ({
+    category: 'far', ring: which === 'fine' ? 'fineBricks' : 'coarseBricks', name,
+    present: () => views().some((v) => v.far.rings.drawn(which)),
+    hide: (h) => {
+      for (const v of views()) v.far.rings.hide(which, h);
+      applied();
+    },
+  });
+  return [near('level0', 'voxel level-0 surfaces'), near('meshRings', 'voxel level 1–2 meshes and seams'), near('pieces', 'voxel kit pieces'), far('fine', 'voxel fine bricks'), far('coarse', 'voxel coarse far nodes')];
+}
+
 /** Scratch for the eye handed to the fog windows. */
 const FOG_EYE = new THREE.Vector3();
 
@@ -417,6 +438,8 @@ export class VoxelWorldDraws {
     this.unregister.push(
       gpuPassHides.register({ category: 'near', name: 'voxel near surfaces and kit pieces', present: () => [...this.worlds.values()].some((w) => w.view.count > 0), hide: (h) => this.showNear(!h) }),
       gpuPassHides.register({ category: 'far', name: 'voxel far field', present: () => [...this.worlds.values()].some((w) => w.view.far.nodes > 0), hide: (h) => this.showFar(!h) }),
+      // The rings inside near and far, read apart only by a measurement by ring (each hides with its category too).
+      ...voxelRingPasses(() => [...this.worlds.values()].map((w) => w.view), () => this.opts.applied?.()).map((p) => gpuPassHides.register(p)),
       gpuPassHides.register({ category: 'fluids', name: 'voxel liquid surfaces, near and far', present: () => [...this.worlds.values()].some((w) => w.view.liquids.triangles > 0 || (w.view.far.media.liquid?.quads ?? 0) > 0), hide: (h) => this.hideLiquid(h) }),
       // The walk's blocks are a share of the chunks drawn (a page a mixed block): the page's copy with the stream, the
       // GPU's against the walk's own row.

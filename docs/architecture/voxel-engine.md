@@ -898,7 +898,10 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   `gpu-pass-hides.ts`; a pass registers how to hide itself) are hidden in windows interleaved with windows that
   hide nothing, frames are timed by the GPU's own completions, and each category is a median with its spread or
   "below resolution" against a control that hides nothing (resolution about 0.2 ms on the low tier's 8 km town,
-  §4b of plan-46e). **Post** is the stack less its present: hidden, the frame draws the stack's own scene pass
+  §4b of plan-46e). Read `by: 'ring'` (benches' `--gpu-by ring`), the same windows hide one **draw ring** at a time
+  (`GPU_PASS_RINGS`: level 0, the level 1–2 meshes and seams, kit pieces, fine bricks, coarser far nodes, stamped
+  models with the large plants, ground cover), each a pass registered inside its category (`GPU_PASS_RING_CATEGORY`;
+  stamped models and cover are `plants`'); rings are readings, not budget rows. **Post** is the stack less its present: hidden, the frame draws the stack's own scene pass
   (motion target and depth pyramid included) and one quad onto the canvas (`PostPipeline.renderPlain`), so the
   number is everything between the two (render-scale copy, grading, bloom, the temporal upscale and its history,
   the screen stages and, where they are on, the lit materials' reads of them, an image background's pass, the
