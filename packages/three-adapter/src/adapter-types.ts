@@ -414,7 +414,7 @@ export interface SceneAdapterDiagnostics {
    * The stamped objects' models at the last frame (stamped-draw-cut.ts): those drawn (inside their voxel world's
    * detail reach) and those cut past it; ABSENT where the loaded scenes hold none.
    */
-  stampedModels?: { readonly drawn: number; readonly cut: number };
+  stampedModels?: { readonly drawn: number; readonly cut: number; readonly levels?: Readonly<Record<string, number>> };
   /**
    * The environment renderer — its post passes drawn (in order; `post` false: none), the quality level, the
    * MSAA samples, why it fell back to the direct path (null: it did not), and the image-based lighting re-bakes

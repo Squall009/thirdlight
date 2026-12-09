@@ -119,8 +119,11 @@ export class StampedDrawCut {
   /** Realized objects the stamp rule takes, by id: their scene and model. */
   private readonly candidates = new Map<string, { readonly sceneId: string; readonly assetId: string }>();
   private cut: ReadonlySet<string> = NONE;
-  /** Objects drawn at the last update (stamped, inside the reach) and cut (stamped, past it): what a test counts. */
-  counts = { drawn: 0, cut: 0 };
+  /**
+   * Objects drawn and cut at the last update, and how many stood on each level the mask answered (`none`: the far
+   * field's; `unknown`: no mask for the world, cut by distance): what a test and a bench count.
+   */
+  counts: { drawn: number; cut: number; levels: Record<string, number> } = { drawn: 0, cut: 0, levels: {} };
   /** Every stamped object cut whatever its distance (a GPU measurement's `stamped` ring hidden; the counts stay the reach's). */
   private hidden = false;
 
@@ -197,6 +200,7 @@ export class StampedDrawCut {
     };
     const next = new Set<string>();
     const placed: string[] = [];
+    const byLevel: Record<string, number> = {};
     for (const [id, c] of this.candidates) {
       const w = drawOf(c.sceneId);
       if (w === null || !stamped(c.assetId)) continue;
@@ -205,10 +209,12 @@ export class StampedDrawCut {
       placed.push(id);
       const dist = Math.hypot(p[0]! - camX, p[2]! - camZ);
       const at = this.levelZeroCut || levels === null ? undefined : levels.at(w.world, p[0]!, p[1]!, p[2]!);
+      const key = at === undefined ? 'unknown' : at === null ? 'none' : String(at);
+      byLevel[key] = (byLevel[key] ?? 0) + 1;
       const drawn = at === undefined ? dist <= w.draw.detailM : modelDrawnAt(at, dist, stampedEndM(heightOf?.(id) ?? 0, w.draw), w.draw.propCellsLevel);
       if (!drawn) next.add(id);
     }
-    this.counts = { drawn: placed.length - next.size, cut: next.size };
+    this.counts = { drawn: placed.length - next.size, cut: next.size, levels: byLevel };
     if (this.hidden) for (const id of placed) next.add(id);
     const same = next.size === this.cut.size && [...next].every((id) => this.cut.has(id));
     if (same) return null;

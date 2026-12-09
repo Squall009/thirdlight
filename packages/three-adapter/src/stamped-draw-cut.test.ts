@@ -83,7 +83,7 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
         const want = Array.from({ length: 20 }, (_, k) => 5 * (k + 1)).filter((d) => Math.hypot(d - x, 3 - z) <= 40).length;
         expect(want, `camera at ${x}, ${z}`).toBe(inReach);
         expect(drawn('rock-'), `camera at ${x}, ${z}`).toBe(want);
-        expect(cut.counts).toEqual({ drawn: want, cut: 20 - want });
+        expect(cut.counts).toMatchObject({ drawn: want, cut: 20 - want });
         // The rest are drawn wherever the camera is.
         for (const p of ['lamp-', 'off-', 'loose-', 'spawned', 'child']) expect(drawn(p), `${p} at ${x}`).toBe(p === 'spawned' || p === 'child' ? 1 : 20);
       }
@@ -95,7 +95,7 @@ describe('a stamped object\'s model drawn to its world\'s detail reach', () => {
       applyStampedCut(cut, graph, models, null, camera(50));
       expect(drawn('rock-')).toBe(0);
       expect(drawn('lamp-')).toBe(20);
-      expect(cut.counts).toEqual({ drawn: 15, cut: 5 });
+      expect(cut.counts).toMatchObject({ drawn: 15, cut: 5 });
       cut.hide(false);
       applyStampedCut(cut, graph, models, null, camera(50));
       expect(drawn('rock-')).toBe(15);

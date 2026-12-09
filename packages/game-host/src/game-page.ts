@@ -526,7 +526,7 @@ function voxelMaterialsOf(manifest: GamePageManifest): VoxelMaterialSources {
 }
 
 /** The stamped objects' models the page's adapter drew and cut at its last frame (null: none, or no adapter). */
-function stampedModelsOf(a: SceneAdapter | null): { readonly drawn: number; readonly cut: number } | null {
+function stampedModelsOf(a: SceneAdapter | null): { readonly drawn: number; readonly cut: number; readonly levels?: Readonly<Record<string, number>> } | null {
   const d = a?.diagnostics();
   return d?.ok === true ? (d.diagnostics.stampedModels ?? null) : null;
 }
