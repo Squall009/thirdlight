@@ -323,7 +323,7 @@ from data.
   where the model's UVs fall, so plants sharing one atlas each keep their
   own colour), weighed by
   how much ground each species covers (density, no more than its spacing
-  lets stand, × the model's footprint × its mean size²; at most the whole
+  lets stand, × the area the model's triangles hide seen from above × its mean size²; at most the whole
   ground). Conditions are not weighed: a species that grows in patches counts
   as if it grew everywhere. Nothing is stored; edit a species and the tint
   follows the next time the page reads its cover. `?coverTint=off` on a

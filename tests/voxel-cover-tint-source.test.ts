@@ -66,13 +66,19 @@ describe("a species' share of the ground", () => {
     expect(coverGroundTint([{ rgb: [1, 1, 1], coverage: 0, reachM: 40 }])).toBeNull();
   });
 
-  it("a cover model's footprint is its drawn level's extent across the ground", () => {
+  it("a cover model's footprint is what its drawn level hides seen from above, far less than its box for a tuft", () => {
     const g = readModelGeometry(glb('basic-grass'), { surface: true });
     if (!g.ok) throw new Error(g.message);
     const f = modelFootprintM2(g.geometry, null);
-    // A grass clump: a few tenths of a metre a side.
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of g.geometry.primitives.filter((q) => !q.collision && !q.occluder && !q.higherLod)) for (const v of p.positions) [x0, x1, z0, z1] = [Math.min(x0, v[0]), Math.max(x1, v[0]), Math.min(z0, v[2]), Math.max(z1, v[2])];
     expect(f).toBeGreaterThan(0.005);
-    expect(f).toBeLessThan(1);
+    expect(f).toBeLessThan(((x1 - x0) * (z1 - z0)) / 3);
+  });
+
+  it('a flat unit square drawn level hides one square metre', () => {
+    const square = { primitives: [{ piece: '', collision: false, higherLod: false, pieceCollision: false, occluder: false, node: 'n', primitive: 0, local: [], positions: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], triangles: [[0, 1, 2], [0, 2, 3]] }], skipped: [] } as unknown as Parameters<typeof modelFootprintM2>[0];
+    expect(modelFootprintM2(square, null)).toBeCloseTo(1, 12);
   });
 });
 

@@ -13,7 +13,7 @@
  * is its species' colours weighed by how much ground each covers.
  *
  * **Share**: a species covers its density (no more than its spacing lets stand: one a spacing²) × its model's
- * footprint (the drawn level's extent across the ground) × its mean scale², the species summed and capped at 1.
+ * footprint (what its drawn level hides seen from above) × its mean scale², the species summed and capped at 1.
  *
  * **Reach**: the farthest of the species' own distances (`coverDistance`, absent the cover default). The world's
  * reach caps it where it is drawn (the surface's uniform), as it caps the plants.
@@ -104,19 +104,20 @@ export interface CoverSpeciesPart {
   readonly reachM: number;
 }
 
-/** A model's footprint (m², at scale 1): the extent across the ground (x by z) of its drawn level, of piece `piece` (null: the whole file). */
+/**
+ * A model's footprint (m², at scale 1): the area its drawn level's triangles (of piece `piece`; null: the whole file)
+ * hide seen from above, each triangle's area projected on the ground. Not its box: a clump's blades stand apart, and a
+ * box would call a sparse tuft a solid mat (the Basic Kit's grass: 0.03 m² against a 0.17 m² box).
+ */
 export function modelFootprintM2(g: ModelGeometry, piece: string | null): number {
-  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  let sum = 0;
   for (const p of modelRenderPrimitives(g, piece)) {
-    if (p.triangles.length === 0) continue;
-    for (const v of p.positions) {
-      x0 = Math.min(x0, v[0]);
-      x1 = Math.max(x1, v[0]);
-      z0 = Math.min(z0, v[2]);
-      z1 = Math.max(z1, v[2]);
+    for (const t of p.triangles) {
+      const a = p.positions[t[0]]!, b = p.positions[t[1]]!, c = p.positions[t[2]]!;
+      sum += Math.abs((b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])) / 2;
     }
   }
-  return x1 > x0 && z1 > z0 ? (x1 - x0) * (z1 - z0) : 0;
+  return sum;
 }
 
 /** The share of ground a species covers (uncapped): its density no more than its spacing lets stand, × footprint × mean scale². */
