@@ -123,8 +123,14 @@ page in the same commit.
   cut on level 0). The mask is the streamer's own choice, so exactly one of model or cells draws for every object with
   a second focus and with level 0 held back at speed. On a world with no mesh rings (baked to 0.5 m or 1 m, near-only)
   the mask holds level 0 alone and the cut is its edge: the baked bricks keep the cells (hiding them there is a
-  far-cache step, not built). A stamped scene model's cut is a whole swap, no fade; a large plant's fades in time
-  and ends by its size (§3 *Large plants*). A page that draws no mask for the world cuts at
+  far-cache step, not built). **In the band a stamped scene model behaves as a large plant** (§3 *Large plants*):
+  the render graph keeps its LODs' last level past the model's cull size (`setKeepLastLevel`); `StampedDrawCut` keeps
+  each model's place against the mask and a presence word (the plants' `copyPresenceWord`, read on the CPU,
+  `copyPresenceAt`), so a flip between model and cells fades in time over `fadeS` from where the last fade had come,
+  and its end by size and the band's end thin it over `fadeBandShare` (the plants' `copyGoneSteps`, on level 0 no
+  end); the share gone goes to the render graph (`setFades`), whose fader (`part-fades.ts`) draws each part of a
+  fading model as a copy wearing its material's fade variant on the shared dither (`objectFade`), the part itself
+  out of the scene and its batch; the copy casts no shadow, the cells under it are opaque. A page that draws no mask for the world cuts at
   the detail ring round the camera, as `?propCells=level0` does (a bench switch, never stored: the cut before the mask,
   prop cells drawn from level 1). Light, collision, the walk and the sun read cells, not the mesh: a coarser level's
   prop cells give no light coverage or occupancy whichever level draws them. The large plants follow the same rule (§3
@@ -726,8 +732,8 @@ page in the same commit.
   arriving thins in the same way; then the world is looked at again and the plant leaves the copies (or keeps a run-
   out word until its tile is next made). The share gone (presence and end) rides in the copy's state (6 bits beside
   its levels and its level fade) and the row draw ANDs it into the shared dither, in the view only. A world the page
-  has no mask for keeps the cut by distance, with no fade and no end of its own. Stamped scene models are cut whole
-  (the render graph's cut set), with no fade. **Where
+  has no mask for keeps the cut by distance, with no fade and no end of its own. Stamped scene models follow the
+  same band, faded on the CPU (§3 above, the cut). **Where
   the lists come from**: the backend's plants route (`…/voxels/<world>/plants`, by tile, overrides applied; Play's
   under its locator, `?tiles=`: the tiles within the plants' reach of where the adapter sees the world from, read as
   they come within it and let go as they leave, `@thirdlight/voxel` `plant-tiles.ts` `PlantTileReader`, game-host
