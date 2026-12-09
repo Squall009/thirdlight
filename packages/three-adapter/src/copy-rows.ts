@@ -21,7 +21,7 @@ import * as TSLTyped from 'three/tsl';
 import { ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import type { CulledCopies, CulledDepth } from './attribute-instancing';
-import { COPY_LEVEL_FADE_S, COPY_ROW_FLOATS, copyFadeStep, type CopyDrawEnd } from './copy-rows-rule';
+import { COPY_LEVEL_FADE_S, COPY_ROW_FLOATS, COPY_STATE_LEVELS, copyFadeStep, type CopyDrawEnd } from './copy-rows-rule';
 import { copySelectKernels, NO_OUTPUT, SELECT_COVER, SELECT_DISPATCH_ROW, SELECT_THINS, SELECT_CULLS, SELECT_WORKGROUP, SELECTION_F32, SELECTION_U32, type SelectTableLayout } from './copy-rows-select';
 import type { CoverThinning } from './cover-placement';
 import { releaseStorage } from './dispose';
@@ -200,6 +200,8 @@ export interface CopyRowsHost {
   alloc(n: number): number;
   /** A set's places were refused (`places` in all): it is not drawn while they do not fit. */
   refused?(src: CopyRowsSource, places: number): void;
+  /** A set's level group has more levels (`levels`) than a copy's state holds: only its first ones are drawn. */
+  tooManyLevels?(src: CopyRowsSource, levels: number): void;
   release(base: number, n: number): void;
   readonly matrices: StorageBufferAttribute;
   readonly spheres: StorageBufferAttribute;
@@ -322,11 +324,16 @@ export class CopyRowsTable {
       if (o === undefined) set.outputs.push((o = { key, cover: src.cover !== undefined, cap: src.count, base: -1, index: -1, rows: [], front: 0, back: 0 }));
       return o;
     };
-    for (let g = 0; g < groups; g += 1) set.selections.push({ group: g, levels: Array.from({ length: src.groups[g]?.distances.length ?? 1 }, () => null), ungrouped: null, near: null });
+    // A copy's state keeps its level in a few bits: a longer chain (an authored `_LOD<n>` one) draws its first levels,
+    // its last kept level standing in for the rest, and the author is told.
+    const longest = Math.max(0, ...src.groups.map((gr) => gr.distances.length));
+    if (longest > COPY_STATE_LEVELS) this.host.tooManyLevels?.(src, longest);
+    for (let g = 0; g < groups; g += 1) set.selections.push({ group: g, levels: Array.from({ length: Math.min(COPY_STATE_LEVELS, src.groups[g]?.distances.length ?? 1) }, () => null), ungrouped: null, near: null });
     const self = this;
     for (const m of src.meshes) {
       // A model without levels draws its meshes as the one level of a group of one.
       const group = src.groups.length === 0 ? 0 : m.group;
+      if (!m.near && group >= 0 && m.level >= COPY_STATE_LEVELS) continue;
       const sel = set.selections[Math.max(0, group)]!;
       const key = m.near ? `near:${Math.max(0, group)}` : group < 0 ? 'ungrouped' : `${group}:${m.level}`;
       const out = outputOf(key);
@@ -705,6 +712,7 @@ export class CopyRowsTable {
         put(end?.min ?? 0);
         put(end?.max ?? 0);
         put(end?.share ?? 0);
+        put(end?.fadeS ?? COPY_LEVEL_FADE_S);
         const dist = src.groups[g]?.distances ?? [0];
         for (let k = 0; k < sel.levels.length; k += 1) put(dist[k] ?? 0);
       }

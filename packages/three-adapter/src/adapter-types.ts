@@ -411,8 +411,10 @@ export interface SceneAdapterDiagnostics {
    */
   sceneGraph?: SceneGraphCounts;
   /**
-   * The stamped objects' models at the last frame (stamped-draw-cut.ts): those drawn (inside their voxel world's
-   * detail reach) and those cut past it; ABSENT where the loaded scenes hold none.
+   * The stamped objects' models at the last frame (stamped-draw-cut.ts): those drawn (where the mask of the levels
+   * drawn leaves their cells open, inside their end) and those cut (their cells drawn, or past their end; without a
+   * mask, past their world's detail reach), and how many stood on each level the mask answered; ABSENT where the
+   * loaded scenes hold none.
    */
   stampedModels?: { readonly drawn: number; readonly cut: number; readonly levels?: Readonly<Record<string, number>> };
   /**

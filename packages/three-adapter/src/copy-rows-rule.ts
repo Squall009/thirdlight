@@ -51,6 +51,9 @@ export const COPY_GONE_FULL = 63;
 /** Levels a group may have (the level drawn and the level left are kept in 5 bits each, + 1). */
 export const COPY_STATE_LEVELS = 30;
 
+/** The Problems code of a copy set whose level chain is longer than {@link COPY_STATE_LEVELS} (its first ones drawn). */
+export const COPY_LEVELS_LIMIT_PROBLEM = 'copy_levels_limit';
+
 /**
  * One copy's state packed in a u32, all zero when fresh (a place newly given to a set is zeroed): the level drawn
  * + 1 (bits 0–4; 0: none picked yet), the level left + 1 (5–9; 0: none), the share gone (10–15, of
@@ -87,12 +90,16 @@ export function copyPresenceAt(word: number, now: number, fadeS = COPY_LEVEL_FAD
   return { present: word > 0 ? run : 1 - run, done: run >= 1 };
 }
 
-/** A set's end by its model's size: metres a copy of scale 1 ends at (0: no end), clamped to [min, max], dithered over the last `share`. */
+/**
+ * A set's band: its end by its model's size (metres a copy of scale 1 ends at, 0: no end), clamped to [min, max],
+ * dithered over the last `share`, and the seconds its copies' presence words fade over (its world's draw block's).
+ */
 export interface CopyDrawEnd {
   readonly perScale: number;
   readonly min: number;
   readonly max: number;
   readonly share: number;
+  readonly fadeS: number;
 }
 
 /**
@@ -114,7 +121,7 @@ export function copyGoneSteps<F, B>(o: ScalarOps<F, B>, word: F, now: F, fadeS: 
 }
 
 /** {@link copyGoneSteps} on numbers (`end` null: none), in the state's steps ({@link COPY_GONE_FULL} gone). */
-export function copyGoneAt(word: number, nowS: number, across: number, scale: number, end: CopyDrawEnd | null, fadeS = COPY_LEVEL_FADE_S): number {
+export function copyGoneAt(word: number, nowS: number, across: number, scale: number, end: CopyDrawEnd | null, fadeS = end?.fadeS ?? COPY_LEVEL_FADE_S): number {
   const g = copyGoneSteps(CPU_SCALAR_OPS, word, nowS, fadeS, across, scale, end?.perScale ?? 0, end?.min ?? 0, end?.max ?? 0, end?.share ?? 0);
   return Math.min(COPY_GONE_FULL, Math.max(0, Math.ceil(g * COPY_GONE_FULL - 1e-6)));
 }

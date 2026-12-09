@@ -117,7 +117,10 @@ What the GPU refuses is named, never a silent black or stale frame:
   by the table, an instanced draw is drawn whole, and everything else draws as
   before. A ground-cover species holds places for the plants it holds (its
   points rounded up to blocks of 256, doubled as they grow, packed down when
-  they go), not a fixed pool.
+  they go), not a fixed pool. A copy keeps its level in a few bits: a model
+  whose level chain is longer than 30 (an authored `_LOD<n>` chain) draws its
+  first 30, the last of them standing in for the rest, named once in Problems
+  (`copy_levels_limit`).
 - **Many effects at once.** A few new effect plays are built a frame (their
   programs and buffers); the rest of a cue's starts wait for the next frames in
   the order asked (`renderer.effects.waiting`). Every start plays; a finished
@@ -339,11 +342,14 @@ written to the console once (`[thirdlight] quality: …`):
 - WebGL 2 or a software adapter (SwiftShader, llvmpipe): low — no compute,
   so the light is the saved light whatever the level.
 - WebGPU on a phone or tablet GPU (Qualcomm, ARM, Imagination, Samsung): low.
-- WebGPU on Intel's integrated graphics (Iris Xe, UHD; not Arc): low — the
-  engine's floor GPU.
+- WebGPU on Intel's integrated graphics (Iris Xe, UHD, and the "Intel Arc
+  Graphics" of Core Ultra laptops, Xe-LPG and Xe2-LPG): low — the engine's
+  floor GPU.
 - WebGPU on another integrated GPU (Apple, an AMD APU that names itself
   one): medium.
-- WebGPU on a discrete GPU (NVIDIA, Intel Arc, AMD Radeon RX or Pro): high.
+- WebGPU on a discrete GPU (NVIDIA, an Intel Arc A- or B-series card, AMD
+  Radeon RX or Pro): high. Intel's architecture decides first; without one,
+  the card's model number in its name.
 - Anything the adapter does not tell apart: medium.
 
 Scripts read the tier and whether the light has

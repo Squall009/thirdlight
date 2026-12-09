@@ -32,13 +32,16 @@ import { SEE_THROUGH_KEY } from './see-through';
 const TSL: N = TSLTyped;
 const { uniform, screenCoordinate, vec2, float } = TSL;
 
+/** The interleaved gradient noise's constants: `fract(scale × fract(x × along.x + y × along.y))` (one set for the shader and its CPU twin). */
+const IGN = { scale: 52.9829189, along: [0.06711056, 0.00583715] } as const;
+
 /** The screen-space threshold every fade compares with (interleaved gradient noise, 0 … 1 per pixel). */
-export const ditherThreshold: N = float(52.9829189).mul(screenCoordinate.xy.dot(vec2(0.06711056, 0.00583715)).fract()).fract();
+export const ditherThreshold: N = float(IGN.scale).mul(screenCoordinate.xy.dot(vec2(IGN.along[0], IGN.along[1])).fract()).fract();
 
 /** {@link ditherThreshold} at the pixel whose centre is (`x`, `y`) in screen pixels, on the CPU (a fade's tests count kept pixels with it). */
 export function ditherThresholdAt(x: number, y: number): number {
   const f = (v: number): number => v - Math.floor(v);
-  return f(52.9829189 * f(x * 0.06711056 + y * 0.00583715));
+  return f(IGN.scale * f(x * IGN.along[0] + y * IGN.along[1]));
 }
 
 /** Keep a pixel while the threshold is at least `fade` (0 every pixel kept … 1 every pixel gone). */

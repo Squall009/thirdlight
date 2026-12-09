@@ -62,7 +62,10 @@ export interface ResolvedVoxelDraw {
   readonly coverThinShare: number;
   /** The lowest derived level whose meshes draw prop cells (below it the model or impostor draws instead). */
   readonly propCellsLevel: number;
-  /** Where stamped models and plants end at the most: the edge of the last level that leaves prop cells out. */
+  /**
+   * Where stamped models and plants end at the most: the farthest the last level that leaves prop cells out can be
+   * drawn (past the load ring when that is the mesh rings: a node stays drawn while its chunks stay resident).
+   */
   readonly bandEndM: number;
   /** Seconds a swap at a ring's edge is cross-faded over. */
   readonly fadeS: number;
@@ -93,7 +96,11 @@ export function resolveVoxelDraw(i: VoxelDrawInputs): ResolvedVoxelDraw {
   const level1M = rings.radii[1]! * VOXEL_SIZE_M;
   // Level-1 and level-2 nodes exist only over resident chunks: the mesh rings end at the load ring.
   const meshRingsEndM = i.ring.loadRadius;
-  const bandEndM = Math.max(detailM, i.propCellsLevel <= 1 ? detailM : i.propCellsLevel === 2 ? Math.min(level1M, meshRingsEndM) : meshRingsEndM);
+  // Chunks are read within the load ring but kept to the unload ring (by their centres), and a node is drawn over
+  // resident chunks: walking away, a mesh node stands out to the unload ring and half a chunk's diagonal. Where its
+  // cells are left open the model is all that draws, so the band runs that far; the mask cuts it where the node goes.
+  const meshNodesReachM = i.ring.unloadRadius + (READ_CHUNK_EDGE * VOXEL_SIZE_M) / Math.SQRT2;
+  const bandEndM = Math.max(detailM, i.propCellsLevel <= 1 ? detailM : i.propCellsLevel === 2 ? Math.min(level1M, meshNodesReachM) : meshNodesReachM);
   return Object.freeze({
     loadM: i.ring.loadRadius,
     unloadM: i.ring.unloadRadius,
@@ -120,11 +127,13 @@ export function resolveVoxelDraw(i: VoxelDrawInputs): ResolvedVoxelDraw {
 }
 
 /**
- * Where an object `heightM` tall ends at a world's draw distances: where its height falls under the far error on the
- * nominal view (height × pixels a radian ÷ error), never inside the detail ring and never past the band's end.
+ * Where an object of size `sizeM` ends at a world's draw distances: where its size falls under the far error on the
+ * nominal view (size × pixels a radian ÷ error), never inside the detail ring and never past the band's end. The size
+ * is the largest extent of its box, not its height: a fence or a dock 1 m tall and 40 m long is still a long line on
+ * screen, and past its end neither its model nor its cells (left open inside the mesh rings) draw.
  */
-export function objectDrawEndM(heightM: number, draw: Pick<ResolvedVoxelDraw, 'detailM' | 'bandEndM' | 'pixelsPerRadian' | 'farErrorPixels'>): number {
-  const bySize = (Math.max(0, heightM) * draw.pixelsPerRadian) / draw.farErrorPixels;
+export function objectDrawEndM(sizeM: number, draw: Pick<ResolvedVoxelDraw, 'detailM' | 'bandEndM' | 'pixelsPerRadian' | 'farErrorPixels'>): number {
+  const bySize = (Math.max(0, sizeM) * draw.pixelsPerRadian) / draw.farErrorPixels;
   return Math.max(draw.detailM, Math.min(draw.bandEndM, bySize));
 }
 

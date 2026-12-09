@@ -53,6 +53,7 @@ import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
 import { VIEW_CULL_KEY, type CullView } from './view-cull';
 import { CopyRowsTable, type CopyRow, type CopyRowsDiagnostics, type CopyRowsSource } from './copy-rows';
+import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
 import { occlusionMayTest } from './view-hidden';
 
 /** TSL untyped (see effects-tsl.ts). */
@@ -286,6 +287,13 @@ export class InstanceOcclusion implements InstanceCullerHost {
     poolLimit?: number,
   ) {
     this.refusals = new PoolRefusals(this.alloc, onProblem);
+    // A model's level chain longer than a copy's state holds is drawn by its first levels; its author is told once.
+    const toldLevels = new Set<string>();
+    const tooManyLevels = (name: string, levels: number): void => {
+      if (toldLevels.has(name)) return;
+      toldLevels.add(name);
+      onProblem?.(COPY_LEVELS_LIMIT_PROBLEM, `copy set "${name}" has ${levels} levels of detail; copies draw at most ${COPY_STATE_LEVELS}, so its first ${COPY_STATE_LEVELS} are drawn and the last of them stands in for the rest (fewer \`_LOD<n>\` levels in its model)`);
+    };
     this.alloc.limit = poolLimit ?? poolCopiesLimit((renderer as { backend?: { device?: { limits?: PoolDeviceLimits } | null } }).backend?.device?.limits);
     // A three without the observer hook the culled draws' refresh wraps: nothing is culled on the GPU (every draw
     // drawn as without culling), reported in the diagnostics' error.
@@ -300,6 +308,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       {
         alloc: (n) => this.allocRange(n),
         refused: (src, places) => this.refusals.tell(src.cover !== undefined ? `ground cover "${src.name ?? '?'}"` : `copy set "${src.name ?? '?'}"`, places),
+        tooManyLevels: (src, levels) => tooManyLevels(src.name ?? '?', levels),
         release: (base, n) => this.alloc.release(base, n),
         get matrices() {
           return self.pools.matrices;

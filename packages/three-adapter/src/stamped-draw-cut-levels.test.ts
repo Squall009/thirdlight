@@ -3,7 +3,8 @@
  * (voxel `chooseLevels`), sent by a real draw batcher as its near cover (`NearCoverWire.levels`), held by the far
  * view's `FarCover` and read by `StampedDrawCut`; the cells drawn where the level does not leave them open (voxel
  * `propCellsOpenAt`, the derive's rule). For every object exactly one of its model and its cells draws, across a
- * level-1 node's edge, with a second focus and with level 0 held back. Counts, not pixels.
+ * level-1 node's edge, with a second focus and with level 0 held back, and where the mesh rings end and the far
+ * field's cells take over (walking there and back, chunks kept to the unload ring). Counts, not pixels.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -124,6 +125,88 @@ function walk(w: Walk): Array<{ x: number; neither: number; both: number; models
   return out;
 }
 
+/**
+ * Walks the camera 96 m along x towards a stand of 20 m trees from 150 m to 270 m and back, the chunks resident as the
+ * streamer keeps them (read within the load ring by their centre, kept to the unload ring) and a node drawn only once
+ * every chunk under it is: so the walk crosses the mesh rings' end, where the models end and the far field's cells
+ * take over, and the far cover's edge ring, where the far field draws behind the near field. At each step (fades done)
+ * the trees drawn by neither, by both outside the edge ring, by both inside it, and by their model. The cells' side is
+ * read from what each field draws (the near field from `propCellsLevel` up, the far field where the cover does not hide
+ * it), not from the cut's own rule.
+ */
+function walkToLoadRing(): Array<{ x: number; neither: number; both: number; bothEdge: number; models: number; cellsFar: number }> {
+  // The trees stand in the second chunk row of the nodes (a chunk the cover's erosion keeps inside, not its floor).
+  const Y = 20;
+  const rings = worldLevelRings({ level0: DRAW.detailM, level1: DRAW.level1M }, DRAW.collisionM, DRAW.levelHysteresisM);
+  const graph = new RenderGraph(new THREE.Scene(), () => false);
+  const cut = new StampedDrawCut();
+  graph.addEntity('world', null);
+  cut.realized({ id: 'world', components: { voxelWorld: WORLD } }, 'main');
+  const trees: Array<[string, number, number]> = [];
+  for (let x = 150; x <= 270; x += 4) for (let z = -40; z <= 40; z += 8) {
+    const id = `t${x},${z}`;
+    graph.addEntity(id, null);
+    graph.world.setLocal(id, [x, Y, z], [0, 0, 0, 1], [1, 20, 1]);
+    graph.nodeFor(id)!.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+    cut.realized({ id, static: true, components: { model: { asset: { assetId: 'tree' } } } }, 'main');
+    trees.push([id, x, z]);
+  }
+  graph.update();
+  const p = page();
+  const chunkM = grid.edge * VOXEL_SIZE_M;
+  const resident = new Set<string>();
+  let previous: DrawnLevels | null = null;
+  let cutSet: ReadonlySet<string> = new Set();
+  const out: Array<{ x: number; neither: number; both: number; bothEdge: number; models: number; cellsFar: number }> = [];
+  const xs = [...Array.from({ length: 25 }, (_, i) => i * 4), ...Array.from({ length: 24 }, (_, i) => 92 - i * 4)];
+  for (const [step, x] of xs.entries()) {
+    // Residency by chunk centre: read within the load ring, kept until past the unload ring.
+    const span = Math.ceil(DRAW.unloadM / chunkM) + 1;
+    for (let cx = Math.floor(x / chunkM) - span; cx <= Math.floor(x / chunkM) + span; cx++) for (let cz = -span; cz <= span; cz++) {
+      const d = Math.hypot((cx + 0.5) * chunkM - x, (cz + 0.5) * chunkM);
+      if (d <= DRAW.loadM) resident.add(`${cx},${cz}`);
+      else if (d > DRAW.unloadM) resident.delete(`${cx},${cz}`);
+    }
+    for (const k of [...resident]) {
+      const [cx, cz] = k.split(',').map(Number) as [number, number];
+      if (Math.hypot((cx + 0.5) * chunkM - x, (cz + 0.5) * chunkM) > DRAW.unloadM) resident.delete(k);
+    }
+    const ready = (l: number, nx: number, ny: number, nz: number): boolean => {
+      if (ny !== 0) return false;
+      const n = 2 ** l;
+      for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) if (!resident.has(`${nx * n + i},${nz * n + k}`)) return false;
+      return true;
+    };
+    const eye = { x: x / VOXEL_SIZE_M, y: 3.4, z: 0 };
+    const { drawn } = chooseLevels({ grid, maxLevel: MAX_LEVEL, rings, foci: [eye], roots: roots(x, 0, DRAW.unloadM + 64), ready, previous, standIns: true });
+    previous = drawn;
+    p.choose(drawn);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(x, 1.7, 0);
+    const now = 10 * (step + 1);
+    applyStampedCut(cut, fakeGraph(graph, (c) => void (cutSet = c)), MODELS, LOW, camera, p.levels, now);
+    applyStampedCut(cut, fakeGraph(graph, (c) => void (cutSet = c)), MODELS, LOW, camera, p.levels, now + DRAW.fadeS + 0.01);
+    const row = { x, neither: 0, both: 0, bothEdge: 0, models: 0, cellsFar: 0 };
+    for (const [id, tx, tz] of trees) {
+      const level = p.cover.levelAt(tx, Y, tz);
+      const model = !cutSet.has(id);
+      const near = level !== null && level >= DRAW.propCellsLevel;
+      const far = !p.cover.hides([tx - 0.01, Y - 0.01, tz - 0.01], [tx + 0.01, Y + 0.01, tz + 0.01]);
+      const cells = near || far;
+      if (model) row.models++;
+      if (far && level === null) row.cellsFar++;
+      if (!model && !cells) row.neither++;
+      // Where the near field draws the chunk and the far field draws behind it (the edge ring), both may draw.
+      if (model && cells) {
+        if (level !== null && far) row.bothEdge++;
+        else row.both++;
+      }
+    }
+    out.push(row);
+  }
+  return out;
+}
+
 describe('the stamped models cut by the levels drawn', () => {
   it('draws every tree by exactly one of its model and its cells across a level-1 node edge, with a second focus and with level 0 held back', () => {
     expect(DRAW.propCellsLevel).toBe(3);
@@ -139,6 +222,14 @@ describe('the stamped models cut by the levels drawn', () => {
       // A 20 m tree reaches the mesh rings' end: every tree of the stand draws as its model.
       expect(steps.every((s) => s.models === 46 * 21)).toBe(true);
     }
+  });
+
+  it('draws every tree by exactly one of its model and its cells where the models end and the far field\'s cells start, at the load ring', () => {
+    const steps = walkToLoadRing();
+    for (const st of steps) expect([st.neither, st.both], `x ${st.x}`).toEqual([0, 0]);
+    // The walk crosses the edge: models and far cells both drawn, their split moving with the camera.
+    expect(steps.every((st) => st.models > 0 && st.cellsFar > 0)).toBe(true);
+    expect(new Set(steps.map((st) => st.models)).size).toBeGreaterThan(3);
   });
 
   it('on a world with no mesh rings (baked fine, near-only) cuts at the level-0 edge of the same mask: the far field keeps the cells', () => {

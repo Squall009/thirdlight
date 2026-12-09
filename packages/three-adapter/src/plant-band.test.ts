@@ -145,8 +145,10 @@ describe('plants past the detail ring: model, impostor, far voxels', () => {
       const switchAt = (l: number): number => lodDistanceForSize(radius, [0.08, 0.03][l - 1]!);
       const near = LINE.filter((p) => p.at[0] < Math.min(120, switchAt(1))).length;
       expect(withImp.counts[0]).toBe(near);
-      expect(withImp.counts.reduce((a, b) => a + b, 0)).toBe(LINE.filter((p) => p.at[0] < end).length);
-      expect(withImp.farthest).toBeLessThan(end);
+      // The mask's far field takes them at the load ring here, short of their end (nodes may stand past it).
+      const drawnTo = Math.min(end, LOW.meshRingsEndM);
+      expect(withImp.counts.reduce((a, b) => a + b, 0)).toBe(LINE.filter((p) => p.at[0] < drawnTo).length);
+      expect(withImp.farthest).toBeLessThan(drawnTo);
       // Without an impostor: the model's levels by screen size and its last kept to the end, never culled at its cull size.
       expect(without.counts.reduce((a, b) => a + b, 0)).toBe(withImp.counts.reduce((a, b) => a + b, 0));
       expect(rowsOf(plain.stored).groups[0]!.culls).toBe(false);
@@ -204,7 +206,7 @@ describe('plants past the detail ring: model, impostor, far voxels', () => {
     const flipped = step(t0);
     const n = going(first).length;
     expect(n).toBeGreaterThan(3);
-    const flips = LINE.filter((p) => p.at[0] >= 150 && p.at[0] < LOW.bandEndM).length;
+    const flips = LINE.filter((p) => p.at[0] >= 150 && p.at[0] < LOW.meshRingsEndM).length;
     expect(d.plants.stats()).toMatchObject({ leaving: flips });
     // Still copies, each with a presence word, its share gone 0 at the flip …
     expect(going(flipped).length).toBe(n);

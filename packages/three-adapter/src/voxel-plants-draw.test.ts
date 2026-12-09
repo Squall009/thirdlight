@@ -212,7 +212,7 @@ describe('the large plants drawn where the levels drawn leave their cells open',
     let version = 1;
     let edges = [80, 120, 160];
     const levels = { at: (_w: string, x: number) => { const d = x - 200; const l = edges.findIndex((e) => d < e); return l < 0 ? null : l; }, version: () => version };
-    const mask = (pcl: number) => ({ levels, draw: () => ({ propCellsLevel: pcl, bandEndM: 1000, detailM: 45.25, pixelsPerRadian: 687.5, farErrorPixels: 8, fadeBandShare: 0.1 }) });
+    const mask = (pcl: number) => ({ levels, draw: () => ({ propCellsLevel: pcl, bandEndM: 1000, detailM: 45.25, pixelsPerRadian: 687.5, farErrorPixels: 8, fadeBandShare: 0.1, fadeS: 0.25 }) });
     const drawnAt = (): number[] => line.map((p, i) => [p, i] as const).filter(([p]) => boxes(stored).some((b) => Math.abs((b.min.x + b.max.x) / 2 - p.at[0]) < 0.5)).map(([, i]) => i);
     plants.update(200, 100, (w) => cut.reachOf(w, null), mask(3));
     stored.update();

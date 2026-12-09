@@ -448,7 +448,8 @@ export class AdapterFrame {
     const level = p.qualityControl.level();
     const cut = p.entities.stampCut;
     const levels = p.opts.voxelLevels ?? null;
-    applyStampedCut(cut, p.graph, p.opts.models, level, camera, levels);
+    // A model's fade runs on the clock: the Scene view, drawing on demand, is asked for frames until it is done.
+    applyStampedCut(cut, p.graph, p.opts.models, level, camera, levels, undefined, () => p.opts.onChange?.());
     const eye = camera.matrixWorld.elements;
     const draws = new Map<string, ResolvedVoxelDraw | null>();
     const drawOf = (world: string): ResolvedVoxelDraw | null => (draws.has(world) ? draws.get(world)! : (draws.set(world, cut.reachOf(world, level, (c, l) => resolveVoxelWorld(c, l).draw)), draws.get(world)!));

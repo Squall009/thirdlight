@@ -13,6 +13,16 @@ describe('the device\'s lighting tier', () => {
     expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', description: 'Intel(R) Arc(TM) A770 Graphics' }).tier).toBe('high');
     expect(deviceGpuClassOf({ api: 'webgpu', vendor: 'intel', architecture: 'xe-hpg' })).toBe('discrete');
     expect(deviceGpuClassOf({ api: 'webgpu', vendor: 'intel', architecture: 'xe2-hpg' })).toBe('discrete');
+    // Intel's "Arc Graphics" of its Core Ultra parts is integrated (low): the architecture decides first, then the
+    // description's model number; a discrete Arc card stays high either way.
+    expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', architecture: 'xe-lpg', description: 'Intel(R) Arc(TM) Graphics' })).toMatchObject({ tier: 'low', gpu: 'intel-integrated' });
+    expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', architecture: 'xe2-lpg', description: 'Intel(R) Arc(TM) 140V GPU (16GB)' })).toMatchObject({ tier: 'low', gpu: 'intel-integrated' });
+    expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', description: 'Intel(R) Arc(TM) Graphics' })).toMatchObject({ tier: 'low', gpu: 'intel-integrated' });
+    expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', description: 'Intel(R) Arc(TM) 130T GPU (16GB)' }).tier).toBe('low');
+    expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', architecture: 'xe-hpg', description: 'Intel(R) Arc(TM) A770 Graphics' })).toMatchObject({ tier: 'high', gpu: 'discrete' });
+    expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', architecture: 'xe2-hpg', description: 'Intel(R) Arc(TM) B580 Graphics' })).toMatchObject({ tier: 'high', gpu: 'discrete' });
+    expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', description: 'Intel(R) Arc(TM) B580 Graphics' }).tier).toBe('high');
+    expect(deviceLightingTier({ api: 'webgpu', vendor: 'intel', description: 'Intel(R) Arc(TM) Pro A60 Graphics' }).tier).toBe('high');
     expect(deviceLightingTier({ api: 'webgpu', vendor: 'nvidia', architecture: 'ampere' }).tier).toBe('high');
     expect(deviceLightingTier({ api: 'webgpu', vendor: 'apple', architecture: 'common-3' }).tier).toBe('medium');
     expect(deviceGpuClassOf({ api: 'webgpu', vendor: 'amd', architecture: 'rdna-3', description: 'AMD Radeon RX 7800 XT' })).toBe('discrete');

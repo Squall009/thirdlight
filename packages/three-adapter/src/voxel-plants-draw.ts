@@ -21,7 +21,7 @@
  * **Model, impostor, far voxels.** Past the detail ring a plant keeps its
  * model's levels by screen size, its last level kept where its own cull level
  * would have left it (the impostor, where the species asks for one:
- * `impostorSize`), out to its end by size (its model's height over the tier's
+ * `impostorSize`), out to its end by size (its model's largest extent over the tier's
  * far error, `objectDrawEndM`) or the band's end, the last share of either
  * dithered out by distance in the copies' selection; past that the far
  * voxels draw it. **A swap at a node edge fades in time**: a plant whose chunk
@@ -44,7 +44,7 @@
  * plant-tiles.ts) and the tiles the feed names again, an export its catalog's
  * world row whole.
  */
-import { COPY_LEVEL_FADE_S, copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ResolvedVoxelDraw, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
+import { copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ResolvedVoxelDraw, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
 import { plantTileDistance } from '@thirdlight/voxel';
 import { copyPresenceAt, copyPresenceWord } from './copy-rows-rule';
 import { modelDrawnAt, type VoxelDrawnLevels } from './stamped-draw-cut';
@@ -154,7 +154,7 @@ interface PlantWorld {
 export interface PlantLevelMask {
   readonly levels: VoxelDrawnLevels;
   /** A world's prop cells' level, the band's end and what an end by size reads (null: no scene draws it). */
-  draw(world: string): Pick<ResolvedVoxelDraw, 'propCellsLevel' | 'bandEndM' | 'detailM' | 'pixelsPerRadian' | 'farErrorPixels' | 'fadeBandShare'> | null;
+  draw(world: string): Pick<ResolvedVoxelDraw, 'propCellsLevel' | 'bandEndM' | 'detailM' | 'pixelsPerRadian' | 'farErrorPixels' | 'fadeBandShare' | 'fadeS'> | null;
 }
 
 /** A move of the camera across the ground (m) that may change which plants are within the reach. */
@@ -163,7 +163,7 @@ const RECHECK_M = 0.25;
 /** The band a world's plants draw with (their end by size, the band's end, the dither's share). */
 function bandOf(draw: ReturnType<PlantLevelMask['draw']>): ScatterBand | null {
   if (draw === null) return null;
-  return { end: { metresPerHeight: draw.pixelsPerRadian / draw.farErrorPixels, min: draw.detailM, max: draw.bandEndM, share: draw.fadeBandShare } };
+  return { end: { metresPerSize: draw.pixelsPerRadian / draw.farErrorPixels, min: draw.detailM, max: draw.bandEndM, share: draw.fadeBandShare, fadeS: draw.fadeS } };
 }
 
 export class VoxelPlants {
@@ -312,7 +312,7 @@ export class VoxelPlants {
           }
         }
         // Without the mask (the cut by distance round the camera) a plant comes and goes whole, as before it.
-        const out = this.flip(t, inReach ? keep : null, nowS, draw !== null);
+        const out = this.flip(t, inReach ? keep : null, nowS, draw?.fadeS ?? null);
         if (out.expires < w.expires) w.expires = out.expires;
         t.drawn = keep.size;
         t.leaving = out.leaving.size;
@@ -340,15 +340,15 @@ export class VoxelPlants {
 
   /**
    * A tile's fades after this update (`keep`: the plants drawn as models now; null: the tile is out of reach, nothing
-   * of it drawn or fading; `fades` false: none, every plant comes and goes whole): a plant that was drawn and is not starts out, one that was not and is starts in, each from
+   * of it drawn or fading; `fadeS`: the world's fade time, null: no fades, every plant comes and goes whole): a plant that was drawn and is not starts out, one that was not and is starts in, each from
    * where a fade it was in had come (no jump); finished fades are forgotten. Returns the plants still on their way out
    * (drawn too, as they go), how many are on their way in, and when the first fade is done (the world is looked at again
    * then: one out leaves the copies, one in is counted whole).
    */
-  private flip(t: PlantTile, keep: Set<number> | null, now: number, fades: boolean): { leaving: Set<number>; coming: number; expires: number } {
+  private flip(t: PlantTile, keep: Set<number> | null, now: number, fadeS: number | null): { leaving: Set<number>; coming: number; expires: number } {
     const was = t.models;
     t.models = keep;
-    if (keep === null || !fades) {
+    if (keep === null || fadeS === null) {
       t.fades.clear();
       return { leaving: new Set(), coming: 0, expires: Infinity };
     }
@@ -356,25 +356,25 @@ export class VoxelPlants {
       for (const i of keep) {
         if (was.has(i)) continue;
         const f = t.fades.get(i);
-        const present = f === undefined ? 0 : copyPresenceAt(f, now).present;
-        t.fades.set(i, copyPresenceWord(now - present * COPY_LEVEL_FADE_S, true));
+        const present = f === undefined ? 0 : copyPresenceAt(f, now, fadeS).present;
+        t.fades.set(i, copyPresenceWord(now - present * fadeS, true));
       }
       for (const i of was) {
         if (keep.has(i)) continue;
         const f = t.fades.get(i);
-        const present = f === undefined ? 1 : copyPresenceAt(f, now).present;
-        t.fades.set(i, copyPresenceWord(now - (1 - present) * COPY_LEVEL_FADE_S, false));
+        const present = f === undefined ? 1 : copyPresenceAt(f, now, fadeS).present;
+        t.fades.set(i, copyPresenceWord(now - (1 - present) * fadeS, false));
       }
     }
     const leaving = new Set<number>();
     let coming = 0;
     let expires = Infinity;
     for (const [i, f] of t.fades) {
-      if (copyPresenceAt(f, now).done) {
+      if (copyPresenceAt(f, now, fadeS).done) {
         t.fades.delete(i);
         continue;
       }
-      expires = Math.min(expires, Math.abs(f) - 1 + COPY_LEVEL_FADE_S);
+      expires = Math.min(expires, Math.abs(f) - 1 + fadeS);
       if (f < 0) leaving.add(i);
       else coming += 1;
     }

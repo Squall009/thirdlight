@@ -323,7 +323,7 @@ export interface GpuCopySetOptions extends InstanceSetOptions, InstancePlanOptio
   /** How readily a foliage material's copies give way to the view's subjects (a scatter rule's `bendAway`; absent: 1). */
   readonly bendAway?: number;
   /**
-   * Where the copies end by their model's size (the culled table's path): metres of end a metre of the model's height
+   * Where the copies end by their model's size (the culled table's path): metres of end a metre of the model's size
    * (at scale 1, times each copy's scale), within `min`…`max`, the last `share` dithered out. Absent: no end.
    */
   readonly end?: CopyBandEnd;
@@ -333,10 +333,12 @@ export interface GpuCopySetOptions extends InstanceSetOptions, InstancePlanOptio
 
 /** A set's end by its model's size before the model is known (`GpuCopySetOptions.end`). */
 export interface CopyBandEnd {
-  readonly metresPerHeight: number;
+  readonly metresPerSize: number;
   readonly min: number;
   readonly max: number;
   readonly share: number;
+  /** Seconds a copy's presence word fades over (its world's draw block's). */
+  readonly fadeS: number;
 }
 
 /** A built copies set: an instance set's surface, culled once a frame through its draws. */
@@ -457,7 +459,7 @@ export class GpuCopySet {
     this.reach = box.isEmpty() ? 0 : Math.max(box.min.length(), box.max.length(), Math.hypot(box.max.x, box.min.y, box.min.z), Math.hypot(box.min.x, box.max.y, box.max.z), Math.hypot(box.min.x, box.min.y, box.max.z), Math.hypot(box.max.x, box.max.y, box.min.z), Math.hypot(box.max.x, box.min.y, box.max.z), Math.hypot(box.min.x, box.max.y, box.min.z));
     this.sphere = modelSphereOf(box);
     const e = options.end;
-    this.end = e === undefined || box.isEmpty() ? null : { perScale: (box.max.y - box.min.y) * e.metresPerHeight, min: e.min, max: e.max, share: e.share };
+    this.end = e === undefined || box.isEmpty() ? null : { perScale: Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) * e.metresPerSize, min: e.min, max: e.max, share: e.share, fadeS: e.fadeS };
     const dens = this.plan.density;
     if (dens !== null && this.plan.radius > 0) this.density.set(this.plan.radius / (TAN_HALF_REFERENCE * dens.start), this.plan.radius / (TAN_HALF_REFERENCE * dens.end), dens.min, 1);
     const blocks = p.blocks.length / BLOCK_FLOATS;

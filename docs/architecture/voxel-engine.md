@@ -125,12 +125,14 @@ page in the same commit.
   jobs are told the level and its nodes derive again when it changes); from that level up, and in the far field,
   the cells are drawn, each whole where its coverage reaches the far hold share and nowhere under it (`farDrawnValue`,
   derived data v45; §2, the cover row). The model draws while the chunk its origin stands in is drawn at a level below
-  `propCellsLevel`, inside the mesh rings also only to its end by size (`objectDrawEndM`, from its node's bounds; never
-  cut on level 0). The mask is the streamer's own choice, so exactly one of model or cells draws for every object with
+  `propCellsLevel`, inside the mesh rings also only to its end by size (`objectDrawEndM`, from its node's box's largest
+  extent, so a long low wall or dock is not ended by its height; never cut on level 0). The mask is the streamer's own choice, so exactly one of model or cells draws for every object with
   a second focus and with level 0 held back at speed. On a world with no mesh rings (baked to 0.5 m or 1 m, near-only)
   the mask holds level 0 alone and the cut is its edge: the baked bricks keep the cells (hiding them there is a
   far-cache step, not built). **In the band a stamped scene model behaves as a large plant** (§3 *Large plants*):
-  the render graph keeps its LODs' last level past the model's cull size (`setKeepLastLevel`); `StampedDrawCut` keeps
+  the render graph keeps its LODs' last level past the model's cull size (`setKeepLastLevel`), on level 0 too: level 0
+  draws no face for its cells, so a cull there would open a hole nearer the camera than the coarser chunks that keep
+  the model (the model's own cull setting is overridden wherever a mask is drawn); `StampedDrawCut` keeps
   each model's place against the mask and a presence word (the plants' `copyPresenceWord`, read on the CPU,
   `copyPresenceAt`), so a flip between model and cells fades in time over `fadeS` from where the last fade had come,
   and its end by size and the band's end thin it over `fadeBandShare` (the plants' `copyGoneSteps`, on level 0 no
@@ -381,7 +383,7 @@ page in the same commit.
 | Band | Drawn as | Built |
 |---|---|---|
 | The detail ring: level 0 to 64 m at medium, about 45 m at low; collision to 48 m (34 m at low) | the terrain mesher's surface and merged construction faces, kit detail pieces instanced across chunks (dithered out across the ground over the last tenth of the pieces' end, the detail ring, by a distance term in the piece material on the shared dither, and none drawn past it; their shadows whole), the voxel surface shader (triplanar texture sets, material blend, wetness) | workers, from resident voxels |
-| Past it on a world baked to 2 m | level 1 meshes to 128 m and level 2 meshes to 192 m (the mesh rings), then bricks; stamped models and large plants as models to the mesh rings' end (their cells left out of levels 1–2 below `propCellsLevel`), then their cells in the bricks. Large plants: model levels by screen size, the impostor last where the species asks (`impostorSize`), else the model's last level kept; ended by size or at the band's end, dithered over its last tenth; a swap at a node edge fades in time (0.25 s) | workers, from voxels downsampled at run time |
+| Past it on a world baked to 2 m | level 1 meshes to 128 m and level 2 meshes to 192 m (the mesh rings), then bricks; stamped models and large plants as models to the mesh rings' end (their cells left out of levels 1–2 below `propCellsLevel`), then their cells in the bricks. Large plants: model levels by screen size, the impostor last where the species asks (`impostorSize`), else the model's last level kept; ended by size (the largest extent of its box) or at the band's end (the unload ring and half a chunk's diagonal, as far as a mesh node stays drawn), dithered over its last tenth; a swap at a node edge fades in time (0.25 s) | workers, from voxels downsampled at run time |
 | Past it on a world baked to 0.5 m or 1 m | baked fine bricks, textured as the near surface; the read ring ends at the detail reach | decoded from the far cache, nothing built |
 | Finer than the bake, where a world asks for it (`fineBuild: compute`) | fine bricks built on the GPU | compute, from the chunks' voxel grids |
 | To the horizon | bricks at 2 m and coarser, chosen by screen error (8 px low, 4 medium, 3 high) | the far cache |

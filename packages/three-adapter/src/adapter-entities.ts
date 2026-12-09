@@ -82,7 +82,7 @@ export class AdapterEntities {
   /** Objects with an `interactor` component (they press into the interaction field). */
   private readonly interactorIds = new Set<string>();
   private readonly tmpWorld: number[] = [0, 0, 0];
-  /** The stamped objects among the realized ones, cut past their world's detail reach (each frame, by the camera). */
+  /** The stamped objects among the realized ones, cut where the mask of the levels drawn draws their cells (each frame). */
   // The page's bench switch keeps the cut as before the levels' mask (`?propCells=level0`).
   readonly stampCut = new StampedDrawCut(propCellsFromUrl(pageSearch()) !== null);
   /** Stamped models coming, going or near their end, drawn thinned by the shared dither (the render graph's fader). */

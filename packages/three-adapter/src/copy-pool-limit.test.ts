@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { StorageBufferAttribute } from 'three/webgpu';
 
 import { CopyRowsTable, type CopyRowsHost, type CopyRowsSource } from './copy-rows';
+import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
 import { LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
 import { COPY_FLOATS, poolCopiesLimit, RangeAllocator } from './occlusion-instances-rule';
@@ -114,6 +115,22 @@ describe('the instance pools within the device binding limit', () => {
     expect(d.poolRefused).toEqual(['ground cover "village:thistle"']);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/^copy_pool_limit\|ground cover "village:thistle" was refused 16384 places .* of the 16384 copies the GPU's storage binding limit allows/);
+    occ.dispose();
+  });
+
+  it('names a copy set whose level chain is longer than a copy\'s state holds once, as a Problem, and still draws it', () => {
+    const problems: string[] = [];
+    const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true }, undefined, (code, message) => problems.push(`${code}|${message}`));
+    const levels = COPY_STATE_LEVELS + 1;
+    const meshes = Array.from({ length: levels }, (_, l) => ({ mesh: new THREE.Mesh(new THREE.BoxGeometry()), group: 0, level: l, near: false, staticAll: false }));
+    // Stored copies, not ground cover (no cover's places).
+    const base = cover('tower', 64);
+    delete (base as { cover?: unknown }).cover;
+    const chain = { ...base, groups: [{ distances: Array.from({ length: levels }, (_, l) => l * 10), culls: false }], meshes };
+    expect(occ.adoptCopies(chain)).toBe(true);
+    for (let frame = 0; frame < 2; frame += 1) occ.update([], null);
+    expect(problems).toEqual([`${COPY_LEVELS_LIMIT_PROBLEM}|copy set "tower" has ${levels} levels of detail; copies draw at most ${COPY_STATE_LEVELS}, so its first ${COPY_STATE_LEVELS} are drawn and the last of them stands in for the rest (fewer \`_LOD<n>\` levels in its model)`]);
+    expect(occ.diagnostics().poolRefused).toEqual([]);
     occ.dispose();
   });
 });

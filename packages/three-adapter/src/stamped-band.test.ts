@@ -37,8 +37,8 @@ interface Bench {
   state(): { listed: boolean; copy: number | undefined };
 }
 
-/** One stamped model `heightM` tall at (x, 0, 0), its mesh wrapped in `wrap` (a LOD, say) before it is shown. */
-function bench(x: number, heightM: number, wrap: (mesh: THREE.Mesh) => THREE.Object3D = (m) => m): Bench {
+/** One stamped model `heightM` tall (`along` m long across z) at (x, 0, 0), its mesh wrapped in `wrap` (a LOD, say) before it is shown. */
+function bench(x: number, heightM: number, wrap: (mesh: THREE.Mesh) => THREE.Object3D = (m) => m, along = 1): Bench {
   const scene = new THREE.Scene();
   const graph = new RenderGraph(scene, () => false);
   const fades = new PartFades();
@@ -50,18 +50,18 @@ function bench(x: number, heightM: number, wrap: (mesh: THREE.Mesh) => THREE.Obj
   graph.addEntity('tree', null);
   graph.world.setLocal('tree', [x, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
   // Its height in its geometry (a scale would move its LOD switches out with it).
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, heightM, 1).translate(0, heightM / 2, 0), new THREE.MeshStandardMaterial());
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, heightM, along).translate(0, heightM / 2, 0), new THREE.MeshStandardMaterial());
   graph.nodeFor('tree')!.add(wrap(mesh));
   cut.realized({ id: 'tree', static: true, components: { model: { asset: { assetId: 'tree' } } } }, 'main');
   graph.update();
   return { scene, graph, cut, fades, mesh, state: () => ({ listed: scene.children.includes(mesh), copy: fades.fadeOf(mesh) }) };
 }
 
-/** One frame: the cut for a camera at (x, 0) at `nowS`, then the LOD picks (as the adapter's frame runs them). */
-function frame(b: Bench, camX: number, levels: VoxelDrawnLevels, nowS: number): void {
+/** One frame: the cut for a camera at (x, 0) at `nowS`, then the LOD picks (as the adapter's frame runs them); `again` asked for another. */
+function frame(b: Bench, camX: number, levels: VoxelDrawnLevels, nowS: number, again?: () => void): void {
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(camX, 1.7, 0);
-  applyStampedCut(b.cut, b.graph, MODELS, LOW, camera, levels, nowS);
+  applyStampedCut(b.cut, b.graph, MODELS, LOW, camera, levels, nowS, again);
   b.graph.updateLods(camera);
 }
 
@@ -114,6 +114,37 @@ describe('stamped scene models in the band', () => {
     }
   });
 
+  it('asks a host drawing on demand for frames while a fade runs, the camera still, and for none once it is done', () => {
+    const b = bench(100, 20);
+    const m = mask();
+    let asked = 0;
+    const again = (): void => void asked++;
+    // Still and settled: no frame asked for.
+    frame(b, 0, m.levels, 10, again);
+    frame(b, 0, m.levels, 11, again);
+    expect(asked).toBe(0);
+    // The node flips to the far field (the model's first fade step is still whole): a frame asked for at once.
+    m.now = null;
+    frame(b, 0, m.levels, 20, again);
+    expect(asked).toBe(1);
+    // A host drawing each frame it was asked for, a 30th of a second apart, until none is asked for.
+    let t = 20;
+    let frames = 0;
+    while (asked > frames && frames < 100) {
+      frames = asked;
+      t += 1 / 30;
+      frame(b, 0, m.levels, t, again);
+    }
+    // It ran through the whole fade (about the fade time's frames) and ended cut, no fade term left.
+    expect(t - 20).toBeGreaterThanOrEqual(DRAW.fadeS);
+    expect(t - 20).toBeLessThan(DRAW.fadeS + 2 / 30);
+    expect(b.state()).toEqual({ listed: false, copy: undefined });
+    expect(b.cut.animating).toBe(false);
+    const done = asked;
+    frame(b, 0, m.levels, t + 5, again);
+    expect(asked).toBe(done);
+  });
+
   it('dithers a model out over the last share of its end by size and draws it nowhere past it', () => {
     const heightM = 1.5;
     const end = objectDrawEndM(heightM, DRAW);
@@ -143,6 +174,28 @@ describe('stamped scene models in the band', () => {
     m.now = 0;
     frame(b, -end - 10, m.levels, 5);
     expect(b.state()).toEqual({ listed: true, copy: undefined });
+  });
+
+  it('ends a wide, low model by its largest extent: a 1 × 1 × 40 m wall drawn to the band\'s end at low', () => {
+    // By its 1 m height alone it would end at 78 m, and inside the mesh rings its cells are left open: drawn by neither.
+    expect(objectDrawEndM(1, DRAW)).toBeLessThan(100);
+    expect(objectDrawEndM(40, DRAW)).toBe(DRAW.bandEndM);
+    const b = bench(0, 1, undefined, 40);
+    const m = mask();
+    const rows: Array<{ d: number; listed: boolean; copy: number | undefined }> = [];
+    for (let d = DRAW.detailM; d <= DRAW.bandEndM + 4; d += 2) {
+      frame(b, -d, m.levels, 5);
+      rows.push({ d, ...b.state() });
+    }
+    const start = DRAW.bandEndM * (1 - DRAW.fadeBandShare);
+    // Whole at 120 m and out to the band's last share, thinning over it, gone past it.
+    frame(b, -120, m.levels, 5);
+    expect(b.state()).toEqual({ listed: true, copy: undefined });
+    for (const r of rows) {
+      if (r.d < start - 1e-6) expect(r, `${r.d} m`).toMatchObject({ listed: true, copy: undefined });
+      else if (r.d >= DRAW.bandEndM) expect(r, `${r.d} m`).toMatchObject({ listed: false, copy: undefined });
+      else expect(r.copy, `${r.d} m`).toBeGreaterThan(0);
+    }
   });
 
   it('keeps a model at its last level past its own cull distance inside the band, and lets the cull stand without a mask', () => {
