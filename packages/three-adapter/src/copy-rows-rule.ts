@@ -75,6 +75,18 @@ export function copyPresenceWord(sinceS: number, coming: boolean): number {
   return coming ? w : -w;
 }
 
+/**
+ * How a fade begun by presence word `word` ({@link copyPresenceWord}; 0: none, simply there) stands at `now` (seconds of
+ * the same clock): 0 … 1 present, and whether it is done. Read on the CPU where a flip is decided (the plants, the
+ * stamped models), so a new flip starts from where the last had come.
+ */
+export function copyPresenceAt(word: number, now: number, fadeS = COPY_LEVEL_FADE_S): { present: number; done: boolean } {
+  if (word === 0) return { present: 1, done: true };
+  const since = Math.abs(word) - 1;
+  const run = Math.min(1, Math.max(0, (now - since) / Math.max(fadeS, 1e-6)));
+  return { present: word > 0 ? run : 1 - run, done: run >= 1 };
+}
+
 /** A set's end by its model's size: metres a copy of scale 1 ends at (0: no end), clamped to [min, max], dithered over the last `share`. */
 export interface CopyDrawEnd {
   readonly perScale: number;

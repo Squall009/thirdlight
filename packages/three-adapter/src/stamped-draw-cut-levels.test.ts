@@ -68,6 +68,11 @@ function stand(heightM: number, levelZeroCut = false): { graph: RenderGraph; cut
   return { graph, cut, trees };
 }
 
+/** The render graph as the cut talks to it, its cut set handed to `setCut` (fades and kept levels not drawn here). */
+function fakeGraph(graph: RenderGraph, setCut: (c: ReadonlySet<string>) => void): never {
+  return { world: graph.world, node: (id: string) => graph.node(id), setCut, setFades: () => {}, setKeepLastLevel: () => {} } as never;
+}
+
 interface Walk {
   readonly detailHeld?: boolean;
   readonly secondFocus?: readonly [number, number];
@@ -75,14 +80,20 @@ interface Walk {
   readonly levelZeroCut?: boolean;
 }
 
-/** Walks the camera 48 m along x across the level-1 node edge at x = 0: at each step the trees drawn by neither and by both. */
-function walk(w: Walk): Array<{ x: number; neither: number; both: number; models: number; levels: Set<string> }> {
+/**
+ * Walks the camera 48 m along x across the level-1 node edge at x = 0: at each step the trees drawn by neither and by
+ * both once the step's fades are done (the cut looked at again a fade time later, the camera still), and how many
+ * were fading when the step was taken.
+ */
+function walk(w: Walk): Array<{ x: number; neither: number; both: number; models: number; fading: number; levels: Set<string> }> {
   const rings = worldLevelRings({ level0: DRAW.detailM, level1: DRAW.level1M }, DRAW.collisionM, DRAW.levelHysteresisM);
   const chosen = w.detailHeld === true ? { radii: [0, ...rings.radii.slice(1)], hysteresis: rings.hysteresis } : rings;
   const s = stand(w.heightM ?? 20, w.levelZeroCut);
   const p = page();
   let previous: DrawnLevels | null = null;
-  const out: Array<{ x: number; neither: number; both: number; models: number; levels: Set<string> }> = [];
+  const out: Array<{ x: number; neither: number; both: number; models: number; fading: number; levels: Set<string> }> = [];
+  // The cut set as the graph holds it (handed over only when it changes).
+  let cutSet: ReadonlySet<string> = new Set();
   for (let x = -24; x <= 24; x += 2) {
     const eye = { x: x / VOXEL_SIZE_M, y: 3.4, z: 0 };
     const foci = w.secondFocus === undefined ? [eye] : [eye, { x: w.secondFocus[0] / VOXEL_SIZE_M, y: 3.4, z: w.secondFocus[1] / VOXEL_SIZE_M }];
@@ -91,8 +102,10 @@ function walk(w: Walk): Array<{ x: number; neither: number; both: number; models
     p.choose(drawn);
     const camera = new THREE.PerspectiveCamera();
     camera.position.set(x, 1.7, 0);
-    let cutSet: ReadonlySet<string> = new Set();
-    applyStampedCut(s.cut, { world: s.graph.world, node: (id: string) => s.graph.node(id), setCut: (c: ReadonlySet<string>) => void (cutSet = c) } as never, MODELS, LOW, camera, p.levels);
+    const now = 10 * (x + 30);
+    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, camera, p.levels, now);
+    const fading = s.cut.counts.fading;
+    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, camera, p.levels, now + DRAW.fadeS + 0.01);
     let neither = 0;
     let both = 0;
     let models = 0;
@@ -106,7 +119,7 @@ function walk(w: Walk): Array<{ x: number; neither: number; both: number; models
       if (!model && !cells) neither++;
       if (model && cells) both++;
     }
-    out.push({ x, neither, both, models, levels });
+    out.push({ x, neither, both, models, fading, levels });
   }
   return out;
 }
@@ -144,7 +157,7 @@ describe('the stamped models cut by the levels drawn', () => {
     const camera = new THREE.PerspectiveCamera();
     camera.position.set(0, 1.7, 0);
     let cutSet: ReadonlySet<string> = new Set();
-    applyStampedCut(s.cut, { world: s.graph.world, node: (id: string) => s.graph.node(id), setCut: (c: ReadonlySet<string>) => void (cutSet = c) } as never, MODELS, LOW, camera, { at: (_w, x, y, z) => cover.levelAt(x, y, z), version: () => cover.version });
+    applyStampedCut(s.cut, fakeGraph(s.graph, (c) => void (cutSet = c)), MODELS, LOW, camera, { at: (_w, x, y, z) => cover.levelAt(x, y, z), version: () => cover.version });
     let models = 0;
     for (const [id, tx, tz] of s.trees) {
       const level = cover.levelAt(tx, 0.25, tz);

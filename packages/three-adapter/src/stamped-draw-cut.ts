@@ -16,7 +16,17 @@
  * Inside the mesh rings a model also ends by its size (project-model
  * `objectDrawEndM`: where its height falls under the tier's far error); never
  * on a level-0 chunk. Its cells are not drawn there either: something that
- * small is not seen.
+ * small is not seen. Its own cull size does not end it there (the render
+ * graph keeps its last level, `setKeepLastLevel`): the end by size and the
+ * band's end do, as for the large plants.
+ *
+ * It never pops where the mask says: when its chunk flips between the model
+ * and the cells it fades in time over the world's fade time, from where a fade
+ * it was in had come, and near its end it dithers out over the end's last
+ * share: the plants' rule (`copyGoneSteps`, the same presence word), read here
+ * on the CPU a model at a time. The share gone goes to the render graph
+ * (`setFades`), whose fader draws the model thinned by the shared dither
+ * (part-fades.ts); the cells are opaque under it.
  *
  * Where no mask is known for the world (no page draws it here) the model is
  * cut at the world's detail ring round the camera, across the ground, as
@@ -29,7 +39,9 @@
  * (`RenderGraph.setCut`), as the simulation's hidden objects.
  */
 import { isStampedObject, objectDrawEndM, resolveVoxelWorld, type QualityLevelConfig, type ResolvedVoxelDraw, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 import * as THREE from 'three';
+import { copyGoneSteps, copyPresenceAt, copyPresenceWord } from './copy-rows-rule';
 import type { SceneAdapterModels } from './models';
 import type { RenderGraph } from './render-graph';
 
@@ -104,6 +116,24 @@ export function cutBeyondReach(objects: Iterable<readonly [string, number, numbe
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const NO_FADES: ReadonlyMap<string, number> = new Map();
+
+/** Where a stamped model stands against the mask: at its place (its cells open there) or not, and its presence word. */
+interface Presence {
+  place: boolean;
+  /** `copyPresenceWord` of the fade it is in (0: none). */
+  word: number;
+}
+
+/**
+ * How much of a stamped model is gone (0 whole … 1 gone) at `distM` from the camera at `nowS`: its presence (`p`) and,
+ * off level 0, its end (`endM`, dithered over the last `share`), as the plants' copies are thinned.
+ */
+export function stampedGone(p: Presence, level: number | null, distM: number, endM: number, nowS: number, draw: Pick<ResolvedVoxelDraw, 'fadeS' | 'fadeBandShare'>): number {
+  if (!p.place && p.word === 0) return 1;
+  const end = level === 0 ? 0 : endM;
+  return copyGoneSteps(CPU_SCALAR_OPS, p.word, nowS, draw.fadeS, distM, 1, end, end, end, draw.fadeBandShare);
+}
 
 export class StampedDrawCut {
   /**
@@ -119,11 +149,19 @@ export class StampedDrawCut {
   /** Realized objects the stamp rule takes, by id: their scene and model. */
   private readonly candidates = new Map<string, { readonly sceneId: string; readonly assetId: string }>();
   private cut: ReadonlySet<string> = NONE;
+  /** The objects thinned now by their share gone (0 … 1, neither end), and the objects that keep their last level. */
+  fades: ReadonlyMap<string, number> = NO_FADES;
+  /** The last update gave {@link fades} anew (some fade now or some did before it): the render graph takes them. */
+  fadesChanged = false;
+  keepLast: ReadonlySet<string> = NONE;
+  /** Each object's place against the mask and its fade (objects of a world with a mask only). */
+  private readonly presence = new Map<string, Presence>();
   /**
-   * Objects drawn and cut at the last update, and how many stood on each level the mask answered (`none`: the far
-   * field's; `unknown`: no mask for the world, cut by distance): what a test and a bench count.
+   * Objects drawn and cut at the last update, those of them thinned (`fading`: coming, going or at their end), and how
+   * many stood on each level the mask answered (`none`: the far field's; `unknown`: no mask for the world, cut by
+   * distance): what a test and a bench count.
    */
-  counts: { drawn: number; cut: number; levels: Record<string, number> } = { drawn: 0, cut: 0, levels: {} };
+  counts: { drawn: number; cut: number; fading: number; levels: Record<string, number> } = { drawn: 0, cut: 0, fading: 0, levels: {} };
   /** Every stamped object cut whatever its distance (a GPU measurement's `stamped` ring hidden; the counts stay the reach's). */
   private hidden = false;
 
@@ -176,6 +214,7 @@ export class StampedDrawCut {
   released(id: string): void {
     this.candidates.delete(id);
     this.heights.delete(id);
+    this.presence.delete(id);
     for (const [scene, m] of this.worlds) if (m.delete(id) && m.size === 0) this.worlds.delete(scene);
   }
 
@@ -184,9 +223,11 @@ export class StampedDrawCut {
    * `levels` says draws its cells (or that is past its end inside the mesh rings), or, where no mask is known for its
    * world, that is farther than its world's detail ring at `level`. Returns the new set when it changed, else null.
    * `positionOf`: an object's world position (null: not placed yet, drawn); `heightOf`: its model's height (metres;
-   * 0 or null: not known yet, it ends at the band's end).
+   * 0 or null: not known yet, it ends at the band's end); `nowS`: the page's clock (seconds) the fades run on. The
+   * objects thinned are {@link fades} after it (a new map when they changed), and those keeping their last level
+   * {@link keepLast} (a new set when it changed).
    */
-  update(camX: number, camZ: number, level: QualityLevelConfig | null, stamped: (assetId: string) => boolean, positionOf: (id: string) => readonly number[] | null, levels: VoxelDrawnLevels | null = null, heightOf: ((id: string) => number | null) | null = null): ReadonlySet<string> | null {
+  update(camX: number, camZ: number, level: QualityLevelConfig | null, stamped: (assetId: string) => boolean, positionOf: (id: string) => readonly number[] | null, levels: VoxelDrawnLevels | null = null, heightOf: ((id: string) => number | null) | null = null, nowS = 0): ReadonlySet<string> | null {
     const draws = new Map<string, { readonly world: string; readonly draw: ResolvedVoxelDraw } | null>();
     const drawOf = (sceneId: string): { readonly world: string; readonly draw: ResolvedVoxelDraw } | null => {
       let r = draws.get(sceneId);
@@ -201,6 +242,8 @@ export class StampedDrawCut {
     const next = new Set<string>();
     const placed: string[] = [];
     const byLevel: Record<string, number> = {};
+    const fades = new Map<string, number>();
+    const keep = new Set<string>();
     for (const [id, c] of this.candidates) {
       const w = drawOf(c.sceneId);
       if (w === null || !stamped(c.assetId)) continue;
@@ -211,15 +254,52 @@ export class StampedDrawCut {
       const at = this.levelZeroCut || levels === null ? undefined : levels.at(w.world, p[0]!, p[1]!, p[2]!);
       const key = at === undefined ? 'unknown' : at === null ? 'none' : String(at);
       byLevel[key] = (byLevel[key] ?? 0) + 1;
-      const drawn = at === undefined ? dist <= w.draw.detailM : modelDrawnAt(at, dist, stampedEndM(heightOf?.(id) ?? 0, w.draw), w.draw.propCellsLevel);
-      if (!drawn) next.add(id);
+      if (at === undefined) {
+        // No mask: cut whole by distance, no fade, the model's own cull size stands.
+        this.presence.delete(id);
+        if (dist > w.draw.detailM) next.add(id);
+        continue;
+      }
+      const gone = stampedGone(this.presenceOf(id, at, w.draw.propCellsLevel, nowS, w.draw.fadeS), at, dist, stampedEndM(heightOf?.(id) ?? 0, w.draw), nowS, w.draw);
+      if (gone >= 1) next.add(id);
+      else {
+        keep.add(id);
+        if (gone > 0) fades.set(id, gone);
+      }
     }
-    this.counts = { drawn: placed.length - next.size, cut: next.size, levels: byLevel };
-    if (this.hidden) for (const id of placed) next.add(id);
+    this.counts = { drawn: placed.length - next.size, cut: next.size, fading: fades.size, levels: byLevel };
+    if (this.hidden) {
+      for (const id of placed) next.add(id);
+      fades.clear();
+    }
+    // Every update while any fades: their shares move with the clock and the camera.
+    this.fadesChanged = fades.size > 0 || this.fades.size > 0;
+    if (this.fadesChanged) this.fades = fades;
+    if (keep.size !== this.keepLast.size || [...keep].some((id) => !this.keepLast.has(id))) this.keepLast = keep;
     const same = next.size === this.cut.size && [...next].every((id) => this.cut.has(id));
     if (same) return null;
     this.cut = next;
     return next;
+  }
+
+  /**
+   * Where object `id` stands now against the mask (its chunk drawn at `at`): a flip of its place starts a fade in or
+   * out from where the last had come (no jump); a finished fade is forgotten. An object seen first takes its place at
+   * once (a world does not open with its models fading in).
+   */
+  private presenceOf(id: string, at: number | null, propCellsLevel: number, nowS: number, fadeS: number): Presence {
+    const place = at !== null && (at === 0 || at < propCellsLevel);
+    let p = this.presence.get(id);
+    if (p === undefined) {
+      this.presence.set(id, (p = { place, word: 0 }));
+      return p;
+    }
+    if (p.place !== place) {
+      const present = p.word === 0 ? (p.place ? 1 : 0) : copyPresenceAt(p.word, nowS, fadeS).present;
+      p.word = copyPresenceWord(nowS - (place ? present : 1 - present) * fadeS, place);
+      p.place = place;
+    } else if (p.word !== 0 && copyPresenceAt(p.word, nowS, fadeS).done) p.word = 0;
+    return p;
   }
 }
 
@@ -236,7 +316,7 @@ export function nodeHeight(node: THREE.Object3D | null | undefined): number {
  * is stamped is its row's word (`stamped`): a row given at creation (Play and exports) or one `rowOf` answers (the
  * Scene view's live rows, rows a build's catalog found later).
  */
-export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'world' | 'setCut' | 'node'>, models: SceneAdapterModels | undefined, level: QualityLevelConfig | null, camera: THREE.Camera, levels: VoxelDrawnLevels | null = null): void {
+export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'world' | 'setCut' | 'node' | 'setFades' | 'setKeepLastLevel'>, models: SceneAdapterModels | undefined, level: QualityLevelConfig | null, camera: THREE.Camera, levels: VoxelDrawnLevels | null = null, nowS = performance.now() / 1000): void {
   if (models === undefined) return;
   const given = (cut.givenStamped ??= new Set(models.assets.filter((r) => r.stamped === true).map((r) => r.assetId)));
   const stamped = (assetId: string): boolean => given.has(assetId) || models.rowOf?.(assetId)?.stamped === true;
@@ -246,6 +326,8 @@ export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'w
   const next = cut.update(eye[12]!, eye[14]!, level, stamped, (id) => {
     const i = world.indexOf(id);
     return i === undefined ? null : [world.world[i * 16 + 12]!, world.world[i * 16 + 13]!, world.world[i * 16 + 14]!];
-  }, levels, (id) => cut.heightOf(id, () => graph.node(id)));
+  }, levels, (id) => cut.heightOf(id, () => graph.node(id)), nowS);
   if (next !== null) graph.setCut(next);
+  graph.setKeepLastLevel(cut.keepLast);
+  if (cut.fadesChanged) graph.setFades(cut.fades);
 }

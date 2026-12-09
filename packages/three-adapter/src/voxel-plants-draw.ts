@@ -46,7 +46,7 @@
  */
 import { COPY_LEVEL_FADE_S, copyRotation, dressingSpeciesRule, INSTANCE_FLOATS, PLANT_TILE_M, plantTileKey, plantTileOf, type ResolvedVoxelDraw, type ScatterCell, type ScatterRule, type ShippedPlant, type VoxelCoverTable } from '@thirdlight/project-model';
 import { plantTileDistance } from '@thirdlight/voxel';
-import { copyPresenceWord } from './copy-rows-rule';
+import { copyPresenceAt, copyPresenceWord } from './copy-rows-rule';
 import { modelDrawnAt, type VoxelDrawnLevels } from './stamped-draw-cut';
 import type { BandCopies, ScatterBand } from './stored-scatter';
 
@@ -159,13 +159,6 @@ export interface PlantLevelMask {
 
 /** A move of the camera across the ground (m) that may change which plants are within the reach. */
 const RECHECK_M = 0.25;
-
-/** How a fade of `word` stands at `now` (s): 0 … 1 present, and whether it is done. */
-function presenceAt(word: number, now: number): { present: number; done: boolean } {
-  const since = Math.abs(word) - 1;
-  const run = Math.min(1, Math.max(0, (now - since) / COPY_LEVEL_FADE_S));
-  return { present: word > 0 ? run : 1 - run, done: run >= 1 };
-}
 
 /** The band a world's plants draw with (their end by size, the band's end, the dither's share). */
 function bandOf(draw: ReturnType<PlantLevelMask['draw']>): ScatterBand | null {
@@ -363,13 +356,13 @@ export class VoxelPlants {
       for (const i of keep) {
         if (was.has(i)) continue;
         const f = t.fades.get(i);
-        const present = f === undefined ? 0 : presenceAt(f, now).present;
+        const present = f === undefined ? 0 : copyPresenceAt(f, now).present;
         t.fades.set(i, copyPresenceWord(now - present * COPY_LEVEL_FADE_S, true));
       }
       for (const i of was) {
         if (keep.has(i)) continue;
         const f = t.fades.get(i);
-        const present = f === undefined ? 1 : presenceAt(f, now).present;
+        const present = f === undefined ? 1 : copyPresenceAt(f, now).present;
         t.fades.set(i, copyPresenceWord(now - (1 - present) * COPY_LEVEL_FADE_S, false));
       }
     }
@@ -377,7 +370,7 @@ export class VoxelPlants {
     let coming = 0;
     let expires = Infinity;
     for (const [i, f] of t.fades) {
-      if (presenceAt(f, now).done) {
+      if (copyPresenceAt(f, now).done) {
         t.fades.delete(i);
         continue;
       }

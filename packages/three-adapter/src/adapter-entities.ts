@@ -21,6 +21,7 @@ import { disposeObjectTree } from './dispose';
 import type { EffectComponentLike } from './effects-player';
 import { materialParamsOf, modelRefsOf, pathPaintOf } from './entity-refs';
 import { applyEntityRenderFlags } from './entity-render-flags';
+import { PartFades } from './part-fades';
 import { propCellsFromUrl, StampedDrawCut } from './stamped-draw-cut';
 import { pageSearch } from './renderer-factory';
 import type { FogVolumeLike } from './environment';
@@ -84,6 +85,8 @@ export class AdapterEntities {
   /** The stamped objects among the realized ones, cut past their world's detail reach (each frame, by the camera). */
   // The page's bench switch keeps the cut as before the levels' mask (`?propCells=level0`).
   readonly stampCut = new StampedDrawCut(propCellsFromUrl(pageSearch()) !== null);
+  /** Stamped models coming, going or near their end, drawn thinned by the shared dither (the render graph's fader). */
+  readonly partFades = new PartFades();
   /** The stamped models' own GPU time is read by cutting them all (the plants' category, the `stamped` ring). */
   private readonly offStampedGpu = gpuPassHides.register({ category: 'plants', ring: 'stamped', name: 'stamped scene models', present: () => this.stampCut.counts.drawn > 0, hide: (h) => this.stampCut.hide(h) });
 
@@ -312,6 +315,7 @@ export class AdapterEntities {
   /** Every entity's own geometry and the shared box materials (the rest goes with the scene). */
   dispose(): void {
     this.offStampedGpu();
+    this.partFades.dispose();
     for (const own of this.resources.values()) {
       for (const g of own.geometries) {
         try { g.dispose(); } catch { /* best effort */ }

@@ -58,7 +58,7 @@ import * as THREE from 'three';
 import { WorldMatrices } from '@thirdlight/runtime';
 
 import type { BatchMembership } from './batching';
-import { LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, pickLodLevel } from './lod-switch';
+import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, pickLodLevel } from './lod-switch';
 import { maxScaleOf } from './view-cull';
 import { isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 
@@ -96,6 +96,10 @@ interface Part {
   hidden: boolean;
   /** Its entity's own drawing is cut by distance (a stamped object past its world's detail reach: stamped-draw-cut.ts). */
   cut: boolean;
+  /** How far its entity's own drawing has faded (0 whole … 1 gone: {@link RenderGraph.setFades}). */
+  fade: number;
+  /** Drawn by the fader's copy now (out of the scene itself). */
+  fading: boolean;
   /**
    * A node between it and its entity is invisible (`visible = false`, a model
    * file's hidden node): three would not draw it below that node, and the
@@ -118,6 +122,10 @@ interface LodSwitch {
   readonly offset: THREE.Matrix4 | null;
   /** The model's node scales its switch distances already hold ({@link LOD_MODEL_SCALE_KEY}; 1: none recorded). */
   readonly modelScale: number;
+  /** The entity it is drawn for (null: a loose object's). */
+  readonly entityId: string | null;
+  /** Its levels without the empty cull level, for an entity that keeps its last level (made when first asked). */
+  kept: THREE.LOD['levels'] | null;
   /** The level drawn (-1: none picked yet). */
   active: number;
   readonly parts: Part[];
@@ -143,6 +151,17 @@ interface Watch {
   readonly root: THREE.Object3D;
   readonly added: (e: { child: THREE.Object3D }) => void;
   readonly removed: (e: { child: THREE.Object3D }) => void;
+}
+
+/**
+ * Draws a part thinned by the shared dither in its place while its entity fades (part-fades.ts): `show` with the
+ * share gone (false: it cannot, the part is drawn whole), `hide` when it is whole or gone again, `drop` when the
+ * graph lets go of it.
+ */
+export interface PartFader {
+  show(o: THREE.Object3D, fade: number): boolean;
+  hide(o: THREE.Object3D): void;
+  drop(o: THREE.Object3D): void;
 }
 
 /** The parts, switches, moved and watched nodes of one entity node (or one loose object). */
@@ -251,6 +270,11 @@ export class RenderGraph {
   private hidden: ReadonlySet<string> = new Set();
   /** Entities whose own drawables are cut by distance ({@link setCut}; their children are not). */
   private cutIds: ReadonlySet<string> = new Set();
+  /** Entities whose own drawables fade now, by share gone ({@link setFades}), and who draws them so. */
+  private fadeIds: ReadonlyMap<string, number> = new Map();
+  private fader: PartFader | null = null;
+  /** Entities whose LODs keep their last level past their model's cull size ({@link setKeepLastLevel}). */
+  private keepLast: ReadonlySet<string> = new Set();
   /** Bumped when entities or their parts change (the hidden set is derived again). */
   revision = 0;
   /** A part was added or left since the last `setHidden`: every node's parts are set again. */
@@ -529,7 +553,7 @@ export class RenderGraph {
       // A scaled object covers more of the screen: its switch points move out with its scale (screen sizes, as
       // instance-set copies pick them). The model's own node scales are in its switch distances already.
       const distance = (Math.sqrt(dx * dx + dy * dy + dz * dz) * scale) / (maxScaleOf(e) / sw.modelScale || 1);
-      const level = pickLodLevel(sw.lod.levels, distance, sw.active, tuning.hysteresis);
+      const level = pickLodLevel(this.levelsOf(sw), distance, sw.active, tuning.hysteresis);
       if (level === sw.active) continue;
       if (sw.active >= 0) tuning.switches += 1;
       sw.active = level;
@@ -601,6 +625,50 @@ export class RenderGraph {
     for (const id of ids) if (!before.has(id)) changed(id);
   }
 
+  /** Who draws the parts of fading entities (null: none, they are drawn whole until cut). */
+  setFader(f: PartFader | null): void {
+    this.fader = f;
+  }
+
+  /**
+   * The entities whose own drawables fade now and how far (0 whole … 1 gone; an entity left out is whole): their
+   * parts leave the scene and the fader draws them thinned in their place (a stamped model coming or going, or near
+   * its end: stamped-draw-cut.ts). An entity's children and its lights stay as they are.
+   */
+  setFades(fades: ReadonlyMap<string, number>): void {
+    const before = this.fadeIds;
+    this.fadeIds = fades;
+    const apply = (id: string, f: number): void => {
+      const node = this.nodes.get(id);
+      if (node === undefined) return;
+      for (const p of this.held.get(node)?.parts ?? []) {
+        if ((p.object as THREE.Light).isLight === true || p.fade === f) continue;
+        p.fade = f;
+        this.gate(p);
+      }
+    };
+    for (const id of before.keys()) if (!fades.has(id)) apply(id, 0);
+    for (const [id, f] of fades) apply(id, f);
+  }
+
+  /**
+   * The entities whose LODs keep their last level where their model's cull size would draw nothing (a stamped model
+   * inside its world's band: it ends by its size and the band's end, stamped-draw-cut.ts, not by its cull size).
+   */
+  setKeepLastLevel(ids: ReadonlySet<string>): void {
+    if (ids === this.keepLast) return;
+    this.keepLast = ids;
+    this.lodsDirty = true;
+  }
+
+  /** The levels a switch picks among: without its empty cull level for an entity that keeps its last one. */
+  private levelsOf(sw: LodSwitch): THREE.LOD['levels'] {
+    const levels = sw.lod.levels;
+    if (sw.entityId === null || !this.keepLast.has(sw.entityId) || levels.length < 2 || levels[levels.length - 1]!.object.userData[LOD_CULL_LEVEL_KEY] !== true) return levels;
+    if (sw.kept === null || sw.kept.length !== levels.length - 1) sw.kept = levels.slice(0, -1);
+    return sw.kept;
+  }
+
   /** Whether an entity (or an ancestor) is hidden now. */
   isHidden(id: string): boolean {
     return this.hidden.has(id);
@@ -667,7 +735,7 @@ export class RenderGraph {
       const lod = o as THREE.LOD;
       if (lod.isLOD === true) {
         const ms = lod.userData[LOD_MODEL_SCALE_KEY] as unknown;
-        const sw: LodSwitch = { lod, owner: sub, root, offset: baked ? offsetOf(lod) : null, modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, active: -1, parts: [] };
+        const sw: LodSwitch = { lod, owner: sub, root, offset: baked ? offsetOf(lod) : null, modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, entityId: node?.entityId ?? null, kept: null, active: -1, parts: [] };
         h.switches.push(sw);
         this.switches.add(sw);
         this.lodsDirty = true;
@@ -688,7 +756,7 @@ export class RenderGraph {
       // (A loose object's own parents are its owner's to show and hide.)
       let above = hiddenAbove;
       if (node !== null) for (let n: THREE.Object3D | null = o.parent; n !== null && n !== sub.parent && n !== node; n = n.parent) if (!n.visible) above = true;
-      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: false, cut: node !== null && this.cutIds.has(node.entityId), hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed };
+      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: false, cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed };
       // Placed (static, loose) or posed by its hierarchy (animated): either way the scene's own matrix walks
       // (the renderer's, the batcher's, the texture streamer's) have nothing to compose for it. A posed part
       // left to them was composed again on every walk (a village-sized level with ~170 character parts: 1–2 walks a frame).
@@ -767,6 +835,8 @@ export class RenderGraph {
       }
       if (p.listed) this.unlistObject(p.object);
       p.listed = false;
+      p.fading = false;
+      this.fader?.drop(p.object);
       this.surfaces?.removed(p.object);
       // Gone for good from what this graph holds (a merged copy of it goes too).
       this.membership?.dropped(p.object);
@@ -817,13 +887,18 @@ export class RenderGraph {
 
   /** In the scene or not, as its LOD levels and the hidden entities say. */
   private gate(p: Part): void {
-    let on = !p.hidden && !p.cut && !p.hiddenAbove;
+    let shown = !p.hidden && !p.cut && !p.hiddenAbove;
     for (const g of p.gates) {
       if (g.sw.active !== g.level) {
-        on = false;
+        shown = false;
         break;
       }
     }
+    // A fading entity's part is drawn by the fader in its place (where it can: else whole until it is cut).
+    const fading = shown && p.fade > 0 && this.fader !== null && this.fader.show(p.object, p.fade);
+    if (p.fading && !fading) this.fader?.hide(p.object);
+    p.fading = fading;
+    const on = shown && !fading;
     if (on === p.listed) return;
     p.listed = on;
     if (on) this.listObject(p.object);
@@ -842,6 +917,7 @@ export class RenderGraph {
       if (p.offset === null) continue;
       p.object.matrixWorld.multiplyMatrices(node.matrixWorld, p.offset);
       this.placedNow += 1;
+      if (p.fading) this.fader?.show(p.object, p.fade);
       this.surfaces?.moved(p.object);
       if (p.listed) {
         this.membership?.moved(p.object);

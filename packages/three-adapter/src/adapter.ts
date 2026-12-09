@@ -191,6 +191,9 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, materials,
     lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false,
   });
+  // A stamped model coming, going or near its end is drawn by its fade copies (beside the scene's listed drawables).
+  scene.add(entities.partFades.group);
+  graph.setFader(entities.partFades);
   {
     // The start scenes' entities, each with its scene (the snapshot's own scene when the runtime has no scene set).
     const sceneOf = new Map<string, string>();
