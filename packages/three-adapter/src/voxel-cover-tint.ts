@@ -58,7 +58,7 @@ export function coverTintSteps<F, B>(o: ScalarOps<F, B>, d: F, reach: F, share: 
 /** The cosine between the surface and the eye below which the tint is whole: the view grazes the ground. */
 export const COVER_GRAZE_FULL_NV = 0.05;
 /** The cosine at and past which no tint is laid: a surface this much turned toward the eye shows its own ground. */
-export const COVER_GRAZE_NONE_NV = 0.35;
+export const COVER_GRAZE_NONE_NV = 0.25;
 
 /**
  * How much of a cover tint a surface takes for `nv`, the cosine between its normal and the direction to the eye: 1

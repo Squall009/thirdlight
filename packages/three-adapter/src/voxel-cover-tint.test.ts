@@ -59,11 +59,11 @@ describe('the tint across the ground (CPU twin of the near program)', () => {
 });
 
 describe('only where the view grazes the ground', () => {
-  it('lays the whole tint at a grazing view, half at a cosine of 0.2, none from 0.35 toward the eye, never rising', () => {
-    expect([COVER_GRAZE_FULL_NV, COVER_GRAZE_NONE_NV]).toEqual([0.05, 0.35]);
+  it('lays the whole tint at a grazing view, half midway between the edges (0.15), none from 0.25 toward the eye, never rising', () => {
+    expect([COVER_GRAZE_FULL_NV, COVER_GRAZE_NONE_NV]).toEqual([0.05, 0.25]);
     for (const nv of [-1, -0.2, 0, 0.02, 0.05]) expect(coverGrazeAt(nv)).toBe(1);
-    expect(coverGrazeAt(0.2)).toBeCloseTo(0.5, 12);
-    for (const nv of [0.35, 0.5, 0.8, 1]) expect(coverGrazeAt(nv)).toBe(0);
+    expect(coverGrazeAt(0.15)).toBeCloseTo(0.5, 12);
+    for (const nv of [0.25, 0.35, 0.5, 0.8, 1]) expect(coverGrazeAt(nv)).toBe(0);
     let was = 1;
     for (let nv = -0.1; nv <= 1; nv += 0.005) {
       const k = coverGrazeAt(nv);
@@ -84,7 +84,7 @@ describe('only where the view grazes the ground', () => {
     expect(coverTinted(ground, grass, share * coverGrazeAt(1))).toEqual([...ground]);
     expect(coverTinted(ground, grass, coverTintAt(100, reach, share) * coverGrazeAt(1))).toEqual([...ground]);
     // Half-turned, half the tint: between the ground and its tint past the reach.
-    const half = coverTinted(ground, grass, share * coverGrazeAt(0.2));
+    const half = coverTinted(ground, grass, share * coverGrazeAt(0.15));
     for (let k = 0; k < 3; k++) expect(half[k]).toBeCloseTo(ground[k]! + (grass[k]! - ground[k]!) * share * 0.5, 12);
   });
 });

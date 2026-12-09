@@ -343,7 +343,7 @@ placement. A 0.5 m world is pictured on the bench town only.
 | 52.3 | DONE but the demo 2026-12-09 (d1a10218+, bba59b1d+): plants and stamped models one band: last level/impostor kept, end by size dithered, node-edge swap faded 0.25 s; pictures (forest both trees, L69, L28, E30) as 52.2 but impostors past 155 m; `plants` at low 0.5–2.0 ms (before 0, the cut at the ring); check green (an empty fade group fixed); demo held |
 | 52.4 | not built (the reviewer, §7) |
 | 52.5 | DONE 2026-12-09 (42e99a28+): the piece material dithers kit pieces out across the ground over the last tenth of `piecesEndM` (40.7–45.25 m at low) and draws none past it (shared `endBandGone`, the copies' end too; shadows whole); unit by kept-pixel counts; L73 alone and L11 opened (far sills, a balcony, fence posts stippled); demo held; check not run |
-| 52.6 | built 2026-12-09 (0a47aa7c, ef5aa55e–9c4a54ae): ground tinted toward its cover's drawn colour by its share as clumps thin, whole past the reach; clumps shrink to nothing at it; Play and Scene view one function; L72, L25 and a 12 m take before/after opened; from above a greyer band past 40 m (owner); lead's check pending |
+| 52.6 | built 2026-12-09 (0a47aa7c, ef5aa55e–9c4a54ae; grazing only 29d6007b+): ground past cover tinted toward its drawn colour as clumps thin, only where the view grazes (1 − smoothstep(0.05, 0.25, N·V)); clumps shrink to nothing; from 12 m the band and grey hills gone, a faint paler patch on far flat ground left; L72, L25 kept; lead's check pending |
 | 52.7 | not started |
 | 52.8 | not started |
 | 52 close | not started |
@@ -889,3 +889,26 @@ hills; both fixed before the takes above.
 every bench placement undone by the run; staging stopped; raw takes deleted. The demo is held by production (owned):
 no demo take.
 
+**Grazing only** (item agent, the reviewer's call in §7; commits `29d6007b` and the next). Built: the tint weight on the
+near and far paths × `1 − smoothstep(0.05, 0.25, N·V)` (`coverGrazeSteps` over `ScalarOps` beside `coverTintSteps`, on
+the shared `smoothstepSteps`, `falloff.ts`; the edges `COVER_GRAZE_FULL_NV`, `COVER_GRAZE_NONE_NV`), N the surface's own
+normal (the one the lit normal is bent from: the texture sets' normal would speckle the ramp), V toward the eye: the
+near program and mesh rings per pixel, far meshes per vertex, fine bricks per hit (both marches). The far palette has no
+view (the coarse bricks bake it): drawn face-on, untinted. Nothing stored; texture units and table reads unchanged. The
+upper edge was 0.35 first; from 12 m a paler band still showed behind the houses, so it went to 0.25 once (the rule).
+**Proof (unit)**: the factor 1 at N·V ≤ 0.05, 0.5 midway (0.15), 0 at ≥ 0.25, never rising; tint plus clumps kept is the
+share at every 0.25 m at N·V = 0; at N·V = 1 the far colour and the near past the reach are the untinted ground; the
+shared steps equal `smoothstep` between differing edges. `voxel-cover-tint`, `voxel-surface`, `falloff`, the far
+shading tests and both cover-tint test files green.
+**Pictures** (the same run as above: staging's town, the cover run, low, WebGPU 1280 × 720 at its cap, before =
+`?coverTint=off`; `~/.cache/thirdlight-phase52/work/52.6/graze/final/`, the 0.35 take as `after035-*`; all opened).
+- `cover-edge-b`. Sees: the hills and the slope behind the town the before's green (top third unchanged, mean change
+  under 1 of 765); the pale band behind the right-hand houses gone (it was still faint at 0.35). Wrong: on the far flat
+  ground left of the brick tower (grazing from 12 m, about 100 m off) a faint paler patch stays; the pond's floor a
+  shade paler. Sure: high for the band and hills, medium for the patch (seen in a 2× crop, hard in the whole frame).
+- L72 (`cover-edge`). Sees: the strip at the houses' feet keeps the sage of the first take (a softer line where the
+  grass ends); the hills now the before's green. Wrong: none new. Sure: medium (the strip is thin at eye height).
+- L25 (`cover-meadow`). Sees: the meadow's far edge at the houses' feet a little paler, as in the first take; the hills
+  no longer dulled. Wrong: none new. Sure: medium.
+Motion unverified. Staging: every bench placement undone by the run; the 3,056 region files byte-identical before and
+after; staging stopped; raw takes deleted.
