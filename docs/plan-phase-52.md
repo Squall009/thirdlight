@@ -324,6 +324,13 @@ placement. A 0.5 m world is pictured on the bench town only.
   `?coverTint=off` is the bench switch (Play passes it). The shrink scales each copy by the same ease the share thins
   by (`coverFadeSteps`), in the view only (cover casts no shadow). Large plants' stamp colours read the same shared
   atlas by its mean: not changed here.
+- 2026-12-09 (the reviewer's call; a fresh Fable agent, the owner's delegate, on 52.6's pictures): the cover tint is
+  **kept only where the view grazes the ground**. From 12 m up the tint drew a pale band at about 40 m and turned
+  facing hills grey-sage (a duller world and a new line: it goes); at eye height it joined the meadow into one field
+  (it stays). The tint weight on the near and far paths is multiplied by `1 − smoothstep(0.05, 0.35, N·V)` (one pure
+  function on `ScalarOps` beside `coverTintSteps`, the edges code constants, nothing stored); if a band still shows
+  from above, the upper edge goes to 0.25 once. For the acceptance page: "Ground past the grass takes the grass's
+  colour only at shallow view angles; seen from above or on facing hillsides it keeps its own green."
 
 ## 8. Progress
 
