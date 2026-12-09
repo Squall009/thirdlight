@@ -360,6 +360,13 @@ placement. A 0.5 m world is pictured on the bench town only.
   (5) Intel's integrated "Arc Graphics" (Xe-LPG, Xe2-LPG) starts at low, an Arc A- or B-series card at high: the
   adapter's architecture decides first, the card's model number only without one.
 
+- 2026-12-09 — the close's picture-fix agent, default chosen, owner to confirm (§9 "52 close", the four worse
+  pictures): E17 and E18's green lake is low's water, not a 52 regression (bisected to e7050ff5, the device rule the
+  owner set: this host's editor now starts at low, where water blends its bed untinted); low's water look is left as it
+  is (a look change on every low lake is the owner's to see, not a close fix), and D1301 stays open on it. L55's row
+  is run to run (one commit takes it both ways); D1302 stays open on the mesh rings' glow against the far palette's.
+  D1303's stalls did not repeat: the host's. No code changed.
+
 ## 8. Progress
 
 | Item | Status |
@@ -1155,3 +1162,23 @@ Motion unverified. Staging: every bench placement undone by its run; the 3,070 r
 **Found.** The band's end ring (S5 above), fixed here; no D-row. Not seen in a picture: a look at the rings' end walking
 away is for the close's pictures. **Tests**: every touched file and the tests of every changed module (25 files, 143
 tests, with `large-plants-km` and `prop-cut-band`), build and lint green; the check is the lead's.
+
+**The four worse pictures (E12, E17, E18, L55), retaken alone at 30aa89fb.** Retakes in
+`~/.cache/thirdlight-pictures/retake-52-*` (the pack's PNGs kept; read.md's four blocks and its summary updated).
+- **E17, E18 (D1301): real, not from 52's rendering.** The lake reads green in the retake too. With the cover tint
+  switched off in a build (`retake-52-notint`) the same green: not the tint. 5e20e6ac draws it blue-teal
+  (`retake-52-pre52`); bisected by E17 alone: 10223953 blue, e7050ff5 green (1567d67a, 91a0e394, 3d564cb3 green).
+  e7050ff5 is 52.0b's device rule: the host's Intel graphics start the editor at low, and low's water has no scene copy,
+  so the bed (the yard's grass) shows through the blend untinted where medium tints it toward the shallow colour
+  (`fluid-shader.ts`). Verdicts `changed, expected`; D1301 open on low's look of shallow water over a coloured bed; no
+  fix (§7).
+- **L55 (D1302): real look, run to run.** The retake shows the same redder row (4 level-1 chunks). 9d7ea320 taken twice:
+  0 chunks and one even glow, then 4 and the row; 1936e953: 5 and the row. The take, still streaming at 5 s, catches
+  the mesh rings loaded or not; where they are, their roofs glow redder than the far palette's over dark walls (the
+  near program glows by its texture's colour, the far palette by the mean: not traced further). Commits before
+  9d7ea320 cannot be taken on staging (its far cache is format 6), so whether 52 makes the chunks load sooner is not
+  known. Verdict `changed, worse`; D1302 open.
+- **E12 (D1303): host load.** E6 and E27 (whose Play runs logged the stalls) retaken with E12: no `frame_stalled` in
+  either Play, E12's Problems 1 (the retired-systems line). Verdict `as before`; D1303 closed (superseded: host load).
+- Staging's region files byte-identical after every take (`regions-before.sha`); no code changed, so no build, lint or
+  test beyond the takes' builds (the branch rebuilt at its head after the bisect).
