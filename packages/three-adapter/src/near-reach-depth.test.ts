@@ -165,4 +165,27 @@ describe('the near field sorts in front of the far field behind it', () => {
     reach = null;
     expect(frame(bare, b, null)).toBe(1000);
   });
+
+  it('keeps each camera\'s lens far apart: a swap from A to B and back finds A\'s own lens, not the far it raised', () => {
+    let reach: number | null = 271;
+    const plane = new ViewFarPlane();
+    const a = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    const b = new THREE.PerspectiveCamera(60, 1, 0.1, 300);
+    // No lens from a brain: each camera's own far plane is its lens (the editor's view camera, a scene camera).
+    expect(plane.apply(a, reach)).toBe(542);
+    expect(a.far).toBe(542);
+    expect(plane.apply(b, reach)).toBe(542);
+    // Back to A, its far still the raised 542: its lens stays 100, so the plane comes down with the reach.
+    reach = 100;
+    expect(plane.apply(a, reach)).toBe(200);
+    reach = null;
+    expect(plane.apply(a, reach)).toBe(100);
+    expect(plane.apply(b, reach)).toBe(300);
+    // Many swaps never ratchet either camera.
+    for (let i = 0; i < 5; i += 1) {
+      plane.apply(a, 271);
+      plane.apply(b, 271);
+    }
+    expect([plane.apply(a, null), plane.apply(b, null)]).toEqual([100, 300]);
+  });
 });
