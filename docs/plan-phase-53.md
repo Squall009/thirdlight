@@ -356,6 +356,14 @@ features. Plans 50, 51 and 52 are not approved by this.
   stalls entering the town, and the table keeps the bench's number beside the start gaps. The town of grids is not
   retaken through `town-grids` (it deletes the world's grid folders and its placements are no longer drawn); a retake
   places the houses as structure objects by commands.
+- 2026-12-10 (53.4, default chosen, owner to confirm): **the town of grids is not retaken**: placing the 131 houses as
+  structure objects by commands on a linked copy is a bench of its own (noted for after in the roadmap); the 223.9 ms
+  frame stays named from 47a.5b's spans. **The two fixes are slices**: a far palette change recolours the resident far
+  nodes 4 ms a frame (a new arbiter row, `farRecolour`), so after a town's materials arrive its far colours catch up over
+  about 3 s instead of in one 100 ms stall; a batch's far nodes are uploaded ahead in its `voxelBatch` slice, so a far
+  change can show a frame or two later. In a game at low: no hitch entering a town at speed; far colours settle
+  gradually (motion unverified, the owner looks by hand). `resolveVoxelWorld` a frame and the plants' re-check are not
+  cut (no count in the spans).
 
 ## 8. Progress
 
@@ -369,7 +377,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built, no change measured, removed (§5); cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9; check GREEN 391 s. |
 | 53.2 | STOPPED 2026-12-10 by the row's rule; nothing built, D950 open. At lroom-above, low: see-through +1.3–1.8 ms `near` (off 10.4–10.7, on 12.0–12.2; 49f's +3.4–4.9). The mask's reads: no change measured. A discard in every armed program +0.5–1.5, the mask's code +0.1–0.75: a tile mask cannot reach either. 3 rounds, temporary switches. §9; check GREEN 391 s (with 53.5). |
 | 53.3 | DONE 2026-12-10: fast day at low 29.2 → 9.9 static map draws a second (0.25°, tier table `staticShadowTurnDeg`), GPU `shadows` 3.82–4.41 → 2.81–3.13 ms. Bench forest flight: 9 a second (steps, chunk changes), fades none (no stamped models). Found: a fade in's start entered and left the scene (one draw for nothing); cut and fades now set together. §9; check GREEN 400 s |
-| 53.4 | PARTIAL 2026-12-10: before retaken (3 export flights: missed 36.6–47.6 a minute, longest 63–120 ms, settle 10.3–11.1 s). Cause named: 48 of 52 "missed" are late draws (page work +12 ms, cadence held; voxel draws made the top span), 2 real stalls entering the town (GPU side, untraced). Town of grids not retakable (bench placements ignored). No fix built yet. §9 |
+| 53.4 | DONE 2026-12-10: causes traced (browser trace): far palette recolour in one task (50–101 ms, the town-entry stalls) and the batch commit's far uploads (to 18 ms). Fixed in slices (76865a0f: `farRecolour` 4 ms; far nodes staged in `voxelBatch`): longest 63–120 → 57–59 ms, over 100 ms 0, missed 37–48 → 14–16 a minute; settle no change. Editor streams at the level. §9 |
 | 53.8 | not started |
 | 53.7 | not started |
 | 53.6 | not started |
@@ -1403,3 +1411,56 @@ town), 64.9 missed a minute, detail 7.50 s, nothing pending 12.88 s, falls 0, ho
 
 Staging's `voxel-slice/voxels` against 53.0d's list after every run: 3,074 files, identical (far/world.json's
 revision excepted); the export and the copy deleted; staging stopped, no process left.
+
+**The causes named** (two traced flights at the before's code, T1 and T2, in an export at 359206be's dist: the bench's
+new `--trace-out` keeps a browser trace of 12–24 s and 13–22 s of the flight with CPU samples; a traced flight is no
+table's flight; `trace.mjs`, `samples.mjs`, `bursts.mjs` in the work folder). The page's "unspanned" growth was
+promise work (`RunMicrotasks`, 7.5 ms of the late frames' 11.3 ms growth in T1), and the town-entry stall was the page,
+not the GPU process (the GPU's main thread ran 3–8 ms in each gap; the page's 84.7 ms):
+1. **The far palette's recolour** (`voxel-far-mesh.ts` `refreshPalette`, a timer and a promise, outside every span and
+   slice): when the surface's table changes (the town's materials arriving), the palette is drawn and read back, then
+   every resident far brick node holding a changed word is scanned and baked again in one task. T2: 349 ms of it in
+   15.50–16.07 s, in runs of 50, 14.6, 100.7, 99.0, 38.5, 22.3 and 23.4 ms: the two stalls entering the town, and 41 %
+   of the late frames' samples there.
+2. **The batch commit's far change** (`applyFar` inside `VoxelBatchStage.commit`): the far brick nodes' bakes and atlas
+   uploads ran at the commit, after the staged draws had spent the `voxelBatch` slice: 76 runs of 2.5–11.7 ms in 8.8 s
+   (568 ms, about 8.6 a second), commits up to 14.4–18.2 ms (`staging.commitMsMax` B1–B3, T2) against prepares of
+   5.2–5.6 ms; 20 % of the late frames' samples.
+
+**The fixes** (76865a0f), each in its slice: (1) the recolour visits the resident nodes a step a frame within a new
+arbiter slice, `farRecolour` (page, `voxelApply`, 4 ms; at least one node a step; a node gone since is passed over; a
+node baked from an older palette is baked again when its change is applied), spanned as `far bricks recoloured`
+(`voxel-far-recolour.ts`); (2) a batch's far brick nodes are baked and uploaded in its stage's `prepare`, after its
+chunks, within the `voxelBatch` slice, hidden until the commit takes them; a dropped batch gives them back
+(`voxel-far-staging.ts`). Unit (counts): the recolour queue visits one node a step past its slice and the rest in order
+(`voxel-far-recolour.test.ts`); a three-node far change stages one node a step past the slice, draws nothing until
+applied, then draws as the unstaged change with no upload of its own, and a dropped change's regions are reused
+(`voxel-far-view.test.ts`).
+
+**After** at 76865a0f (export r109545, deleted after), 13:44–13:47 UTC, 1-minute load 3.0–3.2, as the before:
+
+| | A1 | A2 | before B1–B3 |
+|---|---|---|---|
+| longest page frame; frames over 100 ms | 59.3; 0 | 56.6; 0 | 63.4–119.7; 0–1 |
+| longest simulation frame | 46.3 at 0.5 s | 50.4 at 0.4 s | 46.5–61.1 |
+| missed a minute; flight p95 | 15.5; 36.8 ms | 13.7; 36.7 ms | 36.6–47.6; 38.6–39.0 ms |
+| start gaps over 41.7 ms (`jitter.mjs`) | 0 | 0 | 2 (B3) |
+| commit, prepare ms (most) | 6.3, 7.2 | 5.7, 7.7 | 14.4–18.2, 5.2–18.3 |
+| full detail; nothing pending after the stop (s) | 6.53; 10.85 | 6.33; 10.39 | 4.98–6.85; 10.28–11.10 |
+| falls (of 34); holes | 0; 1 of 1,971 | 0; 0 of 1,968 | 0–4 lower; 0–1 |
+
+The longest frame and the missed frames a minute are outside the before's spread (a gain: 13.7–15.5 a minute, near
+47a.13's 13.7); the town's two stalls are gone (no start gap); settle, the simulation's first frame and holes are inside
+it (no change measured). What is left of the late frames (14–17 a flight) grows by the key light's static shadow map
+(1.5–1.6 ms a miss) and the voxel draws (1.6 in A2).
+
+**The loose ends.** The Scene view streams a world at the adapter's quality level (`sceneWorldSettings`, the resolve its
+cut, pieces' end and cover reach use; a level change opens a world again when its rings change): at low it loads the
+level-0 chunks Play loads, fewer than the scene's own 64 m give (`scene-voxels-wire.test.ts`, counts). Not cut:
+`resolveVoxelWorld` a frame and the plants' 0.25 m re-check: neither shows in the before's or the traced flights' page
+spans or CPU samples (the late frames' top: the recolour, the far change, the render), so no count to cut by. The town
+of grids is not retaken (above; a grids bench on structure objects is noted for after). High's simulation frame was not
+taken (recorded, not chased: no high run in 53.4).
+
+Staging's `voxel-slice/voxels` against 53.0d's list after the two exports: 3,074 files, identical (far/world.json's
+revision excepted); both exports and the traces deleted; staging stopped, no process left.
