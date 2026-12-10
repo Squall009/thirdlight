@@ -55,6 +55,8 @@ export interface GpuMeasureTarget {
   presentStages?(): Partial<Record<GpuPassPostStage, readonly string[]>>;
   /** Exactly these categories, rings or stages hidden (every other shown). */
   hide(keys: readonly GpuPassKey[]): void;
+  /** These passes (by name) held hidden for the whole run and absent from it (empty: none held). */
+  holdPasses?(names: readonly string[]): void;
   /** Ballast copies a frame (0: none). */
   ballast(n: number): void;
   readonly ballastMax: number;
@@ -75,6 +77,12 @@ export interface GpuMeasureOptions {
   readonly only?: readonly GpuPassCategory[];
   /** What a window hides: a whole category (default), one draw ring or one post stage. */
   readonly by?: 'category' | 'ring' | 'stage';
+  /**
+   * Passes (by name) held hidden for the whole run (default none): each reading is then of the frame without them, so
+   * where two passes share a cost (the scene pass's motion target and the plants it is written for) each is read
+   * with the other out.
+   */
+  readonly holding?: readonly string[];
 }
 
 /** One category's reading. */
@@ -159,7 +167,7 @@ export type GpuMeasureState =
   | { readonly state: 'done'; readonly result: GpuMeasurement }
   | { readonly state: 'failed'; readonly error: string; readonly last: GpuMeasurement | null };
 
-const DEFAULTS: Required<GpuMeasureOptions> = { windowS: 1.5, settleS: 0.4, repeats: 5, only: GPU_PASS_CATEGORIES, by: 'category' };
+const DEFAULTS: Required<GpuMeasureOptions> = { windowS: 1.5, settleS: 0.4, repeats: 5, only: GPU_PASS_CATEGORIES, by: 'category', holding: [] };
 /** A window's mean over the cap by this share is past it (the GPU sets the interval). */
 const PAST_CAP = 1.15;
 /** A frame this long is a stall (a program built), not the GPU's time. */
@@ -296,6 +304,7 @@ export function measureSteps(k: number, repeats: number): number {
 export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, budget: FrameBudget, options: GpuMeasureOptions = {}, progress: (step: number, steps: number, doing: string) => void = () => undefined, cancelled: () => boolean = () => false): Promise<GpuMeasurement> {
   const o: Required<GpuMeasureOptions> = { ...DEFAULTS, ...options };
   const t0 = Date.now();
+  if (o.holding.length > 0) target.holdPasses?.(o.holding);
   const { present, keys: cats } = measuredKeys(target, o);
   const steps = measureSteps(cats.length, o.repeats);
   let step = 0;
@@ -394,6 +403,7 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
     } finally {
       target.ballast(0);
       target.hold(false);
+      if (o.holding.length > 0) target.holdPasses?.([]);
     }
   }
 }

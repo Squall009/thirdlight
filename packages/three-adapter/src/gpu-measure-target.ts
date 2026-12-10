@@ -18,6 +18,7 @@ export interface GpuMeasureTargetLike {
   presentRings(): Partial<Record<GpuPassRing, readonly string[]>>;
   presentStages(): Partial<Record<GpuPassPostStage, readonly string[]>>;
   hide(keys: readonly (GpuPassCategory | GpuPassRing | GpuPassPostStage)[]): void;
+  holdPasses(names: readonly string[]): void;
   ballast(n: number): void;
   readonly ballastMax: number;
   record(seconds: number): Promise<number[]>;
@@ -31,6 +32,7 @@ export function gpuMeasureTarget(load: GpuLoad, hides: GpuPassHides, control: Re
     presentRings: () => hides.presentRings(),
     presentStages: () => hides.presentStages(),
     hide: (keys) => hides.set(keys),
+    holdPasses: (names) => hides.hold(names),
     ballast: (n) => load.setBallast(n),
     ballastMax: BALLAST_MAX,
     record: (seconds) => load.record(seconds, 'gpu'),

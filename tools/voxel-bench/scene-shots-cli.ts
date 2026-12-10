@@ -25,7 +25,8 @@
  *   --measure  the start view's frame, profile and GPU (categories and rings)   --window S (default 10)  --repeats N (5)
  *   --measure-at NAME  the same measured again at that camera, once its take is settled
  *   --gpu-by LIST (default category,ring)  what the GPU measurement hides a window at a time: category, ring, stage
- *                  (the post stack's stages inside `post`)
+ *                  (the post stack's stages inside `post`); `ring+antialias` reads the rings with that post stage held
+ *                  out for the whole run (any stage's name after a `+`; `+plants`: the plants' passes held out)
  *   --memory-tally  with a measurement: the page's memory report by entry, its heap, the GPU textures counted at the
  *                  device (gpu-texture-tally.ts) and the browser's processes and GPU memory
  *   (every measurement also keeps the draws' figures: the plants by rule and level with their triangles, the cover,
@@ -89,7 +90,12 @@ const MEASURE = argv.includes('--measure');
 const WINDOW_S = Number(arg('window', '10'));
 const REPEATS = Number(arg('repeats', '5'));
 const MEASURE_AT = arg('measure-at', '');
-const GPU_BY = arg('gpu-by', 'category,ring').split(',').filter((x): x is 'category' | 'ring' | 'stage' => x === 'category' || x === 'ring' || x === 'stage');
+/** The plants category's passes by the names they register under (scatter-host.ts, adapter-entities.ts). */
+const PLANT_PASSES = ['large plants (stored copies)', 'ground cover', 'stamped scene models'];
+const GPU_BY = arg('gpu-by', 'category,ring')
+  .split(',')
+  .map((x) => ({ key: x, by: x.split('+')[0]!, holding: x.split('+').slice(1).flatMap((st) => (st === 'plants' ? PLANT_PASSES : [`post stage: ${st}`])) }))
+  .filter((x): x is { key: string; by: 'category' | 'ring' | 'stage'; holding: string[] } => x.by === 'category' || x.by === 'ring' || x.by === 'stage');
 const MEMORY_TALLY = argv.includes('--memory-tally');
 const OUT = arg('out', benchDir('scene-shots', `${PROJECT}-${QUALITY}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`));
 
@@ -152,11 +158,11 @@ async function measure(game: PlayGame, cdp: CDPSession): Promise<Record<string, 
   const diag = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.adapterDiagnostics?.() ?? null).catch(() => null);
   out['draws'] = diag === null ? null : Object.fromEntries(Object.entries(diag).filter(([k]) => DRAW_DIAGNOSTICS.test(k)));
   if (MEMORY_TALLY) out['memory'] = await memory(game, cdp);
-  for (const by of GPU_BY) {
-    const key = by === 'ring' ? 'gpuRings' : by === 'stage' ? 'gpuStages' : 'gpu';
+  for (const { key: k, by, holding } of GPU_BY) {
+    const key = `${by === 'ring' ? 'gpuRings' : by === 'stage' ? 'gpuStages' : 'gpu'}${k.includes('+') ? k.slice(k.indexOf('+')) : ''}`;
     try {
-      const g = await measureGpuOnPage((call, options) => game.frame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => game.page.waitForTimeout(ms), { repeats: REPEATS, by });
-      console.log(gpuMeasureSummary(g));
+      const g = await measureGpuOnPage((call, options) => game.frame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => game.page.waitForTimeout(ms), { repeats: REPEATS, by, ...(holding.length > 0 ? { holding } : {}) });
+      console.log(`${key}: ${gpuMeasureSummary(g)}`);
       out[key] = g;
     } catch (e) {
       out[key] = { error: String(e).slice(0, 300) };

@@ -26,6 +26,7 @@ function fakeGpu(passes: Partial<Record<GpuPassCategory, number>>, o: { jitter?:
   const rings = Object.entries(o.rings ?? {}) as [GpuPassRing, number][];
   const stages = Object.entries(o.stages ?? {}) as [GpuPassPostStage, number][];
   let held = false;
+  let holding: readonly string[] = [];
   let windows = 0;
   let t = 0;
   const log: string[] = [];
@@ -37,6 +38,7 @@ function fakeGpu(passes: Partial<Record<GpuPassCategory, number>>, o: { jitter?:
     presentRings: () => Object.fromEntries(rings.map(([r]) => [r, [`${r} pass`]])),
     presentStages: () => Object.fromEntries(stages.map(([st]) => [st, [`${st} pass`]])),
     hide: (c) => void (hidden = c),
+    holdPasses: (names) => void ((holding = names), log.push(`hold:${names.join('+')}`)),
     ballast: (n) => void (ballast = n),
     ballastMax: 4096,
     hold: (on) => void (held = on),
@@ -49,7 +51,7 @@ function fakeGpu(passes: Partial<Record<GpuPassCategory, number>>, o: { jitter?:
         // A ring's time is its category's too: hidden with the category or on its own.
         const ringMs = rings.reduce((n, [r, ms]) => n + (hidden.includes(r) || hidden.includes(GPU_PASS_RING_CATEGORY[r]) ? 0 : ms), 0);
         // A stage's time is the post stack's: left out on its own or with the whole stack.
-        const stageMs = stages.reduce((n, [st, ms]) => n + (hidden.includes(st) || hidden.includes('post') ? 0 : ms), 0);
+        const stageMs = stages.reduce((n, [st, ms]) => n + (hidden.includes(st) || hidden.includes('post') || holding.includes(`${st} pass`) ? 0 : ms), 0);
         const work = 8 + ringMs + stageMs + Object.entries(passes).reduce((n, [c, ms]) => n + (hidden.includes(c as GpuPassCategory) ? 0 : ms!), 0) + ballast * 0.13;
         const clock = 1 + (o.drift ?? 0) * t;
         out.push(Math.max(1000 / 30, work * clock) + (o.jitter ?? 0.5) * rand());
@@ -154,6 +156,17 @@ describe('the GPU measurement', () => {
     expect(gpu.log.some((l) => l.includes('near'))).toBe(false);
     const none = await measureGpu(fakeGpu({ near: 3 }, { stages: { fogVolumes: 4 } }), 1000 / 30, LOW, { ...FAST, by: 'stage', only: ['near'] });
     expect([none.stages, none.absent]).toEqual([[], []]);
+  });
+
+  it('a pass held for the whole run is out of every window, and let go at the end', async () => {
+    const gpu = fakeGpu({ near: 3 }, { drift: 2e-5, rings: { cover: 5 }, stages: { antialias: 10 } });
+    const m = await measureGpu(gpu, 1000 / 30, LOW, { ...FAST, by: 'ring', only: ['plants'], holding: ['antialias pass'] });
+    expect(m.rings.map((r) => r.ring)).toEqual(['cover']);
+    expect(m.rings[0]!.ms).toBeCloseTo(5, 0);
+    // The frame read without the held stage: 8 + 3 + 5.
+    expect(m.frameMs).toBeCloseTo(16, 0);
+    expect([gpu.log[0], gpu.log.at(-1)]).toEqual(['hold:antialias pass', 'hold:']);
+    expect(gpu.state()).toEqual({ ballast: 0, hidden: [], held: false });
   });
 
   it('a drifting clock read in one pass before and one after would read a pass that is not there; interleaving does not', async () => {

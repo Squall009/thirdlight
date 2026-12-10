@@ -318,7 +318,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
 | 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits sorting in front of the near rings (lens far 100 m): the far plane now holds the near cover's reach, set from the lens each frame (no ratchet). Demo takes at low: ground and trees. Shadows A/B in one play: casters equal, raise on 3.19 / off 3.19 ms, no change. D1351 fixed bb34bd54; D1350 open. §9 |
 | 53.0d | DONE 2026-12-10: (a) the forest, cover and water worlds made (110, 93, 102 MB; place 759, 104, 6 s once); their runs take 91, 91, 173 s warm against 1,800+, 229, 314 in 52; two faults fixed (far cache left a revision behind, key read the town's revision). (b), (c) built. 22 of 23 takes as before; L33 wave timing (D1352 superseded). §9 |
-| 53.0e | not started |
+| 53.0e | PARTIAL 2026-12-10: post by stage built (only `antialias` and `grading` at low); the load aimed past the whole frame (52's ≥ readings were its room). The 23 ms is plants × the temporal stack (either alone: 3.3 / 0 ms), doubled by the pyramid. Cause inside not located; fix not built; memory read. §9 |
 | 53.1 | not started |
 | 53.5 | not started |
 | 53.2 | not started |
@@ -830,3 +830,63 @@ waves: the blue lake out to the far shore under the green hill, the waterline ac
 51's pack was above, 52's partly under (its read: "the eye landed below the waves this time"), 53.0d's three under, this
 head take above. No engine change; nothing built. The other water pictures were read as before in 53.0d's warm run at
 the same engine code. The region files sha256-identical to the list after every run; staging stopped.
+
+### 53.0e
+
+**Partial (first agent, 2026-12-10): the trace's first half; the fix not built.** The demo in place on a fresh staging
+root (`phase-53`, 241f6a98 + the hold option), Play at low, WebGPU, 1280 × 720, 30 Hz cap, weather held at `t` 0, each
+run alone in a 7 G scope; GPU readings are medians of 5 interleaved rounds (spread = interquartile range).
+
+**The readings 52 and 53.0c gave were the load's room, not the categories' time.** The GPU measurement aimed its load
+at 53.3 ms whatever the frame (`max(1.5 × cap, cap + 20)`); a category over about 20 ms left a hidden window under the
+cap and read only that room, flagged `≥`. Post (≥ 23.21) and plants (≥ 24.41) both read it. Fixed (241f6a98,
+`gpu-measure.ts` `loadAimMs`): the load is aimed again from the line's intercept so a window with the whole frame's own
+time hidden stays past the cap (unit: two categories of 20 and 18 ms on a 46 ms frame read 20 and 18, no lower bound).
+The town at low (frame about 10 ms) keeps the old aim.
+
+**Post by stage** (new: `GPU_PASS_POST_STAGES` in project-model, one registered hide per stage, `post-stage-hides.ts`;
+read `by: 'stage'` inside `post`, no budget row; a stage hidden is left out of the plan the stack is built from, the
+meter skips its read). At low on the demo only two stages are built: `antialias` (the temporal upscale's resolve and
+history with the scene pass's motion target; hidden, the plain upscale at the same scale) and `grading`. No fog march,
+fog volumes, underwater, screen stages, bloom or DOF are built at low on the demo; the exposure meter is not metering.
+
+| start view, low | frame GPU | near | far | shadows | post | plants | rings (plants) | stages |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| everything (before1) | 33.84 | 6.56 (1.03) | below res. | 4.18 (0.66) | 23.92 (1.46) | 25.30 (2.31) | stamped 13.70 (1.39), cover 11.47 (1.42) | antialias 22.81 (1.54), grading below res. |
+| `antialias` held out (split1) | 11.11 | 3.96 (0.39) | 0.67 (0.26) | 3.50 (0.01) | 1.37 (0.72) | 3.31 (0.04) | | |
+| plants held out (split1) | 7.05 | | | | | | | antialias below res. (−0.31, 0.08) |
+| occlusion off (`?occlusion=off`) | 27.90 | 5.96 (0.61) | 3.25 (0.06) | 3.26 (0.22) | 10.07 (1.33) | 13.40 (0.76) | | |
+| `demo-trees-eye` (before1) | 35.65 | below res. | below res. | 5.79 (2.08) | 26.15 (0.29) | 31.83 (1.82) | stamped 17.25 (0.59), cover 14.95 (0.62) | antialias 23.27 (1.73) |
+
+**The cause: neither half alone.** With the temporal stage held out the categories add up to the frame (11.1 ms:
+plants 3.3, post 1.4); with the plants held out the temporal stage reads nothing; with both drawn the frame is 34 ms.
+About 23 ms is an interaction of the plants (stored copies and cover, the culled table's rows) with the temporal stack
+(the motion target in the scene pass and the jittered resolve), and the depth pyramid's two passes double it: with
+occlusion off the overlap is about 9 ms and the frame 27.9 ms (29.8 fps presented, at the cap). Engine, not asset: the
+plants draw few triangles (GPU read-back at the start view: 614 copies in view, 473k triangles, by level 42 / 83 / 434 /
+47 / 8 copies; cover 1,055 copies, 425k triangles; 574 indirect draws a frame by shadow cameras), the trees' LOD switch
+points are the asset's own (`screenSizes` 0.5, 0.25, 0.1), and the copies' picks run on 159–170 frames of about 820
+(the rest skipped as still): not a pick a frame. Not yet located inside the interaction: what of the plants' draw
+costs more under the motion target and the jitter (their wind's previous place, the rows' previous place, the two
+passes' lists under a jittered pyramid). The occlusion half is 53.5's A/B (§6 q1).
+
+**The plants by rule** (CPU stats at the start view, stored copies 4,680 = 2,340 models + 2,340 blob discs; levels
+0–4 = 176 / 322 / 1,826 / 127 / 33): the forest's spruces (rules 0–1: 494 copies, 30 at level 4, the impostor),
+pines (3–4: 335), birches (5–6: 273), shrubs, snags, stumps and boulders at levels 1–2 of their own sets; every large
+species draws mostly at its level 2 (1,100 triangles for the trees).
+
+**Memory by entry** (the demo, first read; low; start view): page heap 1,223 MiB, GPU process resident 1,794 MiB,
+renderer RSS 3,498 MiB (peak 3,951). The report's entries: page 101.7 MiB of 1,416 (voxelStream 85.9, walkGraph 9.7 of
+16, regionStitch 1.9, voxelCover 2.4, physics 1.8); GPU 411.7 MiB of 2,244 (textures 148.1 of 512, voxelMaterials
+128.0, farGpu 52.9 of 384, impostors 42.7 of 48, sunField 40.0 of 64). The device holds 566 MiB of textures (161): the
+voxel material pool 3 × 42.7, `exposed_bedrock` at 4096² × 3 (64 MiB: the demo's, a 4K set at low), the sun's shade
+lines 2 × 16, the temporal upscale's three 1280 × 720 half-float targets 3 × 7. About 1.4 GB of the GPU's resident
+memory and 1.1 GB of the page heap are in no entry.
+
+**The takes before** (before1, low): `demo-trees-eye`: spruces, pines and birches as models, ferns and litter, no gap;
+Wrong: nothing seen; Sure: yes. `demo-trees-above`: crowns over continuous ground to the crest; Wrong: nothing seen;
+Sure: yes. Kept: `work/53.0e/keep/before-demo-trees-eye.png`, `before-demo-trees-above.png`.
+
+The demo: ownership `released` before each open; its 1,775 voxels region files sha256-identical before and after;
+every camera and timeline deleted by its own command (30 objects in the start scene); revision 767 → 783 (the bench's
+creates and deletes); no page error; staging stopped.
