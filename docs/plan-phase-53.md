@@ -300,7 +300,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | Item | Status |
 |---|---|
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
-| 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits sorting in front of the near rings (lens far 100 m): the far plane now holds the near cover's reach, set from the lens each frame (no ratchet). Demo takes at low: ground and trees. Shadows A/B in one play: casters equal, raise on 3.19 / off 3.19 ms, no change. D1350, D1351 open. §9 |
+| 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits sorting in front of the near rings (lens far 100 m): the far plane now holds the near cover's reach, set from the lens each frame (no ratchet). Demo takes at low: ground and trees. Shadows A/B in one play: casters equal, raise on 3.19 / off 3.19 ms, no change. D1351 fixed bb34bd54; D1350 open. §9 |
 | 53.0d | not started |
 | 53.0e | not started |
 | 53.1 | not started |
