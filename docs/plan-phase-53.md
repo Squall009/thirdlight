@@ -1,9 +1,10 @@
 # Plan — phase 53: the performance pass
 
-**Status: APPROVED 2026-12-06 by the owner: §6 q1–q5 with their defaults; order 53.0 first (the baseline), then
-phases 50, 51 and 52, then the rest of 53 (53.1–53.8 and the close) last, so the pass covers their features
-(§6, §7).** Written from a read-only survey of main 7f4c8625 (49g
-merged). Nothing here is built. Roadmap item 12, numbered 53 here: "Post-stack performance, then the performance pass
+**Status: APPROVED 2026-12-10** by the owner's delegate, the independent reviewer (the owner answers no plan question
+this phase; its changes are in §3–§6 as it wrote them, §7). First approved 2026-12-06 by the owner (§6 q1–q5 with their
+defaults; 53.0 first as the baseline, then 50, 51, 52, then the rest of 53); 53.0 done then. Branch `phase-53` from main
+38f60d95 (52 merged and deployed); merged into main and deployed at the close (owner, 2026-12-10: no stop). Written
+from a read-only survey of main 7f4c8625 (49g merged); §2e re-reads it at 38f60d95. Roadmap item 12, numbered 53 here: "Post-stack performance, then the performance pass
 over the whole voxel world from the numbers every phase recorded (it also revisits occlusion culling on WebGPU: D282,
 D286), starting from the measured list in `docs/perf-recommendations.md`", with the roadmap's edit-time costs of
 props and plants (D860, D857, D858, D797).
@@ -63,10 +64,75 @@ From `~/.cache/thirdlight-logs/gate-phase-20261205-050956/perf-report.md`: one r
     1 km² forest, +8 ms a command (D797). Memory: up to 300–500 MiB of CPU copies in the editor (row 36); the far
     field at 473.7 against 384 MiB (D871).
 
-## 3. Format entries
+### 2e. What 50, 51, 51b and 52 changed (re-read at approval, main 38f60d95; read §4 with it)
 
-**None required.** Two optional ones, built only on the owner's word: a tile's material list file (so a material
-change remakes only the tiles that hold it), and a draw-only derive for mip nodes.
+The full re-read with file:line at 38f60d95: `~/.cache/thirdlight-phase53/work/plan/reread.md`. The plan was written at
+7f4c8625 and approved at d0cd9c0e; 194 commits and 342 files under `packages/` and `tools/` came since.
+
+- **Stale lines.** §2a is 49g's reading; 53.0's before table (§9) replaces it, and §2b's first two points are done
+  (D661 fixed 52c57d1d: post 0.99 ms at 53.0, 1.13 at 51b and 52; the simulation 77 → 6.3 ms, 7d7ad3e3). The survey's
+  lines moved: `GPU_PASS_CATEGORIES` `quality-levels.ts:724` (nine: `plants` 50, `fog` 51), `GPU_PASS_BUDGET` `:733`,
+  `FRAME_BUDGET_BY_TIER` `:684`, `MEMORY_BUDGET_BY_TIER` `:950`; `measureGpu` `gpu-measure.ts:269`; `FRAME_SLICE_IDS`
+  `frame-arbiter.ts:27` (sixteen: `impostorBake`, `fogWindow`); `buildPostPipeline` `environment-nodes.ts:360`, the
+  scene's outputs `:401-406`; the exposure meter is 16 × 8 (`exposure-meter.ts:44`), not the survey's 128 × 64.
+  `tools/perf-report.mjs:21` lists seven categories, a second copy of the list without `plants` and `fog`: the phase
+  run's report cannot show them.
+- **D-rows.** D844 is fixed (50.6): 53.4's "D844 here" is void. D857 is fixed; its rest (a material list a tile) is
+  still 53.7's. D282 and D797 were superseded into perf rows 22 and 13 (the items cite the rows). Open: D286, D858,
+  D860, D871, D950; 52's D1300–D1302, D1304, D1305 (D1303 superseded: the host).
+- **New foundations an item names, never rebuilds.** The resolved draw block `resolveVoxelWorld(c, level).draw`
+  (`project-model` `voxel-world.ts:328`, `voxel-draw.ts:33-144`: every ring, the cover reach, `propCellsLevel`, the band
+  end, `fadeS` 0.25 s, the band share 0.1, the pieces' end, `objectDrawEndM`): a distance a 53 item tunes goes through
+  it. The GPU measure by ring (`GPU_PASS_RINGS` `quality-levels.ts:747`: level 0, mesh rings, pieces, fine and coarse
+  bricks, stamped, cover; `--gpu-by ring`), readings inside the categories. The plant band and its fade copies
+  (`part-fades.ts:31`, the presence word in `copy-rows-rule.ts`, `stamped-draw-cut.ts:138`; the page re-checks the
+  plants' draw every 0.25 m, `voxel-plants-draw.ts:161`). Far cache format 6 (`far-tree.ts:49`, V2): an optional 53
+  format step would be 7. The device rule (`quality-device.ts:84-92`): Intel integrated graphics start at low, so this
+  host's editor and pictures draw at low (D1301 comes from it).
+- **Counts.** GPU categories 9, rings 7, frame slices 16, memory entries 21 (53.0's table lacks `impostors`,
+  `fogWindow`, `fogPresence`); the picture list holds 104 ids at its bound (`picture-list.test.ts:13`), in 17 runs.
+- **Under the items.** 53.1: fog's march (51) and the fog volumes are post stages (`environment-nodes.ts:422-431`) with
+  51b's lamp reads, so `post` holds them where gas draws, as `fog` does too (the categories overlap; the town has no
+  gas). Post-taau, the motion target and the meter did not change. 53.2: see-through is unchanged. 53.3: the light
+  volume is unchanged; the static shadow map redraws past 0.05° of sun (`cached-shadow.ts:70`), and since 52 also at
+  each stamped model's fade start and end (`batching.ts:319`). 53.4: the streamer, ring and batch files changed in 52
+  (mesh rings, one mask); 53.0's travel run predates them and is retaken as the before. 53.5: the pyramid is still
+  asked for by the far field only; impostors, stamped models and cover rows are now in the culled table (more
+  occludees). 53.6: far caches carry V2's coverage on leafy worlds (watch farGpu at high: 377.9 of 384 MiB before);
+  the demo's memory was never read. 53.7: the backend plant-tile path is unchanged; the far jobs now read plant
+  tiles. 53.8: impostor bakes and the fog window fill join the start; every model and plant fades in when a world
+  opens.
+- **D1305's likely mechanism** (inferred, for 53.0c): at low and medium the scene pass draws two outputs (`output`,
+  `velocity`); three gives a program an output only for a texture of that name in the current target, so a pass that
+  draws into a target of its own while the scene's outputs are still set builds an empty `OutputType` and its context
+  is dropped. `compileIntoTarget` (`environment-nodes.ts:971-1027`) holds the scene's outputs across the precompile;
+  the far field's palette draw (`voxel-far-palette.ts:132-137`, started between frames when the far looks change) sets
+  its own target and never clears the outputs (fits "only once the far field draws"); the exposure meter, cookie
+  decode, sky probe and decal pages draw the same way.
+- **The phase run** (52's, `gate-phase-20261209-175457`): 5,565 s: pictures 4,129 (forest 1,800, cut at its limit;
+  editor screens 706; day 416; water 314; cover 229), units 661, perf 621, lint 99, build 27, boot 26. Placed and
+  undone every run: forest, cover, water, the stand, fires, cards, far glow, fog, indoor fog, 128 lamps, the editor
+  screens' water, fog and map set. `loadAreaCached` (`tools/voxel-bench/world-cache.ts:94`) caches generated test
+  grids for unit tests only; nothing caches staging's town with bench content in it.
+- **Baseline numbers.** 52's phase run at low: GPU frame 10.15 (9.80–14.35), near 4.34, far 3.44, shadows 1.22, post
+  1.13 ms; 29.9 fps; page heap 563, GPU 1,033 MiB. The demo at low after 52's deploy (plan-52 §9): 28.2 fps, GPU frame
+  34.0 ms, post ≥ 22.78, plants ≥ 24.0 (stamped 12.8, cover 12.0), near 4.85; page and simulation each about a quarter
+  busy; its numbers are of a frame missing D1305's pass.
+
+## 3. Format entries (decided by the reviewer, §7)
+
+**None.** No voxel record, region file, edit command, scene field or far cache format changes in 53
+(`FAR_CACHE_FORMAT` stays 6). The two optional entries of the approved plan are not built as stored formats:
+
+- **A tile's material list** (D857's rest): not a stored file. If 53.7's counts show a first material change still
+  reads every region's palettes, the list is kept as a rebuildable cache under the project's `cache/`, keyed by the
+  region files' stamps (`file-stamps.ts`); a missing or stale one is rebuilt and nothing validates or ships it. It is
+  the first part of 53.7 to go if the item runs long.
+- **A draw-only derive for mip nodes** (perf row 35): not built. No item of §4 needs it; the row stays in
+  `docs/perf-recommendations.md`.
+
+A tier table value (a quality level's code table, add-only) is not a format entry: 53.0e, 53.1 and 53.3 may change
+one, each logged in §7 with its picture.
 
 ## 4. Items (the contract)
 
@@ -76,45 +142,93 @@ assert counts, bytes or ratios, never wall-clock time.
 | Item | Builds | Proven by |
 |---|---|---|
 | 53.0 | **Measure first.** three.js check (assess only); `df`; the slow list once. The simulation's 77 ms traced to its cause (a fix inside this item if small, else its own item with the owner told). The post pass made readable (D661: measured without the hide costing more than the stack). The report run in rounds with the spread shown. A travel run and a Play start recorded as the before. A fresh memory table by entry (the last is 2026-11-20). | the cause named with its evidence; the post stack's first real number; the before table in §9 |
-| 53.1 | **The post stack at low.** From 53.0's number: the temporal upscale's resolve, the motion-vector target, the exposure meter, the fog's depth copy; each kept, cheapened or dropped at low by its measured share. | the per-pass shares before and after; pictures against the previous pack (no look change unless the page says so) |
-| 53.2 | **See-through on voxel cells** (D950). Bisected to the term that costs, then a tile mask so pixels away from the cut pay nothing. | unit: tiles marked against a made cut (counts); the room camera's `near` before and after; pictures E22–E26 |
-| 53.3 | **The lighting read.** The light volume's per-pixel read at half rate at medium (q2); at low, the static shadow map redrawn only when the sun has moved a step (q5). | unit: reads a frame and shadow redraws against sun steps (counts); pass shares recorded, "unverified on target hardware"; a fast day's pictures |
-| 53.4 | **Streaming and settle.** Swap batching, grids stepped by rings, the walk graph's and the streamer's slices against the 223.9 ms frame; D844 here if phase 50 has not taken it. | unit: work a step within its slice (counts); the travel run's longest frame, frames over 100 ms and settle, before and after |
-| 53.5 | **Occlusion culling revisited** (D282, D286). A whole-frame A/B of the depth pyramid on voxel worlds at the orbit, street and room cameras; then its upkeep cut, or `auto` turned off for voxel worlds (q1). | the A/B table; unit: with `auto` off no pyramid pass is built (counts) |
-| 53.6 | **Memory.** The editor's CPU copies (row 36); the far brick pool shrunk after a map jump and its overshoot shown in the memory table (D871, q4). | unit: bytes held after a release (counts); the memory table before and after |
-| 53.7 | **Edit-time costs** (the roadmap's list). D797's read of every scene on each command; a cache of plant tile lists between steps; a material change remaking only the tiles that hold it (D857's rest); plant tiles made after the command answers, joined to its undo step (D860, q3); the overlay rebuilt whole when asked (D858). | unit over HTTP against a real backend: tiles made a command (counts), the undo step whole after the follow-up; the town's command times recorded |
-| 53.8 | **Play start.** The counts' settle (row 52) and the first round's draw submit, on what 49h left of the texture path. | the Play start bench before and after; the ready flag's unit tests still green |
-| 53 close | Review by a fresh agent, fixes, the phase run, the read, the acceptance page with the before/after table; merged on the owner's word. | as every close |
+| 53.0c | **D1305: the demo's middle-distance sheet at low** (owner, 2026-12-10). Trace which material and which draw build the empty `OutputType` and which render context loses its command buffer once the far field draws (§2e's mechanism is a lead, not a finding: a draw into a target of its own made while the scene's outputs are still set on the renderer). Say whether 52 caused it, from the failing draw's history (no bisect across far cache formats). Fix it at its cause; if the lead holds, the fix is **one helper** in three-adapter that puts the renderer's target and outputs aside for a draw into its own target and puts them back, used by every such draw (the far palette, the exposure meter, the cookie decode, the sky probe, the decal pages and the ones that already do it by hand), never a line copied into each. The item is done when the takes show ground and trees where the sheet was; a sheet that stays after the error is gone is still this item. Then the demo's frame is measured once more (`--measure`, by category and ring): 53.0e's before. | unit: with the scene's outputs set, the failing draw is made with outputs that match its target and the renderer's target and outputs are as found after it (counts on a recording renderer); no draw in three-adapter sets a render target outside the helper and its listed owners (a source test); the demo's takes (52's cameras, both angles) at low before and after, opened; no WGSL or command-buffer error in a low play's log with the far field drawn; the town's L-pictures of the far field retaken (`--only`), as before |
+| 53.0d | **The phase run's length** (owner, 2026-12-10; 93 min at 52's close, 28.5 at 47T). **(a) Cached bench worlds.** The forest, the cover run (meadow, road, reeds, stand) and the water run are each placed once into a bench project of their own in staging's data root (`bench-town-forest`, `bench-town-cover`, `bench-town-water`, beside `bench-sets-4095`): a copy of `voxel-slice` whose unchanged files are hard links, placed by the same bench code with no undo, the far cache settled, a `bench-world.json` holding its key. `run.mjs bench-world <name> [--rebuild]` makes one; the picture runs of those three take from them (`--project`, no placing, no undo) and make a missing or stale one first. Key: the bench's name and options, a digest of its placement modules' code (`codeDigest`, packages external), the engine's stored-format versions, and a digest of the town's region files. One folder a bench (a new key replaces it); the three together at most 2 GB of new bytes, refused under 4 GB free; `voxel-slice` is never written. The other runs keep place-and-undo; after the three, every run's place, take and undo seconds are listed, and one more placement is cached only where place plus undo passes 120 s. **(b) Pictures by what changed.** `tools/voxel-bench/picture-areas.ts`: one table from path patterns to picture runs and editor screens, and a pure function from a list of changed paths to the ids to take. A path that takes no picture is listed (docs, tests, `*.test.ts`, the MCP adapter, the protocol, the exporter's scan); an area's paths take its runs (fog, fluids, plants and cover, see-through, the light volume, effects, material sets, the editor); **every other path under `packages/`, the lockfile, and the picture code itself are the renderer's shared paths and take the whole set**, so a file nobody listed can never skip a picture. `tools/gate.sh phase` gives it `git diff --name-only` from the merge base with `main` (no difference, or `--pictures all`: the whole set), passes the ids to the picture command, and writes the choice and its reason into the run's summary and the pack. A picture not taken is `not taken: untouched` in `pictures.json` (not red), and the read and the review page say "as the previous pack" for it. **(c)** The bench writes the GPU category list into its JSON from the one list and `tools/perf-report.mjs` reads it there (its own copy goes). `docs/pictures.md`, the gate's usage text and AGENTS.md's gate lines change in the same commit. Aim: a whole-set run about 60 minutes, a chosen run 45 or under. | unit: the ids chosen from lists of changed paths (counts: a docs-only list none, a fog file the fog runs, an unlisted package file all 104, an empty list all); the key moves with the bench code, its options, a format version and the town's regions, and with nothing else; a bench project made from a small generated world on disk opens with its bench cells while the source's region files are byte-identical before and after (sha256), and holds links, not copies (inode counts); the forest's pictures from the cached world beside 52's, opened; the close's phase run length by step against 52's 5,565 s |
+| 53.0e | **D1304: the demo's frame at low** (owner, 2026-12-10; its own item, the reviewer's call). From 53.0c's fresh measure (52's numbers are of a frame missing a pass). **Trace** both halves on the demo at its start view and one hand-over camera: post by stage (the stages as readings inside the category on the profiler's pass list, as the rings are; no budget row), the plants by ring with the drawn copies, triangles and levels, and the demo's memory by entry (never read). Name each cause as the engine's or the asset's (triangles a level, a missing level or `impostorSize`, texture sizes: those go to `docs/requests/demo-<date>.md`, the demo is not edited). **Fix the plant half here**, engine causes first; then, if the plants still do not fit low's frame on the demo, low's band takes the rule 52 approved and never applied to it (§6 q6), through the resolved draw block only. The post half's fix is 53.1. | the causes named with their numbers; unit: whatever the fix changes, by counts (copies and triangles drawn against distance at low; the draw block's values at each tier); the demo's frame at low before and after by category and ring, in rounds with the spread; the demo's hand-over takes and the bench forest's (cached) before and after, opened; medium "unverified on target hardware" |
+| 53.1 | **The post stack at low, where it costs.** On the town it is about 1 ms (53.0, 51b, 52): left alone unless a stage's share shows outside the spread. On the demo it read 23 ms: from 53.0e's stage shares, each stage that holds over 2 ms at low is kept, cheapened or dropped at low by its measured share (the fog march's scale, steps and lamp reads, the fog volumes, underwater, grading, the temporal upscale's resolve and history, the exposure meter). The motion target's share is read once (a scene pass without it), then left or cut by the same rule. A cheaper stage at low is a tier table value; no stage is dropped where a picture shows it missed. `post` and `fog` overlap where gas draws: the report says so beside both. | the stage shares before and after on the demo and the town, in rounds; unit: the stages built at low for a look with and without gas (counts); the demo's start take, the fog pictures (every `fog-*` camera of the list and the fog screens E10, E31, E32) and the town's day pictures against the previous pack: a look change is named on the acceptance page |
+| 53.5 | **Occlusion culling revisited** (D282 → perf row 22, D286). Before 53.2–53.4, so they measure with the setting that stays. A whole-frame A/B of the depth pyramid on voxel worlds (GPU frame, page thread, draws and triangles) at the orbit, street and room cameras, inside the cached bench forest and at the demo's start view. Then by §6 q1: `auto` culls nothing on voxel worlds, or the pyramid stays and its page upkeep (rows 19, 32) is cut. D286's adaptive rule is not built in 53. | the A/B table in rounds; unit: with `auto` deciding off no pyramid pass is built and no occludee waits on one (counts); `occlusion_culling: 2` still turns it on |
+| 53.2 | **See-through on voxel cells** (D950; unchanged since 49f). Bisected to the term that costs (the mask's read in every voxel program is the lead), then a tile mask so pixels away from the cut pay nothing. Stopped and D950 left open with the table if the term found gives under 1 ms at the room camera. | unit: tiles marked against a made cut (counts); the room camera's `near` before and after, in rounds; the seeThrough run's pictures and E24–E26 |
+| 53.3 | **The static shadow map's redraws.** Counted first at a fast day and at a flight through the bench forest: redraws by sun steps (0.05° today) and by stamped models' fade starts and ends (each regroups the static batches since 52). Then: at low the map is redrawn every 0.25° of sun, a tier value (q5); fades that start or end in one frame cost one regroup and one redraw, and a fade that changes no caster's presence none. The light volume's read at medium is not built (q2). | unit: redraws against sun steps and against fades in a frame (counts); `shadows` at a moving sun before and after, in rounds; a fast day's pictures; "a fading model casts no shadow" stays noted |
+| 53.4 | **Streaming and settle.** The 150 m/s travel run retaken first as the before (53.0's predates 52's mesh rings), plain and across the town of grids, with the profiler's spans of its longest frames: where 57.6–59.5 missed frames a minute (13.7 at 47a.13) and the 223.9 ms frame (row 7) come from is named before anything is built. Then the two largest causes fixed, each inside its arbiter slice (the leads: swaps batched, grids stepped by rings, the walk graph's and the streamer's slices). From 52's loose ends: the editor's streamer resolves a world with the adapter's level, as its cut does; `resolveVoxelWorld` once a frame a world and the plants' 0.25 m re-check, cut only if their counts show in the page's spans. High's simulation frame (98 ms, the streamer) is recorded, not chased. | the causes named with their spans; unit: work a step within its slice, resolver calls a frame, level-0 chunks the editor loads at low (counts); the travel run's longest frame, frames over 100 ms, missed a minute, full detail and settle, before and after, two flights each |
+| 53.8 | **Play start.** The bench sets its tier itself (53.0 found it did not). The counts' settle (21.8–23.8 s at 53.0; row 52) and the first round's draw submit, with what 50–52 added to a start: impostor bakes, the fog window's fill, and every model and plant fading in when a world opens. What is there at the first mask draws without a fade. | the Play start bench on the town and the cached forest before and after, three plays each; unit: no fade term on a copy present at the first mask, the ready flag's tests green (counts) |
+| 53.7 | **Edit-time costs** (the roadmap's list), measured first: the town's command times today (D860's 311 s is from before D857's fix) and a plant edit's far follow-up (new since format 6). Then: perf row 13 (every scene read on each command); a cache of plant tile lists between steps; plant tiles made after the command answers, joined to its undo step, dropped whole by an undo or a newer step that lands first (D860, q3); the overlays rebuilt whole from the records by a command and after a refused write (D858); a material change remaking only the tiles that hold it (D857's rest, §3: a cache, last). | unit over HTTP against a real backend: tiles made a command, files read a step, scenes read a command (counts); the undo step whole after the follow-ups, and after an undo sent while they run; the overlay equal to a rebuild after a refused write; the town's command times before and after |
+| 53.6 | **Memory.** The table by entry retaken with its three new rows (`impostors`, `fogWindow`, `fogPresence`) at low, and the demo's from 53.0e; the far caches' sizes and `farGpu` at high on the bench forest after V2 (377.9 of 384 MiB before). The far brick pool shrunk after a map jump and its overshoot shown in the table (D871, q4). The editor's CPU copies (row 36) only where one release frees over 50 MiB. | unit: bytes held after a release and after a map jump (counts); the memory table before and after |
+| 53 close | Review by a fresh agent, fixes, the phase run (the whole picture set: 53 changes the renderer's shared paths), the read, the demo's takes and frame once more, the acceptance page with the before/after table and the run's length by step; the roadmap's first three "noted for after" lines replaced by what 53 left; D1304, D1305 and the rows 53 settles moved; merged and deployed on the owner's word of 2026-12-10 (no stop). | as every close |
+
+Not in 53: the light volume's read at a lower rate (q2), D286's adaptive `auto`, a stored material-list file and
+the mip nodes' draw-only derive (§3), D1300–D1302, the fading model's shadow, the pieces' end measured from the
+focus, the copy chain's 30 levels, the paler far crowns and L5's hillside (looks; they stay under the roadmap's
+"noted for after"). No picture id is added: the demo's takes are bench takes in the work folder.
 
 ## 5. How this phase is run
 
-As 49g and 49h (`docs/briefs/voxel-agent-brief.md`, a "53" section). Foundations named first (design page §6): the
-profiler and its pass list, the budget table, the frame arbiter; no item adds a measure of its own beside them. One
-bench at a time on this host, in a memory-capped scope. A result that is inside the spread is reported as "no change
-measured", never as a gain. What cannot be decided here is listed for the owner's hardware: medium and high frame
-times (every light-volume cost), low with real 4096² sets and forests, any GPU change under 1–3 ms, anything in
-motion (upscale ghosting, a lower-rate light read under a moving camera, shadow stepping), the minute-long start on
-the owner's RTX 5090, and behaviour near 4 GB on an 8 GB machine.
+As 52 (`docs/briefs/voxel-agent-brief.md`, a "53" section): one item agent at a time in the foreground, a
+`progress.txt` each, every green part committed and pushed. The owner answers no plan question; what would have
+waited for him is the reviewer's call, logged in §7.
 
-**Estimate** (agent time, unmeasured): 95–140 h. 53.0 10–14, 53.1 8–12, 53.2 6–10, 53.3 12–18, 53.4 16–24, 53.5
-10–16, 53.6 6–10, 53.7 14–20, 53.8 6–10, close 6–8. It splits cleanly into 53-a (53.0–53.3: measuring and the GPU
-frame), 53-b (53.4–53.6: streaming, culling, memory) and 53-c (53.7, 53.8: the editor and Play start).
+**Foundations named first** (design page §6), none rebuilt: the profiler, its pass list with the rings and the
+budget table, and the frame arbiter's slices (row 7: every measure and every per-frame cost of 53; a new reading is a
+row of the pass list, never a timer of its own); the resolved draw block `resolveVoxelWorld(c, level).draw` (every
+distance, band and fade an item tunes); the culled-instance table and the copy rows with their fade (row 6: 53.0e,
+53.5, 53.8); the far cache and its bake runner (row 3: read only, format 6); the level resolver and the near cover
+mask (53.4); `dither-fade.ts`; the workspace's one write path and `file-stamps.ts` (53.7); for 53.0d the bench's own
+`codeDigest` and cache folder rules (`world-cache.ts`), the one picture list and `tools/staging.sh`. 53.0c's helper
+is the one new shared piece: it goes on the design page's "also shared" list in its commit.
 
-## 6. Questions for the owner (each with the default that stands if unanswered)
+**Measuring.** One bench at a time, alone in a memory-capped scope (low 6 G, medium 7 G, high 9 G), at the display
+cap, in rounds with the spread; every command one blocking call under 10 minutes. A result inside the spread is
+"no change measured", never a gain. Low is judged on this host; medium and high are pass shares, "unverified on
+target hardware". Nothing gates on a number. An item that tunes a value keeps it only if its before and after differ
+outside the spread or a picture shows why.
 
-1. **Occlusion `auto` on voxel worlds.** Default: kept only if the whole-frame A/B is no worse at the orbit, street
-   and room cameras; otherwise `auto` culls nothing there and D286 is not built.
-2. **The light read at medium and high.** Default: half rate at medium, full at high, low untouched; accepted from
-   pictures and pass shares.
-3. **D860.** Default: plant tiles may be made after the command answers, as follow-ups joined to its undo step.
-4. **D871.** Default: the far GPU budget stays soft; the brick pool shrinks after a map jump and any overshoot shows
-   in the memory table.
-5. **A moving sun at low.** Default: the static shadow map redrawn every 0.25° of sun, as a tier setting; the owner
-   looks at a fast day.
+**The demo** (`~/projects/thirdlight-demo`) is used in place for 53.0c, 53.0e, 53.1, 53.5 and the close, as 52 did:
+released by production first (the lead checks its ownership), opened on a fresh staging root, every bench object
+removed by its own commands, its region files proven byte-identical (sha256), nothing committed to its repo, its
+bake level and assets not changed. A cause that lies in its assets goes to `docs/requests/demo-<date>.md`.
 
-One more, about order rather than this plan: **53.0 could run now, before phase 50.** The simulation thread's 77 ms
-and the unread post stack are facts every later phase measures against, and 53.0 changes no look. Default: 53.0 runs
-as a short item right after 49h, and the rest of 53 keeps its place.
+**What cannot be decided here** is listed for the owner's hardware on the acceptance page: medium and high frame
+times, low with real 4096² sets, any GPU change under 1–3 ms, anything in motion (upscale ghosting, shadow stepping
+at 0.25°, fades at a world's open), the minute-long start on the RTX 5090, behaviour near 4 GB on an 8 GB machine.
+
+**Tests**: one `tools/gate.sh check` each for 53.0c, 53.0d, 53.0e+53.1, 53.5+53.2, 53.3, 53.4, 53.8, 53.7+53.6 and
+the close (nine), then one phase run. An item that shares a check proves itself by its own unit files until the
+shared check. Test time is about 55 minutes of checks and about an hour of phase run: over the hour a phase is
+given, said here and reported at the close with the run's length by step against 52's.
+
+**Estimate** (agent time, unmeasured): 89–138 h. 53.0c 4–8, 53.0d 10–14, 53.0e 6–10, 53.1 6–10, 53.5 6–10, 53.2
+6–10, 53.3 5–8, 53.4 16–24, 53.8 6–10, 53.7 14–20, 53.6 4–6, close 6–8.
+
+**If the run must be cut short**, in this order, each as one line under the roadmap's "noted for after": 53.6
+(every entry is inside its budget), 53.3, 53.5 past its A/B table, 53.2, 53.8. Never cut: 53.0c, 53.0d, 53.0e, 53.1,
+53.4, 53.7 and the close.
+
+## 6. Defaults (confirmed or changed by the reviewer, 2026-12-10, §7; the owner answers no plan question this phase)
+
+1. **Occlusion `auto` on voxel worlds** (changed). The depth pyramid stays on only if the whole-frame A/B shows a
+   gain outside the spread at one camera or more and no loss at any. Otherwise `auto` culls nothing on voxel worlds
+   (a project can still turn it on), and D286 stays open, not built. In a game: nothing seen; a frame a little
+   shorter or the same.
+2. **The light read at medium and high** (changed: not built). The read stays at full rate at both. A lower rate
+   shows only under a moving camera on hardware this host does not have; it is one line under "noted for after",
+   for the owner's machine.
+3. **D860** (confirmed). Plant tiles are made after the command answers, as follow-ups joined to its undo step. In
+   the editor: the brush answers at once and the trees arrive over the next seconds; one undo takes all of it.
+4. **D871** (confirmed). The far GPU budget stays soft; the brick pool shrinks after a map jump and any overshoot
+   shows in the memory table.
+5. **A moving sun at low** (confirmed). The static shadow map is redrawn every 0.25° of sun at low (0.05° stays at
+   medium and high), a tier value. In a game: at low, far shadows move in small steps through a fast day; the owner
+   looks at one.
+6. **Low's plants on the demo** (new; 52's q5 applied). If the demo's plants do not fit low's frame once the engine
+   causes are fixed, low draws models and impostors to the level-1 edge (128 m) and cells from there
+   (`propCellsLevel` 2), and cover thins to the tier's reach sooner; medium and high keep 3. In a game at low: trees
+   past about 130 m are the far field's shapes, not models. Before and after takes on the acceptance page.
+7. **A phase run's pictures** (new). A phase run takes the pictures its changed files can touch, and the whole set
+   when a shared renderer file changed or the table does not know a file. The page shows the others as "as the
+   previous pack". 53's own close takes the whole set.
+8. **Post at low** (new). A post stage is made cheaper at low only by its measured share on the demo; no stage is
+   switched off where a picture shows it missed. Any look change at low is on the acceptance page with its pair.
+
+The order question of 2026-12-06 (53.0 before 50) is done.
 
 **Answers (owner, 2026-12-06):** "the defaults are accepted" for q1–q5. Order: 53.0 first, as the baseline; then 50
 (vegetation), 51 (fog), 52 (draw rings and LODs); the rest of 53 last, so the performance pass covers those new
@@ -145,19 +259,39 @@ features. Plans 50, 51 and 52 are not approved by this.
   each reading as a median with its range; it adds about 7 minutes to a phase run. Medium and high headroom runs
   take a 7 G and a 9 G scope (6 G and 7 G were killed).
 
+- 2026-12-10 (owner): the rest of 53 runs now, on branch `phase-53` from main 38f60d95 (52 merged and deployed,
+  acceptance-52 answered with every default), to the merge and the deploy without a stop. The owner answers no plan
+  question this phase: every decision that would have waited for him goes to an independent Fable reviewer, followed
+  and logged as "the reviewer's call". Three items added in front of 53.1, in this order: 53.0c (D1305, the demo's
+  sheet at low), 53.0d (the phase run's length: cached bench worlds, pictures by what a phase touches; near 45 min),
+  53.0e (D1304, the demo's frame at low; placement the reviewer's). §2e written from the lead's re-read at 38f60d95.
+
+- 2026-12-10 (the reviewer's call, `~/.cache/thirdlight-phase53/work/plan/review-verdict.md`): the plan APPROVED
+  with changes. Order 53.0c, 53.0d, 53.0e, 53.1, 53.5, 53.2, 53.3, 53.4, 53.8, 53.7, 53.6, close. 53.0e its own item
+  (the trace and the plants; the post fix is 53.1). The light read's lower rate at medium not built (q2 changed);
+  q1 tightened to "a gain outside the spread"; q6–q8 new. No format entry: the material list is a cache if built,
+  the mip derive not built. 53.0d: three cached bench projects in staging's root as hard-linked copies, the picture
+  runs chosen from a path table with the whole set as the default. Nine checks and one phase run; cut order 53.6,
+  53.3, 53.5's second half, 53.2, 53.8.
+- 2026-12-10 (the lead, before 53.0c): three.js npm newest is 0.187.0, the version pinned: nothing to assess, no
+  update. `df -h /`: 10 G free. The demo's ownership reads `released`. D-block D1350–D1399 reserved for `phase-53`.
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
+| 53.0c | not started |
+| 53.0d | not started |
+| 53.0e | not started |
 | 53.1 | not started |
+| 53.5 | not started |
 | 53.2 | not started |
 | 53.3 | not started |
 | 53.4 | not started |
-| 53.5 | not started |
-| 53.6 | not started |
-| 53.7 | not started |
 | 53.8 | not started |
+| 53.7 | not started |
+| 53.6 | not started |
 | 53 close | not started |
 
 ## 9. Results
