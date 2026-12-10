@@ -4,11 +4,14 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { latestReport, median, overRounds, perfNumbers, perfReport } from './perf-report.mjs';
+import { GPU_PASS_CATEGORIES } from '@thirdlight/project-model';
+
+import { categoriesOf, latestReport, median, overRounds, perfNumbers, perfReport } from './perf-report.mjs';
 
 /** A headroom result trimmed to the fields the report reads. */
 const headroom = (meanMs, gpuMs) => ({
   quality: 'low',
+  gpuCategories: GPU_PASS_CATEGORIES,
   viewport: { width: 1280, height: 720 },
   cap: { fps: 30 },
   start: { load: [1.2, 1.1, 1.0] },
@@ -21,7 +24,21 @@ describe('the phase performance report', () => {
   it('reads frame rate, frame time, GPU time and memory from a headroom run', () => {
     const n = perfNumbers(headroom(33.42, 9.14));
     expect(n).toMatchObject({ fps: 29.9, missed: 0, frames: 89, frameP50Ms: 33.2, frameP95Ms: 38.3, gpuFrameMs: 9.14, pageHeapMiB: 553, gpuMiB: 978, capFps: 30 });
-    expect(n.gpuMs).toEqual({ near: 3.1, far: null, shadows: 0.6, lighting: null, post: null, effects: null, fluids: null });
+    expect(n.gpuMs).toEqual({ near: 3.1, far: null, shadows: 0.6, lighting: null, post: null, effects: null, fluids: null, plants: null, fog: null });
+  });
+
+  it('reads its categories from the list the bench wrote, so every category of the engine shows', () => {
+    const md = perfReport(perfNumbers(headroom(33.42, 9.14)), null);
+    for (const c of GPU_PASS_CATEGORIES) expect(md).toContain(`| GPU ${c} |`);
+    expect(md).toContain('| GPU plants | — | — |');
+    // A result from before the bench wrote its list: the categories its rounds measured.
+    const old = headroom(33.42, 9.14);
+    delete old.gpuCategories;
+    expect(categoriesOf(old)).toEqual(['near', 'shadows']);
+    // A kept report from before: its categories are its readings' keys, beside this run's.
+    const kept = perfNumbers(old);
+    delete kept.categories;
+    expect(perfReport(kept, perfNumbers(headroom(40, 11)))).toContain('| GPU fog | — | — |');
   });
 
   it('shows the previous run beside this one, and dashes where a number is missing', () => {

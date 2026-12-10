@@ -18,7 +18,16 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
-const CATEGORIES = ['near', 'far', 'shadows', 'lighting', 'post', 'effects', 'fluids'];
+/**
+ * The GPU categories a result reads, in the engine's order: the bench writes the one list (project-model
+ * `GPU_PASS_CATEGORIES`) into its JSON; a result from before it did gives the categories its rounds measured.
+ */
+export function categoriesOf(h) {
+  if (Array.isArray(h.gpuCategories) && h.gpuCategories.every((c) => typeof c === 'string')) return h.gpuCategories;
+  const seen = [];
+  for (const r of Array.isArray(h.rounds) ? h.rounds : []) for (const x of r?.gpu?.categories ?? []) if (typeof x?.category === 'string' && !seen.includes(x.category)) seen.push(x.category);
+  return seen;
+}
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const round2 = (x) => Math.round(x * 100) / 100;
@@ -46,6 +55,7 @@ export function overRounds(values, own = null) {
 /** The numbers the report shows, from a headroom result (null where the run did not produce one). */
 export function perfNumbers(h) {
   const rounds = Array.isArray(h.rounds) ? h.rounds : [];
+  const categories = categoriesOf(h);
   const round = rounds[0];
   const noLoad = round?.noLoad;
   // A round whose measurement found no frame (no point past the cap: its windows held no frames) read nothing, not zeros.
@@ -53,7 +63,7 @@ export function perfNumbers(h) {
   const cat = (g, c) => g.categories?.find((x) => x.category === c);
   /** Each category over the rounds; below resolution when most rounds that read it found it so (the routine's own verdict). */
   const gpuCats = Object.fromEntries(
-    CATEGORIES.map((c) => {
+    categories.map((c) => {
       const readings = gpus.map((g) => cat(g, c)).filter((x) => x !== undefined && num(x.medianMs) !== null);
       const r = overRounds(readings.map((x) => x.medianMs), readings.length === 1 ? readings[0].spreadMs : null);
       const below = readings.filter((x) => x.belowResolution === true).length * 2 > readings.length;
@@ -62,9 +72,10 @@ export function perfNumbers(h) {
   );
   const frame = overRounds(gpus.map((g) => g.frameMs));
   // A negative reading (a hide that cost more than what it hid) is no reading of the category, so it is not summed.
-  const readable = CATEGORIES.map((c) => gpuCats[c]).filter((r) => r !== null && !r.belowResolution && r.ms >= 0);
+  const readable = categories.map((c) => gpuCats[c]).filter((r) => r !== null && !r.belowResolution && r.ms >= 0);
   return {
     quality: h.quality ?? null,
+    categories,
     viewport: h.viewport ? `${h.viewport.width}x${h.viewport.height}` : null,
     capFps: num(h.cap?.fps),
     fps: num(noLoad?.meanMs) !== null && noLoad.meanMs > 0 ? Number((1000 / noLoad.meanMs).toFixed(1)) : null,
@@ -76,7 +87,7 @@ export function perfNumbers(h) {
     gpuRounds: gpus.length,
     gpuFrameMs: frame?.ms ?? null,
     gpuFrame: frame,
-    gpuMs: Object.fromEntries(CATEGORIES.map((c) => [c, gpuCats[c]?.ms ?? null])),
+    gpuMs: Object.fromEntries(categories.map((c) => [c, gpuCats[c]?.ms ?? null])),
     gpu: gpuCats,
     /** The readable categories' medians summed (what of the GPU frame the registered passes account for). */
     gpuSumMs: readable.length === 0 ? null : round2(readable.reduce((a, r) => a + r.ms, 0)),
@@ -104,13 +115,16 @@ function showReading(r, bare) {
 
 /** The report's Markdown: this run beside the previous one (or a dash where there is none). */
 export function perfReport(now, prev, meta = {}) {
+  // A kept report from before the list was written holds its categories only as the keys of its readings.
+  const names = (r) => r?.categories ?? Object.keys(r?.gpuMs ?? {});
+  const categories = [...names(now), ...names(prev).filter((c) => !names(now).includes(c))];
   const rows = [
     ['frame rate (no load)', show(now.fps, ' fps'), show(prev?.fps, ' fps')],
     ['frames missed / drawn', `${show(now.missed)} / ${show(now.frames)}`, prev ? `${show(prev.missed)} / ${show(prev.frames)}` : '—'],
     ['frame time p50 / p95', `${show(now.frameP50Ms)} / ${show(now.frameP95Ms)} ms`, prev ? `${show(prev.frameP50Ms)} / ${show(prev.frameP95Ms)} ms` : '—'],
     ['GPU frame (the ballast line\'s intercept)', showReading(now.gpuFrame, now.gpuFrameMs), showReading(prev?.gpuFrame, prev?.gpuFrameMs)],
     ['GPU categories\' sum (readable ones)', show(now.gpuSumMs, ' ms'), show(prev?.gpuSumMs, ' ms')],
-    ...CATEGORIES.map((c) => [`GPU ${c}`, showReading(now.gpu?.[c], now.gpuMs[c]), showReading(prev?.gpu?.[c], prev?.gpuMs?.[c])]),
+    ...categories.map((c) => [`GPU ${c}`, showReading(now.gpu?.[c], now.gpuMs?.[c]), showReading(prev?.gpu?.[c], prev?.gpuMs?.[c])]),
     ['GPU resolution (the control\'s noise)', showReading(now.resolution, null), showReading(prev?.resolution, null)],
     ['page heap', show(now.pageHeapMiB, ' MiB'), show(prev?.pageHeapMiB, ' MiB')],
     ['GPU memory', show(now.gpuMiB, ' MiB'), show(prev?.gpuMiB, ' MiB')],

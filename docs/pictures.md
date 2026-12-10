@@ -248,12 +248,25 @@ and say in the phase's results what was added or dropped.
 ## Running it
 
 ```
-tools/gate.sh start pictures; tools/gate.sh wait     # alone, detached (about 15 minutes)
-tools/gate.sh start phase; tools/gate.sh wait        # the phase run: it takes the pictures after the perf report
+tools/gate.sh start pictures; tools/gate.sh wait     # alone, detached (the whole set: about an hour)
+tools/gate.sh start pictures --only L57,L58; tools/gate.sh wait   # some pictures alone
+tools/gate.sh start phase; tools/gate.sh wait        # the phase run: the pictures its change needs, after the perf report
+tools/gate.sh start phase --pictures all; tools/gate.sh wait      # the phase run with the whole set
 ```
 
+**Pictures by what changed.** The phase run gives the picture command the paths its branch changed since the merge
+base with `main` (`git diff --name-only`, `--changed FILE`), and `tools/voxel-bench/picture-areas.ts` picks the
+pictures they need from one table: documentation, tests (`*.test.ts` and the like), the MCP adapter, the protocol,
+the exporter's scan and the tools other than the benches take none; an area's package paths take its pictures (fog,
+fluids, plants and cover, see-through, the light volume, effects, material sets, the editor's screens); **every other
+path under `packages/`, the lockfile and the picture code itself are the renderer's shared paths and take the whole
+set**, as does a branch with no difference. A wrong guess costs minutes, never a missed picture. The choice and its
+reason are in the run's summary (`pictures chosen: …`), in `pictures.json` (`choice`) and the README. A picture not
+taken is in `pictures.json` as `not taken: untouched` (not red, not counted as failed); the read's skeleton names
+those in one line and the review page says "as the previous pack" for them.
+
 `TL_PICTURES_DIR=DIR` puts the pack in `DIR/<run>/` (default `~/.cache/thirdlight-pictures/<run>/`). The command
-itself is `node tools/voxel-bench/run.mjs pictures --out DIR [--only L1,E2]` inside a capped scope. It needs the
+itself is `node tools/voxel-bench/run.mjs pictures --out DIR [--only L1,E2] [--changed FILE]` inside a capped scope. It needs the
 GPU: on a host without one it takes nothing (software rendering is not the product's look). It starts staging
 when staging is not running and stops it after; nothing is left running.
 

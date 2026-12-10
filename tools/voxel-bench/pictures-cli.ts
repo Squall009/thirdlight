@@ -19,6 +19,10 @@
  * shows never changes it.
  *
  *   --out DIR (default ~/.cache/thirdlight-pictures/<time>)   --only IDS (a part of the list, e.g. L1,E2)
+ *   --changed FILE  the paths a change touched, one a line (`tools/gate.sh phase`: from the merge base with main): the
+ *                   pictures they need are taken (picture-areas.ts), every other one is in the pack as
+ *                   `not taken: untouched`; the choice and its reason are in pictures.json and the README. An empty
+ *                   file takes the whole set.
  *   --perf-reports DIR (default ~/.cache/thirdlight-logs/perf-reports)   --origin URL (staging's)
  */
 import { spawnSync } from 'node:child_process';
@@ -28,8 +32,9 @@ import { basename, join } from 'node:path';
 import { gpuAvailable } from '../../tests/e2e/browser-env.mjs';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { stagingScreens, yardScreens } from './editor-screens';
+import { picturesForPaths, type PictureChoice } from './picture-areas';
 import { camerasOf, PICTURE_RUNS, PICTURES, pictureListProblems, type PictureRun, type ScreenName, type ScreenPicture, type WorldPicture } from './picture-list';
-import { failed, packFileName, packJson, packReadme, readSkeleton, worldResults, type PictureResult } from './picture-pack';
+import { failed, packFileName, packJson, packReadme, readSkeleton, untouchedResult, worldResults, type PictureResult } from './picture-pack';
 
 const REPO = process.env['TL_VOXEL_BENCH_REPO'] ?? process.cwd();
 const argv = process.argv.slice(2);
@@ -42,6 +47,7 @@ const startedAt = new Date().toISOString();
 const OUT = arg('out') ?? join(homedir(), '.cache', 'thirdlight-pictures', startedAt.slice(0, 16).replace(/[:T]/g, ''));
 const RAW = `${OUT}.raw`;
 const ONLY = arg('only')?.split(',').filter((x) => x !== '') ?? null;
+const CHANGED = arg('changed');
 const REPORTS = arg('perf-reports') ?? join(homedir(), '.cache', 'thirdlight-logs', 'perf-reports');
 const STAGING = { origin: arg('origin') ?? 'http://127.0.0.1:4180', root: join(homedir(), 'thirdlight-staging-p45'), project: 'voxel-slice', world: 'far' };
 const secs = (): number => Math.round((Date.now() - t0) / 1000);
@@ -68,7 +74,11 @@ const stagingActive = (): boolean => spawnSync('systemctl', ['is-active', '--qui
 async function main(): Promise<number> {
   const listProblems = pictureListProblems(PICTURES);
   if (listProblems.length > 0) throw new Error(`the picture list: ${listProblems.join('; ')}`);
-  const list = PICTURES.filter((p) => ONLY === null || ONLY.includes(p.id));
+  // The pack's list: the whole set when choosing by what changed (the untouched stand as the previous pack's).
+  const packList = PICTURES.filter((p) => ONLY === null || ONLY.includes(p.id));
+  const choice: PictureChoice | null = CHANGED === null ? null : picturesForPaths(readFileSync(CHANGED, 'utf8').split('\n'), packList);
+  if (choice !== null) console.log(`pictures chosen: ${choice.reason}`);
+  const list = choice === null ? packList : packList.filter((p) => choice.ids.includes(p.id));
   if (existsSync(OUT) && readdirSync(OUT).some((f) => f.endsWith('.png'))) throw new Error(`${OUT} already holds a pack: give a new --out`);
   // /tmp is RAM on this host: the fresh backend's data root and the browser's files go to disk.
   if (tmpdir().startsWith('/tmp')) process.env['TMPDIR'] = join(homedir(), '.cache', 'tmp', 'pictures');
@@ -84,7 +94,7 @@ async function main(): Promise<number> {
     if (!gpu) {
       for (const p of list) results.push({ id: p.id, source: null, settled: false, settle: 'not taken: no usable GPU on this host (software rendering is not the product\'s look)', specks: null, facts: {} });
     } else {
-      if (!stagingActive()) {
+      if (list.length > 0 && !stagingActive()) {
         log('starting staging (6G)');
         startedStaging = run('tools/staging.sh', ['start'], join(RAW, 'staging.log'), { TL_STAGING_MEM: '6G' }) === 0;
       }
@@ -133,23 +143,24 @@ async function main(): Promise<number> {
   } finally {
     if (startedStaging) run('tools/staging.sh', ['stop'], join(RAW, 'staging-stop.log'));
   }
+  if (choice !== null) for (const p of packList) if (!choice.ids.includes(p.id)) results.push(untouchedResult(p));
   // Into the pack: each picture under its list name.
   for (const r of results) {
-    const p = list.find((x) => x.id === r.id)!;
+    const p = packList.find((x) => x.id === r.id)!;
     if (r.source !== null && existsSync(r.source)) copyFileSync(r.source, join(OUT, packFileName(p, !r.settled)));
   }
   const usable = results.map((r) => (r.source !== null && !existsSync(r.source) ? { ...r, source: null, settle: `not taken: ${basename(r.source)} was not written` } : r));
   const perf = spawnSync(process.execPath, ['tools/perf-report.mjs', '--latest', REPORTS], { cwd: REPO, encoding: 'utf8' });
   const perfNote = perf.status === 0 ? 'perf-report.md (the newest phase run\'s numbers beside the one before)' : `none (${(perf.stderr || 'no report').trim()})`;
   if (perf.status === 0) writeFileSync(join(OUT, 'perf-report.md'), perf.stdout);
-  const json = packJson(list, usable, { run: basename(OUT), commit, startedAt, seconds: secs(), host: { load: loadavg().map((x) => Number(x.toFixed(2))) }, perf: perfNote });
+  const json = packJson(packList, usable, { run: basename(OUT), commit, startedAt, seconds: secs(), host: { load: loadavg().map((x) => Number(x.toFixed(2))) }, perf: perfNote, ...(choice !== null ? { choice: { all: choice.all, reason: choice.reason } } : {}) });
   writeFileSync(join(OUT, 'pictures.json'), `${JSON.stringify(json, null, 1)}\n`);
   writeFileSync(join(OUT, 'README.md'), packReadme(json));
   if (!existsSync(join(OUT, 'read.md'))) writeFileSync(join(OUT, 'read.md'), readSkeleton(json));
   const bad = usable.filter(failed);
   for (const r of bad) console.error(`pictures: ${r.id}: ${r.settle}`);
   const bytes = readdirSync(OUT).reduce((n, f) => n + readFileSync(join(OUT, f)).length, 0);
-  console.log(`pictures: ${list.length - bad.length} of ${list.length} taken and settled, pack ${OUT} (${(bytes / 1e6).toFixed(1)} MB), raw ${RAW}, ${secs()} s`);
+  console.log(`pictures: ${list.length - bad.length} of ${list.length}${list.length < packList.length ? ` chosen (${packList.length - list.length} untouched)` : ''} taken and settled, pack ${OUT} (${(bytes / 1e6).toFixed(1)} MB), raw ${RAW}, ${secs()} s`);
   return bad.length === 0 ? 0 : 1;
 }
 

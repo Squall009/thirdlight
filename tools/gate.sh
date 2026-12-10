@@ -17,13 +17,22 @@
 #                                  (the slow list too), the boot check, the performance report (frame rate, frame
 #                                  time, GPU time over three rounds, memory beside the previous phase run's;
 #                                  recorded, never gating),
-#                                  then the picture set.
-#   tools/gate.sh pictures         the picture set alone (docs/pictures.md): the fixed list's world pictures and
-#                                  editor screens, settled, as a pack for an agent's read in
+#                                  then the pictures the branch's change needs: the paths changed since the
+#                                  merge base with main (git diff --name-only) chosen by
+#                                  tools/voxel-bench/picture-areas.ts (docs and tests take none, an area's paths
+#                                  its pictures, any other package path, the lockfile or the picture code the
+#                                  whole set; no difference: the whole set). The choice and its reason are in the
+#                                  summary and the pack; a picture not taken is `not taken: untouched` (not red).
+#   tools/gate.sh phase --pictures all
+#                                  the same with the whole picture set, whatever changed.
+#   tools/gate.sh pictures [--only IDS]
+#                                  the picture set alone (docs/pictures.md), or only the pictures IDS (e.g.
+#                                  L57,L58): the fixed list's world pictures and editor screens, settled, as a
+#                                  pack for an agent's read in
 #                                  ~/.cache/thirdlight-pictures/<run>/ (TL_PICTURES_DIR in place of the first part).
 #                                  RED when a picture could not be taken or did not settle; what a picture shows
-#                                  never turns it red. About 15 minutes: start it detached.
-#   tools/gate.sh start check|phase|pictures [--failed]
+#                                  never turns it red. About an hour for the whole set: start it detached.
+#   tools/gate.sh start check|phase|pictures [--failed | --pictures all | --only IDS]
 #                                  the same, detached as the systemd unit thirdlight-gate (a caller that ends no
 #                                  longer kills it halfway); prints its log folder. For `phase` and `pictures`,
 #                                  which pass 10 minutes.
@@ -96,7 +105,11 @@ case "$mode" in
 esac
 
 failed_only=''
+all_pictures=''
+only_pictures=''
 [ "${1:-}" = --failed ] && { [ "$mode" = check ] || usage; failed_only=1; shift; }
+if [ "${1:-}" = --pictures ]; then { [ "$mode" = phase ] && [ "${2:-}" = all ]; } || usage; all_pictures=1; shift 2; fi
+if [ "${1:-}" = --only ]; then { [ "$mode" = pictures ] && [ -n "${2:-}" ]; } || usage; only_pictures=$2; shift 2; fi
 [ $# -eq 0 ] || usage
 
 # Straight from a shell: start again inside a capped scope, blocking (a run with no cap once peaked at 12.7 GB and
@@ -105,7 +118,7 @@ if [ -z "${TL_GATE_CAPPED:-}" ]; then
   enough_memory
   # shellcheck disable=SC2046
   exec sudo -n systemd-run --scope --quiet -p MemoryMax="$MEM" -p MemorySwapMax=0 -p CPUQuota="$CPU" -- \
-    sudo -n -u "$(id -un)" -- $(capped_env) tools/gate.sh "$mode" ${failed_only:+--failed}
+    sudo -n -u "$(id -un)" -- $(capped_env) tools/gate.sh "$mode" ${failed_only:+--failed} ${all_pictures:+--pictures all} ${only_pictures:+--only "$only_pictures"}
 fi
 
 exec 9> "$LOGS/gate.lock"
@@ -233,11 +246,21 @@ boot() { # boot [--last-failed]
 # pictures, their settle states and the newest performance report beside the one before. A picture that could not
 # be taken or did not settle is RED: the run did not do its job. What a picture shows is the agent's read, never
 # the gate's.
+# The phase run passes the paths its branch changed since the merge base with main; `--pictures all`, and the
+# pictures command alone, take the whole set (or `--only`'s).
 pictures() {
-  local t=$(date +%s) out=${TL_PICTURES_DIR:-$HOME/.cache/thirdlight-pictures}/${L##*/}
-  if node tools/voxel-bench/run.mjs pictures --out "$out" > "$L/pictures.log" 2>&1; then
+  local t=$(date +%s) out=${TL_PICTURES_DIR:-$HOME/.cache/thirdlight-pictures}/${L##*/} pick=()
+  if [ "$1" = changed ]; then
+    git diff --name-only "$(git merge-base HEAD main)" > "$L/changed-paths.txt" 2> /dev/null || : > "$L/changed-paths.txt"
+    pick=(--changed "$L/changed-paths.txt")
+  elif [ -n "$only_pictures" ]; then
+    pick=(--only "$only_pictures")
+  fi
+  if node tools/voxel-bench/run.mjs pictures --out "$out" "${pick[@]}" > "$L/pictures.log" 2>&1; then
+    grep '^pictures chosen: ' "$L/pictures.log" | while read -r line; do say "$line"; done
     say "$(grep '^pictures: ' "$L/pictures.log" | tail -1) ($(secs "$t"))"
   else
+    grep '^pictures chosen: ' "$L/pictures.log" | while read -r line; do say "$line"; done
     grep '^pictures: ' "$L/pictures.log" | tail -12
     fail pictures "$(tail -1 "$L/pictures.log") (pictures.log; $(secs "$t"))"
   fi
@@ -282,10 +305,11 @@ case "$mode" in
     verdict ;;
   phase)
     say "phase run at $(git rev-parse --short HEAD)"
-    build; lint; unit all; boot; perf; pictures
+    build; lint; unit all; boot; perf
+    if [ -n "$all_pictures" ]; then say 'pictures: the whole set (--pictures all)'; pictures all; else pictures changed; fi
     verdict ;;
   pictures)
-    say "pictures at $(git rev-parse --short HEAD)"
-    pictures
+    say "pictures at $(git rev-parse --short HEAD)${only_pictures:+ (only $only_pictures)}"
+    pictures all
     verdict ;;
 esac

@@ -5,7 +5,8 @@
  * the forms are tested without a browser.
  *
  * A picture is failed when it could not be taken or did not settle (the run did not do its job: RED); what a
- * picture shows is never a failure here, it is the read's to say.
+ * picture shows is never a failure here, it is the read's to say. A picture the change did not touch
+ * (picture-areas.ts) is not taken and not failed: `not taken: untouched`, the previous pack's stands for it.
  */
 import type { PictureEntry, PictureRun, WorldPicture } from './picture-list';
 
@@ -29,7 +30,15 @@ export function packFileName(p: PictureEntry, unsettled = false): string {
   return `${id}-${p.kind === 'world' ? p.camera : p.screen}${unsettled ? '-UNSETTLED' : ''}.png`;
 }
 
-export const failed = (r: PictureResult): boolean => r.source === null || !r.settled;
+/** The settle state of a picture the change did not touch. */
+export const UNTOUCHED = 'not taken: untouched';
+
+/** A picture the change did not touch: not taken, and not a failure. */
+export const untouchedResult = (p: PictureEntry): PictureResult => ({ id: p.id, source: null, settled: false, settle: UNTOUCHED, specks: null, facts: {} });
+
+const isUntouched = (r: { readonly settle: string }): boolean => r.settle === UNTOUCHED;
+
+export const failed = (r: PictureResult): boolean => !isUntouched(r) && (r.source === null || !r.settled);
 
 /** The shot light-shots recorded for a camera (light-shots.json's `shots`), as far as the pack reads it. */
 interface LightShot {
@@ -118,6 +127,8 @@ export interface PackMeta {
   readonly host: Readonly<Record<string, unknown>>;
   /** The performance report beside the pictures (its file in the pack), or why there is none. */
   readonly perf: string;
+  /** Which pictures were taken and why (picture-areas.ts), when the run chose by what changed. */
+  readonly choice?: { readonly all: boolean; readonly reason: string };
 }
 
 /** `pictures.json`: the list's entries with what each came to, in the list's order. */
@@ -137,7 +148,8 @@ export function packJson(list: readonly PictureEntry[], results: readonly Pictur
       facts: r?.facts ?? {},
     };
   });
-  return { ...meta, pictures, taken: pictures.filter((p) => p.file !== null).length, failed: pictures.filter((p) => p.file === null || !p.settled).map((p) => p.id) };
+  const untouched = pictures.filter(isUntouched).map((p) => p.id);
+  return { ...meta, pictures, taken: pictures.filter((p) => p.file !== null).length, untouched, failed: pictures.filter((p) => !isUntouched(p) && (p.file === null || !p.settled)).map((p) => p.id) };
 }
 
 type PackPicture = { id: string; title: string; look: string; file: string | null; settled: boolean; settle: string; specks: PictureResult['specks'] };
@@ -147,19 +159,25 @@ const speckLine = (s: PictureResult['specks']): string => (s === null ? '' : ` S
 export function packReadme(json: Record<string, unknown>): string {
   const pics = json['pictures'] as PackPicture[];
   const failedIds = json['failed'] as string[];
+  const untouched = (json['untouched'] as string[] | undefined) ?? [];
+  const choice = json['choice'] as PackMeta['choice'];
   return [
     `# Picture set ${String(json['run'])}`,
     '',
-    `Commit ${String(json['commit'])}, taken ${String(json['startedAt'])} in ${String(json['seconds'])} s. ${pics.length} pictures, ${failedIds.length === 0 ? 'every one taken and settled' : `not taken or not settled: ${failedIds.join(', ')}`}. The agent's read: \`read.md\`. Performance: ${String(json['perf'])}.`,
+    `Commit ${String(json['commit'])}, taken ${String(json['startedAt'])} in ${String(json['seconds'])} s. ${pics.length} pictures, ${failedIds.length === 0 ? `every one ${untouched.length > 0 ? 'chosen ' : ''}taken and settled` : `not taken or not settled: ${failedIds.join(', ')}`}. The agent's read: \`read.md\`. Performance: ${String(json['perf'])}.`,
+    ...(choice !== undefined ? ['', `Chosen by what changed: ${choice.reason}.`] : []),
+    ...(untouched.length > 0 ? ['', `Not taken, untouched by the change (as the previous pack): ${untouched.join(', ')}.`] : []),
     '',
-    ...pics.map((p) => `- **${p.id} — ${p.title}** (${p.file ?? 'no file'}): ${p.look}. *${p.settle}.*${speckLine(p.specks)}`),
+    ...pics.filter((p) => !isUntouched(p)).map((p) => `- **${p.id} — ${p.title}** (${p.file ?? 'no file'}): ${p.look}. *${p.settle}.*${speckLine(p.specks)}`),
     '',
   ].join('\n');
 }
 
 /** The read's skeleton: the five-line summary and one block a picture, each line to be written by the agent who opens it. */
 export function readSkeleton(json: Record<string, unknown>): string {
-  const pics = json['pictures'] as PackPicture[];
+  const all = json['pictures'] as PackPicture[];
+  const pics = all.filter((p) => !isUntouched(p));
+  const untouched = all.filter(isUntouched).map((p) => p.id);
   return [
     `# Read of picture set ${String(json['run'])}`,
     '',
@@ -171,6 +189,7 @@ export function readSkeleton(json: Record<string, unknown>): string {
     '4. TO WRITE',
     '5. TO WRITE',
     '',
+    ...(untouched.length > 0 ? [`Not taken, untouched by the change: as the previous pack (${untouched.join(', ')}).`, ''] : []),
     ...pics.flatMap((p) => [
       `## ${p.id} — ${p.title}`,
       '',

@@ -122,8 +122,10 @@ Thirdlight is a self-hosted browser game editor and engine built on three.js, be
     fast unit set (every unit file except `tests/slow-unit-files.json`'s) and the boot check, in one blocking
     call under 5 minutes. After a real fix, `tools/gate.sh check --failed` runs the build, lint and only what
     failed, in under a minute.
-  - `tools/gate.sh phase` once at a phase's close (the lead's): every unit test, the boot check, the picture
-    set, the performance report; detached, `tools/gate.sh start phase` then bounded `tools/gate.sh wait`.
+  - `tools/gate.sh phase` once at a phase's close (the lead's): every unit test, the boot check, the
+    performance report and the pictures the branch's change needs (picked from the paths changed since the merge
+    base with main; `--pictures all` takes the whole set); detached, `tools/gate.sh start phase` then bounded
+    `tools/gate.sh wait`.
   - One gate at a time on this host; both run memory- and CPU-capped by themselves.
 - **A red is fixed or the test goes** (archived with `git mv`). No rerun to see whether it passes this time, no
   "placing" runs at a base commit, no watch rows for tests.
