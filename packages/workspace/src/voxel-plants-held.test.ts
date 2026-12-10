@@ -44,7 +44,8 @@ describe('the held plant lists', () => {
     expect(heldPlantListFolders()).toBe(4);
     const registered = new Set(['a', 'b']);
     const worlds = new VoxelWorlds({ projectDir: (id) => (registered.has(id) ? dirs.get(id)! : null) });
-    // A world of b read (its folder known from then on), then b unregistered before it is closed.
+    // A world of each read (their folders known from then on), then b unregistered before it is closed.
+    await worlds.worlds.load('a', 'w1');
     await worlds.worlds.load('b', 'w1');
     registered.delete('b');
     worlds.close('a');

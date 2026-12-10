@@ -201,8 +201,10 @@ export class OpenWorlds {
       this.projectDirs.clear();
       return;
     }
-    const dir = this.projectDirs.get(projectId) ?? this.opts.projectDir(projectId);
-    if (dir !== null) dropPlantLists(dir);
+    // The folder its worlds were read from: the service is not asked while the project closes (a release then takeover
+    // answered otherwise when it was).
+    const dir = this.projectDirs.get(projectId);
+    if (dir !== undefined) dropPlantLists(dir);
     this.projectDirs.delete(projectId);
   }
 }
