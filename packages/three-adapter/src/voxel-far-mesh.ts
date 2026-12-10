@@ -737,6 +737,7 @@ export class VoxelFarView {
       g.mesh = null;
       this.triangles -= g.triangles;
       this.bricks -= g.brickCount;
+      if (g.level > FAR_FINE_TOP_LEVEL) this.recolour.coarse -= g.brickCount;
       this.drawBytes -= g.bytes;
       this.nodes -= g.drawnNodes;
     }
@@ -777,6 +778,7 @@ export class VoxelFarView {
     g.drawnNodes = g.nodes.size;
     this.triangles += g.triangles;
     this.bricks += g.brickCount;
+    if (g.level > FAR_FINE_TOP_LEVEL) this.recolour.coarse += g.brickCount;
     this.drawBytes += g.bytes;
     this.nodes += g.drawnNodes;
     mesh.name = `voxel-far ${g.key}`;
@@ -867,7 +869,7 @@ export class VoxelFarView {
     this.media.liquid?.dispose();
     this.media.gas?.dispose();
     this.cover.dispose();
-    this.triangles = this.bricks = this.drawBytes = this.nodes = 0;
+    this.triangles = this.bricks = this.drawBytes = this.nodes = this.recolour.coarse = 0;
   }
 }
 

@@ -15,6 +15,8 @@ export class FarRecolourQueue<K> {
   /** Bricks baked again since made, and the ms the last change's took over its steps. */
   bricks = 0;
   lastMs = 0;
+  /** Coarse bricks drawn now (the view's count): what a first palette bakes again. */
+  coarse = 0;
 
   /** The eye of the last far draw (world cells; null: none drawn yet). */
   eye: readonly number[] | null = null;

@@ -683,6 +683,7 @@ describe('the far bricks before the first palette', () => {
     }
     expect(v.recolour.pending).toBe(0);
     expect(v.recolour.bricks).toBe(32);
+    expect(v.recolour.coarse).toBe(32);
     // A node arriving now bakes from the drawn palette, once.
     const c0 = r.uploads.length;
     v.apply({ added: [brickNode(2)], removed: [] }, undefined);

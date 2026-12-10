@@ -1539,7 +1539,13 @@ export async function stagingScreens(browser: Browser, want: readonly ScreenName
       }
       // The frames the page drew and its status line's first row as the picture is taken: a status that still says
       // 'streaming…' then shows whether the frame loop ran.
-      const status = await page.evaluate(() => { const h = (window as unknown as { __tlVoxelWorld?: { state?(): Record<string, unknown> } }).__tlVoxelWorld; return { frames: h?.state?.()['frames'] ?? null, status: (document.body.innerText ?? '').split('\n')[0] ?? '' }; }).catch((e: unknown) => ({ frames: null, status: String(e).slice(0, 120) }));
+      // With the far palette's recolour as it stands: nothing left to bake, and the coarse bricks baked from it.
+      const status = await page.evaluate(() => {
+        const h = (window as unknown as { __tlVoxelWorld?: { state?(): Record<string, unknown> } }).__tlVoxelWorld;
+        const st = h?.state?.();
+        const far = (st?.['far'] ?? null) as Record<string, unknown> | null;
+        return { frames: st?.['frames'] ?? null, status: (document.body.innerText ?? '').split('\n')[0] ?? '', farPalette: far === null ? null : { recolourPending: far['recolourPending'], recoloured: far['recoloured'], coarseBricks: far['coarseBricks'] } };
+      }).catch((e: unknown) => ({ frames: null, status: String(e).slice(0, 120), farPalette: null }));
       out.set('voxel-world-page', await shoot(page, files('voxel-world-page'), w, facts('voxel-world-page', { look: l, ...status }), idOf('voxel-world-page'), 'the page ready and its settle done (kits, streaming, far field, near ring)'));
     }
     // E6, and the same with the light volume on at low (the tier draws direct light only; medium and high draw the volume).
