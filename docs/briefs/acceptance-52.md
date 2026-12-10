@@ -26,7 +26,12 @@ The merge into main and the deploy follow this close; the defaults below stand u
 
 ## Questions
 1. **Trees and props as models to the mesh rings' end** (then their far cells), dither fades at every hand-over, impostors only where a species asks. Default: kept as built (fly it by hand: motion unverified).
+   Answer: default approved (owner, 2026-12-10).
 2. **Far forests kept from their leaves' coverage** (D1151): woods read as woods at 300 m, crowns paler than the models in front. Default: kept; the colour step goes to the lighting revisit.
+   Answer: default approved (owner, 2026-12-10).
 3. **Grass ends at the detail ring** (no plants past it), the ground taking its colour at shallow angles only; kit trims end at about 45 m with a dither. Default: kept.
+   Answer: default approved (owner, 2026-12-10).
 4. **Intel integrated graphics start at low**, so on the Iris Xe shallow water shows its bed's colour (the green lake, D1301). Default: kept; low's water over a coloured bed goes to the water/lighting revisit after the merge.
+   Answer: default approved (owner, 2026-12-10).
 5. **The demo's middle-distance sheet and its frame** (D1305, D1304) were found only after the deploy. Default: D1305 is the first fix after this phase (trace the failing material, then the sheet), before the rest of 53; D1304's post and plant cost go to 53. The close (the review's MUST and six SHOULDs fixed) accepted as recorded.
+   Answer: default approved (owner, 2026-12-10).
