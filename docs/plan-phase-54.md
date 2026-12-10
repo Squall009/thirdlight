@@ -256,7 +256,7 @@ no second recording, no second follower.
 | 54.4 | done 2026-12-10 — `hidden_step_hz` (2), worker and page frame loop step on a timer while hidden, no drawing, `ctx.input.pageHidden()`; no catch-up burst on return; browser run unverified (78b1cbb2) |
 | 54.5 | done 2026-12-10 — proven as built: connections live with the play across scene swaps (two voxel worlds), a reload and a run restart; nothing lost or reordered (67ff6cfa) |
 | 54.6 | done 2026-12-10 — `ctx.net.time.now/sample`, `ctx.net.serverTime/rtt` per endpoint, `ActionFrame.netTime`; 100 % of reports within 20 ms on a 150 ms-jitter link, replay identical (9fcabd9b) |
-| 54.7 | done 2026-12-10 — seeded link conditioner (delay, jitter, bandwidth, forced disconnect) as Play/playtest `link`; counters in `ctx.stats.net` and observe `net`, equal to a real server's counts (COMMIT) |
+| 54.7 | done 2026-12-10 — seeded link conditioner (delay, jitter, bandwidth, forced disconnect) as Play/playtest `link`; counters in `ctx.stats.net` and observe `net`, equal to a real server's counts (9ff37892) |
 | 54.8 | not started |
 | 54a close | not started |
 | 54.9 | not started |
