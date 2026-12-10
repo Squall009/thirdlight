@@ -16,7 +16,7 @@ import {
   type PointerSample,
 } from './actions';
 import { MAX_FRAME_ASSET_ANSWERS, validateAssetAnswers, type AssetHandleAnswer, type RuntimeAssetHandles } from './asset-handles';
-import { MAX_FRAME_NET_EVENTS, type RuntimeNet } from './net';
+import { MAX_FRAME_NET_EVENTS, type NetSentRecord, type RuntimeNet } from './net';
 import type { GameplayBlocks } from './blocks';
 import { DebugCommands } from './debug-commands';
 import { validateDialogueInput, type DialogueInputRecord, type DialogueRunner } from './dialogue';
@@ -90,6 +90,8 @@ export class RuntimeInput {
   private assetAnswerQueue: AssetHandleAnswer[] = [];
   /** Executed-step action samples. */
   samples = 0;
+  /** The frame this step ran on, for the source's recording (null: none sampled, or the source keeps none). */
+  private recording: ActionFrame | null = null;
 
   constructor(
     private readonly sim: RuntimeSim,
@@ -126,6 +128,7 @@ export class RuntimeInput {
     if (!check.ok) throw new InputFrameError(check.field, check.message);
     this.lastFrame = check.frame;
     this.samples += 1;
+    if (this.actions.record !== undefined) this.recording = check.frame;
     this.debugCommands.deliver(check.frame);
     // storage's answers (the slot list, outcomes, a loaded document).
     if (check.frame.saves !== undefined) host.saves.deliver(check.frame.saves);
@@ -139,6 +142,18 @@ export class RuntimeInput {
     // The frame's dialogue inputs (applied at the end of the step).
     host.dialogue.deliver(check.frame.dialogue);
     return this.withHeldPointer(check.frame);
+  }
+
+  /**
+   * The step ended: the source's recording gets the frame it ran on, with
+   * the step's sends (`sent`) in place of any a replayed frame carried.
+   */
+  endStep(sent: readonly NetSentRecord[] | undefined): void {
+    const f = this.recording;
+    if (f === null) return;
+    this.recording = null;
+    const { netSent: _replayed, ...input } = f;
+    this.actions.record?.(Object.freeze(sent === undefined ? input : { ...input, netSent: sent }));
   }
 
   /** A step that runs on a given frame (the settle pre-roll) delivers nothing queued. */

@@ -86,6 +86,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "readonly NetEventRecord[] | undefined",
       "optional": true,
       "doc": "Optional: the network events of this step (a connection opened, a message, a close, an error), in arrival order with their arrival time — part of the input so a recording replays them at the step they arrived. Absent: none."
+    },
+    {
+      "name": "netSent",
+      "kind": "property",
+      "detail": "readonly NetSentRecord[] | undefined",
+      "optional": true,
+      "doc": "Optional, in a recording only: the messages this step sent (a secret send by its length alone). Output kept beside the input, so a replay with no server can compare what it sends; never applied as input."
     }
   ],
   "AnimatorEventRecord": [
@@ -3712,7 +3719,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "send",
       "kind": "method",
       "detail": "(data: Uint8Array<ArrayBufferLike>, options?: { readonly secret?: boolean | undefined; } | undefined): boolean",
-      "doc": "Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when the connection is not open, the message is too long, or the step's sends would pass the connection's buffer (1 MiB). `secret` marks"
+      "doc": "Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when the connection is not open, the message is too long, the step's sends would pass the connection's buffer (1 MiB) or the step alread"
     },
     {
       "name": "close",

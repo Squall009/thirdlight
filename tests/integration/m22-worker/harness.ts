@@ -26,6 +26,7 @@ import {
   linkBehaviorModules,
   memoryProjectSaveBackend,
   NetHost,
+  recordedTransport,
   socketTransport,
   startRemoteSimulation,
   stepDigest,
@@ -249,7 +250,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       physics = cfg.wrapPhysics !== undefined ? cfg.wrapPhysics(made.port) : made.port;
     }
     const behaviorModules = await linkBehaviorModules(rows, pins, (path) => import(/* @vite-ignore */ urls[path]!));
-    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, socketTransport()) } : {}) });
+    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, recorded !== null ? recordedTransport() : socketTransport()) } : {}) });
     const mounted = host.mount();
     if (!mounted.ok) throw new Error(JSON.stringify(mounted.error));
     await settleSaves(host);

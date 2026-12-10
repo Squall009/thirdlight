@@ -146,6 +146,7 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-max-frame-net-events"></a>`MAX_FRAME_NET_EVENTS` | `256` | Events one input frame carries; more wait for the next frame. |
+| <a id="limit-max-frame-net-sends"></a>`MAX_FRAME_NET_SENDS` | `1024` | Sends one step may make over all its connections (a recorded frame's `netSent` holds at most this many). |
 | <a id="limit-net-message-max-bytes"></a>`NET_MESSAGE_MAX_BYTES` | `1048576` | The longest message a script sends or receives (bytes). |
 | <a id="limit-net-reason-max-length"></a>`NET_REASON_MAX_LENGTH` | `123` | A close reason's longest text (the WebSocket protocol's 123 bytes, kept as characters). |
 

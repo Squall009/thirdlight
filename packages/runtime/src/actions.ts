@@ -27,7 +27,7 @@ import { KEY_CODE_RE, validateInputStatus, type InputStatusEntry } from './input
 import { validateUiEvents, type UiEventRecord } from './ui';
 import { validateDialogueInputs, type DialogueInputRecord } from './dialogue';
 import { validateAssetAnswers, type AssetHandleAnswer } from './asset-handles';
-import { validateNetEvents, type NetEventRecord } from './net';
+import { validateNetEvents, validateNetSent, type NetEventRecord, type NetSentRecord } from './net';
 import { isPlainObject } from '@thirdlight/shared';
 import { INPUT_ACTIONS_BOUND, MOVE_QUANTUM, quantizeMove } from '@thirdlight/project-model';
 
@@ -116,6 +116,13 @@ export interface ActionFrame {
    * @graphNode skip a script reads them with ctx.net.events
    */
   net?: readonly NetEventRecord[];
+  /**
+   * Optional, in a recording only: the messages this step sent (a secret
+   * send by its length alone). Output kept beside the input, so a replay
+   * with no server can compare what it sends; never applied as input.
+   * @graphNode skip what a step sent, for replays to compare
+   */
+  netSent?: readonly NetSentRecord[];
 }
 
 /** One debug command call carried by an input frame. */
@@ -238,6 +245,14 @@ export interface ActionSource {
    * runtime takes no live answer on top of them.
    */
   readonly recorded?: boolean;
+  /**
+   * The recording: told, at the end of every step that sampled this source,
+   * the frame the step ran on as it was applied — the host's entries that
+   * rode on it (storage answers, UI events, asset answers, network events)
+   * included and the step's sends as `netSent`. Those frames replayed
+   * through `createRecordedActionSource` give the same run with no host.
+   */
+  record?(frame: ActionFrame): void;
   reset?(reason?: string): void;
   diagnostics?(): ActionSourceDiagnostics;
 }
@@ -344,7 +359,7 @@ export function validateActionFrame(
     return { ok: false, field: '', message: 'action frame must be an object' };
   }
   for (const key in value) {
-    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'press') continue;
+    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'netSent' || key === 'press') continue;
     if (!FRAME_KEYS.has(key)) {
       return { ok: false, field: key, message: V1_CHANNELS.has(key) ? `action frame field "${key}" is a version 1 channel (upgradeActionFrameV1)` : `unknown action frame field "${key}" (strict shape)` };
     }
@@ -426,6 +441,12 @@ export function validateActionFrame(
     if (!n.ok) return n;
     netEvents = n.events;
   }
+  let netSent: readonly NetSentRecord[] | undefined;
+  if (value['netSent'] !== undefined) {
+    const n = validateNetSent(value['netSent']);
+    if (!n.ok) return n;
+    netSent = n.sent;
+  }
   // The key or pad button that went down (validated and frozen).
   let press: InputPress | undefined;
   if (value['press'] !== undefined) {
@@ -436,7 +457,8 @@ export function validateActionFrame(
   const withExtras2 = <F extends ActionFrame>(f: F): F => (press === undefined ? withExtras0(f) : { ...withExtras0(f), press });
   const withExtras1 = <F extends ActionFrame>(f: F): F => (dialogueInputs === undefined ? withExtras2(f) : { ...withExtras2(f), dialogue: dialogueInputs });
   const withExtras3 = <F extends ActionFrame>(f: F): F => (assetAnswers === undefined ? withExtras1(f) : { ...withExtras1(f), assets: assetAnswers });
-  const withExtras = <F extends ActionFrame>(f: F): F => (netEvents === undefined ? withExtras3(f) : { ...withExtras3(f), net: netEvents });
+  const withExtras4 = <F extends ActionFrame>(f: F): F => (netEvents === undefined ? withExtras3(f) : { ...withExtras3(f), net: netEvents });
+  const withExtras = <F extends ActionFrame>(f: F): F => (netSent === undefined ? withExtras4(f) : { ...withExtras4(f), netSent });
   const withExtras0 = <F extends ActionFrame>(f: F): F => (pointer === undefined && commands === undefined && uiEvents === undefined && saves === undefined && input === undefined ? f : { ...f, ...(commands !== undefined ? { commands } : {}), ...(saves !== undefined ? { saves } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(uiEvents !== undefined ? { ui: uiEvents } : {}), ...(input !== undefined ? { input } : {}) });
   const rawActions = value['actions'];
   // Commands, the pointer and UI events only when present (a frame without them stays as it was).

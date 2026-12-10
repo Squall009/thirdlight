@@ -239,7 +239,7 @@ export class RuntimeInstance implements Runtime {
       frameDone: () => this.onFrame?.(),
     }, args.isM2, args.timing.settleSteps);
     this.ident = { snapshotId: args.snapshotId, revision: args.revision, clockLabel: args.clockLabel };
-    this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message));
+    this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message), args.actions.recorded === true);
     this.driverKind = args.driverKind;
     this.onFrame = args.onFrame;
     this.modules = [...args.modules];
@@ -1265,8 +1265,8 @@ export class RuntimeInstance implements Runtime {
     if (this.eventCues.length > 0) playEventCues(this.eventCues, this.blocks, this.animators, this.audio);
     // Fades and clips advance; finished sounds are seen next step.
     this.audio.endStep();
-    // The step's network requests leave (its sends never wait for a socket).
-    this.net.flush();
+    // The step's network requests leave (its sends never wait for a socket); the recording gets the step's frame and sends.
+    this.input.endStep(this.net.flush());
     this.sim.prev = backup; // prev := curr at the end of step n−1
     this.sim.stepIndex += 1;
     this.sim.simTime = this.sim.stepIndex / this.sim.hz; // single division
@@ -1419,8 +1419,8 @@ export class RuntimeInstance implements Runtime {
     P.begin(S.audio);
     this.audio.endStep();
     P.end(S.audio);
-    // The step's network requests leave (its sends never wait for a socket).
-    this.net.flush();
+    // The step's network requests leave (its sends never wait for a socket); the recording gets the step's frame and sends.
+    this.input.endStep(this.net.flush());
     // The step-end promotion (`state.prev` during step n holds the state at
     // the end of step n−2): `prev := backup`
     // below, where `backup` is the pre-step `curr` — the post-reset `curr`

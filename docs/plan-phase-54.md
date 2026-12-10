@@ -200,6 +200,17 @@ no second recording, no second follower.
   event "overflow", the message not sent); a message is at most 1 MiB both ways (a bigger received one closes
   the link with 1009); 256 events ride on one frame, the rest wait (54.3 adds the byte budget).
 
+- 2026-12-10 (lead default): the step's event budget is 256 events and 256 KiB of message bytes (the first waiting
+  event always rides, so a 1 MiB message is never stuck), and a step makes at most 1,024 sends. They are counts,
+  the same at every tier and in a replay, so they are not rows of the frame budget table (milliseconds by tier);
+  they are defined once in runtime `net.ts` beside the other riding queues' caps.
+- 2026-12-10 (lead default): the recording is the input source's: `ActionSource.record(frame)` gets, at the end
+  of every sampled step, the frame as applied (every riding entry, network events included) and the step's sends
+  as `ActionFrame.netSent` ({c, n, d} or a secret's {c, n, s: true}); `recordingText` / `parseRecordingText` write
+  it as JSON with bytes as hex. No second log. A replay (`recorded` source) takes no live event, and the worker and
+  the test harness give its `NetHost` the recorded transport (no socket; sends counted). Capturing a worker play's
+  recording for tools is 54.17's (playtests against a recording).
+
 ## 8. Progress
 
 | Item | State |
@@ -207,7 +218,7 @@ no second recording, no second follower.
 | 54.0 | done 2026-12-10 — survey in §9: three current, `ws` reused, the socket where the simulation runs; hand run and bench not run |
 | 54.1 | done 2026-12-10 — `content.netEndpoints` + `setNetEndpoints`, Network card, Play policy exact (page and worker script), export `network.json` (cb7ee787); the transport's scan exception (927e46c4) |
 | 54.2 | done 2026-12-10 — `ctx.net` (open, connection, events; connection state, send, close), events as frame input, `NetHost` + socket transport where the simulation runs (cb7ee787) |
-| 54.3 | not started |
+| 54.3 | done 2026-12-10 — byte budget with carry-over, `ActionSource.record` + `ActionFrame.netSent` (secret by length), recording text, recorded transport for replays |
 | 54.4 | not started |
 | 54.5 | not started |
 | 54.6 | not started |
@@ -228,6 +239,15 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.3 — events as recorded input (2026-12-10)
+
+- `tests/integration/net/recorded-session.test.ts`, real `ws` server: a live session of 956 steps (the server
+  talking every 15 ms and answering each message: about 7,600 events and as many sends) recorded, written to a
+  file and read back; replayed with the server closed, on the page's thread and in a real worker, every step's
+  digest equals the live run's; the page replay's sends equal the live ones (count, bytes, SHA-256 of the bytes)
+  and the object's position is equal. The secret login (24 bytes) is in the file as its length only (neither its
+  text nor its hex). A burst of 2,000 × 2 KiB rode in order, each once, at most 128 a step (the byte budget).
 
 ### 54.1–54.2 — endpoints and the connection (2026-12-10)
 

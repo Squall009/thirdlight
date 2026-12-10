@@ -41,6 +41,16 @@ export const NET_MESSAGE_MAX_BYTES = 1 << 20;
 export const NET_SEND_BUFFER_BYTES = 1 << 20;
 /** Events one input frame carries; more wait for the next frame. */
 export const MAX_FRAME_NET_EVENTS = 256;
+/**
+ * Message bytes one input frame carries; the events past it wait for the
+ * next frame, in order. The first waiting event always rides, so a message
+ * up to the 1 MiB limit is never stuck. With the event count this is the
+ * step's budget: a burst a server sends at once is spread over steps instead
+ * of landing on one (256 KiB a step is 30 MiB a second at 120 Hz).
+ */
+export const NET_STEP_EVENT_BYTES = 256 * 1024;
+/** Sends one step may make over all its connections (a recorded frame's `netSent` holds at most this many). */
+export const MAX_FRAME_NET_SENDS = 1024;
 /** A close reason's longest text (the WebSocket protocol's 123 bytes, kept as characters). */
 export const NET_REASON_MAX_LENGTH = 123;
 
@@ -57,6 +67,22 @@ export interface NetEventRecord {
   readonly code?: number;
   /** A close's reason or an error's message. */
   readonly reason?: string;
+}
+
+/**
+ * One message a step sent, as a recording keeps it (`ActionFrame.netSent`):
+ * the connection, the length and the bytes, or for a secret send (a
+ * password) the length only — a secret's bytes are never stored.
+ */
+export interface NetSentRecord {
+  /** The connection (`NetConnection.id`). */
+  readonly c: number;
+  /** The message's length (bytes). */
+  readonly n: number;
+  /** The bytes (absent for a secret send). */
+  readonly d?: Uint8Array;
+  /** A secret send: only its length is kept. */
+  readonly s?: true;
 }
 
 /** What the simulation asks of the host, in the order scripts asked. */
@@ -107,8 +133,9 @@ export interface NetConnection {
   readonly state: NetConnectionState;
   /**
    * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
-   * the connection is not open, the message is too long, or the step's sends would pass the connection's buffer
-   * (1 MiB). `secret` marks a message a recording keeps only the length of (a password).
+   * the connection is not open, the message is too long, the step's sends would pass the connection's buffer
+   * (1 MiB) or the step already made 1,024 sends. `secret` marks a message a recording keeps only the length of
+   * (a password).
    */
   send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
   /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
@@ -172,6 +199,23 @@ export function validateNetEvents(value: unknown): { ok: true; events: readonly 
   return { ok: true, events: Object.freeze(out) };
 }
 
+/** Validate a recorded frame's `netSent` entries (what the step sent; a replay compares, never applies them). */
+export function validateNetSent(value: unknown): { ok: true; sent: readonly NetSentRecord[] } | { ok: false; field: string; message: string } {
+  if (!Array.isArray(value) || value.length > MAX_FRAME_NET_SENDS) return { ok: false, field: 'netSent', message: `netSent is a list of at most ${MAX_FRAME_NET_SENDS} sends` };
+  const out: NetSentRecord[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const e: unknown = value[i];
+    const field = `netSent/${i}`;
+    const shape = 'a sent message is { c (a connection number), n (its length), d (its bytes) } or { c, n, s: true } (a secret: its length only)';
+    if (!isPlainObject(e) || !Number.isSafeInteger(e['c']) || (e['c'] as number) < 1 || !Number.isSafeInteger(e['n']) || (e['n'] as number) < 0 || (e['n'] as number) > NET_MESSAGE_MAX_BYTES) return { ok: false, field, message: shape };
+    for (const k of Object.keys(e)) if (k !== 'c' && k !== 'n' && k !== 'd' && k !== 's') return { ok: false, field, message: `unknown netSent field "${k.slice(0, 32)}"` };
+    const d = e['d'];
+    if (e['s'] === true ? d !== undefined : e['s'] !== undefined || !(d instanceof Uint8Array) || d.byteLength !== e['n']) return { ok: false, field, message: shape };
+    out.push(Object.freeze({ c: e['c'] as number, n: e['n'] as number, ...(d !== undefined ? { d: d as Uint8Array } : { s: true as const }) }));
+  }
+  return { ok: true, sent: Object.freeze(out) };
+}
+
 /** Whether a script may close with this code (absent, 1000, or an application's 3000–4999). */
 const closeCodeOk = (code: unknown): boolean => code === undefined || code === 1000 || (Number.isInteger(code) && (code as number) >= 3000 && (code as number) <= 4999);
 
@@ -182,19 +226,29 @@ export class RuntimeNet {
   private readonly conns = new Map<number, Conn>();
   private readonly latest = new Map<string, Conn>();
   private out: NetRequest[] = [];
+  /** This step's sends as a recording keeps them. */
+  private sent: NetSentRecord[] = [];
   /** Events from the host, waiting for the next sampled step. */
   private waiting: NetEventRecord[] = [];
   /** This step's events. */
   private step: readonly NetEvent[] = NO_EVENTS;
   private readonly declared: ReadonlySet<string>;
 
+  /**
+   * `recorded`: the input is a recording (a replay), whose frames carry the
+   * events as they arrived when it was made; the host's own events are not
+   * taken on top of them.
+   */
   constructor(
     private readonly port: NetPort | undefined,
     private readonly log: (message: string) => void,
     private readonly problem: (code: string, message: string) => void,
+    recorded = false,
   ) {
     this.declared = new Set(port?.endpoints ?? []);
-    port?.bind((e) => this.waiting.push(e));
+    port?.bind((e) => {
+      if (!recorded) this.waiting.push(e);
+    });
     this.api = this.buildApi();
   }
 
@@ -203,9 +257,20 @@ export class RuntimeNet {
     return this.waiting.length;
   }
 
-  /** Up to `room` waiting events, oldest first (they ride on the step's input frame). */
+  /**
+   * Up to `room` waiting events, oldest first, within the step's byte budget
+   * (`NET_STEP_EVENT_BYTES`; the first always rides): they ride on the step's
+   * input frame, the rest wait for the next.
+   */
   take(room: number): NetEventRecord[] {
-    return this.waiting.splice(0, room);
+    let n = 0;
+    let bytes = 0;
+    while (n < room && n < this.waiting.length) {
+      bytes += this.waiting[n]!.d?.byteLength ?? 0;
+      if (n > 0 && bytes > NET_STEP_EVENT_BYTES) break;
+      n += 1;
+    }
+    return this.waiting.splice(0, n);
   }
 
   /** The step's events (applied before any script runs; a script reads them in the step they arrived). */
@@ -229,14 +294,16 @@ export class RuntimeNet {
     this.step = Object.freeze(out);
   }
 
-  /** The step ended: its requests go to the host, its send buffers empty. */
-  flush(): void {
-    if (this.out.length === 0) return;
+  /** The step ended: its requests go to the host, its send buffers empty. Returns the step's sends as a recording keeps them (undefined: none). */
+  flush(): readonly NetSentRecord[] | undefined {
+    if (this.out.length === 0) return undefined;
     const out = this.out;
+    const sent = this.sent;
     this.out = [];
+    this.sent = [];
     for (const c of this.conns.values()) c.queued = 0;
-    if (this.port === undefined) return;
-    for (const r of out) this.port.request(r);
+    if (this.port !== undefined) for (const r of out) this.port.request(r);
+    return sent.length > 0 ? Object.freeze(sent) : undefined;
   }
 
   /** The play ends: the host closes its sockets. */
@@ -264,10 +331,13 @@ export class RuntimeNet {
         this.log(`ctx.net: a message of ${data.byteLength} bytes to "${c.endpoint}" is over the ${NET_MESSAGE_MAX_BYTES}-byte limit`);
         return false;
       }
-      if (c.queued + data.byteLength > NET_SEND_BUFFER_BYTES) return false;
+      if (c.queued + data.byteLength > NET_SEND_BUFFER_BYTES || this.sent.length >= MAX_FRAME_NET_SENDS) return false;
       c.queued += data.byteLength;
       // A copy: the script may reuse its array once send returns.
-      this.out.push(Object.freeze({ op: 'send' as const, conn: c.id, data: data.slice(), secret: options?.secret === true }));
+      const copy = data.slice();
+      const secret = options?.secret === true;
+      this.out.push(Object.freeze({ op: 'send' as const, conn: c.id, data: copy, secret }));
+      this.sent.push(Object.freeze(secret ? { c: c.id, n: copy.byteLength, s: true as const } : { c: c.id, n: copy.byteLength, d: copy }));
       return true;
     };
     const close = (code?: number, reason?: string): void => {

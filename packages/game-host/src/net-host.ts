@@ -11,7 +11,10 @@
  *
  * - the socket transport (`net-socket.ts`): binary WebSocket messages, the
  *   constructor of the thread it runs in;
- * - a recorded or mock transport (later): the same interface with no socket.
+ * - the recorded transport (`recordedTransport`): a replay's, with no
+ *   socket — the recording's frames carry the events, so its links report
+ *   nothing and only count what the replay sends;
+ * - a mock transport (later): the same interface with no socket.
  *
  * Every failure is an event, never an exception: an id with no address, a
  * thread with no transport, a link refused or dropped, a received message
@@ -36,6 +39,37 @@ export interface NetLink {
 /** Opens links to addresses (one implementation per kind of link). */
 export interface NetTransport {
   connect(url: string, events: NetLinkEvents): NetLink;
+}
+
+/** What a replay's recorded transport was asked to send. */
+export interface RecordedTransportCounts {
+  readonly links: number;
+  readonly messages: number;
+  readonly bytes: number;
+}
+
+/**
+ * The transport of a replay: no socket and no event (a recording's frames
+ * carry what arrived when it was made); sends are counted, never sent.
+ */
+export function recordedTransport(): NetTransport & { readonly counts: RecordedTransportCounts } {
+  const counts = { links: 0, messages: 0, bytes: 0 };
+  return {
+    counts,
+    connect(): NetLink {
+      counts.links += 1;
+      return {
+        send(data: Uint8Array): 'sent' {
+          counts.messages += 1;
+          counts.bytes += data.byteLength;
+          return 'sent';
+        },
+        close(): void {
+          /* nothing to close: the recording carries the close */
+        },
+      };
+    },
+  };
 }
 
 /** The close code of an abnormal close (no close frame: refused, dropped). */

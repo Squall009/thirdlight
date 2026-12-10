@@ -1,8 +1,91 @@
-# Script API types (from `VoxelRayHit`)
+# Script API types (from `InputGlyphPart`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-input-glyph-part"></a>
+## `InputGlyphPart`
+
+```ts
+/** One part of a composite binding's glyph. */
+export interface InputGlyphPart {
+  readonly part: InputBindingPart;
+  readonly label: string;
+  readonly icon: string;
+  /** The project's own image (a texture asset id), when it overrides the icon. */
+  readonly image?: string;
+}
+```
+
+<a id="script-type-input-binding-part"></a>
+## `InputBindingPart`
+
+```ts
+/** A composite binding's part (two keys/buttons: negative, positive; four keys: up, down, left, right). */
+export type InputBindingPart = 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right';
+```
+
+<a id="script-type-input-binding-conflict"></a>
+## `InputBindingConflict`
+
+```ts
+/** An action binding that uses the same input as a new binding. */
+export interface InputBindingConflict {
+  readonly action: string;
+  readonly index: number;
+  readonly part?: InputBindingPart;
+}
+```
+
+<a id="script-type-rebind-conflict-policy"></a>
+## `RebindConflictPolicy`
+
+```ts
+/** What happens when a new binding's input is already used by another action of the same map. */
+export type RebindConflictPolicy = 'swap' | 'refuse' | 'allow';
+```
+
+<a id="script-type-debug-command-arg-spec"></a>
+## `DebugCommandArgSpec`
+
+```ts
+/** One declared argument of a debug command. */
+export interface DebugCommandArgSpec {
+  /** The argument's name (a letter or _, then letters, digits, _ . : -). */
+  readonly name: string;
+  readonly type: DebugCommandArgType;
+  /** May be left out of a call (a call without it has no such key). */
+  readonly optional?: boolean;
+}
+```
+
+<a id="script-type-voxel-value"></a>
+## `VoxelValue`
+
+```ts
+/** A voxel as scripts read and write it. */
+export interface VoxelValue {
+  /** Material id (0: air). */
+  readonly material: number;
+  /** Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …). */
+  readonly role: number;
+  /** Fill level, 0 (empty) to 15 (full). */
+  readonly shape: number;
+  /** Wetness, 0 (dry) to 7. */
+  readonly wetness: number;
+}
+```
+
+<a id="script-type-voxel-ray-options"></a>
+## `VoxelRayOptions`
+
+```ts
+/** What stops a ray (`raycast`): a voxel drawn as a body (`solid`), or one that blocks light (`light`). */
+export interface VoxelRayOptions {
+  readonly stop?: 'solid' | 'light';
+}
+```
 
 <a id="script-type-voxel-ray-hit"></a>
 ## `VoxelRayHit`

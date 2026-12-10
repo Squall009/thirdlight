@@ -348,6 +348,7 @@ export const BEHAVIOR_API_SKIPPED: readonly { path: string; reason: string }[] =
   {"path":"action.dialogue","reason":"scripts drive conversations with ctx.dialogue"},
   {"path":"action.assets","reason":"a script reads its handles with ctx.assets.state"},
   {"path":"action.net","reason":"a script reads them with ctx.net.events"},
+  {"path":"action.netSent","reason":"what a step sent, for replays to compare"},
   {"path":"physics.stageCharacterMove","reason":"scripts never run in the controller phase"},
   {"path":"input.device","reason":"use Using gamepad (the id and family are for glyph choices a script makes)"},
   {"path":"input.bindings","reason":"a list of records; a graph reads Action glyph label / icon"},

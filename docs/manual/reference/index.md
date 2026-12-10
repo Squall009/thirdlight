@@ -35,9 +35,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 18 sections |
 | [Script API types (from `BehaviorTimers`)](script-types-behavior-timers.md) | 28 sections |
-| [Script API types (from `BehaviorStats`)](script-types-behavior-stats.md) | 57 sections |
-| [Script API types (from `AudioMusicOptions`)](script-types-audio-music-options.md) | 66 sections |
-| [Script API types (from `VoxelRayHit`)](script-types-voxel-ray-hit.md) | 45 sections |
+| [Script API types (from `BehaviorStats`)](script-types-behavior-stats.md) | 56 sections |
+| [Script API types (from `AudioPlayOptions`)](script-types-audio-play-options.md) | 61 sections |
+| [Script API types (from `InputGlyphPart`)](script-types-input-glyph-part.md) | 52 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

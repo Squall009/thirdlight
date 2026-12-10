@@ -390,6 +390,13 @@ export interface ActionFrame {
    * @graphNode skip a script reads them with ctx.net.events
    */
   net?: readonly NetEventRecord[];
+  /**
+   * Optional, in a recording only: the messages this step sent (a secret
+   * send by its length alone). Output kept beside the input, so a replay
+   * with no server can compare what it sends; never applied as input.
+   * @graphNode skip what a step sent, for replays to compare
+   */
+  netSent?: readonly NetSentRecord[];
 }
 ```
 

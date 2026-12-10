@@ -30,7 +30,7 @@ import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { FrameEncoder } from './sim-state';
 import { PHYSICS_MEMORY_CAP_BYTES, type MainToWorker, type SimCommand, type SimEndpoint, type SimInitMessage, type SimQuery, type WorkerToMain } from './sim-protocol';
 import { stepDigest } from './step-digest';
-import { NetHost, type NetTransport } from './net-host';
+import { NetHost, recordedTransport, type NetTransport } from './net-host';
 import { socketTransport } from './net-socket';
 import { TickInputSource } from './tick-input';
 import { gridPlacementsOf, presentVoxelWorlds, type FollowedVoxelPorts, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
@@ -228,8 +228,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.variables !== undefined ? { variables: m.variables } : {}),
         ...(m.startMode !== undefined ? { startMode: m.startMode } : {}),
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
-        // The scripts' connections: their sockets live here, beside the simulation (the page never relays them).
-        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? deps.netTransport : socketTransport()) } : {}),
+        // The scripts' connections: their sockets live here, beside the simulation (the page never relays them);
+        // a replay's carry no socket (its frames hold what arrived).
+        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? deps.netTransport : m.replay !== undefined ? recordedTransport() : socketTransport()) } : {}),
         // The waves read the active scene's wind (its look's as the page read it, else the project's).
         ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>> } } : {}),
       });

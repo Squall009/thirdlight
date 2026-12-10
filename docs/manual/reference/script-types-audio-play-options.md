@@ -1,8 +1,69 @@
-# Script API types (from `AudioMusicOptions`)
+# Script API types (from `AudioPlayOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-audio-play-options"></a>
+## `AudioPlayOptions`
+
+```ts
+/** Options of `ctx.audio.play`. */
+export interface AudioPlayOptions {
+  /** 0–1 (1). */
+  volume?: number;
+  /** Loop until stopped (false). */
+  loop?: boolean;
+  /** Playback rate, 0.25–4 (1: as recorded; 2: an octave up and twice as fast). */
+  pitch?: number;
+  /** The bus (sfx). */
+  bus?: 'sfx' | 'music' | 'voice' | 'ui';
+  /** Seconds to fade in from silence (0). */
+  fadeIn?: number;
+  /** Positional: follow this entity (`position` is then an offset from it). */
+  entityId?: string;
+  /** Positional: world position in metres (or the offset from `entityId`). */
+  position?: readonly number[];
+  /** Positional: linear, inverse or exponential (linear). */
+  distanceModel?: 'linear' | 'inverse' | 'exponential';
+  /** Positional: full volume within this distance, m (2). */
+  refDistance?: number;
+  /** Positional: silent (linear) or no more fading (others) beyond this distance, m (30). */
+  maxDistance?: number;
+  /** Positional: how fast it fades (1). */
+  rolloff?: number;
+  /**
+   * How late it may still start, in ms (500): a sound whose file is not
+   * ready when it is played starts when it is, unless that is later than
+   * this; then it is dropped (the audio observation says which happened).
+   * 0: now or never. The simulation's timing never waits for it.
+   */
+  maxLateMs?: number;
+  /**
+   * What the sound belongs to (`object`): it stops when the script's object
+   * leaves the game (its scene unloads or reloads, a spawned copy is
+   * destroyed); `scene`: when the object's scene unloads or reloads (a
+   * spawned copy's: with the copy); `none`: it plays until stopped.
+   */
+  owner?: 'object' | 'scene' | 'none';
+  /** Seconds it fades out over when its owner stops it (0). */
+  fadeOut?: number;
+}
+```
+
+<a id="script-type-audio-finished-event"></a>
+## `AudioFinishedEvent`
+
+```ts
+/** A script sound's end (`ctx.audio.events()`), seen in the step after it happened. */
+export interface AudioFinishedEvent {
+  readonly kind: 'finished';
+  readonly handle: number;
+  readonly assetId: string;
+  /** `ended`: it played to its end; `stopped`: a script stopped it (after its fade). */
+  readonly reason: 'ended' | 'stopped';
+}
+```
 
 <a id="script-type-audio-music-options"></a>
 ## `AudioMusicOptions`
@@ -799,8 +860,9 @@ export interface NetConnection {
   readonly state: NetConnectionState;
   /**
    * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
-   * the connection is not open, the message is too long, or the step's sends would pass the connection's buffer
-   * (1 MiB). `secret` marks a message a recording keeps only the length of (a password).
+   * the connection is not open, the message is too long, the step's sends would pass the connection's buffer
+   * (1 MiB) or the step already made 1,024 sends. `secret` marks a message a recording keeps only the length of
+   * (a password).
    */
   send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
   /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
@@ -1224,88 +1286,5 @@ export interface InputBindingStatus extends InputGlyph {
   readonly kind: string;
   /** Hold instead of tap: seconds the binding must be held. */
   readonly hold?: number;
-}
-```
-
-<a id="script-type-input-glyph-part"></a>
-## `InputGlyphPart`
-
-```ts
-/** One part of a composite binding's glyph. */
-export interface InputGlyphPart {
-  readonly part: InputBindingPart;
-  readonly label: string;
-  readonly icon: string;
-  /** The project's own image (a texture asset id), when it overrides the icon. */
-  readonly image?: string;
-}
-```
-
-<a id="script-type-input-binding-part"></a>
-## `InputBindingPart`
-
-```ts
-/** A composite binding's part (two keys/buttons: negative, positive; four keys: up, down, left, right). */
-export type InputBindingPart = 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right';
-```
-
-<a id="script-type-input-binding-conflict"></a>
-## `InputBindingConflict`
-
-```ts
-/** An action binding that uses the same input as a new binding. */
-export interface InputBindingConflict {
-  readonly action: string;
-  readonly index: number;
-  readonly part?: InputBindingPart;
-}
-```
-
-<a id="script-type-rebind-conflict-policy"></a>
-## `RebindConflictPolicy`
-
-```ts
-/** What happens when a new binding's input is already used by another action of the same map. */
-export type RebindConflictPolicy = 'swap' | 'refuse' | 'allow';
-```
-
-<a id="script-type-debug-command-arg-spec"></a>
-## `DebugCommandArgSpec`
-
-```ts
-/** One declared argument of a debug command. */
-export interface DebugCommandArgSpec {
-  /** The argument's name (a letter or _, then letters, digits, _ . : -). */
-  readonly name: string;
-  readonly type: DebugCommandArgType;
-  /** May be left out of a call (a call without it has no such key). */
-  readonly optional?: boolean;
-}
-```
-
-<a id="script-type-voxel-value"></a>
-## `VoxelValue`
-
-```ts
-/** A voxel as scripts read and write it. */
-export interface VoxelValue {
-  /** Material id (0: air). */
-  readonly material: number;
-  /** Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …). */
-  readonly role: number;
-  /** Fill level, 0 (empty) to 15 (full). */
-  readonly shape: number;
-  /** Wetness, 0 (dry) to 7. */
-  readonly wetness: number;
-}
-```
-
-<a id="script-type-voxel-ray-options"></a>
-## `VoxelRayOptions`
-
-```ts
-/** What stops a ray (`raycast`): a voxel drawn as a body (`solid`), or one that blocks light (`light`). */
-export interface VoxelRayOptions {
-  readonly stop?: 'solid' | 'light';
 }
 ```
