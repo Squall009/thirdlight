@@ -16,7 +16,7 @@
  * and out: the backend runs it on its far cache worker threads.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantTile, largePlantsOfTile, NO_PLANT_OVERRIDES, PLANT_TILE_M, plantKey, plantsByTile, plantTileKey, plantTileOf, type PlantTileList, type PointSurfaceSource, type VoxelCoverTable } from '@thirdlight/project-model';
 import { chunksPerRegionSide, composePropValue, createDenseChunk, denseRecordAt, localIndex, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, type DenseChunk, type FarCells, type GridPlacement, type ShippedPlant } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
@@ -204,6 +204,19 @@ interface HeldList {
 
 /** Decoded tile lists by world folder and file name, kept between steps: a list is decoded again only when its file's stamp changed. */
 const heldLists = new Map<string, Map<string, HeldList>>();
+
+/**
+ * Lets go of the lists held for the world folders at or under `folder` (a project's folder when it closes, a world's
+ * when it is moved aside or renamed; absent: every one), so they live only while their project is open.
+ */
+export function dropPlantLists(folder?: string): void {
+  if (folder === undefined) return heldLists.clear();
+  const under = folder.endsWith(sep) ? folder : folder + sep;
+  for (const dir of [...heldLists.keys()]) if (dir === folder || dir.startsWith(under)) heldLists.delete(dir);
+}
+
+/** How many world folders hold decoded lists now (the tests read it). */
+export const heldPlantListFolders = (): number => heldLists.size;
 
 /** Tile list files read: decoded from disk against those held (the tests and the bench read it). */
 export const plantListReads = { files: 0, held: 0 };

@@ -107,7 +107,7 @@ import { listedPropRegions } from './voxel-world-props';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
-import { PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
+import { dropPlantLists, PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
 import { isPlantOp, PLANT_OP_FIELDS, plantOpFlip, plantOverridesDir, plantOverridesHash, type PlantOverridesFlip } from './voxel-plant-ops';
 
 export * from './voxel-world-manifest';
@@ -204,9 +204,14 @@ export class VoxelWorlds {
   private readonly farGather: FarFollow<FarRebuilt | { readonly stale: string }>;
   private readonly farFollowing = new Map<string, OpenWorld>();
 
+  /** Each project's folder as its worlds were first read (a closed project's is asked of no registry any more). */
+  private readonly projectDirs = new Map<string, string>();
+
   constructor(private readonly opts: VoxelWorldsOptions) {
     // The seas the scenes set when a world of the project is first read: a sea set by the next command is a change.
     this.worlds = new OpenWorlds(opts, (projectId) => {
+      const dir = opts.projectDir(projectId);
+      if (dir !== null) this.projectDirs.set(projectId, dir);
       if (!this.seaAsked.has(projectId) && opts.scenes !== undefined) this.seaAsked.set(projectId, this.seasOf(projectId, voxelWorldBakeLevels(opts.scenes(projectId)).keys()));
     });
     this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs);
@@ -1713,6 +1718,15 @@ export class VoxelWorlds {
    */
   close(projectId?: string): void {
     this.worlds.close(projectId);
+    // The plants' decoded tile lists go with their project.
+    if (projectId === undefined) {
+      dropPlantLists();
+      this.projectDirs.clear();
+    } else {
+      const dir = this.projectDirs.get(projectId) ?? this.opts.projectDir(projectId);
+      if (dir !== null) dropPlantLists(dir);
+      this.projectDirs.delete(projectId);
+    }
     if (projectId === undefined) this.bakeAsked.clear();
     else this.bakeAsked.delete(projectId);
   }
