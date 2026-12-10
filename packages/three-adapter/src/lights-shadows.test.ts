@@ -10,6 +10,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_QUALITY_LEVELS, levelLighting } from '@thirdlight/project-model';
 
 import type { StaticMapSchedule } from './cached-shadow';
 import { isLayeredLight } from './light-layers';
@@ -53,6 +54,38 @@ describe('the key light', () => {
     lights.select(rank('sun-a'), new Set(['sun-b']));
     expect(a!.visible).toBe(true);
     expect(nodeOf(a!).pending, "A's map saw none of the changes made while B was key").toBe(true);
+    lights.dispose();
+  });
+});
+
+describe('the level applied before any sun exists', () => {
+  it("a sun realized later redraws its static map at the level's turn step (every third 0.1° frame at low)", () => {
+    const scene = new THREE.Scene();
+    const lights = createSceneLights({ scene, startView: [0, 2, 6], resources: {} as never, loadCookie: null, bakedLight: () => false, place: () => undefined, shadingChanged: () => undefined, tagBits: new Map(), staticShadows: new StaticShadowRevision() });
+    const low = levelLighting(DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low')!);
+    expect(low.staticShadowTurnDeg).toBe(0.25);
+    // The level first, with no light in the scene; then the scene's sun.
+    lights.setLimits({ shadowMapSize: null, staticShadowTurnDeg: low.staticShadowTurnDeg });
+    lights.realize({ id: 'sun', components: { light: { type: 'directional', color: '#ffffff', intensity: 1, direction: [0.5, -1, 0.4], castShadow: true } } });
+    const [light] = scene.children.filter((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true);
+    let n = light!.shadow.shadowNode as unknown as { inner?: unknown; schedule?: StaticMapSchedule };
+    while (n.schedule === undefined && n.inner !== undefined) n = n.inner as typeof n;
+    const schedule = n.schedule!;
+    const point = new THREE.Vector3(12, 3, -40);
+    const dir = new THREE.Vector3();
+    let draws = 0;
+    const frames = 300;
+    for (let i = 0; i <= frames; i += 1) {
+      const a = THREE.MathUtils.degToRad(30 + i * 0.1);
+      dir.set(Math.cos(a), -Math.sin(a), 0);
+      schedule.follow(point, dir, 8);
+      if (schedule.pending) {
+        draws += 1;
+        schedule.drawn();
+      }
+    }
+    // The first draw, then one every third frame (a turn of more than 0.25°), not one every frame (medium's 0.05°).
+    expect(draws).toBe(1 + frames / 3);
     lights.dispose();
   });
 });
