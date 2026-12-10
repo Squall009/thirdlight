@@ -1226,6 +1226,8 @@ export {
   GPU_PASS_CATEGORIES,
   GPU_PASS_RING_CATEGORY,
   GPU_PASS_RINGS,
+  GPU_PASS_POST_STAGES,
+  type GpuPassPostStage,
   gpuPassBudgetMs,
   gpuPassIdleBudgetMs,
   type GpuPassCategory,

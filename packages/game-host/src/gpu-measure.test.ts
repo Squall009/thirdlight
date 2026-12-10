@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { FRAME_BUDGET_BY_TIER, GPU_PASS_RING_CATEGORY, type GpuPassCategory, type GpuPassRing } from '@thirdlight/runtime';
+import { FRAME_BUDGET_BY_TIER, GPU_PASS_RING_CATEGORY, type GpuPassCategory, type GpuPassPostStage, type GpuPassRing } from '@thirdlight/runtime';
 
-import { budgetReadings, categoryReading, GpuMeasureRun, measureGpu, readingStats, resolutionOf, windowMean, type GpuMeasureTarget } from './gpu-measure';
+import { budgetReadings, categoryReading, GpuMeasureRun, loadAimMs, measureGpu, readingStats, resolutionOf, windowMean, type GpuMeasureTarget } from './gpu-measure';
+
+type Key = GpuPassCategory | GpuPassRing | GpuPassPostStage;
 
 /** A deterministic pseudo-random sequence (the same noise every run). */
 function noise(seed: number): () => number {
@@ -17,21 +19,23 @@ function noise(seed: number): () => number {
  * never less than the cap; its clock drifts (every frame a little slower as
  * the run goes on, as a warming GPU would) and each frame jitters.
  */
-function fakeGpu(passes: Partial<Record<GpuPassCategory, number>>, o: { jitter?: number; drift?: number; failAt?: number; rings?: Partial<Record<GpuPassRing, number>> } = {}) {
+function fakeGpu(passes: Partial<Record<GpuPassCategory, number>>, o: { jitter?: number; drift?: number; failAt?: number; rings?: Partial<Record<GpuPassRing, number>>; stages?: Partial<Record<GpuPassPostStage, number>> } = {}) {
   const rand = noise(7);
   let ballast = 0;
-  let hidden: readonly (GpuPassCategory | GpuPassRing)[] = [];
+  let hidden: readonly Key[] = [];
   const rings = Object.entries(o.rings ?? {}) as [GpuPassRing, number][];
+  const stages = Object.entries(o.stages ?? {}) as [GpuPassPostStage, number][];
   let held = false;
   let windows = 0;
   let t = 0;
   const log: string[] = [];
-  const target: GpuMeasureTarget & { log: string[]; state(): { ballast: number; hidden: readonly (GpuPassCategory | GpuPassRing)[]; held: boolean } } = {
+  const target: GpuMeasureTarget & { log: string[]; state(): { ballast: number; hidden: readonly Key[]; held: boolean } } = {
     log,
     state: () => ({ ballast, hidden, held }),
     unavailable: () => null,
-    present: () => Object.fromEntries([...Object.keys(passes), ...rings.map(([r]) => GPU_PASS_RING_CATEGORY[r])].map((c) => [c, [`${c} pass`]])),
+    present: () => Object.fromEntries([...Object.keys(passes), ...rings.map(([r]) => GPU_PASS_RING_CATEGORY[r]), ...(stages.length > 0 ? ['post'] : [])].map((c) => [c, [`${c} pass`]])),
     presentRings: () => Object.fromEntries(rings.map(([r]) => [r, [`${r} pass`]])),
+    presentStages: () => Object.fromEntries(stages.map(([st]) => [st, [`${st} pass`]])),
     hide: (c) => void (hidden = c),
     ballast: (n) => void (ballast = n),
     ballastMax: 4096,
@@ -44,7 +48,9 @@ function fakeGpu(passes: Partial<Record<GpuPassCategory, number>>, o: { jitter?:
         t += 1;
         // A ring's time is its category's too: hidden with the category or on its own.
         const ringMs = rings.reduce((n, [r, ms]) => n + (hidden.includes(r) || hidden.includes(GPU_PASS_RING_CATEGORY[r]) ? 0 : ms), 0);
-        const work = 8 + ringMs + Object.entries(passes).reduce((n, [c, ms]) => n + (hidden.includes(c as GpuPassCategory) ? 0 : ms!), 0) + ballast * 0.13;
+        // A stage's time is the post stack's: left out on its own or with the whole stack.
+        const stageMs = stages.reduce((n, [st, ms]) => n + (hidden.includes(st) || hidden.includes('post') ? 0 : ms), 0);
+        const work = 8 + ringMs + stageMs + Object.entries(passes).reduce((n, [c, ms]) => n + (hidden.includes(c as GpuPassCategory) ? 0 : ms!), 0) + ballast * 0.13;
         const clock = 1 + (o.drift ?? 0) * t;
         out.push(Math.max(1000 / 30, work * clock) + (o.jitter ?? 0.5) * rand());
       }
@@ -107,6 +113,47 @@ describe('the GPU measurement', () => {
     const render = m.budget.rows.find((r) => r.budget === 'render')!;
     expect(render.ms).toBeCloseTo(m.rings.reduce((n, r) => n + (r.ms ?? 0), 0), 5);
     expect(gpu.state()).toEqual({ ballast: 0, hidden: [], held: false });
+  });
+
+  it('two categories each larger than the room a fixed aim leaves read their own ms, not that room, and are no lower bound', async () => {
+    // A frame of 8 + 20 + 18 = 46 ms at a 33.3 ms cap: aimed at 53.3 ms, each hidden window would fall to the cap.
+    const gpu = fakeGpu({ post: 20, plants: 18 }, { drift: 2e-5 });
+    const m = await measureGpu(gpu, 1000 / 30, LOW, FAST);
+    const by = Object.fromEntries(m.categories.map((c) => [c.category, c]));
+    expect(by['post']).toMatchObject({ lowerBound: false });
+    expect(by['plants']).toMatchObject({ lowerBound: false });
+    expect(by['post']!.ms).toBeCloseTo(20, 0);
+    expect(by['plants']!.ms).toBeCloseTo(18, 0);
+    expect(m.frameMs).toBeCloseTo(46, 0);
+    // The load held the whole frame's own time above the cap's edge.
+    expect(m.ballast.frameMs).toBeGreaterThan(1.15 * (1000 / 30) + 46);
+  });
+
+  it('the load’s aim: past the cap by half an interval or 20 ms, and with the frame’s own ms above the cap’s edge', () => {
+    const cap = 1000 / 30;
+    expect(loadAimMs(cap, null)).toBeCloseTo(cap + 20, 5);
+    // A light frame keeps the fixed aim (the town at low: about 10 ms).
+    expect(loadAimMs(cap, 10)).toBeCloseTo(cap + 20, 5);
+    expect(loadAimMs(cap, 34)).toBeCloseTo(1.15 * cap + 34 + 5, 5);
+    expect(loadAimMs(1000 / 60, 0)).toBeCloseTo(1000 / 60 + 20, 5);
+  });
+
+  it('by stage: reads each post stage apart inside post, and none unless post is asked', async () => {
+    const gpu = fakeGpu({ near: 3 }, { drift: 2e-5, stages: { fogVolumes: 4, antialias: 2.5, exposureMeter: 0.02 } });
+    const m = await measureGpu(gpu, 1000 / 30, LOW, { ...FAST, by: 'stage' });
+    expect([m.categories, m.rings]).toEqual([[], []]);
+    const by = Object.fromEntries(m.stages.map((st) => [st.stage, st]));
+    expect(Object.keys(by)).toEqual(['fogVolumes', 'antialias', 'exposureMeter']);
+    expect(by['fogVolumes']).toMatchObject({ category: 'post', passes: ['fogVolumes pass'] });
+    expect(by['fogVolumes']!.ms).toBeCloseTo(4, 0);
+    expect(by['antialias']!.ms).toBeCloseTo(2.5, 0);
+    expect(by['exposureMeter']).toMatchObject({ belowResolution: true, ms: null });
+    expect(m.absent).toEqual(['fogMarch', 'underwater', 'screen', 'grading', 'bloom', 'dof']);
+    // Held against post's row (other).
+    expect(m.budget.rows.find((r) => r.budget === 'other')!.ms).toBeCloseTo(by['fogVolumes']!.ms! + by['antialias']!.ms!, 5);
+    expect(gpu.log.some((l) => l.includes('near'))).toBe(false);
+    const none = await measureGpu(fakeGpu({ near: 3 }, { stages: { fogVolumes: 4 } }), 1000 / 30, LOW, { ...FAST, by: 'stage', only: ['near'] });
+    expect([none.stages, none.absent]).toEqual([[], []]);
   });
 
   it('a drifting clock read in one pass before and one after would read a pass that is not there; interleaving does not', async () => {

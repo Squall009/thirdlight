@@ -23,6 +23,13 @@
  *                  `--debug 'weather-set={"t":0}' --debug 'weather-pause={"on":true}'`)
  *   --hold S (default 3)  --timeout S a camera (default 180)  --start-wait S before the start still (default 20)
  *   --measure  the start view's frame, profile and GPU (categories and rings)   --window S (default 10)  --repeats N (5)
+ *   --measure-at NAME  the same measured again at that camera, once its take is settled
+ *   --gpu-by LIST (default category,ring)  what the GPU measurement hides a window at a time: category, ring, stage
+ *                  (the post stack's stages inside `post`)
+ *   --memory-tally  with a measurement: the page's memory report by entry, its heap, the GPU textures counted at the
+ *                  device (gpu-texture-tally.ts) and the browser's processes and GPU memory
+ *   (every measurement also keeps the draws' figures: the plants by rule and level with their triangles, the cover,
+ *   the stamped models and the culled table's read-back)
  *   --out DIR (default ~/.cache/thirdlight-voxel-bench/scene-shots/<project>-<quality>-<time>)
  *
  * How to (one at a time, nothing else on the GPU):
@@ -34,6 +41,7 @@
  * Not part of `npm test`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import type { CDPSession } from '@playwright/test';
 import { homedir, loadavg, uptime } from 'node:os';
 import { join, resolve } from 'node:path';
 import { profileSummary, type ProfileReport } from '@thirdlight/game-host';
@@ -41,6 +49,8 @@ import { TIMELINE_LIMITS } from '@thirdlight/project-model';
 import { launchGpuBrowser, parseViewport } from '../perf/frame-run';
 import { gpuMeasureOnPage, gpuMeasureSummary, measureGpuOnPage } from '../perf/gpu-measure-page';
 import { commandEnvelope } from '../../tests/support/commands';
+import { gpuResidentMiB, processMemory } from './browser-memory';
+import { textureTallyScript, type TextureTally } from './gpu-texture-tally';
 import { benchDir } from './bench-dirs';
 import { benchApi } from './flight-camera';
 import { SCENE_CAMERA_SETS, sceneCameraEntity, sceneCameraSignal, sceneCameraTimeline } from './scene-cameras';
@@ -78,6 +88,9 @@ const START_WAIT_S = Number(arg('start-wait', '20'));
 const MEASURE = argv.includes('--measure');
 const WINDOW_S = Number(arg('window', '10'));
 const REPEATS = Number(arg('repeats', '5'));
+const MEASURE_AT = arg('measure-at', '');
+const GPU_BY = arg('gpu-by', 'category,ring').split(',').filter((x): x is 'category' | 'ring' | 'stage' => x === 'category' || x === 'ring' || x === 'stage');
+const MEMORY_TALLY = argv.includes('--memory-tally');
 const OUT = arg('out', benchDir('scene-shots', `${PROJECT}-${QUALITY}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`));
 
 const b = benchApi({ origin: ORIGIN, token: TOKEN, project: PROJECT, clientId: 'voxel-bench-scene-shots' });
@@ -88,7 +101,11 @@ interface Hook {
   meter: { record(seconds: number, clock?: 'presented' | 'gpu'): Promise<number[]> };
   plants?(): unknown;
   stampedModels?(): unknown;
+  adapterDiagnostics?(): Record<string, unknown> | null;
 }
+
+/** What of the adapter's diagnostics a measurement keeps: the draws of plants, cover and models, and the culled table. */
+const DRAW_DIAGNOSTICS = /scatter|cover|stamped|occlusion|instances|plants|impostor/i;
 
 /** The world's draw counts now (null: not drawn yet). */
 async function counts(game: PlayGame): Promise<number[] | null> {
@@ -117,7 +134,7 @@ async function settle(game: PlayGame): Promise<{ settledS: number | null; counts
 }
 
 /** The frame at the view now: presented frame ms over the window, the profile's threads and spans, the GPU by category and by ring. */
-async function measure(game: PlayGame): Promise<Record<string, unknown>> {
+async function measure(game: PlayGame, cdp: CDPSession): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = { start: host() };
   const frames = await game.frame.evaluate((s) => (window as unknown as { __tlVoxelPlay: Hook }).__tlVoxelPlay.meter.record(s), WINDOW_S);
   const sorted = [...frames].sort((a, b2) => a - b2);
@@ -132,17 +149,34 @@ async function measure(game: PlayGame): Promise<Record<string, unknown>> {
   out['plants'] = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.plants?.() ?? null).catch(() => null);
   out['stampedModels'] = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.stampedModels?.() ?? null).catch(() => null);
   out['counts'] = await counts(game);
-  for (const by of ['category', 'ring'] as const) {
+  const diag = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.adapterDiagnostics?.() ?? null).catch(() => null);
+  out['draws'] = diag === null ? null : Object.fromEntries(Object.entries(diag).filter(([k]) => DRAW_DIAGNOSTICS.test(k)));
+  if (MEMORY_TALLY) out['memory'] = await memory(game, cdp);
+  for (const by of GPU_BY) {
+    const key = by === 'ring' ? 'gpuRings' : by === 'stage' ? 'gpuStages' : 'gpu';
     try {
       const g = await measureGpuOnPage((call, options) => game.frame.evaluate(gpuMeasureOnPage, { call, ...(options !== undefined ? { options } : {}) }), (ms) => game.page.waitForTimeout(ms), { repeats: REPEATS, by });
       console.log(gpuMeasureSummary(g));
-      out[by === 'ring' ? 'gpuRings' : 'gpu'] = g;
+      out[key] = g;
     } catch (e) {
-      out[by === 'ring' ? 'gpuRings' : 'gpu'] = { error: String(e).slice(0, 300) };
+      out[key] = { error: String(e).slice(0, 300) };
     }
   }
   out['end'] = host();
   return out;
+}
+
+/** The page's memory report by entry and heap, the device's texture tally and the browser's processes and GPU memory. */
+async function memory(game: PlayGame, cdp: CDPSession): Promise<Record<string, unknown>> {
+  const engine = await game.frame.evaluate(() => {
+    const r = (window as unknown as { __tlProfiler?: { read(): { counters?: { stats?: { textureBytes?: number; textureBudgetBytes?: number } | null; memory?: unknown } } } }).__tlProfiler?.read().counters;
+    const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0;
+    return { pageHeapMiB: Math.round(heap / 2 ** 20), textureBytes: r?.stats?.textureBytes ?? null, textureBudgetBytes: r?.stats?.textureBudgetBytes ?? null, report: r?.memory ?? null };
+  });
+  const tally = await game.frame.evaluate(() => (window as unknown as { __tlTextureTally?: () => TextureTally }).__tlTextureTally?.() ?? null).catch(() => null);
+  const info = (await cdp.send('SystemInfo.getProcessInfo')) as { processInfo: Array<{ type: string; id: number }> };
+  const gpuPid = info.processInfo.find((p) => p.type === 'GPU')?.id ?? null;
+  return { ...engine, gpuResidentMiB: gpuPid === null ? null : gpuResidentMiB(gpuPid), processes: await processMemory(cdp), tally: tally === null ? null : { ...tally, textures: [...tally.textures].sort((a, b2) => b2.bytes - a.bytes).slice(0, 60) } };
 }
 
 async function main(): Promise<void> {
@@ -183,6 +217,8 @@ async function main(): Promise<void> {
       timelines.push(t.timelineId);
     }
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    if (MEMORY_TALLY) await context.addInitScript(textureTallyScript);
+    const cdp = await browser.newBrowserCDPSession();
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('console', (m) => void (m.type() === 'error' && errors.push(m.text().slice(0, 200))));
@@ -196,7 +232,7 @@ async function main(): Promise<void> {
     await game.screenshot(join(OUT, 'start.png'));
     console.log(`start: settled ${s0.settledS ?? 'never'} s, counts ${JSON.stringify(s0.counts)}`);
     if (MEASURE) {
-      report['measure'] = await measure(game);
+      report['measure'] = await measure(game, cdp);
       console.log(`start frame: ${JSON.stringify((report['measure'] as Record<string, unknown>)['frames'])}`);
     }
     for (const c of CAMERAS) {
@@ -205,7 +241,8 @@ async function main(): Promise<void> {
       const s = await settle(game);
       if (s.settledS === null) (report['unsettled'] as string[]).push(c.name);
       await game.screenshot(join(OUT, `${c.name}.png`));
-      (report['shots'] as unknown[]).push({ camera: c, ...s });
+      const at = MEASURE_AT === c.name ? await measure(game, cdp) : null;
+      (report['shots'] as unknown[]).push({ camera: c, ...s, ...(at !== null ? { measure: at } : {}) });
       console.log(`${c.name}: settled ${s.settledS ?? 'never'} s, counts ${JSON.stringify(s.counts)}`);
     }
     await game.stop();

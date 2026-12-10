@@ -106,4 +106,21 @@ describe('GPU pass hides', () => {
     r.register(late);
     expect(state(late)).toBe(true);
   });
+
+  it('a post stage hides by its stage only (the stack’s own hide leaves every stage out already) and is listed apart', () => {
+    const r = new GpuPassHides();
+    const fog = { category: 'post' as const, stage: 'fogVolumes' as const, name: 'post stage: fogVolumes', hidden: false, calls: 0, present: () => true, hide: (h: boolean) => void ((fog.hidden = h), (fog.calls += 1)) };
+    const meter = { category: 'post' as const, stage: 'exposureMeter' as const, name: 'post stage: exposureMeter', hidden: false, calls: 0, present: () => false, hide: (h: boolean) => void ((meter.hidden = h), (meter.calls += 1)) };
+    const whole = { category: 'post' as const, name: 'post stack', hidden: false, present: () => true, hide: (h: boolean) => void (whole.hidden = h) };
+    for (const p of [fog, meter, whole]) r.register(p);
+    expect(r.presentStages()).toEqual({ fogVolumes: ['post stage: fogVolumes'] });
+    expect(r.presentRings()).toEqual({});
+    expect(r.present()).toEqual({ post: ['post stage: fogVolumes', 'post stack'] });
+    r.set(['post']);
+    expect([whole.hidden, fog.hidden, fog.calls]).toEqual([true, false, 0]);
+    r.set(['fogVolumes']);
+    expect([whole.hidden, fog.hidden, meter.hidden, fog.calls]).toEqual([false, true, false, 1]);
+    r.set([]);
+    expect([fog.hidden, fog.calls, meter.calls]).toEqual([false, 2, 0]);
+  });
 });

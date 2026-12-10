@@ -6,7 +6,7 @@
  * smaller under the load). Only on WebGPU: the frame times are the GPU's own
  * completions, which WebGL 2 does not give.
  */
-import type { GpuPassCategory, GpuPassRing } from '@thirdlight/project-model';
+import type { GpuPassCategory, GpuPassPostStage, GpuPassRing } from '@thirdlight/project-model';
 
 import { BALLAST_MAX, gpuDone, type GpuLoad } from './gpu-headroom';
 import type { GpuPassHides } from './gpu-pass-hides';
@@ -16,7 +16,8 @@ export interface GpuMeasureTargetLike {
   unavailable(): string | null;
   present(): Partial<Record<GpuPassCategory, readonly string[]>>;
   presentRings(): Partial<Record<GpuPassRing, readonly string[]>>;
-  hide(keys: readonly (GpuPassCategory | GpuPassRing)[]): void;
+  presentStages(): Partial<Record<GpuPassPostStage, readonly string[]>>;
+  hide(keys: readonly (GpuPassCategory | GpuPassRing | GpuPassPostStage)[]): void;
   ballast(n: number): void;
   readonly ballastMax: number;
   record(seconds: number): Promise<number[]>;
@@ -28,6 +29,7 @@ export function gpuMeasureTarget(load: GpuLoad, hides: GpuPassHides, control: Re
     unavailable: () => (starting() ? 'the renderer is still starting' : gpuDone(renderer()) === null ? 'needs WebGPU (the GPU\'s own frame completions); this page draws with WebGL 2' : null),
     present: () => hides.present(),
     presentRings: () => hides.presentRings(),
+    presentStages: () => hides.presentStages(),
     hide: (keys) => hides.set(keys),
     ballast: (n) => load.setBallast(n),
     ballastMax: BALLAST_MAX,

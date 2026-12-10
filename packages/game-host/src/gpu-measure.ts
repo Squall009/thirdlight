@@ -30,9 +30,17 @@
  * Read `by: 'ring'`, the same windows hide one draw ring at a time instead
  * (project-model `GPU_PASS_RINGS`: level 0, the mesh rings, kit pieces, fine
  * and coarse bricks, stamped models and plants, cover), each inside its
- * category, so where a category's time goes by distance is read apart.
+ * category, so where a category's time goes by distance is read apart. Read
+ * `by: 'stage'`, they leave one of the post stack's stages out at a time
+ * (project-model `GPU_PASS_POST_STAGES`), inside `post`.
+ *
+ * The load is held far enough past the cap that a window with any one thing
+ * hidden is still past it: at least the frame's own GPU ms (the line's
+ * intercept) above the cap's edge. A category larger than the room the load
+ * leaves would otherwise read only that room (a lower bound), and two such
+ * categories would each read about the same number whatever their own time.
  */
-import { frameBudgetMs, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, GPU_PASS_RING_CATEGORY, GPU_PASS_RINGS, type FrameBudget, type GpuPassCategory, type GpuPassRing } from '@thirdlight/runtime';
+import { frameBudgetMs, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, GPU_PASS_POST_STAGES, GPU_PASS_RING_CATEGORY, GPU_PASS_RINGS, type FrameBudget, type GpuPassCategory, type GpuPassPostStage, type GpuPassRing } from '@thirdlight/runtime';
 import type { SpanCategory } from '@thirdlight/shared';
 
 /** What of a page's renderer a measurement drives (three-adapter gpu-measure-target.ts makes it; this module stays free of three). */
@@ -43,8 +51,10 @@ export interface GpuMeasureTarget {
   present(): Partial<Record<GpuPassCategory, readonly string[]>>;
   /** The passes registered and present now, by draw ring (absent: the page reads no ring apart). */
   presentRings?(): Partial<Record<GpuPassRing, readonly string[]>>;
-  /** Exactly these categories or rings hidden (every other shown). */
-  hide(keys: readonly (GpuPassCategory | GpuPassRing)[]): void;
+  /** The post stack's stages present now (absent: the page reads no stage apart). */
+  presentStages?(): Partial<Record<GpuPassPostStage, readonly string[]>>;
+  /** Exactly these categories, rings or stages hidden (every other shown). */
+  hide(keys: readonly GpuPassKey[]): void;
   /** Ballast copies a frame (0: none). */
   ballast(n: number): void;
   readonly ballastMax: number;
@@ -61,10 +71,10 @@ export interface GpuMeasureOptions {
   readonly settleS?: number;
   /** Times the interleaved sequence runs (default 5). */
   readonly repeats?: number;
-  /** Only these categories (default every one with a pass present): a later pass's own reading in less time. By ring: the rings inside them. */
+  /** Only these categories (default every one with a pass present): a later pass's own reading in less time. By ring: the rings inside them; by stage: the stages, if `post` is among them. */
   readonly only?: readonly GpuPassCategory[];
-  /** What a window hides: a whole category (default) or one draw ring. */
-  readonly by?: 'category' | 'ring';
+  /** What a window hides: a whole category (default), one draw ring or one post stage. */
+  readonly by?: 'category' | 'ring' | 'stage';
 }
 
 /** One category's reading. */
@@ -89,6 +99,12 @@ export interface GpuCategoryReading {
 export interface GpuRingReading extends Omit<GpuCategoryReading, 'category'> {
   readonly ring: GpuPassRing;
   readonly category: GpuPassCategory;
+}
+
+/** One post stage's reading (a measurement `by: 'stage'`), inside `post`. */
+export interface GpuStageReading extends Omit<GpuCategoryReading, 'category'> {
+  readonly stage: GpuPassPostStage;
+  readonly category: 'post';
 }
 
 /** The measured categories held against one GPU budget row. */
@@ -117,8 +133,10 @@ export interface GpuMeasurement {
   readonly categories: readonly GpuCategoryReading[];
   /** The draw rings' readings (by category: none). */
   readonly rings: readonly GpuRingReading[];
-  /** Categories (by ring: rings) no pass is registered for or present in on this page. */
-  readonly absent: readonly (GpuPassCategory | GpuPassRing)[];
+  /** The post stages' readings (by category or ring: none). */
+  readonly stages: readonly GpuStageReading[];
+  /** Categories (by ring: rings, by stage: stages) no pass is registered for or present in on this page. */
+  readonly absent: readonly GpuPassKey[];
   readonly budget: { readonly tier: FrameBudget['tier']; readonly rows: readonly GpuBudgetReading[] };
   readonly options: Required<GpuMeasureOptions>;
   /** Every window in order: what it measured, its frames, mean and quantiles of the frame intervals (ms). */
@@ -149,6 +167,14 @@ const STALL_MS = 100;
 /** Windows a program build is waited out for after a pass is first hidden or shown. */
 const WARM_TRIES = 8;
 const BALLAST_START = 32;
+/** Milliseconds the load keeps a window with the whole frame's own time hidden above the cap's edge. */
+const HIDDEN_ROOM_MS = 5;
+
+/** The frame interval the load aims at: past the cap, and with the frame's own GPU ms (`frameMs`, null: not known yet) hidden still past it. */
+export function loadAimMs(intervalMs: number, frameMs: number | null): number {
+  const past = Math.max(1.5 * intervalMs, intervalMs + 20);
+  return frameMs === null || !(frameMs > 0) ? past : Math.max(past, PAST_CAP * intervalMs + frameMs + HIDDEN_ROOM_MS);
+}
 
 const round2 = (x: number): number => Math.round(x * 100) / 100;
 
@@ -243,16 +269,17 @@ function line(points: readonly { n: number; ms: number }[]): { slope: number; in
   return { slope: sxy / sxx, intercept: my - (sxy / sxx) * mx };
 }
 
-type GpuPassKey = GpuPassCategory | GpuPassRing;
+type GpuPassKey = GpuPassCategory | GpuPassRing | GpuPassPostStage;
 
-/** Every category, or ring, a run with these options may read (by ring: the rings inside `only`'s categories). */
+/** Every category, ring or stage a run with these options may read (by ring: the rings inside `only`'s categories; by stage: the stages, `post` asked). */
 function allKeys(o: Required<GpuMeasureOptions>): GpuPassKey[] {
+  if (o.by === 'stage') return o.only.includes('post') ? [...GPU_PASS_POST_STAGES] : [];
   return o.by === 'ring' ? GPU_PASS_RINGS.filter((r) => o.only.includes(GPU_PASS_RING_CATEGORY[r])) : GPU_PASS_CATEGORIES.filter((c) => o.only.includes(c));
 }
 
 /** The categories or rings a run reads on `target` now (those with a pass present), and the passes of each. */
 function measuredKeys(target: GpuMeasureTarget, o: Required<GpuMeasureOptions>): { present: Partial<Record<GpuPassKey, readonly string[]>>; keys: GpuPassKey[] } {
-  const present: Partial<Record<GpuPassKey, readonly string[]>> = o.by === 'ring' ? (target.presentRings?.() ?? {}) : target.present();
+  const present: Partial<Record<GpuPassKey, readonly string[]>> = o.by === 'ring' ? (target.presentRings?.() ?? {}) : o.by === 'stage' ? (target.presentStages?.() ?? {}) : target.present();
   return { present, keys: allKeys(o).filter((k) => (present[k]?.length ?? 0) > 0) };
 }
 
@@ -294,7 +321,7 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
       }
     }
     // The load past the cap: doubled until the frame is well past it, then a line through the points past it.
-    const aimMs = Math.max(1.5 * intervalMs, intervalMs + 20);
+    const aimMs = loadAimMs(intervalMs, null);
     const points: { n: number; ms: number }[] = [];
     let n = BALLAST_START;
     for (;;) {
@@ -313,7 +340,8 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
       if (ms > PAST_CAP * intervalMs) points.push({ n: m, ms });
     }
     const fit = line(points);
-    const at = fit !== null && fit.slope > 0 ? Math.max(1, Math.min(target.ballastMax, Math.round((aimMs - fit.intercept) / fit.slope))) : n;
+    // Aimed again from the frame's own ms: a window with all of it hidden stays past the cap.
+    const at = fit !== null && fit.slope > 0 ? Math.max(1, Math.min(target.ballastMax, Math.round((loadAimMs(intervalMs, fit.intercept) - fit.intercept) / fit.slope))) : n;
     target.ballast(at);
     // The interleaved sequence: shown, hidden, shown, … ; the control ('none') hides nothing.
     const order: (GpuPassKey | 'none')[] = [...cats, 'none'];
@@ -340,8 +368,9 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
     const noise = samples.get('none')!;
     const resolutionMs = resolutionOf(noise);
     const read = (c: GpuPassKey): GpuCategoryReading => categoryReading(c as GpuPassCategory, present[c] ?? [], samples.get(c)!, resolutionMs, lowered.has(c));
-    const categories = o.by === 'ring' ? [] : cats.map(read);
+    const categories = o.by !== 'category' ? [] : cats.map(read);
     const rings: GpuRingReading[] = o.by !== 'ring' ? [] : cats.map((r) => ({ ...read(r), ring: r as GpuPassRing, category: GPU_PASS_RING_CATEGORY[r as GpuPassRing] }));
+    const stages: GpuStageReading[] = o.by !== 'stage' ? [] : cats.map((st) => ({ ...read(st), stage: st as GpuPassPostStage, category: 'post' as const }));
     const base = baseMeans.filter(Number.isFinite);
     return {
       at: Date.now(),
@@ -353,8 +382,9 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
       resolutionMs,
       categories,
       rings,
+      stages,
       absent: allKeys(o).filter((c) => !cats.includes(c)),
-      budget: { tier: budget.tier, rows: budgetReadings(budget, o.by === 'ring' ? rings : categories) },
+      budget: { tier: budget.tier, rows: budgetReadings(budget, o.by === 'ring' ? rings : o.by === 'stage' ? stages : categories) },
       options: o,
       windows: trace,
     };

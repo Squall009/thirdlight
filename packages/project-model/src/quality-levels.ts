@@ -750,6 +750,19 @@ export type GpuPassRing = (typeof GPU_PASS_RINGS)[number];
 /** The category a draw ring is measured inside of. Stamped models and ground cover are plants' (drawn surfaces of the dressing). */
 export const GPU_PASS_RING_CATEGORY: Readonly<Record<GpuPassRing, GpuPassCategory>> = Object.freeze({ level0: 'near', meshRings: 'near', pieces: 'near', fineBricks: 'far', coarseBricks: 'far', stamped: 'plants', cover: 'plants' });
 
+/**
+ * The post stack's stages a GPU measurement can read apart inside the `post` category (a measurement `by: 'stage'`):
+ * what the frame saves with one stage left out of the stack. Fog march and fog volumes are the gas's and the fog
+ * boxes' passes over the picture, underwater the fluids' stage under a surface, screen the screen-space light (AO,
+ * contact shadows, reflections), antialias the anti-aliasing with the temporal upscale's resolve and history (left
+ * out: the plain upscale at the same scale), grading the colour grade, LUT and vignette, bloom and dof their passes,
+ * the exposure meter the auto exposure's read of the picture. What no stage holds (the render-scale copies, the
+ * output's tone map, the last quad) is the category less its stages. Readings, not budget rows: a stage's reading is
+ * held against `post`'s row, as a ring's is against its category's.
+ */
+export const GPU_PASS_POST_STAGES = ['fogMarch', 'fogVolumes', 'underwater', 'screen', 'antialias', 'grading', 'bloom', 'dof', 'exposureMeter'] as const;
+export type GpuPassPostStage = (typeof GPU_PASS_POST_STAGES)[number];
+
 const MIB = 1024 * 1024;
 
 /**

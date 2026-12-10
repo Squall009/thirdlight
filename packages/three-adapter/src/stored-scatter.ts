@@ -119,6 +119,15 @@ export interface StoredScatterDiagnostics {
   hidden: number;
   removed: number;
   instances: InstanceSetStats;
+  /** The same by rule (a rule's blob discs under `<rule>~blob`). */
+  byRule: Record<string, InstanceSetStats>;
+}
+
+/** Two sets' figures summed (level by level). */
+function addStats(a: InstanceSetStats | undefined, b: InstanceSetStats): InstanceSetStats {
+  if (a === undefined) return { ...b, byLevel: [...b.byLevel], ...(b.trianglesByLevel !== undefined ? { trianglesByLevel: [...b.trianglesByLevel] } : {}) };
+  const sum = (x: readonly number[] | undefined, y: readonly number[] | undefined): number[] => Array.from({ length: Math.max(x?.length ?? 0, y?.length ?? 0) }, (_, i) => (x?.[i] ?? 0) + (y?.[i] ?? 0));
+  return { copies: a.copies + b.copies, inView: a.inView + b.inView, byLevel: sum(a.byLevel, b.byLevel), culled: a.culled + b.culled, thinned: a.thinned + b.thinned, trianglesByLevel: sum(a.trianglesByLevel, b.trianglesByLevel) };
 }
 
 interface Cell {
@@ -400,6 +409,7 @@ export class StoredScatter {
     let bytes = 0;
     let pending = 0;
     const byLevel: number[] = [];
+    const byRule: Record<string, InstanceSetStats> = {};
     let inView = 0;
     let culled = 0;
     let thinned = 0;
@@ -419,6 +429,8 @@ export class StoredScatter {
           culled += st.culled;
           thinned += st.thinned;
           st.byLevel.forEach((v, l) => (byLevel[l] = (byLevel[l] ?? 0) + v));
+          const k = s.blob ? `${s.rule}~blob` : s.rule;
+          byRule[k] = addStats(byRule[k], st);
         }
       }
     }
@@ -446,6 +458,7 @@ export class StoredScatter {
       hidden,
       removed,
       instances: { copies, inView, byLevel, culled, thinned },
+      byRule,
     };
   }
 

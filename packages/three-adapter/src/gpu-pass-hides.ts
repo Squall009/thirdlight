@@ -18,10 +18,10 @@
  * One registry a page, like the page's profiler: every adapter on it and the
  * voxel worlds' draws register into the same one.
  */
-import type { GpuPassCategory, GpuPassRing } from '@thirdlight/project-model';
+import type { GpuPassCategory, GpuPassPostStage, GpuPassRing } from '@thirdlight/project-model';
 
-/** What a measurement hides: whole categories, or draw rings (each inside one category). */
-export type GpuPassKey = GpuPassCategory | GpuPassRing;
+/** What a measurement hides: whole categories, draw rings (each inside one category) or the post stack's stages. */
+export type GpuPassKey = GpuPassCategory | GpuPassRing | GpuPassPostStage;
 
 export interface GpuPassHide {
   readonly category: GpuPassCategory;
@@ -30,6 +30,12 @@ export interface GpuPassHide {
    * own when a measurement reads the rings apart; the ring must sit in `category` (`GPU_PASS_RING_CATEGORY`).
    */
   readonly ring?: GpuPassRing;
+  /**
+   * The post stack's stage the pass is (project-model `GPU_PASS_POST_STAGES`; its category is `post`). Hidden by its
+   * stage only: the category's own hide draws the frame without the stack, every stage left out already, and a stage
+   * left out rebuilds the stack, which that hide would only make slower to give back.
+   */
+  readonly stage?: GpuPassPostStage;
   /** What the pass is, for a reader (`surface light`, `voxel near surfaces`). */
   readonly name: string;
   /** Whether it has anything to draw or dispatch now. */
@@ -126,6 +132,13 @@ export class GpuPassHides {
     return out;
   }
 
+  /** The post stack's stages present now (passes of no stage left out; a stage with none is left out). */
+  presentStages(): Partial<Record<GpuPassPostStage, string[]>> {
+    const out: Partial<Record<GpuPassPostStage, string[]>> = {};
+    for (const e of this.entries) if (e.pass.stage !== undefined && this.on(e)) (out[e.pass.stage] ??= []).push(e.pass.name);
+    return out;
+  }
+
   /** Present and not held (a pass whose `present` throws is not). */
   private on(e: Entry): boolean {
     if (this.held.has(e.pass.name)) return false;
@@ -137,6 +150,7 @@ export class GpuPassHides {
   }
 
   private hides(pass: GpuPassHide, want: ReadonlySet<GpuPassKey>): boolean {
+    if (pass.stage !== undefined) return want.has(pass.stage) || this.held.has(pass.name);
     return want.has(pass.category) || (pass.ring !== undefined && want.has(pass.ring)) || this.held.has(pass.name);
   }
 
