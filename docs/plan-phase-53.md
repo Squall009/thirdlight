@@ -315,6 +315,13 @@ features. Plans 50, 51 and 52 are not approved by this.
   the jitter is set, not by loosening the view's test: the test stays exact on every entry but the jitter's two. The
   picture changes by the input's rounding only (853 × 480 drew 0.04 % stretched). §6 q6 not applied: the plants fit
   low's frame on the demo once fixed (3.1 / 6.0 ms; frame under 10 ms). In a game: the same picture at low's cap.
+- 2026-12-10 (53.1, default chosen, owner to confirm): nothing in the post stack is cut at low. On the demo and the
+  town's day look no stage holds over 2 ms (antialias 0.3–1.0, the motion target 0.4–1.1, grading below resolution);
+  the motion target stays. The fog march with the eye inside a bank reads 2.4–2.7 ms at low (1.4–1.6 with the bank
+  in view) and is kept: §6 q8 cheapens a stage at low only by its share on the demo, which holds no gas, and that
+  frame is 11–12 ms of low's 33.3. Its tier values (scale 0.5, 32 steps, lamps every 4th step) stay; a cheaper march
+  would show as softer or banded mist in L24. The motion target became a measured reading (a tenth post stage) so
+  its share is read by hiding it, not by comparing runs. In a game: nothing changes.
 
 ## 8. Progress
 
@@ -324,7 +331,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits sorting in front of the near rings (lens far 100 m): the far plane now holds the near cover's reach, set from the lens each frame (no ratchet). Demo takes at low: ground and trees. Shadows A/B in one play: casters equal, raise on 3.19 / off 3.19 ms, no change. D1351 fixed bb34bd54; D1350 open. §9 |
 | 53.0d | DONE 2026-12-10: (a) the forest, cover and water worlds made (110, 93, 102 MB; place 759, 104, 6 s once); their runs take 91, 91, 173 s warm against 1,800+, 229, 314 in 52; two faults fixed (far cache left a revision behind, key read the town's revision). (b), (c) built. 22 of 23 takes as before; L33 wave timing (D1352 superseded). §9 |
 | 53.0e | DONE 2026-12-10: the 23 ms was the TAAU jitter setting the lens's aspect to its input's (853/480): view-culled draws took the view for another camera and drew every copy, both passes. Fixed (befdab1b). Demo at low, GPU frame 33.8 → 9.9 ms (plants 25.3 → 3.1, post 23.9 → 1.2), 29.9 fps at the cap; q6 not applied; takes same. §9 |
-| 53.1 | not started |
+| 53.1 | DONE 2026-12-10: no stage over 2 ms at low; nothing changed. Demo start: post 1.1–1.4, antialias 0.3–1.0, motion target (read by a new hide) 0.4–1.0 ms; town: motion target 0.6, fog march 1.5 with gas in view, 2.6 inside a bank (kept, §7). Report notes post/fog overlap. 35 pictures as 52's (E10 needs E8 first). §9 |
 | 53.5 | not started |
 | 53.2 | not started |
 | 53.3 | not started |
@@ -959,3 +966,82 @@ sessions (`demo-voxels-run2-after.sha`, `-after2.sha`); cameras and timelines de
 783 → 799, then 799 → 799); no page error; staging stopped, no process left. Staging's `voxel-slice`: every region
 file identical to 53.0d's list; `far/world.json` differs by its revision, moved at 04:39 by 53.0d's L33 place and
 undo (its progress), before this item's runs.
+
+### 53.1
+
+**Done (2026-12-10): no stage over 2 ms at low on the demo or the town's day look; nothing changed in the frame.**
+One stage over 2 ms on a gas look (the fog march with the eye inside a bank, 2.4–2.7 ms) is kept (§7). The motion
+target's share, read for the first time with a scene pass without it, is 0.4–1.1 ms.
+
+**The instrument** (3737bd11). The motion target is a reading of its own beside the post stages
+(`GPU_PASS_POST_STAGES` gains `motionTarget`, ten): hidden, the stack is built with `PostPlan.motionTarget` false, so
+the scene pass draws colour and depth only (no MRT, no motion refresh of every draw) and the temporal upscale
+resolves with a motion input of zero (a still camera's picture is the same). Its time lies in the scene draws'
+categories, not post's; `antialias` hidden leaves it out too. `headroom --gpu-by stage` reads the stages on the
+town. Unit, by counts: the scene pass's outputs `output, velocity` with it and `output` alone without, one TAAU node
+either way (`post-hide.test.ts`); the plan without the stage keeps `taau` (`post-stage-hides.test.ts`); at low the
+stages built are `antialias, motionTarget` without gas and `fogMarch, fogVolumes, antialias, motionTarget` with gas in
+the window and a fog box (`environment-nodes.test.ts`); the perf report says beside `post` and `fog` that both hold
+the gas's march (`perf-report.test.mjs`).
+
+**The demo** in place (`scene-shots --measure --measure-at demo-trees-eye --gpu-by category,stage`), low, WebGPU,
+1280 × 720, its 30 Hz cap, weather held, 7 G scope; each reading the median of 5 interleaved repeats (its spread);
+two runs (`work/53.1/before1`, `before2`). Built at low on the demo: `antialias`, `motionTarget`, `grading`; no fog
+march, fog volumes, underwater, screen stages, bloom, DOF or exposure meter (no gas, no fog box, no camera that
+adapts).
+
+| demo, low | frame GPU | near | shadows | post | plants | antialias | motionTarget | grading |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| start, run 1 | 11.93 | 3.51 (0.40) | 1.85 (0.32) | 1.11 (0.10) | 3.32 (0.28) | below res. (0.34, 0.84) | 0.40 (0.07) | below res. (0.09) |
+| start, run 2 | 12.62 | 3.71 (0.67) | 2.64 (0.36) | 1.40 (0.53) | 3.30 (0.26) | 0.97 (0.02) | 1.04 (0.18) | below res. |
+| `demo-trees-eye`, run 2 | 14.81 | ≥ 1.59 | below res. | 1.29 (0.31) | ≥ 5.73 (0.34) | below res. (0.67, 0.52) | below res. (0.55, 0.40) | below res. |
+
+Run 1's `demo-trees-eye` read nothing past its resolution (5.9 ms; host load 7.5): retaken as run 2. 29.9 fps
+presented at the start view (p10 29.9, p90 37.4 ms). The 4.6 ms 53.0e's two tallies suggested (14.8 against 10.2 ms)
+compared a TAAU frame with a `?taau=off` frame (SMAA, no history, no jitter), one tally each; the hide reads the
+target alone: 0.40 and 1.04 ms.
+
+**The town** (`headroom --quality low --copies none --scales none --rounds 3`, the orbit; 6 G scope; each round 5
+repeats): rounds' medians, with the lowest and highest round.
+
+| town, low, 3 rounds | frame GPU | fogMarch | antialias | motionTarget | below resolution |
+| --- | --- | --- | --- | --- | --- |
+| day orbit (`--gpu-by stage`) | 11.01 (9.69–11.49) | absent | 0.65 (0.32–0.82) | 0.61 (0.60–1.07) | underwater, exposureMeter |
+| bench fog in view (`--fog`) | 12.24 (11.86–13.24) | 1.54 (1.41–1.56) | 0.64 (0.62–1.07) | 0.80 (0.59–0.92) | underwater, exposureMeter |
+| eye inside the bank (`--fog-inside`) | 11.66 (10.72–12.27) | **2.61 (2.37–2.67)** | 0.44, then below res. twice | 0.45 (one round; 0.32, 0.44 below res.) | underwater, exposureMeter |
+
+Fog volumes are absent on both worlds (no fog box in either look): not read. By category with the bench fog in view
+(round 0; rounds 1 and 2 read nothing past a 15.5 and 10.6 ms resolution, host load 6.7): frame 11.90, near 6.16,
+far 1.16, shadows 1.49, **post 2.40 (0.94), fog 1.53 (0.40)**: the march is in both, so post less the march is about
+the town's 0.9 ms without gas, and the two do not add (the report now says so beside both rows).
+
+**After = before**: no tier value changed, so no frame changed; the tables above are both.
+
+**The pictures** at 3737bd11 (`gate-pictures-20261210-075336`, 35 ids: the day run's 27 with L23, L24, L62, the fog
+runs L64–L68, E10, E31, E32), each opened beside 52's pack (`gate-phase-20261209-175457`):
+
+- The day run (L1–L5, L9–L22, L37, L39, L70, L71, L73) — Sees: the same streets, rooms, cave, night lamps, town at
+  every distance and the rings' hand-overs as 52's; mean pixel difference 0.08–0.49 of 255. Wrong: nothing seen.
+  Sure: yes.
+- Fog (L23, L24, L62, L64–L68, E31) — Sees: the hollow's bank, the view from inside, the free-standing body's thin
+  edge, the far bank at 300 m and 2 km, the window's hand-over, the lamps' glow in mist, the house's orange smoke
+  beside the pale mist, the walker's lane: as 52's (0.05–0.74). Wrong: nothing seen. Sure: yes.
+- E10 — taken alone it did not settle twice ("the fog body section not in the Inspector": the page opened before
+  the screen made its mist and listed no gas material); with E8 first it settled (`gate-pictures-20261210-081042`).
+  Sees: the box laid by the drag over the hollow with its mist, the Inspector's fog body section (Mist · 31,
+  density 10, fade 1.5) as 52's; the yard has no grass, hill or assets, which 52's earlier screens put there. Wrong:
+  nothing of the fog. Sure: yes. E8 as 52's.
+- E32 — Sees: the turned house, the fog body's box on its axes, "Writes: Turned house's own cells (grid 2)", as
+  52's; the same bare yard. Wrong: nothing of the fog. Sure: yes.
+- The demo's start take (`before1/start.png`) — Sees: the cabin, the ranger, the spruces and birches each side, as
+  52's baseline and 53.0e's after. Wrong: nothing. Sure: yes.
+
+Against the previous pack: the same; no look change for the acceptance page. Kept:
+`work/53.1/keep/L24-fog-inside-52-vs-531.jpg`, `E10-fog-body-52-vs-531.jpg`, `demo-start-52-vs-531.jpg` (and
+L01, L67). Motion unverified.
+
+The demo: ownership `released` before the open (lock epoch 60); its 1,775 voxels region files sha256-identical
+before and after (`work/53.1/demo-voxels-before.sha`, `-after.sha`); each run's camera and timeline deleted by their
+commands (revision 799 → 803 → 807); no page error; released and unregistered; staging stopped. Staging's
+`voxel-slice`: every region file identical to 53.0d's list after the four headroom runs (the bench fog undone 2 of 2
+each); `far/world.json` differs by its revision only. No process left.

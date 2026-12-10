@@ -483,6 +483,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 50.7 (2026-12-07): placed models' levels (the render graph's LODs) and the CPU instance sets still build the
   wind term on a level past the reach; a view zoomed out (camera zoom under 1) draws a still level nearer than the
   reach; whether an impostor's bake catches the model mid-sway was not read.
+- From 53.1 (2026-12-10): the fog march with the eye inside a bank is 2.4–2.7 ms at low (kept; a cheaper march at
+  low would be a tier value with L24 as its picture); fog volumes were not read at low (neither the town nor the demo
+  holds a fog box); E10 taken alone does not settle: its page opens before the screen makes the mist, and the world
+  mode then shows "No gas voxel material" (whether the editor misses a material made while it is open was not
+  traced); taken after E8 it settles.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,
