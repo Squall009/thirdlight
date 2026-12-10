@@ -355,8 +355,8 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.0d | DONE 2026-12-10: (a) the forest, cover and water worlds made (110, 93, 102 MB; place 759, 104, 6 s once); their runs take 91, 91, 173 s warm against 1,800+, 229, 314 in 52; two faults fixed (far cache left a revision behind, key read the town's revision). (b), (c) built. 22 of 23 takes as before; L33 wave timing (D1352 superseded). §9 |
 | 53.0e | DONE 2026-12-10: the 23 ms was the TAAU jitter setting the lens's aspect to its input's (853/480): view-culled draws took the view for another camera and drew every copy, both passes. Fixed (befdab1b). Demo at low, GPU frame 33.8 → 9.9 ms (plants 25.3 → 3.1, post 23.9 → 1.2), 29.9 fps at the cap; q6 not applied; takes same; check GREEN 397 s (with 53.1). §9 |
 | 53.1 | DONE 2026-12-10: no stage over 2 ms at low; nothing changed. Demo start: post 1.1–1.4, antialias 0.3–1.0, motion target (read by a new hide) 0.4–1.0 ms; town: motion target 0.6, fog march 1.5 with gas in view, 2.6 inside a bank (kept, §7). Report notes post/fog overlap. 35 pictures as 52's (E10 needs E8 first); check GREEN 397 s. §9 |
-| 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built, no change measured, removed (§5); cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9 |
-| 53.2 | STOPPED 2026-12-10 by the row's rule; nothing built, D950 open. At lroom-above, low: see-through +1.3–1.8 ms `near` (off 10.4–10.7, on 12.0–12.2; 49f's +3.4–4.9). The mask's reads: no change measured. A discard in every armed program +0.5–1.5, the mask's code +0.1–0.75: a tile mask cannot reach either. 3 rounds, temporary switches. §9 |
+| 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built, no change measured, removed (§5); cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9; check GREEN 391 s. |
+| 53.2 | STOPPED 2026-12-10 by the row's rule; nothing built, D950 open. At lroom-above, low: see-through +1.3–1.8 ms `near` (off 10.4–10.7, on 12.0–12.2; 49f's +3.4–4.9). The mask's reads: no change measured. A discard in every armed program +0.5–1.5, the mask's code +0.1–0.75: a tile mask cannot reach either. 3 rounds, temporary switches. §9; check GREEN 391 s (with 53.5). |
 | 53.3 | not started |
 | 53.4 | not started |
 | 53.8 | not started |
@@ -1281,3 +1281,6 @@ placing. The camera's `occlusion` had been left `seeThrough`; it was set back to
 (revision 109443). The camera's behaviour is `light-shots-camera`; what it was before is unknown, and each bench sets
 its own. `voxel-slice/voxels`: every region file is identical to 53.0d's list (`work/53.2/slice-after2.sha`);
 `far/world.json` differs by its revision only. Staging is stopped and no process is left. Raw takes were deleted.
+
+**The check** (shared with 53.5; the code at edceb136, unchecked since e754c552): `tools/gate.sh check` GREEN 391 s
+(build 26, lint 6, the fast unit set 1,100 files 334, boot 25; `gate-check-20261210-121424`).
