@@ -46,6 +46,7 @@
  *                with `--export`), taken out after; its glowing patches are not painted (a flight would measure the paint as edits)
  *   --cover      the bench cover (bench-cover.ts) in the project for the run: its dressing on the world's grass, so
  *                ground cover is made wherever level 0 is drawn (after a stop, and at the flight's start)
+ *   --frames-out FILE  every profiled frame (page, simulation, jobs: start, own ms, spans) and the flight's intervals, to trace missed frames
  *   --tag NAME   --out FILE (default ~/.cache/thirdlight-voxel-bench/coverage/<where>-<quality>-<speed>-<altitude>-<tag>.json)
  *
  * How to (nothing else on the GPU; `<capped>` = the scope below):
@@ -113,6 +114,8 @@ const SHOT_DIR = arg('shot-dir', benchDir('coverage'));
 const QUERY = arg('query', '');
 const TAG = arg('tag', new Date().toISOString().slice(0, 16).replace(/[:T]/g, ''));
 const OUT = arg('out', join(benchDir('coverage'), `${WHERE}-${QUALITY}-${SPEED}-${ALTITUDE}-${TAG}.json`));
+/** Where every profiled frame of the run and the flight's frame intervals go (none: not written). */
+const FRAMES_OUT = arg('frames-out', '');
 const LEVEL = DEFAULT_QUALITY_LEVELS.find((l) => l.id === QUALITY);
 const CAP = frameCap(LEVEL?.frameRateCap ?? 60);
 const VIEWPORT = { width: 1280, height: 720 };
@@ -815,6 +818,7 @@ async function run(path: CoveragePath, stopAt: number): Promise<Record<string, u
     out['materialPool'] = poolMeasures(rec);
     out['spikes'] = spikes(rec);
     out['spanTotals'] = spanTotals(rec);
+    if (FRAMES_OUT !== '') writeFileSync(FRAMES_OUT, JSON.stringify({ flyAt: rec.flyAt, flightS: rec.flightS, intervals: rec.intervals, frames: rec.profileFrames }));
     out['builds'] = buildMeasures(rec);
     // Ground cover as the page's cover path holds it at the hold's end (species, sets, rows; null: no cover drawn).
     out['coverEnd'] = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { cover?: () => unknown } }).__tlVoxelPlay?.cover?.() ?? null);

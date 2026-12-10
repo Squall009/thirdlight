@@ -350,6 +350,13 @@ features. Plans 50, 51 and 52 are not approved by this.
   no shadow reports no static change. In a game at low: on a fast day the far shadows move in small steps (motion
   unverified, the owner looks by hand); GPU `shadows` about 1 ms less while the sun moves.
 
+- 2026-12-10 (53.4's agent; default chosen, owner to confirm): **the 150 m/s "missed a minute" is read as late draws,
+  not lost frames.** The meter stamps a frame after its draw, so a frame whose page work grows by over 8.3 ms reads as
+  missed while the page's frame starts hold 33.3 ms (48 of 52 in B3); the item's fixes aim at that growth and at the two
+  stalls entering the town, and the table keeps the bench's number beside the start gaps. The town of grids is not
+  retaken through `town-grids` (it deletes the world's grid folders and its placements are no longer drawn); a retake
+  places the houses as structure objects by commands.
+
 ## 8. Progress
 
 | Item | Status |
@@ -362,7 +369,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built, no change measured, removed (§5); cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9; check GREEN 391 s. |
 | 53.2 | STOPPED 2026-12-10 by the row's rule; nothing built, D950 open. At lroom-above, low: see-through +1.3–1.8 ms `near` (off 10.4–10.7, on 12.0–12.2; 49f's +3.4–4.9). The mask's reads: no change measured. A discard in every armed program +0.5–1.5, the mask's code +0.1–0.75: a tile mask cannot reach either. 3 rounds, temporary switches. §9; check GREEN 391 s (with 53.5). |
 | 53.3 | DONE 2026-12-10: fast day at low 29.2 → 9.9 static map draws a second (0.25°, tier table `staticShadowTurnDeg`), GPU `shadows` 3.82–4.41 → 2.81–3.13 ms. Bench forest flight: 9 a second (steps, chunk changes), fades none (no stamped models). Found: a fade in's start entered and left the scene (one draw for nothing); cut and fades now set together. §9; check GREEN 400 s |
-| 53.4 | not started |
+| 53.4 | PARTIAL 2026-12-10: before retaken (3 export flights: missed 36.6–47.6 a minute, longest 63–120 ms, settle 10.3–11.1 s). Cause named: 48 of 52 "missed" are late draws (page work +12 ms, cadence held; voxel draws made the top span), 2 real stalls entering the town (GPU side, untraced). Town of grids not retakable (bench placements ignored). No fix built yet. §9 |
 | 53.8 | not started |
 | 53.7 | not started |
 | 53.6 | not started |
@@ -1343,3 +1350,56 @@ Staging stopped, no process left; raw takes deleted.
 
 **The check** (the code at 4d4ce3c4, docs at 5da44e29): `tools/gate.sh check` GREEN 400 s (build 28, lint 6, the fast
 unit set 1,101 files 341, boot 25; `gate-check-20261210-125633`).
+
+### 53.4
+
+**The before** at f0dcda5c (dist built after 53.3's last package commit), 2026-12-10 13:05–13:17 UTC, uptime 19.4 d,
+1-minute load 1.7–2.8 at the runs' starts (`*.uptime`); low, WebGPU, 1280 × 720, the 30 Hz cap, each run alone in a
+7 G scope. Plain: 53.0's commands (`coverage --export --keep-export --quality low`, staging stopped, three flights
+`coverage --dir <export> --quality low --speed 150`, the export deleted after); B3 with the bench's new
+`--frames-out` (every profiled frame of the run, for the trace below). Work folder
+`~/.cache/thirdlight-phase53/work/53.4/` (`m/` raw runs, `missed.mjs`, `jitter.mjs`, `linkcopy.mjs`, `shacheck.sh`).
+
+| | B1 | B2 | B3 | 53.0 G1, G2 |
+|---|---|---|---|---|
+| longest page frame; frames over 100 ms | 119.7; 1 | 63.4; 0 | 105.8; 1 | 109.8, 92.6; 1, 0 |
+| longest simulation frame (its top spans) | 61.1 at 0.4 s (streaming 39.2, walk graph 10.6) | 59.4 at 0.4 s (streaming 41.9, open regions 5.9) | 46.5 at 0.3 s (streaming 30.3, walk graph 7.6) | 53.1, 69.4 |
+| missed a minute; flight p95 | 43.0; 38.6 ms | 36.6; 38.6 ms | 47.6; 39.0 ms | 57.6, 59.5; 39.8, 39.5 |
+| full detail; nothing pending after the stop (s) | 6.51; 11.10 | 6.85; 10.52 | 4.98; 10.28 | 6.97, 6.27; 11.91, 12.17 |
+| falls (of 34); holes | through 0, 4 onto lower ground; 0 of 1,968 | 0, 0; 1 of 1,969 | 0, 0; 0 of 1,967 | 0 (one `lower` in G2); 0, 1 |
+
+Inside 53.0's spread but the missed frames (36.6–47.6 against 57.6–59.5: a different hour, not claimed as a gain).
+B1's four drops onto lower ground (0 in B2, B3) not traced.
+
+**Where the missed frames come from** (B3, `jitter.mjs`). The bench's "missed" frame is an interval over 41.7 ms
+between the meter's stamps, and the stamp is taken *after* the frame's draw (`adapter-frame.ts` `present`, the
+`gpuLoad.presented` call). Of B3's 52: **2 are frames the page did not start on time** (the profiler's page frames
+start every 33.3 ms through the flight: 1,962 of 1,966 gaps in 32–40 ms), and **48 are frames whose own page work grew
+by more than 8.3 ms over the frame before while the cadence held** (those frames take 16.0 ms against 3.7 a frame on
+average; +12.4 ms a miss, of which the named spans hold +4.1: `voxelApply / voxel draws made` +2.9, the key light's
+static shadow map +0.5, the second render +0.4; about 8 ms of the growth is outside every span). So "missed a minute"
+counts late draws, not lost frames: such a frame shows one vsync late at worst when its work and its GPU time pass
+33.3 ms. The named cause is the page's voxel draw making (its `voxelBatch` slice is 0.25 of the frame interval; a step
+may pass it, at least one draw a frame); the rest needs a browser trace of one late frame (not taken).
+
+**The longest frames** (the two real stalls a flight): every export flight has them at the same place, 15.3–15.7 s in,
+as the flight enters the town (the line's first leg is 2,433 m: the town's edge at about 15.4 s): a 100 ms and a 50 ms
+gap between page frame starts whose page work is 2.7–3.4 ms, and in which the simulation and the job workers run
+14.9–41.9 ms of streaming and 37.2–51.9 ms of mip jobs in other threads. The page is waiting outside its own code
+(the GPU process): untraced, the lead is the town's houses drawn first (their kit pieces' programs and uploads): in the
+town without houses (GB1 below) no stall comes there. The longest simulation frame is the flight's first half second
+in every run (46.5–61.1 ms: the streamer's first plan, 30–42 ms, and the walk graph's or the open regions' stitch,
+6–11 ms); it runs in the simulation worker and costs the page no frame.
+
+**The town of grids could not be retaken.** `town-grids --variant g30` deletes every `grid-<n>` folder of the world
+(staging's far world holds grid-1 to grid-3, bench data) and writes its manifest in place, so it was run on a hard-linked
+copy of the project (`bench-town-grids`, its manifest a real copy, made by `linkcopy.mjs`; deleted after). The Play
+flight on it (GB1, `--query` the placements) loaded **no grid**: since structures are scene objects, a bench's
+`?voxelGrids=` placement only moves a grid the route already places with a box (game-host `voxel-play.ts`), and the
+copy's town has none, so GB1 is the town *without houses* in Play: longest 114.0 ms, 1 over 100 (at 30.7 s, not the
+town), 64.9 missed a minute, detail 7.50 s, nothing pending 12.88 s, falls 0, holes 0 of 1,964. The 223.9 ms frame
+(perf row 7) stays named from 47a.5b's spans only: every grid in reach stepped every step (`structure grids streamed`
+16.7–20.8 ms a step). Retaking it needs the 131 houses placed as structure objects by commands (and undone).
+
+Staging's `voxel-slice/voxels` against 53.0d's list after every run: 3,074 files, identical (far/world.json's
+revision excepted); the export and the copy deleted; staging stopped, no process left.
