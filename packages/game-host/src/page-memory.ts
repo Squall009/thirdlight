@@ -6,8 +6,8 @@
  * the voxel streamers' and the physics memory through the threads'
  * resident-bytes registries (the simulation worker posts its reading with
  * each tick), the texture streamer's, the scene streaming's, the probes' and
- * the surface cache's from the adapter's diagnostics, the far field's GPU
- * bytes from the voxel draws. A budget whose system keeps no count on the
+ * the surface cache's from the adapter's diagnostics (the far field's GPU
+ * bytes are its views' registry reading). A budget whose system keeps no count on the
  * page reads null, never a guess.
  */
 import { MEMORY_BUDGET_BY_TIER, type FrameBudget, type MemoryBudgetEntry } from '@thirdlight/runtime';
@@ -54,10 +54,9 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 
 /**
  * The report at `tier` from the threads' readings (the page's own and the
- * simulation worker's last), the adapter's diagnostics and the far field's
- * GPU bytes (null: no voxel world drawn).
+ * simulation worker's last) and the adapter's diagnostics.
  */
-export function memoryReport(tier: LightingTier, readings: readonly ResidentReading[], diagnostics: unknown, farGpuBytes: number | null): ProfileMemory {
+export function memoryReport(tier: LightingTier, readings: readonly ResidentReading[], diagnostics: unknown): ProfileMemory {
   const d = (diagnostics ?? {}) as MemoryDiagnostics;
   const fromThreads = (id: MemoryBudgetId): number | null => {
     let sum: number | null = null;
@@ -70,7 +69,6 @@ export function memoryReport(tier: LightingTier, readings: readonly ResidentRead
   const seen: Partial<Record<MemoryBudgetId, { resident: number | null; budget: number | null }>> = {
     voxelStream: { resident: fromThreads('voxelStream'), budget: null },
     physics: { resident: fromThreads('physics'), budget: null },
-    farGpu: { resident: farGpuBytes, budget: null },
     textures: { resident: num(d.textures?.residentBytes), budget: num(d.textures?.budgetBytes) },
     probes: { resident: num(d.probes?.textureBytes), budget: num(d.probes?.budgetBytes) },
     surfaceCache: { resident: num(d.surfaceCache?.usedBytes), budget: num(d.surfaceCache?.budgetBytes) },

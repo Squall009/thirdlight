@@ -1263,7 +1263,7 @@ describe('the frame profile of a streaming world', () => {
     // The memory report's voxel streaming row: the streamer's own count of what it holds, against the tier's budget.
     const held = residentBytes.read().voxelStream ?? 0;
     expect(held).toBeGreaterThan(0);
-    const row = memoryReport('low', [residentBytes.read()], undefined, null).rows.find((r) => r.id === 'voxelStream')!;
+    const row = memoryReport('low', [residentBytes.read()], undefined).rows.find((r) => r.id === 'voxelStream')!;
     expect([row.resident! > 0, row.budget, row.use! > 0 && row.use! < 1]).toEqual([true, VOXEL_STREAM_BUDGET_BYTES.low, true]);
     await h.inStep(() => true);
     h.rt.dispose();

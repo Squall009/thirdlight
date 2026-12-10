@@ -128,7 +128,7 @@ import { WORLD_MAPPED_TEXTURES_KEY, type WorldMappedTextures } from './texture-s
 import type { N } from './effects-tsl';
 import { texelTexture3D } from './texel-texture-node';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
-import { copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
+import { copyTextureCubes, copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionMove, type RegionTextureRenderer } from './region-texture';
 import { BAND_TEXELS, bandTexels, gridUv, tileUv } from './voxel-surface-projection';
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
@@ -211,6 +211,12 @@ const GRID_TEXELS: RegionTexels = { format: THREE.RGFormat, bytes: 2, filter: TH
 
 /** The share of a region store's smaller size that must stay free for {@link VoxelShaderGrids.trim} to shrink to it. */
 export const GRID_TRIM_SLACK = 1 / 8;
+
+/**
+ * A trim moves regions still held past a smaller size only when that size is at most this share of the texture: a
+ * jump's drop, not a flight's turnover (which gives its end back as it empties, with nothing copied).
+ */
+export const GRID_MOVE_SHARE = 1 / 2;
 
 function gridTexture(width: number, height: number, depth: number, data: Uint8Array | null, texels: RegionTexels = GRID_TEXELS): THREE.Data3DTexture {
   const tex = new THREE.Data3DTexture(data, width, height, depth);
@@ -326,19 +332,36 @@ export class VoxelShaderGrids {
    * into a texture of the earlier size; the regions in use keep their origins), as long as a share
    * ({@link GRID_TRIM_SLACK}) of the smaller texture stays free, so a store at its size does not shrink and grow
    * again by turns. True when it shrank.
+   *
+   * With `moves`, the smallest size that holds the regions in use with that share free is taken even where later
+   * growths still hold some, when it is at most {@link GRID_MOVE_SHARE} of the texture: those are copied into free
+   * regions of the kept part and listed in `moves` (their holders must take the new origins), so a store a jump left
+   * spread over its end comes back to what it holds.
    */
-  trim(renderer: VoxelGridRenderer): boolean {
-    let k = this.steps.length - 1;
-    while (k > 0 && this.usedIn[k] === 0) {
-      const d = this.steps[k - 1]!;
-      if (this.used > d[0] * d[1] * d[2] * (1 - GRID_TRIM_SLACK)) break;
-      k--;
-    }
-    if (k === this.steps.length - 1) return false;
+  trim(renderer: VoxelGridRenderer, moves?: RegionMove[]): boolean {
+    const last = this.steps.length - 1;
+    const fits = (g: number): boolean => {
+      const d = this.steps[g]!;
+      return this.used <= d[0] * d[1] * d[2] * (1 - GRID_TRIM_SLACK);
+    };
+    const size = (g: number): number => this.steps[g]!.reduce((a, b) => a * b, 1);
+    let k = last;
+    while (k > 0 && this.usedIn[k] === 0 && fits(k - 1)) k--;
+    // Regions still held past a smaller size need not keep the texture large: they move into its free regions.
+    let m = 0;
+    while (m < last && !fits(m)) m++;
+    const move = moves !== undefined && m < k && size(m) <= size(last) * GRID_MOVE_SHARE;
+    if (move) k = m;
+    if (k === last) return false;
     const s = this.layout.side;
     const next = this.steps[k]!;
     const tex = gridTexture(next[0] * s, next[1] * s, next[2] * s, null, this.texels);
     copyTextureInto(renderer, this.texture, tex, { width: next[0] * s, height: next[1] * s, depth: next[2] * s });
+    if (move) {
+      const moved = this.moveDown(k);
+      copyTextureCubes(renderer, this.texture, tex, s, moved);
+      moves!.push(...moved);
+    }
     this.steps.length = this.free.length = this.usedIn.length = k + 1;
     this.retired.push({ texture: this.texture, frames: 2 });
     this.texture = tex;
@@ -346,6 +369,29 @@ export class VoxelShaderGrids {
     this.shrunk++;
     this.onTexture?.(tex);
     return true;
+  }
+
+  /**
+   * The regions in use past growth `k` handed new places among the free regions of growths up to `k` (oldest first),
+   * in a fixed order: stores that hand out and give back alike move alike.
+   */
+  private moveDown(k: number): RegionMove[] {
+    const [D0, D1] = this.dims;
+    const packed = (x: number, y: number, z: number): number => (z * D1 + y) * D0 + x;
+    const free = new Set<number>();
+    for (let g = k + 1; g < this.free.length; g++) for (const [x, y, z] of this.free[g]!) free.add(packed(x, y, z));
+    const keep = this.steps[k]!;
+    const s = this.layout.side;
+    const out: RegionMove[] = [];
+    let g = 0;
+    for (let z = 0; z < this.dims[2]; z++) for (let y = 0; y < this.dims[1]; y++) for (let x = 0; x < this.dims[0]; x++) {
+      if ((x < keep[0] && y < keep[1] && z < keep[2]) || free.has(packed(x, y, z))) continue;
+      while (this.free[g]!.length === 0) g++;
+      const [tx, ty, tz] = this.free[g]!.pop()!;
+      this.usedIn[g]!++;
+      out.push({ from: new THREE.Vector3(x * s, y * s, z * s), to: new THREE.Vector3(tx * s, ty * s, tz * s) });
+    }
+    return out;
   }
 
   /** Uploads a grid (side³ entries, grid order; or side³ texels of the store's own) into its region. */

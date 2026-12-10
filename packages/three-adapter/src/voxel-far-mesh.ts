@@ -47,12 +47,13 @@ import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode, type NearCoverWire } from '@thirdlight/voxel';
-import { frameSliceMs, threadProfiler } from '@thirdlight/shared';
+import { frameSliceMs, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
 import { FarBrickTextures } from './voxel-far-brick-field';
 import { FarBrickAtlas, FarBrickMaterial, farNodeGeometry, type FarBrickOutput } from './voxel-far-bricks';
+import { FarAtlasTrimmer } from './voxel-far-trim';
 import { FarNodeCopies } from './voxel-far-cull';
 import { FarBrickPalette, type FarPaletteRenderer } from './voxel-far-palette';
 import { FarRecolourQueue } from './voxel-far-recolour';
@@ -216,8 +217,27 @@ export class VoxelFarView {
   }
   /** Groups rebuilt (draws replaced) since made. */
   rebuilds = 0;
-  /** Times the brick atlas gave space back. */
-  trims = 0;
+  /** The brick atlas's trims: its unused end given back after each change, a jump's survivors moved down. */
+  readonly trimmer: FarAtlasTrimmer = new FarAtlasTrimmer({
+    atlas: () => this.atlas,
+    renderer: () => this.uploader(),
+    settled: () => this.staged.count === 0 && (this.fine?.pending ?? 0) === 0 && this.held.length === 0,
+    regions: this.regions,
+    pages: this.pages,
+    masks: this.masks,
+    node: (key) => {
+      const gk = this.groupOf.get(key);
+      const g = gk === undefined ? undefined : this.groups.get(gk);
+      const node = g?.nodes.get(key);
+      return g === undefined || node === undefined ? undefined : { node, dirty: () => void (g.dirty = true) };
+    },
+    owners: this.owners,
+    rebuild: () => {
+      for (const g of [...this.groups.values()]) if (g.dirty) this.rebuild(g);
+    },
+  });
+  /** The far field's GPU bytes counted under the memory table's `farGpu` (registered with the first change applied). */
+  private unresident: (() => void) | null = null;
   /** ms the last batch's group rebuilds took. */
   lastBuildMs = 0;
   /** The fine nodes' GPU build (made with the first fine node; null before, or on WebGL 2). */
@@ -406,6 +426,7 @@ export class VoxelFarView {
 
   private applyFar(far: FarDrawWire, fine: ReadonlyMap<number, FineBrickResult> | null): void {
     const t0 = performance.now();
+    this.unresident ??= residentBytes.register('farGpu', () => this.bytes);
     const staged = this.staged.take(far);
     // Regions given from here on belong to the new version: a round reduced before it never speaks for them.
     this.owners.version++;
@@ -481,7 +502,7 @@ export class VoxelFarView {
       this.nodesChanged(added, far.removed.map((n) => mipNodeKey(n)));
     }
     for (const g of [...this.groups.values()]) if (g.dirty) this.rebuild(g);
-    if (this.atlas !== null && this.atlas.trim(this.uploader())) this.trims++;
+    this.trimmer.run();
     this.lastBuildMs = performance.now() - t0;
   }
 
@@ -718,6 +739,7 @@ export class VoxelFarView {
       g.copies = copies;
       mesh.onBeforeRender = (_r, scene) => {
         this.checkPalette();
+        this.trimmer.check();
         copies?.beforeDraw(scene, scene.overrideMaterial === null);
       };
     } else {
@@ -791,6 +813,9 @@ export class VoxelFarView {
   }
 
   dispose(): void {
+    this.trimmer.stop();
+    this.unresident?.();
+    this.unresident = null;
     this.fine?.dispose();
     this.fine = null;
     this.held.length = 0;

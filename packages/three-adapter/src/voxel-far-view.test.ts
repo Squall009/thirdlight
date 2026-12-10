@@ -30,6 +30,7 @@ import { FAR_GLOW_TABLE_BYTES } from './voxel-far-glow';
 import { installMotionVectors, motionVectorOutput, MOTION_TARGET } from './motion-vectors';
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { mrt, output } from 'three/tsl';
+import { residentBytes } from '@thirdlight/shared';
 
 const grid = chunkGrid(32);
 
@@ -467,7 +468,7 @@ describe('the far view', () => {
     expect(grown).toBeGreaterThan(2 * held);
     v.apply({ added: [], removed: [...Array.from({ length: 8 }, (_, i) => ({ level: 2, nx: 60 + i, ny: 1, nz: 0 })), ...Array.from({ length: 28 }, (_, i) => ({ level: 2, nx: 104 + i, ny: 1, nz: 0 }))] }, undefined);
     expect(v.bricks).toBe(4 * 16);
-    expect(v.trims).toBeGreaterThan(0);
+    expect(v.trimmer.trims).toBeGreaterThan(0);
     expect(v.atlasBytes).toBeLessThan(grown / 2);
     // Nodes added since come into the space kept (the store grows a step at most, not back to its old size).
     v.apply({ added: Array.from({ length: 4 }, (_, i) => node(200 + i)), removed: [] }, undefined);
@@ -542,6 +543,77 @@ describe('the far view', () => {
     expect(r.uploads.slice(-oneNode).map((u) => u.at.toArray().join()).sort()).toEqual(into);
     v.dispose();
     w.dispose();
+  });
+
+
+  it('moves the bricks a jump kept at the atlas\'s end into its kept part, so the atlas holds what the new view needs (the bytes after a release and after a jump)', () => {
+    type Inside = { atlas: { distance: VoxelShaderGrids; tables: Map<string, Uint8Array> }; regions: Map<string, THREE.Vector3[]>; pages: Map<string, THREE.Vector3>; groups: Map<string, { nodes: Map<string, FarNodeDraw> }> };
+    const copies: Array<{ from: number[]; to: number[] }> = [];
+    const make = (): VoxelGridRenderer => ({ ...recorder(), copyTextureToTexture: (_s, _d, box, at) => void copies.push({ from: box!.min.toArray(), to: at!.toArray() }) });
+    // What a view holding the jump's 4 nodes from the start keeps.
+    const fresh = view(make());
+    fresh.apply({ added: Array.from({ length: 4 }, (_, i) => brickNode(i)), removed: [] }, undefined);
+    const need = fresh.atlasBytes;
+    fresh.dispose();
+    const r = make();
+    const v = view(r);
+    const old = Array.from({ length: 40 }, (_, i) => ({ ...brickNode(i % 12), nx: i }));
+    v.apply({ added: old, removed: [] }, undefined);
+    const before = v.atlasBytes;
+    expect(before).toBeGreaterThan(6 * need);
+    // A release (a flight's turnover): the regions are used again in place and nothing moves.
+    v.apply({ added: [{ ...brickNode(0), nx: 40 }], removed: [{ level: 2, nx: 0, ny: 1, nz: 0 }] }, undefined);
+    expect([v.atlasBytes, v.trimmer.moved.bricks, v.trimmer.moved.pages]).toEqual([before, 0, 0]);
+    // The jump: the new view's 4 nodes arrive while the old are held (they land at the grown end), then the old go.
+    const jump = Array.from({ length: 4 }, (_, i) => ({ ...brickNode(i), nx: 200 + i }));
+    v.apply({ added: jump, removed: [] }, undefined);
+    const grown = v.atlasBytes;
+    const heldBefore = { view: v.bytes, table: residentBytes.read().farGpu! };
+    // An upload staged ahead holds regions the view cannot name yet: the trim moves nothing until it lands.
+    const ahead = { added: [{ ...brickNode(5), nx: 300 }], removed: [] };
+    v.staged.prepare(ahead, () => true);
+    const gone = [...old.slice(1), { ...brickNode(0), nx: 40 }].map((n) => ({ level: 2, nx: n.nx, ny: 1, nz: 0 }));
+    v.apply({ added: [], removed: gone }, undefined);
+    expect(v.bricks).toBe(4 * 16);
+    expect(v.trimmer.moved.bricks).toBe(0);
+    expect(v.atlasBytes).toBe(grown);
+    v.apply(ahead, undefined);
+    v.apply({ added: [], removed: [{ level: 2, nx: 300, ny: 1, nz: 0 }] }, undefined);
+    // Landed and settled: the survivors moved, and the atlas holds what the 4 nodes need: a fresh view's atlas, but
+    // for the share a trim keeps free (one growth step here).
+    expect(v.bricks).toBe(4 * 16);
+    expect(v.trimmer.moved.bricks).toBeGreaterThan(0);
+    expect(v.atlasBytes).toBeGreaterThanOrEqual(need);
+    expect(v.atlasBytes).toBeLessThanOrEqual(need * 1.25);
+    expect(v.atlasBytes).toBeLessThan(grown / 6);
+    // The memory table's `farGpu` reads the view's bytes: it gives back what the atlas gave back.
+    expect(heldBefore.table - residentBytes.read().farGpu!).toBe(heldBefore.view - v.bytes);
+    // Each move copied its brick's texels across (three stores) and each node's brick table names where they are now.
+    expect(copies.filter((c) => c.from.some((x) => x > 0)).length).toBeGreaterThanOrEqual(3 * v.trimmer.moved.bricks);
+    const inside = v as unknown as Inside;
+    const dims = inside.atlas.distance.regionDims;
+    const seen = new Set<string>();
+    for (const [key, regions] of inside.regions) {
+      const g = [...inside.groups.values()].find((x) => x.nodes.has(key))!;
+      const b = g.nodes.get(key)!.bricks!;
+      const table = inside.atlas.tables.get(`${inside.pages.get(key)!.toArray().join(',')}`)!;
+      for (let i = 0; i < b.bricks.length; i++) {
+        const k = b.bricks[i]!;
+        if (k < 0) continue;
+        const at = regions[k]!.clone().divideScalar(DISTANCE_BRICK_SIDE);
+        expect(at.x < dims[0] && at.y < dims[1] && at.z < dims[2]).toBe(true);
+        expect([...table.subarray(i * 4, i * 4 + 4)]).toEqual([at.x, at.y, at.z, 255]);
+        seen.add(at.toArray().join());
+      }
+    }
+    expect(seen.size).toBe(4 * 16);
+    // The next view's nodes fill the kept part and grow it again from there.
+    v.apply({ added: old.slice(0, 8), removed: [] }, undefined);
+    expect(v.bricks).toBe(12 * 16);
+    const held = residentBytes.read().farGpu ?? 0;
+    const bytes = v.bytes;
+    v.dispose();
+    expect(held - (residentBytes.read().farGpu ?? 0)).toBe(bytes);
   });
 
 });
