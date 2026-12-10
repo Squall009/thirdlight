@@ -1782,3 +1782,35 @@ handed to the lead (§7).
   roadmap's "noted for after" (778ae847).
 - NOTE 53.7's cut halves and row 36: already logged (§7, roadmap); nothing to do.
 
+
+**The 11 pictures not taken** (L25–L28, L69, L72 of the cover run; L57–L61 of the forest run; the phase run at
+d1784c56). Two causes. (1) The picture command remade the cover and forest worlds, and `bench-world` releases a world
+at its end; the same backend then refuses the project `workspace_closed` until it is taken over, so light-shots'
+first `queryProject` held no revision and `setEnvironment` went with a null one (water's world was fresh: not
+released in that backend). (2) Their keys were stale because the cover and forest placements imported their places
+from `lighting-cameras.ts`, so its whole code (the cameras, light-shots' options and behaviour) was in their code
+digest; 53.3's `--fly` (4d4ce3c4) changed it. The old keys (a99f3b02…, 39cd9cc4…) recomputed at every commit from
+9c3bb918 to 88572fc9 and changed at 4d4ce3c4; not 53.6–53.8's tier, environment, lamps or plant follow-ups (water's
+key, with the same town digest, held). Fixed in 1831f632: light-shots and `bench-world` claim a bench world
+(`claimBenchWorld`: one query, a takeover only when refused `workspace_closed`, asked again); the bench API's revision
+read throws with the refusal instead of sending NaN; the places moved to `bench-places.ts` (both keys moved once).
+Units in `bench-world.test.ts` (8 tests, with bench-cover and bench-forest's, build and lint green; the check is the
+lead's): the claim by counted calls (release, refused read throws, query + takeover + query, then one query), the
+cover and forest digests unchanged by a new camera in `lighting-cameras.ts` and moved by a change to the places
+(water's not), and the town's key the same after its tier set and put back, its presets and a lamp in and out, an
+asset, dressing and material recorded, and plants grown (tiles written) then taken out with their follow-ups
+settled. Retaken alone at 1831f632: 11 of 11 taken and settled in 1,003 s (cover world remade 99 s, forest 724 s),
+copied into the phase pack (`pictures.json` 104 taken, each marked `retaken`; README and read.md blocks). The
+bench-world command after: all three fresh, nothing to do; `voxel-slice/voxels` identical to 53.0d's list
+(far/world.json excepted). Each take beside 52's pack:
+- L25 the meadow, road, pebbles and verge flowers: as in 52's pack, nothing wrong (sure: high).
+- L26 reeds in the pond's shallow ring, open middle: as in 52's pack (high).
+- L27 stamped trees and boxes whole, cover round their feet: as in 52's pack (high).
+- L28 the stand from 150 m, a few pale cells among the roofs: as in 52's pack (medium: a few pixels).
+- L69 the stand at the cut, round crowns and two dark cubes, no hole or double: as in 52's pack (high).
+- L72 the meadow's cover thinning to nothing, no colour line: as in 52's pack (high).
+- L57 the edge row whole, the wood as dark olive crowns: as in 52's pack (high).
+- L58 the edge row and the wood's crowns from 100 m: as in 52's pack (high).
+- L59 the wood as small dark crowns from 300 m: as in 52's pack (high).
+- L60 from 1 km the wood only a faint darker grain up the valley: as in 52's pack (medium).
+- L61 inside the forest, kit trees whole to the reach: as in 52's pack (high).
