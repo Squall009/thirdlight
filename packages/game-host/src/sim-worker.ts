@@ -83,6 +83,11 @@ export interface SimWorkerDeps {
 }
 
 /** Run the simulation worker on this endpoint (call once, at the worker's start). */
+/** The network clock (ms) of a worker with an injected clock (seconds; tests), else the host's own. */
+function workerNetClock(clock: (() => number) | undefined): (() => number) | undefined {
+  return clock === undefined ? undefined : () => clock() * 1000;
+}
+
 export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
   // This worker's spans are the simulation's thread in a profile.
   threadProfiler.thread = 'sim';
@@ -236,7 +241,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
         // The scripts' connections: their sockets live here, beside the simulation (the page never relays them);
         // a replay's carry no socket (its frames hold what arrived).
-        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? deps.netTransport : m.replay !== undefined ? recordedTransport() : socketTransport()) } : {}),
+        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? deps.netTransport : m.replay !== undefined ? recordedTransport() : socketTransport(), workerNetClock(deps.clock)) } : {}),
         // The waves read the active scene's wind (its look's as the page read it, else the project's).
         ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>> } } : {}),
       });

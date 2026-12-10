@@ -968,6 +968,28 @@ export interface NetEvent {
 }
 ```
 
+<a id="script-type-behavior-net-time"></a>
+## `BehaviorNetTime`
+
+```ts
+/** `ctx.net.time` — the local clock and the samples of the game's own ping and pong. */
+export interface BehaviorNetTime {
+  /**
+   * This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection
+   * was opened.
+   * @graphNode skip the clock is fed from code
+   */
+  now(): number | null;
+  /**
+   * One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its
+   * answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False
+   * (said in the play log) for numbers that are not a round trip.
+   * @graphNode skip the clock is fed from code
+   */
+  sample(endpoint: string, sent: number, server: number, received?: number): boolean;
+}
+```
+
 <a id="script-type-behavior-ui-view"></a>
 ## `BehaviorUiView`
 
@@ -1239,49 +1261,4 @@ export interface EntityWriteResult {
 ```ts
 /** What a UI event is. */
 export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
-```
-
-<a id="script-type-declared-property"></a>
-## `DeclaredProperty`
-
-```ts
-export interface DeclaredProperty {
-  key: string;
-  label: string;
-  type: PropertyType;
-  default: PropertyValue;
-  min?: number;
-  max?: number;
-  step?: number;
-  maxLength?: number;
-  values?: string[];
-  bounds?: PropertyBounds;
-  /**
-   * Who may see and set the property. `public` (the default; the
-   * canonical form omits it) is shown in the Inspector of every object
-   * carrying the behavior and overridable per object; `private` is neither
-   * shown nor overridable — the script always reads `default`.
-   */
-  visibility?: PropertyVisibility;
-  /** The Inspector section the property is listed in (1–64 characters). */
-  group?: string;
-  /** A heading shown above the property in the Inspector (1–64 characters). */
-  header?: string;
-  /** The hover help of the property's field (1–256 characters). */
-  tooltip?: string;
-}
-```
-
-<a id="script-type-debug-command-arg"></a>
-## `DebugCommandArg`
-
-```ts
-export type DebugCommandArg = number | string | boolean;
-```
-
-<a id="script-type-save-storage-code"></a>
-## `SaveStorageCode`
-
-```ts
-export type SaveStorageCode = (typeof SAVE_STORAGE_CODES)[number];
 ```

@@ -93,6 +93,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "readonly NetSentRecord[] | undefined",
       "optional": true,
       "doc": "Optional, in a recording only: the messages this step sent (a secret send by its length alone). Output kept beside the input, so a replay with no server can compare what it sends; never applied as input."
+    },
+    {
+      "name": "netTime",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "Optional: the local time (ms, the clock network events are stamped with) the step was sampled at, once a connection was opened — part of the input so a replay reads the same `ctx.net.time.now()` and server time. Absent: no connection yet."
     }
   ],
   "AnimatorEventRecord": [
@@ -1867,6 +1874,39 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(endpoint?: string | undefined): readonly NetEvent[]",
       "doc": "This step's events (of one endpoint, or of all), in the order they arrived."
+    },
+    {
+      "name": "time",
+      "kind": "property",
+      "detail": "BehaviorNetTime",
+      "type": "BehaviorNetTime",
+      "doc": "The local clock and the round trips that feed each endpoint's estimate of its server's clock."
+    },
+    {
+      "name": "serverTime",
+      "kind": "method",
+      "detail": "(endpoint: string): number | null",
+      "doc": "The endpoint's server time now (ms on the server's clock: this step's local time plus the smoothed offset), or null before its first sample."
+    },
+    {
+      "name": "rtt",
+      "kind": "method",
+      "detail": "(endpoint: string): number | null",
+      "doc": "The endpoint's smoothed round trip (ms), or null before its first sample."
+    }
+  ],
+  "BehaviorNetTime": [
+    {
+      "name": "now",
+      "kind": "method",
+      "detail": "(): number | null",
+      "doc": "This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection was opened."
+    },
+    {
+      "name": "sample",
+      "kind": "method",
+      "detail": "(endpoint: string, sent: number, server: number, received?: number | undefined): boolean",
+      "doc": "One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False (said in the play log) "
     }
   ],
   "BehaviorPatrol": [

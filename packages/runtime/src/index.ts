@@ -355,7 +355,8 @@ export { lookAtQuat, orbitOffset, pointOnPath, quatFromYawPitch, samplePath, scr
 export { debugCallProblem, debugCallRefusal, ENGINE_DEBUG_COMMANDS, SIGNAL_DEBUG_COMMAND } from './debug-commands';
 // Scripts' asset handles (ctx.assets).
 export { ASSET_KEY_MAX_LENGTH, MAX_FRAME_ASSET_ANSWERS, RuntimeAssetHandles, validateAssetAnswers, type AssetHandleAnswer, type AssetHandleRequest, type AssetHandleState, type BehaviorAssets } from './asset-handles';
-export { MAX_FRAME_NET_EVENTS, MAX_FRAME_NET_SENDS, NET_MESSAGE_MAX_BYTES, NET_REASON_MAX_LENGTH, NET_SEND_BUFFER_BYTES, NET_STEP_EVENT_BYTES, RuntimeNet, validateNetEvents, validateNetSent, type BehaviorNet, type NetConnection, type NetConnectionState, type NetEvent, type NetEventKind, type NetEventRecord, type NetPort, type NetRequest, type NetSentRecord } from './net';
+export { MAX_FRAME_NET_EVENTS, MAX_FRAME_NET_SENDS, NET_MESSAGE_MAX_BYTES, NET_REASON_MAX_LENGTH, NET_SEND_BUFFER_BYTES, NET_STEP_EVENT_BYTES, RuntimeNet, validateNetEvents, validateNetSent, type BehaviorNet, type BehaviorNetTime, type NetConnection, type NetConnectionState, type NetEvent, type NetEventKind, type NetEventRecord, type NetPort, type NetRequest, type NetSentRecord } from './net';
+export { NET_CLOCK_SAMPLES } from './net-clock';
 export { parseRecordingText, recordingText } from './input-recording';
 export { HiddenFloor, hiddenCatchUpSeconds, threadTimers, type FloorTimers } from './hidden-floor';
 // Project save documents (ctx.saves).

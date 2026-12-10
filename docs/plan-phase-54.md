@@ -227,6 +227,12 @@ no second recording, no second follower.
   restart never touch them, and a step that samples no input (a settle step) leaves the waiting events for the next
   sampled one. A new run's script calling `open` gets the live connection. The game's session state lives on a
   Keep loaded object; no session store is added (the test shows the Keep loaded object enough).
+- 2026-12-10 (lead default): the clock's local time is the network clock events are stamped with; a sampled step
+  reads it from its frame (`ActionFrame.netTime`, added once a connection was opened, a replay's frame carries its
+  own), so `ctx.net.time.now()` (the ping's stamp), `sample(endpoint, sent, server, received?)` (received: the
+  endpoint's newest message this step), `serverTime` and `rtt` rebuild the same at every step of a replay. The
+  estimate: mean offset of the quicker half of the last 48 samples (`NET_CLOCK_SAMPLES`), round trip their
+  median; no slewing (a game that needs a monotonic server time holds the larger of its last two reads).
 
 ## 8. Progress
 
@@ -238,7 +244,7 @@ no second recording, no second follower.
 | 54.3 | done 2026-12-10 — byte budget with carry-over, `ActionSource.record` + `ActionFrame.netSent` (secret by length), recording text, recorded transport for replays (c4d9cb3a) |
 | 54.4 | done 2026-12-10 — `hidden_step_hz` (2), worker and page frame loop step on a timer while hidden, no drawing, `ctx.input.pageHidden()`; no catch-up burst on return; browser run unverified (78b1cbb2) |
 | 54.5 | done 2026-12-10 — proven as built: connections live with the play across scene swaps (two voxel worlds), a reload and a run restart; nothing lost or reordered (67ff6cfa) |
-| 54.6 | not started |
+| 54.6 | done 2026-12-10 — `ctx.net.time.now/sample`, `ctx.net.serverTime/rtt` per endpoint, `ActionFrame.netTime`; 100 % of reports within 20 ms on a 150 ms-jitter link, replay identical (COMMIT) |
 | 54.7 | not started |
 | 54.8 | not started |
 | 54a close | not started |
@@ -256,6 +262,14 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.6 — the clock (2026-12-10)
+
+- `tests/integration/net/net-clock.test.ts`, the production game host on a driven clock, a simulated link (each
+  leg 20 ms plus a seeded share of 150 ms), the server's clock 4,321,987.25 ms ahead: 90 s, four pings a second;
+  310 of 310 reports once the window was full within 20 ms of the server's clock (16 samples kept, best quarter:
+  87 %; the window was widened to 48, best half). Replayed from its recording with no link: every step's digest
+  (the estimate included) and every report sent equal the live run's.
 
 ### 54.5 — a session across scenes and runs (2026-12-10)
 

@@ -397,6 +397,14 @@ export interface ActionFrame {
    * @graphNode skip what a step sent, for replays to compare
    */
   netSent?: readonly NetSentRecord[];
+  /**
+   * Optional: the local time (ms, the clock network events are stamped
+   * with) the step was sampled at, once a connection was opened — part of the
+   * input so a replay reads the same `ctx.net.time.now()` and server time.
+   * Absent: no connection yet.
+   * @graphNode skip a script reads it with ctx.net.time.now
+   */
+  netTime?: number;
 }
 ```
 

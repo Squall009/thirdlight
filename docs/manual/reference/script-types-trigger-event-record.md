@@ -1129,5 +1129,18 @@ export interface BehaviorNet {
    * @graphNode skip events carry bytes; read them from code
    */
   events(endpoint?: string): readonly NetEvent[];
+  /** The local clock and the round trips that feed each endpoint's estimate of its server's clock. */
+  readonly time: BehaviorNetTime;
+  /**
+   * The endpoint's server time now (ms on the server's clock: this step's local time plus the smoothed offset), or
+   * null before its first sample.
+   * @graphNode skip the clock is fed from code
+   */
+  serverTime(endpoint: string): number | null;
+  /**
+   * The endpoint's smoothed round trip (ms), or null before its first sample.
+   * @graphNode skip the clock is fed from code
+   */
+  rtt(endpoint: string): number | null;
 }
 ```

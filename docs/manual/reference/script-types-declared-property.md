@@ -1,8 +1,53 @@
-# Script API types (from `ProjectSaveFile`)
+# Script API types (from `DeclaredProperty`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-declared-property"></a>
+## `DeclaredProperty`
+
+```ts
+export interface DeclaredProperty {
+  key: string;
+  label: string;
+  type: PropertyType;
+  default: PropertyValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  maxLength?: number;
+  values?: string[];
+  bounds?: PropertyBounds;
+  /**
+   * Who may see and set the property. `public` (the default; the
+   * canonical form omits it) is shown in the Inspector of every object
+   * carrying the behavior and overridable per object; `private` is neither
+   * shown nor overridable — the script always reads `default`.
+   */
+  visibility?: PropertyVisibility;
+  /** The Inspector section the property is listed in (1–64 characters). */
+  group?: string;
+  /** A heading shown above the property in the Inspector (1–64 characters). */
+  header?: string;
+  /** The hover help of the property's field (1–256 characters). */
+  tooltip?: string;
+}
+```
+
+<a id="script-type-debug-command-arg"></a>
+## `DebugCommandArg`
+
+```ts
+export type DebugCommandArg = number | string | boolean;
+```
+
+<a id="script-type-save-storage-code"></a>
+## `SaveStorageCode`
+
+```ts
+export type SaveStorageCode = (typeof SAVE_STORAGE_CODES)[number];
+```
 
 <a id="script-type-project-save-file"></a>
 ## `ProjectSaveFile`

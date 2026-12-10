@@ -91,9 +91,13 @@ export class NetHost implements NetPort {
   constructor(
     private readonly addresses: Readonly<Record<string, string>>,
     private readonly transport: NetTransport | null,
-    private readonly now: () => number = () => performance.now(),
+    private readonly clock: () => number = () => performance.now(),
   ) {
     this.endpoints = Object.freeze(Object.keys(addresses).sort());
+  }
+
+  now(): number {
+    return this.clock();
   }
 
   bind(sink: (event: NetEventRecord) => void): void {
@@ -125,7 +129,7 @@ export class NetHost implements NetPort {
   }
 
   private emit(e: { c: number; k: NetEventRecord['k']; d?: Uint8Array; code?: number; reason?: string }): void {
-    this.sink?.({ ...e, t: this.now() });
+    this.sink?.({ ...e, t: this.clock() });
   }
 
   private fail(conn: number, message: string): void {

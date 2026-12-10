@@ -26,6 +26,8 @@
 
 import { isPlainObject } from '@thirdlight/shared';
 
+import { NetClocks } from './net-clock';
+
 /** A connection's state as a script reads it. */
 export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
 /** What happened to a connection. */
@@ -105,6 +107,8 @@ export interface NetPort {
   request(r: NetRequest): void;
   /** The play ends: every socket is closed. */
   dispose?(): void;
+  /** The clock events are stamped with (ms): a sampled step's local time (`ActionFrame.netTime`). Absent: none. */
+  now?(): number;
 }
 
 /** One event as a script reads it. */
@@ -142,6 +146,23 @@ export interface NetConnection {
   close(code?: number, reason?: string): void;
 }
 
+/** `ctx.net.time` — the local clock and the samples of the game's own ping and pong. */
+export interface BehaviorNetTime {
+  /**
+   * This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection
+   * was opened.
+   * @graphNode skip the clock is fed from code
+   */
+  now(): number | null;
+  /**
+   * One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its
+   * answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False
+   * (said in the play log) for numbers that are not a round trip.
+   * @graphNode skip the clock is fed from code
+   */
+  sample(endpoint: string, sent: number, server: number, received?: number): boolean;
+}
+
 /**
  * `ctx.net` — connections to the project's network endpoints. Events arrive as input: `events()` lists this
  * step's in the order they arrived; a script that keeps a connection reads its `state`.
@@ -163,6 +184,19 @@ export interface BehaviorNet {
    * @graphNode skip events carry bytes; read them from code
    */
   events(endpoint?: string): readonly NetEvent[];
+  /** The local clock and the round trips that feed each endpoint's estimate of its server's clock. */
+  readonly time: BehaviorNetTime;
+  /**
+   * The endpoint's server time now (ms on the server's clock: this step's local time plus the smoothed offset), or
+   * null before its first sample.
+   * @graphNode skip the clock is fed from code
+   */
+  serverTime(endpoint: string): number | null;
+  /**
+   * The endpoint's smoothed round trip (ms), or null before its first sample.
+   * @graphNode skip the clock is fed from code
+   */
+  rtt(endpoint: string): number | null;
 }
 
 interface Conn {
@@ -232,6 +266,9 @@ export class RuntimeNet {
   private waiting: NetEventRecord[] = [];
   /** This step's events. */
   private step: readonly NetEvent[] = NO_EVENTS;
+  /** This step's local time (ms; null before a connection was opened). */
+  private now: number | null = null;
+  private readonly clocks = new NetClocks();
   private readonly declared: ReadonlySet<string>;
 
   /**
@@ -243,7 +280,7 @@ export class RuntimeNet {
     private readonly port: NetPort | undefined,
     private readonly log: (message: string) => void,
     private readonly problem: (code: string, message: string) => void,
-    recorded = false,
+    private readonly recorded = false,
   ) {
     this.declared = new Set(port?.endpoints ?? []);
     port?.bind((e) => {
@@ -273,8 +310,19 @@ export class RuntimeNet {
     return this.waiting.splice(0, n);
   }
 
-  /** The step's events (applied before any script runs; a script reads them in the step they arrived). */
-  deliver(events: readonly NetEventRecord[] | undefined): void {
+  /**
+   * The local time a sampled step's frame carries (`ActionFrame.netTime`): the port's clock once a connection was
+   * opened; undefined in a replay (its frames carry the time they ran at) or before any connection.
+   */
+  stamp(): number | undefined {
+    if (this.recorded || this.serial === 0 || this.port?.now === undefined) return undefined;
+    const t = this.port.now();
+    return Number.isFinite(t) ? t : undefined;
+  }
+
+  /** The step's events and local time (applied before any script runs; a script reads them in the step they arrived). */
+  deliver(events: readonly NetEventRecord[] | undefined, now?: number): void {
+    if (now !== undefined) this.now = now;
     if (events === undefined || events.length === 0) {
       this.step = NO_EVENTS;
       return;
@@ -316,7 +364,7 @@ export class RuntimeNet {
     if (this.serial === 0) return null;
     let s = `${this.serial}`;
     for (const c of this.conns.values()) s += `|${c.id}:${c.endpoint}:${c.state}`;
-    return s;
+    return s + this.clocks.digestText();
   }
 
   private viewOf(c: Conn): NetConnection {
@@ -382,6 +430,26 @@ export class RuntimeNet {
         return c === undefined ? null : this.viewOf(c);
       },
       events: (endpoint?: string): readonly NetEvent[] => (endpoint === undefined ? this.step : this.step.filter((e) => e.endpoint === endpoint)),
+      time: Object.freeze({
+        now: (): number | null => this.now,
+        sample: (endpoint: string, sent: number, server: number, received?: number): boolean => this.sample(endpoint, sent, server, received),
+      }),
+      serverTime: (endpoint: string): number | null => (this.now === null ? null : this.clocks.serverTime(endpoint, this.now)),
+      rtt: (endpoint: string): number | null => this.clocks.rtt(endpoint),
     });
+  }
+
+  private sample(endpoint: string, sent: number, server: number, received?: number): boolean {
+    let at = received;
+    if (at === undefined) {
+      for (const e of this.step) if (e.endpoint === endpoint && e.kind === 'message') at = e.time;
+    }
+    const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    if (typeof endpoint !== 'string' || !this.declared.has(endpoint) || !finite(sent) || !finite(server) || !finite(at) || at < sent) {
+      this.log(`ctx.net.time.sample("${String(endpoint).slice(0, 40)}"): a sample is a declared endpoint, the local time sent, the server's time and an arrival at or after the send (with no arrival given, the endpoint needs a message this step)`);
+      return false;
+    }
+    this.clocks.add(endpoint, sent, at, server);
+    return true;
   }
 }

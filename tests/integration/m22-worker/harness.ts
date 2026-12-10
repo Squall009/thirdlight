@@ -32,6 +32,7 @@ import {
   startRemoteSimulation,
   stepDigest,
   type GameHost,
+  type NetTransport,
   type ManifestBehaviorRow,
   type ProjectSaveBackend,
   type SimAccess,
@@ -128,7 +129,13 @@ export interface HarnessConfig {
    */
   readonly storage?: boolean;
   /** The network endpoints' addresses by id: `ctx.net`'s sockets open where the simulation runs (the worker, or here). */
-  readonly net?: { readonly addresses: Readonly<Record<string, string>> };
+  readonly net?: {
+    readonly addresses: Readonly<Record<string, string>>;
+    /** Single mode: the link (absent: the socket, or the recorded transport for a replay). */
+    readonly transport?: NetTransport;
+    /** Single mode: the network clock (ms; absent: the host's). */
+    readonly clock?: () => number;
+  };
   /**
    * Worker mode only: run the worker core on this thread with these extra platform pieces (a driven clock and
    * timers, a network transport) instead of in a worker thread; messages are copied as a thread would.
@@ -275,7 +282,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       physics = cfg.wrapPhysics !== undefined ? cfg.wrapPhysics(made.port) : made.port;
     }
     const behaviorModules = await linkBehaviorModules(rows, pins, (path) => import(/* @vite-ignore */ urls[path]!));
-    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, recorded !== null ? recordedTransport() : socketTransport()) } : {}) });
+    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, cfg.net.transport ?? (recorded !== null ? recordedTransport() : socketTransport()), cfg.net.clock) } : {}) });
     const mounted = host.mount();
     if (!mounted.ok) throw new Error(JSON.stringify(mounted.error));
     await settleSaves(host);
@@ -316,7 +323,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       modules,
       ...(cfg.variables !== undefined ? { variables: cfg.variables } : {}),
       ...(cfg.startMode !== undefined ? { startMode: cfg.startMode } : {}),
-      ...(cfg.net !== undefined ? { net: cfg.net } : {}),
+      ...(cfg.net !== undefined ? { net: { addresses: cfg.net.addresses } } : {}),
     },
     input: recorded !== null ? null : liveInput,
     ...(cfg.loadScene !== undefined ? { loadScene: cfg.loadScene } : {}),

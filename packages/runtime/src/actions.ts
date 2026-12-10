@@ -123,6 +123,14 @@ export interface ActionFrame {
    * @graphNode skip what a step sent, for replays to compare
    */
   netSent?: readonly NetSentRecord[];
+  /**
+   * Optional: the local time (ms, the clock network events are stamped
+   * with) the step was sampled at, once a connection was opened — part of the
+   * input so a replay reads the same `ctx.net.time.now()` and server time.
+   * Absent: no connection yet.
+   * @graphNode skip a script reads it with ctx.net.time.now
+   */
+  netTime?: number;
 }
 
 /** One debug command call carried by an input frame. */
@@ -359,7 +367,7 @@ export function validateActionFrame(
     return { ok: false, field: '', message: 'action frame must be an object' };
   }
   for (const key in value) {
-    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'netSent' || key === 'press') continue;
+    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'netSent' || key === 'netTime' || key === 'press') continue;
     if (!FRAME_KEYS.has(key)) {
       return { ok: false, field: key, message: V1_CHANNELS.has(key) ? `action frame field "${key}" is a version 1 channel (upgradeActionFrameV1)` : `unknown action frame field "${key}" (strict shape)` };
     }
@@ -447,6 +455,8 @@ export function validateActionFrame(
     if (!n.ok) return n;
     netSent = n.sent;
   }
+  const netTime = value['netTime'];
+  if (netTime !== undefined && (typeof netTime !== 'number' || !Number.isFinite(netTime))) return { ok: false, field: 'netTime', message: 'netTime is a finite number of milliseconds' };
   // The key or pad button that went down (validated and frozen).
   let press: InputPress | undefined;
   if (value['press'] !== undefined) {
@@ -458,7 +468,8 @@ export function validateActionFrame(
   const withExtras1 = <F extends ActionFrame>(f: F): F => (dialogueInputs === undefined ? withExtras2(f) : { ...withExtras2(f), dialogue: dialogueInputs });
   const withExtras3 = <F extends ActionFrame>(f: F): F => (assetAnswers === undefined ? withExtras1(f) : { ...withExtras1(f), assets: assetAnswers });
   const withExtras4 = <F extends ActionFrame>(f: F): F => (netEvents === undefined ? withExtras3(f) : { ...withExtras3(f), net: netEvents });
-  const withExtras = <F extends ActionFrame>(f: F): F => (netSent === undefined ? withExtras4(f) : { ...withExtras4(f), netSent });
+  const withExtras5 = <F extends ActionFrame>(f: F): F => (netSent === undefined ? withExtras4(f) : { ...withExtras4(f), netSent });
+  const withExtras = <F extends ActionFrame>(f: F): F => (netTime === undefined ? withExtras5(f) : { ...withExtras5(f), netTime: netTime as number });
   const withExtras0 = <F extends ActionFrame>(f: F): F => (pointer === undefined && commands === undefined && uiEvents === undefined && saves === undefined && input === undefined ? f : { ...f, ...(commands !== undefined ? { commands } : {}), ...(saves !== undefined ? { saves } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(uiEvents !== undefined ? { ui: uiEvents } : {}), ...(input !== undefined ? { input } : {}) });
   const rawActions = value['actions'];
   // Commands, the pointer and UI events only when present (a frame without them stays as it was).

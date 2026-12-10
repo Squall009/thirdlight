@@ -125,6 +125,9 @@ export class RuntimeInput {
     raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
     // The network events, in arrival order (the rest wait for the next step).
     raw = rideOnFrame(raw, 'net', host.net.pending, (n) => host.net.take(n), MAX_FRAME_NET_EVENTS);
+    // The step's local time on the network clock (a replayed frame carries its own).
+    const netTime = host.net.stamp();
+    if (netTime !== undefined && typeof raw === 'object' && raw !== null && (raw as ActionFrame).netTime === undefined) raw = { ...(raw as ActionFrame), netTime };
     // The page was hidden or shown (the frame's input status says so at this step).
     if (this.hiddenChange !== null && typeof raw === 'object' && raw !== null) {
       raw = { ...(raw as ActionFrame), input: mergeInputStatus((raw as ActionFrame).input, { hidden: this.hiddenChange }) };
@@ -142,7 +145,7 @@ export class RuntimeInput {
     // The answers to asset loads (a script sees ready in this step).
     host.assetHandles.deliver(check.frame.assets);
     // This step's network events (a script reads them in the step they arrived).
-    host.net.deliver(check.frame.net);
+    host.net.deliver(check.frame.net, check.frame.netTime);
     // The host's input status (device, bindings, rebind events).
     this.status.apply(check.frame.input);
     this.deliverUiEvents(check.frame.ui, stepIndex);
