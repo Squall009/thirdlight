@@ -405,6 +405,16 @@ features. Plans 50, 51 and 52 are not approved by this.
   order, and the change moves how a texture changes level (from the GPU's copy), a hitch risk this phase cannot see
   in motion. One line under the roadmap's "noted for after".
 
+- 2026-12-10 (the reviewer's call, ~/.cache/thirdlight-phase53/work/53-close/review-d1353.md): D1353 is fixed before
+  the merge by three parts, built as written: (A) no null bake: a coarse far brick added before the first palette bakes
+  from a provisional `FarBake` made on the CPU (`volumeLookBounce(look, means, 0)` × `WET_DARKEN`'s darkening, both
+  imported, glows zero), replaced by the first drawn palette through the existing re-bake paths; no shader or format
+  change; (B) the recolour visits the nodes nearest the eye of the last far draw first; (C) the voxel world page's
+  settle waits until the far palette is drawn and its recolour done, a stale palette at most 30 frames. Not built: any
+  hold-back of far nodes, a larger start slice, a one-task start; the 4 ms `farRecolour` slice stays. A material whose
+  texture mean is not read yet draws its tint (or the default grey for a white tint) until the first palette: grey
+  for a moment is accepted, black is not.
+
 ## 8. Progress
 
 | Item | Status |
@@ -1878,3 +1888,38 @@ L41). First retaken alone at 86041b33 (`--only` the seven), each opened beside 5
   Verdict changed, not worse; the phase run's picture kept.
 Staging: `voxel-slice/voxels` identical to 53.0d's list (far/world.json excepted) after every run; the town's
 placement undone (7 of 7); the cached bench worlds untouched; staging stopped, no process left.
+
+**D1353 (E5)** (the reviewer's call, §7). Cause: a coarse far brick added while no far palette existed uploaded zeros
+(`FarBrickAtlas.bake`'s null branch), and the first palette is asked for only by a far draw and read back a frame
+later, so on a cold world all 17,919 coarse bricks were black until 53.4's stepped recolour reached them (about 16 s
+at 50 ms frames); the page's settle did not wait for it. Built (34398c60): (A) `farProvisionalPalette` in
+`voxel-far-palette.ts` (per word the volume's bounce of its look, its wall mean where the CPU has read it, times
+`farColour`'s wetness darkening; glow zero), made again while no palette is drawn when the table or the means change;
+the atlas's bake takes a `FarBake` always; the looks reach it through a `farLooks` option (the world draws' looks and
+pool means; the editor page's records and pool means). (B) `FarRecolourQueue` holds the eye of the last far draw and
+orders a change's nodes by distance to it. (C) `settleFarPalette` (three-adapter) and the view's `paletteSettled`
+reading (`drawn`, `stale` only while a coarse brick is resident, `working`); `settleAtRest` ends on it, a stale palette
+after 30 frames with no draw started; Play's ready unchanged. The page reports `recolourPending` and `coarseBricks`
+beside `recoloured`, and E5's facts carry them (ce3f9c93). Units (counts): a brick added before the first palette
+uploads bytes equal to the provisional word's, none black, with the uploads of before (50 a node); after the first
+palette's read-back each brick of a resident node and of a node staged before it and applied after is baked exactly
+once more (32 of 32, 64 uploads), a later node once from the drawn palette, one provisional made; the palette's bytes
+by word (tint, mean, wetness, the grey without looks); four nodes visited 2, 3, 1, 0 by an eye and in the order
+given without one, a node a step past a spent slice; the settle: stale 3 then working 5 waits 8 frames, working past
+the bound is waited out, never drawn ends at 30, nothing pending waits 0 (`voxel-far-view.test.ts`,
+`voxel-far-recolour.test.ts`). The cold takes (staging started fresh by each run, at ce3f9c93): E5 alone (47 s run,
+`~/.cache/thirdlight-pictures/gate-pictures-20261210-202531/`): the far hillside green with the path up it as in 52's
+pack, no black or grey brick; at the settle (40.9 s) recolour pending 0, bricks recoloured 17,919 = resident coarse
+bricks 17,919. Inside the E chain (E1–E32, 601 s, 32 of 32, `gate-pictures-20261210-202648`): the same picture and
+counts. The early take at the first far frame (a temporary hook, not committed; 12.5 ms after the look, recoloured 0
+of 17,919 at the shot, 4,399 just after; `work/53-close/d1353/early.png`): the hillside light grey (the grass's white
+tint with no mean read yet: the volume's default grey) and the path's sand pale yellow, flat colours, no black brick.
+Copied into the phase pack as a retake (E5 `retaken`, README, read.md: as before). The flight for the record (53.4's
+coverage bench: export r110402 at ce3f9c93's dist, staging stopped, one flight at low, 150 m/s, 30 Hz, 7 G scope;
+the export deleted after; 1-minute load 4.49): longest page frame 56.9 ms, 0 over 100, missed 28.4 a minute, p95
+37.5 ms, full detail 8.88 s, nothing pending 16.42 s, falls 0 of 34, holes 1 of 1,969. Longest frame inside A1–A2's
+56.6–59.3; missed 28.4 above A1–A2's 13.7–15.5 (below the before's 36.6–47.6), with every page span about 24 % over
+A1's (render passes the change does not touch too: 4.16 ms a frame against 3.36) on a busier hour; the recolour's
+span 0.061 ms a frame against 0.050. One run, recorded, not chased. Staging: `voxel-slice/voxels` identical to 53.0d's
+list (far/world.json excepted) after every run; nothing placed outside the chain's own undone placements; staging
+stopped, no process left.
