@@ -59,6 +59,34 @@ export function farPlaneHolding(reachM: number): number {
   return reachM / FAR_DEPTH_SPLIT;
 }
 
+/**
+ * A view camera's far plane each frame: the lens's own, raised to {@link farPlaneHolding} the near field's reach where
+ * a voxel world draws. The lens's far is kept apart from the camera's (which holds last frame's raised one), so the
+ * plane comes back down when the reach shrinks or goes; without a lens, the far plane the camera had before the first
+ * raise, or one its host set since.
+ */
+export class ViewFarPlane {
+  private lensFar = 0;
+  private camera: object | null = null;
+  /** The far plane last written (a camera holding another was set by its host since). */
+  private written = Number.NaN;
+
+  /** The lens's far plane for `camera` this frame (the camera brain's). */
+  setLens(camera: object, far: number): void {
+    this.camera = camera;
+    this.lensFar = far;
+  }
+
+  /** `camera.far` for this frame from the lens's far and the near field's reach (metres; null: no world draws near). */
+  apply(camera: { far: number }, reachM: number | null): number {
+    if (camera !== this.camera || camera.far !== this.written) this.setLens(camera, camera.far);
+    const far = reachM === null ? this.lensFar : Math.max(this.lensFar, farPlaneHolding(reachM));
+    camera.far = far;
+    this.written = far;
+    return far;
+  }
+}
+
 /** {@link farNdcDepthOf} on the CPU: `projection` column-major (three's `elements`). */
 export function farNdcDepthCpu(viewZ: number, projection: ArrayLike<number>, far: number): number {
   const a = projection[10]!;

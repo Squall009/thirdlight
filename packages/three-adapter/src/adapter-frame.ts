@@ -15,7 +15,7 @@ import { applyStampedCut, coverReach } from './stamped-draw-cut';
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
-import { farPlaneHolding } from './far-depth';
+import { ViewFarPlane } from './far-depth';
 import type { LightValueOverride } from './lights-shadows';
 import { resolveVoxelWorld, type FogVolumeOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
@@ -104,6 +104,8 @@ export class AdapterFrame {
   private readonly viewRot: number[] = [0, 0, 0, 1];
   private readonly tmpSize = new THREE.Vector2();
   private readonly passSize = new THREE.Vector2();
+  /** The view's far plane: the lens's, raised to hold the near field's reach. */
+  private readonly farPlane = new ViewFarPlane();
   /** The transform sync for `forEachInterpolated` (one function for the adapter's life): into the world table. */
   private readonly applyInterpolated = (id: string, position: readonly number[], rotation: readonly number[], scale: readonly number[]): void => {
     this.p.graph.world.setLocal(id, position, rotation, scale);
@@ -181,6 +183,7 @@ export class AdapterFrame {
     camera.quaternion.set(viewRot[0]!, viewRot[1]!, viewRot[2]!, viewRot[3]!);
     camera.fov = lens.fovY;
     camera.near = lens.near;
+    this.farPlane.setLens(camera, lens.far);
     camera.far = lens.far;
   }
 
@@ -363,7 +366,7 @@ export class AdapterFrame {
     // A voxel world's near field is drawn to its cover's reach whatever the lens's far plane: the far field's depth is
     // the camera's own only up to its split (far-depth.ts), and a near surface past the split loses to the far hits behind it.
     const reach = p.opts.voxelLevels?.nearReach?.(camera.position.x, camera.position.y, camera.position.z) ?? null;
-    if (reach !== null) camera.far = Math.max(camera.far, farPlaneHolding(reach));
+    this.farPlane.apply(camera, reach);
     camera.updateProjectionMatrix();
     // What the camera sees decides which texture mips stream in or out (presentation only). Not while a GPU
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the

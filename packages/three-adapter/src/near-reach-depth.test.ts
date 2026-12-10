@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { chunkGrid, FloatingOrigin, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, VOXEL_SIZE_M, type NearCoverWire } from '@thirdlight/voxel';
-import { FAR_DEPTH_SPLIT, farNdcDepthCpu, farPlaneHolding } from './far-depth';
+import { FAR_DEPTH_SPLIT, farNdcDepthCpu, farPlaneHolding, ViewFarPlane } from './far-depth';
+import type { VoxelDrawnLevels } from './stamped-draw-cut';
 import { FarCover } from './voxel-far-common';
 import { nearReachOf } from './voxel-world-draws';
 
@@ -80,5 +81,44 @@ describe('the near field sorts in front of the far field behind it', () => {
     expect(wrongOrder(far, reach)).toBe(0);
     // A lens already past it is kept.
     expect(Math.max(1500, farPlaneHolding(reach))).toBe(1500);
+  });
+
+  it('sets the far plane from the lens each frame, never from last frame\'s raised one', () => {
+    // The world's near reach as the page's drawn levels answer it (a fake: the reach the frame reads next).
+    let reach: number | null = 271;
+    const levels: Pick<VoxelDrawnLevels, 'nearReach'> = { nearReach: () => reach };
+    const frame = (plane: ViewFarPlane, camera: THREE.PerspectiveCamera, lensFar: number | null): number => {
+      if (lensFar !== null) {
+        plane.setLens(camera, lensFar);
+        camera.far = lensFar;
+      }
+      return plane.apply(camera, levels.nearReach!(0, 0, 0));
+    };
+    // A lens of 100 m: raised to twice the reach, back to the lens's own once no world draws near.
+    const lensed = new ViewFarPlane();
+    const a = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    expect(frame(lensed, a, 100)).toBe(542);
+    reach = null;
+    expect(frame(lensed, a, 100)).toBe(100);
+    // A lens past it is kept.
+    reach = 271;
+    expect(frame(lensed, a, 1500)).toBe(1500);
+    // No lens: from the camera's first far (100 m), down as the reach shrinks, back to it when none (no ratchet).
+    const bare = new ViewFarPlane();
+    const b = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    const fars: number[] = [];
+    for (const r of [271, 100, null]) {
+      reach = r;
+      fars.push(frame(bare, b, null));
+    }
+    expect(fars).toEqual([542, 200, 100]);
+    // A far plane its host sets between frames is the one raised from then on.
+    b.far = 1000;
+    reach = 271;
+    expect(frame(bare, b, null)).toBe(1000);
+    reach = 600;
+    expect(frame(bare, b, null)).toBe(1200);
+    reach = null;
+    expect(frame(bare, b, null)).toBe(1000);
   });
 });

@@ -286,13 +286,21 @@ features. Plans 50, 51 and 52 are not approved by this.
   of the near field (models, plants, kit pieces) past its lens's far plane where a voxel world draws, and the
   shadow and fog read that longer view; nothing stored changes. The other way, the far depth's split moved toward the
   far plane, would leave too few depth steps for the far draws to sort among themselves.
+- 2026-12-10 (53.0c, the reviewer's call on the raised far plane, the owner's delegate;
+  `~/.cache/thirdlight-phase53/work/53.0c/review-farplane.md`): keep ce6658dc as built. No replacement works: the near
+  cover hides the far field out to its reach, so the near field must draw to it; one pass has one projection, so a
+  shorter far for models and plants would be a second culling path; moving the split or the lens default only moves
+  the bug; shrinking the cover hands coarse ground in from 100 m. Three additions (built, 53.0c-b): the frame's far
+  plane from the lens's far kept apart (no ratchet), a shadow independence unit by counts, and the words (the
+  `camera_far_m` tooltip, the manual's camera page) with one D-row for scripts' screen projection (D1350). The shadow
+  rise was to be settled by one A/B in one play: equal counts accept it as shading of the wider near field.
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
-| 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits behind the near rings sorting in front (demo lens far 100 m, far depth's split 50 m; not 52's): the frame's far plane is now at least the near cover's reach over the split. All 10 demo takes at low: ground and trees, no page error; town L05/16/17/18/70/71 as before; demo frame 34.2 ms GPU. §9 |
+| 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits sorting in front of the near rings (lens far 100 m): the far plane now holds the near cover's reach, set from the lens each frame (no ratchet). Demo takes at low: ground and trees. Shadows A/B in one play: casters equal, raise on 3.19 / off 3.19 ms, no change. D1350, D1351 open. §9 |
 | 53.0d | not started |
 | 53.0e | not started |
 | 53.1 | not started |
@@ -645,3 +653,54 @@ scope was OOM-killed at the start view, the run taken in 7 G as 52's): 53.0e's b
 
 Post and plants hold the frame as before (D1304, 53.0e). Shadows 4.64 against 2.10 is outside the spreads: likely the
 longer far plane (the follow shadow's casters past 100 m), not traced; the rest inside the spreads.
+
+**The reviewer's call (far plane)** (2026-12-10, the owner's delegate, read only; `review-farplane.md` in the work
+folder; §7): keep the raise as built, with three additions, built as 53.0c-b. (a) `far-depth.ts` `ViewFarPlane`: the
+lens's far kept apart from the camera's, the frame's far plane `max(lens far, farPlaneHolding(reach))` from it each
+frame, never from last frame's raised one; without a lens, the camera's far before the first raise (or one its host
+set since). Unit (`near-reach-depth.test.ts`, counts): lens 100 with reach 271 → 542, reach gone → 100, a 1,500 lens
+kept; no lens: reach 271, 100, none → 542, 200, 100; a far its host sets is the one raised from then on. (b)
+`shadow-view-far.test.ts` (counts, a renderer culling each render by the camera it is handed): at a view far plane
+of 100 and 542 m from the same eye, the key light's square and camera are equal (half extent 26, near 0.5, far 48,
+its position), the boxes drawn into the dynamic (12) and static (19) maps are the same ones, and the atlas's
+requests, tiles and records over 12 frames for shadowed lights at 30 m and 150 m are equal (the 150 m one ranks 0
+either way); the same renderer draws more of the scene into the view at 542 than at 100. (c) The `camera_far_m`
+tooltip and the manual's camera page ("Where a voxel world draws, the far plane is at least the detailed ground's
+reach"); D1350 (scripts' `worldToScreen` reads the lens's far: a drawn point past it answers off screen), not built.
+
+**The A/B** (the demo in place, a fresh staging root, one play at low, start view, weather held; 8 alternating
+rounds, the raise on (even) and off (odd) through a temporary page switch, not committed; GPU by category, 2 repeats a
+round; ms, each round's median):
+
+| | raise on (far 5,721 m) | raise off (far 100 m) |
+| --- | --- | --- |
+| shadows | 3.30, 2.18, 3.08, 3.80 (median 3.19) | 2.14, 3.05, 3.49, 3.33 (median 3.19) |
+| near | 4.09, 3.49, 3.37, 3.57 (3.53) | 5.43, 5.23, 4.18, 6.41 (5.33) |
+| post (≥) | 23.10, 21.82, 22.11, 21.74 (21.97) | 22.67, 22.36, 23.31, 22.41 (22.54) |
+| plants (≥) | 24.78, 24.72, 24.46, 24.91 (24.75) | 27.50, 23.25, 24.73, 24.96 (24.85) |
+| far, fluids, effects | below resolution or under 1.2 | the same |
+| frame GPU | 32.66, 31.03, 31.53, 33.46 (32.10) | 32.05, 33.83, 32.41, 34.11 (33.12) |
+| key light; casters | half extent 26, near 0.5, far 48, the same position; dynamic map 261, static 45 | the same |
+
+Counts equal in every round (the atlas had no shadowed local light to plan at this view). Shadows: no change measured
+(the rounds overlap; 52's 2.10 and 53.0c's 4.64 both lie in this run's 2.1–3.8 ms): the "rise" was the reading's
+spread, not the raise. Accepted as the verdict says; 53.0e's before for shadows is about 3.2 ms (spread about 1.6),
+`docs/perf-recommendations.md` row 58. `near` reads about 1.8 ms LOWER with the raise on (not traced: with the far
+plane at 100 m the measurement's near-hidden frame shows more far field). No page error; the demo's 1,775 voxels
+region files byte-identical before and after, its revision 767 before and after (no bench object placed).
+
+**Found in the A/B: the far plane at the demo's start view is 5,721 m, not about 540** (D1351, open, not fixed here):
+`nearReachOf` takes every drawn world's cover, the structure grids' too (the store, grid 3; the pump station, grid
+4), and a grid's cover corner is in the grid's own frame while the eye is in the page's, so its "reach" is about the
+eye's distance from the page origin (2,860 m here). Nothing in the A/B moved with it (counts equal, no cost
+measured); its depth precision over 0.1–5,721 m is not checked.
+
+**`demo-cut-s`'s two marks** (keep/fix-demo-cut-s.png, against 52's take; both are in 52's too, so not the raise):
+- The small green blobs over the lake at top left: plants standing over open water with no bank drawn under them
+  (crowns above the water's surface, nothing below), so floating plants or plants rooted on the lake bed, not trees
+  on a far bank (none is in view). Not traced; the demo's dressing rules can set a `waterDepth` range, so its rules
+  may admit submerged ground (a demo request, not an engine row, if so).
+- The thin pale line across the ground at the left: one straight line over uneven ground, neither along a chunk row
+  nor along the view (so not a chunk or ring seam that follows the ground); with the short straight line in the sky
+  over the lake it reads as something drawn in the air, not identified (no wire, cable or line object in the demo's
+  scene). Not a defect row until identified.
