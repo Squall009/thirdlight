@@ -345,6 +345,10 @@ features. Plans 50, 51 and 52 are not approved by this.
   comes from every armed program carrying a discard (+0.5–1.5) and the mask's code (+0.1–0.75), even where no pixel
   takes the branch. A screen-tile test cannot remove that. Its remedy is a second program per material, built ahead,
   for the draws no subject can reach; that is noted for after, with perf row 54. In a game: nothing changes.
+- 2026-12-10 (53.3, default chosen, owner to confirm): q5 applied as the lighting tier table's `staticShadowTurnDeg`
+  (0.25° at low, 0.05° at medium and high); a frame's stamped cut and fades are set together, and a part that casts
+  no shadow reports no static change. In a game at low: on a fast day the far shadows move in small steps (motion
+  unverified, the owner looks by hand); GPU `shadows` about 1 ms less while the sun moves.
 
 ## 8. Progress
 
@@ -357,7 +361,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.1 | DONE 2026-12-10: no stage over 2 ms at low; nothing changed. Demo start: post 1.1–1.4, antialias 0.3–1.0, motion target (read by a new hide) 0.4–1.0 ms; town: motion target 0.6, fog march 1.5 with gas in view, 2.6 inside a bank (kept, §7). Report notes post/fog overlap. 35 pictures as 52's (E10 needs E8 first); check GREEN 397 s. §9 |
 | 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built, no change measured, removed (§5); cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9; check GREEN 391 s. |
 | 53.2 | STOPPED 2026-12-10 by the row's rule; nothing built, D950 open. At lroom-above, low: see-through +1.3–1.8 ms `near` (off 10.4–10.7, on 12.0–12.2; 49f's +3.4–4.9). The mask's reads: no change measured. A discard in every armed program +0.5–1.5, the mask's code +0.1–0.75: a tile mask cannot reach either. 3 rounds, temporary switches. §9; check GREEN 391 s (with 53.5). |
-| 53.3 | not started |
+| 53.3 | DONE 2026-12-10: fast day at low 29.2 → 9.9 static map draws a second (0.25°, tier table `staticShadowTurnDeg`), GPU `shadows` 3.82–4.41 → 2.81–3.13 ms. Bench forest flight: 9 a second (steps, chunk changes), fades none (no stamped models). Found: a fade in's start entered and left the scene (one draw for nothing); cut and fades now set together. §9 |
 | 53.4 | not started |
 | 53.8 | not started |
 | 53.7 | not started |
@@ -1284,3 +1288,55 @@ its own. `voxel-slice/voxels`: every region file is identical to 53.0d's list (`
 
 **The check** (shared with 53.5; the code at edceb136, unchecked since e754c552): `tools/gate.sh check` GREEN 391 s
 (build 26, lint 6, the fast unit set 1,100 files 334, boot 25; `gate-check-20261210-121424`).
+
+### 53.3
+
+**Counted first** (2026-12-10, staging, low, WebGPU 1280 × 720 at the 30 Hz cap, each run alone in a 7 G scope; the
+cached node now counts its static map's draws by cause: the sun turned, the map's region stepped, a caster changed,
+anything else). *A fast day* (`light-shots --day fast --day-at street-noon --day-for 40`, the sun 3° a second): 29.2
+static map draws a second in all three rounds, every frame at the cap, every one the sun's turn past 0.05°; casters
+changed 34–44 times while the town settled, none during the day; batches regrouped 0 times; no stamped models (the
+town holds none: `stampedModels` null, no merged cells). *A flight through the bench forest* (`--project
+bench-town-forest --bench-world forest`, from `forest-300m` out and back along its view at 40 m/s for 30 s, the sun
+still; new `--fly`): 269 draws (9 a second): region steps 142, casters changed 163 (chunks swapping their levels,
+reported where they stand), turns 0; regroups 0; no stamped models. The forest's trees are plants, which fade inside
+their copies and never enter the render graph or the static map: a stamped model's fade costs nothing in either run.
+
+**What the count found in the code** (unit, `static-shadow-redraws.test.ts`): a frame's stamped cut was handed to the
+render graph before its fades, so a model whose cells gave way (its cut ended as its fade in started) entered the
+scene and its batch and left them again in the same frame: one static map draw for a model that cast nothing yet.
+The cut and the fades now go in together (`setCutAndFades`) and each part is put in or taken out once. A part that
+casts no shadow (no mesh of it `castShadow`) no longer reports a change at all (`castsAnyShadow`). Several reports in a
+frame were already one draw (the revision is drained once a frame).
+
+**Built.** The lighting tier table's `staticShadowTurnDeg` (`quality-levels.ts`, owned there; `levelLighting` hands it
+on): 0.25° at low, 0.05° at medium and high. The quality control gives it to the lights with the level's limits
+(`setLightLimits`), the lights to every key light's cached node; the node's schedule (`StaticMapSchedule`, in
+`cached-shadow.ts`: placing, turn, causes, one pending flag) replaces the constant, which is gone. Units (counts):
+a fast day of 300 frames at 0.1° a frame draws the map on 300 turns at medium and high and 100 at low; a still sun
+once; a finer step takes effect at the next frame. Eight stamped models (one batch) fading out together cost one
+regroup and one draw in that frame, the fade under way none, the end of the fade none; fading in, the start none and
+the end one regroup and one draw; the same models casting no shadow cost their batch's regroup and no draw.
+
+**Shadows at a moving sun** (GPU `shadows`, the shadow maps and the sun march, measured while the fast day runs; three
+rounds each, 3 repeats a round):
+
+| | round 1 | round 2 | round 3 | draws a second |
+|---|---|---|---|---|
+| before (0.05°) | 4.06 (spread 0.20) | 3.82 (0.27) | 4.41 (0.30) | 29.2 |
+| after (0.25° at low) | 2.81 (0.48) | 3.06 (0.52) | 3.13 (0.14) | 9.9 |
+
+About 1 ms less (3.82–4.41 against 2.81–3.13), outside the spread. Still (D722, 46e.14a) the town's shadows read
+0.6–1.7 ms: a fast day at low still costs about twice a still sun's.
+
+**Pictures** (the fast day's takes at street-noon, low; before `work/53.3/keep/before-fast-day-11s.png` and
+`before-fast-day-31s.png`, after `after-fast-day-11s.png` and `after-fast-day-30s.png`). *Sees*: the street at
+mid-morning and at evening light in both, the fence's shadow along the grass, the right house's wall shadow on the
+lawn; before and after draw the same shadows at the same sun. *Wrong*:
+nothing seen. *Sure*: a still frame cannot show a 0.25° step (about a texel's shift of a 10 m caster's edge); the
+stepping is motion unverified, for the owner to look at on a fast day by hand. "A fading model casts no shadow"
+stays noted (roadmap).
+
+**Staging.** `voxel-slice/voxels` sha256-identical to 53.0d's list after the runs (`far/world.json`'s revision only);
+the day runs' two props placed and undone by the bench; the forest run took from the cached world (no placing).
+Staging stopped, no process left; raw takes deleted.
