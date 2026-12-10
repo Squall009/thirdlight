@@ -2,7 +2,7 @@
  * Far changes' brick nodes uploaded ahead of the batch that carries them: each node's bricks baked and written into
  * the shared atlas's regions and its brick table into a page, a node at a time within the batch's slice, hidden (no
  * draw reads them until the change is applied, which takes them instead of uploading). The bakes and uploads were the
- * batch commit's largest part (up to 18 ms in one task at 150 m/s); a change dropped before it is applied gives them back.
+ * batch commit's largest part (one task long enough to miss a frame at speed); a change dropped before it is applied gives them back.
  */
 import type * as THREE from 'three';
 import type { FarBricks, FarDrawWire, MipNode } from '@thirdlight/voxel';

@@ -305,7 +305,15 @@ export async function measureGpu(target: GpuMeasureTarget, intervalMs: number, b
   const o: Required<GpuMeasureOptions> = { ...DEFAULTS, ...options };
   const t0 = Date.now();
   if (o.holding.length > 0) target.holdPasses?.(o.holding);
-  const { present, keys: cats } = measuredKeys(target, o);
+  // The held passes are read as absent by the keys, so they are held first; a throw before the run's own `finally` lets them go.
+  let measured: ReturnType<typeof measuredKeys>;
+  try {
+    measured = measuredKeys(target, o);
+  } catch (e) {
+    if (o.holding.length > 0) target.holdPasses?.([]);
+    throw e;
+  }
+  const { present, keys: cats } = measured;
   const steps = measureSteps(cats.length, o.repeats);
   let step = 0;
   const wait = (s: number): Promise<void> => new Promise((r) => setTimeout(r, s * 1000));

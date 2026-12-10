@@ -94,7 +94,14 @@ export class FarAtlasTrimmer {
     this.set = true;
     setTimeout(() => {
       this.set = false;
-      if (this.due) this.run();
+      if (!this.due) return;
+      // Out of any frame's stack: a throw here would be an uncaught page error, so it is reported and the trim let go.
+      try {
+        this.run();
+      } catch (e) {
+        this.due = false;
+        console.warn(`far atlas trim: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }, 0);
   }
 

@@ -1,7 +1,7 @@
 /**
  * A far palette change's recolour, a step at a time: the brick nodes resident when the change was read back are
  * visited in order and baked again while the caller's slice lasts, at least one a step. A change that touches every
- * resident far node (a town's materials arriving) took 50–101 ms in one task; stepped, it moves on by the arbiter's
+ * resident far node (a town's materials arriving) is many frames' work in one task; stepped, it moves on by the arbiter's
  * `farRecolour` slice a frame, and the far colours catch up over the frames after it. A node gone or replaced since
  * the list was taken is skipped by the visit (a node added after it is baked from the new palette when it arrives).
  */

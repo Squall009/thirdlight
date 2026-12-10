@@ -54,8 +54,8 @@ export interface FrameSlice {
  * into it (a chunk's box at 0.5 m is 32 768 texels compared and written: a
  * Play start's dozens of gas chunks at once would land on one frame; a scroll's
  * slabs are never cut); the far bricks baked again after a far palette change
- * 4 ms a frame (a town's materials arriving changed the palette under every
- * resident far node: 50–101 ms in one task, the travel run's longest stalls).
+ * 4 ms a frame (a town's materials arriving changes the palette under every
+ * resident far node: baked in one task, that is many frames' time at once).
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
