@@ -377,7 +377,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built, no change measured, removed (§5); cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9; check GREEN 391 s. |
 | 53.2 | STOPPED 2026-12-10 by the row's rule; nothing built, D950 open. At lroom-above, low: see-through +1.3–1.8 ms `near` (off 10.4–10.7, on 12.0–12.2; 49f's +3.4–4.9). The mask's reads: no change measured. A discard in every armed program +0.5–1.5, the mask's code +0.1–0.75: a tile mask cannot reach either. 3 rounds, temporary switches. §9; check GREEN 391 s (with 53.5). |
 | 53.3 | DONE 2026-12-10: fast day at low 29.2 → 9.9 static map draws a second (0.25°, tier table `staticShadowTurnDeg`), GPU `shadows` 3.82–4.41 → 2.81–3.13 ms. Bench forest flight: 9 a second (steps, chunk changes), fades none (no stamped models). Found: a fade in's start entered and left the scene (one draw for nothing); cut and fades now set together. §9; check GREEN 400 s |
-| 53.4 | DONE 2026-12-10: causes traced (browser trace): far palette recolour in one task (50–101 ms, the town-entry stalls) and the batch commit's far uploads (to 18 ms). Fixed in slices (76865a0f: `farRecolour` 4 ms; far nodes staged in `voxelBatch`): longest 63–120 → 57–59 ms, over 100 ms 0, missed 37–48 → 14–16 a minute; settle no change. Editor streams at the level. §9 |
+| 53.4 | DONE 2026-12-10: causes traced (browser trace): far palette recolour in one task (50–101 ms, the town-entry stalls) and the batch commit's far uploads (to 18 ms). Fixed in slices (76865a0f: `farRecolour` 4 ms; far nodes staged in `voxelBatch`): longest 63–120 → 57–59 ms, over 100 ms 0, missed 37–48 → 14–16 a minute; settle no change. Editor streams at the level. Check GREEN 394 s. §9 |
 | 53.8 | not started |
 | 53.7 | not started |
 | 53.6 | not started |
@@ -1464,3 +1464,5 @@ taken (recorded, not chased: no high run in 53.4).
 
 Staging's `voxel-slice/voxels` against 53.0d's list after the two exports: 3,074 files, identical (far/world.json's
 revision excepted); both exports and the traces deleted; staging stopped, no process left.
+
+The check at 503e4ad8: GREEN in 394 s (build, lint, 1,103 unit files, the boot check).
