@@ -385,6 +385,12 @@ features. Plans 50, 51 and 52 are not approved by this.
   the trees arrive over the next seconds (minutes for a town-wide species); one undo takes them back. Over MCP an
   agent waits for `followUps.plants.pending` 0 before reading the plants.
 
+- 2026-12-10 (the lead, default chosen, owner to confirm): 53.7 closes without its last two parts. The material
+  list cache is §3's first part to go when the item runs long (it took three agents); the overlays' rebuild by a
+  command needs a new world op, which §3 rules out, so it is skipped within the limits rather than sent to the
+  reviewer: D858 stays open for that half (after a refused write the next write rebuilds whole, b59ea0c4). Both are one
+  line under the roadmap's "noted for after".
+
 ## 8. Progress
 
 | Item | Status |
@@ -399,7 +405,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.3 | DONE 2026-12-10: fast day at low 29.2 → 9.9 static map draws a second (0.25°, tier table `staticShadowTurnDeg`), GPU `shadows` 3.82–4.41 → 2.81–3.13 ms. Bench forest flight: 9 a second (steps, chunk changes), fades none (no stamped models). Found: a fade in's start entered and left the scene (one draw for nothing); cut and fades now set together. §9; check GREEN 400 s |
 | 53.4 | DONE 2026-12-10: causes traced (browser trace): far palette recolour in one task (50–101 ms, the town-entry stalls) and the batch commit's far uploads (to 18 ms). Fixed in slices (76865a0f: `farRecolour` 4 ms; far nodes staged in `voxelBatch`): longest 63–120 → 57–59 ms, over 100 ms 0, missed 37–48 → 14–16 a minute; settle no change. Editor streams at the level. Check GREEN 394 s. §9 |
 | 53.8 | DONE 2026-12-10: play-start sets its tier and puts the project's back (unit over HTTP). Town, forest, 3 plays before/after: no change measured (town still 10–17 s, forest 13–24 s: streaming jobs). Page shares: first render 16–29 %, voxel draws 14–21 %; impostor bakes, fog fill under 0.1 %; fades 0 (none in view). First mask draws without a fade (cf22d7e9). Check GREEN 420 s. §9 |
-| 53.7 | DONE 2026-12-10 (a material list cache not built; the rebuild command a §3 stop): perf row 13, plant lists held (fbcf9157); plant tiles after the answer, one undo step (D860 fixed, 65a17a3a): town paint 3.3 s → 188 ms; overlay rebuilt at the next write after a refusal (D858 in part, b59ea0c4). §9 |
+| 53.7 | DONE 2026-12-10 (cut by §3/§5: the material list cache; the rebuild by a command, a new op): perf row 13, plant lists held (fbcf9157); plant tiles after the answer, one undo step (D860 fixed, 65a17a3a): town paint 3.3 s → 188 ms; overlay rebuilt at the next write after a refusal (D858 in part, b59ea0c4). §9 |
 | 53.6 | not started |
 | 53 close | not started |
 
