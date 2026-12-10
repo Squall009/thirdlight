@@ -1,0 +1,99 @@
+/**
+ * The Scene view streams a world at the quality level it draws at: the `open` it posts its worker carries the level's
+ * rings (the level-0 chunks it loads at low are the ones Play loads there, fewer than the scene's own distances give),
+ * and a level change opens the world again with the new level's. The real `SceneVoxels`, its worker a recorder of the
+ * messages posted (no thread: what the page tells the worker is what is proven), counted.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { engineQualityLevel, resolveVoxelWorld } from '@thirdlight/project-model/voxel-world';
+import type { QualityLevelConfig } from '@thirdlight/project-model';
+import { chunkGrid, worldLevelRings, type WorldLevelsMetres } from '@thirdlight/voxel';
+
+import type { ProjectedEntity } from '../session/projection';
+import type { SceneVoxelsIn } from '../voxel-world/scene-voxels-wire';
+import { SceneVoxels } from './scene-voxels';
+
+const grid = chunkGrid(32);
+
+/** Level-0 chunk columns round the focus (one layer): those whose nearest point is inside the level-0 ring. */
+function level0Columns(levels: WorldLevelsMetres, radius: number): number {
+  const r0 = worldLevelRings(levels, radius).radii[0]!;
+  const reach = Math.ceil(r0 / grid.edge) + 1;
+  let n = 0;
+  for (let cx = -reach; cx < reach; cx++) {
+    for (let cz = -reach; cz < reach; cz++) {
+      const dx = Math.max(0, cx * grid.edge, -(cx + 1) * grid.edge);
+      const dz = Math.max(0, cz * grid.edge, -(cz + 1) * grid.edge);
+      if (dx * dx + dz * dz <= r0 * r0) n++;
+    }
+  }
+  return n;
+}
+
+/** Every message the page posts its view worker. */
+const posted: SceneVoxelsIn[] = [];
+class RecordingWorker {
+  onmessage: ((e: MessageEvent) => void) | null = null;
+  postMessage(m: SceneVoxelsIn): void {
+    posted.push(m);
+  }
+  terminate(): void {}
+}
+
+beforeEach(() => {
+  posted.length = 0;
+  vi.stubGlobal('Worker', RecordingWorker);
+  vi.stubGlobal('document', { baseURI: 'http://view.test/' });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const WORLD = { world: 'w' };
+const entity = { id: 'world', name: 'World', parentId: null, kind: 'entity', active: true, visible: true, locked: false, static: true, position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], components: { voxelWorld: WORLD } } as unknown as ProjectedEntity;
+
+/** A view whose adapter draws at `level.now` (no renderer yet: nothing is uploaded, only the worker is told). */
+function view(level: { now: QualityLevelConfig | null }): SceneVoxels {
+  const adapter = { qualityLevelSettings: () => level.now, rendererStarting: () => true };
+  return new SceneVoxels({ adapter: () => adapter as never, requestRender: () => undefined, source: { url: (w) => `http://view.test/worlds/${w}`, headers: {} } });
+}
+
+const opens = () => posted.filter((m): m is Extract<SceneVoxelsIn, { t: 'open' }> => m.t === 'open');
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("the Scene view's streaming level", () => {
+  it("opens a world at the adapter's level, and again at the new level's rings when the level changes", async () => {
+    const low = engineQualityLevel('low');
+    const high = engineQualityLevel('high');
+    const level = { now: low as QualityLevelConfig | null };
+    const v = view(level);
+    v.sync([entity]);
+    await settle();
+    expect(opens()).toHaveLength(1);
+    const atLow = resolveVoxelWorld(WORLD, low);
+    expect(opens()[0]!.ring).toEqual(atLow.ring);
+    expect({ ...opens()[0]!.levels, relief: 0 }).toEqual({ ...atLow.levels, relief: 0 });
+    // At low it loads the level-0 chunks Play loads there, fewer than the scene's own distances give.
+    const own = resolveVoxelWorld(WORLD, null);
+    expect(level0Columns(opens()[0]!.levels, opens()[0]!.collision.radius)).toBe(level0Columns(atLow.levels, atLow.collision.radius));
+    expect(level0Columns(opens()[0]!.levels, opens()[0]!.collision.radius)).toBeLessThan(level0Columns(own.levels, own.collision.radius));
+
+    // A frame at the same level opens nothing again.
+    v.focus(new THREE.Vector3(1, 0, 1));
+    await settle();
+    expect(opens()).toHaveLength(1);
+
+    // The level changes: the world closes and opens again once, with the new level's rings.
+    level.now = high;
+    v.focus(new THREE.Vector3(1, 0, 1));
+    await settle();
+    expect(posted.filter((m) => m.t === 'close')).toHaveLength(1);
+    expect(opens()).toHaveLength(2);
+    const atHigh = resolveVoxelWorld(WORLD, high);
+    expect(atHigh.levels.level0).not.toBe(atLow.levels.level0);
+    expect(opens()[1]!.ring).toEqual(atHigh.ring);
+    expect({ ...opens()[1]!.levels, relief: 0 }).toEqual({ ...atHigh.levels, relief: 0 });
+    v.dispose();
+  });
+});

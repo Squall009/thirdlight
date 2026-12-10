@@ -67,7 +67,7 @@ import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
 import { backendCoverTintHost, pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
 import * as THREE from 'three';
 import type { ProjectedEntity } from '../session/projection';
-import { sceneWorldSettings, type ScenePickHit, type SceneSurfaceRead, type SceneVoxelsIn, type SceneVoxelsOut, type WorldExtent } from '../voxel-world/scene-voxels-wire';
+import { type ScenePickHit, type SceneSurfaceRead, type SceneVoxelsIn, type SceneVoxelsOut, type WorldExtent } from '../voxel-world/scene-voxels-wire';
 import type { MapPlantTile, MapStructure } from './world-map-markers';
 import { WaterLeakMarkers, type WaterLeakMark } from './water-leaks';
 import { ScenePlants, type PickedPlant } from './scene-plants';
@@ -438,7 +438,7 @@ export class SceneVoxels {
 
   /** A world's relief ring at the view's quality level now: its steps, the scene's relief distance scaled by the level (never past level 0). */
   private reliefOf(c: VoxelWorldComponent): ReliefRingSettings {
-    const at = sceneWorldSettings(c, this.host.adapter().qualityLevelSettings?.() ?? null);
+    const at = resolveVoxelWorld(c, this.host.adapter().qualityLevelSettings?.() ?? null);
     return worldReliefRing({ levels: { ...at.levels, relief: Math.min(at.levels.relief, at.levels.level0) }, reliefSteps: at.reliefSteps });
   }
 
@@ -503,7 +503,9 @@ export class SceneVoxels {
     for (const e of entities) {
       const c = e.components['voxelWorld'] as VoxelWorldComponent | undefined;
       if (c === undefined || typeof c.world !== 'string' || wanted.has(c.world)) continue;
-      const s = sceneWorldSettings(c, level);
+      // Resolved at the level the view draws at (its cut, pieces' end and cover reach too): the view loads the level-0
+      // chunks Play loads at that level (no level known yet: the scene's own distances).
+      const s = resolveVoxelWorld(c, level);
       wanted.set(c.world, JSON.stringify(s));
       settings.set(c.world, s);
     }
