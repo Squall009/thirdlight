@@ -14,6 +14,14 @@
  *   still for 3 s;
  * - the simulation's row for the world (`collisionReady`, `ready` when it has them).
  *
+ * - the page's profiled frames from the press to the counts' settle (`shares`): each span's own ms over the start and
+ *   its share of the page's, the named costs 50–52 added to a start (impostor bakes, the fog window's fill), the
+ *   draw submit of the first round (the first frames after the first one drawn), and the fades running on the way
+ *   (plants coming in, stamped models fading: their largest counts, sampled four times a second).
+ *
+ * `--quality` is set on the project for the run (`setEnvironment`, its levels and presets kept) and the project's own
+ * tier put back after (bench-tier.ts); a project already at it is not written.
+ *
  * `--starter` runs on a fresh backend of its own (a temporary data root) with a project made from
  * `templates/starter-3d`: its first play is cold by construction (no import cache, no far cache, no Play build made
  * ahead). Otherwise on a running backend (staging, `tools/staging.sh start`; project voxel-slice, world `far`).
@@ -34,7 +42,10 @@ import type { Page } from '@playwright/test';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { startBackend, type E2EBackend } from '../../tests/e2e/backend';
 import { benchDir } from './bench-dirs';
+import { setBenchTier } from './bench-tier';
 import { benchApi, type BenchApi } from './flight-camera';
+import { spanMeans, type SpanFrame } from './travel';
+import { readProfileSpikes } from './travel-page';
 
 const args = process.argv.slice(2);
 const opt = (name: string, d: string): string => {
@@ -102,6 +113,45 @@ interface Recorded {
 }
 
 const r0 = (v: number): number => Math.round(v);
+const r2 = (v: number): number => Math.round(v * 100) / 100;
+
+/** The spans a start's shares name (the profile's "category / name"). */
+const NAMED = { impostorBakes: 'props / impostor bakes', fogWindowFill: 'voxelApply / fog window fill', voxelDraws: 'voxelApply / voxel draws made', copies: 'props / stored copies and cover', batches: 'props / batches', staticShadow: 'render / key light static shadow map' } as const;
+/** The spans that submit a frame's draws (a two-pass frame's renders are inside the submit). */
+const SUBMIT = ['render / draw submit', 'render / two-pass first render', 'render / two-pass second render', 'render / two-pass pyramid and lists'];
+/** Page frames counted as the first round's draw submit, from the first frame drawn on. */
+const FIRST_ROUND_FRAMES = 30;
+
+/**
+ * Where the page's own time went from the press to the settle: `frames` (the profile's, `start` on the page's clock)
+ * with `t` turning a start into ms since the press. Every span's own ms summed over the start and its share of the
+ * page's, the named ones, and the draw submit of the first round.
+ */
+function startShares(frames: readonly SpanFrame[], t: (start: number) => number, from: number, to: number, firstFrame: number | null): Record<string, unknown> {
+  const inStart = frames.filter((f) => t(f[0]) >= from && t(f[0]) <= to);
+  const m = spanMeans(inStart, 1000);
+  const total = m.msPerFrame * m.frames;
+  const sumOf = (k: string): number => (m.spans.find((x) => x[0] === k)?.[1] ?? 0) * m.frames;
+  const named = Object.fromEntries(Object.entries(NAMED).map(([id, k]) => [id, { ms: r2(sumOf(k)), share: total > 0 ? r2((100 * sumOf(k)) / total) : 0, worstMs: r2(m.spans.find((x) => x[0] === k)?.[2] ?? 0) }]));
+  const round = firstFrame === null ? [] : frames.filter((f) => t(f[0]) >= firstFrame - 1).slice(0, FIRST_ROUND_FRAMES);
+  const submitOf = (f: SpanFrame): number => f[2].filter(([k]) => SUBMIT.includes(k)).reduce((n, [, v]) => n + v, 0);
+  return {
+    frames: m.frames,
+    pageMs: r2(total),
+    named,
+    firstRound: { frames: round.length, submitMs: r2(round.reduce((n, f) => n + submitOf(f), 0)), submitWorstMs: r2(Math.max(0, ...round.map(submitOf))), pageMs: r2(round.reduce((n, f) => n + f[1], 0)) },
+    top: m.spans.slice(0, 14).map(([k, mean, worst]) => [k, r2(mean * m.frames), total > 0 ? r2((100 * mean * m.frames) / total) : 0, r2(worst)]),
+  };
+}
+
+/** The fades and bakes running in the game's page now: plants coming in and going out, stamped models fading, the impostors' store. */
+function fadeCounts(): { coming: number; leaving: number; fading: number; impostors: unknown } | null {
+  const h = (globalThis as unknown as { __tlVoxelPlay?: { plants(): { coming: number; leaving: number; impostors?: unknown } | null; stampedModels(): { fading?: number } | null } }).__tlVoxelPlay;
+  if (h === undefined) return null;
+  const p = h.plants();
+  const s = h.stampedModels();
+  return { coming: p?.coming ?? 0, leaving: p?.leaving ?? 0, fading: s?.fading ?? 0, impostors: p?.impostors ?? null };
+}
 
 async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<string, unknown>> {
   const started = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/play'), { timeout: TIMEOUT_MS });
@@ -121,6 +171,10 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
   // The simulation's streaming each second on the way (reads, derives, swaps, the job pool): where a stage waits.
   const series: unknown[] = [];
   let polled = 0;
+  // The page's profiled frames since the press (read on from a cursor), and the fades' largest counts on the way.
+  const frames: SpanFrame[] = [];
+  let cursor: unknown = null;
+  const fades = { comingMax: 0, leavingMax: 0, fadingMax: 0, samplesWithFades: 0, samples: 0, impostors: null as unknown };
   while (Date.now() < deadline) {
     await page.waitForTimeout(250);
     if (Date.now() - polled >= 1000) {
@@ -132,6 +186,22 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
       }
     }
     const f = await frame().catch(() => null);
+    if (f !== null) {
+      const pr = await f.evaluate(readProfileSpikes, cursor).catch(() => null);
+      if (pr !== null) {
+        cursor = pr.seq;
+        frames.push(...pr.frames.page);
+      }
+      const fc = await f.evaluate(fadeCounts).catch(() => null);
+      if (fc !== null) {
+        fades.samples++;
+        if (fc.coming + fc.leaving + fc.fading > 0) fades.samplesWithFades++;
+        fades.comingMax = Math.max(fades.comingMax, fc.coming);
+        fades.leavingMax = Math.max(fades.leavingMax, fc.leaving);
+        fades.fadingMax = Math.max(fades.fadingMax, fc.fading);
+        fades.impostors = fc.impostors;
+      }
+    }
     rec = f === null ? null : ((await f.evaluate(() => (globalThis as { __tlPlayStart?: unknown }).__tlPlayStart ?? null).catch(() => null)) as Recorded | null);
     if (rec !== null && rec.hook !== null && rec.chunk !== null && rec.far !== null && rec.settled !== null) break;
   }
@@ -145,6 +215,12 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     out['firstFrame'] = t(st.firstFrameMs);
     out['counts'] = st.counts;
   }
+  if (rec !== null) {
+    const epoch = rec.epoch;
+    const settledAt = at(rec.settled) ?? Date.now() - pressedAt;
+    out['shares'] = startShares(frames, (start) => epoch + start - pressedAt, 0, settledAt, (out['firstFrame'] as number | null | undefined) ?? null);
+  }
+  out['fades'] = fades;
   const row = diag?.runtime?.voxelWorlds?.find((w) => w['world'] === WORLD) ?? null;
   out['sim'] = row === null ? null : Object.fromEntries(Object.entries(row).filter(([k]) => ['resident', 'collisionReady', 'ready', 'readiness', 'startStages', 'far'].includes(k)));
   out['series'] = series;
@@ -166,15 +242,23 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
 const result: Record<string, unknown> = { bench: 'play-start', starter: STARTER, world: WORLD, quality: QUALITY, viewport: `${VW}x${VH}`, start: host() };
 let be: E2EBackend | null = null;
 const browser = await launchGpuBrowser({ vsync: true });
+let restoreTier: (() => Promise<void>) | null = null;
 try {
   let b: BenchApi;
+  let projectDir: string;
   if (STARTER) {
     be = await startBackend('play-start-starter', 'starter-3d');
     b = benchApi({ origin: be.origin, token: be.token, project: be.projectId, clientId: 'voxel-bench-play-start' });
+    projectDir = be.projectDir;
   } else {
     const token = readFileSync(opt('token-file', join(DATA_ROOT, 'owner-token')), 'utf8').trim();
     b = benchApi({ origin: opt('origin', 'http://127.0.0.1:4180'), token, project: opt('project', 'voxel-slice'), clientId: 'voxel-bench-play-start' });
+    projectDir = join(DATA_ROOT, 'projects', b.project);
   }
+  // The tier the result names is the one the page draws at: set for the run, the project's own put back after.
+  const tier = await setBenchTier(projectDir, QUALITY, (op, a) => b.command(op, a));
+  restoreTier = tier.restore;
+  result['tier'] = { set: QUALITY, had: tier.had };
   const context = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 });
   await context.addInitScript({ content: RECORDER });
   const page = await context.newPage();
@@ -202,6 +286,10 @@ try {
   console.error(result['error']);
 } finally {
   await browser.close().catch(() => undefined);
+  await restoreTier?.().catch((e: unknown) => {
+    result['tierNotRestored'] = String(e).slice(0, 300);
+    console.error(`the project's tier not put back: ${String(e)}`);
+  });
   await be?.stop().catch(() => undefined);
 }
 result['end'] = host();

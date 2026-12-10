@@ -24,7 +24,7 @@
  */
 import * as THREE from 'three';
 
-import { frameSliceMs } from '@thirdlight/shared';
+import { frameSliceMs, threadProfiler } from '@thirdlight/shared';
 import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, scatterCellBytes, type ScatterCell, type ScatterCopies, type ScatterRule } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
@@ -46,6 +46,9 @@ import { SEE_THROUGH_KEY } from './see-through';
 
 /** The width (m) of the squares a rule's copies are drawn together in: a few draws for a landscape, a bounded rebuild per edit. */
 export const SCATTER_GROUP_METRES = 2048;
+
+/** A step of a model's impostor bake (within the arbiter's `impostorBake` slice), nested in the copies' span: a share of a Play start. */
+const IMPOSTOR_BAKE_SPAN = threadProfiler.span('impostor bakes', 'props');
 
 /** The page query that leaves the scatter out (`?scatter=off`: a diagnostic comparison). */
 export const SCATTER_URL_PARAM = 'scatter';
@@ -356,7 +359,9 @@ export class StoredScatter {
     const start = performance.now();
     // A step of a model's impostor bake (before the frame's draw: it draws with the page's renderer); the atlases of
     // models no rule asks an impostor of any more, and no set draws, are let go first.
+    threadProfiler.begin(IMPOSTOR_BAKE_SPAN);
     let built = this.deps.impostors?.update((assetId, piece) => this.wantsImpostor(assetId, piece)) ?? false;
+    threadProfiler.end(IMPOSTOR_BAKE_SPAN);
     let casts = false;
     for (const src of this.sources.values()) {
       for (const g of src.groups.values()) {

@@ -300,6 +300,8 @@ const BUDGET_FRAMES = 8;
 /** The batches made into draws and the shader grids uploaded, as spans of the page's thread. */
 const VOXEL_DRAWS_SPAN = threadProfiler.span('voxel draws made', 'voxelApply');
 const VOXEL_GRIDS_SPAN = threadProfiler.span('voxel grids uploaded', 'voxelApply');
+/** Fog's density windows filled from the gas chunks (within the arbiter's `fogWindow` slice): a share of a Play start. */
+const FOG_WINDOW_SPAN = threadProfiler.span('fog window fill', 'voxelApply');
 /** The sun heights composed and uploaded (voxel-sun-field.ts), a span of the page's thread. */
 const VOXEL_SUN_SPAN = threadProfiler.span('voxel sun heights', 'lighting');
 
@@ -688,7 +690,9 @@ export class VoxelWorldDraws {
       if (eye !== null) {
         const fog = levelLighting(this.opts.residency?.level() ?? { lighting: 'low' }).fog;
         const r = this.opts.renderer() as unknown as FogWindowRenderer | null;
+        threadProfiler.begin(FOG_WINDOW_SPAN);
         for (const w of this.worlds.values()) if (!w.shared) w.view.gases.windowFrame(r, FOG_EYE.set(eye[0]!, eye[1]!, eye[2]!), fog, wallClock);
+        threadProfiler.end(FOG_WINDOW_SPAN);
       }
       // The far fog is handed over at the window's edge as it stands now (none: every far box drawn whole).
       for (const w of this.worlds.values()) if (!w.shared) w.view.farGasFrame();
