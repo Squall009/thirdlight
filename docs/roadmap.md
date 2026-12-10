@@ -214,6 +214,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 53.7: the overlay write of a town-wide plant change holds the backend's thread for about 40–55 s (every
   placement compared and resampled at once), and an undo after it waits behind the far rebuild under the new trees
   (over 10 min, the far follow-up over 35 min); the material list cache (§3) was not built.
+- From 53.6: at high on the cached bench forest the memory table reads rows over their budgets (voxelWalk 64.5 of
+  16 MiB inside the forest, walkGraph 26.6 of 16, regionStitch 8.3 of 8); the streamed textures' decoded levels kept
+  on the page (about 128 MiB on the town at low, perf row 36) and the far bricks' samples (12.5–55 MiB) not released.
 - From 53.0d: `tests/perf/scale-generate.test.ts` leaves a `~/.cache/tl-scale-gen-*` folder a run (1,402 of them,
   370 MB on 2026-12-10): its temp folder is never removed or not under the run's TMPDIR.
 - From 53.5: the page's GPU measurement intermittently returns no reading (`ballast 4096 × null`: the ballast never

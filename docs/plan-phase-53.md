@@ -391,6 +391,15 @@ features. Plans 50, 51 and 52 are not approved by this.
   reviewer: D858 stays open for that half (after a refused write the next write rebuilds whole, b59ea0c4). Both are one
   line under the roadmap's "noted for after".
 
+- 2026-12-10 (53.6, default chosen, owner to confirm): q4 as written. The far atlas gives back a jump's leftovers
+  by moving the few bricks still held at its end into its kept part, only when that halves it or more (a jump's drop,
+  not a flight's turnover) and only with nothing in flight; the jump back into a full view still overshoots the soft
+  budget (565.9 MiB on the town at low) until its nodes turn over, and `farGpu` shows it. In the editor: opening the
+  world map gives about 300 MiB of GPU memory back; nothing seen. Row 36: the streamed textures' decoded levels (about
+  128 MiB of page heap on the town at low) are one release over 50 MiB, so by the row it should be built; not built in
+  53.6 (a change of how a texture changes level: from the GPU's copy, not the kept levels), for the lead to place.
+  The far samples' release frees 12.5–55 MiB and has two readers; left.
+
 ## 8. Progress
 
 | Item | Status |
@@ -406,7 +415,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.4 | DONE 2026-12-10: causes traced (browser trace): far palette recolour in one task (50–101 ms, the town-entry stalls) and the batch commit's far uploads (to 18 ms). Fixed in slices (76865a0f: `farRecolour` 4 ms; far nodes staged in `voxelBatch`): longest 63–120 → 57–59 ms, over 100 ms 0, missed 37–48 → 14–16 a minute; settle no change. Editor streams at the level. Check GREEN 394 s. §9 |
 | 53.8 | DONE 2026-12-10: play-start sets its tier and puts the project's back (unit over HTTP). Town, forest, 3 plays before/after: no change measured (town still 10–17 s, forest 13–24 s: streaming jobs). Page shares: first render 16–29 %, voxel draws 14–21 %; impostor bakes, fog fill under 0.1 %; fades 0 (none in view). First mask draws without a fade (cf22d7e9). Check GREEN 420 s. §9 |
 | 53.7 | DONE 2026-12-10 (cut by §3/§5: the material list cache; the rebuild by a command, a new op): perf row 13, plant lists held (fbcf9157); plant tiles after the answer, one undo step (D860 fixed, 65a17a3a): town paint 3.3 s → 188 ms; overlay rebuilt at the next write after a refusal (D858 in part, b59ea0c4). §9 |
-| 53.6 | not started |
+| 53.6 | DONE 2026-12-10: far atlas shrinks after a jump (33d00f5b: held bricks moved down, one GPU submit; farGpu via the registry); E12 map 368.8 → 63.8 MiB, the jump back 565.9 MiB (147 %, soft, q4). Table at low: all inside, new rows 0; forest at high farGpu 377.9 of 384; far caches 423–425 MB. Row 36: texture levels ~128 MiB qualify, not built (§7). §9 |
 | 53 close | not started |
 
 ## 9. Results
@@ -1652,3 +1661,85 @@ now), and the undo after it waited over 10 min behind the far rebuild under the 
 35 min before) before the run was stopped. Staging's `voxel-slice/voxels` identical to 53.0d's list after (3,074
 files, far/world.json excepted); the bench worlds untouched (no file newer than the runs); copies deleted; staging
 stopped, no process left.
+
+### 53.6
+
+**The jump** (D871, q4). Cause, from the code: a region store hands out its oldest part first, but a jump's new
+nodes arrive while the old ones are still drawn, so they take regions at the atlas's grown end; when the old go,
+those few keep the whole atlas, and its trim (which gave back only an end with nothing in use) could not shrink.
+Built (33d00f5b), through the far view's own atlas and no new budget: a trim may move the regions still held past a
+smaller size into that size's free regions (`VoxelShaderGrids.trim(renderer, moves)`: copied into the smaller texture
+on the GPU, one command encoder and one submit on WebGPU, `copyTextureCubes`), only when that size is at most half the
+texture (`GRID_MOVE_SHARE`: a jump's drop; a flight's turnover still gives its end back with nothing copied) and only
+when every region's holder is a drawn node (no upload staged, fine build or held change in flight; else the plain
+trim, tried again between frames). The far view takes the new origins (`voxel-far-trim.ts`): its regions and pages
+by node, the feedback's owners at a new version, each moved node's brick table written again, its group's draw
+rebuilt. The memory table's `farGpu` is now the far views' reading in the `residentBytes` registry (it was a
+separate argument of the report), so the row shows what the views hold, overshoot included.
+Unit (counts): `region-texture.test.ts` (both backends): of 200 regions, 10 at the start and the last 10 kept: the
+plain trim cannot shrink; the trim with moves shrinks to 64 regions, moves 10, one submit on WebGPU, every kept
+region's texels where its move says, the next 44 handed out none of the twenty's. `voxel-far-view.test.ts`: 40 nodes
+held; a release (one node out, one in) keeps the atlas's bytes and moves nothing; 4 new nodes arrive with the 40
+held, the 40 go with an upload staged: nothing moves and the bytes stay; once it lands, the bricks moved and the atlas
+holds what a fresh view of the 4 holds, within the trim's slack (one growth step), under a sixth of the grown size;
+every node's brick table names its bricks' new regions; the registry's `farGpu` gave back what the view gave back,
+and all of it at dispose. Red without the move (0 bricks moved).
+
+**The jump in the editor** (E12, the world map on staging's town at low, `tools/gate.sh pictures --only E12`, one run
+each; before at ec6a73fe, `gate-pictures-20261210-161559`; after at 33d00f5b, `-163146`):
+
+| far field | before: nodes, bricks, GPU bytes | after |
+|---|---|---|
+| the town opened | 4,412, 72,964, 369.0 MiB | 4,420, 73,101, 369.0 MiB |
+| the map open (settled 4.3 / 5.0 s) | 622, 11,269, **368.8 MiB**, trims 0 | 622, 11,269, **63.8 MiB**, trims 3 (21,547 bricks and 1,120 pages moved) |
+| jumped to the far side, settled (40.2 / 39.0 s) | 5,474, 91,415, **565.9 MiB** (147 % of 384) | the same: 5,474, 91,415, 565.9 MiB |
+
+The jump back into the town is the field's soft budget (q4): 91,415 bricks need about 381 MiB with their pages, and
+the rest is the atlas grown while the map's nodes and the town's were both held; the drop is under half, so nothing
+moves and the overshoot stands until the view's nodes turn over. The table shows it: `farGpu` reads the views' bytes.
+
+**Memory by entry, low, the town** (`headroom --quality low --rounds 0 --memory-tally`, 7 G scope, at 33d00f5b,
+`work/53.6/t-low.json`; MiB) beside 53.0's (§9 "53.0") and the demo's at low from 53.0e (its start view, not reopened):
+
+| Entry | side | town now | budget | use | town 53.0 | demo (53.0e) |
+|---|---|---|---|---|---|---|
+| voxelStream | page | 86.5 | 768 | 11 % | 87.1 | 85.9 |
+| regionStitch | page | 2.1 | 8 | 27 % | 2.1 | 1.9 |
+| walkGraph | page | 5.3 | 16 | 33 % | 5.4 | 9.7 |
+| physics; farSelection; sceneObjects | page | no count | 512; 48; 32 | — | — | physics 1.8 |
+| voxelCover | page | 0 (none on the town) | 32 | 0 | 0 | 2.4 |
+| farGpu | gpu | 90.6 (17,953 bricks) | 384 | 24 % | 90.6 | 52.9 |
+| textures | gpu | 128.1 | 512 | 25 % | 128.1 | 148.1 |
+| voxelMaterials | gpu | 32.0 | 1,024 | 3 % | 32.0 | 128.0 |
+| sunField | gpu | 40.0 | 64 | 62 % | 40.0 | 40.0 |
+| voxelWalk; fluidRipples | gpu | 0; 0 | 16; 0.3 | 0 | 0; 0 | — |
+| **impostors** (new) | gpu | 0 (no plants on the town) | 48 | 0 | — | 42.7 (89 %) |
+| **fogWindow** (new) | gpu | no count (no gas: no window made) | 0.25 | — | — | — |
+| **fogPresence** (new) | gpu | 0 | 0 (none at low) | — | — | — |
+| rows that count: page; GPU | | 94.0; 290.7 | 1,416; 2,245 | | 94.6; 290.7 | 101.7; 411.7 |
+| page heap; GPU process | | 616; 1,085 (renderers 2,520) | 1,536; 2,560 | 40 %; 42 % | 636; 1,077 | 1,223; 1,794 |
+
+Every entry inside its budget at low; the town's numbers are 53.0's within a few MiB. The demo's page heap and GPU
+process are twice the town's with about the same entries: 53.0e's "1.4 GB GPU and 1.1 GB heap in no entry" stands.
+
+**farGpu at high on the cached bench forest** (`light-shots --project bench-town-forest --bench-world forest --quality
+high --only forest-300m,forest-inside`, 9 G scope, 60 Hz, unverified on target hardware; the bench project's
+environment and lamps set by the run as every picture run sets them, its world not placed or rebuilt;
+`work/53.6/f-high/`): **377.9 of 384 MiB at both cameras** (72,462 and 79,304 bricks), as 53.0's 377.9 on the town:
+V2's coverage (format 6) moves no byte, the selection fills to the budget at high wherever it stands. The same shots
+read rows over their budgets at high: walkGraph 24.6 / 26.6 of 16, voxelWalk 16.5 / **64.5 of 16** (inside the
+forest), regionStitch 8.0 / 8.3 of 8, lightVolume 46.8 of 48; page rows 371 / 365, GPU rows 641 / 689 MiB.
+
+**The far caches on disk** (format 6, staging): the town (`voxel-slice/cache/voxel-far`) 423.2 MB: bricks by level
+300.9 MB (B2 218.5, B3 61.9, B4 15.5, the rest 5.1), level lists 54.1 MB, the rebuilt store 67.1 MB (its 64 MiB
+bound), 1,878 files; the forest 424.7 MB (bricks 302.2 MB): V2's coverage adds 1.5 MB on the forest. 52.7 read 355 MB
+after its rebuild, before the rebuilt store filled.
+
+**The editor's CPU copies** (perf row 36), measured by counts: a far brick holds 2,926 B on the page (samples 729,
+looks 1,458, occlusion 729, blocks 4, bounds 6); dropping the samples after upload (the row's far release) frees 12.5
+MiB in Play at low on the town (17,953 bricks), 50.8 MiB in the editor's town view at low (73,101 bricks, E12) and
+55.1 MiB in Play at high in the forest (79,304); the sun field's far tops (`sun-heights.ts`) and the walk's sources
+read them. The streamed textures keep every decoded level on the CPU (`texture-streaming.ts`, to upload a new chain at
+a level change): on the town at low the six 4096² sheets, 128.1 MiB on the GPU, so about as much in the page heap: one
+release over 50 MiB. Neither built here (the texture one is a change of how levels change: from the GPU's copy);
+handed to the lead (§7).

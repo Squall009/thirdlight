@@ -936,7 +936,9 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
 - A load ring around each focus (192 m by default; it ends at the detail reach on a world baked to its drawn
   level), a memory budget per tier (768 MiB at low), far GPU budget (384 MiB at low: it bounds the selection's
   estimate, not what is held; after a jump, a map jump or a teleport, the field fills past it by design until nodes
-  close, 474 MiB measured on the town at low, D871); both are entries of the one
+  close, 566 MiB measured on the town at low, and the memory table's `farGpu`, the far views' registry reading, shows
+  it; the brick atlas moves a jump's leftover bricks down and gives its end back when that halves it,
+  `voxel-far-trim.ts`, D871); both are entries of the one
   memory budget table (`MEMORY_BUDGET_BY_TIER`, §6 row 7), as are the default path's own: the open regions'
   stitch (`regionStitch`, page), the walk graph (`walkGraph`, page), the sun field's GPU side (`sunField`), the walk's GPU blocks (`voxelWalk`), the
   light volume (`lightVolume`) and ground cover's resident points (`voxelCover`, page: 32 MiB at low, 64 at
