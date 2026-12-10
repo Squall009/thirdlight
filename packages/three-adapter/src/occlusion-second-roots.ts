@@ -48,6 +48,8 @@ export class SecondPassRoots {
   };
   /** Times the scene's shape was built (for tests). */
   builds = 0;
+  /** The last frame: subtrees hidden from the second render's walk, the draws in them, and every draw of the scene. */
+  readonly last = { subtrees: 0, draws: 0, of: 0 };
 
   constructor(
     /** Whether `o`'s draw is the second render's this frame. */
@@ -66,6 +68,9 @@ export class SecondPassRoots {
       const second = this.always[i] === 1 || (m !== undefined && this.drawsInSecond(o, m));
       this.before[i + 1] = this.before[i]! + (second ? 1 : 0);
     }
+    this.last.subtrees = 0;
+    this.last.draws = 0;
+    this.last.of = n;
     this.hideIn(this.top, hidden);
   }
 
@@ -76,6 +81,8 @@ export class SecondPassRoots {
       if (this.before[node.end] === this.before[node.start]) {
         node.object.visible = false;
         hidden.push(node.object);
+        this.last.subtrees += 1;
+        this.last.draws += node.end - node.start;
       } else {
         this.hideIn(node.children, hidden);
       }

@@ -114,6 +114,8 @@ describe('the two-pass frame\'s second render', () => {
     expect([s.glassy.children[0], s.lit.children[0], s.lit.children[1]].map((o) => again!.walked.has(o!))).toEqual([false, false, true]);
     // Handed to the render-object function: only the draws the second render draws (4 of 14).
     expect(again!.handed.length).toBe(4);
+    // Its count: the model, the lone three, the rings, the glassy and lit groups' opaque parts: 10 draws of the 15 items (14 draws and the lamp).
+    expect(s.frame.roots.last).toEqual({ subtrees: 7, draws: 10, of: 15 });
     expect(s.objects().every((o) => o.visible)).toBe(true);
   });
 

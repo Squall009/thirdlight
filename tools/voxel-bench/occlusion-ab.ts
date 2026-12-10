@@ -41,6 +41,8 @@ export interface OcclusionFacts {
   readonly culled: number;
   readonly pass1Culled: number;
   readonly pass2Drawn: number;
+  /** The second render's skipped subtrees, their draws and the scene's draws (null: one pass). */
+  readonly secondSkipped: { readonly subtrees: number; readonly draws: number; readonly of: number } | null;
   readonly ms: number;
   readonly gpuMs: number | null;
   readonly pyramidFrames: number | null;
@@ -65,6 +67,7 @@ export function occlusionFacts(diagnostics: Record<string, unknown> | null): Occ
     culled: n(o['culled']),
     pass1Culled: n(o['pass1Culled']),
     pass2Drawn: n(o['pass2Drawn']),
+    secondSkipped: (o['secondSkipped'] as OcclusionFacts['secondSkipped'] | undefined) ?? null,
     ms: n(o['ms']),
     gpuMs: typeof o['gpuMs'] === 'number' ? o['gpuMs'] : null,
     pyramidFrames: pyramid === null || pyramid === undefined ? null : n(pyramid.frames),
