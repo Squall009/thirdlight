@@ -9,8 +9,10 @@
  * - the **static map** draws only static casters (`shadow-casters.ts`), and
  *   only when what it shows changed (a change anywhere, or one within its
  *   reach; a caster's material changed in place or swapped, or a caster no
- *   longer static), its region stepped, the light turned past
- *   {@link STATIC_SHADOW_TURN_DEGREES}, or a new renderer draws it;
+ *   longer static), its region stepped, the light turned past the quality
+ *   tier's `staticShadowTurnDeg` (a moving sun redraws it at each such
+ *   step, not every frame: {@link StaticMapSchedule}), or a new renderer
+ *   draws it;
  * - the **dynamic map** is drawn every frame: first the static map's depths
  *   copied in (one full-map quad, `ShadowUnderlay`), then every other caster
  *   on top, so the map holds the nearer of the two at each texel;
@@ -66,8 +68,6 @@ export const STATIC_SHADOW_STEP = 0.5;
 /** Texels added round the static map beyond the step's reach (the dynamic square's own snapping moves it up to half a texel). */
 const STATIC_SHADOW_PAD_TEXELS = 4;
 
-/** A light turning by more than this (degrees) since the static map was drawn draws it again; less, it keeps the map (a sweeping sun redraws every frame). */
-export const STATIC_SHADOW_TURN_DEGREES = 0.05;
 
 /** The shadow parameters the light realization planned (lighting.ts). */
 export interface ShadowParams {
@@ -80,6 +80,8 @@ export interface ShadowParams {
   readonly distance: number;
   readonly bias: number;
   readonly normalBias: number;
+  /** The sun's turn (degrees) past which the static map is drawn again (the quality tier's `staticShadowTurnDeg`). */
+  readonly turnDegrees: number;
 }
 
 /** The static map's side in texels and half side in metres for `p` (same texel size as the dynamic map). */
@@ -304,12 +306,92 @@ class ShadowStandIn extends THREE.Object3D {
   }
 }
 
+/** Why the static map was drawn again: the light turned, its region stepped, a caster changed, or anything else (a new renderer, settings, the first draw). */
+export interface StaticRedrawCauses {
+  readonly turn: number;
+  readonly step: number;
+  readonly change: number;
+  readonly other: number;
+}
+
 export interface CachedShadowCounts {
   /** Static and dynamic map draws in the last frame, and since the node was made. */
   readonly static: number;
   readonly dynamic: number;
   readonly staticTotal: number;
   readonly dynamicTotal: number;
+  /** The static map's draws since the node was made, by cause (a draw with two causes counts under both). */
+  readonly staticBy: StaticRedrawCauses;
+}
+
+/** Bits of a static map's pending redraw causes. */
+const CAUSE_TURN = 1;
+const CAUSE_STEP = 2;
+const CAUSE_CHANGE = 4;
+const CAUSE_OTHER = 8;
+
+/**
+ * When the static map is drawn again: the centre and light direction it was last placed with, the turn it waits for,
+ * and why it is due (counted by cause once drawn). Every reason funnels into one pending flag, so a frame with several
+ * (the sun turned, casters came and went) draws the map once.
+ */
+export class StaticMapSchedule {
+  /** Where the map was last placed, and along what (NaN: never). */
+  readonly centre = new THREE.Vector3(Number.NaN, 0, 0);
+  readonly direction = new THREE.Vector3(Number.NaN, 0, 0);
+  private causes = CAUSE_OTHER;
+  private readonly by = { turn: 0, step: 0, change: 0, other: 0 };
+  private cosTurn = 1;
+  private readonly tmp = new THREE.Vector3();
+
+  constructor(turnDegrees: number) {
+    this.setTurnDegrees(turnDegrees);
+  }
+
+  /** The light turning by more than `degrees` since the map was drawn draws it again; less, the map keeps the direction it was drawn along. */
+  setTurnDegrees(degrees: number): void {
+    this.cosTurn = Math.cos(THREE.MathUtils.degToRad(degrees));
+  }
+
+  /**
+   * The map's place this frame: `point` snapped to `step` m in the frame of the direction the map keeps until the light
+   * (`direction`, normalized) turns past the turn. True when it moved (placed again, and due).
+   */
+  follow(point: THREE.Vector3, direction: THREE.Vector3, step: number): boolean {
+    const turned = !(this.direction.dot(direction) >= this.cosTurn);
+    if (turned) this.direction.copy(direction);
+    const centre = snapToLightGrid(point, this.direction, step, this.tmp);
+    if (!turned && centre.distanceToSquared(this.centre) < 1e-12) return false;
+    this.centre.copy(centre);
+    // A turn moves the light's frame, so the snapped centre with it: counted as the turn.
+    this.causes |= turned ? CAUSE_TURN : CAUSE_STEP;
+    return true;
+  }
+
+  /** What it shows changed (`change`: a caster came, went or changed; `other`: a new renderer, settings, a disposal). */
+  due(cause: 'change' | 'other'): void {
+    this.causes |= cause === 'change' ? CAUSE_CHANGE : CAUSE_OTHER;
+  }
+
+  /** Whether the map is to be drawn this frame. */
+  get pending(): boolean {
+    return this.causes !== 0;
+  }
+
+  /** The map was drawn now: its causes counted and cleared. */
+  drawn(): void {
+    const c = this.causes;
+    if ((c & CAUSE_TURN) !== 0) this.by.turn += 1;
+    if ((c & CAUSE_STEP) !== 0) this.by.step += 1;
+    if ((c & CAUSE_CHANGE) !== 0) this.by.change += 1;
+    if ((c & CAUSE_OTHER) !== 0) this.by.other += 1;
+    this.causes = 0;
+  }
+
+  /** The draws so far by cause. */
+  drawsBy(): StaticRedrawCauses {
+    return { ...this.by };
+  }
 }
 
 const ShadowBaseNodeBase = THREE.ShadowBaseNode as unknown as new (light: THREE.Light) => {
@@ -335,9 +417,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
   private dynamicNode: PassShadowNode | null = null;
   private underlay: ShadowUnderlay | null = null;
   /** Where and along what the static map was last placed, and whether it must be drawn again. */
-  private readonly staticCentre = new THREE.Vector3(Number.NaN, 0, 0);
-  private readonly staticDir = new THREE.Vector3(Number.NaN, 0, 0);
-  private staticDirty = true;
+  private readonly schedule: StaticMapSchedule;
   private drawnRevision = -1;
   private drawnBy: unknown = null;
   private readonly cameraFrame = new WeakMap<object, number>();
@@ -352,6 +432,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.revision = revision;
     this.params = params;
     this.staticSize = staticShadowSize(params);
+    this.schedule = new StaticMapSchedule(params.turnDegrees);
     this.depthPad = params.halfExtent * (STATIC_SHADOW_STEP / 2) + this.staticSize.texel;
     this.updateBeforeType = NodeUpdateType.RENDER;
     this.dynamicLight = new ShadowStandIn('dynamic shadow', params.mapSize, params.halfExtent, params.near, params.far);
@@ -368,21 +449,21 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
    */
   follow(point: THREE.Vector3, dynamicCentre: THREE.Vector3, direction: THREE.Vector3): void {
     this.dynamicLight.place(dynamicCentre, direction, this.params.distance);
-    const turned = !(this.staticDir.dot(direction) >= Math.cos(THREE.MathUtils.degToRad(STATIC_SHADOW_TURN_DEGREES)));
-    if (turned) this.staticDir.copy(direction);
     const step = this.params.halfExtent * STATIC_SHADOW_STEP;
     // A whole number of texels, so the static grid lines up with the dynamic one.
     const texelStep = Math.max(1, Math.round(step / this.staticSize.texel)) * this.staticSize.texel;
-    const centre = snapToLightGrid(point, this.staticDir, texelStep, this.tmp);
-    if (!turned && centre.distanceToSquared(this.staticCentre) < 1e-12) return;
-    this.staticCentre.copy(centre);
-    this.staticLight.place(centre, this.staticDir, this.params.distance + this.depthPad);
-    this.staticDirty = true;
+    const sc = this.schedule;
+    if (sc.follow(point, direction, texelStep)) this.staticLight.place(sc.centre, sc.direction, this.params.distance + this.depthPad);
+  }
+
+  /** The quality tier's sun turn (degrees) past which the static map is drawn again. */
+  setTurnDegrees(degrees: number): void {
+    this.schedule.setTurnDegrees(degrees);
   }
 
   /** Draw the static map again on the next frame (a new renderer, settings changed). */
   invalidate(): void {
-    this.staticDirty = true;
+    this.schedule.due('other');
   }
 
   /**
@@ -393,11 +474,11 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.last = this.counts;
     this.counts = { static: 0, dynamic: 0 };
     const frustum = this.staticLight.shadow.getFrustum();
-    if (this.revision.drain((s) => frustum.intersectsSphere(s))) this.staticDirty = true;
+    if (this.revision.drain((s) => frustum.intersectsSphere(s))) this.schedule.due('change');
   }
 
   diagnostics(): CachedShadowCounts {
-    return { static: this.last.static, dynamic: this.last.dynamic, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic };
+    return { static: this.last.static, dynamic: this.last.dynamic, staticTotal: this.totals.static, dynamicTotal: this.totals.dynamic, staticBy: this.schedule.drawsBy() };
   }
 
   setup(builder: N): N {
@@ -411,7 +492,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
       const casts = isLayeredLight(light) ? (o: THREE.Object3D) => castsShadowFor(light, o) : null;
       s.casts = casts;
       this.dynamicNode.casts = casts;
-      this.staticDirty = true;
+      this.schedule.due('other');
     }
     if (this.underlay === null) {
       const target = this.staticNode.ensureTarget(builder);
@@ -436,7 +517,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     u.offset.value.set(Math.round(((p.x + 1) / 2) * size - half), Math.round(((1 - p.y) / 2) * size - half));
     // Depth is (distance along the light − near) / (far − near) in each map; the distance differs by how far
     // apart the two cameras sit along the light.
-    const dir = this.staticDir;
+    const dir = this.schedule.direction;
     const k = this.staticLight.position.dot(dir) - this.dynamicLight.position.dot(dir);
     u.scale.value = (sc.far - sc.near) / (dc.far - dc.near);
     u.shift.value = (sc.near - dc.near + k) / (dc.far - dc.near);
@@ -456,18 +537,19 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.dynamicLight.shadow.intensity = intensity;
     // A static caster the map misses is drawn by the dynamic pass meanwhile; while changes are held it waits for their one redraw.
     threadProfiler.begin(STATIC_CHECK_SPAN);
-    if (renderer !== this.drawnBy || this.revision.value !== this.drawnRevision || (d.missed && !this.revision.holding) || s.drawnWith.changed()) this.staticDirty = true;
+    if (renderer !== this.drawnBy) this.schedule.due('other');
+    else if (this.revision.value !== this.drawnRevision || (d.missed && !this.revision.holding) || s.drawnWith.changed()) this.schedule.due('change');
     threadProfiler.end(STATIC_CHECK_SPAN);
     d.missed = false;
-    if (this.staticDirty) {
+    if (this.schedule.pending) {
       // The static map drawn again (measurements line it up with the frames: a large map is a GPU frame's worth).
       perfMark('tl:shadow:static');
       s.draw(frame);
-      this.staticDirty = false;
       this.drawnRevision = this.revision.value;
       this.drawnBy = renderer;
       this.counts.static += 1;
       this.totals.static += 1;
+      this.schedule.drawn();
     }
     // An empty static map has nothing to copy (a scene with no static casters draws the dynamic map alone).
     const u = this.underlay;
@@ -487,7 +569,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     this.dynamicNode = null;
     this.underlay?.dispose();
     this.underlay = null;
-    this.staticDirty = true;
+    this.schedule.due('other');
     super.dispose();
   }
 }

@@ -79,6 +79,15 @@ export function isStaticCaster(o: THREE.Object3D): boolean {
   return !changesOwnShadow(m);
 }
 
+/** Whether `o` or a mesh under it casts a shadow at all (`castShadow`): what casts none is in neither map. */
+export function castsAnyShadow(o: THREE.Object3D): boolean {
+  let any = false;
+  o.traverse((x) => {
+    if (!any && x.castShadow && (x as THREE.Mesh).isMesh === true) any = true;
+  });
+  return any;
+}
+
 /** A signature of what `o` draws its shadow with: its material(s) and their versions (a change in place bumps a version). */
 function shadowLookOf(o: THREE.Object3D): number {
   const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;

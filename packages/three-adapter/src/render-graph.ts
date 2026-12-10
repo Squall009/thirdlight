@@ -60,7 +60,7 @@ import { WorldMatrices } from '@thirdlight/runtime';
 import type { BatchMembership } from './batching';
 import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, pickLodLevel } from './lod-switch';
 import { maxScaleOf } from './view-cull';
-import { isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
+import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 
 /** Whether three draws an object itself (a mesh, line, points, sprite or a light). */
 export function isDrawable(o: THREE.Object3D): boolean {
@@ -273,6 +273,8 @@ export class RenderGraph {
   /** Entities whose own drawables fade now, by share gone ({@link setFades}), and who draws them so. */
   private fadeIds: ReadonlyMap<string, number> = new Map();
   private fader: PartFader | null = null;
+  /** Parts {@link setCutAndFades} gates once both are set (null: gated at once). */
+  private gateLater: Set<Part> | null = null;
   /** Entities whose LODs keep their last level past their model's cull size ({@link setKeepLastLevel}). */
   private keepLast: ReadonlySet<string> = new Set();
   /** Bumped when entities or their parts change (the hidden set is derived again). */
@@ -605,6 +607,29 @@ export class RenderGraph {
   }
 
   /**
+   * A frame's cut and fades together (either null: as it is): each part either changes is put in or taken out of the
+   * scene once, from both. Set one after the other, a model whose cut ends as its fade in starts would enter the scene
+   * and its batch and leave them again in one frame, and the static shadow map would be drawn again for nothing.
+   */
+  setCutAndFades(cut: ReadonlySet<string> | null, fades: ReadonlyMap<string, number> | null): void {
+    const later = new Set<Part>();
+    this.gateLater = later;
+    try {
+      if (cut !== null) this.setCut(cut);
+      if (fades !== null) this.setFades(fades);
+    } finally {
+      this.gateLater = null;
+    }
+    for (const p of later) this.gate(p);
+  }
+
+  /** Gate `p` now, or once at the end of {@link setCutAndFades}. */
+  private gateSoon(p: Part): void {
+    if (this.gateLater !== null) this.gateLater.add(p);
+    else this.gate(p);
+  }
+
+  /**
    * The entities whose own drawables are cut now (stamped objects past their world's detail reach, where their cells
    * are drawn instead): they leave the scene as hidden ones do, but an entity's children and its lights stay.
    */
@@ -618,7 +643,7 @@ export class RenderGraph {
       for (const p of this.held.get(node)?.parts ?? []) {
         if ((p.object as THREE.Light).isLight === true || p.cut === c) continue;
         p.cut = c;
-        this.gate(p);
+        this.gateSoon(p);
       }
     };
     for (const id of before) if (!ids.has(id)) changed(id);
@@ -644,7 +669,7 @@ export class RenderGraph {
       for (const p of this.held.get(node)?.parts ?? []) {
         if ((p.object as THREE.Light).isLight === true || p.fade === f) continue;
         p.fade = f;
-        this.gate(p);
+        this.gateSoon(p);
       }
     };
     for (const id of before.keys()) if (!fades.has(id)) apply(id, 0);
@@ -956,9 +981,12 @@ export class RenderGraph {
     this.noteStatic(o);
   }
 
-  /** A static shadow caster changed what the static shadow map shows: where it stands, or (`moved`) anywhere. */
+  /**
+   * A static shadow caster changed what the static shadow map shows: where it stands, or (`moved`) anywhere. A part
+   * that casts no shadow (no mesh of it does) changes nothing there: a fade, hide or level switch of it draws no map.
+   */
   private noteStatic(o: THREE.Object3D, moved = false): void {
-    if (this.staticChanged !== null && isStaticCaster(o)) this.staticChanged(moved ? null : o);
+    if (this.staticChanged !== null && isStaticCaster(o) && castsAnyShadow(o)) this.staticChanged(moved ? null : o);
   }
 
   /** Out of the scene's children (no longer in `inScene`). */

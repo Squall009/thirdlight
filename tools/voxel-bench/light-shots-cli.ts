@@ -115,7 +115,7 @@ import { commandEnvelope } from '../../tests/support/commands';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { benchDir } from './bench-dirs';
 import { benchApi, cameraBehaviour, publishCameraBehaviour } from './flight-camera';
-import { BENCH_FOG_VOLUME, shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_FOG_LAMPS, BENCH_HOUSE_LAMP, BENCH_INDOOR_FOG_LAMP, BENCH_VOLUME_LAMP, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
+import { BENCH_FOG_VOLUME, FLY_COMMANDS, shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_FOG_LAMPS, BENCH_HOUSE_LAMP, BENCH_INDOOR_FOG_LAMP, BENCH_VOLUME_LAMP, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
 import { gpuMeasureOnPage, gpuMeasureSummary, measureGpuOnPage } from '../perf/gpu-measure-page';
 import type { Picture } from './lighting-cameras';
 import { openPlay, type PlayGame } from './travel-page';
@@ -828,6 +828,42 @@ function meanLumDiff(a: Picture, b: Picture): number {
  * for the sun where it is (`--day-reference`) every 30 s; then the GPU measured while the sun keeps moving; then the day
  * stopped and the time to settle and to the reference again.
  */
+/** The key light's static map draws by cause, the batches' regroups and the stamped models' cut so far (null: not on the page). */
+const redrawsNow = (game: PlayGame): Promise<unknown> =>
+  game.frame
+    .evaluate(() => {
+      const d = (window as unknown as { __tlVoxelPlay?: { adapterDiagnostics?(): Record<string, unknown> | null } }).__tlVoxelPlay?.adapterDiagnostics?.() ?? null;
+      if (d === null) return null;
+      const maps = (d['shadowMaps'] ?? null) as { staticTotal?: number; staticBy?: unknown } | null;
+      const batching = (d['batching'] ?? null) as { regroupsTotal?: number } | null;
+      return { staticTotal: maps?.staticTotal ?? null, staticBy: maps?.staticBy ?? null, regroupsTotal: batching?.regroupsTotal ?? null, stamped: d['stampedModels'] ?? null };
+    })
+    .catch(() => null);
+
+/**
+ * The flight (`--fly`), at each camera of `--fly-at`: settled there, then the camera flown out and back along its view
+ * at the speed given for `--fly-for` s, a reading a second (the static map's draws by cause, the regroups, the stamped
+ * models' cut), then stopped.
+ */
+async function flyRuns(game: PlayGame): Promise<unknown[]> {
+  const runs: unknown[] = [];
+  for (const cam of CAMERAS.filter((c) => O.flyAt.includes(c.name))) {
+    await game.debug(...shotCall(cam));
+    await settle(game);
+    const samples: unknown[] = [{ t: 0, redraws: await redrawsNow(game) }];
+    await game.debug(FLY_COMMANDS.start, { speed: String(O.fly), length: String(O.flyLengthM) });
+    const t0 = Date.now();
+    while (Date.now() - t0 < O.flyForS * 1000) {
+      await game.page.waitForTimeout(1000);
+      samples.push({ t: Number(((Date.now() - t0) / 1000).toFixed(1)), redraws: await redrawsNow(game) });
+    }
+    await game.debug(FLY_COMMANDS.stop);
+    runs.push({ camera: cam.name, speed: O.fly, lengthM: O.flyLengthM, samples });
+    console.log(`fly ${cam.name} at ${String(O.fly)} m/s: ${JSON.stringify(samples[0])} → ${JSON.stringify(samples[samples.length - 1])}`);
+  }
+  return runs;
+}
+
 async function dayRuns(game: PlayGame, problems: string[]): Promise<unknown[]> {
   const runs: unknown[] = [];
   const speed = O.day!;
@@ -849,6 +885,7 @@ async function dayRuns(game: PlayGame, problems: string[]): Promise<unknown[]> {
       progress: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null),
       sun: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.sun?.() ?? null).catch(() => null),
       shadowDraws: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.shadowDraws() ?? null).catch(() => null),
+      redraws: await redrawsNow(game),
     });
     const rec: Record<string, unknown> = { camera: cam.name, store, speed, degPerS: DAY_SPEEDS[speed], arcDeg: DAY_ARC_DEG, startRef: await reference(), samples: [] as unknown[], profiles: [] as unknown[], pairs: [] as unknown[], refs: [] as unknown[] };
     await game.debug(DAY_COMMANDS[speed]);
@@ -1297,6 +1334,7 @@ async function playWay(b: ReturnType<typeof benchApi>, way: { readonly quality: 
       out['cacheEdits'] = runs;
     }
     if (O.day !== null) out['day'] = await dayRuns(game, problems);
+    if (O.fly !== null) out['fly'] = await flyRuns(game);
     // Open regions where the world runs (counts, bytes, derive µs), then a hole dug through the room camera's wall:
     // wall ms from the command until the room's region answer at its eye changes (polled every 50 ms), and the steps.
     out['regions'] = (await game.sim().catch(() => null))?.['regions'] ?? null;

@@ -71,7 +71,7 @@ function stand(heightM: number, levelZeroCut = false): { graph: RenderGraph; cut
 
 /** The render graph as the cut talks to it, its cut set handed to `setCut` (fades and kept levels not drawn here). */
 function fakeGraph(graph: RenderGraph, setCut: (c: ReadonlySet<string>) => void): never {
-  return { world: graph.world, node: (id: string) => graph.node(id), setCut, setFades: () => {}, setKeepLastLevel: () => {} } as never;
+  return { world: graph.world, node: (id: string) => graph.node(id), setCutAndFades: (c: ReadonlySet<string> | null) => void (c !== null && setCut(c)), setKeepLastLevel: () => {} } as never;
 }
 
 interface Walk {

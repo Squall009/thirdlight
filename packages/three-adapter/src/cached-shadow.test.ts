@@ -140,6 +140,7 @@ describe('the cached static shadow map', () => {
       for (const m of [a, f]) {
         m.userData[BATCH_KEY] = true;
         m.userData[STATIC_KEY] = 'scene-main';
+        m.castShadow = true;
       }
       lod.addLevel(a, 0);
       lod.addLevel(f, 30);

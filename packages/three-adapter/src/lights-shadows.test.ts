@@ -11,6 +11,7 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
+import type { StaticMapSchedule } from './cached-shadow';
 import { isLayeredLight } from './light-layers';
 import { createSceneLights } from './lights-shadows';
 import { StaticShadowRevision } from './shadow-casters';
@@ -33,10 +34,10 @@ describe('the key light', () => {
     lights.realize(sun('sun-a'));
     lights.realize(sun('sun-b'));
     // The cached shadow node under the wrappers (the sun field's, the contact shadows').
-    const nodeOf = (light: THREE.Object3D): { staticDirty: boolean } => {
-      let n = (light as THREE.DirectionalLight).shadow.shadowNode as unknown as { inner?: unknown; staticDirty?: boolean };
-      while (n.staticDirty === undefined && n.inner !== undefined) n = n.inner as typeof n;
-      return n as { staticDirty: boolean };
+    const nodeOf = (light: THREE.Object3D): StaticMapSchedule => {
+      let n = (light as THREE.DirectionalLight).shadow.shadowNode as unknown as { inner?: unknown; schedule?: StaticMapSchedule };
+      while (n.schedule === undefined && n.inner !== undefined) n = n.inner as typeof n;
+      return n.schedule!;
     };
     const [a] = scene.children.filter((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true);
     expect(nodeOf(a!)).toBeDefined();
@@ -44,13 +45,14 @@ describe('the key light', () => {
     const rank = (top: string) => (id: string) => (id === top ? 1 : 0);
     lights.select(rank('sun-a'), new Set());
     expect(lights.keyDirection()).toBeDefined();
-    nodeOf(a!).staticDirty = false;
+    // Drawn: nothing pending.
+    nodeOf(a!).drawn();
     // B's scene comes in above: B is key; then it unloads (B hidden) and A is key again.
     lights.select(rank('sun-b'), new Set());
     expect(a!.visible).toBe(false);
     lights.select(rank('sun-a'), new Set(['sun-b']));
     expect(a!.visible).toBe(true);
-    expect(nodeOf(a!).staticDirty, "A's map saw none of the changes made while B was key").toBe(true);
+    expect(nodeOf(a!).pending, "A's map saw none of the changes made while B was key").toBe(true);
     lights.dispose();
   });
 });

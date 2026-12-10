@@ -136,7 +136,9 @@ page in the same commit.
   each model's place against the mask and a presence word (the plants' `copyPresenceWord`, read on the CPU,
   `copyPresenceAt`), so a flip between model and cells fades in time over `fadeS` from where the last fade had come,
   and its end by size and the band's end thin it over `fadeBandShare` (the plants' `copyGoneSteps`, on level 0 no
-  end); the share gone goes to the render graph (`setFades`), whose fader (`part-fades.ts`) draws each part of a
+  end); the share gone goes to the render graph with the frame's cut (`setCutAndFades`: each part enters or leaves the scene
+  and its batch once, so the fades that start or end in a frame cost one regroup and one static shadow redraw, and a
+  fade that changes no caster none), whose fader (`part-fades.ts`) draws each part of a
   fading model as a copy wearing its material's fade variant on the shared dither (`objectFade`), the part itself
   out of the scene and its batch; the copy casts no shadow, the cells under it are opaque. A page that draws no mask for the world cuts at
   the detail ring round the camera, as `?propCells=level0` does (a bench switch, never stored: the cut before the mask,
@@ -845,7 +847,9 @@ page in the same commit.
   kit pieces cast and receive like any lit draw, as static casters of the key light's cached map and the shadow
   atlas, casting with their faces toward the sun (`shadowSide` front: with three's default, back faces, a wall's
   inner face shades the floor at its foot from within the shadow's bias, a lit line inside a shut room): each chunk, node or seam shown, replaced or taken away is reported where it stands, and only the cached map
-  and the lamp faces it reaches are drawn again; the sun's square is centred on the voxel ground under the camera
+  and the lamp faces it reaches are drawn again, once a frame whatever the count (a part that casts no shadow reports
+  nothing); a moving sun draws the cached map again each time it has turned past the lighting tier's
+  `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high); the sun's square is centred on the voxel ground under the camera
   (sky heights). Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
   column round the camera (the sky heights, 0.5 m columns over 512 m; the far field's drawn bricks, 4 m columns over
   4 km), marched toward the sun in compute into two shade lines a column (every caster's; those past the map's reach),
