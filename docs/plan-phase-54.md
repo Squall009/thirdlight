@@ -205,8 +205,8 @@ no second recording, no second follower.
 | Item | State |
 |---|---|
 | 54.0 | done 2026-12-10 — survey in §9: three current, `ws` reused, the socket where the simulation runs; hand run and bench not run |
-| 54.1 | done 2026-12-10 — `content.netEndpoints` + `setNetEndpoints`, Network card, Play policy exact (page and worker script), export `network.json`; transport scan exception in its own commit |
-| 54.2 | done 2026-12-10 — `ctx.net` (open, connection, events; connection state, send, close), events as frame input, `NetHost` + socket transport where the simulation runs |
+| 54.1 | done 2026-12-10 — `content.netEndpoints` + `setNetEndpoints`, Network card, Play policy exact (page and worker script), export `network.json` (cb7ee787); the transport's scan exception (927e46c4) |
+| 54.2 | done 2026-12-10 — `ctx.net` (open, connection, events; connection state, send, close), events as frame input, `NetHost` + socket transport where the simulation runs (cb7ee787) |
 | 54.3 | not started |
 | 54.4 | not started |
 | 54.5 | not started |
