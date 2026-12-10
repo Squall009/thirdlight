@@ -508,4 +508,40 @@ describe('the far view', () => {
     g.dispose();
   });
 
+  it('uploads a far change\'s brick nodes ahead of its batch, a node a step past the slice, hidden until the change is applied; a dropped change gives them back', () => {
+    const far = { added: [brickNode(0), brickNode(1), brickNode(2)], removed: [] };
+    // The change applied in one task, for the counts the staged one must match.
+    const whole = recorder();
+    const w = view(whole);
+    w.apply(far, undefined);
+    const r = recorder();
+    const v = view(r);
+    // A slice spent at once: one node a step, nothing drawn yet.
+    expect(v.staged.prepare(far, () => false)).toBe(false);
+    expect(v.staged.count).toBe(1);
+    const oneNode = r.uploads.length;
+    expect(oneNode).toBe(3 * 16 + 2);
+    expect(v.staged.prepare(far, () => false)).toBe(false);
+    expect(v.staged.prepare(far, () => false)).toBe(true);
+    expect(v.staged.count).toBe(3);
+    expect(r.uploads.length).toBe(3 * oneNode);
+    expect([v.draws, v.nodes, v.bricks]).toEqual([0, 0, 0]);
+    // Applied: drawn as the whole change draws, with no upload of its own.
+    v.apply(far, undefined);
+    expect(r.uploads.length).toBe(3 * oneNode);
+    expect(whole.uploads.length).toBe(3 * oneNode);
+    expect([v.draws, v.nodes, v.bricks]).toEqual([w.draws, w.nodes, w.bricks]);
+    expect(v.staged.count).toBe(0);
+    // A change staged and dropped gives its regions back: the next node uploads into the same ones.
+    const dropped = { added: [brickNode(3)], removed: [] };
+    expect(v.staged.prepare(dropped, () => true)).toBe(true);
+    const into = r.uploads.slice(-oneNode).map((u) => u.at.toArray().join()).sort();
+    v.staged.discard(dropped);
+    expect(v.staged.count).toBe(0);
+    v.staged.prepare({ added: [brickNode(4)], removed: [] }, () => true);
+    expect(r.uploads.slice(-oneNode).map((u) => u.at.toArray().join()).sort()).toEqual(into);
+    v.dispose();
+    w.dispose();
+  });
+
 });

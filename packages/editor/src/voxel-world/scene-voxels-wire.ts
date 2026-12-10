@@ -3,7 +3,18 @@
  * Scene view's voxel worlds (scene-voxels-worker.ts).
  */
 import { parseRegionFileName, surfacePoint, surfacePointOut, VOXEL_SIZE_M, type RegionLayout, type ChunkDrawBatch, type CoverClearBoxes, type FlowField, type PlacedGrid, type PieceKitSource, type ReliefRingSettings, type SectionEdge, type SurfacePoint, type SurfaceSource, type WorldLevelsMetres, type WorldRingMetres } from '@thirdlight/voxel';
+import { resolveVoxelWorld, type ResolvedVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
+import type { QualityLevelConfig } from '@thirdlight/project-model';
 import type { WorldChange } from './range-world';
+
+/**
+ * A world's settings as the Scene view streams it: resolved at the quality level the view draws at, the level its
+ * cut, pieces' end and cover reach are taken at too, so the view loads the level-0 chunks Play loads at that level
+ * (null: no level known yet, the scene's own distances).
+ */
+export function sceneWorldSettings(c: VoxelWorldComponent, level: QualityLevelConfig | null): ResolvedVoxelWorld {
+  return resolveVoxelWorld(c, level);
+}
 
 /** Page → worker. */
 export type SceneVoxelsIn =

@@ -47,6 +47,7 @@ import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode, type NearCoverWire } from '@thirdlight/voxel';
+import { frameSliceMs, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
@@ -54,6 +55,8 @@ import { FarBrickTextures } from './voxel-far-brick-field';
 import { FarBrickAtlas, FarBrickMaterial, farNodeGeometry, type FarBrickOutput } from './voxel-far-bricks';
 import { FarNodeCopies } from './voxel-far-cull';
 import { FarBrickPalette, type FarPaletteRenderer } from './voxel-far-palette';
+import { FarRecolourQueue } from './voxel-far-recolour';
+import { FarStagedChanges, type FarStagedNode } from './voxel-far-staging';
 import { FarCover, farClipPosition } from './voxel-far-common';
 import { FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRenderer, type FarFeedbackResult } from './voxel-far-feedback';
 import { FarFineShade, type FarFineTexture } from './voxel-far-fine-shade';
@@ -67,6 +70,11 @@ import { FineBrickBuilder, fineDeviceOf, type FineBrickCheck, type FineBrickResu
 import type { VoxelGridRenderer, VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
+const RECOLOUR_SPAN = threadProfiler.span('far bricks recoloured', 'voxelApply');
+
+/** Resolves at the next animation frame (a page without them: the next task). */
+const nextFrame = (): Promise<void> => new Promise((resolve) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 0)));
+
 const { Discard, Fn, If, attribute, floor, mod, normalLocal, positionWorld, varying, vec4 } = TSL;
 
 /** The far geometry's attribute holding a vertex's material id + wetness · 4096 (far-mesh.ts's look word). */
@@ -176,9 +184,22 @@ export class VoxelFarView {
   readonly seenStats = { sent: 0, stale: 0, bricks: 0, nodes: 0, check: null as ReturnType<typeof farFeedbackMismatch> | null };
   /** The far colours and glows by look word the bricks' baked samples take; the glows' table the meshes and fine bricks read. */
   private palette: FarBrickPalette;
-  /** Bricks baked again after a palette change, and the ms the last change's took. */
-  recoloured = 0;
-  recolourMs = 0;
+  /** A palette change's nodes still to bake again, a slice a frame (bricks baked again, the last change's ms). */
+  readonly recolour = new FarRecolourQueue<string>();
+  /** Far changes' brick nodes uploaded ahead of their batches' commits (voxel-batch-stage.ts), hidden until applied. */
+  readonly staged = new FarStagedChanges(
+    (node, b) => {
+      const atlas = this.brickAtlas();
+      const words = node.level <= FAR_FINE_TOP_LEVEL;
+      const regions = atlas.add(this.uploader(), b, words ? 'words' : this.palette.bake);
+      return { regions, page: atlas.addPage(this.uploader(), b, regions), palette: words ? null : this.palette.palette };
+    },
+    (n) => {
+      this.atlas?.remove(n.regions);
+      if (n.page !== null) this.atlas?.removePage(n.page);
+    },
+    () => this.opts.renderer !== undefined,
+  );
   triangles = 0;
   /** Bricks drawn (the bricks mode). */
   bricks = 0;
@@ -385,6 +406,7 @@ export class VoxelFarView {
 
   private applyFar(far: FarDrawWire, fine: ReadonlyMap<number, FineBrickResult> | null): void {
     const t0 = performance.now();
+    const staged = this.staged.take(far);
     // Regions given from here on belong to the new version: a round reduced before it never speaks for them.
     this.owners.version++;
     if (far.seq !== undefined) this.farSeq = far.seq;
@@ -429,7 +451,17 @@ export class VoxelFarView {
       } else if (a0.bricks !== undefined) {
         // A fine node read baked from the far cache: its samples hold look words, as a GPU-built one's do.
         const fineBaked = a0.level <= FAR_FINE_TOP_LEVEL;
-        this.upload(key, a0, a0.bricks, fineBaked);
+        const made = staged?.get(i) ?? this.staged.make(a0, a0.bricks);
+        staged?.delete(i);
+        this.regions.set(key, made.regions);
+        this.owners.give({ level: a0.level, nx: a0.nx, ny: a0.ny, nz: a0.nz }, made.regions);
+        if (made.page !== null) this.pages.set(key, made.page);
+        // Baked from a palette older than the one now (it changed while the node waited): baked again.
+        const bake = this.palette.bake;
+        if (!fineBaked && bake !== null && made.palette !== bake.palette) {
+          this.atlas!.recolour(this.uploader(), a0.bricks, made.regions, bake);
+          this.recolour.bricks += made.regions.length;
+        }
         if (fineBaked) {
           this.fineKeys.add(key);
           this.fineDrawn[a0.level]!++;
@@ -441,6 +473,8 @@ export class VoxelFarView {
       g.dirty = true;
       this.groupOf.set(key, g.key);
     });
+    // A node uploaded ahead and then not drawn (its change carried it as water only) gives its space back.
+    if (staged !== undefined) this.staged.giveBack(staged.values());
     this.maskUnderFine(far);
     if (this.nodesChanged !== null) {
       const added = far.added.filter((a) => a.bricks !== undefined && a.level > FAR_FINE_TOP_LEVEL).map((a) => ({ key: mipNodeKey(a), node: a as MipNode, bricks: a.bricks! }));
@@ -494,16 +528,6 @@ export class VoxelFarView {
     if (page !== undefined) this.atlas!.removePage(page);
     this.pages.delete(key);
     this.masks.delete(key);
-  }
-
-  /** A brick node's bricks and brick table into the atlas (`words`: a fine node's, its samples' look words). */
-  private upload(key: string, node: MipNode, b: FarBricks, words = false): void {
-    const atlas = this.brickAtlas();
-    const regions = atlas.add(this.uploader(), b, words ? 'words' : this.palette.bake);
-    this.regions.set(key, regions);
-    this.owners.give({ level: node.level, nx: node.nx, ny: node.ny, nz: node.nz }, regions);
-    const page = atlas.addPage(this.uploader(), b, regions);
-    if (page !== null) this.pages.set(key, page);
   }
 
   private brickAtlas(): FarBrickAtlas {
@@ -583,7 +607,10 @@ export class VoxelFarView {
     setTimeout(() => void this.refreshPalette(p), 0);
   }
 
-  /** The palette again, and every resident brick node holding a word whose colour changed baked again. */
+  /**
+   * The palette again, then every resident brick node holding a word whose colour changed baked again, a step a
+   * frame within the arbiter's `farRecolour` slice (the next palette waits until this one's nodes are done).
+   */
   private async refreshPalette(p: FarBrickPalette): Promise<void> {
     // The redraw runs after the frame: a view disposed (or given a new palette) since then has nothing to draw into.
     if (p !== this.palette) {
@@ -592,28 +619,41 @@ export class VoxelFarView {
     }
     try {
       const changed = await p.update(this.uploader() as unknown as FarPaletteRenderer);
-      if (p !== this.palette) return;
-      const atlas = this.atlas;
-      const bake = p.bake;
-      if (atlas === null || bake === null) return;
-      const t0 = performance.now();
-      let n = 0;
+      if (p !== this.palette || this.atlas === null || p.bake === null) return;
+      const keys: string[] = [];
       for (const g of this.groups.values()) {
         // Fine nodes hold look words, read against the live table when shaded: nothing to bake again.
-        if (g.kind !== 'bricks' || g.level <= FAR_FINE_TOP_LEVEL) continue;
-        for (const [key, d] of g.nodes) {
-          const b = d.bricks;
+        if (g.kind === 'bricks' && g.level > FAR_FINE_TOP_LEVEL) keys.push(...g.nodes.keys());
+      }
+      this.recolour.start(keys);
+      let ms = 0;
+      for (;;) {
+        const t0 = performance.now();
+        const slice = frameSliceMs('farRecolour');
+        threadProfiler.begin(RECOLOUR_SPAN);
+        const done = this.recolour.step(() => performance.now() - t0 < slice, (key) => {
+          // A node gone since the list was taken, or holding no word whose colour changed, is passed over.
+          const gk = this.groupOf.get(key);
+          const b = gk === undefined ? undefined : this.groups.get(gk)?.nodes.get(key)?.bricks;
           const r = this.regions.get(key);
-          if (b === undefined || r === undefined) continue;
+          const bake = p.bake;
+          if (b === undefined || r === undefined || bake === null || this.atlas === null) return;
           let hit = false;
           for (let i = 0; i < b.looks.length && !hit; i++) hit = changed[b.looks[i]!] === 1;
-          if (!hit) continue;
-          atlas.recolour(this.uploader(), b, r, bake);
-          n += r.length;
+          if (!hit) return;
+          this.atlas.recolour(this.uploader(), b, r, bake);
+          this.recolour.bricks += r.length;
+        });
+        threadProfiler.end(RECOLOUR_SPAN);
+        ms += performance.now() - t0;
+        if (done) break;
+        await nextFrame();
+        if (p !== this.palette) {
+          this.recolour.clear();
+          return;
         }
       }
-      this.recoloured += n;
-      this.recolourMs = performance.now() - t0;
+      this.recolour.lastMs = ms;
     } catch (e) {
       console.warn('far bricks: the palette could not be drawn', e);
     } finally {
@@ -754,6 +794,8 @@ export class VoxelFarView {
     this.fine?.dispose();
     this.fine = null;
     this.held.length = 0;
+    this.staged.clear();
+    this.recolour.clear();
     for (const g of this.groups.values()) {
       g.copies?.dispose();
       g.mesh?.geometry.dispose();

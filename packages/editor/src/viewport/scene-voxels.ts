@@ -67,7 +67,7 @@ import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
 import { backendCoverTintHost, pageKitPieces, readVoxelKits, type KitRoute, type ProjectVoxelKits } from '../voxel-world/kit-pieces';
 import * as THREE from 'three';
 import type { ProjectedEntity } from '../session/projection';
-import type { ScenePickHit, SceneSurfaceRead, SceneVoxelsIn, SceneVoxelsOut, WorldExtent } from '../voxel-world/scene-voxels-wire';
+import { sceneWorldSettings, type ScenePickHit, type SceneSurfaceRead, type SceneVoxelsIn, type SceneVoxelsOut, type WorldExtent } from '../voxel-world/scene-voxels-wire';
 import type { MapPlantTile, MapStructure } from './world-map-markers';
 import { WaterLeakMarkers, type WaterLeakMark } from './water-leaks';
 import { ScenePlants, type PickedPlant } from './scene-plants';
@@ -164,6 +164,8 @@ export class SceneVoxels {
   /** Each open world's object (its relief follows the view's quality level), and the level its relief was planned at. */
   private readonly components = new Map<string, VoxelWorldComponent>();
   private reliefLevel: string | null = null;
+  /** The open scenes' objects as last synced (null: none yet): a level change syncs them again. */
+  private synced: readonly ProjectedEntity[] | null = null;
   /** The material records the tables are built from (kept for draws made again with a new renderer). */
   private materials: readonly VoxelLookRecord[] = [];
   /** The open scenes' structure objects (by object id), and each world's grid places as last told to the worker. */
@@ -436,10 +438,8 @@ export class SceneVoxels {
 
   /** A world's relief ring at the view's quality level now: its steps, the scene's relief distance scaled by the level (never past level 0). */
   private reliefOf(c: VoxelWorldComponent): ReliefRingSettings {
-    const level = this.host.adapter().qualityLevelSettings?.() ?? null;
-    const own = resolveVoxelWorld(c);
-    const at = resolveVoxelWorld(c, level);
-    return worldReliefRing({ levels: { ...own.levels, relief: Math.min(at.levels.relief, own.levels.level0) }, reliefSteps: at.reliefSteps });
+    const at = sceneWorldSettings(c, this.host.adapter().qualityLevelSettings?.() ?? null);
+    return worldReliefRing({ levels: { ...at.levels, relief: Math.min(at.levels.relief, at.levels.level0) }, reliefSteps: at.reliefSteps });
   }
 
   private post(m: SceneVoxelsIn): void {
@@ -493,15 +493,17 @@ export class SceneVoxels {
   sync(entities: readonly ProjectedEntity[]): void {
     const source = this.host.source;
     if (source === null) return;
+    this.synced = entities;
     this.syncStructures(entities);
     this.syncClear(entities);
     this.syncFlow(entities);
     const wanted = new Map<string, string>();
     const settings = new Map<string, ReturnType<typeof resolveVoxelWorld>>();
+    const level = this.host.adapter().qualityLevelSettings?.() ?? null;
     for (const e of entities) {
       const c = e.components['voxelWorld'] as VoxelWorldComponent | undefined;
       if (c === undefined || typeof c.world !== 'string' || wanted.has(c.world)) continue;
-      const s = resolveVoxelWorld(c);
+      const s = sceneWorldSettings(c, level);
       wanted.set(c.world, JSON.stringify(s));
       settings.set(c.world, s);
     }
@@ -715,10 +717,11 @@ export class SceneVoxels {
       this.clearWait = 0;
       this.syncClear(this.clearFrom);
     }
-    // The view's quality level changed: every world's relief ring follows it.
+    // The view's quality level changed: a world whose rings the level changes opens again with them; every other's relief ring follows it.
     const level = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
     if (level !== this.reliefLevel) {
       this.reliefLevel = level;
+      if (this.synced !== null) this.sync(this.synced);
       for (const name of this.posted) {
         const c = this.components.get(name);
         if (c !== undefined) this.post({ t: 'relief', world: name, ring: this.reliefOf(c) });

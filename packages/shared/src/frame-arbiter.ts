@@ -24,7 +24,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** One slice: a share of the frame interval, or fixed milliseconds; the budget category it is spent in, and the thread it runs on. */
@@ -53,7 +53,9 @@ export interface FrameSlice {
  * one frame, a visible hitch); fog's density window 1 ms a frame of chunks read
  * into it (a chunk's box at 0.5 m is 32 768 texels compared and written: a
  * Play start's dozens of gas chunks at once would land on one frame; a scroll's
- * slabs are never cut).
+ * slabs are never cut); the far bricks baked again after a far palette change
+ * 4 ms a frame (a town's materials arriving changed the palette under every
+ * resident far node: 50–101 ms in one task, the travel run's longest stalls).
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
@@ -72,6 +74,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   fluidSettle: Object.freeze({ category: 'voxelStream', thread: 'sim', ms: 2 }),
   impostorBake: Object.freeze({ category: 'props', thread: 'page', ms: 2 }),
   fogWindow: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 1 }),
+  farRecolour: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 4 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */
