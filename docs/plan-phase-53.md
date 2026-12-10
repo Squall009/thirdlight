@@ -372,6 +372,12 @@ features. Plans 50, 51 and 52 are not approved by this.
   quarter second after it (motion unverified). The first round's draw submit (the first frames' program builds,
   worst frame 129–284 ms at low) is the largest page cost of a start; left to the precompile, not cut here.
 
+- 2026-12-10 (53.7, default chosen, owner to confirm): a project command goes past its own write only when the change
+  it made names an object the voxel follow-ups read (a voxel world, structure, water or fog body, opening prop, a
+  spline with voxels, a stamped object) or one above such an object, before or after it; every change of the content
+  block (materials, dressings, models), a paste and a prefab go the whole way as before. An undo or redo of such a
+  change likewise. In the editor: nothing seen; a camera or a light moved answers in milliseconds on a planted world.
+
 ## 8. Progress
 
 | Item | Status |
@@ -386,7 +392,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.3 | DONE 2026-12-10: fast day at low 29.2 → 9.9 static map draws a second (0.25°, tier table `staticShadowTurnDeg`), GPU `shadows` 3.82–4.41 → 2.81–3.13 ms. Bench forest flight: 9 a second (steps, chunk changes), fades none (no stamped models). Found: a fade in's start entered and left the scene (one draw for nothing); cut and fades now set together. §9; check GREEN 400 s |
 | 53.4 | DONE 2026-12-10: causes traced (browser trace): far palette recolour in one task (50–101 ms, the town-entry stalls) and the batch commit's far uploads (to 18 ms). Fixed in slices (76865a0f: `farRecolour` 4 ms; far nodes staged in `voxelBatch`): longest 63–120 → 57–59 ms, over 100 ms 0, missed 37–48 → 14–16 a minute; settle no change. Editor streams at the level. Check GREEN 394 s. §9 |
 | 53.8 | DONE 2026-12-10: play-start sets its tier and puts the project's back (unit over HTTP). Town, forest, 3 plays before/after: no change measured (town still 10–17 s, forest 13–24 s: streaming jobs). Page shares: first render 16–29 %, voxel draws 14–21 %; impostor bakes, fog fill under 0.1 %; fades 0 (none in view). First mask draws without a fade (cf22d7e9). Check GREEN 420 s. §9 |
-| 53.7 | not started |
+| 53.7 | IN PROGRESS 2026-12-10: measured (forest town: a camera move 116 ms, a 2 × 2 m paint 4.1 s with 2 tiles, grass growing a sparse tree 5.3 min for 807 tiles and its far follow-up over 35 min). Built fbcf9157: perf row 13 by the change's objects, plant lists held by stamp: the move 4.7 ms, paint 3.3 s. D860 follow-ups, D858 rebuild, material list: not built (handed over). §9 |
 | 53.6 | not started |
 | 53 close | not started |
 
@@ -1556,3 +1562,44 @@ revision excepted); the forest's 3,115 voxel files and its `bench-world.json` sh
 (`forest-before.sha`, `forest-after.sha`); staging stopped, no process left.
 
 The check at 1aefeb05: GREEN in 420 s (build, lint, 1,104 unit files, the boot check).
+
+### 53.7
+
+**Before** (2026-12-10, staging at 22d64719, `node tools/voxel-bench/run.mjs edit-times`, each on a hard-linked copy of
+the town (`voxel-slice`, no plants) or of the cached forest town (`bench-town-forest`: 20 tiles, 6,993 trees), deleted
+after; wall clock of the HTTP answer, one run; numbers in `work/53.7/before-*.json`):
+
+| | town | forest town |
+|---|---|---|
+| a `setTransform` of a plain group (20 rounds, median, min–max) | 6.9 ms (4.9–10.5) | 116.1 ms (101–134) |
+| a 2 × 2 m paint at (0, −850) | 30 ms, no plant | 4,089 ms: 2 tiles made in 3,118 ms, none changed |
+| its undo | 25 ms | 3,324 ms |
+| the large species on the grass (a 0.0005 a m² tree, the town's main ground: D860's case) | | 807 tile files written of the town's tiles in about 4.5 min, 20,539 trees; the overlay written by 5 min 15 s; the bench's wait (540 s) cut first |
+| its far follow-up (the far route read after it) | | the far cache's worker rebuilt under the new overlay for over 35 min and was still running when staging was stopped (1,551 files rewritten) |
+
+Where the 116 ms went (in-process timers round the structure path, 10 moves): the plant lists read twice a command
+(every tile file decoded: 24.8 ms), the overlay writer comparing every placement before and after (86 ms), the
+command itself 5.3 ms. Project reads (`readCapturedV3`) a command: 10; plant list files decoded a command: 4.
+
+**Built** (fbcf9157). (1) Perf row 13: `command-targets.ts` decides from the change the command made: the objects
+it names (and its envelope's `entityId`/`entityIds`), and every object under them, before and after, against the
+objects the follow-ups read; a quiet change answers after its own write. The plants' files are read only once a
+command is known to reach them; `heldOf` (the structures' JSON) only then too. An undo or redo of a quiet change the
+same (it still reads the lists before it steps: a plant override's undo changes them). (2) Plant lists held between
+steps (`voxel-plants.ts`), decoded again only where a file's stamp (`file-stamps.ts`: size, times, inode; the racy
+rule) changed. Unit over HTTP (`tests/integration/voxel-world/edit-costs.test.ts`, a real backend): a plain move reads
+no list and 4 project reads (10 before; red before the change), its undo each list once at most; a move of a stamped
+object's parent still writes its overlay; after a first read a second step decodes no list. The structure, plant,
+prop, spline, water and fog files under `tests/integration/voxel-world/`, the workspace units and the plant benches:
+green.
+
+**After** (staging at fbcf9157, the forest town's copy): the plain move 4.7 ms median (4.1–8.0); the paint 3,258 ms
+(tiles 2,169 ms), its undo 2,194 ms. The paint's time is its two tile jobs; D860's case is unchanged.
+
+**Not built** (handed over): plant tiles after the command answers as follow-ups joined to its undo step (q3, D860);
+the overlay rebuilt whole from the records by a command and after a refused write (D858); a material change remaking
+only the tiles that hold it (§3's cache, last). The far follow-up of a plant edit on the whole town (over 35 min) is
+a cost of its own: the far rebuild under every overlay chunk the new trees touched.
+
+Staging's `voxel-slice/voxels` against 53.0d's list after the runs: 3,074 files, identical (far/world.json's revision
+excepted); the bench worlds never written (copies only); staging stopped, no process left.
