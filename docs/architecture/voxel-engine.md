@@ -134,7 +134,9 @@ page in the same commit.
   draws no face for its cells, so a cull there would open a hole nearer the camera than the coarser chunks that keep
   the model (the model's own cull setting is overridden wherever a mask is drawn); `StampedDrawCut` keeps
   each model's place against the mask and a presence word (the plants' `copyPresenceWord`, read on the CPU,
-  `copyPresenceAt`), so a flip between model and cells fades in time over `fadeS` from where the last fade had come,
+  `copyPresenceAt`), so a flip between model and cells fades in time over `fadeS` from where the last fade had come
+  (a world has no mask until its first near cover is sent, `FarCover.sent`: what that cover finds drawn, models and
+  plants alike, takes its place at once, no fade in at a world's open),
   and its end by size and the band's end thin it over `fadeBandShare` (the plants' `copyGoneSteps`, on level 0 no
   end); the share gone goes to the render graph with the frame's cut (`setCutAndFades`: each part enters or leaves the scene
   and its batch once, so the fades that start or end in a frame cost one regroup and one static shadow redraw, and a
@@ -1006,8 +1008,10 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   the draw kinds `surface`, `kit`, `prop`; the volume's diagnostics carry it; the read as first built is now the read).
 - **Play's start** (`run.mjs play-start`, `play-start-cli.ts`): the editor's Play pressed, read on one clock from
   the press: the start answer's backend stages (`closure.*`), the page's start timings, the voxel draws each frame
-  (first batch, first near chunk, first far node, counts still), the simulation's streaming each second (the pool's
-  queued kinds); `--starter` on a fresh backend's project from the 3D starter; `--shot` a picture a play. While a
+  (first batch, first near chunk, first far node, counts still; the plants drawn and coming in), the simulation's
+  streaming each second (the pool's queued kinds), and the page's profile from the press to the settle (each span's
+  own ms and share, the impostor bakes, the fog window's fill, the first 30 frames' draw submit); `--quality` is set
+  on the project for the run and its own tier put back after (`bench-tier.ts`); `--starter` on a fresh backend's project from the 3D starter; `--shot` a picture a play. While a
   start is answered, `GET …/play/progress` names the stage being prepared (the editor's Play button shows it).
 - The **frame profile** (`window.__tlProfiler.read()` on a game page) gives each thread's CPU a frame (page,
   simulation worker, job workers) by budget category against the tier's budget, and the last long frames. It is

@@ -364,6 +364,13 @@ features. Plans 50, 51 and 52 are not approved by this.
   change can show a frame or two later. In a game at low: no hitch entering a town at speed; far colours settle
   gradually (motion unverified, the owner looks by hand). `resolveVoxelWorld` a frame and the plants' re-check are not
   cut (no count in the spans).
+- 2026-12-10 (53.8; default chosen, owner to confirm): a bench that names a tier writes it to the project only when
+  the project is not at it, and puts the project's own block back after; staging and the cached worlds stay at low.
+  A world now has no mask until its first near cover arrives: its models and plants are cut by distance for those
+  first frames, then what the first cover finds draws at once (no fade in at a world's open; a later flip still
+  fades). In a game: trees and stamped models round the start appear with the ground instead of dissolving in a
+  quarter second after it (motion unverified). The first round's draw submit (the first frames' program builds,
+  worst frame 129–284 ms at low) is the largest page cost of a start; left to the precompile, not cut here.
 
 ## 8. Progress
 
@@ -378,7 +385,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.2 | STOPPED 2026-12-10 by the row's rule; nothing built, D950 open. At lroom-above, low: see-through +1.3–1.8 ms `near` (off 10.4–10.7, on 12.0–12.2; 49f's +3.4–4.9). The mask's reads: no change measured. A discard in every armed program +0.5–1.5, the mask's code +0.1–0.75: a tile mask cannot reach either. 3 rounds, temporary switches. §9; check GREEN 391 s (with 53.5). |
 | 53.3 | DONE 2026-12-10: fast day at low 29.2 → 9.9 static map draws a second (0.25°, tier table `staticShadowTurnDeg`), GPU `shadows` 3.82–4.41 → 2.81–3.13 ms. Bench forest flight: 9 a second (steps, chunk changes), fades none (no stamped models). Found: a fade in's start entered and left the scene (one draw for nothing); cut and fades now set together. §9; check GREEN 400 s |
 | 53.4 | DONE 2026-12-10: causes traced (browser trace): far palette recolour in one task (50–101 ms, the town-entry stalls) and the batch commit's far uploads (to 18 ms). Fixed in slices (76865a0f: `farRecolour` 4 ms; far nodes staged in `voxelBatch`): longest 63–120 → 57–59 ms, over 100 ms 0, missed 37–48 → 14–16 a minute; settle no change. Editor streams at the level. Check GREEN 394 s. §9 |
-| 53.8 | not started |
+| 53.8 | DONE 2026-12-10: play-start sets its tier and puts the project's back (unit over HTTP). Town, forest, 3 plays before/after: no change measured (town still 10–17 s, forest 13–24 s: streaming jobs). Page shares: first render 16–29 %, voxel draws 14–21 %; impostor bakes, fog fill under 0.1 %; fades 0 (none in view). First mask draws without a fade (cf22d7e9). §9 |
 | 53.7 | not started |
 | 53.6 | not started |
 | 53 close | not started |
@@ -1466,3 +1473,84 @@ Staging's `voxel-slice/voxels` against 53.0d's list after the two exports: 3,074
 revision excepted); both exports and the traces deleted; staging stopped, no process left.
 
 The check at 503e4ad8: GREEN in 394 s (build, lint, 1,103 unit files, the boot check).
+
+### 53.8
+
+**The tier.** `play-start --quality` now sets the tier on the project for the run (`setEnvironment` with the
+project's levels and presets kept; that command replaces the whole block) and puts the project's own back after
+(`bench-tier.ts`); a project already at the tier is not written, so a cached bench world's files stay as they are.
+Unit (real backend over HTTP, `bench-tier.test.ts`): medium → low for the run with every other field equal, medium
+again after, two commands; at low already no command, the revision and `content.json` unchanged. Staging and the
+forest were at low before every run below (`tier: {set: low, had: low}` in each result) and are left at low.
+
+**What the bench reads now** (4d40f78d, cf22d7e9): the page's profile from the press to the counts' settle (every
+span's own ms and its share of the page's; the profile's frames start on the wall clock), two new spans for the
+costs 50–52 added to a start (`impostor bakes` inside `stored copies and cover`, `fog window fill` in
+`voxelApply`), the first round's draw submit (the draw submit and two-pass render spans of the first 30 page frames
+from the first frame), and the plants read each frame in the page (drawn, coming in: a fade lasts 0.25 s, a poll
+misses it) with the stamped models' fading count four times a second. Two bench faults found on the way and fixed
+before the tables (no table uses those runs): the profile was first read on the page clock (no frame in the start),
+and the per-frame plants read threw before the page's adapter existed, which stopped the recorder (every play timed
+out).
+
+**Before and after** (`run.mjs play-start --plays 3 --quality low`, one page, 2026-12-10, each run alone in a 7 G
+scope, WebGPU 1280 × 720, low at its 30 Hz cap; ms from the press; before at 4d40f78d's dist, after at cf22d7e9's;
+1-minute load 5.0 / 3.0 before, 7.0 / 6.8 after; work folder `~/.cache/thirdlight-phase53/work/53.8/m/`):
+
+| town (`voxel-slice`) | before, plays 1, 2, 3 | after, plays 1, 2, 3 | 53.0 |
+|---|---|---|---|
+| start answer | 387, 58, 68 | 506, 68, 62 | 370, 66, 70 |
+| first frame | 1,724, 809, 893 | 1,725, 920, 545 | 1,569, 1,007, 549 |
+| first near chunk in view | 2,220, 1,212, 1,187 | 2,261, 1,209, 838 | 2,394, 1,562, 1,034 |
+| first far node in view | 2,837, 1,673, 1,538 | 3,017, 1,712, 1,271 | 2,639, 1,945, 1,425 |
+| near and far counts still 3 s | 10,564, 11,725, 12,533 (chunks 224–226, far 1,019) | 10,227, 16,624, 13,219 (255–308, 1,019) | 21,836–23,773 |
+
+| bench forest (`bench-town-forest`) | before, plays 1, 2, 3 | after, plays 1, 2, 3 |
+|---|---|---|
+| start answer | 278, 281, 70 | 216, 104, 79 |
+| first frame | 1,570, 1,100, 491 | 1,276, 1,054, 647 |
+| first near chunk in view | 2,112, 1,937, 975 | 2,065, 1,486, 1,361 |
+| first far node in view | 2,351, 2,305, 1,428 | 2,617, 2,394, 1,685 |
+| near and far counts still 3 s | 23,611, 22,640, 21,340 (chunks 240–244, far 1,040) | 23,068, 12,954, 19,120 (234–244, 1,037–1,040) |
+
+No change measured: every reading but two is inside the other run's spread or within a few hundred ms of it, and
+the two settles outside it (the town's 16.6 s, the forest's 13.0 s) end on different counts (308 chunks; 1,037 far
+nodes, three short), so they are when a late trickle stopped, not a faster start. The town settles in 10–17 s
+against 53.0's 22–24 s at an older code (52's rings, 53.4's slices); not this item's.
+
+**The shares** (the page's own ms from the press to the settle; ranges over the three plays of each run, before and
+after alike): the page worked 5.3–7.4 s of a 10–17 s start on the town (206–449 frames), 4.9–9.9 s of 13–24 s on the
+forest (304–607 frames). Of it: the two-pass first render 16–24 % (town) and 22–29 % (forest), the voxel draws made
+17–21 % and 14–19 %, the second render 9–14 % and 11–14 %, the draw submit 10–11 % and 8–11 %, the key light's static
+shadow map 4–6 % on both, levels of detail and culling 4–6 %. **Impostor bakes** 0.01–0.04 % (0.6–3.6 ms: the
+store's per-frame look; nothing baked, `baked 0` in every play: no species in view asks for one at the start).
+**The fog window's fill** 0.03–0.08 % (1.8–7.2 ms: the per-frame check; neither world has gas, so no window is
+made). **The fades at a world's open**: none to measure on either world from Play's camera: the plants drawn were 0
+in every frame of every play (the forest's trees stand outside the band from where Play starts) and no stamped
+model faded; the bench may not move the camera or place anything, so their share is not measured here (unit below).
+**The first round's draw submit** (the first 30 frames from the first drawn): 464–892 ms of draw submit, its worst
+frame 129–284 ms, against a page frame of 12–16 ms on average over the start: the first frames' program builds, the
+largest single cost a start's page shows; not cut here (the precompile is its foundation, no count in this item to
+cut it by).
+
+**The settle** is the simulation's streaming, not the page: on the forest the near chunks reach about 240 by
+12.5–13.6 s while the job pool holds 190–235 queued mip jobs for ten seconds; then a trickle: a second round of loads
+at about 19 s (resident 4,671 → 4,842) and the far nodes 1,037 → 1,040 at 17–22 s, the last change the 3 s window
+waits on. The page ran its frames at 27–30 a second through it. The mip derive's cost is §3's (no format here).
+
+**Fixed: what the first mask finds draws without a fade** (cf22d7e9; 52's close review N2). Before a world's first
+near cover was sent, the page's mask (`drawnLevelsOf`) answered from the empty cover: version 0 and "nothing drawn
+here" everywhere, so every stamped model was first seen with no place and every plant tile's models were empty, and
+the first cover flipped them all into a fade in. Now the far view's cover knows whether one was sent
+(`FarCover.sent`) and the mask answers "no mask" until then (the models cut by distance, no fade); a stamped model is
+first seen at the first cover and takes its place at once; a plant tile looked at without a mask keeps no models to
+flip from, so the first mask starts no fade. Unit (counts): a stand of 966 stamped trees opened before its first
+cover: none fading before it or half a fade time after it, 966 drawn, and with the empty cover read as a mask (the
+old reading) all 966 fading (`stamped-draw-cut-levels.test.ts`); a line of plants opened before its first mask: no
+presence word and none coming, against 29 fading in from the old reading (`plant-band.test.ts`, which fails with
+the plants' half of the fix taken out). The ready flag's tests (`world-host`, `frame-stats`,
+`voxel-light-volume-near`): green. Motion unverified (no plant in view at Play's start on either world).
+
+Staging's `voxel-slice/voxels` against 53.0d's list after every run: 3,074 files, identical (far/world.json's
+revision excepted); the forest's 3,115 voxel files and its `bench-world.json` sha256-identical before and after
+(`forest-before.sha`, `forest-after.sha`); staging stopped, no process left.
