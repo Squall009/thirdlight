@@ -378,6 +378,13 @@ features. Plans 50, 51 and 52 are not approved by this.
   block (materials, dressings, models), a paste and a prefab go the whole way as before. An undo or redo of such a
   change likewise. In the editor: nothing seen; a camera or a light moved answers in milliseconds on a planted world.
 
+- 2026-12-10 (53.7, default chosen, owner to confirm): q3 as written. A step's plant tiles are made after it answers,
+  held while another step runs and stopped by a newer step that changes something (which makes both its own and the
+  older's tiles, once); an undo is never held back by them. A refused overlay write is put right by rebuilding that
+  world's overlays whole at its next overlay write. In the editor: the brush and the Dressing card answer at once and
+  the trees arrive over the next seconds (minutes for a town-wide species); one undo takes them back. Over MCP an
+  agent waits for `followUps.plants.pending` 0 before reading the plants.
+
 ## 8. Progress
 
 | Item | Status |
@@ -392,7 +399,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.3 | DONE 2026-12-10: fast day at low 29.2 → 9.9 static map draws a second (0.25°, tier table `staticShadowTurnDeg`), GPU `shadows` 3.82–4.41 → 2.81–3.13 ms. Bench forest flight: 9 a second (steps, chunk changes), fades none (no stamped models). Found: a fade in's start entered and left the scene (one draw for nothing); cut and fades now set together. §9; check GREEN 400 s |
 | 53.4 | DONE 2026-12-10: causes traced (browser trace): far palette recolour in one task (50–101 ms, the town-entry stalls) and the batch commit's far uploads (to 18 ms). Fixed in slices (76865a0f: `farRecolour` 4 ms; far nodes staged in `voxelBatch`): longest 63–120 → 57–59 ms, over 100 ms 0, missed 37–48 → 14–16 a minute; settle no change. Editor streams at the level. Check GREEN 394 s. §9 |
 | 53.8 | DONE 2026-12-10: play-start sets its tier and puts the project's back (unit over HTTP). Town, forest, 3 plays before/after: no change measured (town still 10–17 s, forest 13–24 s: streaming jobs). Page shares: first render 16–29 %, voxel draws 14–21 %; impostor bakes, fog fill under 0.1 %; fades 0 (none in view). First mask draws without a fade (cf22d7e9). Check GREEN 420 s. §9 |
-| 53.7 | IN PROGRESS 2026-12-10: measured (forest town: a camera move 116 ms, a 2 × 2 m paint 4.1 s with 2 tiles, grass growing a sparse tree 5.3 min for 807 tiles and its far follow-up over 35 min). Built fbcf9157: perf row 13 by the change's objects, plant lists held by stamp: the move 4.7 ms, paint 3.3 s. D860 follow-ups, D858 rebuild, material list: not built (handed over). §9 |
+| 53.7 | DONE 2026-12-10 (a material list cache not built; the rebuild command a §3 stop): perf row 13, plant lists held (fbcf9157); plant tiles after the answer, one undo step (D860 fixed, 65a17a3a): town paint 3.3 s → 188 ms; overlay rebuilt at the next write after a refusal (D858 in part, b59ea0c4). §9 |
 | 53.6 | not started |
 | 53 close | not started |
 
@@ -1603,3 +1610,39 @@ a cost of its own: the far rebuild under every overlay chunk the new trees touch
 
 Staging's `voxel-slice/voxels` against 53.0d's list after the runs: 3,074 files, identical (far/world.json's revision
 excepted); the bench worlds never written (copies only); staging stopped, no process left.
+
+**Built, second part** (65a17a3a, b59ea0c4). (3) Plant tiles after the step answers (D860, q3): a step (a command, a
+stroke, a plant override, an undo or redo of any) answers after its own records, voxels and overlay cells; the tiles
+whose inputs it changed are made next by `plant-follow-ups.ts` on the far cache's worker threads, held while another
+step runs (`begin`/`end` round every step in the structure path), stopped before its next write by a newer step that
+changed something, whose run then makes the older step's tiles and its own once, from the newest inputs
+(`PlantFollow.regenerate` takes several steps' records and boxes). Their overlay cells are written on the undo line's
+queue (`UndoTimeline.followUp`), from the plants the overlay last held; the tiles are no step of their own, so one undo
+takes the command back and its undo's run makes them again. `queryProject` answers `followUps.plants` (pending steps,
+runs finished and stopped, the last run's reports); the editor hears the tiles through the feed's overlay write as
+before. The benches and the e2e backend wait on it (`tests/support/plants-settled.ts`). Unit over HTTP against a real
+backend (`edit-costs.test.ts`, counts): at the answer the step is pending and no tile file changed; once in, 4 tiles
+made, 2 written, one step on the line; undo and redo give the world's files back hash for hash; an undo sent at the
+answer's revision leaves the files as before with one run finished for both steps; a newer step landing first leaves
+two steps pending, then one run, each tile made once, and the newer step's undo and redo give the same files.
+(4) The overlay out of step after a refused write (D858, in part): a refused overlay write marks its world, and the
+world's next overlay write (any step's) rebuilds its overlays whole from the records (every chunk they hold and every
+chunk a placement reaches). Building its test found that after a refused write every later write of that world was
+refused `world_changed` (the overlay was read again with no files listed): it is read from the manifest's list now.
+Unit (`voxel-props.test.ts`): a rock whose write was refused, then another rock: the second write holds both rocks'
+chunks and nothing else, cell for cell the overlay the same two steps write unrefused (undone, redone); red before.
+**Not built**: the rebuild by a command (a new world op is an edit command and op-table change, a stop under §3:
+for the reviewer); §3's material list cache (left: the first to go).
+
+**After, the town** (staging at b59ea0c4's code, `edit-times` on a hard-linked copy of `bench-town-forest`, one run,
+deleted after): the 2 × 2 m paint answers in 188 ms and its 2 tiles land 3.5 s later (3,258 ms before, tiles inside);
+its undo 106 ms, tiles 3.0 s later. D860's case (the sparse large tree on the town's grass): the command answers
+before its first tile is written; read from the copy's file times (the bench's own numbers were lost when its run was
+stopped at the undo, below): the dressing 15:54:34.4, the first tile 15:54:49.9 (the run's material read and worker
+start), the last of 799 at 15:58:37, the overlay at 15:59:17 (about 4 min 43 s after the answer; 5 min 15 s inside the
+command before). Two costs of their own, not this item's: the overlay write of those tiles holds the backend's thread
+for about 40–55 s (a first run's settle read was cut by the server's header timer meanwhile; the bench's read retries
+now), and the undo after it waited over 10 min behind the far rebuild under the new trees (the far follow-up, over
+35 min before) before the run was stopped. Staging's `voxel-slice/voxels` identical to 53.0d's list after (3,074
+files, far/world.json excepted); the bench worlds untouched (no file newer than the runs); copies deleted; staging
+stopped, no process left.
