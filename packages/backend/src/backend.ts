@@ -109,6 +109,8 @@ export interface Backend {
     plantsIdle(projectId: string): Promise<PlantFollowState | null>;
     /** Where those tiles stand now. */
     plantFollowUps(projectId: string): PlantFollowState | null;
+    /** Holds the next run of those tiles once it has begun (a step lands meanwhile by its own path), until released. */
+    holdPlantRun(projectId: string): { readonly begun: Promise<void>; readonly release: () => void } | null;
   };
 }
 
@@ -501,7 +503,7 @@ export function createBackend(
           });
         });
       }),
-    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId) },
+    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId), holdPlantRun: (projectId) => structureCommands!.holdPlantRun(projectId) },
   };
 
   return { ok: true, backend };

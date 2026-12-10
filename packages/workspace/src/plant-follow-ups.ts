@@ -54,6 +54,8 @@ interface Line {
   stopped: number;
   reports: readonly PlantReport[];
   failed: string | null;
+  /** The next run, once begun, waits here before it reads the project (`holdNextRun`); null: none held. */
+  held: { readonly begun: () => void; readonly gate: Promise<void> } | null;
 }
 
 export interface PlantFollowUpsDeps {
@@ -74,7 +76,7 @@ export class PlantFollowUps {
 
   private line(projectId: string): Line {
     let l = this.lines.get(projectId);
-    if (l === undefined) this.lines.set(projectId, (l = { gen: 0, active: 0, waiters: [], running: false, steps: [], overlay: null, run: Promise.resolve(), finished: 0, stopped: 0, reports: [], failed: null }));
+    if (l === undefined) this.lines.set(projectId, (l = { gen: 0, active: 0, waiters: [], running: false, steps: [], overlay: null, run: Promise.resolve(), finished: 0, stopped: 0, reports: [], failed: null, held: null }));
     return l;
   }
 
@@ -117,6 +119,19 @@ export class PlantFollowUps {
     return { pending: l.steps.length, finished: l.finished, stopped: l.stopped, reports: l.reports, ...(l.failed !== null ? { failed: l.failed } : {}) };
   }
 
+  /**
+   * Holds the project's next run once it has begun, before it reads anything: `begun` resolves when it is there, and
+   * it goes on at `release`. A caller (a test) lands a step while the tiles are being made, by the steps' own path.
+   */
+  holdNextRun(projectId: string): { readonly begun: Promise<void>; readonly release: () => void } {
+    const l = this.line(projectId);
+    let begun!: () => void;
+    let release!: () => void;
+    const reached = new Promise<void>((ok) => (begun = ok));
+    l.held = { begun, gate: new Promise<void>((ok) => (release = ok)) };
+    return { begun: reached, release };
+  }
+
   private start(projectId: string, l: Line): void {
     const gen = l.gen;
     l.run = l.run.then(async () => {
@@ -128,6 +143,12 @@ export class PlantFollowUps {
       l.running = true;
       try {
         await wait();
+        const held = l.held;
+        if (held !== null) {
+          l.held = null;
+          held.begun();
+          await held.gate;
+        }
         const now = this.d.read(projectId);
         if (now === null) {
           l.steps = [];

@@ -201,6 +201,11 @@ export class StructureCommands {
     return this.follows?.state(projectId) ?? null;
   }
 
+  /** Holds the project's next plant run once begun, before it reads the project (null: no plant here). */
+  holdPlantRun(projectId: string): { readonly begun: Promise<void>; readonly release: () => void } | null {
+    return this.follows?.holdNextRun(projectId) ?? null;
+  }
+
   /** Resolves once no plant tile is due (null at once: no plant here). */
   plantsIdle(projectId: string): Promise<PlantFollowState | null> {
     return this.follows === null ? Promise.resolve(null) : this.follows.idle(projectId);

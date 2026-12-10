@@ -198,15 +198,19 @@ describe('plant tiles made after the step answers, one undo step with it', () =>
     await backend._test.plantsIdle(PROJECT);
     const before = worldFiles();
     const s0 = backend._test.plantFollowUps(PROJECT)!;
+    // The step's run is held once it has begun, so the undo lands while it runs, every time.
+    const hold = backend._test.holdPlantRun(PROJECT)!;
     const made = await woods(0.04);
     expect(backend._test.plantFollowUps(PROJECT)!.pending).toBe(1);
-    // Sent at once: the step's run stops before its next write, and one run makes the tiles from what the undo put back.
+    await hold.begun;
     await at(made['revision'] as number, 'undo', {});
+    hold.release();
+    // The step's run stops before its first write, and one run makes the tiles from what the undo put back.
     const s1 = (await backend._test.plantsIdle(PROJECT))!;
     expect(worldFiles()).toEqual(before);
     expect(s1.pending).toBe(0);
+    expect(s1.stopped).toBe(s0.stopped + 1);
     expect(s1.finished).toBe(s0.finished + 1);
-    expect(s1.stopped).toBeLessThanOrEqual(s0.stopped + 1);
   });
 
   it('a newer step that lands first stops the older\'s run; one run makes both from the newest inputs', async () => {
