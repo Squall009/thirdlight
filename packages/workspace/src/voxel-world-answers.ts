@@ -417,8 +417,6 @@ export interface VoxelCommandApplied {
   readonly heightmap?: { readonly format: string; readonly rows: number; readonly regions: number; readonly tiles: number; readonly built: number; readonly uniform: number };
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
-  /** What the step made of the world's large-plant set: tiles made again, the lists written, the plants held, the misfits (plant-commands.ts). */
-  readonly plants?: ReadonlyArray<{ readonly world: string; readonly tiles: number; readonly written: readonly string[]; readonly plants: number; readonly misfits: readonly string[]; readonly ms: number }>;
   /** The prop overlays' writes that followed the step (each its own answer, on the editor's feed too). */
   readonly followed?: readonly VoxelCommandApplied[];
 }

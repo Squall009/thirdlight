@@ -352,7 +352,9 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
     if (qres.ok) {
       // The project's undo depths are the one line's (project entries and voxel strokes).
       const history = env.op === 'queryProject' && 'history' in qres ? { history: undoTimeline.depths(projectId) } : {};
-      sendJson(res, 200, { ...qres, ...history });
+      // The large plants' tiles still being made after the steps answered (what a client waits on before reading them).
+      const plants = env.op === 'queryProject' ? structures?.plantFollowUps(projectId) : undefined;
+      sendJson(res, 200, { ...qres, ...history, ...(plants !== undefined && plants !== null ? { followUps: { plants } } : {}) });
       return;
     }
     sendJson(res, statusFor(qres.error.cls), { ok: false, error: qres.error });
@@ -479,7 +481,7 @@ function structureReplies(d: {
     }
     // The project's revision after the step: the last follow-up that moved it (a refused overlay write moves none).
     const last = out.followed?.filter((r) => r.ok).at(-1);
-    const extra = { ...(out.voxels.length > 0 ? { voxels: out.voxels } : {}), ...(out.far.length > 0 ? { far: out.far } : {}), ...(out.followed !== undefined && out.followed.length > 0 ? { followed: out.followed.map((r) => ({ op: r.op, ok: r.ok, ...(r.ok ? { requestId: r.requestId, revision: r.revision } : { error: r.error }) })), ...(last?.ok === true ? { stepRevision: last.revision } : {}) } : {}), ...(out.props !== undefined ? { props: out.props } : {}), ...(out.plants !== undefined ? { plants: out.plants } : {}) };
+    const extra = { ...(out.voxels.length > 0 ? { voxels: out.voxels } : {}), ...(out.far.length > 0 ? { far: out.far } : {}), ...(out.followed !== undefined && out.followed.length > 0 ? { followed: out.followed.map((r) => ({ op: r.op, ok: r.ok, ...(r.ok ? { requestId: r.requestId, revision: r.revision } : { error: r.error }) })), ...(last?.ok === true ? { stepRevision: last.revision } : {}) } : {}), ...(out.props !== undefined ? { props: out.props } : {}) };
     d.sendJson(res, 200, withBoundedAssembled({ ...result, ...extra }));
   };
 }

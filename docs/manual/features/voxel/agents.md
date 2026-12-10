@@ -174,6 +174,11 @@ dressing, then name it from the turf.
 {"op": "setMaterial", "expectedRevision": "$revision", "args": {"material": {"materialId": "turf", "name": "Turf", "shader": "standard", "params": {"color": "#52733a"}, "textures": {}, "voxel": {"id": 1, "use": "terrain", "dressing": "woods"}}}}
 ```
 
+The command answers before the trees: their tiles are made after it, as part of
+its undo step. `tl_inspect target="project"` answers `followUps.plants.pending`
+0 once they are all in (and `followUps.plants.reports`: the tiles made, a world
+each); read the plants after that.
+
 ## 10. Read it back: `tl_content_query target="voxels"`
 
 Without a world, `target="voxels"` lists the project's worlds (revision, the

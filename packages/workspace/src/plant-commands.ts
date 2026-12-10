@@ -46,6 +46,20 @@ export interface PlantReport {
 /** The world cells a step changed, by world: what decides which tiles are made again. */
 export type PlantBoxes = ReadonlyMap<string, readonly CellBox[]>;
 
+/** What a run of tiles asks before each write: `wait` until no step is under way, then `keep` (false: stop). */
+export interface PlantGuard {
+  readonly wait: () => Promise<void>;
+  readonly keep: () => boolean;
+}
+
+const ALWAYS: PlantGuard = { wait: () => Promise.resolve(), keep: () => true };
+
+/** A step whose tiles are due: the records before it and the world cells it wrote. */
+export interface PlantStep {
+  readonly before: ProjectRecords;
+  readonly boxes: PlantBoxes;
+}
+
 const isEmpty = (b: CellBox): boolean => b.maxX < b.minX || b.maxZ < b.minZ;
 
 /** A placement's lattice cells as a box (inclusive). */
@@ -128,23 +142,31 @@ export class PlantFollow {
   }
 
   /**
-   * The tiles a step from `before` to `after` changed the inputs of, made again; `boxes`: the world cells it wrote or
-   * moved structures over. Answers a report a world it made tiles of.
+   * The tiles the steps from each pair's `before` to `after` changed the inputs of, made again from `after` (the
+   * project as it stands): `boxes`, the world cells a step wrote or moved structures over. Steps whose tiles were
+   * not made yet (a newer step came first) are made together: a tile is made once, from the newest inputs. Before
+   * each tile is written `guard.wait` holds it while a step is under way, then `guard.keep` is asked in the same turn
+   * as the write (false: a newer step changed something, nothing more is written). Answers a report a world it made
+   * tiles of.
    */
-  async regenerate(projectId: string, before: ProjectRecords, after: ProjectRecords, boxes: PlantBoxes): Promise<PlantReport[]> {
+  async regenerate(projectId: string, pairs: ReadonlyArray<PlantStep>, after: ProjectRecords, guard: PlantGuard = ALWAYS): Promise<PlantReport[]> {
+    const keep = guard.keep;
     const table = largePlantTable(after.content as Parameters<typeof largePlantTable>[0]);
-    const was0 = largePlantTable(before.content as Parameters<typeof largePlantTable>[0]);
-    // The materials whose large plants the step's tables decide otherwise: their ground's tiles are made again.
-    const regrown = changedLargeMaterials(was0, table);
-    // The area boxes the step changed alone: the tiles they meet are made again, in every world.
-    const areas = changedLargeAreaBoxes(was0, table);
+    const steps = pairs.map((p) => {
+      const was0 = largePlantTable(p.before.content as Parameters<typeof largePlantTable>[0]);
+      // The materials whose large plants the step's tables decide otherwise (their ground's tiles are made again),
+      // and the area boxes it changed alone (the tiles they meet, in every world).
+      return { pair: p, was: this.source.records(projectId, p.before), was0, regrown: changedLargeMaterials(was0, table), areas: changedLargeAreaBoxes(was0, table) };
+    });
     const grows = tableHasPlants(table);
-    if (regrown.length === 0 && areas.length === 0 && !grows) return [];
-    const reach = Math.max(plantReachM(table), plantReachM(was0));
+    if (!grows && steps.every((s) => s.regrown.length === 0 && s.areas.length === 0)) return [];
+    const reach = Math.max(plantReachM(table), ...steps.map((s) => plantReachM(s.was0)));
     const reports: PlantReport[] = [];
-    const was = this.source.records(projectId, before);
     const now = this.source.records(projectId, after);
-    for (const world of [...new Set([...scenesWorlds(before.scenes), ...scenesWorlds(after.scenes)])].sort()) {
+    const worlds = new Set([...scenesWorlds(after.scenes), ...pairs.flatMap((p) => [...scenesWorlds(p.before.scenes)])]);
+    for (const world of [...worlds].sort()) {
+      await guard.wait();
+      if (!keep()) break;
       const t0 = performance.now();
       const dir = this.worldDir(projectId, world);
       if (dir === null) continue;
@@ -156,29 +178,39 @@ export class PlantFollow {
       }
       const grid = chunkGrid(edge);
       const hand = [...(await propPlacements(now, world, false)).values()];
-      const changed = [...(boxes.get(world) ?? []), ...changedBoxes(await propPlacements(was, world, false), new Map(hand.map((p) => [p.entityId, p])))].filter((b) => !isEmpty(b));
-      if (regrown.length === 0 && areas.length === 0 && changed.length === 0) continue;
+      const handNow = new Map(hand.map((p) => [p.entityId, p]));
+      const changed: CellBox[] = [];
+      for (const s of steps) changed.push(...(s.pair.boxes.get(world) ?? []), ...changedBoxes(await propPlacements(s.was, world, false), handNow));
+      const live = changed.filter((b) => !isEmpty(b));
+      const regrown = [...new Set(steps.flatMap((s) => s.regrown))];
+      const areas = steps.flatMap((s) => s.areas);
+      if (regrown.length === 0 && areas.length === 0 && live.length === 0) continue;
       const grids = structurePlacements(after.scenes).get(world) ?? [];
       const stored = [...readPlantLists(dir).values()].map((l) => l.tile);
       const known = new Map([...worldPlantTiles(dir, grids), ...stored].map((t) => [`${t[0]},${t[1]}`, t] as const));
       const due = new Map<string, readonly [number, number]>();
       const m = VOXEL_SIZE_M;
       const meets = [...tilesOfMaterials(dir, grids, regrown, reach)];
-      for (const b of changed) meets.push(...plantTilesOfRect(b.minX * m, b.minZ * m, (b.maxX + 1) * m, (b.maxZ + 1) * m, reach));
+      for (const b of live) meets.push(...plantTilesOfRect(b.minX * m, b.minZ * m, (b.maxX + 1) * m, (b.maxZ + 1) * m, reach));
       for (const a of areas) meets.push(...plantTilesOfRect(a.min[0], a.min[2], a.max[0], a.max[2], reach));
       for (const t of meets) if (known.has(`${t[0]},${t[1]}`)) due.set(`${t[0]},${t[1]}`, t);
       if (due.size === 0) continue;
       const tiles = [...due.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
       const written: string[] = [];
-      const land = (tile: readonly [number, number], bytes: Uint8Array | null): void => {
+      // Checked at each write, in the same turn as it: no tile is written once a newer step has come.
+      const land = async (tile: readonly [number, number], bytes: Uint8Array | null): Promise<boolean> => {
+        await guard.wait();
+        if (!keep()) return false;
         if (writePlantTile(dir, tile, bytes)) written.push(plantTileFile(tile));
+        return true;
       };
-      if (!grows) for (const t of tiles) land(t, null);
-      else {
+      if (!grows) {
+        for (const t of tiles) if (!(await land(t, null))) break;
+      } else {
         const cellsReach = Math.ceil(reach / VOXEL_SIZE_M);
         const side = PLANT_TILE_M / VOXEL_SIZE_M;
         const tasks: PlantTileTask[] = tiles.map((tile) => ({ worldDir: dir, grids, tile, table, whole: wholeCells(grid, hand, [tile[0] * side - cellsReach, tile[1] * side - cellsReach, (tile[0] + 1) * side + cellsReach, (tile[1] + 1) * side + cellsReach]) }));
-        for await (const r of this.jobs(tasks)) land(r.tile, r.bytes);
+        for await (const r of this.jobs(tasks)) if (!(await land(r.tile, r.bytes))) break;
       }
       const set = this.plantSet(projectId, world);
       reports.push({ world, tiles: tiles.length, written: written.sort(), plants: set?.plants.length ?? 0, misfits: set?.misfits ?? [], ms: performance.now() - t0 });

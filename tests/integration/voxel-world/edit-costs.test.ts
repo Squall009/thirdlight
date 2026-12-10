@@ -4,9 +4,15 @@
  * reads (a plain group moved) reads no plant list and only its own project reads (10 before); a move of the
  * stamped object's parent still goes the whole way (its overlay cells move); and the plant lists are decoded from
  * disk only where a file changed since the last step read it.
+ *
+ * The plants' tiles are made after a step answers (counted, never timed): the command answers with its tiles still
+ * due; one undo after they landed gives the world's files back; an undo sent while they are being made leaves no
+ * tile of the undone step; a newer step that lands first stops the older's run, and one run makes both from the
+ * newest inputs.
  */
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { chunkGrid, createWorldStore, VOXEL_ROLE } from '@thirdlight/voxel';
@@ -54,6 +60,8 @@ async function countReads(run: () => Promise<unknown>): Promise<{ files: number;
   await revision();
   sceneReads = 0;
   await run();
+  // The tiles a step makes after it answers read their lists too: counted with it.
+  await backend._test.plantsIdle(PROJECT);
   return { files: plantListReads.files - f, held: plantListReads.held - h, scenes: sceneReads };
 }
 const tileFiles = (): string[] => readdirSync(plantsDir).filter((f) => f.startsWith('tile_'));
@@ -88,6 +96,7 @@ beforeAll(async () => {
   treeId = ((await post({ op: 'queryAssets', projectId: PROJECT, args: { limit: 50, offset: 0 } }))['assets'] as Array<{ assetId: string; kind: string }>).find((a) => a.kind === 'model')!.assetId;
   await ok('setDressing', { dressing: { dressingFormat: 1, dressingId: 'woods', name: 'Woods', species: [{ model: treeId, class: 'large', density: 0.02, spacing: 6, scale: [0.5, 1.5] }] } });
   await ok('setMaterial', { material: { materialId: 'grass', name: 'Grass', shader: 'standard', params: {}, textures: {}, voxel: { id: GRASS, use: 'terrain', dressing: 'woods' } } });
+  await backend._test.plantsIdle(PROJECT);
   expect(tileFiles().length).toBe(2);
   holder = String((await ok('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Holder', transform: { position: [0, 0, 0] } }))['createdId']);
   await ok('createEntity', { sceneId: 'scene-main', parentId: holder, kind: 'model', name: 'Rock', static: true, transform: { position: [250, GROUND.rows * M, 20] }, model: { asset: { assetId: treeId } } });
@@ -116,6 +125,7 @@ describe('what a command reads in a project whose world grows plants', () => {
     const r = await ok('setTransform', { entityId: holder, transform: { position: [4, 0, 0] } });
     expect(r['props']).toBeDefined();
     await ok('undo', {});
+    await backend._test.plantsIdle(PROJECT);
   });
 
   it('decodes a plant list only where its file changed since a step read it', async () => {
@@ -127,5 +137,101 @@ describe('what a command reads in a project whose world grows plants', () => {
     const second = await countReads(() => cover(2));
     expect(second.files).toBe(0);
     expect(second.held).toBeGreaterThanOrEqual(2);
+  });
+});
+
+/** The world folder's files by path (sha256), the manifest left out (its revision moves with every write). */
+function worldFiles(): Record<string, string> {
+  const top = join(plantsDir, '..');
+  const out: Record<string, string> = {};
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name !== 'world.json') out[relative(top, p)] = createHash('sha256').update(readFileSync(p)).digest('hex');
+    }
+  };
+  walk(top);
+  return out;
+}
+const under = (s: Record<string, string>, folder: string): Record<string, string> => Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith(`${folder}/`)));
+const woods = (density: number) => ok('setDressing', { dressing: { dressingFormat: 1, dressingId: 'woods', name: 'Woods', species: [{ model: treeId, class: 'large', density, spacing: 6, scale: [0.5, 1.5] }] } });
+/** A command sent at a revision already known (no read first): it lands right after the answer it follows. */
+const at = async (revision: number, op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+  const r = await post(commandEnvelope(op, PROJECT, revision, args, null));
+  expect(r['ok'], JSON.stringify(r).slice(0, 600)).toBe(true);
+  return r;
+};
+const depth = async (): Promise<number> => ((await post({ op: 'queryProject', projectId: PROJECT, args: {} }))['history'] as { undoDepth: number }).undoDepth;
+
+describe('plant tiles made after the step answers, one undo step with it', () => {
+  it('answers before its tiles; once they land, one undo gives the files back and a redo the tiles again', async () => {
+    await backend._test.plantsIdle(PROJECT);
+    const before = worldFiles();
+    const d0 = await depth();
+    const f0 = backend._test.plantFollowUps(PROJECT)!.finished;
+    await woods(0.03);
+    // At the answer the step's tiles are still due: none of them written yet.
+    const at = backend._test.plantFollowUps(PROJECT)!;
+    expect(at.pending).toBe(1);
+    expect(under(worldFiles(), 'plants')).toEqual(under(before, 'plants'));
+    const done = (await backend._test.plantsIdle(PROJECT))!;
+    expect(done).toMatchObject({ pending: 0, finished: f0 + 1 });
+    expect(done.reports.map((r) => [r.world, r.tiles, r.written.length])).toEqual([[WORLD, 4, 2]]);
+    const grown = worldFiles();
+    expect(under(grown, 'plants')).not.toEqual(under(before, 'plants'));
+    // One step on the line: the tiles and their overlay cells are not steps of their own.
+    expect(await depth()).toBe(d0 + 1);
+    await ok('undo', {});
+    await backend._test.plantsIdle(PROJECT);
+    expect(worldFiles()).toEqual(before);
+    expect(await depth()).toBe(d0);
+    await ok('redo', {});
+    await backend._test.plantsIdle(PROJECT);
+    expect(worldFiles()).toEqual(grown);
+    await ok('undo', {});
+    await backend._test.plantsIdle(PROJECT);
+    expect(worldFiles()).toEqual(before);
+  });
+
+  it('an undo sent while the tiles are being made leaves no tile of the undone step', async () => {
+    await backend._test.plantsIdle(PROJECT);
+    const before = worldFiles();
+    const s0 = backend._test.plantFollowUps(PROJECT)!;
+    const made = await woods(0.04);
+    expect(backend._test.plantFollowUps(PROJECT)!.pending).toBe(1);
+    // Sent at once: the step's run stops before its next write, and one run makes the tiles from what the undo put back.
+    await at(made['revision'] as number, 'undo', {});
+    const s1 = (await backend._test.plantsIdle(PROJECT))!;
+    expect(worldFiles()).toEqual(before);
+    expect(s1.pending).toBe(0);
+    expect(s1.finished).toBe(s0.finished + 1);
+    expect(s1.stopped).toBeLessThanOrEqual(s0.stopped + 1);
+  });
+
+  it('a newer step that lands first stops the older\'s run; one run makes both from the newest inputs', async () => {
+    await backend._test.plantsIdle(PROJECT);
+    const s0 = backend._test.plantFollowUps(PROJECT)!;
+    const d0 = await depth();
+    const older = await woods(0.03);
+    await at(older['revision'] as number, 'setDressing', { dressing: { dressingFormat: 1, dressingId: 'woods', name: 'Woods', species: [{ model: treeId, class: 'large', density: 0.05, spacing: 6, scale: [0.5, 1.5] }] } });
+    // Both steps' tiles due, none made by the older's run alone.
+    expect(backend._test.plantFollowUps(PROJECT)!.pending).toBe(2);
+    const s1 = (await backend._test.plantsIdle(PROJECT))!;
+    expect(s1).toMatchObject({ pending: 0, finished: s0.finished + 1 });
+    // Each tile made once, by the one run.
+    expect(s1.reports.map((r) => r.tiles)).toEqual([4]);
+    const both = worldFiles();
+    expect(await depth()).toBe(d0 + 2);
+    // The tiles are the newest step's alone: its undo and redo, each settled, give the same files back.
+    await ok('undo', {});
+    await backend._test.plantsIdle(PROJECT);
+    expect(under(worldFiles(), 'plants')).not.toEqual(under(both, 'plants'));
+    await ok('redo', {});
+    await backend._test.plantsIdle(PROJECT);
+    expect(worldFiles()).toEqual(both);
+    await ok('undo', {});
+    await ok('undo', {});
+    await backend._test.plantsIdle(PROJECT);
   });
 });

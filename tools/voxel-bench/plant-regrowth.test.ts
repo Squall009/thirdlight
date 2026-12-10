@@ -83,7 +83,7 @@ describe('what a large table change makes again', () => {
     const none = new Map();
     tasks.length = 0;
     plantMaterialReads.files = 0;
-    let reports = await f.regenerate('p', NONE, records([TREE]), none);
+    let reports = await f.regenerate('p', [{ before: NONE, boxes: none }], records([TREE]));
     expect(madeTiles()).toEqual(['1,0', '2,3']);
     expect(reports[0]!.written).toEqual(['tile_1_0.json', 'tile_2_3.json']);
     expect(reports[0]!.plants).toBeGreaterThan(4);
@@ -93,20 +93,20 @@ describe('what a large table change makes again', () => {
     // The woods' cover changed and a cover species added after the tree; the meadow's cover made denser.
     tasks.length = 0;
     plantMaterialReads.held = 0;
-    reports = await f.regenerate('p', records([TREE]), records([TREE, GRASS], [{ ...GRASS, density: 9 }]), none);
+    reports = await f.regenerate('p', [{ before: records([TREE]), boxes: none }], records([TREE, GRASS], [{ ...GRASS, density: 9 }]));
     expect(reports).toEqual([]);
     expect(tasks.flat()).toEqual([]);
 
     // The tree made sparser: the same two tiles, the palettes held (no file read again).
     tasks.length = 0;
     plantMaterialReads.files = 0;
-    reports = await f.regenerate('p', records([TREE, GRASS]), records([{ ...TREE, density: 0.01 }, GRASS]), none);
+    reports = await f.regenerate('p', [{ before: records([TREE, GRASS]), boxes: none }], records([{ ...TREE, density: 0.01 }, GRASS]));
     expect(madeTiles()).toEqual(['1,0', '2,3']);
     expect(plantMaterialReads.files).toBe(0);
 
     // A tree on the meadow, which every tile's patch holds.
     tasks.length = 0;
-    reports = await f.regenerate('p', records([TREE]), records([TREE], [GRASS, TREE]), none);
+    reports = await f.regenerate('p', [{ before: records([TREE]), boxes: none }], records([TREE], [GRASS, TREE]));
     expect(madeTiles()).toHaveLength(16);
   });
 });

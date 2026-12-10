@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { chunkGrid, createDenseChunk, decodeDenseChunk, regionChunkCodecBytes } from '@thirdlight/voxel';
 import { FarCacheReader, openShippedWorld, VOXEL_WORLDS_FOLDER, zstdDecompress } from '@thirdlight/workspace';
 import { commandEnvelope } from '../../tests/support/commands';
+import { withPlantsSettled } from '../../tests/support/plants-settled';
 import type { CoveragePath } from './coverage';
 
 /** The ground (metres) at (x, z) of a project's world: the top solid cell of its far cache's level-2 nodes (2 m cells). */
@@ -262,7 +263,7 @@ export function benchApi(o: { origin: string; token: string; project: string; cl
   const headers = { authorization: `Bearer ${o.token}`, 'content-type': 'application/json', origin: o.origin };
   // Over node:http, not fetch: a command that makes plant tiles or far nodes again sends no response headers until it
   // is done, which can pass fetch's five-minute wait for them.
-  const api = (path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> =>
+  const call = (path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> =>
     new Promise((ok, fail) => {
       const req = request(`${o.origin}/api/v1/${path.startsWith('admin/') ? path : `projects/${o.project}/${path}`}`, { method, headers }, (res) => {
         let text = '';
@@ -282,6 +283,7 @@ export function benchApi(o: { origin: string; token: string; project: string; cl
       if (method !== 'GET') req.write(JSON.stringify(body));
       req.end();
     });
+  const api = withPlantsSettled(call, o.project);
   const revision = async (): Promise<number> => Number((await api('commands', { op: 'queryProject', projectId: o.project, args: {} })).json['revision']);
   const send = async (op: string, args: unknown): Promise<void> => {
     const r = await api('commands', commandEnvelope(op, o.project, await revision(), args as Record<string, unknown>, o.clientId));

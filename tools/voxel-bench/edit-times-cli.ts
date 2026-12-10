@@ -1,6 +1,6 @@
 /**
  * Edit-time costs on staging's town, over HTTP against the running staging backend
- * (`node tools/voxel-bench/run.mjs edit-times [--source bench-town-forest] [--rounds 20] [--grow-density D]`):
+ * (`node tools/voxel-bench/run.mjs edit-times [--source bench-town-forest] [--rounds 20] [--grow-density D] [--grow-far no]`):
  * the town (or a cached bench world) is copied with hard links beside it as a project of its own, the commands are
  * timed on the copy, and the copy is left for the caller to delete once staging is stopped (`--copy` names it).
  *
@@ -10,7 +10,9 @@
  * - **grow**: a dressing with one sparse large species named by the town's grass (a large species on a widely used
  *   material), the far field after it, its undo and the dressing's, the far field after each.
  *
- * Every number is the wall clock of one HTTP answer (recorded, never asserted). Engine-owned test data.
+ * Every number is the wall clock of one HTTP answer (recorded, never asserted); a step's plant tiles are made after
+ * it answers and waited for (the bench API's `withPlantsSettled`): `plants` gives the answer's time and the tiles'.
+ * Engine-owned test data.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -38,6 +40,8 @@ async function main(): Promise<void> {
   const parts = arg('parts', 'plain,stroke,grow').split(',');
   const at = arg('at', '0,-850').split(',').map(Number) as [number, number];
   const density = Number(arg('grow-density', '0.0005'));
+  // The far follow-up of a town-wide grow ran past 35 min: `--grow-far no` leaves its reads out.
+  const growFar = arg('grow-far', 'yes') !== 'no';
   const out = arg('out', '');
   const projects = join(root, 'projects');
   const made = linkCopyProject(join(projects, source), join(projects, copy), copy, `Edit times (${source})`);
@@ -59,7 +63,8 @@ async function main(): Promise<void> {
     await b.api(`voxels/${world}/far`, {}, 'GET');
     return ms(t0);
   };
-  const plantsOf = (j: Record<string, unknown>): unknown => ((j['plants'] as Array<Record<string, unknown>> | undefined) ?? []).map((p) => ({ tiles: p['tiles'], written: (p['written'] as unknown[] | undefined)?.length ?? 0, plants: p['plants'], ms: Math.round(Number(p['ms'])) }));
+  // The step answers before its plant tiles: its answer's time, and the wall clock from the answer to the tiles landing.
+  const plantsOf = (j: Record<string, unknown>): unknown => ({ answerMs: j['answerMs'] ?? null, tilesMs: j['plantsMs'] ?? null, worlds: ((j['plants'] as Array<Record<string, unknown>> | undefined) ?? []).map((p) => ({ tiles: p['tiles'], written: (p['written'] as unknown[] | undefined)?.length ?? 0, plants: p['plants'], ms: Math.round(Number(p['ms'])) })) });
   const facts: Record<string, unknown> = { source, copy, rounds, at, density };
   // The far cache read once first: what the copy's open builds is not in a command's time.
   facts['farOpen'] = await far();
@@ -91,9 +96,9 @@ async function main(): Promise<void> {
     const dressing = { dressingFormat: 1, dressingId: 'edit-times-woods', name: 'Edit times woods', species: [{ model: 'basic-tree', class: 'large', density, spacing: 20, scale: [0.8, 1.2], seed: 5, conditions: { slope: { max: 25 }, sky: true, waterDepth: { max: 0 } } }] };
     const d = await must('setDressing', { dressing });
     const g = await must('setMaterial', { material: { ...grass, voxel: { ...(grass['voxel'] as Record<string, unknown>), dressing: dressing.dressingId } } });
-    const f1 = await far();
+    const f1 = growFar ? await far() : null;
     const u = await must('undo', {});
-    const f2 = await far();
+    const f2 = growFar ? await far() : null;
     const u2 = await must('undo', {});
     facts['grow'] = { dressing: d.ms, ms: g.ms, plants: plantsOf(g.json), props: g.json['props'] ?? null, far: f1, undo: u.ms, undoPlants: plantsOf(u.json), farAfterUndo: f2, undoDressing: u2.ms };
     console.log(`edit-times: grow ${JSON.stringify(facts['grow'])}`);

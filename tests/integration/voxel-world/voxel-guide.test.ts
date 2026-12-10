@@ -164,6 +164,16 @@ describe('the agent\'s voxel world guide, run as written', () => {
       const a = await call(step.tool, args);
       expect(a.isError, `${step.id}: ${JSON.stringify(a.body).slice(0, 800)}`).toBe(false);
       answers.set(step.id, a);
+      // As the page says: the trees are in once the project answers no plant tile pending.
+      if (step.id === 'turf-grows-woods') {
+        let follow = (await project())['followUps'] as { plants: { pending: number; reports: unknown[] } };
+        for (let i = 0; i < 600 && follow.plants.pending > 0; i++) {
+          await new Promise((r) => setTimeout(r, 100));
+          follow = (await project())['followUps'] as typeof follow;
+        }
+        expect(follow.plants.pending).toBe(0);
+        answers.set('trees-in', { status: 200, json: follow.plants as unknown as Record<string, unknown> });
+      }
       if (step.tool === 'tl_play_start') {
         playSessionId = String(a.body['playSessionId']);
         // Play's side of the backend: the world served under the play's locator, as Play's page reads it.
@@ -182,7 +192,7 @@ describe('the agent\'s voxel world guide, run as written', () => {
     const water = (body('pond')['voxels'] as Array<{ water: { bodies: Array<{ status: string; cells: number }> } }>).flatMap((v) => v.water.bodies);
     expect(water.map((b) => b.status)).toEqual(['filled']);
     expect(water[0]!.cells).toBeGreaterThan(0);
-    const grown = (body('turf-grows-woods')['plants'] as Array<{ plants: number }>)[0]!;
+    const grown = (body('trees-in')['reports'] as Array<{ plants: number }>)[0]!;
     expect(grown.plants).toBeGreaterThan(0);
 
     // The reads.

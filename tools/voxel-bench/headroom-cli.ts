@@ -104,6 +104,7 @@ import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, parseLampsOption, 
 import { processMemory } from './browser-memory';
 import { textureTallyScript, type TextureTally } from './gpu-texture-tally';
 import { benchProps, parsePropsOption, placeBenchProps } from './bench-props';
+import { withPlantsSettled } from '../../tests/support/plants-settled';
 import { BENCH_SMOKE_EFFECT, fireEntities, particleEntities, placeBenchParticles, smokePlaces } from './bench-particles';
 
 function arg(name: string, fallback: string): string {
@@ -140,10 +141,12 @@ const BALLAST_LIMIT = 4096;
 const COPY_LIMIT = 32;
 
 const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', origin: ORIGIN };
-async function api(path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> {
+async function call(path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> {
   const r = await fetch(`${ORIGIN}/api/v1/projects/${PROJECT}/${path}`, { method, headers, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }) });
   return { status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> };
 }
+// A step's plant tiles land after its answer: waited for before the next step or take.
+const api = withPlantsSettled(call, PROJECT);
 async function revision(): Promise<number> {
   return Number((await api('commands', { op: 'queryProject', projectId: PROJECT, args: {} })).json['revision']);
 }
