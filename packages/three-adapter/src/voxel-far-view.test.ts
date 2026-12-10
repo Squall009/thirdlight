@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { chunkGrid, NEAR_LEVEL_NONE, createWorldStore, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_SAMPLE_BYTES, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_VERTEX_BYTES, farBricksFromFaces, farNodeMarchedBox, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
+import { bakeFarBrick, FAR_PALETTE_WORDS, mipNodeKey, chunkGrid, NEAR_LEVEL_NONE, createWorldStore, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_BRICK_BAKED_BYTES, FAR_BRICK_GPU_BYTES, FAR_BRICK_SAMPLE_BYTES, FAR_BRICK_TABLE_GPU_BYTES, farBricksGpuBytes, FAR_VERTEX_BYTES, farBricksFromFaces, farNodeMarchedBox, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw } from '@thirdlight/voxel';
 
 import { CULLED_COPIES_ATTRIBUTE, CULLED_COPIES_KEY, type CulledCopies } from './attribute-instancing';
 import { OccludeeRegistry } from './occludees';
@@ -27,6 +27,7 @@ import { BEHIND_NEAR_NAME } from './voxel-far-common';
 import { FAR_PAGES_MAX } from './voxel-far-brick-field';
 import { FAR_VIS_CELL_FROM, FAR_VIS_CELL_SPAN, FAR_VIS_CELL_STEPS, farHitBrick, farHitBrickOf, packFarVisibility, unpackFarVisibility } from './voxel-far-visibility';
 import { FAR_GLOW_TABLE_BYTES } from './voxel-far-glow';
+import { farProvisionalPalette, type FarLooks } from './voxel-far-palette';
 import { installMotionVectors, motionVectorOutput, MOTION_TARGET } from './motion-vectors';
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { mrt, output } from 'three/tsl';
@@ -52,9 +53,32 @@ function gpuRecorder(): ReturnType<typeof recorder> {
   return { ...r, backend: { isWebGPUBackend: true, device, get: () => ({ texture: {} }), copyTextureToTexture: () => undefined } as VoxelGridRenderer['backend'] };
 }
 
-function view(renderer: VoxelGridRenderer): VoxelFarView {
+function view(renderer: VoxelGridRenderer, looks?: FarLooks): VoxelFarView {
   const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
-  return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer });
+  return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, ...(looks !== undefined ? { looks } : {}) });
+}
+
+/** The far view's palette and its redraw, reached as the GPU read-back would (the read-back itself needs a device). */
+interface PaletteHooks {
+  palette: { palette: Uint8Array | null; drawnAt: number; busy: boolean; provisionals: number; update: () => Promise<Uint8Array> };
+  regions: Map<string, THREE.Vector3[]>;
+  refreshPalette(p: unknown): Promise<void>;
+}
+
+/** The first palette "read back": every word a flat colour of its own, every word changed (as a first draw marks them). */
+function firstPalette(v: VoxelFarView): Uint8Array {
+  const h = v as unknown as PaletteHooks;
+  const gpu = new Uint8Array(FAR_PALETTE_WORDS * 4).fill(200);
+  h.palette.update = async () => {
+    h.palette.palette = gpu;
+    return new Uint8Array(FAR_PALETTE_WORDS).fill(1);
+  };
+  return gpu;
+}
+
+/** The baked colour uploads (a region's samples, four bytes each) by region, after `from`. */
+function colourUploads(r: ReturnType<typeof recorder>, from = 0): Array<{ at: string; bytes: Uint8Array }> {
+  return r.uploads.slice(from).filter((u) => u.bytes.length === DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES).map((u) => ({ at: u.at.toArray().join(), bytes: u.bytes }));
 }
 
 /** A level-2 node of flat ground (its top at cell 44 of node row 1) as the far field's bricks (faces from its cells). */
@@ -616,4 +640,106 @@ describe('the far view', () => {
     expect(held - (residentBytes.read().farGpu ?? 0)).toBe(bytes);
   });
 
+});
+
+describe('the far bricks before the first palette', () => {
+  const looks: FarLooks = { look: voxelStandInLook, means: () => null };
+
+  it('bakes a brick added before the first palette from the provisional one (never black), with the uploads of before; the first palette bakes it exactly once more', async () => {
+    const r = recorder();
+    const v = view(r, looks);
+    const a = brickNode(0);
+    const provisional = farProvisionalPalette(looks);
+    v.apply({ added: [a], removed: [] }, undefined);
+    // The uploads a node made before (distances, baked samples, glows, two page stores): unchanged.
+    expect(r.uploads.length).toBe(3 * 16 + 2);
+    const early = colourUploads(r);
+    expect(early.length).toBe(16);
+    for (let i = 0; i < early.length; i++) {
+      const want = bakeFarBrick(a.bricks!, i, provisional, new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES));
+      expect(early[i]!.bytes).toEqual(want);
+      // No sample black: a non-black material's colour, from the first far frame.
+      for (let s = 0; s < DISTANCE_BRICK_SAMPLES; s++) expect(early[i]!.bytes[s * 4]! + early[i]!.bytes[s * 4 + 1]! + early[i]!.bytes[s * 4 + 2]!).toBeGreaterThan(0);
+    }
+    // A second node staged under the provisional palette, applied only after the first palette is read back.
+    const b = brickNode(1);
+    const far = { added: [b], removed: [] };
+    expect(v.staged.prepare(far, () => true)).toBe(true);
+    const h = v as unknown as PaletteHooks;
+    expect(h.palette.provisionals).toBe(1);
+    const gpu = firstPalette(v);
+    const from = r.uploads.length;
+    await h.refreshPalette(h.palette);
+    v.apply(far, undefined);
+    // Each brick of both nodes baked once more, from the drawn palette; nothing else uploaded.
+    const after = colourUploads(r, from);
+    expect(after.length).toBe(32);
+    expect(new Set(after.map((u) => u.at)).size).toBe(32);
+    expect(r.uploads.length - from).toBe(32 * 2);
+    const regionsOfA = new Set(h.regions.get(mipNodeKey({ level: 2, nx: 0, ny: 1, nz: 0 }))!.map((x) => x.toArray().join()));
+    for (const u of after) {
+      const i = [...regionsOfA].indexOf(u.at);
+      if (i >= 0) expect(u.bytes).toEqual(bakeFarBrick(a.bricks!, i, gpu, new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES)));
+    }
+    expect(v.recolour.pending).toBe(0);
+    expect(v.recolour.bricks).toBe(32);
+    // A node arriving now bakes from the drawn palette, once.
+    const c0 = r.uploads.length;
+    v.apply({ added: [brickNode(2)], removed: [] }, undefined);
+    expect(colourUploads(r, c0).length).toBe(16);
+    expect(h.palette.provisionals).toBe(1);
+    v.dispose();
+  });
+
+  it('makes each word the volume\'s bounce of its look darkened by its wetness, and the default grey without looks', () => {
+    const p = farProvisionalPalette(looks);
+    const c = new THREE.Color().setHex(voxelStandInLook(3).colour);
+    const q = (x: number): number => Math.round(x * 255);
+    expect([...p.subarray(3 * 4, 3 * 4 + 4)]).toEqual([q(c.r), q(c.g), q(c.b), 255]);
+    const wet = (3 + (WETNESS_MAX << MATERIAL_BITS)) * 4;
+    expect([...p.subarray(wet, wet + 3)]).toEqual([q(c.r * 0.5), q(c.g * 0.5), q(c.b * 0.5)]);
+    // A texture mean read: the tint times it.
+    const meant = farProvisionalPalette({ look: voxelStandInLook, means: () => new Map([[3, [[0.5, 0.25, 1], null, null] as const]]) });
+    expect([...meant.subarray(12, 15)]).toEqual([q(c.r * 0.5), q(c.g * 0.25), q(c.b)]);
+    const grey = farProvisionalPalette(undefined);
+    expect(grey[12]).toBeGreaterThan(0);
+    expect([grey[12], grey[13]]).toEqual([grey[14], grey[14]]);
+  });
+
+  it('bakes again nearest the eye of the last far draw first, a node a step at least', async () => {
+    const r = recorder();
+    const v = view(r, looks);
+    v.apply({ added: [brickNode(0), brickNode(1), brickNode(2), brickNode(3)], removed: [] }, undefined);
+    const h = v as unknown as PaletteHooks;
+    // The eye over node 2's far side, nearer 3 than 1 (world cells; a level-2 node is 128 cells).
+    v.recolour.eye = [2.9 * 128, 1.5 * 128, 0.5 * 128];
+    firstPalette(v);
+    const from = r.uploads.length;
+    await h.refreshPalette(h.palette);
+    const nodeOf = new Map<string, number>();
+    for (let nx = 0; nx < 4; nx++) for (const x of h.regions.get(mipNodeKey({ level: 2, nx, ny: 1, nz: 0 }))!) nodeOf.set(x.toArray().join(), nx);
+    const order: number[] = [];
+    for (const u of colourUploads(r, from)) if (order.at(-1) !== nodeOf.get(u.at)) order.push(nodeOf.get(u.at)!);
+    expect(order).toEqual([2, 3, 1, 0]);
+    expect(v.recolour.visited).toBe(4);
+    expect(v.recolour.steps).toBeGreaterThanOrEqual(1);
+    expect(v.recolour.steps).toBeLessThanOrEqual(4);
+    v.dispose();
+  });
+
+  it('reads as settled with no coarse brick, stale with one until its palette is drawn, working while drawn and baked again', async () => {
+    const r = recorder();
+    const v = view(r, looks);
+    expect(v.paletteSettled).toBe('drawn');
+    v.apply({ added: [brickNode(0)], removed: [] }, undefined);
+    expect(v.paletteSettled).toBe('stale');
+    const h = v as unknown as PaletteHooks;
+    firstPalette(v);
+    h.palette.busy = true;
+    expect(v.paletteSettled).toBe('working');
+    await h.refreshPalette(h.palette);
+    h.palette.drawnAt = (v as unknown as { opts: { surface: { tableUploads: number } } }).opts.surface.tableUploads;
+    expect(v.paletteSettled).toBe('drawn');
+    v.dispose();
+  });
 });

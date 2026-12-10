@@ -21,7 +21,7 @@
  */
 import { isVoxelMaterial } from '@thirdlight/project-model/voxel-materials';
 import type { MaterialDef, VoxelTextureMap } from '@thirdlight/project-model';
-import { resolveMaterialInstancesLike, setKtx2DecoderBase, voxelLooksKey, voxelQualityLevelAt, voxelRecordLooks, voxelTexelDensityAt, MAP_FILE_UNLISTED, VOXEL_POOL_MAX_LAYERS, wholeFileSource, WorldLooks, type LevelCopyRenderer, type MaterialDefLike, type ResidencyUse, type VoxelMapFile, type VoxelLookRecord, type VoxelMaterialLook, type VoxelSurface } from '@thirdlight/three-adapter';
+import { resolveMaterialInstancesLike, setKtx2DecoderBase, voxelLooksKey, voxelQualityLevelAt, voxelRecordLooks, voxelTexelDensityAt, MAP_FILE_UNLISTED, VOXEL_POOL_MAX_LAYERS, wholeFileSource, WorldLooks, type LevelCopyRenderer, type MaterialDefLike, type ResidencyUse, type VoxelMapFile, type VoxelLookRecord, type VoxelMaterialLook, type VoxelSurface, type FarLooks } from '@thirdlight/three-adapter';
 
 /** The voxel id the brush adds when the project has no voxel material. */
 const STAND_IN_MATERIAL = 2;
@@ -78,6 +78,8 @@ export function pagePoolView(renderer: unknown, eye: () => readonly number[], us
 
 export class PageMaterials {
   private records: readonly MaterialDef[] = [];
+  /** {@link look} made once for the records now (the far bricks read it a material at a time). */
+  private lookNow: ((material: number) => VoxelMaterialLook) | null = null;
   private key = '';
   private surface: VoxelSurface | null = null;
   private list: PickerMaterial[] = [];
@@ -119,6 +121,7 @@ export class PageMaterials {
   /** The first records (before the surface is made). */
   take(records: readonly MaterialDef[]): void {
     this.records = records;
+    this.lookNow = null;
     this.key = voxelLooksKey(records);
     this.looks?.load(records as unknown as readonly VoxelLookRecord[]);
     this.fill();
@@ -127,6 +130,11 @@ export class PageMaterials {
   /** The surface's looks: the records' over the page's base looks. */
   look(): (material: number) => VoxelMaterialLook {
     return voxelRecordLooks(this.records, this.base);
+  }
+
+  /** The far bricks' provisional colours' looks: the surface's as of now, and the pool's texture means read so far. */
+  farLooks(): FarLooks {
+    return { look: (m) => (this.lookNow ??= this.look())(m), means: () => this.looks?.bounceMeans() ?? null };
   }
 
   attach(surface: VoxelSurface): void {
@@ -166,6 +174,7 @@ export class PageMaterials {
     const key = voxelLooksKey(records);
     if (key === this.key) return false;
     this.key = key;
+    this.lookNow = null;
     this.surface?.setLooks(this.look());
     return true;
   }

@@ -72,6 +72,7 @@ import { frameSliceMs, residentBytes, threadProfiler, wallClock } from '@thirdli
 import type { FogWindowGrid, FogWindowRenderer, FogWindowStats } from './fog-density-window';
 import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, reliefFade, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, SUN_TILE_TEXELS, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type ChunkReliefWire, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, GridFrame } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
+import type { FarLooks } from './voxel-far-palette';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { FluidEyeAnswer } from './fluid-underwater';
 import { VoxelFluidLooks } from './voxel-liquid-draw';
@@ -754,8 +755,15 @@ export class VoxelWorldDraws {
     for (const w of this.worlds.values()) w.view.far.glowChanged();
   }
 
-  /** Every material's far glow by the light volume's rule, from the looks and their texture means now. */
-  private readonly farGlows = (): FarGlowPalette => farGlowPalette((m) => this.looks.look(m), this.looks.bounceMeans());
+  /**
+   * What the far fields read of the looks: every material's far glow by the light volume's rule, and the looks and
+   * texture means the bricks' provisional colours read before their first palette, both as of now.
+   */
+  private readonly farLooks: FarLooks & { glows(): FarGlowPalette } = {
+    look: (m) => this.looks.look(m),
+    means: () => this.looks.bounceMeans(),
+    glows: () => farGlowPalette((m) => this.looks.look(m), this.looks.bounceMeans()),
+  };
 
   /** The eye (the camera, else the first world's relief focus; world metres) and every world's drawn surfaces with their materials (null: no eye yet). */
   private materialUses(): { eye: readonly number[]; uses: ResidencyUse[] } | null {
@@ -854,7 +862,7 @@ export class VoxelWorldDraws {
       const link = shadows ? sceneShadowsOf(scene) : null;
       const grid = chunkGrid(edge as ChunkEdge);
       const origin = new FloatingOrigin({ grid });
-      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farGlows, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
+      const view = new VoxelChunkView({ grid, origin, surface: base.surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, sharedPieces: base.view.pieces, gasChanged: () => this.worlds.get(place.world)?.view.gases.gridChanged(place.grid) });
       view.rebuilt = () => this.rebuilt(name);
       liquidHiddenIn(view, this.liquidHidden);
       view.gases.setOverlay(this.shown.gasOverlay);
@@ -892,7 +900,7 @@ export class VoxelWorldDraws {
       this.groundLink = link;
     }
     const origin = new FloatingOrigin({ grid });
-    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farGlows, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
+    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kitSet, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
     liquidHiddenIn(view, this.liquidHidden);
     view.gases.setOverlay(this.shown.gasOverlay);

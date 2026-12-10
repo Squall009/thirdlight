@@ -200,7 +200,7 @@ export class FarBrickAtlas {
    * Uploads a node's bricks, one region each (baked from `bake`; `'words'`: a fine node's, its samples' look words as
    * the GPU build writes them); their regions (texel origins), in block order.
    */
-  add(renderer: VoxelGridRenderer, b: FarBricks, bake: FarBake | null | 'words' = null): THREE.Vector3[] {
+  add(renderer: VoxelGridRenderer, b: FarBricks, bake: FarBake | 'words'): THREE.Vector3[] {
     const out: THREE.Vector3[] = [];
     const n = farBrickCount(b);
     for (let i = 0; i < n; i++) {
@@ -217,19 +217,14 @@ export class FarBrickAtlas {
     for (let i = 0; i < regions.length; i++) this.bake(renderer, b, i, regions[i]!, bake);
   }
 
-  private bake(renderer: VoxelGridRenderer, b: FarBricks, i: number, at: THREE.Vector3, bake: FarBake | null | 'words'): void {
+  private bake(renderer: VoxelGridRenderer, b: FarBricks, i: number, at: THREE.Vector3, bake: FarBake | 'words'): void {
     if (bake === 'words') {
       // A fine brick's glow region is not read: only its colours are written.
       this.colours.upload(renderer, at, bakeFineFarBrick(b, i, this.scratch));
       return;
     }
-    if (bake === null) {
-      this.scratch.fill(0);
-      this.glowScratch.fill(0);
-    } else {
-      bakeFarBrick(b, i, bake.palette, this.scratch);
-      bakeFarBrickGlow(b, i, bake.palette, bake.glow, this.glowScratch);
-    }
+    bakeFarBrick(b, i, bake.palette, this.scratch);
+    bakeFarBrickGlow(b, i, bake.palette, bake.glow, this.glowScratch);
     this.colours.upload(renderer, at, this.scratch);
     this.glows.upload(renderer, at, this.glowScratch);
   }

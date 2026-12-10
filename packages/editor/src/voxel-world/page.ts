@@ -106,7 +106,7 @@ import {
   VoxelStreamer,
   WETNESS_MAX,
 } from '@thirdlight/voxel';
-import { applyChunkDrawBatch, createGpuTiming, createRenderer, createVoxelSurface, fineTextureFromUrl, rendererMemory, resolveRendererPreference, VoxelChunkView, VoxelKitMeshes, type VoxelGridRenderer } from '@thirdlight/three-adapter';
+import { applyChunkDrawBatch, createGpuTiming, createRenderer, createVoxelSurface, fineTextureFromUrl, rendererMemory, resolveRendererPreference, settleFarPalette, VoxelChunkView, VoxelKitMeshes, type FarPaletteState, type VoxelGridRenderer } from '@thirdlight/three-adapter';
 import { VOXEL_MATERIAL_LIMITS } from '@thirdlight/project-model/limits';
 import { bindViewInput, cellPicker, walkByKeys, pageFar, pageFarHooks, pageFarState, pageLevel, pageOcclusion, pageQualityHook, PageRelief, PageSun, reliefParams } from './page-view';
 import { pageKitPieces, readVoxelKits } from './kit-pieces';
@@ -262,9 +262,10 @@ async function postCommand(op: string, args: Record<string, unknown>, requestId:
  * Everything for the view read, derived and given bodies, with the streamer at rest and the far field current: a
  * ring narrowed for the focus's speed widens only once the speed stayed down a moment (camera placements close
  * together read as travel), and then reads and derives all it adds; the far nodes over the last edits are read
- * again once the backend's far cache under them is built, and the far field has read and put in what it asked for.
+ * again once the backend's far cache under them is built, and the far field has read and put in what it asked for; then
+ * its far palette drawn and baked into every coarse brick (a stale one waited for a bounded number of frames only).
  */
-async function settleAtRest(kitsLoaded: Promise<unknown>, streamer: VoxelStreamer, world: RangeWorld, ring: { settle(): Promise<void> } | null): Promise<void> {
+async function settleAtRest(kitsLoaded: Promise<unknown>, streamer: VoxelStreamer, world: RangeWorld, ring: { settle(): Promise<void> } | null, far: { readonly paletteSettled: FarPaletteState }): Promise<void> {
   await kitsLoaded;
   await streamer.settle();
   // The frame loop updates the streamer: its ring widens there once the time has passed.
@@ -277,6 +278,8 @@ async function settleAtRest(kitsLoaded: Promise<unknown>, streamer: VoxelStreame
   if (world.far.opened()) await streamer.far?.settle();
   await streamer.settle();
   await ring?.settle();
+  // The far colours as they will stay: a palette change is baked into the far bricks a slice a frame after the draw.
+  await settleFarPalette(() => far.paletteSettled, () => new Promise<void>((ok) => requestAnimationFrame(() => ok())));
 }
 
 // The bundle is a classic script (no top-level await): everything that waits runs in main.
@@ -334,7 +337,7 @@ async function main(): Promise<void> {
   const streamer = new VoxelStreamer({ store: createWorldStore(grid), source: world.source, pool: world.pool, budgetBytes: level.budgetBytes, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES, sectionEdge, pieces: kits.table, relief: level.relief, far: { source: world.far, enabled: far.enabled, ...(far.draw !== undefined ? { draw: far.draw } : {}), errorPixels: far.errorPixels, gpuBudgetBytes: level.far.gpuBudgetBytes, ...(level.far.fineHoldM !== undefined ? { fineHoldM: level.far.fineHoldM } : {}), ...(far.fine && backendName === 'webgpu' ? { fine: true } : {}) }, ...(levelsParam !== null ? { levels: levelRings(levelsParam.split(',').map(Number)) } : {}) });
   relief.attach(surface, streamer.relief, level.relief);
   const fineTexture = fineTextureFromUrl(location.search);
-  const meshes = new VoxelChunkView({ grid, origin, surface, renderer: renderer as unknown as VoxelGridRenderer, kits: kits.set, shadows, reliefCasters, ...(fineTexture !== null ? { fineTexture } : {}) });
+  const meshes = new VoxelChunkView({ grid, origin, surface, renderer: renderer as unknown as VoxelGridRenderer, kits: kits.set, shadows, reliefCasters, farLooks: materials.farLooks(), ...(fineTexture !== null ? { fineTexture } : {}) });
   materials.view = pagePoolView(renderer, () => [target.x * VOXEL_SIZE_M, target.y * VOXEL_SIZE_M, target.z * VOXEL_SIZE_M], () => meshes.materialUses());
   const gpu = createGpuTiming();
   // `?occlusion=`: drawn through the engine's culler and a scene pass (none: the page draws the scene itself).
@@ -632,7 +635,7 @@ async function main(): Promise<void> {
     ...materials.hooks(),
     setQuality: pageQualityHook(materials.hooks()['setQuality'] as (id: string) => unknown, streamer, relief, far.pinned),
     tableEntry: (m: number) => surface.tableEntry(m),
-    settle: (): Promise<void> => settleAtRest(kits.loaded, streamer, world, ring),
+    settle: (): Promise<void> => settleAtRest(kits.loaded, streamer, world, ring, meshes.far),
     voxelAt(x: number, y: number, z: number): { material: number; role: number; shape: number; wetness: number } {
       streamer.voxelAt(x, y, z, v);
       return { material: v.material, role: v.role, shape: v.shape, wetness: v.wetness };

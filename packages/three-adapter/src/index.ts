@@ -416,6 +416,8 @@ export { FAR_FINE_CELL_M_BELOW, FarFineShade, FINE_TEXTURE_URL_PARAM, fineTextur
 export { RELIEF_TEST_LAYERS, RELIEF_TEST_MAX_DEPTH_M, RELIEF_TEST_SIZE, reliefTestHeights, voxelTestRelief, type VoxelReliefLook } from './voxel-relief';
 export { shadowSeesCutaways } from './cutaway-layer';
 export { VOXEL_FAR_LOOK_ATTRIBUTE, VoxelFarView, type VoxelFarViewOptions } from './voxel-far-mesh';
+export { FAR_PALETTE_STALE_FRAMES, settleFarPalette, type FarPaletteState } from './voxel-far-recolour';
+export type { FarLooks } from './voxel-far-palette';
 export { applyChunkDrawBatch, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 export { VOXEL_CASTER_KEY, VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry, type VoxelBatchApplied, type VoxelChunkDraw, type VoxelChunkViewOptions, type VoxelSeamPiece } from './voxel-chunk-view';
 export { enteredSlabs, FOG_WINDOW_STEP_TEXELS, FogDensityWindow, fogWindowTexel, type FogWindowGrid, type FogWindowRenderer, type FogWindowShape, type FogWindowSource, type FogWindowStats } from './fog-density-window';
