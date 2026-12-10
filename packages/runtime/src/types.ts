@@ -399,6 +399,8 @@ export interface RuntimeDiagnostics {
   splines?: import('./splines').SplineCollisionDiagnostics;
   /** The voxel worlds loaded (with any): their streams, pools and far fields. */
   voxelWorlds?: import('./voxel-world-host').VoxelHostStats[];
+  /** Each network endpoint's latest connection's counters (only once a connection was opened; a game observation's `net`). */
+  net?: readonly import('./net-stats').NetLinkStats[];
 
 }
 

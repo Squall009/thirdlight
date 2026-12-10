@@ -142,6 +142,7 @@ export { openRuntimeContent, type CatalogRow, type RuntimeCatalog, type RuntimeC
 export { createScenePreloader, pageScenePreparation, SCENES_READ_AHEAD, SCENE_PREPARE_WAIT_MS, type ScenePreloader, type ScenePreparation, type ScenePreparingAdapter, type ScenePreloadHooks } from './scene-preload';
 // The simulation worker (runs the deterministic simulation off the page) and its page-side mirror.
 export { runSimWorker, type SimWorkerDeps } from './sim-worker';
+export { conditionedTransport, linkTransport, threadLinkClock, type LinkClock } from './net-link';
 export { NetHost, recordedTransport, type NetLink, type NetLinkEvents, type NetTransport, type RecordedTransportCounts } from './net-host';
 export { socketTransport } from './net-socket';
 export { gridPlacementsFromUrl, voxelDetailHeldFromUrl, gridPlacementsOf, gridStampFromUrl, presentVoxelWorlds, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';

@@ -4,6 +4,7 @@
  * primitives, animators and tag queries.
  */
 
+import type { NetLinkStats } from './net-stats';
 import { type HealthEventRecord } from './types-behavior';
 
 /** A blend a script names for the camera change it makes (absent: the camera's own). */
@@ -247,6 +248,12 @@ export interface BehaviorStats {
   readonly lighting: BehaviorStatsLighting;
   /** The window the times are measured over (ms). */
   readonly windowMs: number;
+  /**
+   * Each network endpoint's latest connection: state, round trip, messages and bytes each way, events waiting
+   * (counted by the simulation, not the page; empty before a connection opens).
+   * @graphNode skip connections are read from code
+   */
+  readonly net: readonly NetLinkStats[];
 }
 
 /**

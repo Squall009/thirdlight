@@ -13,7 +13,7 @@
  *   document newer than the schema is refused;
  * - variables pass through (the runtime puts them in `ctx.save` at step 0,
  *   and again at every restart);
- * - `threads` (worker | single) passes through;
+ * - `threads` (worker | single) and the network `link` conditions pass through;
  * - a mode is checked against `content.modes` when the project defines game
  *   modes, and noted as ignored otherwise.
  *
@@ -81,6 +81,7 @@ export function resolvePlayStart(options: PlayStartOptions, project: PlayStartPr
   if (options.variables !== undefined) out.variables = options.variables;
   // A play-test's threading mode passes through (the page applies it over sim_thread).
   if (options.threads !== undefined) out.threads = options.threads;
+  if (options.link !== undefined) out.link = options.link;
 
   if (options.mode !== undefined) {
     const modes = project.content['modes'];

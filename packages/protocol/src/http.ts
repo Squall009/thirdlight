@@ -10,7 +10,8 @@
  * Pure: no I/O.
  */
 import { ID_RE } from '@thirdlight/project-model/limits';
-import { PROJECT_SAVE_FORMAT, SCRIPT_SAVE_LIMITS } from '@thirdlight/project-model/limits';
+import { netLinkConditionsOf, PROJECT_SAVE_FORMAT, SCRIPT_SAVE_LIMITS } from '@thirdlight/project-model/limits';
+import type { NetLinkConditions } from '@thirdlight/project-model';
 
 export { PROJECT_SAVE_FORMAT };
 import { MUTATION_OPS, QUERY_OPS, STRUCTURE_OPS, VOXEL_WORLD_OPS } from '@thirdlight/commands/mutation-ops';
@@ -109,6 +110,8 @@ export interface PlayStartOptions {
   saveSlot?: string;
   /** Where this play's simulation runs (a worker or the page's main thread), over the project's `sim_thread`. */
   threads?: 'worker' | 'single';
+  /** The network link conditions of this play (delay, jitter, bandwidth, a forced disconnect; seeded). */
+  link?: NetLinkConditions;
 }
 
 // ---- GET /api/v1/projects/:projectId/play/progress ---------
@@ -133,7 +136,7 @@ export const PLAY_START_PROJECT_SAVE_MAX_BYTES = 1_048_576;
 const PLAY_SAVE_SLOT_RE = /^[1-9][0-9]?$/;
 
 const PLAY_START_FIELDS = new Map([
-  ['options', '{ demo?: boolean, sceneId?, mode?, variables?, save?, saveSlot?, threads? }'],
+  ['options', '{ demo?: boolean, sceneId?, mode?, variables?, save?, saveSlot?, threads?, link? }'],
   ['sessionId', 'sess- + 32 hex (optional: the browser session to play in)'],
 ]);
 const PLAY_OPTIONS_FIELDS = new Map([
@@ -144,6 +147,7 @@ const PLAY_OPTIONS_FIELDS = new Map([
   ['save', 'a project save document { format: "thirdlight.save", version, doc, ... } (at most 1 MiB)'],
   ['saveSlot', '1-99 (a project save slot)'],
   ['threads', '"worker" | "single": where the simulation runs for this play (absent: the project setting sim_thread)'],
+  ['link', '{ delayMs?, jitterMs?, bandwidthBytesPerSecond?, disconnectAfterS?, seed? }: the network link conditions of this play'],
 ]);
 
 /** Validate the start fields of the play-start options (pure). */
@@ -188,6 +192,11 @@ function parsePlayStartOptions(o: Record<string, unknown>): { ok: true; start: P
     // A play-test's threading mode (the page URL flag ?threads= still wins, as over the setting).
     if (o.threads !== 'worker' && o.threads !== 'single') return bad('/options/threads', 'options.threads must be "worker" or "single"');
     start.threads = o.threads;
+  }
+  if (o.link !== undefined) {
+    const l = netLinkConditionsOf(o.link);
+    if (!l.ok) return bad(`/options/link${l.path}`, `options.link: ${l.message}`);
+    start.link = l.value;
   }
   if (start.save !== undefined && start.saveSlot !== undefined) return bad('/options/saveSlot', 'give options.save or options.saveSlot, not both');
   if (start.sceneId !== undefined && (start.save !== undefined || start.saveSlot !== undefined)) return bad('/options/sceneId', 'a save decides where the game continues: give options.sceneId or a save, not both');

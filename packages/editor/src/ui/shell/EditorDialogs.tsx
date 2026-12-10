@@ -69,6 +69,10 @@ export function EditorDialogs(props: EditorDialogsProps): JSX.Element {
             <span className="tl-field__label">Variables (JSON object)</span>
             <textarea className="tl-input" aria-label="play from variables" rows={4} placeholder='{"gold": 100, "chapter": 2}' value={playFromForm.variables} onChange={(e) => setPlayFromForm((f) => ({ ...f, variables: e.target.value, error: null }))} />
           </label>
+          <label className="tl-field">
+            <span className="tl-field__label">Network link (JSON object: delayMs, jitterMs, bandwidthBytesPerSecond, disconnectAfterS, seed)</span>
+            <textarea className="tl-input" aria-label="play from network link" rows={2} placeholder='{"delayMs": 100, "jitterMs": 50, "seed": 7}' value={playFromForm.link} onChange={(e) => setPlayFromForm((f) => ({ ...f, link: e.target.value, error: null }))} />
+          </label>
           {saveSchema !== null && (
             <label className="tl-field">
               <span className="tl-field__label">Save slot</span>

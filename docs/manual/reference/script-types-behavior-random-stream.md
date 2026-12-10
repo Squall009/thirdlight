@@ -1076,6 +1076,34 @@ export interface BehaviorStatsLighting {
 }
 ```
 
+<a id="script-type-net-link-stats"></a>
+## `NetLinkStats`
+
+```ts
+/** One connection's counters (the endpoint's latest connection). */
+export interface NetLinkStats {
+  /** The endpoint id. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /** The smoothed round trip (ms) of the game's ping samples (`ctx.net.time.sample`), or null before the first. */
+  readonly rttMs: number | null;
+  /** Messages and bytes received since the connection opened. */
+  readonly messagesIn: number;
+  readonly bytesIn: number;
+  /** Messages and bytes sent since the connection opened. */
+  readonly messagesOut: number;
+  readonly bytesOut: number;
+  /** Messages and bytes each way over the last whole second of game time. */
+  readonly messagesInPerSecond: number;
+  readonly bytesInPerSecond: number;
+  readonly messagesOutPerSecond: number;
+  readonly bytesOutPerSecond: number;
+  /** Events that arrived and wait for a step (the step budget's queue). */
+  readonly queued: number;
+}
+```
+
 <a id="script-type-dialogue-variable-value"></a>
 ## `DialogueVariableValue`
 
@@ -1238,27 +1266,4 @@ export interface WindChange {
   /** A texture asset id: the gust pattern (its red channel). */
   noise?: string;
 }
-```
-
-<a id="script-type-entity-write-result"></a>
-## `EntityWriteResult`
-
-```ts
-/** What `set` answers: queued (`ok`), or refused with the field and why. */
-export interface EntityWriteResult {
-  readonly ok: boolean;
-  /** The refused field (`light.type`), or the component ('' when queued). */
-  readonly field: string;
-  /** Why it was refused ('' when queued). */
-  readonly code: EntityWriteCode | '';
-  readonly message: string;
-}
-```
-
-<a id="script-type-ui-event-kind"></a>
-## `UiEventKind`
-
-```ts
-/** What a UI event is. */
-export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
 ```

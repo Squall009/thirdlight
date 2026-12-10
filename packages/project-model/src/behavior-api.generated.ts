@@ -407,6 +407,7 @@ export const BEHAVIOR_API_SKIPPED: readonly { path: string; reason: string }[] =
   {"path":"net.time.sample","reason":"the clock is fed from code"},
   {"path":"net.serverTime","reason":"the clock is fed from code"},
   {"path":"net.rtt","reason":"the clock is fed from code"},
+  {"path":"stats.net","reason":"connections are read from code"},
   {"path":"dialogue.variables","reason":"a map of values; use Dialogue variable"},
   {"path":"dialogue.history","reason":"a list of records; UI documents bind dialogue.backlog"},
   {"path":"timeline.events","reason":"a list of records; the Timeline ended and Timeline marker nodes check one"},

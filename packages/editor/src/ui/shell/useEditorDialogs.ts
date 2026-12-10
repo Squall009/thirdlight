@@ -21,7 +21,7 @@ export function useEditorDialogs(deps: EditorDialogsDeps) {
   /** The open modal (File → Export…, Help → Shortcuts / About). */
   const [dialog, setDialog] = useState<'export' | 'shortcuts' | 'about' | 'instances' | 'playFrom' | 'snapping' | null>(null);
   /** The "Play from…" form (a scene, script variables as JSON, a save slot). */
-  const [playFromForm, setPlayFromForm] = useState({ sceneId: '', variables: '', saveSlot: '', mode: '', busy: false, error: null as string | null });
+  const [playFromForm, setPlayFromForm] = useState({ sceneId: '', variables: '', saveSlot: '', mode: '', link: '', busy: false, error: null as string | null });
   /**
    * The scatter dialog's form (an instance set of one model).
    * A 20 × 20 m square (it was a 40 × 8 m side-scroller strip) —
@@ -110,8 +110,21 @@ export function useEditorDialogs(deps: EditorDialogsDeps) {
         return;
       }
     }
+    let link: Record<string, unknown> | undefined;
+    if (f.link.trim() !== '') {
+      try {
+        const v = JSON.parse(f.link) as unknown;
+        if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error('not an object');
+        link = v as Record<string, unknown>;
+      } catch {
+        setPlayFromForm((x) => ({ ...x, error: 'The network link must be a JSON object, e.g. {"delayMs": 100, "jitterMs": 50}' }));
+        return;
+      }
+    }
     const start = {
       ...(f.sceneId !== '' ? { sceneId: f.sceneId } : {}),
+      // The network link conditions (the backend checks them).
+      ...(link !== undefined ? { link } : {}),
       ...(variables !== undefined ? { variables } : {}),
       ...(f.saveSlot !== '' ? { saveSlot: f.saveSlot } : {}),
       // The game mode the run starts in.

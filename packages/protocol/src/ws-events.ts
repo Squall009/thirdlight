@@ -125,6 +125,8 @@ export interface PlayStartResolved {
   mode?: string;
   /** Where this play's simulation runs, over the project setting `sim_thread`. */
   threads?: 'worker' | 'single';
+  /** The network link conditions of this play. */
+  link?: import('@thirdlight/project-model').NetLinkConditions;
 }
 
 // ---- server → client builders ------------------------------------------

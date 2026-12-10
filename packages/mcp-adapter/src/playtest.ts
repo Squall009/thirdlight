@@ -84,6 +84,8 @@ export interface PlaytestSpec {
   readonly threads?: PlaytestThreads | 'both';
   /** Runs per threading mode (1-8, default 2). */
   readonly runs?: number;
+  /** The network link conditions of every run (delay, jitter, bandwidth, a forced disconnect; seeded: each run the same). */
+  readonly link?: Readonly<Record<string, unknown>>;
   /** The input script (or a driver). */
   readonly frames?: readonly PlaytestFrame[];
   readonly driver?: PlaytestDriver;
@@ -318,6 +320,7 @@ export function checkPlaytestSpec(spec: PlaytestSpec): Check<{ threads: Playtest
   const timeoutMs = spec.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!isInt(timeoutMs) || timeoutMs < 10_000 || timeoutMs > MAX_TIMEOUT_MS) return { ok: false, message: `timeoutMs must be 10000-${MAX_TIMEOUT_MS}` };
   if (spec.variables !== undefined && !isPlainObject(spec.variables)) return { ok: false, message: 'variables must be an object {key: JSON value}' };
+  if (spec.link !== undefined && !isPlainObject(spec.link)) return { ok: false, message: 'link must be an object { delayMs?, jitterMs?, bandwidthBytesPerSecond?, disconnectAfterS?, seed? }' };
   return { ok: true, value: { threads, runs, frames, atSteps: [...atSteps].sort((a, b) => a - b), fields: [...fields], timeoutMs } };
 }
 
@@ -440,6 +443,7 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
     if (spec.mode !== undefined) options['mode'] = spec.mode;
     if (spec.variables !== undefined) options['variables'] = spec.variables;
     if (mode !== 'project') options['threads'] = mode;
+    if (spec.link !== undefined) options['link'] = spec.link;
     const started = await backend.startPlay({ options });
     if (!isPlainObject(started.body) || started.body['ok'] !== true) {
       const e = backendError('play start', started);

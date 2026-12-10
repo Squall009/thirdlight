@@ -36,8 +36,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
 | [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
 | [Script API types (from `BehaviorUi`)](script-types-behavior-ui.md) | 54 sections |
-| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 55 sections |
-| [Script API types (from `DeclaredProperty`)](script-types-declared-property.md) | 62 sections |
+| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 54 sections |
+| [Script API types (from `EntityWriteResult`)](script-types-entity-write-result.md) | 64 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -64,7 +64,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 35 sections |
 | [Limits and defaults: project-model (part 2, from `materials.ts`)](limits-project-model-2.md) | 27 sections |
-| [Limits and defaults: project-model (part 3, from `validate.ts`)](limits-project-model-3.md) | `validate.ts`, `vertex-paint-stroke.ts`, `vertex-paint.ts`, `voxel-fluid.ts`, `voxel-kit.ts`, `voxel-materials.ts`, `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |
+| [Limits and defaults: project-model (part 3, from `ui-documents.ts`)](limits-project-model-3.md) | `ui-documents.ts`, `validate.ts`, `vertex-paint-stroke.ts`, `vertex-paint.ts`, `voxel-fluid.ts`, `voxel-kit.ts`, `voxel-materials.ts`, `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 31 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |

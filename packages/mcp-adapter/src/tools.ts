@@ -53,6 +53,9 @@ import {
 } from '@thirdlight/protocol';
 import {
   INSTANCE_FLOATS,
+  NET_LINK_BANDWIDTH_MIN,
+  NET_LINK_DELAY_MAX_MS,
+  NET_LINK_DISCONNECT_MAX_S,
   SAVE_LIMITS,
 } from '@thirdlight/project-model/limits';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -85,6 +88,20 @@ const MUTATION_OPS = [...PROTOCOL_MUTATION_OPS, ...VOXEL_WORLD_OPS, ...STRUCTURE
 const TOOL_CONTROL_COMMANDS = [...GAME_CONTROL_COMMANDS, SIGNAL_DEBUG_COMMAND_NAME] as const;
 
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+
+/** A play's network link conditions (Play start and playtest options; the backend checks them again). */
+const LINK_CONDITIONS_SCHEMA = {
+  type: 'object',
+  description: 'the network link conditions (seeded): every connection of the play delayed, jittered, limited in bandwidth each way and dropped after a time',
+  properties: {
+    delayMs: { type: 'number', minimum: 0, maximum: NET_LINK_DELAY_MAX_MS },
+    jitterMs: { type: 'number', minimum: 0, maximum: NET_LINK_DELAY_MAX_MS },
+    bandwidthBytesPerSecond: { type: 'integer', minimum: NET_LINK_BANDWIDTH_MIN },
+    disconnectAfterS: { type: 'number', minimum: 0, maximum: NET_LINK_DISCONNECT_MAX_S },
+    seed: { type: 'integer', minimum: 0, maximum: 4294967295 },
+  },
+  additionalProperties: false,
+} as const;
 
 /** The advertised tools (plain JSON Schema input schemas — no zod). */
 export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
@@ -392,6 +409,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         save: { type: 'object', description: 'a project save document (format "thirdlight.save") to continue from' },
         saveSlot: { type: 'string', pattern: '^[1-9][0-9]?$', description: `continue from this project save slot of the Play page (1-${SAVE_LIMITS.slots})` },
         threads: { type: 'string', enum: ['worker', 'single'], description: 'where this play\'s simulation runs (a worker or the page\'s main thread), over the project setting sim_thread' },
+        link: LINK_CONDITIONS_SCHEMA,
       },
       additionalProperties: false,
     },
@@ -429,6 +447,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         variables: { type: 'object' },
         threads: { type: 'string', enum: ['project', 'worker', 'single', 'both'] },
         runs: { type: 'integer', minimum: 1, maximum: 8 },
+        link: LINK_CONDITIONS_SCHEMA,
         frames: { type: 'array', minItems: 1, maxItems: 20000, items: { type: 'object' } },
         driver: { type: 'string', description: 'not taken here: a driver (the project\'s own Node module) runs from node tools/playtest.mjs <game folder> --driver <file>' },
         observe: {
@@ -758,7 +777,7 @@ async function playStart(ctx: McpContext, a: Record<string, unknown>): Promise<C
     options.demo = a.demo;
   }
   // The start options and the threading mode go in `options` too (the backend validates and resolves them).
-  for (const k of ['sceneId', 'mode', 'variables', 'save', 'saveSlot', 'threads'] as const) if (a[k] !== undefined) options[k] = a[k];
+  for (const k of ['sceneId', 'mode', 'variables', 'save', 'saveSlot', 'threads', 'link'] as const) if (a[k] !== undefined) options[k] = a[k];
   if (Object.keys(options).length > 0) body.options = options;
   if (a.sessionId !== undefined) {
     if (typeof a.sessionId !== 'string') return toolError('sessionId must be a string');
@@ -1299,6 +1318,7 @@ async function playtest(ctx: McpContext, a: Record<string, unknown>): Promise<Ca
   if (a.variables !== undefined) spec.variables = a.variables as Record<string, unknown>;
   if (a.threads !== undefined) spec.threads = a.threads as PlaytestSpec['threads'];
   if (a.runs !== undefined) spec.runs = a.runs as number;
+  if (a.link !== undefined) spec.link = a.link as PlaytestSpec['link'];
   if (a.frames !== undefined) spec.frames = a.frames as PlaytestSpec['frames'];
   if (a.observe !== undefined) spec.observe = a.observe as PlaytestSpec['observe'];
   if (a.timeoutMs !== undefined) spec.timeoutMs = a.timeoutMs as number;

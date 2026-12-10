@@ -1,8 +1,31 @@
-# Script API types (from `DeclaredProperty`)
+# Script API types (from `EntityWriteResult`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-entity-write-result"></a>
+## `EntityWriteResult`
+
+```ts
+/** What `set` answers: queued (`ok`), or refused with the field and why. */
+export interface EntityWriteResult {
+  readonly ok: boolean;
+  /** The refused field (`light.type`), or the component ('' when queued). */
+  readonly field: string;
+  /** Why it was refused ('' when queued). */
+  readonly code: EntityWriteCode | '';
+  readonly message: string;
+}
+```
+
+<a id="script-type-ui-event-kind"></a>
+## `UiEventKind`
+
+```ts
+/** What a UI event is. */
+export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
+```
 
 <a id="script-type-declared-property"></a>
 ## `DeclaredProperty`

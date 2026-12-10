@@ -74,6 +74,8 @@ export const GAME_OBSERVATION_SECTIONS = [
   'shell',
   // The voxel worlds' rooms, their portals and the newest path answers (runtime voxel-observe.ts).
   'voxels',
+  // The network connections' counters: state, round trip, messages and bytes each way, events waiting (runtime net-stats.ts).
+  'net',
 ] as const;
 
 /** Why a `sections` value is refused (it names the valid sections), or null. */

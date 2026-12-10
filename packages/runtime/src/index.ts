@@ -357,6 +357,7 @@ export { debugCallProblem, debugCallRefusal, ENGINE_DEBUG_COMMANDS, SIGNAL_DEBUG
 export { ASSET_KEY_MAX_LENGTH, MAX_FRAME_ASSET_ANSWERS, RuntimeAssetHandles, validateAssetAnswers, type AssetHandleAnswer, type AssetHandleRequest, type AssetHandleState, type BehaviorAssets } from './asset-handles';
 export { MAX_FRAME_NET_EVENTS, MAX_FRAME_NET_SENDS, NET_MESSAGE_MAX_BYTES, NET_REASON_MAX_LENGTH, NET_SEND_BUFFER_BYTES, NET_STEP_EVENT_BYTES, RuntimeNet, validateNetEvents, validateNetSent, type BehaviorNet, type BehaviorNetTime, type NetConnection, type NetConnectionState, type NetEvent, type NetEventKind, type NetEventRecord, type NetPort, type NetRequest, type NetSentRecord } from './net';
 export { NET_CLOCK_SAMPLES } from './net-clock';
+export type { NetLinkStats } from './net-stats';
 export { parseRecordingText, recordingText } from './input-recording';
 export { HiddenFloor, hiddenCatchUpSeconds, threadTimers, type FloorTimers } from './hidden-floor';
 // Project save documents (ctx.saves).
@@ -427,7 +428,7 @@ export { OCCLUDEE_KINDS, occludeeClassOf, occludeeScreenShare, OCCLUDER_ROLES, o
 export { LIGHTING_TIER_SETTINGS, levelLighting } from '@thirdlight/project-model';
 export { DEFAULT_QUALITY_LEVELS, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
 // The simulation's step rate when a project sets none (project-model's).
-export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf } from '@thirdlight/project-model';
+export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, NET_LINK_DEFAULT_SEED, netLinkConditionsOf, type NetLinkConditions } from '@thirdlight/project-model';
 export { clampAlpha, previewFrameSeconds } from './frame-clock';
 export { ENGINE_STATS_NONE, STATS_WINDOW_MS, engineStatsOf } from './engine-stats';
 export {

@@ -240,7 +240,7 @@ export class RuntimeInstance implements Runtime {
       frameDone: () => this.onFrame?.(),
     }, args.isM2, args.timing.settleSteps);
     this.ident = { snapshotId: args.snapshotId, revision: args.revision, clockLabel: args.clockLabel };
-    this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message), args.actions.recorded === true);
+    this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message), args.actions.recorded === true, this.sim.hz);
     this.driverKind = args.driverKind;
     this.onFrame = args.onFrame;
     this.modules = [...args.modules];
@@ -926,6 +926,8 @@ export class RuntimeInstance implements Runtime {
     if (splines !== null) m2.splines = splines;
     const voxelWorlds = this.entities.voxels.stats();
     if (voxelWorlds.length > 0) m2.voxelWorlds = voxelWorlds;
+    const net = this.net.stats();
+    if (net.length > 0) m2.net = net;
     return { ok: true, diagnostics: Object.assign(m2, this.faults.failure()) };
   }
 

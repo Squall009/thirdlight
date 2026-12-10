@@ -233,6 +233,17 @@ no second recording, no second follower.
   endpoint's newest message this step), `serverTime` and `rtt` rebuild the same at every step of a replay. The
   estimate: mean offset of the quicker half of the last 48 samples (`NET_CLOCK_SAMPLES`), round trip their
   median; no slewing (a game that needs a monotonic server time holds the larger of its last two reads).
+- 2026-12-10 (lead default): the link conditioner wraps the play's transport (socket or a test's) in the game host:
+  delay and seeded jitter each way with order kept (a lane's arrivals never go backwards, one timer hands over
+  what is due), a bandwidth limit each way, a forced disconnect as a lost connection (1006, what was on the way
+  lost); no packet loss (a WebSocket loses none; a drop is the disconnect). The seed's stream is per link in open
+  order. It is a test setting, never project data: `link` on the Play start options (tl_play_start, the editor's
+  Play from… as JSON, tl_playtest for every run), checked by `netLinkConditionsOf` (project-model, limits subpath).
+- 2026-12-10 (lead default): the counters are the simulation's, not the socket's: a message in when a step
+  delivers it, out when a step sends it (a secret by its length), per second of game time, so they replay the
+  same; `ctx.stats.net` (joined to the page's stats where scripts read them) and the observation's `net` section
+  (read from the runtime diagnostics' `net`, so no new runtime member). Queue depth is the events waiting for a
+  step; the conditioner's in-flight messages are not counted.
 
 ## 8. Progress
 
@@ -245,7 +256,7 @@ no second recording, no second follower.
 | 54.4 | done 2026-12-10 — `hidden_step_hz` (2), worker and page frame loop step on a timer while hidden, no drawing, `ctx.input.pageHidden()`; no catch-up burst on return; browser run unverified (78b1cbb2) |
 | 54.5 | done 2026-12-10 — proven as built: connections live with the play across scene swaps (two voxel worlds), a reload and a run restart; nothing lost or reordered (67ff6cfa) |
 | 54.6 | done 2026-12-10 — `ctx.net.time.now/sample`, `ctx.net.serverTime/rtt` per endpoint, `ActionFrame.netTime`; 100 % of reports within 20 ms on a 150 ms-jitter link, replay identical (9fcabd9b) |
-| 54.7 | not started |
+| 54.7 | done 2026-12-10 — seeded link conditioner (delay, jitter, bandwidth, forced disconnect) as Play/playtest `link`; counters in `ctx.stats.net` and observe `net`, equal to a real server's counts (COMMIT) |
 | 54.8 | not started |
 | 54a close | not started |
 | 54.9 | not started |
@@ -262,6 +273,17 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.7 — the link conditioner and counters (2026-12-10)
+
+- `packages/game-host/src/net-link.test.ts` (driven clock, a stand-in link, 300 messages of 16 B–4 KiB each way at
+  delay 40, jitter 60 ms, 256 KiB/s): seed 7 twice gives the same 600 arrival times and order, seed 8 others; each
+  way in order, none sooner than the delay; a drop at 0.5 s closes 1006, nothing arrives after, later sends refused.
+- `tests/integration/net/net-counters.test.ts`, real `ws` server over the conditioner (15 ms, 10 ms jitter,
+  512 KiB/s), page and real worker: 200 messages each way plus a report a second; the observation's in/out
+  messages and bytes equal the server's, queued 0, last second 1 out (the report), 0 in; every `ctx.stats.net`
+  report's sent count equals the server's received count at that moment. The editor's Play from… field and a
+  real browser Play with `link` are **unverified** (no browser test).
 
 ### 54.6 — the clock (2026-12-10)
 

@@ -31,6 +31,7 @@ import { FrameEncoder } from './sim-state';
 import { PHYSICS_MEMORY_CAP_BYTES, type MainToWorker, type SimCommand, type SimEndpoint, type SimInitMessage, type SimQuery, type WorkerToMain } from './sim-protocol';
 import { stepDigest } from './step-digest';
 import { NetHost, recordedTransport, type NetTransport } from './net-host';
+import { linkTransport, type LinkClock } from './net-link';
 import { socketTransport } from './net-socket';
 import { TickInputSource } from './tick-input';
 import { applySimCommand } from './sim-worker-commands';
@@ -77,6 +78,8 @@ export interface SimWorkerDeps {
   voxelPorts?(root: string, worlds: readonly ShippedVoxelWorld[], streams: VoxelStreamsReport): FollowedVoxelPorts;
   /** How the scripts' connections reach their servers (absent: this thread's sockets; null: no network). */
   netTransport?: NetTransport | null;
+  /** Tests: the link conditioner's clock and timers (absent: this thread's). */
+  linkClock?: LinkClock;
   /** Tests: the worker's clock (seconds) and timers, driving the hidden page's frames by hand (absent: this thread's). */
   clock?: () => number;
   floorTimers?: FloorTimers;
@@ -241,7 +244,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
         // The scripts' connections: their sockets live here, beside the simulation (the page never relays them);
         // a replay's carry no socket (its frames hold what arrived).
-        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? deps.netTransport : m.replay !== undefined ? recordedTransport() : socketTransport(), workerNetClock(deps.clock)) } : {}),
+        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? linkTransport(deps.netTransport, m.net.link, deps.linkClock) : m.replay !== undefined ? recordedTransport() : linkTransport(socketTransport(), m.net.link), workerNetClock(deps.clock)) } : {}),
         // The waves read the active scene's wind (its look's as the page read it, else the project's).
         ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>> } } : {}),
       });

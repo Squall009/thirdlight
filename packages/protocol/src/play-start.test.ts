@@ -20,6 +20,14 @@ describe('play start options', () => {
     // A play-test's threading mode.
     expect(parsePlayStartRequest({ options: { threads: 'single' } })).toEqual({ ok: true, request: { demo: true, start: { threads: 'single' } } });
     expect(parsePlayStartRequest({ options: { threads: 'worker', variables: { a: 1 } } })).toEqual({ ok: true, request: { demo: true, start: { variables: { a: 1 }, threads: 'worker' } } });
+    // The network link conditions (rebuilt field by field).
+    const link = { delayMs: 80, jitterMs: 40.5, bandwidthBytesPerSecond: 65536, disconnectAfterS: 30, seed: 9 };
+    expect(parsePlayStartRequest({ options: { link } })).toEqual({ ok: true, request: { demo: true, start: { link } } });
+    for (const bad of [[1], { delayMs: -1 }, { jitterMs: 10_001 }, { bandwidthBytesPerSecond: 100 }, { bandwidthBytesPerSecond: 2048.5 }, { disconnectAfterS: 1e9 }, { seed: -2 }, { loss: 0.1 }]) {
+      const r = parsePlayStartRequest({ options: { link: bad } });
+      expect(r.ok, JSON.stringify(bad)).toBe(false);
+      if (!r.ok) expect(r.error.path ?? '').toMatch(/^\/options\/link/);
+    }
   });
 
   it('refuses bad values and conflicting options', () => {

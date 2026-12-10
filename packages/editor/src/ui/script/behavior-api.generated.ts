@@ -2584,6 +2584,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "The window the times are measured over (ms)."
+    },
+    {
+      "name": "net",
+      "kind": "property",
+      "detail": "readonly NetLinkStats[]",
+      "doc": "Each network endpoint's latest connection: state, round trip, messages and bytes each way, events waiting (counted by the simulation, not the page; empty before a connection opens)."
     }
   ],
   "BehaviorStatsLighting": [

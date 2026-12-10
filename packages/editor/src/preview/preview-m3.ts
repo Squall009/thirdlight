@@ -25,7 +25,7 @@
  */
 import { sha256HexAsync } from '@thirdlight/shared';
 import { PREVIEW_MODULE_SPECS } from './module-specs';
-import type { RuntimeSnapshot } from '@thirdlight/runtime';
+import type { NetLinkConditions, NetLinkStats, RuntimeSnapshot } from '@thirdlight/runtime';
 import {
   openRuntimeContent,
   type GameHost,
@@ -228,7 +228,7 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     // A streamed audio file plays from its locator URL (same origin: Web Audio hears it).
     assetUrl: (path) => new URL(urlOf(path), location.href).href,
     workerUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_SIM_WORKER_FILE}${cfg.net != null ? `?content=${encodeURIComponent(cfg.net.contentId)}` : ''}`, location.href).href,
-    ...(cfg.net != null ? { net: { addresses: cfg.net.addresses } } : {}),
+    ...(cfg.net != null ? { net: { addresses: cfg.net.addresses, ...(startBlock?.link !== undefined ? { link: startBlock.link } : {}) } } : {}),
     meshWorkerUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_MESH_WORKER_FILE}`, location.href).href,
     physics3dUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_PHYSICS_3D_FILE}`, location.href).href,
     decoderBase: PREVIEW_DECODER_BASE,
@@ -552,8 +552,8 @@ export function bootstrapPreviewM3(): void {
     // The parts only the simulation can answer (asked of the worker in worker mode).
     const behaviors = entityId !== undefined ? await behaviorValues(h.access, entityId) : null;
     const debug = await h.access.debugObservation();
-    // The voxel worlds' rooms, portals and newest paths: read only when asked for (all parts, or `voxels` named).
-    const voxels = sections === undefined || sections.includes('voxels') ? await h.access.voxelObservation() : null;
+    // The voxel worlds' rooms, portals and newest paths, and the network connections' counters: read only when asked for (all parts, or named).
+    const [voxels, net] = await Promise.all([sections === undefined || sections.includes('voxels') ? h.access.voxelObservation() : null, sections === undefined || sections.includes('net') ? netObservation(h.access) : null]);
     // The run digest now and after the last input exercise (asked of the worker in worker mode).
     const digests = await h.access.runDigests();
     // Which run this is (its number is the run id's replay epoch).
@@ -616,7 +616,7 @@ export function bootstrapPreviewM3(): void {
       // Its model's bones as drawn (after the clips and the look-at turn).
       ...(entityId !== undefined && h.adapter !== null ? renderedBonesOf(h.adapter, entityId) : {}),
       ...(debug !== null && debug !== undefined ? { debug } : {}),
-      ...(voxels !== null && voxels.length > 0 ? { voxels: structuredClone(voxels) } : {}),
+      ...(voxels !== null && voxels.length > 0 ? { voxels: structuredClone(voxels) } : {}), ...(net !== null && net.length > 0 ? { net: { connections: structuredClone(net) } } : {}),
       ...debugCommandsObservation(h),
       ...savesObservationOf(h.host),
       ...uiObservation(h, o.ui),
@@ -735,6 +735,12 @@ function recordBundleTimings(timings: StartTimings): void {
   timings.record('bundleEval', entry.responseEnd, now);
 }
 
+/** Each network endpoint's latest connection's counters (empty: none opened). */
+async function netObservation(access: SimAccess): Promise<readonly NetLinkStats[]> {
+  const d = await access.diagnostics();
+  return d.ok ? (d.diagnostics.net ?? []) : [];
+}
+
 /** The resolved start block the backend puts on the bridged snapshot. */
 interface PlayStartBlock {
   sceneId?: string;
@@ -746,6 +752,8 @@ interface PlayStartBlock {
   mode?: string;
   /** Where this play's simulation runs (over the project setting). */
   threads?: 'worker' | 'single';
+  /** The network link conditions of this play (a test setting). */
+  link?: NetLinkConditions;
 }
 
 /** The host's start options from the resolved block (variables go to the runtime separately). */

@@ -71,6 +71,16 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-net-url-max-length"></a>`NET_URL_MAX_LENGTH` | `512` | The longest address. |
 
+<a id="limits-project-model--net-link"></a>
+## `net-link.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-net-link-bandwidth-min"></a>`NET_LINK_BANDWIDTH_MIN` | `1024` | The lowest bandwidth a link takes (bytes a second): a little above a dial-up modem. |
+| <a id="limit-net-link-default-seed"></a>`NET_LINK_DEFAULT_SEED` | `1` | The seed used when none is given. |
+| <a id="limit-net-link-delay-max-ms"></a>`NET_LINK_DELAY_MAX_MS` | `10000` | The longest delay or jitter a link takes (ms). |
+| <a id="limit-net-link-disconnect-max-s"></a>`NET_LINK_DISCONNECT_MAX_S` | `86400` | The latest forced disconnect (s): a day. |
+
 <a id="limits-project-model--paint-brush"></a>
 ## `paint-brush.ts`
 
@@ -283,10 +293,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-instances"></a>`MAX_INSTANCES` | `65536` | Most copies in one instance set. |
 | <a id="limit-max-tags"></a>`MAX_TAGS` | `32` | At most this many tags per project: one per bit of the 32-bit tag mask queries filter by. |
 | <a id="limit-scene-limits-v3"></a>`SCENE_LIMITS_V3` | `{"playerSpawns":16,"lightsDirectional":1,"lightsAmbient":1,"audioVersions":8,"animationProfileBytes":4096}` | The v3/v4 scene limit values (contract material: fixtures reference them). |
-
-<a id="limits-project-model--ui-documents"></a>
-## `ui-documents.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-ui-limits"></a>`UI_LIMITS` | `{"documentBytes":49152,"widgets":512,"depth":16,"children":128,"styles":64,"tweens":32,"icons":64,"textChars":1024,"nameChars":64,"bindPathChars":128,"listItems":256,"layer":100,"px":16384,"degrees":3600}` |  |

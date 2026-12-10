@@ -27,6 +27,8 @@
 import { isPlainObject } from '@thirdlight/shared';
 
 import { NetClocks } from './net-clock';
+import { NetCounters, type NetLinkStats } from './net-stats';
+import type { BehaviorStats } from './types-behavior-world';
 
 /** A connection's state as a script reads it. */
 export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
@@ -206,6 +208,7 @@ interface Conn {
   /** Bytes this step's sends queued. */
   queued: number;
   view: NetConnection | null;
+  readonly counters: NetCounters;
 }
 
 const KINDS: readonly NetEventKind[] = ['open', 'message', 'close', 'error'];
@@ -269,6 +272,11 @@ export class RuntimeNet {
   /** This step's local time (ms; null before a connection was opened). */
   private now: number | null = null;
   private readonly clocks = new NetClocks();
+  /** Steps of the current second of game time (the counters' rates turn over each `stepsPerSecond`). */
+  private stepOfSecond = 0;
+  /** The counters as read this step (null: to be built). */
+  private statsNow: readonly NetLinkStats[] | null = null;
+  private merged: { base: BehaviorStats; net: readonly NetLinkStats[]; out: BehaviorStats } | null = null;
   private readonly declared: ReadonlySet<string>;
 
   /**
@@ -281,10 +289,13 @@ export class RuntimeNet {
     private readonly log: (message: string) => void,
     private readonly problem: (code: string, message: string) => void,
     private readonly recorded = false,
+    private readonly stepsPerSecond = 120,
   ) {
     this.declared = new Set(port?.endpoints ?? []);
     port?.bind((e) => {
-      if (!recorded) this.waiting.push(e);
+      if (recorded) return;
+      this.waiting.push(e);
+      this.statsNow = null;
     });
     this.api = this.buildApi();
   }
@@ -323,6 +334,7 @@ export class RuntimeNet {
   /** The step's events and local time (applied before any script runs; a script reads them in the step they arrived). */
   deliver(events: readonly NetEventRecord[] | undefined, now?: number): void {
     if (now !== undefined) this.now = now;
+    this.statsNow = null;
     if (events === undefined || events.length === 0) {
       this.step = NO_EVENTS;
       return;
@@ -331,6 +343,7 @@ export class RuntimeNet {
     for (const e of events) {
       const c = this.conns.get(e.c);
       if (c === undefined) continue;
+      if (e.k === 'message') c.counters.received(e.d?.byteLength ?? 0);
       if (e.k === 'open' && c.state === 'connecting') c.state = 'open';
       else if (e.k === 'close') {
         c.state = 'closed';
@@ -344,6 +357,11 @@ export class RuntimeNet {
 
   /** The step ended: its requests go to the host, its send buffers empty. Returns the step's sends as a recording keeps them (undefined: none). */
   flush(): readonly NetSentRecord[] | undefined {
+    this.statsNow = null;
+    if (this.serial > 0 && ++this.stepOfSecond >= this.stepsPerSecond) {
+      this.stepOfSecond = 0;
+      for (const c of this.latest.values()) c.counters.rotate();
+    }
     if (this.out.length === 0) return undefined;
     const out = this.out;
     const sent = this.sent;
@@ -352,6 +370,27 @@ export class RuntimeNet {
     for (const c of this.conns.values()) c.queued = 0;
     if (this.port !== undefined) for (const r of out) this.port.request(r);
     return sent.length > 0 ? Object.freeze(sent) : undefined;
+  }
+
+  /** Each endpoint's latest connection's counters (`ctx.stats.net`, a game observation's `net`), sorted by endpoint. */
+  stats(): readonly NetLinkStats[] {
+    if (this.statsNow !== null) return this.statsNow;
+    const waiting = new Map<number, number>();
+    for (const e of this.waiting) waiting.set(e.c, (waiting.get(e.c) ?? 0) + 1);
+    const out: NetLinkStats[] = [];
+    for (const [endpoint, c] of [...this.latest].sort((a, b) => (a[0] < b[0] ? -1 : 1))) out.push(c.counters.stats(endpoint, c.state, this.clocks.rtt(endpoint), waiting.get(c.id) ?? 0));
+    this.statsNow = Object.freeze(out);
+    return this.statsNow;
+  }
+
+  /** The page's frame statistics with the connections' counters (`ctx.stats`), one object while neither changes. */
+  statsWith(base: BehaviorStats): BehaviorStats {
+    const net = this.stats();
+    const m = this.merged;
+    if (m !== null && m.base === base && m.net === net) return m.out;
+    const out = Object.freeze({ ...base, net });
+    this.merged = { base, net, out };
+    return out;
   }
 
   /** The play ends: the host closes its sockets. */
@@ -381,6 +420,8 @@ export class RuntimeNet {
       }
       if (c.queued + data.byteLength > NET_SEND_BUFFER_BYTES || this.sent.length >= MAX_FRAME_NET_SENDS) return false;
       c.queued += data.byteLength;
+      c.counters.sent(data.byteLength);
+      this.statsNow = null;
       // A copy: the script may reuse its array once send returns.
       const copy = data.slice();
       const secret = options?.secret === true;
@@ -419,7 +460,7 @@ export class RuntimeNet {
         const live = this.latest.get(endpoint);
         if (live !== undefined && (live.state === 'connecting' || live.state === 'open')) return this.viewOf(live);
         this.serial += 1;
-        const c: Conn = { id: this.serial, endpoint, state: 'connecting', queued: 0, view: null };
+        const c: Conn = { id: this.serial, endpoint, state: 'connecting', queued: 0, view: null, counters: new NetCounters() };
         this.conns.set(c.id, c);
         this.latest.set(endpoint, c);
         this.out.push(Object.freeze({ op: 'open' as const, conn: c.id, endpoint }));

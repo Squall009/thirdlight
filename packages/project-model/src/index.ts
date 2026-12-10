@@ -105,6 +105,7 @@ export { DIGEST_RE, isDigest } from './content-helpers';
 export { REQUEST_ID_RE } from './request-id';
 export * from './limits';
 export { lightLayerMaskOf, validateLightLayerMask, validateLightLayerNames } from './light-layers';
+export { NET_LINK_BANDWIDTH_MIN, NET_LINK_DEFAULT_SEED, NET_LINK_DELAY_MAX_MS, NET_LINK_DISCONNECT_MAX_S, netLinkConditionsOf, type NetLinkConditions } from './net-link';
 export { NET_DEPLOY_FILE, NET_ENDPOINT_ID_RE, NET_URL_MAX_LENGTH, canonicalNetEndpoints, isLocalNetHost, netDeployFileText, netUrlProblem, parseNetDeployFile, validateNetEndpoints, type NetEndpoint } from './net-endpoints';
 export { localLightModeOf, upgradeVertexLocalLights, validateLocalLightMode, type LocalLightMode, type MaterialLocalLightMode } from './local-lights';
 export type { AreaLightShape } from './area-lights';

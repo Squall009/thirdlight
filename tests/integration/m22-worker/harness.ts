@@ -25,6 +25,7 @@ import {
   createLocalSimAccess,
   linkBehaviorModules,
   memoryProjectSaveBackend,
+  linkTransport,
   NetHost,
   recordedTransport,
   runSimWorker,
@@ -40,7 +41,7 @@ import {
   type SimWorkerHandle,
 } from '@thirdlight/game-host';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
-import { createRecordedActionSource, type ActionFrame, type Runtime } from '@thirdlight/runtime';
+import { createRecordedActionSource, type ActionFrame, type NetLinkConditions, type Runtime } from '@thirdlight/runtime';
 import { MODULE_SPECS, modulesOf } from '../../game-modules';
 
 type Any = any;
@@ -135,6 +136,8 @@ export interface HarnessConfig {
     readonly transport?: NetTransport;
     /** Single mode: the network clock (ms; absent: the host's). */
     readonly clock?: () => number;
+    /** The link conditions (Play's test setting), over the link in both modes. */
+    readonly link?: NetLinkConditions;
   };
   /**
    * Worker mode only: run the worker core on this thread with these extra platform pieces (a driven clock and
@@ -282,7 +285,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       physics = cfg.wrapPhysics !== undefined ? cfg.wrapPhysics(made.port) : made.port;
     }
     const behaviorModules = await linkBehaviorModules(rows, pins, (path) => import(/* @vite-ignore */ urls[path]!));
-    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, cfg.net.transport ?? (recorded !== null ? recordedTransport() : socketTransport()), cfg.net.clock) } : {}) });
+    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, cfg.net.transport ?? (recorded !== null ? recordedTransport() : linkTransport(socketTransport(), cfg.net.link)), cfg.net.clock) } : {}) });
     const mounted = host.mount();
     if (!mounted.ok) throw new Error(JSON.stringify(mounted.error));
     await settleSaves(host);
@@ -323,7 +326,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       modules,
       ...(cfg.variables !== undefined ? { variables: cfg.variables } : {}),
       ...(cfg.startMode !== undefined ? { startMode: cfg.startMode } : {}),
-      ...(cfg.net !== undefined ? { net: { addresses: cfg.net.addresses } } : {}),
+      ...(cfg.net !== undefined ? { net: { addresses: cfg.net.addresses, ...(cfg.net.link !== undefined ? { link: cfg.net.link } : {}) } } : {}),
     },
     input: recorded !== null ? null : liveInput,
     ...(cfg.loadScene !== undefined ? { loadScene: cfg.loadScene } : {}),

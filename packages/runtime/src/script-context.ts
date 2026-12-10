@@ -199,7 +199,7 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   fields['net'] = { value: p.net.api, enumerable: true };
   // The project UI (the step's UI events in the intent phase).
   fields['ui'] = { value: ui, enumerable: true };
-  fields['stats'] = { get: () => p.engineStats.now(), enumerable: true };
+  fields['stats'] = { get: () => p.net.statsWith(p.engineStats.now()), enumerable: true };
   fields['display'] = { value: p.loop.display, enumerable: true };
   fields['lighting'] = { value: p.engineStats.lighting, enumerable: true };
   // Conversations (ctx.dialogue; calls apply at the end of the step).
