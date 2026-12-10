@@ -421,7 +421,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.8 | DONE 2026-12-10: play-start sets its tier and puts the project's back (unit over HTTP). Town, forest, 3 plays before/after: no change measured (town still 10–17 s, forest 13–24 s: streaming jobs). Page shares: first render 16–29 %, voxel draws 14–21 %; impostor bakes, fog fill under 0.1 %; fades 0 (none in view). First mask draws without a fade (cf22d7e9). Check GREEN 420 s. §9 |
 | 53.7 | DONE 2026-12-10 (cut by §3/§5: the material list cache; the rebuild by a command, a new op): perf row 13, plant lists held (fbcf9157); plant tiles after the answer, one undo step (D860 fixed, 65a17a3a): town paint 3.3 s → 188 ms; overlay rebuilt at the next write after a refusal (D858 in part, b59ea0c4). §9 Check GREEN 465 s (with 53.6). |
 | 53.6 | DONE 2026-12-10: far atlas shrinks after a jump (33d00f5b: held bricks moved down; farGpu via the registry); E12 map 368.8 → 63.8 MiB, jump back 565.9 MiB (147 %, soft, q4). Table at low: all inside, new rows 0; forest at high farGpu 377.9 of 384; far caches 423–425 MB. Row 36: texture levels ~128 MiB qualify, not built (§7). §9; check GREEN 465 s (with 53.7) |
-| 53 close | not started |
+| 53 close | IN PROGRESS: review fixes c2090e17, f04d3a49, 48c3df70, 0eaa335b, 47abc494, ad6b2456, 02612f05, 778ae847, a31e4391, ef62e883, 98d27fb6; check RED 434 s (establish, templates: a close asked the registry; fixed 98d27fb6), --failed GREEN 43 s; phase run next |
 
 ## 9. Results
 
@@ -1748,3 +1748,37 @@ read them. The streamed textures keep every decoded level on the CPU (`texture-s
 a level change): on the town at low the six 4096² sheets, 128.1 MiB on the GPU, so about as much in the page heap: one
 release over 50 MiB. Neither built here (the texture one is a change of how levels change: from the GPU's copy);
 handed to the lead (§7).
+
+### 53 close
+
+**Review** (a fresh agent that built none of 53, read only; its page ~/.cache/thirdlight-phase53/work/53-close/review.md). What was done to each finding:
+
+- MUST 1 (the low tier's 0.25° sun step lost when the level is applied before any sun exists): fixed, c2090e17 (and
+  ef62e883 within the function's size): `setLimits` keeps the step with no sun; a unit applies low first, realizes a
+  sun, turns it 0.1° a frame for 300 frames: 101 draws (one every third frame); the unit failed before the fix.
+- SHOULD 1 (picture areas by name words): fixed, f04d3a49: an area owns a folder or an exact list of files; a file
+  the shared material, shader, surface or stream code reads (height fog, the cover tint and its source, fog light,
+  the light volume's layout, colours and read, the effects' curves and noise) takes the whole set, as does a new file
+  until it is listed. The test asserts those named files take all 104; docs/pictures.md says the rule.
+- SHOULD 2 (the own-target source check missed `?.(` calls): fixed, 48c3df70; the widened check finds no draw
+  outside the helper and its owners.
+- SHOULD 3 (the far plane ratcheting on a camera swap): fixed, 0eaa335b: the lens far is kept per camera; a unit
+  swaps A → B → A with the reach shrinking (A back to 200 then 100 m, B to 300) and five more swaps ratchet neither.
+- SHOULD 4 (the Scene view's level test checked only the resolver): fixed, 47abc494: the wrapper is gone; the real
+  `SceneVoxels` with a recording worker posts one `open` at low's rings, none on a frame at the same level, and one
+  close and one open at high's rings when the level changes.
+- SHOULD 5 (the undo-while-tiles test accepted both outcomes): fixed, ad6b2456: the follow-ups' line holds its next
+  run once begun (`holdNextRun`, reached through the backend's `_test`); the undo lands while it is held; the test
+  asserts one stop and one finished run, the files as before.
+- SHOULD 6 (decoded plant lists held for the backend's life): fixed, 02612f05 and 98d27fb6: dropped when the project
+  closes (by the folder its worlds were read from; asking the service at close broke a release then takeover, the
+  check's red) and when a world is deleted or renamed; units count the folders held.
+- NOTE `holdPasses` before the `try`: fixed, 778ae847 (released when the keys throw).
+- NOTE a throw in the far trim's timer: fixed, 778ae847 (caught, warned, the trim let go).
+- NOTE one run's numbers in source comments (`frame-arbiter.ts`, `voxel-far-recolour.ts`, `voxel-far-staging.ts`):
+  fixed, 778ae847 (say why, no numbers).
+- NOTE bench world keys leave out engine code: said on docs/pictures.md beside the cached worlds, a31e4391.
+- NOTE `nearReachOf` every frame, and `gpu-pass-tally.ts` as a second GPU timer: noted, one line each under the
+  roadmap's "noted for after" (778ae847).
+- NOTE 53.7's cut halves and row 36: already logged (§7, roadmap); nothing to do.
+
