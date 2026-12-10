@@ -1922,4 +1922,4 @@ the export deleted after; 1-minute load 4.49): longest page frame 56.9 ms, 0 ove
 A1's (render passes the change does not touch too: 4.16 ms a frame against 3.36) on a busier hour; the recolour's
 span 0.061 ms a frame against 0.050. One run, recorded, not chased. Staging: `voxel-slice/voxels` identical to 53.0d's
 list (far/world.json excepted) after every run; nothing placed outside the chain's own undone placements; staging
-stopped, no process left.
+stopped, no process left. The check at 7ff57b47: GREEN in 465 s (build, lint, 1,106 unit files, the boot check).
