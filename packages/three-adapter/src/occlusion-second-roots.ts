@@ -4,64 +4,82 @@
  * first-pass draw again (projected, listed, sorted and handed to the
  * render-object function only to be turned away), which on a scene of many
  * draws costs the page about as much as the first render. So before the
- * second render each top-level subtree with no second-pass draw and no light
- * is hidden; it is shown again at the second render's first draw (before
- * anything that draw sets off, a shadow map's render, needs every caster),
- * or after the render whatever happens.
+ * second render each largest subtree with no second-pass draw and no light is
+ * hidden (a voxel world's root holds its far field, drawn after the pyramid,
+ * beside its near rings, so the subtrees are found at any depth); it is shown
+ * again at the second render's first draw (before anything that draw sets
+ * off, a shadow map's render, needs every caster), or after the render
+ * whatever happens.
  *
- * Which subtrees could be hidden (no light and no draw marked to come after
- * the pyramid, with every draw in it at any depth, hidden or not) is built
- * again only when the occludee registry changed or an object was added or
- * removed anywhere in the scene; whether a draw is the second pass's this
- * frame (its material, its role, its last answer) is asked each frame of that
- * flat list, so a draw changing pass is never missed.
+ * The scene's shape (every object, its draws, lights and draws marked to come
+ * after the pyramid, in walk order) is built again only when the occludee
+ * registry changed or an object was added or removed anywhere in the scene;
+ * whether a draw is the second pass's this frame (its material, its role, its
+ * last answer) is asked each frame of that flat list, so a draw changing pass
+ * is never missed.
  */
 import type * as THREE from 'three';
 
-/** A top-level subtree the second render may skip: its root and every draw below it. */
-interface Root {
-  readonly root: THREE.Object3D;
-  readonly draws: readonly THREE.Object3D[];
+/** An object of the scene with the range of `items` its subtree holds. */
+interface Node {
+  readonly object: THREE.Object3D;
+  readonly start: number;
+  end: number;
+  readonly children: Node[];
 }
 
-const drawOf = (o: THREE.Object3D): THREE.Material | THREE.Material[] | undefined => (o as THREE.Mesh).material;
+const materialOf = (o: THREE.Object3D): THREE.Material | THREE.Material[] | undefined => (o as THREE.Mesh).material;
 
 export class SecondPassRoots {
   private scene: THREE.Object3D | null = null;
   private registryVersion = -1;
   private stale = true;
-  private readonly roots: Root[] = [];
+  /** The scene's top-level objects. */
+  private top: Node[] = [];
+  /** Draws, lights and draws after the pyramid in walk order; `always[i]`: never skipped (a light, a draw after the pyramid). */
+  private items: THREE.Object3D[] = [];
+  private always = new Uint8Array(0);
+  /** Second-pass items before index i this frame. */
+  private before = new Int32Array(1);
   /** Every object listened to for children added or removed. */
   private readonly watched: THREE.Object3D[] = [];
   private readonly onChange = (): void => {
     this.stale = true;
   };
-  /** Times the list was built (for tests and diagnostics). */
+  /** Times the scene's shape was built (for tests). */
   builds = 0;
 
   constructor(
     /** Whether `o`'s draw is the second render's this frame. */
     private readonly drawsInSecond: (o: THREE.Object3D, material: THREE.Material | THREE.Material[]) => boolean,
-    /** Whether `o` must be drawn after the pyramid whatever its pass (its subtree is never skipped). */
+    /** Whether `o` must be drawn after the pyramid whatever its pass. */
     private readonly afterPyramid: (o: THREE.Object3D) => boolean,
   ) {}
 
-  /** Hide each of `scene`'s top-level subtrees that draws nothing in the second render, pushing it to `hidden`. */
+  /** Hide each largest subtree of `scene` that draws nothing in the second render, pushing it to `hidden`. */
   hide(scene: THREE.Object3D, registryVersion: number, hidden: THREE.Object3D[]): void {
     if (this.stale || scene !== this.scene || registryVersion !== this.registryVersion) this.build(scene, registryVersion);
-    for (const r of this.roots) {
-      if (!r.root.visible || this.drawn(r)) continue;
-      r.root.visible = false;
-      hidden.push(r.root);
+    const n = this.items.length;
+    for (let i = 0; i < n; i++) {
+      const o = this.items[i]!;
+      const m = materialOf(o);
+      const second = this.always[i] === 1 || (m !== undefined && this.drawsInSecond(o, m));
+      this.before[i + 1] = this.before[i]! + (second ? 1 : 0);
     }
+    this.hideIn(this.top, hidden);
   }
 
-  private drawn(r: Root): boolean {
-    for (const d of r.draws) {
-      const m = drawOf(d);
-      if (m !== undefined && this.drawsInSecond(d, m)) return true;
+  private hideIn(nodes: readonly Node[], hidden: THREE.Object3D[]): void {
+    for (const node of nodes) {
+      // Nothing drawn below (an empty group): nothing to save.
+      if (node.end === node.start || !node.object.visible) continue;
+      if (this.before[node.end] === this.before[node.start]) {
+        node.object.visible = false;
+        hidden.push(node.object);
+      } else {
+        this.hideIn(node.children, hidden);
+      }
     }
-    return false;
   }
 
   private build(scene: THREE.Object3D, registryVersion: number): void {
@@ -70,18 +88,27 @@ export class SecondPassRoots {
     this.registryVersion = registryVersion;
     this.stale = false;
     this.builds += 1;
-    this.roots.length = 0;
+    const items: THREE.Object3D[] = [];
+    const always: number[] = [];
+    const visit = (o: THREE.Object3D): Node => {
+      this.watch(o);
+      const node: Node = { object: o, start: items.length, end: 0, children: [] };
+      if ((o as THREE.Light).isLight === true || this.afterPyramid(o)) {
+        items.push(o);
+        always.push(1);
+      } else if (materialOf(o) !== undefined) {
+        items.push(o);
+        always.push(0);
+      }
+      for (const c of o.children) node.children.push(visit(c));
+      node.end = items.length;
+      return node;
+    };
     this.watch(scene);
-    for (const c of scene.children) {
-      const draws: THREE.Object3D[] = [];
-      let kept = false;
-      c.traverse((o) => {
-        this.watch(o);
-        if ((o as THREE.Light).isLight === true || this.afterPyramid(o)) kept = true;
-        else if (drawOf(o) !== undefined) draws.push(o);
-      });
-      if (!kept) this.roots.push({ root: c, draws });
-    }
+    this.top = scene.children.map(visit);
+    this.items = items;
+    this.always = Uint8Array.from(always);
+    this.before = new Int32Array(items.length + 1);
   }
 
   private watch(o: THREE.Object3D): void {
@@ -100,7 +127,8 @@ export class SecondPassRoots {
 
   dispose(): void {
     this.unwatch();
-    this.roots.length = 0;
+    this.top = [];
+    this.items = [];
     this.scene = null;
     this.stale = true;
   }

@@ -131,7 +131,7 @@ export class TwoPassFrame implements ScenePasses {
   private readonly r: PassRenderer;
   /** The first pass's draws, hidden while the second render looks for its draws (and shown before it draws anything). */
   private readonly lifted: THREE.Object3D[] = [];
-  /** The top-level subtrees the second render may skip. */
+  /** The subtrees the second render may skip. */
   readonly roots = new SecondPassRoots(
     (o, material) => (Array.isArray(material) ? material.some(drawnAsTransparent) : drawnAsTransparent(material)) || this.secondPass(o) || this.instances.bothPasses(o),
     (o) => o.userData[AFTER_PYRAMID_KEY] === true,
@@ -200,7 +200,7 @@ export class TwoPassFrame implements ScenePasses {
       if ((s.background as THREE.Color | null)?.isColor === true) s.background = null;
       r.setRenderObjectFunction(this.second);
       // The second render finds its few draws among every object of the scene: the first pass's are hidden while
-      // three walks the scene (whole subtrees that draw nothing in it, then lone occluders in the rest), and shown
+      // three walks the scene (the largest subtrees that draw nothing in it, then lone occluders in the rest), and shown
       // again at its first draw (before anything it draws can render a shadow map, which must see every caster).
       this.roots.hide(scene, this.registry.version, this.lifted);
       for (const o of this.registry.values()) {
