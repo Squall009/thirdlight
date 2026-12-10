@@ -1852,3 +1852,29 @@ not read here (a fresh reader reads them beside 52's). Raw PNGs deleted.
 (`work/53-close/demo-voxels-before.sha`, `-after.sha`; also identical to 53.0e's last list); the bench cameras and
 timelines deleted by their own commands (revision 807 → 827, then 827 → 827; no `Bench camera` left in its scenes);
 released and unregistered by each run; nothing committed or hand-edited; staging stopped, no process left.
+
+**The seven worse pictures, retaken alone** (the read of gate-phase-20261210-172643 flagged E13, E23–E26, E5 and
+L41). First retaken alone at 86041b33 (`--only` the seven), each opened beside 52's pack:
+- E13, E23, E24, E25, E26 (the stand's near tree gone): the cause is the bench. Alone, without E11, the yard grows no
+  stand, so they were retaken with the editor screens' chain. E11's facts at d1784c56 and 52's hold the same six
+  plants in the same order; the plants rail scans the view row by row with the solid pick, which passes a trunk the
+  plants' own pick meets, and presses the first point by each plant. 53's scan found points higher in the view (its
+  hovers answered sooner), where the bush `2:2,4` stands in front of the tree it aimed at, so it moved the bush; 52's
+  press had missed too (it deleted a bush, leaving the tree it aimed to delete: the trunk in 52's E23). Fixed in
+  cefa55d6 (`editor-screens.ts`, tools only, no test of its own): up to four points a plant, pressed in turn until
+  the press takes that plant (Esc lets a wrong one go); E11's facts list the tries (the move took `2:2,4` three times,
+  then the tree). Retaken at cefa55d6 with E1–E32: E13, E24, E25, E26 as 52's (the tree back); E23 changed, not
+  worse (the tree the bench deletes is deleted). Copied into the phase pack (`retaken`, README, read.md).
+- E5 (the far hillside black): alone on a warm staging (after the water run) as 52's; with the E chain and alone on a
+  cold staging, black again. The cause, by the page's far counts in a temporary A/B (not committed): at the page's
+  settle 0 bricks recoloured, 1 s later 4,225, all 17,919 by about 16 s (50 ms frames); with a 15 s wait the
+  hillside is green. 53.4's recolour steps a slice a frame and the page's settle does not wait for it. Engine, from
+  53, not fixed here (a wait on a stale palette needs a far draw to start it, so a plain wait can hang a page looking
+  away): D1353, with the proposed settle and the question whether bricks before the first palette draw black. The
+  verdict stays changed, worse; the phase run's picture kept.
+- L41 (the pond's rim green-cyan): not the cache or the engine. The retake is the same, but its own take 1 s later
+  shows the pale band, and the bench placed and undone on the town (light-shots without the cached world) shows it
+  too: the band is the shore foam, which breathes on a 4.8 s cycle (the lapping), so the picture shows the moment.
+  Verdict changed, not worse; the phase run's picture kept.
+Staging: `voxel-slice/voxels` identical to 53.0d's list (far/world.json excepted) after every run; the town's
+placement undone (7 of 7); the cached bench worlds untouched; staging stopped, no process left.
