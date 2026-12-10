@@ -40,7 +40,8 @@
  *   --window S           seconds a window (default 3)   --settle S (default 1)
  *   --copies LIST        passes drawn again (default near,far; `none`)
  *   --repeats N          the GPU measurement's interleaved repeats (default 5)   --gpu-window S (default 1.5)
- *   --gpu-by ring        the GPU measurement reads the draw rings apart instead of the categories (GPU_PASS_RINGS)
+ *   --gpu-by ring        the GPU measurement reads the draw rings apart instead of the categories (GPU_PASS_RINGS);
+ *                        `stage`: the post stack's stages inside `post` (GPU_PASS_POST_STAGES)
  *   --scales LIST        render scales at no load (default low 0.833,1; medium 0.75,0.833,0.917,1; high 0.9,0.8,0.667; `none`)
  *   --query Q            more of the editor page's query (`&voxelShadows=off`: page flags Play is passed)
  *   --orbit R,W          the camera R m from the town square at W rad/s (default 12,0.15; e.g. 60,0.25 moves the eye 15 m/s)
@@ -122,7 +123,8 @@ const SETTLE_S = Number(arg('settle', '1'));
 const COPIES = list(arg('copies', 'near,far')) as Array<'near' | 'far'>;
 const REPEATS = Number(arg('repeats', '5'));
 const GPU_WINDOW_S = Number(arg('gpu-window', '1.5'));
-const GPU_BY = arg('gpu-by', 'category') === 'ring' ? 'ring' : 'category';
+const GPU_BY_ARG = arg('gpu-by', 'category');
+const GPU_BY = GPU_BY_ARG === 'ring' || GPU_BY_ARG === 'stage' ? GPU_BY_ARG : 'category';
 const SCALES = list(arg('scales', QUALITY === 'high' ? '0.9,0.8,0.667' : QUALITY === 'medium' ? '0.75,0.833,0.917,1' : QUALITY === 'low' ? '0.833,1' : 'none')).map(Number);
 const VIEWPORT = parseViewport(arg('viewport', '1280x720'));
 const QUERY = arg('query', '');

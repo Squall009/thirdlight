@@ -759,8 +759,13 @@ export const GPU_PASS_RING_CATEGORY: Readonly<Record<GpuPassRing, GpuPassCategor
  * the exposure meter the auto exposure's read of the picture. What no stage holds (the render-scale copies, the
  * output's tone map, the last quad) is the category less its stages. Readings, not budget rows: a stage's reading is
  * held against `post`'s row, as a ring's is against its category's.
+ *
+ * The motion target is the one reading that is not post's own time: the scene pass's extra output the temporal
+ * upscale reads (every scene draw writes it, so its time lies in the draws' categories). Left out, the scene pass
+ * draws colour and depth only and the upscale resolves with no motion: a still camera's picture is the same. It is
+ * read here because only the post stack asks for it; `antialias` left out leaves it out too.
  */
-export const GPU_PASS_POST_STAGES = ['fogMarch', 'fogVolumes', 'underwater', 'screen', 'antialias', 'grading', 'bloom', 'dof', 'exposureMeter'] as const;
+export const GPU_PASS_POST_STAGES = ['fogMarch', 'fogVolumes', 'underwater', 'screen', 'antialias', 'motionTarget', 'grading', 'bloom', 'dof', 'exposureMeter'] as const;
 export type GpuPassPostStage = (typeof GPU_PASS_POST_STAGES)[number];
 
 const MIB = 1024 * 1024;

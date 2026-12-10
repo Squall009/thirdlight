@@ -23,6 +23,8 @@ const STAGE_PASSES: Readonly<Record<Exclude<GpuPassPostStage, 'exposureMeter'>, 
   underwater: ['underwater'],
   screen: ['gtao', 'ssao', 'contactShadows', 'reflections'],
   antialias: ['taau', 'smaa', 'fxaa'],
+  // The scene pass's motion target is there while the temporal upscale is.
+  motionTarget: ['taau'],
   grading: ['grading'],
   bloom: ['bloom'],
   dof: ['dof'],
@@ -43,6 +45,7 @@ export function planWithoutStages(plan: PostPlan, hidden: ReadonlySet<GpuPassPos
   // Without its anti-aliasing (and the temporal upscale's motion target in the scene pass) a scaled frame is still
   // upscaled, by the plain filter at the same scale.
   if (hidden.has('antialias')) out.aa = 'none';
+  if (hidden.has('motionTarget')) out.motionTarget = false;
   if (hidden.has('grading')) out.grading = null;
   if (hidden.has('bloom')) out.bloom = null;
   if (hidden.has('dof')) out.dof = null;

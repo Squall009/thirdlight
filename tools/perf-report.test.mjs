@@ -29,7 +29,9 @@ describe('the phase performance report', () => {
 
   it('reads its categories from the list the bench wrote, so every category of the engine shows', () => {
     const md = perfReport(perfNumbers(headroom(33.42, 9.14)), null);
-    for (const c of GPU_PASS_CATEGORIES) expect(md).toContain(`| GPU ${c} |`);
+    for (const c of GPU_PASS_CATEGORIES) expect(md).toContain(`| GPU ${c}`);
+    // post and fog both hold the gas's march: the report says so beside both.
+    expect(md.match(/\| GPU (post|fog) \([^)]*march[^)]*\) \|/g)).toHaveLength(2);
     expect(md).toContain('| GPU plants | — | — |');
     // A result from before the bench wrote its list: the categories its rounds measured.
     const old = headroom(33.42, 9.14);
@@ -38,7 +40,7 @@ describe('the phase performance report', () => {
     // A kept report from before: its categories are its readings' keys, beside this run's.
     const kept = perfNumbers(old);
     delete kept.categories;
-    expect(perfReport(kept, perfNumbers(headroom(40, 11)))).toContain('| GPU fog | — | — |');
+    expect(perfReport(kept, perfNumbers(headroom(40, 11)))).toContain('| GPU fog (its march also inside post) | — | — |');
   });
 
   it('shows the previous run beside this one, and dashes where a number is missing', () => {
@@ -50,7 +52,7 @@ describe('the phase performance report', () => {
     expect(md).toContain('one round, with its repeats');
     const post = perfNumbers(headroom(33.42, 9.14));
     post.gpuMs.post = -6.15;
-    expect(perfReport(post, null)).toContain('| GPU post | not readable (-6.15 ms) | — |');
+    expect(perfReport(post, null)).toContain('| GPU post (holds the gas\'s march, also in fog) | not readable (-6.15 ms) | — |');
     expect(md).toContain('never a gate');
     expect(perfReport(perfNumbers({ error: 'world not settled' }), null)).toContain('The bench reported an error: world not settled');
   });
@@ -90,7 +92,7 @@ describe('the phase performance report', () => {
     expect(n.gpuSumMs).toBe(3.5);
     const md = perfReport(n, null);
     expect(md).toContain("| GPU frame (the ballast line's intercept) | 11 ms (8–14, 3 rounds) | — |");
-    expect(md).toContain('| GPU post | 1.1 ms (0.2–1.4, 3 rounds) | — |');
+    expect(md).toContain('| GPU post (holds the gas\'s march, also in fog) | 1.1 ms (0.2–1.4, 3 rounds) | — |');
     expect(md).toContain('| GPU fluids | below resolution (0.2 ms, 0.1–0.3, 3 rounds) | — |');
     expect(md).toContain("| GPU categories' sum (readable ones) | 3.5 ms | — |");
     expect(md).toContain('the median over 3 rounds, with the lowest and highest round (2 of 5 rounds gave no GPU reading)');

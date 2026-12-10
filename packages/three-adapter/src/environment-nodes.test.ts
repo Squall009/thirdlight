@@ -41,7 +41,7 @@ vi.mock('./environment-nodes', async (importOriginal) => {
     buildPostPipeline: (_renderer: unknown, _scene: unknown, _camera: unknown, plan: PostPlan) => {
       const rec = { plan, updates: [] as FogVolumeBox[][], renders: 0, plainRenders: 0, meterAsks: 0, disposed: false, luts: [] as (THREE.Texture | null)[], params: [] as Pick<PostPlan, 'grading' | 'bloom'>[], scales: [] as number[] };
       built.push(rec);
-      const passes = ['render', ...(plan.ao ? [plan.ao.kind] : []), ...(plan.fogVolumes ? ['fogVolumes'] : []), ...(plan.dof ? ['dof'] : []), ...(plan.bloom ? ['bloom'] : []), 'output', ...(plan.grading ? ['grading'] : []), ...(plan.aa !== 'none' ? [plan.aa] : []), ...(plan.upscale ? [plan.upscale.filter] : [])];
+      const passes = ['render', ...(plan.ao ? [plan.ao.kind] : []), ...(plan.fogMarch ? ['fogMarch'] : []), ...(plan.fogVolumes ? ['fogVolumes'] : []), ...(plan.dof ? ['dof'] : []), ...(plan.bloom ? ['bloom'] : []), 'output', ...(plan.grading ? ['grading'] : []), ...(plan.aa !== 'none' ? [plan.aa] : []), ...(plan.upscale ? [plan.upscale.filter] : [])];
       return {
         passes,
         update: (_c: unknown, v: FogVolumeBox[]) => rec.updates.push(v),
@@ -365,6 +365,29 @@ describe('environment renderer on WebGPURenderer', () => {
     expect(skyInputsDiffer('procedural', [...proc(6, 10), 0.4, 0.4], [...proc(6, 10), 0.4, 0.42])).toBe(true);
     // Nothing baked yet (no inputs): always a difference.
     expect(skyInputsDiffer('procedural', proc(6, 10), [])).toBe(true);
+  });
+
+  it('the stages built at low for a look without gas and with it', async () => {
+    const { gpuPassHides } = await import('./gpu-pass-hides');
+    const webgpu = Object.assign(nodeRenderer(), { backend: { isWebGPUBackend: true } });
+    let gas: { key: string } | null = null;
+    const env = createEnvironmentRenderer(webgpu, new THREE.Scene(), { loadTexture: async () => null, fogMarch: () => gas as never });
+    const camera = new THREE.PerspectiveCamera();
+    env.set({ quality: 'low', post: {} });
+    env.setRender({ temporal: true, scale: 0.667, dynamic: true });
+    env.render(camera);
+    // Without gas: the temporal upscale (its resolve and the scene pass's motion target), nothing over the picture.
+    expect(Object.keys(gpuPassHides.presentStages())).toEqual(['antialias', 'motionTarget']);
+    expect(built).toHaveLength(1);
+    // Gas in the window and a fog box: the march and the volumes join; the rest is as without.
+    gas = { key: 'low' };
+    env.setFogVolumes([{ center: [0, 0, 0], size: [2, 2, 2], density: 0.5, color: '#ffffff' }]);
+    env.render(camera);
+    expect(Object.keys(gpuPassHides.presentStages())).toEqual(['fogMarch', 'fogVolumes', 'antialias', 'motionTarget']);
+    expect(built).toHaveLength(2);
+    expect(built[1]!.plan).toMatchObject({ aa: 'taau', ao: null, contactShadows: false, reflections: null, bloom: null, dof: null, underwater: null });
+    env.dispose();
+    expect(gpuPassHides.presentStages()).toEqual({});
   });
 
   it('fog volumes go to the pipeline as world boxes every frame (height falloff included)', () => {

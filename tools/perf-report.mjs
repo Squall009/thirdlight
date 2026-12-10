@@ -113,6 +113,12 @@ function showReading(r, bare) {
   return `${r.ms} ms${spread !== null ? ` (${spread})` : ''}`;
 }
 
+/**
+ * Categories whose readings count the same pass: the gas's march is a post stage and fog's pass too, so where gas
+ * draws a run's `post` and `fog` both hold it, and their sum counts it twice.
+ */
+const OVERLAPS = { post: ' (holds the gas\'s march, also in fog)', fog: ' (its march also inside post)' };
+
 /** The report's Markdown: this run beside the previous one (or a dash where there is none). */
 export function perfReport(now, prev, meta = {}) {
   // A kept report from before the list was written holds its categories only as the keys of its readings.
@@ -124,7 +130,7 @@ export function perfReport(now, prev, meta = {}) {
     ['frame time p50 / p95', `${show(now.frameP50Ms)} / ${show(now.frameP95Ms)} ms`, prev ? `${show(prev.frameP50Ms)} / ${show(prev.frameP95Ms)} ms` : '—'],
     ['GPU frame (the ballast line\'s intercept)', showReading(now.gpuFrame, now.gpuFrameMs), showReading(prev?.gpuFrame, prev?.gpuFrameMs)],
     ['GPU categories\' sum (readable ones)', show(now.gpuSumMs, ' ms'), show(prev?.gpuSumMs, ' ms')],
-    ...categories.map((c) => [`GPU ${c}`, showReading(now.gpu?.[c], now.gpuMs?.[c]), showReading(prev?.gpu?.[c], prev?.gpuMs?.[c])]),
+    ...categories.map((c) => [`GPU ${c}${OVERLAPS[c] ?? ''}`, showReading(now.gpu?.[c], now.gpuMs?.[c]), showReading(prev?.gpu?.[c], prev?.gpuMs?.[c])]),
     ['GPU resolution (the control\'s noise)', showReading(now.resolution, null), showReading(prev?.resolution, null)],
     ['page heap', show(now.pageHeapMiB, ' MiB'), show(prev?.pageHeapMiB, ' MiB')],
     ['GPU memory', show(now.gpuMiB, ' MiB'), show(prev?.gpuMiB, ' MiB')],

@@ -150,7 +150,7 @@ describe('the GPU measurement', () => {
     expect(by['fogVolumes']!.ms).toBeCloseTo(4, 0);
     expect(by['antialias']!.ms).toBeCloseTo(2.5, 0);
     expect(by['exposureMeter']).toMatchObject({ belowResolution: true, ms: null });
-    expect(m.absent).toEqual(['fogMarch', 'underwater', 'screen', 'grading', 'bloom', 'dof']);
+    expect(m.absent).toEqual(['fogMarch', 'underwater', 'screen', 'motionTarget', 'grading', 'bloom', 'dof']);
     // Held against post's row (other).
     expect(m.budget.rows.find((r) => r.budget === 'other')!.ms).toBeCloseTo(by['fogVolumes']!.ms! + by['antialias']!.ms!, 5);
     expect(gpu.log.some((l) => l.includes('near'))).toBe(false);
