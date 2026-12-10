@@ -257,8 +257,10 @@ tools/gate.sh start phase --pictures all; tools/gate.sh wait      # the phase ru
 **Pictures by what changed.** The phase run gives the picture command the paths its branch changed since the merge
 base with `main` (`git diff --name-only`, `--changed FILE`), and `tools/voxel-bench/picture-areas.ts` picks the
 pictures they need from one table: documentation, tests (`*.test.ts` and the like), the MCP adapter, the protocol,
-the exporter's scan and the tools other than the benches take none; an area's package paths take its pictures (fog,
-fluids, plants and cover, see-through, the light volume, effects, material sets, the editor's screens); **every other
+the exporter's scan and the tools other than the benches take none; the package paths an area owns (a folder or an
+exact list, never a word in a name; a file the shared material, shader, surface or stream code reads is never an
+area's) take its pictures (fog, fluids, plants and cover, see-through, the light volume, effects, material sets, the
+editor's screens); **every other
 path under `packages/`, the lockfile and the picture code itself are the renderer's shared paths and take the whole
 set**, as does a branch with no difference. A wrong guess costs minutes, never a missed picture. The choice and its
 reason are in the run's summary (`pictures chosen: …`), in `pictures.json` (`choice`) and the README. A picture not
