@@ -295,13 +295,21 @@ features. Plans 50, 51 and 52 are not approved by this.
   `camera_far_m` tooltip, the manual's camera page) with one D-row for scripts' screen projection (D1350). The shadow
   rise was to be settled by one A/B in one play: equal counts accept it as shading of the wider near field.
 
+- 2026-12-10 (53.0d, default chosen, owner to confirm): the picture areas (`tools/voxel-bench/picture-areas.ts`) read a
+  file's name by words (`WaterBodyFields` is water, `voxel-seam-problems` is not the sea); tools outside the benches
+  (`tools/check-*`, the gate, the review page) and every `.md` take no picture, every other path outside `packages/`
+  (root configs, `tools/perf/`, `tools/voxel-bench/`) takes the whole set like the renderer's shared code. The editor
+  area takes all 32 screens. A cached bench world drops its undo history (`cache/voxel-undo` removed after the
+  placing) and is released in staging's backend, so its next open starts clean. Linking a file changes its inode's
+  change time, so staging hashes `voxel-slice`'s files once more after a world is made (bytes unchanged).
+
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
 | 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits sorting in front of the near rings (lens far 100 m): the far plane now holds the near cover's reach, set from the lens each frame (no ratchet). Demo takes at low: ground and trees. Shadows A/B in one play: casters equal, raise on 3.19 / off 3.19 ms, no change. D1351 fixed bb34bd54; D1350 open. §9 |
-| 53.0d | not started |
+| 53.0d | PART 2026-12-10: (b) pictures by what changed and (c) GPU categories from the one list built (07e7c8f7); (a) cached bench worlds built and unit-proven (9c3bb918; links proven, the town byte-identical). Not yet made on staging: 2.8 GB free, under the 4 GB floor. Check GREEN 491 s. §9 |
 | 53.0e | not started |
 | 53.1 | not started |
 | 53.5 | not started |
@@ -706,3 +714,47 @@ root) before measuring its cover; grids kept (their near surfaces share the dept
   nor along the view (so not a chunk or ring seam that follows the ground); with the short straight line in the sky
   over the lake it reads as something drawn in the air, not identified (no wire, cable or line object in the demo's
   scene). Not a defect row until identified.
+
+### 53.0d
+
+**The write-path proof (before relying on links).** Every file the backend writes under a project folder goes through
+the workspace's `writeAtomic` (a `wx` temp file renamed into place, `write.ts`: region files, the plants and props
+overlays, the world manifest, content and scene files, assets, sidecars, the bake's brick files, the far cache's
+single files) or into a fresh folder swapped in (the far cache's whole build, `swapFarCache`; a side channel's level
+folder removed and written anew). A rename gives the copy a file of its own and leaves the town's link untouched.
+Written in place, and so never copied: the voxel undo's spill files (`DiskUndoSpill`, `cache/voxel-undo`, emptied when
+a world opens), the ownership claim (`.thirdlight/`, `ownership.ts` reclaim) and the held bytes' times (`utimes`,
+`.thirdlight/held`). `admin-routes.ts:327` opens with `'w'` only inside the exporter's fresh `mkdtemp` folder under the
+export root, outside every project. No backend copy command exists (`createProjectFrom` takes templates only); the
+copy's identity is its folder (projects in `<root>/projects/<id>` need no registry), `project.json`'s id and name,
+and every `projectId` in `content.json` and the scenes (their own and their command records': a record naming another
+project makes the copy unopenable, `retry_records_invalid`, found by the unit test). Linked: everything else (voxels,
+far cache, assets, sources, the import cache).
+
+**What is built.** (b) `picture-areas.ts`: docs, tests, the MCP adapter, the protocol, the exporter's scan and tools
+outside the benches take none; fog, fluids, plants and cover, see-through, the light volume, effects, material sets
+and the editor take their ids (12, 15, 16, 5, 6, 1, 5 and 32); any other package path, the lockfile and the picture
+code take all 104. `tools/gate.sh phase` writes `changed-paths.txt` from the merge base with main and the choice into
+the summary (`pictures chosen: …`), `pictures.json` (`choice`, `untouched`, `runSeconds`) and the README;
+`--pictures all` and `tools/gate.sh pictures [--only IDS]`. Untouched pictures: `not taken: untouched`, not failed,
+one line in the read's skeleton, "as the previous pack" on the review page (unit: a 3-of-104 pack, 101 untouched,
+2 failed; the page counts 3 cards). (c) the headroom JSON carries `gpuCategories`; the report shows all nine (plants,
+fog) and reads older results by their measured categories. (a) `bench-world.ts`, `run.mjs bench-world <name>
+[--rebuild]`, light-shots `--bench-world` (no placing, no undo; facts from the record; a way's `+impostorSize` refused),
+the picture command makes a missing or stale world first (60 min) and falls back to place-and-undo on the town when
+it cannot; the forest's 45-minute run limit is gone. Key parts: bench, options, `codeDigest` of its modules with
+packages external, 13 stored-format versions, sha256 over `voxel-slice/voxels/`. Unit (bench-world.test.ts, real
+backend over HTTP): a generated world copied (3 files written anew, the rest links, every voxel file `nlink` 2), the
+bench lake placed into the copy: over 5,000 cells differ between copy and town, the town's voxel files sha256-equal
+before and after, the untouched region files still shared, the rewritten ones not; the key moves with each of its five
+parts and not with order or comments.
+
+**Not done yet (disk).** The three worlds were not made: the disk held 2.8 GB free from 03:12 (8.7 GB at the item's
+start; other projects), under the 4 GB floor the command enforces. So no bytes per world, no takes from the cache and
+no seconds after are measured yet. Staging was not started; `voxel-slice/voxels/` (3,074 files) is sha256-identical to
+the list taken at the start (`work/53.0d/regions-before.sha`, the 3,070 region files equal to 52.7's list). Before,
+from 52's run (`gate-phase-20261209-175457/pictures.log`, seconds a run including place and undo): day 418, lamps 61,
+cover 229, water 314, dayVolume 159, lampsVolume 79, seeThrough 40, staticProps 38, sets 75, fires 41, farGlow 20,
+cards 38, forest 1,800 (cut at the then 30-minute limit), farFog 5, fogLamps 52, fogIndoor 54, staging screens 476,
+yard screens 230; 4,129 s in all.
+

@@ -206,6 +206,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 47p.4: a project holding a stamped object sends every command through the structures' path (its scenes read before and after, as D797); a save made in Play in the editor is made against composed chunks, its entries' hashes not yet checked against an export's flattened files; a files check, a folder import and other paths that run commands themselves are followed for a model's re-import only (from the feed's `publishAsset` change, after the answer); an export's flattened regions are written into the project's `cache/voxel-flat/` each time.
 - From 47p.3: a model's stamp holds at most 2²⁴ cells of 0.125 m (about a 32 m cube): a larger model is not stamped and the import log says so (a sparse or coarser stamp for cliffs and large rocks); `tools/gate.sh check --failed` cannot rerun a boot check that failed at load ("No tests found"); the voxel package's import cycle makes its index's export order matter (`structure-stamp.ts` reads `prop-coverage.ts`'s constant at load); leaf textures in KTX2 or WebP through the stamp's alpha (only PNG tested).
 - From 47p.2: a stroke may still write role `prop` into the base world (a command-level refusal would keep prop cells generated only); D854 closed as the expected render (owner, 2026-11-29).
+- From 53.0d: `tests/perf/scale-generate.test.ts` leaves a `~/.cache/tl-scale-gen-*` folder a run (1,402 of them,
+  370 MB on 2026-12-10): its temp folder is never removed or not under the run's TMPDIR.
 - A general unification of structure grids, props and splines into one authoring workflow (they already share
   "a definition generates voxels, hand edits are overrides"; storage differs because a turned building keeps its
   own lattice).
