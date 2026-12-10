@@ -1814,3 +1814,41 @@ bench-world command after: all three fresh, nothing to do; `voxel-slice/voxels` 
 - L59 the wood as small dark crowns from 300 m: as in 52's pack (high).
 - L60 from 1 km the wood only a faint darker grain up the valley: as in 52's pack (medium).
 - L61 inside the forest, kit trees whole to the reach: as in 52's pack (high).
+
+**The demo at the close** (2026-12-10, `phase-53` at d8d1e1a0 built in dist/). The demo in place on a fresh staging
+root (`work/53-close/demo-root`, 8 G), ownership `released` before each open; Play at low, WebGPU, 1280 × 720, the
+weather held at `t` 0, each run alone in a 7 G scope at the display cap (low 30 Hz, medium 60 Hz); GPU readings are
+medians of 5 rounds (spread = interquartile range). One low run (the start view, then the six takes, measured again at
+`demo-trees-eye`), one medium run (the start view only). Host load (1-minute, 16 threads, shared) at the low start
+view's measurement 4.94, at `demo-trees-eye` 6.44, at medium's 5.89.
+
+| | 52 after the deploy (low) | 53.0e after (low) | close, low | close, medium (unverified on target hardware) |
+| --- | --- | --- | --- | --- |
+| start: presented | 28.2 fps; median 35.8, p90 61.7 ms | 29.9 fps; p10 29.9, p90 36.9 | 29.9 fps; median 33.3, p10 28.4, p90 37.9, worst 62.5 | 38.3 fps; median 24.2, p10 18.3, p90 34.2, worst 87.0 |
+| start: GPU frame | 34.0 (res. 0.86) | 9.93 | 8.28 (res. 0.64) | 25.12 (res. 0.65) |
+| start: near / far / shadows | 4.85 / ≥ 2.29 / 2.10 | 3.71 / below res. / 1.92 | 3.83 (0.03) / below res. / 2.46 (0.43) | 6.67 (0.66) / below res. / 2.37 (0.65) |
+| start: lighting / post / plants | absent / ≥ 22.78 / ≥ 24.0 | absent / 1.24 / 3.05 | absent / 1.12 (0.31) / 3.11 (0.42) | 2.07 (0.55) / 1.20 (0.72) / 8.66 (0.46) |
+| start: rings | level 0 4.74; stamped 12.76, cover 11.95 | level 0 3.63; stamped 1.84, cover below res. | level 0 ≥ 3.77 (0.66), stamped ≥ 2.39 (1.89), cover below res. (3–4 rounds held; noisy) | not read |
+| start: page / simulation | 9.5 ms, 27 % busy / 16.4 ms, 25 % | | 11.3 ms, 34 % busy (the two passes 4.6 + 3.9) / 8.4 ms, 26 % (gameplay blocks 2.8, streaming 2.4) | 11.7 ms, 48 % / 6.9 ms, 28 % |
+| trees-eye: presented | | 29.9 fps; p10 32.5, p90 34.2 | 29.9 fps; median 33.3, p10 31.0, p90 35.3, worst 39.7 | |
+| trees-eye: GPU frame | | 9.41 | 12.80 (res. 0.83) | |
+| trees-eye: near / far / shadows / post / plants | | 1.81 / 0.51 / 1.55 / 1.16 / 5.98 | 2.19 (0.24) / below res. / 1.95 (0.34) / 0.85 (0.18) / 5.68 (0.21) | |
+| trees-eye: rings (plants) | | stamped 3.24, cover 2.74 | level 0 1.63 (0.38); stamped 3.36 (0.50), cover 2.51 (0.27) | |
+| trees-eye: page / simulation | | | 9.5 ms (busy share read 0.3 %, against its own ms: not trusted) / 7.6 ms, 23 % | |
+
+At low the demo holds its 30 Hz cap at both views; the categories are 53.0e's within their spreads (no change
+measured). The trees-eye GPU frame (12.8 against 9.41) moved while its categories held: the intercept, noise on a
+loaded host. Medium (one run): the GPU measurement held this time, 25.1 ms a frame against 52's 48.0 (53.0e's ballast
+failed; by pass 23.3), plants 8.7 and near 6.7 the largest; 38 fps presented, over the 60 Hz cap's 16.7 ms. Drawn at
+the low start view as in 52: 146 chunks (64 / 82), 72 kit instances, far 537 nodes, plants 2,340 of 10,713; medium
+304 chunks (228 / 76), far 1,244 nodes. No page error, nothing unsettled.
+
+**The takes** (low, the six cameras of 52's D1–D6, 960 × 540 JPEG from 1280 × 720):
+`~/.cache/thirdlight-phase53/work/53-close/demo/` `D1-start.jpg`, `D2-demo-trees-eye.jpg`, `D3-demo-cut-w.jpg`,
+`D4-demo-level1-w.jpg`, `D5-demo-mesh-end-s.jpg`, `D6-demo-cover-w.jpg`; each decoded and not blank (luma 3–250);
+not read here (a fresh reader reads them beside 52's). Raw PNGs deleted.
+
+**The demo after**: its 1,775 voxels files (1,375 `.vxr`, 395 `.json`, 5 `.tlvo`) sha256-identical before and after
+(`work/53-close/demo-voxels-before.sha`, `-after.sha`; also identical to 53.0e's last list); the bench cameras and
+timelines deleted by their own commands (revision 807 → 827, then 827 → 827; no `Bench camera` left in its scenes);
+released and unregistered by each run; nothing committed or hand-edited; staging stopped, no process left.
