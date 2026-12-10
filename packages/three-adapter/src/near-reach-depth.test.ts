@@ -33,6 +33,20 @@ const DEMO_MIN: [number, number, number] = [164, -3, 10];
 const DEMO_SIZE: [number, number, number] = [22, 10, 22];
 const EYE: [number, number, number] = [2804.5, 39.05, 329.05];
 
+/** A world's far view: its root at the page's origin, as the main world's stands. */
+const page = (c: FarCover): { cover: FarCover; root: THREE.Group } => ({ cover: c, root: new THREE.Group() });
+
+/** A structure grid's far view: its cover in the grid's frame, its root under the grid's root placed at `at`, turned by `yawRad`. */
+function placed(c: FarCover, at: [number, number, number], yawRad: number): { cover: FarCover; root: THREE.Group } {
+  const grid = new THREE.Group();
+  grid.position.set(...at);
+  grid.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawRad);
+  const root = new THREE.Group();
+  root.matrixAutoUpdate = false;
+  grid.add(root);
+  return { cover: c, root };
+}
+
 /** Pairs (a near surface `d` metres along the view axis, a far hit behind it at `D`) where the far hit's depth is in front. */
 function wrongOrder(far: number, nearUpTo: number): number {
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, far);
@@ -64,10 +78,40 @@ describe('the near field sorts in front of the far field behind it', () => {
     expect(reach).toBeCloseTo(farthest, 6);
     // A second, smaller world near the first: the farthest of the two.
     const small = cover([170, 0, 18], [2, 2, 2]);
-    expect(nearReachOf([{ cover: small }], ...EYE)).toBeLessThan(reach);
-    expect(nearReachOf([{ cover: c }, { cover: small }], ...EYE)).toBe(reach);
-    expect(nearReachOf([{ cover: none }], ...EYE)).toBeNull();
+    expect(nearReachOf([page(small)], ...EYE)).toBeLessThan(reach);
+    expect(nearReachOf([page(c), page(small)], ...EYE)).toBe(reach);
+    expect(nearReachOf([page(none)], ...EYE)).toBeNull();
     expect(nearReachOf([], ...EYE)).toBeNull();
+  });
+
+  it('measures a structure grid\'s cover where the grid stands, not from the page\'s origin', () => {
+    // A grid at 2,800 m with a cover of 2 × 1 × 2 chunks from its own origin; the eye 10 m off its corner.
+    const at: [number, number, number] = [2800, 0, 0];
+    const own = cover([0, 0, 0], [2, 1, 2]);
+    const eye: [number, number, number] = [2790, 5, -10];
+    // Its placed corners, counted: the reach is the farthest of them from the eye, within a cell.
+    const side = 2 * CHUNK_M;
+    let farthest = 0;
+    for (const i of [0, 1]) for (const j of [0, 1]) for (const k of [0, 1]) farthest = Math.max(farthest, Math.hypot(at[0] + i * side - eye[0], j * CHUNK_M - eye[1], k * side - eye[2]));
+    const reach = nearReachOf([placed(own, at, 0)], ...eye)!;
+    expect(Math.abs(reach - farthest)).toBeLessThan(VOXEL_SIZE_M);
+    expect(reach).toBeLessThan(100);
+    // Measured in the page's frame as if unplaced it would be about the eye's distance from the origin.
+    expect(nearReachOf([page(own)], ...eye)!).toBeGreaterThan(2700);
+    // Turned a quarter: the cover lies along -x from the grid's place; the reach follows it.
+    const turned = nearReachOf([placed(own, at, Math.PI / 2)], 2800 - side / 2, 0, -side / 2)!;
+    expect(Math.abs(turned - Math.hypot(side / 2, CHUNK_M, side * 1.5))).toBeLessThan(VOXEL_SIZE_M);
+  });
+
+  it('the demo: the world\'s cover and two grids placed near the eye far from the origin hold the far plane at twice the world\'s reach', () => {
+    const world = cover(DEMO_MIN, DEMO_SIZE);
+    const worldReach = world.reachFrom(...EYE)!;
+    const store = placed(cover([0, 0, 0], [2, 1, 2]), [2790, 30, 300], 0.4);
+    const pump = placed(cover([0, 0, 0], [1, 1, 1]), [2850, 30, 380], -1.1);
+    const reach = nearReachOf([page(world), store, pump], ...EYE)!;
+    expect(reach).toBe(worldReach);
+    expect(Math.round(worldReach)).toBe(271);
+    expect(Math.floor(Math.max(100, farPlaneHolding(reach)))).toBe(542);
   });
 
   it('with the lens 100 m far plane far hits behind near surfaces past 50 m sort in front; with the far plane the reach asks, none', () => {

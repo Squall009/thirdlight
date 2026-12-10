@@ -368,11 +368,23 @@ export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: 
   return draws.farOf(world)?.solidAt(x / VOXEL_SIZE_M, y / VOXEL_SIZE_M, z / VOXEL_SIZE_M) ?? null;
 }
 
-/** The farthest any of `fars`' near fields draws from a page position (metres; its near cover's farthest corner), null where none draws. */
-export function nearReachOf(fars: readonly Pick<VoxelFarView, 'cover'>[], x: number, y: number, z: number): number | null {
+/** Scratch for {@link nearReachOf}: the eye in a far view's own frame. */
+const reachEye = new THREE.Vector3();
+
+/**
+ * The farthest any of `fars`' near fields draws from a page position (metres; its near cover's farthest corner), null
+ * where none draws. A structure grid's cover lies in its grid's frame, so the eye is taken into each far view's frame
+ * through its root (placed under the grid's) before it is measured; the placing is rigid, so the distance is the
+ * page's. Grids are kept: their near surfaces share the depth range the world's far hits are sorted against.
+ */
+export function nearReachOf(fars: readonly Pick<VoxelFarView, 'cover' | 'root'>[], x: number, y: number, z: number): number | null {
   let reach: number | null = null;
   for (const f of fars) {
-    const r = f.cover.reachFrom(x, y, z);
+    // A grid placed since the last draw has not had its world matrix made yet; the far root never updates its own
+    // matrix, so three makes its world matrix only when forced.
+    f.root.updateWorldMatrix(true, false, true);
+    const e = f.root.worldToLocal(reachEye.set(x, y, z));
+    const r = f.cover.reachFrom(e.x, e.y, e.z);
     if (r !== null) reach = Math.max(reach ?? 0, r);
   }
   return reach;

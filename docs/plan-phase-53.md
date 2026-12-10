@@ -694,6 +694,8 @@ region files byte-identical before and after, its revision 767 before and after 
 4), and a grid's cover corner is in the grid's own frame while the eye is in the page's, so its "reach" is about the
 eye's distance from the page origin (2,860 m here). Nothing in the A/B moved with it (counts equal, no cost
 measured); its depth precision over 0.1–5,721 m is not checked.
+**D1351 fixed** (53.0c-c): `nearReachOf` takes the eye into each far view's frame through its root (under the grid's placed
+root) before measuring its cover; grids kept (their near surfaces share the depth range). Units: a grid at 2,800 m reaches its own corners, the demo-like case gives 542.
 
 **`demo-cut-s`'s two marks** (keep/fix-demo-cut-s.png, against 52's take; both are in 52's too, so not the raise):
 - The small green blobs over the lake at top left: plants standing over open water with no bank drawn under them

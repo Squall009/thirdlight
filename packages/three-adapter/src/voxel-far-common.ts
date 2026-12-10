@@ -144,8 +144,9 @@ export class FarCover {
   }
 
   /**
-   * The farthest the near field draws from a page position (metres): the cover's farthest corner from it, the CPU
-   * twin of {@link behindNear}'s reach; null before a cover with chunks in it is sent.
+   * The farthest the near field draws from a position in the cover's own frame (metres; its view's, which for a
+   * structure grid is the grid's, not the page's): the cover's farthest corner from it, the CPU twin of
+   * {@link behindNear}'s reach; null before a cover with chunks in it is sent.
    */
   reachFrom(x: number, y: number, z: number): number | null {
     if (this.state.covered === 0 && this.state.edge === 0) return null;
