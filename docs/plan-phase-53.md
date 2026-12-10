@@ -819,3 +819,14 @@ body, the whole fogLamps run with them 52 s); its 418 s are 27 cameras' takes (t
 lampsVolume, staticProps, sets, fires, farGlow, cards, fogLamps and fogIndoor are 20–79 s whole runs. The editor
 screens' 476 and 230 s are screens, not bench placements (the world map's longest step is a 65 s settle after a jump).
 
+
+*D1352 (L33).* Cause: the camera, not the branch. L33's eye stands at the lake's level (-0.5 m, `water-line` in
+`lighting-cameras.ts`, its unit pins it there) on a surface whose waves move it, so which side of the water the eye is
+on, and where the near plane cuts the line, is the wave's moment at the take. Evidence, L33 alone from the cached water
+world (`work/d1352/keep/`): with 53.0c's far-plane raise switched off by a temporary uncommitted switch, under the
+surface (grey underside over the whole upper half); with `packages/` exactly at main 38f60d95 (52's engine, both 53.0c
+changes out) and today's tools, the same grey bands as 53.0d's takes; at the branch head with nothing changed, above the
+waves: the blue lake out to the far shore under the green hill, the waterline across the lower third, as 52's pack.
+51's pack was above, 52's partly under (its read: "the eye landed below the waves this time"), 53.0d's three under, this
+head take above. No engine change; nothing built. The other water pictures were read as before in 53.0d's warm run at
+the same engine code. The region files sha256-identical to the list after every run; staging stopped.
