@@ -258,6 +258,16 @@ export interface BenchApi {
   revision(): Promise<number>;
 }
 
+/**
+ * The revision a project's `queryProject` answered. A refusal (a project the backend released, `workspace_closed`)
+ * throws with the answer: read as a number it would be sent on as a null expected revision, refused for its form.
+ */
+export function answeredRevision(project: string, json: Record<string, unknown>): number {
+  const r = json['revision'];
+  if (json['ok'] !== true || typeof r !== 'number' || !Number.isSafeInteger(r) || r < 0) throw new Error(`queryProject on ${project} answered no revision: ${JSON.stringify(json).slice(0, 300)}`);
+  return r;
+}
+
 /** The backend's project API for a bench (`clientId` names it in the command log). */
 export function benchApi(o: { origin: string; token: string; project: string; clientId: string }): BenchApi {
   const headers = { authorization: `Bearer ${o.token}`, 'content-type': 'application/json', origin: o.origin };
@@ -284,7 +294,7 @@ export function benchApi(o: { origin: string; token: string; project: string; cl
       req.end();
     });
   const api = withPlantsSettled(call, o.project);
-  const revision = async (): Promise<number> => Number((await api('commands', { op: 'queryProject', projectId: o.project, args: {} })).json['revision']);
+  const revision = async (): Promise<number> => answeredRevision(o.project, (await api('commands', { op: 'queryProject', projectId: o.project, args: {} })).json);
   const send = async (op: string, args: unknown): Promise<void> => {
     const r = await api('commands', commandEnvelope(op, o.project, await revision(), args as Record<string, unknown>, o.clientId));
     const error = r.json['error'] as { code?: string } | undefined;

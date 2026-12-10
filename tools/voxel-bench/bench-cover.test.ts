@@ -15,7 +15,8 @@ import { BENCH_STAND, BENCH_STAND_FOLDER, BENCH_STATIC_PROPS, placeBenchStand, p
 import { BENCH_COVER_PACK, BENCH_MANY_SPECIES_DRESSING, BENCH_MEADOW_DRESSING, BENCH_ROAD_DRESSING, BENCH_SPECIES, benchCoverDressings, benchCoverModels, coverRoadStroke, coverShelfStroke, manySpeciesDressing, placeBenchCover } from './bench-cover';
 import { BENCH_FIRE_DARK_EFFECT, BENCH_FIRE_EFFECT, BENCH_PARTICLE_EFFECTS, fireEntities } from './bench-particles';
 import { FAR_TOWN_SHIFT_CELLS } from './far-world';
-import { BENCH_COVER, LIGHT_CHECK_CAMERAS } from './lighting-cameras';
+import { BENCH_COVER } from './bench-places';
+import { LIGHT_CHECK_CAMERAS } from './lighting-cameras';
 import { PICTURE_RUNS, PICTURES } from './picture-list';
 import { LOT, lotOf, TOWN_SEED, townWorld } from './town';
 import { loadAreaCached } from './world-cache';

@@ -11,7 +11,8 @@ import { canonicalDressing, decodePlantTile, dressingSpeciesRule, SCATTER_LIMITS
 import { canonicalEditCommand, chunkGrid, createWorldStore, editChunks, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { plantTileJob, QUERY_POINTS_MAX, writeVoxelWorld } from '@thirdlight/workspace';
 import { BENCH_FOREST, benchForestDressing, withImpostorSize, FOREST_DAB_HALF_HEIGHTS, forestHeightQueries, forestPaintStrokes, joinForestHeights, kitTreeSpecies, type ForestHeights } from './bench-forest';
-import { BENCH_FOREST_SQUARE, FOREST_CAMERAS, FOREST_RING_M } from './lighting-cameras';
+import { BENCH_FOREST_SQUARE } from './bench-places';
+import { FOREST_CAMERAS, FOREST_RING_M } from './lighting-cameras';
 import { grid } from './prop-world';
 import { REPO } from './stream-node';
 import { loadAreaCached } from './world-cache';

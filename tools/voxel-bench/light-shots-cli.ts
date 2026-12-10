@@ -133,7 +133,7 @@ import { fireSheetBuildFacts, fireSheetBuildProblems, placeBenchFireSheet } from
 import { placeBenchFarGlow } from './bench-far-glow';
 import { placeBenchCardKit } from './bench-card-kit';
 import { LAVA_LAMP, placeBenchWater } from './bench-water';
-import { readBenchWorld } from './bench-world';
+import { claimBenchWorld, readBenchWorld } from './bench-world';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
 import { L_ROOM_COMMAND, parseRoomsOption, placeBenchRooms, roomsBehaviour } from './bench-rooms';
 import { BENCH_PANEL_EFFECT, BENCH_RED_LAMP, middleColour, panelPlace, particleEntities, placeBenchParticles } from './bench-particles';
@@ -939,6 +939,8 @@ async function main(): Promise<void> {
   const problems = out['problems'] as string[];
   // The seconds of the run's three parts: its bench data placed, its cameras taken, its bench data taken out.
   const tPlace = Date.now();
+  // A cached bench world was released by the command that made it (in this backend, when made in this run).
+  if (O.benchWorld !== null) console.log(`bench world ${O.benchWorld}: ${O.project} ${await claimBenchWorld(b.api, O.project)}`);
   const restore = await prepare(b);
   const tTake = Date.now();
   let tUndo = tTake;

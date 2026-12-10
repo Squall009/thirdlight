@@ -23,7 +23,7 @@ import { placeBenchCover } from './bench-cover';
 import { placeBenchForest } from './bench-forest';
 import { placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchWater } from './bench-water';
-import { BENCH_WORLD_MIN_FREE_BYTES, BENCH_WORLD_SOURCE, BENCH_WORLDS, BENCH_WORLDS_MAX_BYTES, benchWorldFarStale, benchWorldFresh, benchWorldKey, benchWorldKeyParts, filesUnder, freeBytes, isBenchWorld, linkCopyProject, ownBytes, readBenchWorld, writeBenchWorld, type BenchWorldName } from './bench-world';
+import { BENCH_WORLD_MIN_FREE_BYTES, BENCH_WORLD_SOURCE, BENCH_WORLDS, BENCH_WORLDS_MAX_BYTES, benchWorldFarStale, claimBenchWorld, benchWorldFresh, benchWorldKey, benchWorldKeyParts, filesUnder, freeBytes, isBenchWorld, linkCopyProject, ownBytes, readBenchWorld, writeBenchWorld, type BenchWorldName } from './bench-world';
 import { benchApi } from './flight-camera';
 
 const argv = process.argv.slice(2);
@@ -136,11 +136,8 @@ async function main(): Promise<number> {
     const files = linkCopyProject(SOURCE, dir, project, `Bench town ${NAME}`);
     const copyS = secs(t);
     log(`copied ${BENCH_WORLD_SOURCE} as ${project}: ${files.linked} files linked, ${files.copied} written anew (${copyS} s)`);
-    // The backend keeps the old world's release for this id (its next query is refused `workspace_closed`): the copy
-    // is claimed again by a takeover, as an owner ends an outside edit.
-    if (replaced) log(`taken over: ${(await b.api(`admin/projects/${project}/takeover`, {})).status}`);
-    const opened = await b.api('commands', { op: 'queryProject', projectId: project, args: {} });
-    if (opened.json['ok'] !== true) throw new Error(`${project} does not open: ${JSON.stringify(opened.json).slice(0, 400)}`);
+    // The backend keeps the old world's release for this id: the copy is claimed again by a takeover.
+    log(`the copy: ${await claimBenchWorld(b.api, project)}`);
     t = Date.now();
     const facts = await place(NAME, b, dir, project);
     const placeS = secs(t);

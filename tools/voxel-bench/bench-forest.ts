@@ -21,7 +21,7 @@ import { QUERY_POINTS_MAX } from '@thirdlight/workspace';
 import { addBenchKit, basicKitDressings, undoBenchSteps, type BenchCoverApi, type BenchUndoStep } from './bench-cover';
 import { assetIdOf } from './bench-stand';
 import { TALL_TREE, tallTreeGlb } from './bench-tall-tree';
-import { BENCH_FOREST_SQUARE } from './lighting-cameras';
+import { BENCH_FOREST_SQUARE } from './bench-places';
 
 /**
  * Where the forest stands and what makes it: the square (lighting-cameras.ts, beside the cameras that look at it), the

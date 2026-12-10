@@ -153,6 +153,28 @@ export function benchWorldFarStale(projectDir: string, world: string): string | 
 /** Whether a bench world is there, holds this key, and its far cache is current with its world. */
 export const benchWorldFresh = (projectDir: string, key: string, world: string): boolean => readBenchWorld(projectDir)?.key === key && benchWorldFarStale(projectDir, world) === null;
 
+/** A project API call over HTTP (the bench API's `api`). */
+export type BenchWorldCall = (path: string, body?: unknown, method?: string) => Promise<{ status: number; json: Record<string, unknown> }>;
+
+/**
+ * A bench world claimed for a run: its bench-world command releases it at the end (its far cache then current on disk),
+ * and a backend that released a project refuses it `workspace_closed` until it is taken over, as an owner ends an
+ * outside edit. Asked once; taken over only when refused so; asked again, which must answer. Says which it was.
+ */
+export async function claimBenchWorld(api: BenchWorldCall, project: string): Promise<'open' | 'taken over'> {
+  const ask = async (): Promise<Record<string, unknown>> => (await api('commands', { op: 'queryProject', projectId: project, args: {} })).json;
+  // The refusal's reason sits inside its error (project_unavailable's details): read wherever the error puts it.
+  const closed = (j: Record<string, unknown>): boolean => j['ok'] !== true && JSON.stringify(j['error'] ?? null).includes('"workspace_closed"');
+  const first = await ask();
+  if (first['ok'] === true) return 'open';
+  if (!closed(first)) throw new Error(`${project} does not open: ${JSON.stringify(first).slice(0, 400)}`);
+  const took = await api(`admin/projects/${project}/takeover`, {});
+  if (took.status !== 200) throw new Error(`${project}: the takeover answered ${took.status} ${JSON.stringify(took.json).slice(0, 300)}`);
+  const again = await ask();
+  if (again['ok'] !== true) throw new Error(`${project} does not open after its takeover: ${JSON.stringify(again).slice(0, 400)}`);
+  return 'taken over';
+}
+
 /**
  * A project file naming the project with the copy's id, its form kept: `project.json`'s id and name, and in the
  * content and scene files every `projectId` (their own and their command records', which must name the project
