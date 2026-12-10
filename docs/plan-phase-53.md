@@ -338,6 +338,8 @@ features. Plans 50, 51 and 52 are not approved by this.
   frame's spans; cut 1 (the second render skips subtrees with nothing to draw in it) built; cut 2 not built (the
   occludee walk is a quarter of the culling span); rows 22 and 32 not built. D286 stays open. In a game: nothing
   changes from 52; the demo's page `render` aim (8.33 ms) is missed with load (§9).
+- 2026-12-10 (the lead, default chosen, owner to confirm): cut 1 removed by §5's rule (no change measured, +0.15 ms
+  list); the spans kept.
 
 ## 8. Progress
 
@@ -348,7 +350,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.0d | DONE 2026-12-10: (a) the forest, cover and water worlds made (110, 93, 102 MB; place 759, 104, 6 s once); their runs take 91, 91, 173 s warm against 1,800+, 229, 314 in 52; two faults fixed (far cache left a revision behind, key read the town's revision). (b), (c) built. 22 of 23 takes as before; L33 wave timing (D1352 superseded). §9 |
 | 53.0e | DONE 2026-12-10: the 23 ms was the TAAU jitter setting the lens's aspect to its input's (853/480): view-culled draws took the view for another camera and drew every copy, both passes. Fixed (befdab1b). Demo at low, GPU frame 33.8 → 9.9 ms (plants 25.3 → 3.1, post 23.9 → 1.2), 29.9 fps at the cap; q6 not applied; takes same; check GREEN 397 s (with 53.1). §9 |
 | 53.1 | DONE 2026-12-10: no stage over 2 ms at low; nothing changed. Demo start: post 1.1–1.4, antialias 0.3–1.0, motion target (read by a new hide) 0.4–1.0 ms; town: motion target 0.6, fog march 1.5 with gas in view, 2.6 inside a bank (kept, §7). Report notes post/fog overlap. 35 pictures as 52's (E10 needs E8 first); check GREEN 397 s. §9 |
-| 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built (180 of 475 draws skipped), no change measured; cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9 |
+| 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built, no change measured, removed (§5); cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9 |
 | 53.2 | not started |
 | 53.3 | not started |
 | 53.4 | not started |
@@ -1207,3 +1209,6 @@ after it, on the same rules (low, WebGPU, 1280 × 720, its 30 Hz cap, each run a
   (`--only none`, revision 807 → 807); nothing committed, no hand edit. Staging's `voxel-slice`: every region file
   identical to 53.0d's list after the orbit and medium runs (`slice-f1.sha`, `slice-f2.sha`; `far/world.json` by its
   revision only). Staging stopped; no process left.
+- **Cut 1 removed** (the lead, by §5's rule): `occlusion-second-roots.ts`, its hiding hook, the registry's version and the
+  skipped-subtree diagnostics are gone, its test archived in `archive/removed-53-5/`; the two-pass spans and the
+  occludee walk's span stay, and the pyramid stays on `auto`.

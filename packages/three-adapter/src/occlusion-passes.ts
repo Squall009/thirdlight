@@ -42,7 +42,6 @@ import type { N } from './effects-tsl';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid } from './occlusion-pyramid';
-import { SecondPassRoots } from './occlusion-second-roots';
 import { WholeOcclusion } from './occlusion-whole';
 
 /**
@@ -131,11 +130,6 @@ export class TwoPassFrame implements ScenePasses {
   private readonly r: PassRenderer;
   /** The first pass's draws, hidden while the second render looks for its draws (and shown before it draws anything). */
   private readonly lifted: THREE.Object3D[] = [];
-  /** The subtrees the second render may skip. */
-  readonly roots = new SecondPassRoots(
-    (o, material) => (Array.isArray(material) ? material.some(drawnAsTransparent) : drawnAsTransparent(material)) || this.secondPass(o) || this.instances.bothPasses(o),
-    (o) => o.userData[AFTER_PYRAMID_KEY] === true,
-  );
 
   constructor(
     renderer: WebGPURenderer,
@@ -200,9 +194,8 @@ export class TwoPassFrame implements ScenePasses {
       if ((s.background as THREE.Color | null)?.isColor === true) s.background = null;
       r.setRenderObjectFunction(this.second);
       // The second render finds its few draws among every object of the scene: the first pass's are hidden while
-      // three walks the scene (the largest subtrees that draw nothing in it, then lone occluders in the rest), and shown
-      // again at its first draw (before anything it draws can render a shadow map, which must see every caster).
-      this.roots.hide(scene, this.registry.version, this.lifted);
+      // three walks the scene, and shown again at its first draw (before anything it draws can render a shadow
+      // map, which must see every caster).
       for (const o of this.registry.values()) {
         if (liftedForSecondPass(o, this.instances.bothPasses(o.object), this.wholes.second(o.object))) {
           o.object.visible = false;
@@ -240,7 +233,6 @@ export class TwoPassFrame implements ScenePasses {
 
   dispose(): void {
     this.wholes.clear();
-    this.roots.dispose();
     if (this.ownsInstances) this.instances.dispose();
     this.pyramid.dispose();
   }
