@@ -77,6 +77,11 @@ export class EnvironmentExposure {
   }
 
   /** After a frame drawn through the stack: meter its scene colour while a look adapts. */
+  /** Whether a camera's look adapts now (the picture is metered after each frame). */
+  get metering(): boolean {
+    return this.look !== null && this.look.auto > 0;
+  }
+
   afterFrame(renderer: unknown, source: () => MeterSource | null): void {
     if (this.look === null || !(this.look.auto > 0)) return;
     const s = source();

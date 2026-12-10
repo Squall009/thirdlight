@@ -37,6 +37,7 @@ import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import { VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
 import type { WorkspaceService } from './types';
 import { farCacheDir } from './voxel-far-cache';
+import { dropPlantLists } from './voxel-plants';
 import { ANSWERS_KEPT, NO_CELLS, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
 import { worldFolder } from './voxel-world-create';
 import { VOXEL_WORLD_MANIFEST } from './voxel-world-manifest';
@@ -162,6 +163,8 @@ export class WorldNames {
   private dropCaches(projectDir: string, world: string): void {
     // A far build's own folder is its own to remove (a cancelled build may still be writing it).
     for (const d of [join(projectDir, ...UNDO_SPILL_SEGMENTS, world), join(projectDir, ...FLAT_CACHE_SEGMENTS, world), `${farCacheDir(projectDir, world)}.old`]) rmSync(d, { recursive: true, force: true });
+    // The plants' decoded lists held for the name (read again from wherever a world of that name lands).
+    dropPlantLists(worldFolder(projectDir, world));
   }
 
   /** `deleteVoxelWorld`: the world moved aside, or why not (nothing moved then). */

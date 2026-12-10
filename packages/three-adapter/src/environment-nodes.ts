@@ -233,6 +233,11 @@ export interface PostPlan {
   /** The motion vectors shown instead of the picture (`?motionView=1`, with `taau`; absent: the picture). */
   motionView?: boolean;
   /**
+   * With `taau`: false draws the scene pass without its motion target, and the upscale resolves with no motion (a
+   * measurement's reading of what the target costs; a still camera's picture is the same). Absent: drawn.
+   */
+  motionTarget?: boolean;
+  /**
    * The scene's background (a colour or an sRGB sky image) is shown as a
    * display colour, not tone mapped — what the WebGL renderer does when it
    * draws straight to the canvas (no post stack). WebGPURenderer tone maps
@@ -311,6 +316,17 @@ function blankLut(): THREE.DataTexture {
   return t;
 }
 
+/**
+ * A motion input that says nothing moved, for a temporal upscale drawn without the scene pass's motion target: one
+ * texel of zero, which every load reads (a load past a texture's edge reads one of its texels or zero).
+ */
+function noMotion(disposables: { dispose(): void }[]): N {
+  const t = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  t.needsUpdate = true;
+  disposables.push(t);
+  return texture(t);
+}
+
 /** The screen-history stages a stack draws after its scene pass (ambient occlusion, contact shadows, reflections), driven as one. */
 interface ScreenStages {
   /** Their nodes, built into the pipeline's output so it draws them. */
@@ -336,7 +352,7 @@ function screenStages(renderer: WebGPURenderer, scene: THREE.Scene, camera: THRE
   }
   if (reflectionsLight !== null && plan.reflections) {
     const aoDrawsRow = aoLight !== null && plan.ao !== null && aoLight.host === reflectionsLight;
-    stages.push(buildReflections(renderer, scenePass, scene, reflectionsLight, REFLECTION_LEVELS[plan.reflections.quality], plan.reflections.traced, aoLight === null, plan.aa === 'taau' ? scenePass.getTextureNode(MOTION_TARGET) : null, !aoDrawsRow));
+    stages.push(buildReflections(renderer, scenePass, scene, reflectionsLight, REFLECTION_LEVELS[plan.reflections.quality], plan.reflections.traced, aoLight === null, plan.aa === 'taau' && plan.motionTarget !== false ? scenePass.getTextureNode(MOTION_TARGET) : null, !aoDrawsRow));
     passes.push('reflections');
   }
   disposables.push(...stages);
@@ -398,12 +414,13 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   // The temporal upscale reads each pixel's motion; a blended draw keeps the motion behind it (its blend applied to
   // the target: `motion-vectors.ts`).
   const temporal = plan.aa === 'taau';
-  if (temporal) installMotionVectors();
+  const motionDrawn = temporal && plan.motionTarget !== false;
+  if (motionDrawn) installMotionVectors();
   const sceneMrt: N =
-    wantsAo || wantsReflections || temporal
-      ? mrt({ output, ...(wantsAo || wantsReflections ? { normal: wantsReflections ? reflectionNormal(!wantsAo) : normalView } : {}), ...(temporal ? { [MOTION_TARGET]: motionVectorOutput() } : {}) })
+    wantsAo || wantsReflections || motionDrawn
+      ? mrt({ output, ...(wantsAo || wantsReflections ? { normal: wantsReflections ? reflectionNormal(!wantsAo) : normalView } : {}), ...(motionDrawn ? { [MOTION_TARGET]: motionVectorOutput() } : {}) })
       : null;
-  if (temporal) sceneMrt.setBlendMode(MOTION_TARGET, new BlendMode(MaterialBlending));
+  if (motionDrawn) sceneMrt.setBlendMode(MOTION_TARGET, new BlendMode(MaterialBlending));
   if (sceneMrt !== null) scenePass.setMRT(sceneMrt);
   // Without AO only the reflections read it: 8 bits a channel.
   if (wantsReflections && !wantsAo) (scenePass.getTexture('normal') as THREE.Texture).type = THREE.UnsignedByteType;
@@ -575,7 +592,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   // anti-aliased input), then upscaled; the temporal upscale does both from the scaled picture.
   let taau: TaauStage | null = null;
   if (temporal) {
-    taau = buildTaau({ beauty: atRenderScale(color), depth: scenePass.getTextureNode('depth'), motion: scenePass.getTextureNode(MOTION_TARGET), camera });
+    taau = buildTaau({ beauty: atRenderScale(color), depth: scenePass.getTextureNode('depth'), motion: motionDrawn ? scenePass.getTextureNode(MOTION_TARGET) : noMotion(disposables), camera });
     disposables.push(taau);
     color = taau.output;
     passes.push('taau');
@@ -627,7 +644,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
     passes.push('reflectionsView');
   }
   // The motion vectors instead of the picture (a debug view): 0.5 grey is still, red and green each way.
-  if (temporal && plan.motionView === true) {
+  if (motionDrawn && plan.motionView === true) {
     const c = color;
     const v: N = scenePass.getTextureNode(MOTION_TARGET).sample(uv());
     color = vec4(v.xy.mul(MOTION_VIEW_GAIN).add(0.5), float(0.5), c.a.mul(0).add(1));

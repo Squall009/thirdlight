@@ -28,6 +28,8 @@ const STATE_FILE = 'phases.json';
 const PAGE_FILES = ['review.html', 'index.html'];
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif)$/i;
 /** The pack's text files the page reads; everything else in a pack (its raw folder, logs) stays where it is. */
+/** A picture the change did not touch (tools/voxel-bench/picture-pack.ts `UNTOUCHED`). */
+const UNTOUCHED = 'not taken: untouched';
 const PACK_TEXT = ['read.md', 'pictures.json', 'perf-report.md', 'README.md'];
 /** A phase id is a folder name in the root: lower-case letters, digits, dots and dashes, never a path. */
 const PHASE_ID = /^[0-9a-z][0-9a-z.-]{0,31}$/;
@@ -146,22 +148,23 @@ export const readsWrong = (read) => {
 
 /**
  * The pictures of a pack in the page's order: those whose read says something is wrong, or that did not settle,
- * first; each group in the list's own order. Without `pictures.json` the pack's image files are listed by name.
+ * first, those the change did not touch last; each group in the list's own order. Without `pictures.json` the pack's image files are listed by name.
  */
 export function packPictures(packDir) {
   const read = existsSync(join(packDir, 'read.md')) ? parseRead(readFileSync(join(packDir, 'read.md'), 'utf8')) : null;
   let listed;
   if (existsSync(join(packDir, 'pictures.json'))) {
     const json = JSON.parse(readFileSync(join(packDir, 'pictures.json'), 'utf8'));
-    listed = (json.pictures ?? []).map((p) => ({ id: p.id ?? null, title: p.title ?? p.file, file: p.file, settled: p.settled !== false, settle: p.settle ?? null }));
+    // A picture the phase's change did not touch was not taken (`not taken: untouched`): the previous pack's stands.
+    listed = (json.pictures ?? []).map((p) => ({ id: p.id ?? null, title: p.title ?? p.file, file: p.file, settled: p.settled !== false, settle: p.settle ?? null, untouched: p.settle === UNTOUCHED }));
   } else {
-    listed = readdirSync(packDir).filter((f) => IMAGE_EXT.test(f)).sort().map((f) => ({ id: null, title: f, file: f, settled: true, settle: null }));
+    listed = readdirSync(packDir).filter((f) => IMAGE_EXT.test(f)).sort().map((f) => ({ id: null, title: f, file: f, settled: true, settle: null, untouched: false }));
   }
   const pics = listed.map((p) => {
     const r = (p.id && read?.pictures.get(p.id)) || null;
-    return { ...p, read: r, wrong: readsWrong(r) || !p.settled };
+    return { ...p, read: r, wrong: !p.untouched && (readsWrong(r) || !p.settled) };
   });
-  return [...pics.filter((p) => p.wrong), ...pics.filter((p) => !p.wrong)];
+  return [...pics.filter((p) => p.wrong), ...pics.filter((p) => !p.wrong && !p.untouched), ...pics.filter((p) => p.untouched)];
 }
 
 /** The markdown table lines of the perf report, as rows of cells (the header's separator row left out). */
@@ -314,8 +317,11 @@ function renderSection(root, phase, role) {
   const run = hasPack && existsSync(join(packDir, 'pictures.json')) ? JSON.parse(readFileSync(join(packDir, 'pictures.json'), 'utf8')) : null;
 
   const wrongCount = pics.filter((p) => p.wrong).length;
+  const taken = pics.filter((p) => !p.untouched);
+  const untouched = pics.filter((p) => p.untouched).map((p) => p.id);
+  const asBefore = untouched.length ? ` ${untouched.length} not taken, untouched by the phase: as the previous pack (${esc(untouched.join(', '))}).` : '';
   const picturesHtml = hasPack
-    ? `<p class="sub">${pics.length} pictures${read ? `, ${wrongCount} with something wrong in the read (first, marked)` : ', no read provided'}.</p><div class="grid">${pics.map((p) => pictureCard(phase.id, p)).join('\n')}</div>`
+    ? `<p class="sub">${taken.length} pictures${read ? `, ${wrongCount} with something wrong in the read (first, marked)` : ', no read provided'}.${asBefore}</p><div class="grid">${taken.map((p) => pictureCard(phase.id, p)).join('\n')}</div>`
     : missing;
 
   const wrongParts = [];

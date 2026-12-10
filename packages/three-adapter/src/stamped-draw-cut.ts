@@ -66,6 +66,8 @@ export interface VoxelDrawnLevels {
    * the voxel materials' ground cover tints (absent: as they were; voxel-cover-tint.ts).
    */
   setDrawEnds?(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare' | 'coverReachM'> | null, coverTints?: ReadonlyMap<number, CoverTint>): void;
+  /** The farthest any world's near field draws from a page position (metres; its near cover's farthest corner), null where none draws. */
+  nearReach?(x: number, y: number, z: number): number | null;
 }
 
 /**
@@ -335,7 +337,7 @@ export function nodeSize(node: THREE.Object3D | null | undefined): number {
  * Scene view's live rows, rows a build's catalog found later). `again`: asked for one more frame while a fade runs (a
  * host drawing on demand).
  */
-export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'world' | 'setCut' | 'node' | 'setFades' | 'setKeepLastLevel'>, models: SceneAdapterModels | undefined, level: QualityLevelConfig | null, camera: THREE.Camera, levels: VoxelDrawnLevels | null = null, nowS = performance.now() / 1000, again?: () => void): void {
+export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'world' | 'node' | 'setCutAndFades' | 'setKeepLastLevel'>, models: SceneAdapterModels | undefined, level: QualityLevelConfig | null, camera: THREE.Camera, levels: VoxelDrawnLevels | null = null, nowS = performance.now() / 1000, again?: () => void): void {
   if (models === undefined) return;
   const given = (cut.givenStamped ??= new Set(models.assets.filter((r) => r.stamped === true).map((r) => r.assetId)));
   const stamped = (assetId: string): boolean => given.has(assetId) || models.rowOf?.(assetId)?.stamped === true;
@@ -346,8 +348,7 @@ export function applyStampedCut(cut: StampedDrawCut, graph: Pick<RenderGraph, 'w
     const i = world.indexOf(id);
     return i === undefined ? null : [world.world[i * 16 + 12]!, world.world[i * 16 + 13]!, world.world[i * 16 + 14]!];
   }, levels, (id) => cut.sizeOf(id, () => graph.node(id)), nowS);
-  if (next !== null) graph.setCut(next);
   graph.setKeepLastLevel(cut.keepLast);
-  if (cut.fadesChanged) graph.setFades(cut.fades);
+  if (next !== null || cut.fadesChanged) graph.setCutAndFades(next, cut.fadesChanged ? cut.fades : null);
   if (cut.animating) again?.();
 }

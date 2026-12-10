@@ -7,10 +7,12 @@
  * `off` draws everything in view. WebGL 2 has no path: its occlusion
  * queries answered frames late and saved too little to pay for themselves.
  * The project's `occlusion_culling` (or its quality level's) says off, auto
- * or on: on takes the depth pyramid on WebGPU; auto culls only where a voxel far field draws (the scene asks for it).
- * The pyramid's two-pass frame costs an open view more than it saves at the
- * scene sizes measured; a project that measures a gain turns it on. A page
- * flag may pin a path for a comparison.
+ * or on: on takes the depth pyramid on WebGPU; auto culls only where a voxel
+ * far field draws (the scene asks for it). On a voxel world the floor GPU is
+ * the scarcer thread: the pyramid cuts its frame by a third or more, at a
+ * page cost that stays inside the page's own frame. Elsewhere the two-pass
+ * frame costs an open view more than it saves; a project that measures a gain
+ * turns it on. A page flag may pin a path for a comparison.
  *
  * Occludees are what can be culled: one draw (or one copy of an instanced
  * draw). Whether testing it pays is decided here, once, from what it is, how

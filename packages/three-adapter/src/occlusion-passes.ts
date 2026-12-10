@@ -36,6 +36,7 @@
  */
 import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
+import { threadProfiler as P } from '@thirdlight/shared';
 
 import type { N } from './effects-tsl';
 import type { Occludee, OccludeeRegistry } from './occludees';
@@ -49,6 +50,14 @@ import { WholeOcclusion } from './occlusion-whole';
  * pass only, so its copies are tested against this frame's pyramid of everything drawn before it.
  */
 export const AFTER_PYRAMID_KEY = '__tlAfterPyramid';
+
+/**
+ * The two-pass frame's parts as spans of the page's thread (inside the frame's draw submit, so in its category):
+ * what the page pays for the path is read by part, the second render's walk apart from the first's.
+ */
+const FIRST_RENDER_SPAN = P.span('two-pass first render', 'render');
+const PYRAMID_SPAN = P.span('two-pass pyramid and lists', 'render');
+const SECOND_RENDER_SPAN = P.span('two-pass second render', 'render');
 
 /** `scene.userData[PYRAMID_WANTED_KEY]`: when (ms, `performance.now()`) a draw last asked for the pyramid path. */
 const PYRAMID_WANTED_KEY = '__tlPyramidWanted';
@@ -164,11 +173,14 @@ export class TwoPassFrame implements ScenePasses {
     const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background };
     this.camera = camera;
     try {
+      P.begin(FIRST_RENDER_SPAN);
       this.instances.runEarly();
       this.drawing = 1;
       r.setRenderObjectFunction(this.first);
       render(scene, camera);
       this.drawing = 0;
+      P.end(FIRST_RENDER_SPAN);
+      P.begin(PYRAMID_SPAN);
       if (target.depthTexture !== null) {
         this.pyramid.build({ depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples }, () => this.instances.lateNode(this.pyramid, camera));
         this.instances.runFresh();
@@ -190,7 +202,10 @@ export class TwoPassFrame implements ScenePasses {
           this.lifted.push(o.object);
         }
       }
+      P.end(PYRAMID_SPAN);
+      P.begin(SECOND_RENDER_SPAN);
       render(scene, camera);
+      P.end(SECOND_RENDER_SPAN);
       this.frames += 1;
     } finally {
       this.showLifted();

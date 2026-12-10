@@ -45,9 +45,10 @@ export function ambientOcclusionSettingValue(kind: AmbientOcclusionKind): number
 /**
  * Occlusion culling: what solid things in front hide is not drawn. `on`
  * culls with a depth pyramid on WebGPU (WebGL 2 has no culling path and
- * draws everything); `auto` (and a project that does not set it) culls
- * nothing for now: the depth pyramid's two-pass frame costs an open view more
- * than it saves at the sizes measured; `off` draws everything in view.
+ * draws everything); `auto` (and a project that does not set it) culls where
+ * a voxel world's far field draws: there the pyramid saves the GPU far more
+ * than its two-pass frame costs the page; elsewhere it culls nothing; `off`
+ * draws everything in view.
  * Culling draws the same picture as without it, so `on` changes cost, never
  * the look.
  */

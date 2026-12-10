@@ -274,6 +274,12 @@ export interface LightingTierSettings {
    * not a march of their own: far mountains and houses shading valleys and streets; WebGPU), 0: off.
    */
   readonly voxelSunSteps: number;
+  /**
+   * How far the sun turns (degrees) before the key light's cached static shadow map is drawn again: a moving sun
+   * redraws it at every such step, so its far shadows move in steps this large. 0.25° at low (about a texel's shift
+   * of a 10 m caster's edge: a fast day's every third frame at 30 Hz instead of every frame), 0.05° at medium and high.
+   */
+  readonly staticShadowTurnDeg: number;
   /** The voxel light volume's update. */
   readonly voxelLightVolume: Readonly<VoxelLightVolumeSettings>;
   /** What the fluids draw. */
@@ -336,9 +342,9 @@ const FOG_BY_TIER: Readonly<Record<LightingTier, Readonly<FogTierSettings>>> = O
 
 /** Each tier's settings: the one place they are defined (a level may lay its own surface-cache, live-light, contact-shadow and reflection values over them). */
 export const LIGHTING_TIER_SETTINGS: Readonly<Record<LightingTier, Readonly<LightingTierSettings>>> = Object.freeze({
-  low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low, fluid: FLUID_BY_TIER.low, fog: FOG_BY_TIER.low }),
-  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium, fog: FOG_BY_TIER.medium }),
-  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high, fog: FOG_BY_TIER.high }),
+  low: Object.freeze({ surfaceCacheMiB: 32, surfaceLightMs: 0, contactShadows: false, reflections: 'off' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 2048, voxelSunSteps: 12, staticShadowTurnDeg: 0.25, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.low, fluid: FLUID_BY_TIER.low, fog: FOG_BY_TIER.low }),
+  medium: Object.freeze({ surfaceCacheMiB: 64, surfaceLightMs: 1.5, contactShadows: true, reflections: 'medium' as const, surfaceRays: 1, surfaceReach: 1, shadowAtlas: 4096, voxelSunSteps: 16, staticShadowTurnDeg: 0.05, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.medium, fluid: FLUID_BY_TIER.medium, fog: FOG_BY_TIER.medium }),
+  high: Object.freeze({ surfaceCacheMiB: 128, surfaceLightMs: 3, contactShadows: true, reflections: 'high' as const, surfaceRays: 2, surfaceReach: 2, shadowAtlas: 8192, voxelSunSteps: 24, staticShadowTurnDeg: 0.05, voxelLightVolume: VOXEL_LIGHT_VOLUME_BY_TIER.high, fluid: FLUID_BY_TIER.high, fog: FOG_BY_TIER.high }),
 });
 
 /**
@@ -366,6 +372,7 @@ export const DEFAULT_SURFACE_LIGHT_MS = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_
 export const DEFAULT_CONTACT_SHADOWS = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].contactShadows;
 export const DEFAULT_REFLECTIONS: ReflectionQuality = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].reflections;
 export const DEFAULT_SHADOW_ATLAS = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].shadowAtlas;
+export const DEFAULT_STATIC_SHADOW_TURN_DEG = LIGHTING_TIER_SETTINGS[DEFAULT_LIGHTING_TIER].staticShadowTurnDeg;
 
 /** One lighting setting across the tiers, for help texts ("low 32, medium 64, high 128"). */
 export function lightingTierValues(pick: (t: LightingTierSettings) => string | number | boolean): string {
@@ -397,6 +404,7 @@ export function levelLighting(level: Pick<QualityLevelConfig, 'lighting' | 'surf
     surfaceReach: t.surfaceReach,
     shadowAtlas: level.shadowAtlas ?? t.shadowAtlas,
     voxelSunSteps: t.voxelSunSteps,
+    staticShadowTurnDeg: t.staticShadowTurnDeg,
     voxelLightVolume: levelVolume(t.voxelLightVolume, level.voxelLight),
     fluid: t.fluid,
     fog: t.fog,
@@ -749,6 +757,24 @@ export type GpuPassRing = (typeof GPU_PASS_RINGS)[number];
 
 /** The category a draw ring is measured inside of. Stamped models and ground cover are plants' (drawn surfaces of the dressing). */
 export const GPU_PASS_RING_CATEGORY: Readonly<Record<GpuPassRing, GpuPassCategory>> = Object.freeze({ level0: 'near', meshRings: 'near', pieces: 'near', fineBricks: 'far', coarseBricks: 'far', stamped: 'plants', cover: 'plants' });
+
+/**
+ * The post stack's stages a GPU measurement can read apart inside the `post` category (a measurement `by: 'stage'`):
+ * what the frame saves with one stage left out of the stack. Fog march and fog volumes are the gas's and the fog
+ * boxes' passes over the picture, underwater the fluids' stage under a surface, screen the screen-space light (AO,
+ * contact shadows, reflections), antialias the anti-aliasing with the temporal upscale's resolve and history (left
+ * out: the plain upscale at the same scale), grading the colour grade, LUT and vignette, bloom and dof their passes,
+ * the exposure meter the auto exposure's read of the picture. What no stage holds (the render-scale copies, the
+ * output's tone map, the last quad) is the category less its stages. Readings, not budget rows: a stage's reading is
+ * held against `post`'s row, as a ring's is against its category's.
+ *
+ * The motion target is the one reading that is not post's own time: the scene pass's extra output the temporal
+ * upscale reads (every scene draw writes it, so its time lies in the draws' categories). Left out, the scene pass
+ * draws colour and depth only and the upscale resolves with no motion: a still camera's picture is the same. It is
+ * read here because only the post stack asks for it; `antialias` left out leaves it out too.
+ */
+export const GPU_PASS_POST_STAGES = ['fogMarch', 'fogVolumes', 'underwater', 'screen', 'antialias', 'motionTarget', 'grading', 'bloom', 'dof', 'exposureMeter'] as const;
+export type GpuPassPostStage = (typeof GPU_PASS_POST_STAGES)[number];
 
 const MIB = 1024 * 1024;
 

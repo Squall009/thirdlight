@@ -19,6 +19,7 @@ import * as TSLTyped from 'three/tsl';
 
 import type { DecalImage } from './decal-material';
 import type { N } from './effects-tsl';
+import { drawIntoOwnTarget } from './own-target-draw';
 import type { DecalSource } from './material-library';
 import type { DecalPageSetName } from './projected-decals';
 
@@ -109,8 +110,7 @@ export function createDecalViewPages(): DecalViewPages {
       src.b.value = img.emissive?.texture ?? blank;
       has.b.value = img.emissive !== null ? 1 : 0;
     } else src.a.value = (set === 'albedo' ? img.albedo : img.normal)?.texture ?? blank;
-    renderer.setRenderTarget(target, layer);
-    quads[set].render(renderer);
+    drawIntoOwnTarget(renderer, target, () => quads[set].render(renderer), { face: layer });
   };
 
   return {
@@ -142,36 +142,29 @@ export function createDecalViewPages(): DecalViewPages {
         layersOf.set(s, ls);
       }
       const top = Math.max(-1, ...used);
-      const prevTarget = renderer.getRenderTarget();
-      const prevFace = renderer.getActiveCubeFace();
-      const prevLevel = renderer.getActiveMipmapLevel();
-      try {
-        if (top < 0) {
+      if (top < 0) {
+        target?.dispose();
+        target = null;
+        capacity = 0;
+        drawn.clear();
+      } else {
+        const need = Math.max(2, 2 ** Math.ceil(Math.log2(top + 1)));
+        if (target === null || capacity < need) {
           target?.dispose();
-          target = null;
-          capacity = 0;
+          capacity = Math.max(need, capacity);
+          target = makeTarget(capacity);
           drawn.clear();
-        } else {
-          const need = Math.max(2, 2 ** Math.ceil(Math.log2(top + 1)));
-          if (target === null || capacity < need) {
-            target?.dispose();
-            capacity = Math.max(need, capacity);
-            target = makeTarget(capacity);
-            drawn.clear();
-          }
-          for (const [s, ls] of layersOf) {
-            SETS.forEach((set, k) => {
-              const layer = ls[k]!;
-              if (layer < 0) return;
-              const sig = `${set}|${signatureOf(imageOf(s, set), s.place.rect)}|${set === 'orm' ? signatureOf(s.images.emissive, []) : ''}`;
-              if (drawn.get(layer) === sig) return;
-              draw(renderer, set, layer, s);
-              drawn.set(layer, sig);
-            });
-          }
         }
-      } finally {
-        renderer.setRenderTarget(prevTarget, prevFace, prevLevel);
+        for (const [s, ls] of layersOf) {
+          SETS.forEach((set, k) => {
+            const layer = ls[k]!;
+            if (layer < 0) return;
+            const sig = `${set}|${signatureOf(imageOf(s, set), s.place.rect)}|${set === 'orm' ? signatureOf(s.images.emissive, []) : ''}`;
+            if (drawn.get(layer) === sig) return;
+            draw(renderer, set, layer, s);
+            drawn.set(layer, sig);
+          });
+        }
       }
       return new Map([...layersOf].map(([s, ls]) => [s, [ls[0], ls[1], ls[2]] as const]));
     },

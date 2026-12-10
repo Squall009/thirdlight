@@ -31,6 +31,7 @@
  */
 import * as THREE from 'three';
 import { shadow } from 'three/tsl';
+import { DEFAULT_STATIC_SHADOW_TURN_DEG } from '@thirdlight/project-model';
 import { blendLight, type EnvironmentBlendView, type EnvironmentLightValues, type ResourceManager } from '@thirdlight/runtime';
 
 import { CachedShadowNode, snapToLightGrid, type CachedShadowCounts } from './cached-shadow';
@@ -189,11 +190,13 @@ export interface SceneLights {
    */
   applyOverrides(overrides: ReadonlyMap<string, LightValueOverride>, blending: boolean, rangeOf: (entityId: string) => number): boolean;
   /**
-   * A quality level's limit: the key light's largest shadow map (null: the light's own size). True when the lights
+   * A quality level's limits: the key light's largest shadow map (null: the light's own size), and the sun's turn
+   * (degrees, its tier's `staticShadowTurnDeg`; absent: as it is) past which its cached static map is drawn again,
+   * applied to the light as it stands. True when the lights
    * that are on must be selected again (the key light was realized again at its new size). Point, spot and area
    * lights have no count: their shadows are shadow atlas tiles, a memory budget.
    */
-  setLimits(limits: { readonly shadowMapSize: number | null }): boolean;
+  setLimits(limits: { readonly shadowMapSize: number | null; readonly staticShadowTurnDeg?: number }): boolean;
   /**
    * The page has rooms (or none any more): point and spot lights are realized
    * as layered lights, whose room test (light-layers.ts) keeps them in their
@@ -245,6 +248,14 @@ function groundUnder(scene: THREE.Scene, camera: THREE.Camera, out: THREE.Vector
 /** A baked or mixed ambient/hemisphere light is in the probe bake (it is the sky the probes see): inside a tile the probes replace it. */
 const probeHeldMode = (mode: string | undefined): boolean => mode === 'baked' || mode === 'mixed';
 
+/**
+ * The ids of the shadow-casting directional lights, listed first: realizing a light again takes it out of `switchable`
+ * and puts it back. A point or spot light's shadow is atlas tiles: the key light's map alone has a size.
+ */
+function castingSuns(switchable: ReadonlyMap<string, { kind: SceneLightKind; light: THREE.Light }>): string[] {
+  return [...switchable].filter(([, r]) => r.kind === 'directional' && (r.light as THREE.DirectionalLight).castShadow === true).map(([id]) => id);
+}
+
 export function createSceneLights(o: SceneLightsOptions): SceneLights {
   const { scene } = o;
   let disposed = false;
@@ -252,6 +263,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
   const bakedAway = (id: string, l: { type: string; mode?: string }): boolean => l.mode === 'baked' && l.type !== 'ambient' && l.type !== 'hemisphere' && o.bakedLight(id);
   /** The quality level's largest shadow map (null: each light's own size). */
   let shadowMapCap: number | null = null;
+  let staticTurnDeg = DEFAULT_STATIC_SHADOW_TURN_DEG; // the tier's sun turn (degrees) past which the key light's cached static map is drawn again
   const capped = (size: number): number => (shadowMapCap === null ? size : Math.min(size, shadowMapCap));
   /** Every realized light by entity, switched on and off by `select`. */
   const switchable = new Map<string, { kind: SceneLightKind; light: THREE.Light }>();
@@ -367,7 +379,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       // What a block layer cuts away from the view still casts.
       shadowSeesCutaways(light.shadow.camera);
       if (o.staticShadows !== null) {
-        cached = new CachedShadowNode(light, o.staticShadows, { mapSize: settings.mapSize, halfExtent: plan.halfExtent, near: plan.camera.near, far: plan.camera.far, distance: SHADOW_PROFILE.distance, bias: settings.bias, normalBias: settings.normalBias });
+        cached = new CachedShadowNode(light, o.staticShadows, { mapSize: settings.mapSize, halfExtent: plan.halfExtent, near: plan.camera.near, far: plan.camera.far, distance: SHADOW_PROFILE.distance, bias: settings.bias, normalBias: settings.normalBias, turnDegrees: staticTurnDeg });
       }
       // Past the map (and toward the sun past its casters) a voxel world's sun heights shade it, where a build has them.
       sun = sunShadowed(withContactShadows(cached ?? shadow(light, light.shadow)));
@@ -648,14 +660,13 @@ function releaseLight(entityId: string): void {
     },
 
     setLimits(limits): boolean {
+      staticTurnDeg = limits.staticShadowTurnDeg ?? staticTurnDeg; // kept with no sun yet: a sun realized later takes it
+      for (const r of directionals.values()) r.cached?.setTurnDegrees(staticTurnDeg);
       const cap = limits.shadowMapSize;
       if (cap === shadowMapCap) return false;
       shadowMapCap = cap;
       // The shadow-casting lights again at the new size (a shadow map's size is fixed when it is made).
-      // (Ids first: realizing a light again takes it out of `switchable` and puts it back. A point or spot light's shadow is
-      // atlas tiles: the key light's map alone has a size.)
-      const casting = [...switchable].filter(([, r]) => r.kind === 'directional' && (r.light as THREE.DirectionalLight).castShadow === true).map(([id]) => id);
-      for (const id of casting) replaceLight(id);
+      for (const id of castingSuns(switchable)) replaceLight(id);
       return true;
     },
 

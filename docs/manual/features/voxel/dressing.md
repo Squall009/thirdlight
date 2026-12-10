@@ -378,8 +378,9 @@ object**: a large world holds them by the hundred thousand.
 - **When they are made again**: a change of a dressing's large species, or of
   which dressing a material names, makes again the 256 m tiles where that
   material lies (a cover-only change makes none); a sculpt, paint or
-  structure change makes again the tiles round it. Each is in the step of
-  the command that caused it, on the one undo line.
+  structure change makes again the tiles round it. Each belongs to the step
+  of the command that caused it, on the one undo line, and is made just
+  after the command answers.
 - **By hand**: the world editor's **Plants** rail
   ([world editor](world-editor.md#plants)) picks one, moves it, deletes it,
   restores it or adds one of a species; a hand edit is kept through every

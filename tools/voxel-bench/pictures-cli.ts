@@ -19,6 +19,10 @@
  * shows never changes it.
  *
  *   --out DIR (default ~/.cache/thirdlight-pictures/<time>)   --only IDS (a part of the list, e.g. L1,E2)
+ *   --changed FILE  the paths a change touched, one a line (`tools/gate.sh phase`: from the merge base with main): the
+ *                   pictures they need are taken (picture-areas.ts), every other one is in the pack as
+ *                   `not taken: untouched`; the choice and its reason are in pictures.json and the README. An empty
+ *                   file takes the whole set.
  *   --perf-reports DIR (default ~/.cache/thirdlight-logs/perf-reports)   --origin URL (staging's)
  */
 import { spawnSync } from 'node:child_process';
@@ -28,8 +32,10 @@ import { basename, join } from 'node:path';
 import { gpuAvailable } from '../../tests/e2e/browser-env.mjs';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { stagingScreens, yardScreens } from './editor-screens';
+import { picturesForPaths, type PictureChoice } from './picture-areas';
+import { BENCH_WORLDS, isBenchWorld } from './bench-world';
 import { camerasOf, PICTURE_RUNS, PICTURES, pictureListProblems, type PictureRun, type ScreenName, type ScreenPicture, type WorldPicture } from './picture-list';
-import { failed, packFileName, packJson, packReadme, readSkeleton, worldResults, type PictureResult } from './picture-pack';
+import { failed, packFileName, packJson, packReadme, readSkeleton, untouchedResult, worldResults, type PictureResult } from './picture-pack';
 
 const REPO = process.env['TL_VOXEL_BENCH_REPO'] ?? process.cwd();
 const argv = process.argv.slice(2);
@@ -42,17 +48,17 @@ const startedAt = new Date().toISOString();
 const OUT = arg('out') ?? join(homedir(), '.cache', 'thirdlight-pictures', startedAt.slice(0, 16).replace(/[:T]/g, ''));
 const RAW = `${OUT}.raw`;
 const ONLY = arg('only')?.split(',').filter((x) => x !== '') ?? null;
+const CHANGED = arg('changed');
 const REPORTS = arg('perf-reports') ?? join(homedir(), '.cache', 'thirdlight-logs', 'perf-reports');
 const STAGING = { origin: arg('origin') ?? 'http://127.0.0.1:4180', root: join(homedir(), 'thirdlight-staging-p45'), project: 'voxel-slice', world: 'far' };
 const secs = (): number => Math.round((Date.now() - t0) / 1000);
 const log = (s: string): void => console.log(`pictures (${secs()} s): ${s}`);
 
 /**
- * A bench run's own time limit where the default is too short: the forest places a km² of trees, takes its views with
- * the plants drawn out to the mesh rings' end, and undoes every stroke, which passed 30 minutes; a run killed inside
- * its undo leaves its last command landing under the next run's first.
+ * The time a cached bench world may take to be made when it is missing or stale: the forest places a km² of trees
+ * (about 30 minutes in 52's run); the picture runs then take from it in the default time.
  */
-const RUN_TIMEOUT_MS: Readonly<Record<string, number>> = { forest: 45 * 60_000 };
+const BENCH_WORLD_TIMEOUT_MS = 60 * 60_000;
 
 function run(cmd: string, args: readonly string[], logFile: string, env: Record<string, string> = {}, timeoutMs = 30 * 60_000): number {
   const r = spawnSync(cmd, args, { cwd: REPO, env: { ...process.env, ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
@@ -68,7 +74,11 @@ const stagingActive = (): boolean => spawnSync('systemctl', ['is-active', '--qui
 async function main(): Promise<number> {
   const listProblems = pictureListProblems(PICTURES);
   if (listProblems.length > 0) throw new Error(`the picture list: ${listProblems.join('; ')}`);
-  const list = PICTURES.filter((p) => ONLY === null || ONLY.includes(p.id));
+  // The pack's list: the whole set when choosing by what changed (the untouched stand as the previous pack's).
+  const packList = PICTURES.filter((p) => ONLY === null || ONLY.includes(p.id));
+  const choice: PictureChoice | null = CHANGED === null ? null : picturesForPaths(readFileSync(CHANGED, 'utf8').split('\n'), packList);
+  if (choice !== null) console.log(`pictures chosen: ${choice.reason}`);
+  const list = choice === null ? packList : packList.filter((p) => choice.ids.includes(p.id));
   if (existsSync(OUT) && readdirSync(OUT).some((f) => f.endsWith('.png'))) throw new Error(`${OUT} already holds a pack: give a new --out`);
   // /tmp is RAM on this host: the fresh backend's data root and the browser's files go to disk.
   if (tmpdir().startsWith('/tmp')) process.env['TMPDIR'] = join(homedir(), '.cache', 'tmp', 'pictures');
@@ -77,6 +87,7 @@ async function main(): Promise<number> {
   mkdirSync(RAW, { recursive: true });
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
   const results: PictureResult[] = [];
+  const runSeconds: Record<string, Record<string, unknown>> = {};
   // Never SwiftShader pictures as the product's look: without the GPU nothing is taken.
   const gpu = gpuAvailable() as boolean;
   let startedStaging = false;
@@ -84,7 +95,7 @@ async function main(): Promise<number> {
     if (!gpu) {
       for (const p of list) results.push({ id: p.id, source: null, settled: false, settle: 'not taken: no usable GPU on this host (software rendering is not the product\'s look)', specks: null, facts: {} });
     } else {
-      if (!stagingActive()) {
+      if (list.length > 0 && !stagingActive()) {
         log('starting staging (6G)');
         startedStaging = run('tools/staging.sh', ['start'], join(RAW, 'staging.log'), { TL_STAGING_MEM: '6G' }) === 0;
       }
@@ -98,12 +109,24 @@ async function main(): Promise<number> {
           continue;
         }
         const out = join(RAW, runName);
+        // The forest, cover and water runs take from their cached bench world, made first when missing or stale; a
+        // world that could not be made leaves the run to place and undo its bench on the town, as before.
+        let from: string[] = [];
+        if (isBenchWorld(runName)) {
+          const tw = Date.now();
+          const made = run(process.execPath, ['tools/voxel-bench/run.mjs', 'bench-world', runName], join(RAW, `bench-world-${runName}.log`), {}, BENCH_WORLD_TIMEOUT_MS);
+          log(`bench world ${runName}: ${made === 0 ? 'ready' : `not made (exit ${made}, bench-world-${runName}.log): placed and undone on the town`} (${Math.round((Date.now() - tw) / 1000)} s)`);
+          if (made === 0) from = ['--project', BENCH_WORLDS[runName].project, '--bench-world', runName];
+        }
         log(`light-shots ${runName}: ${cams.join(', ')}`);
-        const rc = run(process.execPath, ['tools/voxel-bench/run.mjs', 'light-shots', '--quality', 'low', '--edits', '0', ...PICTURE_RUNS[runName], '--only', cams.join(','), '--out', out], join(RAW, `${runName}.log`), {}, RUN_TIMEOUT_MS[runName]);
+        const tr = Date.now();
+        const rc = run(process.execPath, ['tools/voxel-bench/run.mjs', 'light-shots', '--quality', 'low', '--edits', '0', ...PICTURE_RUNS[runName], ...from, '--only', cams.join(','), '--out', out], join(RAW, `${runName}.log`));
+        const total = Math.round((Date.now() - tr) / 1000);
         const file = join(out, 'light-shots.json');
         const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
         results.push(...worldResults(worlds, runName, json, `the bench wrote no result (exit ${rc}, ${runName}.log)`));
-        log(`light-shots ${runName}: exit ${rc}`);
+        runSeconds[runName] = { total, ...((json?.seconds ?? {}) as Record<string, unknown>) };
+        log(`light-shots ${runName}: exit ${rc} (${JSON.stringify(runSeconds[runName])})`);
       }
       const screens = list.filter((p): p is ScreenPicture => p.kind === 'screen');
       if (screens.length > 0) {
@@ -133,23 +156,24 @@ async function main(): Promise<number> {
   } finally {
     if (startedStaging) run('tools/staging.sh', ['stop'], join(RAW, 'staging-stop.log'));
   }
+  if (choice !== null) for (const p of packList) if (!choice.ids.includes(p.id)) results.push(untouchedResult(p));
   // Into the pack: each picture under its list name.
   for (const r of results) {
-    const p = list.find((x) => x.id === r.id)!;
+    const p = packList.find((x) => x.id === r.id)!;
     if (r.source !== null && existsSync(r.source)) copyFileSync(r.source, join(OUT, packFileName(p, !r.settled)));
   }
   const usable = results.map((r) => (r.source !== null && !existsSync(r.source) ? { ...r, source: null, settle: `not taken: ${basename(r.source)} was not written` } : r));
   const perf = spawnSync(process.execPath, ['tools/perf-report.mjs', '--latest', REPORTS], { cwd: REPO, encoding: 'utf8' });
   const perfNote = perf.status === 0 ? 'perf-report.md (the newest phase run\'s numbers beside the one before)' : `none (${(perf.stderr || 'no report').trim()})`;
   if (perf.status === 0) writeFileSync(join(OUT, 'perf-report.md'), perf.stdout);
-  const json = packJson(list, usable, { run: basename(OUT), commit, startedAt, seconds: secs(), host: { load: loadavg().map((x) => Number(x.toFixed(2))) }, perf: perfNote });
+  const json = packJson(packList, usable, { run: basename(OUT), commit, startedAt, seconds: secs(), host: { load: loadavg().map((x) => Number(x.toFixed(2))) }, perf: perfNote, runSeconds, ...(choice !== null ? { choice: { all: choice.all, reason: choice.reason } } : {}) });
   writeFileSync(join(OUT, 'pictures.json'), `${JSON.stringify(json, null, 1)}\n`);
   writeFileSync(join(OUT, 'README.md'), packReadme(json));
   if (!existsSync(join(OUT, 'read.md'))) writeFileSync(join(OUT, 'read.md'), readSkeleton(json));
   const bad = usable.filter(failed);
   for (const r of bad) console.error(`pictures: ${r.id}: ${r.settle}`);
   const bytes = readdirSync(OUT).reduce((n, f) => n + readFileSync(join(OUT, f)).length, 0);
-  console.log(`pictures: ${list.length - bad.length} of ${list.length} taken and settled, pack ${OUT} (${(bytes / 1e6).toFixed(1)} MB), raw ${RAW}, ${secs()} s`);
+  console.log(`pictures: ${list.length - bad.length} of ${list.length}${list.length < packList.length ? ` chosen (${packList.length - list.length} untouched)` : ''} taken and settled, pack ${OUT} (${(bytes / 1e6).toFixed(1)} MB), raw ${RAW}, ${secs()} s`);
   return bad.length === 0 ? 0 : 1;
 }
 

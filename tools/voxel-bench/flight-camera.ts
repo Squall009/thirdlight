@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { chunkGrid, createDenseChunk, decodeDenseChunk, regionChunkCodecBytes } from '@thirdlight/voxel';
 import { FarCacheReader, openShippedWorld, VOXEL_WORLDS_FOLDER, zstdDecompress } from '@thirdlight/workspace';
 import { commandEnvelope } from '../../tests/support/commands';
+import { withPlantsSettled } from '../../tests/support/plants-settled';
 import type { CoveragePath } from './coverage';
 
 /** The ground (metres) at (x, z) of a project's world: the top solid cell of its far cache's level-2 nodes (2 m cells). */
@@ -257,12 +258,22 @@ export interface BenchApi {
   revision(): Promise<number>;
 }
 
+/**
+ * The revision a project's `queryProject` answered. A refusal (a project the backend released, `workspace_closed`)
+ * throws with the answer: read as a number it would be sent on as a null expected revision, refused for its form.
+ */
+export function answeredRevision(project: string, json: Record<string, unknown>): number {
+  const r = json['revision'];
+  if (json['ok'] !== true || typeof r !== 'number' || !Number.isSafeInteger(r) || r < 0) throw new Error(`queryProject on ${project} answered no revision: ${JSON.stringify(json).slice(0, 300)}`);
+  return r;
+}
+
 /** The backend's project API for a bench (`clientId` names it in the command log). */
 export function benchApi(o: { origin: string; token: string; project: string; clientId: string }): BenchApi {
   const headers = { authorization: `Bearer ${o.token}`, 'content-type': 'application/json', origin: o.origin };
   // Over node:http, not fetch: a command that makes plant tiles or far nodes again sends no response headers until it
   // is done, which can pass fetch's five-minute wait for them.
-  const api = (path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> =>
+  const call = (path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> =>
     new Promise((ok, fail) => {
       const req = request(`${o.origin}/api/v1/${path.startsWith('admin/') ? path : `projects/${o.project}/${path}`}`, { method, headers }, (res) => {
         let text = '';
@@ -282,7 +293,8 @@ export function benchApi(o: { origin: string; token: string; project: string; cl
       if (method !== 'GET') req.write(JSON.stringify(body));
       req.end();
     });
-  const revision = async (): Promise<number> => Number((await api('commands', { op: 'queryProject', projectId: o.project, args: {} })).json['revision']);
+  const api = withPlantsSettled(call, o.project);
+  const revision = async (): Promise<number> => answeredRevision(o.project, (await api('commands', { op: 'queryProject', projectId: o.project, args: {} })).json);
   const send = async (op: string, args: unknown): Promise<void> => {
     const r = await api('commands', commandEnvelope(op, o.project, await revision(), args as Record<string, unknown>, o.clientId));
     const error = r.json['error'] as { code?: string } | undefined;

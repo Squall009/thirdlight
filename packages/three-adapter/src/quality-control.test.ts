@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
 
 import type { EnvironmentRenderer } from './environment';
 import { LodTuning } from './lod-switch';
@@ -9,7 +10,7 @@ function harness(project: QualityProjectLike | null, o: { pinned?: string; lod?:
   const renderControl = createRenderControl(o.render ?? {});
   const lodTuning = new LodTuning();
   if (o.lod !== undefined) lodTuning.set(o.lod);
-  const limits: { shadowMapSize: number | null }[] = [];
+  const limits: { shadowMapSize: number | null; staticShadowTurnDeg?: number }[] = [];
   const caps: number[] = [];
   let reselects = 0;
   let changes = 0;
@@ -60,7 +61,7 @@ describe('quality control', () => {
     expect(h.q.needsEnvironment()).toBe(false);
     expect(h.renderControl.diagnostics()).toMatchObject({ ambientOcclusion: 'gtao', renderScale: 0.75, dynamicResolution: false });
     expect(h.lodTuning.bias).toBe(2);
-    expect(h.limits).toEqual([{ shadowMapSize: null }]);
+    expect(h.limits).toEqual([{ shadowMapSize: null, staticShadowTurnDeg: LIGHTING_TIER_SETTINGS.high.staticShadowTurnDeg }]);
     expect(h.reselects()).toBe(0);
     expect(h.caps).toEqual([]);
     expect(h.q.diagnostics()).toMatchObject({ level: 'high', levels: ['low', 'medium', 'high'], source: 'highest', pixelRatioCap: 1, shadowMapSize: null, lodBias: 2 });
@@ -68,6 +69,9 @@ describe('quality control', () => {
     expect(h.q.choose('low')).toBe(true);
     expect(h.q.needsEnvironment()).toBe(true);
     expect(h.envQuality[h.envQuality.length - 1]).toBe('low');
+    // The low tier's sun turn reaches the key light's cached map: a coarser step than the high tier's.
+    expect(h.limits[h.limits.length - 1]!.staticShadowTurnDeg).toBe(LIGHTING_TIER_SETTINGS.low.staticShadowTurnDeg);
+    expect(LIGHTING_TIER_SETTINGS.low.staticShadowTurnDeg).toBeGreaterThan(LIGHTING_TIER_SETTINGS.high.staticShadowTurnDeg);
   });
 
   it('applies a project level\'s renderer settings over the project\'s, under a player\'s fields and the page\'s flags', () => {
@@ -80,7 +84,7 @@ describe('quality control', () => {
     expect(h.renderControl.diagnostics()).toMatchObject({ ambientOcclusion: 'off', renderScale: 0.5 });
     expect(h.lodTuning.bias).toBe(0.5);
     expect(h.lodTuning.hysteresis).toBe(0.2);
-    expect(h.limits[h.limits.length - 1]).toEqual({ shadowMapSize: 512 });
+    expect(h.limits[h.limits.length - 1]).toEqual({ shadowMapSize: 512, staticShadowTurnDeg: LIGHTING_TIER_SETTINGS.medium.staticShadowTurnDeg });
     expect(h.reselects()).toBe(1);
     // A player's field lays over the level.
     h.renderControl.set({ renderScale: 0.75 });

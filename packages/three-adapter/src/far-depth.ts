@@ -49,6 +49,48 @@ export function farNdcDepthOf(viewZ: N, a: N, b: N, far: N): N {
   return select(x.lessThan(split), ndcOf(a, b, x), mix(zSplit, zEnd, t));
 }
 
+/**
+ * The least camera far plane (metres) at which a near surface `reachM` from the camera still writes the camera's own
+ * depth below the split: past the split a far draw's depth is logarithmic over kilometres, so a near surface there
+ * would sort behind far hits that lie behind it (a lens's far plane of 100 m puts the split at 50 m, inside the near
+ * field's rings).
+ */
+export function farPlaneHolding(reachM: number): number {
+  return reachM / FAR_DEPTH_SPLIT;
+}
+
+/**
+ * A view camera's far plane each frame: the lens's own, raised to {@link farPlaneHolding} the near field's reach where
+ * a voxel world draws. The lens's far is kept apart from the camera's (which holds last frame's raised one), so the
+ * plane comes back down when the reach shrinks or goes; without a lens, the far plane the camera had before the first
+ * raise, or one its host set since. Kept per camera: a view that swaps cameras and back finds each camera's own lens,
+ * never the far it raised while that camera was last drawn.
+ */
+export class ViewFarPlane {
+  /** Each camera's lens far, and the far plane last written to it (a camera holding another was set by its host since). */
+  private readonly cameras = new WeakMap<object, { lens: number; written: number }>();
+
+  /** The lens's far plane for `camera` this frame (the camera brain's). */
+  setLens(camera: object, far: number): void {
+    const c = this.cameras.get(camera);
+    if (c === undefined) this.cameras.set(camera, { lens: far, written: Number.NaN });
+    else c.lens = far;
+  }
+
+  /** `camera.far` for this frame from the lens's far and the near field's reach (metres; null: no world draws near). */
+  apply(camera: { far: number }, reachM: number | null): number {
+    let c = this.cameras.get(camera);
+    if (c === undefined || camera.far !== c.written) {
+      this.setLens(camera, camera.far);
+      c = this.cameras.get(camera)!;
+    }
+    const far = reachM === null ? c.lens : Math.max(c.lens, farPlaneHolding(reachM));
+    camera.far = far;
+    c.written = far;
+    return far;
+  }
+}
+
 /** {@link farNdcDepthOf} on the CPU: `projection` column-major (three's `elements`). */
 export function farNdcDepthCpu(viewZ: number, projection: ArrayLike<number>, far: number): number {
   const a = projection[10]!;

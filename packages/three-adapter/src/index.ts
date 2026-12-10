@@ -281,7 +281,7 @@ export { SCATTER_GROUP_METRES, SCATTER_URL_PARAM, type StoredScatter, type Store
 export { plantSpeciesRules, plantTileCopies, VOXEL_PLANTS_SOURCE, VoxelPlants, type PlantCellSink, type PlantLevelMask, type VoxelPlantsCounts } from './voxel-plants-draw';
 export { cutBeyondReach, modelDrawnAt, PROP_CELLS_URL_PARAM, propCellsFromUrl, stampedDrawReach, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
 export { SPLINES_URL_PARAM, type SplineViewDiagnostics } from './spline-view';
-export { snapToLightGrid, staticShadowSize, STATIC_SHADOW_STEP, STATIC_SHADOW_TURN_DEGREES, type CachedShadowCounts } from './cached-shadow';
+export { snapToLightGrid, staticShadowSize, STATIC_SHADOW_STEP, type CachedShadowCounts, type StaticRedrawCauses } from './cached-shadow';
 // Static batching: static objects' meshes merged per material and world cell.
 export { markStatic, MERGE_QUIET_MS, mergeRefusal, OBJECT_FRAME_KEY, STATIC_KEY, type StaticMergeDiagnostics } from './static-merge';
 // Height fog (its defaults: what the Environment window shows for an absent field).
@@ -416,6 +416,8 @@ export { FAR_FINE_CELL_M_BELOW, FarFineShade, FINE_TEXTURE_URL_PARAM, fineTextur
 export { RELIEF_TEST_LAYERS, RELIEF_TEST_MAX_DEPTH_M, RELIEF_TEST_SIZE, reliefTestHeights, voxelTestRelief, type VoxelReliefLook } from './voxel-relief';
 export { shadowSeesCutaways } from './cutaway-layer';
 export { VOXEL_FAR_LOOK_ATTRIBUTE, VoxelFarView, type VoxelFarViewOptions } from './voxel-far-mesh';
+export { FAR_PALETTE_STALE_FRAMES, settleFarPalette, type FarPaletteState } from './voxel-far-recolour';
+export type { FarLooks } from './voxel-far-palette';
 export { applyChunkDrawBatch, VoxelBatchStage, voxelBatchFrameMs } from './voxel-batch-stage';
 export { VOXEL_CASTER_KEY, VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry, type VoxelBatchApplied, type VoxelChunkDraw, type VoxelChunkViewOptions, type VoxelSeamPiece } from './voxel-chunk-view';
 export { enteredSlabs, FOG_WINDOW_STEP_TEXELS, FogDensityWindow, fogWindowTexel, type FogWindowGrid, type FogWindowRenderer, type FogWindowShape, type FogWindowSource, type FogWindowStats } from './fog-density-window';

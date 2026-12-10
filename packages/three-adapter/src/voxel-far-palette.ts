@@ -5,11 +5,19 @@
  * from (`@thirdlight/voxel` far-bricks-shade.ts).
  *
  * Why on the GPU: a far colour is the material's table colour times its
- * wall set's mean, and the mean is the array's coarsest level, which only
- * the GPU holds; drawing the same `farColour` the far meshes use keeps
- * the two far modes' colours one function. The surface counts its table
- * uploads (a record's look, new arrays), so the palette is drawn again
- * only when one of those happened.
+ * wall set's mean as the table holds it; drawing the same `farColour` the
+ * far meshes use keeps the two far modes' colours one function. The
+ * surface counts its table uploads (a record's look, new arrays), so the
+ * palette is drawn again only when one of those happened.
+ *
+ * Until the first draw is read back, a coarse brick bakes from a
+ * provisional palette made on the CPU: each word's colour as the light
+ * volume bounces its look (the tint times the texture means the CPU has
+ * read, or the volume's rule where none is read yet), darkened by its
+ * wetness as `farColour` darkens it, no glow. A cold world's far nodes all
+ * arrive before that read-back; baked from nothing they drew black until
+ * the recolour reached them. The first drawn palette replaces it as any
+ * palette change does.
  *
  * The first draw writes each texel's own word, read back once, so where a
  * word lands (a renderer's row order) is measured, never assumed.
@@ -21,11 +29,14 @@
 import * as THREE from 'three';
 import { NodeMaterial, QuadMesh } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { FAR_GLOW_MATERIALS, FAR_PALETTE_WORDS, MATERIAL_BITS, type FarGlowPalette, type FarPalette } from '@thirdlight/voxel';
+import { FAR_GLOW_MATERIALS, FAR_PALETTE_WORDS, MATERIAL_BITS, WETNESS_MAX, type FarGlowPalette, type FarPalette } from '@thirdlight/voxel';
 import type { N } from './effects-tsl';
 import type { FarBake } from './voxel-far-bricks';
 import { FarGlowTable } from './voxel-far-glow';
-import type { VoxelSurface } from './voxel-surface';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
+import { volumeLookBounce, type VolumeBounceMeans } from './voxel-light-volume-colours';
+import type { VoxelMaterialLook, VoxelSurface } from './voxel-surface';
+import { WET_DARKEN } from './voxel-surface-wetness';
 
 const TSL: N = TSLTyped;
 const { float, floor, mod, screenCoordinate, vec4 } = TSL;
@@ -34,10 +45,43 @@ const { float, floor, mod, screenCoordinate, vec4 } = TSL;
 const SIDE = Math.sqrt(FAR_PALETTE_WORDS);
 
 /** What the palette draws and reads back with (three's WebGPU renderer, either backend). */
-export interface FarPaletteRenderer {
-  getRenderTarget(): THREE.RenderTarget | null;
-  setRenderTarget(target: THREE.RenderTarget | null): void;
+export interface FarPaletteRenderer extends OwnTargetRenderer {
   readRenderTargetPixelsAsync(target: THREE.RenderTarget, x: number, y: number, w: number, h: number): Promise<ArrayBufferView>;
+}
+
+/** Where a provisional palette reads the looks on the CPU: the surface's looks and the texture means read so far. */
+export interface FarLooks {
+  look(material: number): VoxelMaterialLook;
+  means(): VolumeBounceMeans | null;
+}
+
+/** Without a source of looks every material is the white look the volume bounces as its default grey. */
+const WHITE: VoxelMaterialLook = { colour: 0xffffff, pattern: 0 };
+
+/**
+ * A palette made on the CPU (bytes as the drawn one's): by word, its material's colour as the light volume bounces
+ * the look seen from the side (the tint times its wall mean; without one, the tint, or the default grey for a white
+ * tint) times `farColour`'s wetness darkening of the word's upper bits, the alpha full.
+ */
+export function farProvisionalPalette(looks: FarLooks | undefined): FarPalette {
+  const out = new Uint8Array(FAR_PALETTE_WORDS * 4);
+  const means = looks?.means() ?? null;
+  const top = 2 ** MATERIAL_BITS;
+  const highs = FAR_PALETTE_WORDS / top;
+  const q = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let m = 0; m < top; m++) {
+    const c = volumeLookBounce(looks?.look(m) ?? WHITE, means?.get(m) ?? null, 0);
+    for (let h = 0; h < highs; h++) {
+      // The drawn palette reads the whole upper part as the wetness (a word's construction bit too), as here.
+      const dark = 1 - (h / WETNESS_MAX) * WET_DARKEN;
+      const i = (m + h * top) * 4;
+      out[i] = q(c[0] * dark);
+      out[i + 1] = q(c[1] * dark);
+      out[i + 2] = q(c[2] * dark);
+      out[i + 3] = 255;
+    }
+  }
+  return out;
 }
 
 export class FarBrickPalette {
@@ -49,6 +93,10 @@ export class FarBrickPalette {
   private order: Uint32Array | null = null;
   /** The palette now (null until first drawn): RGBA bytes by word. */
   palette: FarPalette | null = null;
+  /** The CPU's palette while none is drawn, and the table uploads it was made at. */
+  private provisional: { at: number; bake: FarBake } | null = null;
+  /** Provisional palettes made. */
+  provisionals = 0;
   /** The far glows by material as of the last draw (none glowing before it, or without a source). */
   glow: FarGlowPalette = new Float32Array(FAR_GLOW_MATERIALS * 3);
   /** The surface's table uploads the palette was drawn at (−1: never). */
@@ -66,6 +114,8 @@ export class FarBrickPalette {
     private readonly surface: VoxelSurface,
     /** Where the far glows come from (absent: nothing glows far off). */
     private readonly glows?: () => FarGlowPalette,
+    /** Where the provisional palette reads the looks (absent: every material the default grey). */
+    private readonly looks?: FarLooks,
   ) {
     this.target.texture.colorSpace = THREE.NoColorSpace;
     const word = floor(screenCoordinate.x).add(floor(screenCoordinate.y).mul(SIDE));
@@ -86,14 +136,24 @@ export class FarBrickPalette {
     return this.asked || this.drawnAt !== this.surface.tableUploads;
   }
 
-  /** What a coarse brick bakes from now (null: not drawn yet). */
-  get bake(): FarBake | null {
-    return this.palette === null ? null : { palette: this.palette, glow: this.glow };
+  /**
+   * What a coarse brick bakes from now: the drawn palette, or before the first draw the provisional one (made again
+   * when the looks or the means changed; no glow).
+   */
+  get bake(): FarBake {
+    if (this.palette !== null) return { palette: this.palette, glow: this.glow };
+    const at = this.surface.tableUploads;
+    if (this.provisional === null || this.provisional.at !== at) {
+      this.provisional = { at, bake: { palette: farProvisionalPalette(this.looks), glow: new Float32Array(FAR_GLOW_MATERIALS * 3) } };
+      this.provisionals++;
+    }
+    return this.provisional.bake;
   }
 
   /** Asks for a draw although the table did not change (what the glows read changed: the texture means). */
   invalidate(): void {
     this.asked = true;
+    this.provisional = null;
   }
 
   /** Draws the palette again and reads it back, the glows taken again; the words whose colour or glow changed (every word the first time). */
@@ -122,6 +182,7 @@ export class FarBrickPalette {
       if (old === null || old[i] !== next[i] || old[i + 1] !== next[i + 1] || old[i + 2] !== next[i + 2] || glowChanged[w & (FAR_GLOW_MATERIALS - 1)] === 1) changed[w] = 1;
     }
     this.palette = next;
+    this.provisional = null;
     this.glow = glow;
     this.glowTable.set(glow);
     this.drawnAt = at;
@@ -130,11 +191,8 @@ export class FarBrickPalette {
 
   /** One draw of `material` over the target, read back as SIDE² RGBA texels (rows unpadded). */
   private async draw(renderer: FarPaletteRenderer, material: NodeMaterial): Promise<Uint8Array> {
-    const saved = renderer.getRenderTarget();
     this.quad.material = material;
-    renderer.setRenderTarget(this.target);
-    this.quad.render(renderer as never);
-    renderer.setRenderTarget(saved);
+    drawIntoOwnTarget(renderer, this.target, () => this.quad.render(renderer as never));
     this.draws++;
     const got = await renderer.readRenderTargetPixelsAsync(this.target, 0, 0, SIDE, SIDE);
     const raw = new Uint8Array(got.buffer, got.byteOffset, got.byteLength);

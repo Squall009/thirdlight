@@ -97,6 +97,7 @@ import { geometryBytes } from './voxel-medium-geometry';
 import { markOccludee, markOccludeeGroup } from './occludees';
 import { SEE_THROUGH_ROOM_DRAW_KEY } from './see-through';
 import { FULL_PATH, PHASE_CELLS, VOXEL_CREASE_ATTRIBUTE, VOXEL_CRACK_ATTRIBUTE, VOXEL_OWNER_ATTRIBUTE, VOXEL_PATTERNS, VOXEL_SURFACE_KEY, type VoxelGridRenderer, type VoxelMaterialLook, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
+import type { FarLooks } from './voxel-far-palette';
 
 /** Stand-in colours, by material id (wrapping): earth, rock and building tones, so neighbouring ids read apart. */
 const SWATCHES = [0x8a8f96, 0x7d7f84, 0x7a5a3c, 0x5f8f3e, 0xc8b47c, 0x4a78b8, 0x9a958c, 0xb0a48c, 0xa9a39a, 0x8b5a33, 0xd8d0c0, 0x9c4a3a, 0xb08850, 0xa0523c, 0x6d6a5f, 0x8c7a6b];
@@ -326,6 +327,8 @@ export interface VoxelChunkViewOptions {
   readonly onFineUnavailable?: () => void;
   /** Every material's far glow as of now (`VoxelFarViewOptions.glows`; absent: nothing glows far off). */
   readonly farGlows?: () => FarGlowPalette;
+  /** The looks the far bricks' provisional colours read before their first palette is drawn (voxel-far-palette.ts). */
+  readonly farLooks?: FarLooks;
   /**
    * What casts a relief chunk's shadow: its plain surfaces (`plain`, the
    * default; see {@link VoxelChunkView} `addCaster`) or the displaced relief
@@ -432,7 +435,7 @@ export class VoxelChunkView {
     }
     // Its chunk, node and seam surfaces are occlusion culling's draws, though they sit below this root.
     markOccludeeGroup(this.root);
-    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
+    this.far = new VoxelFarView({ grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquidLook: (id: number) => opts.fluids!.farLook(id) } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
     this.offFarLooks = opts.fluids?.onRecords(() => this.far.media.liquid?.relook()) ?? null;
     const levels = this.levels;

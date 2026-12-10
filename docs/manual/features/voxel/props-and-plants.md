@@ -94,7 +94,11 @@ A material's [dressing](dressing.md) may hold `large` species (a tree, a
 bush, a boulder). The backend places their plants on the world's ground by
 the dressing's rules and stamps each one into the world's cells, as a static
 prop is stamped; it places them again where the ground, the dressings or the
-props round them change, in the step of the command that changed them. They
+props round them change, as part of the step of the command that changed
+them. The command (a brush stroke too) answers at once and the trees arrive
+over the next seconds; one undo takes the command and its trees back, and an
+edit made before they arrive replaces them (`tl_inspect target="project"`
+answers `followUps.plants.pending` 0 once they are all in). They
 are kept by 256 m tile in the world's folder (`voxels/<world>/plants/`), never
 as scene objects, so the Hierarchy does not list them: where they grow and
 why is in [Large species](dressing.md#large-species).

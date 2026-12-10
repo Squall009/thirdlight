@@ -77,6 +77,8 @@ export type { BehaviorCompiler, PreparedBehaviorSource } from '@thirdlight/behav
 export { MARKER_FILE, DEFAULT_PROJECT_SUBDIR, REGISTRY_FILE, readMarker, type EnginePin, type ProjectMarker } from './registry';
 // The asset database on disk: sidecars, the import cache's keys, the file check's entries.
 export { DEFAULT_ASSET_FOLDER, SIDECAR_FORMAT, SIDECAR_SUFFIX, fileStem, importKeyOfConverted, parseSidecar, type ImportHeader, type ImportKey, type SidecarDoc } from './asset-files';
+/** The voxel undo's scratch folder under a project (emptied when a world opens). */
+export { UNDO_SPILL_SEGMENTS } from './voxel-world-open';
 export type { AssetFileEntry, AssetFilesResult } from './service-content';
 export type { WatchedAssetsStats } from './watched-assets';
 export { BlobChangedError, type BlobFile, type LocateBlobResult, type OpenBlobResult, type OpenedBlob } from './blob-files';
@@ -122,8 +124,9 @@ export { checkPropOverlayStore, listedPropRegions, openPropOverlay, writePropOve
 export { propChunkWrites, propPlacements, stampMaterialsOf, type PropGrid, type PropModel, type PropPlacement, type PropRecords, type PropWritePlan } from './voxel-props';
 export { PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 export { PropRecordSource, projectRecords, type ProjectRecords } from './prop-commands';
-export { inThreadPlantTiles, parsePlantTilesQuery, plantCellSource, plantTileFile, plantTileJob, PLANT_OVERRIDES_FILE, PLANTS_FOLDER, plantTilesAnswer, plantWorldDir, readPlantLists, readPlantOverrides, worldPlants, worldPlantTiles, type PlantTilesAnswer, type PlantTileResult, type PlantTileTask } from './voxel-plants';
-export { PlantFollow, type PlantBoxes, type PlantReport } from './plant-commands';
+export { inThreadPlantTiles, parsePlantTilesQuery, plantCellSource, plantTileFile, plantTileJob, PLANT_OVERRIDES_FILE, PLANTS_FOLDER, plantTilesAnswer, plantListReads, plantWorldDir, readPlantLists, readPlantOverrides, worldPlants, worldPlantTiles, type PlantTilesAnswer, type PlantTileResult, type PlantTileTask } from './voxel-plants';
+export { PlantFollow, type PlantBoxes, type PlantGuard, type PlantReport, type PlantStep } from './plant-commands';
+export type { PlantFollowState } from './plant-follow-ups';
 export { heldMaterialIds, plantMaterialReads, tilesOfMaterials } from './plant-materials';
 export { PLANT_OPS, isPlantOp, type PlantOp } from './voxel-plant-ops';
 export {

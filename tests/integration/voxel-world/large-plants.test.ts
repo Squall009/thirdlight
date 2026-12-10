@@ -66,20 +66,32 @@ const post = async (body: Record<string, unknown>): Promise<{ status: number; js
 };
 const query = async (op: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => (await post({ op, projectId: PROJECT, args })).json;
 const revision = async (): Promise<number> => (await query('queryProject'))['revision'] as number;
+/**
+ * A step's plant tiles are made after it answers: waited for, and the reports of the run that made them put where
+ * the answer had them when the tiles were made inside the step (`plants`; none when no run finished).
+ */
+const settled = async <T extends { json: Record<string, unknown> }>(send: () => Promise<T>): Promise<T> => {
+  const f0 = (await backend._test.plantsIdle(PROJECT))?.finished ?? 0;
+  const r = await send();
+  const st = await backend._test.plantsIdle(PROJECT);
+  return st !== null && st.finished > f0 ? { ...r, json: { ...r.json, plants: st.reports } } : r;
+};
 const ok = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
-  const r = await post(commandEnvelope(op, PROJECT, await revision(), args, null));
+  const rev = await revision();
+  const r = await settled(() => post(commandEnvelope(op, PROJECT, rev, args, null)));
   expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
   return r.json;
 };
 /** A voxel world op (a stroke or a plant override): the world keeps its own revision, none sent. */
-const voxel = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => post({ op, projectId: PROJECT, requestId: `req-${createHash('sha256').update(`${op}${Math.random()}`).digest('hex').slice(0, 32)}`, args: { world: WORLD, ...args } });
+const voxel = async (op: string, args: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> => settled(() => post({ op, projectId: PROJECT, requestId: `req-${createHash('sha256').update(`${op}${Math.random()}`).digest('hex').slice(0, 32)}`, args: { world: WORLD, ...args } }));
 const voxelOk = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
   const r = await voxel(op, args);
   expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
   return r.json;
 };
 const lineStep = async (op: 'undo' | 'redo'): Promise<void> => {
-  const r = await post(commandEnvelope(op, PROJECT, await revision(), {}, null));
+  const rev = await revision();
+  const r = await settled(() => post(commandEnvelope(op, PROJECT, rev, {}, null)));
   expect(r.status, JSON.stringify(r.json).slice(0, 400)).toBe(200);
 };
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
@@ -188,6 +200,8 @@ describe('the large-plant set through the commands', () => {
     const grass = { material: { materialId: 'grass', name: 'Grass', shader: 'standard', params: {}, textures: {}, voxel: { id: GRASS, use: 'terrain', dressing: 'woods' } } };
     const made = JSON.parse(((await client.callTool({ name: 'tl_command', arguments: { op: 'setMaterial', expectedRevision: await revision(), args: grass } })) as { content: Array<{ text: string }> }).content[0]!.text) as Record<string, unknown> & { ok: boolean; revision: number; followed: Array<{ op: string; ok: boolean; revision: number }>; stepRevision: number; nextExpectedRevision: number };
     await client.close();
+    // The trees are made after the answer: their run's report once they are in.
+    const grown = (await backend._test.plantsIdle(PROJECT))!;
     expect(made.ok, JSON.stringify(made).slice(0, 600)).toBe(true);
     expect(made.followed.map((f) => f.op)).toEqual(['setMaterial', 'setMaterial', 'setAssetOptions']);
     expect(made.stepRevision).toBe(made.followed.at(-1)!.revision);
@@ -197,7 +211,7 @@ describe('the large-plant set through the commands', () => {
     const stale = await post(commandEnvelope('undo', PROJECT, made.revision, {}, null));
     expect(stale.status).toBe(409);
     expect((stale.json['error'] as { code: string }).code).toBe('revision_conflict');
-    const r = reportOf(made);
+    const r = grown.reports[0]!;
     console.info(`[plants] grown: ${r.plants} plants over ${r.tiles} tiles in ${r.ms.toFixed(0)} ms (command ${(performance.now() - t0).toFixed(0)} ms)`);
     expect(r.written).toEqual(['tile_0_0.json', 'tile_1_0.json']);
     const plants = allPlants();
@@ -228,7 +242,7 @@ describe('the large-plant set through the commands', () => {
       if (Math.abs(p.scale - 1) > 0.25) expect(own.length === unit.length && own.every((k, i) => k === unit[i])).toBe(false);
     }
     const after = folderState();
-    const undone = await post(commandEnvelope('undo', PROJECT, made.nextExpectedRevision, {}, null));
+    const undone = await settled(() => post(commandEnvelope('undo', PROJECT, made.nextExpectedRevision, {}, null)));
     expect(undone.status, JSON.stringify(undone.json).slice(0, 400)).toBe(200);
     expect(folderState()).toEqual(before);
     await lineStep('redo');

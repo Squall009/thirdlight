@@ -4,7 +4,9 @@
  * view's `FarCover` and read by `StampedDrawCut`; the cells drawn where the level does not leave them open (voxel
  * `propCellsOpenAt`, the derive's rule). For every object exactly one of its model and its cells draws, across a
  * level-1 node's edge, with a second focus and with level 0 held back, and where the mesh rings end and the far
- * field's cells take over (walking there and back, chunks kept to the unload ring). Counts, not pixels.
+ * field's cells take over (walking there and back, chunks kept to the unload ring). What the first near cover finds
+ * drawn takes its place at once: before it the world has no mask (cut by distance), never "nothing drawn here" that
+ * would fade every model in. Counts, not pixels.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -14,6 +16,7 @@ import { ChunkDrawBatcher, chooseLevels, chunkGrid, FloatingOrigin, propCellsOpe
 import { RenderGraph } from './render-graph';
 import { applyStampedCut, propCellsFromUrl, StampedDrawCut, type VoxelDrawnLevels } from './stamped-draw-cut';
 import { FarCover } from './voxel-far-common';
+import { drawnLevelsOf } from './voxel-world-draws';
 import type { SceneAdapterModels } from './models';
 
 const LOW = DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low')!;
@@ -71,7 +74,7 @@ function stand(heightM: number, levelZeroCut = false): { graph: RenderGraph; cut
 
 /** The render graph as the cut talks to it, its cut set handed to `setCut` (fades and kept levels not drawn here). */
 function fakeGraph(graph: RenderGraph, setCut: (c: ReadonlySet<string>) => void): never {
-  return { world: graph.world, node: (id: string) => graph.node(id), setCut, setFades: () => {}, setKeepLastLevel: () => {} } as never;
+  return { world: graph.world, node: (id: string) => graph.node(id), setCutAndFades: (c: ReadonlySet<string> | null) => void (c !== null && setCut(c)), setKeepLastLevel: () => {} } as never;
 }
 
 interface Walk {
@@ -260,6 +263,47 @@ describe('the stamped models cut by the levels drawn', () => {
     }
     expect(models).toBeGreaterThan(0);
     expect(models).toBeLessThan(s.trees.length);
+  });
+
+  it('draws what the first near cover finds at once: no model fades in when a world opens', () => {
+    const rings = worldLevelRings({ level0: DRAW.detailM, level1: DRAW.level1M }, DRAW.collisionM, DRAW.levelHysteresisM);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.7, 0);
+    const opened = (levelsOf: (p: ReturnType<typeof page>) => VoxelDrawnLevels): { before: number; first: { fading: number; fades: number; drawn: number } } => {
+      const s = stand(20);
+      const p = page();
+      const levels = levelsOf(p);
+      const cut = (nowS: number, x = 0): void => {
+        camera.position.set(x, 1.7, 0);
+        applyStampedCut(s.cut, fakeGraph(s.graph, () => undefined), MODELS, LOW, camera, levels, nowS);
+      };
+      // Frames before the first cover arrives.
+      cut(1, -24);
+      cut(1.1, -24);
+      const before = s.cut.counts.fading;
+      let previous: DrawnLevels | null = null;
+      const choose = (x: number): void => {
+        previous = chooseLevels({ grid, maxLevel: MAX_LEVEL, rings, foci: [{ x: x / VOXEL_SIZE_M, y: 3.4, z: 0 }], roots: roots(x, 0, DRAW.meshRingsEndM + 64), ready: () => true, previous, standIns: true }).drawn;
+        p.choose(previous);
+      };
+      choose(-24);
+      // The first cover's frame, then half a fade time on (a fade begun at the cover is under way then).
+      cut(2, -24);
+      cut(2 + DRAW.fadeS / 2, -24);
+      return { before, first: { fading: s.cut.counts.fading, fades: s.cut.fades.size, drawn: s.cut.counts.drawn } };
+    };
+    // The page's mask (`drawnLevelsOf`): no mask until the far view's cover is sent.
+    const page0 = page();
+    const mask = drawnLevelsOf((() => ({ farOf: (w: string) => (w === 'far' ? { cover: page0.cover } : undefined) })) as never);
+    expect([mask.at('far', 0, 0, 0), mask.version('far')]).toEqual([undefined, undefined]);
+    const fixed = opened((p) => drawnLevelsOf((() => ({ farOf: (w: string) => (w === 'far' ? { cover: p.cover } : undefined) })) as never));
+    expect(fixed.before).toBe(0);
+    expect(fixed.first).toMatchObject({ fading: 0, fades: 0 });
+    expect(fixed.first.drawn).toBeGreaterThan(0);
+    // The cover read as a mask before it was sent ("nothing drawn here"): every model the first cover finds fades in
+    // (a flip after the first cover still fades: stamped-band.test.ts).
+    const unsent = opened((p) => ({ at: (w, x, y, z) => (w === 'far' ? p.cover.levelAt(x, y, z) : undefined), version: (w) => (w === 'far' ? p.cover.version : undefined) }));
+    expect(unsent.first.fading).toBe(fixed.first.drawn);
   });
 
   it('ends a small model by its size inside the mesh rings, its cells left out there too, never on level 0', () => {

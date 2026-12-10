@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { readRuntimeContentSync, type ExpandedRuntimeContent } from '@thirdlight/project-model';
 import { launchBackend, REPO } from '../support/backend-process';
 import { mustCommand, newRequestId, projectRevision } from '../support/commands';
+import { withPlantsSettled } from '../support/plants-settled';
 
 /** Serve an export's folder statically on a free port (the backend can be stopped meanwhile). */
 export { serveDir } from '../support/serve-dir';
@@ -64,6 +65,10 @@ export async function startBackend(projectId = 'e2e-0001', template?: string, ex
     body: JSON.stringify({ projectId, name: 'E2E Project', ...(template !== undefined ? { template } : {}) }),
   });
   if (!created.ok) throw new Error(`project create failed: ${created.status} ${await created.text()}`);
+  const settled = withPlantsSettled(async (path, body = {}, method = 'POST') => {
+    const r = await fetch(`${origin}/api/v1/projects/${projectId}/${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', origin }, body: JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+  }, projectId);
 
   return {
     origin,
@@ -88,14 +93,8 @@ export async function startBackend(projectId = 'e2e-0001', template?: string, ex
       rmSync(dataRoot, { recursive: true, force: true });
       rmSync(exportRoot, { recursive: true, force: true });
     },
-    command: async (body) => {
-      const r = await fetch(`${origin}/api/v1/projects/${projectId}/commands`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', origin },
-        body: JSON.stringify(body),
-      });
-      return (await r.json()) as Record<string, unknown>;
-    },
+    // A step's plant tiles land after its answer: waited for, so the next step or picture finds them.
+    command: async (body) => (await settled('commands', body)).json,
   };
 }
 

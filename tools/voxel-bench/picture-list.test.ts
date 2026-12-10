@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { camerasOf, PICTURES, pictureListProblems, type PictureEntry, type WorldPicture } from './picture-list';
-import { packFileName, packJson, packReadme, readSkeleton, worldResults, type PictureResult } from './picture-pack';
+import { failed, packFileName, packJson, packReadme, readSkeleton, untouchedResult, UNTOUCHED, worldResults, type PictureResult } from './picture-pack';
 
 const META = { run: 'r1', commit: 'abc1234', startedAt: '2026-11-26T04:00:00.000Z', seconds: 300, host: {}, perf: 'perf-report.md' };
 
@@ -114,5 +114,25 @@ describe('the picture pack', () => {
     for (const line of ['Sees: TO WRITE', 'Wrong: TO WRITE', 'Sure: TO WRITE']) expect(read.split('\n').filter((l) => l === line)).toHaveLength(3);
     expect(read).toContain('Summary (five lines');
     expect(read).toContain(`## L2 — ${room.title}`);
+  });
+
+  it('keeps a picture the change did not touch as not taken: untouched, never failed, and counts only what was taken', () => {
+    // A chosen run of 3 of the 104: the rest stand as the previous pack's.
+    const results: PictureResult[] = [...worldResults(three, 'day', { ...shots, shots: [shots.shots[0]!] }, ''), ...PICTURES.filter((p) => !three.includes(p as WorldPicture)).map(untouchedResult)];
+    const json = packJson(PICTURES, results, { ...META, choice: { all: false, reason: 'fog: 3 of 104' } });
+    expect(results.filter(failed).map((r) => r.id)).toEqual(['L2', 'L3']);
+    expect(json['failed']).toEqual(['L2', 'L3']);
+    expect(json['taken']).toBe(1);
+    expect(json['untouched']).toHaveLength(101);
+    expect((json['pictures'] as Array<{ settle: string }>).filter((p) => p.settle === UNTOUCHED)).toHaveLength(101);
+    const readme = packReadme(json);
+    expect(readme).toContain('Chosen by what changed: fog: 3 of 104.');
+    expect(readme).toContain('Not taken, untouched by the change (as the previous pack): L4, L5,');
+    expect(readme.match(/^- \*\*/gm)).toHaveLength(3);
+    const read = readSkeleton(json);
+    expect(read.match(/^## /gm)).toHaveLength(3);
+    expect(read).toContain('Not taken, untouched by the change: as the previous pack (L4, L5,');
+    // Every one untouched: nothing failed.
+    expect(packJson(three, three.map(untouchedResult), META)['failed']).toEqual([]);
   });
 });

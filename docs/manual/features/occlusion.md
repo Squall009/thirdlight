@@ -43,13 +43,14 @@ For a game:
 **Project Settings → Quality → Rendering → Occlusion culling**
 ([`occlusion_culling`](../reference/content-blocks-collision-layers.md#content-settings):
 0 off, 1 auto, 2 on). A project that does not set it uses **auto**, which
-for now culls nothing: in the scenes measured so far the
-culling cost an open view more than it saved (the frame drawn in two passes
-and the depth pyramid cost the open village about 0.6–0.8 ms, and its frames
-are bound by the main thread, not by the draws culling leaves out). **On**
-culls; turn it on where you measure a gain: a dense town between streets, a
-forest behind a hill. **Off** draws everything in view. The picture is the
-same either way.
+culls wherever a voxel world's far field draws, and nothing elsewhere. On a
+voxel world the graphics card is the scarcer side: on the floor laptop at low,
+culling cut its work a frame from 15–20 ms to about 9 ms in the town and at a
+forest's edge (a third of the triangles drawn in a street), while the frame
+drawn in two passes costs the main thread 1–6 ms, which stays inside its own
+frame. **On** culls in any scene; turn it on where you measure a gain: a
+dense level of models between walls. **Off** draws everything in view. The
+picture is the same either way.
 
 A quality level may set its own
 ([`qualityLevels[].occlusionCulling`](../reference/content-blocks-environment.md#content-environment):

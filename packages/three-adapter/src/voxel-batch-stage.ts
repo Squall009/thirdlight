@@ -39,17 +39,21 @@ export class VoxelBatchStage {
   private next = 0;
   private readonly made: Array<VoxelPreparedDraw | undefined> = [];
   private settled = false;
+  /** Whether the far change's brick nodes are uploaded (none: nothing to upload). */
+  private farReady: boolean;
   /** Times {@link prepare} was called (the frames the batch took, when called once a frame). */
   steps = 0;
 
   constructor(
     readonly view: VoxelChunkView,
     readonly batch: ChunkDrawBatch,
-  ) {}
+  ) {
+    this.farReady = batch.far === undefined;
+  }
 
-  /** Whether every entry's draw is made. */
+  /** Whether every entry's draw and the far change's brick nodes are made. */
   get ready(): boolean {
-    return this.next >= this.batch.chunks.length;
+    return this.next >= this.batch.chunks.length && this.farReady;
   }
 
   /** Entries made, and in the batch. */
@@ -60,12 +64,15 @@ export class VoxelBatchStage {
   /**
    * Makes the next entries' draws, hidden, at least one, then more while
    * `more()` is true; true once every one is made. Shader-only changes and
-   * removals change what is drawn, so they wait for the commit.
+   * removals change what is drawn, so they wait for the commit. The far
+   * change's brick nodes are uploaded after the chunks, by the same rule
+   * (hidden too: the commit swaps them in).
    */
   prepare(more: () => boolean): boolean {
     if (this.settled) throw new Error('voxel batch stage: already committed or discarded');
     this.steps++;
     const chunks = this.batch.chunks;
+    const from = this.next;
     while (this.next < chunks.length) {
       const c = chunks[this.next]!;
       if (c.kind === 'draw') {
@@ -75,6 +82,7 @@ export class VoxelBatchStage {
       this.next++;
       if (!more()) break;
     }
+    if (this.next >= chunks.length && !this.farReady && (this.next === from || more())) this.farReady = this.view.far.staged.prepare(this.batch.far, more);
     return this.ready;
   }
 
@@ -121,6 +129,7 @@ export class VoxelBatchStage {
     this.settled = true;
     for (const p of this.made) if (p !== undefined) this.view.discard(p);
     this.made.length = 0;
+    this.view.far.staged.discard(this.batch.far);
   }
 }
 

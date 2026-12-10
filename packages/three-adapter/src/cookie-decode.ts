@@ -22,6 +22,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 
 const TSL = TSLTyped as unknown as Record<string, (...args: unknown[]) => N>;
 const { float, floor, screenCoordinate, select, sRGBTransferOETF, texture: textureNode, uniform, vec2, vec4 } = TSL as unknown as {
@@ -37,10 +38,8 @@ const { float, floor, screenCoordinate, select, sRGBTransferOETF, texture: textu
 };
 
 /** What the pass needs of three's renderer. */
-export interface CookieDecodeRenderer {
+export interface CookieDecodeRenderer extends OwnTargetRenderer {
   readonly backend: { readonly isWebGLBackend?: boolean };
-  getRenderTarget(): THREE.RenderTarget | null;
-  setRenderTarget(t: THREE.RenderTarget | null): void;
   readRenderTargetPixelsAsync(t: THREE.RenderTarget, x: number, y: number, w: number, h: number): Promise<ArrayBufferView>;
 }
 
@@ -76,10 +75,7 @@ export class CookieDecoder {
     this.map!.value = texture;
     this.flip.value = renderer.backend.isWebGLBackend === true ? 0 : 1;
     this.srgb.value = texture.colorSpace === THREE.SRGBColorSpace ? 1 : 0;
-    const was = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.target);
-    this.quad.render(renderer as unknown as THREE.Renderer);
-    renderer.setRenderTarget(was);
+    drawIntoOwnTarget(renderer, this.target, () => this.quad!.render(renderer as unknown as THREE.Renderer));
     this.map!.value = this.placeholder;
     const raw = (await renderer.readRenderTargetPixelsAsync(this.target!, 0, 0, side, side)) as Uint8Array;
     // WebGPU pads each row to 256 bytes.

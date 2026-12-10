@@ -5,7 +5,7 @@
  * the path changes, and reports itself on the canvas and the scene's switch.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { occludeeClassOf } from '@thirdlight/runtime';
 import { type OcclusionCulling } from '@thirdlight/project-model';
@@ -15,7 +15,8 @@ import { OCCLUSION_NO_PATH_PROBLEM, OCCLUSION_SWITCH_KEY, OcclusionCuller, occlu
 import { createQualityControl } from './quality-control';
 import { createRenderControl } from './render-control';
 import { LodTuning } from './lod-switch';
-import { liftedForSecondPass } from './occlusion-passes';
+import { AFTER_PYRAMID_KEY, liftedForSecondPass } from './occlusion-passes';
+import { FAR_NODE_FLOATS, FarNodeCopies } from './voxel-far-cull';
 import { declareVertexReach, vertexReachOf } from './vertex-reach';
 import { HIDDEN_BY_OCCLUSION, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
 
@@ -206,6 +207,58 @@ describe('occlusion culler', () => {
     expect([occlusionPyramidFromUrl('?occlusion=pyramid'), occlusionPyramidFromUrl('?occlusion=pyramid:4'), occlusionPyramidFromUrl('?occlusion=hiz'), occlusionPyramidFromUrl('?occlusion=pyramid:x')]).toEqual([0, 4, null, null]);
     const pinned = culler({ value: 'on' }, { value: 'webgpu' }, 'off');
     expect(pinned.c.diagnostics()).toMatchObject({ path: 'off', source: 'page', pinned: 'off' });
+  });
+
+  it('auto takes the pyramid only while a voxel far field draws: none drawn (or 2 s after its last draw) builds no two-pass frame and lists no occludee; on always takes it', () => {
+    const clock = { now: 1000 };
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+    onTestFinished(() => now.mockRestore());
+    const setting = { value: 'auto' as OcclusionCulling };
+    const gpu = {};
+    const scene = new THREE.Scene();
+    // A voxel world's far field (its node boxes' draw, drawn after the pyramid when there is one) and draws that could be culled.
+    const far = box(50);
+    const farNodes = new FarNodeCopies(far, new THREE.InstancedInterleavedBuffer(new Float32Array(4 * FAR_NODE_FLOATS), FAR_NODE_FLOATS), new Float32Array(4 * 6), 4);
+    expect(far.userData[AFTER_PYRAMID_KEY]).toBe(true);
+    scene.add(far, ...Array.from({ length: 6 }, () => box(4)));
+    const c = new OcclusionCuller({ scene, setting: () => setting.value, renderer: () => 'webgpu', pinned: null, gpu: () => gpu });
+    const off = (): void => {
+      expect(c.needsEnvironment()).toBe(false);
+      expect(c.scenePasses()).toBeNull();
+      expect(c.diagnostics()).toMatchObject({ setting: 'auto', path: 'off', source: 'setting', occludees: 0, tested: 0, pass1Culled: 0, pass2Drawn: 0, pyramid: null, gpuMs: null });
+    };
+    // No far field drawn yet: nothing culls.
+    for (let i = 0; i < 3; i++) c.update();
+    off();
+    // The view draws the far field: auto takes the pyramid.
+    farNodes.beforeDraw(scene, true);
+    c.update();
+    expect(c.diagnostics()).toMatchObject({ setting: 'auto', path: 'hiz', source: 'setting' });
+    expect(c.diagnostics().occludees).toBeGreaterThan(0);
+    // A draw that is not the view's (a shadow map) never asks.
+    clock.now += 2001;
+    farNodes.beforeDraw(scene, false);
+    c.update();
+    off();
+    // The view's draw again, then 2 s without one: the path is given back.
+    farNodes.beforeDraw(scene, true);
+    c.update();
+    expect(c.path()).toBe('hiz');
+    clock.now += 1999;
+    c.update();
+    expect(c.path()).toBe('hiz');
+    clock.now += 2;
+    c.update();
+    off();
+    setting.value = 'on';
+    c.update();
+    expect(c.needsEnvironment()).toBe(true);
+    expect(c.diagnostics()).toMatchObject({ setting: 'on', path: 'hiz', source: 'setting' });
+    expect(c.diagnostics().occludees).toBeGreaterThan(0);
+    setting.value = 'auto';
+    c.update();
+    off();
+    c.dispose();
   });
 
   it('an on setting on WebGL 2 draws everything and says so once; auto and a WebGPU renderer say nothing', () => {

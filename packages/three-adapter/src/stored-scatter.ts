@@ -24,7 +24,7 @@
  */
 import * as THREE from 'three';
 
-import { frameSliceMs } from '@thirdlight/shared';
+import { frameSliceMs, threadProfiler } from '@thirdlight/shared';
 import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, scatterCellBytes, type ScatterCell, type ScatterCopies, type ScatterRule } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
@@ -46,6 +46,9 @@ import { SEE_THROUGH_KEY } from './see-through';
 
 /** The width (m) of the squares a rule's copies are drawn together in: a few draws for a landscape, a bounded rebuild per edit. */
 export const SCATTER_GROUP_METRES = 2048;
+
+/** A step of a model's impostor bake (within the arbiter's `impostorBake` slice), nested in the copies' span: a share of a Play start. */
+const IMPOSTOR_BAKE_SPAN = threadProfiler.span('impostor bakes', 'props');
 
 /** The page query that leaves the scatter out (`?scatter=off`: a diagnostic comparison). */
 export const SCATTER_URL_PARAM = 'scatter';
@@ -119,6 +122,15 @@ export interface StoredScatterDiagnostics {
   hidden: number;
   removed: number;
   instances: InstanceSetStats;
+  /** The same by rule (a rule's blob discs under `<rule>~blob`). */
+  byRule: Record<string, InstanceSetStats>;
+}
+
+/** Two sets' figures summed (level by level). */
+function addStats(a: InstanceSetStats | undefined, b: InstanceSetStats): InstanceSetStats {
+  if (a === undefined) return { ...b, byLevel: [...b.byLevel], ...(b.trianglesByLevel !== undefined ? { trianglesByLevel: [...b.trianglesByLevel] } : {}) };
+  const sum = (x: readonly number[] | undefined, y: readonly number[] | undefined): number[] => Array.from({ length: Math.max(x?.length ?? 0, y?.length ?? 0) }, (_, i) => (x?.[i] ?? 0) + (y?.[i] ?? 0));
+  return { copies: a.copies + b.copies, inView: a.inView + b.inView, byLevel: sum(a.byLevel, b.byLevel), culled: a.culled + b.culled, thinned: a.thinned + b.thinned, trianglesByLevel: sum(a.trianglesByLevel, b.trianglesByLevel) };
 }
 
 interface Cell {
@@ -347,7 +359,9 @@ export class StoredScatter {
     const start = performance.now();
     // A step of a model's impostor bake (before the frame's draw: it draws with the page's renderer); the atlases of
     // models no rule asks an impostor of any more, and no set draws, are let go first.
+    threadProfiler.begin(IMPOSTOR_BAKE_SPAN);
     let built = this.deps.impostors?.update((assetId, piece) => this.wantsImpostor(assetId, piece)) ?? false;
+    threadProfiler.end(IMPOSTOR_BAKE_SPAN);
     let casts = false;
     for (const src of this.sources.values()) {
       for (const g of src.groups.values()) {
@@ -400,6 +414,7 @@ export class StoredScatter {
     let bytes = 0;
     let pending = 0;
     const byLevel: number[] = [];
+    const byRule: Record<string, InstanceSetStats> = {};
     let inView = 0;
     let culled = 0;
     let thinned = 0;
@@ -419,6 +434,8 @@ export class StoredScatter {
           culled += st.culled;
           thinned += st.thinned;
           st.byLevel.forEach((v, l) => (byLevel[l] = (byLevel[l] ?? 0) + v));
+          const k = s.blob ? `${s.rule}~blob` : s.rule;
+          byRule[k] = addStats(byRule[k], st);
         }
       }
     }
@@ -446,6 +463,7 @@ export class StoredScatter {
       hidden,
       removed,
       instances: { copies, inView, byLevel, culled, thinned },
+      byRule,
     };
   }
 

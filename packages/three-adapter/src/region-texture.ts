@@ -150,3 +150,35 @@ export function copyArrayLayers(renderer: LevelCopyRenderer, from: THREE.Texture
     renderer.copyTextureToTexture(from, next, new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(side, side, layers)), new THREE.Vector3(0, 0, 0), k, k);
   }
 }
+
+/** A cube of texels copied from one place in a texture to another place in a second texture (a store's region moved). */
+export interface RegionMove {
+  readonly from: THREE.Vector3;
+  readonly to: THREE.Vector3;
+}
+
+type GpuCopyDevice = {
+  createCommandEncoder(): { copyTextureToTexture(src: { texture: unknown; origin: { x: number; y: number; z: number } }, dst: { texture: unknown; origin: { x: number; y: number; z: number } }, size: { width: number; height: number; depthOrArrayLayers: number }): void; finish(): unknown };
+  queue: { submit(buffers: unknown[]): void };
+};
+
+/**
+ * Copies cubes of `side` texels from `from` into `next` (both on the GPU already): on WebGPU in one command
+ * encoder and one submit, as a store moving thousands of regions at once needs (three's own copy submits each one
+ * alone); elsewhere one renderer copy a cube.
+ */
+export function copyTextureCubes(renderer: RegionTextureRenderer, from: THREE.Texture, next: THREE.Texture, side: number, cubes: readonly RegionMove[]): void {
+  if (cubes.length === 0) return;
+  if (renderer.backend.isWebGLBackend === true) {
+    for (const c of cubes) renderer.copyTextureToTexture(from, next, new THREE.Box3(c.from.clone(), c.from.clone().addScalar(side)), c.to);
+    return;
+  }
+  const device = renderer.backend.device as GpuCopyDevice | undefined;
+  const src = renderer.backend.get(from).texture;
+  const dst = renderer.backend.get(next).texture;
+  if (device === undefined || src === undefined || dst === undefined) throw new Error('a cube copy: the textures are not on the GPU');
+  const encoder = device.createCommandEncoder();
+  const size = { width: side, height: side, depthOrArrayLayers: side };
+  for (const c of cubes) encoder.copyTextureToTexture({ texture: src, origin: { x: c.from.x, y: c.from.y, z: c.from.z } }, { texture: dst, origin: { x: c.to.x, y: c.to.y, z: c.to.z } }, size);
+  device.queue.submit([encoder.finish()]);
+}

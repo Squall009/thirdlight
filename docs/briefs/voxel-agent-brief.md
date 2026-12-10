@@ -1,16 +1,16 @@
 # Phase 46 brief (shared by every item agent; sub-phases 46a → 46b → 46c)
 
-WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-52`, made from
-origin/main 5e20e6ac, 51b merged) in the
+WORKING COPY (from 49a on): the work is built on the branch of the current sub-phase (`phase-53`, made from
+origin/main 38f60d95, 52 merged) in the
 worktree /home/dadmin/projects/thirdlight-p45 (own node_modules and dist/). Work, build, test and gate ONLY there
-(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-52` and `git push origin phase-52`. NEVER commit to,
+(`cd /home/dadmin/projects/thirdlight-p45`). Commit to `phase-53` and `git push origin phase-53`. NEVER commit to,
 push, merge into or rebase onto `main`, and NEVER build, test, run a gate or write in /home/dadmin/projects/thirdlight:
 that is main's checkout and production (thirdlight.service runs its dist/). The merge into main and the deploy are the
 lead's, at the sub-phase's close. tools/gate.sh in the worktree shares the one gate lock and log folder with
 main, so one gate at a time still holds.
-CURRENT PHASE: 52, draw rings and LODs (docs/plan-phase-52.md; the lead's prompt names your
-item; the "52" section at the very end is your rules, with the sections it names).
-The sections before are history: read only the ones the 52 section names. NEVER start a close, a merge, or a later item.
+CURRENT PHASE: 53, the performance pass, its rest (docs/plan-phase-53.md; the lead's prompt names your
+item; the "53 (the rest)" section at the very end is your rules, with the sections it names).
+The sections before are history: read only the ones the "53 (the rest)" section names. NEVER start a close, a merge, or a later item.
 TESTS AND GATES (from 47T on; AGENTS.md "Tests and the gate" is the rule, and it replaces every older gate, e2e and rerun
 line of this brief): unit tests prove behaviour (commands over HTTP in Node count); the boot check
 (tests/e2e/boot.e2e.ts, five tests) is the only browser test, and no other is written; looks are judged from pictures
@@ -1146,3 +1146,65 @@ sections they name), with these changes:
   or when your context grows heavy).
 - Work folder ~/.cache/thirdlight-phase52/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item> (never /tmp). D-rows
   from D1300 (block D1300–D1349 reserved for phase-52; grep both audit files first).
+
+53 (the rest) (the performance pass, roadmap item 13; plan 53 re-approved 2026-12-10 by the owner's delegate, the
+independent reviewer, with its changes; the owner answers no plan question this phase; 52 merged and deployed, main
+38f60d95). Branch `phase-53` from main 38f60d95.
+CURRENT PHASE = 53: docs/plan-phase-53.md §4 is the item table (the CONTRACT: NEVER edit §1–§6; §2e says what 50,
+51, 51b and 52 changed and is read WITH §4; status in §8's row, at most 400 characters; results in §9 under
+"### 53.<n>"; decisions in §7 as "default chosen, owner to confirm"). Item order: 53.0c, 53.0d, 53.0e, 53.1, 53.5,
+53.2, 53.3, 53.4, 53.8, 53.7, 53.6, close. The "52" and "51b" sections hold (and the sections they name), with these
+changes:
+- READ: AGENTS.md in full; docs/plan-phase-53.md in full (§9 "53.0" is the before table); the re-read
+  ~/.cache/thirdlight-phase53/work/plan/reread.md (lines at 38f60d95) and the reviewer's verdict
+  ~/.cache/thirdlight-phase53/work/plan/review-verdict.md (its part 4, the checks before building); the survey
+  ~/.cache/thirdlight-plans-50-53/survey-53-performance.md (older lines: read the code); docs/plan-phase-52.md §9
+  "52 after the deploy: the demo"; docs/architecture/voxel-engine.md §5 and §6; docs/perf-recommendations.md (the
+  rows your item cites); docs/pictures.md; then only what the lead's prompt names.
+- FOUNDATIONS (named before building, plan §5): the profiler, its pass list with the rings, the budget table and
+  the frame arbiter's slices (a new reading is a row of the pass list, never a timer of its own); the resolved draw
+  block `resolveVoxelWorld(c, level).draw` (every distance, band and fade); the culled-instance table and copy rows
+  with their fade; the far cache (read only, format 6); the level resolver and near cover mask; `dither-fade.ts`;
+  the workspace's one write path and `file-stamps.ts`; for 53.0d the bench's `codeDigest`, `world-cache.ts`'s folder
+  rules, the one picture list and `tools/staging.sh`. 53.0c's own-target draw helper is the one new shared piece.
+- FORMATS: none (plan §3). `FAR_CACHE_FORMAT` stays 6; no voxel record, region file, edit command or scene field
+  changes. Tier table values, budget rows and run-time state are allowed as "default chosen". Anything stored,
+  shipped or validated beyond that is a STOP: report what you need and why, finish the rest (the lead asks the
+  reviewer).
+- SCOPE: your row only. Anything that comes up is one line for docs/roadmap.md's "noted for after".
+- THE DEMO (~/projects/thirdlight-demo) is used IN PLACE (no copy) for 53.0c, 53.0e, 53.1, 53.5 and the close: the
+  lead checks its ownership (`.thirdlight/ownership.json` must say `released`) before you open it; open it on a fresh
+  staging root; every bench object removed by its own commands; its 1,775 voxels region files proven byte-identical
+  (sha256 before and after); NOTHING committed to its repo, no file in it edited by hand, its bake level and assets
+  never changed. A cause in its assets goes to `docs/requests/demo-<date>.md`. Its baseline takes and cameras:
+  ~/.cache/thirdlight-phase52/work/52.0/demo-baseline/ (`cameras.json`; `run.mjs scene-shots` takes at most 8
+  cameras a run). Other game repos and ~/thirdlight are never touched.
+- STAGING is shared bench data: every placement undone, a cut run's leftovers removed by commands, its region files
+  proven against their sha list. Never take the medium way in a light-shots run. 53.0d's cached bench projects live
+  beside it and never write `voxel-slice`.
+- MEASURING: WebGPU, 1280 × 720, low at its 30 Hz cap (6 G scope), medium at 60 Hz in a 7G scope (high 9 G), never
+  uncapped, each run alone in a capped scope (`sudo -n systemd-run`), waited on with bounded calls; rounds with their
+  spread; medium and high "unverified on target hardware". A bench that names a tier sets it. The baseline is 52's
+  phase run (low GPU frame 10.15 ms; near 4.34, far 3.44, shadows 1.22, post 1.13 ms) and 53.0's before table; the
+  demo's is plan-52 §9's after-deploy table, retaken by 53.0c. An intercept that jumps while the categories hold is
+  noise: say so, do not chase it. A result inside the spread is "no change measured". `post` and `fog` overlap where
+  gas draws; `≥` readings are lower bounds. Numbers in §9, NEVER in a test.
+- PICTURES: the town's baseline is 52's pack ~/.cache/thirdlight-pictures/gate-phase-20261209-175457/ (its read.md
+  says what is expected; this host starts at low since 52.0b, so editor screens draw at low). No new picture ids
+  (demo takes are bench takes in the work folder). Every look change from TWO angles. A picture flagged worse is
+  retaken alone at the branch head before anyone hunts a cause; a whole frame brighter or darker is retaken at fixed
+  exposure first. Motion: "motion unverified". Open every take with the Read tool and write Sees / Wrong / Sure.
+- DISK: about 10 G free and other projects can take it to zero. `df -h /` before heavy runs; keep work folders small;
+  delete raw takes once recorded. A red whose log says ENOSPC is the host's disk: free your own leftovers, say so,
+  never call it green.
+- CHECK: one `tools/gate.sh check` an item (53.0e with 53.1, 53.5 with 53.2, 53.7 with 53.6: plan §5). Before it, the
+  generators, `npm run build`, `npm run lint`, then `node tools/check-docs.mjs` alone (never piped or chained), and
+  the test files you touched. A red is fixed or the test goes (archived with git mv); never rerun to see whether it
+  passes. No pixel or timing bounds in tests.
+- PLAN ROWS: §4 and §8 share first cells ("| 53.0c |" …): edit ONLY the row after "## 8. Progress"; then diff §1–§6
+  against the approval commit the lead names: identical.
+- TIMEOUTS: every command `timeout 540 …` AND the Bash tool's timeout 600000; never run_in_background, no timers, no
+  Monitor, no background agents. Commit and push at every green build; keep progress.txt current; hand off EARLY (by
+  about 2 hours of work or when your context grows heavy).
+- Work folder ~/.cache/thirdlight-phase53/work/<item>/progress.txt; TMPDIR ~/.cache/tmp/<item> (never /tmp). D-rows
+  from D1350 (block D1350–D1399 reserved for phase-53; grep both audit files first).

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ClusterGpu } from './cluster-gpu';
 import { CLUSTER_TEXTURE_WIDTH, type ClusterTextures } from './cluster-pack';
-import { copyTextureInto, freshTexture, uploadTextureRegion, type RegionTextureRenderer, type TexelBox } from './region-texture';
+import { copyTextureInto, freshTexture, uploadTextureRegion, type RegionMove, type RegionTextureRenderer, type TexelBox } from './region-texture';
 import { VoxelShaderGrids } from './voxel-surface';
 
 /**
@@ -11,7 +11,7 @@ import { VoxelShaderGrids } from './voxel-surface';
  * `writeTexture` of packed rows into a box; WebGL 2's `texSubImage` of a staging image's data at a place; a box copy
  * between textures), so a test reads the texels a store's uploads and grows leave behind.
  */
-function cpuRenderer(webgl: boolean, bytesPerTexel: number): RegionTextureRenderer & { texels(t: THREE.Texture): Uint8Array; writes: number; stagingKinds: string[] } {
+function cpuRenderer(webgl: boolean, bytesPerTexel: number): RegionTextureRenderer & { texels(t: THREE.Texture): Uint8Array; writes: number; submits: number; stagingKinds: string[] } {
   const store = new Map<THREE.Texture, Uint8Array>();
   const size = (t: THREE.Texture): [number, number, number] => {
     const im = t.image as { width: number; height: number; depth?: number };
@@ -37,6 +37,7 @@ function cpuRenderer(webgl: boolean, bytesPerTexel: number): RegionTextureRender
   const gpuOf = new Map<object, THREE.Texture>();
   const r = {
     writes: 0,
+    submits: 0,
     stagingKinds: [] as string[],
     texels: of,
     backend: {
@@ -44,7 +45,21 @@ function cpuRenderer(webgl: boolean, bytesPerTexel: number): RegionTextureRender
       device: webgl
         ? undefined
         : {
+            createCommandEncoder: () => {
+              const copies: Array<() => void> = [];
+              return {
+                copyTextureToTexture: (src: { texture: object; origin: { x: number; y: number; z: number } }, dst: { texture: object; origin: { x: number; y: number; z: number } }, s: { width: number; height: number; depthOrArrayLayers: number }) => {
+                  const o = src.origin;
+                  copies.push(() => r.copyTextureToTexture(gpuOf.get(src.texture)!, gpuOf.get(dst.texture)!, new THREE.Box3(new THREE.Vector3(o.x, o.y, o.z), new THREE.Vector3(o.x + s.width, o.y + s.height, o.z + s.depthOrArrayLayers)), new THREE.Vector3(dst.origin.x, dst.origin.y, dst.origin.z)));
+                },
+                finish: () => copies,
+              };
+            },
             queue: {
+              submit: (buffers: Array<Array<() => void>>) => {
+                r.submits++;
+                for (const b of buffers) for (const c of b) c();
+              },
               writeTexture: (dst: { texture: object; origin: { x: number; y: number; z: number } }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, s: { width: number; height: number; depthOrArrayLayers: number }) => {
                 expect(layout.bytesPerRow).toBe(s.width * bytesPerTexel);
                 expect(layout.rowsPerImage).toBe(s.height);
@@ -74,7 +89,7 @@ function cpuRenderer(webgl: boolean, bytesPerTexel: number): RegionTextureRender
       const [dw, dh] = size(dst);
       const d = of(dst);
       for (let z = b.min.z; z < b.max.z; z++) for (let y = b.min.y; y < b.max.y; y++) for (let x = b.min.x; x < b.max.x; x++) {
-        for (let k = 0; k < bytesPerTexel; k++) d[(((o.z + z) * dh + o.y + y) * dw + o.x + x) * bytesPerTexel + k] = s[((z * h + y) * w + x) * bytesPerTexel + k]!;
+        for (let k = 0; k < bytesPerTexel; k++) d[(((o.z + z - b.min.z) * dh + o.y + y - b.min.y) * dw + o.x + x - b.min.x) * bytesPerTexel + k] = s[((z * h + y) * w + x) * bytesPerTexel + k]!;
       }
     },
   };
@@ -157,6 +172,44 @@ describe('region uploads and grows by copy', () => {
       expect(grids.capacity).toBe(64);
       check();
       expect(grids.uploadedBytes).toBe(200 * side ** 3 * 2);
+    });
+  }
+
+  for (const webgl of [false, true]) {
+    it(`a trim with moves copies the regions held past the smaller size into its free regions, texel for texel, on ${webgl ? 'WebGL 2 (a copy a region)' : 'WebGPU (one submit)'}`, () => {
+      const side = 2;
+      const r = cpuRenderer(webgl, 2);
+      const grids = new VoxelShaderGrids({ side });
+      const held: Array<{ at: THREE.Vector3; entries: Uint16Array }> = [];
+      for (let k = 0; k < 200; k++) {
+        const at = grids.allocate(r);
+        const entries = new Uint16Array(side ** 3).map((_, i) => (k * 131 + i) & 0xffff);
+        grids.upload(r, at, entries);
+        held.push({ at, entries });
+      }
+      // A jump: of the 200, ten in the first size and the last ten (at the grown end) kept.
+      for (const h of held.splice(10, 180)) grids.release(h.at);
+      const cap = grids.capacity;
+      // The plain trim cannot shrink past the ten at the end.
+      expect(grids.trim(r)).toBe(false);
+      const moves: RegionMove[] = [];
+      const submits = r.submits;
+      expect(grids.trim(r, moves)).toBe(true);
+      expect(grids.capacity).toBe(64);
+      expect(grids.capacity).toBeLessThan(cap / 2);
+      expect(moves.length).toBe(10);
+      if (!webgl) expect(r.submits - submits).toBe(1);
+      const to = new Map(moves.map((m) => [m.from.toArray().join(), m.to]));
+      for (const h of held) h.at = to.get(h.at.toArray().join()) ?? h.at;
+      const t = grids.texture;
+      for (const h of held) for (let z = 0; z < side; z++) for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+        const e = h.entries[(z * side + y) * side + x]!;
+        expect(texel(r, t, h.at.x + x, h.at.y + y, h.at.z + z, 2)).toEqual([e & 0xff, e >> 8]);
+      }
+      // The moved regions are in use where they went: the next 44 handed out fill the rest, none of the twenty's.
+      const taken = new Set(held.map((h) => h.at.toArray().join()));
+      for (let k = 0; k < 64 - 20; k++) expect(taken.has(grids.allocate(r).toArray().join())).toBe(false);
+      expect(grids.count).toBe(64);
     });
   }
 

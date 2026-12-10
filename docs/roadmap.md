@@ -167,7 +167,8 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 13. **The rest of 53: post-stack performance**, then the performance pass over the whole voxel world from the
     numbers every phase recorded (it also revisits occlusion culling on WebGPU: D282, D286), starting from the
     measured list in `docs/perf-recommendations.md` and 53.0's baseline; last, so it covers 50–52's features
-    (owner, 2026-12-06).
+    (owner, 2026-12-06). Plan re-approved 2026-12-10 by the owner's delegate (the reviewer), with 53.0c (D1305),
+    53.0d (the phase run's length) and 53.0e (D1304) first; run to the merge without stops.
 14. **54 Networking** (owner, 2026-12-08; plan `docs/plan-phase-54.md`, APPROVED 2026-12-09): a client's side of a game whose
     authority is a server the engine does not know. 54a a connection scripts use, messages delivered into the
     step and recorded, a hidden tab, the clock; 54b networked objects as components an object opts into
@@ -179,9 +180,13 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
-- **The demo's middle-distance sheet at low** (D1305, found after 52's deploy): one material's shader fails to compile at low (an empty output struct) and a render pass is dropped every frame; past the trees a flat sheet with holes where the mesh rings' ground should be. First fix before the rest of 53 (acceptance-52 q5's default); D1304 (the demo's post 23 ms and plants 24 ms at low) goes to 53.
-- **The phase run is back to about 90 minutes** (owner, 2026-12-09: "how did it creep back up"; 47T's was 28.5 min, late November's about 38): the pictures take about 65 of them (28 ids at 47T, 104 now; the bench forest is placed over a km² and undone in every run, about 25 minutes; other bench runs place and undo theirs), perf about 10 (three rounds since 53.0), units about 11 (1,120 files). First of 53: bench worlds cached on disk (as `loadAreaCached`) instead of placed and undone each run, and a phase run's pictures chosen by what the phase's code touches (the whole set when it touches the renderer's shared paths).
-- **Draw rings' loose ends** (52's close review): the editor's streamer resolves worlds without a quality level (level 0 to 64 m) while its cut, pieces' end and cover reach use the adapter's level (45 m at low on Intel); every model and plant fades in when a world opens (before the first mask); each stamped model's fade start and end regroups static batches and invalidates the static shadow map, and a fading model casts no shadow; `resolveVoxelWorld` runs several times a frame and plant tiles rebuild every 0.25 m of camera movement; the pieces' end is measured from the camera, not the streamer's focus; V2 keeps a minimal coverage for any leaf at every coarser level (watch far cache sizes on leafy worlds); a copy chain clamped to 30 levels whose group culls takes its 30th level as the cull; cut-out leaf masks thin out in their mips (D1300); far crowns draw paler than their models (lighting), impostors darker; L5's left hillside a shade softer since a 52 commit before 52.7 (untraced).
+- **What 53 left of the demo, the phase run and the draw rings** (53, 2026-12-10; D1305, D1304 fixed): the phase run is about 70 minutes with the cached forest, cover and water worlds (the target 45 not reached; a forest world rebuild costs about 12 minutes when its placement code changes); a script's on-screen check uses the lens's far plane, not the raised one (D1350); the demo's main thread at low is over its 8.33 ms render row with occlusion on (perf row 22: the second render's instanced occluders encoded in both passes).
+- **Draw rings' loose ends still open** (52's close review, after 53): a fading model casts no shadow; the pieces' end is measured from the camera, not the streamer's focus; a copy chain clamped to 30 levels whose group culls takes its 30th level as the cull; cut-out leaf masks thin in their mips (D1300); far crowns paler than their models, impostors darker; L5's left hillside a shade softer; `nearReachOf` runs every frame outside a profiler span. (53 took the editor streamer's level, the fade at a world's open, the fade regroups and far cache sizes.)
+- **L33's camera sits at the lake's level** (53.0d, D1352 superseded): the waves put the eye above or below the surface by the moment the picture is taken, so L33 flips between the lake and its underside run to run; move the camera off the waving level or fix the wave time for pictures.
+- **See-through's program cost** (53.2, D950, perf row 54): every armed program pays a discard and the mask's code (about 1.1 ms at a room camera at low) even where no subject can reach its draw; a second program per material without the mask, built ahead, for those draws.
+- **The GPU measure's ballast** (53.2): the ×2 growth can pass the point where frame times stop arriving (256 → 512 units at lroom-above), and then the run reads nothing (`ballast 4096 × null`, also seen in 53.5). An aim from the fit's intercept of about 0 ms leaves `near` a lower bound. A gentler growth that stops at a window without frames, and an aim from at least 20 ms, both measured fine in 53.2 (temporary, not committed).
+- **A grids bench on structure objects** (53.4): the 150 m/s flight across the town of grids (47a.5b's 223.9 ms frame, perf row 7) cannot be retaken: `town-grids` deletes a world's grid folders and the bench's `?voxelGrids=` placements are not drawn since structures became scene objects; a bench placing the 131 houses as `voxelStructure` objects by commands on a linked copy (and removing them) would retake it.
+- **Edit time's rest** (53.7): a cache of each tile's materials (so a first material change remakes only the tiles that hold it; the 12 s cold read), and a command that rebuilds a world's prop overlays whole from the records (D858's other half: needs a new world op).
 - **The fog march's CPU reference shares its steps but not its loop** (51's close review): a parity test needs the CPU TSL helper to run loops with breaks and texture reads, or the march's loop written once for both.
 - **A fog volume lit by a lamp inside it shows its box** (51b.2, D1250): its light is read once a pixel at the middle of the ray's fog, so a lamp within the box draws its edges as creases and its far face as a brighter panel; a few lamp reads along the span (as the march's steps) would smooth it.
 - **A structure's fog past the density window, and world fog in a box's open air** (51b.3): a structure grid's gas is drawn by the march's window only (the far fog's channel holds the world's gas), so it is not seen past about 32 m at low; and the window gives a grid's whole box to that grid, so world fog is cut under its eaves and in its open parts too (a box, not the building's shape).
@@ -205,6 +210,21 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 47p.4: a project holding a stamped object sends every command through the structures' path (its scenes read before and after, as D797); a save made in Play in the editor is made against composed chunks, its entries' hashes not yet checked against an export's flattened files; a files check, a folder import and other paths that run commands themselves are followed for a model's re-import only (from the feed's `publishAsset` change, after the answer); an export's flattened regions are written into the project's `cache/voxel-flat/` each time.
 - From 47p.3: a model's stamp holds at most 2²⁴ cells of 0.125 m (about a 32 m cube): a larger model is not stamped and the import log says so (a sparse or coarser stamp for cliffs and large rocks); `tools/gate.sh check --failed` cannot rerun a boot check that failed at load ("No tests found"); the voxel package's import cycle makes its index's export order matter (`structure-stamp.ts` reads `prop-coverage.ts`'s constant at load); leaf textures in KTX2 or WebP through the stamp's alpha (only PNG tested).
 - From 47p.2: a stroke may still write role `prop` into the base world (a command-level refusal would keep prop cells generated only); D854 closed as the expected render (owner, 2026-11-29).
+- From 53.7: the overlay write of a town-wide plant change holds the backend's thread for about 40–55 s (every
+  placement compared and resampled at once), and an undo after it waits behind the far rebuild under the new trees
+  (over 10 min, the far follow-up over 35 min); the material list cache (§3) was not built.
+- From 53.6: at high on the cached bench forest the memory table reads rows over their budgets (voxelWalk 64.5 of
+  16 MiB inside the forest, walkGraph 26.6 of 16, regionStitch 8.3 of 8); the streamed textures' decoded levels kept
+  on the page (about 128 MiB on the town at low, perf row 36) and the far bricks' samples (12.5–55 MiB) not released.
+- From 53.0d: `tests/perf/scale-generate.test.ts` leaves a `~/.cache/tl-scale-gen-*` folder a run (1,402 of them,
+  370 MB on 2026-12-10): its temp folder is never removed or not under the run's TMPDIR.
+- From 53.5: the page's GPU measurement intermittently returns no reading (`ballast 4096 × null`: the ballast never
+  makes the frame miss) at the town's and the bench forest's cameras, on either culling path, more often with it
+  off.
+- From 53's close review: `nearReachOf` (voxel-world-draws.ts) runs every frame, allocating its far list and updating
+  every far root's parents' matrices, outside any profiler span (cheap now).
+- From 53's close review: `tools/voxel-bench/gpu-pass-tally.ts` times passes with timestamp queries of its own beside the
+  profiler's pass list: a bench-only device trace for diagnosis, never a reading a later item builds on.
 - A general unification of structure grids, props and splines into one authoring workflow (they already share
   "a definition generates voxels, hand edits are overrides"; storage differs because a turned building keeps its
   own lattice).
@@ -479,6 +499,11 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 50.7 (2026-12-07): placed models' levels (the render graph's LODs) and the CPU instance sets still build the
   wind term on a level past the reach; a view zoomed out (camera zoom under 1) draws a still level nearer than the
   reach; whether an impostor's bake catches the model mid-sway was not read.
+- From 53.1 (2026-12-10): the fog march with the eye inside a bank is 2.4–2.7 ms at low (kept; a cheaper march at
+  low would be a tier value with L24 as its picture); fog volumes were not read at low (neither the town nor the demo
+  holds a fog box); E10 taken alone does not settle: its page opens before the screen makes the mist, and the world
+  mode then shows "No gas voxel material" (whether the editor misses a material made while it is open was not
+  traced); taken after E8 it settles.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

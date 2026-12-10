@@ -14,6 +14,7 @@ import { sha256HexNative } from './digest';
 import { DiskUndoSpill, RegionWorld, addressName, addressOf } from './voxel-world-files';
 import { STRUCTURE_OVERRIDES_FILE } from './voxel-structure-writes';
 import { farCacheDir } from './voxel-far-cache';
+import { dropPlantLists } from './voxel-plants';
 import { listedSplineRecords, splineRecordFile, SPLINE_RECORDS_FOLDER } from './voxel-spline-writes';
 import { gridFolder, liftManifest, parseVoxelWorldManifest, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
 import { fileStamp, refuse, type OpenWorld, type VoxelWorldError, type VoxelWorldsOptions, type WorldState } from './voxel-world-answers';
@@ -28,6 +29,8 @@ export class OpenWorlds {
   private readonly open = new Map<string, Promise<OpenWorld | { ok: false; error: VoxelWorldError }>>();
   /** The worlds opened, by their pending open (what {@link residency} reads without waiting). */
   private readonly known = new WeakMap<Promise<unknown>, OpenWorld>();
+  /** Each project's folder as its worlds were first read (a closed project's is asked of no registry any more). */
+  private readonly projectDirs = new Map<string, string>();
 
   /** `opening`: told a project's world is about to be read for the first time in this process (before any command on it applies). */
   constructor(
@@ -58,6 +61,7 @@ export class OpenWorlds {
   private async openWorld(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> {
     const projectDir = this.opts.projectDir(projectId);
     if (projectDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
+    this.projectDirs.set(projectId, projectDir);
     const dir = join(projectDir, VOXEL_WORLDS_FOLDER, name);
     const state = await this.readState(projectDir, dir, name);
     if ('ok' in state) return state;
@@ -191,6 +195,17 @@ export class OpenWorlds {
   /** Forgets a project's open worlds (or every world). */
   close(projectId?: string): void {
     for (const key of [...this.open.keys()]) if (projectId === undefined || key.startsWith(`${projectId}\u0000`)) this.open.delete(key);
+    // The plants' decoded tile lists go with their project.
+    if (projectId === undefined) {
+      dropPlantLists();
+      this.projectDirs.clear();
+      return;
+    }
+    // The folder its worlds were read from: the service is not asked while the project closes (a release then takeover
+    // answered otherwise when it was).
+    const dir = this.projectDirs.get(projectId);
+    if (dir !== undefined) dropPlantLists(dir);
+    this.projectDirs.delete(projectId);
   }
 }
 

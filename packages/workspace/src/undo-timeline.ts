@@ -230,6 +230,15 @@ export class UndoTimeline {
   }
 
   /**
+   * A step's follow-up that writes what follows from it (its large plants' overlay cells, plant-follow-ups.ts) after
+   * the step answered: run on the line in turn with the steps, so it never writes between a step's reads and its
+   * writes; it adds no step (what it writes follows from the records, and an undo writes it again from them).
+   */
+  followUp<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+    return this.serial(this.line(projectId), fn);
+  }
+
+  /**
    * `undo` (or `redo`) of the project: the newest applied step (or the next undone one) is taken back (or applied
    * again) by its own store. `envelope` is the project command envelope (`expectedRevision` the project's revision
    * the caller saw: a stroke is refused against it as a project entry is).

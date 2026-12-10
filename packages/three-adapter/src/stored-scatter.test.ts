@@ -104,6 +104,36 @@ describe('stored scatter', () => {
     expect(view.ids()).toEqual([]);
   });
 
+  it('its figures by rule add up to the whole, a rule\'s blob discs apart, with each level\'s triangles', () => {
+    const { view, listed } = host();
+    const chunks: (readonly [string, ScatterCell | null])[] = [];
+    for (let cz = 0; cz < 8; cz++) for (let cx = 0; cx < 8; cx++) chunks.push(chunk(cx, cz, 16));
+    view.setCells('layer', [{ ...RULE, blobShadow: 0.5 }], 16, chunks);
+    const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+    cam.position.set(64, 2, 64);
+    cam.updateMatrixWorld();
+    const v = new CullView();
+    v.set(cam);
+    view.update(v);
+    cullAll(listed, v);
+    const d = view.diagnostics();
+    expect(Object.keys(d.byRule).sort()).toEqual(['trees', 'trees~blob']);
+    const trees = d.byRule['trees']!;
+    const blobs = d.byRule['trees~blob']!;
+    // One disc under every copy; the two rules' figures are the whole's.
+    expect(trees.copies).toBeGreaterThan(0);
+    expect(blobs.copies).toBe(trees.copies);
+    expect(trees.copies + blobs.copies).toBe(d.instances.copies);
+    expect(trees.inView + blobs.inView).toBe(d.instances.inView);
+    const levels = Math.max(d.instances.byLevel.length, trees.byLevel.length, blobs.byLevel.length);
+    for (let l = 0; l < levels; l++) expect((trees.byLevel[l] ?? 0) + (blobs.byLevel[l] ?? 0)).toBe(d.instances.byLevel[l] ?? 0);
+    // The template is one box (12 triangles), drawn at its one level.
+    expect(trees.byLevel[0]).toBeGreaterThan(0);
+    expect(trees.trianglesByLevel?.[0]).toBe(trees.byLevel[0]! * 12);
+    expect(blobs.trianglesByLevel?.[0]).toBeGreaterThan(0);
+    view.remove('layer');
+  });
+
   it('the foliage policy: near copies cast from shadow-only draws round the eye, blobs under every copy', () => {
     const near: ScatterRule = { ...RULE, castShadow: true, shadowDistance: 40, blobShadow: 0.5 };
     const { view, listed } = host();

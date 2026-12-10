@@ -1,0 +1,93 @@
+/**
+ * A far palette change's recolour, a step at a time: the brick nodes resident when the change was read back are
+ * visited in order and baked again while the caller's slice lasts, at least one a step. A change that touches every
+ * resident far node (a town's materials arriving) is many frames' work in one task; stepped, it moves on by the arbiter's
+ * `farRecolour` slice a frame, and the far colours catch up over the frames after it. A node gone or replaced since
+ * the list was taken is skipped by the visit (a node added after it is baked from the new palette when it arrives).
+ * The nodes are visited nearest the eye first, so what the player looks at past the near field catches up first.
+ */
+export class FarRecolourQueue<K> {
+  private keys: K[] = [];
+  private next = 0;
+  /** Steps taken and nodes visited since made. */
+  steps = 0;
+  visited = 0;
+  /** Bricks baked again since made, and the ms the last change's took over its steps. */
+  bricks = 0;
+  lastMs = 0;
+  /** Coarse bricks drawn now (the view's count): what a first palette bakes again. */
+  coarse = 0;
+
+  /** The eye of the last far draw (world cells; null: none drawn yet). */
+  eye: readonly number[] | null = null;
+
+  /** A new change's nodes replace whatever an earlier change left; by their `centre`s the nearest the eye first (no eye: as given). */
+  start(keys: Iterable<K>, centre?: (key: K) => readonly number[]): void {
+    this.keys = [...keys];
+    const eye = this.eye;
+    if (centre !== undefined && eye !== null) {
+      const d = new Map(this.keys.map((k) => [k, centre(k).reduce((s, c, a) => s + (c - eye[a]!) ** 2, 0)] as const));
+      this.keys.sort((a, b) => d.get(a)! - d.get(b)!);
+    }
+    this.next = 0;
+  }
+
+  /** Nodes still to visit. */
+  get pending(): number {
+    return this.keys.length - this.next;
+  }
+
+  /** Visits the next node, then more while `more()` is true; true once none is left. */
+  step(more: () => boolean, visit: (key: K) => void): boolean {
+    if (this.pending === 0) return true;
+    this.steps++;
+    while (this.next < this.keys.length) {
+      visit(this.keys[this.next++]!);
+      this.visited++;
+      if (!more()) break;
+    }
+    if (this.pending > 0) return false;
+    this.keys = [];
+    this.next = 0;
+    return true;
+  }
+
+  /** Drops what is left (the view let go of its palette). */
+  clear(): void {
+    this.keys = [];
+    this.next = 0;
+  }
+}
+
+/**
+ * Where a far view's palette stands: `drawn` (current, nothing left to bake again), `stale` (the looks changed and no
+ * far draw has started the redraw yet: only a far draw starts it), `working` (drawn and read back, or its nodes still
+ * being baked again a step a frame).
+ */
+export type FarPaletteState = 'drawn' | 'stale' | 'working';
+
+/**
+ * Frames a settle waits for a stale palette's redraw to start: a page that draws nothing far (looking away, the far
+ * field hidden) never starts it, and must not wait for ever.
+ */
+export const FAR_PALETTE_STALE_FRAMES = 30;
+
+/**
+ * Waits a frame at a time until the far palette is drawn and every node baked again (a picture or a bench reads the far
+ * field's colours as they will stay): `working` waits without a bound (it moves on by at least a node a frame), `stale`
+ * at most `staleFrames` frames in a row. The frames waited.
+ */
+export async function settleFarPalette(state: () => FarPaletteState, frame: () => Promise<void>, staleFrames = FAR_PALETTE_STALE_FRAMES): Promise<number> {
+  let frames = 0;
+  let stale = 0;
+  for (;;) {
+    const s = state();
+    if (s === 'drawn') return frames;
+    if (s === 'stale') {
+      if (stale >= staleFrames) return frames;
+      stale++;
+    } else stale = 0;
+    await frame();
+    frames++;
+  }
+}

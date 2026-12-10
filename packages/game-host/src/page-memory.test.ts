@@ -13,7 +13,7 @@ describe('the resident-bytes report', () => {
       probes: { textureBytes: 4 * MIB, budgetBytes: 128 * MIB },
       surfaceCache: { usedBytes: 40 * MIB, budgetBytes: 32 * MIB },
     };
-    const m = memoryReport('low', [{ voxelStream: 300 * MIB, lightVolume: 30 * MIB, impostors: 12 * MIB }, { voxelStream: 84 * MIB, physics: 8 * MIB, regionStitch: 4 * MIB }], diagnostics, 96 * MIB);
+    const m = memoryReport('low', [{ voxelStream: 300 * MIB, lightVolume: 30 * MIB, impostors: 12 * MIB }, { voxelStream: 84 * MIB, physics: 8 * MIB, regionStitch: 4 * MIB, farGpu: 96 * MIB }], diagnostics);
     expect(m.tier).toBe('low');
     expect(m.rows.map((r) => r.id)).toEqual([...MEMORY_BUDGET_IDS]);
     const row = Object.fromEntries(m.rows.map((r) => [r.id, r]));
@@ -35,7 +35,7 @@ describe('the resident-bytes report', () => {
   });
 
   it("without readings or diagnostics every row reads null against the table's own budget; a tier without a target says so", () => {
-    const m = memoryReport('high', [], undefined, null);
+    const m = memoryReport('high', [], undefined);
     expect(m.rows.every((r) => r.resident === null && r.use === null)).toBe(true);
     expect(m.rows.map((r) => r.budget)).toEqual(MEMORY_BUDGET_BY_TIER.high.entries.map((e) => e.bytes));
     expect([m.page.resident, m.page.target, m.gpu.target]).toEqual([0, null, null]);

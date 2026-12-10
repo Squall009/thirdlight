@@ -139,6 +139,20 @@ describe('the read', () => {
     expect(packPictures(bare).map((p) => [p.file, p.read])).toEqual([['a.jpg', null], ['b.png', null]]);
   });
 
+  it('shows a chosen pack\'s untouched pictures as the previous pack\'s: not wrong, not counted, no card', () => {
+    const root = temp('root-untouched');
+    const pack = makePack(join(temp('src-untouched'), 'pack'));
+    const json = JSON.parse(readFileSync(join(pack, 'pictures.json'), 'utf8'));
+    json.pictures.push({ id: 'L4', title: 'Night', file: null, settled: false, settle: 'not taken: untouched' }, { id: 'E1', title: 'Editor', file: null, settled: false, settle: 'not taken: untouched' });
+    writeFileSync(join(pack, 'pictures.json'), JSON.stringify(json));
+    expect(packPictures(pack).map((p) => [p.id, p.wrong, p.untouched])).toEqual([['L1', true, false], ['L3', true, false], ['L2', false, false], ['L4', false, true], ['E1', false, true]]);
+    addPhase({ root, id: 'p1', title: 'Phase 1', pictures: pack });
+    const html = readFileSync(join(root, 'review.html'), 'utf8');
+    expect(html).toContain('3 pictures, 2 with something wrong in the read (first, marked). 2 not taken, untouched by the phase: as the previous pack (L4, E1).');
+    expect(html.match(/<figure /g)).toHaveLength(3);
+    expect(html).not.toContain('pictures/null');
+  });
+
   it('takes the perf report table without its separator row', () => {
     expect(perfTable('x\n| | a | b |\n|---|:-:|---|\n| fps | 30 | — |\n')).toEqual([['', 'a', 'b'], ['fps', '30', '—']]);
   });

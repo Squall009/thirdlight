@@ -29,6 +29,7 @@ import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
 import { releaseStorage } from './dispose';
+import { drawIntoOwnTarget } from './own-target-draw';
 import { HISTORY_DEPTH_TOLERANCE } from './screen-history';
 import {
   REFLECTION_HISTORY_BLEND,
@@ -473,11 +474,9 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
       resolveTarget.setSize(w, h);
       state = THREE.RendererUtils.resetRendererState(r, state as never);
       try {
-        r.setMRT(null);
         r.setClearColor(0x000000, 0);
         quad.material = traceMat!;
-        r.setRenderTarget(traceTarget);
-        quad.render(r);
+        drawIntoOwnTarget(r, traceTarget, () => quad.render(r));
         let didTrace = false;
         if (tracing) {
           const raysBuf = r.backend.get(rays!)?.buffer;
@@ -496,8 +495,7 @@ export function buildReflections(renderer: THREE.WebGPURenderer, scenePass: N, s
         }
         tracedNow.value = held && tracer !== null ? 1 : 0;
         quad.material = resolveMat!;
-        r.setRenderTarget(resolveTarget);
-        quad.render(r);
+        drawIntoOwnTarget(r, resolveTarget, () => quad.render(r));
         r.copyTextureToTexture(resolveTarget.textures[0]!, light.historyTarget.texture, null, reflectionLayerAt);
         r.copyTextureToTexture(resolveTarget.textures[1]!, light.depthTarget.texture);
         // The row the lit programs test the reflection's depth in (the occlusion's history pass draws it when it shares the target).

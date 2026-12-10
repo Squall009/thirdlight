@@ -59,6 +59,21 @@ describe('the post stack hidden for a measurement', () => {
     pipeline.dispose();
   });
 
+  it('without its motion target the scene pass draws colour and depth only, and the temporal upscale stays', () => {
+    const outputs = (plan: PostPlan): string[] => {
+      const { r, quads } = recordingRenderer();
+      const pipeline = buildPostPipeline(r, new THREE.Scene(), new THREE.PerspectiveCamera(), plan);
+      pipeline.render();
+      const scenePass = drawing(quads[0]!.nodes).find((n) => n.isPassNode === true) as unknown as { getMRT(): { outputNodes: Record<string, unknown> } | null };
+      const taau = drawing(quads[0]!.nodes).filter((n) => n.isTAAUNode === true).length;
+      const names = [...Object.keys(scenePass.getMRT()?.outputNodes ?? { output: true }), `taau ${taau}`, ...pipeline.passes];
+      pipeline.dispose();
+      return names;
+    };
+    expect(outputs(LOW)).toEqual(['output', 'velocity', 'taau 1', 'render', 'output', 'taau']);
+    expect(outputs({ ...LOW, motionTarget: false })).toEqual(['output', 'taau 1', 'render', 'output', 'taau']);
+  });
+
   it('builds nothing for the hidden frame until a measurement draws one', () => {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();

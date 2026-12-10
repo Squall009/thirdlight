@@ -46,6 +46,10 @@
  *                with `--export`), taken out after; its glowing patches are not painted (a flight would measure the paint as edits)
  *   --cover      the bench cover (bench-cover.ts) in the project for the run: its dressing on the world's grass, so
  *                ground cover is made wherever level 0 is drawn (after a stop, and at the flight's start)
+ *   --frames-out FILE  every profiled frame (page, simulation, jobs: start, own ms, spans) and the flight's intervals, to trace missed frames
+ *   --trace-out FILE --trace-window S,E  a browser trace (every process's tasks, the page's calls and collections, the GPU
+ *                process's work) from S to E seconds into the flight, with two `tl-wall <ms>` marks that place it on the
+ *                profiler's clock; the trace costs the page time, so a traced flight names causes and is no table's flight
  *   --tag NAME   --out FILE (default ~/.cache/thirdlight-voxel-bench/coverage/<where>-<quality>-<speed>-<altitude>-<tag>.json)
  *
  * How to (nothing else on the GPU; `<capped>` = the scope below):
@@ -113,6 +117,12 @@ const SHOT_DIR = arg('shot-dir', benchDir('coverage'));
 const QUERY = arg('query', '');
 const TAG = arg('tag', new Date().toISOString().slice(0, 16).replace(/[:T]/g, ''));
 const OUT = arg('out', join(benchDir('coverage'), `${WHERE}-${QUALITY}-${SPEED}-${ALTITUDE}-${TAG}.json`));
+/** Where every profiled frame of the run and the flight's frame intervals go (none: not written). */
+const FRAMES_OUT = arg('frames-out', '');
+const TRACE_OUT = arg('trace-out', '');
+const TRACE_WINDOW = arg('trace-window', '12,24').split(',').map(Number) as [number, number];
+/** What the trace keeps: every thread's tasks, the page's script calls, frames and collections, and the GPU process's work. */
+const TRACE_CATEGORIES = ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8.execute', 'disabled-by-default-v8.gc', 'blink.user_timing', 'gpu', 'gpu.dawn', 'webgpu', 'disabled-by-default-v8.cpu_profiler'];
 const LEVEL = DEFAULT_QUALITY_LEVELS.find((l) => l.id === QUALITY);
 const CAP = frameCap(LEVEL?.frameRateCap ?? 60);
 const VIEWPORT = { width: 1280, height: 720 };
@@ -292,6 +302,29 @@ function cameraAt(path: CoveragePath, m: number): { x: number; y: number; z: num
   return { x: p.x, y, z: p.z, yaw: Math.atan2(-p.dx, -p.dz), pitch: PITCH };
 }
 
+/** The browser's trace over `--trace-window` of the flight, written to `--trace-out` (marks on the profiler's clock at both ends). */
+async function traceWindow(game: Game, cdp: CDPSession, flyAt: number): Promise<void> {
+  const mark = () => game.frame.evaluate(() => void performance.mark(`tl-wall ${performance.timeOrigin + performance.now()}`));
+  await game.page.waitForTimeout(Math.max(0, flyAt + TRACE_WINDOW[0] * 1000 - Date.now()));
+  await cdp.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: TRACE_CATEGORIES } });
+  await mark();
+  await game.page.waitForTimeout(Math.max(0, flyAt + TRACE_WINDOW[1] * 1000 - Date.now()));
+  await mark();
+  const done = new Promise<{ stream?: string }>((resolve) => cdp.once('Tracing.tracingComplete', resolve));
+  await cdp.send('Tracing.end');
+  const { stream } = await done;
+  if (stream === undefined) throw new Error('the trace came back without a stream');
+  mkdirSync(dirname(TRACE_OUT), { recursive: true });
+  const fd = openSync(TRACE_OUT, 'w');
+  for (;;) {
+    const c = (await cdp.send('IO.read', { handle: stream, size: 1 << 20 })) as { data: string; eof: boolean; base64Encoded?: boolean };
+    writeSync(fd, c.base64Encoded === true ? Buffer.from(c.data, 'base64') : Buffer.from(c.data));
+    if (c.eof) break;
+  }
+  closeSync(fd);
+  await cdp.send('IO.close', { handle: stream });
+}
+
 async function fly(game: Game, cdp: CDPSession, path: CoveragePath, stopAt: number): Promise<FlightRecord> {
   const flightS = stopAt / SPEED;
   const rec: FlightRecord = { flyAt: Number.POSITIVE_INFINITY, flightS, intervals: [], checks: [], polls: [], obs: [], sims: [], recorded: null, profileSpikes: [], profileFrames: { page: [], sim: [], jobs: [] }, sun: [], strip: [], shots: [], pool: [] };
@@ -402,6 +435,7 @@ async function fly(game: Game, cdp: CDPSession, path: CoveragePath, stopAt: numb
   rec.sun.push(await sunNow());
   rec.flyAt = Date.now();
   await game.debug(`fly${SPEED}`);
+  const tracing = TRACE_OUT === '' ? null : traceWindow(game, cdp, rec.flyAt);
   for (const s of SHOTS) {
     const wait = rec.flyAt + s * 1000 - Date.now();
     if (wait > 0) await game.page.waitForTimeout(wait);
@@ -411,6 +445,7 @@ async function fly(game: Game, cdp: CDPSession, path: CoveragePath, stopAt: numb
     rec.shots.push({ s, file, stats: null });
   }
   rec.intervals = await recording;
+  await tracing;
   rec.sun.push(await sunNow());
   for (const s of AFTER) {
     const wait = rec.flyAt + (flightS + s) * 1000 - Date.now();
@@ -815,6 +850,7 @@ async function run(path: CoveragePath, stopAt: number): Promise<Record<string, u
     out['materialPool'] = poolMeasures(rec);
     out['spikes'] = spikes(rec);
     out['spanTotals'] = spanTotals(rec);
+    if (FRAMES_OUT !== '') writeFileSync(FRAMES_OUT, JSON.stringify({ flyAt: rec.flyAt, flightS: rec.flightS, intervals: rec.intervals, frames: rec.profileFrames }));
     out['builds'] = buildMeasures(rec);
     // Ground cover as the page's cover path holds it at the hold's end (species, sets, rows; null: no cover drawn).
     out['coverEnd'] = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { cover?: () => unknown } }).__tlVoxelPlay?.cover?.() ?? null);

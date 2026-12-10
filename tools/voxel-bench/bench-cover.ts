@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import type { DressingDef } from '@thirdlight/project-model';
 import { SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M } from '@thirdlight/voxel';
 
-import { BENCH_COVER } from './lighting-cameras';
+import { BENCH_COVER } from './bench-places';
 import { MAT } from './world-kit';
 
 /** The pack that brings the plants and the dressings. */

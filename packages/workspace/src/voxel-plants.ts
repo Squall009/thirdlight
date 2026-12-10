@@ -15,11 +15,12 @@
  * with a 100 m spacing reads no box of its whole reach. It is plain data in
  * and out: the backend runs it on its far cache worker threads.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { decodePlantOverrides, decodePlantTile, effectivePlants, encodePlantTile, largePlantsOfTile, NO_PLANT_OVERRIDES, PLANT_TILE_M, plantKey, plantsByTile, plantTileKey, plantTileOf, type PlantTileList, type PointSurfaceSource, type VoxelCoverTable } from '@thirdlight/project-model';
 import { chunksPerRegionSide, composePropValue, createDenseChunk, denseRecordAt, localIndex, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, type DenseChunk, type FarCells, type GridPlacement, type ShippedPlant } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
+import { sameStamp, STAMP_RACY_MS, stampOf, type Stamp } from './file-stamps';
 import { FarWorldSource } from './voxel-far-cache';
 import { replaceFile } from './voxel-world-files';
 import { VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
@@ -194,19 +195,75 @@ export function worldPlantTiles(worldDir: string, grids: readonly GridPlacement[
   return [...out.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
 }
 
-/** A world's stored tile lists, by file name (a file that does not read is left out: it is made again on the next generation). */
+/** A tile list as last decoded, with its file's stamp then and when it was read (the racy-stamp rule). */
+interface HeldList {
+  readonly stamp: Stamp;
+  readonly readAtMs: number;
+  readonly list: PlantTileList | null;
+}
+
+/** Decoded tile lists by world folder and file name, kept between steps: a list is decoded again only when its file's stamp changed. */
+const heldLists = new Map<string, Map<string, HeldList>>();
+
+/**
+ * Lets go of the lists held for the world folders at or under `folder` (a project's folder when it closes, a world's
+ * when it is moved aside or renamed; absent: every one), so they live only while their project is open.
+ */
+export function dropPlantLists(folder?: string): void {
+  if (folder === undefined) return heldLists.clear();
+  const under = folder.endsWith(sep) ? folder : folder + sep;
+  for (const dir of [...heldLists.keys()]) if (dir === folder || dir.startsWith(under)) heldLists.delete(dir);
+}
+
+/** How many world folders hold decoded lists now (the tests read it). */
+export const heldPlantListFolders = (): number => heldLists.size;
+
+/** Tile list files read: decoded from disk against those held (the tests and the bench read it). */
+export const plantListReads = { files: 0, held: 0 };
+
+/**
+ * A world's stored tile lists, by file name (a file that does not read is left out: it is made again on the next
+ * generation). A list whose file has the stamp it had when it was decoded is not read again (file-stamps.ts: size,
+ * times and inode; a stamp taken within {@link STAMP_RACY_MS} of a write is not trusted).
+ */
 export function readPlantLists(worldDir: string): Map<string, PlantTileList> {
   const dir = join(worldDir, PLANTS_FOLDER);
   const out = new Map<string, PlantTileList>();
-  if (!existsSync(dir)) return out;
+  if (!existsSync(dir)) {
+    heldLists.delete(worldDir);
+    return out;
+  }
+  const was = heldLists.get(worldDir) ?? new Map<string, HeldList>();
+  const now = new Map<string, HeldList>();
   for (const name of readdirSync(dir).sort()) {
     if (!TILE_FILE_RE.test(name)) continue;
+    const path = join(dir, name);
+    let stamp: Stamp;
     try {
-      out.set(name, decodePlantTile(new Uint8Array(readFileSync(join(dir, name)))));
+      stamp = stampOf(statSync(path));
     } catch {
-      // A damaged list is rebuildable: the next generation of its tile writes it again.
+      continue;
     }
+    const h = was.get(name);
+    let held: HeldList;
+    if (h !== undefined && sameStamp(h.stamp, stamp) && h.stamp.mtimeMs <= h.readAtMs - STAMP_RACY_MS) {
+      plantListReads.held++;
+      held = h;
+    } else {
+      const readAtMs = Date.now();
+      let list: PlantTileList | null = null;
+      try {
+        list = decodePlantTile(new Uint8Array(readFileSync(path)));
+      } catch {
+        // A damaged list is rebuildable: the next generation of its tile writes it again.
+      }
+      plantListReads.files++;
+      held = { stamp, readAtMs, list };
+    }
+    now.set(name, held);
+    if (held.list !== null) out.set(name, held.list);
   }
+  heldLists.set(worldDir, now);
   return out;
 }
 

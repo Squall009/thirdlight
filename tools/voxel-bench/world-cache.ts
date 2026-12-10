@@ -55,9 +55,13 @@ interface CachedArea {
   readonly payloads: Array<[number, number, number, ChunkPayload]>;
 }
 
-/** A digest of the code `modules` (resolved from `dir`) run: their bundle, tree-shaken, without comments. */
-export function codeDigest(modules: readonly string[], dir: string): string {
+/**
+ * A digest of the code `modules` (resolved from `dir`) run: their bundle, tree-shaken, without comments. With
+ * `packagesExternal` the packages they import are left out (a bench's own code, not the engine's).
+ */
+export function codeDigest(modules: readonly string[], dir: string, packagesExternal = false): string {
   const out = esbuild.buildSync({
+    ...(packagesExternal ? { packages: 'external' as const } : {}),
     stdin: { contents: modules.map((m) => `export * from '${m}';`).join('\n'), resolveDir: dir, loader: 'ts' },
     bundle: true,
     write: false,

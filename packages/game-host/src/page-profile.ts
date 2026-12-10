@@ -470,11 +470,11 @@ export class PageProfile {
   /** Bytes resident by memory budget now, against the tier's table (the report's `counters.memory`). */
   memory(): ProfileMemory {
     const d = this.sources.diagnostics?.() as { ok?: boolean; diagnostics?: unknown } | undefined;
-    return this.memoryOf(d?.ok === true ? d.diagnostics : undefined, this.sources.voxels?.() ?? null);
+    return this.memoryOf(d?.ok === true ? d.diagnostics : undefined);
   }
 
-  private memoryOf(diagnostics: unknown, voxels: ProfileVoxels | null): ProfileMemory {
-    return memoryReport(this.budget.tier, [residentBytes.read(), this.simResident], diagnostics, voxels?.farGpuBytes ?? null);
+  private memoryOf(diagnostics: unknown): ProfileMemory {
+    return memoryReport(this.budget.tier, [residentBytes.read(), this.simResident], diagnostics);
   }
 
   /**
@@ -495,7 +495,7 @@ export class PageProfile {
     const field = d?.ok === true ? d.diagnostics?.interaction?.field : undefined;
     const rows = d?.ok === true ? d.diagnostics?.occlusion?.copies : undefined;
     const voxels = this.sources.voxels?.() ?? null;
-    const memory = this.memoryOf(d?.ok === true ? d.diagnostics : undefined, voxels);
+    const memory = this.memoryOf(d?.ok === true ? d.diagnostics : undefined);
     const passes = this.sources.gpuPasses?.() ?? null;
     const total = passes === null ? 0 : passes.renderMs + (passes.computeMs ?? 0);
     const spans = all.page.reduce((n, f) => n + f.spans.length + f.dropped, 0);

@@ -15,7 +15,11 @@ rigs as before) in any scene, any number of them. The view shows the enabled
 camera with the highest priority (on a tie the one activated last); its
 lens is the camera's own `fovY`/`near`/`far`, else the project's camera
 settings (Gameplay → Camera: `camera_fov_deg` 60, `camera_near_m` 0.1,
-`camera_far_m` 100). With no camera live the view holds a default pose
+`camera_far_m` 100). Where a voxel world draws, the far plane is at least
+the detailed ground's reach: models, plants and kit
+pieces show as far as the detailed ground even with a shorter lens, and the
+far field draws past it whatever the lens; hide things with fog or the
+world's draw distances, not the far plane. With no camera live the view holds a default pose
 (1.6 m up, 6 m back along +Z, looking down −Z): Play and the export start
 anyway and write one Problems line ("no camera is live when the game
 starts"); the game's log warns whenever the view falls back to it.

@@ -55,6 +55,7 @@ import type { ScenePasses } from './occlusion-passes';
 import { applySkyRotation, skyRotationRadians } from './sky-rotation';
 import { createHeightFog, type HeightFogLike } from './height-fog';
 import { fogLightKey, fogLightSources } from './fog-light';
+import { PostStageHides } from './post-stage-hides';
 import { buildPostPipeline, postSceneLights, cloudDriftUniform, compileIntoTarget, createSkyMesh, followCamera, SETTLED_PRECOMPILE as settledPrecompile, type Precompile, gradientSkyMaterial, gradientSkyUniforms, imageSkyMaterial, MAX_FOG_VOLUMES, type FogVolumeBox, type PostPipeline, type PostPlan, type SkyParams } from './environment-nodes';
 import type { UnderwaterStage } from './fluid-underwater';
 import type { FogMarchStage } from './fog-march';
@@ -643,6 +644,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   const baseBackground = scene.background;
   const heightFog = createHeightFog(scene);
   const exposure = new EnvironmentExposure();
+  const stages = new PostStageHides(() => pipeline?.passes ?? [], () => exposure.metering, () => (composerKey = ''));
 
   const texture = (id: string): Promise<THREE.Texture | null> => {
     let p = textures.get(id);
@@ -1073,7 +1075,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
     // The scale itself is not in the key: the built stack follows it in place.
     // The level is not in the key: what it changes (the wanted passes, the post, MSAA) is, so a level that draws the
     // same stack rebuilds nothing.
-    const key = JSON.stringify({ w, structure, cam: camera.uuid, noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: pyramidView?.key ?? null });
+    const key = JSON.stringify({ w, stages: stages.key(), structure, cam: camera.uuid, noMsaa, displayBackground, ao: w.ssao ? render.ao : null, upscale: upscaling ? render.upscale : null, twoPass: scenePasses !== null, view: pyramidView?.key ?? null });
     if (key === composerKey) return;
     composerKey = key;
     disposePipeline();
@@ -1102,7 +1104,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       pyramidView,
     };
     try {
-      const p = buildPostPipeline(renderer, scene, camera, plan, { aoLight: screenLights.ao, contactLight: screenLights.contact, reflectionsLight: screenLights.reflections });
+      const p = buildPostPipeline(renderer, scene, camera, stages.plan(plan), { aoLight: screenLights.ao, contactLight: screenLights.contact, reflectionsLight: screenLights.reflections });
       p.setSize(width, height, renderer.getPixelRatio());
       pipeline = p;
       samplesNow = plan.samples;
@@ -1218,7 +1220,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       pipeline.setTemporalHold(!animating);
       if (withoutStack) return pipeline.renderPlain();
       pipeline.render();
-      exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
+      if (stages.metered) exposure.afterFrame(renderer, () => pipeline?.meterSource() ?? null);
     },
     drawsStack: () => !disposed && pipeline !== null,
     compileAsync(camera) {
@@ -1234,8 +1236,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       const nw = Math.max(1, Math.floor(w));
       const nh = Math.max(1, Math.floor(h));
       if (nw === width && nh === height) return; // a same-size resize must not rebuild the post stack
-      width = nw;
-      height = nh;
+      [width, height] = [nw, nh];
       // The node passes follow the canvas size themselves (only the depth of field's pixel blur needs it).
       pipeline?.setSize(width, height, renderer.getPixelRatio());
     },
@@ -1260,7 +1261,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
       screenLights.keep(false, false, false, false);
       disposeLayers();
       clearSky();
-      heightFog.dispose();
+      for (const d of [heightFog, stages]) d.dispose();
       exposure.dispose();
       pmrem.dispose();
     },

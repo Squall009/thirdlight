@@ -40,7 +40,8 @@
  *   --window S           seconds a window (default 3)   --settle S (default 1)
  *   --copies LIST        passes drawn again (default near,far; `none`)
  *   --repeats N          the GPU measurement's interleaved repeats (default 5)   --gpu-window S (default 1.5)
- *   --gpu-by ring        the GPU measurement reads the draw rings apart instead of the categories (GPU_PASS_RINGS)
+ *   --gpu-by ring        the GPU measurement reads the draw rings apart instead of the categories (GPU_PASS_RINGS);
+ *                        `stage`: the post stack's stages inside `post` (GPU_PASS_POST_STAGES)
  *   --scales LIST        render scales at no load (default low 0.833,1; medium 0.75,0.833,0.917,1; high 0.9,0.8,0.667; `none`)
  *   --query Q            more of the editor page's query (`&voxelShadows=off`: page flags Play is passed)
  *   --orbit R,W          the camera R m from the town square at W rad/s (default 12,0.15; e.g. 60,0.25 moves the eye 15 m/s)
@@ -98,11 +99,13 @@ import { spanMeans, type SpanFrame } from './travel';
 import { FarSettle, frameCap, frameWindow, misses, searchLimit, spread, type FrameWindow, type LimitResult } from './headroom';
 import { placeBenchCover } from './bench-cover';
 import { placeBenchFog } from './bench-fog';
-import { BENCH_COVER, BENCH_GLOW_MATERIALS, FOG_HOLLOW } from './lighting-cameras';
+import { BENCH_COVER } from './bench-places';
+import { BENCH_GLOW_MATERIALS, FOG_HOLLOW } from './lighting-cameras';
 import { manyLampsBehaviour, manyLampsCounts, manyLampsScene, parseLampsOption, placeManyLamps } from './many-lamps';
 import { processMemory } from './browser-memory';
 import { textureTallyScript, type TextureTally } from './gpu-texture-tally';
 import { benchProps, parsePropsOption, placeBenchProps } from './bench-props';
+import { withPlantsSettled } from '../../tests/support/plants-settled';
 import { BENCH_SMOKE_EFFECT, fireEntities, particleEntities, placeBenchParticles, smokePlaces } from './bench-particles';
 
 function arg(name: string, fallback: string): string {
@@ -122,7 +125,8 @@ const SETTLE_S = Number(arg('settle', '1'));
 const COPIES = list(arg('copies', 'near,far')) as Array<'near' | 'far'>;
 const REPEATS = Number(arg('repeats', '5'));
 const GPU_WINDOW_S = Number(arg('gpu-window', '1.5'));
-const GPU_BY = arg('gpu-by', 'category') === 'ring' ? 'ring' : 'category';
+const GPU_BY_ARG = arg('gpu-by', 'category');
+const GPU_BY = GPU_BY_ARG === 'ring' || GPU_BY_ARG === 'stage' ? GPU_BY_ARG : 'category';
 const SCALES = list(arg('scales', QUALITY === 'high' ? '0.9,0.8,0.667' : QUALITY === 'medium' ? '0.75,0.833,0.917,1' : QUALITY === 'low' ? '0.833,1' : 'none')).map(Number);
 const VIEWPORT = parseViewport(arg('viewport', '1280x720'));
 const QUERY = arg('query', '');
@@ -138,10 +142,12 @@ const BALLAST_LIMIT = 4096;
 const COPY_LIMIT = 32;
 
 const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', origin: ORIGIN };
-async function api(path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> {
+async function call(path: string, body: unknown = {}, method = 'POST'): Promise<{ status: number; json: Record<string, unknown> }> {
   const r = await fetch(`${ORIGIN}/api/v1/projects/${PROJECT}/${path}`, { method, headers, ...(method === 'GET' ? {} : { body: JSON.stringify(body) }) });
   return { status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> };
 }
+// A step's plant tiles land after its answer: waited for before the next step or take.
+const api = withPlantsSettled(call, PROJECT);
 async function revision(): Promise<number> {
   return Number((await api('commands', { op: 'queryProject', projectId: PROJECT, args: {} })).json['revision']);
 }
@@ -291,7 +297,7 @@ async function main(): Promise<void> {
   // The bench fog, placed last and taken out first (its strokes are then the project's newest undo steps).
   const fog = !FOG ? null : await placeBenchFog({ command: command as (op: string, args: Record<string, unknown>) => Promise<void>, raw, settleFar }, WORLD);
   const host = () => ({ at: new Date().toISOString(), uptimeDays: Number((uptime() / 86400).toFixed(2)), load: loadavg().map((x) => Number(x.toFixed(2))) });
-  const out: Record<string, unknown> = { bench: 'headroom', lamps: SCENE === null ? 0 : { size: LAMPS, counts: manyLampsCounts(SCENE) }, props: PROPS, propsUnlit: process.argv.includes('--props-unlit'), particles: PARTICLES, fires: FIRES, litFires: LIT_FIRES, species: SPECIES ?? null, fog: fog?.facts ?? null, meadow: MEADOW, cover: cover?.facts ?? null, quality: QUALITY, renderer: 'webgpu', viewport: VIEWPORT, tierScale: TIER_SCALE, cap: CAP, window: WINDOW_S, world: WORLD, start: host(), rounds: [] as unknown[] };
+  const out: Record<string, unknown> = { bench: 'headroom', lamps: SCENE === null ? 0 : { size: LAMPS, counts: manyLampsCounts(SCENE) }, props: PROPS, propsUnlit: process.argv.includes('--props-unlit'), particles: PARTICLES, fires: FIRES, litFires: LIT_FIRES, species: SPECIES ?? null, fog: fog?.facts ?? null, meadow: MEADOW, cover: cover?.facts ?? null, quality: QUALITY, gpuCategories: GPU_PASS_CATEGORIES, renderer: 'webgpu', viewport: VIEWPORT, tierScale: TIER_SCALE, cap: CAP, window: WINDOW_S, world: WORLD, start: host(), rounds: [] as unknown[] };
   const browser = await launchGpuBrowser({ vsync: true });
   const T0 = Date.now();
   try {

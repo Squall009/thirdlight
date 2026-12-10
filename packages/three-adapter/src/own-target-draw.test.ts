@@ -1,0 +1,106 @@
+/**
+ * A draw into a target of its own puts the renderer's target and outputs aside and back: made while a scene pass's
+ * outputs are still set on the renderer (a precompile holds them between frames), it must draw with the outputs of
+ * its own target, else three builds its program with an empty output struct and the render context is dropped. The
+ * renderer here records what is set when each draw is made, as three's renderer would read it.
+ */
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import * as TSL from 'three/tsl';
+import { ExposureMeter } from './exposure-meter';
+import { drawIntoOwnTarget } from './own-target-draw';
+import { FarBrickPalette } from './voxel-far-palette';
+import type { VoxelSurface } from './voxel-surface';
+
+interface Drawn {
+  readonly target: THREE.RenderTarget | null;
+  readonly face: number;
+  readonly level: number;
+  readonly mrt: unknown;
+}
+
+/** A renderer that keeps a target, face, level and outputs as three's does, records them at each draw, and reads back zeros. */
+function recordingRenderer(target: THREE.RenderTarget | null, mrt: unknown) {
+  const state = { target, face: 0, level: 0, mrt };
+  const drawn: Drawn[] = [];
+  const renderer = {
+    getRenderTarget: () => state.target,
+    getActiveCubeFace: () => state.face,
+    getActiveMipmapLevel: () => state.level,
+    setRenderTarget(t: THREE.RenderTarget | null, face = 0, level = 0): void {
+      state.target = t;
+      state.face = face;
+      state.level = level;
+    },
+    getMRT: () => state.mrt,
+    setMRT(m: unknown): void {
+      state.mrt = m;
+    },
+    render(): void {
+      drawn.push({ target: state.target, face: state.face, level: state.level, mrt: state.mrt });
+    },
+    readRenderTargetPixelsAsync: async (t: THREE.RenderTarget, _x: number, _y: number, w: number, h: number): Promise<ArrayBufferView> => (t.texture.type === THREE.FloatType ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4)),
+  };
+  return { renderer, state, drawn };
+}
+
+/** The scene pass as a precompile holds it: a target with the scene's two outputs, and those outputs set. */
+function scenePass(): { target: THREE.RenderTarget; mrt: unknown } {
+  const target = new THREE.RenderTarget(64, 32, { count: 2 });
+  target.textures[0]!.name = 'output';
+  target.textures[1]!.name = 'velocity';
+  const mrt = TSL.mrt({ output: TSL.vec4(1), velocity: TSL.vec4(0) });
+  return { target, mrt };
+}
+
+describe('a draw into a target of its own', () => {
+  it('draws the far palette with no outputs into its own target while the scene pass holds its two, and leaves them as found', async () => {
+    const scene = scenePass();
+    const { renderer, state, drawn } = recordingRenderer(scene.target, scene.mrt);
+    const surface = { tableUploads: 0, farColour: () => TSL.vec3(0.5) } as unknown as VoxelSurface;
+    const palette = new FarBrickPalette(surface);
+    await palette.update(renderer);
+    // The words once (where each lands) and the colours.
+    expect(drawn.length).toBe(2);
+    for (const d of drawn) {
+      expect(d.target).not.toBe(scene.target);
+      expect(d.target?.textures.length).toBe(1);
+      expect(d.mrt).toBeNull();
+    }
+    expect(state.target).toBe(scene.target);
+    expect(state.mrt).toBe(scene.mrt);
+    palette.dispose();
+  });
+
+  it('meters the exposure into its two grids with no outputs, the scene pass held as it was', () => {
+    const scene = scenePass();
+    const { renderer, state, drawn } = recordingRenderer(scene.target, scene.mrt);
+    const meter = new ExposureMeter();
+    meter.measure(renderer, { scene: new THREE.Texture(), background: null });
+    expect(drawn.length).toBe(2);
+    expect(drawn[0]!.target).not.toBe(drawn[1]!.target);
+    expect(drawn.every((d) => d.mrt === null && d.target !== scene.target)).toBe(true);
+    expect(state.target).toBe(scene.target);
+    expect(state.mrt).toBe(scene.mrt);
+    meter.dispose();
+  });
+
+  it('gives a draw its own outputs, layer and level, and puts back the target, face, level and outputs found, also when the draw throws', () => {
+    const before = new THREE.RenderTarget(8, 8);
+    const { renderer, state, drawn } = recordingRenderer(before, 'scene outputs');
+    renderer.setRenderTarget(before, 3, 1);
+    const own = new THREE.RenderTarget(4, 4, { depth: 6 });
+    const got = drawIntoOwnTarget(renderer, own, () => (renderer.render(), 7), { face: 5, level: 2, mrt: 'own outputs' });
+    expect(got).toBe(7);
+    expect(drawn).toEqual([{ target: own, face: 5, level: 2, mrt: 'own outputs' }]);
+    expect(state).toEqual({ target: before, face: 3, level: 1, mrt: 'scene outputs' });
+    expect(() =>
+      drawIntoOwnTarget(renderer, own, () => {
+        renderer.render();
+        throw new Error('lost device');
+      }),
+    ).toThrow('lost device');
+    expect(drawn[1]).toEqual({ target: own, face: 0, level: 0, mrt: null });
+    expect(state).toEqual({ target: before, face: 3, level: 1, mrt: 'scene outputs' });
+  });
+});

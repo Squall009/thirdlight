@@ -123,8 +123,8 @@ one line of what to look for.
   is the Basic Kit's Woodland tree (seed 1, the kit's 0.012 a m²) named by an instance of the world's grass painted
   over a km² of the valley north of the town (x −500 … 500, z −1,350 … −350 m), about 7,000 trees, seen at noon from
   the wood's south edge at the detail reach (L57), 100 m (L58), 300 m (L59), 1 km (L60) and from 30 m inside it (L61).
-  Placing it takes about 10 minutes and taking it out by the project's undo about 9 (the run is about 25 minutes
-  without a GPU measurement). The shot's JSON holds the plants held, drawn and cut and the copy rows by level.
+  The picture run takes it from its cached bench world (`bench-town-forest`, below, "Cached bench worlds"); placing
+  it there once took about 30 minutes in 52's run, where placing and undoing it on the town took 1,800 s a run. The shot's JSON holds the plants held, drawn and cut and the copy rows by level.
   **L69–L73 are the hand-over cameras** (52): one at each edge where a ring hands to the next at low, the edge in the
   frame's middle: the stamped stand (`cover` run) from 43 m east and 45 m up across the stamped-prop cut (L69); the
   town down the street between rows 4 and 5 from 130 m east, 20 m up, across the level-1 edge at 128 m (L70); the town
@@ -248,14 +248,46 @@ and say in the phase's results what was added or dropped.
 ## Running it
 
 ```
-tools/gate.sh start pictures; tools/gate.sh wait     # alone, detached (about 15 minutes)
-tools/gate.sh start phase; tools/gate.sh wait        # the phase run: it takes the pictures after the perf report
+tools/gate.sh start pictures; tools/gate.sh wait     # alone, detached (the whole set: about an hour)
+tools/gate.sh start pictures --only L57,L58; tools/gate.sh wait   # some pictures alone
+tools/gate.sh start phase; tools/gate.sh wait        # the phase run: the pictures its change needs, after the perf report
+tools/gate.sh start phase --pictures all; tools/gate.sh wait      # the phase run with the whole set
 ```
 
+**Pictures by what changed.** The phase run gives the picture command the paths its branch changed since the merge
+base with `main` (`git diff --name-only`, `--changed FILE`), and `tools/voxel-bench/picture-areas.ts` picks the
+pictures they need from one table: documentation, tests (`*.test.ts` and the like), the MCP adapter, the protocol,
+the exporter's scan and the tools other than the benches take none; the package paths an area owns (a folder or an
+exact list, never a word in a name; a file the shared material, shader, surface or stream code reads is never an
+area's) take its pictures (fog, fluids, plants and cover, see-through, the light volume, effects, material sets, the
+editor's screens); **every other
+path under `packages/`, the lockfile and the picture code itself are the renderer's shared paths and take the whole
+set**, as does a branch with no difference. A wrong guess costs minutes, never a missed picture. The choice and its
+reason are in the run's summary (`pictures chosen: …`), in `pictures.json` (`choice`) and the README. A picture not
+taken is in `pictures.json` as `not taken: untouched` (not red, not counted as failed); the read's skeleton names
+those in one line and the review page says "as the previous pack" for them.
+
 `TL_PICTURES_DIR=DIR` puts the pack in `DIR/<run>/` (default `~/.cache/thirdlight-pictures/<run>/`). The command
-itself is `node tools/voxel-bench/run.mjs pictures --out DIR [--only L1,E2]` inside a capped scope. It needs the
+itself is `node tools/voxel-bench/run.mjs pictures --out DIR [--only L1,E2] [--changed FILE]` inside a capped scope. It needs the
 GPU: on a host without one it takes nothing (software rendering is not the product's look). It starts staging
 when staging is not running and stops it after; nothing is left running.
+
+**Cached bench worlds.** The forest, cover (meadow, road, reeds, stand) and water runs take from bench projects of
+their own in staging's data root, `bench-town-forest`, `bench-town-cover` and `bench-town-water` beside
+`bench-sets-4095` (`tools/voxel-bench/bench-world.ts`): a copy of `voxel-slice` whose unchanged files are hard links,
+the bench placed once by the same bench code with no undo, the far cache read, and a `bench-world.json` holding its
+key (the bench and its options, a digest of its placement modules' code with the packages left out, the engine's
+stored-format versions, a digest of the town's voxel files). The run passes `--project <world> --bench-world <run>`
+to light-shots, which then places and undoes nothing of that bench; `node tools/voxel-bench/run.mjs bench-world
+forest|cover|water [--rebuild]` makes one, and the picture command makes a missing or stale one first (a world that
+cannot be made leaves the run to place and undo on the town, as before). The backend writes every file under a
+project as a new file renamed into place, so a placement replaces the bench project's link and never writes the
+town; the copy leaves out what is written in place (`.thirdlight/`, `cache/voxel-undo`) and writes the files naming
+the project (`project.json`, `content.json`, the scenes) anew. One folder a bench (a new key replaces it); the three
+hold at most 2 GB of their own bytes together, and none is made under 4 GB free. Engine code is not in the key: a
+cached world is a project saved by an earlier build, which the engine opens anyway; an engine change to what a
+placement writes, without a stored-format bump, is served the stale world until `--rebuild`, so rebuild after one. A run that changes a world's drawing fields (`--ways …+impostorSize`) places its own forest.
+Every run's place, take and undo seconds are in `pictures.json` (`runSeconds`).
 
 The pack: one PNG a picture (`L01-street-noon.png` …), `pictures.json` (id, title, what to look for, file, settle
 state, the bench's speck count for world pictures, capture facts), `README.md`, `perf-report.md` (the newest phase

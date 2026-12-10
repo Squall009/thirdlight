@@ -20,7 +20,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
-import { openWorkspaceService, plantWorldDir, readMarker, StructureCommands, UndoTimeline, VoxelQueries, VoxelWorlds, type CommandError, type WorkspaceService } from '@thirdlight/workspace';
+import { openWorkspaceService, plantWorldDir, readMarker, StructureCommands, UndoTimeline, VoxelQueries, VoxelWorlds, type CommandError, type PlantFollowState, type WorkspaceService } from '@thirdlight/workspace';
 import { mergeTimeouts, parseBackendConfig, type BackendConfig } from './config';
 import { createAssetInspector, createBehaviorCompilerPort, type ContentRoutes } from './content';
 import type { TextureSlotAssembler } from './texture-slots';
@@ -105,6 +105,12 @@ export interface Backend {
     modelBricks: ModelBrickImports;
     voxelWorlds: VoxelWorlds;
     seams: VoxelSeamProblemChecker;
+    /** The large plants' tiles made after the steps answered: resolves once none is due. */
+    plantsIdle(projectId: string): Promise<PlantFollowState | null>;
+    /** Where those tiles stand now. */
+    plantFollowUps(projectId: string): PlantFollowState | null;
+    /** Holds the next run of those tiles once it has begun (a step lands meanwhile by its own path), until released. */
+    holdPlantRun(projectId: string): { readonly begun: Promise<void>; readonly release: () => void } | null;
   };
 }
 
@@ -379,7 +385,10 @@ export function createBackend(
     const play = plays.activeFor(projectId);
     return play !== undefined && playContent.forPlay(play.playSessionId)?.voxelWorlds.has(world) === true ? play.playSessionId : null;
   }, openHeightmap);
-  structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs));
+  // The plants' tiles land after the step answered: their overlay writes go on the editors' feed as a step's do.
+  structureCommands = new StructureCommands(service, voxelWorlds, undoTimeline, stampImageDecode, farJobs.plants?.bind(farJobs), (projectId, written) => {
+    for (const v of written) voxels.applied(projectId, v, null);
+  });
   // An agent's reads of the worlds, through the same open worlds the commands edit.
   const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes, open: openHeightmap });
   const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => {
@@ -494,7 +503,7 @@ export function createBackend(
           });
         });
       }),
-    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, seams: checks.seams },
+    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId), holdPlantRun: (projectId) => structureCommands!.holdPlantRun(projectId) },
   };
 
   return { ok: true, backend };

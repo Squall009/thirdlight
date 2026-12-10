@@ -18,6 +18,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { isProbeHeld } from './probe-lighting';
 import { GOLDEN_ANGLE, SH_E0, SH_E1, SH_Y0, SH_Y1 } from './surface-probes';
 
@@ -80,9 +81,7 @@ export function projectSky(px: ArrayLike<number>): Float32Array {
   return out;
 }
 
-interface SkyRenderer {
-  getRenderTarget(): THREE.RenderTarget | null;
-  setRenderTarget(t: THREE.RenderTarget | null): void;
+interface SkyRenderer extends OwnTargetRenderer {
   readRenderTargetPixelsAsync(t: THREE.RenderTarget, x: number, y: number, w: number, h: number): Promise<ArrayBufferView>;
 }
 
@@ -201,10 +200,7 @@ export class SkyProbe {
     }
     this.intensity.value = intensity;
     this.turn.value = turn;
-    const was = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.target);
-    this.quad.render(renderer as unknown as THREE.Renderer);
-    renderer.setRenderTarget(was);
+    drawIntoOwnTarget(renderer, this.target, () => this.quad!.render(renderer as unknown as THREE.Renderer));
     const px = (await renderer.readRenderTargetPixelsAsync(this.target!, 0, 0, SKY_SAMPLES, 1)) as Float32Array;
     return projectSky(px);
   }

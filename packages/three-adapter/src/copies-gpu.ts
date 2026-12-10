@@ -1127,9 +1127,20 @@ export class GpuCopySet {
         count(own >= 0 ? own : lodLevelOf(dist, dd, s), 1, b);
       }
     }
-    const stats = { copies: p.count, inView, byLevel, culled, thinned };
+    const stats = { copies: p.count, inView, byLevel, culled, thinned, trianglesByLevel: byLevel.map((n, l) => n * this.levelTriangles(l)) };
     this.statsCache = { key, stats };
     return stats;
+  }
+
+  /** Triangles one copy draws at a level of the first LOD group: that level's meshes and those outside every group (no near-shadow draw). */
+  private levelTriangles(level: number): number {
+    let n = 0;
+    for (const d of this.draws) {
+      if (d.near || !(d.part.lod < 0 || (d.part.lod === 0 && d.part.level === level))) continue;
+      const g = d.geometry;
+      n += Math.floor((g.index?.count ?? g.getAttribute('position')?.count ?? 0) / 3);
+    }
+    return n;
   }
 
   /** Copies in the blocks the view sees, summed over the most detailed draws (the frame probe's count). */

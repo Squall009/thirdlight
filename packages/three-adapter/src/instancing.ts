@@ -84,6 +84,8 @@ export interface InstanceSetStats {
   /** Copies past the model's cull size, and left out by the density falloff. */
   readonly culled: number;
   readonly thinned: number;
+  /** Triangles those copies draw at each level (a level's meshes' triangles × its copies; absent: not counted). */
+  readonly trianglesByLevel?: number[];
 }
 
 /** A set's model as planned: its density falloff (null: none) and a far level drawn as an impostor (the GPU renderer's). */

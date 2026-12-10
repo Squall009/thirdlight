@@ -14,6 +14,7 @@
  * command and grouped with it into one step.
  */
 import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import {
   freeVoxelId,
   materialMeanAlbedo,
@@ -38,8 +39,10 @@ import type { MutationResult } from '@thirdlight/commands';
 import { ensurePropStamp, type StampImageDecode } from './prop-stamps';
 import { heldMaterialIds } from './plant-materials';
 import type { WorkspaceService } from './types';
-import { propChunkWrites, propPlacements, readStampFile, stampMaterialsOf, stampedWorlds, type PropGrid, type PropModel, type PropRecords } from './voxel-props';
+import { propChunkRebuild, propChunkWrites, propPlacements, readStampFile, stampMaterialsOf, stampedWorlds, type PropGrid, type PropModel, type PropRecords } from './voxel-props';
 import type { VoxelCommandApplied, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
+import { heldPropChunks } from './voxel-world-props';
+import { VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 
 /** A project as the writer reads it: every scene once, its content block (model records, materials, dressings), and its worlds' large plants as their files hold them. */
 export interface ProjectRecords {
@@ -104,6 +107,12 @@ export class PropRecordSource {
     private readonly generator: StructureGenerator<StructureDefinition>,
     private readonly decode: StampImageDecode,
   ) {}
+
+  /** A world's folder (null: the project is not open). */
+  worldDir(projectId: string, world: string): string | null {
+    const dir = this.service.projectDir(projectId);
+    return dir === null ? null : join(dir, VOXEL_WORLDS_FOLDER, world);
+  }
 
   records(projectId: string, read: ProjectRecords): PropRecords {
     const models = modelsOf(read.content);
@@ -219,14 +228,17 @@ export interface PropWritesOutcome {
 /**
  * The prop overlays of every world a step could change written again from the records after it: the worlds the
  * stamped objects stood in before or stand in now, each world's placements compared and its changed chunks written
- * in one write. A refusal other than `no_change` answers why (what was written stands: it is the records' own).
+ * in one write. A world in `whole` (its overlays out of step with the records: a write of them was refused) is
+ * rebuilt whole from the records instead (`rebuilt` names it once that write stands). A refusal other than
+ * `no_change` answers why and the world (what was written stands: it is the records' own).
  */
-export async function writePropChanges(worlds: VoxelWorlds, source: PropRecordSource, projectId: string, before: ProjectRecords, after: ProjectRecords): Promise<{ ok: true; outcome: PropWritesOutcome } | { ok: false; error: VoxelWorldError }> {
-  const names = [...new Set([...stampedWorlds(before.scenes), ...stampedWorlds(after.scenes), ...(before.plants?.keys() ?? []), ...(after.plants?.keys() ?? [])])].sort();
+export async function writePropChanges(worlds: VoxelWorlds, source: PropRecordSource, projectId: string, before: ProjectRecords, after: ProjectRecords, whole: ReadonlySet<string> = new Set()): Promise<{ ok: true; outcome: PropWritesOutcome; rebuilt: string[] } | { ok: false; error: VoxelWorldError; world: string; rebuilt: string[] }> {
+  const names = [...new Set([...stampedWorlds(before.scenes), ...stampedWorlds(after.scenes), ...(before.plants?.keys() ?? []), ...(after.plants?.keys() ?? []), ...whole])].sort();
+  const rebuilt: string[] = [];
   const voxels: VoxelCommandApplied[] = [];
   let ms = 0;
   let resampled = 0;
-  if (names.length === 0) return { ok: true, outcome: { voxels, ms, resampled } };
+  if (names.length === 0) return { ok: true, outcome: { voxels, ms, resampled }, rebuilt };
   const was = source.records(projectId, before);
   const now = source.records(projectId, after);
   for (const world of names) {
@@ -234,17 +246,23 @@ export async function writePropChanges(worlds: VoxelWorlds, source: PropRecordSo
     if (!info.ok) continue;
     const grid = chunkGrid(info.manifest.edge as ChunkEdge);
     const t0 = performance.now();
-    const plan = propChunkWrites(grid, await propPlacements(was, world), await propPlacements(now, world));
+    const dir = whole.has(world) ? source.worldDir(projectId, world) : null;
+    const held = dir === null ? null : await heldPropChunks(dir);
+    const plan = held !== null ? propChunkRebuild(grid, held, await propPlacements(now, world)) : propChunkWrites(grid, await propPlacements(was, world), await propPlacements(now, world));
     ms += performance.now() - t0;
     resampled += plan.resampled;
-    if (plan.writes.length === 0) continue;
+    if (plan.writes.length === 0) {
+      if (held !== null) rebuilt.push(world);
+      continue;
+    }
     const r = await worlds.writeProps(projectId, world, plan.writes, null);
     // The plant tiles whose drawn plants the step changed go with the write: a page reads those tiles' rows again.
     const tiles = changedPlantTiles(before.plants?.get(world) ?? [], after.plants?.get(world) ?? []);
     if (r.ok) voxels.push(tiles.length > 0 ? { ...r, plantTiles: tiles } : r);
-    else if (r.error.code !== 'no_change') return { ok: false, error: r.error };
+    else if (r.error.code !== 'no_change') return { ok: false, error: r.error, world, rebuilt };
+    if (held !== null) rebuilt.push(world);
   }
-  return { ok: true, outcome: { voxels, ms, resampled } };
+  return { ok: true, outcome: { voxels, ms, resampled }, rebuilt };
 }
 
 /**

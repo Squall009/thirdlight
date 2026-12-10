@@ -14,6 +14,7 @@
 import { DEFAULT_QUALITY_LEVELS, SCATTER_LIMITS } from '@thirdlight/project-model';
 import { stampedDrawReach } from '@thirdlight/three-adapter';
 
+import { BENCH_FOREST_SQUARE } from './bench-places';
 import { dayPresets } from './day-cycle';
 import { settleAfter, type CountSample, type Stillness } from './travel';
 
@@ -97,23 +98,6 @@ export const FOG_HOLLOW = Object.freeze({
   reach: 10,
   fade: 1.5,
 });
-
-/**
- * The bench cover's places (bench-cover.ts; metres): a gravel road 2 m wide painted across the town's three empty
- * lots west of the room camera's house (lots (2, 6), (3, 6) and (3, 5): flat grass with no house, fence or pond), and
- * the pond of lot (6, 4), whose bed is raised under a ring inside its rim (`open` … `radius`, cells from its middle)
- * so the water there is one partly filled cell deep. Placed for the cover cameras and taken out after.
- */
-export const BENCH_COVER = Object.freeze({
-  road: Object.freeze({ x0: -86, x1: -50, z0: -1, z1: 1 }),
-  pond: Object.freeze({ x: 1.75, z: -38.25, open: 4.5, radius: 8 }),
-});
-
-/**
- * The bench forest's square (bench-forest.ts; world metres): the valley north of the town, its floor rising gently from
- * about 10 m at the south edge to 120 m at the north, its sides steeper to the west and east.
- */
-export const BENCH_FOREST_SQUARE = Object.freeze({ x0: -500, z0: -1350, side: 1000 });
 
 /** The detail reach of the 8 km world at low (its level-0 ring: where plants stop being drawn as models). */
 export const FOREST_RING_M = stampedDrawReach({ world: 'far' }, DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'low') ?? null);
@@ -574,6 +558,11 @@ export const LIGHTING_PRESETS = Object.freeze([
 export const SHOT_COMMAND = 'shot';
 
 /** The call that puts the bench camera at `cam` (a `PlayGame.debug` call's name and arguments). */
+/** The flight's debug commands (\`--fly\`): started with its speed and length, and stopped (the camera back at its eye). */
+export const FLY_COMMANDS = Object.freeze({ start: 'bench_fly', stop: 'bench_fly_stop' });
+/** The simulation's steps a second (the fixed step the camera's behaviour counts). */
+const FLY_STEPS_A_SECOND = 120;
+
 export const shotCall = (cam: { readonly command: string }): readonly [string, { readonly at: string }] => [SHOT_COMMAND, { at: cam.command }];
 
 /**
@@ -668,6 +657,9 @@ export default {
       }
       for (const _ of ctx.debug.command('${GLOW_COMMANDS.stripOff}')) ctx.game.add(s.strip !== null && v.paint(s.strip, { material: s.stripWas }).ok ? 'glow_strip_offs' : 'glow_refused', 1);
       for (const _ of ctx.debug.command('${GLOW_COMMANDS.stripOn}')) ctx.game.add(s.strip !== null && v.paint(s.strip, { material: LAVA }).ok ? 'glow_strip_ons' : 'glow_refused', 1);
+      // A flight (--fly): from the camera's eye along where it looks, out and back over \`length\` m at \`speed\` m/s.
+      for (const call of ctx.debug.command('${FLY_COMMANDS.start}', { args: [{ name: 'speed', type: 'string' }, { name: 'length', type: 'string' }] })) { s.fly = { from: ctx.stepIndex, speed: Number(call.speed), length: Number(call.length) }; ctx.game.add('fly_started', 1); }
+      for (const _ of ctx.debug.command('${FLY_COMMANDS.stop}')) s.fly = null;
       for (const d of DIGS) for (const _ of ctx.debug.command(d.command)) {
         const r = ctx.voxels?.dig({ center: d.center, radius: ${EDIT_DIG_RADIUS_M} });
         ctx.game.add('light_digs', 1);
@@ -677,7 +669,12 @@ export default {
     }
     if (ctx.phase !== 'transform') return;
     const shot = SHOTS[s.at];
-    ctx.emit({ kind: 'transform', entityId: ctx.entityId, position: { x: shot.eye[0], y: shot.eye[1], z: shot.eye[2] }, quaternion: quat(shot.yaw, shot.pitch) });
+    let d = 0;
+    if (s.fly) {
+      const run = (((ctx.stepIndex - s.fly.from) / ${FLY_STEPS_A_SECOND}) * s.fly.speed) % (2 * s.fly.length);
+      d = run <= s.fly.length ? run : 2 * s.fly.length - run;
+    }
+    ctx.emit({ kind: 'transform', entityId: ctx.entityId, position: { x: shot.eye[0] - Math.sin(shot.yaw) * d, y: shot.eye[1], z: shot.eye[2] - Math.cos(shot.yaw) * d }, quaternion: quat(shot.yaw, shot.pitch) });
   },
   dispose() {},
 };
@@ -766,6 +763,12 @@ export interface LightShotsOptions {
   readonly forestImpostorSize: number | null;
   /** `--forest-tree kit|tall`: the bench forest's tree, the Basic Kit's small one (default) or the bench's 20 m one. */
   readonly forestTree: 'kit' | 'tall';
+  /**
+   * `--bench-world forest|cover|water`: the project (`--project`) is that cached bench world (bench-world.ts), which
+   * holds the bench already: it is not placed and not undone, and its facts are the world's record. Its bench's own
+   * options (the forest's seed, density, impostor size and tree) are refused: the world holds the defaults.
+   */
+  readonly benchWorld: 'forest' | 'cover' | 'water' | null;
   /** `--light-types`: the spot and the area light of {@link BENCH_LIGHT_TYPES} placed too. */
   readonly lightTypes: boolean;
   /** `--fog-volume`: {@link BENCH_FOG_VOLUME} placed too. */
@@ -786,6 +789,11 @@ export interface LightShotsOptions {
   readonly dayAt: readonly LightShotName[];
   readonly dayForS: number;
   readonly dayReference: string | null;
+  /** \`--fly M/S\`: after the shots, the camera flown out and back along its view from each camera of \`flyAt\` for \`flyForS\` (\`--fly-length\` m each way); null: none. */
+  readonly fly: number | null;
+  readonly flyAt: readonly LightShotName[];
+  readonly flyForS: number;
+  readonly flyLengthM: number;
   /** `--refine-wait S`: at the first camera, after it settles, up to S s for the light volume to have refined every brick (Play start → fully refined); 0: none. */
   readonly refineWaitS: number;
   /**
@@ -823,6 +831,8 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
   if (day !== null && day !== 'slow' && day !== 'fast') throw new Error(`--day: slow or fast, not ${day}`);
   const dayAt = (arg('day-at') ?? 'street-noon').split(',').filter((x) => x !== '');
   for (const n of dayAt) if (!names.includes(n)) throw new Error(`--day-at: names among ${names.join(', ')}, not ${n}`);
+  const flyAt = (arg('fly-at') ?? 'forest-300m').split(',').filter((x) => x !== '');
+  for (const n of flyAt) if (!names.includes(n)) throw new Error(`--fly-at: names among ${names.join(', ')}, not ${n}`);
   const query = arg('query') ?? '';
   if (query !== '' && !query.startsWith('&')) throw new Error(`--query: more of the page's query, starting with & (e.g. &voxelShadows=off), not ${query}`);
   const vp = arg('viewport') ?? '1280x720';
@@ -860,6 +870,12 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     forestDensity: arg('forest-density') === null ? null : num('forest-density', 0, 1e-6, 10),
     forestImpostorSize: arg('forest-impostor-size') === null ? null : forestImpostorSize('--forest-impostor-size', arg('forest-impostor-size')!),
     forestTree: arg('forest-tree') === 'tall' ? 'tall' : 'kit',
+    benchWorld: ((v) => {
+      if (v === null) return null;
+      if (!['forest', 'cover', 'water'].includes(v)) throw new Error(`--bench-world: forest, cover or water, not ${v}`);
+      if (v === 'forest' && ['forest-seed', 'forest-density', 'forest-impostor-size', 'forest-tree'].some((o) => arg(o) !== null)) throw new Error('--bench-world forest holds the default forest: its options are refused');
+      return v as 'forest' | 'cover' | 'water';
+    })(arg('bench-world')),
     lightTypes: argv.includes('--light-types'),
     fogVolume: argv.includes('--fog-volume'),
     glow: argv.includes('--glow'),
@@ -876,6 +892,10 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     dayAt: dayAt as LightShotName[],
     dayForS: num('day-for', 90, 10, 600),
     dayReference: arg('day-reference'),
+    fly: arg('fly') === null ? null : num('fly', 40, 1, 300),
+    flyAt: flyAt as LightShotName[],
+    flyForS: num('fly-for', 30, 5, 600),
+    flyLengthM: num('fly-length', 600, 10, 4000),
     refineWaitS: num('refine-wait', 0, 0, 600),
     readyTrace: argv.includes('--ready-trace'),
     viewport: { width: Number(m[1]), height: Number(m[2]) },

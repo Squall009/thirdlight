@@ -63,7 +63,7 @@ export interface QualityTargets {
   readonly renderControl: RenderControl;
   readonly lodTuning: { readonly bias: number; set(t: { readonly bias?: number; readonly hysteresis?: number }): boolean };
   /** The scene lights' limits; true when the lights that are on must be selected again. */
-  readonly setLightLimits: (limits: { readonly shadowMapSize: number | null }) => boolean;
+  readonly setLightLimits: (limits: { readonly shadowMapSize: number | null; readonly staticShadowTurnDeg?: number }) => boolean;
   readonly reselectLights: () => void;
   /** The most drawing-buffer pixels per CSS pixel. */
   readonly setPixelRatioCap: (cap: number) => void;
@@ -164,13 +164,13 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
       engine ? scaling : {},
     );
     targets.lodTuning.set({ ...projectLod, ...(l.lodBias !== undefined ? { bias: l.lodBias } : {}) });
-    if (targets.setLightLimits({ shadowMapSize: l.shadowMapSize ?? null })) targets.reselectLights();
+    const lit = levelLighting(l);
+    if (targets.setLightLimits({ shadowMapSize: l.shadowMapSize ?? null, staticShadowTurnDeg: lit.staticShadowTurnDeg })) targets.reselectLights();
     const nextCap = l.pixelRatio ?? MAX_RENDER_PIXEL_RATIO;
     if (nextCap !== cap) {
       cap = nextCap;
       targets.setPixelRatioCap(cap);
     }
-    const lit = levelLighting(l);
     targets.setSurfaceCacheMiB?.(lit.surfaceCacheMiB);
     targets.setSurfaceLightMs?.(lit.surfaceLightMs);
     targets.setSurfaceDetail?.(lit.surfaceRays, lit.surfaceReach);

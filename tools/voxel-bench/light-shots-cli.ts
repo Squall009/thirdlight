@@ -86,6 +86,8 @@
  *   --forest-impostor-size S  the forest's species' `impostorSize` (the share of the view's height below which a tree
  *                 draws as its impostor; default none); a way's `+impostorSize=S` (`--ways i-low@low+impostorSize=0.12`)
  *                 sets it before that way's Play (one more dressing step, taken out with the forest)
+ *   --bench-world forest|cover|water  the project (--project) is that cached bench world (bench-world.ts): its bench
+ *                 is not placed nor undone (it is there), its facts are its record's; a way's +impostorSize is refused
  *   --forest-tree kit|tall  the forest's tree: the Basic Kit's small one (default) or the bench's 20 m conifer
  *                 (bench-tall-tree.ts: imported before the forest is planted, taken out with it; impostorSize 0.15 its own)
  *   --cells-at FILE  the light volume's cells read back at points at each camera (`{ <camera>: [{ level, points }] }`)
@@ -107,12 +109,13 @@ import { homedir, loadavg, uptime } from 'node:os';
 import { join } from 'node:path';
 import { decodePngRgba, DEFAULT_QUALITY_LEVELS } from '@thirdlight/project-model';
 import { profileSummary, type ProfileReport } from '@thirdlight/game-host';
+import { frameDraws, occlusionFacts } from './occlusion-ab';
 import { decodePng } from '../../tests/e2e/png';
 import { commandEnvelope } from '../../tests/support/commands';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { benchDir } from './bench-dirs';
 import { benchApi, cameraBehaviour, publishCameraBehaviour } from './flight-camera';
-import { BENCH_FOG_VOLUME, shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_FOG_LAMPS, BENCH_HOUSE_LAMP, BENCH_INDOOR_FOG_LAMP, BENCH_VOLUME_LAMP, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
+import { BENCH_FOG_VOLUME, FLY_COMMANDS, shotCall, cellBlotch, pictureBlotch, type BenchVolumeCell, BENCH_GLOW_MASK_FILE, BENCH_GLOW_MASK_FOLDER, GLOW_GROUND_CM_OFFSET, BENCH_GLOW_MATERIALS, benchMaskedLava, MANY_LAMP_CAMERAS, MANY_LAMP_SHOT_NAMES, type LightingCamera, GLOW_COMMANDS, GLOW_PROBES, BENCH_EXTRA_LAMP_LIGHT, BENCH_FOG_LAMPS, BENCH_HOUSE_LAMP, BENCH_INDOOR_FOG_LAMP, BENCH_VOLUME_LAMP, BENCH_LAMP_LIGHT, BENCH_LAMPS, BENCH_LIGHT_TYPES, benchExtraLamps, cacheEditTiming, caveStroke, LAMP_WALL_COMMANDS, type CacheWatchFrame, FAR_CHECK_LAMP, FAR_CHECK_LAMP_LIGHT, LIGHT_CHECK_CAMERAS, changedShare, EDIT_DIGS, ROOM_HOUSE, editShadowTiming, LIGHTING_CAMERAS, LIGHTING_PRESETS, lightShotsSource, parseLightShotsArgs, shotProblems, shotSettledAfter, SHOT_COUNTS, type WatchFrame } from './lighting-cameras';
 import { gpuMeasureOnPage, gpuMeasureSummary, measureGpuOnPage } from '../perf/gpu-measure-page';
 import type { Picture } from './lighting-cameras';
 import { openPlay, type PlayGame } from './travel-page';
@@ -130,6 +133,7 @@ import { fireSheetBuildFacts, fireSheetBuildProblems, placeBenchFireSheet } from
 import { placeBenchFarGlow } from './bench-far-glow';
 import { placeBenchCardKit } from './bench-card-kit';
 import { LAVA_LAMP, placeBenchWater } from './bench-water';
+import { claimBenchWorld, readBenchWorld } from './bench-world';
 import { benchProps, parsePropsOption, placeBenchProps, PROP_READINGS, volumeBoxLight } from './bench-props';
 import { L_ROOM_COMMAND, parseRoomsOption, placeBenchRooms, roomsBehaviour } from './bench-rooms';
 import { BENCH_PANEL_EFFECT, BENCH_RED_LAMP, middleColour, panelPlace, particleEntities, placeBenchParticles } from './bench-particles';
@@ -548,11 +552,13 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   // After a bench's undo the far cache is read once, so the backend builds what the undo left before it is stopped.
   const settleFar = (): Promise<unknown> => b.api(`voxels/${O.world}/far`, {}, 'GET');
   // The stand's rule-grown woods first (taken out by commands of their own, so after every undo-taken part).
-  const woods = !ONLY.some((n) => n.startsWith('cover-stand-')) ? null : await placeStandWoods({ raw, projectDir: PROJECT_DIR, settleFar }, O.world);
-  const cover = !ONLY.some((n) => n.startsWith('cover-')) ? null : await placeBenchCover({ raw, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, settleFar, projectDir: PROJECT_DIR }, O.world);
+  // A cached bench world holds its bench: placed once (bench-world-cli.ts), never undone here.
+  const cached = O.benchWorld;
+  const woods = cached === 'cover' || !ONLY.some((n) => n.startsWith('cover-stand-')) ? null : await placeStandWoods({ raw, projectDir: PROJECT_DIR, settleFar }, O.world);
+  const cover = cached === 'cover' || !ONLY.some((n) => n.startsWith('cover-')) ? null : await placeBenchCover({ raw, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, settleFar, projectDir: PROJECT_DIR }, O.world);
   benchCover = cover?.facts ?? null;
   // The bench stand (the stand cameras' bench data) after the cover, so its steps are undone before the cover's.
-  const stand = !ONLY.some((n) => n.startsWith('cover-stand-')) ? null : await placeBenchStand({ raw, projectDir: PROJECT_DIR });
+  const stand = cached === 'cover' || !ONLY.some((n) => n.startsWith('cover-stand-')) ? null : await placeBenchStand({ raw, projectDir: PROJECT_DIR });
   if (benchCover !== null && stand !== null) benchCover = { ...benchCover, stand: stand.facts };
   // The Static props (the static-props camera's bench data): a set of their own, on the stand's lot (no stand in that run).
   const staticProps = !ONLY.includes('static-props') ? null : await placeBenchStand({ raw, projectDir: PROJECT_DIR }, console.log, BENCH_STATIC_PROPS);
@@ -575,12 +581,20 @@ async function prepare(b: ReturnType<typeof benchApi>): Promise<() => Promise<vo
   const indoor = !ONLY.some((n) => n.startsWith('fog-indoor')) ? null : await placeBenchIndoorFog({ raw, route: async (w) => (await b.api(`voxels/${w}`, {}, 'GET')).json, settleFar }, O.world);
   if (indoor !== null) benchFog = { ...(benchFog ?? {}), indoor: indoor.facts };
   // The bench water (the water, lava and sea cameras' bench data) after the fog, so it is taken out first.
-  const water = !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
+  const water = cached === 'water' || !ONLY.some((n) => n.startsWith('water-') || n.startsWith('lava-') || n.startsWith('sea-')) ? null : await placeBenchWater({ command: (op, args) => b.command(op, args), raw, settleFar, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world);
   benchWater = water?.facts ?? null;
   // The bench forest (the forest cameras' bench data) last, so its many strokes are undone first.
-  const forest = !ONLY.some((n) => n.startsWith('forest-')) ? null : await placeBenchForest({ raw, settleFar, projectDir: PROJECT_DIR, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world, { ...(O.forestSeed !== null ? { seed: O.forestSeed } : {}), ...(O.forestDensity !== null ? { density: O.forestDensity } : {}), ...(O.forestImpostorSize !== null ? { impostorSize: O.forestImpostorSize } : {}), tree: O.forestTree });
+  const forest = cached === 'forest' || !ONLY.some((n) => n.startsWith('forest-')) ? null : await placeBenchForest({ raw, settleFar, projectDir: PROJECT_DIR, addPack: async (id) => (await b.api(`packs/${id}`, { origin: { kind: 'mcp', clientId: 'voxel-bench-light-shots' } })).json, query: async (op, args) => (await b.api('commands', { op, projectId: O.project, args })).json }, O.world, { ...(O.forestSeed !== null ? { seed: O.forestSeed } : {}), ...(O.forestDensity !== null ? { density: O.forestDensity } : {}), ...(O.forestImpostorSize !== null ? { impostorSize: O.forestImpostorSize } : {}), tree: O.forestTree });
   if (forest !== null) benchCover = { ...(benchCover ?? {}), forest: forest.facts };
   benchForest = forest;
+  if (cached !== null) {
+    const record = readBenchWorld(PROJECT_DIR);
+    if (record === null || record.bench !== cached) throw new Error(`--bench-world ${cached}: ${PROJECT_DIR} holds no bench world ${cached} (run.mjs bench-world ${cached})`);
+    const f = record.facts as { benchCover?: Record<string, unknown>; benchWater?: Record<string, unknown> };
+    if (f.benchCover !== undefined) benchCover = { ...(benchCover ?? {}), ...f.benchCover };
+    if (f.benchWater !== undefined) benchWater = f.benchWater;
+    console.log(`bench world ${cached}: taken from ${PROJECT_DIR} (key ${record.key}, made ${record.madeAt})`);
+  }
   return async () => {
     await forest?.undo().catch((err: unknown) => console.error(`bench forest not taken out: ${String(err)}`));
     await water?.undo().catch((err: unknown) => console.error(`bench water not taken out: ${String(err)}`));
@@ -814,6 +828,42 @@ function meanLumDiff(a: Picture, b: Picture): number {
  * for the sun where it is (`--day-reference`) every 30 s; then the GPU measured while the sun keeps moving; then the day
  * stopped and the time to settle and to the reference again.
  */
+/** The key light's static map draws by cause, the batches' regroups and the stamped models' cut so far (null: not on the page). */
+const redrawsNow = (game: PlayGame): Promise<unknown> =>
+  game.frame
+    .evaluate(() => {
+      const d = (window as unknown as { __tlVoxelPlay?: { adapterDiagnostics?(): Record<string, unknown> | null } }).__tlVoxelPlay?.adapterDiagnostics?.() ?? null;
+      if (d === null) return null;
+      const maps = (d['shadowMaps'] ?? null) as { staticTotal?: number; staticBy?: unknown } | null;
+      const batching = (d['batching'] ?? null) as { regroupsTotal?: number } | null;
+      return { staticTotal: maps?.staticTotal ?? null, staticBy: maps?.staticBy ?? null, regroupsTotal: batching?.regroupsTotal ?? null, stamped: d['stampedModels'] ?? null };
+    })
+    .catch(() => null);
+
+/**
+ * The flight (`--fly`), at each camera of `--fly-at`: settled there, then the camera flown out and back along its view
+ * at the speed given for `--fly-for` s, a reading a second (the static map's draws by cause, the regroups, the stamped
+ * models' cut), then stopped.
+ */
+async function flyRuns(game: PlayGame): Promise<unknown[]> {
+  const runs: unknown[] = [];
+  for (const cam of CAMERAS.filter((c) => O.flyAt.includes(c.name))) {
+    await game.debug(...shotCall(cam));
+    await settle(game);
+    const samples: unknown[] = [{ t: 0, redraws: await redrawsNow(game) }];
+    await game.debug(FLY_COMMANDS.start, { speed: String(O.fly), length: String(O.flyLengthM) });
+    const t0 = Date.now();
+    while (Date.now() - t0 < O.flyForS * 1000) {
+      await game.page.waitForTimeout(1000);
+      samples.push({ t: Number(((Date.now() - t0) / 1000).toFixed(1)), redraws: await redrawsNow(game) });
+    }
+    await game.debug(FLY_COMMANDS.stop);
+    runs.push({ camera: cam.name, speed: O.fly, lengthM: O.flyLengthM, samples });
+    console.log(`fly ${cam.name} at ${String(O.fly)} m/s: ${JSON.stringify(samples[0])} → ${JSON.stringify(samples[samples.length - 1])}`);
+  }
+  return runs;
+}
+
 async function dayRuns(game: PlayGame, problems: string[]): Promise<unknown[]> {
   const runs: unknown[] = [];
   const speed = O.day!;
@@ -835,6 +885,7 @@ async function dayRuns(game: PlayGame, problems: string[]): Promise<unknown[]> {
       progress: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.light?.progress() ?? null).catch(() => null),
       sun: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.sun?.() ?? null).catch(() => null),
       shadowDraws: await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.shadowDraws() ?? null).catch(() => null),
+      redraws: await redrawsNow(game),
     });
     const rec: Record<string, unknown> = { camera: cam.name, store, speed, degPerS: DAY_SPEEDS[speed], arcDeg: DAY_ARC_DEG, startRef: await reference(), samples: [] as unknown[], profiles: [] as unknown[], pairs: [] as unknown[], refs: [] as unknown[] };
     await game.debug(DAY_COMMANDS[speed]);
@@ -886,7 +937,13 @@ async function main(): Promise<void> {
   const b = benchApi({ origin: O.origin, token: TOKEN, project: O.project, clientId: 'voxel-bench-light-shots' });
   const out: Record<string, unknown> = { bench: 'light-shots', lamps: SCENE === null ? 0 : { size: LAMPS, counts: manyLampsCounts(SCENE) }, props: PROPS, day: O.day, extraLamps: O.extraLamps, lightTypes: O.lightTypes, fogVolume: O.fogVolume, glow: O.glow, autoExposure: O.autoExposure, arrivalAt: O.arrivalAt, quality: O.quality, renderer: 'webgpu', viewport: O.viewport, tierScale: TIER_SCALE, cap: LEVEL?.frameRateCap ?? null, query: O.query, world: O.world, start: host(), shots: [] as unknown[], problems: [] as string[] };
   const problems = out['problems'] as string[];
+  // The seconds of the run's three parts: its bench data placed, its cameras taken, its bench data taken out.
+  const tPlace = Date.now();
+  // A cached bench world was released by the command that made it (in this backend, when made in this run).
+  if (O.benchWorld !== null) console.log(`bench world ${O.benchWorld}: ${O.project} ${await claimBenchWorld(b.api, O.project)}`);
   const restore = await prepare(b);
+  const tTake = Date.now();
+  let tUndo = tTake;
   try {
     if (O.ways === null) await playWay(b, { quality: O.quality, query: O.query }, out);
     else {
@@ -905,7 +962,7 @@ async function main(): Promise<void> {
           const size = way.impostorSize ?? O.forestImpostorSize;
           await benchForest.setImpostorSize(size);
           rec['forestImpostorSize'] = size;
-        } else if (way.impostorSize !== undefined) throw new Error(`--ways ${way.name}: +impostorSize needs the bench forest (a forest-* camera in --only)`);
+        } else if (way.impostorSize !== undefined) throw new Error(`--ways ${way.name}: +impostorSize needs the bench forest placed by this run (a forest-* camera in --only, no --bench-world: a cached world's drawing fields are never changed)`);
         console.log(`way ${way.name}: ${way.quality}${way.impostorSize !== undefined ? `+impostorSize=${way.impostorSize}` : ''}${way.query}`);
         await playWay(b, way, rec);
         rec['end'] = host();
@@ -916,8 +973,11 @@ async function main(): Promise<void> {
       }
     }
   } finally {
+    tUndo = Date.now();
     await restore();
   }
+  out['seconds'] = { place: Math.round((tTake - tPlace) / 1000), take: Math.round((tUndo - tTake) / 1000), undo: Math.round((Date.now() - tUndo) / 1000), benchWorld: O.benchWorld };
+  console.log(`light-shots seconds: ${JSON.stringify(out['seconds'])}`);
   out['end'] = host();
   const file = join(OUT, 'light-shots.json');
   writeFileSync(file, `${JSON.stringify(out, null, 1)}\n`);
@@ -1148,6 +1208,8 @@ async function playWay(b: ReturnType<typeof benchApi>, way: { readonly quality: 
         ...(O.reference !== null ? { reference, cellsPlaced: placed } : {}),
         problems: shotProblemsFound,
         profile: report === null ? null : profileSummary(report),
+        frameDraws: frameDraws(report),
+        occlusion: occlusionFacts(await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { adapterDiagnostics?(): Record<string, unknown> | null } }).__tlVoxelPlay?.adapterDiagnostics?.() ?? null).catch(() => null)),
         memory: report?.counters.memory ?? null,
         sun,
         store,
@@ -1274,6 +1336,7 @@ async function playWay(b: ReturnType<typeof benchApi>, way: { readonly quality: 
       out['cacheEdits'] = runs;
     }
     if (O.day !== null) out['day'] = await dayRuns(game, problems);
+    if (O.fly !== null) out['fly'] = await flyRuns(game);
     // Open regions where the world runs (counts, bytes, derive µs), then a hole dug through the room camera's wall:
     // wall ms from the command until the room's region answer at its eye changes (polled every 50 ms), and the steps.
     out['regions'] = (await game.sim().catch(() => null))?.['regions'] ?? null;

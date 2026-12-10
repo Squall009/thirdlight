@@ -78,6 +78,12 @@ export class FarCover {
   private levels: Uint8Array = Uint8Array.of(NEAR_LEVEL_NONE);
   /** Changes when the cover or its place changes (what {@link hides} answers may have). */
   version = 0;
+  /**
+   * Whether a cover has been sent yet. Before the first, the cover answers "nothing drawn here" everywhere, which is
+   * not a mask: read as one, every stamped model and plant would be first seen with no place and fade in once the
+   * first cover came.
+   */
+  sent = false;
 
   constructor(
     private readonly grid: ChunkGrid,
@@ -100,6 +106,7 @@ export class FarCover {
     (this.zeroNode as unknown as { value: THREE.Texture }).value = this.zeroTexture;
     oldZero.dispose();
     this.min = [c.min[0], c.min[1], c.min[2]];
+    this.sent = true;
     this.cells = c.cells;
     this.levels = c.levels;
     let covered = 0;
@@ -141,6 +148,20 @@ export class FarCover {
     }
     for (let z = from[2]!; z <= to[2]!; z++) for (let y = from[1]!; y <= to[1]!; y++) for (let x = from[0]!; x <= to[0]!; x++) if (this.cells[x + size[0]! * (y + size[1]! * z)] !== NEAR_COVER_HIDDEN) return false;
     return true;
+  }
+
+  /**
+   * The farthest the near field draws from a position in the cover's own frame (metres; its view's, which for a
+   * structure grid is the grid's, not the page's): the cover's farthest corner from it, the CPU twin of
+   * {@link behindNear}'s reach; null before a cover with chunks in it is sent.
+   */
+  reachFrom(x: number, y: number, z: number): number | null {
+    if (this.state.covered === 0 && this.state.edge === 0) return null;
+    const at = this.at.value as THREE.Vector3;
+    const chunkM = this.grid.edge * VOXEL_SIZE_M;
+    const size = this.state.size;
+    const far = (p: number, lo: number, n: number): number => Math.max(Math.abs(p - lo), Math.abs(p - (lo + n * chunkM)));
+    return Math.hypot(far(x, at.x, size[0]!), far(y, at.y, size[1]!), far(z, at.z, size[2]!));
   }
 
   /**
