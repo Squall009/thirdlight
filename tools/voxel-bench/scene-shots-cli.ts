@@ -29,6 +29,9 @@
  *                  out for the whole run (any stage's name after a `+`; `+plants`: the plants' passes held out)
  *   --memory-tally  with a measurement: the page's memory report by entry, its heap, the GPU textures counted at the
  *                  device (gpu-texture-tally.ts) and the browser's processes and GPU memory
+ *   --pass-tally N  with a measurement: N frames counted pass by pass at the device (gpu-pass-tally.ts: each pass's
+ *                  GPU ms from timestamp queries, its draws, dispatches and pipelines; the queue's writes and the bind
+ *                  groups made a frame), before the GPU measurement
  *   (every measurement also keeps the draws' figures: the plants by rule and level with their triangles, the cover,
  *   the stamped models and the culled table's read-back)
  *   --out DIR (default ~/.cache/thirdlight-voxel-bench/scene-shots/<project>-<quality>-<time>)
@@ -52,6 +55,7 @@ import { gpuMeasureOnPage, gpuMeasureSummary, measureGpuOnPage } from '../perf/g
 import { commandEnvelope } from '../../tests/support/commands';
 import { gpuResidentMiB, processMemory } from './browser-memory';
 import { textureTallyScript, type TextureTally } from './gpu-texture-tally';
+import { passTallyScript, summarizePassTally, type PassTallyState } from './gpu-pass-tally';
 import { benchDir } from './bench-dirs';
 import { benchApi } from './flight-camera';
 import { SCENE_CAMERA_SETS, sceneCameraEntity, sceneCameraSignal, sceneCameraTimeline } from './scene-cameras';
@@ -97,6 +101,7 @@ const GPU_BY = arg('gpu-by', 'category,ring')
   .map((x) => ({ key: x, by: x.split('+')[0]!, holding: x.split('+').slice(1).flatMap((st) => (st === 'plants' ? PLANT_PASSES : [`post stage: ${st}`])) }))
   .filter((x): x is { key: string; by: 'category' | 'ring' | 'stage'; holding: string[] } => x.by === 'category' || x.by === 'ring' || x.by === 'stage');
 const MEMORY_TALLY = argv.includes('--memory-tally');
+const PASS_TALLY = Number(arg('pass-tally', '0'));
 const OUT = arg('out', benchDir('scene-shots', `${PROJECT}-${QUALITY}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '')}`));
 
 const b = benchApi({ origin: ORIGIN, token: TOKEN, project: PROJECT, clientId: 'voxel-bench-scene-shots' });
@@ -158,6 +163,7 @@ async function measure(game: PlayGame, cdp: CDPSession): Promise<Record<string, 
   const diag = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.adapterDiagnostics?.() ?? null).catch(() => null);
   out['draws'] = diag === null ? null : Object.fromEntries(Object.entries(diag).filter(([k]) => DRAW_DIAGNOSTICS.test(k)));
   if (MEMORY_TALLY) out['memory'] = await memory(game, cdp);
+  if (PASS_TALLY > 0) out['passTally'] = await passTally(game);
   for (const { key: k, by, holding } of GPU_BY) {
     const key = `${by === 'ring' ? 'gpuRings' : by === 'stage' ? 'gpuStages' : 'gpu'}${k.includes('+') ? k.slice(k.indexOf('+')) : ''}`;
     try {
@@ -170,6 +176,24 @@ async function measure(game: PlayGame, cdp: CDPSession): Promise<Record<string, 
   }
   out['end'] = host();
   return out;
+}
+
+/** PASS_TALLY frames counted pass by pass (null: the page has no tally or its timestamps never came back). */
+async function passTally(game: PlayGame): Promise<unknown> {
+  type Tally = { start(n: number): void; state(): PassTallyState };
+  await game.frame.evaluate((n) => (window as unknown as { __tlPassTally?: Tally }).__tlPassTally?.start(n), PASS_TALLY);
+  const t0 = Date.now();
+  for (;;) {
+    await game.page.waitForTimeout(500);
+    const st = await game.frame.evaluate(() => (window as unknown as { __tlPassTally?: Tally }).__tlPassTally?.state() ?? null);
+    if (st === null) return null;
+    if ((!st.capturing && st.frames.length >= PASS_TALLY) || Date.now() - t0 > 60_000) {
+      const s = summarizePassTally(st.frames);
+      console.log(`pass tally: ${s.frames} frames, GPU ${s.gpuMs} ms (timestamps ${String(st.timestamps)}); calls ${JSON.stringify(s.calls)}`);
+      for (const p of s.passes.slice(0, 25)) console.log(`  ${p.ms} ms ×${p.passes} ${p.kind} ${p.key.slice(0, 140)} draws ${p.draws} (indirect ${p.indirectDraws}) dispatches ${p.dispatches} binds ${p.bindGroupSets}; ${p.pipelines.map(([n, c]) => `${n} ${c}`).join(', ').slice(0, 200)}`);
+      return s;
+    }
+  }
 }
 
 /** The page's memory report by entry and heap, the device's texture tally and the browser's processes and GPU memory. */
@@ -224,6 +248,7 @@ async function main(): Promise<void> {
     }
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
     if (MEMORY_TALLY) await context.addInitScript(textureTallyScript);
+    if (PASS_TALLY > 0) await context.addInitScript(passTallyScript);
     const cdp = await browser.newBrowserCDPSession();
     const page = await context.newPage();
     const errors: string[] = [];

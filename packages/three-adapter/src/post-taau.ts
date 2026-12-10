@@ -127,6 +127,24 @@ export function samePose(a: THREE.Matrix4, b: THREE.Matrix4): boolean {
   return true;
 }
 
+/**
+ * Runs `jitter` (three's view offset for the sub-pixel jitter) on `camera` and gives the lens its own aspect back.
+ * three's `setViewOffset` sets the aspect to the full size it is given, the input's size in whole pixels (853 × 480
+ * at two thirds of 1280 × 720): a lens a little narrower than the one the frame was culled with. Everything that
+ * culls for the view (the copies' and cover's rows, batches, merged cells) then takes the view's camera for another
+ * camera and draws all it holds, on every jittered frame. With the aspect kept, the jitter moves only the two
+ * offset entries of the projection, which the view's test leaves aside (`view-cull.ts`), and the picture is not
+ * stretched by the input's rounding.
+ */
+export function jitterKeepingAspect(camera: THREE.Camera, jitter: () => void): void {
+  const lens = camera as THREE.PerspectiveCamera;
+  const aspect = lens.isPerspectiveCamera === true ? lens.aspect : null;
+  jitter();
+  if (aspect === null || lens.aspect === aspect) return;
+  lens.aspect = aspect;
+  lens.updateProjectionMatrix();
+}
+
 /** `history` (rgb) clipped toward the box's middle until it lies inside `lo`…`hi` (Karis 2014). */
 const clipToBox = (lo: N, hi: N, history: N): N => {
   const half = hi.sub(lo).mul(0.5).add(1e-7);
@@ -191,7 +209,7 @@ class TemporalUpscaleNode extends Base {
     setMotionCamera(cam.projectionMatrix, cam.matrixWorldInverse);
     this.still = moved ? 0 : this.still + 1;
     this.holding = this.holdAllowed && this.still >= TAAU_HOLD_FRAMES;
-    super.setViewOffset(w, h);
+    jitterKeepingAspect(cam, () => super.setViewOffset(w, h));
   }
 
   override clearViewOffset(): void {

@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
+import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
@@ -15,6 +16,7 @@ import { BLOCK_FLOATS, copyDensityAt, prepareCopies } from './copies-prepare';
 import { buildGpuCopySet, GPU_COPIES_KEY } from './copies-gpu';
 import { TAN_HALF_REFERENCE } from './instance-lod';
 import { LOD_CULL_LEVEL_KEY, LodTuning } from './lod-switch';
+import { buildTaau } from './post-taau';
 import { litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { CullView, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type ViewCullable } from './view-cull';
 import type { ModelInstance } from './visual';
@@ -171,6 +173,53 @@ describe('stored copies on the GPU', () => {
     const stats = set.stats();
     expect(stats.byLevel.slice(0, 2)).toEqual([nearListed.length, farListed.size]);
     expect(stats.culled).toBe(5000 - nearListed.length - farListed.size);
+    set.dispose();
+  });
+
+  it('the temporal upscale\'s jitter keeps the view the copies were culled for: its draws list only the copies in view', () => {
+    const { template, near } = lodTemplate();
+    const f = copies(5000, 2);
+    const set = buildGpuCopySet(template, f, 5000, 'jitter', { tuning: new LodTuning() });
+    const scene = new THREE.Scene();
+    scene.add(set.group);
+    scene.updateMatrixWorld(true);
+    // The canvas's lens (1280 × 720); the input drawn at two thirds of it is 853 × 480, a slightly narrower aspect.
+    const cam = new THREE.PerspectiveCamera(60, 1280 / 720, 0.1, 5000);
+    // In the middle of the field, looking along it: about half of the near copies are behind the eye.
+    cam.position.set(100, 10, 50);
+    cam.lookAt(200, 0, 50);
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    const view = cullFor(set.meshes, cam);
+    const order = prepareCopies(f, 5000).order;
+    const nearDraws = set.meshes.filter((m) => drawsGeometry(m, near));
+    const count = (c: THREE.Camera): number => nearDraws.flatMap((m) => listed(m, c, order)).length;
+    const inView = count(cam);
+    for (const m of set.meshes) m.castShadow = true;
+    const all = count(new THREE.OrthographicCamera());
+    expect(inView).toBeGreaterThan(0);
+    expect(inView).toBeLessThan(all);
+    const stage = buildTaau({ beauty: TSL.texture(new THREE.Texture()), depth: TSL.texture(new THREE.Texture()), motion: TSL.texture(new THREE.Texture()), camera: cam });
+    const node = stage.output as unknown as { setViewOffset(w: number, h: number): void; clearViewOffset(): void };
+    const before = [...cam.projectionMatrix.elements];
+    for (let frame = 0; frame < 3; frame += 1) {
+      node.setViewOffset(853, 480);
+      expect(cam.view?.enabled).toBe(true);
+      // The jitter moves the projection's two offset entries only; the lens is the one culled with.
+      expect(cam.aspect).toBe(1280 / 720);
+      const moved = cam.projectionMatrix.elements.flatMap((e, k) => (e !== before[k] ? [k] : []));
+      expect(moved.length).toBeGreaterThan(0);
+      expect(moved.every((k) => k === 8 || k === 9)).toBe(true);
+      expect(view.is(cam)).toBe(true);
+      expect(count(cam)).toBe(inView);
+      node.clearViewOffset();
+    }
+    // three's own offset takes the input's aspect: a lens the view was not culled with, so every listed copy is drawn.
+    cam.setViewOffset(853, 480, 0.25, -0.25, 853, 480);
+    expect(view.is(cam)).toBe(false);
+    expect(count(cam)).toBe(all);
+    cam.clearViewOffset();
+    stage.dispose();
     set.dispose();
   });
 
