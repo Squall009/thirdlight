@@ -78,6 +78,12 @@ export class FarCover {
   private levels: Uint8Array = Uint8Array.of(NEAR_LEVEL_NONE);
   /** Changes when the cover or its place changes (what {@link hides} answers may have). */
   version = 0;
+  /**
+   * Whether a cover has been sent yet. Before the first, the cover answers "nothing drawn here" everywhere, which is
+   * not a mask: read as one, every stamped model and plant would be first seen with no place and fade in once the
+   * first cover came.
+   */
+  sent = false;
 
   constructor(
     private readonly grid: ChunkGrid,
@@ -100,6 +106,7 @@ export class FarCover {
     (this.zeroNode as unknown as { value: THREE.Texture }).value = this.zeroTexture;
     oldZero.dispose();
     this.min = [c.min[0], c.min[1], c.min[2]];
+    this.sent = true;
     this.cells = c.cells;
     this.levels = c.levels;
     let covered = 0;

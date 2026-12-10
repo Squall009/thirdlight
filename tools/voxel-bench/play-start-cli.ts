@@ -73,7 +73,7 @@ const STILL_MS = 3000;
  * when the near and far counts last changed. Times are the frame's `performance.now()`; `epoch` its time origin.
  */
 const RECORDER = `(() => {
-  const r = { epoch: performance.timeOrigin, hook: null, batch: null, chunk: null, far: null, textured: null, changed: null, settled: null, key: '', frames: 0, sampled: -1e9, series: [] };
+  const r = { epoch: performance.timeOrigin, hook: null, batch: null, chunk: null, far: null, textured: null, changed: null, settled: null, key: '', frames: 0, sampled: -1e9, series: [], plants: { drawnMax: 0, comingMax: 0, comingFrames: 0, firstComing: null, firstDrawn: null } };
   globalThis.__tlPlayStart = r;
   const tick = () => {
     const h = globalThis.__tlVoxelPlay;
@@ -88,6 +88,17 @@ const RECORDER = `(() => {
       if (r.chunk === null && chunks > 0) r.chunk = now;
       if (r.far === null && far > 0) r.far = now;
       if (r.textured === null && textured) r.textured = now;
+      // The plants each frame (a fade lasts a quarter second: a poll would miss it): drawn, and on their way in.
+      // (Asked before the page's adapter exists, the hook throws: read as none.)
+      let p = null;
+      try { p = h.plants === undefined ? null : h.plants(); } catch { p = null; }
+      if (p !== null) {
+        const pl = r.plants;
+        pl.drawnMax = Math.max(pl.drawnMax, p.drawn);
+        pl.comingMax = Math.max(pl.comingMax, p.coming);
+        if (p.coming > 0) { pl.comingFrames++; if (pl.firstComing === null) pl.firstComing = now; }
+        if (pl.firstDrawn === null && p.drawn > 0) pl.firstDrawn = now;
+      }
       if (now - r.sampled >= 500) { r.sampled = now; r.series.push([Math.round(now), s.batches, s.waiting, chunks, far, s.applied]); }
       const key = chunks + '/' + far + '/' + s.waiting;
       if (key !== r.key) { r.key = key; r.changed = now; r.settled = null; }
@@ -110,6 +121,8 @@ interface Recorded {
   frames: number;
   /** Every half second: [ms, batches arrived, batches waiting, near chunks, far nodes, applied]. */
   series: number[][];
+  /** The plants read each frame: the most drawn, the most on their way in, frames with any coming, the first such frame and the first with any drawn. */
+  plants: { drawnMax: number; comingMax: number; comingFrames: number; firstComing: number | null; firstDrawn: number | null };
 }
 
 const r0 = (v: number): number => Math.round(v);
@@ -124,7 +137,7 @@ const FIRST_ROUND_FRAMES = 30;
 
 /**
  * Where the page's own time went from the press to the settle: `frames` (the profile's, `start` on the page's clock)
- * with `t` turning a start into ms since the press. Every span's own ms summed over the start and its share of the
+ * with `t` turning a start (wall clock) into ms since the press. Every span's own ms summed over the start and its share of the
  * page's, the named ones, and the draw submit of the first round.
  */
 function startShares(frames: readonly SpanFrame[], t: (start: number) => number, from: number, to: number, firstFrame: number | null): Record<string, unknown> {
@@ -206,7 +219,7 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     if (rec !== null && rec.hook !== null && rec.chunk !== null && rec.far !== null && rec.settled !== null) break;
   }
   const at = (v: number | null | undefined): number | null => (rec === null || v === null || v === undefined ? null : r0(rec.epoch + v - pressedAt));
-  out['page'] = rec === null ? null : { timeOriginMs: r0(rec.epoch - pressedAt), hook: at(rec.hook), firstBatch: at(rec.batch), firstChunk: at(rec.chunk), firstFar: at(rec.far), textured: at(rec.textured), settled: at(rec.settled), counts: rec.key, frames: rec.frames, series: rec.series.slice(0, 120).map(([t, ...v]) => [r0(rec!.epoch + t! - pressedAt), ...v]) };
+  out['page'] = rec === null ? null : { timeOriginMs: r0(rec.epoch - pressedAt), hook: at(rec.hook), firstBatch: at(rec.batch), firstChunk: at(rec.chunk), firstFar: at(rec.far), textured: at(rec.textured), settled: at(rec.settled), counts: rec.key, frames: rec.frames, plants: { ...rec.plants, firstComing: at(rec.plants.firstComing), firstDrawn: at(rec.plants.firstDrawn) }, series: rec.series.slice(0, 120).map(([t, ...v]) => [r0(rec!.epoch + t! - pressedAt), ...v]) };
   const diag = (await b.api(`play/${psid}/diagnostics`, { sections: ['startTimings', 'runtime'] })).json['diagnostics'] as { startTimings?: { epochMs: number; stages: Array<{ name: string; startMs: number; endMs: number | null; note?: string }>; firstFrameMs: number | null; counts: Record<string, number> }; runtime?: { voxelWorlds?: Array<Record<string, unknown>> } } | undefined;
   const st = diag?.startTimings;
   if (st !== undefined) {
@@ -216,9 +229,9 @@ async function onePlay(b: BenchApi, page: Page, n: number): Promise<Record<strin
     out['counts'] = st.counts;
   }
   if (rec !== null) {
-    const epoch = rec.epoch;
     const settledAt = at(rec.settled) ?? Date.now() - pressedAt;
-    out['shares'] = startShares(frames, (start) => epoch + start - pressedAt, 0, settledAt, (out['firstFrame'] as number | null | undefined) ?? null);
+    // The profile's frames start on the wall clock (`wallClock`: the page's time origin + now).
+    out['shares'] = startShares(frames, (start) => start - pressedAt, 0, settledAt, (out['firstFrame'] as number | null | undefined) ?? null);
   }
   out['fades'] = fades;
   const row = diag?.runtime?.voxelWorlds?.find((w) => w['world'] === WORLD) ?? null;

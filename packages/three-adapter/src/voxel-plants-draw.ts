@@ -133,7 +133,11 @@ interface PlantTile {
   plants: readonly ShippedPlant[];
   /** The drawn plants as last handed over (their places in the list, joined; null: nothing handed over). */
   sent: string | null;
-  /** The plants drawn as models at the last update (null: the tile was not looked at, so nothing flips into a fade). */
+  /**
+   * The plants drawn as models at the last update under its world's mask (null: the tile was not looked at under one,
+   * so nothing flips into a fade: what a world's first mask finds is drawn as it is, not faded in from the cut by
+   * distance before it).
+   */
   models: Set<number> | null;
   /** Plants on their way in or out: place → presence word (`copyPresenceWord`). */
   readonly fades: Map<number, number>;
@@ -347,7 +351,7 @@ export class VoxelPlants {
    */
   private flip(t: PlantTile, keep: Set<number> | null, now: number, fadeS: number | null): { leaving: Set<number>; coming: number; expires: number } {
     const was = t.models;
-    t.models = keep;
+    t.models = fadeS === null ? null : keep;
     if (keep === null || fadeS === null) {
       t.fades.clear();
       return { leaving: new Set(), coming: 0, expires: Infinity };

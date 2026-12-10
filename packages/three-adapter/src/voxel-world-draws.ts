@@ -399,7 +399,10 @@ export function nearReachOf(fars: readonly Pick<VoxelFarView, 'cover' | 'root'>[
  */
 export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws), coverTints?: () => ReadonlyMap<number, CoverTint> | undefined): VoxelDrawnLevels {
   const d = typeof draws === 'function' ? draws : () => draws;
-  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z) => nearReachOf(d().fars(), x, y, z) };
+  // A world whose near cover has not been sent yet has no mask (undefined): its models and plants are cut by distance
+  // until the first cover, and what that cover finds drawn takes its place at once.
+  const cover = (world: string) => ((c) => (c?.sent === true ? c : undefined))(d().farOf(world)?.cover);
+  return { at: (world, x, y, z) => cover(world)?.levelAt(x, y, z), version: (world) => cover(world)?.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z) => nearReachOf(d().fars(), x, y, z) };
 }
 
 /** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */

@@ -7,7 +7,8 @@
  *   each model's cull level left out (its last level kept) and each ending by its size or at the band's end;
  * - a plant whose chunk's level flips (its cells take over or give way) carries a presence word for the fade time,
  *   its share gone running down (or up) over it, and none after; one on its way out is listed nowhere once it is gone;
- * - none listed past its end.
+ * - none listed past its end;
+ * - a world opened before its first mask: what the first mask finds drawn carries no presence word (no fade in).
  */
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -179,6 +180,31 @@ describe('plants past the detail ring: model, impostor, far voxels', () => {
     }
     expect(rows.filter((r) => r.x < end && r.gone > 0).length).toBeGreaterThan(0);
     d.stored.dispose();
+  });
+
+  it('a world opened before its first mask: the plants the first mask finds drawn carry no presence word and none is coming in', () => {
+    const model = tree(TREES.tall.w, TREES.tall.h);
+    const species: DressingSpecies = { model: 'tree', class: 'large', density: 0.02, spacing: 6, scale: [1, 1] };
+    const opened = (before: PlantLevelMask): { coming: number; words: number; drawn: number; pastReach: number } => {
+      const d = drawn(model, species, null);
+      // Frames before the first near cover: the plants as the mask before it answers.
+      d.plants.update(0, 0, () => LOW.detailM, before, 1);
+      d.stored.update();
+      d.plants.update(0, 0, () => LOW.detailM, ringMask(() => [LOW.detailM, 128, LOW.meshRingsEndM], () => 1), 2);
+      d.stored.update();
+      const rows = listing(rowsOf(d.stored), 2);
+      const out = { coming: d.plants.stats().coming, words: rows.filter((r) => r.word !== 0).length, drawn: d.plants.stats().drawn, pastReach: rows.filter((r) => r.x > LOW.detailM).length };
+      d.stored.dispose();
+      return out;
+    };
+    // No mask yet (the page's mask before its cover is sent): cut by the detail reach round the camera, no fades.
+    const fixed = opened({ levels: { at: () => undefined, version: () => undefined }, draw: () => null });
+    expect(fixed.pastReach).toBeGreaterThan(3);
+    expect([fixed.coming, fixed.words]).toEqual([0, 0]);
+    // A mask that answered "nothing drawn here" before the cover came: every plant the first mask finds fades in.
+    const unsent = opened(ringMask(() => [], () => 0));
+    expect(unsent.coming).toBe(fixed.drawn);
+    expect(unsent.words).toBe(fixed.drawn);
   });
 
   it('a plant whose cells take over fades out over the fade time, then is listed nowhere and leaves the copies; one whose cells give way fades in, and carries no fade after', () => {
