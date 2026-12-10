@@ -1041,7 +1041,10 @@ read once from its file's smallest levels (`voxel-material-means.ts`), the light
 into a target of its own (`three-adapter` `own-target-draw.ts`, `drawIntoOwnTarget`: the renderer's target, face, level and
 outputs put aside and back, the draw given its own target's outputs, so one made while a scene pass or a precompile holds
 the scene's outputs cannot build an empty output struct; every own-target draw in three-adapter goes through it, the
-precompile and the scene pass alone set a target or outputs by hand).
+precompile and the scene pass alone set a target or outputs by hand); the far draws' depth (`three-adapter`
+`far-depth.ts`: the camera's own up to the split of the projection's far plane, logarithmic past it), the frame keeping
+that far plane at least the near cover's reach over the split (`farPlaneHolding`, the cover's `reachFrom`), so every
+near surface sorts in front of the far hits behind it whatever the lens's far plane.
 
 ## 7. What is planned on top (see the roadmap)
 

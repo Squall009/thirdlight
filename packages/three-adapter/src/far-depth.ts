@@ -49,6 +49,16 @@ export function farNdcDepthOf(viewZ: N, a: N, b: N, far: N): N {
   return select(x.lessThan(split), ndcOf(a, b, x), mix(zSplit, zEnd, t));
 }
 
+/**
+ * The least camera far plane (metres) at which a near surface `reachM` from the camera still writes the camera's own
+ * depth below the split: past the split a far draw's depth is logarithmic over kilometres, so a near surface there
+ * would sort behind far hits that lie behind it (a lens's far plane of 100 m puts the split at 50 m, inside the near
+ * field's rings).
+ */
+export function farPlaneHolding(reachM: number): number {
+  return reachM / FAR_DEPTH_SPLIT;
+}
+
 /** {@link farNdcDepthOf} on the CPU: `projection` column-major (three's `elements`). */
 export function farNdcDepthCpu(viewZ: number, projection: ArrayLike<number>, far: number): number {
   const a = projection[10]!;

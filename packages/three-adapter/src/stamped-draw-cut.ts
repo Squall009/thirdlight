@@ -66,6 +66,8 @@ export interface VoxelDrawnLevels {
    * the voxel materials' ground cover tints (absent: as they were; voxel-cover-tint.ts).
    */
   setDrawEnds?(of: (world: string) => Pick<ResolvedVoxelDraw, 'piecesEndM' | 'fadeBandShare' | 'coverReachM'> | null, coverTints?: ReadonlyMap<number, CoverTint>): void;
+  /** The farthest any world's near field draws from a page position (metres; its near cover's farthest corner), null where none draws. */
+  nearReach?(x: number, y: number, z: number): number | null;
 }
 
 /**

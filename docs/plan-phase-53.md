@@ -280,13 +280,19 @@ features. Plans 50, 51 and 52 are not approved by this.
   level and outputs found, and is synchronous (a read-back is awaited after it). The precompile (`compileIntoTarget`,
   the build hook in `node-builds.ts`) and the scene pass keep setting a target or outputs by hand: they are what the
   helper protects against, not draws into a target of their own. Clear colours and `autoClear` stay with each draw.
+- 2026-12-10 (53.0c, default chosen, owner to confirm): a voxel world's near field is drawn to its near cover's
+  reach whatever the lens's far plane: the frame sets the projection's far plane to the larger of the lens's and the
+  reach over the far depth's split (the demo's 100 m lens becomes about 540 m at its cut camera). A game sees more
+  of the near field (models, plants, kit pieces) past its lens's far plane where a voxel world draws, and the
+  shadow and fog read that longer view; nothing stored changes. The other way, the far depth's split moved toward the
+  far plane, would leave too few depth steps for the far draws to sort among themselves.
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
-| 53.0c | PARTIAL 2026-12-10: the WGSL/dropped-buffer error traced (far palette drawn under a held precompile's outputs, not 52's) and fixed by one helper `drawIntoOwnTarget` in every own-target draw; demo play at low: no page error. The sheet STAYS: drawn by the far field (bricks) over the near rings; trace continues. §9 |
+| 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits behind the near rings sorting in front (demo lens far 100 m, far depth's split 50 m; not 52's): the frame's far plane is now at least the near cover's reach over the split. All 10 demo takes at low: ground and trees, no page error; town L05/16/17/18/70/71 as before; demo frame 34.2 ms GPU. §9 |
 | 53.0d | not started |
 | 53.0e | not started |
 | 53.1 | not started |
@@ -576,11 +582,66 @@ with no outputs, and the target and outputs are as found after; the helper's fac
 source test: no file in three-adapter sets a target or outputs outside the helper and its three listed owners, and
 each of the eleven draws goes through the helper. After it, the same seven takes: **no page error at all**.
 
-**The sheet stays** (the takes after the fix match 52's and the before run's). Traced so far, with temporary probes
-(not committed): with the far field hidden the level-1 ring draws continuous ground and trees past the cut; with the
-near field hidden the sheet covers level 0 too, with its grid of square pits: it is the far field's (coarse bricks,
-visibility pass; no fine bricks; far water hidden: the sheet stays). The near cover as sent (22 × 10 × 22 chunks of
-16 m) hides the far field over nearly all of levels 0 and 1 in its layers 2–7 (1,694 hidden, 1,288 edge), so by the
-CPU's cover the far field should not draw where the sheet shows. Open: why those far hits are kept and win over the
-near rings (the shade's `behindNear` depth, the visibility pass's hit position, the inside-hit face in
-`voxel-far-bricks.ts`). The item stays open on it (D1305 open).
+**The sheet: its cause** (traced with temporary probes on a uniform in the far shaders, none committed; the demo in
+place on a fresh staging root, the cut camera `demo-cut-w`). With the level 1–2 meshes hidden the frame is unchanged
+(the ground there is not what shows); with the far shade's depth pushed to the far end the level-1 ground and its
+trees show where the sheet was (the near ring is drawn and loses the depth test); discarding the inside hits changes
+nothing; discarding far hits where the cover is 0 removes the sheet, discarding them where it is above 0 does not;
+coloured by the cover and by height, the sheet's hits lie where the cover is 0, under the cover's box (below −48 m,
+strips in its layer 0), about 90 m under the eye and 150–300 m away: far boxes' faces entered under the ground,
+normally behind the near ground. They win because of the far depth: **the demo's camera far plane is 100 m** (no
+`camera_far_m`, a virtual camera with no far: the lens default), and the far draws' depth (`far-depth.ts`) is the
+camera's own only up to `FAR_DEPTH_SPLIT` (0.5) of it, 50 m; past it logarithmic over 50 m–64 km inside the same
+depth range the near field writes from 50 to 100 m. A far hit at 150 m sorts as if 2 % of the way from 50 m to 100 m,
+so in front of near ground past about 57 m: the sheet starts at the near rings' "about 50 m" D1305 names. The town's
+camera far is 1,500 m (split 750 m, past its near field): no sheet there.
+
+**Not 52's.** The far depth's split dates from 46d (ad8b9da3 / 73adedac, 2026-11-09/10) and the 100 m lens default
+from the cameras' settings; 52 made the demo's far field draw (its far cache rebuilt to format 6), and the near
+rings past 50 m first met far hits behind them there. No bisect.
+
+**The fix** (at its cause, through the near cover and the far depth; no format): the frame keeps the projection's far
+plane at least the near cover's reach over the split (`adapter-frame.ts`: `max(lens far, farPlaneHolding(reach))`;
+`far-depth.ts` `farPlaneHolding`; the reach the cover's farthest corner from the eye, `FarCover.reachFrom`, the CPU
+twin of `behindNear`'s reach, the most over the drawn worlds by `nearReachOf` through `VoxelDrawnLevels.nearReach`;
+`VoxelWorldDraws.fars()` replaces `checkFarFeedback`, the class at its 80 members). The demo's cut camera: reach
+271 m, far plane 542 m; the near field is drawn to its cover's reach whatever the lens. Units
+(`near-reach-depth.test.ts`, counts): the reach is the farthest of the cover's 8 corners, null before a cover, the
+most of two worlds; with the demo's cover and a 100 m far plane, pairs (near surface, far hit behind it) sorted the
+wrong way exist past 50 m and none within it; with the frame's far plane none out to the reach; a 1,500 m lens kept.
+
+**The takes after the fix** (all ten of 52's cameras, low, two runs of 8 and 2; 52's takes in
+`~/.cache/thirdlight-phase52/work/52.0/demo-baseline/`): no page error in either play (`pageErrors` empty, no WGSL or
+command-buffer line in the run or staging logs, the far field drawn: 537 nodes, 9,459 bricks).
+- `demo-cut-w`, `demo-cut-s` (30 m up): Sees continuous brown ground and trees from the near models to the crest,
+  the meadow patch and the lake shore (s) where 52 showed the sheet with its pits and skirts. Wrong: a faint thin
+  straight line across the ground at the left of `cut-s` (present as a sky line in 52's too). Sure: yes.
+- `demo-level1-w`, `demo-level1-sw` (20 m up): Sees trees and ground through the level-1 edge to the far field's
+  crest, no skirts. Wrong: none seen. Sure: yes.
+- `demo-mesh-end-w`, `demo-mesh-end-s` (30 m up): Sees the wood to the crest, the lake and the hills past it (s).
+  Wrong: none seen. Sure: yes.
+- `demo-trees-above` (25 m up): crowns as models over continuous ground, no sheet past them. `demo-trees-eye`: as 52.
+  Sure: yes.
+- `demo-cover-w`, `demo-cover-s` (eye height): Sees ground cover and trunks; past them pale ground where 52 showed a
+  grey skirt band. Wrong: the far ground past the trees is pale (the fog's colour at the hit), as 52. Sure: mostly.
+Kept: `~/.cache/thirdlight-phase53/work/53.0c/keep/` (before/after cut-w, fix-demo-cut-w, -cut-s, -mesh-end-w).
+
+**The town's far L-pictures** (`--only`, against 52's pack `gate-phase-20261209-175457`): L05, L16 (retaken alone:
+as 52's), L17, L18, L70: as before. L71: as before but the pool at the far end shows its water where 52's showed its
+dry bowl (not a far-field change: the town's far plane, 1,500 m, is past what the reach asks; not traced further).
+
+**The demo's frame at low after the fix** (`--measure`, start view, weather held, 5 repeats; median and spread; a 6 G
+scope was OOM-killed at the start view, the run taken in 7 G as 52's): 53.0e's before.
+
+| | 53.0c (far plane 542 m) | 52 after the deploy (100 m) |
+| --- | --- | --- |
+| presented | 25.3 fps; median 32.7 ms, p10 9.0, p90 69.2, worst 178.2 | 28.2 fps; median 35.8, p10 8.9, p90 61.7 |
+| GPU frame | 34.22 ms (resolution 1.68) | 34.0 (0.86) |
+| near / far / shadows | 4.76 (0.24) / below resolution / 4.64 (1.43) | 4.85 (2.73) / ≥ 2.29 (0.54) / 2.10 (1.61) |
+| post / plants | ≥ 23.21 (0.74) / ≥ 24.41 (0.36) | ≥ 22.78 (1.53) / ≥ 24.0 (2.58) |
+| rings | level 0 4.01 (0.76); mesh rings, pieces, coarse bricks below resolution; stamped ≥ 13.0 (0.72), cover 11.81 (0.6) | level 0 4.74; stamped 12.76, cover 11.95 |
+| page / simulation | 9.2 ms a frame (26 % busy; draw submit 6.6) / 15.8 ms a step (23 %) | 9.5 (27 %; 7.6) / 16.4 (25 %) |
+| drawn | 146 chunks (64 / 82), far 537 nodes; plants 2,340 of 10,713 | the same |
+
+Post and plants hold the frame as before (D1304, 53.0e). Shadows 4.64 against 2.10 is outside the spreads: likely the
+longer far plane (the follow shadow's casters past 100 m), not traced; the rest inside the spreads.

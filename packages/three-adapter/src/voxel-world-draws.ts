@@ -368,6 +368,16 @@ export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: 
   return draws.farOf(world)?.solidAt(x / VOXEL_SIZE_M, y / VOXEL_SIZE_M, z / VOXEL_SIZE_M) ?? null;
 }
 
+/** The farthest any of `fars`' near fields draws from a page position (metres; its near cover's farthest corner), null where none draws. */
+export function nearReachOf(fars: readonly Pick<VoxelFarView, 'cover'>[], x: number, y: number, z: number): number | null {
+  let reach: number | null = null;
+  for (const f of fars) {
+    const r = f.cover.reachFrom(x, y, z);
+    if (r !== null) reach = Math.max(reach ?? 0, r);
+  }
+  return reach;
+}
+
 /**
  * The one mask of the levels `draws`' worlds are drawn at, as the stamped models' and plants' cut reads it (the scene
  * adapter's `voxelLevels`); `draws` a function where the page makes its draws again. `coverTints`: the page's ground
@@ -375,7 +385,7 @@ export function farSolidAt(draws: VoxelWorldDraws, world: string, x: number, y: 
  */
 export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws), coverTints?: () => ReadonlyMap<number, CoverTint> | undefined): VoxelDrawnLevels {
   const d = typeof draws === 'function' ? draws : () => draws;
-  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()) };
+  return { at: (world, x, y, z) => d().farOf(world)?.cover.levelAt(x, y, z), version: (world) => d().farOf(world)?.cover.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z) => nearReachOf(d().fars(), x, y, z) };
 }
 
 /** A view's liquid, near and far, hidden as the measurement has it now (a world made while it is hidden starts hidden). */
@@ -542,9 +552,9 @@ export class VoxelWorldDraws {
     return this.worlds.get(world)?.view.far;
   }
 
-  /** Every world's next visibility feedback round also reduces its target on the CPU (`feedback.check` in the stats: the GPU's reduction checked). */
-  checkFarFeedback(): void {
-    for (const w of this.worlds.values()) w.view.far.checkFeedback();
+  /** Every world's far view: its near cover and its far field. */
+  fars(): VoxelFarView[] {
+    return [...this.worlds.values()].map((w) => w.view.far);
   }
 
   /** Every world's near field and far field draws now (a measuring run draws them again, gpu-headroom.ts). */

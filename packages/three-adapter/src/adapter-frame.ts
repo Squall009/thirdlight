@@ -15,6 +15,7 @@ import { applyStampedCut, coverReach } from './stamped-draw-cut';
 import type { AdapterParts } from './adapter-parts';
 import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
+import { farPlaneHolding } from './far-depth';
 import type { LightValueOverride } from './lights-shadows';
 import { resolveVoxelWorld, type FogVolumeOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
@@ -359,6 +360,10 @@ export class AdapterFrame {
     const current = renderer.getSize(this.tmpSize);
     if (current.x !== w || current.y !== h || p.renderer.canvas?.width !== Math.floor(w * renderer.getPixelRatio())) renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    // A voxel world's near field is drawn to its cover's reach whatever the lens's far plane: the far field's depth is
+    // the camera's own only up to its split (far-depth.ts), and a near surface past the split loses to the far hits behind it.
+    const reach = p.opts.voxelLevels?.nearReach?.(camera.position.x, camera.position.y, camera.position.z) ?? null;
+    if (reach !== null) camera.far = Math.max(camera.far, farPlaneHolding(reach));
     camera.updateProjectionMatrix();
     // What the camera sees decides which texture mips stream in or out (presentation only). Not while a GPU
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the

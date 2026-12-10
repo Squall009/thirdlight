@@ -144,6 +144,19 @@ export class FarCover {
   }
 
   /**
+   * The farthest the near field draws from a page position (metres): the cover's farthest corner from it, the CPU
+   * twin of {@link behindNear}'s reach; null before a cover with chunks in it is sent.
+   */
+  reachFrom(x: number, y: number, z: number): number | null {
+    if (this.state.covered === 0 && this.state.edge === 0) return null;
+    const at = this.at.value as THREE.Vector3;
+    const chunkM = this.grid.edge * VOXEL_SIZE_M;
+    const size = this.state.size;
+    const far = (p: number, lo: number, n: number): number => Math.max(Math.abs(p - lo), Math.abs(p - (lo + n * chunkM)));
+    return Math.hypot(far(x, at.x, size[0]!), far(y, at.y, size[1]!), far(z, at.z, size[2]!));
+  }
+
+  /**
    * The level the near field draws the chunk at a page position (metres) at, as last sent: 0, 1, 2, …, or null where it
    * draws none (outside its box, or a chunk the far field draws). The CPU twin of {@link levelZero}, for what is drawn
    * instead of a chunk's cells (a stamped object's model).
