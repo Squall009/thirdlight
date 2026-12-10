@@ -40,6 +40,7 @@ import { DISTANCE_BRICK_CELLS, FAR_BRICK_LIP_CELLS, VOXEL_SIZE_M, type FloatingO
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { cameraRelative, cameraRelativeModelView } from './camera-relative';
 import type { N } from './effects-tsl';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { OWN_MOTION_KEY, worldMotion } from './motion-vectors';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
 import { texelTexture } from './texel-texture-node';
@@ -142,11 +143,7 @@ function readTexel(t: N, textures: FarBrickTextures): { page: N; cell: N; region
 }
 
 /** What the pass draws with (three's WebGPU renderer). */
-export interface FarVisibilityRenderer {
-  getRenderTarget(): THREE.RenderTarget | null;
-  setRenderTarget(target: THREE.RenderTarget | null): void;
-  getMRT(): unknown;
-  setMRT(mrt: unknown): void;
+export interface FarVisibilityRenderer extends OwnTargetRenderer {
   getDrawingBufferSize(target: THREE.Vector2): THREE.Vector2;
   getClearColor(target: THREE.Color): THREE.Color;
   getClearAlpha(): number;
@@ -328,23 +325,20 @@ export class FarVisibility {
     // The culler and the pyramid path are the frame's scene's: the brick draws find them through their own scene.
     this.scene.userData[INSTANCE_CULLER_KEY] = scene.userData[INSTANCE_CULLER_KEY];
     if ((scene as THREE.Scene).overrideMaterial == null) wantPyramidPath(scene);
-    const mrt = r.getMRT();
     r.getClearColor(this.clear);
     const alpha = r.getClearAlpha();
     const flags = [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] as const;
-    r.setRenderTarget(this.target);
-    r.setMRT(null);
     r.setClearColor(0x000000, 0);
     r.autoClear = r.autoClearColor = r.autoClearDepth = true;
     r.autoClearStencil = false;
     try {
-      r.render(this.scene, camera);
-      // The pass is submitted: what reads its target now runs after it on the GPU.
-      this.onPass?.(r, this.target);
+      drawIntoOwnTarget(r, this.target, () => {
+        r.render(this.scene, camera);
+        // The pass is submitted: what reads its target now runs after it on the GPU.
+        this.onPass?.(r, this.target);
+      });
     } finally {
       [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] = flags;
-      r.setRenderTarget(now);
-      r.setMRT(mrt);
       r.setClearColor(this.clear, alpha);
     }
     this.passes++;

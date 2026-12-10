@@ -275,13 +275,18 @@ features. Plans 50, 51 and 52 are not approved by this.
   53.3, 53.5's second half, 53.2, 53.8.
 - 2026-12-10 (the lead, before 53.0c): three.js npm newest is 0.187.0, the version pinned: nothing to assess, no
   update. `df -h /`: 10 G free. The demo's ownership reads `released`. D-block D1350–D1399 reserved for `phase-53`.
+- 2026-12-10 (53.0c, default chosen, owner to confirm): the own-target helper takes the draw's target, its face or
+  layer and level, and its own outputs (none by default, the impostor bake its own); it puts back the target, face,
+  level and outputs found, and is synchronous (a read-back is awaited after it). The precompile (`compileIntoTarget`,
+  the build hook in `node-builds.ts`) and the scene pass keep setting a target or outputs by hand: they are what the
+  helper protects against, not draws into a target of their own. Clear colours and `autoClear` stay with each draw.
 
 ## 8. Progress
 
 | Item | Status |
 |---|---|
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
-| 53.0c | not started |
+| 53.0c | PARTIAL 2026-12-10: the WGSL/dropped-buffer error traced (far palette drawn under a held precompile's outputs, not 52's) and fixed by one helper `drawIntoOwnTarget` in every own-target draw; demo play at low: no page error. The sheet STAYS: drawn by the far field (bricks) over the near rings; trace continues. §9 |
 | 53.0d | not started |
 | 53.0e | not started |
 | 53.1 | not started |
@@ -544,3 +549,38 @@ sentence left a source comment. Not done (noted): a test of the hidden frame ove
 `anySound`'s wiring is proven by the code read (`sounds` is built once a Play), not by a test. NOTE: the first real
 frame after a measurement's hide reprojects the temporal history from before it (measurement runs only). Check at
 f1e06dea GREEN 363 s (four checks in 53.0).
+
+### 53.0c
+
+**Reproduced** (2026-12-10, the demo in place on a fresh staging root from `phase-53`, Play at low, WebGPU,
+1280 × 720, weather held at `t` 0; 52's cameras): the far field drawn (537 nodes, 9,459 bricks) and once a play the
+errors 52 saw: `struct OutputType {}` in `renderPipeline_NodeMaterial_618`, then `renderContext_19`'s command buffer
+invalid at submit. A temporary log in each own-target draw named the draw: the far palette's colour material (id
+618) drawn with the renderer's outputs SET and a target bound, right before the errors; its other draws in the same
+play were made with no outputs. So the lead's mechanism holds: `compileIntoTarget` holds the scene pass's two outputs
+(`output`, `velocity`) and target across an async compile between frames, the palette's redraw (started between
+frames when the far looks change, `voxel-far-mesh.ts` `checkPalette`) set its own target and kept the outputs, and
+three's `MRTNode` keeps only outputs named as the target's textures: none, an empty struct.
+
+**Not 52's.** The palette draw dates from 46d (d116bf13, 2026-11-10) and the held outputs from 2026-10-02
+(d546cff5); 52 made the demo's far field draw (its far cache rebuilt to format 6), which is when a palette redraw
+first fell inside a held precompile on the demo. No bisect.
+
+**The fix** (one helper, `three-adapter` `own-target-draw.ts` `drawIntoOwnTarget`, on the design page's "also
+shared" list): the renderer's target, face, level and outputs put aside, the draw given its own target's outputs,
+all put back after (a throw too). Used by the far palette, exposure meter, cookie decode, sky probe, decal pages, far
+visibility pass, occlusion oracle, GPU headroom (ballast and copies), impostor bake (its own outputs), shadow atlas and
+the reflections' trace and resolve. Units (`own-target-draw.test.ts`, counts on a recording renderer): with the scene
+pass's two outputs set, the palette's two draws and the meter's two are made into their own one-texture targets
+with no outputs, and the target and outputs are as found after; the helper's face, level, own outputs and throw; a
+source test: no file in three-adapter sets a target or outputs outside the helper and its three listed owners, and
+each of the eleven draws goes through the helper. After it, the same seven takes: **no page error at all**.
+
+**The sheet stays** (the takes after the fix match 52's and the before run's). Traced so far, with temporary probes
+(not committed): with the far field hidden the level-1 ring draws continuous ground and trees past the cut; with the
+near field hidden the sheet covers level 0 too, with its grid of square pits: it is the far field's (coarse bricks,
+visibility pass; no fine bricks; far water hidden: the sheet stays). The near cover as sent (22 × 10 × 22 chunks of
+16 m) hides the far field over nearly all of levels 0 and 1 in its layers 2–7 (1,694 hidden, 1,288 edge), so by the
+CPU's cover the far field should not draw where the sheet shows. Open: why those far hits are kept and win over the
+near rings (the shade's `behindNear` depth, the visibility pass's hit position, the inside-hit face in
+`voxel-far-bricks.ts`). The item stays open on it (D1305 open).

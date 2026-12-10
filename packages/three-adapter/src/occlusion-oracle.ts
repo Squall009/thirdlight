@@ -27,6 +27,7 @@ import type { OcclusionPath } from '@thirdlight/runtime';
 import { OCCLUSION_SWITCH_KEY, type OcclusionSwitch } from './occlusion';
 import { drawCapacityOf, drawTrianglesOf } from './occludees';
 import { isOccluderStandin } from './occluders';
+import { drawIntoOwnTarget } from './own-target-draw';
 import { mergedMembersOf } from './static-merge';
 import { HIDDEN_BY_OCCLUSION, hideFromView } from './view-hidden';
 
@@ -123,9 +124,6 @@ export async function runOcclusionOracle(renderer: WebGPURenderer, scene: THREE.
   const memberGeometries: THREE.BufferGeometry[] = [];
   const shown = hide.map((o) => o.visible);
   const background = scene.background;
-  const prevTarget = renderer.getRenderTarget();
-  // One colour output: a scene pass's outputs (normals, ids of its own) must not be bound to the id target.
-  const prevMrt = renderer.getMRT();
   const prevClear = renderer.getClearColor(new THREE.Color());
   const prevAlpha = renderer.getClearAlpha();
   const target = new THREE.RenderTarget(width, height, { type: THREE.UnsignedByteType, depthBuffer: true, samples: 0 });
@@ -161,16 +159,17 @@ export async function runOcclusionOracle(renderer: WebGPURenderer, scene: THREE.
       };
     }
     renderer.setClearColor(0x000000, 0);
-    renderer.setMRT(null);
     const picture = async (transparent: boolean): Promise<Uint8Array> => {
       for (const p of plan) {
         const mats = (Array.isArray(p.mesh.material) ? p.mesh.material : [p.mesh.material]) as IdMaterial[];
         if (transparent) for (const m of mats) m.colorWrite = m.transparent;
         else p.mesh.visible = !p.transparent;
       }
-      renderer.setRenderTarget(target);
-      renderer.clear();
-      renderer.render(scene, camera);
+      // One colour output: a scene pass's outputs (normals, ids of its own) must not be bound to the id target.
+      drawIntoOwnTarget(renderer, target, () => {
+        renderer.clear();
+        renderer.render(scene, camera);
+      });
       const px = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height)) as Uint8Array;
       return new Uint8Array(px.buffer, px.byteOffset, px.byteLength).slice();
     };
@@ -198,8 +197,6 @@ export async function runOcclusionOracle(renderer: WebGPURenderer, scene: THREE.
     for (const p of plan) p.mesh.visible = true;
     hide.forEach((o, i) => (o.visible = shown[i]!));
     scene.background = background;
-    renderer.setRenderTarget(prevTarget);
-    renderer.setMRT(prevMrt);
     renderer.setClearColor(prevClear, prevAlpha);
     target.dispose();
   }

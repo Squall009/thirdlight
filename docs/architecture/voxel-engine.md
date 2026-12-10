@@ -1037,7 +1037,11 @@ binding, an old one flat and named: `voxel-set-files.ts`) and the one material p
 (`three-adapter` `voxel-material-pool.ts` through `WorldLooks`; render spec §2): its streaming window is the chunk view's
 drawn chunks (`materialUses`, from the chunk derive's material lists), its budget the memory table's `voxelMaterials`
 entry, its transcodes the page's KTX2 loader's workers, its writes `region-texture.ts`, and every named albedo's mean
-read once from its file's smallest levels (`voxel-material-means.ts`), the light volume's bounce colours too.
+read once from its file's smallest levels (`voxel-material-means.ts`), the light volume's bounce colours too; one draw
+into a target of its own (`three-adapter` `own-target-draw.ts`, `drawIntoOwnTarget`: the renderer's target, face, level and
+outputs put aside and back, the draw given its own target's outputs, so one made while a scene pass or a precompile holds
+the scene's outputs cannot build an empty output struct; every own-target draw in three-adapter goes through it, the
+precompile and the scene pass alone set a target or outputs by hand).
 
 ## 7. What is planned on top (see the roadmap)
 

@@ -54,6 +54,7 @@ import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { shadowSeesCutaways } from './cutaway-layer';
 import { objectLightLayers } from './light-layers';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { FaceRedraws, ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { AREA_BACK_FACE, CUBE_FACES, cubeDepthTerms, placeCubeFace } from './shadow-cube';
 import { isPreCompiling, type LocalShadowChanges } from './shadow-casters';
@@ -73,17 +74,13 @@ export const ATLAS_DEPTH_BIAS = -0.0002;
 export const ATLAS_NORMAL_BIAS_TEXELS = 1;
 
 /** What a renderer offers the atlas (either backend). */
-export interface AtlasRenderer {
+export interface AtlasRenderer extends OwnTargetRenderer {
   readonly coordinateSystem: number;
   readonly reversedDepthBuffer?: boolean;
   autoClear: boolean;
   render(scene: THREE.Object3D, camera: THREE.Camera): void;
-  setRenderTarget(target: THREE.RenderTarget | null): void;
-  getRenderTarget(): THREE.RenderTarget | null;
   setRenderObjectFunction(fn: unknown): void;
   getRenderObjectFunction(): unknown;
-  getMRT(): unknown;
-  setMRT(mrt: unknown): void;
   shadowMap: { type: number };
 }
 
@@ -168,27 +165,28 @@ class AtlasTarget {
       renderer.autoClear = false;
       scene.overrideMaterial = this.shadowNode.getShadowMaterial();
       renderer.setRenderObjectFunction(this.filtered);
-      renderer.setRenderTarget(this.target);
-      if (this.needsWipe) {
-        this.needsWipe = false;
-        this.wiped = false;
-        renderer.render(this.wipeScene, view);
-      }
-      for (let i = 0; i < count; i += 1) {
-        const { tile, camera, mask } = tiles[i]!;
-        this.target.viewport.set(tile.x, tile.y, tile.size, tile.size);
-        this.target.scissor.set(tile.x, tile.y, tile.size, tile.size);
-        // The view's layers, and what is drawn off the view (a cut-away roof, a room no portal shows, a voxel relief
-        // chunk's plain caster): the shadow cameras see it, as the key light's do.
-        camera.layers.mask = view.layers.mask;
-        shadowSeesCutaways(camera);
-        this.standIn.shadow.camera = camera;
-        this.mask = mask;
-        this.wiped = false;
-        renderer.render(scene, camera);
-        // Nothing in the tile's view to draw: the wipe alone.
-        if (!this.wiped) renderer.render(this.wipeScene, camera);
-      }
+      drawIntoOwnTarget(renderer, this.target, () => {
+        if (this.needsWipe) {
+          this.needsWipe = false;
+          this.wiped = false;
+          renderer.render(this.wipeScene, view);
+        }
+        for (let i = 0; i < count; i += 1) {
+          const { tile, camera, mask } = tiles[i]!;
+          this.target.viewport.set(tile.x, tile.y, tile.size, tile.size);
+          this.target.scissor.set(tile.x, tile.y, tile.size, tile.size);
+          // The view's layers, and what is drawn off the view (a cut-away roof, a room no portal shows, a voxel relief
+          // chunk's plain caster): the shadow cameras see it, as the key light's do.
+          camera.layers.mask = view.layers.mask;
+          shadowSeesCutaways(camera);
+          this.standIn.shadow.camera = camera;
+          this.mask = mask;
+          this.wiped = false;
+          renderer.render(scene, camera);
+          // Nothing in the tile's view to draw: the wipe alone.
+          if (!this.wiped) renderer.render(this.wipeScene, camera);
+        }
+      });
     } finally {
       this.mask = LIGHT_LAYERS_ALL;
       scene.name = name;

@@ -1,0 +1,51 @@
+/**
+ * The one way a draw into a render target of its own is made: the renderer's target (with its cube face or array
+ * layer and mip level) and its outputs (MRT) are put aside for the draw and put back after it.
+ *
+ * Why the outputs too: three builds a material's fragment outputs from the renderer's MRT, keeping only the outputs
+ * whose names the current target's textures carry. A scene pass sets its outputs (`output`, `velocity`) on the
+ * renderer while it draws, and a precompile holds them across an async compile between frames; a draw into a
+ * target of its own made meanwhile finds no texture of those names, builds a program with an empty output struct,
+ * fails, and the render context's command buffer is dropped. The draw is given the outputs that match its own
+ * target (none: its one colour texture; or its own MRT), and whatever was set before is set again after, so a held
+ * compile or a pass in progress goes on as it was.
+ *
+ * Synchronous: everything `draw` encodes is encoded before the renderer's state is put back. A read-back is
+ * awaited after this returns.
+ */
+import type * as THREE from 'three/webgpu';
+
+/** What the helper reads and sets on the renderer (three's WebGPURenderer; tests give a recording stand-in). */
+export interface OwnTargetRenderer {
+  getRenderTarget(): THREE.RenderTarget | null;
+  setRenderTarget(target: THREE.RenderTarget | null, face?: number, level?: number): void;
+  getActiveCubeFace?(): number;
+  getActiveMipmapLevel?(): number;
+  getMRT?(): unknown;
+  setMRT?(mrt: unknown): void;
+}
+
+export interface OwnTargetOptions {
+  /** The cube face or array layer drawn into (default 0). */
+  readonly face?: number;
+  /** The mip level drawn into (default 0). */
+  readonly level?: number;
+  /** The draw's own outputs, named as `target`'s textures (default none: the target's one colour texture). */
+  readonly mrt?: unknown;
+}
+
+/** Draw into `target` with the renderer's target and outputs put aside, and put back after (also when `draw` throws). */
+export function drawIntoOwnTarget<T>(renderer: OwnTargetRenderer, target: THREE.RenderTarget | null, draw: () => T, options: OwnTargetOptions = {}): T {
+  const target0 = renderer.getRenderTarget();
+  const face0 = renderer.getActiveCubeFace?.() ?? 0;
+  const level0 = renderer.getActiveMipmapLevel?.() ?? 0;
+  const mrt0 = renderer.getMRT?.() ?? null;
+  renderer.setRenderTarget(target, options.face ?? 0, options.level ?? 0);
+  renderer.setMRT?.(options.mrt ?? null);
+  try {
+    return draw();
+  } finally {
+    renderer.setRenderTarget(target0, face0, level0);
+    renderer.setMRT?.(mrt0);
+  }
+}

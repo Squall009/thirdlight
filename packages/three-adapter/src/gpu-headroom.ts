@@ -42,6 +42,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { gpuPassHides, type GpuPassHide } from './gpu-pass-hides';
 
 /** TSL untyped: three's typings lag the node API used here. */
@@ -105,12 +106,8 @@ export interface GpuLoadState {
 }
 
 /** What of three's renderer the load drives (WebGPURenderer on either backend). */
-export interface GpuLoadRenderer {
+export interface GpuLoadRenderer extends OwnTargetRenderer {
   render(scene: THREE.Object3D, camera: THREE.Camera): void;
-  getRenderTarget(): THREE.RenderTarget | null;
-  setRenderTarget(target: THREE.RenderTarget | null): void;
-  getMRT?(): unknown;
-  setMRT?(mrt: unknown): void;
   autoClear: boolean;
 }
 
@@ -310,10 +307,7 @@ export class GpuLoad {
   afterDraw(renderer: GpuLoadRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number): void {
     this.frames += 1;
     this.applyShadows(scene);
-    const before = renderer.getRenderTarget();
-    const mrt = renderer.getMRT?.() ?? null;
     const autoClear = renderer.autoClear;
-    renderer.setMRT?.(null);
     renderer.autoClear = true;
     try {
       if (this.ballastNow() > 0) this.drawBallast(renderer);
@@ -321,8 +315,6 @@ export class GpuLoad {
       if (roots.length > 0) this.drawCopies(renderer, scene, camera, width, height, roots);
       else if (this.tagged.length > 0) this.untag();
     } finally {
-      renderer.setRenderTarget(before);
-      renderer.setMRT?.(mrt);
       renderer.autoClear = autoClear;
     }
   }
@@ -351,8 +343,7 @@ export class GpuLoad {
       this.ballastTarget = target(BALLAST_SIZE[0], BALLAST_SIZE[1], false);
     }
     this.ballastGeometry!.instanceCount = this.ballastNow();
-    renderer.setRenderTarget(this.ballastTarget);
-    renderer.render(this.ballastScene, this.ballastCamera);
+    drawIntoOwnTarget(renderer, this.ballastTarget, () => renderer.render(this.ballastScene!, this.ballastCamera));
   }
 
   private drawCopies(renderer: GpuLoadRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, roots: readonly THREE.Object3D[]): void {
@@ -368,8 +359,9 @@ export class GpuLoad {
     scene.background = null;
     camera.layers.set(HEADROOM_LAYER);
     try {
-      renderer.setRenderTarget(t);
-      for (let i = 0; i < this.copies; i++) renderer.render(scene, camera);
+      drawIntoOwnTarget(renderer, t, () => {
+        for (let i = 0; i < this.copies; i++) renderer.render(scene, camera);
+      });
     } finally {
       camera.layers.mask = mask;
       scene.background = background;

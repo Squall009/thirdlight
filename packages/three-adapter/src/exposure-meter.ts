@@ -26,6 +26,7 @@ import * as TSLTyped from 'three/tsl';
 import { METER_MIN_LUMINANCE } from '@thirdlight/runtime';
 
 import type { N } from './effects-tsl';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 
 const TSL = TSLTyped as unknown as Record<string, N>;
 const { Fn, clamp, float, ivec2, log2, luminance, mix, screenCoordinate, texture, uniform, uv, vec2, vec4 } = TSL;
@@ -50,9 +51,7 @@ const TAPS = 4;
 /** Half-float's largest value: a hotter pixel (a sun disc, an overflow) meters as this. */
 const MAX_LUMINANCE = 65504;
 
-interface ReadingRenderer {
-  getRenderTarget(): THREE.RenderTarget | null;
-  setRenderTarget(t: THREE.RenderTarget | null): void;
+interface ReadingRenderer extends OwnTargetRenderer {
   readRenderTargetPixelsAsync(t: THREE.RenderTarget, x: number, y: number, w: number, h: number): Promise<ArrayBufferView>;
 }
 
@@ -113,15 +112,8 @@ export class ExposureMeter {
     this.backFromTexture.value = image !== null ? 1 : 0;
     if (background !== null && image === null) (this.backColor.value as THREE.Color).copy(background as THREE.Color);
     this.backWeight.value = background !== null ? 1 : 0;
-    const was = r.getRenderTarget();
-    try {
-      r.setRenderTarget(this.fine);
-      this.finePass.render(renderer as THREE.Renderer);
-      r.setRenderTarget(this.coarse);
-      this.coarsePass.render(renderer as THREE.Renderer);
-    } finally {
-      r.setRenderTarget(was);
-    }
+    drawIntoOwnTarget(r, this.fine, () => this.finePass.render(renderer as THREE.Renderer));
+    drawIntoOwnTarget(r, this.coarse, () => this.coarsePass.render(renderer as THREE.Renderer));
     this.busy = true;
     r.readRenderTargetPixelsAsync(this.coarse, 0, 0, METER_WIDTH, METER_HEIGHT).then(
       (px) => {

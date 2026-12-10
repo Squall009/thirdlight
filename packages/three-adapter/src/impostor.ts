@@ -25,6 +25,7 @@ import { frameSliceMs, residentBytes } from '@thirdlight/shared';
 import { instanceColumn } from './attribute-instancing';
 import { releaseMrtContexts } from './dispose';
 import type { N } from './effects-tsl';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { KEEP_MATERIAL_KEY } from './material-keys';
 import { declareVertexReach } from './vertex-reach';
 import { maxScaleOf } from './view-cull';
@@ -73,7 +74,7 @@ export function impostorAtlasBytes(frames = IMPOSTOR_FRAMES, framePixels = IMPOS
 }
 
 /** What a bake draws with: the page's renderer, as far as the bake uses it. */
-export type ImpostorRenderer = Pick<THREE.WebGPURenderer, 'getRenderTarget' | 'setRenderTarget' | 'setClearColor' | 'clear' | 'render'>;
+export type ImpostorRenderer = Pick<THREE.WebGPURenderer, 'setClearColor' | 'clear' | 'render'> & OwnTargetRenderer;
 
 /**
  * One model's bake, drawn a few frames of the grid at a time: the atlas's
@@ -138,42 +139,43 @@ export class ImpostorBake {
     const n = this.frames;
     const px = this.framePixels;
     const target = this.target;
-    const r = renderer as unknown as { getMRT(): unknown; setMRT(m: unknown): void; autoClear: boolean; getClearColor(c: THREE.Color): THREE.Color; getClearAlpha(): number };
-    const target0 = renderer.getRenderTarget();
-    const mrt0 = r.getMRT();
+    const r = renderer as unknown as { autoClear: boolean; getClearColor(c: THREE.Color): THREE.Color; getClearAlpha(): number };
     const autoClear0 = r.autoClear;
     const clearColor0 = r.getClearColor(new THREE.Color());
     const clearAlpha0 = r.getClearAlpha();
     this.scene.add(this.source);
     try {
-      renderer.setRenderTarget(target);
-      r.setMRT(this.outputs);
-      if (this.drawn === 0) {
-        renderer.setClearColor(0x000000, 0);
-        renderer.clear();
-      }
-      r.autoClear = false;
-      do {
-        const i = this.drawn % n;
-        const j = Math.floor(this.drawn / n);
-        const [dx, dy, dz] = hemiOctDecode(i / (n - 1), j / (n - 1));
-        const c = this.sphere.center;
-        this.camera.position.set(c.x + dx * this.radius * 2, c.y + dy * this.radius * 2, c.z + dz * this.radius * 2);
-        this.camera.up.set(0, 1, 0);
-        this.camera.lookAt(c);
-        this.camera.updateMatrixWorld();
-        target.viewport.set(i * px, j * px, px, px);
-        target.scissor.set(i * px, j * px, px, px);
-        const last = this.drawn === n * n - 1;
-        if (last) for (const t of target.textures) t.mipmapsAutoUpdate = true;
-        renderer.render(this.scene, this.camera);
-        this.drawn += 1;
-      } while (!this.done && now() - t0 < budgetMs);
+      drawIntoOwnTarget(
+        renderer,
+        target,
+        () => {
+          if (this.drawn === 0) {
+            renderer.setClearColor(0x000000, 0);
+            renderer.clear();
+          }
+          r.autoClear = false;
+          do {
+            const i = this.drawn % n;
+            const j = Math.floor(this.drawn / n);
+            const [dx, dy, dz] = hemiOctDecode(i / (n - 1), j / (n - 1));
+            const c = this.sphere.center;
+            this.camera.position.set(c.x + dx * this.radius * 2, c.y + dy * this.radius * 2, c.z + dz * this.radius * 2);
+            this.camera.up.set(0, 1, 0);
+            this.camera.lookAt(c);
+            this.camera.updateMatrixWorld();
+            target.viewport.set(i * px, j * px, px, px);
+            target.scissor.set(i * px, j * px, px, px);
+            const last = this.drawn === n * n - 1;
+            if (last) for (const t of target.textures) t.mipmapsAutoUpdate = true;
+            renderer.render(this.scene, this.camera);
+            this.drawn += 1;
+          } while (!this.done && now() - t0 < budgetMs);
+        },
+        { mrt: this.outputs },
+      );
     } finally {
       target.viewport.set(0, 0, target.width, target.height);
       target.scissor.set(0, 0, target.width, target.height);
-      renderer.setRenderTarget(target0);
-      r.setMRT(mrt0);
       r.autoClear = autoClear0;
       renderer.setClearColor(clearColor0, clearAlpha0);
       this.scene.remove(this.source);

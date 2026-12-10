@@ -25,6 +25,7 @@ import { FAR_GLOW_MATERIALS, FAR_PALETTE_WORDS, MATERIAL_BITS, type FarGlowPalet
 import type { N } from './effects-tsl';
 import type { FarBake } from './voxel-far-bricks';
 import { FarGlowTable } from './voxel-far-glow';
+import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import type { VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
@@ -34,9 +35,7 @@ const { float, floor, mod, screenCoordinate, vec4 } = TSL;
 const SIDE = Math.sqrt(FAR_PALETTE_WORDS);
 
 /** What the palette draws and reads back with (three's WebGPU renderer, either backend). */
-export interface FarPaletteRenderer {
-  getRenderTarget(): THREE.RenderTarget | null;
-  setRenderTarget(target: THREE.RenderTarget | null): void;
+export interface FarPaletteRenderer extends OwnTargetRenderer {
   readRenderTargetPixelsAsync(target: THREE.RenderTarget, x: number, y: number, w: number, h: number): Promise<ArrayBufferView>;
 }
 
@@ -130,11 +129,8 @@ export class FarBrickPalette {
 
   /** One draw of `material` over the target, read back as SIDE² RGBA texels (rows unpadded). */
   private async draw(renderer: FarPaletteRenderer, material: NodeMaterial): Promise<Uint8Array> {
-    const saved = renderer.getRenderTarget();
     this.quad.material = material;
-    renderer.setRenderTarget(this.target);
-    this.quad.render(renderer as never);
-    renderer.setRenderTarget(saved);
+    drawIntoOwnTarget(renderer, this.target, () => this.quad.render(renderer as never));
     this.draws++;
     const got = await renderer.readRenderTargetPixelsAsync(this.target, 0, 0, SIDE, SIDE);
     const raw = new Uint8Array(got.buffer, got.byteOffset, got.byteLength);
