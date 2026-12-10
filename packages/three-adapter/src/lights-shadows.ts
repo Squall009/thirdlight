@@ -660,12 +660,8 @@ function releaseLight(entityId: string): void {
     },
 
     setLimits(limits): boolean {
-      const turn = limits.staticShadowTurnDeg ?? staticTurnDeg;
-      // Kept even with no sun yet: a sun realized later takes the level's step from it.
-      if (turn !== staticTurnDeg) {
-        staticTurnDeg = turn;
-        for (const r of directionals.values()) r.cached?.setTurnDegrees(turn);
-      }
+      staticTurnDeg = limits.staticShadowTurnDeg ?? staticTurnDeg; // kept with no sun yet: a sun realized later takes it
+      for (const r of directionals.values()) r.cached?.setTurnDegrees(staticTurnDeg);
       const cap = limits.shadowMapSize;
       if (cap === shadowMapCap) return false;
       shadowMapCap = cap;
