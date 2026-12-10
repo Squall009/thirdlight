@@ -127,6 +127,8 @@ export interface PackMeta {
   readonly host: Readonly<Record<string, unknown>>;
   /** The performance report beside the pictures (its file in the pack), or why there is none. */
   readonly perf: string;
+  /** Each light-shots run's seconds: in all, its bench data placed, its cameras taken, its bench data taken out. */
+  readonly runSeconds?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   /** Which pictures were taken and why (picture-areas.ts), when the run chose by what changed. */
   readonly choice?: { readonly all: boolean; readonly reason: string };
 }

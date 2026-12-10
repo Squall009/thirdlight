@@ -33,6 +33,7 @@ import { gpuAvailable } from '../../tests/e2e/browser-env.mjs';
 import { launchGpuBrowser } from '../perf/frame-run';
 import { stagingScreens, yardScreens } from './editor-screens';
 import { picturesForPaths, type PictureChoice } from './picture-areas';
+import { BENCH_WORLDS, isBenchWorld } from './bench-world';
 import { camerasOf, PICTURE_RUNS, PICTURES, pictureListProblems, type PictureRun, type ScreenName, type ScreenPicture, type WorldPicture } from './picture-list';
 import { failed, packFileName, packJson, packReadme, readSkeleton, untouchedResult, worldResults, type PictureResult } from './picture-pack';
 
@@ -54,11 +55,10 @@ const secs = (): number => Math.round((Date.now() - t0) / 1000);
 const log = (s: string): void => console.log(`pictures (${secs()} s): ${s}`);
 
 /**
- * A bench run's own time limit where the default is too short: the forest places a km² of trees, takes its views with
- * the plants drawn out to the mesh rings' end, and undoes every stroke, which passed 30 minutes; a run killed inside
- * its undo leaves its last command landing under the next run's first.
+ * The time a cached bench world may take to be made when it is missing or stale: the forest places a km² of trees
+ * (about 30 minutes in 52's run); the picture runs then take from it in the default time.
  */
-const RUN_TIMEOUT_MS: Readonly<Record<string, number>> = { forest: 45 * 60_000 };
+const BENCH_WORLD_TIMEOUT_MS = 60 * 60_000;
 
 function run(cmd: string, args: readonly string[], logFile: string, env: Record<string, string> = {}, timeoutMs = 30 * 60_000): number {
   const r = spawnSync(cmd, args, { cwd: REPO, env: { ...process.env, ...env }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
@@ -87,6 +87,7 @@ async function main(): Promise<number> {
   mkdirSync(RAW, { recursive: true });
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
   const results: PictureResult[] = [];
+  const runSeconds: Record<string, Record<string, unknown>> = {};
   // Never SwiftShader pictures as the product's look: without the GPU nothing is taken.
   const gpu = gpuAvailable() as boolean;
   let startedStaging = false;
@@ -108,12 +109,24 @@ async function main(): Promise<number> {
           continue;
         }
         const out = join(RAW, runName);
+        // The forest, cover and water runs take from their cached bench world, made first when missing or stale; a
+        // world that could not be made leaves the run to place and undo its bench on the town, as before.
+        let from: string[] = [];
+        if (isBenchWorld(runName)) {
+          const tw = Date.now();
+          const made = run(process.execPath, ['tools/voxel-bench/run.mjs', 'bench-world', runName], join(RAW, `bench-world-${runName}.log`), {}, BENCH_WORLD_TIMEOUT_MS);
+          log(`bench world ${runName}: ${made === 0 ? 'ready' : `not made (exit ${made}, bench-world-${runName}.log): placed and undone on the town`} (${Math.round((Date.now() - tw) / 1000)} s)`);
+          if (made === 0) from = ['--project', BENCH_WORLDS[runName].project, '--bench-world', runName];
+        }
         log(`light-shots ${runName}: ${cams.join(', ')}`);
-        const rc = run(process.execPath, ['tools/voxel-bench/run.mjs', 'light-shots', '--quality', 'low', '--edits', '0', ...PICTURE_RUNS[runName], '--only', cams.join(','), '--out', out], join(RAW, `${runName}.log`), {}, RUN_TIMEOUT_MS[runName]);
+        const tr = Date.now();
+        const rc = run(process.execPath, ['tools/voxel-bench/run.mjs', 'light-shots', '--quality', 'low', '--edits', '0', ...PICTURE_RUNS[runName], ...from, '--only', cams.join(','), '--out', out], join(RAW, `${runName}.log`));
+        const total = Math.round((Date.now() - tr) / 1000);
         const file = join(out, 'light-shots.json');
         const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
         results.push(...worldResults(worlds, runName, json, `the bench wrote no result (exit ${rc}, ${runName}.log)`));
-        log(`light-shots ${runName}: exit ${rc}`);
+        runSeconds[runName] = { total, ...((json?.seconds ?? {}) as Record<string, unknown>) };
+        log(`light-shots ${runName}: exit ${rc} (${JSON.stringify(runSeconds[runName])})`);
       }
       const screens = list.filter((p): p is ScreenPicture => p.kind === 'screen');
       if (screens.length > 0) {
@@ -153,7 +166,7 @@ async function main(): Promise<number> {
   const perf = spawnSync(process.execPath, ['tools/perf-report.mjs', '--latest', REPORTS], { cwd: REPO, encoding: 'utf8' });
   const perfNote = perf.status === 0 ? 'perf-report.md (the newest phase run\'s numbers beside the one before)' : `none (${(perf.stderr || 'no report').trim()})`;
   if (perf.status === 0) writeFileSync(join(OUT, 'perf-report.md'), perf.stdout);
-  const json = packJson(packList, usable, { run: basename(OUT), commit, startedAt, seconds: secs(), host: { load: loadavg().map((x) => Number(x.toFixed(2))) }, perf: perfNote, ...(choice !== null ? { choice: { all: choice.all, reason: choice.reason } } : {}) });
+  const json = packJson(packList, usable, { run: basename(OUT), commit, startedAt, seconds: secs(), host: { load: loadavg().map((x) => Number(x.toFixed(2))) }, perf: perfNote, runSeconds, ...(choice !== null ? { choice: { all: choice.all, reason: choice.reason } } : {}) });
   writeFileSync(join(OUT, 'pictures.json'), `${JSON.stringify(json, null, 1)}\n`);
   writeFileSync(join(OUT, 'README.md'), packReadme(json));
   if (!existsSync(join(OUT, 'read.md'))) writeFileSync(join(OUT, 'read.md'), readSkeleton(json));

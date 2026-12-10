@@ -766,6 +766,12 @@ export interface LightShotsOptions {
   readonly forestImpostorSize: number | null;
   /** `--forest-tree kit|tall`: the bench forest's tree, the Basic Kit's small one (default) or the bench's 20 m one. */
   readonly forestTree: 'kit' | 'tall';
+  /**
+   * `--bench-world forest|cover|water`: the project (`--project`) is that cached bench world (bench-world.ts), which
+   * holds the bench already: it is not placed and not undone, and its facts are the world's record. Its bench's own
+   * options (the forest's seed, density, impostor size and tree) are refused: the world holds the defaults.
+   */
+  readonly benchWorld: 'forest' | 'cover' | 'water' | null;
   /** `--light-types`: the spot and the area light of {@link BENCH_LIGHT_TYPES} placed too. */
   readonly lightTypes: boolean;
   /** `--fog-volume`: {@link BENCH_FOG_VOLUME} placed too. */
@@ -860,6 +866,12 @@ export function parseLightShotsArgs(argv: readonly string[]): LightShotsOptions 
     forestDensity: arg('forest-density') === null ? null : num('forest-density', 0, 1e-6, 10),
     forestImpostorSize: arg('forest-impostor-size') === null ? null : forestImpostorSize('--forest-impostor-size', arg('forest-impostor-size')!),
     forestTree: arg('forest-tree') === 'tall' ? 'tall' : 'kit',
+    benchWorld: ((v) => {
+      if (v === null) return null;
+      if (!['forest', 'cover', 'water'].includes(v)) throw new Error(`--bench-world: forest, cover or water, not ${v}`);
+      if (v === 'forest' && ['forest-seed', 'forest-density', 'forest-impostor-size', 'forest-tree'].some((o) => arg(o) !== null)) throw new Error('--bench-world forest holds the default forest: its options are refused');
+      return v as 'forest' | 'cover' | 'water';
+    })(arg('bench-world')),
     lightTypes: argv.includes('--light-types'),
     fogVolume: argv.includes('--fog-volume'),
     glow: argv.includes('--glow'),
