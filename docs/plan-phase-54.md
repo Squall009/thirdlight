@@ -221,6 +221,11 @@ no second recording, no second follower.
 - 2026-12-10 (lead default): "networked objects stand at their latest state on return" has no object to apply to
   until `netTransform` (54.10): its snapshot buffer then jumps to the newest snapshot after a hidden span instead
   of interpolating through it. 54.4 builds the step side only (no catch-up burst).
+- 2026-12-10 (lead default): a session needs nothing new in the runtime: `ctx.net`'s connections and their waiting
+  events belong to the runtime instance, which lives for the play; scene loads, unloads and reloads and a run
+  restart never touch them, and a step that samples no input (a settle step) leaves the waiting events for the next
+  sampled one. A new run's script calling `open` gets the live connection. The game's session state lives on a
+  Keep loaded object; no session store is added (the test shows the Keep loaded object enough).
 
 ## 8. Progress
 
@@ -230,8 +235,8 @@ no second recording, no second follower.
 | 54.1 | done 2026-12-10 — `content.netEndpoints` + `setNetEndpoints`, Network card, Play policy exact (page and worker script), export `network.json` (cb7ee787); the transport's scan exception (927e46c4) |
 | 54.2 | done 2026-12-10 — `ctx.net` (open, connection, events; connection state, send, close), events as frame input, `NetHost` + socket transport where the simulation runs (cb7ee787) |
 | 54.3 | done 2026-12-10 — byte budget with carry-over, `ActionSource.record` + `ActionFrame.netSent` (secret by length), recording text, recorded transport for replays (c4d9cb3a) |
-| 54.4 | done 2026-12-10 — `hidden_step_hz` (2), worker and page frame loop step on a timer while hidden, no drawing, `ctx.input.pageHidden()`; no catch-up burst on return; browser run unverified |
-| 54.5 | not started |
+| 54.4 | done 2026-12-10 — `hidden_step_hz` (2), worker and page frame loop step on a timer while hidden, no drawing, `ctx.input.pageHidden()`; no catch-up burst on return; browser run unverified (78b1cbb2) |
+| 54.5 | done 2026-12-10 — proven as built: connections live with the play across scene swaps (two voxel worlds), a reload and a run restart; nothing lost or reordered |
 | 54.6 | not started |
 | 54.7 | not started |
 | 54.8 | not started |
@@ -251,10 +256,19 @@ no second recording, no second follower.
 
 ## 9. Results
 
+### 54.5 — a session across scenes and runs (2026-12-10)
+
+- `tests/integration/net/session-scenes.test.ts`: a real runtime, two scenes each with its own voxel world (region
+  files on disk, streamed by worker threads), the client on a Keep loaded object, a real `ws` server sending a
+  numbered message every 3 ms. A → B (B read 30 frames late, as a slow disk), B reloaded, the run restarted, B → A:
+  270 messages sent over 274 frames, all 270 received once and in order, one socket, one `open`, no close; the
+  worlds opened a, b, b, a. Nothing in the runtime needed changing for it.
+
 ### 54.4 — a hidden page (2026-12-10)
 
 - `tests/integration/net/hidden-page.test.ts`, the worker core with its clock and timer driven by hand: 60 s
-  hidden at 2 Hz, 120 timer frames, 1,428–1,440 steps (12 a frame, the rest dropped), no page frame; the game's
+  hidden at 2 Hz, 120 timer frames and between 1,428 and 1,440 steps (the test's bound: 12 a frame, the rest
+  dropped), no page frame; the game's
   one-a-second keep-alives went on, one per 120 steps run; the script saw hidden and shown once each as input; on
   return the first page frame ran at most 12 steps, not the hidden minute. `packages/runtime/src/hidden-floor.test.ts`:
   the page's own loop (single-thread) moves to the timer and back. A real browser's hidden tab (Edge, Chrome, 30
