@@ -223,6 +223,27 @@ describe('stored copies on the GPU', () => {
     set.dispose();
   });
 
+  it('counts the triangles each level\'s copies draw (a level\'s meshes × its copies)', () => {
+    const root = new THREE.Group();
+    const mat = new MeshStandardNodeMaterial();
+    const lod = new THREE.LOD();
+    lod.addLevel(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat), 0);
+    lod.addLevel(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat), 30);
+    root.add(lod);
+    const f = copies(5000, 2);
+    const set = buildGpuCopySet({ glbRoot: root } as unknown as ModelInstance, f, 5000, 'tris', { tuning: new LodTuning() });
+    const scene = new THREE.Scene();
+    scene.add(set.group);
+    scene.updateMatrixWorld(true);
+    cullFor(set.meshes, camera([0, 10, 0], [100, 0, 50]));
+    const stats = set.stats();
+    expect(stats.byLevel[0]).toBeGreaterThan(0);
+    expect(stats.byLevel[1]).toBeGreaterThan(0);
+    // The box draws 12 triangles a copy, the plane 2.
+    expect(stats.trianglesByLevel?.slice(0, 2)).toEqual([stats.byLevel[0]! * 12, stats.byLevel[1]! * 2]);
+    set.dispose();
+  });
+
   it('thins copies by their rank past the falloff, as the CPU reference does', () => {
     const { template } = lodTemplate();
     const f = copies(4000, 3);

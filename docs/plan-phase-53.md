@@ -310,6 +310,11 @@ features. Plans 50, 51 and 52 are not approved by this.
   on the town moves it and nothing else). A world left behind its far cache would be built whole at its next open,
   longer than a picture run waits; a key that read the revision would make the three worlds again in every whole-set
   run.
+- 2026-12-10 (53.0e, default chosen, owner to confirm): the temporal upscale's jitter keeps the lens's own aspect
+  (three's view offset set it to the input's rounded size, so every view-culled draw drew all it held). Fixed where
+  the jitter is set, not by loosening the view's test: the test stays exact on every entry but the jitter's two. The
+  picture changes by the input's rounding only (853 × 480 drew 0.04 % stretched). §6 q6 not applied: the plants fit
+  low's frame on the demo once fixed (3.1 / 6.0 ms; frame under 10 ms). In a game: the same picture at low's cap.
 
 ## 8. Progress
 
@@ -318,7 +323,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
 | 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits sorting in front of the near rings (lens far 100 m): the far plane now holds the near cover's reach, set from the lens each frame (no ratchet). Demo takes at low: ground and trees. Shadows A/B in one play: casters equal, raise on 3.19 / off 3.19 ms, no change. D1351 fixed bb34bd54; D1350 open. §9 |
 | 53.0d | DONE 2026-12-10: (a) the forest, cover and water worlds made (110, 93, 102 MB; place 759, 104, 6 s once); their runs take 91, 91, 173 s warm against 1,800+, 229, 314 in 52; two faults fixed (far cache left a revision behind, key read the town's revision). (b), (c) built. 22 of 23 takes as before; L33 wave timing (D1352 superseded). §9 |
-| 53.0e | PARTIAL 2026-12-10: post by stage built (only `antialias` and `grading` at low); the load aimed past the whole frame (52's ≥ readings were its room). The 23 ms is plants × the temporal stack (either alone: 3.3 / 0 ms), doubled by the pyramid. Cause inside not located; fix not built; memory read. §9 |
+| 53.0e | DONE 2026-12-10: the 23 ms was the TAAU jitter setting the lens's aspect to its input's (853/480): view-culled draws took the view for another camera and drew every copy, both passes. Fixed (befdab1b). Demo at low, GPU frame 33.8 → 9.9 ms (plants 25.3 → 3.1, post 23.9 → 1.2), 29.9 fps at the cap; q6 not applied; takes same. §9 |
 | 53.1 | not started |
 | 53.5 | not started |
 | 53.2 | not started |
@@ -833,9 +838,10 @@ the same engine code. The region files sha256-identical to the list after every 
 
 ### 53.0e
 
-**Partial (first agent, 2026-12-10): the trace's first half; the fix not built.** The demo in place on a fresh staging
-root (`phase-53`, 241f6a98 + the hold option), Play at low, WebGPU, 1280 × 720, 30 Hz cap, weather held at `t` 0, each
-run alone in a 7 G scope; GPU readings are medians of 5 interleaved rounds (spread = interquartile range).
+**Done (two agents, 2026-12-10): the cause is the engine's, in the temporal upscale's jitter; fixed in befdab1b.**
+The demo in place on a fresh staging root (`phase-53`), Play at low, WebGPU, 1280 × 720, 30 Hz cap, weather held at
+`t` 0, each run alone in a 7 G scope; GPU readings are medians of 5 interleaved rounds (spread = interquartile range).
+The first agent's trace (below, to "The plants by rule") named the interaction; the second located it.
 
 **The readings 52 and 53.0c gave were the load's room, not the categories' time.** The GPU measurement aimed its load
 at 53.3 ms whatever the frame (`max(1.5 × cap, cap + 20)`); a category over about 20 ms left a hidden window under the
@@ -890,3 +896,66 @@ Sure: yes. Kept: `work/53.0e/keep/before-demo-trees-eye.png`, `before-demo-trees
 The demo: ownership `released` before each open; its 1,775 voxels region files sha256-identical before and after;
 every camera and timeline deleted by its own command (30 objects in the start scene); revision 767 → 783 (the bench's
 creates and deletes); no page error; staging stopped.
+
+**The cause located (second agent).** A new instrument times every pass by its own timestamp queries
+(`tools/voxel-bench/gpu-pass-tally.ts`, `scene-shots --pass-tally N`: per pass its GPU ms, draws, dispatches and
+pipelines, the queue's writes and bind groups a frame; three's own query slots resolved where it times a pass). At
+the start view (30 frames each): with the temporal upscale the GPU frame is 32.9 ms, the scene pass's first half
+18.8 and its second 12.3 ms (the resolve 0.55: the view was holding, so the jitter did not move); with `?taau=off`
+13.9 ms, 10.2 and 0.49. Same draws in both (336 and 314; 263 and 298 indirect), same writes a frame (5, 18 kB), so
+nothing re-uploads or re-selects. What differs is the culled table's count of row draws by another camera: **554
+a frame with the temporal upscale, 20 without** (the shadow map's). A probe (not committed) in the copies' camera
+test read `notSame` on every row draw, the projection's entries 0, 8 and 9 apart. three's
+`PerspectiveCamera.setViewOffset` sets the camera's aspect to the full size it is given, here the input's size in
+whole pixels (853 × 480 = 1.7771 against the canvas's 1.7778). Entries 8 and 9 (the jitter) the view's test leaves
+aside; entry 0 it does not. So on every frame drawn with the jitter, every draw that culls inside for the view (the
+stored copies' and cover's rows, batches, merged cells) took the view's camera for another camera and drew every
+copy its list held (2,264 listed against 614 in view), in both passes of the pyramid's frame. Plants held out, the
+rows drew nothing; the temporal stage held out, no jitter: hence "only together". Engine, not asset; not the
+temporal upscale's own cost (its resolve is 0.5 ms).
+
+**The fix** (befdab1b, `post-taau.ts` `jitterKeepingAspect`): the jitter's view offset gives the lens its own aspect
+back, so it moves the projection's entries 8 and 9 only (also no 0.04 % stretch from the input's rounding). No
+new path: the copy rows, the culled table and the draw block are as they were. Unit (`copies-gpu.test.ts`, by
+counts): the real TAAU node's jitter over three frames keeps `view.is()` and the view's draws list the copies in
+view, fewer than all; three's own offset lists all (the test fails without the fix: aspect 1.77708). Units for the
+first agent's diagnostics: `byRule` adds up to the whole with a rule's blob discs apart and triangles by level
+(`stored-scatter.test.ts`), `trianglesByLevel` on two levels (`copies-gpu.test.ts`); the tally's summary
+(`gpu-pass-tally.test.ts`).
+
+| low, 5 rounds | frame GPU | near | far | shadows | post | plants | rings (plants) | stages | presented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| start, before (before1) | 33.84 | 6.56 (1.03) | below res. | 4.18 (0.66) | 23.92 (1.46) | 25.30 (2.31) | stamped 13.70, cover 11.47 | antialias 22.81 (1.54) | 28.4 fps, p10 8.4 / p90 62.7 ms |
+| start, after (after1) | 9.93 | 3.71 (0.37) | below res. | 1.92 (0.36) | 1.24 (0.24) | 3.05 (0.20) | stamped 1.84 (0.06), cover below res. | antialias 0.64 (0.25) | 29.9 fps, 29.9 / 36.9 |
+| `demo-trees-eye`, before | 35.65 | below res. | below res. | 5.79 (2.08) | 26.15 (0.29) | 31.83 (1.82) | stamped 17.25, cover 14.95 | antialias 23.27 (1.73) | 27.5 fps, 8.1 / 64.6 |
+| `demo-trees-eye`, after | 9.41 | 1.81 (0.10) | 0.51 (0.34) | 1.55 (0.38) | 1.16 (0.47) | 5.98 (0.18) | stamped 3.24 (0.24), cover 2.74 (0.05) | antialias below res. | 29.9 fps, 32.5 / 34.2 |
+
+By pass at the start view after (30 frames): GPU 11.3 ms, the scene pass 9.3 + 0.45 ms, the resolve 0.49; row
+draws by another camera 0. Copies in view unchanged (614, 473k triangles; cover 1,055, 425k; at trees-eye 696 and
+640k, cover 1,437 and 668k). The frame is at its cap with room: the presented spread closed (the before's 8 / 63 ms
+alternation went with a GPU frame over the cap). The ~4.6 ms the motion target still adds to the scene pass at the start
+view (one tally each: 14.8 against 10.2 ms with `?taau=off`) is 53.1's (the post item).
+**Medium once** (start view, 60 Hz cap, unverified on target hardware): the ballast measurement failed (no GPU frame
+times: this host does not hold 60 Hz at medium, as 53.0 found); by pass 23.3 ms a frame (the scene pass 16.8 + 0.56
+with its normal and motion targets, the voxel light volume 2.8, the shadow map 1.1), 40 fps presented, row draws by
+another camera 20 (the shadow map's).
+
+**§6 q6 not applied**: the plants fit low's frame (3.1 ms at the start view, 6.0 in the wood, frame 9.4–9.9 ms of
+33.3). Low keeps `propCellsLevel` 3.
+
+**The takes after** (after1, low; opened beside before1's and 52's baseline): `demo-trees-eye` and
+`demo-trees-above`: Sees the same spruces, pines, birches, ferns and litter as before, every tree in place; Wrong:
+nothing; Sure: yes (no difference seen). `demo-cover-w`: trees and cover continuous to the ridge; Wrong: nothing;
+Sure: yes (52's take had a lighter band at the left horizon, from before this item). `demo-level1-w`: the forest
+continuous to the ridge; Wrong: nothing; Sure: yes (52's had a grey step band there, from before this item). Kept:
+`work/53.0e/keep/after-demo-trees-eye.png`, `after-demo-cover-w.png`, `after-demo-level1-w.png`. **The bench forest**
+(L57–L61 from the cached `bench-town-forest`, `gate-pictures-20261210-062712`, GREEN 95 s) against 53.0d's
+`gate-pictures-20261210-040745`: all five the same (Sure: yes); a still camera holds the jitter, so the fix shows in
+the frame, not the picture. Motion unverified.
+
+The asset causes go to `docs/requests/demo-2026-12-10.md`: `exposed_bedrock` at 4096² × 3 (64 MiB at low); no plant
+asset cause. The demo: ownership `released` before each open; its 1,775 voxels files sha256-identical after both
+sessions (`demo-voxels-run2-after.sha`, `-after2.sha`); cameras and timelines deleted by their commands (revision
+783 → 799, then 799 → 799); no page error; staging stopped, no process left. Staging's `voxel-slice`: every region
+file identical to 53.0d's list; `far/world.json` differs by its revision, moved at 04:39 by 53.0d's L33 place and
+undo (its progress), before this item's runs.
