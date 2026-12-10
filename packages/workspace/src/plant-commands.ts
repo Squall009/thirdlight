@@ -108,7 +108,11 @@ export class PlantFollow {
   /** A project's records with each of its worlds' plants as their files hold them now (null: not open). */
   read(projectId: string): ProjectRecords | null {
     const r = projectRecords(this.service, projectId);
-    if (r === null) return null;
+    return r === null ? null : this.withPlants(projectId, r);
+  }
+
+  /** Records read before with each of their worlds' plants as the files hold them now. */
+  withPlants(projectId: string, r: ProjectRecords): ProjectRecords {
     const plants = new Map<string, readonly PlacedPlant[]>();
     for (const world of scenesWorlds(r.scenes)) {
       const set = this.plantSet(projectId, world);

@@ -56,6 +56,7 @@ import { scenesHoldFogBodies, writeFogChanges } from './fog-commands';
 import { PROPS_WRITE_OP, sceneNamesWorld } from './voxel-world-answers';
 import { projectRecords, PropRecordSource, runFirstStampCommands, scenesHoldStampedObjects, scenesWorlds, writePropChanges, type ProjectRecords, type PropWritesOutcome } from './prop-commands';
 import { PlantFollow, type PlantBoxes, type PlantReport } from './plant-commands';
+import { changeLeavesVoxels } from './command-targets';
 import { largePlantTable, tableHasPlants } from '@thirdlight/project-model';
 import type { VoxelCommandResult } from './voxel-world-answers';
 import type { FarCacheJobs } from './voxel-far-jobs';
@@ -233,15 +234,21 @@ export class StructureCommands {
    */
   command(projectId: string, env: Record<string, unknown>): Promise<StructureCommandOutcome> {
     return this.timeline.structureCommand(projectId, async () => {
-      const recordsBefore = this.records(projectId);
+      // The records as held in memory: the plants' files are read only once the command is known to reach them.
+      const projectBefore = projectRecords(this.service, projectId);
       const before = this.scenes(projectId);
-      const held = heldOf(before);
-      const prepared = await this.prepare(projectId, env, held);
+      let heldBefore: Map<string, Held> | null = null;
+      const heldNow = (): Map<string, Held> => (heldBefore ??= heldOf(before));
+      const prepared = await this.prepare(projectId, env, heldNow);
       if (!prepared.ok) return { result: { ok: false, op: String(env.op), error: prepared.error } as MutationResult, voxels: [], strokes: [], far: [] };
       const result = this.service.runCommand(prepared.env);
       if (typeof env.requestId === 'string') dropStructureFollows(env.requestId);
       if (!result.ok || result.duplicated) return { result, voxels: [], strokes: [], far: [] };
       const scenesAfter = this.scenes(projectId);
+      // A change of objects none of the follow-ups reads (nor any under them): nothing follows it.
+      if (prepared.copies.size === 0 && changeLeavesVoxels(result.change, env.args, before, scenesAfter)) return { result, voxels: [], strokes: [], far: [] };
+      const held = heldNow();
+      const recordsBefore = projectBefore === null || this.plants === null ? null : this.plants.withPlants(projectId, projectBefore);
       const after = heldOf(scenesAfter);
       await this.rememberFar(projectId, held);
       const written = await this.writeChanges(projectId, held, after, prepared.copies, result.requestId);
@@ -270,12 +277,16 @@ export class StructureCommands {
 
   /** `undo` / `redo` on the line, then the far field under the structures the step moved, made or deleted. */
   async step(projectId: string, op: VoxelStepDirection, env: Record<string, unknown>): Promise<TimelineStep & { readonly far?: StructureCommandOutcome['far'] }> {
-    const held = heldOf(this.scenes(projectId));
+    const scenesBefore = this.scenes(projectId);
+    const held = heldOf(scenesBefore);
+    // Read before the step: a voxel step (a plant override's undo) changes the plants' files itself.
     const recordsBefore = this.records(projectId);
     await this.rememberFar(projectId, held);
     const step = await this.timeline.step(projectId, op, env);
     // A world's delete or rename moved its folder and changed no cell: what follows from cells has nothing to do.
     if (step.kind === 'voxel' && step.result.ok && step.result.moved !== undefined) return step;
+    // A step of objects none of the follow-ups reads: nothing follows it.
+    if (step.kind === 'project' && step.result.ok && (step.voxels ?? []).length === 0 && changeLeavesVoxels(step.result.change, undefined, scenesBefore, this.scenes(projectId))) return step;
     let withProps: TimelineStep = step;
     if (step.kind === 'project' && step.result.ok && !step.result.duplicated && recordsBefore !== null) {
       // The plants and the prop overlays follow the records the step put back, and the voxels it stepped with them.
@@ -377,7 +388,7 @@ export class StructureCommands {
   }
 
   /** The envelope with its structures completed, and the copies' sources; or why it is refused. */
-  private async prepare(projectId: string, env: Record<string, unknown>, held: ReadonlyMap<string, Held>): Promise<{ ok: true; env: Record<string, unknown>; copies: Map<string, number> } | Refusal> {
+  private async prepare(projectId: string, env: Record<string, unknown>, held: () => ReadonlyMap<string, Held>): Promise<{ ok: true; env: Record<string, unknown>; copies: Map<string, number> } | Refusal> {
     const copies = new Map<string, number>();
     const op = String(env.op);
     if (!BRINGING_OPS.has(op) || typeof env.args !== 'object' || env.args === null) return { ok: true, env, copies };
@@ -441,7 +452,7 @@ export class StructureCommands {
     } else if (args['component'] === 'voxelStructure') {
       const ids = [args['entityId'], ...(Array.isArray(args['entityIds']) ? args['entityIds'] : [])];
       const values = Array.isArray(args['values']) ? (args['values'] as unknown[]) : null;
-      const byEntity = new Map([...held.values()].map((h) => [h.entityId, h]));
+      const byEntity = new Map([...held().values()].map((h) => [h.entityId, h]));
       for (const [i, id] of ids.entries()) {
         const own = i > 0 && values !== null;
         const path = own ? `/args/values/${i - 1}` : '/args/value';
