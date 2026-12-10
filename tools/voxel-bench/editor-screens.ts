@@ -427,10 +427,16 @@ async function floorPoints(page: Page, hollows: readonly { z0: number; z1: numbe
 
 /** Where the pointer is over a cell of the world each test takes (the view's left three quarters, scanned row by row until every test has a point). */
 async function pointsWhere(page: Page, tests: readonly ((cell: readonly number[]) => boolean)[]): Promise<(ViewPoint | null)[]> {
+  return (await pointsWhereAll(page, tests, 1)).map((ps) => ps[0] ?? null);
+}
+
+/** Up to `most` points a test, in the scan's order (row by row from the top), for a gesture that tries them in turn. */
+async function pointsWhereAll(page: Page, tests: readonly ((cell: readonly number[]) => boolean)[], most: number): Promise<ViewPoint[][]> {
   const box = (await page.locator('canvas.tl-viewport').boundingBox())!;
-  const found: (ViewPoint | null)[] = tests.map(() => null);
-  for (let fy = 0.2; fy <= 0.9 && found.includes(null); fy += 0.025) {
-    for (let fx = 0.1; fx <= 0.76 && found.includes(null); fx += 0.025) {
+  const found: ViewPoint[][] = tests.map(() => []);
+  const open = (): boolean => found.some((ps) => ps.length < most);
+  for (let fy = 0.2; fy <= 0.9 && open(); fy += 0.025) {
+    for (let fx = 0.1; fx <= 0.76 && open(); fx += 0.025) {
       const p = { x: Math.round(box.x + box.width * fx), y: Math.round(box.y + box.height * fy) };
       await page.mouse.move(p.x, p.y);
       // The pick for this point answered (the tool publishes where its hover was picked).
@@ -443,7 +449,7 @@ async function pointsWhere(page: Page, tests: readonly ((cell: readonly number[]
       }
       if (hover?.mine !== true) continue;
       tests.forEach((t, i) => {
-        if (found[i] === null && t(hover!.cell)) found[i] = p;
+        if (found[i]!.length < most && t(hover!.cell)) found[i]!.push(p);
       });
     }
   }
@@ -1282,39 +1288,63 @@ async function plantsRail(page: Page, be: E2EBackend, grown: Array<RoutePlant & 
   const cell = (q: RoutePlant): [number, number] => [Math.floor(q.at[0]! / 0.5), Math.floor(q.at[2]! / 0.5)];
   const near = (c: readonly number[], q: RoutePlant, r: number): boolean => Math.max(Math.abs(c[0]! - cell(q)[0]), Math.abs(c[2]! - cell(q)[1])) <= r;
   // Two plants, the nearest the view's middle first; the second's new place 3 to 5 m off it on open ground of the patch.
+  // The scan finds points by the solid pick, which passes a trunk the plants' pick meets: a point over the ground by
+  // one plant can be over another's trunk in front of it. So each plant's points are pressed in turn until the press
+  // takes that plant (one let go with Esc otherwise); the scan's first point alone picked whichever tree stood in front.
   const [a, b] = grown;
-  const [pa, pb, to] = await pointsWhere(page, [
+  const [pas, pbs, tos] = await pointsWhereAll(page, [
     (c) => near(c, a!, 2),
     (c) => near(c, b!, 2),
     (c) => c[1] === -1 && !near(c, b!, 5) && near(c, b!, 10) && c[0]! >= STAND.x0 && c[0]! <= STAND.x1 && c[2]! >= STAND.z0 && c[2]! <= STAND.z1,
-  ]);
-  const out: Record<string, unknown> = { first: a!.id, second: b!.id, points: { first: pa, second: pb, to } };
-  if (pa != null) {
-    await page.mouse.move(pa.x - 3, pa.y);
-    await page.mouse.move(pa.x, pa.y);
-    await until(page, async () => ((await brushStamp(page))?.hover?.mine === true ? null : 'the pointer not over the world'), 3000);
-    await page.mouse.down();
-    await page.mouse.up();
-    const picked = await until(page, async () => ((await plantsStamp(page))?.picked != null ? null : 'no plant picked'), 4000);
-    const was = (await plantsStamp(page))?.picked ?? null;
-    if (picked.ok) await page.keyboard.press('Delete');
-    const erased = await until(page, async () => ((await plantsStamp(page))?.picked?.erased === true ? null : 'the pick not erased'), 15_000);
-    out['deleted'] = { picked: was, erased: erased.ok };
-  }
-  if (pb != null && to != null) {
-    await page.mouse.move(pb.x - 3, pb.y);
-    await page.mouse.move(pb.x, pb.y);
-    await until(page, async () => ((await brushStamp(page))?.hover?.mine === true ? null : 'the pointer not over the world'), 3000);
-    await page.mouse.down();
-    const took = await until(page, async () => ((await plantsStamp(page))?.dragging != null ? null : 'the press took no plant'), 4000);
-    const was = (await plantsStamp(page))?.picked ?? null;
-    for (let i = 1; i <= 16; i++) {
-      await page.mouse.move(pb.x + ((to.x - pb.x) * i) / 16, pb.y + ((to.y - pb.y) * i) / 16);
-      await page.waitForTimeout(40);
+  ], 4);
+  const to = tos![0] ?? null;
+  // Esc only while a plant is picked: with none it would close the mode.
+  const letGo = async (): Promise<void> => {
+    if ((await plantsStamp(page))?.picked != null) await page.keyboard.press('Escape');
+  };
+  // Pressed at each point until the press takes `want` (held when `hold`, else released); the tries told.
+  const pressOn = async (points: readonly ViewPoint[], want: string, hold: boolean): Promise<{ at: ViewPoint | null; tries: string[] }> => {
+    const tries: string[] = [];
+    for (const p of points) {
+      await page.mouse.move(p.x - 3, p.y);
+      await page.mouse.move(p.x, p.y);
+      await until(page, async () => ((await brushStamp(page))?.hover?.mine === true ? null : 'the pointer not over the world'), 3000);
+      await page.mouse.down();
+      const took = await until(page, async () => ((await plantsStamp(page))?.picked != null ? null : 'no plant picked'), 4000);
+      const id = took.ok ? ((await plantsStamp(page))?.picked?.id ?? '') : '';
+      tries.push(id === '' ? 'none' : id);
+      if (id === want) {
+        if (!hold) await page.mouse.up();
+        return { at: p, tries };
+      }
+      await page.mouse.up();
+      await letGo();
     }
-    await page.mouse.up();
-    const moved = await until(page, async () => ((await plantsStamp(page))?.picked?.moved === true ? null : 'the plant not moved'), 15_000);
-    out['moved'] = { picked: was, took: took.ok, now: (await plantsStamp(page))?.picked ?? null, ok: moved.ok };
+    return { at: null, tries };
+  };
+  const out: Record<string, unknown> = { first: a!.id, second: b!.id, points: { first: pas!.length, second: pbs!.length, to } };
+  if (pas!.length > 0) {
+    const pressed = await pressOn(pas!, a!.id, false);
+    const was = (await plantsStamp(page))?.picked ?? null;
+    if (pressed.at !== null) await page.keyboard.press('Delete');
+    const erased = pressed.at !== null ? await until(page, async () => ((await plantsStamp(page))?.picked?.erased === true ? null : 'the pick not erased'), 15_000) : { ok: false };
+    out['deleted'] = { at: pressed.at, tries: pressed.tries, picked: was, erased: erased.ok };
+    await letGo();
+  }
+  if (pbs!.length > 0 && to != null) {
+    const pressed = await pressOn(pbs!, b!.id, true);
+    const pb = pressed.at;
+    if (pb !== null) {
+      const took = await until(page, async () => ((await plantsStamp(page))?.dragging != null ? null : 'the press took no plant'), 4000);
+      const was = (await plantsStamp(page))?.picked ?? null;
+      for (let i = 1; i <= 16; i++) {
+        await page.mouse.move(pb.x + ((to.x - pb.x) * i) / 16, pb.y + ((to.y - pb.y) * i) / 16);
+        await page.waitForTimeout(40);
+      }
+      await page.mouse.up();
+      const moved = await until(page, async () => ((await plantsStamp(page))?.picked?.moved === true ? null : 'the plant not moved'), 15_000);
+      out['moved'] = { at: pb, tries: pressed.tries, picked: was, took: took.ok, now: (await plantsStamp(page))?.picked ?? null, ok: moved.ok };
+    } else out['moved'] = { at: null, tries: pressed.tries, ok: false };
   }
   const after = await yardPlants(be);
   out['plantsAfter'] = after.length;
