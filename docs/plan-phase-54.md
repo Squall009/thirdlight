@@ -244,7 +244,7 @@ no second recording, no second follower.
 | 54.3 | done 2026-12-10 — byte budget with carry-over, `ActionSource.record` + `ActionFrame.netSent` (secret by length), recording text, recorded transport for replays (c4d9cb3a) |
 | 54.4 | done 2026-12-10 — `hidden_step_hz` (2), worker and page frame loop step on a timer while hidden, no drawing, `ctx.input.pageHidden()`; no catch-up burst on return; browser run unverified (78b1cbb2) |
 | 54.5 | done 2026-12-10 — proven as built: connections live with the play across scene swaps (two voxel worlds), a reload and a run restart; nothing lost or reordered (67ff6cfa) |
-| 54.6 | done 2026-12-10 — `ctx.net.time.now/sample`, `ctx.net.serverTime/rtt` per endpoint, `ActionFrame.netTime`; 100 % of reports within 20 ms on a 150 ms-jitter link, replay identical (COMMIT) |
+| 54.6 | done 2026-12-10 — `ctx.net.time.now/sample`, `ctx.net.serverTime/rtt` per endpoint, `ActionFrame.netTime`; 100 % of reports within 20 ms on a 150 ms-jitter link, replay identical (9fcabd9b) |
 | 54.7 | not started |
 | 54.8 | not started |
 | 54a close | not started |
