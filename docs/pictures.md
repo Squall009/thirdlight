@@ -285,8 +285,8 @@ project as a new file renamed into place, so a placement replaces the bench proj
 town; the copy leaves out what is written in place (`.thirdlight/`, `cache/voxel-undo`) and writes the files naming
 the project (`project.json`, `content.json`, the scenes) anew. One folder a bench (a new key replaces it); the three
 hold at most 2 GB of their own bytes together, and none is made under 4 GB free. Engine code is not in the key: a
-cached world is a project saved by an earlier build, which the engine opens anyway; `--rebuild` after a change to
-what a placement writes. A run that changes a world's drawing fields (`--ways …+impostorSize`) places its own forest.
+cached world is a project saved by an earlier build, which the engine opens anyway; an engine change to what a
+placement writes, without a stored-format bump, is served the stale world until `--rebuild`, so rebuild after one. A run that changes a world's drawing fields (`--ways …+impostorSize`) places its own forest.
 Every run's place, take and undo seconds are in `pictures.json` (`runSeconds`).
 
 The pack: one PNG a picture (`L01-street-noon.png` …), `pictures.json` (id, title, what to look for, file, settle

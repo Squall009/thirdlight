@@ -226,8 +226,6 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   every far root's parents' matrices, outside any profiler span (cheap now).
 - From 53's close review: `tools/voxel-bench/gpu-pass-tally.ts` times passes with timestamp queries of its own beside the
   profiler's pass list: a bench-only device trace for diagnosis, never a reading a later item builds on.
-- From 53's close review: bench world keys leave out engine code (`codeDigest(…, true)`), so an engine change to what a
-  placement writes without a format bump serves a stale cached world until `--rebuild` (to be said in docs/pictures.md).
 - A general unification of structure grids, props and splines into one authoring workflow (they already share
   "a definition generates voxels, hand edits are overrides"; storage differs because a turned building keeps its
   own lattice).
