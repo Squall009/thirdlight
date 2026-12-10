@@ -28,7 +28,7 @@ import * as THREE from 'three';
 
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw } from './attribute-instancing';
 import { COPY_BOX_FLOAT, COPY_FLOATS } from './occlusion-instances-rule';
-import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
+import { AFTER_PYRAMID_KEY } from './occlusion-passes';
 import type { FarCover } from './voxel-far-common';
 
 /** Floats a far node takes in its group's instance buffer (the culler's copy layout). */
@@ -107,8 +107,6 @@ export class FarNodeCopies implements CullableCopies {
 
   /** Right before a draw (the group mesh's `onBeforeRender`): `view` is the view's draw. */
   beforeDraw(scene: THREE.Object3D, view: boolean): void {
-    // The view's march is what the pyramid path saves: occlusion `auto` turns it on for the scene.
-    if (view) wantPyramidPath(scene);
     // A culler on the GPU takes the draw before its first render object is made (its build reads nodes by list).
     if (this.indirect === null) (scene.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(this);
     this.drawnOnce = true;

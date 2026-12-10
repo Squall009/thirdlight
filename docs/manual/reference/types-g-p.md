@@ -1097,8 +1097,9 @@ Declared in `packages/project-model/src/render-settings.ts`.
  * Occlusion culling: what solid things in front hide is not drawn. `on`
  * culls with a depth pyramid on WebGPU (WebGL 2 has no culling path and
  * draws everything); `auto` (and a project that does not set it) culls
- * nothing for now: the depth pyramid's two-pass frame costs an open view more
- * than it saves at the sizes measured; `off` draws everything in view.
+ * nothing, voxel worlds included: the depth pyramid saves GPU time where much
+ * is hidden, but its two-pass frame costs the page more than it saves where
+ * much is drawn; `off` draws everything in view.
  * Culling draws the same picture as without it, so `on` changes cost, never
  * the look.
  */

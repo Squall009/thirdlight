@@ -15,7 +15,8 @@ import { OCCLUSION_NO_PATH_PROBLEM, OCCLUSION_SWITCH_KEY, OcclusionCuller, occlu
 import { createQualityControl } from './quality-control';
 import { createRenderControl } from './render-control';
 import { LodTuning } from './lod-switch';
-import { liftedForSecondPass } from './occlusion-passes';
+import { AFTER_PYRAMID_KEY, liftedForSecondPass } from './occlusion-passes';
+import { FAR_NODE_FLOATS, FarNodeCopies } from './voxel-far-cull';
 import { declareVertexReach, vertexReachOf } from './vertex-reach';
 import { HIDDEN_BY_OCCLUSION, HIDDEN_BY_ROOM, hiddenFromView, hideFromView } from './view-hidden';
 
@@ -206,6 +207,35 @@ describe('occlusion culler', () => {
     expect([occlusionPyramidFromUrl('?occlusion=pyramid'), occlusionPyramidFromUrl('?occlusion=pyramid:4'), occlusionPyramidFromUrl('?occlusion=hiz'), occlusionPyramidFromUrl('?occlusion=pyramid:x')]).toEqual([0, 4, null, null]);
     const pinned = culler({ value: 'on' }, { value: 'webgpu' }, 'off');
     expect(pinned.c.diagnostics()).toMatchObject({ path: 'off', source: 'page', pinned: 'off' });
+  });
+
+  it('auto on a voxel world builds no pyramid pass and lists no occludee; occlusion_culling 2 still takes the pyramid', () => {
+    const setting = { value: 'auto' as OcclusionCulling };
+    const gpu = {};
+    const scene = new THREE.Scene();
+    // A voxel world's far field (its node boxes' draw, drawn after the pyramid when there is one) and draws that could be culled.
+    const far = box(50);
+    const farNodes = new FarNodeCopies(far, new THREE.InstancedInterleavedBuffer(new Float32Array(4 * FAR_NODE_FLOATS), FAR_NODE_FLOATS), new Float32Array(4 * 6), 4);
+    expect(far.userData[AFTER_PYRAMID_KEY]).toBe(true);
+    scene.add(far, ...Array.from({ length: 6 }, () => box(4)));
+    const c = new OcclusionCuller({ scene, setting: () => setting.value, renderer: () => 'webgpu', pinned: null, gpu: () => gpu });
+    for (let i = 0; i < 3; i++) {
+      // The view draws the far field every frame: that alone never turns the pyramid on.
+      farNodes.beforeDraw(scene, true);
+      c.update();
+    }
+    expect(c.needsEnvironment()).toBe(false);
+    expect(c.scenePasses()).toBeNull();
+    expect(c.diagnostics()).toMatchObject({ setting: 'auto', path: 'off', source: 'setting', occludees: 0, tested: 0, pass1Culled: 0, pass2Drawn: 0, pyramid: null, gpuMs: null });
+    setting.value = 'on';
+    c.update();
+    expect(c.needsEnvironment()).toBe(true);
+    expect(c.diagnostics()).toMatchObject({ setting: 'on', path: 'hiz', source: 'setting' });
+    expect(c.diagnostics().occludees).toBeGreaterThan(0);
+    setting.value = 'auto';
+    c.update();
+    expect([c.path(), c.diagnostics().occludees, c.needsEnvironment()]).toEqual(['off', 0, false]);
+    c.dispose();
   });
 
   it('an on setting on WebGL 2 draws everything and says so once; auto and a WebGPU renderer say nothing', () => {
