@@ -60,6 +60,8 @@ export {
   scanAudioContainer,
   scanWasmContainer,
   textPatternCounts,
+  socketNameProblem,
+  SOCKET_TRANSPORT_FORM,
   type ContainerResult,
   type M2ScanCounts,
 } from './export-content-scan';
