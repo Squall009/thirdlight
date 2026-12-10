@@ -42,7 +42,7 @@ import { cameraRelative, cameraRelativeModelView } from './camera-relative';
 import type { N } from './effects-tsl';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { OWN_MOTION_KEY, worldMotion } from './motion-vectors';
-import { AFTER_PYRAMID_KEY } from './occlusion-passes';
+import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
 import { texelTexture } from './texel-texture-node';
 import { FAR_PAGE_CELLS, faceOfCode, INSIDE_FACE_CODE, type FarBrickTextures } from './voxel-far-brick-field';
 import { farFragmentDepth, type FarCover } from './voxel-far-common';
@@ -322,8 +322,9 @@ export class FarVisibility {
     if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
     this.sync();
     this.motion();
-    // The culler is the frame's scene's: the brick draws find it through their own scene.
+    // The culler and the pyramid path are the frame's scene's: the brick draws find them through their own scene.
     this.scene.userData[INSTANCE_CULLER_KEY] = scene.userData[INSTANCE_CULLER_KEY];
+    if ((scene as THREE.Scene).overrideMaterial == null) wantPyramidPath(scene);
     r.getClearColor(this.clear);
     const alpha = r.getClearAlpha();
     const flags = [r.autoClear, r.autoClearColor, r.autoClearDepth, r.autoClearStencil] as const;

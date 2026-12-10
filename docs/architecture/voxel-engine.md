@@ -818,10 +818,10 @@ page in the same commit.
   a bank's detail noise or wake (the march's only). Looked at: pictures L64–L66 (plan-51 §9 "51.6").
 - **Bricks**: 8³ cells with 9³ distance samples, 4³ bricks a node, a node 32³ cells of its level; two 3D
   atlases; drawn through a **visibility target** (brick id and depth) and **one deferred shade** with fog by
-  the hit's depth; node boxes are rows of the **culled-instance table** (frustum in compute, the depth pyramid only
-  where a project turns occlusion culling on, indirect draws); what is seen feeds back to what is built. Occlusion
-  `auto` culls nothing on voxel worlds: the pyramid saves GPU time where walls and hills hide much, but its two-pass
-  frame costs the page more than that on the demo's forest (plan-53 §9 "53.5").
+  the hit's depth; node boxes are rows of the **culled-instance table** (frustum and depth pyramid in compute,
+  indirect draws); what is seen feeds back to what is built. Occlusion `auto` takes the depth pyramid wherever a
+  far field draws: at low on Iris Xe it cut the GPU frame from 15–20 to about 9 ms in the town and at the demo's
+  start, for 1–6 ms of page time inside the page's own frame (plan-53 §9 "53.5").
 - **Bake level** per voxel world: 2 m (default), 1 m or 0.5 m; by region, resumable; exports ship what the level
   says. Measured on the 8 km test world: 355 MB at 2 m, 1.36 GB at 1 m, 5.0 GB at 0.5 m.
 - **Kit pieces** (`voxel-kit-format.md`): the slots are the **case table** (the edge catalogue), open and versioned:

@@ -50,6 +50,22 @@ import { WholeOcclusion } from './occlusion-whole';
  */
 export const AFTER_PYRAMID_KEY = '__tlAfterPyramid';
 
+/** `scene.userData[PYRAMID_WANTED_KEY]`: when (ms, `performance.now()`) a draw last asked for the pyramid path. */
+const PYRAMID_WANTED_KEY = '__tlPyramidWanted';
+/** How long a draw's ask holds after its last draw (a hidden far field gives the path back after it). */
+const PYRAMID_WANTED_MS = 2000;
+
+/** Right before its draw: `scene` draws something the pyramid path saves pixels on (occlusion `auto` turns it on). */
+export function wantPyramidPath(scene: THREE.Object3D): void {
+  scene.userData[PYRAMID_WANTED_KEY] = performance.now();
+}
+
+/** Whether a draw of `scene` asked for the pyramid path lately. */
+export function pyramidPathWanted(scene: THREE.Object3D): boolean {
+  const t = scene.userData[PYRAMID_WANTED_KEY] as number | undefined;
+  return t !== undefined && performance.now() - t < PYRAMID_WANTED_MS;
+}
+
 /** What the environment renderer's scene pass asks of a frame drawn in two passes. */
 export interface ScenePasses {
   /**

@@ -5,7 +5,7 @@
  * the path changes, and reports itself on the canvas and the scene's switch.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { occludeeClassOf } from '@thirdlight/runtime';
 import { type OcclusionCulling } from '@thirdlight/project-model';
@@ -209,7 +209,10 @@ describe('occlusion culler', () => {
     expect(pinned.c.diagnostics()).toMatchObject({ path: 'off', source: 'page', pinned: 'off' });
   });
 
-  it('auto on a voxel world builds no pyramid pass and lists no occludee; occlusion_culling 2 still takes the pyramid', () => {
+  it('auto takes the pyramid only while a voxel far field draws: none drawn (or 2 s after its last draw) builds no two-pass frame and lists no occludee; on always takes it', () => {
+    const clock = { now: 1000 };
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+    onTestFinished(() => now.mockRestore());
     const setting = { value: 'auto' as OcclusionCulling };
     const gpu = {};
     const scene = new THREE.Scene();
@@ -219,14 +222,34 @@ describe('occlusion culler', () => {
     expect(far.userData[AFTER_PYRAMID_KEY]).toBe(true);
     scene.add(far, ...Array.from({ length: 6 }, () => box(4)));
     const c = new OcclusionCuller({ scene, setting: () => setting.value, renderer: () => 'webgpu', pinned: null, gpu: () => gpu });
-    for (let i = 0; i < 3; i++) {
-      // The view draws the far field every frame: that alone never turns the pyramid on.
-      farNodes.beforeDraw(scene, true);
-      c.update();
-    }
-    expect(c.needsEnvironment()).toBe(false);
-    expect(c.scenePasses()).toBeNull();
-    expect(c.diagnostics()).toMatchObject({ setting: 'auto', path: 'off', source: 'setting', occludees: 0, tested: 0, pass1Culled: 0, pass2Drawn: 0, pyramid: null, gpuMs: null });
+    const off = (): void => {
+      expect(c.needsEnvironment()).toBe(false);
+      expect(c.scenePasses()).toBeNull();
+      expect(c.diagnostics()).toMatchObject({ setting: 'auto', path: 'off', source: 'setting', occludees: 0, tested: 0, pass1Culled: 0, pass2Drawn: 0, pyramid: null, gpuMs: null });
+    };
+    // No far field drawn yet: nothing culls.
+    for (let i = 0; i < 3; i++) c.update();
+    off();
+    // The view draws the far field: auto takes the pyramid.
+    farNodes.beforeDraw(scene, true);
+    c.update();
+    expect(c.diagnostics()).toMatchObject({ setting: 'auto', path: 'hiz', source: 'setting' });
+    expect(c.diagnostics().occludees).toBeGreaterThan(0);
+    // A draw that is not the view's (a shadow map) never asks.
+    clock.now += 2001;
+    farNodes.beforeDraw(scene, false);
+    c.update();
+    off();
+    // The view's draw again, then 2 s without one: the path is given back.
+    farNodes.beforeDraw(scene, true);
+    c.update();
+    expect(c.path()).toBe('hiz');
+    clock.now += 1999;
+    c.update();
+    expect(c.path()).toBe('hiz');
+    clock.now += 2;
+    c.update();
+    off();
     setting.value = 'on';
     c.update();
     expect(c.needsEnvironment()).toBe(true);
@@ -234,7 +257,7 @@ describe('occlusion culler', () => {
     expect(c.diagnostics().occludees).toBeGreaterThan(0);
     setting.value = 'auto';
     c.update();
-    expect([c.path(), c.diagnostics().occludees, c.needsEnvironment()]).toEqual(['off', 0, false]);
+    off();
     c.dispose();
   });
 
