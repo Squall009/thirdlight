@@ -38,7 +38,8 @@ describe('render targets in three-adapter', () => {
     .map((f) => ({ file: f, text: readFileSync(new URL(f, dir), 'utf8') }));
 
   it('sets the renderer target or outputs only in the helper and its listed owners', () => {
-    const setters = /\.(setRenderTarget|setMRT)\s*!?\s*\(/;
+    // Plain, non-null asserted (`!`) and optional (`?.`) calls alike.
+    const setters = /\.(setRenderTarget|setMRT)\s*(!|\?\.)?\s*\(/;
     const outside = sources.filter((s) => setters.test(s.text) && OWNERS[s.file] === undefined).map((s) => s.file);
     expect(outside).toEqual([]);
     // Each owner still sets one (a stale entry would let a new draw hide behind it).
