@@ -156,6 +156,7 @@ interface MutationFailure {
 | [`setMaterial`](ops-detail-a-s.md#op-setMaterial) | { material: MaterialDef } | `materials` |
 | [`setMaterialProfile`](ops-detail-a-s.md#op-setMaterialProfile) | { profile: MaterialProfile } | `materialProfiles` |
 | [`setModes`](ops-detail-a-s.md#op-setModes) | { modes: GameMode[] } | `modes` |
+| [`setNetEndpoints`](ops-detail-a-s.md#op-setNetEndpoints) | { endpoints: NetEndpoint[] } | `netEndpoints` |
 | [`setSaveSchema`](ops-detail-a-s.md#op-setSaveSchema) | { schema: SaveSchema \| null } | `saveSchema` |
 | [`setScenePlane`](ops-detail-a-s.md#op-setScenePlane) | { sceneId: string; plane: PlaneLock \| null } |  |
 | [`setScriptLibrary`](ops-detail-a-s.md#op-setScriptLibrary) | ScriptLibraryPatch | `scriptLibraries` |
@@ -166,7 +167,7 @@ interface MutationFailure {
 | [`setTags`](ops-detail-a-s.md#op-setTags) | SetTagsArgs | `tags` |
 | [`setTimeline`](ops-detail-a-s.md#op-setTimeline) | { timeline: TimelineAsset } | `timelines` |
 | [`setTransform`](ops-detail-a-s.md#op-setTransform) | SetTransformArgs |  |
-| [`setUiDocument`](ops-detail-a-s.md#op-setUiDocument) | { document: UiDocument } | `uiDocuments` |
+| [`setUiDocument`](ops-detail-s-w.md#op-setUiDocument) | { document: UiDocument } | `uiDocuments` |
 | [`setUiTheme`](ops-detail-s-w.md#op-setUiTheme) | { theme: UiTheme } | `uiThemes` |
 | [`setVoxelKit`](ops-detail-s-w.md#op-setVoxelKit) | { kit: VoxelKit } | `voxelKits` |
 | [`undo`](ops-detail-s-w.md#op-undo) | EmptyArgs |  |

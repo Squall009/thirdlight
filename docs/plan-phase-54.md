@@ -188,13 +188,25 @@ no second recording, no second follower.
   back on a later frame (the asset handles' model); the thread that holds the runtime services them with one
   `NetHost`: the worker by default, the page in single mode, Node in tests.
 
+- 2026-12-10 (lead default): endpoints are `content.netEndpoints` [{ id, url, playUrl? }], set whole by
+  `setNetEndpoints`; addresses carry no credentials, query or fragment (a token goes in the game's own messages).
+  The ids and addresses reach the page from where it runs (Play: the page config the backend writes with the
+  policy; an export: `network.json`), not through the content manifest, so a deploy-time edit needs no rebuild.
+- 2026-12-10 (lead default): a worker runs under its own script's policy, so Play asks for the worker script with
+  `?content=<id>` when the play has endpoints and that response carries the play's `connect-src` (the worker
+  script stays cached for plays without endpoints).
+- 2026-12-10 (lead default): `ctx.net` keeps one live connection per endpoint; the bounded outgoing buffer is
+  1 MiB per connection a step (runtime: `send` returns false) and 1 MiB unsent on the socket (host: an `error`
+  event "overflow", the message not sent); a message is at most 1 MiB both ways (a bigger received one closes
+  the link with 1009); 256 events ride on one frame, the rest wait (54.3 adds the byte budget).
+
 ## 8. Progress
 
 | Item | State |
 |---|---|
 | 54.0 | done 2026-12-10 — survey in §9: three current, `ws` reused, the socket where the simulation runs; hand run and bench not run |
-| 54.1 | not started |
-| 54.2 | not started |
+| 54.1 | done 2026-12-10 — `content.netEndpoints` + `setNetEndpoints`, Network card, Play policy exact (page and worker script), export `network.json`; transport scan exception in its own commit |
+| 54.2 | done 2026-12-10 — `ctx.net` (open, connection, events; connection state, send, close), events as frame input, `NetHost` + socket transport where the simulation runs |
 | 54.3 | not started |
 | 54.4 | not started |
 | 54.5 | not started |
@@ -216,6 +228,21 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.1–54.2 — endpoints and the connection (2026-12-10)
+
+- Proven over HTTP on a real backend (`tests/integration/net/endpoints-http.test.ts`): the play shell's
+  `connect-src` is exactly `'self' blob:` plus the two declared Play addresses; the worker script asked with the
+  play's content id carries the same list, without it the plain policy; the export writes `network.json` with
+  the export addresses only (no address in the manifest, page or scripts); a hand-edited copy is the one read, a
+  `ws://` entry in it refused. Bad addresses and duplicate ids are refused; undo/redo restore the list.
+- Proven with a real `ws` server, in the page and in a real worker (`tests/integration/net/connection.test.ts`,
+  both modes): an undeclared id refused with `net_endpoint_unknown`; 16 KiB out and echoed back (byte sums
+  equal); 6 keep-alives of 2 bytes counted by the server over 60 s of game time; 17 × 64 KiB in one step: 16
+  queued, the 17th refused (the server got 16); the server's close (4000, "bye") seen as an event, state closed.
+- The export's scripts hold the socket constructor once each (`globalThis.WebSocket`, the transport) and nowhere
+  else (`js/main.js`, `js/sim-worker.js`). A real browser's socket in Play and in an export: **unverified**
+  (no browser test by rule; the owner's first online session shows it).
 
 ### 54.0 — the opening (2026-12-10)
 

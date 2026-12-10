@@ -720,6 +720,7 @@ export class Projection {
       case 'setInput':
       case 'setCollisionLayers':
       case 'setLightLayers':
+      case 'setNetEndpoints':
       // Game modes and behavior groups (tracked by the client from the change data).
       case 'setModes':
       case 'setBehaviorGroups':

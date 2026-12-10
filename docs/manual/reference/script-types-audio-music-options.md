@@ -1,8 +1,19 @@
-# Script API types (from `AudioStingerOptions`)
+# Script API types (from `AudioMusicOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-audio-music-options"></a>
+## `AudioMusicOptions`
+
+```ts
+/** Options of `ctx.audio.music`. */
+export interface AudioMusicOptions {
+  /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
+  owner?: 'object' | 'scene' | 'none';
+}
+```
 
 <a id="script-type-audio-stinger-options"></a>
 ## `AudioStingerOptions`
@@ -774,6 +785,50 @@ export interface SaveStorageInfo {
 export type AssetHandleState = 'loading' | 'ready' | 'failed';
 ```
 
+<a id="script-type-net-connection"></a>
+## `NetConnection`
+
+```ts
+/** A connection a script opened. */
+export interface NetConnection {
+  /** The connection's number (unique for the play). */
+  readonly id: number;
+  /** The endpoint id it was opened by. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /**
+   * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
+   * the connection is not open, the message is too long, or the step's sends would pass the connection's buffer
+   * (1 MiB). `secret` marks a message a recording keeps only the length of (a password).
+   */
+  send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
+  /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
+  close(code?: number, reason?: string): void;
+}
+```
+
+<a id="script-type-net-event"></a>
+## `NetEvent`
+
+```ts
+/** One event as a script reads it. */
+export interface NetEvent {
+  /** The endpoint id of its connection. */
+  readonly endpoint: string;
+  /** 'open', 'message', 'close' or 'error'. */
+  readonly kind: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly time: number;
+  /** A message's bytes (null for the other kinds). */
+  readonly data: Uint8Array | null;
+  /** A close's code (0 for the other kinds). */
+  readonly code: number;
+  /** A close's reason or an error's message ('' when none). */
+  readonly reason: string;
+}
+```
+
 <a id="script-type-behavior-ui-view"></a>
 ## `BehaviorUiView`
 
@@ -1119,6 +1174,14 @@ export interface ProjectSaveFile {
 export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
 ```
 
+<a id="script-type-net-event-kind"></a>
+## `NetEventKind`
+
+```ts
+/** What happened to a connection. */
+export type NetEventKind = 'open' | 'message' | 'close' | 'error';
+```
+
 <a id="script-type-physics-vec3"></a>
 ## `PhysicsVec3`
 
@@ -1244,30 +1307,5 @@ export interface VoxelValue {
 /** What stops a ray (`raycast`): a voxel drawn as a body (`solid`), or one that blocks light (`light`). */
 export interface VoxelRayOptions {
   readonly stop?: 'solid' | 'light';
-}
-```
-
-<a id="script-type-voxel-ray-hit"></a>
-## `VoxelRayHit`
-
-```ts
-/** Where a ray met the world. */
-export interface VoxelRayHit {
-  /** Metres from the origin to where the ray enters the voxel. */
-  readonly distance: number;
-  /** That point (world metres). */
-  readonly point: readonly [number, number, number];
-  /** The centre of the voxel hit (world metres): `get`, `dig` and `set` at it act on that voxel. */
-  readonly at: readonly [number, number, number];
-  /** The face entered, as its outward normal (0, 0, 0: the ray started inside). */
-  readonly normal: readonly [number, number, number];
-  /** The voxel (null: met in the coarser levels or the far field, which hold no single voxel). */
-  readonly voxel: VoxelValue | null;
-  /** Met in the far field or a coarser level than full detail. */
-  readonly far: boolean;
-  /** Whose cells it met: 0 the world's own, else the structure's grid id (its object's `voxelStructure.grid`). */
-  readonly grid: number;
-  /** The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres). */
-  readonly cell: readonly [number, number, number];
 }
 ```

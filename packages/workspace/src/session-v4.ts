@@ -1142,6 +1142,8 @@ export function serveQueryV4(s: ProjectSession, op: QueryOp, projectId: string, 
         collisionLayers: [...((state.content as { collisionLayers?: string[] }).collisionLayers ?? [])],
         // The light layer names (editor labels by layer number).
         lightLayers: [...((state.content as { lightLayers?: string[] }).lightLayers ?? [])],
+        // The network endpoints.
+        netEndpoints: JSON.parse(JSON.stringify((state.content as { netEndpoints?: unknown[] }).netEndpoints ?? [])) as unknown,
         // The game modes and behavior groups.
         modes: JSON.parse(JSON.stringify((state.content as { modes?: unknown[] }).modes ?? [])) as unknown,
         behaviorGroups: [...((state.content as { behaviorGroups?: string[] }).behaviorGroups ?? [])],

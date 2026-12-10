@@ -16,6 +16,7 @@ import {
   type PointerSample,
 } from './actions';
 import { MAX_FRAME_ASSET_ANSWERS, validateAssetAnswers, type AssetHandleAnswer, type RuntimeAssetHandles } from './asset-handles';
+import { MAX_FRAME_NET_EVENTS, type RuntimeNet } from './net';
 import type { GameplayBlocks } from './blocks';
 import { DebugCommands } from './debug-commands';
 import { validateDialogueInput, type DialogueInputRecord, type DialogueRunner } from './dialogue';
@@ -53,6 +54,7 @@ export class InputSourceError extends Error {
 export interface InputHost {
   readonly saves: RuntimeSaves;
   readonly assetHandles: RuntimeAssetHandles;
+  readonly net: RuntimeNet;
   readonly ui: UiState;
   readonly dialogue: DialogueRunner;
   readonly modes: ModeState;
@@ -117,6 +119,8 @@ export class RuntimeInput {
     raw = rideOnFrame(raw, 'ui', this.uiQueue.length, (n) => this.uiQueue.splice(0, n), MAX_FRAME_UI_EVENTS);
     raw = rideOnFrame(raw, 'dialogue', this.dialogueQueue.length, (n) => this.dialogueQueue.splice(0, n), DIALOGUE_FRAME_INPUTS);
     raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
+    // The network events, in arrival order (the rest wait for the next step).
+    raw = rideOnFrame(raw, 'net', host.net.pending, (n) => host.net.take(n), MAX_FRAME_NET_EVENTS);
     // Equal action values of the last frame are shared (immutable).
     const check = validateActionFrame(raw, stepIndex, this.lastFrame ?? undefined);
     if (!check.ok) throw new InputFrameError(check.field, check.message);
@@ -127,6 +131,8 @@ export class RuntimeInput {
     if (check.frame.saves !== undefined) host.saves.deliver(check.frame.saves);
     // The answers to asset loads (a script sees ready in this step).
     host.assetHandles.deliver(check.frame.assets);
+    // This step's network events (a script reads them in the step they arrived).
+    host.net.deliver(check.frame.net);
     // The host's input status (device, bindings, rebind events).
     this.status.apply(check.frame.input);
     this.deliverUiEvents(check.frame.ui, stepIndex);
@@ -140,6 +146,7 @@ export class RuntimeInput {
     this.debugCommands.clearStep();
     this.host.ui.deliver(undefined);
     this.host.dialogue.deliver(undefined);
+    this.host.net.deliver(undefined);
   }
 
   /**

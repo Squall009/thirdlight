@@ -23,6 +23,7 @@ import type { ModeState } from './modes';
 import type { PresentationRequests } from './presentation-requests';
 import type { RuntimeSaves } from './project-saves';
 import type { RuntimeAssetHandles } from './asset-handles';
+import type { RuntimeNet } from './net';
 import type { ScriptAudioControl } from './script-audio';
 import { modeControlOf, type blockControls } from './script-controls';
 import type { RuntimeViews } from './views';
@@ -72,6 +73,7 @@ export interface ScriptContextParts {
   readonly shell: BehaviorShell;
   readonly saves: RuntimeSaves;
   readonly assetHandles: RuntimeAssetHandles;
+  readonly net: RuntimeNet;
   readonly ui: UiState;
   readonly engineStats: EngineStatsHolder;
   readonly loop: FrameLoop;
@@ -193,6 +195,8 @@ function contextFields(p: ScriptContextParts, phase: SimulationPhase, modes: Beh
   // Project saves (ctx.saves).
   fields['saves'] = { value: p.saves.api, enumerable: true };
   fields['assets'] = { value: p.assetHandles.api, enumerable: true };
+  // Network connections (ctx.net).
+  fields['net'] = { value: p.net.api, enumerable: true };
   // The project UI (the step's UI events in the intent phase).
   fields['ui'] = { value: ui, enumerable: true };
   fields['stats'] = { get: () => p.engineStats.now(), enumerable: true };

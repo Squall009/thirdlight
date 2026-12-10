@@ -27,6 +27,7 @@ import { KEY_CODE_RE, validateInputStatus, type InputStatusEntry } from './input
 import { validateUiEvents, type UiEventRecord } from './ui';
 import { validateDialogueInputs, type DialogueInputRecord } from './dialogue';
 import { validateAssetAnswers, type AssetHandleAnswer } from './asset-handles';
+import { validateNetEvents, type NetEventRecord } from './net';
 import { isPlainObject } from '@thirdlight/shared';
 import { INPUT_ACTIONS_BOUND, MOVE_QUANTUM, quantizeMove } from '@thirdlight/project-model';
 
@@ -107,6 +108,14 @@ export interface ActionFrame {
    * @graphNode skip a script reads its handles with ctx.assets.state
    */
   assets?: readonly AssetHandleAnswer[];
+  /**
+   * Optional: the network events of this step (a connection opened, a
+   * message, a close, an error), in arrival order with their arrival time —
+   * part of the input so a recording replays them at the step they arrived.
+   * Absent: none.
+   * @graphNode skip a script reads them with ctx.net.events
+   */
+  net?: readonly NetEventRecord[];
 }
 
 /** One debug command call carried by an input frame. */
@@ -335,7 +344,7 @@ export function validateActionFrame(
     return { ok: false, field: '', message: 'action frame must be an object' };
   }
   for (const key in value) {
-    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'press') continue;
+    if (!hasOwn.call(value, key) || key === 'actions' || key === 'pointer' || key === 'commands' || key === 'saves' || key === 'ui' || key === 'input' || key === 'dialogue' || key === 'assets' || key === 'net' || key === 'press') continue;
     if (!FRAME_KEYS.has(key)) {
       return { ok: false, field: key, message: V1_CHANNELS.has(key) ? `action frame field "${key}" is a version 1 channel (upgradeActionFrameV1)` : `unknown action frame field "${key}" (strict shape)` };
     }
@@ -410,6 +419,13 @@ export function validateActionFrame(
     if (!a.ok) return a;
     assetAnswers = a.answers;
   }
+  // The network events (validated and frozen).
+  let netEvents: readonly NetEventRecord[] | undefined;
+  if (value['net'] !== undefined) {
+    const n = validateNetEvents(value['net']);
+    if (!n.ok) return n;
+    netEvents = n.events;
+  }
   // The key or pad button that went down (validated and frozen).
   let press: InputPress | undefined;
   if (value['press'] !== undefined) {
@@ -419,7 +435,8 @@ export function validateActionFrame(
   }
   const withExtras2 = <F extends ActionFrame>(f: F): F => (press === undefined ? withExtras0(f) : { ...withExtras0(f), press });
   const withExtras1 = <F extends ActionFrame>(f: F): F => (dialogueInputs === undefined ? withExtras2(f) : { ...withExtras2(f), dialogue: dialogueInputs });
-  const withExtras = <F extends ActionFrame>(f: F): F => (assetAnswers === undefined ? withExtras1(f) : { ...withExtras1(f), assets: assetAnswers });
+  const withExtras3 = <F extends ActionFrame>(f: F): F => (assetAnswers === undefined ? withExtras1(f) : { ...withExtras1(f), assets: assetAnswers });
+  const withExtras = <F extends ActionFrame>(f: F): F => (netEvents === undefined ? withExtras3(f) : { ...withExtras3(f), net: netEvents });
   const withExtras0 = <F extends ActionFrame>(f: F): F => (pointer === undefined && commands === undefined && uiEvents === undefined && saves === undefined && input === undefined ? f : { ...f, ...(commands !== undefined ? { commands } : {}), ...(saves !== undefined ? { saves } : {}), ...(pointer !== undefined ? { pointer } : {}), ...(uiEvents !== undefined ? { ui: uiEvents } : {}), ...(input !== undefined ? { input } : {}) });
   const rawActions = value['actions'];
   // Commands, the pointer and UI events only when present (a frame without them stays as it was).

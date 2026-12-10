@@ -59,7 +59,7 @@ import {
   type ModeView,
 } from '@thirdlight/runtime';
 import type { ScenePreloader } from './scene-preload';
-import type { RuntimeDiagnostics, VoxelWorldPorts } from '@thirdlight/runtime';
+import type { NetPort, RuntimeDiagnostics, VoxelWorldPorts } from '@thirdlight/runtime';
 import { createHostAssets, type HostAssets } from './host-assets';
 import { createHostAudio, type HostAudio, type HostAudioConfig } from './host-audio';
 import type { MenuSample } from '@thirdlight/input';
@@ -289,6 +289,8 @@ export interface GameRuntimeArgs {
   readonly projectSettings?: Readonly<Record<string, unknown>>;
   /** How the scenes' voxel worlds are opened (absent: they stream nothing). */
   readonly voxels?: VoxelWorldPorts;
+  /** The network port of `ctx.net` (a `NetHost`; absent: no network). */
+  readonly net?: NetPort;
 }
 
 /** Compose and start the game's runtime (see `GameRuntimeArgs`). */
@@ -336,6 +338,7 @@ export function composeGameRuntime(args: GameRuntimeArgs): { ok: true; runtime: 
     ...(args.startMode !== undefined ? { startMode: args.startMode } : {}),
     ...(args.projectSettings !== undefined ? { projectSettings: args.projectSettings } : {}),
     ...(args.voxels !== undefined ? { voxels: args.voxels } : {}),
+    ...(args.net !== undefined ? { net: args.net } : {}),
   });
   if (res.ok === false) {
     return { ok: false, error: toControlError(res.error) };
@@ -1020,7 +1023,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.moduleSpecs !== undefined ? { moduleSpecs: config.moduleSpecs } : {}),
         actions: config.input,
         onFrame: hostFrame,
-        ...(config.variables !== undefined ? { variables: config.variables } : {}), ...(config.voxels !== undefined ? { voxels: config.voxels } : {}),
+        ...(config.variables !== undefined ? { variables: config.variables } : {}), ...(config.voxels !== undefined ? { voxels: config.voxels } : {}), ...(config.net !== undefined ? { net: config.net } : {}),
         ...(saveSchema !== undefined ? { projectSettings: readProjectSettings(saveSchema, config.saveStorage, saveNamespace) } : {}),
         ...(config.start?.mode !== undefined ? { startMode: config.start.mode } : {}),
       });

@@ -158,6 +158,12 @@ export interface BehaviorContext {
    * (the game never waits for a load); release every handle you load.
    */
   readonly assets?: BehaviorAssets;
+  /**
+   * Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary
+   * messages, read this step's events (open, message, close, error) in the order they arrived. The engine holds
+   * the socket; the events arrive as input, so a recording replays them.
+   */
+  readonly net?: BehaviorNet;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -376,6 +382,14 @@ export interface ActionFrame {
    * @graphNode skip a script reads its handles with ctx.assets.state
    */
   assets?: readonly AssetHandleAnswer[];
+  /**
+   * Optional: the network events of this step (a connection opened, a
+   * message, a close, an error), in arrival order with their arrival time —
+   * part of the input so a recording replays them at the step they arrived.
+   * Absent: none.
+   * @graphNode skip a script reads them with ctx.net.events
+   */
+  net?: readonly NetEventRecord[];
 }
 ```
 

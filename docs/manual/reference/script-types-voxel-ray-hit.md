@@ -1,8 +1,33 @@
-# Script API types (from `VoxelRegionInfo`)
+# Script API types (from `VoxelRayHit`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-voxel-ray-hit"></a>
+## `VoxelRayHit`
+
+```ts
+/** Where a ray met the world. */
+export interface VoxelRayHit {
+  /** Metres from the origin to where the ray enters the voxel. */
+  readonly distance: number;
+  /** That point (world metres). */
+  readonly point: readonly [number, number, number];
+  /** The centre of the voxel hit (world metres): `get`, `dig` and `set` at it act on that voxel. */
+  readonly at: readonly [number, number, number];
+  /** The face entered, as its outward normal (0, 0, 0: the ray started inside). */
+  readonly normal: readonly [number, number, number];
+  /** The voxel (null: met in the coarser levels or the far field, which hold no single voxel). */
+  readonly voxel: VoxelValue | null;
+  /** Met in the far field or a coarser level than full detail. */
+  readonly far: boolean;
+  /** Whose cells it met: 0 the world's own, else the structure's grid id (its object's `voxelStructure.grid`). */
+  readonly grid: number;
+  /** The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres). */
+  readonly cell: readonly [number, number, number];
+}
+```
 
 <a id="script-type-voxel-region-info"></a>
 ## `VoxelRegionInfo`
@@ -326,6 +351,14 @@ export interface VoxelBox {
  * end, or no world loaded).
  */
 export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
+```
+
+<a id="script-type-net-connection-state"></a>
+## `NetConnectionState`
+
+```ts
+/** A connection's state as a script reads it. */
+export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
 ```
 
 <a id="script-type-entity-write-code"></a>

@@ -1,0 +1,317 @@
+/**
+ * Scripts' network connections — `ctx.net`.
+ *
+ * A script opens a connection to one of the project's endpoints by its id
+ * (`ctx.net.open('game')`), never by an address: the host looks the address
+ * up where the game runs (Play's Play address, an export's deploy file). The
+ * runtime itself holds no socket. As with asset loads, what scripts ask for
+ * (open, send, close) leaves the simulation at the end of the step
+ * (`NetPort.request`), and what the host's socket reports (open, a message,
+ * a close, an error) enters as entries of a later step's input frame
+ * (`ActionFrame.net`), in arrival order with the time it arrived. So a
+ * recording replays the events at the steps they arrived, the simulation
+ * worker applies them at the same step as the page, and a script never
+ * sees a socket callback in the middle of a step.
+ *
+ * Nothing here throws at a script: a refused call returns false or null and
+ * says why in the play log; a failure of the link (refused, dropped, the
+ * host's send buffer full) is an `error` or `close` event.
+ *
+ * One live connection per endpoint: opening an endpoint whose connection is
+ * still connecting or open returns that connection. Connections belong to
+ * the play, not to a scene or a run.
+ *
+ * No I/O, no three.js.
+ */
+
+import { isPlainObject } from '@thirdlight/shared';
+
+/** A connection's state as a script reads it. */
+export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
+/** What happened to a connection. */
+export type NetEventKind = 'open' | 'message' | 'close' | 'error';
+
+/** The longest message a script sends or receives (bytes). */
+export const NET_MESSAGE_MAX_BYTES = 1 << 20;
+/**
+ * The bounded outgoing buffer of one connection (bytes): what a step's sends
+ * may queue, and what the host's socket may hold unsent before it refuses a
+ * send and reports the overflow as an `error` event.
+ */
+export const NET_SEND_BUFFER_BYTES = 1 << 20;
+/** Events one input frame carries; more wait for the next frame. */
+export const MAX_FRAME_NET_EVENTS = 256;
+/** A close reason's longest text (the WebSocket protocol's 123 bytes, kept as characters). */
+export const NET_REASON_MAX_LENGTH = 123;
+
+/** One network event as input (`ActionFrame.net`): the connection, the kind, the arrival time (ms, the host's clock). */
+export interface NetEventRecord {
+  /** The connection (`NetConnection.id`). */
+  readonly c: number;
+  readonly k: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly t: number;
+  /** A message's bytes (message only). */
+  readonly d?: Uint8Array;
+  /** A close's code (close only). */
+  readonly code?: number;
+  /** A close's reason or an error's message. */
+  readonly reason?: string;
+}
+
+/** What the simulation asks of the host, in the order scripts asked. */
+export type NetRequest =
+  | { readonly op: 'open'; readonly conn: number; readonly endpoint: string }
+  | { readonly op: 'send'; readonly conn: number; readonly data: Uint8Array; readonly secret: boolean }
+  | { readonly op: 'close'; readonly conn: number; readonly code?: number; readonly reason?: string };
+
+/**
+ * The host's side: it carries out the requests (a socket per open
+ * connection) and hands back what the sockets report. Absent: a game with
+ * no network (every open is refused).
+ */
+export interface NetPort {
+  /** The endpoint ids scripts may open (the project's). */
+  readonly endpoints: readonly string[];
+  /** Where the events go (the runtime binds it once, at its start). */
+  bind(sink: (event: NetEventRecord) => void): void;
+  /** One request, at the end of the step that made it. */
+  request(r: NetRequest): void;
+  /** The play ends: every socket is closed. */
+  dispose?(): void;
+}
+
+/** One event as a script reads it. */
+export interface NetEvent {
+  /** The endpoint id of its connection. */
+  readonly endpoint: string;
+  /** 'open', 'message', 'close' or 'error'. */
+  readonly kind: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly time: number;
+  /** A message's bytes (null for the other kinds). */
+  readonly data: Uint8Array | null;
+  /** A close's code (0 for the other kinds). */
+  readonly code: number;
+  /** A close's reason or an error's message ('' when none). */
+  readonly reason: string;
+}
+
+/** A connection a script opened. */
+export interface NetConnection {
+  /** The connection's number (unique for the play). */
+  readonly id: number;
+  /** The endpoint id it was opened by. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /**
+   * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
+   * the connection is not open, the message is too long, or the step's sends would pass the connection's buffer
+   * (1 MiB). `secret` marks a message a recording keeps only the length of (a password).
+   */
+  send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
+  /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
+  close(code?: number, reason?: string): void;
+}
+
+/**
+ * `ctx.net` — connections to the project's network endpoints. Events arrive as input: `events()` lists this
+ * step's in the order they arrived; a script that keeps a connection reads its `state`.
+ */
+export interface BehaviorNet {
+  /**
+   * Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's
+   * connection while it is connecting or open. Null for an id the project does not declare (said in the play log).
+   * @graphNode skip a connection is used from code
+   */
+  open(endpoint: string): NetConnection | null;
+  /**
+   * The endpoint's latest connection (any state), or null when none was opened.
+   * @graphNode skip a connection is used from code
+   */
+  connection(endpoint: string): NetConnection | null;
+  /**
+   * This step's events (of one endpoint, or of all), in the order they arrived.
+   * @graphNode skip events carry bytes; read them from code
+   */
+  events(endpoint?: string): readonly NetEvent[];
+}
+
+interface Conn {
+  readonly id: number;
+  readonly endpoint: string;
+  state: NetConnectionState;
+  /** Bytes this step's sends queued. */
+  queued: number;
+  view: NetConnection | null;
+}
+
+const KINDS: readonly NetEventKind[] = ['open', 'message', 'close', 'error'];
+const NO_EVENTS: readonly NetEvent[] = Object.freeze([]);
+
+/** Validate a frame's `net` entries (the host's events). */
+export function validateNetEvents(value: unknown): { ok: true; events: readonly NetEventRecord[] } | { ok: false; field: string; message: string } {
+  if (!Array.isArray(value) || value.length > MAX_FRAME_NET_EVENTS) return { ok: false, field: 'net', message: `net is a list of at most ${MAX_FRAME_NET_EVENTS} events` };
+  const out: NetEventRecord[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const e: unknown = value[i];
+    const field = `net/${i}`;
+    if (!isPlainObject(e) || !Number.isSafeInteger(e['c']) || (e['c'] as number) < 1 || !KINDS.includes(e['k'] as NetEventKind) || typeof e['t'] !== 'number' || !Number.isFinite(e['t'])) {
+      return { ok: false, field, message: 'a net event is { c (a connection number), k: open | message | close | error, t (ms), d?, code?, reason? }' };
+    }
+    for (const k of Object.keys(e)) if (k !== 'c' && k !== 'k' && k !== 't' && k !== 'd' && k !== 'code' && k !== 'reason') return { ok: false, field, message: `unknown net event field "${k.slice(0, 32)}"` };
+    const d = e['d'];
+    if (d !== undefined && (!(d instanceof Uint8Array) || e['k'] !== 'message' || d.byteLength > NET_MESSAGE_MAX_BYTES)) return { ok: false, field, message: `d is a message's bytes (a Uint8Array of at most ${NET_MESSAGE_MAX_BYTES} bytes)` };
+    const code = e['code'];
+    if (code !== undefined && (!Number.isInteger(code) || (code as number) < 0 || (code as number) > 4999)) return { ok: false, field, message: 'code is a close code (0–4999)' };
+    const reason = e['reason'];
+    if (reason !== undefined && (typeof reason !== 'string' || reason.length > NET_REASON_MAX_LENGTH)) return { ok: false, field, message: `reason is text of at most ${NET_REASON_MAX_LENGTH} characters` };
+    out.push(Object.freeze({ c: e['c'] as number, k: e['k'] as NetEventKind, t: e['t'], ...(d !== undefined ? { d: d as Uint8Array } : {}), ...(code !== undefined ? { code: code as number } : {}), ...(reason !== undefined ? { reason: reason as string } : {}) }));
+  }
+  return { ok: true, events: Object.freeze(out) };
+}
+
+/** Whether a script may close with this code (absent, 1000, or an application's 3000–4999). */
+const closeCodeOk = (code: unknown): boolean => code === undefined || code === 1000 || (Number.isInteger(code) && (code as number) >= 3000 && (code as number) <= 4999);
+
+/** The runtime's side of `ctx.net`: the connections, the requests for the host, the events from it. */
+export class RuntimeNet {
+  readonly api: BehaviorNet;
+  private serial = 0;
+  private readonly conns = new Map<number, Conn>();
+  private readonly latest = new Map<string, Conn>();
+  private out: NetRequest[] = [];
+  /** Events from the host, waiting for the next sampled step. */
+  private waiting: NetEventRecord[] = [];
+  /** This step's events. */
+  private step: readonly NetEvent[] = NO_EVENTS;
+  private readonly declared: ReadonlySet<string>;
+
+  constructor(
+    private readonly port: NetPort | undefined,
+    private readonly log: (message: string) => void,
+    private readonly problem: (code: string, message: string) => void,
+  ) {
+    this.declared = new Set(port?.endpoints ?? []);
+    port?.bind((e) => this.waiting.push(e));
+    this.api = this.buildApi();
+  }
+
+  /** Events waiting for the next sampled step. */
+  get pending(): number {
+    return this.waiting.length;
+  }
+
+  /** Up to `room` waiting events, oldest first (they ride on the step's input frame). */
+  take(room: number): NetEventRecord[] {
+    return this.waiting.splice(0, room);
+  }
+
+  /** The step's events (applied before any script runs; a script reads them in the step they arrived). */
+  deliver(events: readonly NetEventRecord[] | undefined): void {
+    if (events === undefined || events.length === 0) {
+      this.step = NO_EVENTS;
+      return;
+    }
+    const out: NetEvent[] = [];
+    for (const e of events) {
+      const c = this.conns.get(e.c);
+      if (c === undefined) continue;
+      if (e.k === 'open' && c.state === 'connecting') c.state = 'open';
+      else if (e.k === 'close') {
+        c.state = 'closed';
+        // Nothing more arrives for it (`connection()` still returns it as the endpoint's latest).
+        this.conns.delete(c.id);
+      }
+      out.push(Object.freeze({ endpoint: c.endpoint, kind: e.k, time: e.t, data: e.d ?? null, code: e.code ?? 0, reason: e.reason ?? '' }));
+    }
+    this.step = Object.freeze(out);
+  }
+
+  /** The step ended: its requests go to the host, its send buffers empty. */
+  flush(): void {
+    if (this.out.length === 0) return;
+    const out = this.out;
+    this.out = [];
+    for (const c of this.conns.values()) c.queued = 0;
+    if (this.port === undefined) return;
+    for (const r of out) this.port.request(r);
+  }
+
+  /** The play ends: the host closes its sockets. */
+  dispose(): void {
+    this.port?.dispose?.();
+  }
+
+  /** The connections as digest text (null before any was opened). */
+  digestText(): string | null {
+    if (this.serial === 0) return null;
+    let s = `${this.serial}`;
+    for (const c of this.conns.values()) s += `|${c.id}:${c.endpoint}:${c.state}`;
+    return s;
+  }
+
+  private viewOf(c: Conn): NetConnection {
+    if (c.view !== null) return c.view;
+    const send = (data: Uint8Array, options?: { readonly secret?: boolean }): boolean => {
+      if (!(data instanceof Uint8Array)) {
+        this.log(`ctx.net: send to "${c.endpoint}" takes a Uint8Array`);
+        return false;
+      }
+      if (c.state !== 'open') return false;
+      if (data.byteLength > NET_MESSAGE_MAX_BYTES) {
+        this.log(`ctx.net: a message of ${data.byteLength} bytes to "${c.endpoint}" is over the ${NET_MESSAGE_MAX_BYTES}-byte limit`);
+        return false;
+      }
+      if (c.queued + data.byteLength > NET_SEND_BUFFER_BYTES) return false;
+      c.queued += data.byteLength;
+      // A copy: the script may reuse its array once send returns.
+      this.out.push(Object.freeze({ op: 'send' as const, conn: c.id, data: data.slice(), secret: options?.secret === true }));
+      return true;
+    };
+    const close = (code?: number, reason?: string): void => {
+      if (c.state === 'closing' || c.state === 'closed') return;
+      if (!closeCodeOk(code) || (reason !== undefined && (typeof reason !== 'string' || reason.length > NET_REASON_MAX_LENGTH))) {
+        this.log(`ctx.net: close of "${c.endpoint}" takes a code of 1000 or 3000–4999 and a reason of up to ${NET_REASON_MAX_LENGTH} characters`);
+        return;
+      }
+      c.state = 'closing';
+      this.out.push(Object.freeze({ op: 'close' as const, conn: c.id, ...(code !== undefined ? { code } : {}), ...(reason !== undefined ? { reason } : {}) }));
+    };
+    c.view = Object.freeze({
+      id: c.id,
+      endpoint: c.endpoint,
+      get state(): NetConnectionState {
+        return c.state;
+      },
+      send,
+      close,
+    });
+    return c.view;
+  }
+
+  private buildApi(): BehaviorNet {
+    return Object.freeze({
+      open: (endpoint: string): NetConnection | null => {
+        if (typeof endpoint !== 'string' || !this.declared.has(endpoint)) {
+          this.problem('net_endpoint_unknown', `ctx.net.open("${String(endpoint).slice(0, 40)}"): the project declares no network endpoint with that id (Project Settings → Network)`);
+          return null;
+        }
+        const live = this.latest.get(endpoint);
+        if (live !== undefined && (live.state === 'connecting' || live.state === 'open')) return this.viewOf(live);
+        this.serial += 1;
+        const c: Conn = { id: this.serial, endpoint, state: 'connecting', queued: 0, view: null };
+        this.conns.set(c.id, c);
+        this.latest.set(endpoint, c);
+        this.out.push(Object.freeze({ op: 'open' as const, conn: c.id, endpoint }));
+        return this.viewOf(c);
+      },
+      connection: (endpoint: string): NetConnection | null => {
+        const c = this.latest.get(endpoint);
+        return c === undefined ? null : this.viewOf(c);
+      },
+      events: (endpoint?: string): readonly NetEvent[] => (endpoint === undefined ? this.step : this.step.filter((e) => e.endpoint === endpoint)),
+    });
+  }
+}

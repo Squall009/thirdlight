@@ -24,6 +24,8 @@ export interface InstantiateConfig {
   physics?: PhysicsPort3D;
   /** How the scenes' voxel worlds are opened (their chunk sources and workers). Absent: voxel worlds stream nothing and read null. */
   voxels?: import('./voxel-world-host').VoxelWorldPorts;
+  /** The host's network port: it holds the sockets of `ctx.net`'s connections (absent: no network). */
+  net?: import('./net').NetPort;
   /** Gameplay settings input, resolved + deep-frozen at instantiate. Default: registry defaults. */
   settings?: unknown;
   /** Monotonic seconds. Default `performance.now() / 1000`. */
@@ -334,6 +336,8 @@ export interface StepContext {
   readonly saves?: import('./project-saves').BehaviorSaves;
   /** Asset handles (`ctx.assets`). */
   readonly assets?: import('./asset-handles').BehaviorAssets;
+  /** Network connections (`ctx.net`). */
+  readonly net?: import('./net').BehaviorNet;
   /** The project UI (`ctx.ui`: the view model, shown documents, UI events). */
   readonly ui?: BehaviorUi;
   /** The page's frame statistics (`ctx.stats`). */

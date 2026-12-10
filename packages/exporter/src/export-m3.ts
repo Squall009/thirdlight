@@ -38,6 +38,9 @@ import {
   isDistanceBricksBlob,
   isSplineMadeBlob,
   manifestBuildIdInputV5,
+  NET_DEPLOY_FILE,
+  netDeployFileText,
+  type NetEndpoint,
   RETIRED_SYSTEMS_PROBLEM,
   retiredSystemsProblemLines,
   type RuntimeContentManifestV5,
@@ -464,7 +467,7 @@ async function writeOutput(
     scripts: readonly ExportScript[];
     manifestBytes: Uint8Array;
     parsedManifest: RuntimeContentManifestV5;
-    captured: { scene: unknown; revision: number };
+    captured: { scene: unknown; content: unknown; revision: number };
     now: () => number;
     /** The voxel worlds' region files, copied whole from where the backend has them. */
     voxelFiles: readonly ShippedVoxelFileCopy[];
@@ -639,6 +642,10 @@ async function writeOutput(
     outputDigest,
   };
   staging.write(META_NAME, canonicalDocument(meta));
+  // The network endpoints' deploy file: the addresses by endpoint id, beside index.html. Outside the output
+  // digest and the manifest, so the server's copy can be edited without exporting again.
+  const endpoints = (parts.captured.content as { netEndpoints?: NetEndpoint[] } | null)?.netEndpoints ?? [];
+  if (endpoints.length > 0) staging.write(NET_DEPLOY_FILE, new TextEncoder().encode(netDeployFileText(endpoints)));
   return { ok: true, outputDigest };
 }
 

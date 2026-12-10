@@ -55,6 +55,7 @@ export const V3_MUTATION_OPS = [
   'setInput',
   'setCollisionLayers',
   'setLightLayers',
+  'setNetEndpoints',
   'setSaveSchema',
   'createScene',
   'renameScene',

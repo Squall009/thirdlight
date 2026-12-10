@@ -140,6 +140,15 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 |---|---|---|
 | <a id="limit-intent-limits"></a>`INTENT_LIMITS` | `{"perInstancePerStep":40,"perStep":64,"transformWritesPerEntity":3,"logsPerStepPerInstance":16,"logMessageLength":256,"logsRetainedPerInstance":32}` | The intent/log bounds. (The per-instance log bound is a per-step count; the retained ring is the behavior host's per-instance ring.) |
 
+<a id="limits-runtime--net"></a>
+## `net.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-max-frame-net-events"></a>`MAX_FRAME_NET_EVENTS` | `256` | Events one input frame carries; more wait for the next frame. |
+| <a id="limit-net-message-max-bytes"></a>`NET_MESSAGE_MAX_BYTES` | `1048576` | The longest message a script sends or receives (bytes). |
+| <a id="limit-net-reason-max-length"></a>`NET_REASON_MAX_LENGTH` | `123` | A close reason's longest text (the WebSocket protocol's 123 bytes, kept as characters). |
+
 <a id="limits-runtime--occlusion"></a>
 ## `occlusion.ts`
 

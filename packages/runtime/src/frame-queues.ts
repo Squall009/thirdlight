@@ -1,6 +1,6 @@
 /**
  * Entries the host queues between steps (storage answers, debug commands,
- * UI events, dialogue inputs, asset answers) ride on the next sampled step's
+ * UI events, dialogue inputs, asset answers, network events) ride on the next sampled step's
  * input frame, after what the frame already carries, up to a per-frame
  * number; the rest wait for the following frame. Riding on the frame is what
  * makes a recording replay them and the simulation worker apply them at the
@@ -8,7 +8,7 @@
  */
 import type { ActionFrame } from './actions';
 
-type QueuedKey = 'saves' | 'commands' | 'ui' | 'dialogue' | 'assets';
+type QueuedKey = 'saves' | 'commands' | 'ui' | 'dialogue' | 'assets' | 'net';
 
 /**
  * The frame with up to `max − (entries it has)` entries taken from `take`

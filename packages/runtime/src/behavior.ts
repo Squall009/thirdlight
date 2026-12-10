@@ -35,6 +35,7 @@ import type { BehaviorEntityHandle } from './entity-access';
 import type { BehaviorMaterials } from './material-params';
 import type { BehaviorSaves } from './project-saves';
 import type { BehaviorAssets } from './asset-handles';
+import type { BehaviorNet } from './net';
 import type {
   DeclaredProperty,
   PropertyDeclaration,
@@ -303,6 +304,12 @@ export interface BehaviorContext {
    * (the game never waits for a load); release every handle you load.
    */
   readonly assets?: BehaviorAssets;
+  /**
+   * Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary
+   * messages, read this step's events (open, message, close, error) in the order they arrived. The engine holds
+   * the socket; the events arrive as input, so a recording replays them.
+   */
+  readonly net?: BehaviorNet;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -1038,7 +1045,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
         // The splines and the voxel worlds.
-        for (const k of ['splines', 'voxels', 'water'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        for (const k of ['splines', 'voxels', 'water', 'net'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.

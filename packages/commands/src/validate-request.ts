@@ -452,6 +452,7 @@ export type ValidatedOpArgs =
   | { op: 'setInput'; args: { input: InputConfig | null } }
   | { op: 'setCollisionLayers'; args: { layers: string[] } }
   | { op: 'setLightLayers'; args: { layers: string[] } }
+  | { op: 'setNetEndpoints'; args: { endpoints: import('@thirdlight/project-model').NetEndpoint[] } }
   | { op: 'setSaveSchema'; args: { schema: import('@thirdlight/project-model').SaveSchema | null } }
   | { op: 'createScene' | 'renameScene' | 'deleteScene' | 'setStartScenes'; args: SceneIndexArgs }
   | { op: 'setGraph'; args: { graph: GraphDocument } }
@@ -755,16 +756,14 @@ export function validateOpArgs(
       if (!Array.isArray(args[key])) return { ok: false, error: fieldType(`/args/${key}`, args[key], op === 'setModes' ? 'array of game modes ([] = none)' : op === 'setEventCues' ? 'array of event cues ([] = none)' : 'array of group names ([] = none)') };
       return { ok: true, validated: { op, args } as ValidatedOpArgs };
     }
-    case 'setCollisionLayers': {
-      for (const k of Object.keys(args)) if (k !== 'layers') return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, 'layers') };
-      if (args['layers'] === undefined) return { ok: false, error: fieldMissing('/args/layers', 'layers') };
-      if (!Array.isArray(args['layers'])) return { ok: false, error: fieldType('/args/layers', args['layers'], 'array of layer names ([] = only "default")') };
-      return { ok: true, validated: { op, args } as ValidatedOpArgs };
-    }
-    case 'setLightLayers': {
-      for (const k of Object.keys(args)) if (k !== 'layers') return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, 'layers') };
-      if (args['layers'] === undefined) return { ok: false, error: fieldMissing('/args/layers', 'layers') };
-      if (!Array.isArray(args['layers'])) return { ok: false, error: fieldType('/args/layers', args['layers'], 'array of layer names by number ([] = none named)') };
+    case 'setCollisionLayers':
+    case 'setLightLayers':
+    case 'setNetEndpoints': {
+      // Whole lists: the collision layer names, the light layer names by number, the network endpoints.
+      const key = op === 'setNetEndpoints' ? 'endpoints' : 'layers';
+      for (const k of Object.keys(args)) if (k !== key) return { ok: false, error: fieldUnexpected(`/args/${pointerSegment(k)}`, k, key) };
+      if (args[key] === undefined) return { ok: false, error: fieldMissing(`/args/${key}`, key) };
+      if (!Array.isArray(args[key])) return { ok: false, error: fieldType(`/args/${key}`, args[key], op === 'setNetEndpoints' ? 'array of { id, url, playUrl? } ([] = none)' : op === 'setLightLayers' ? 'array of layer names by number ([] = none named)' : 'array of layer names ([] = only "default")') };
       return { ok: true, validated: { op, args } as ValidatedOpArgs };
     }
     case 'setSaveSchema': {

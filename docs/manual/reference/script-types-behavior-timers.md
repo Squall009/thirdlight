@@ -1077,6 +1077,34 @@ export interface BehaviorAssets {
 }
 ```
 
+<a id="script-type-behavior-net"></a>
+## `BehaviorNet`
+
+```ts
+/**
+ * `ctx.net` — connections to the project's network endpoints. Events arrive as input: `events()` lists this
+ * step's in the order they arrived; a script that keeps a connection reads its `state`.
+ */
+export interface BehaviorNet {
+  /**
+   * Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's
+   * connection while it is connecting or open. Null for an id the project does not declare (said in the play log).
+   * @graphNode skip a connection is used from code
+   */
+  open(endpoint: string): NetConnection | null;
+  /**
+   * The endpoint's latest connection (any state), or null when none was opened.
+   * @graphNode skip a connection is used from code
+   */
+  connection(endpoint: string): NetConnection | null;
+  /**
+   * This step's events (of one endpoint, or of all), in the order they arrived.
+   * @graphNode skip events carry bytes; read them from code
+   */
+  events(endpoint?: string): readonly NetEvent[];
+}
+```
+
 <a id="script-type-behavior-ui"></a>
 ## `BehaviorUi`
 

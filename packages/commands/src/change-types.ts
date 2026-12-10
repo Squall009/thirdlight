@@ -11,6 +11,7 @@ import type { ImportResourcesChange, ImportResourcesInverse } from './import-res
 import type { SetLoadingChange, SetLoadingInverse } from './loadable-ops';
 import type { MoveResourcesChange, MoveResourcesInverse } from './move-ops';
 import type { SetCollisionLayersChange, SetCollisionLayersInverse, SetLightLayersChange, SetLightLayersInverse } from './layer-types';
+import type { SetNetEndpointsChange, SetNetEndpointsInverse } from './net-endpoint-ops';
 import type { ModelAnimationComponentValue } from './types';
 
 // ---- change data --------------------------------------------------------
@@ -804,6 +805,7 @@ export type ChangeData =
   | SetInputChange
   | SetCollisionLayersChange
   | SetLightLayersChange
+  | SetNetEndpointsChange
   | SetSaveSchemaChange
   | SetSceneIndexChange
   | GraphEditChange
@@ -863,6 +865,7 @@ export type ForwardChange =
   | SetInputChange
   | SetCollisionLayersChange
   | SetLightLayersChange
+  | SetNetEndpointsChange
   | SetSaveSchemaChange
   | SetSceneIndexChange
   | GraphEditChange
@@ -1112,6 +1115,7 @@ export type InverseSpec =
   | SetInputInverse
   | SetCollisionLayersInverse
   | SetLightLayersInverse
+  | SetNetEndpointsInverse
   | SetSaveSchemaInverse
   | RemoveEntitiesInverse
   | SetAssetOptionsInverse

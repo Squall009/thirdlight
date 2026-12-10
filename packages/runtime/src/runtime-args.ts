@@ -69,6 +69,8 @@ export interface RuntimeArgs {
   physics3d?: PhysicsPort3D;
   /** How the scenes' voxel worlds are opened (absent: they stream nothing). */
   voxels?: VoxelWorldPorts;
+  /** The host's network port (absent: a game with no network). */
+  net?: import('./net').NetPort;
   settings: GameplaySettings;
   /** The player controllers' objects, in snapshot order. */
   controllerEntityIds: readonly string[];

@@ -28,6 +28,21 @@ Names of the light layers by number (editor labels: objects, lights and scripts 
 |---|---|---|---|---|
 | `lightLayers` | list of string, ≤ 32 chars, ≤ 8 items | `[]` |  | **Light layers.** Up to 8 names, the first naming layer 1 ("" leaves one unnamed). |
 
+<a id="content-netEndpoints"></a>
+## netEndpoints — Network endpoints
+
+The servers the game may connect to. A script opens a connection by the id (ctx.net.open); Play connects to the Play address when there is one; an export writes the addresses to network.json beside index.html (editable on the server without exporting again).
+
+- In every project: no
+- Written by: [`setNetEndpoints`](ops-detail-a-s.md#op-setNetEndpoints)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `netEndpoints` | list of objects | `[]` |  | **Network endpoints.** One entry per server, unique ids. |
+| `netEndpoints[].id` | string, 1–32 chars |  |  | **Id.** What a script opens it by: a lower-case letter, then lower-case letters, digits, _ or -. (required) |
+| `netEndpoints[].url` | string, ≥ 1 chars |  |  | **Address.** The wss:// address an exported game connects to (up to 512 characters; no user name, password, query or fragment). (required) |
+| `netEndpoints[].playUrl` | string, ≥ 1 chars |  |  | **Play address.** The address Play connects to instead (wss://, or ws:// for localhost and private addresses; up to 512 characters). |
+
 <a id="content-saveSchema"></a>
 ## saveSchema — Project saves
 

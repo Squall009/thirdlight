@@ -12,6 +12,7 @@ import { applyDeleteAnimator, applyDeleteMaterial, applySetAnimator, applySetEnv
 import { applySetScenePlane } from './scene-plane-ops';
 import { applySetCollisionLayers, applySetLightLayers, withCollisionLayers, withLightLayers } from './layer-ops';
 import { applySetSaveSchema, withSaveSchema } from './save-schema-ops';
+import { applySetNetEndpoints, netEndpointsOf, withNetEndpoints } from './net-endpoint-ops';
 import { applyDeleteMaterialProfile, applySetMaterialProfile, materialProfilesOfContent, withMaterialProfile } from './material-profile-ops';
 import { applySetBehaviorGroups, applySetEventCues, applySetModes, applySetShell, behaviorGroupsOf, eventCuesOf, modesOf, shellOf, withBehaviorGroups, withEventCues, withModes, withShell } from './mode-ops';
 import { bumped, finish, sceneLookTo, scenePlaneTo } from './history-steps';
@@ -33,6 +34,8 @@ export const projectFamily = {
     setInput: { apply: (input, args) => applySetInput(input, args), records: [['setInput', 'setInput']] },
     setCollisionLayers: { apply: (input, args) => applySetCollisionLayers(input, args), records: [['setCollisionLayers', 'setCollisionLayers']] },
     setLightLayers: { apply: (input, args) => applySetLightLayers(input, args), records: [['setLightLayers', 'setLightLayers']] },
+    // The network endpoints (the whole list).
+    setNetEndpoints: { apply: (input, args) => applySetNetEndpoints(input, args), records: [['setNetEndpoints', 'setNetEndpoints']] },
     setSaveSchema: { apply: (input, args) => applySetSaveSchema(input, args), records: [['setSaveSchema', 'setSaveSchema']] },
     // The game modes (the whole list).
     setModes: { apply: (input, args) => applySetModes(input, args), records: [['setModes', 'setModes']] },
@@ -119,6 +122,11 @@ export const projectFamily = {
       const before = (content as { lightLayers?: string[] }).lightLayers ?? [];
       const change: ChangeData = { type: 'setLightLayers', previous: [...before], next: [...inv.restore] };
       return finish(state, bumped(scene), withLightLayers(content, inv.restore), change, entry.requestId);
+    },
+    setNetEndpoints: (state, entry, inv) => {
+      const content = contentOf(state.content);
+      const change: ChangeData = { type: 'setNetEndpoints', previous: deepClone(netEndpointsOf(content)), next: deepClone(inv.restore) };
+      return finish(state, bumped(state.scene), withNetEndpoints(content, inv.restore), change, entry.requestId);
     },
     setInput: (state, entry, inv) => {
       const scene = state.scene;
@@ -215,6 +223,11 @@ export const projectFamily = {
       const before = (content as { lightLayers?: string[] }).lightLayers ?? [];
       const change: ChangeData = { type: 'setLightLayers', previous: [...before], next: [...f.next] };
       return finish(state, bumped(scene), withLightLayers(content, f.next), change, entry.requestId);
+    },
+    setNetEndpoints: (state, entry, f) => {
+      const content = contentOf(state.content);
+      const change: ChangeData = { type: 'setNetEndpoints', previous: deepClone(netEndpointsOf(content)), next: deepClone(f.next) };
+      return finish(state, bumped(state.scene), withNetEndpoints(content, f.next), change, entry.requestId);
     },
     setInput: (state, entry, f) => {
       const scene = state.scene;

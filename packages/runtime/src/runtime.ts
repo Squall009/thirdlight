@@ -20,6 +20,7 @@
  */
 import { threadProfiler as P } from '@thirdlight/shared';
 import { runtimeVoxels } from './runtime-voxels';
+import { RuntimeNet } from './net';
 import type { VoxelWorldObservation } from './voxel-observe';
 import type { RuntimeArgs } from './runtime-args';
 import { RuntimeSplines } from './splines';
@@ -130,9 +131,8 @@ export class RuntimeInstance implements Runtime {
   get curr(): ReadonlyMap<string, TransformState> {
     return this.sim.curr;
   }
-  private readonly snapshotId: string;
-  private readonly revision: number;
-  private readonly clockLabel: 'performance' | 'injected';
+  /** Which snapshot and revision run, and on which clock (the diagnostics' head). */
+  private readonly ident: { readonly snapshotId: string; readonly revision: number; readonly clockLabel: 'performance' | 'injected' };
   private readonly driverKind: 'raf' | 'manual';
   private onFrame?: () => void;
   private readonly modules: string[];
@@ -204,6 +204,8 @@ export class RuntimeInstance implements Runtime {
   /** The audio intent log (handles, fades, music, duck; the host plays its commands). */
   private readonly audio: AudioMixer;
   /** Scripts' asset handles (`ctx.assets`) and the host's answers waiting for the next sampled step. */
+  /** Scripts' network connections (`ctx.net`); the host's port holds the sockets. */
+  private readonly net: RuntimeNet;
   private readonly assetHandles = new RuntimeAssetHandles((message) => this.faults.log('thirdlight.runtime:assets', 'warn', message));
   /** Effect and decal requests for the renderer (presentation only, never part of the simulation). */
   private readonly presentation = new PresentationRequests({ stepIndex: () => this.sim.stepIndex, prefab: (id) => this.entities.prefabs.get(id), problem: (code, message) => this.faults.problem(code, message) });
@@ -236,9 +238,8 @@ export class RuntimeInstance implements Runtime {
       timeScale: () => (this.modes.active ? this.modes.timeScale() : null),
       frameDone: () => this.onFrame?.(),
     }, args.isM2, args.timing.settleSteps);
-    this.snapshotId = args.snapshotId;
-    this.revision = args.revision;
-    this.clockLabel = args.clockLabel;
+    this.ident = { snapshotId: args.snapshotId, revision: args.revision, clockLabel: args.clockLabel };
+    this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message));
     this.driverKind = args.driverKind;
     this.onFrame = args.onFrame;
     this.modules = [...args.modules];
@@ -300,6 +301,7 @@ export class RuntimeInstance implements Runtime {
     this.input = new RuntimeInput(this.sim, this.faults, args.actions, {
       get saves() { return rt.saves; },
       get assetHandles() { return rt.assetHandles; },
+      get net() { return rt.net; },
       get ui() { return rt.ui; },
       get dialogue() { return rt.dialogue; },
       get modes() { return rt.modes; },
@@ -535,6 +537,7 @@ export class RuntimeInstance implements Runtime {
       shell: createShellControl({ listedIndex: () => rt.scenes.listedIndex(), count: () => rt.scenes.list.length, goTo: (i) => rt.scenes.requestListed(i), problem: (code, message) => rt.faults.problem(code, message) }),
       saves: this.saves,
       assetHandles: this.assetHandles,
+      net: this.net,
       ui: this.ui,
       engineStats: this.engineStats,
       loop: this.loop,
@@ -891,8 +894,8 @@ export class RuntimeInstance implements Runtime {
     const sim = this.sim;
     const base: RuntimeDiagnostics = {
       state: sim.stateName,
-      snapshotId: this.snapshotId,
-      revision: this.revision,
+      snapshotId: this.ident.snapshotId,
+      revision: this.ident.revision,
       simTime: sim.simTime,
       stepIndex: sim.stepIndex,
       fixedStepHz: sim.hz,
@@ -900,7 +903,7 @@ export class RuntimeInstance implements Runtime {
       frameCount: this.frame.clock.frameCount,
       entityCount: sim.entityCount,
       modules: [...this.modules],
-      clock: this.clockLabel,
+      clock: this.ident.clockLabel,
       clockWarningCount: this.frame.clock.clockWarningCount,
       ...this.faults.base(),
     };
@@ -1118,6 +1121,7 @@ export class RuntimeInstance implements Runtime {
     }
     this.sim.entries = [];
     this.entities.voxels.dispose();
+    this.net.dispose();
     if (this.sim.physics3d) {
       try {
         this.sim.physics3d.dispose();
@@ -1261,6 +1265,8 @@ export class RuntimeInstance implements Runtime {
     if (this.eventCues.length > 0) playEventCues(this.eventCues, this.blocks, this.animators, this.audio);
     // Fades and clips advance; finished sounds are seen next step.
     this.audio.endStep();
+    // The step's network requests leave (its sends never wait for a socket).
+    this.net.flush();
     this.sim.prev = backup; // prev := curr at the end of step n−1
     this.sim.stepIndex += 1;
     this.sim.simTime = this.sim.stepIndex / this.sim.hz; // single division
@@ -1413,6 +1419,8 @@ export class RuntimeInstance implements Runtime {
     P.begin(S.audio);
     this.audio.endStep();
     P.end(S.audio);
+    // The step's network requests leave (its sends never wait for a socket).
+    this.net.flush();
     // The step-end promotion (`state.prev` during step n holds the state at
     // the end of step n−2): `prev := backup`
     // below, where `backup` is the pre-step `curr` — the post-reset `curr`

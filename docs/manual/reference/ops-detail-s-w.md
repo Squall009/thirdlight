@@ -1,8 +1,21 @@
-# Command op arguments (setUiTheme to writeKitTestScene)
+# Command op arguments (setUiDocument to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setUiDocument"></a>
+## setUiDocument
+
+Writes: [`content.uiDocuments`](content-blocks-animators.md#content-uiDocuments).
+
+Arguments (`args`):
+
+```ts
+{ document: UiDocument }
+```
+
+Types: [`UiDocument`](types-p-u.md#type-ui-document).
 
 <a id="op-setUiTheme"></a>
 ## setUiTheme

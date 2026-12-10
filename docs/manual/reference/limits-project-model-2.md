@@ -64,6 +64,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-mode-defaults"></a>`MODE_DEFAULTS` | `{"ungrouped":"tick","pause":true,"timeScale":1,"physics":"run","fadeTime":0.5}` | Defaults, with their genre-neutral reasons. |
 | <a id="limit-mode-limits"></a>`MODE_LIMITS` | `{"nameLength":64,"timeScaleMin":0.1,"timeScaleMax":4,"blendTimeMax":30,"fadeTimeMin":0.05,"fadeTimeMax":10}` | Engine limits on one mode's values. The lists (modes, behavior groups, a mode's maps, documents and groups) have no count: a game has as many modes and groups as it needs, a mode's lists name distinct things the project has, and each whole list is one command, bounded by the request's bytes. |
 
+<a id="limits-project-model--net-endpoints"></a>
+## `net-endpoints.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-net-url-max-length"></a>`NET_URL_MAX_LENGTH` | `512` | The longest address. |
+
 <a id="limits-project-model--paint-brush"></a>
 ## `paint-brush.ts`
 
@@ -283,14 +290,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-ui-limits"></a>`UI_LIMITS` | `{"documentBytes":49152,"widgets":512,"depth":16,"children":128,"styles":64,"tweens":32,"icons":64,"textChars":1024,"nameChars":64,"bindPathChars":128,"listItems":256,"layer":100,"px":16384,"degrees":3600}` |  |
-
-<a id="limits-project-model--validate"></a>
-## `validate.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-entity-depth"></a>`MAX_ENTITY_DEPTH` | `32` | The deepest an entity may sit in a scene's hierarchy (the root is depth 1). |
-| <a id="limit-max-len"></a>`MAX_LEN` | `1000000` |  |
-| <a id="limit-max-revision"></a>`MAX_REVISION` | `9007199254740991` |  |
-| <a id="limit-name-max"></a>`NAME_MAX` | `128` |  |
-| <a id="limit-name-min"></a>`NAME_MIN` | `1` |  |

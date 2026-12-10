@@ -25,6 +25,8 @@ import {
   createLocalSimAccess,
   linkBehaviorModules,
   memoryProjectSaveBackend,
+  NetHost,
+  socketTransport,
   startRemoteSimulation,
   stepDigest,
   type GameHost,
@@ -122,6 +124,8 @@ export interface HarnessConfig {
    * added here) made through the runtime and written by the host.
    */
   readonly storage?: boolean;
+  /** The network endpoints' addresses by id: `ctx.net`'s sockets open where the simulation runs (the worker, or here). */
+  readonly net?: { readonly addresses: Readonly<Record<string, string>> };
 }
 
 export interface Harness {
@@ -245,7 +249,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       physics = cfg.wrapPhysics !== undefined ? cfg.wrapPhysics(made.port) : made.port;
     }
     const behaviorModules = await linkBehaviorModules(rows, pins, (path) => import(/* @vite-ignore */ urls[path]!));
-    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}) });
+    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, socketTransport()) } : {}) });
     const mounted = host.mount();
     if (!mounted.ok) throw new Error(JSON.stringify(mounted.error));
     await settleSaves(host);
@@ -286,6 +290,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       modules,
       ...(cfg.variables !== undefined ? { variables: cfg.variables } : {}),
       ...(cfg.startMode !== undefined ? { startMode: cfg.startMode } : {}),
+      ...(cfg.net !== undefined ? { net: cfg.net } : {}),
     },
     input: recorded !== null ? null : liveInput,
     ...(cfg.loadScene !== undefined ? { loadScene: cfg.loadScene } : {}),

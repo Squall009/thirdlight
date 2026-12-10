@@ -560,6 +560,8 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   loadable?: import('./loadable').LoadableEntry[];
   /** The light layers' names by bit (light-layers.ts; editor labels only; absent = "Layer 1" … "Layer 8"). */
   lightLayers?: string[];
+  /** The network endpoints scripts open by id (net-endpoints.ts; absent = none). */
+  netEndpoints?: import('./net-endpoints').NetEndpoint[];
 }
 
 /** One scene in the project's scene index. */

@@ -79,6 +79,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "readonly AssetHandleAnswer[] | undefined",
       "optional": true,
       "doc": "Optional: the host's answers to the scripts' asset loads this step (ready with the ids loaded, or failed) — part of the input so a recording replays them at the step they arrived, however long a load took. Absent: none."
+    },
+    {
+      "name": "net",
+      "kind": "property",
+      "detail": "readonly NetEventRecord[] | undefined",
+      "optional": true,
+      "doc": "Optional: the network events of this step (a connection opened, a message, a close, an error), in arrival order with their arrival time — part of the input so a recording replays them at the step they arrived. Absent: none."
     }
   ],
   "AnimatorEventRecord": [
@@ -918,6 +925,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "type": "BehaviorAssets",
       "optional": true,
       "doc": "Load assets by id, address or label and release them: a handle's state says when they are ready (the game never waits for a load); release every handle you load."
+    },
+    {
+      "name": "net",
+      "kind": "property",
+      "detail": "BehaviorNet | undefined",
+      "type": "BehaviorNet",
+      "optional": true,
+      "doc": "Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary messages, read this step's events (open, message, close, error) in the order they arrived. The engine holds the socket; the events arrive"
     },
     {
       "name": "ui",
@@ -1817,6 +1832,28 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(): number",
       "doc": "Seconds since the current mode was entered."
+    }
+  ],
+  "BehaviorNet": [
+    {
+      "name": "open",
+      "kind": "method",
+      "detail": "(endpoint: string): NetConnection | null",
+      "returns": "NetConnection",
+      "doc": "Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's connection while it is connecting or open. Null for an id the project does not declare (said in the play log)."
+    },
+    {
+      "name": "connection",
+      "kind": "method",
+      "detail": "(endpoint: string): NetConnection | null",
+      "returns": "NetConnection",
+      "doc": "The endpoint's latest connection (any state), or null when none was opened."
+    },
+    {
+      "name": "events",
+      "kind": "method",
+      "detail": "(endpoint?: string | undefined): readonly NetEvent[]",
+      "doc": "This step's events (of one endpoint, or of all), in the order they arrived."
     }
   ],
   "BehaviorPatrol": [
@@ -3650,6 +3687,38 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "z",
       "kind": "property",
       "detail": "number"
+    }
+  ],
+  "NetConnection": [
+    {
+      "name": "id",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The connection's number (unique for the play)."
+    },
+    {
+      "name": "endpoint",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The endpoint id it was opened by."
+    },
+    {
+      "name": "state",
+      "kind": "property",
+      "detail": "NetConnectionState",
+      "doc": "'connecting', 'open', 'closing' or 'closed'."
+    },
+    {
+      "name": "send",
+      "kind": "method",
+      "detail": "(data: Uint8Array<ArrayBufferLike>, options?: { readonly secret?: boolean | undefined; } | undefined): boolean",
+      "doc": "Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when the connection is not open, the message is too long, or the step's sends would pass the connection's buffer (1 MiB). `secret` marks"
+    },
+    {
+      "name": "close",
+      "kind": "method",
+      "detail": "(code?: number | undefined, reason?: string | undefined): void",
+      "doc": "Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows."
     }
   ],
   "PhysicsHit": [

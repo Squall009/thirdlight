@@ -761,6 +761,26 @@ export interface AssetHandleAnswer {
 }
 ```
 
+<a id="script-type-net-event-record"></a>
+## `NetEventRecord`
+
+```ts
+/** One network event as input (`ActionFrame.net`): the connection, the kind, the arrival time (ms, the host's clock). */
+export interface NetEventRecord {
+  /** The connection (`NetConnection.id`). */
+  readonly c: number;
+  readonly k: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly t: number;
+  /** A message's bytes (message only). */
+  readonly d?: Uint8Array;
+  /** A close's code (close only). */
+  readonly code?: number;
+  /** A close's reason or an error's message. */
+  readonly reason?: string;
+}
+```
+
 <a id="script-type-jump-phase"></a>
 ## `JumpPhase`
 
@@ -1353,16 +1373,5 @@ export interface AudioFinishedEvent {
   readonly assetId: string;
   /** `ended`: it played to its end; `stopped`: a script stopped it (after its fade). */
   readonly reason: 'ended' | 'stopped';
-}
-```
-
-<a id="script-type-audio-music-options"></a>
-## `AudioMusicOptions`
-
-```ts
-/** Options of `ctx.audio.music`. */
-export interface AudioMusicOptions {
-  /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
-  owner?: 'object' | 'scene' | 'none';
 }
 ```

@@ -22,22 +22,22 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
 | [Content documents (animators to loadable)](content-blocks-animators.md) | 19 sections |
-| [Content documents (collisionLayers to lighting)](content-blocks-collision-layers.md) | collisionLayers — Collision layers, lightLayers — Light layers, saveSchema — Project saves, settings — Gameplay settings, scenes — Scenes, startScenes — Start scenes, assets — Assets, prefabs — Prefabs, behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
+| [Content documents (collisionLayers to lighting)](content-blocks-collision-layers.md) | collisionLayers — Collision layers, lightLayers — Light layers, netEndpoints — Network endpoints, saveSchema — Project saves, settings — Gameplay settings, scenes — Scenes, startScenes — Start scenes, assets — Assets, prefabs — Prefabs, behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setUiDocument)](ops-detail-a-s.md) | 98 sections |
-| [Command op arguments (setUiTheme to writeKitTestScene)](ops-detail-s-w.md) | setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
+| [Command op arguments (acknowledgeBehaviorTrust to setTransform)](ops-detail-a-s.md) | 98 sections |
+| [Command op arguments (setUiDocument to writeKitTestScene)](ops-detail-s-w.md) | setUiDocument, setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
 | [Types (AcknowledgeBehaviorTrustArgs to GameMode)](types-a-g.md) | 98 sections |
-| [Types (GameShell to PublishAssetArgs)](types-g-p.md) | 100 sections |
-| [Types (PublishBehaviorArgs to UiWidget)](types-p-u.md) | 83 sections |
-| [Types (UiWidgetType to WindOctave)](types-u-w.md) | 32 sections |
+| [Types (GameShell to PublishAssetAnimation)](types-g-p.md) | 100 sections |
+| [Types (PublishAssetArgs to UiTweenKind)](types-p-u.md) | 83 sections |
+| [Types (UiWidget to WindOctave)](types-u-w.md) | 33 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 18 sections |
-| [Script API types (from `BehaviorTimers`)](script-types-behavior-timers.md) | 27 sections |
+| [Script API types (from `BehaviorTimers`)](script-types-behavior-timers.md) | 28 sections |
 | [Script API types (from `BehaviorStats`)](script-types-behavior-stats.md) | 57 sections |
-| [Script API types (from `AudioStingerOptions`)](script-types-audio-stinger-options.md) | 63 sections |
-| [Script API types (from `VoxelRegionInfo`)](script-types-voxel-region-info.md) | 43 sections |
+| [Script API types (from `AudioMusicOptions`)](script-types-audio-music-options.md) | 66 sections |
+| [Script API types (from `VoxelRayHit`)](script-types-voxel-ray-hit.md) | 45 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -64,12 +64,12 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 35 sections |
 | [Limits and defaults: project-model (part 2, from `materials.ts`)](limits-project-model-2.md) | 27 sections |
-| [Limits and defaults: project-model (part 3, from `vertex-paint-stroke.ts`)](limits-project-model-3.md) | `vertex-paint-stroke.ts`, `vertex-paint.ts`, `voxel-fluid.ts`, `voxel-kit.ts`, `voxel-materials.ts`, `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |
+| [Limits and defaults: project-model (part 3, from `validate.ts`)](limits-project-model-3.md) | `validate.ts`, `vertex-paint-stroke.ts`, `vertex-paint.ts`, `voxel-fluid.ts`, `voxel-kit.ts`, `voxel-materials.ts`, `voxel-portal.ts`, `voxel-world.ts`, `water-body.ts`, `wind.ts` |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
-| [Limits and defaults: runtime](limits-runtime.md) | 30 sections |
+| [Limits and defaults: runtime](limits-runtime.md) | 31 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 21 sections |
-| [MCP tools (part 3, from tl_command: Timelines)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control`, `tl_game_observe` |
-| [MCP tools (part 4, from tl_input_exercise)](mcp-tools-4.md) | `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions` |
+| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 20 sections |
+| [MCP tools (part 3, from tl_command: Game modes and behavior groups)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
+| [MCP tools (part 4, from tl_game_observe)](mcp-tools-4.md) | `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions` |
 
 The topic kinds: `component`, `components`, `content`, `ctx`, `entity`, `graph`, `graphs`, `handles`, `limit`, `limits`, `node`, `op`, `ops`, `scene-environment`, `script-type`, `script`, `tool`, `type`, `ui`.

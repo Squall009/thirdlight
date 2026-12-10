@@ -8,7 +8,8 @@
  * `self`, a Node worker_threads `parentPort`) and gets its two platform
  * pieces injected — the physics port factory (physics-rapier; the Rapier WASM
  * comes inside the worker bundle) and the module importer for the compiled
- * scripts. It never touches the DOM, audio, storage or the network.
+ * scripts. It never touches the DOM, audio or storage; the scripts' network
+ * connections (`ctx.net`) have their sockets here, beside the simulation.
  *
  * One frame: the page sends `tick` (its clock and one input sample); the
  * worker runs the runtime's frame (`tick(now)`: the fixed steps the time
@@ -29,6 +30,8 @@ import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { FrameEncoder } from './sim-state';
 import { PHYSICS_MEMORY_CAP_BYTES, type MainToWorker, type SimCommand, type SimEndpoint, type SimInitMessage, type SimQuery, type WorkerToMain } from './sim-protocol';
 import { stepDigest } from './step-digest';
+import { NetHost, type NetTransport } from './net-host';
+import { socketTransport } from './net-socket';
 import { TickInputSource } from './tick-input';
 import { gridPlacementsOf, presentVoxelWorlds, type FollowedVoxelPorts, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
 
@@ -70,6 +73,8 @@ export interface SimWorkerDeps {
    * stream nothing); `streams` is told the worlds they stream (Play's ports follow the edits made meanwhile).
    */
   voxelPorts?(root: string, worlds: readonly ShippedVoxelWorld[], streams: VoxelStreamsReport): FollowedVoxelPorts;
+  /** How the scripts' connections reach their servers (absent: this thread's sockets; null: no network). */
+  netTransport?: NetTransport | null;
 }
 
 /** Run the simulation worker on this endpoint (call once, at the worker's start). */
@@ -223,6 +228,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.variables !== undefined ? { variables: m.variables } : {}),
         ...(m.startMode !== undefined ? { startMode: m.startMode } : {}),
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
+        // The scripts' connections: their sockets live here, beside the simulation (the page never relays them).
+        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? deps.netTransport : socketTransport()) } : {}),
         // The waves read the active scene's wind (its look's as the page read it, else the project's).
         ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>> } } : {}),
       });

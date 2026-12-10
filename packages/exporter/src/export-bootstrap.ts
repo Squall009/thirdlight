@@ -13,7 +13,10 @@
  *      (`openRuntimeContent`);
  *   2. `./scene.json` — the start scene, digest-verified against
  *      `manifest.sceneDigest`;
- *   3. the game page: the start scenes' assets (each read once and re-hashed
+ *   3. `./network.json` (only when the project declares network endpoints): the
+ *      servers' addresses, a deploy file the server's copy of may be edited (only
+ *      `wss://` addresses are taken);
+ *   4. the game page: the start scenes' assets (each read once and re-hashed
  *      to its catalog row), the simulation, the renderer and the overlays; the
  *      rest of the catalog and the assets as the game asks for them.
  *
@@ -25,6 +28,7 @@
  * Browser-only: DOM + WebGL/WebGPU.
  */
 import { sha256HexAsync } from '@thirdlight/shared';
+import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
 import { openRuntimeContent, shippedVoxelPorts, type HostDomNode } from '@thirdlight/game-host';
 import { startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
 import { SCRIPT_ERROR_PROBLEM, type RuntimeSnapshot, type SimulationModuleSpec } from '@thirdlight/runtime';
@@ -54,6 +58,22 @@ function hud(text: string, isError: boolean): void {
 /** A declared artifact, by its manifest or catalog path, next to index.html. */
 const readArtifact = exportContentReader(document.baseURI);
 
+/**
+ * The network endpoints' addresses from the deploy file beside index.html (null: no file, or none it takes).
+ * What it refuses is said on the console; the game starts without those endpoints.
+ */
+async function deployedNetAddresses(): Promise<Record<string, string> | null> {
+  let text: string;
+  try {
+    text = new TextDecoder().decode(await readArtifact(NET_DEPLOY_FILE));
+  } catch {
+    return null;
+  }
+  const read = parseNetDeployFile(text);
+  for (const line of read.problems) console.warn(`[thirdlight] ${line}`);
+  return Object.keys(read.endpoints).length > 0 ? read.endpoints : null;
+}
+
 async function main(): Promise<void> {
   const canvas = document.getElementById('game');
   if (canvas === null || !(canvas instanceof HTMLCanvasElement)) {
@@ -72,6 +92,7 @@ async function main(): Promise<void> {
     // The voxel worlds the build ships: their region files are content files read whole (no backend, no ranges).
     const voxelWorlds = (manifest as unknown as { voxelWorlds?: Parameters<typeof shippedVoxelPorts>[0]['worlds'] }).voxelWorlds ?? [];
     const voxelWorkerUrl = new URL(EXPORT_VOXEL_WORKER_PATH, document.baseURI).href;
+    const net = await deployedNetAddresses();
     const snapshot = { snapshotId: manifest.snapshotId, projectId: manifest.projectId, revision: manifest.revision, scene, ...(manifest.tags !== undefined ? { tags: manifest.tags } : {}) } as unknown as RuntimeSnapshot;
     const game = await startGamePage({
       content,
@@ -86,6 +107,7 @@ async function main(): Promise<void> {
       // The simulation worker reads the worlds' files under the page's folder; the page's own simulation through this page's reader.
       ...(voxelWorlds.length > 0 ? { voxels: { root: new URL('./', document.baseURI).href, worlds: voxelWorlds, ports: () => shippedVoxelPorts({ worlds: voxelWorlds, io, workerUrl: voxelWorkerUrl }), plants: { whole: async (world: string) => voxelWorlds.find((w) => w.world === world)?.plants ?? [] } } } : {}),
       decoderBase: EXPORT_DECODER_BASE,
+      ...(net !== null ? { net: { addresses: net } } : {}),
       moduleSpecs: moduleSpecs as readonly SimulationModuleSpec[],
       canvas,
       container: (document.getElementById('hud-root') ?? document.body) as unknown as HostDomNode,

@@ -50,6 +50,7 @@ import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, REN
 import { LIGHT_TYPES, MAX_TAGS } from './types-v3';
 import { WIND_DEFAULTS, WIND_LIMITS } from './wind';
 import { asset, bool, color, enm, entity, ID, int, json, list, map, NAME, num, obj, ref, scene, str, vec2, vec3, when } from './descriptor-builders';
+import { NET_URL_MAX_LENGTH } from './net-endpoints';
 import { ASSET_KINDS, type ContentBlockDescriptor, type DescriptorJson, type DescriptorUnit, type FieldDescriptor, type ListFieldDescriptor, type ObjectFieldDescriptor } from './descriptor-types';
 import { MODE_ITEM } from './descriptor-components';
 
@@ -682,6 +683,19 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
   },
   { key: 'collisionLayers', label: 'Collision layers', tooltip: 'Named collision layers colliders are in and script queries filter by (3D; "default" is implicit).', required: false, value: list('collisionLayers', 'Collision layers', `Up to ${MAX_COLLISION_LAYERS} names ("default" is implicit).`, str('*', 'Layer', 'A letter or _, then letters, digits or _.', { format: 'identifier', minLength: 1, maxLength: 32 }), { maxItems: MAX_COLLISION_LAYERS, unique: true, default: [] }), ops: ['setCollisionLayers'] },
   { key: 'lightLayers', label: 'Light layers', tooltip: 'Names of the light layers by number (editor labels: objects, lights and scripts use the layer masks).', required: false, value: list('lightLayers', 'Light layers', `Up to ${LIGHT_LAYER_COUNT} names, the first naming layer 1 ("" leaves one unnamed).`, str('*', 'Layer', 'A name of up to 32 characters ("" for none).', { maxLength: MAX_LIGHT_LAYER_NAME }), { maxItems: LIGHT_LAYER_COUNT, default: [] }), ops: ['setLightLayers'] },
+  // The network endpoints (net-endpoints.ts): scripts open a connection by id, never by address.
+  {
+    key: 'netEndpoints',
+    label: 'Network endpoints',
+    tooltip: 'The servers the game may connect to. A script opens a connection by the id (ctx.net.open); Play connects to the Play address when there is one; an export writes the addresses to network.json beside index.html (editable on the server without exporting again).',
+    required: false,
+    value: list('netEndpoints', 'Network endpoints', 'One entry per server, unique ids.', obj('*', 'Endpoint', 'A server a script connects to by its id.', [
+      str('id', 'Id', 'What a script opens it by: a lower-case letter, then lower-case letters, digits, _ or -.', { required: true, minLength: 1, maxLength: 32 }),
+      str('url', 'Address', `The wss:// address an exported game connects to (up to ${NET_URL_MAX_LENGTH} characters; no user name, password, query or fragment).`, { required: true, minLength: 1 }),
+      str('playUrl', 'Play address', `The address Play connects to instead (wss://, or ws:// for localhost and private addresses; up to ${NET_URL_MAX_LENGTH} characters).`, { minLength: 1 }),
+    ]), { default: [] }),
+    ops: ['setNetEndpoints'],
+  },
   // The project save schema (save document version + migrations, slots, sections, picture, settings document).
   {
     key: 'saveSchema',

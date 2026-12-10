@@ -76,6 +76,7 @@ What `step(state, ctx)` and the other callbacks receive. A member's own page sec
 | `ctx.materials?` | property | `BehaviorMaterials \| undefined` | [`BehaviorMaterials`](script-types-behavior-timers.md#script-type-behavior-materials) | Graph-material parameters per object — set a value (number, vector, colour, texture) or write the cells of a data parameter on one object; others wearing the material keep theirs. |
 | `ctx.saves?` | property | `BehaviorSaves \| undefined` | [`BehaviorSaves`](script-types-behavior-timers.md#script-type-behavior-saves) | The project's save document and numbered slots (save, load, delete, the slot list with title/chapter/location/play time/picture) and the project settings document. |
 | `ctx.assets?` | property | `BehaviorAssets \| undefined` | [`BehaviorAssets`](script-types-behavior-timers.md#script-type-behavior-assets) | Load assets by id, address or label and release them: a handle's state says when they are ready (the game never waits for a load); release every handle you load. |
+| `ctx.net?` | property | `BehaviorNet \| undefined` | [`BehaviorNet`](script-types-behavior-timers.md#script-type-behavior-net) | Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary messages, read this step's events (open, message, close, error) in the order they arrived. |
 | `ctx.ui?` | property | `BehaviorUi \| undefined` | [`BehaviorUi`](script-types-behavior-timers.md#script-type-behavior-ui) | The project UI — publish view-model values, show and hide UI documents, read the step's UI events. |
 | `ctx.stats?` | property | `BehaviorStats \| undefined` | [`BehaviorStats`](script-types-behavior-stats.md#script-type-behavior-stats) | How the game runs on this device (read-only): fps, frame, CPU and GPU times (average and worst over the last window; GPU null where not measured), draw calls, triangles, resident texture bytes against the budget, geometry bytes, objects, the quality level. |
 | `ctx.display?` | property | `BehaviorDisplay \| undefined` | [`BehaviorDisplay`](script-types-behavior-stats.md#script-type-behavior-display) | The frame-rate cap: the most frames per second the page draws (30, 60, 120 or none) — read it and set it. |
@@ -190,6 +191,10 @@ with title/chapter/location/play time/picture) and the project settings document
 
 <a id="ctx-assets"></a>**`ctx.assets`** — Load assets by id, address or label and release them: a handle's state says when they are ready
 (the game never waits for a load); release every handle you load.
+
+<a id="ctx-net"></a>**`ctx.net`** — Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary
+messages, read this step's events (open, message, close, error) in the order they arrived. The engine holds
+the socket; the events arrive as input, so a recording replays them.
 
 <a id="ctx-ui"></a>**`ctx.ui`** — The project UI — publish view-model values, show and hide UI documents, read the step's UI events.
 

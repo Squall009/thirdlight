@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setUiDocument)
+# Command op arguments (acknowledgeBehaviorTrust to setTransform)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1259,6 +1259,19 @@ Arguments (`args`):
 
 Types: [`GameMode`](types-a-g.md#type-game-mode).
 
+<a id="op-setNetEndpoints"></a>
+## setNetEndpoints
+
+Writes: [`content.netEndpoints`](content-blocks-collision-layers.md#content-netEndpoints).
+
+Arguments (`args`):
+
+```ts
+{ endpoints: NetEndpoint[] }
+```
+
+Types: [`NetEndpoint`](types-g-p.md#type-net-endpoint).
+
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
@@ -1396,16 +1409,3 @@ interface SetTransformArgs {
   transform: PartialTransformArgs;
 }
 ```
-
-<a id="op-setUiDocument"></a>
-## setUiDocument
-
-Writes: [`content.uiDocuments`](content-blocks-animators.md#content-uiDocuments).
-
-Arguments (`args`):
-
-```ts
-{ document: UiDocument }
-```
-
-Types: [`UiDocument`](types-p-u.md#type-ui-document).
