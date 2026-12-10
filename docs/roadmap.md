@@ -211,7 +211,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   370 MB on 2026-12-10): its temp folder is never removed or not under the run's TMPDIR.
 - From 53.5: the page's GPU measurement intermittently returns no reading (`ballast 4096 × null`: the ballast never
   makes the frame miss) at the town's and the bench forest's cameras, on either culling path, more often with it
-  off; and the medium A/B at the town orbit was not read.
+  off.
 - A general unification of structure grids, props and splines into one authoring workflow (they already share
   "a definition generates voxels, hand edits are overrides"; storage differs because a turned building keeps its
   own lattice).

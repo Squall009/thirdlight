@@ -322,13 +322,22 @@ features. Plans 50, 51 and 52 are not approved by this.
   frame is 11–12 ms of low's 33.3. Its tier values (scale 0.5, 32 steps, lamps every 4th step) stay; a cheaper march
   would show as softer or banded mist in L24. The motion target became a measured reading (a tenth post stage) so
   its share is read by hiding it, not by comparing runs. In a game: nothing changes.
-- 2026-12-10 (53.5, default chosen, owner to confirm): occlusion `auto` culls nothing on voxel worlds; the far field
+- 2026-12-10 (53.5, the item agent's reading, overruled, below): occlusion `auto` culls nothing on voxel worlds; the far field
   no longer asks for the depth pyramid; `occlusion_culling: 2` still takes it; D286 stays open, not built. §6 q1
   read with the page thread as part of the whole frame (the reviewer's point: page time is the pass's cost): the
   pyramid's GPU gain is outside the spread at every camera (town orbit, street, room, the bench forest, the demo's
   start), and so is its page loss (render +0.6–1.0 ms in the town, the demo's page frame 6.1–6.7 → 9.0–13.9 ms, its
   two-pass encode). Read on the GPU alone the pyramid would stay and rows 19, 32 and 22 would be cut instead: that is
   the reviewer's call if wanted. In a game at low on Iris Xe: nothing seen, both under the 30 Hz cap (29.9 fps).
+- 2026-12-10 (the reviewer's call, ~/.cache/thirdlight-phase53/work/53.5/review-occlusion.md): the pyramid STAYS on
+  `auto` for voxel worlds. q1's whole frame is the longer of the page and the GPU, each against its own 33.3 ms
+  under the cap, not each thread a veto: the A/B's GPU gain is outside the spread at the orbit, street and demo
+  (9.1–9.6 against 14.7–17.4 ms in the town, 9.2 against 15.1–19.6 at the demo) and no camera's frame grew; the page
+  cost is the plan's other branch (cut its upkeep). Done: 1f08064c's behaviour reverted (the far field asks again),
+  its off case rewritten (no far field drawn, or 2 s after its last draw); `draw submit` split into the two-pass
+  frame's spans; cut 1 (the second render skips subtrees with nothing to draw in it) built; cut 2 not built (the
+  occludee walk is a quarter of the culling span); rows 22 and 32 not built. D286 stays open. In a game: nothing
+  changes from 52; the demo's page `render` aim (8.33 ms) is missed with load (§9).
 
 ## 8. Progress
 
@@ -339,7 +348,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.0d | DONE 2026-12-10: (a) the forest, cover and water worlds made (110, 93, 102 MB; place 759, 104, 6 s once); their runs take 91, 91, 173 s warm against 1,800+, 229, 314 in 52; two faults fixed (far cache left a revision behind, key read the town's revision). (b), (c) built. 22 of 23 takes as before; L33 wave timing (D1352 superseded). §9 |
 | 53.0e | DONE 2026-12-10: the 23 ms was the TAAU jitter setting the lens's aspect to its input's (853/480): view-culled draws took the view for another camera and drew every copy, both passes. Fixed (befdab1b). Demo at low, GPU frame 33.8 → 9.9 ms (plants 25.3 → 3.1, post 23.9 → 1.2), 29.9 fps at the cap; q6 not applied; takes same; check GREEN 397 s (with 53.1). §9 |
 | 53.1 | DONE 2026-12-10: no stage over 2 ms at low; nothing changed. Demo start: post 1.1–1.4, antialias 0.3–1.0, motion target (read by a new hide) 0.4–1.0 ms; town: motion target 0.6, fog march 1.5 with gas in view, 2.6 inside a bank (kept, §7). Report notes post/fog overlap. 35 pictures as 52's (E10 needs E8 first); check GREEN 397 s. §9 |
-| 53.5 | DONE 2026-12-10 (medium orbit not read): A/B in rounds at orbit, street, room, bench forest, demo start: the pyramid's GPU gain outside the spread everywhere (near+far 2–12 ms), its page loss too (+0.6–1.0 ms town, demo page 6.4 → 9–14 ms). By q1 `auto` culls nothing (1f08064c); `occlusion_culling: 2` still on; D286 open. 16 pictures + demo start as before. §9 |
+| 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built (180 of 475 draws skipped), no change measured; cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9 |
 | 53.2 | not started |
 | 53.3 | not started |
 | 53.4 | not started |
@@ -1055,8 +1064,8 @@ each); `far/world.json` differs by its revision only. No process left.
 
 ### 53.5
 
-**Done (2026-12-10): `auto` culls nothing on voxel worlds (§6 q1); `occlusion_culling: 2` still takes the pyramid;
-D286 stays open, not built.** The pyramid saves GPU time outside the spread at every camera, but costs the page
+**The item agent's reading (2026-12-10), overruled by the reviewer (below, "The reviewer's call"): `auto` culls
+nothing on voxel worlds (§6 q1); `occlusion_culling: 2` still takes the pyramid; D286 stays open, not built.** The pyramid saves GPU time outside the spread at every camera, but costs the page
 thread more than the spread at every camera too, the demo's start view most (its page frame about doubles): q1 keeps
 it only with no loss at any camera.
 
@@ -1122,4 +1131,79 @@ after (`work/53.5/demo-voxels-before.sha`, `-after.sha`, `-after2.sha`); no benc
 identical to 53.0d's list after the town, forest and picture runs (`slice-after.sha`, `slice-after2.sha`);
 `far/world.json` differs by its revision only. No process left.
 
-**Medium** (once at the orbit) was not read: handed off (§8).
+**Medium** (once at the orbit) was not read by the first agent: read after the reviewer's call (below).
+
+**The reviewer's call (2026-12-10, `work/53.5/review-occlusion.md`, §7): the pyramid stays on `auto` for voxel worlds.**
+The frame is the longer of page and GPU; the GPU gain above is outside the spread and no camera's frame grew. Built
+after it, on the same rules (low, WebGPU, 1280 × 720, its 30 Hz cap, each run alone in a capped scope):
+
+- **Reverted** (df684836): `occlusionPathOf(…, wanted)`, `wantPyramidPath` / `pyramidPathWanted` and the far field's
+  two asks; the design page, the manual (occlusion, editor) and `render-settings.ts` say `auto` culls where a far
+  field draws, with this A/B as the reason. Unit (`three-adapter` `occlusion.test.ts`, by counts): on `auto` with no
+  far field drawn, with only a shadow draw of it, and 2 s after its view draw, no two-pass frame (`scenePasses()`
+  null), 0 occludees, 0 tested, no pyramid; drawn, `hiz` with occludees; `on` takes `hiz`. `runtime`: `auto` with a
+  far field's ask is `hiz` on WebGPU only.
+- **Measured first** (220725d7): `draw submit` split into three spans of the page's profiler (`two-pass first
+  render`, `two-pass pyramid and lists`, `two-pass second render`) and the culler's `occludee walk`. One run each,
+  before the cut:
+
+  | view | first render | pyramid and lists | second render | draw submit (own) | page / render | GPU frame |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | demo start | 3.22 | 0.10 | 2.43 | 0.33 (B's whole: 4.6) | 7.78 / 6.94 | 8.19 |
+  | town orbit | 3.09 | 0.13 | 1.30 | 0.59 | 7.60 / 6.44 | 9.19 |
+
+  The pyramid's own page cost is 0.1 ms; the two-pass cost is the second render (1.3–2.4 ms). The first render is
+  about B's whole encode less what moved to the second.
+- **Cut 1 built** (220725d7, 0bede1ce; `occlusion-second-roots.ts`): before the second render every largest subtree
+  with no second-pass draw and no light is hidden from three's walk, at any depth (a voxel world's root holds its
+  far field, drawn after the pyramid, beside its near rings: top-level subtrees alone skipped nothing at the orbit);
+  shown again at the second render's first draw and after a throw. The scene's shape is built again only on a
+  registry change or an object added or removed; each draw's pass is asked each frame. Unit
+  (`occlusion-second-roots.test.ts`, a real `TwoPassFrame`, a renderer counting its draws; red without the cut): 10
+  first-pass-only draws (lone, a model whose parts have parts, rings under the far field's root) and 3 second-pass
+  draws plus one both-pass draw: 11 drawn in the first render, exactly 4 in the second, only those 4 handed to the
+  render-object function; a subtree with a lamp or one glass part is walked; every object visible at the second
+  render's first draw and after a throw; 5 frames build once, a part made transparent in place is walked that
+  frame with no build, a lamp added deep builds again. The culler's diagnostics say what was skipped
+  (27efc1c4): at the demo 166 subtrees, 180 of 475 draws. **Result: no change measured** in the second render
+  (orbit 1.29–1.35 against 1.30; demo 2.7 at load 5.6, 3.6 and 6.2 at load 4.5 and 7.4), and the list costs 0.14–0.16
+  ms more in `pyramid and lists` (0.27–0.29 at the orbit). The second render's cost is what it draws: every
+  instanced occluder is encoded in both passes (perf row 22), and three's walk of the skipped draws was not the cost.
+- **Cut 2 not built**: the occludee walk is 0.09 of the culling span's 0.69–0.74 ms at the orbit and 0.17–0.27 of
+  0.67–1.07 at the demo (the culler's table upkeep is the rest). **Not built**: row 22's single encoding, row 32 (the
+  split shows no pools' write in the frame's parts).
+- **After** (cut 1 in, the pyramid on `auto`), three runs each:
+
+  | view | page / render (ms) | second render | GPU frame | categories | draws, fps | load |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | town orbit | 7.97–8.01 / 6.64–6.78 | 1.29–1.35 | 9.60–11.17 | near 3.98–4.52, far 3.25–3.57 | — | 1.4–2.7 |
+  | demo start | 8.62–17.50 / 7.71–15.93 | 2.69–6.20 | 11.55–15.29 (pass tally 12.5–16.8) | near 3.4–3.8, plants 2.8–4.2, shadows 2.1–3.3 | 92–109, 29.2–29.9 | 4.5–7.4 |
+
+  The orbit's page is inside the first agent's A spread (5.1–7.4 / 4.6–6.3 at its rounds' load) at its top; the
+  demo's render swings with the host (7.71–15.93, its worst at load 7.4). The demo's GPU frame jumped while its categories held
+  (8.19 in the split run): noise, not chased. **The aim (the demo's page `render` at or under 8.33 ms) is missed**
+  in two of three rounds; by the stop rule the pyramid stays and the rest is perf row 22.
+- **Medium** (60 Hz, 7 G, once, unverified on target hardware), the town orbit: A (pyramid) GPU 20.64 ms (near
+  9.62, far 4.70), page 12.50 / render 8.89; B (`&occlusion=off`) GPU 25.64 (near 11.11, far 8.30), page 9.99 /
+  render 6.10. Both over medium's 16.7 ms; the pyramid's GPU gain holds at medium, its page cost too.
+- **Pictures** (`gate-pictures-20261210-111219`, GREEN 62 s, L1 and L14, at 27efc1c4), opened beside 52's pack
+  (`gate-phase-20261209-175457`) and the first agent's take:
+  - L1 — Sees: the street at noon, the fence rail, the houses each side, the brick wall right, the cloud; as 52's
+    (mean 0.20). Wrong: nothing. Sure: yes.
+  - L14 — Sees: the town from 100 m, every house and roof; against 52's the pond's water, some lot fences and near
+    windows missing, as in the first agent's take (2.15 against it): the subset run's timing, proven same-session
+    on `hiz` and `auto` before (`keep/L14-hiz-vs-auto-same-session.jpg`). Wrong: nothing of culling. Sure: yes.
+  - The demo's start (`f-demo2`) — Sees: the cabin, the ranger, spruces and birches each side, as the first agent's
+    take and 52's baseline (mean 4.15, the plants 53.0e brought back). Wrong: nothing. Sure: yes.
+
+  Against the previous pack: the same; no look change for the acceptance page. Kept: `work/53.5/keep2/` (4 JPEGs).
+- **For the acceptance page**: occlusion culling stays on by itself in voxel worlds; nothing looks different. On the
+  floor laptop at low the graphics card's work a frame is about 9–11 ms with it against 15–20 without, in the town
+  and at the demo's start. It costs the main thread about 1 ms in the town and 3–7 ms at the demo's start (the
+  second of its two drawing passes); this phase's cut did not reduce that, and the rest is perf row 22. Both ways
+  run at the 30 fps cap today.
+- **The demo**: `released` before each of its four opens (on the fresh root `work/53.5/demo-root`); its 1,775
+  voxels files sha256-identical before and after (`demo-voxels-f-before.sha`, `-f-after.sha`); no bench object
+  (`--only none`, revision 807 → 807); nothing committed, no hand edit. Staging's `voxel-slice`: every region file
+  identical to 53.0d's list after the orbit and medium runs (`slice-f1.sha`, `slice-f2.sha`; `far/world.json` by its
+  revision only). Staging stopped; no process left.
