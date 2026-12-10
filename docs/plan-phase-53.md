@@ -322,6 +322,13 @@ features. Plans 50, 51 and 52 are not approved by this.
   frame is 11–12 ms of low's 33.3. Its tier values (scale 0.5, 32 steps, lamps every 4th step) stay; a cheaper march
   would show as softer or banded mist in L24. The motion target became a measured reading (a tenth post stage) so
   its share is read by hiding it, not by comparing runs. In a game: nothing changes.
+- 2026-12-10 (53.5, default chosen, owner to confirm): occlusion `auto` culls nothing on voxel worlds; the far field
+  no longer asks for the depth pyramid; `occlusion_culling: 2` still takes it; D286 stays open, not built. §6 q1
+  read with the page thread as part of the whole frame (the reviewer's point: page time is the pass's cost): the
+  pyramid's GPU gain is outside the spread at every camera (town orbit, street, room, the bench forest, the demo's
+  start), and so is its page loss (render +0.6–1.0 ms in the town, the demo's page frame 6.1–6.7 → 9.0–13.9 ms, its
+  two-pass encode). Read on the GPU alone the pyramid would stay and rows 19, 32 and 22 would be cut instead: that is
+  the reviewer's call if wanted. In a game at low on Iris Xe: nothing seen, both under the 30 Hz cap (29.9 fps).
 
 ## 8. Progress
 
@@ -332,7 +339,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.0d | DONE 2026-12-10: (a) the forest, cover and water worlds made (110, 93, 102 MB; place 759, 104, 6 s once); their runs take 91, 91, 173 s warm against 1,800+, 229, 314 in 52; two faults fixed (far cache left a revision behind, key read the town's revision). (b), (c) built. 22 of 23 takes as before; L33 wave timing (D1352 superseded). §9 |
 | 53.0e | DONE 2026-12-10: the 23 ms was the TAAU jitter setting the lens's aspect to its input's (853/480): view-culled draws took the view for another camera and drew every copy, both passes. Fixed (befdab1b). Demo at low, GPU frame 33.8 → 9.9 ms (plants 25.3 → 3.1, post 23.9 → 1.2), 29.9 fps at the cap; q6 not applied; takes same; check GREEN 397 s (with 53.1). §9 |
 | 53.1 | DONE 2026-12-10: no stage over 2 ms at low; nothing changed. Demo start: post 1.1–1.4, antialias 0.3–1.0, motion target (read by a new hide) 0.4–1.0 ms; town: motion target 0.6, fog march 1.5 with gas in view, 2.6 inside a bank (kept, §7). Report notes post/fog overlap. 35 pictures as 52's (E10 needs E8 first); check GREEN 397 s. §9 |
-| 53.5 | not started |
+| 53.5 | DONE 2026-12-10 (medium orbit not read): A/B in rounds at orbit, street, room, bench forest, demo start: the pyramid's GPU gain outside the spread everywhere (near+far 2–12 ms), its page loss too (+0.6–1.0 ms town, demo page 6.4 → 9–14 ms). By q1 `auto` culls nothing (1f08064c); `occlusion_culling: 2` still on; D286 open. 16 pictures + demo start as before. §9 |
 | 53.2 | not started |
 | 53.3 | not started |
 | 53.4 | not started |
@@ -1045,3 +1052,74 @@ before and after (`work/53.1/demo-voxels-before.sha`, `-after.sha`); each run's 
 commands (revision 799 → 803 → 807); no page error; released and unregistered; staging stopped. Staging's
 `voxel-slice`: every region file identical to 53.0d's list after the four headroom runs (the bench fog undone 2 of 2
 each); `far/world.json` differs by its revision only. No process left.
+
+### 53.5
+
+**Done (2026-12-10): `auto` culls nothing on voxel worlds (§6 q1); `occlusion_culling: 2` still takes the pyramid;
+D286 stays open, not built.** The pyramid saves GPU time outside the spread at every camera, but costs the page
+thread more than the spread at every camera too, the demo's start view most (its page frame about doubles): q1 keeps
+it only with no loss at any camera.
+
+**How measured.** Low, WebGPU, 1280 × 720, its 30 Hz cap, each run alone in a capped scope (headroom 6 G, the others
+7 G), weather held on the demo. A = as shipped (`auto`, the far field asked for the pyramid); B = `&occlusion=off`
+(what `auto` draws now). Town orbit: `headroom --copies none --scales none --rounds 3`, one run each (5 repeats a
+round). Street, room and the cached `bench-town-forest` (no placing): `light-shots --ways on1;off1;on2;off2;on3;off3
+--gpu --gpu-repeats 3` (a Play a way, interleaved). The demo's start view: `scene-shots --measure --pass-tally 30`,
+six runs interleaved A B. Each shot now keeps the frame's draws and triangles and the culler's facts (2ad14c5f,
+`occlusion-ab.ts`). Readings are the rounds' values (lowest–highest); "failed" is the measurement's ballast never
+drawing (`ballast 4096 × null`), seen on both paths, more on B; host load 1.7–7.7 (other projects' builds).
+
+| camera | A: GPU frame | A: near / far (ms) | A: page / render (ms) | A: draws, triangles | B: GPU frame | B: near / far | B: page / render | B: draws, triangles |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| town orbit | 9.10–9.56 (15.15 at load 13.9) | 4.40–5.18 / 3.05–3.69 | 5.1–7.4 / 4.6–6.3 | 82, 108k | 14.72–17.39 (one failed) | 6.76–6.93 / 5.28–5.60 | 3.8–7.3 / 3.3–6.5 | 136, 374k |
+| street-noon | unusable (−3.2, −1.2; 27.3 at load 7.7) | 3.0 (2.9 below res.) / 1.2–1.3 | 6.34–6.39 (9.59 at load 7.7) / 5.40–5.42 | 116, 177k | 16.93 (two failed) | 7.64 / 5.20 | 5.45–5.84 / 4.47–4.72 | 181, 520k |
+| room-window | 9.81–10.10 | 0.78–0.84 / 0.82–0.88 | 4.87–5.13 / 4.21–4.51 | 83, 111k | 10.91 (22.6 at res. 4.3; one failed) | 7.11 / 6.63 | 3.95–5.50 / 3.26–4.57 | 176, 486k |
+| forest-inside | 7.82–7.98 | 1.34–1.46 / 1.32–1.71 | 3.27–3.93 / 2.84–3.44 | 74, 91k | failed; 34.4 at res. 15.6; 48.6 at res. 0 | — | 3.20–3.83 / 2.72–3.30 | 96, 104k |
+| forest-100m | 7.92 (two unusable) | 2.89–3.10 / below res. | 4.00–5.08 / 3.24–4.37 | 58, 84k | unusable | 3.90–4.27 / 3.35–4.39 | 3.53–4.19 / 2.77–3.45 | 81, 98k |
+| demo start | 9.16–9.22 (12.46 at res. 10.2) | 3.69–3.75 / 0.76–0.79 | **9.0–13.9 / 8.0–12.7** | 92–109, 105–115k | 15.06–19.60 | 5.94–6.53 / 3.01–3.62 | **6.1–6.7 / 5.2–5.8** | 113–130, 126–136k |
+
+The demo by pass (timestamps, 30 frames a run): A 13.46–15.71 ms, B 15.57–17.23; plants A 2.94–3.17, B 3.74–4.55;
+29.9–30 fps presented on both. The page's cost is the two-pass frame's encode: `draw submit` 9.7–10.5 ms on A
+against 4.6 on B at the demo; at the orbit `levels of detail and culling` 0.63–0.75 against 0.03–0.11 (the culler
+itself 0.2–0.5 ms a frame on A, 0.5–1.0 at the demo). Draws fall less than the encode grows: the demo's start is an open
+view (16 % fewer triangles), the town's street and room are where the pyramid hides most (a third and a quarter of the
+triangles drawn). Plants read below resolution in the bench forest on both paths.
+
+**By q1**: a GPU gain outside the spread at every camera (near and far 2–12 ms where read); a page loss outside the
+spread at the street (render +0.7–1.0 ms), the orbit (+0.6 in its culling span) and the demo (+2.6–7.8 ms page): not
+"no loss at any". Built (1f08064c): `occlusionPathOf` culls with the pyramid on `on` only; the far field's ask
+(`wantPyramidPath`, its 2 s hold) is gone. Unit (`three-adapter` `occlusion.test.ts`, by counts; red without the
+fix): a culler on WebGPU with a voxel far field's node draw drawn by the view every frame on `auto`: path `off`, no
+two-pass frame (`scenePasses()` null, `needsEnvironment()` false), 0 occludees, 0 tested and moved to the second pass,
+no pyramid; `on` takes `hiz` and lists occludees; back to `auto`, none. `runtime` `occlusion.test.ts`: `auto` is
+`off` on every renderer. Rows 19 and 32 (the page upkeep) are not cut: the pyramid is opt-in again; row 22's encode
+is what a project that turns it on pays. The design page (far bricks) and the manual (occlusion, editor) say so.
+
+**The pictures** at 1f08064c (`gate-pictures-20261210-095800`, GREEN 235 s: L1, L2, L5, L14–L18, L57–L61, E24–E26),
+each opened beside 52's pack (`gate-phase-20261209-175457`) and the town's also beside 53.1's
+(`gate-pictures-20261210-075336`):
+
+- L1, L2, L5, L15–L18 — Sees: the street, the room with its stairs and the window, the town from 40 m to 2 km, as
+  52's and 53.1's (mean difference 0.05–1.14 of 255). Wrong: nothing seen. Sure: yes.
+- L14 — Sees: the town from 100 m, every house; the lots' fences, the pond's water and some wall windows of the near
+  houses are missing against 53.1's take (kits 20,160 against 28,109; taken 61 s after Play in a 16-picture run
+  against 157 s in 53.1's 35). Retaken from one session with the pyramid pinned on (`&occlusion=hiz`, the old
+  path) and with `auto` (`work/53.5/keep/L14-hiz-vs-auto-same-session.jpg`): the same picture both ways (mean 0.26;
+  two `auto` takes 0.31): the run's timing, not culling. Wrong: nothing of culling. Sure: yes.
+- L57–L61 — Sees: the bench forest at the ring, 100 m, 300 m, 1 km and inside, as 52's (0.08–0.70). Wrong: nothing.
+  Sure: yes.
+- E24–E26 — Sees: the box seen through the yard's house from steep, level and the two-storey house, as 52's; the yard
+  bare (no grass, tree or assets: a fresh backend, as 53.1 found). Wrong: nothing of the see-through. Sure: yes.
+- The demo's start (`demo-after`, `auto` at the head: path off by the setting, 614 copies in view and drawn) — Sees:
+  the cabin, the ranger, spruces and birches each side, as 52's baseline. Wrong: nothing. Sure: yes. Its frame
+  matched B: GPU 15.51 ms, page 6.57, 113 draws, 126k triangles, 29.9 fps.
+
+Against the previous pack: the same; no look change for the acceptance page. Kept: `work/53.5/keep/` (5 JPEGs).
+
+The demo: ownership `released` before each of the seven opens; its 1,775 voxels files sha256-identical before and
+after (`work/53.5/demo-voxels-before.sha`, `-after.sha`, `-after2.sha`); no bench object (`--only none`, revision 807
+→ 807); no page error; released and unregistered; staging stopped. Staging's `voxel-slice`: every region file
+identical to 53.0d's list after the town, forest and picture runs (`slice-after.sha`, `slice-after2.sha`);
+`far/world.json` differs by its revision only. No process left.
+
+**Medium** (once at the orbit) was not read: handed off (§8).

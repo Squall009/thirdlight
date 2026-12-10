@@ -209,6 +209,9 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
 - From 47p.2: a stroke may still write role `prop` into the base world (a command-level refusal would keep prop cells generated only); D854 closed as the expected render (owner, 2026-11-29).
 - From 53.0d: `tests/perf/scale-generate.test.ts` leaves a `~/.cache/tl-scale-gen-*` folder a run (1,402 of them,
   370 MB on 2026-12-10): its temp folder is never removed or not under the run's TMPDIR.
+- From 53.5: the page's GPU measurement intermittently returns no reading (`ballast 4096 × null`: the ballast never
+  makes the frame miss) at the town's and the bench forest's cameras, on either culling path, more often with it
+  off; and the medium A/B at the town orbit was not read.
 - A general unification of structure grids, props and splines into one authoring workflow (they already share
   "a definition generates voxels, hand edits are overrides"; storage differs because a turned building keeps its
   own lattice).
