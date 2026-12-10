@@ -400,6 +400,11 @@ features. Plans 50, 51 and 52 are not approved by this.
   53.6 (a change of how a texture changes level: from the GPU's copy, not the kept levels), for the lead to place.
   The far samples' release frees 12.5–55 MiB and has two readers; left.
 
+- 2026-12-10 (the lead, default chosen, owner to confirm): row 36's streamed-texture release (about 128 MiB of decoded
+  levels kept on the page at low) qualifies by 53.6's 50 MiB rule but is not built in 53: 53.6 is first in §5's cut
+  order, and the change moves how a texture changes level (from the GPU's copy), a hitch risk this phase cannot see
+  in motion. One line under the roadmap's "noted for after".
+
 ## 8. Progress
 
 | Item | Status |
