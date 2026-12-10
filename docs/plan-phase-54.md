@@ -182,11 +182,17 @@ no second recording, no second follower.
 - 2026-12-09 (owner): plan approved. The crowd bench is a baseline, not a hard decision point ("the local Iris Xe
   kinda sucks"); q2–q5's defaults stand. Register row of the same date.
 
+- 2026-12-10 (lead default): the tests' WebSocket server is `ws` 8.21.3, already a pinned dependency (Node 22
+  has a client only). The 30-minute hidden-tab run is a hand run, recorded as not run; the crowd bench waits for 54.15.
+- 2026-12-10 (lead default): the runtime holds no socket. `ctx.net` requests leave after the step and events come
+  back on a later frame (the asset handles' model); the thread that holds the runtime services them with one
+  `NetHost`: the worker by default, the page in single mode, Node in tests.
+
 ## 8. Progress
 
 | Item | State |
 |---|---|
-| 54.0 | not started |
+| 54.0 | done 2026-12-10 — survey in §9: three current, `ws` reused, the socket where the simulation runs; hand run and bench not run |
 | 54.1 | not started |
 | 54.2 | not started |
 | 54.3 | not started |
@@ -211,7 +217,41 @@ no second recording, no second follower.
 
 ## 9. Results
 
-Nothing yet.
+### 54.0 — the opening (2026-12-10)
+
+- **three.js**: pinned 0.187.0; `npm view three version` = 0.187.0, the latest release. Nothing to assess against
+  `docs/three-upgrade-checklist.md`; no update.
+- **Disk**: `df -h /` 22 GB free of 95 GB (77 %). **Slow list**: 34 lines in `tests/slow-unit-files.json`, not run.
+- **Test server**: Node v22.22.1 has a global WebSocket *client* but no server. `ws` 8.21.3 is already a pinned
+  dependency (`packages/backend/package.json`, pin in `tools/check-deps.mjs:40`) and tests already import it
+  (`tests/integration/voxel-world/*.test.ts`); the network tests use it. No new dependency.
+- **Measurements**: the 30-minute hidden tab in Edge and Chrome is a hand run: **not run, unverified**. 54.4
+  builds on the browsers' documented behaviour (no `requestAnimationFrame` in a hidden tab; worker timers keep
+  running, throttled to about once a second in some cases). The crowd bench is not run here (54.15 records it).
+
+| Fact (§2) | Confirmed at | Note |
+|---|---|---|
+| Scripts' output scanned for `WebSocket`, `fetch(`, URLs | `packages/behavior-build/src/limits.ts:102-113` | stays |
+| Play's policy: `connect-src 'self' blob:` | `packages/backend/src/static-routes.ts:60-76` (`previewCsp`), used for the shell at `preview-routes.ts:280,341` | the play's endpoints are added per play set |
+| Export scan | `packages/exporter/src/export-content-scan.ts:175` (j counts `WebSocket`), `:260-289` (`assertRelativeClosure`: page, manifest, scene, content files); `export-m3.ts:369-376` (scripts and maps: only a, b, c, e, g, i are checked) | j was never checked in the scripts: 54.1 adds it, with the transport module's one named exception |
+| Input path of the worker | `game-host/src/tick-input.ts` (the page's sample per tick), `runtime/src/runtime-input.ts:111-136` (host entries ride on the next sampled frame, `rideOnFrame`, a per-frame number with carry-over) | net events are one more riding entry (`ActionFrame.net`) |
+| What a recording stores | `runtime/src/actions.ts:43-110` (`ActionFrame`: actions, pointer, commands, saves, input status, UI, dialogue, asset answers), `:559` (`createRecordedActionSource`) | events recorded with the frame (54.3 adds sent bytes) |
+| Asset answers as input (the model followed) | `runtime/src/asset-handles.ts` (requests out after the step, answers in on a frame) | `ctx.net` is built the same way |
+| Frame driven by `requestAnimationFrame` | `runtime/src/frame-loop.ts:50,68`, `game-host/src/sim-remote.ts:251,741` | hidden tab stops stepping (54.4) |
+| Owned transforms 16 | `project-model/src/content-limits.ts:92` | untouched |
+| 64 spawns a step, 16,384 alive | `runtime/src/spawn.ts:15,21` | 54.14 |
+| Path follower of movers and patrols | `runtime/src/primitives.ts:60-144` (`pathLengths`, `advancePath`, `pathPosition`) | 54.11 shares it |
+| Input per player | `runtime/src/actions.ts:43` (one `ActionFrame` a step, no player field), one `ActionSource` per runtime | **not per player**: M1 needs it |
+
+**Where the socket lives.** Three hosts run the simulation: the worker (default; `game-host/src/sim-worker.ts`,
+the same in Play and the export), the page itself (`single`, `game-host/src/threading.ts`; a browser without
+workers or `?threads=off`; composed by `host.ts` with the same `composeGameRuntime`), and Node (unit tests drive
+the runtime directly, or the worker core in `worker_threads`, `tests/integration/m22-worker/node-worker.ts`). The
+runtime never touches a socket: `ctx.net` queues requests (open, send, close) that leave after the step, as asset
+loads do, and the events come back as entries of a later frame. Whichever thread holds the runtime services the
+requests with one `NetHost` (game-host) over a transport factory: in the worker and in single mode it is the
+WebSocket transport (the global constructor of that thread), in Node the same code over Node's global client.
+So the socket sits in the worker by default and in the page only where the simulation does.
 
 ## 10. Left out, noted for later
 
