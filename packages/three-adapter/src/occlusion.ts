@@ -35,6 +35,7 @@
 import * as THREE from 'three';
 import { occlusionPathFrom, occlusionPathOf, type OccludeeKind, type OccluderRole, type OcclusionPath, type OcclusionRenderer } from '@thirdlight/runtime';
 import { type OcclusionCulling } from '@thirdlight/project-model';
+import { threadProfiler as P } from '@thirdlight/shared';
 
 import { occludeeCandidates, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
 import { isOccluderStandin, STANDIN_VIEW_KEY, standinFollowsSurfaces, standinMaterialOf } from './occluders';
@@ -47,6 +48,9 @@ import { OcclusionOverlay } from './occlusion-overlay';
 import { culledWhole } from './occlusion-whole';
 import type { PyramidReadback } from './occlusion-pyramid';
 import { HIDDEN_BY_OCCLUSION, hideFromView } from './view-hidden';
+
+/** The occludees' walk of the scene a frame, a span of the page's thread inside the culling's: its share of the culler's upkeep. */
+const OCCLUDEE_WALK_SPAN = P.span('occludee walk', 'render');
 
 /** The page flag that pins a path (`?occlusion=off|hiz`; a diagnostic comparison). */
 export const OCCLUSION_URL_PARAM = 'occlusion';
@@ -281,7 +285,7 @@ export class OcclusionCuller implements OcclusionSwitch {
       if (this.registry.size > 0) this.registry.clear();
       this.instancedDraws = null;
       this.wholeDraws = [];
-    } else if (this.registry.sync(occludeeCandidates(this.deps.scene.children, this.candidates)) || this.instancedDraws === null) {
+    } else if (this.walk() || this.instancedDraws === null) {
       // The instanced draws the GPU may cull, listed again only when the scene's draws changed.
       this.instancedDraws = [];
       this.wholeDraws = [];
@@ -320,6 +324,14 @@ export class OcclusionCuller implements OcclusionSwitch {
     this.standinDraws = 0;
     this.counts.ms = performance.now() - t0;
     this.writeMark();
+  }
+
+  /** The registry follows the scene's drawables; true when they changed. */
+  private walk(): boolean {
+    P.begin(OCCLUDEE_WALK_SPAN);
+    const changed = this.registry.sync(occludeeCandidates(this.deps.scene.children, this.candidates));
+    P.end(OCCLUDEE_WALK_SPAN);
+    return changed;
   }
 
   diagnostics(): OcclusionDiagnostics {

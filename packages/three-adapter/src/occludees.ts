@@ -158,6 +158,8 @@ export class OccludeeRegistry {
   private stamp = 0;
   private readonly kinds: Record<OccludeeKind, number> = Object.fromEntries(OCCLUDEE_KINDS.map((k) => [k, 0])) as Record<OccludeeKind, number>;
   private readonly roles: Record<OccluderRole, number> = Object.fromEntries(OCCLUDER_ROLES.map((r) => [r, 0])) as Record<OccluderRole, number>;
+  /** Bumped whenever the entries change (a sync that changed anything, a clear): what is built from them knows to build again. */
+  version = 0;
 
   /** Follow the scene's drawables (`scene.children`): new ones classified, gone ones dropped; true when that changed anything. */
   sync(children: readonly THREE.Object3D[]): boolean {
@@ -197,6 +199,7 @@ export class OccludeeRegistry {
       }
       changed = true;
     }
+    if (changed) this.version += 1;
     return changed;
   }
 
@@ -225,6 +228,7 @@ export class OccludeeRegistry {
   }
 
   clear(): void {
+    this.version += 1;
     this.entries.clear();
     for (const k of OCCLUDEE_KINDS) this.kinds[k] = 0;
     for (const r of OCCLUDER_ROLES) this.roles[r] = 0;
