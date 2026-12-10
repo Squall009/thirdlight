@@ -340,6 +340,11 @@ features. Plans 50, 51 and 52 are not approved by this.
   changes from 52; the demo's page `render` aim (8.33 ms) is missed with load (§9).
 - 2026-12-10 (the lead, default chosen, owner to confirm): cut 1 removed by §5's rule (no change measured, +0.15 ms
   list); the spans kept.
+- 2026-12-10 (53.2, default chosen, owner to confirm): no tile mask is built, and D950 stays open. The mask's reads,
+  which the row named and a tile mask would skip, measure no change at the room camera. The +1.3–1.8 ms that remains
+  comes from every armed program carrying a discard (+0.5–1.5) and the mask's code (+0.1–0.75), even where no pixel
+  takes the branch. A screen-tile test cannot remove that. Its remedy is a second program per material, built ahead,
+  for the draws no subject can reach; that is noted for after, with perf row 54. In a game: nothing changes.
 
 ## 8. Progress
 
@@ -351,7 +356,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.0e | DONE 2026-12-10: the 23 ms was the TAAU jitter setting the lens's aspect to its input's (853/480): view-culled draws took the view for another camera and drew every copy, both passes. Fixed (befdab1b). Demo at low, GPU frame 33.8 → 9.9 ms (plants 25.3 → 3.1, post 23.9 → 1.2), 29.9 fps at the cap; q6 not applied; takes same; check GREEN 397 s (with 53.1). §9 |
 | 53.1 | DONE 2026-12-10: no stage over 2 ms at low; nothing changed. Demo start: post 1.1–1.4, antialias 0.3–1.0, motion target (read by a new hide) 0.4–1.0 ms; town: motion target 0.6, fog march 1.5 with gas in view, 2.6 inside a bank (kept, §7). Report notes post/fog overlap. 35 pictures as 52's (E10 needs E8 first); check GREEN 397 s. §9 |
 | 53.5 | DONE 2026-12-10, reviewer's call: the pyramid stays on `auto` (1f08064c reverted). Draw submit split: second render 1.3 ms orbit, 2.4 demo. Cut 1 built, no change measured, removed (§5); cut 2 not built. After at low: orbit render 6.6–6.8, GPU 9.6–11.2; demo render 7.7–15.9 with load, aim 8.33 missed (row 22). Medium A/B once. L1, L14, demo start as before. §9 |
-| 53.2 | not started |
+| 53.2 | STOPPED 2026-12-10 by the row's rule; nothing built, D950 open. At lroom-above, low: see-through +1.3–1.8 ms `near` (off 10.4–10.7, on 12.0–12.2; 49f's +3.4–4.9). The mask's reads: no change measured. A discard in every armed program +0.5–1.5, the mask's code +0.1–0.75: a tile mask cannot reach either. 3 rounds, temporary switches. §9 |
 | 53.3 | not started |
 | 53.4 | not started |
 | 53.8 | not started |
@@ -1212,3 +1217,67 @@ after it, on the same rules (low, WebGPU, 1280 × 720, its 30 Hz cap, each run a
 - **Cut 1 removed** (the lead, by §5's rule): `occlusion-second-roots.ts`, its hiding hook, the registry's version and the
   skipped-subtree diagnostics are gone, its test archived in `archive/removed-53-5/`; the two-pass spans and the
   occludee walk's span stay, and the pyramid stays on `auto`.
+
+### 53.2
+
+**Stopped by the row's rule; nothing built; D950 stays open.** The term the row named (the mask's read, what a tile
+mask would skip) measures no change at the room camera. What see-through costs there now (+1.3–1.8 ms `near`, down
+from 49f's +3.4–4.9) is in every armed program whether it reads or not: a discard, and the mask's code beside it. A
+tile mask cannot remove either, because the discard stays in the program.
+
+**How measured.** Low, WebGPU, 1280 × 720, its 30 Hz cap. The town's `lroom-above` (D950's camera: the floating L
+room seen from 14 m up, the bench subject in its arm), `light-shots --rooms see-through --only lroom-above --edits 0
+--gpu --gpu-only near --gpu-repeats 3`, one way a run, each run alone in a 7 G scope. Five ways run in one 6 G scope
+were killed for memory at the second Play. The pyramid is on `auto` (53.5). The ways were switched by a temporary page
+flag, never committed, forwarded to Play with `seethrough`:
+- `off` (`&seethrough=off`): no renderer armed, the programs as without see-through.
+- `nodiscard`: armed, and every program built again, but the step adds no mask.
+- `discardonly`: armed, and every program carries one never-true discard (`positionView.z > 1e30`) and no mask.
+- `nobits`: the mask in every program as shipped, but no draw is ever given a bit, so no pixel takes its branch.
+- `on`: as shipped.
+
+The GPU measure was changed for these runs too (temporary, never committed). Its ballast was aimed from a frame of at
+least 20 ms with 30 ms room, because the fit's intercept read −0.2 to 8.7 ms and left `near` a lower bound (`≥`, as
+49f's first pass; 49f's "deep ballast"). Its growth was ×1.5, stopped at a window under 4 frames: the ×2 growth went
+from 256 to 512 units, after which no frame time arrived for the rest of the run (`ballast 4096 × null`, 53.5's
+failures too). Host load 2.9–7.8.
+
+| `near` ms (median of 3; spread) | round 1 | round 2 | round 3 |
+| --- | --- | --- | --- |
+| off | 10.55 (3.23) | 10.70 (3.06) | 10.36 (1.11) |
+| nodiscard (armed, no mask) | 10.82 (0.05) | 10.78 (0.05) | 10.16 (0.69) |
+| discardonly (a discard, no mask) | 11.34 (0.16) | 11.70 (0.30); one more run unusable at load 7.8 | 11.34 (8.78) |
+| nobits (the mask, no pixel in its branch) | 11.79 (6.58) | 12.09 (2.49) | 11.91 (2.19) |
+| on (as shipped) | 11.95 (0.08) | 12.18 (2.52) | 12.10 (0.17) |
+
+Each run drew 136–137 draws and 208k triangles; the page frame was 6.2–8.4 ms on every way.
+
+**The terms**, as ranges of rounds:
+- **See-through on over off:** +1.3–1.8 ms (11.95–12.18 against 10.36–10.70).
+- **Arming alone** (nodiscard against off): no change measured. This covers the programs built again, the subject
+  drawn on its own, the search, the worker's cells and the mask's uploads.
+- **A discard in every armed program** (discardonly against nodiscard): +0.5–1.5 ms. It holds even though no pixel
+  ever discards, which is consistent with losing the early depth test. That is inferred, not read.
+- **The mask's code beside the discard** (nobits against discardonly): +0.1–0.75 ms. This includes the face normal
+  taken before the branch for every pixel, and the group's uniforms.
+- **The mask's work where a draw is armed** (on against nobits): no change measured. This covers the cells' reads, the
+  world point, the circle, the boxes and the cut. It is the term a tile mask would skip, and the "under 1 ms" of the
+  row's stop rule.
+
+**Why no tile mask.** In every voxel program the mask's reads already sit behind a per-draw branch, and only the draws
+a slot reaches (49f: 49 kit pieces and 1 chunk at this camera) take it. That work measures nothing. The cost lies in
+programs that never take the branch. A screen-tile test inside the shader would leave the discard and the code where
+they are. What could remove it is a draw no slot can reach drawing a program without the mask. That means a second
+program per material, built ahead so that a subject's arrival builds nothing (the design keeps one program per
+material so the switch builds nothing). It is a different item, one line under the roadmap's "noted for after", with
+perf row 54. D950's gap at this camera fell from +3.4–4.9 ms (49f: off 12.2, on 20.0) to +1.3–1.8 (off 10.4–10.7, on
+12.0–12.2). Which change between 49f and now did that was not traced. The pyramid on `auto` and 52's rings are the
+likely ones.
+
+**Pictures:** none taken. No code changed, so the cut is the one 53.5's E24–E26 showed as 52's.
+
+**Staging:** the killed five-way run never undid its placing. The bench subject was taken out by the next run's own
+placing. The camera's `occlusion` had been left `seeThrough`; it was set back to `none` by a `setComponent` command
+(revision 109443). The camera's behaviour is `light-shots-camera`; what it was before is unknown, and each bench sets
+its own. `voxel-slice/voxels`: every region file is identical to 53.0d's list (`work/53.2/slice-after2.sha`);
+`far/world.json` differs by its revision only. Staging is stopped and no process is left. Raw takes were deleted.
