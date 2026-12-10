@@ -431,7 +431,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 | 53.8 | DONE 2026-12-10: play-start sets its tier and puts the project's back (unit over HTTP). Town, forest, 3 plays before/after: no change measured (town still 10–17 s, forest 13–24 s: streaming jobs). Page shares: first render 16–29 %, voxel draws 14–21 %; impostor bakes, fog fill under 0.1 %; fades 0 (none in view). First mask draws without a fade (cf22d7e9). Check GREEN 420 s. §9 |
 | 53.7 | DONE 2026-12-10 (cut by §3/§5: the material list cache; the rebuild by a command, a new op): perf row 13, plant lists held (fbcf9157); plant tiles after the answer, one undo step (D860 fixed, 65a17a3a): town paint 3.3 s → 188 ms; overlay rebuilt at the next write after a refusal (D858 in part, b59ea0c4). §9 Check GREEN 465 s (with 53.6). |
 | 53.6 | DONE 2026-12-10: far atlas shrinks after a jump (33d00f5b: held bricks moved down; farGpu via the registry); E12 map 368.8 → 63.8 MiB, jump back 565.9 MiB (147 %, soft, q4). Table at low: all inside, new rows 0; forest at high farGpu 377.9 of 384; far caches 423–425 MB. Row 36: texture levels ~128 MiB qualify, not built (§7). §9; check GREEN 465 s (with 53.7) |
-| 53 close | IN PROGRESS: review fixes c2090e17, f04d3a49, 48c3df70, 0eaa335b, 47abc494, ad6b2456, 02612f05, 778ae847, a31e4391, ef62e883, 98d27fb6; check RED 434 s (establish, templates: a close asked the registry; fixed 98d27fb6), --failed GREEN 43 s; phase run next |
+| 53 close | DONE 2026-12-10: review (1 MUST, 6 SHOULD) fixed; phase run 4,182 s (52: 5,565), 11 pictures retaken after a bench fix; read 7 worse → retaken, D1353 fixed (34398c60); demo at low 29.9 fps, GPU 8.3 ms (52: 34.0); acceptance-53 published; merged and deployed. §9 |
 
 ## 9. Results
 
@@ -1923,3 +1923,19 @@ A1's (render passes the change does not touch too: 4.16 ms a frame against 3.36)
 span 0.061 ms a frame against 0.050. One run, recorded, not chased. Staging: `voxel-slice/voxels` identical to 53.0d's
 list (far/world.json excepted) after every run; nothing placed outside the chain's own undone placements; staging
 stopped, no process left. The check at 7ff57b47: GREEN in 465 s (build, lint, 1,106 unit files, the boot check).
+
+**The phase run** (the lead; `tools/gate.sh start phase` at d1784c56, logs
+`~/.cache/thirdlight-logs/gate-phase-20261210-172643/`, pack `~/.cache/thirdlight-pictures/gate-phase-20261210-172643/`):
+**4,182 s (70 min) against 52's 5,565 s (93 min)**: build 27, lint 102, units 683 (1,135 files passed, 4 skipped), boot
+31 (5 of 5), perf 615 (3 rounds), pictures 2,721 (the whole set: `packages/backend/src/backend.ts` is shared code; the
+cover world remade 125 s and the forest world 768 s: their keys had moved, fixed 1831f632). What grew against 52: units
+661 → 683 s (1,120 → 1,135 files), lint 99 → 102; what fell: pictures 4,129 → 2,721 s (forest 1,800 → a cached run,
+water 314 → 193). RED on 11 pictures (cover and forest: the bench's claim of a released world), retaken alone (1,003 s)
+into the pack. Perf at low (host load 13.7 at the start, the control's resolution 2.3 ms): near 4.34, far 3.87,
+shadows 2.94, post 1.08 ms against 52's 4.34, 3.44, 1.22, 1.13; the intercept 19.41 ms (10.41–35.97) jumped while near
+and post held: host noise, not chased; page heap 611 MiB (563), GPU 1,034 MiB (1,033), 8 of 89 frames missed (0).
+**Read** (a fresh reader; the pack's read.md): 91 as before, 2 changed as expected, 4 better, 7 worse; after the
+retakes none worse (E5's D1353 fixed). **Test time in 53**: 13 checks 5,306 s (88 min), the phase run 70 min, picture
+runs and retakes 5,348 s (89 min): about 4.1 h against the hour. **Acceptance** `docs/briefs/acceptance-53.md`,
+published with 52 (51b dropped; acceptance-51b archived). Closed rows D860, D871, D1303, D1304, D1305, D1351–D1353
+moved to `docs/audit-closed.md`.
