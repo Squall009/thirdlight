@@ -26,7 +26,12 @@ the deploy follow this close; the defaults below stand until you answer otherwis
 
 ## Questions
 1. **Near content past a short camera far plane**: in a voxel world, models, plants and kit pieces now show to where the detailed ground ends (about 190–270 m at low) even when the camera's far setting is shorter; that is what fixed the demo's sheet. Default: kept as built.
+   Answer: default approved (owner, 2026-12-10).
 2. **Shadows at low step every 0.25° of sun** (medium and high 0.05°): on a fast day, far shadows move in small steps. Default: kept; look at a fast day by hand.
+   Answer: default approved (owner, 2026-12-10).
 3. **Occlusion culling stays on by itself in voxel worlds**: the graphics card does about half the work, the main thread a little more. Default: kept.
+   Answer: default approved (owner, 2026-12-10).
 4. **Plant edits**: the brush and grow answer at once and the trees appear over the next seconds; one undo takes the edit and its trees. Default: kept.
+   Answer: default approved (owner, 2026-12-10).
 5. **Far colours at a world's open**: the far hills show their materials' flat colours first and settle to their exact colours over a few seconds (up to about 16 s at a cold start), never black. Default: kept.
+   Answer: default approved (owner, 2026-12-10).
