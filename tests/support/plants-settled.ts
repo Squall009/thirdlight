@@ -15,7 +15,18 @@ const PLANTS_SETTLE_MS = 30 * 60_000;
  * step's own answer, and `plantsMs`, the wall clock from the answer to the tiles landing.
  */
 export function withPlantsSettled(call: ApiCall, project: string): ApiCall {
-  const follow = async (): Promise<PlantsFollow | null> => ((await call('commands', { op: 'queryProject', projectId: project, args: {} })).json['followUps'] as { plants?: PlantsFollow } | undefined)?.plants ?? null;
+  // A read, so sent again when its connection drops: the tiles' overlay write holds the backend's thread for tens of
+  // seconds on a town, and a request waiting through it can be cut by the server's header timer.
+  const follow = async (): Promise<PlantsFollow | null> => {
+    for (let i = 0; ; i++) {
+      try {
+        return ((await call('commands', { op: 'queryProject', projectId: project, args: {} })).json['followUps'] as { plants?: PlantsFollow } | undefined)?.plants ?? null;
+      } catch (e) {
+        if (i >= 20) throw e;
+        await new Promise((ok) => setTimeout(ok, 1000));
+      }
+    }
+  };
   return async (path, body = {}, method = 'POST') => {
     const op = (body as { op?: unknown } | null)?.op;
     if (path !== 'commands' || typeof op !== 'string' || op.startsWith('query')) return call(path, body, method);

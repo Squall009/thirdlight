@@ -9,7 +9,7 @@
 import { join } from 'node:path';
 import { checkPropOverlayValue, chunkOfKey, createDenseChunk, recordValue, WORLD_GRID_ID, type ChunkCoord, type PaletteStore } from '@thirdlight/voxel';
 import { RegionWorld } from './voxel-world-files';
-import { propsFolder, worldOptions, type VoxelWorldManifest } from './voxel-world-manifest';
+import { propsFolder, readVoxelWorldManifest, worldOptions, type VoxelWorldManifest } from './voxel-world-manifest';
 
 /** Throws unless every cell of a store is air or a prop value (`what` names where it was read). */
 export function checkPropOverlayStore(store: PaletteStore, what: string): void {
@@ -56,4 +56,19 @@ export async function openPropOverlay(worldDir: string, m: VoxelWorldManifest, g
 export function writePropOverlay(worldDir: string, m: VoxelWorldManifest, gridId: number, store: PaletteStore): string[] {
   checkPropOverlayStore(store, propsFolder(gridId));
   return RegionWorld.create(join(worldDir, propsFolder(gridId)), worldOptions(m, gridId), store).listedRegions();
+}
+
+/**
+ * Every chunk a world's prop overlays hold on disk, by lattice: what a rebuild of the overlays from the records
+ * writes over, so a chunk the records no longer reach is emptied.
+ */
+export async function heldPropChunks(worldDir: string): Promise<Array<{ grid: number; cx: number; cy: number; cz: number }>> {
+  const m = readVoxelWorldManifest(worldDir);
+  const out: Array<{ grid: number; cx: number; cy: number; cz: number }> = [];
+  for (const id of [WORLD_GRID_ID, ...m.grids.map((g) => g.id)]) {
+    const o = await openPropOverlay(worldDir, m, id);
+    if (o === null) continue;
+    for (const k of o.store.chunkKeys()) out.push({ grid: id, ...chunkOfKey(o.store.grid, k) });
+  }
+  return out;
 }

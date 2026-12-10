@@ -210,7 +210,7 @@ export interface PropWritePlan {
  */
 export function propChunkWrites(grid: ChunkGrid, before: ReadonlyMap<string, PropPlacement>, after: ReadonlyMap<string, PropPlacement>): PropWritePlan {
   const t0 = performance.now();
-  const dirty = new Map<string, { lattice: number; cx: number; cy: number; cz: number }>();
+  const dirty: DirtyChunks = new Map();
   let changed = 0;
   for (const id of new Set([...before.keys(), ...after.keys()])) {
     const a = before.get(id);
@@ -219,6 +219,26 @@ export function propChunkWrites(grid: ChunkGrid, before: ReadonlyMap<string, Pro
     changed++;
     for (const p of [a, b]) if (p !== undefined) for (const c of chunksOf(p, grid.edge)) dirty.set(c.key, { lattice: p.lattice, cx: c.cx, cy: c.cy, cz: c.cz });
   }
+  return planChunks(grid, dirty, after, changed, t0);
+}
+
+/**
+ * The chunks to write to make a world's overlays whole from the records: every chunk the overlays hold now (`held`)
+ * and every chunk a placement of `after` reaches, each made again from all of `after`'s placements there. What a
+ * write the overlays missed (a refused one) left out of step is put right by it.
+ */
+export function propChunkRebuild(grid: ChunkGrid, held: Iterable<{ readonly grid: number; readonly cx: number; readonly cy: number; readonly cz: number }>, after: ReadonlyMap<string, PropPlacement>): PropWritePlan {
+  const t0 = performance.now();
+  const dirty: DirtyChunks = new Map();
+  for (const h of held) dirty.set(chunkKeyOf(h.grid, h.cx, h.cy, h.cz), { lattice: h.grid, cx: h.cx, cy: h.cy, cz: h.cz });
+  for (const p of after.values()) for (const c of chunksOf(p, grid.edge)) dirty.set(c.key, { lattice: p.lattice, cx: c.cx, cy: c.cy, cz: c.cz });
+  return planChunks(grid, dirty, after, after.size, t0);
+}
+
+type DirtyChunks = Map<string, { lattice: number; cx: number; cy: number; cz: number }>;
+
+/** Each dirty chunk made again from all of `after`'s placements there. */
+function planChunks(grid: ChunkGrid, dirty: DirtyChunks, after: ReadonlyMap<string, PropPlacement>, changed: number, t0: number): PropWritePlan {
   // The box index: each dirty chunk's placements.
   const at = new Map<string, PropPlacement[]>();
   for (const p of after.values()) for (const c of chunksOf(p, grid.edge)) if (dirty.has(c.key)) (at.get(c.key) ?? at.set(c.key, []).get(c.key)!).push(p);

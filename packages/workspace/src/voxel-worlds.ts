@@ -103,6 +103,7 @@ import { applySplineChanges, listedSplineRecords, readSplineRecord, staleSplines
 
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
+import { listedPropRegions } from './voxel-world-props';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
@@ -1304,11 +1305,14 @@ export class VoxelWorlds {
     return answer;
   }
 
-  /** The prop overlay of lattice `id` (one not on disk yet starts empty, in its folder to be). */
+  /**
+   * The prop overlay of lattice `id` as its listed files hold it (one not on disk yet starts empty, in its folder to
+   * be): after a refused write drops the overlays held, the next is read again from the files the manifest lists.
+   */
   private propsOf(w: OpenWorld, id: number): RegionWorld {
     let o = w.props.get(id);
     if (o === undefined) {
-      o = RegionWorld.scan(join(w.dir, propsFolder(id)), worldOptions(w.manifest, id), [], this.opts.residentBytes);
+      o = RegionWorld.scan(join(w.dir, propsFolder(id)), worldOptions(w.manifest, id), listedPropRegions(w.manifest, id) ?? [], this.opts.residentBytes);
       w.props.set(id, o);
     }
     return o;

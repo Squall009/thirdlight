@@ -13,7 +13,8 @@
  * writes nothing; a model's `stampNoCollide` is stored as sent, cleared by
  * null and leaves the overlay as it was, and on an object with no collider
  * lists one Problems line until it has one; a refused overlay write is answered
- * beside the command.
+ * beside the command, and the world's next overlay write rebuilds its overlay
+ * whole from the records (the same cells as the same steps unrefused).
  */
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -479,5 +480,40 @@ describe('stamped objects through the commands', () => {
     expect(followed?.at(-1)).toMatchObject({ op: 'writeProps', ok: false, error: { code: 'write_failed' } });
     expect(filesUnder('props')).toEqual(props0);
     await lineStep('undo');
+  });
+
+  it('rebuilds the overlay whole from the records at the world\'s next write after a refused one, cell for cell what the same steps write unrefused', async () => {
+    const rock = await modelId('rock');
+    const before = await overlayChunks(0);
+    const place = (name: string, at: number[]): Promise<Record<string, unknown>> => ok('createEntity', { sceneId: 'scene-main', kind: 'model', name, static: true, transform: { position: at }, model: { asset: { assetId: rock } } });
+    const propsWrite = (r: Record<string, unknown>): { ok: boolean; error?: { code: string } } | undefined => (r['followed'] as Array<{ op: string; ok: boolean; error?: { code: string } }> | undefined)?.find((f) => f.op === 'writeProps');
+    chmodSync(join(worldDir, 'props'), 0o555);
+    let lost: Record<string, unknown>;
+    try {
+      lost = await place('Lost rock', [60, 0, -60]);
+    } finally {
+      chmodSync(join(worldDir, 'props'), 0o755);
+    }
+    expect(propsWrite(lost)).toMatchObject({ ok: false, error: { code: 'write_failed' } });
+    // Out of step: the lost rock is a record and holds no cell.
+    expect(await overlayChunks(0)).toEqual(before);
+    // The world's next write (another rock, far from it) is the whole overlay made again from the records.
+    const next = await place('Next rock', [-40, 0, 40]);
+    expect(propsWrite(next)).toBeUndefined();
+    const rebuilt = await overlayChunks(0);
+    const changed = changedChunks(before, rebuilt);
+    const reach = (x: number, z: number): string[] => chunksOfBox([x - 4, 0, z - 4], [x + 4, 4, z + 4]).filter((k) => changed.includes(k));
+    const each = [reach(60, -60), reach(-40, 40)];
+    for (const c of each) expect(c.length).toBeGreaterThan(0);
+    expect(changed.length).toBe(new Set(each.flat()).size);
+    // Its write's answer counts both rocks' chunks.
+    const write = (next['voxels'] as Array<{ op: string; chunks: unknown[] }>).find((v) => v.op === 'writeProps')!;
+    expect(write.chunks.length).toBe(changed.length);
+    // The same two steps unrefused (undone, then redone, each a write of what it changed): the same cells.
+    for (let i = 0; i < 2; i++) await lineStep('undo');
+    expect(await overlayChunks(0)).toEqual(before);
+    for (let i = 0; i < 2; i++) await lineStep('redo');
+    expect(await overlayChunks(0)).toEqual(rebuilt);
+    for (let i = 0; i < 2; i++) await lineStep('undo');
   });
 });

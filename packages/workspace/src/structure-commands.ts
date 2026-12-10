@@ -172,6 +172,8 @@ export class StructureCommands {
   private readonly plants: PlantFollow | null;
   /** The plants' tiles made after each step answers (null: no plant here). */
   private readonly follows: PlantFollowUps | null;
+  /** Worlds (project and world) whose prop overlay write was refused: their next write rebuilds them whole. */
+  private readonly outOfStep = new Set<string>();
 
   constructor(
     private readonly service: WorkspaceService,
@@ -188,7 +190,10 @@ export class StructureCommands {
     this.follows =
       this.plants === null
         ? null
-        : new PlantFollowUps({ plants: this.plants, timeline, read: (projectId) => this.records(projectId), writeProps: async (projectId, before, after) => (await this.writePropsFrom(projectId, before, after))?.voxels ?? null, ...(landed !== undefined ? { landed } : {}) });
+        : new PlantFollowUps({ plants: this.plants, timeline, read: (projectId) => this.records(projectId), writeProps: async (projectId, before, after) => {
+            const r = await this.writePropsFrom(projectId, before, after);
+            return r?.ok === true ? r.outcome.voxels : null;
+          }, ...(landed !== undefined ? { landed } : {}) });
   }
 
   /** Where the plants' tiles made after the steps stand (null: no plant here). */
@@ -395,15 +400,23 @@ export class StructureCommands {
   /** As {@link writeProps}, with the overlay writer's refusal kept: a command answers it beside its own result. */
   private async writePropsOrRefusal(projectId: string, before: ProjectRecords): Promise<{ ok: true; outcome: PropWritesOutcome } | { ok: false; error: VoxelWorldError } | null> {
     const after = this.records(projectId);
-    if (this.props === null || after === null) return null;
-    return writePropChanges(this.worlds, this.props, projectId, before, after);
+    if (after === null) return null;
+    return this.writePropsFrom(projectId, before, after);
   }
 
-  /** The prop overlays written from `before` to `after` (null: nothing written here, or refused). */
-  private async writePropsFrom(projectId: string, before: ProjectRecords, after: ProjectRecords): Promise<PropWritesOutcome | null> {
+  /**
+   * The prop overlays written from `before` to `after` (null: nothing written here). A world whose overlay write was
+   * refused is out of step with the records: its next write rebuilds its overlays whole from them.
+   */
+  private async writePropsFrom(projectId: string, before: ProjectRecords, after: ProjectRecords): Promise<{ ok: true; outcome: PropWritesOutcome } | { ok: false; error: VoxelWorldError } | null> {
     if (this.props === null) return null;
-    const r = await writePropChanges(this.worlds, this.props, projectId, before, after);
-    return r.ok ? r.outcome : null;
+    const key = (world: string): string => `${projectId}\u0000${world}`;
+    const whole = new Set([...this.outOfStep].filter((k) => k.startsWith(key(''))).map((k) => k.slice(key('').length)));
+    const r = await writePropChanges(this.worlds, this.props, projectId, before, after, whole);
+    for (const world of r.rebuilt) this.outOfStep.delete(key(world));
+    if (r.ok) return r;
+    this.outOfStep.add(key(r.world));
+    return { ok: false, error: r.error };
   }
 
   /**
