@@ -27,8 +27,8 @@ export interface FrameLoopHost {
   running(): boolean;
   /** The runtime's clock (seconds): game time follows it, not the paced frames. */
   clock(): number;
-  /** One frame update at `t` seconds. */
-  runFrame(t: number): void;
+  /** One frame update at `t` seconds (`catchUpSeconds`: the frame's catch-up bound, absent: the usual one). */
+  runFrame(t: number, catchUpSeconds?: number): void;
   /** The page was hidden or shown (an input event for the next step). */
   visibility(hidden: boolean): void;
 }
@@ -60,7 +60,7 @@ export class FrameLoop {
     this.pacer = new FramePacer(cap);
     this.display = displayControlOf(this.pacer);
     this.floor = new HiddenFloor(hiddenHz, () => {
-      if (this.host.running()) this.host.runFrame(this.host.clock());
+      if (this.host.running()) this.host.runFrame(this.host.clock(), this.floor.catchUpSeconds);
     }, timers);
   }
 

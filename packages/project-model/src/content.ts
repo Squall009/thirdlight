@@ -82,7 +82,7 @@ export { isValidSourcePath } from './content-helpers';
 export { KTX2_ENCODINGS, canonicalLabels, isAssetLabel, isStoredVertexColors } from './content-assets';
 export type { Ktx2Encoding } from './content-assets';
 export { PREFAB_EXCLUDED_COMPONENTS, PREFAB_V4_COMPONENTS, validatePrefabDefinitions, canonicalPrefabs } from './content-prefabs';
-export { M2_SETTINGS_KEYS, NEW_PROJECT_ENVIRONMENT, NEW_PROJECT_SETTINGS, RENDERING_SETTINGS_GROUP, fixedStepHzOf, DEFAULT_HIDDEN_STEP_HZ, HIDDEN_STEP_HZ_MAX, hiddenStepHzOf, depthBufferOf, audioSpatialOf, instanceChunkSizeOf } from './content-settings';
+export { M2_SETTINGS_KEYS, NEW_PROJECT_ENVIRONMENT, NEW_PROJECT_SETTINGS, RENDERING_SETTINGS_GROUP, fixedStepHzOf, DEFAULT_HIDDEN_STEP_HZ, HIDDEN_STEP_HZ_MIN, HIDDEN_STEP_HZ_MAX, hiddenStepHzOf, depthBufferOf, audioSpatialOf, instanceChunkSizeOf } from './content-settings';
 export type { SettingsKeySpec } from './content-settings';
 
 export * from './content-limits';

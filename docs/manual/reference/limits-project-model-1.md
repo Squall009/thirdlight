@@ -143,8 +143,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-default-fixed-step-hz"></a>`DEFAULT_FIXED_STEP_HZ` | `120` | The simulation's step rate when a project sets none (`fixed_step_hz`), and the rates it may choose. 120 Hz: two steps per 60 Hz display frame (smooth on common displays, cheap for any 2D scene); 60 halves the cost, 240 halves the step for fast motion. The runtime, the physics ports, the game page, the worker and the exporter all read these. |
-| <a id="limit-default-hidden-step-hz"></a>`DEFAULT_HIDDEN_STEP_HZ` | `2` | Frames a second a game runs while its page is hidden (another tab, the window minimised; `hidden_step_hz`): the browser stops drawing it, but an online game must keep reading its connection and answering the server. Each such frame runs the usual bounded catch-up of steps, so at 2 a second the game runs a fifth of real time and the missed steps are dropped, never played out on return. The range ends at 30 (above that, hiding saves little). |
+| <a id="limit-default-hidden-step-hz"></a>`DEFAULT_HIDDEN_STEP_HZ` | `2` | Frames a second a game runs while its page is hidden (another tab, the window minimised; `hidden_step_hz`): the browser stops drawing it, but an online game must keep reading its connection and answering the server. Each such frame catches up the game time since the last one, so the game and its keep-alives keep pace with real time; on return the drawn frames' usual bound applies, so nothing is played out in a burst. The range ends at 30 (above that, hiding saves little). |
 | <a id="limit-hidden-step-hz-max"></a>`HIDDEN_STEP_HZ_MAX` | `30` |  |
+| <a id="limit-hidden-step-hz-min"></a>`HIDDEN_STEP_HZ_MIN` | `1` |  |
 
 <a id="limits-project-model--content"></a>
 ## `content.ts`

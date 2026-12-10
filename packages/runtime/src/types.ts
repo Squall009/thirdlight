@@ -101,8 +101,11 @@ export interface Runtime {
   voxelObservation?(): readonly import('./voxel-observe').VoxelWorldObservation[];
   /** The run's counters and the character's health. */
   gameCounters?(): { counters: Record<string, number>; health: { current: number; max: number } | null };
-  /** Manual driver only; rAF driver ⇒ `tick_not_allowed`. */
-  tick(nowSeconds: number): { ok: true } | { ok: false; error: RuntimeError };
+  /**
+   * Manual driver only; rAF driver ⇒ `tick_not_allowed`. `catchUpSeconds`: this frame's catch-up bound when the
+   * host's frames are further apart than drawn ones (a hidden page's timer: `hiddenCatchUpSeconds`); absent, the usual.
+   */
+  tick(nowSeconds: number, catchUpSeconds?: number): { ok: true } | { ok: false; error: RuntimeError };
   getDiagnostics(): { ok: true; diagnostics: RuntimeDiagnostics } | { ok: false; error: RuntimeError };
   /**
    * The few diagnostics fields a frame reads every time, without building the rest: the full set walks every

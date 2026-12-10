@@ -118,6 +118,7 @@ export {
   fixedStepHzOf,
   DEFAULT_HIDDEN_STEP_HZ,
   HIDDEN_STEP_HZ_MAX,
+  HIDDEN_STEP_HZ_MIN,
   hiddenStepHzOf,
   AUDIO_VOICE_CAP,
   audioSpatialOf,

@@ -211,10 +211,11 @@ no second recording, no second follower.
   the test harness give its `NetHost` the recorded transport (no socket; sends counted). Capturing a worker play's
   recording for tools is 54.17's (playtests against a recording).
 - 2026-12-10 (lead default): a hidden page runs frames at `hidden_step_hz` (project setting, Engine group, 1–30,
-  default 2), each an ordinary frame of the runtime's clock: at most 0.1 s of game time (the bounded catch-up), the
-  rest dropped and counted. So a 2 Hz hidden game runs a fifth of real time and its game-time keep-alives slow by
-  as much (a game times them by event arrival times if its server needs more); the hidden span is never played
-  out at full rate on return. The worker drives itself on its own timer and clock (set to the page's at the
+  default 2); each hidden frame's catch-up bound is its own interval (`hiddenCatchUpSeconds`: 1 / hz, at least the
+  drawn 0.1 s, at most 1 s), so game time and game-timed keep-alives keep pace with real time while hidden (lead
+  call, replacing the first build's 0.1 s bound, which ran a 2 Hz game at a fifth of real time and would get a
+  player dropped); a timer firing late drops only its lateness. On return the first drawn frame takes the usual
+  0.1 s bound, so the hidden span is never played out in a burst. The worker drives itself on its own timer and clock (set to the page's at the
   change) and posts nothing to draw; single-thread mode's own frame loop does the same with a page timer, and the
   host skips `renderFrame` while the document is hidden. The change is input: `input.hidden` in the frame's input
   status (sent once each way), read as `ctx.input.pageHidden()` (graph node "Page hidden").
@@ -267,10 +268,10 @@ no second recording, no second follower.
 ### 54.4 — a hidden page (2026-12-10)
 
 - `tests/integration/net/hidden-page.test.ts`, the worker core with its clock and timer driven by hand: 60 s
-  hidden at 2 Hz, 120 timer frames and between 1,428 and 1,440 steps (the test's bound: 12 a frame, the rest
-  dropped), no page frame; the game's
-  one-a-second keep-alives went on, one per 120 steps run; the script saw hidden and shown once each as input; on
-  return the first page frame ran at most 12 steps, not the hidden minute. `packages/runtime/src/hidden-floor.test.ts`:
+  hidden at 2 Hz, 120 timer frames and 7,200 ± 1 steps (each frame catches up its 0.5 s), none dropped, no page
+  frame; the game's one-a-second keep-alives went on at the real-time rate (59–61 over the minute, one per 120
+  steps run); the script saw hidden and shown once each as input; on return (the page 2 s past the last hidden
+  frame) the first page frame ran at most 12 steps, not a burst. `packages/runtime/src/hidden-floor.test.ts`:
   the page's own loop (single-thread) moves to the timer and back. A real browser's hidden tab (Edge, Chrome, 30
   minutes; worker timer throttling, the socket) is **unverified** (a hand run).
 

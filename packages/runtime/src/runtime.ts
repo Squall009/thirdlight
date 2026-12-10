@@ -30,7 +30,7 @@ import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } 
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
-import { hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject, type FogVolumeOverride } from '@thirdlight/project-model';
+import { HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject, type FogVolumeOverride } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
 import {
@@ -60,6 +60,7 @@ import { UiState, type UiEventRecord, type UiOutput, type UiStateView } from './
 import { EngineStatsHolder } from './engine-stats';
 import type { FramePacingStats } from './frame-pacing';
 import { FrameLoop } from './frame-loop';
+import { hiddenCatchUpSeconds } from './hidden-floor';
 import { ModeState, type ModeView } from './modes';
 import type { BehaviorDebugView, BehaviorPropertyView } from './behavior';
 import type { BehaviorLogLevel } from './intents';
@@ -251,7 +252,7 @@ export class RuntimeInstance implements Runtime {
     this.run.variables = args.variables;
     this.applyStartVariables();
     const rt = this;
-    const loopHost = { running: () => this.sim.stateName === 'running', clock: () => args.clock(), runFrame: (t: number) => this.frame.run(t), visibility: (hidden: boolean) => this.input.queueHidden(hidden) };
+    const loopHost = { running: () => this.sim.stateName === 'running', clock: () => args.clock(), runFrame: (t: number, catchUp?: number) => this.frame.run(t, catchUp), visibility: (hidden: boolean) => this.input.queueHidden(hidden) };
     this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost, hiddenStepHzOf(args.settings));
     this.chars = new RuntimeCharacters(this.sim, this.faults, {
       get blocks() { return rt.blocks; },
@@ -866,7 +867,7 @@ export class RuntimeInstance implements Runtime {
     return { ok: true };
   }
 
-  tick(nowSeconds: number): { ok: true } | { ok: false; error: RuntimeError } {
+  tick(nowSeconds: number, catchUpSeconds?: number): { ok: true } | { ok: false; error: RuntimeError } {
     if (this.sim.stateName === 'disposed') return { ok: false, error: fail('runtime_disposed', 'runtime is disposed') };
     if (this.driverKind === 'raf') {
       return {
@@ -883,9 +884,12 @@ export class RuntimeInstance implements Runtime {
     if (typeof nowSeconds !== 'number' || !Number.isFinite(nowSeconds)) {
       return { ok: false, error: fail('config_invalid', 'tick requires a finite number of seconds') };
     }
+    if (catchUpSeconds !== undefined && (typeof catchUpSeconds !== 'number' || !Number.isFinite(catchUpSeconds) || catchUpSeconds <= 0)) {
+      return { ok: false, error: fail('config_invalid', 'tick\'s catch-up bound must be a positive number of seconds') };
+    }
     // A tick is one frame of the host: the steps it runs share the frame's budgets (the worlds' path finding).
     this.entities.voxels.beginFrame();
-    this.frame.run(nowSeconds);
+    this.frame.run(nowSeconds, catchUpSeconds === undefined ? undefined : Math.min(catchUpSeconds, hiddenCatchUpSeconds(HIDDEN_STEP_HZ_MIN)));
     return { ok: true };
   }
 

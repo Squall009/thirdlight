@@ -1,16 +1,18 @@
 /**
  * A hidden page, on a driven clock: the production simulation worker core
  * (on this thread, its clock and timers driven by hand) keeps stepping at the
- * project's hidden rate while the page sends no frame, its connection keeps
- * sending the game's keep-alives, the scripts see the change as input at a
- * step, and on return the hidden span's missed steps are not played out.
+ * project's hidden rate while the page sends no frame, each hidden frame
+ * catching up its own interval so game time keeps pace with real time, its
+ * connection keeps sending the game's keep-alives at the real-time rate, the
+ * scripts see the change as input at a step, and on return nothing is played
+ * out in a burst.
  *
  * The real 30-minute run in Edge and Chrome (worker timers in a hidden tab)
  * is a hand run, not a test.
  */
 import { describe, expect, it } from 'vitest';
 
-import { MAX_CATCHUP_SECONDS, type FloorTimers } from '@thirdlight/runtime';
+import { hiddenCatchUpSeconds, MAX_CATCHUP_SECONDS, type FloorTimers } from '@thirdlight/runtime';
 import { DEFAULT_HIDDEN_STEP_HZ } from '@thirdlight/project-model';
 import type { NetTransport } from '@thirdlight/game-host';
 
@@ -110,18 +112,21 @@ describe('a hidden page (driven clock)', () => {
       await settle();
       const hiddenEnd = await diag();
       const hiddenSteps = hiddenEnd.stepIndex - before.stepIndex;
-      // Each hidden frame runs the bounded catch-up and drops the rest: a fifth of real time at 2 Hz.
-      const perFrame = Math.round(MAX_CATCHUP_SECONDS * HZ);
-      expect(hiddenSteps).toBeGreaterThanOrEqual((fires - 1) * perFrame);
-      expect(hiddenSteps).toBeLessThanOrEqual(fires * perFrame);
-      expect(hiddenEnd.droppedSteps - before.droppedSteps).toBeGreaterThanOrEqual(60 * HZ - hiddenSteps - perFrame);
-      // The keep-alives went on: one per KEEP_STEPS steps run.
+      // Each hidden frame catches up its own interval: game time keeps pace with the hidden minute, nothing dropped.
+      expect(hiddenCatchUpSeconds(DEFAULT_HIDDEN_STEP_HZ)).toBe(1 / DEFAULT_HIDDEN_STEP_HZ);
+      const realSteps = 60 * HZ;
+      expect(hiddenSteps).toBeGreaterThanOrEqual(realSteps - 1);
+      expect(hiddenSteps).toBeLessThanOrEqual(realSteps + 1);
+      expect(hiddenEnd.droppedSteps - before.droppedSteps).toBe(0);
+      // The keep-alives went on at the real-time rate: one per KEEP_STEPS steps run, one a second of the minute.
       const multiples = (a: number, b: number): number => Math.floor(b / KEEP_STEPS) - Math.floor(a / KEEP_STEPS);
       expect(keepAlives() - keepBefore).toBe(multiples(before.stepIndex, hiddenEnd.stepIndex));
-      expect(keepAlives() - keepBefore).toBeGreaterThanOrEqual(10);
+      expect(keepAlives() - keepBefore).toBeGreaterThanOrEqual(59);
+      expect(keepAlives() - keepBefore).toBeLessThanOrEqual(61);
 
-      // Shown again 60 s later: the timer stops; the first page frame runs one frame's catch-up, not the hidden minute.
-      now += 60;
+      // Shown again 60 s later (a page frame 2 s late): the timer stops; the first page frame runs the usual bound, not a burst.
+      const perFrame = Math.round(MAX_CATCHUP_SECONDS * HZ);
+      now += 62;
       h.setHidden!(false, now);
       await settle();
       expect(timer).toBeNull();

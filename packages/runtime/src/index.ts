@@ -357,7 +357,7 @@ export { debugCallProblem, debugCallRefusal, ENGINE_DEBUG_COMMANDS, SIGNAL_DEBUG
 export { ASSET_KEY_MAX_LENGTH, MAX_FRAME_ASSET_ANSWERS, RuntimeAssetHandles, validateAssetAnswers, type AssetHandleAnswer, type AssetHandleRequest, type AssetHandleState, type BehaviorAssets } from './asset-handles';
 export { MAX_FRAME_NET_EVENTS, MAX_FRAME_NET_SENDS, NET_MESSAGE_MAX_BYTES, NET_REASON_MAX_LENGTH, NET_SEND_BUFFER_BYTES, NET_STEP_EVENT_BYTES, RuntimeNet, validateNetEvents, validateNetSent, type BehaviorNet, type NetConnection, type NetConnectionState, type NetEvent, type NetEventKind, type NetEventRecord, type NetPort, type NetRequest, type NetSentRecord } from './net';
 export { parseRecordingText, recordingText } from './input-recording';
-export { HiddenFloor, threadTimers, type FloorTimers } from './hidden-floor';
+export { HiddenFloor, hiddenCatchUpSeconds, threadTimers, type FloorTimers } from './hidden-floor';
 // Project save documents (ctx.saves).
 export { MAX_FRAME_SAVE_EVENTS, PROJECT_SAVE_FORMAT, PROJECT_SAVE_FORMAT_VERSION, SAVE_REQUESTS_PER_STEP, SAVE_STORAGE_CODES, SAVE_WORLD_DEPRECATED, type SaveStorageCode, type SaveStorageInfo, projectSaveFileProblem, worldSaveProblem, validateSaveEvents, type BehaviorSaves, type ProjectSaveFile, type WorldSave, type SaveEvent, type SaveMeta, type SaveRequest, type SaveResult, type SaveSlotInfo } from './project-saves';
 // (the save schema's limits and settings rules, for hosts that do not depend on project-model)

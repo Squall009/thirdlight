@@ -7,7 +7,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { FrameLoop } from './frame-loop';
-import type { FloorTimers } from './hidden-floor';
+import { MAX_CATCHUP_SECONDS } from './frame-clock';
+import { hiddenCatchUpSeconds, type FloorTimers } from './hidden-floor';
 
 type Fn = () => void;
 
@@ -29,9 +30,10 @@ describe('FrameLoop with a hidden page', () => {
     const listeners: Fn[] = [];
     const page = { hidden: false, addEventListener: (_t: string, fn: Fn) => void listeners.push(fn), removeEventListener: (_t: string, fn: Fn) => void listeners.splice(listeners.indexOf(fn), 1) };
     const frames: number[] = [];
+    const bounds: (number | undefined)[] = [];
     const changes: boolean[] = [];
     let clock = 0;
-    const loop = new FrameLoop(null, { running: () => true, clock: () => clock, runFrame: (t) => void frames.push(t), visibility: (h) => void changes.push(h) }, 2, timers);
+    const loop = new FrameLoop(null, { running: () => true, clock: () => clock, runFrame: (t, c) => void (frames.push(t), bounds.push(c)), visibility: (h) => void changes.push(h) }, 2, timers);
     const animationFrame = (): void => {
       const [id, fn] = [...rafs][0]!;
       rafs.delete(id);
@@ -54,6 +56,8 @@ describe('FrameLoop with a hidden page', () => {
       timer!.fn();
     }
     expect(frames).toEqual([1, 1.5, 2, 2.5, 3]);
+    // The drawn frame takes the usual catch-up bound; each hidden frame its own interval.
+    expect(bounds).toEqual([undefined, 0.5, 0.5, 0.5, 0.5]);
 
     page.hidden = false;
     for (const l of [...listeners]) l();
@@ -64,9 +68,20 @@ describe('FrameLoop with a hidden page', () => {
     clock = 3.1;
     animationFrame();
     expect(frames.at(-1)).toBe(3.1);
+    expect(bounds.at(-1)).toBeUndefined();
 
     loop.cancel();
     expect(listeners).toHaveLength(0);
     expect(rafs.size).toBe(0);
+  });
+});
+
+describe('hiddenCatchUpSeconds', () => {
+  it('is the hidden frame interval, never below a drawn frame\'s bound nor above the slowest rate\'s', () => {
+    expect(hiddenCatchUpSeconds(2)).toBe(0.5);
+    expect(hiddenCatchUpSeconds(1)).toBe(1);
+    expect(hiddenCatchUpSeconds(30)).toBe(MAX_CATCHUP_SECONDS);
+    expect(hiddenCatchUpSeconds(0.1)).toBe(1);
+    expect(hiddenCatchUpSeconds(Number.NaN)).toBe(MAX_CATCHUP_SECONDS);
   });
 });

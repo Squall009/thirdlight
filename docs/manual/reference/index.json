@@ -559,6 +559,7 @@
 "limit.HEIGHT_FOG_DEFAULTS": {"page":"limits-project-model-2.md","section":"limits-project-model--materials"},
 "limit.HEIGHT_FOG_LIMITS": {"page":"limits-project-model-2.md","section":"limits-project-model--materials"},
 "limit.HIDDEN_STEP_HZ_MAX": {"page":"limits-project-model-1.md","section":"limits-project-model--content-settings"},
+"limit.HIDDEN_STEP_HZ_MIN": {"page":"limits-project-model-1.md","section":"limits-project-model--content-settings"},
 "limit.IMPOSTOR_BUDGET_BYTES_BY_TIER": {"page":"limits-project-model-2.md","section":"limits-project-model--quality-levels"},
 "limit.INDEX_PAGE_DEFAULT": {"page":"limits-project-model-1.md","section":"limits-project-model--content-limits"},
 "limit.INDEX_PAGE_MAX": {"page":"limits-project-model-1.md","section":"limits-project-model--content-limits"},

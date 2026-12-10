@@ -267,9 +267,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
   };
 
   /** A frame while the page is hidden: the steps and the scene requests, nothing for the page to draw. */
-  const hiddenFrame = (now: number): void => {
+  const hiddenFrame = (now: number, catchUpSeconds: number): void => {
     if (runtime === null || memoryStopped) return;
-    runtime.tick(now);
+    runtime.tick(now, catchUpSeconds);
     for (const req of runtime.takeSceneRequests?.() ?? []) post({ t: 'scene.request', sceneId: req.sceneId });
   };
 

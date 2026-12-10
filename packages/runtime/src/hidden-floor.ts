@@ -4,16 +4,29 @@
  * A browser runs no animation frame in a hidden tab, so a game driven by
  * them stops: its connections go unread and a server drops it. While the
  * page is hidden the game is driven by a timer instead, at the project's
- * hidden rate (`hidden_step_hz`), and nothing is drawn. Each such frame is an
- * ordinary frame of the runtime's clock, so it runs at most the bounded
- * catch-up of steps and the rest of the hidden time is dropped: the game runs
- * slower while hidden and never plays the hidden span out at full rate on
- * return.
+ * hidden rate (`hidden_step_hz`), and nothing is drawn. Each such frame may
+ * catch up the time since the previous one (`hiddenCatchUpSeconds`), not just
+ * a drawn frame's bound, so game time and the game's own timers (a server's
+ * keep-alives) keep pace with real time while hidden. On return the drawn
+ * frames' usual bound applies again, so nothing is played out in a burst.
  *
  * Where the simulation runs decides who drives: the runtime's own frame loop
  * on the page (single-thread mode), the simulation worker otherwise (the page
  * tells it when it is hidden; a worker's timers keep running in a hidden tab).
  */
+
+import { HIDDEN_STEP_HZ_MIN } from '@thirdlight/project-model';
+
+import { MAX_CATCHUP_SECONDS } from './frame-clock';
+
+/**
+ * The game time one hidden frame at `hz` may catch up: its own interval
+ * (never less than a drawn frame's bound, never more than the slowest rate's).
+ */
+export function hiddenCatchUpSeconds(hz: number): number {
+  const s = Number.isFinite(hz) && hz > 0 ? 1 / hz : MAX_CATCHUP_SECONDS;
+  return Math.min(1 / HIDDEN_STEP_HZ_MIN, Math.max(MAX_CATCHUP_SECONDS, s));
+}
 
 /** A repeating timer (injected by tests to drive the clock by hand). */
 export interface FloorTimers {
@@ -41,6 +54,11 @@ export class HiddenFloor {
 
   get hidden(): boolean {
     return this.cancel !== null;
+  }
+
+  /** The game time each of these frames may catch up. */
+  get catchUpSeconds(): number {
+    return hiddenCatchUpSeconds(this.hz);
   }
 
   /** The page was hidden or shown: start or stop the frames. Returns whether that changed anything. */

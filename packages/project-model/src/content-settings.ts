@@ -46,17 +46,19 @@ export function fixedStepHzOf(settings: { readonly fixed_step_hz?: number } | un
  * Frames a second a game runs while its page is hidden (another tab, the
  * window minimised; `hidden_step_hz`): the browser stops drawing it, but an
  * online game must keep reading its connection and answering the server.
- * Each such frame runs the usual bounded catch-up of steps, so at 2 a second
- * the game runs a fifth of real time and the missed steps are dropped, never
- * played out on return. The range ends at 30 (above that, hiding saves little).
+ * Each such frame catches up the game time since the last one, so the game
+ * and its keep-alives keep pace with real time; on return the drawn frames'
+ * usual bound applies, so nothing is played out in a burst. The range ends at
+ * 30 (above that, hiding saves little).
  */
 export const DEFAULT_HIDDEN_STEP_HZ = 2;
+export const HIDDEN_STEP_HZ_MIN = 1;
 export const HIDDEN_STEP_HZ_MAX = 30;
 
 /** A project's hidden-page frame rate: its `hidden_step_hz`, else the default. */
 export function hiddenStepHzOf(settings: unknown): number {
   const v = isPlainObject(settings) ? settings['hidden_step_hz'] : undefined;
-  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= HIDDEN_STEP_HZ_MAX ? v : DEFAULT_HIDDEN_STEP_HZ;
+  return typeof v === 'number' && Number.isInteger(v) && v >= HIDDEN_STEP_HZ_MIN && v <= HIDDEN_STEP_HZ_MAX ? v : DEFAULT_HIDDEN_STEP_HZ;
 }
 
 export interface SettingsKeySpec {
@@ -195,7 +197,7 @@ export const M2_SETTINGS_KEYS: readonly SettingsKeySpec[] = [
   // The most frames per second Play and the export draw (frame-rate-cap.ts): 0, none — the display's
   // rate, what every game drew at before; a game caps it to save a phone's battery (game time keeps its
   // fixed step either way), and a player's settings field or a script may change it while it runs.
-  { key: 'hidden_step_hz', type: 'number', default: DEFAULT_HIDDEN_STEP_HZ, min: 1, max: HIDDEN_STEP_HZ_MAX, integer: true, unit: 'Hz', optional: true, group: 'Engine', label: 'Hidden page rate', tooltip: `Frames a second the game runs while its page is hidden (another tab, minimised): it draws nothing but keeps stepping and reading its network connections. Each frame catches up at most 0.1 s of game time, so a low rate slows the game while hidden; the missed time is not played out on return (1 to ${HIDDEN_STEP_HZ_MAX}).` },
+  { key: 'hidden_step_hz', type: 'number', default: DEFAULT_HIDDEN_STEP_HZ, min: HIDDEN_STEP_HZ_MIN, max: HIDDEN_STEP_HZ_MAX, integer: true, unit: 'Hz', optional: true, group: 'Engine', label: 'Hidden page rate', tooltip: `Frames a second the game runs while its page is hidden (another tab, minimised): it draws nothing but keeps stepping and reading its network connections. Each hidden frame catches up the game time since the last one, so the game keeps pace with real time while hidden; on return nothing is played out in a burst (${HIDDEN_STEP_HZ_MIN} to ${HIDDEN_STEP_HZ_MAX}).` },
   { key: 'frame_rate_cap', type: 'number', default: 0, values: [0, ...FRAME_RATE_CAPS], valueLabels: ['None (the display\'s rate)', ...FRAME_RATE_CAPS.map((fps) => `${fps} fps`)], integer: true, unit: '', optional: true, group: RENDERING_SETTINGS_GROUP, label: 'Frame-rate cap', tooltip: 'The most frames per second Play and the export draw (none: the display\'s rate). Game time is unaffected: the simulation keeps its fixed step. A player\'s settings field bound to frameRateCap, the UI action setSetting frameRateCap and scripts (ctx.display.setFrameRateCap) change it while the game runs; a page URL flag ?frameRateCap=30|60|120|none overrides it.' },
   // Levels of detail (model-lod.ts, where the defaults' reasons are): a quality setting dividing every switch
   // point and cull size (2: each level kept to half the size), and the margin a level switches back by.
