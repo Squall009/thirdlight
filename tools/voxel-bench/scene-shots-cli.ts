@@ -61,6 +61,7 @@ import { benchApi } from './flight-camera';
 import { SCENE_CAMERA_SETS, sceneCameraEntity, sceneCameraSignal, sceneCameraTimeline } from './scene-cameras';
 import { openPlay, type PlayGame } from './travel-page';
 import { spanMeans, type SpanFrame } from './travel';
+import { frameDraws, occlusionFacts } from './occlusion-ab';
 
 const argv = process.argv.slice(2);
 function arg(name: string, fallback: string): string {
@@ -154,6 +155,7 @@ async function measure(game: PlayGame, cdp: CDPSession): Promise<Record<string, 
   const profile = (await game.frame.evaluate(() => (window as unknown as { __tlProfiler?: { read(): unknown } }).__tlProfiler?.read() ?? null)) as ProfileReport | null;
   if (profile !== null) {
     out['profile'] = profileSummary(profile);
+    out['frameDraws'] = frameDraws(profile);
     const compact = (fs: ProfileReport['threads']['page']): SpanFrame[] => fs.map((f) => [f.start, f.ms, f.spans.map((x) => [`${x.category} / ${x.name}`, x.selfMs] as const)] as const);
     out['spans'] = { page: spanMeans(compact(profile.threads.page), 25), sim: spanMeans(compact(profile.threads.sim), 15), jobs: spanMeans(compact(profile.threads.jobs), 15) };
   }
@@ -162,6 +164,8 @@ async function measure(game: PlayGame, cdp: CDPSession): Promise<Record<string, 
   out['counts'] = await counts(game);
   const diag = await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: Hook }).__tlVoxelPlay?.adapterDiagnostics?.() ?? null).catch(() => null);
   out['draws'] = diag === null ? null : Object.fromEntries(Object.entries(diag).filter(([k]) => DRAW_DIAGNOSTICS.test(k)));
+  out['occlusion'] = occlusionFacts(diag);
+  console.log(`draws ${JSON.stringify(out['frameDraws'] ?? null)}; occlusion ${JSON.stringify(out['occlusion'])}`);
   if (MEMORY_TALLY) out['memory'] = await memory(game, cdp);
   if (PASS_TALLY > 0) out['passTally'] = await passTally(game);
   for (const { key: k, by, holding } of GPU_BY) {

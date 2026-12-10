@@ -109,6 +109,7 @@ import { homedir, loadavg, uptime } from 'node:os';
 import { join } from 'node:path';
 import { decodePngRgba, DEFAULT_QUALITY_LEVELS } from '@thirdlight/project-model';
 import { profileSummary, type ProfileReport } from '@thirdlight/game-host';
+import { frameDraws, occlusionFacts } from './occlusion-ab';
 import { decodePng } from '../../tests/e2e/png';
 import { commandEnvelope } from '../../tests/support/commands';
 import { launchGpuBrowser } from '../perf/frame-run';
@@ -1168,6 +1169,8 @@ async function playWay(b: ReturnType<typeof benchApi>, way: { readonly quality: 
         ...(O.reference !== null ? { reference, cellsPlaced: placed } : {}),
         problems: shotProblemsFound,
         profile: report === null ? null : profileSummary(report),
+        frameDraws: frameDraws(report),
+        occlusion: occlusionFacts(await game.frame.evaluate(() => (window as unknown as { __tlVoxelPlay?: { adapterDiagnostics?(): Record<string, unknown> | null } }).__tlVoxelPlay?.adapterDiagnostics?.() ?? null).catch(() => null)),
         memory: report?.counters.memory ?? null,
         sun,
         store,
