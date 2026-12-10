@@ -30,7 +30,7 @@ import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } 
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
-import { projectFrameRateCap, seeThroughSettingsOfProject, type FogVolumeOverride } from '@thirdlight/project-model';
+import { hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject, type FogVolumeOverride } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
 import {
@@ -251,8 +251,8 @@ export class RuntimeInstance implements Runtime {
     this.run.variables = args.variables;
     this.applyStartVariables();
     const rt = this;
-    const loopHost = { running: () => this.sim.stateName === 'running', clock: () => args.clock(), runFrame: (t: number) => this.frame.run(t) };
-    this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost);
+    const loopHost = { running: () => this.sim.stateName === 'running', clock: () => args.clock(), runFrame: (t: number) => this.frame.run(t), visibility: (hidden: boolean) => this.input.queueHidden(hidden) };
+    this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost, hiddenStepHzOf(args.settings));
     this.chars = new RuntimeCharacters(this.sim, this.faults, {
       get blocks() { return rt.blocks; },
       get splines() { return rt.splines; },

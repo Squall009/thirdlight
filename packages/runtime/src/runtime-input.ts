@@ -22,7 +22,7 @@ import { DebugCommands } from './debug-commands';
 import { validateDialogueInput, type DialogueInputRecord, type DialogueRunner } from './dialogue';
 import { clipMessage, type RuntimeError } from './errors';
 import { rideOnFrame } from './frame-queues';
-import { RuntimeInputStatus, type InputBindingRequest } from './input-status';
+import { mergeInputStatus, RuntimeInputStatus, type InputBindingRequest } from './input-status';
 import type { ModeState } from './modes';
 import { MAX_FRAME_SAVE_EVENTS, validateSaveEvents, type RuntimeSaves, type SaveEvent } from './project-saves';
 import { fail } from './runtime-config';
@@ -90,6 +90,8 @@ export class RuntimeInput {
   private assetAnswerQueue: AssetHandleAnswer[] = [];
   /** Executed-step action samples. */
   samples = 0;
+  /** The page's visibility changed since the last sampled step (null: no change); it rides on the next frame's `input`. */
+  private hiddenChange: boolean | null = null;
   /** The frame this step ran on, for the source's recording (null: none sampled, or the source keeps none). */
   private recording: ActionFrame | null = null;
 
@@ -123,6 +125,11 @@ export class RuntimeInput {
     raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
     // The network events, in arrival order (the rest wait for the next step).
     raw = rideOnFrame(raw, 'net', host.net.pending, (n) => host.net.take(n), MAX_FRAME_NET_EVENTS);
+    // The page was hidden or shown (the frame's input status says so at this step).
+    if (this.hiddenChange !== null && typeof raw === 'object' && raw !== null) {
+      raw = { ...(raw as ActionFrame), input: mergeInputStatus((raw as ActionFrame).input, { hidden: this.hiddenChange }) };
+      this.hiddenChange = null;
+    }
     // Equal action values of the last frame are shared (immutable).
     const check = validateActionFrame(raw, stepIndex, this.lastFrame ?? undefined);
     if (!check.ok) throw new InputFrameError(check.field, check.message);
@@ -283,6 +290,12 @@ export class RuntimeInput {
     if (this.dialogueQueue.length >= DIALOGUE_FRAME_INPUTS * 4) return { ok: false, error: fail('game_command_invalid', `at most ${DIALOGUE_FRAME_INPUTS * 4} dialogue inputs may wait for the next step`, { reason: 'pending' }) };
     this.dialogueQueue.push(checked.input);
     return { ok: true };
+  }
+
+  /** The page was hidden or shown (the single-thread frame loop's report; the worker's arrives with its input). */
+  queueHidden(hidden: boolean): void {
+    // A replay's frames already say when its page was hidden.
+    if (this.actions.recorded !== true) this.hiddenChange = hidden;
   }
 
   queueSaveEvent(event: SaveEvent): Result {

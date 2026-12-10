@@ -1538,6 +1538,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The player used a gamepad last (else the keyboard or mouse)."
     },
     {
+      "name": "pageHidden",
+      "kind": "method",
+      "detail": "(): boolean",
+      "doc": "The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too)."
+    },
+    {
       "name": "bindings",
       "kind": "method",
       "detail": "(): readonly InputActionStatus[]",
@@ -3548,6 +3554,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "string | undefined",
       "optional": true,
       "doc": "The player profile whose bindings are in effect."
+    },
+    {
+      "name": "hidden",
+      "kind": "property",
+      "detail": "boolean | undefined",
+      "optional": true,
+      "doc": "The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes."
     }
   ],
   "IntentSet": [
@@ -4076,6 +4089,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | undefined",
       "optional": true,
       "doc": "The most frames per second Play and the export draw (30, 60, 120; absent or 0: none, the display's rate)."
+    },
+    {
+      "name": "hidden_step_hz",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "Frames a second the game runs while its page is hidden, drawing nothing (absent: `DEFAULT_HIDDEN_STEP_HZ`)."
     },
     {
       "name": "ambient_occlusion",

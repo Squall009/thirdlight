@@ -464,6 +464,8 @@ export interface GameplaySettings {
   texture_budget_mb?: number;
   /** The most frames per second Play and the export draw (30, 60, 120; absent or 0: none, the display's rate). */
   frame_rate_cap?: number;
+  /** Frames a second the game runs while its page is hidden, drawing nothing (absent: `DEFAULT_HIDDEN_STEP_HZ`). */
+  hidden_step_hz?: number;
   /** The kind of ambient occlusion where a look turns it on (0 off, 1 SSAO, 2 GTAO; absent: SSAO). */
   ambient_occlusion?: number;
   /** The share of the screen's resolution Play and the export draw at (0.5–1; absent: 1). */
@@ -856,6 +858,13 @@ export interface BehaviorInputView {
    */
   usingGamepad(): boolean;
   /**
+   * The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden
+   * step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too).
+   * @graphPure
+   * @graphNode Page hidden
+   */
+  pageHidden(): boolean;
+  /**
    * Every project action with the player's current bindings — per binding its device (keyboard, mouse, gamepad), kind, label and icon (and a composite's parts). A binding's position is the index `rebind` takes.
    * @graphNode skip a list of records; a graph reads Action glyph label / icon
    */
@@ -1011,31 +1020,4 @@ export interface AnimatorEventRecord {
   /** The step in which the clip passed the event. */
   readonly stepIndex: number;
 }
-```
-
-<a id="script-type-trigger-event-record"></a>
-## `TriggerEventRecord`
-
-```ts
-/**
- * One `ctx.events` entry for a trigger a script owns — the player
- * entered (`enter`) or left (`exit`) it in `stepIndex` (scripts see it in the
- * next step, like signals). A script owns the triggers on its own entity, on
- * the entity's descendants, and those named by its entityRef properties.
- */
-export interface TriggerEventRecord {
-  readonly type: 'enter' | 'exit';
-  /** The trigger's entity id. */
-  readonly trigger: string;
-  /** The player character that entered or left (a player controller's object; one event each, as a collect event's `by`). */
-  readonly by: string;
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-primitive-event-record"></a>
-## `PrimitiveEventRecord`
-
-```ts
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord;
 ```

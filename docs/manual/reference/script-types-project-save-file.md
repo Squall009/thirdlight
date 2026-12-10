@@ -1,8 +1,88 @@
-# Script API types (from `InputGlyphPart`)
+# Script API types (from `ProjectSaveFile`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-project-save-file"></a>
+## `ProjectSaveFile`
+
+```ts
+/** A stored save document (the whole body of a slot; also what `tl_play_start` accepts as `save`). */
+export interface ProjectSaveFile {
+  readonly format: 'thirdlight.save';
+  readonly formatVersion?: number;
+  /** The project document's schema version. */
+  readonly version: number;
+  readonly playSeconds?: number;
+  /** The project's own document. */
+  readonly doc: unknown;
+  /** Engine state the schema opts into. */
+  readonly sections?: Readonly<Partial<Record<SaveSection, unknown>>>;
+  /** Format version 2: where the play stands (absent when the game that saved it does not keep it). */
+  readonly world?: WorldSave;
+}
+```
+
+<a id="script-type-dialogue-input-kind"></a>
+## `DialogueInputKind`
+
+```ts
+export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
+```
+
+<a id="script-type-net-event-kind"></a>
+## `NetEventKind`
+
+```ts
+/** What happened to a connection. */
+export type NetEventKind = 'open' | 'message' | 'close' | 'error';
+```
+
+<a id="script-type-physics-vec3"></a>
+## `PhysicsVec3`
+
+```ts
+/** A 3D vector (m). */
+export interface PhysicsVec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+```
+
+<a id="script-type-plane-lock"></a>
+## `PlaneLock`
+
+```ts
+/** A plane: its normal's world axis and where it lies along that axis (m). */
+export interface PlaneLock {
+  axis: PlaneAxis;
+  origin: number;
+}
+```
+
+<a id="script-type-gamepad-family"></a>
+## `GamepadFamily`
+
+```ts
+/** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
+export type GamepadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
+```
+
+<a id="script-type-input-binding-status"></a>
+## `InputBindingStatus`
+
+```ts
+/** One binding of an action as scripts see it (its position in `bindings` is the index rebinding addresses). */
+export interface InputBindingStatus extends InputGlyph {
+  readonly device: InputBindingDevice;
+  /** The binding kind (key, gamepadButton, keys1d, pointerButton, …). */
+  readonly kind: string;
+  /** Hold instead of tap: seconds the binding must be held. */
+  readonly hold?: number;
+}
+```
 
 <a id="script-type-input-glyph-part"></a>
 ## `InputGlyphPart`

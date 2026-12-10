@@ -1,8 +1,83 @@
-# Script API types (from `BehaviorStats`)
+# Script API types (from `BehaviorUi`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-ui"></a>
+## `BehaviorUi`
+
+```ts
+export interface BehaviorUi {
+  /**
+   * Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+   * @graphNode Set UI value
+   */
+  set(path: string, value: unknown): boolean;
+  /**
+   * The published value at a path (null when there is none).
+   * @graphPure
+   * @graphNode UI value
+   */
+  get(path: string): unknown;
+  /**
+   * Remove a path from the view model (`false` when it was not there).
+   * @graphNode Clear UI value
+   */
+  clear(path: string): boolean;
+  /**
+   * Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+   * @graphNode Show UI
+   * @graphLabel docId document
+   */
+  show(docId: string, options?: { layer?: number; modal?: boolean }): boolean;
+  /**
+   * Hide a shown UI document (`false` when it was not shown).
+   * @graphNode Hide UI
+   * @graphLabel docId document
+   */
+  hide(docId: string): boolean;
+  /**
+   * The document is shown.
+   * @graphPure
+   * @graphNode UI shown
+   * @graphLabel docId document
+   */
+  isShown(docId: string): boolean;
+  /**
+   * Play a tween of a document (on a widget, or the whole document). Presentation only.
+   * @graphNode Play UI tween
+   * @graphLabel docId document
+   */
+  play(docId: string, tween: string, widgetId?: string): boolean;
+  /**
+   * Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+   * @graphNode Focus UI widget
+   * @graphLabel docId document
+   * @graphLabel widgetId widget
+   * @graphLabel index list item
+   */
+  focus(docId: string, widgetId: string, index?: number): boolean;
+  /**
+   * The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+   * @graphPure
+   * @graphNode UI view
+   */
+  view(): BehaviorUiView;
+  /**
+   * The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+   * @graphPure
+   * @graphNode UI events
+   */
+  events(): readonly BehaviorUiEvent[];
+  /**
+   * The first UI event of this step with this name (a button's or an input's event), or null.
+   * @graphPure
+   * @graphNode UI event
+   */
+  event(name: string): BehaviorUiEvent | null;
+}
+```
 
 <a id="script-type-behavior-stats"></a>
 ## `BehaviorStats`
@@ -731,6 +806,8 @@ export interface InputStatusEntry {
   readonly events?: readonly InputRebindEvent[];
   /** The player profile whose bindings are in effect. */
   readonly profile?: string;
+  /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
+  readonly hidden?: boolean;
 }
 ```
 
@@ -1256,82 +1333,5 @@ export interface FluidEventRecord {
   /** Its speed along Y as it crossed (m/s; negative: falling in). */
   readonly speed: number;
   readonly stepIndex: number;
-}
-```
-
-<a id="script-type-behavior-random-stream"></a>
-## `BehaviorRandomStream`
-
-```ts
-/**
- * One seeded random number stream (`ctx.random`, `ctx.random.stream(name)`).
- * Replay-safe: the numbers come from the project's `random_seed` setting mixed with the
- * script id, the object's id and the stream name, and advance only when drawn — a replay,
- * the simulation worker and the page all draw the same numbers. Each new run starts over.
- */
-export interface BehaviorRandomStream {
-  /**
-   * A number in [0, 1) (a multiple of 2^-32).
-   * @graphNode Seeded random
-   */
-  next(): number;
-  /**
-   * A number in [min, max).
-   * @graphNode Seeded random range
-   * @graphDefault max 1
-   */
-  range(min: number, max: number): number;
-  /**
-   * A whole number from `min` to `max`, both included (the bounds are rounded inward).
-   * @graphNode Seeded random integer
-   * @graphDefault max 6
-   */
-  int(min: number, max: number): number;
-  /**
-   * True with probability `p` (0: never, 1: always).
-   * @graphNode Seeded chance
-   * @graphDefault p 0.5
-   */
-  chance(p: number): boolean;
-  /**
-   * One item of `list` chosen evenly, or `undefined` when it is empty.
-   * @graphNode skip a list's random item is Seeded random integer with the list's Get item
-   */
-  pick<T>(list: readonly T[]): T | undefined;
-}
-```
-
-<a id="script-type-character-walk-options"></a>
-## `CharacterWalkOptions`
-
-```ts
-/** `ctx.character.walkTo`'s options. */
-export interface CharacterWalkOptions {
-  /** At the run speed. */
-  run?: boolean;
-  /** How near the mark counts as arrived (m, 0.01–100; absent: 0.1). */
-  arrive?: number;
-  /** Degrees about +Y to face once arrived (absent: as it walked in). */
-  facing?: number;
-  /** The player controller's object (absent: the first). */
-  entityId?: string;
-}
-```
-
-<a id="script-type-behavior-look-value"></a>
-## `BehaviorLookValue`
-
-```ts
-/**
- * A look override (`ctx.look.set`): an emissive glow and a tint
- * multiplied into the object's own colour, on every mesh under the object.
- */
-export interface BehaviorLookValue {
-  /** The glow colour ('#rrggbb'). */
-  emissive?: string;
-  /** How strongly it glows (0–4; absent with a glow colour: 1). */
-  emissiveIntensity?: number;
-  /** A colour ('#rrggbb') multiplied into the object's own colour. */
-  tint?: string;
 }
 ```

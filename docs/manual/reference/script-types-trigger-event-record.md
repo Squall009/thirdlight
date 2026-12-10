@@ -1,8 +1,35 @@
-# Script API types (from `BehaviorTimers`)
+# Script API types (from `TriggerEventRecord`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-trigger-event-record"></a>
+## `TriggerEventRecord`
+
+```ts
+/**
+ * One `ctx.events` entry for a trigger a script owns — the player
+ * entered (`enter`) or left (`exit`) it in `stepIndex` (scripts see it in the
+ * next step, like signals). A script owns the triggers on its own entity, on
+ * the entity's descendants, and those named by its entityRef properties.
+ */
+export interface TriggerEventRecord {
+  readonly type: 'enter' | 'exit';
+  /** The trigger's entity id. */
+  readonly trigger: string;
+  /** The player character that entered or left (a player controller's object; one event each, as a collect event's `by`). */
+  readonly by: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-primitive-event-record"></a>
+## `PrimitiveEventRecord`
+
+```ts
+export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord;
+```
 
 <a id="script-type-behavior-timers"></a>
 ## `BehaviorTimers`
@@ -1102,80 +1129,5 @@ export interface BehaviorNet {
    * @graphNode skip events carry bytes; read them from code
    */
   events(endpoint?: string): readonly NetEvent[];
-}
-```
-
-<a id="script-type-behavior-ui"></a>
-## `BehaviorUi`
-
-```ts
-export interface BehaviorUi {
-  /**
-   * Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
-   * @graphNode Set UI value
-   */
-  set(path: string, value: unknown): boolean;
-  /**
-   * The published value at a path (null when there is none).
-   * @graphPure
-   * @graphNode UI value
-   */
-  get(path: string): unknown;
-  /**
-   * Remove a path from the view model (`false` when it was not there).
-   * @graphNode Clear UI value
-   */
-  clear(path: string): boolean;
-  /**
-   * Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
-   * @graphNode Show UI
-   * @graphLabel docId document
-   */
-  show(docId: string, options?: { layer?: number; modal?: boolean }): boolean;
-  /**
-   * Hide a shown UI document (`false` when it was not shown).
-   * @graphNode Hide UI
-   * @graphLabel docId document
-   */
-  hide(docId: string): boolean;
-  /**
-   * The document is shown.
-   * @graphPure
-   * @graphNode UI shown
-   * @graphLabel docId document
-   */
-  isShown(docId: string): boolean;
-  /**
-   * Play a tween of a document (on a widget, or the whole document). Presentation only.
-   * @graphNode Play UI tween
-   * @graphLabel docId document
-   */
-  play(docId: string, tween: string, widgetId?: string): boolean;
-  /**
-   * Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
-   * @graphNode Focus UI widget
-   * @graphLabel docId document
-   * @graphLabel widgetId widget
-   * @graphLabel index list item
-   */
-  focus(docId: string, widgetId: string, index?: number): boolean;
-  /**
-   * The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
-   * @graphPure
-   * @graphNode UI view
-   */
-  view(): BehaviorUiView;
-  /**
-   * The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
-   * @graphPure
-   * @graphNode UI events
-   */
-  events(): readonly BehaviorUiEvent[];
-  /**
-   * The first UI event of this step with this name (a button's or an input's event), or null.
-   * @graphPure
-   * @graphNode UI event
-   */
-  event(name: string): BehaviorUiEvent | null;
 }
 ```

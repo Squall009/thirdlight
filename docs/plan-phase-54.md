@@ -210,6 +210,17 @@ no second recording, no second follower.
   it as JSON with bytes as hex. No second log. A replay (`recorded` source) takes no live event, and the worker and
   the test harness give its `NetHost` the recorded transport (no socket; sends counted). Capturing a worker play's
   recording for tools is 54.17's (playtests against a recording).
+- 2026-12-10 (lead default): a hidden page runs frames at `hidden_step_hz` (project setting, Engine group, 1–30,
+  default 2), each an ordinary frame of the runtime's clock: at most 0.1 s of game time (the bounded catch-up), the
+  rest dropped and counted. So a 2 Hz hidden game runs a fifth of real time and its game-time keep-alives slow by
+  as much (a game times them by event arrival times if its server needs more); the hidden span is never played
+  out at full rate on return. The worker drives itself on its own timer and clock (set to the page's at the
+  change) and posts nothing to draw; single-thread mode's own frame loop does the same with a page timer, and the
+  host skips `renderFrame` while the document is hidden. The change is input: `input.hidden` in the frame's input
+  status (sent once each way), read as `ctx.input.pageHidden()` (graph node "Page hidden").
+- 2026-12-10 (lead default): "networked objects stand at their latest state on return" has no object to apply to
+  until `netTransform` (54.10): its snapshot buffer then jumps to the newest snapshot after a hidden span instead
+  of interpolating through it. 54.4 builds the step side only (no catch-up burst).
 
 ## 8. Progress
 
@@ -218,8 +229,8 @@ no second recording, no second follower.
 | 54.0 | done 2026-12-10 — survey in §9: three current, `ws` reused, the socket where the simulation runs; hand run and bench not run |
 | 54.1 | done 2026-12-10 — `content.netEndpoints` + `setNetEndpoints`, Network card, Play policy exact (page and worker script), export `network.json` (cb7ee787); the transport's scan exception (927e46c4) |
 | 54.2 | done 2026-12-10 — `ctx.net` (open, connection, events; connection state, send, close), events as frame input, `NetHost` + socket transport where the simulation runs (cb7ee787) |
-| 54.3 | done 2026-12-10 — byte budget with carry-over, `ActionSource.record` + `ActionFrame.netSent` (secret by length), recording text, recorded transport for replays |
-| 54.4 | not started |
+| 54.3 | done 2026-12-10 — byte budget with carry-over, `ActionSource.record` + `ActionFrame.netSent` (secret by length), recording text, recorded transport for replays (c4d9cb3a) |
+| 54.4 | done 2026-12-10 — `hidden_step_hz` (2), worker and page frame loop step on a timer while hidden, no drawing, `ctx.input.pageHidden()`; no catch-up burst on return; browser run unverified |
 | 54.5 | not started |
 | 54.6 | not started |
 | 54.7 | not started |
@@ -239,6 +250,15 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.4 — a hidden page (2026-12-10)
+
+- `tests/integration/net/hidden-page.test.ts`, the worker core with its clock and timer driven by hand: 60 s
+  hidden at 2 Hz, 120 timer frames, 1,428–1,440 steps (12 a frame, the rest dropped), no page frame; the game's
+  one-a-second keep-alives went on, one per 120 steps run; the script saw hidden and shown once each as input; on
+  return the first page frame ran at most 12 steps, not the hidden minute. `packages/runtime/src/hidden-floor.test.ts`:
+  the page's own loop (single-thread) moves to the timer and back. A real browser's hidden tab (Edge, Chrome, 30
+  minutes; worker timer throttling, the socket) is **unverified** (a hand run).
 
 ### 54.3 — events as recorded input (2026-12-10)
 

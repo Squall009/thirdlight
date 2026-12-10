@@ -55,6 +55,7 @@ import type { RelayPage, SimAccess } from './sim-access';
 import type { UiHitTarget } from './ui-hit';
 import type { RunDigests, RunNow } from './run-probe';
 import { pageProfile } from './page-profile';
+import { watchPageVisibility } from './sim-hidden';
 
 export interface RemoteSimulationOptions {
   readonly worker: SimWorkerHandle;
@@ -118,6 +119,11 @@ export interface RemoteSimulation {
   readonly failure: { code: string; message: string } | null;
   /** How the page's frames met the worker's. */
   pipeline(): SimPipelineStats;
+  /**
+   * The page was hidden or shown at its time `now` (seconds): hidden, the worker drives itself at the project's
+   * hidden rate and sends nothing to draw. The raf driver watches the page itself; a manual driver (tests) says so.
+   */
+  setHidden(hidden: boolean, now: number): void;
   dispose(): Promise<void>;
 }
 
@@ -125,6 +131,21 @@ const NO_DEBUG_STATE: DebugCommandState = Object.freeze({ registered: ENGINE_DEB
 
 function rtError(code: string, message: string, extra: Partial<RuntimeError> = {}): RuntimeError {
   return { code, message, ...extra } as RuntimeError;
+}
+
+/** The pipeline counters as Play's diagnostics report them (ms to two decimals). */
+function pipelineOf(stats: { frames: number; blockedMs: number; blockedMaxMs: number; framesWithoutStep: number; framesWithoutWorkerFrame: number; ticksSkipped: number; trips: number; tripSum: number; tripMax: number; draws: number; drawSum: number; drawMax: number }): SimPipelineStats {
+  const ms = (v: number): number => Math.round(v * 100) / 100;
+  return {
+    frames: stats.frames,
+    blockedMs: ms(stats.blockedMs),
+    blockedMaxMs: ms(stats.blockedMaxMs),
+    framesWithoutStep: stats.framesWithoutStep,
+    framesWithoutWorkerFrame: stats.framesWithoutWorkerFrame,
+    ticksSkipped: stats.ticksSkipped,
+    workerRoundTripMs: { avg: stats.trips > 0 ? ms(stats.tripSum / stats.trips) : 0, max: ms(stats.tripMax) },
+    inputToDrawMs: { avg: stats.draws > 0 ? ms(stats.drawSum / stats.draws) : 0, max: ms(stats.drawMax) },
+  };
 }
 
 /** A camera step pose read from a frame's pose array. */
@@ -173,6 +194,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   let tickedSinceDraw = false;
   let manualChain: Promise<unknown> = Promise.resolve();
   let rafId: number | null = null;
+  let unwatchPage: (() => void) | null = null;
   let running = false;
   /** Stopped (or disposed): a frame that lands now is applied at once, there is no next animation frame. */
   let stopped = false;
@@ -403,6 +425,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     stopped = true;
     if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
     rafId = null;
+    unwatchPage?.();
     const now = performance.now() / 1000;
     for (const a of arrived.splice(0)) applyFrame(a.state, now);
     if (inFlight === null || mirror.seq >= seq) settleNow();
@@ -739,6 +762,8 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     if (running || disposed) return;
     running = true;
     if (opts.driver === 'raf' && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(rafLoop);
+    // A hidden page runs no animation frame: the worker then drives itself at the hidden rate.
+    if (opts.driver === 'raf') unwatchPage = watchPageVisibility((hidden) => post({ t: 'visibility', hidden, now: performance.now() / 1000 }));
   };
 
   const tick = (now: number): Promise<FrameState> => {
@@ -842,16 +867,8 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
             get failure() {
               return failure;
             },
-            pipeline: () => ({
-              frames: stats.frames,
-              blockedMs: Math.round(stats.blockedMs * 100) / 100,
-              blockedMaxMs: Math.round(stats.blockedMaxMs * 100) / 100,
-              framesWithoutStep: stats.framesWithoutStep,
-              framesWithoutWorkerFrame: stats.framesWithoutWorkerFrame,
-              ticksSkipped: stats.ticksSkipped,
-              workerRoundTripMs: { avg: stats.trips > 0 ? Math.round((stats.tripSum / stats.trips) * 100) / 100 : 0, max: Math.round(stats.tripMax * 100) / 100 },
-              inputToDrawMs: { avg: stats.draws > 0 ? Math.round((stats.drawSum / stats.draws) * 100) / 100 : 0, max: Math.round(stats.drawMax * 100) / 100 },
-            }),
+            pipeline: () => pipelineOf(stats),
+            setHidden: (hidden: boolean, now: number) => post({ t: 'visibility', hidden, now }),
             dispose,
           });
           return;

@@ -897,7 +897,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     P.lap(HS.audio);
     hostAudio.frame(runtime);
     P.lap(HS.render);
-    adapter?.renderFrame();
+    if (globalThis.document?.hidden !== true) adapter?.renderFrame(); // a hidden page's frames draw nothing
     P.lapEnd();
     hostStats.end();
     P.lap(HS.anchors);

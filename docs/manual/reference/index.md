@@ -33,24 +33,24 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (PublishAssetArgs to UiTweenKind)](types-p-u.md) | 83 sections |
 | [Types (UiWidget to WindOctave)](types-u-w.md) | 33 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
-| [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 18 sections |
-| [Script API types (from `BehaviorTimers`)](script-types-behavior-timers.md) | 28 sections |
-| [Script API types (from `BehaviorStats`)](script-types-behavior-stats.md) | 56 sections |
-| [Script API types (from `AudioPlayOptions`)](script-types-audio-play-options.md) | 61 sections |
-| [Script API types (from `InputGlyphPart`)](script-types-input-glyph-part.md) | 52 sections |
+| [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
+| [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
+| [Script API types (from `BehaviorUi`)](script-types-behavior-ui.md) | 54 sections |
+| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 57 sections |
+| [Script API types (from `ProjectSaveFile`)](script-types-project-save-file.md) | 59 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
 | [Graph: Blend tree](graph-animator-blend.md) | Blend tree, Blend |
 | [Graph: Visual script (part 1, from Visual script)](graph-behavior-1.md) | Visual script, Events, Flow, Variables, Functions, Constants, Maths, Logic, Text, Vectors, Lists |
 | [Graph: Visual script (part 2, from Index of (`list.indexOf`))](graph-behavior-2.md) | Maps, Random, Debug, Script, Action, Intents, Settings, Physics |
-| [Graph: Visual script (part 3, from Character state (`api.physics.characterState`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game, Health |
-| [Graph: Visual script (part 4, from Damage (`api.health.damage`))](graph-behavior-4.md) | Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels, Camera |
-| [Graph: Visual script (part 5, from Deactivate camera (`api.camera.deactivate`))](graph-behavior-5.md) | Sockets, Materials, Saves, Assets, UI, Stats, Display, Lighting, Dialogue |
-| [Graph: Visual script (part 6, from Dialogue event (`api.dialogue.event`))](graph-behavior-6.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
-| [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 32 sections |
-| [Graph: Script function (part 2, from Input)](graph-behavior-function-2.md) | 24 sections |
-| [Graph: Script function (part 3, from Stats)](graph-behavior-function-3.md) | Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 3, from Character state (`api.physics.characterState`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
+| [Graph: Visual script (part 4, from Health)](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
+| [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Saves, Assets, UI, Stats, Display, Lighting, Dialogue |
+| [Graph: Visual script (part 6, from Dialogue running (`api.dialogue.isRunning`))](graph-behavior-6.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
+| [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 24 sections |
+| [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | UI, Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Shared script function (part 1, from Shared script function)](graph-behavior-library-1.md) | 21 sections |
 | [Graph: Shared script function (part 2, from Input)](graph-behavior-library-2.md) | 24 sections |
 | [Graph: Shared script function (part 3, from Stats)](graph-behavior-library-3.md) | Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |

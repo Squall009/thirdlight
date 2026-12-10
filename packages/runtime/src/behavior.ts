@@ -1521,6 +1521,13 @@ export interface BehaviorInputView {
    */
   usingGamepad(): boolean;
   /**
+   * The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden
+   * step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too).
+   * @graphPure
+   * @graphNode Page hidden
+   */
+  pageHidden(): boolean;
+  /**
    * Every project action with the player's current bindings — per binding its device (keyboard, mouse, gamepad), kind, label and icon (and a composite's parts). A binding's position is the index `rebind` takes.
    * @graphNode skip a list of records; a graph reads Action glyph label / icon
    */
@@ -1618,6 +1625,7 @@ const NO_INPUT_STATUS: InputStatusView = Object.freeze({
   events: (): readonly InputRebindEvent[] => [],
   rebinding: (): InputRebindTarget | null => null,
   profile: (): string => 'default',
+  hidden: (): boolean => false,
   request: (): void => undefined,
 });
 
@@ -1653,6 +1661,7 @@ export function inputView(frame: ActionFrame, setCursor: (mode: 'free' | 'locked
     // Bindings, the device in use and rebinding.
     device: (): InputDeviceStatus => status.device(),
     usingGamepad: (): boolean => status.device().kind === 'gamepad',
+    pageHidden: (): boolean => status.hidden(),
     bindings: (): readonly InputActionStatus[] => status.actions(),
     glyph: (action: string, device?: InputDeviceKind): InputGlyph | null => glyphOfAction(status.actions(), String(action), deviceKind(device)),
     glyphLabel: (action: string): string => glyphOfAction(status.actions(), String(action), status.device().kind)?.label ?? '',

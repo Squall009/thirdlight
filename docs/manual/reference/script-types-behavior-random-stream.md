@@ -1,8 +1,85 @@
-# Script API types (from `AudioPlayOptions`)
+# Script API types (from `BehaviorRandomStream`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-random-stream"></a>
+## `BehaviorRandomStream`
+
+```ts
+/**
+ * One seeded random number stream (`ctx.random`, `ctx.random.stream(name)`).
+ * Replay-safe: the numbers come from the project's `random_seed` setting mixed with the
+ * script id, the object's id and the stream name, and advance only when drawn — a replay,
+ * the simulation worker and the page all draw the same numbers. Each new run starts over.
+ */
+export interface BehaviorRandomStream {
+  /**
+   * A number in [0, 1) (a multiple of 2^-32).
+   * @graphNode Seeded random
+   */
+  next(): number;
+  /**
+   * A number in [min, max).
+   * @graphNode Seeded random range
+   * @graphDefault max 1
+   */
+  range(min: number, max: number): number;
+  /**
+   * A whole number from `min` to `max`, both included (the bounds are rounded inward).
+   * @graphNode Seeded random integer
+   * @graphDefault max 6
+   */
+  int(min: number, max: number): number;
+  /**
+   * True with probability `p` (0: never, 1: always).
+   * @graphNode Seeded chance
+   * @graphDefault p 0.5
+   */
+  chance(p: number): boolean;
+  /**
+   * One item of `list` chosen evenly, or `undefined` when it is empty.
+   * @graphNode skip a list's random item is Seeded random integer with the list's Get item
+   */
+  pick<T>(list: readonly T[]): T | undefined;
+}
+```
+
+<a id="script-type-character-walk-options"></a>
+## `CharacterWalkOptions`
+
+```ts
+/** `ctx.character.walkTo`'s options. */
+export interface CharacterWalkOptions {
+  /** At the run speed. */
+  run?: boolean;
+  /** How near the mark counts as arrived (m, 0.01–100; absent: 0.1). */
+  arrive?: number;
+  /** Degrees about +Y to face once arrived (absent: as it walked in). */
+  facing?: number;
+  /** The player controller's object (absent: the first). */
+  entityId?: string;
+}
+```
+
+<a id="script-type-behavior-look-value"></a>
+## `BehaviorLookValue`
+
+```ts
+/**
+ * A look override (`ctx.look.set`): an emissive glow and a tint
+ * multiplied into the object's own colour, on every mesh under the object.
+ */
+export interface BehaviorLookValue {
+  /** The glow colour ('#rrggbb'). */
+  emissive?: string;
+  /** How strongly it glows (0–4; absent with a glow colour: 1). */
+  emissiveIntensity?: number;
+  /** A colour ('#rrggbb') multiplied into the object's own colour. */
+  tint?: string;
+}
+```
 
 <a id="script-type-audio-play-options"></a>
 ## `AudioPlayOptions`
@@ -1207,84 +1284,4 @@ export type DebugCommandArg = number | string | boolean;
 
 ```ts
 export type SaveStorageCode = (typeof SAVE_STORAGE_CODES)[number];
-```
-
-<a id="script-type-project-save-file"></a>
-## `ProjectSaveFile`
-
-```ts
-/** A stored save document (the whole body of a slot; also what `tl_play_start` accepts as `save`). */
-export interface ProjectSaveFile {
-  readonly format: 'thirdlight.save';
-  readonly formatVersion?: number;
-  /** The project document's schema version. */
-  readonly version: number;
-  readonly playSeconds?: number;
-  /** The project's own document. */
-  readonly doc: unknown;
-  /** Engine state the schema opts into. */
-  readonly sections?: Readonly<Partial<Record<SaveSection, unknown>>>;
-  /** Format version 2: where the play stands (absent when the game that saved it does not keep it). */
-  readonly world?: WorldSave;
-}
-```
-
-<a id="script-type-dialogue-input-kind"></a>
-## `DialogueInputKind`
-
-```ts
-export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
-```
-
-<a id="script-type-net-event-kind"></a>
-## `NetEventKind`
-
-```ts
-/** What happened to a connection. */
-export type NetEventKind = 'open' | 'message' | 'close' | 'error';
-```
-
-<a id="script-type-physics-vec3"></a>
-## `PhysicsVec3`
-
-```ts
-/** A 3D vector (m). */
-export interface PhysicsVec3 {
-  x: number;
-  y: number;
-  z: number;
-}
-```
-
-<a id="script-type-plane-lock"></a>
-## `PlaneLock`
-
-```ts
-/** A plane: its normal's world axis and where it lies along that axis (m). */
-export interface PlaneLock {
-  axis: PlaneAxis;
-  origin: number;
-}
-```
-
-<a id="script-type-gamepad-family"></a>
-## `GamepadFamily`
-
-```ts
-/** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
-export type GamepadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
-```
-
-<a id="script-type-input-binding-status"></a>
-## `InputBindingStatus`
-
-```ts
-/** One binding of an action as scripts see it (its position in `bindings` is the index rebinding addresses). */
-export interface InputBindingStatus extends InputGlyph {
-  readonly device: InputBindingDevice;
-  /** The binding kind (key, gamepadButton, keys1d, pointerButton, …). */
-  readonly kind: string;
-  /** Hold instead of tap: seconds the binding must be held. */
-  readonly hold?: number;
-}
 ```

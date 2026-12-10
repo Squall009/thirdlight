@@ -189,6 +189,8 @@ export type MainToWorker =
   | { readonly t: 'voxels.focus'; readonly n: number; readonly cells: readonly number[] }
   /** A voxel world changed while the play runs (the editor's feed): the world's connections read what it names (VoxelPresentation.changed). */
   | { readonly t: 'voxels.changed'; readonly change: import('./voxel-play').PlayVoxelChange }
+  /** The page was hidden or shown (`now`: the page's clock, seconds): hidden, the worker drives its own frames at the hidden rate. */
+  | { readonly t: 'visibility'; readonly hidden: boolean; readonly now: number }
   | { readonly t: 'dispose' };
 
 /** The loaded scenes as the page mirrors them (entities only for a batch the page does not have yet). */
