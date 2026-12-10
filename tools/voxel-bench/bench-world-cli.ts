@@ -1,7 +1,7 @@
 /**
  * A cached bench world made (`node tools/voxel-bench/run.mjs bench-world forest|cover|water [--rebuild]`): staging's
  * town (`voxel-slice`) copied as a hard-linked project beside it (bench-world.ts), the bench placed into the copy by
- * the same bench code the picture run's light-shots uses (no undo), the far cache read until it is built, and
+ * the same bench code the picture run's light-shots uses (no undo), the far cache read until it is current with the world (a cache left behind would be built whole at the next open), and
  * `bench-world.json` written with the key. Nothing is done while the world there holds the key (`--rebuild` makes it
  * again). Refused under 4 GB free on the disk, and taken out again when the three worlds' own bytes would pass 2 GB.
  * The town is never written: its voxel files are compared (sha256) before and after.
@@ -23,7 +23,7 @@ import { placeBenchCover } from './bench-cover';
 import { placeBenchForest } from './bench-forest';
 import { placeBenchStand, placeStandWoods } from './bench-stand';
 import { placeBenchWater } from './bench-water';
-import { BENCH_WORLD_MIN_FREE_BYTES, BENCH_WORLD_SOURCE, BENCH_WORLDS, BENCH_WORLDS_MAX_BYTES, benchWorldFresh, benchWorldKey, benchWorldKeyParts, filesUnder, freeBytes, isBenchWorld, linkCopyProject, ownBytes, readBenchWorld, writeBenchWorld, type BenchWorldName } from './bench-world';
+import { BENCH_WORLD_MIN_FREE_BYTES, BENCH_WORLD_SOURCE, BENCH_WORLDS, BENCH_WORLDS_MAX_BYTES, benchWorldFarStale, benchWorldFresh, benchWorldKey, benchWorldKeyParts, filesUnder, freeBytes, isBenchWorld, linkCopyProject, ownBytes, readBenchWorld, writeBenchWorld, type BenchWorldName } from './bench-world';
 import { benchApi } from './flight-camera';
 
 const argv = process.argv.slice(2);
@@ -72,16 +72,43 @@ async function place(name: BenchWorldName, b: ReturnType<typeof benchApi>, proje
   return { benchWater: water.facts };
 }
 
+/** How long the far cache may take to catch up with the placement's last command. */
+const FAR_SETTLE_MS = 20 * 60_000;
+/** Between two reads of the far cache: a command's follow-up (a fluid's settle) can land after a first answer. */
+const FAR_SETTLE_GAP_MS = 5_000;
+
+/**
+ * Reads the far cache until the backend answers it built (200) and, on disk, at the world's own revision, twice in a
+ * row: released while a follow-up still runs, the world would be left a revision ahead of its cache.
+ */
+async function farCurrent(b: ReturnType<typeof benchApi>, dir: string): Promise<number> {
+  const until = Date.now() + FAR_SETTLE_MS;
+  let reads = 0;
+  let current = 0;
+  let last = '';
+  while (Date.now() < until) {
+    reads += 1;
+    const r = await b.api(`voxels/${WORLD}/far`, {}, 'GET');
+    const stale = benchWorldFarStale(dir, WORLD);
+    current = r.status === 200 && stale === null ? current + 1 : 0;
+    last = stale ?? `HTTP ${r.status}`;
+    if (current === 2) return reads;
+    await new Promise((ok) => setTimeout(ok, FAR_SETTLE_GAP_MS));
+  }
+  throw new Error(`the far cache did not catch up with the world in ${FAR_SETTLE_MS / 60_000} min (${last})`);
+}
+
 async function main(): Promise<number> {
   if (!isBenchWorld(NAME)) throw new Error(`usage: run.mjs bench-world ${Object.keys(BENCH_WORLDS).join('|')} [--rebuild]`);
   const project = BENCH_WORLDS[NAME].project;
   const dir = join(PROJECTS, project);
   const parts = benchWorldKeyParts(NAME, SOURCE);
   const key = benchWorldKey(parts);
-  if (!REBUILD && benchWorldFresh(dir, key)) {
+  if (!REBUILD && benchWorldFresh(dir, key, WORLD)) {
     log(`${project} holds key ${key}: fresh, nothing to do`);
     return 0;
   }
+  if (!REBUILD && readBenchWorld(dir)?.key === key) log(`${project} holds the key, but its far cache is not current (${benchWorldFarStale(dir, WORLD) ?? ''}): made again`);
   const free = freeBytes(ROOT);
   if (free < BENCH_WORLD_MIN_FREE_BYTES) {
     log(`refused: ${(free / GB).toFixed(1)} GB free on the disk, under the ${BENCH_WORLD_MIN_FREE_BYTES / GB} GB floor`);
@@ -99,7 +126,8 @@ async function main(): Promise<number> {
     }
     const token = readFileSync(join(ROOT, 'owner-token'), 'utf8').trim();
     const b = benchApi({ origin: ORIGIN, token, project, clientId: 'voxel-bench-bench-world' });
-    if (existsSync(dir)) {
+    const replaced = existsSync(dir);
+    if (replaced) {
       // A new key replaces the world: released in the backend first, so nothing it holds open is written again.
       await b.api(`admin/projects/${project}/release`, {}).catch(() => undefined);
       rmSync(dir, { recursive: true, force: true });
@@ -108,6 +136,9 @@ async function main(): Promise<number> {
     const files = linkCopyProject(SOURCE, dir, project, `Bench town ${NAME}`);
     const copyS = secs(t);
     log(`copied ${BENCH_WORLD_SOURCE} as ${project}: ${files.linked} files linked, ${files.copied} written anew (${copyS} s)`);
+    // The backend keeps the old world's release for this id (its next query is refused `workspace_closed`): the copy
+    // is claimed again by a takeover, as an owner ends an outside edit.
+    if (replaced) log(`taken over: ${(await b.api(`admin/projects/${project}/takeover`, {})).status}`);
     const opened = await b.api('commands', { op: 'queryProject', projectId: project, args: {} });
     if (opened.json['ok'] !== true) throw new Error(`${project} does not open: ${JSON.stringify(opened.json).slice(0, 400)}`);
     t = Date.now();
@@ -115,11 +146,17 @@ async function main(): Promise<number> {
     const placeS = secs(t);
     log(`${NAME} placed (${placeS} s)`);
     t = Date.now();
-    await b.api(`voxels/${WORLD}/far`, {}, 'GET');
+    const reads = await farCurrent(b, dir);
     const settleS = secs(t);
-    log(`far cache read (${settleS} s)`);
+    log(`far cache current with the world (${reads} reads, ${settleS} s)`);
     const rel = await b.api(`admin/projects/${project}/release`, {});
     log(`released: ${rel.status}`);
+    const left = benchWorldFarStale(dir, WORLD);
+    if (left !== null) {
+      rmSync(dir, { recursive: true, force: true });
+      log(`refused: after the release the far cache is not current (${left}): ${project} removed`);
+      return 6;
+    }
     rmSync(join(dir, 'cache', 'voxel-undo'), { recursive: true, force: true });
     const own = ownBytes(dir);
     log(`${project}: ${(own / GB).toFixed(2)} GB of its own (${(own / 1e6).toFixed(0)} MB), the three together ${((own + others) / GB).toFixed(2)} GB`);

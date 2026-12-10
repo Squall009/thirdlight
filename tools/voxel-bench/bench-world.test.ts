@@ -13,7 +13,7 @@ import { FarWorldSource, writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { commandEnvelope } from '../../tests/support/commands';
 import { BENCH_WATER_ID, benchWaterGround, placeBenchWater, type BenchWaterApi } from './bench-water';
-import { benchWorldKey, benchWorldKeyParts, filesUnder, linkCopyProject, NOT_COPIED, ownBytes, regionsDigest, renamedProjectFile, sharedFiles, storedFormats, type BenchWorldKeyParts } from './bench-world';
+import { benchWorldFarStale, benchWorldFresh, benchWorldKey, benchWorldKeyParts, filesUnder, linkCopyProject, NOT_COPIED, ownBytes, readBenchWorld, regionsDigest, renamedProjectFile, sharedFiles, storedFormats, writeBenchWorld, type BenchWorldKeyParts } from './bench-world';
 import { farWorldChunks } from './far-world';
 import { codeDigest } from './world-cache';
 
@@ -141,6 +141,29 @@ describe('a cached bench world', () => {
     expect(shared).toBeLessThan(Object.keys(before).length);
     expect(ownBytes(copyDir)).toBeGreaterThan(0);
   }, 180_000);
+
+  it('is fresh only while its far cache is at its world\'s revision on disk', async () => {
+    // Read until the backend answers the copy's far cache built at the lake's last command.
+    let status = 0;
+    for (let i = 0; i < 240 && status !== 200; i++) {
+      // A socket the backend closed after the last test's commands may be handed out once: that read is asked again.
+      status = await fetch(`${base()}/api/v1/projects/${COPY}/voxels/${WORLD}/far`, { headers: { authorization: `Bearer ${TOKENS[COPY]!}` } }).then((r) => r.status, () => 0);
+      if (status !== 200) await new Promise((ok) => setTimeout(ok, 500));
+    }
+    expect(status).toBe(200);
+    expect(benchWorldFarStale(copyDir, WORLD)).toBeNull();
+    const key = 'k1';
+    writeBenchWorld(copyDir, { bench: 'water', key, parts: { bench: 'water', options: {}, code: '', formats: {}, regions: '' }, source: SOURCE, madeAt: '', facts: {}, seconds: { copy: 0, place: 0, settle: 0 }, files: { linked: 0, copied: 0, ownBytes: 0 } });
+    expect(readBenchWorld(copyDir)?.key).toBe(key);
+    expect(benchWorldFresh(copyDir, key, WORLD)).toBe(true);
+    expect(benchWorldFresh(copyDir, 'k2', WORLD)).toBe(false);
+    // The world one command past its cache (a follow-up that landed after the cache was read): not fresh, the reason named.
+    const manifest = join(copyDir, 'voxels', WORLD, 'world.json');
+    const m = JSON.parse(readFileSync(manifest, 'utf8')) as { revision: number };
+    writeFileSync(manifest, JSON.stringify({ ...m, revision: m.revision + 1 }));
+    expect(benchWorldFarStale(copyDir, WORLD)).toBe(`built at revision ${m.revision}, the world is at ${m.revision + 1}`);
+    expect(benchWorldFresh(copyDir, key, WORLD)).toBe(false);
+  }, 180_000);
 });
 
 describe('a bench world\'s key', () => {
@@ -182,6 +205,13 @@ describe('a bench world\'s key', () => {
       expect(regionsDigest(town), 'a region file').not.toBe(r);
       cpSync(join(town, 'voxels', WORLD, 'r.0.0.0.vxr'), join(town, 'voxels', WORLD, 'r.1.0.0.vxr'));
       expect(regionsDigest(town), 'a new region file').not.toBe(r);
+      // A bench placed and undone on the town: the same cells, only the manifest's revision moved.
+      writeFileSync(join(town, 'voxels', WORLD, 'world.json'), JSON.stringify({ worldId: 'w', regions: ['r.0.0.0.vxr'], revision: 7 }));
+      const m = regionsDigest(town);
+      writeFileSync(join(town, 'voxels', WORLD, 'world.json'), JSON.stringify({ worldId: 'w', regions: ['r.0.0.0.vxr'], revision: 9 }));
+      expect(regionsDigest(town), 'the manifest\'s revision alone').toBe(m);
+      writeFileSync(join(town, 'voxels', WORLD, 'world.json'), JSON.stringify({ worldId: 'w', regions: ['r.0.0.0.vxr', 'r.1.0.0.vxr'], revision: 9 }));
+      expect(regionsDigest(town), 'the manifest\'s region list').not.toBe(m);
       // The key's parts for a real bench: its modules digested from the repository's folder.
       const p = benchWorldKeyParts('water', town, {}, join(process.cwd(), 'tools', 'voxel-bench'));
       expect(p).toMatchObject({ bench: 'water', regions: regionsDigest(town) });

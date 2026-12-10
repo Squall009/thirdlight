@@ -302,6 +302,14 @@ features. Plans 50, 51 and 52 are not approved by this.
   area takes all 32 screens. A cached bench world drops its undo history (`cache/voxel-undo` removed after the
   placing) and is released in staging's backend, so its next open starts clean. Linking a file changes its inode's
   change time, so staging hashes `voxel-slice`'s files once more after a world is made (bytes unchanged).
+- 2026-12-10 (53.0d, default chosen, owner to confirm): no fourth placement is cached. Only the forest, cover and
+  water placements cost more than 120 s of place and undo; the day run's 418 s are its 27 cameras (its props and fog
+  place and undo in well under a minute), and the editor screens' long steps are settles, not placements.
+- 2026-12-10 (53.0d, default chosen, owner to confirm): a cached world counts as fresh only while its far cache is at
+  its world's revision on disk, and the key's town digest leaves out the world manifest's revision (a place and undo
+  on the town moves it and nothing else). A world left behind its far cache would be built whole at its next open,
+  longer than a picture run waits; a key that read the revision would make the three worlds again in every whole-set
+  run.
 
 ## 8. Progress
 
@@ -309,7 +317,7 @@ features. Plans 50, 51 and 52 are not approved by this.
 |---|---|
 | 53.0 | DONE 2026-12-06: simulation 77 → 6.3 ms a frame (fluid fall sweeps, 7d7ad3e3); post readable, 0.99 ms at low (D661 fixed); before table by tier, memory by entry, 150 m/s, Play start, 49h's costs; slow list green; three 0.187.0 newest; phase run 3 rounds; review 0 MUST, fixes f1e06dea; check GREEN 363 s. §9 |
 | 53.0c | DONE 2026-12-10: error fixed by `drawIntoOwnTarget`; the sheet was far hits sorting in front of the near rings (lens far 100 m): the far plane now holds the near cover's reach, set from the lens each frame (no ratchet). Demo takes at low: ground and trees. Shadows A/B in one play: casters equal, raise on 3.19 / off 3.19 ms, no change. D1351 fixed bb34bd54; D1350 open. §9 |
-| 53.0d | PART 2026-12-10: (b) pictures by what changed and (c) GPU categories from the one list built (07e7c8f7); (a) cached bench worlds built and unit-proven (9c3bb918; links proven, the town byte-identical). Not yet made on staging: 2.8 GB free, under the 4 GB floor. Check GREEN 491 s. §9 |
+| 53.0d | DONE 2026-12-10: (a) the forest, cover and water worlds made (110, 93, 102 MB; place 759, 104, 6 s once); their runs take 91, 91, 173 s warm against 1,800+, 229, 314 in 52; two faults fixed (far cache left a revision behind, key read the town's revision). (b), (c) built. 22 of 23 takes as before; L33 worse, not the cache's (D1352). §9 |
 | 53.0e | not started |
 | 53.1 | not started |
 | 53.5 | not started |
@@ -749,12 +757,65 @@ bench lake placed into the copy: over 5,000 cells differ between copy and town, 
 before and after, the untouched region files still shared, the rewritten ones not; the key moves with each of its five
 parts and not with order or comments.
 
-**Not done yet (disk).** The three worlds were not made: the disk held 2.8 GB free from 03:12 (8.7 GB at the item's
-start; other projects), under the 4 GB floor the command enforces. So no bytes per world, no takes from the cache and
-no seconds after are measured yet. Staging was not started; `voxel-slice/voxels/` (3,074 files) is sha256-identical to
-the list taken at the start (`work/53.0d/regions-before.sha`, the 3,070 region files equal to 52.7's list). Before,
-from 52's run (`gate-phase-20261209-175457/pictures.log`, seconds a run including place and undo): day 418, lamps 61,
-cover 229, water 314, dayVolume 159, lampsVolume 79, seeThrough 40, staticProps 38, sets 75, fires 41, farGlow 20,
-cards 38, forest 1,800 (cut at the then 30-minute limit), farFog 5, fogLamps 52, fogIndoor 54, staging screens 476,
-yard screens 230; 4,129 s in all.
+**The proof run (2026-12-10, staging, 17 GB free at the start, 6.1 at the lowest).** Before, from 52's run
+(`gate-phase-20261209-175457/pictures.log`, seconds a run including place and undo): day 418, lamps 61, cover 229,
+water 314, dayVolume 159, lampsVolume 79, seeThrough 40, staticProps 38, sets 75, fires 41, farGlow 20, cards 38,
+forest 1,800 (cut at the then 30-minute limit), farFog 5, fogLamps 52, fogIndoor 54, staging screens 476, yard screens
+230; 4,129 s in all.
+
+*The worlds* (each `run.mjs bench-world <name>` detached in a 7 G scope; own bytes by `ownBytes`, links counted once,
+`du` agrees): forest 110 MB, 699 s (place 682, far 13); cover 93 MB, 108 s (place 97, far 6); water 59 MB, 69 s
+(place 9, far 40). Together 0.24 GB of the 2 GB allowed. Two faults found and fixed in the command
+(bench-world-cli.ts, bench-world.ts, unit in bench-world.test.ts): (1) the water world was released one command
+ahead of its far cache (world revision 5564, cache 5563; a follow-up landed 15 s after the single far read), so at
+the next open the backend started a whole far build that had not landed after 25 minutes, and the first run's eleven
+water takes drew no far field (0 far nodes, sea-far refused "no voxel draws"). Now the far cache is read until the
+backend answers it built at the world's revision on disk twice 5 s apart, a world still behind after its release is
+removed (exit 6), and a world is fresh only while its far cache is current. Replacing a world also needed a takeover
+(the backend keeps the old one's release: `workspace_closed`). (2) The key's town digest hashed `world.json` with its
+revision, which every place-and-undo run on the town moves (52's runs did too): every whole-set run would have made
+the three worlds again. The manifest is now hashed without its revision. With the new key the three were made again:
+forest 110 MB, 780 s (place 759, far 17); cover 93 MB, 119 s (place 104, far 11); water 102 MB, 90 s (place 6, far
+79); together 0.29 GB. Then a water place-and-undo on the town (revision 5571 to 5585) and the command answered all
+three "fresh, nothing to do" (1 s each).
+
+*The takes* (`tools/gate.sh pictures --only` the forest's L57–L61, the cover's L25–L28, L69, L72, the water's
+L29–L36, L38, L40, L41, and L37 for the day run's place and undo), seconds a run as total (place / take / undo):
+
+| run | 52 (placed, undone) | first, from the cache | second, warm |
+|---|---|---|---|
+| forest (5) | 1,800 (cut) | 98 (2 / 94 / 1) | 91 (2 / 88 / 1) |
+| cover (6) | 229 | 93 (1 / 91 / 0) | 91 (1 / 88 / 0) |
+| water (11) | 314 | 223 (1 / 221 / 0), no far field | 173 (1 / 171 / 0) |
+| day (L37 only) | 418 (27 cameras) | 53 (1 / 51 / 0) | 50 (1 / 48 / 0) |
+| whole command | | 474 | 409 |
+
+The second run took from the worlds the first used (each "ready (1 s)", no rebuild); water's first valid takes are
+the second run's, after its world was made again. For the forest, cover and water the three placements cost 682, 97
+and 9 s to make once, against 1,800+, about 200 and about 150 s of place and undo every run in 52.
+
+*The read* (each take opened beside 52's pack, `read.md` of `gate-pictures-20261210-040745`; kept:
+`work/53.0d/keep/`): 22 as before (the forest five, the cover six, ten of the water's, L37), differing only in the
+waves' and the wind's moment; L33 (water-line) changed, worse: two grey bands where 52 showed the lake's blue surface
+out to its rim. Retaken alone at the branch head (the same) and placed and undone on the town without the cache (the
+same, `L33-town-placed.png`): not the cache's; D1352. No change from 53.0c's far plane shows in the other 22. The
+cameras of the three runs see only their own world (separate projects; every placement is in its world, the town's
+region files untouched).
+
+*The town.* After every world and every picture run `voxel-slice/voxels/` was sha256-identical to the list at the
+start (3,074 files). The two diagnostic place-and-undo runs on the town (L33 without the cache, then the key's proof)
+moved only `far/world.json`'s revision (5557 to 5585), as every place-and-undo run of 52 did; the 3,073 other files,
+every region file among them, are identical to the start's list. Staging stopped; no process left; raw takes deleted.
+
+*Part 4, items 9–12.* (9) The three runs' cameras see nothing the others place: each run opens its own project, and
+the forest's five takes match 52's. (10) A pack of fewer than 104: unit (07e7c8f7, a 3-of-104 pack with 101 untouched:
+not red, the page counts 3); these `--only` packs of 23 and 1 ran GREEN. (11) The forest's run limit: no
+`RUN_TIMEOUT_MS` left; a light-shots run has the picture command's default 30 minutes, making a world 60. (12) A way's
+`+impostorSize` with `--bench-world` is refused (light-shots-cli.ts), so drawing-field runs stay on place-and-undo.
+
+*One more placement cached where place plus undo passes 120 s.* None. From 52's run logs, the other runs' placements:
+day and dayVolume place 2 props (1 s today, undo 0) and day the bench fog (two strokes of 5,150 and 4,372 cells and a
+body, the whole fogLamps run with them 52 s); its 418 s are 27 cameras' takes (their settles alone 220 s). Lamps,
+lampsVolume, staticProps, sets, fires, farGlow, cards, fogLamps and fogIndoor are 20–79 s whole runs. The editor
+screens' 476 and 230 s are screens, not bench placements (the world map's longest step is a 65 s settle after a jump).
 

@@ -19,12 +19,12 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DRESSING_FORMAT, PLANTS_FORMAT, PROJECT_SCHEMA_VERSION, VOXEL_KIT_FORMAT } from '@thirdlight/project-model';
 import { FAR_CACHE_FORMAT, OVERRIDE_FORMAT_VERSION, PALETTE_CODEC_VERSION, PROP_STAMP_VERSION, REGION_FORMAT_VERSION, VOXEL_EDIT_VERSION } from '@thirdlight/voxel';
-import { CONTENT_STORAGE_VERSION, SIDECAR_FORMAT, UNDO_SPILL_SEGMENTS, VOXEL_WORLD_FORMAT } from '@thirdlight/workspace';
+import { CONTENT_STORAGE_VERSION, farCacheDir, farCacheStale, readVoxelWorldManifest, SIDECAR_FORMAT, UNDO_SPILL_SEGMENTS, VOXEL_WORLD_FORMAT, VOXEL_WORLD_MANIFEST } from '@thirdlight/workspace';
 
 import { codeDigest } from './world-cache';
 
@@ -85,11 +85,21 @@ export function filesUnder(root: string, skip: readonly string[] = [], rel = '')
   return out;
 }
 
-/** A digest of a project's voxel files (`voxels/`: names and bytes). */
+/**
+ * A digest of a project's voxel files (`voxels/`: names and bytes). A world manifest is read without its revision:
+ * every other picture run places and undoes its bench on the town, which leaves the cells as they were and only the
+ * revision moved, and that must not make the cached worlds stale.
+ */
 export function regionsDigest(projectDir: string): string {
   const dir = join(projectDir, 'voxels');
   const h = createHash('sha256');
-  if (existsSync(dir)) for (const f of filesUnder(dir)) h.update(`${f}\0`).update(readFileSync(join(dir, f)));
+  const bytes = (f: string): Buffer | string => {
+    const b = readFileSync(join(dir, f));
+    if (basename(f) !== VOXEL_WORLD_MANIFEST) return b;
+    const { revision: _revision, ...rest } = JSON.parse(b.toString('utf8')) as Record<string, unknown>;
+    return JSON.stringify(rest);
+  };
+  if (existsSync(dir)) for (const f of filesUnder(dir)) h.update(`${f}\0`).update(bytes(f));
   return h.digest('hex').slice(0, 16);
 }
 
@@ -128,8 +138,20 @@ export function writeBenchWorld(projectDir: string, r: BenchWorldRecord): void {
   renameSync(tmp, join(projectDir, BENCH_WORLD_FILE));
 }
 
-/** Whether a bench world is there and holds this key. */
-export const benchWorldFresh = (projectDir: string, key: string): boolean => readBenchWorld(projectDir)?.key === key;
+/**
+ * Why a world's far cache on disk is not current with the world's own revision (null: it is). A cache left one
+ * command behind is built whole at the world's next open, which on the town takes longer than a picture run waits.
+ */
+export function benchWorldFarStale(projectDir: string, world: string): string | null {
+  try {
+    return farCacheStale(farCacheDir(projectDir, world), readVoxelWorldManifest(join(projectDir, 'voxels', world)));
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+/** Whether a bench world is there, holds this key, and its far cache is current with its world. */
+export const benchWorldFresh = (projectDir: string, key: string, world: string): boolean => readBenchWorld(projectDir)?.key === key && benchWorldFarStale(projectDir, world) === null;
 
 /**
  * A project file naming the project with the copy's id, its form kept: `project.json`'s id and name, and in the
