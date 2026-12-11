@@ -264,7 +264,7 @@ no second recording, no second follower.
 | 54.5 | done 2026-12-10 — proven as built: connections live with the play across scene swaps (two voxel worlds), a reload and a run restart; nothing lost or reordered (67ff6cfa) |
 | 54.6 | done 2026-12-10 — `ctx.net.time.now/sample`, `ctx.net.serverTime/rtt` per endpoint, `ActionFrame.netTime`; 100 % of reports within 20 ms on a 150 ms-jitter link, replay identical (9fcabd9b) |
 | 54.7 | done 2026-12-10 — seeded link conditioner (delay, jitter, bandwidth, forced disconnect) as Play/playtest `link`; counters in `ctx.stats.net` and observe `net`, equal to a real server's counts (9ff37892) |
-| 54.8 | done 2026-12-10 — `password: true` UI input: masked, text once in its submit (`secret: true`), frames keep its length; absent from recording, observation, diagnostics, save; login replay passes (COMMIT) |
+| 54.8 | done 2026-12-10 — `password: true` UI input: masked, text once in its submit (`secret: true`), frames keep its length; absent from recording, observation, diagnostics, save; login replay passes (d1cd3dda) |
 | 54a close | not started |
 | 54.9 | not started |
 | 54.10 | not started |
