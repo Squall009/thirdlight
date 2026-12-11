@@ -284,7 +284,7 @@ no second recording, no second follower.
 | 54.8 | done 2026-12-10 — `password: true` UI input: masked, text once in its submit (`secret: true`), frames keep its length; absent from recording, observation, diagnostics, save; login replay passes (d1cd3dda) |
 | 54a close | not started |
 | 54.9 | done 2026-12-11 — `netObject` + `netTransform` components (blocks registry, commands, Inspector cards), the table in `ctx.net.objects` (`find`); 10,000 props: no row, no state; a duplicate id refused (512baa88) |
-| 54.10 | done 2026-12-11 — `ctx.net.objects.snapshots` (typed batch), buffer, draw delay, bounded extrapolation, snap; moved in the transform phase; a track within 3.1 mm under jitter; back from hidden it holds at the newest |
+| 54.10 | done 2026-12-11 — `ctx.net.objects.snapshots` (typed batch), buffer, draw delay, bounded extrapolation, snap; moved in the transform phase; a track within 3.1 mm under jitter; back from hidden it holds at the newest (fb0736c0) |
 | 54.11 | not started |
 | 54.12 | not started |
 | 54.13 | not started |
