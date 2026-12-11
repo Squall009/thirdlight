@@ -1,0 +1,16 @@
+# Fix batch 2: scatter (owner, 2026-12-11)
+
+The owner's model: one scatter asset per voxel material, any number of items with their own settings, growing
+wherever the material is used. Today's dressing already is that but for the rows below. Lean run: each fix with its
+unit tests, one `tools/gate.sh check` before the merge, merge, deploy. Scope fixed; anything new is one line under the
+roadmap's "noted for after". Each row: state, one line, commit.
+
+| # | Fix | From | State |
+|---|---|---|---|
+| S1 | Scatter grows on a material's surfaces in structure grids too (nothing still grows on world ground under a structure's floor) | owner; Temporal G45 | open |
+| S2 | An item keeps clear of other items by a distance of its own (no grass inside a trunk, bushes apart from trees) | owner | open |
+| S3 | `hang`: an item's model axis points down the fall line on a slope (vines, curtains, icicles) | Temporal G48 | open |
+| S4 | `float`: an item stands on the liquid's surface where its water-depth rule holds (lilies, duckweed, litter) | Temporal G49 | open |
+| S5 | A brush that adds and removes a material's large plants by hand (replaces G46's instance brush on voxel ground) | owner; Temporal G46 | open |
+| S6 | "Dressing" is called "Scatter" in the editor, the manual and tool texts (stored names and op names unchanged unless an add-only alias is cheap) | owner | open |
+| S7 | Answer to Temporal in `docs/requests/temporal-<date>.md` for G45, G46, G48, G49 | — | open |
