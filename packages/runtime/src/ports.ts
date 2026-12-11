@@ -27,6 +27,27 @@ export interface PhysicsDiagnostics {
   penetrationCorrectedCount?: number;
   /** The deepest such overlap so far: the collider's entity, how deep (m), the port's step. */
   deepestOverlap?: { entityId: string; depth: number; step: number };
+  /** Character sweeps whose correction went past the port's bound (each cut back to it; the run goes on). */
+  boundOverrunCount?: number;
+  /** The largest such overrun so far. */
+  largestBoundOverrun?: PhysicsBoundOverrun;
+}
+
+/**
+ * A character sweep whose correction went past the port's bound: the
+ * character (absent: the port's first), the collider it stands on or met
+ * (null: none found), the move asked and the move the solver answered (m),
+ * the bound's allowance and how far past it the answer went (m), the port's
+ * step. The applied move was cut back to the bound.
+ */
+export interface PhysicsBoundOverrun {
+  characterId?: string;
+  entityId: string | null;
+  requested: { x: number; y: number; z: number };
+  applied: { x: number; y: number; z: number };
+  allowance: number;
+  excess: number;
+  step: number;
 }
 
 /** The restricted view handed to modules in `StepContext`. */

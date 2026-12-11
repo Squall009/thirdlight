@@ -12,7 +12,7 @@
     {"file":"packages/game-host/src/game-page.ts","kind":"function","unit":"startGamePage","size":447},
     {"file":"packages/game-host/src/host.ts","kind":"function","unit":"createGameHost","size":1049},
     {"file":"packages/game-host/src/sim-remote.ts","kind":"function","unit":"startRemoteSimulation","size":717},
-    {"file":"packages/physics-rapier/src/port3d.ts","kind":"function","unit":"createAdapter","size":642},
+    {"file":"packages/physics-rapier/src/port3d.ts","kind":"function","unit":"createAdapter","size":637},
     {"file":"packages/runtime/src/behavior.ts","kind":"function","unit":"createBehaviorModuleSpec","size":625},
     {"file":"packages/runtime/src/behavior.ts","kind":"function","unit":"createBehaviorModuleSpec > create","size":591},
     {"file":"packages/runtime/src/blocks.ts","kind":"class","unit":"GameplayBlocks","size":81},

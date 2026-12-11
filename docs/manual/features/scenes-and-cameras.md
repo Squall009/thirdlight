@@ -212,7 +212,10 @@ unique across the whole project. One command edits one scene.
     other lists, then the oldest log lines, and its errors last, and says
     what went (`trimmed`). See [playtesting](../guides/playtesting.md). `physicsPenetrationCorrectedCount` counts steps
     the 3D character began inside a collider; `physicsDeepestOverlap` names
-    the deepest one's entity pair.
+    the deepest one's entity pair. `physicsBoundOverrun` (present once there
+    was one) counts the character moves the physics answered past its
+    collision bound: each is cut back to the bound and the play goes on; it
+    names the largest one's bodies and amounts and carries a warning.
   - Camera bounds are optional (Gameplay → Camera → "Keep the camera
     inside bounds").
 - **Play and export** ship every scene file and load the others on demand.

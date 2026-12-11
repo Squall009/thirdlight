@@ -179,6 +179,7 @@ export class RuntimeFaults {
       physicsStallSteps: physics.stall,
       physicsPenetrationCorrectedCount: physics.penetration,
       ...physics.deepest,
+      ...physics.overrun,
       intentCommitCount: counts.intentCommitCount,
       logCount: logs.logCount,
       logDropped: logs.logDropped,

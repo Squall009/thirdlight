@@ -92,6 +92,7 @@ export {
 } from './input-status';
 export {
   type CharacterMoveResultFailure,
+  type PhysicsBoundOverrun,
   type PhysicsDiagnostics,
   type PhysicsStepClient,
   // The {x, y} forms of the queries on the caller's plane.

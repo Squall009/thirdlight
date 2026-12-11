@@ -378,6 +378,8 @@ export interface RuntimeDiagnostics {
   physicsPenetrationCorrectedCount?: number;
   /** The deepest overlap the character began a step in: the character's and the collider's entities, how deep (m), the physics step (`physicsSteps` counts them). */
   physicsDeepestOverlap?: { entities: [string, string]; depth: number; physicsStep: number };
+  /** Character moves the physics port cut back to its collision bound (never an error: the play goes on): how many, the largest with its bodies and amounts, and a warning. Present once there was one. */
+  physicsBoundOverrun?: import('./diagnostics-reads').PhysicsBoundOverrunView;
   /** Accepted intents committed in this runtime instance. */
   intentCommitCount?: number;
   /** Behavior `ctx.log` calls accepted into the per-instance rings. */
