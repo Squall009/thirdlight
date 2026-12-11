@@ -283,6 +283,7 @@ no second recording, no second follower.
 - 2026-12-11 (lead default): prediction is `netTransform.predict` + `correctDistance` (2 m) + `correctTime` (0.2 s); `ctx.net.objects.predict(space, netId, { velocity } | { points, speed }, facing?)`. The predicted object stands on the server time its moves are applied at (server clock + rtt/2, end of the step): each step's position is kept at that time (128 kept, `NET_PREDICT_HISTORY`), a snapshot is compared with the kept position at its time (the prediction and the later kept ones move by the error, the drawn offset shrinks linearly over correctTime; past correctDistance it snaps); a server path replaces the prediction, read at that time, its difference corrected so. A walk is the shared follower's `advancePath`. A `corrected` event (`error`, `snapped`) for corrections of 1 cm or more (`NET_CORRECTION_EVENT_M`).
 - 2026-12-11 (lead default): `ctx.net.objects.spawn(space, { prefab, ids, positions, yaws? | rotations?, properties? })` queues copies of a prefab whose root has `netObject` (the copy's root takes the space and id); the queue spends the arbiter's new `netSpawn` slice (2 ms, sim) at `SPAWN_COST_MS` (0.1 ms, the spawn comment's measure, now one constant) a spawned object, counted, not timed, so replays release alike; at least one a step; through the spawn path (`SpawnRequests.netCopy` + the entity set's add). A copy turns about any axis (the side view's rotate-about-Z rule is not applied).
 - 2026-12-11 (lead default): `despawn(space, ids?)`: rows leave at once, the copies at the next boundary; a copy with no script parks in a pool of its space and prefab (switched off through `EntityAccess.switchNow`, as `object.active`), reused by the next spawn of that prefab there (placed, switched on, new row, animators restarted, charged as a spawn); a copy with a script is destroyed (its script's state cannot be restarted). No ids: the space's copies, pools and queue go (a map change). Copies belong to no scene and to no save.
+- 2026-12-11 (lead default): the crowd bench (500 networked skinned characters drawn at low, at the cap) is not run: no bench harness draws networked characters, and building one is more than the owner's one quick run allows; 54.15 is proven by counts (`net-crowd.test.ts`) and the bench is recorded as not run in §9.
 
 ## 8. Progress
 
@@ -304,7 +305,7 @@ no second recording, no second follower.
 | 54.12 | done 2026-12-11 — `netTransform.speedParam`/`movingParam` fed to its animators (and children's) from its motion; its collider a kinematic body posed where drawn: rays hit it, physics never moves it (16fd9c56) |
 | 54.13 | done 2026-12-11 — `netTransform.predict`, `correctDistance`, `correctTime`; `ctx.net.objects.predict` (velocity or walk); snapshots compared at their time, server paths replace it; smooth within, snap beyond; `corrected` event; 200 ms link test (16fd9c56) |
 | 54.14 | done 2026-12-11 — `ctx.net.objects.spawn` (queued, the arbiter's `netSpawn` slice at `SPAWN_COST_MS` a spawned object), `despawn` (pool a space and prefab for script-less copies; whole space at once); 400 in 20 steps, count back to start (f2a9fbf3) |
-| 54.15 | not started |
+| 54.15 | done 2026-12-11 — 500 networked characters on paths proven by counts: spawned within the budget, all 500 moving at every step with their animators fed; the GPU bench not run (§9) |
 | 54b close | not started |
 | 54.16 | not started |
 | 54.17 | not started |
@@ -312,6 +313,17 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.15 — the crowd (2026-12-11)
+
+- `tests/integration/net/net-crowd.test.ts`, a real runtime: 500 copies of a character prefab (`netObject`,
+  `netTransform`, a model, a locomotion animator) spawned by one batch, all in the table after the budget's 25 steps;
+  one typed `paths` batch gave each a 3 m walk at 1.5 m/s on the server's clock. On every one of 200+ whole steps of
+  the walk all 500 moved, each on its own line at the path's distance (1e-6 m), and all 500 animators read
+  `moving` at speed 1.5; at the end all 500 stood on their last points, `moving` false.
+- **The bench is not run**: frame, GPU and main-thread times of 100, 250 and 500 drawn characters at low on this
+  host's Iris Xe (a shared box) are **not measured** (no harness draws networked characters; §7). The crowd's motion
+  and its cost on screen are **unverified** until the owner looks.
 
 ### 54.14 — bulk spawn, despawn and the pool (2026-12-11)
 
