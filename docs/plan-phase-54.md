@@ -1,8 +1,8 @@
 # Plan — phase 54: networking (a connection, messages in the step, networked objects)
 
-**Status: APPROVED 2026-12-09** by the owner, with one change: the crowd bench is a baseline, never a decision
+**Status: DONE 2026-12-11** (lean run: built 54.0–54.18, one check, merged and deployed; no closes). **APPROVED 2026-12-09** by the owner, with one change: the crowd bench is a baseline, never a decision
 point (§6 q1); the other §6 defaults stand. The direction is the owner's (2026-12-08, §1). Written from a read of main `884ad223` (51b merged) and of the TOP Reborn client's requests
-N1–N14 (`~/projects/top-reborn-client/docs/engine-gap.md`, rev. 1). Nothing here is built. It runs after 52 and the
+N1–N14 (`~/projects/top-reborn-client/docs/engine-gap.md`, rev. 1). It runs after 52 and the
 rest of 53. The engine's answers to the client: `docs/requests/top-reborn-client-2026-12-08.md`.
 
 ## 1. Where this comes from
@@ -301,7 +301,7 @@ no second recording, no second follower.
 | 54.6 | done 2026-12-10 — `ctx.net.time.now/sample`, `ctx.net.serverTime/rtt` per endpoint, `ActionFrame.netTime`; 100 % of reports within 20 ms on a 150 ms-jitter link, replay identical (9fcabd9b) |
 | 54.7 | done 2026-12-10 — seeded link conditioner (delay, jitter, bandwidth, forced disconnect) as Play/playtest `link`; counters in `ctx.stats.net` and observe `net`, equal to a real server's counts (9ff37892) |
 | 54.8 | done 2026-12-10 — `password: true` UI input: masked, text once in its submit (`secret: true`), frames keep its length; absent from recording, observation, diagnostics, save; login replay passes (d1cd3dda) |
-| 54a close | not started |
+| 54a close | not held (lean run, owner 2026-12-10): one `gate.sh check` green 2026-12-11 (416222e2) before the merge |
 | 54.9 | done 2026-12-11 — `netObject` + `netTransform` components (blocks registry, commands, Inspector cards), the table in `ctx.net.objects` (`find`); 10,000 props: no row, no state; a duplicate id refused (512baa88) |
 | 54.10 | done 2026-12-11 — `ctx.net.objects.snapshots` (typed batch), buffer, draw delay, bounded extrapolation, snap; moved in the transform phase; a track within 3.1 mm under jitter; back from hidden it holds at the newest (fb0736c0) |
 | 54.11 | done 2026-12-11 — `ctx.net.objects.paths` (typed batch) on the server clock, ground from the world's surface read, facing along travel or set, waypoint and arrival events; one follower (mover, patrol, net) owned by the redefinition check (ea806055) |
@@ -309,11 +309,11 @@ no second recording, no second follower.
 | 54.13 | done 2026-12-11 — `netTransform.predict`, `correctDistance`, `correctTime`; `ctx.net.objects.predict` (velocity or walk); snapshots compared at their time, server paths replace it; smooth within, snap beyond; `corrected` event; 200 ms link test (16fd9c56) |
 | 54.14 | done 2026-12-11 — `ctx.net.objects.spawn` (queued, the arbiter's `netSpawn` slice at `SPAWN_COST_MS` a spawned object), `despawn` (pool a space and prefab for script-less copies; whole space at once); 400 in 20 steps, count back to start (f2a9fbf3) |
 | 54.15 | done 2026-12-11 — 500 networked characters on paths proven by counts: spawned within the budget, all 500 moving at every step with their animators fed; the GPU bench not run (§9) (1aabe899) |
-| 54b close | not started |
+| 54b close | not held (lean run, owner 2026-12-10): one `gate.sh check` green 2026-12-11 (416222e2) before the merge |
 | 54.16 | done 2026-12-11 — `ctx.net.decoder`, a ring of the newest 256 messages (observe `netMessages`), `net.objects` (count, corrections/s, spawn queue) in observe and the F3 overlay (55cdddf1) |
 | 54.17 | done 2026-12-11 — Play start `net` sources (live, a recording, a mock script) served by the backend on localhost; tl_play_start, tl_playtest, CLI `--net`; input waits `waitNet` by decoded name; `netLog`; Play's own recording for tools not wired (roadmap) (121be168) |
 | 54.18 | done 2026-12-11 — manual chapter `features/online.md` (connection, messages in the step, networked objects, testing without a server), `ctx.net` reference generated; answers file, charter updated; 7 stale reference links fixed (fac668a0) |
-| 54c close | not started |
+| 54c close | not held (lean run, owner 2026-12-10): one `gate.sh check` green 2026-12-11 (416222e2) before the merge |
 
 ## 9. Results
 
