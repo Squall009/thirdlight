@@ -248,12 +248,35 @@ export function stepPath(p: NetPath, t: number | null, tune: NetMotionTuning, su
   return { reached: reached.length > 0 ? reached : NO_REACHED, arrived: arrivedNow };
 }
 
-/** The surface height under a path's position: read again only in a new column (half-metre cells), from its last height first. */
+/**
+ * How far above and below a path point's height the ground under it is looked
+ * for (metres): a server that knows no heights sends a flat path, and the
+ * ground may stand well above or below it.
+ */
+export const NET_GROUND_REACH_M = 64;
+/**
+ * The spacing of the reads that look for it (metres): one read finds a surface
+ * within two metres of its point (four cells up out of a body, four down
+ * through open space), so reads four metres apart miss none.
+ */
+const GROUND_PROBE_STEP_M = 4;
+
+/**
+ * The surface height under a path's position: read again only in a new
+ * column (half-metre cells), from its last height first (the ground a walker
+ * follows changes little from one column to the next); else looked for
+ * outward from the point's own height, nearest first.
+ */
 function groundAt(p: NetPath, pos: Vec3, surface: (x: number, y: number, z: number) => number | null): number {
   const col = Math.floor(pos[0] * 2);
   const row = Math.floor(pos[2] * 2);
   if (p.groundY !== null && col === p.groundCol && row === p.groundRow) return p.groundY;
-  const h = (p.groundY !== null ? surface(pos[0], p.groundY + 0.25, pos[2]) : null) ?? surface(pos[0], pos[1], pos[2]);
+  let h = p.groundY !== null ? surface(pos[0], p.groundY + 0.25, pos[2]) : null;
+  const from = p.groundY ?? pos[1];
+  for (let k = 0; h === null && k <= (2 * NET_GROUND_REACH_M) / GROUND_PROBE_STEP_M; k++) {
+    const dy = (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * GROUND_PROBE_STEP_M;
+    h = surface(pos[0], from + dy, pos[2]);
+  }
   if (h === null) return p.groundY ?? pos[1];
   p.groundY = h;
   p.groundCol = col;

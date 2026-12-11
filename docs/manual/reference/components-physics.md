@@ -98,6 +98,7 @@ Makes this object the player: it runs, jumps and collides with a capsule.
 - Cannot share an object with [`patrol`](components-gameplay.md#component-patrol): the character moves by input, not by itself
 - Cannot share an object with [`climbVolume`](components-gameplay.md#component-climbVolume): the character climbs in a climb volume; it is not one
 - Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): the character falls under its own controller
+- Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): the character moves by input, not by its server
 - Rule: A collider takes any rotation and the scale its shape can (a sphere, capsule or cylinder a uniform one); the player controller stays at unit scale and upright; the player controller and a mover are root objects; a collider on a child follows its parent.
 - Rule: The steepest walkable slope is the project setting max_slope_climb_deg; run speed, jump speed and gravity are project settings too (a 3D character may override them).
 

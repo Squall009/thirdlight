@@ -42,7 +42,7 @@ The object's network identity: an id the game's server knows it by, inside a spa
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `space` | string, 1–32 chars | `"game"` |  | **Space.** The space its id is unique in: an endpoint id (its server's clock times its snapshots and paths) or a name for a set of objects. (required; scripts read) |
+| `space` | string, identifier, 1–32 chars | `"game"` |  | **Space.** The space its id is unique in: an endpoint id (its server's clock times its snapshots and paths) or a name for a set of objects. (required; scripts read; format identifier) |
 | `netId` | int | `0` | 0 – 4294967295, step 1 | **Network id.** Its id in the space (0–4294967295); two loaded objects with one id in a space: the second is refused. (required; scripts read) |
 
 <a id="component-netTransform"></a>

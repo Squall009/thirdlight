@@ -268,6 +268,16 @@ no second recording, no second follower.
   The newest batch of either kind (snapshots or a path) replaces the other. 54.4's rule: on the step the page is
   shown again each snapshot object keeps only its newest snapshot and stands at the newest it knows until one
   reaches its draw time (a late backlog is never played out).
+- 2026-12-11 (lead default): `ctx.net.objects.paths(space, { ids (n), starts (n, server ms at the first point),
+  speeds (n, m/s), counts (n, 1–64 points each), points (3 × the counts' sum, x y z in turn), facings? (n yaws; NaN:
+  along travel) })`; the distance along is speed × (server time − start), walked by the one follower (runtime
+  `path-follower.ts`: movers, patrols and these; its new `seekPath` stands a clock-timed path at a distance, over
+  again from the start if the clock moved back; 64 points is what one advance crosses). With `ground` the height is
+  the world's surface read (`ctx.voxels.surfaceAt`'s, first world), read again only in a new half-metre column, from
+  the last ground first, else outward from the point's height in 4 m steps up to 64 m (`NET_GROUND_REACH_M`: one read
+  finds a surface within 2 m); none found: the point's own height. Events `ctx.net.objects.events(space?)`: a
+  `waypoint` (index) for each inner point and `arrived` (the last index) in the step whose server time first reaches
+  it, read by the next step's scripts as the primitives' events are.
 
 ## 8. Progress
 
@@ -285,7 +295,7 @@ no second recording, no second follower.
 | 54a close | not started |
 | 54.9 | done 2026-12-11 — `netObject` + `netTransform` components (blocks registry, commands, Inspector cards), the table in `ctx.net.objects` (`find`); 10,000 props: no row, no state; a duplicate id refused (512baa88) |
 | 54.10 | done 2026-12-11 — `ctx.net.objects.snapshots` (typed batch), buffer, draw delay, bounded extrapolation, snap; moved in the transform phase; a track within 3.1 mm under jitter; back from hidden it holds at the newest (fb0736c0) |
-| 54.11 | not started |
+| 54.11 | done 2026-12-11 — `ctx.net.objects.paths` (typed batch) on the server clock, ground from the world's surface read, facing along travel or set, waypoint and arrival events; one follower (mover, patrol, net) owned by the redefinition check |
 | 54.12 | not started |
 | 54.13 | not started |
 | 54.14 | not started |
@@ -297,6 +307,18 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.11 — path following (2026-12-11)
+
+- `tests/integration/net/net-paths.test.ts`, a real runtime on a real voxel world (rolling ground 0.5–5 m high along
+  the path, region files on disk built for the test, streamed by `worker_threads` workers), the server's clock
+  987,654.5 ms ahead: a flat path (y 0) round three corners at 3 m/s, given as typed arrays. On all 2,579 steps
+  compared the walker's height equals the surface read under it, it faces along its stretch; its two waypoint
+  events and its arrival came in the step whose server time first reached each (all 8.3 ms, one step, or less
+  after), once, in order, and the script read the same four a step later; it ended on the last point, on the ground.
+  A second object (set yaw 1 rad, ground off) kept the path's height and that yaw. The redefinition check finds no
+  definition of the follower outside `path-follower.ts`; the mover, patrol and climb tests pass unchanged. Motion
+  seen in a browser: **unverified**.
 
 ### 54.10 — snapshot interpolation (2026-12-11)
 

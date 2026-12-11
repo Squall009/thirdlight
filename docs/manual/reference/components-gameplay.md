@@ -36,6 +36,7 @@ Moves the object along waypoints (a moving platform, a door); with a collider it
 - Cannot share an object with [`socketAttach`](components-object.md#component-socketAttach): a socket poses the object every step; a mover follows its waypoints
 - Cannot share an object with [`patrol`](#component-patrol): a mover and a patrol would both move it
 - Cannot share an object with [`gravity`](#component-gravity): a mover sets its position itself
+- Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): a mover and its server would both move it
 - Icon: mover
 - Rule: startOn, stopOn and toggleOn name different signals.
 
@@ -188,6 +189,7 @@ Walks by itself: along waypoints, or straight ahead turning around at walls and 
 - Cannot share an object with [`controller`](components-physics.md#component-controller): the character moves by input, not by itself
 - Cannot share an object with [`mover`](#component-mover): a mover and a patrol would both move it
 - Cannot share an object with [`collider`](components-physics.md#component-collider): a patroller is not a physics body (give it a hitbox)
+- Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): a patrol and its server would both move it
 - Icon: patrol
 
 | Field | Type | Default | Range | Description |
@@ -282,6 +284,7 @@ The object (not a character: a patroller, an item) falls under the project's gra
 - Cannot share an object with [`controller`](components-physics.md#component-controller): the character falls under its own controller
 - Cannot share an object with [`mover`](#component-mover): a mover sets its position itself
 - Cannot share an object with [`collider`](components-physics.md#component-collider): a gravity body is not a physics body (give it a hitbox)
+- Cannot share an object with [`netTransform`](components-scripting.md#component-netTransform): its server sets its height
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
