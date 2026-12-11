@@ -1,6 +1,6 @@
 # Plan — phase 56: the layer stack (56a) and world generators on it (56b)
 
-**Status: PROPOSED 2026-12-11**, waiting for the owner's approval. The formats (§4) were reviewed by a Fable reviewer,
+**Status: APPROVED 2026-12-11** by the owner, with one change (§7 q1: hand edits only ever land on manual layers); the other defaults stand. The formats (§4) were reviewed by a Fable reviewer,
 the owner's delegate (`docs/briefs/review-plan-56.md`: approve with changes, all applied). Written from a read of main
 `f003fedb` (fix batch 2 merged). Lean run rules apply when it is built (owner 2026-12-10): no close reviews, acceptance
 pages or phase run; one `tools/gate.sh check` before each merge.
@@ -116,9 +116,14 @@ layers, and keep their own rules.
 - **Layer ops** are voxel world ops on the one undo line: `addVoxelLayer`, `setVoxelLayer` (name, on/off, settings,
   mask on), `moveVoxelLayer`, `deleteVoxelLayer` (its folder moved aside for the undo, as a deleted world's). A
   biome's rules are a project resource (`setBiome`, project history), and its change dirties the regions holding it.
-- The editor routes the brush to the selected layer (Sculpt and Select: a `sculpt` layer; height tools: a `height`
-  layer; Paint: a `paint` layer, or cell paint into a `sculpt` layer for caves and walls). A world with layers has a
-  **Hand edits** sculpt layer under `props`, the target when nothing is selected. A stroke on a layer that a layer
+- **Hand edits land only on manual layers** (owner, 2026-12-11). The manual kinds are `sculpt`, `height`, `paint`
+  and `stamp`; generated layers (`base`, `heightmap`, `biome`, `spline`, `props`) are changed only through their own
+  sources and settings (an image, a rule, a spline's points, a placement), never by a brush, and `editVoxels` /
+  `editLayer` naming one is refused (`layer_not_manual`). The editor routes the brush to the selected manual layer of
+  the tool's kind (Sculpt and Select: a `sculpt` layer; height tools: a `height` layer; Paint: a `paint` layer, or cell
+  paint into a `sculpt` layer for caves and walls); with a generated layer or nothing selected, it goes to the world's
+  **Hand edits** manual layers (a sculpt and a paint layer made with the stack, under `props`). The biome brush edits
+  the biome layer's own map (which biome where), not the voxels, as moving a spline's point edits its source. A stroke on a layer that a layer
   above overwrites in its box says so on the status line.
 - **One writer of `grid-0/`.** In a layered world only the compile writes `grid-0/`, through `VoxelWorlds`' staged
   write, so `w.stamps`, the resident `RegionWorld` and the manifest's `regions` / `revision` stay true and no command
@@ -287,8 +292,9 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 
 ## 7. Questions for the owner (each with the default that stands if unanswered)
 
-1. **Where a hand stroke lands.** Default: on the layer selected in the Layers panel; every layered world has a Hand
-   edits layer near the top, used when none is selected. A stroke a higher layer hides says so on the status line.
+1. **Where a hand stroke lands.** Answered 2026-12-11 by the owner: always on a manual layer, never on a generated
+   (rule, heightmap, biome, spline, props) layer; the selected manual layer, else the Hand edits layers. A stroke a
+   higher layer hides says so on the status line.
 2. **Paint after the ground changes under it.** Default: the Paint brush paints a paint layer that follows the
    surface, so a raised hill keeps its path. Painting cave walls or a house keeps today's cell paint in a sculpt
    layer, and that freezes the painted cells whole: if the ground below later moves, those cells stay where they were
@@ -339,11 +345,14 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   56.4 misfit case; no chunk cap on `editLayer`; the biome grid's 1 m and the blend width are engine defaults (the
   former owner question 4 dropped). Shore conditions (`waterDepth` from body records) wait (§10).
 
+- 2026-12-11 (owner): plan approved; q1 changed: manual edits only ever land on manual layers (`sculpt`, `height`,
+  `paint`, `stamp`), never on generated ones; q2–q4 defaults stand. Register row of the same date.
+
 ## Progress
 
 | Item | State |
 |---|---|
-| 56.0–56.13 (56a) | not started (plan proposed) |
+| 56.0–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results

@@ -175,7 +175,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     (`netObject`, `netTransform`: interpolation, paths, prediction, bulk spawn); 54c diagnostics and playtests
     against a recorded or mock server. From the TOP Reborn client's requests N1–N14
     (`docs/requests/top-reborn-client-2026-12-08.md`). DONE + merged 2026-12-11.
-15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, PROPOSED): one layer stack per world compiled to voxels, biomes on it. Before 55.
+15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, APPROVED 2026-12-11): one layer stack per world compiled to voxels, biomes on it. Before 55.
 16. **55 Worlds and content on demand** (the same requests' N9; no plan yet): a world fetched on first entry and
     kept in the browser's storage by version, with load progress.
 
