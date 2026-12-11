@@ -258,6 +258,16 @@ no second recording, no second follower.
   filled as objects attach and emptied as they leave; a second object with a taken id is refused (`net_id_taken`,
   kept out of the table, not promoted when the first leaves). `netTransform` excludes controller, mover, patrol and
   gravity, and needs `netObject` (a scene error, `component_missing`).
+- 2026-12-11 (lead default): `ctx.net.objects.snapshots(space, { ids (n), times (n, server ms), positions (3n),
+  rotations? (4n quaternions) | yaws? (n, radians about +Y, 0 = +Z) })`, typed arrays (any array of numbers taken),
+  at most 4,096 objects a batch (`NET_OBJECT_BATCH_MAX`); returns how many were taken. A buffer of 32 snapshots an
+  object (`NET_SNAPSHOT_SLOTS`, kept in time order, made on its first snapshot); drawn `delay` behind the space's
+  server time, lerp and slerp between the two around it, past the newest the last two's velocity for at most
+  `extrapolate`, then it stands. Two snapshots more than `snap` apart: it stands at the first until the second's time
+  (never slid across). No clock (a space that is no endpoint, or before the first sample): it stands at the newest.
+  The newest batch of either kind (snapshots or a path) replaces the other. 54.4's rule: on the step the page is
+  shown again each snapshot object keeps only its newest snapshot and stands at the newest it knows until one
+  reaches its draw time (a late backlog is never played out).
 
 ## 8. Progress
 
@@ -274,7 +284,7 @@ no second recording, no second follower.
 | 54.8 | done 2026-12-10 — `password: true` UI input: masked, text once in its submit (`secret: true`), frames keep its length; absent from recording, observation, diagnostics, save; login replay passes (d1cd3dda) |
 | 54a close | not started |
 | 54.9 | done 2026-12-11 — `netObject` + `netTransform` components (blocks registry, commands, Inspector cards), the table in `ctx.net.objects` (`find`); 10,000 props: no row, no state; a duplicate id refused (512baa88) |
-| 54.10 | not started |
+| 54.10 | done 2026-12-11 — `ctx.net.objects.snapshots` (typed batch), buffer, draw delay, bounded extrapolation, snap; moved in the transform phase; a track within 3.1 mm under jitter; back from hidden it holds at the newest |
 | 54.11 | not started |
 | 54.12 | not started |
 | 54.13 | not started |
@@ -287,6 +297,17 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.10 — snapshot interpolation (2026-12-11)
+
+- `tests/integration/net/net-transform.test.ts`, a real runtime, the server's clock 4,321,987.25 ms ahead (the
+  estimate fed by the script's samples): a curve (10 m sine across, 3 m/s along) at 20 snapshots a second, each
+  arriving 40 ms plus a seeded 0–60 ms late, fed as `Uint32Array`/`Float64Array`/`Float32Array` batches, drawn 0.2 s
+  behind: over 2,977 steps the worst distance from the track at the draw time 3.1 mm, the yaw's 6e-8 rad. Silent
+  after 2 m/s: 30 steps extrapolated at that speed, then 199 standing exactly 0.5 m (0.25 s) on. A 50 m jump (snap
+  5 m) never drawn between its ends; a 3 m step slid across. Two seconds hidden, then the backlog 5 snapshots a step:
+  for the 7 steps until one reached the draw time the object stood at the newest snapshot known, never moving back,
+  then drawn 0.1 s behind again. Motion seen in a browser: **unverified** (no picture in this item).
 
 ### 54.9 — `netObject` (2026-12-11)
 
