@@ -127,7 +127,7 @@ export class UndoTimeline {
   private readonly imports: HeightmapImports;
 
   constructor(
-    private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail' | 'projectDir' | 'readCapturedV3'>,
+    private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail' | 'projectDir' | 'gameDir' | 'readCapturedV3'>,
     private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo' | 'farInfo' | 'release' | 'renamed'>,
     /** The Play session reading a world (a delete or rename of it is refused meanwhile). */
     playing?: (projectId: string, world: string) => string | null,
@@ -141,8 +141,8 @@ export class UndoTimeline {
     };
     // A world's far cache is built at once after a new world or an import, as after any change (its first read would build it too).
     const written = (projectId: string, world: string): void => void worlds.farInfo(projectId, world).catch(() => undefined);
-    this.created = new WorldCreations({ projectDir: (projectId) => service.projectDir(projectId), materials, written, ...(open !== undefined ? { open } : {}) });
-    this.imports = new HeightmapImports({ projectDir: (projectId) => service.projectDir(projectId), materials, worlds, written, ...(open !== undefined ? { open } : {}), ...(playing !== undefined ? { playing } : {}) });
+    this.created = new WorldCreations({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, written, ...(open !== undefined ? { open } : {}) });
+    this.imports = new HeightmapImports({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, worlds, written, ...(open !== undefined ? { open } : {}), ...(playing !== undefined ? { playing } : {}) });
   }
 
   private line(projectId: string): Line {

@@ -145,7 +145,7 @@ describe('ChunkDrawBatcher', () => {
     };
     const pts = (...cells: [number, number, number][]): number[] => {
       const out: number[] = [];
-      for (const [x, y, z] of cells) packSeeThroughFocus({ eye: [x * 0.5, 10, z * 0.5 - 10], centre: [(x + 0.5) * 0.5, (y + 0.5) * 0.5, (z + 0.5) * 0.5], feet: y * 0.5, height: 0.5, radius: 0.2, circle: 1, margin: 0.25, padding: 0.3, perspective: true, cut: false, forward: [0, -0.7, 0.7] }, out);
+      for (const [x, y, z] of cells) packSeeThroughFocus({ eye: [x * 0.5, 10, z * 0.5 - 10], centre: [(x + 0.5) * 0.5, (y + 0.5) * 0.5, (z + 0.5) * 0.5], feet: y * 0.5, height: 0.5, radius: 0.2, circle: 1, padding: 0.3, perspective: true, cut: false, forward: [0, -0.7, 0.7] }, out);
       return out;
     };
     const roomsOf = (x: ChunkDrawBatch): unknown => (x.rooms === undefined ? undefined : { focus: x.rooms.focus, rooms: x.rooms.rooms });
@@ -194,7 +194,7 @@ describe('ChunkDrawBatcher', () => {
     };
     const at = (x: number): number[] => {
       const out: number[] = [];
-      packSeeThroughFocus({ eye: [x, 10, -10], centre: [x, 0.9, 0], feet: 0, height: 1.8, radius: 0.3, circle: 1, margin: 0.25, padding: 0.3, perspective: true, cut: false, forward: [0, -0.7, 0.7] }, out);
+      packSeeThroughFocus({ eye: [x, 10, -10], centre: [x, 0.9, 0], feet: 0, height: 1.8, radius: 0.3, circle: 1, padding: 0.3, perspective: true, cut: false, forward: [0, -0.7, 0.7] }, out);
       return out;
     };
     const b = new ChunkDrawBatcher('w', f.feed, 16, () => undefined, { schedule: (fn) => (flush = fn), rooms });

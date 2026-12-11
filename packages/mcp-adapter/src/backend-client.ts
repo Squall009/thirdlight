@@ -56,10 +56,19 @@ function trimOrigin(origin: string): string {
 /** How long a Play start's progress read may take (it is read when a start outlasted the client's own bound). */
 export const PLAY_PROGRESS_READ_MS = 10_000;
 
+/**
+ * How long a content request that converts may take (a KTX2 encode of a 4096² map runs minutes on one encoder
+ * worker; an FBX conversion, a pack of layers, a job export): the backend answers when the work is done, and the
+ * client's per-request bound would abort it first. The larger of this and the client's bound.
+ */
+export const CONTENT_CONVERT_WAIT_MS = 15 * 60_000;
+
 export class BackendClient {
   private readonly origin: string;
   private readonly token: string;
   private readonly timeoutMs: number;
+  /** The bound of a content request that may convert (`CONTENT_CONVERT_WAIT_MS`). */
+  private readonly convertMs: number;
 
   constructor(opts: BackendClientOptions) {
     if (typeof opts.authoringOrigin !== 'string' || opts.authoringOrigin.length === 0) {
@@ -71,6 +80,7 @@ export class BackendClient {
     this.origin = trimOrigin(opts.authoringOrigin);
     this.token = opts.token;
     this.timeoutMs = opts.timeoutMs ?? 30_000;
+    this.convertMs = Math.max(this.timeoutMs, CONTENT_CONVERT_WAIT_MS);
   }
 
   /**
@@ -265,7 +275,7 @@ export class BackendClient {
   /** POST inspect a staged source (bounded import proposal). `body` may carry
    *  the additive `{ kind?, animation? }` request. */
   inspectStage(projectId: string, stageId: string, body: Record<string, unknown> = {}): Promise<BackendResponse> {
-    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/content/stages/${encodeURIComponent(stageId)}/inspect`, body);
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/content/stages/${encodeURIComponent(stageId)}/inspect`, body, false, this.convertMs);
   }
 
   /** POST write a fully uploaded stage into the game folder at `{ path }` (never over another file). */
@@ -281,17 +291,17 @@ export class BackendClient {
 
   /** POST inspect a file already in the game folder, in place (`{ path, displayName?, kind?, animation? }`). */
   inspectProjectFile(projectId: string, body: Record<string, unknown>): Promise<BackendResponse> {
-    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/content/project-files/inspect`, body);
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/content/project-files/inspect`, body, false, this.convertMs);
   }
 
   /** POST inspect an asset tool's job export (`{ path | stageId, displayName? }`: a folder or zip with a GLB and manifest.json). */
   inspectJobExport(projectId: string, body: Record<string, unknown>): Promise<BackendResponse> {
-    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/content/job-exports/inspect`, body);
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/content/job-exports/inspect`, body, false, this.convertMs);
   }
 
   /** POST pack a KTX2 texture (array) from texture assets (`{ layers, encoding, displayName? }`). */
   packTexture(projectId: string, body: Record<string, unknown>): Promise<BackendResponse> {
-    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/content/textures/pack`, body);
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/content/textures/pack`, body, false, this.convertMs);
   }
 
   /** POST add an engine content pack (the Basic Kit) to the project as its own items, one undo step (`{ origin }`). */

@@ -107,8 +107,8 @@ function count(store: PaletteStore, box: Box, pick: (v: number) => boolean): num
 }
 
 describe('command version 3: what it reads', () => {
-  it('reads version 2 as it was, and versions 3 to 6 (the build writes 6: a smooth\'s and a flatten\'s strength, below)', () => {
-    expect(VOXEL_EDIT_VERSION).toBe(6);
+  it('reads version 2 as it was, and versions 3 to 7 (the build writes 7: a paint that leaves liquids and gases, below)', () => {
+    expect(VOXEL_EDIT_VERSION).toBe(7);
     const v2 = { v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 9, 9], points: [1, 2, 3], mode: 'add', voxel: { material: 3, role: 1, wetness: 0 }, smooth: true };
     expect(canonicalEditCommand(v2)).toEqual({ ...v2, size: [2, 2, 2] });
     expect(canonicalEditCommand({ v: 2, grid: 0, kind: 'dig', cells: [3, 0, 0, 1, 0, 0] })).toEqual({ v: 2, grid: 0, kind: 'dig', cells: [1, 0, 0, 3, 0, 0] });
@@ -117,7 +117,8 @@ describe('command version 3: what it reads', () => {
     expect(canonicalEditCommand({ ...v2, v: 4 })).toEqual({ ...v2, v: 4, size: [2, 2, 2] });
     expect(canonicalEditCommand({ ...v2, v: 5 })).toEqual({ ...v2, v: 5, size: [2, 2, 2] });
     expect(canonicalEditCommand({ ...v2, v: 6 })).toEqual({ ...v2, v: 6, size: [2, 2, 2] });
-    expect(() => canonicalEditCommand({ ...v2, v: 7 })).toThrow(EditCommandError);
+    expect(canonicalEditCommand({ ...v2, v: 7 })).toEqual({ ...v2, v: 7, size: [2, 2, 2] });
+    expect(() => canonicalEditCommand({ ...v2, v: 8 })).toThrow(EditCommandError);
     expect(() => canonicalEditCommand({ ...v2, v: 1 })).toThrow(EditCommandError);
   });
 
@@ -610,6 +611,53 @@ describe('a paint that keeps each cell\'s role', () => {
       run(store, { v, grid: 0, kind: 'fill', min: [0, 0, 0], max: [6, 0, 0], mode: 'paint', voxel: { material: 12, role: VOXEL_ROLE.floor, wetness: 2 } });
       expect([0, 1, 2, 3, 4].map((x) => valueRole(at(store, x, 0, 0)))).toEqual(Array(5).fill(VOXEL_ROLE.floor));
     }
+  });
+});
+
+describe('a version 7 paint leaves liquid and gas cells, and paints only what it names', () => {
+  const made = () => build((x, y) => {
+    if (y !== 0) return 0;
+    if (x === 0) return recordValue(3, VOXEL_ROLE.terrain, 9, 1);
+    if (x === 1) return recordValue(5, VOXEL_ROLE.wall, SHAPE_FULL, 0);
+    if (x === 2) return recordValue(WATER, VOXEL_ROLE.liquid, 6, 0);
+    if (x === 3) return recordValue(FOG, VOXEL_ROLE.gas, 11, 0);
+    if (x === 4) return recordValue(6, VOXEL_ROLE.wall, SHAPE_FULL, 0);
+    return 0;
+  }, [0, 0, 0, 6, 0, 0]);
+  const BOX: Box = [0, 0, 0, 6, 0, 0];
+  const row = (store: PaletteStore): number[] => [0, 1, 2, 3, 4].map((x) => at(store, x, 0, 0));
+  const fill = { v: 7, grid: 0, kind: 'fill', min: [0, 0, 0], max: [6, 0, 0], mode: 'paint', voxel: { material: 12, wetness: 0 } };
+
+  it('a band painted over a box keeps its water and fog cells (fill, brush and with a role alike); a v6 paint changes them as before', () => {
+    const { store, out } = proven(made, fill, BOX);
+    expect(out.cells).toBe(3);
+    expect(row(store)).toEqual([recordValue(12, VOXEL_ROLE.terrain, 9, 0), recordValue(12, VOXEL_ROLE.wall, SHAPE_FULL, 0), recordValue(WATER, VOXEL_ROLE.liquid, 6, 0), recordValue(FOG, VOXEL_ROLE.gas, 11, 0), recordValue(12, VOXEL_ROLE.wall, SHAPE_FULL, 0)]);
+    const withRole = made();
+    run(withRole, { ...fill, voxel: { material: 12, role: VOXEL_ROLE.floor, wetness: 0 } });
+    expect(row(withRole).map(valueRole)).toEqual([VOXEL_ROLE.floor, VOXEL_ROLE.floor, VOXEL_ROLE.liquid, VOXEL_ROLE.gas, VOXEL_ROLE.floor]);
+    const brushed = made();
+    run(brushed, { v: 7, grid: 0, kind: 'brush', shape: 'box', size: [3, 0.5, 0.5], points: [2.5, 0.5, 0.5], mode: 'paint', voxel: { material: 12, wetness: 0 }, smooth: false });
+    expect(row(brushed).map(valueMaterial)).toEqual([12, 12, WATER, FOG, 12]);
+    const old = made();
+    run(old, { ...fill, v: 6 });
+    expect(row(old).map(valueMaterial)).toEqual([12, 12, 12, 12, 12]);
+  });
+
+  it('only: paints just the named materials\' cells, a liquid named there too; canonical, refused before v7 and off a paint', () => {
+    const walls = made();
+    run(walls, { ...fill, only: [5] });
+    expect(row(walls).map(valueMaterial)).toEqual([3, 12, WATER, FOG, 6]);
+    const lake = made();
+    run(lake, { ...fill, only: [WATER, 6] });
+    expect(row(lake).map(valueMaterial)).toEqual([3, 5, 12, FOG, 12]);
+    expect(valueRole(at(lake, 2, 0, 0))).toBe(VOXEL_ROLE.liquid);
+    // Nothing listed is under it: no voxel changes.
+    expect(run(made(), { ...fill, only: [99] }).cells).toBe(0);
+    expect(canonicalEditCommand({ ...fill, only: [9, 5, 9] })).toMatchObject({ only: [5, 9] });
+    expect(() => canonicalEditCommand({ ...fill, v: 6, only: [5] })).toThrow(EditCommandError);
+    expect(() => canonicalEditCommand({ ...fill, mode: 'place', voxel: { material: 12, role: VOXEL_ROLE.wall, wetness: 0 }, only: [5] })).toThrow(/only a paint/);
+    expect(() => canonicalEditCommand({ ...fill, only: [] })).toThrow(EditCommandError);
+    expect(VOXEL_EDIT_VERSION).toBe(7);
   });
 });
 

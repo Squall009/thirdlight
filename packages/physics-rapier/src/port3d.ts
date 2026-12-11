@@ -32,6 +32,7 @@ import { estimateStaticBodyBytes3D } from './memory3d';
 import { groundContacts3D, type InternalEdgeWorld } from './internal-edges3d';
 import { offWallSweep, settleDrop, skinLift, sweepFrom, type SettleWorld } from './settle3d';
 import { castBall } from './sweep3d';
+import { SweepStats } from './move-bound3d';
 import { moversNear, restoreMovers, stillMovers, type StilledBody } from './kinematic-still3d';
 import { CLEARANCE_PENETRATION_EPS, CLEARANCE_RAY_EPS, CLEARANCE_SUPPORT_PROBE, FIXED_HZ_CHOICES, FOOTPRINT_BALL, GROUND_NORMAL_TOLERANCE, MAX_DROP_THROUGH_STEPS, MAX_SHAPE_VALUE } from './constants';
 
@@ -1030,17 +1031,6 @@ function sphereHit(world: RAPIER.World, infoByHandle: Map<number, Collider3DInfo
   return entityId === undefined ? null : { entityId, distance: hit.distance };
 }
 
-/**
- * The port's contract on a character's sweep: the correction applied is at
- * most the move asked plus `allowance` (the snap and the skin when it
- * snapped to ground, a step's lift, a mover's push), else it throws.
- */
-function assertMoveBound(requested: PhysicsVec3, movement: PhysicsVec3, allowance: number): void {
-  if (Math.hypot(movement.x, movement.y, movement.z) > Math.hypot(requested.x, requested.y, requested.z) + allowance + 1e-12) {
-    throw new Error(`collision correction out of the contracted bound: requested (${requested.x}, ${requested.y}, ${requested.z}), applied (${movement.x}, ${movement.y}, ${movement.z})`);
-  }
-}
-
 function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, bits: LayerBits, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
   /** The world (`restartWorld` replaces it). */
   let world = initialWorld;
@@ -1112,9 +1102,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   let disposed = false;
   let steps = 0;
   let stallSteps = 0;
-  let penetrationCorrectedCount = 0;
-  /** The deepest overlap a step began in so far (the collider's entity, how deep, which port step). */
-  let deepestOverlap: { entityId: string; depth: number; step: number } | null = null;
+  const sweepStats = new SweepStats();
   let released: Rapier3DDiagnostics | null = null;
   // The kinematic (mover) poses for this step, where each was posed last, and the largest move of the last world step.
   let kinematicPoses: readonly KinematicPose3D[] = [];
@@ -1175,8 +1163,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   const { stepProbe, rideStep } = createStepUp<CharacterBody3D>({ at, filter: () => othersOut, walkableFloorUnder });
   const counters = (): Rapier3DDiagnostics => ({
     stallSteps,
-    penetrationCorrectedCount,
-    ...(deepestOverlap !== null ? { deepestOverlap: { ...deepestOverlap } } : {}),
+    ...sweepStats.diagnostics(),
     implementation: PHYSICS_3D_IMPLEMENTATION,
     worldColliderCount: world.colliders.len(),
     worldBodyCount: world.bodies.len(),
@@ -1241,10 +1228,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const startGround = midStep || b.grounded ? 1 : groundContacts3D(edges, b.overlapCapsule, at(b, before), b.tuning, false);
     // A step that begins inside a collider is a real depenetration (counted; the deepest is kept for diagnostics).
     const overlap = overlapOf(world, b, at(b, before), infoByHandle, othersOut);
-    if (overlap !== null) {
-      penetrationCorrectedCount += 1;
-      if (deepestOverlap === null || overlap.depth > deepestOverlap.depth) deepestOverlap = { ...overlap, step: steps };
-    }
+    if (overlap !== null) sweepStats.overlap(overlap, steps);
     // Movers within its reach that the carry moves the character with, or that rise or sink past it, are at rest for its sweep.
     stillMovers(moversNear(world, infoByHandle, at(b, before), b.shape.halfHeight + b.shape.radius + Math.hypot(commanded.x, commanded.y, commanded.z) + stepLift + snapDistance + 2 * skin + 0.5), () => {
       const under = supportUnder(b, before);
@@ -1372,8 +1356,8 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     restoreMovers(stilled);
     // The plane's depth is held exactly: whatever the sweep slid it along the normal (a tilted
     // contact) is taken back, so a character on a plane ends every step on it.
-    const movement = b.plane !== null ? (b.plane.axis === 'x' ? { x: b.plane.origin - before.x, y: swept.y, z: swept.z } : { x: swept.x, y: swept.y, z: b.plane.origin - before.z }) : swept;
-    const next = { x: before.x + movement.x, y: before.y + movement.y, z: before.z + movement.z };
+    let movement = b.plane !== null ? (b.plane.axis === 'x' ? { x: b.plane.origin - before.x, y: swept.y, z: swept.z } : { x: swept.x, y: swept.y, z: b.plane.origin - before.z }) : swept;
+    let next = { x: before.x + movement.x, y: before.y + movement.y, z: before.z + movement.z };
     if (!isVec3(next)) throw new Error('the character controller produced a non-finite correction');
     if (best === null && rawGrounded) {
       // The ground-offset push-out is not a sweep collision; its direction is the surface normal.
@@ -1398,7 +1382,8 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const snapped = rawGrounded && Math.abs(verticalExtra) > 1e-6 && Math.abs(verticalExtra) <= snapDistance + skin + 1e-6;
     if (Math.hypot(requested.x, requested.z) > 1e-9 && Math.hypot(movement.x, movement.z) < 1e-9) stallSteps += 1;
     // A mover that moved into the character in the last world step may push it by up to that move (the arcade rule).
-    assertMoveBound(requested, movement, (snapped ? snapDistance + skin : 0.001) + (stepLift > 0 ? stepLift + skin : 0) + Math.min(0.5, kinematicMoved));
+    const cut = sweepStats.bound(requested, movement, (snapped ? snapDistance + skin : 0.001) + (stepLift > 0 ? stepLift + skin : 0) + Math.min(0.5, kinematicMoved), b.plane, steps, () => ({ characterId: [...further].find(([, c]) => c === b)?.[0], entityId: overlap?.entityId ?? groundUnder(b, before) }));
+    if (cut !== null) [movement, next] = [cut, { x: before.x + cut.x, y: before.y + cut.y, z: before.z + cut.z }];
     characterCollider.setTranslation(at(b, next));
     return {
       next,

@@ -80,7 +80,10 @@ its params are read as the block's defaults (`color` the deep colour,
   **Source** switch makes it refill to its level, as a spring or a lake fed
   from outside.
 - **Rivers**: a river spline writes its liquid down its bed
-  ([Splines](splines.md)) and flows along its curve.
+  ([Splines](splines.md)) and flows along its curve. Its surface is drawn
+  as a smooth slope down a falling course: neighbouring columns whose water
+  stands less than a cell apart meet in one surface, never as terraces; a
+  drop of a cell or more is drawn as a fall.
 - **Strokes**: a liquid written by `editVoxels` (a `flood` to a level, or
   any stroke with a liquid value: [Edits](edits.md)); such cells follow
   nothing afterwards.

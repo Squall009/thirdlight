@@ -193,7 +193,7 @@ describe('copy: the work bound, undo and redo, the canonical form', () => {
   });
 
   it('is version 4: defaults left out, one payload; refused in 3, its fields checked; 2 and 3 read as before', () => {
-    expect(VOXEL_EDIT_VERSION).toBe(6);
+    expect(VOXEL_EDIT_VERSION).toBe(7);
     const plain = canonicalEditCommand({ v: 4, grid: 0, kind: 'copy', min: [0, 0, 0], max: [1, 1, 1], to: [5, 0, 0], turn: 0, move: false, skipAir: false });
     expect(plain).toEqual({ v: 4, grid: 0, kind: 'copy', min: [0, 0, 0], max: [1, 1, 1], to: [5, 0, 0] });
     expect(JSON.stringify(canonicalEditCommand({ v: 4, grid: 3, kind: 'copy', min: [0, 0, 0], max: [1, 1, 1], to: [5, 0, 0], turn: 2, mirror: 'z', move: true, skipAir: true }))).toBe('{"v":4,"grid":3,"kind":"copy","min":[0,0,0],"max":[1,1,1],"to":[5,0,0],"turn":2,"mirror":"z","move":true,"skipAir":true}');

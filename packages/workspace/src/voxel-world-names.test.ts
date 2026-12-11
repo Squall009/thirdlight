@@ -5,9 +5,11 @@
  * the build, released, lands under no name (the deleted world's cache does
  * not come back, the renamed world's old name holds nothing), and a build
  * of the same name afterwards starts only once the cancelled one has ended.
+ * A folder a write left without its manifest (a failed import) is deleted
+ * by the same command, undone and redone like a world.
  * Real workspace service, real files on disk, the project's one undo line.
  */
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chunkGrid, createWorldStore, VOXEL_ROLE } from '@thirdlight/voxel';
@@ -112,5 +114,32 @@ describe('a world deleted or renamed while its far cache is being built', () => 
       far = await worlds.farInfo(P, 'v');
     }
     expect(far.ok).toBe(true);
+  }, 60_000);
+});
+
+describe('a world folder a write left unfinished', () => {
+  it('is deleted by command (no manifest), one undo puts it back and redo removes it again; a new world then takes the name', async () => {
+    const { worlds, line, projectDir } = setUp('unfinished');
+    // What a failed import leaves: region files under the grid, no world.json.
+    const dir = join(projectDir, 'voxels', 'half');
+    mkdirSync(join(dir, 'grid-0'), { recursive: true });
+    writeFileSync(join(dir, 'grid-0', 'r.0.0.0.vxr'), new Uint8Array([1, 2, 3]));
+    const made = await op(line, 'createVoxelWorld', { world: 'half' });
+    expect(!made.ok && made.error.code).toBe('world_exists');
+    expect(!made.ok && made.error.message).toMatch(/deleteVoxelWorld removes it/);
+    const r = await op(line, 'deleteVoxelWorld', { world: 'half' });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(existsSync(dir)).toBe(false);
+    const back = await line.step(P, 'undo', { op: 'undo', projectId: P, requestId: rid(), args: {} });
+    expect(back.kind === 'voxel' && back.result.ok, JSON.stringify(back)).toBe(true);
+    expect(readFileSync(join(dir, 'grid-0', 'r.0.0.0.vxr'))).toEqual(Buffer.from([1, 2, 3]));
+    const again = await line.step(P, 'redo', { op: 'redo', projectId: P, requestId: rid(), args: {} });
+    expect(again.kind === 'voxel' && again.result.ok, JSON.stringify(again)).toBe(true);
+    expect(existsSync(dir)).toBe(false);
+    expect((await op(line, 'createVoxelWorld', { world: 'half' })).ok).toBe(true);
+    // A name no folder holds is still not found.
+    const none = await op(line, 'deleteVoxelWorld', { world: 'nothing' });
+    expect(!none.ok && none.error.code).toBe('world_not_found');
+    await worlds.drained();
   }, 60_000);
 });

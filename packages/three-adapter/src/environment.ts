@@ -40,12 +40,7 @@ import { CloudDrift, type CloudWind } from './cloud-drift';
 import { ScreenSpaceOcclusion } from './post-ao';
 
 /** The PMREM calls the environment renderer uses (`three/webgpu`'s generator). */
-interface PmremLike {
-  fromScene(scene: THREE.Scene, sigma?: number, near?: number, far?: number, options?: { renderTarget?: unknown }): { texture: THREE.Texture; dispose(): void };
-  fromEquirectangular(texture: THREE.Texture): { texture: THREE.Texture; dispose(): void };
-  fromCubemap(texture: THREE.CubeTexture): { texture: THREE.Texture; dispose(): void };
-  dispose(): void;
-}
+import { pmremWithOutputsAside, type OwnTargetRenderer, type PmremLike } from './own-target-draw';
 import { ContactShadowsLight } from './post-contact-shadows';
 import { ReflectionsLight, reflectionsFlag, type ReflectionStats } from './post-reflections';
 import { pageSearch } from './renderer-factory';
@@ -627,7 +622,7 @@ export function createEnvironmentRenderer(renderer: WebGPURenderer, scene: THREE
   /** The MSAA samples of the last built frame path. */
   let samplesNow = renderer.samples;
   // three's PMREM is a cube with a mip chain per roughness: lit surfaces read it with one lookup per term.
-  const pmrem = new NodePMREMGenerator(renderer) as unknown as PmremLike;
+  const pmrem = pmremWithOutputsAside(renderer as unknown as OwnTargetRenderer, new NodePMREMGenerator(renderer) as unknown as PmremLike);
   let skyMesh: THREE.Mesh | null = null;
   /** The clouds' travel every physical sky here reads (the live one, cross-fade layers, the lighting bake's copy). */
   const cloudDrift = cloudDriftUniform() as { value: THREE.Vector2 };

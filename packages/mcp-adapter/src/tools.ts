@@ -189,7 +189,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         distances: { type: 'boolean', description: 'target="voxels" with points: the surfaces\' two distances too' },
         heights: { type: 'object', description: 'target="voxels": {min: [x, z], max: [x, z], step} a grid of top heights' },
         plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
-        heightmap: { type: 'object', description: 'target="voxels" without world: {image, size?, metresPerPixel?, origin?, heights?, noData?} an image of the project folder read as a heightmap import reads it (size, format; with the placement the extent and heights it would write)' },
+        heightmap: { type: 'object', description: 'target="voxels" without world: {image, size?, metresPerPixel?, origin?, heights?, noData?} an image of the game folder (where tl_content_upload writeTo writes) read as a heightmap import reads it (size, format; with the placement the extent and heights it would write)' },
         dir: { type: 'string', description: 'target="projectFiles": a folder relative to the game folder ("" = the game folder)' },
         assetId: { type: 'string' },
         prefabId: { type: 'string' },

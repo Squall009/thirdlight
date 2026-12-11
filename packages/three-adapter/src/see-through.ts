@@ -25,10 +25,13 @@
  * occluder eases in and out over the fade time. A pixel fades for a subject
  * when its draw is an occluder as a whole, or its point (moved a quarter cell
  * against its face's normal) is inside one of the subject's boxes; when it is
- * inside the subject's circle; above half its height; and nearer the camera
+ * inside the subject's circle; above half its height; nearer the camera
  * along its own view ray than the body (the closest point of the ray to the
- * body's axis) by the depth margin. So a wall behind or beside the subject
- * never fades, under any camera pitch.
+ * body's axis) by the depth margin; and no farther past the subject across
+ * the ground (along the eye's ground direction) than the body's radius. So a
+ * wall or a prop behind or beside the subject never fades, under any camera
+ * pitch. A voxel world's cells are chosen per cell as standing between the
+ * eye and the body, every layer of them, and take no depth margin.
  *
  * Per view (render-group uniforms written once per render, for the view's
  * camera only; any other camera — a bake, a thumbnail — sees no subject): a
@@ -77,7 +80,7 @@
  */
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import type { SeeThroughFocus } from '@thirdlight/voxel';
+import { SEE_THROUGH_LEVEL_FLOOR, type SeeThroughFocus } from '@thirdlight/voxel';
 import { controllerCapsuleOf, controllerCapsuleOffsetZ, SEE_THROUGH_DEFAULTS, SEE_THROUGH_FIELDS, SEE_THROUGH_OCCLUDERS, SEE_THROUGH_SUBJECTS, seeThroughSettingsOf, type SeeThroughSettings } from '@thirdlight/project-model';
 
 import { ditherKeep } from './dither-fade';
@@ -215,7 +218,7 @@ export interface SubjectPack {
   readonly shape: THREE.Vector4;
   /** World up in view space (the body's axis runs along it through the centre) and the offset that makes `dot(plane.xyz, p) + plane.w` a pixel's height over half the subject's height. */
   readonly plane: THREE.Vector4;
-  /** Half the body's height (its axis reaches that far either side of the centre), the metres a pixel must be nearer along its view ray, and the farthest a pixel may lie along its ray and still fade (view depth past it: never). */
+  /** Half the body's height (its axis reaches that far either side of the centre), the metres a pixel must be nearer along its view ray, the farthest a pixel may lie along its ray and still fade (view depth past it: never), and the body's radius (the farthest a pixel may lie past the subject across the ground). */
   readonly body: THREE.Vector4;
 }
 
@@ -250,9 +253,10 @@ export function packSubject(camera: THREE.Camera, ext: SubjectExtent, s: Readonl
   const f = perspective && d <= 0 ? 0 : fade;
   out.centre.set(_v.x, _v.y, _v.z, perspective ? 1 : 0);
   out.shape.set(inner, outer, 0, f);
-  // Along any ray the body is no farther than its centre's distance plus the axis's reach (half its height and the circle).
-  const far = (perspective ? _v.length() : -_v.z) + ext.height / 2 + outer - s.depthMargin;
-  out.body.set(ext.height / 2, s.depthMargin, far, 0);
+  // Along any ray the body is no farther than its centre's distance plus the axis's reach (half its height and the
+  // circle): a world's cells fade with no depth margin, so the bound takes none.
+  const far = (perspective ? _v.length() : -_v.z) + ext.height / 2 + outer;
+  out.body.set(ext.height / 2, s.depthMargin, far, ext.radius);
   // A pixel's world height is row 1 of the camera's world matrix applied to its view position.
   const e = camera.matrixWorld.elements;
   out.plane.set(e[1]!, e[5]!, e[9]!, e[13]! - (ext.feet + ext.height / 2));
@@ -312,6 +316,8 @@ interface FadeInputs<F, B> {
   wholeFade(k: number): F;
   /** The largest fade of slot `k`'s boxes the pixel is in ({@link boxSteps}). */
   boxes(k: number): F;
+  /** Slot `k`'s thinned cells at the pixel (a voxel world's draw; 0 for any other). */
+  cells(k: number): F;
 }
 
 /** What one slot's box steps read: the pixel, whether the draw takes box `j` and the box (min xyz and nudge, max xyz and fade). */
@@ -344,7 +350,8 @@ const PARALLEL = 1e-4;
 /**
  * The fade of a pixel (the largest over the slots the draw takes of circle ×
  * occluder × the subject's fade, where the pixel is above half the subject's
- * height and nearer along its view ray than the body by the depth margin),
+ * height, nearer along its view ray than the body by the depth margin, and
+ * no farther past the subject across the ground than the body's radius),
  * handed to `done` for a pixel inside the box round the circles; a pixel
  * outside it (most of the view) is left after four comparisons. The slots
  * are unrolled with constant indices (a dynamic index into the array cost
@@ -356,6 +363,15 @@ const PARALLEL = 1e-4;
  * axis (the line along world up through the centre): the line-line closest
  * point, the axis parameter kept within the circle's reach past the body's
  * ends; a ray along the axis (a camera straight above) meets it at the top.
+ *
+ * A voxel world's thinned cells were chosen per cell as standing between the
+ * eye and the body (`@thirdlight/voxel` see-through-cells.ts), however many
+ * layers deep: they take no depth margin, so the wall a subject stands
+ * against thins with those nearer the eye. The ground test (the body's
+ * radius past its middle along the eye's ground direction, softened as the
+ * view turns straight down, `seeThroughPastSubject`) keeps anything behind
+ * the subject solid under any pitch, where the ray's nearest point to the
+ * axis is held at the circle's reach over the head.
  */
 function fadeSteps<F, B>(o: FadeOps<F, B>, i: FadeInputs<F, B>, done: (fade: F) => void): void {
   const [px, py, pz] = i.p;
@@ -370,10 +386,13 @@ function fadeSteps<F, B>(o: FadeOps<F, B>, i: FadeInputs<F, B>, done: (fade: F) 
     // body's farthest reach, inside the circle, then in one of its boxes); the depth along the ray only after, for
     // the slots left: most pixels in a circle are in no occluder.
     const want: { read(): F; write(v: F): void }[] = [];
+    const wantCells: { read(): F; write(v: F): void }[] = [];
     let any: B | null = null;
     for (let n = 0; n < SEE_THROUGH_SUBJECTS; n++) {
       const w = o.variable(o.num(0), `seeThroughWant${n}`);
+      const wc = o.variable(o.num(0), `seeThroughWantCells${n}`);
       want.push(w);
+      wantCells.push(wc);
       o.when(i.taken(n), () => {
         const { c, s, pl, body } = i.slot(n);
         const height = o.add(o.add(o.add(o.mul(pl[0], px), o.mul(pl[1], py)), o.mul(pl[2], pz)), pl[3]);
@@ -382,13 +401,15 @@ function fadeSteps<F, B>(o: FadeOps<F, B>, i: FadeInputs<F, B>, done: (fade: F) 
         const qy = o.sub(o.mul(py, m), c[1]);
         const d2 = o.once(o.add(o.mul(qx, qx), o.mul(qy, qy)));
         o.when(o.and(o.and(o.ge(height, o.num(0)), o.le(o.neg(pz), body[2])), o.lt(d2, o.mul(s[1], s[1]))), () => {
-          // As an occluder: the draw as a whole, or the boxes its point is in.
+          // As an occluder: the draw as a whole, or the boxes its point is in; apart, the world's cells.
           const occ = o.variable(i.boxes(n), `seeThroughOccluder${n}`);
           o.when(i.whole(n), () => occ.write(o.max(occ.read(), i.wholeFade(n))));
-          w.write(o.mul(o.mul(s[3], occ.read()), o.sub(o.num(1), o.smoothstep(s[0], s[1], o.sqrt(d2)))));
+          const circle = o.once(o.mul(s[3], o.sub(o.num(1), o.smoothstep(s[0], s[1], o.sqrt(d2)))));
+          w.write(o.mul(circle, occ.read()));
+          wc.write(o.mul(circle, i.cells(n)));
         });
       });
-      const more = o.gt(w.read(), o.num(0));
+      const more = o.or(o.gt(w.read(), o.num(0)), o.gt(wc.read(), o.num(0)));
       any = any === null ? more : o.or(any, more);
     }
     o.when(any!, () => {
@@ -404,8 +425,9 @@ function fadeSteps<F, B>(o: FadeOps<F, B>, i: FadeInputs<F, B>, done: (fade: F) 
       const oy = o.once(o.mul(py, flat));
       for (let n = 0; n < SEE_THROUGH_SUBJECTS; n++) {
         const w = want[n]!;
+        const wc = wantCells[n]!;
         // A slot that would fade the pixel no more than one already passed needs no depth test (the fade is the largest).
-        o.when(o.gt(w.read(), fade.read()), () => {
+        o.when(o.gt(o.max(w.read(), wc.read()), fade.read()), () => {
           const { c, s, pl, body } = i.slot(n);
           // From the body's centre to the ray's origin; the ray and the axis (world up in view space).
           const wx = o.sub(ox, c[0]);
@@ -422,8 +444,24 @@ function fadeSteps<F, B>(o: FadeOps<F, B>, i: FadeInputs<F, B>, done: (fade: F) 
           const lim = o.add(body[0], s[1]);
           const t = o.min(o.max(along.read(), o.neg(lim)), lim);
           // How far along the ray the body is.
-          const bodyAt = o.sub(o.mul(t, b), dd);
-          o.when(o.le(reach, o.sub(bodyAt, body[1])), () => fade.write(w.read()));
+          const bodyAt = o.once(o.sub(o.mul(t, b), dd));
+          // How far past the subject's middle the pixel lies along the eye's ground direction (the view direction to
+          // the subject with world up taken out), as metres while the view is not near straight down.
+          const vx = o.mul(c[0], c[3]);
+          const vy = o.mul(c[1], c[3]);
+          const vz = o.mix(o.num(-1), c[2], c[3]);
+          const vl = o.sqrt(o.add(o.add(o.mul(vx, vx), o.mul(vy, vy)), o.mul(vz, vz)));
+          const vu = o.add(o.add(o.mul(vx, pl[0]), o.mul(vy, pl[1])), o.mul(vz, pl[2]));
+          const gx = o.sub(vx, o.mul(vu, pl[0]));
+          const gy = o.sub(vy, o.mul(vu, pl[1]));
+          const gz = o.sub(vz, o.mul(vu, pl[2]));
+          const level = o.sqrt(o.add(o.add(o.mul(gx, gx), o.mul(gy, gy)), o.mul(gz, gz)));
+          const ahead = o.add(o.add(o.mul(o.sub(px, c[0]), gx), o.mul(o.sub(py, c[1]), gy)), o.mul(o.sub(pz, c[2]), gz));
+          const past = o.div(ahead, o.max(level, o.mul(vl, o.num(SEE_THROUGH_LEVEL_FLOOR))));
+          o.when(o.le(past, body[3]), () => {
+            o.when(o.le(reach, o.sub(bodyAt, body[1])), () => fade.write(o.max(fade.read(), w.read())));
+            o.when(o.le(reach, bodyAt), () => fade.write(o.max(fade.read(), wc.read())));
+          });
         });
       }
     });
@@ -562,7 +600,7 @@ export function seeThroughFadeAt(p: readonly [number, number, number], packs: re
   const boxes = (k: number): number => {
     const v = CPU_OPS.variable(0, '');
     boxSteps(CPU_OPS, { world: draw.world ?? ZERO3, normal: draw.normal ?? ZERO3, taken: (j) => (bits & seeThroughBoxBit(k, j)) !== 0, box: (j) => ({ lo: four(box(k, j)), hi: four(boxHi(k, j)) }) }, v);
-    return Math.max(v.read(), see[k] ?? 0);
+    return v.read();
   };
   fadeSteps(
     CPU_OPS,
@@ -575,6 +613,7 @@ export function seeThroughFadeAt(p: readonly [number, number, number], packs: re
       whole: (k) => ((bits >> k) & 1) === 1,
       wholeFade: (k) => draw.whole?.[k] ?? 1,
       boxes,
+      cells: (k) => see[k] ?? 0,
     },
     (f) => (out = Math.max(f, cut)),
   );
@@ -1053,7 +1092,7 @@ export class SeeThroughView implements SeeThroughControl {
       if (this.d.matrix(sl.id, _m)) subjectExtent(_m, drawn, this.d.components(sl.id), sl.ext);
       for (const o of drawn) this.markSelf(o, i);
       const e = sl.ext;
-      this.focusAt[i] = { eye: [_eye.x, _eye.y, _eye.z], centre: [e.centre.x, e.centre.y, e.centre.z], feet: e.feet, height: e.height, radius: e.radius, circle: circleOuter(camera, e, this.s), margin: this.s.depthMargin, padding: this.s.padding, perspective, cut: this.cut, forward: [forward.x, forward.y, forward.z] };
+      this.focusAt[i] = { eye: [_eye.x, _eye.y, _eye.z], centre: [e.centre.x, e.centre.y, e.centre.z], feet: e.feet, height: e.height, radius: e.radius, circle: circleOuter(camera, e, this.s), padding: this.s.padding, perspective, cut: this.cut, forward: [forward.x, forward.y, forward.z] };
       sl.room = rooms?.room(i) ?? null;
       this.mask.write(i, rooms?.cells(i) ?? null);
       const found = this.search(sl);
@@ -1550,10 +1589,10 @@ export class SeeThroughView implements SeeThroughControl {
           for (let k = 0; k < SEE_THROUGH_SUBJECTS; k++) If(count.greaterThan(int(k)), () => void cut.assign(max(cut, cellRead(k, `Cut${k}`, true).mul([fades.x, fades.y, fades.z, fades.w][k]!))));
         });
         keep.assign(ditherKeep(cut));
-        // Thinned cells: read as the slot's occluder, inside its circle only (the steps call it there).
-        const cellBoxes = (k: number): N => {
-          const b = slotBoxes(k, p, faceNormal).toVar(`seeThroughCellBoxes${k}`);
-          If(bits.bitAnd(int(SEE_THROUGH_CELL_BIT)).notEqual(int(0)), () => void b.assign(max(b, cellRead(k, `Thin${k}`, false))));
+        // Thinned cells: read inside the slot's circle only (the steps call it there).
+        const cells = (k: number): N => {
+          const b = float(0).toVar(`seeThroughCells${k}`);
+          If(bits.bitAnd(int(SEE_THROUGH_CELL_BIT)).notEqual(int(0)), () => void b.assign(cellRead(k, `Thin${k}`, false)));
           return b;
         };
         const words = [whole.x, whole.y, whole.z, whole.w];
@@ -1567,7 +1606,8 @@ export class SeeThroughView implements SeeThroughControl {
             slot: (k) => ({ c: vec(packed.element(at(k * PACK_VEC4S))), s: vec(packed.element(at(k * PACK_VEC4S + 1))), pl: vec(packed.element(at(k * PACK_VEC4S + 2))), body: vec(packed.element(at(k * PACK_VEC4S + 3))) }),
             whole: (k) => bits.bitAnd(int(1 << k)).notEqual(int(0)),
             wholeFade: (k) => words[k]!,
-            boxes: cellBoxes,
+            boxes: (k) => slotBoxes(k, p, faceNormal),
+            cells,
           },
           (fade) => keep.assign(ditherKeep(max(fade, cut))),
         );

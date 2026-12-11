@@ -29,14 +29,14 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (acknowledgeBehaviorTrust to setTransform)](ops-detail-a-s.md) | 98 sections |
 | [Command op arguments (setUiDocument to writeKitTestScene)](ops-detail-s-w.md) | setUiDocument, setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
 | [Types (AcknowledgeBehaviorTrustArgs to GameMode)](types-a-g.md) | 98 sections |
-| [Types (GameShell to PublishAssetAnimation)](types-g-p.md) | 100 sections |
+| [Types (GameShell to PublishAssetAnimation)](types-g-p.md) | 101 sections |
 | [Types (PublishAssetArgs to UiTweenKind)](types-p-u.md) | 83 sections |
 | [Types (UiWidget to WindOctave)](types-u-w.md) | 33 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
 | [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
 | [Script API types (from `BehaviorUi`)](script-types-behavior-ui.md) | 54 sections |
-| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 50 sections |
+| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 51 sections |
 | [Script API types (from `BehaviorDialogueHistoryEntry`)](script-types-behavior-dialogue-history-entry.md) | 76 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
@@ -47,7 +47,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 3, from Character state (`api.physics.characterState`))](graph-behavior-3.md) | Tags, World, Scenes, Input, Animator, Timers, Signals, Messages, Game |
 | [Graph: Visual script (part 4, from Health)](graph-behavior-4.md) | Health, Patrol, Hitbox, Collectible, Character, Look, Audio, Effects, Decals, Save, Splines, Voxels |
 | [Graph: Visual script (part 5, from Camera)](graph-behavior-5.md) | Camera, Sockets, Materials, Saves, Assets, UI, Stats, Display, Lighting, Dialogue |
-| [Graph: Visual script (part 6, from Dialogue running (`api.dialogue.isRunning`))](graph-behavior-6.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
+| [Graph: Visual script (part 6, from Start dialogue (`api.dialogue.start`))](graph-behavior-6.md) | Modes, Lifecycle, Timeline, Environment, Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 24 sections |
 | [Graph: Script function (part 3, from UI)](graph-behavior-function-3.md) | UI, Stats, Display, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity, Shell |

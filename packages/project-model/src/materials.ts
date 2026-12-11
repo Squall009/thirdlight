@@ -4,7 +4,8 @@
  * and presets).
  *
  * A material is a shader type plus overrides. On a model it starts from the
- * file's own material (its textures and values) and changes only what it sets;
+ * file's own material (its textures and values) and changes only what it sets
+ * (its glow excepted: without emissive, emissiveIntensity or emissiveMap it has none);
  * on a box it starts from the shader's defaults. The shader types are a
  * closed set, each with a declared parameter schema and texture slots, so the
  * editor can build its inspector from the table and the runtime can build the

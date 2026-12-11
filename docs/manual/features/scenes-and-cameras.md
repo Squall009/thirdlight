@@ -212,7 +212,10 @@ unique across the whole project. One command edits one scene.
     other lists, then the oldest log lines, and its errors last, and says
     what went (`trimmed`). See [playtesting](../guides/playtesting.md). `physicsPenetrationCorrectedCount` counts steps
     the 3D character began inside a collider; `physicsDeepestOverlap` names
-    the deepest one's entity pair.
+    the deepest one's entity pair. `physicsBoundOverrun` (present once there
+    was one) counts the character moves the physics answered past its
+    collision bound: each is cut back to the bound and the play goes on; it
+    names the largest one's bodies and amounts and carries a warning.
   - Camera bounds are optional (Gameplay → Camera → "Keep the camera
     inside bounds").
 - **Play and export** ship every scene file and load the others on demand.
@@ -245,16 +248,21 @@ the view out before the swap and back in once the new scene is drawn; set it
 in the Inspector under the trigger's Scene transition or on a scene list
 entry. Scripts read the loading state with `ctx.scenes.loading()` and
 `ctx.scenes.transition()`; UI documents with `$flow.scenes.loading`,
-`$flow.scenes.scenes` and `$flow.scenes.transition.phase` (`out`, `loading`,
-`settling`); `tl_game_observe` shows `scenes.transition`, `preloading` and `preloaded`.
-A load with `waitReady: true` keeps the view faded out (`settling`) until the
-scene is ready: its voxel worlds drawn by the page within 16 m of the camera
-at full detail and their light round the camera settled (where the quality
-level draws a light volume), colliding and with their far field in view, for
-at most 30 s of game time. The same option on a scene already loaded, such as
-the start scene at Play's start, holds the view until it is ready: a loading
-screen bound to `$flow.scenes.transition` covers Play's start that way
-([Game flow](../concepts/game-flow.md)).
+`$flow.scenes.scenes` and `$flow.scenes.transition.phase` (`out`, `loading`);
+`tl_game_observe` shows `scenes.transition`, `preloading` and `preloaded`.
+Every transition waits for its scene to be ready: a `ctx.scenes.load` with or
+without `unload` and `fade`, a trigger's transition, a UI load action, a save's
+scenes, and the start scenes at Play's start. Until the scene is ready the
+transition stays in its `loading` phase (`ctx.scenes.transition()` non-null)
+and a fade stays faded out: ready means its voxel worlds drawn within 16 m of
+the camera at full detail in a frame the page presented, their light round
+the camera settled (where the quality level draws a light volume), colliding
+and with their far field in view, for at most 30 s of game time. A loading
+screen shown while `$flow.scenes.transition` (or `ctx.scenes.transition()`)
+is set therefore lifts on a drawn world, at Play's start too
+([Game flow](../concepts/game-flow.md)). `ctx.scenes.load(id, {waitReady:
+false})` opts out: its transition ends as the scene arrives (a scene loaded
+in the background, with nothing to hide).
 Each scene load in `startTimings.sceneLoads` also says whether it was read
 ahead, when it was prepared, and the draw calls before it, of the frame that
 attached it and the fewest in between.

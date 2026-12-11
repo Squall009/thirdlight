@@ -19,7 +19,8 @@ import { join } from 'node:path';
 import { createdAssetRecord, validatePublishAssetArgs } from '@thirdlight/commands';
 import type { CommandAssetRecord } from '@thirdlight/commands';
 
-import { assetRoot, fileOfRecord, sidecarBytes, sidecarOf, sidecarPath, writeGameFile, type RecordLike } from './asset-files';
+import { assetRoot, currentVersionOf, fileFactsOfVersion, fileOfRecord, sidecarBytes, sidecarOf, sidecarPath, writeGameFile, type RecordLike } from './asset-files';
+import type { ClearedTexture } from './dangling-textures';
 import { inspectProjectFile, type ContentContext } from './content-store';
 import type { LoadDetail } from './errors';
 import { assetNameOfFile, idStemOf, walkAssetFiles } from './folder-import';
@@ -29,7 +30,7 @@ import type { Core } from './session';
 
 /** One Problems row about a lost sidecar. */
 export interface RecoveryProblem {
-  code: 'asset_sidecar_restored' | 'asset_sidecar_rebuilt' | 'asset_sidecar_lost' | 'resource_file_invalid' | 'retry_record_dropped';
+  code: 'asset_sidecar_restored' | 'asset_sidecar_rebuilt' | 'asset_sidecar_lost' | 'resource_file_invalid' | 'retry_record_dropped' | 'material_texture_missing';
   message: string;
 }
 
@@ -147,4 +148,44 @@ export function rebuildFromFiles(core: Core, ctx: ContentContext, missing: reado
     problems.push({ code: 'asset_sidecar_rebuilt', message: `asset "${id}" lost its sidecar; ${file.path} was imported again with default settings under the same id (its labels and import settings, if it had any, are gone)` });
   }
   return { rebuilt, problems };
+}
+
+/**
+ * The Problems rows of the texture references an open left out of their
+ * materials, one a material: what is missing and where. When the record
+ * cache still holds a missing id whose bytes are another asset's file now
+ * (the same digest), the row says so: two ids were folded onto one file, and
+ * the slot wants that asset.
+ */
+export function clearedTextureProblems(core: Core, dir: string, cleared: readonly ClearedTexture[], loaded: readonly RecordLike[]): RecoveryProblem[] {
+  const facts = (r: RecordLike): string | null => {
+    const v = currentVersionOf(r);
+    if (v === undefined) return null;
+    const f = fileFactsOfVersion(v);
+    return `${f.digest}:${f.byteLength}`;
+  };
+  let byFacts: Map<string, RecordLike> | null = null;
+  const sameBytes = (id: string): RecordLike | null => {
+    const c = cachedSidecar(core.ops, dir, id);
+    const key = c === null ? null : facts(c.record as unknown as RecordLike);
+    if (key === null) return null;
+    if (byFacts === null) {
+      byFacts = new Map();
+      for (const r of loaded) {
+        const k = facts(r);
+        if (k !== null && !byFacts.has(k)) byFacts.set(k, r);
+      }
+    }
+    return byFacts.get(key) ?? null;
+  };
+  const byMaterial = new Map<string, ClearedTexture[]>();
+  for (const c of cleared) byMaterial.set(c.materialId, [...(byMaterial.get(c.materialId) ?? []), c]);
+  return [...byMaterial].map(([materialId, list]) => {
+    const parts = list.map((c) => {
+      const twin = sameBytes(c.assetId);
+      const file = twin === null ? null : fileOfRecord(twin);
+      return `${c.where} names "${c.assetId}", which no asset has${twin !== null ? ` (its bytes are asset "${twin.assetId}"'s file${file !== null ? ` ${file}` : ''} now: two ids were folded onto one file; set the slot to "${twin.assetId}")` : ''}`;
+    });
+    return { code: 'material_texture_missing' as const, message: `material "${materialId}" draws without ${list.length === 1 ? 'a texture' : `${list.length} textures`}: ${parts.join('; ')}. Its file still names ${list.length === 1 ? 'it' : 'them'} until the material is saved; import the texture with that id, or set the slot again` };
+  });
 }

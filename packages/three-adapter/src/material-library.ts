@@ -3,7 +3,8 @@
  *
  * A material definition is a shader type plus overrides. On a model it
  * starts from the file's own material (a copy keeps its textures) and
- * changes only what it sets; on a box it starts from the shader defaults.
+ * changes only what it sets (its glow excepted: one that sets no emissive
+ * colour, intensity or map draws none); on a box it starts from the shader defaults.
  * The shader types extend three's standard node material with TSL nodes,
  * so lighting, shadows and fog stay three's own:
  *
@@ -384,6 +385,25 @@ function preparedCopy(t: THREE.Texture, colour: boolean, [rx, ry]: [number, numb
   return c;
 }
 
+/**
+ * Glow is a material's own, never the file's: a file's emissive colour kept without the emission map that
+ * masks it (or with a map the new textures no longer match) lights the whole surface. A material that sets
+ * no emissive colour, intensity or emission map draws none.
+ */
+function clearFileGlow(m: THREE.MeshStandardMaterial, def: MaterialDefLike): void {
+  if (typeof def.params['emissive'] === 'string' || def.params['emissiveIntensity'] !== undefined || def.textures['emissiveMap'] !== undefined) return;
+  m.emissive.set(0x000000);
+  m.emissiveIntensity = 1;
+  m.emissiveMap = null;
+}
+
+/** The x scale of a texture's UV transform (a shift added before the transform lands after it once divided by this). */
+function uvScaleX(t: THREE.Texture): number {
+  if (t.matrixAutoUpdate) t.updateMatrix();
+  const a = t.matrix.elements[0] ?? 1;
+  return Math.abs(a) > 1e-6 ? a : 1;
+}
+
 /** The shared clock, the wind's own clock (held still on request) and the wetness, over the shared uniforms. */
 function clockMethods(nodeGlobals: ReturnType<typeof createNodeGlobals>, windField: WindField, changed: () => void): { held: () => boolean; methods: Pick<MaterialLibrary, 'tick' | 'setWindHeld' | 'setWetness'> } {
   let held = false;
@@ -563,6 +583,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     if (typeof p['color'] === 'string') m.color.set(p['color']);
     if (p['roughness'] !== undefined) m.roughness = num(p['roughness'], m.roughness);
     if (p['metalness'] !== undefined) m.metalness = num(p['metalness'], m.metalness);
+    clearFileGlow(m, def);
     if (typeof p['emissive'] === 'string') m.emissive.set(p['emissive']);
     if (p['emissiveIntensity'] !== undefined) m.emissiveIntensity = num(p['emissiveIntensity'], m.emissiveIntensity);
     if (p['aoIntensity'] !== undefined) m.aoMapIntensity = num(p['aoIntensity'], 1);
@@ -755,13 +776,6 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     animatedCount += 1;
     installFoliage(m, p, { time: nodeGlobals.windTime, timePrevious: nodeGlobals.windTimePrevious, eye: nodeGlobals.eye }, windField, interaction);
   }
-
-  /** The x scale of a texture's UV transform (a shift added before the transform lands after it once divided by this). */
-  const uvScaleX = (t: THREE.Texture): number => {
-    if (t.matrixAutoUpdate) t.updateMatrix();
-    const a = t.matrix.elements[0] ?? 1;
-    return Math.abs(a) > 1e-6 ? a : 1;
-  };
 
   function installKitNodes(m: THREE.MeshStandardMaterial, def: MaterialDefLike): void {
     const p = def.params;

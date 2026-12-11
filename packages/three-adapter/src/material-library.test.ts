@@ -107,6 +107,38 @@ describe('material library', () => {
     expect(drawn).toEqual(['cut: MASK 0.5 0.9', 'cutAt: MASK 0.7 0.9', 'cutoffOnly: MASK 0.3 0.9', 'faded: BLEND 0.4', 'solid: OPAQUE 0.9', 'plain: MASK 0.3 0.9']);
   });
 
+  it("draws a glowing file material's slot without glow under a material that sets none, and with the material's own where it sets it", async () => {
+    const lib = createMaterialLibrary({ loadTexture: async () => new THREE.Texture() });
+    const AGED: MaterialDefLike = { materialId: 'mat-aged', name: 'Aged', shader: 'standard', params: { color: '#887766' }, textures: { map: 'tex-aged' } };
+    const SCREEN: MaterialDefLike = { materialId: 'mat-screen', name: 'Screen', shader: 'standard', params: { emissive: '#00ff00', emissiveIntensity: 3 }, textures: {} };
+    const BRIGHTER: MaterialDefLike = { materialId: 'mat-brighter', name: 'Brighter', shader: 'standard', params: { emissiveIntensity: 4 }, textures: {} };
+    const MASKED: MaterialDefLike = { materialId: 'mat-masked', name: 'Masked', shader: 'standard', params: {}, textures: { emissiveMap: 'tex-glow' } };
+    lib.setMaterials([AGED, SCREEN, BRIGHTER, MASKED]);
+    const glowing = (): THREE.Group => {
+      const g = new THREE.Group();
+      // As an imported prop arrives: a white glow at 2 masked by its emission map.
+      const src = new THREE.MeshStandardMaterial({ name: 'bench_LOD0_baked', emissive: 0xffffff, emissiveIntensity: 2 });
+      src.emissiveMap = new THREE.Texture();
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(), src));
+      return g;
+    };
+    const look = (materialId: string): THREE.MeshStandardMaterial => {
+      const g = glowing();
+      lib.apply(g, { bench_LOD0_baked: materialId });
+      return mats(g)[0] as THREE.MeshStandardMaterial;
+    };
+    const aged = look('mat-aged');
+    expect([aged.emissive.getHex(), aged.emissiveMap], 'no emissive of its own: no glow, the file\'s colour and map both gone').toEqual([0x000000, null]);
+    expect(aged.color.getHexString()).toBe('887766');
+    const screen = look('mat-screen');
+    expect([screen.emissive.getHex(), screen.emissiveIntensity]).toEqual([0x00ff00, 3]);
+    const brighter = look('mat-brighter');
+    expect([brighter.emissive.getHex(), brighter.emissiveIntensity, brighter.emissiveMap !== null], 'an intensity alone scales the file\'s glow').toEqual([0xffffff, 4, true]);
+    const masked = look('mat-masked');
+    await new Promise((r) => setTimeout(r, 0));
+    expect([masked.emissive.getHex(), masked.emissiveMap !== null], 'its own map, under the file\'s colour').toEqual([0xffffff, true]);
+  });
+
   it('keeps a model file\'s normal scale with its sign, the green turned around where the frame comes from the UVs', () => {
     const lib = createMaterialLibrary({ loadTexture: async () => null });
     lib.setMaterials([RED]);

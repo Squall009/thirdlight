@@ -146,7 +146,7 @@ where **See-through** also makes it the choice of cameras that make none:
 | **See-through radius** | `see_through_radius` | 0.2 | the circle's radius as a share of the view's height at the subject; never less than 0.75 × the subject's height, so it covers the body when zoomed in |
 | **See-through softness** | `see_through_softness` | 0.4 | the share of the radius the edge softens over (0: a hard edge) |
 | **See-through max fade** | `see_through_max_fade` | 0.75 | how far what is in front thins at most (up to 0.95) |
-| **See-through depth margin** | `see_through_depth_margin_m` | 0.25 m | metres a surface must be nearer the camera than the subject's body, measured along that pixel's own view ray (what the subject touches stays solid) |
+| **See-through depth margin** | `see_through_depth_margin_m` | 0.25 m | metres a placed model's surface must be nearer the camera than the subject's body, measured along that pixel's own view ray (a table the subject stands at stays solid); a voxel world's cells take none |
 | **See-through fade time** | `see_through_fade_s` | 0.25 s | how long the fade eases in or out round a subject (0: at once) |
 | **See-through padding** | `see_through_padding_m` | 0.3 m | metres the space from the camera to the subject's body is widened by when its occluders are found (larger: pieces just beside the line of sight fade too) |
 
@@ -161,11 +161,15 @@ widened by the padding and ending at the body. A placed model counts by its boun
 fades only when all of these hold: it belongs to one of the subject's
 occluders, it is inside the subject's circle (centred on the middle of its
 body), it is nearer the camera than the body **along its own view ray** by
-more than the depth margin, and it is **higher than half the subject's
-height above its feet**. A subject's height is its character controller's
-capsule, else the bounds of its meshes. So under a pitched follow camera a
-wall 0.3 m or 1 m behind the subject, or one beside it, stays solid even
-though the circle covers it; only the wall in front dithers. The height
+more than the depth margin, it is no farther **past the subject across the
+ground** (along the camera's ground direction) than the body's radius, and
+it is **higher than half the subject's height above its feet**. A subject's
+height is its character controller's capsule, else the bounds of its
+meshes. So under a pitched follow camera or a cutscene camera a wall or a
+prop just behind the subject, or one beside it, stays solid even though the
+circle covers it; only what stands in front dithers. A camera looking
+almost straight down has no ground direction, so there the ground rule
+gives way and the slab over the head fades all round. The height
 rule is the same everywhere, in a side view, from above and in free 3D: floors, ground and anything low round the subject never
 fade. On a multi-storey level a character on the stairs fades the slab of
 the storey above, never the one it stands on or those below; walking up
@@ -175,12 +179,14 @@ subject, a GPU constant, not a cap: when more pieces stand in front, the
 nearest boxes merge, so none is ever left out.
 
 **Voxel worlds: cells, not sections.** In a voxel world the world itself says
-which of its cells thin for a subject: the cells that hide the subject's
-body from the camera, and the cells of the same wall, roof or slab run on
+which of its cells thin for a subject: every cell that hides the subject's
+body from the camera, however many walls or slabs deep (the wall the
+subject stands against as well as the ones nearer the camera: cells take
+no depth margin), and the cells of the same wall, roof or slab run on
 from them across the face the camera sees, while they stay inside the
-circle, in front of the body and above half its height. So a wall beside
-the subject, a wall behind it, the floor and the ground under it never
-thin, whole chunks never thin, and a structure's walls are read in the
+circle, in front of the body, not past it across the ground and above half
+its height. So a wall beside the subject, a wall behind it, the floor and
+the ground under it never thin, whole chunks never thin, and a structure's walls are read in the
 world's cells as its rooms are. Where two chosen and unchosen cells meet on
 a wall the fade runs over a cell, and the circle's rim is soft as before.
 The cells are chosen where the world runs (a bounded number of cell reads

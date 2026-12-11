@@ -3,7 +3,9 @@
  * with no record naming it (a deleted material's, a bench's water), against
  * a real backend over HTTP with a world on disk: the backend answers the ids
  * the cells hold (the editor's free id reads it), and a model's first stamp
- * materials, the ids the backend hands out itself, skip them.
+ * materials, the ids the backend hands out itself, skip them. Those come
+ * from the top of the id range down, out of the low ranges a project numbers
+ * its own materials in.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,6 +27,8 @@ const WORLD_ID = '0a1b2c3d4e5f60718293a4b5c6d7e8f9';
 /** The ground's three layers and the pond's water: ids no material of the project names. */
 const GROUND = [1, 2, 3];
 const WATER = 5;
+/** An unrecorded id at the top of the range (a cell left by a deleted stamp material). */
+const TOP = 4095;
 
 let root = '';
 let backend: Backend;
@@ -61,6 +65,7 @@ beforeAll(async () => {
   const s = createWorldStore(chunkGrid(32));
   for (let x = -40; x < 40; x++) for (let z = -40; z < 40; z++) for (let y = -3; y < 0; y++) putVoxel(s, x, y, z, GROUND[y + 3]!, VOXEL_ROLE.terrain);
   for (let x = -4; x < 4; x++) for (let z = -4; z < 4; z++) putVoxel(s, x, -1, z, WATER, VOXEL_ROLE.liquid);
+  putVoxel(s, 30, -1, 30, TOP, VOXEL_ROLE.terrain);
   writeVoxelWorld(join(dir, 'voxels', WORLD), { worldId: WORLD_ID, edge: 32, layout: 'stacked', footprint: 512 }, s);
   expect((await cmd('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Pond', components: { voxelWorld: { world: WORLD } } })).status).toBe(200);
   mkdirSync(join(dir, 'assets', 'props'), { recursive: true });
@@ -78,20 +83,21 @@ describe('a free voxel id over a world holding unrecorded ids', () => {
   it('answers the ids the cells hold, and the free id read with them skips every one', async () => {
     expect(materials().some((m) => m.voxel !== undefined)).toBe(false);
     const held = await heldIds();
-    expect(held).toEqual([...GROUND, WATER]);
+    expect(held).toEqual([...GROUND, WATER, TOP]);
     // Without the cells' ids the first free id would be the ground's own.
     expect(freeVoxelId(materials())).toBe(GROUND[0]);
     expect(freeVoxelId(materials(), new Set(held))).toBe(4);
+    expect(freeVoxelId(materials(), new Set(held), 'top')).toBe(TOP - 1);
   });
 
-  it('gives a model\'s first stamp materials ids no cell holds', async () => {
+  it('gives a model\'s first stamp materials ids no cell holds, from the top of the range down', async () => {
     const assets = (await query('queryAssets', { limit: 50, offset: 0 }))['assets'] as Array<{ assetId: string; kind: string }>;
     const rock = assets.find((a) => a.kind === 'model')!.assetId;
     const made = await cmd('createEntity', { sceneId: 'scene-main', kind: 'model', name: 'Rock', static: true, transform: { position: [8, 0, 8] }, model: { asset: { assetId: rock } } });
     expect(made.status, JSON.stringify(made.json).slice(0, 400)).toBe(200);
     const ids = materials().flatMap((m) => (m.voxel !== undefined ? [m.voxel.id] : [])).sort((a, b) => a - b);
-    expect(ids).toEqual([4, 6]);
+    expect(ids).toEqual([TOP - 2, TOP - 1]);
     // The stamp's own cells now hold its ids too; a record names them, so nothing else is held new.
-    expect(await heldIds()).toEqual([...GROUND, WATER]);
+    expect(await heldIds()).toEqual([...GROUND, WATER, TOP]);
   });
 });

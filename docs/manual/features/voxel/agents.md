@@ -189,7 +189,7 @@ cache, what the backend holds of it).
 {"target": "voxels"}
 ```
 
-Without a world, `heightmap` reads an image of the project folder as a
+Without a world, `heightmap` reads an image of the game folder as a
 heightmap import reads it (its size and format; with `metresPerPixel`,
 `origin` and `heights`, the extent and the heights it would write): check a
 survey against its control points before [making a world from it](creating.md#make-a-world-from-a-heightmap).

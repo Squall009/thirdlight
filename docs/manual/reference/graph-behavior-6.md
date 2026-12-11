@@ -1,8 +1,48 @@
-# Graph: Visual script (part 6, from Dialogue running (`api.dialogue.isRunning`))
+# Graph: Visual script (part 6, from Start dialogue (`api.dialogue.start`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-dialogue-start"></a>
+### Start dialogue (`api.dialogue.start`)
+
+Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `dialogueId` "dialogue" (string)
+- `entry` (string)
+- `node` (string)
+- `bindings` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (number)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `dialogueId` | dialogue | string | `""` | ≤ 256 chars |
+| `entry` | entry | string | `""` | ≤ 256 chars |
+| `node` | node | string | `""` | ≤ 256 chars |
+
+<a id="node-behavior--api-dialogue-stop"></a>
+### Stop dialogue (`api.dialogue.stop`)
+
+End the running conversation.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
 
 <a id="node-behavior--api-dialogue-is-running"></a>
 ### Dialogue running (`api.dialogue.isRunning`)

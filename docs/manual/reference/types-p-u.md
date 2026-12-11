@@ -802,7 +802,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * `stamp.hash` names the exact shape (stampShapeHash), so a changed stamp
  * asset is refused rather than silently giving different voxels.
  */
-interface StampEdit extends EditBase {
+interface StampEdit extends EditBase, PaintOnly {
   readonly kind: 'stamp';
   readonly stamp: { readonly id: string; readonly hash: string };
   readonly origin: readonly [number, number, number];

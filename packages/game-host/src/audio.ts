@@ -31,8 +31,10 @@
  *  6. Suspend on hidden/stop — setHidden(true) suspends the owned context;
  *     setHidden(false) attempts resume() only when already unlocked; a
  *     rejected resume degrades to blocked status, not an error.
- *  7. Local gesture unlock only — unlock() is the host's real-gesture call
- *     (the browser wiring checks `event.isTrusted`); the
+ *  7. The browser decides the unlock — unlock() is asked by the host once at
+ *     the game's start and again on each trusted activating event until the
+ *     sound runs (audio-unlock.ts); the browser starts the context or
+ *     refuses, and a refusal is a soft state the next ask may lift. The
  *     owner never trusts anything by itself and never unlocks on
  *     registerCue/submit. Gameplay never waits for audio.
  *  8. Close on dispose — dispose() closes exactly the contexts it created,
@@ -364,8 +366,8 @@ export interface GameAudioOwnerConfig {
   /**
    * The environment's AudioContext producer, injected by the browser entry.
    * Invoked on each `unlock()` until it yields a context; the owner then
-   * creates exactly ONE context (never at load, never on registerCue — the
-   * autoplay-policy-safe creation point). Returning `null`
+   * creates exactly ONE context (never on registerCue or submit: the host
+   * asks at the game's start and on activating events). Returning `null`
    * reports status `unsupported`/`no_audio_context` (the game plays
    * silently; a later gesture may retry with a recovered environment).
    */
@@ -1292,12 +1294,10 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       if (alreadyRunning) return currentStatus();
       if (!factory) return currentStatus(); // unsupported, forever (no Web Audio)
       if (!contextCreated) {
-        // Rule 7: the only creation point — a real local gesture call.
+        // Rule 7: the only creation point — an ask from the host (at start, or on an activating event).
         const created = factory();
         if (!created) {
-          // Absent AudioContext / no device → soft sound-off. The
-          // factory is NOT marked consumed: a later gesture retries (the
-          // environment may recover).
+          // Absent AudioContext / no device → soft sound-off; the factory is not consumed: a later ask retries.
           noContext = true;
           return { state: 'unsupported', reason: 'no_audio_context' };
         }
@@ -1313,14 +1313,16 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       }
       const ctx = context;
       if (!ctx) return currentStatus(); // unreachable: created above unless already created
+      const wasUnlocked = unlocked;
       try {
+        // A disallowed resume may stay pending until an allowed ask settles them all: the first through unlocks.
         await ctx.resume();
       } catch {
-        // Autoplay policy denial / no device: soft blocked, not an error
-        // (rule 7). A later local gesture may retry.
-        blockedReason = 'autoplay_denied';
+        // Autoplay policy denial / no device: soft blocked, not an error (rule 7). A later ask may retry.
+        if (!unlocked) blockedReason = 'autoplay_denied';
         return currentStatus();
       }
+      if (disposed || (!wasUnlocked && unlocked)) return currentStatus();
       unlocked = true;
       blockedReason = null;
       ensureBuses(ctx);

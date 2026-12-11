@@ -83,6 +83,7 @@ import {
   NEW_PROJECT_SETTINGS,
 } from '@thirdlight/project-model';
 
+import { clearMissingTextures, type ClearedTexture } from './dangling-textures';
 import { sha256HexNative } from './digest';
 import { RETRY_RECORD_VERSION, RETRY_RETENTION, validateRetryBlock, type DroppedRetryRecord, type RetryRecord } from './envelope';
 import { snapshotForeignBytes } from './recovery';
@@ -363,6 +364,8 @@ export type LoadV4Outcome =
       droppedRecords?: DroppedRetryRecord[];
       /** The assets read from sidecars written before the record held the address (id → the address beside it, or null). */
       preAddressSidecars?: Map<string, string | null>;
+      /** Texture references to assets the project does not have, left out of their materials (`missingTextures`). */
+      clearedTextures?: ClearedTexture[];
     }
   | { kind: 'blocked'; reason: UnavailableReason; errors: readonly LoadDetail[]; count: number };
 
@@ -401,9 +404,11 @@ const manifestUpgrades = (doc: Record<string, unknown>): string[] | undefined =>
 
 /**
  * Read and validate a v4 project directory (the journal, if any, must have
- * been rolled forward first). Read-only.
+ * been rolled forward first). Read-only. `missingTextures: 'clear'`: a
+ * material naming a texture no asset has is read without it
+ * (dangling-textures.ts) instead of blocking the load.
  */
-export function loadV4(ops: WriteOps, dir: string, projectId: string, gameRoot: string): LoadV4Outcome {
+export function loadV4(ops: WriteOps, dir: string, projectId: string, gameRoot: string, options: { missingTextures?: 'block' | 'clear' } = {}): LoadV4Outcome {
   const man = readJson(ops, join(dir, MANIFEST_REL_V4));
   if (!man.ok) return blocked('manifest_invalid', [man.error]);
   const fromVersion = man.value['schemaVersion'];
@@ -535,7 +540,17 @@ export function loadV4(ops: WriteOps, dir: string, projectId: string, gameRoot: 
     upgraded = { ...(upgraded ?? { notes: [] }), resourceFiles: true };
     upgraded.notes = [...upgraded.notes, 'each prefab, material, behavior, script library, graph, UI document and theme, dialogue, timeline, effect and animator became its own file in the game folder (assets/<kind>/); content.json keeps the project-wide settings'];
   }
-  const v = validateProjectV4(manifestDoc, contentDoc, docs, revision);
+  let v = validateProjectV4(manifestDoc, contentDoc, docs, revision);
+  let clearedTextures: ClearedTexture[] | undefined;
+  if (!v.ok && options.missingTextures === 'clear') {
+    const assets = (contentDoc as { assets?: unknown } | null)?.assets;
+    const ids = new Set(Array.isArray(assets) ? assets.map((a) => (a as { assetId?: unknown } | null)?.assetId).filter((x): x is string => typeof x === 'string') : []);
+    const c = clearMissingTextures(contentDoc, v.errors as unknown as LoadDetail[], ids);
+    if (c !== null) {
+      const again = validateProjectV4(manifestDoc, c.content, docs, revision);
+      if (again.ok) [v, clearedTextures] = [again, c.cleared];
+    }
+  }
   if (!v.ok) {
     // A document that fails its own validation blocks with that document's
     // reason (as the v1–v3 load does); a cross-document rule reports its code.
@@ -584,6 +599,7 @@ export function loadV4(ops: WriteOps, dir: string, projectId: string, gameRoot: 
     ...(skipped.length > 0 ? { skipped } : {}),
     ...(droppedRecords.length > 0 ? { droppedRecords } : {}),
     ...(preAddressSidecars !== undefined ? { preAddressSidecars } : {}),
+    ...(clearedTextures !== undefined ? { clearedTextures } : {}),
   };
 }
 

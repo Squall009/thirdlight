@@ -1181,6 +1181,7 @@ Fields:
 - Stats occlusion (`api.stats.occlusion`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
 - Stats lighting (`api.stats.lighting`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
 - Stats window ms (`api.stats.windowMs`): The window the times are measured over (ms).
+- Stats audio (`api.stats.audio`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
 
 <a id="node-behavior--api-stats-fps"></a>
 ### Stats fps (`api.stats.fps`)
@@ -1327,6 +1328,15 @@ Outputs:
 
 - `value` (number)
 
+<a id="node-behavior--api-stats-audio"></a>
+### Stats audio (`api.stats.audio`)
+
+Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
+
+Outputs:
+
+- `value` (string)
+
 <a id="graph-behavior--display"></a>
 ## Display
 
@@ -1426,43 +1436,3 @@ Outputs:
 - Dialogue variable (`api.dialogue.get`): A dialogue variable (null when unset).
 - Set dialogue variable (`api.dialogue.set`): Set a dialogue variable (conditions and effects read and write them); false for a bad name or value.
 - Line seen (`api.dialogue.seen`): The line (or option) was seen: "dialogueId/nodeId".
-
-<a id="node-behavior--api-dialogue-start"></a>
-### Start dialogue (`api.dialogue.start`)
-
-Start a conversation (at its Start, a named entry, or any node); bindings are values its lines and conditions read as $name. Returns the conversation number, or 0 (unknown dialogue, entry or node, or one is running).
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `dialogueId` "dialogue" (string)
-- `entry` (string)
-- `node` (string)
-- `bindings` (map)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (number)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `dialogueId` | dialogue | string | `""` | ≤ 256 chars |
-| `entry` | entry | string | `""` | ≤ 256 chars |
-| `node` | node | string | `""` | ≤ 256 chars |
-
-<a id="node-behavior--api-dialogue-stop"></a>
-### Stop dialogue (`api.dialogue.stop`)
-
-End the running conversation.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)

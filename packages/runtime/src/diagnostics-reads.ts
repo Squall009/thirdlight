@@ -5,7 +5,7 @@
  * diagnostics read must never break `getDiagnostics()`.
  */
 import type { ActionSource } from './actions';
-import type { PhysicsDiagnostics } from './ports';
+import type { PhysicsBoundOverrun, PhysicsDiagnostics } from './ports';
 
 const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
 
@@ -22,15 +22,33 @@ export function actionDiagnostics(actions: ActionSource): { suspend: number; act
   return { suspend: count(d.suspendCount), activate: count(d.activateCount), disconnect: count(d.disconnectCount), mappingUnsupported: count(d.mappingUnsupportedCount) };
 }
 
+/** Character sweeps cut back to the physics port's bound over the run: how many, the largest (its bodies and amounts), and a warning that says so. */
+export interface PhysicsBoundOverrunView {
+  count: number;
+  largest: { entities: [string, string | null]; requested: [number, number, number]; applied: [number, number, number]; allowance: number; excess: number; physicsStep: number };
+  warning: string;
+}
+
+function boundOverrunView(count: number, o: PhysicsBoundOverrun, characterId: string | undefined): PhysicsBoundOverrunView {
+  const v3 = (p: { x: number; y: number; z: number }): [number, number, number] => [p.x, p.y, p.z];
+  const who = o.characterId ?? characterId ?? '';
+  return {
+    count,
+    largest: { entities: [who, o.entityId], requested: v3(o.requested), applied: v3(o.applied), allowance: o.allowance, excess: o.excess, physicsStep: o.step },
+    warning: `${count} character move(s) went past the collision bound and were cut back to it (largest ${o.excess.toFixed(4)} m past, ${who || 'the character'} against ${o.entityId ?? 'no collider found'}); the play goes on`,
+  };
+}
+
 /**
  * The physics port's stalled steps and corrected penetrations (no port:
  * zeros), and the deepest overlap the character began a step in, named
  * as the entity pair (the character's first) once there was one.
  */
-export function physicsDiagnostics(port: { diagnostics?(): PhysicsDiagnostics } | undefined, characterId: string | undefined): { stall: number; penetration: number; deepest: { physicsDeepestOverlap?: { entities: [string, string]; depth: number; physicsStep: number } } } {
+export function physicsDiagnostics(port: { diagnostics?(): PhysicsDiagnostics } | undefined, characterId: string | undefined): { stall: number; penetration: number; deepest: { physicsDeepestOverlap?: { entities: [string, string]; depth: number; physicsStep: number } }; overrun: { physicsBoundOverrun?: PhysicsBoundOverrunView } } {
   let stall = 0;
   let penetration = 0;
   let deepest = {};
+  let overrun = {};
   if (port && typeof port.diagnostics === 'function') {
     try {
       const d = port.diagnostics() ?? {};
@@ -38,11 +56,13 @@ export function physicsDiagnostics(port: { diagnostics?(): PhysicsDiagnostics } 
       if (typeof d.penetrationCorrectedCount === 'number' && Number.isFinite(d.penetrationCorrectedCount)) penetration = d.penetrationCorrectedCount;
       const o = d.deepestOverlap;
       if (o !== undefined && typeof o.entityId === 'string' && Number.isFinite(o.depth) && Number.isFinite(o.step)) deepest = { physicsDeepestOverlap: { entities: [characterId ?? '', o.entityId], depth: o.depth, physicsStep: o.step } };
+      const v = d.largestBoundOverrun;
+      if (typeof d.boundOverrunCount === 'number' && d.boundOverrunCount > 0 && v !== undefined) overrun = { physicsBoundOverrun: boundOverrunView(d.boundOverrunCount, v, characterId) };
     } catch {
       /* diagnostics must never break getDiagnostics() */
     }
   }
-  return { stall, penetration, deepest };
+  return { stall, penetration, deepest, overrun };
 }
 
 /** Cumulative behavior log totals the behavior host instances report (summed over the module instances). */

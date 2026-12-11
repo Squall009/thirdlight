@@ -42,6 +42,12 @@ export function missingFilesLine(files: readonly MissingAssetFile[]): string {
   return `${files.length} asset file${files.length === 1 ? ' is' : 's are'} missing from the game folder: ${first.join('; ')}${files.length > 3 ? '; …' : ''}.${note}`;
 }
 
+/** The Problems line for missing assets whose bytes are another asset's file now (two ids folded onto one file). */
+export function foldedIdsLine(files: readonly MissingAssetFile[]): string {
+  const first = files.slice(0, 3).map((f) => `"${f.assetId}" (${f.path}${f.usedBy.length > 0 ? `, used by ${f.usedBy.slice(0, 2).map(userLabel).join(', ')}${f.usedBy.length > 2 ? ', …' : ''}` : ''}) is "${f.sameBytesAs!.assetId}" (${f.sameBytesAs!.path})`);
+  return `${files.length === 1 ? 'An asset whose file is missing has' : `${files.length} assets whose files are missing have`} the very bytes of another asset's file: two ids on one file. ${first.join('; ')}${files.length > 3 ? '; …' : ''}. Point what uses the missing id at the other one (both ids are kept until then; the missing one's record goes when the project is reopened).`;
+}
+
 export function createMissingFiles(deps: MissingFilesDeps) {
   const lists = new Map<string, readonly MissingAssetFile[]>();
   const keys = new Map<string, string>();
@@ -57,13 +63,15 @@ export function createMissingFiles(deps: MissingFilesDeps) {
     }
     const r = deps.service.missingAssetFiles(projectId);
     if (!r.ok) return null;
-    const key = r.files.map((f) => `${f.assetId}\u0000${f.path}`).join('\n');
+    const key = r.files.map((f) => `${f.assetId}\u0000${f.path}\u0000${f.sameBytesAs?.assetId ?? ''}`).join('\n');
     const before = keys.get(projectId);
     lists.set(projectId, r.files);
     keys.set(projectId, key);
     if (key !== (before ?? '')) {
       if (r.files.length > 0) deps.recordProblem(projectId, 'asset_files_missing', missingFilesLine(r.files));
       else deps.recordProblem(projectId, 'asset_files_found', 'No asset files are missing from the game folder any more.');
+      const folded = r.files.filter((f) => f.sameBytesAs !== undefined);
+      if (folded.length > 0) deps.recordProblem(projectId, 'asset_ids_share_file', foldedIdsLine(folded));
     }
     return r.files;
   };

@@ -167,7 +167,7 @@ export class PropRecordSource {
           const dir = this.service.projectDir(projectId);
           taken = dir === null ? new Set<number>() : heldMaterialIds(dir);
         }
-        const voxelId = freeVoxelId(materials, taken);
+        const voxelId = freeVoxelId(materials, taken, 'top');
         if (voxelId === null) return out;
         taken.add(voxelId);
         const name = `${model.displayName} ${part}`;

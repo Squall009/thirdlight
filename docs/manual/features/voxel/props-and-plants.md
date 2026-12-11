@@ -63,6 +63,9 @@ leaves an object out. Its model's two stamp materials are its asset's
 the material of its **whole cells** and of its **partial cells**, each a
 ground or construction voxel material (one `setAssetOptions` each), or
 **clear**, so the next stamp makes two plain ones from the model's colours.
+The two it makes take the highest voxel material ids free (from 4095 down,
+skipping any a world's cells hold), so they stay out of the low ids a project
+numbers its own materials in.
 Those colours are the model as the page draws it, each of its materials by
 triangle count: the project material the asset's mapping gives the slot (its
 colour × the mean of its `map`), else the texture asset its image was

@@ -134,6 +134,39 @@ describe('the fluid shader', () => {
     expect(g.quads).toBe(part.count);
   });
 
+  it('draws a surface stepping down column by column as one slope: every top vertex at a corner one height', () => {
+    const E = 16;
+    const P = 3;
+    const n = createNeighbourhood(E, P);
+    const stone = recordValue(23, VOXEL_ROLE.terrain, 15, 0);
+    // A channel along x (z 4 … 7) whose water's top falls two fill steps a column from row 5 full: 13, 11, … under it.
+    const top = (x: number): number => 6 * 15 - 2 * Math.max(0, Math.min(10, x - 2));
+    for (let x = -P; x < E + P; x++) for (let z = -P; z < E + P; z++) for (let y = -P; y < E + P; y++) {
+      const inside = z >= 4 && z <= 7;
+      const fill = Math.max(0, Math.min(15, top(x) - y * 15));
+      const v = y < 3 || (!inside && y <= 6) ? stone : inside && fill > 0 && y >= 3 ? recordValue(7, VOXEL_ROLE.liquid, fill, 0) : 0;
+      const i = ((x + P) * n.side + (z + P)) * n.side + (y + P);
+      n.values[i] = v;
+      n.shapes[i] = valueDensity(v);
+    }
+    const g = liquidGeometry(liquidOfNeighbourhood(n)!)!;
+    const data = g.geometry.getAttribute(VOXEL_FLUID_DATA_ATTRIBUTE);
+    const pos = g.geometry.getAttribute('position');
+    const at = new Map<string, Set<number>>();
+    for (let i = 0; i < pos.count; i++) {
+      if (data.getZ(i) !== 1 || pos.getZ(i) < 2.25 || pos.getZ(i) > 3.75) continue;
+      const key = `${pos.getX(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+      const ys = at.get(key) ?? new Set<number>();
+      ys.add(Math.round(pos.getY(i) * 1e4));
+      at.set(key, ys);
+    }
+    expect(at.size).toBeGreaterThan(20);
+    for (const [key, ys] of at) expect(ys.size, key).toBe(1);
+    // Along the channel's middle the drawn height falls from x 1.5 m to 6.5 m.
+    const y = (x: number): number => [...at.get(`${x.toFixed(3)},3.000`)!][0]! / 1e4;
+    expect(y(1.5)).toBeGreaterThan(y(6.5));
+  });
+
   it("hands a lava material's glow to the light volume's emitters by the voxel surfaces' rule, and none from plain water", () => {
     const LE = 3;
     const looks = (m: number): VoxelMaterialLook => (m === 7 ? { colour: 0xffffff, pattern: 0, glow: [LE, LE, LE] } : { colour: 0xffffff, pattern: 0 });

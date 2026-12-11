@@ -1277,15 +1277,18 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
   /** What a step's script saw of the scenes, with whether world `world`'s near field drew the focus chunk then. */
   interface Seen {
     readonly ready: Record<string, boolean>;
+    readonly status: Record<string, string>;
     readonly phase: string | null;
     readonly drawsFocus: boolean;
   }
+  /** Its transition still on (phase `loading`) with every scene looked at loaded: the scene is in and waits to be ready. */
+  const settlingIn = (s: Seen): boolean => s.phase === 'loading' && Object.values(s.status).every((st) => st === 'loaded');
   /** One step, the script reading `scenes` there; `drawsFocus` read of `streamer` after it. */
   const look = async (h: Harness, scenes: readonly string[], streamer: () => VoxelStreamer | null): Promise<Seen> => {
     let seen: Omit<Seen, 'drawsFocus'> | null = null;
     h.once = (ctx) => {
       const s = (ctx as { scenes: { ready(id: string): boolean; status(id: string): string; transition(): { phase: string } | null } }).scenes;
-      seen = { ready: Object.fromEntries(scenes.map((id) => [id, s.status(id) === 'unloaded' ? false : s.ready(id)])), phase: s.transition()?.phase ?? null };
+      seen = { ready: Object.fromEntries(scenes.map((id) => [id, s.status(id) === 'unloaded' ? false : s.ready(id)])), status: Object.fromEntries(scenes.map((id) => [id, s.status(id)])), phase: s.transition()?.phase ?? null };
     };
     await h.until(() => seen !== null, 'a script step');
     const st = streamer();
@@ -1319,12 +1322,57 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     expect(h.rt.dispose().ok).toBe(true);
   }, 120_000);
 
-  it('a transition that waits for readiness stays settling while its scene is in and not ready, and ends once it is', async () => {
+  it('holds the start scenes at a run\'s start: the transition reads as loading until scene-main is ready, with no load asked for', async () => {
+    let streamerA: VoxelStreamer | null = null;
+    const h = await harness(undefined, (world, s) => {
+      if (world === 'a') streamerA = s;
+    });
+    const seen: Seen[] = [];
+    for (let i = 0; i < 4000; i++) {
+      const s = await look(h, ['scene-main'], () => streamerA);
+      seen.push(s);
+      if (s.phase === null) break;
+    }
+    expect(settlingIn(seen[0]!)).toBe(true);
+    const ended = seen.findIndex((s) => s.phase === null);
+    expect(ended).toBeGreaterThan(0);
+    // Held on every step until then; it ends at the boundary after the first step that read the scene ready.
+    expect(seen.slice(0, ended).every((s) => settlingIn(s))).toBe(true);
+    const firstReady = seen.findIndex((s) => s.ready['scene-main']);
+    expect(firstReady).toBeGreaterThan(0);
+    expect(firstReady).toBeGreaterThanOrEqual(ended - 1);
+    expect(seen[ended]!.ready['scene-main']).toBe(true);
+    expect(h.rt.takeProblems!().map((p) => p.code)).not.toContain('scene_ready_timeout');
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 120_000);
+
+  it('a load with waitReady: false ends its transition as the scene arrives, before it is ready', async () => {
+    const h = await harness();
+    expect(h.rt.requestScene!('load', 'scene-b', { waitReady: false }).ok).toBe(true);
+    for (const q of h.rt.takeSceneRequests!()) h.rt.provideScene!(q.sceneId, { ok: true, entities: [worldAt('world-b', 'b', (groundY + 1) * VOXEL_SIZE_M)] as never });
+    let arrived: Seen | null = null;
+    for (let i = 0; i < 400 && arrived === null; i++) {
+      const s = await look(h, ['scene-b'], () => null);
+      if (s.status['scene-b'] === 'loaded') arrived = s;
+      // No transition for it while it was read (the start scene's hold aside): nothing waits for it.
+      else expect(s.phase === null || s.phase === 'loading').toBe(true);
+    }
+    expect(arrived).not.toBeNull();
+    expect(arrived!.ready['scene-b']).toBe(false);
+    const after = await look(h, ['scene-b', 'scene-main'], () => null);
+    // Not held for scene-b: only the start scene's own hold can still be on.
+    if (after.phase !== null) expect(after.ready['scene-main']).toBe(false);
+    expect(h.rt.dispose().ok).toBe(true);
+  }, 120_000);
+
+  it('a load with no options is a transition that stays on while its scene is in and not ready, and ends once it is', async () => {
     let streamerB: VoxelStreamer | null = null;
     const h = await harness(undefined, (world, s) => {
       if (world === 'b') streamerB = s;
     });
-    expect(h.rt.requestScene!('load', 'scene-b', { waitReady: true }).ok).toBe(true);
+    // The start scene's hold over first, so the transition seen is scene-b's.
+    await h.until(() => h.rt.sceneLoadingView!().transition === null, 'the start scene ready');
+    expect(h.rt.requestScene!('load', 'scene-b').ok).toBe(true);
     for (const q of h.rt.takeSceneRequests!()) h.rt.provideScene!(q.sceneId, { ok: true, entities: [{ id: 'world-b', components: { transform: { position: [0, (groundY + 1) * VOXEL_SIZE_M, 0], ...T }, voxelWorld: worldComponent('b') } }] as never });
     const seen: Seen[] = [];
     for (let i = 0; i < 4000; i++) {
@@ -1332,7 +1380,7 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
       seen.push(s);
       if (s.phase === null && s.ready['scene-b']) break;
     }
-    const settling = seen.filter((s) => s.phase === 'settling');
+    const settling = seen.filter((s) => settlingIn(s));
     // The scene was in and not ready for steps, the transition still on (a loading screen up).
     expect(settling.some((s) => !s.ready['scene-b'])).toBe(true);
     // It ended only on a ready scene: no step without the transition before readiness once it had begun.
@@ -1341,13 +1389,13 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     expect(begun).toBeGreaterThanOrEqual(0);
     expect(ended).toBeGreaterThan(begun);
     expect(seen[ended]!.ready['scene-b']).toBe(true);
-    expect(seen[ended - 1]!.phase).toBe('settling');
+    expect(settlingIn(seen[ended - 1]!)).toBe(true);
     expect(h.rt.dispose().ok).toBe(true);
   }, 120_000);
 
   /** Scene b loaded with these objects and `waitReady`; the steps looked at until its transition ended (at most `steps`). */
   const loadAndWatch = async (h: Harness, entities: readonly unknown[], steps: number): Promise<Seen[]> => {
-    expect(h.rt.requestScene!('load', 'scene-b', { waitReady: true }).ok).toBe(true);
+    expect(h.rt.requestScene!('load', 'scene-b').ok).toBe(true);
     for (const q of h.rt.takeSceneRequests!()) h.rt.provideScene!(q.sceneId, { ok: true, entities: entities as never });
     const seen: Seen[] = [];
     for (let i = 0; i < steps; i++) {
@@ -1363,7 +1411,7 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     const h = await harness((p) => ({ ...p, open: (world: string, o?: never) => (world === 'gone' ? Promise.reject(new Error('no such world')) : p.open(world, o)) }));
     // World `gone` fails to open; world `high` opens with its focus (its object, no camera) 10 km over the world's top.
     const seen = await loadAndWatch(h, [worldAt('world-gone', 'gone', 0), worldAt('world-high', 'high', 10_000)], 3000);
-    expect(seen.some((s) => s.phase === 'settling')).toBe(true);
+    expect(seen.some((s) => settlingIn(s))).toBe(true);
     expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-b': true } });
     expect(h.rt.takeProblems!().map((p) => p.code)).not.toContain('scene_ready_timeout');
     expect(h.rt.dispose().ok).toBe(true);
@@ -1373,7 +1421,7 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     // World `stuck` is opened and never answers: never ready.
     const h = await harness((p) => ({ ...p, open: (world: string, o?: never) => (world === 'stuck' ? new Promise<never>(() => undefined) : p.open(world, o)) }));
     const seen = await loadAndWatch(h, [worldAt('world-stuck', 'stuck', 0)], Math.ceil((SCENE_READY_WAIT_S / DT) * 2));
-    const settling = seen.filter((s) => s.phase === 'settling');
+    const settling = seen.filter((s) => settlingIn(s));
     // Settling for the bound's game time (each look one step at least), then over with the scene still not ready.
     expect(settling.length).toBeGreaterThan(0);
     expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-b': false } });
@@ -1420,7 +1468,7 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     await h.until(() => stream() !== null && nearDrawnAround(stream()!, focusM(), null), 'the near field round the focus sent');
     await h.until(() => batches.length > 0, 'a batch');
     let s = await look(h, ['scene-main'], () => null);
-    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'settling' });
+    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'loading' });
     // One chunk beside the focus chunk not drawn by the page yet (it was sent a draw): every other one drawn.
     const fc = focusM().map((m) => Math.floor(m / VOXEL_SIZE_M) >> grid.shift);
     const beside = batches.flatMap((b) => b.chunks).find((c) => c.kind === 'draw' && (c.level ?? 0) === 0 && Math.max(Math.abs(c.cx - fc[0]!), Math.abs(c.cy - fc[1]!), Math.abs(c.cz - fc[2]!)) === 1);
@@ -1432,16 +1480,16 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
     expect(h.rt.setStats!(litStats(true))).toBe(true);
     s = await look(h, ['scene-main'], () => null);
     // Light reported settled after the rest was drawn, but the near field is not whole: not ready.
-    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'settling' });
+    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'loading' });
     // Drawn whole now: still not ready on a light report made before the page drew it.
     drawn();
     s = await look(h, ['scene-main'], () => null);
-    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'settling' });
+    expect(s).toMatchObject({ ready: { 'scene-main': false }, phase: 'loading' });
     // The page's next report: the light round the camera not settled (its volume took the new chunks in).
     expect(h.rt.setStats!(litStats(false))).toBe(true);
     for (let i = 0; i < 5; i++) {
       drawn();
-      expect(await look(h, ['scene-main'], () => null)).toMatchObject({ ready: { 'scene-main': false }, phase: 'settling' });
+      expect(await look(h, ['scene-main'], () => null)).toMatchObject({ ready: { 'scene-main': false }, phase: 'loading' });
     }
     // Settled: ready, and the start scene's transition ends (the page fades in).
     expect(h.rt.setStats!(litStats(true))).toBe(true);
@@ -1468,7 +1516,7 @@ describe('a scene ready after it is loaded (ctx.scenes.ready)', () => {
       seen.push(s);
       if (s.phase === null && seen.some((x) => x.phase !== null)) break;
     }
-    expect(seen.some((s) => s.phase === 'settling')).toBe(true);
+    expect(seen.some((s) => settlingIn(s))).toBe(true);
     expect(seen.at(-1)).toMatchObject({ phase: null, ready: { 'scene-main': false } });
     const timeout = h.rt.takeProblems!().find((p) => p.code === 'scene_ready_timeout');
     // It names the light as what was still waited for (the near field was drawn).

@@ -14,9 +14,11 @@ first, then sculpt, paint, build and dress on it. The ground is natural
 ground (the terrain role), so it is drawn soft, its surface cells filled to
 the share under the surface: slopes between samples are smooth, not steps.
 
-1. **Put the image in the project folder**, for example `maps/valley.tif`
-   (the project window's upload, or MCP `tl_content_upload {dataBase64,
-   writeTo}`). The readers take PNG (8 or 16 bit), TIFF and GeoTIFF (integer
+1. **Put the image in the game folder** (the folder of `thirdlight.json`,
+   where every asset path points), for example `maps/valley.tif`: the
+   project window's upload, or MCP `tl_content_upload {dataBase64,
+   writeTo}`, writes it there. `image` is its path from the game folder; a
+   file in the project's own folder (`thirdlight/`) is not read. The readers take PNG (8 or 16 bit), TIFF and GeoTIFF (integer
    or float samples), JPEG, WebP, BMP, PGM, PFM, EXR, and raw 16-bit `.r16`
    / `.raw` (little-endian, with its width and height). A pixel's first
    channel is its sample. Any other file is refused, its format named
@@ -125,6 +127,11 @@ step, and its undo puts every name and file back as it was.
   are moved aside into the project's `cache/voxel-trash/`, so the undo is
   exact however large the world; after a backend restart (the undo line is
   gone) the next delete or rename removes them.
+  A folder a write left without its `world.json` (an import cut short) is
+  no world yet holds the name (a create there is refused `world_exists`,
+  saying so): `deleteVoxelWorld` removes it the same way, one undo step. The
+  Inspector's list offers worlds only; send the command (MCP) for such a
+  folder.
 - While a Play runs, a world it reads (any world its scenes named when it
   started) is neither renamed nor deleted (`world_in_play`, the Play named):
   the running game reads the world's files by that name. Stop the Play

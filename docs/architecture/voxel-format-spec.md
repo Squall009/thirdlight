@@ -1169,6 +1169,19 @@ An add-only step: `v: 6` reads every kind of v5 unchanged and adds one optional 
 - A strength of 0 is a valid stroke that moves nothing: refused as every stroke that changes no voxel (`no_change`).
   Undo, budget and answers are v5's.
 
+#### Stroke command v7: a paint leaves liquids and gases (fix batch 1, 2026-12-11; `edit-command.ts`, `edit-apply.ts`)
+
+An add-only step: `v: 7` reads every kind of v6 unchanged, except that a `paint` (a `brush`, `fill` or `stamp` with
+`mode` `paint`) leaves every cell whose role is a medium (the role traits table's `isMediumRole`: a liquid or a gas)
+as it is, and may name one field. **A `v: 2` to `6` command is read exactly as before and stays what it is** (a paint
+there changes every cell that is not air; each refuses the field as an unknown one). A build writes 7 and reads 2–7.
+
+| kind | Field added |
+|---|---|
+| `brush`, `fill`, `stamp` with `mode` `paint` | `only` (optional, 1 … 64 material ids 1 … 4095, canonically ascending, each once): the paint changes just the cells (not air) whose material is listed, a liquid's or a gas's among them; absent, every cell but a medium's |
+
+- Refused (`invalid_args`): on any other mode, an empty or longer list, an id out of range, and on any version before 7.
+
 ### 3.4 Undo record v2 (`undo-store.ts`; magic `TLVU`) and budget
 
 An undo record holds, for every chunk the command changed, what that chunk was before. It holds whichever of two
@@ -2137,7 +2150,7 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Chunk codec | `VC` | 2 | a newer one refused | `CHUNK_CODEC_UPGRADES`, add-only, keyed by the version lifted from (v2 has none) |
 | Region file | `TLVR` | 2 (+ codec version byte) | a newer one refused | `REGION_UPGRADES` (header and table; chunks by the codec's steps), add-only (v2 has none) |
 | World manifest | `world.json` `format` | 3 | a newer one refused | step 1 → 2 lists the region files found; 2 → 3 adds `grids: []` (§3.2); `props` added within 3, absent where a lattice has no overlay (P3) |
-| Edit command | `v` | 5 (2, 3 and 4 read as written) | refused | none needed: v3, v4 and v5 are add-only and nothing stores a command (§3.3, *Stroke command v3*, *v4*, *v5*) |
+| Edit command | `v` | 7 (2 to 6 read as written) | refused | none needed: v3 to v7 are add-only and nothing stores a command (§3.3, *Stroke command v3* to *v7*) |
 | Undo record | `TLVU` | 2 | refused | not needed (session data) |
 | Save | `TLVS` | 2 | a newer one refused | `SAVE_UPGRADES`, append-only (v2 has none) |
 | Structure overrides | `TLVO` | 2 | a newer one refused | `OVERRIDE_UPGRADES`, append-only (v2 has none) |

@@ -24,7 +24,7 @@ few engine tools. This keeps the engine usable for any kind of game.
   a voxel world it names then still streams in. **`ctx.scenes.ready(sceneId)`**
   is true once the scene is loaded and every voxel world its objects name is
   drawn round the camera's focus (every chunk within 16 m at full detail, and
-  drawn by the page, not only sent to it), its light round the camera has
+  drawn by the page in a frame it presented, not only sent to it), its light round the camera has
   settled (the light volume within about 8 m lit; nothing to wait for where
   the quality level draws no light volume), it collides under every
   character, and it has its far field in view (a far cache still being built
@@ -41,21 +41,24 @@ few engine tools. This keeps the engine usable for any kind of game.
   under the characters and the far field are still asked each time). A light
   brick that cannot get a slot in the light volume (its pool full round the
   camera) is not waited for.
-  A load with **`waitReady: true`** is a transition that ends only on a ready
-  scene: once the scene is in (its unloads done), `ctx.scenes.transition()`
-  shows it as `settling` and the view stays faded out until it is ready, so a
-  loading screen lifts on a world that is drawn and lit. It waits at most 30 s
-  of game time: past that the view fades back in anyway, and the run reports
+  **Every load waits for its scene to be ready** (`waitReady` is true unless
+  you pass `waitReady: false`): once the scene is in (its unloads done),
+  `ctx.scenes.transition()` still shows it in its `loading` phase and a fade
+  stays faded out until it is ready, so a loading screen shown while the
+  transition is set lifts on a world that is drawn and lit. It waits at most
+  30 s of game time: past that the transition ends anyway, and the run reports
   `scene_ready_timeout` (a warning in the log, a line in Problems) naming what
   it still waited for (the world opening, near chunks drawn round the focus,
   collision under a player, the far field, the light round the camera).
-- **The start scene behind a loading screen.** The start scene is in at
-  Play's start with no load of its own. To hold it the same way, call
-  `ctx.scenes.load(startScene, {waitReady: true})` in your director's first
-  step: on a scene already loaded and not yet ready it starts the same
-  `settling` transition (the view faded out, `$flow.scenes.transition` set
-  for your loading screen) until the scene is ready, within the same 30 s.
-  On a ready scene it does nothing.
+  `waitReady: false` ends the transition as the scene arrives.
+- **The start scene behind a loading screen.** The start scenes are in at
+  Play's start with no load of their own; they are held the same way: from
+  the first step `ctx.scenes.transition()` names a start scene in its
+  `loading` phase until every start scene is ready (within the same 30 s). A
+  loading screen your director shows at Play's start and hides once
+  `ctx.scenes.transition()` is null and `ctx.scenes.loading()` is empty lifts
+  on the drawn world, with no call of its own. Loading the first level from a
+  kept boot scene with `ctx.scenes.load` waits for that level the same way.
 - **`ctx.scenes.reload(sceneId)`** puts a loaded scene back as it was
   authored, at the next step: its objects return to their places, copies
   its scripts spawned go, its scripts start over and its sounds stop.
@@ -78,9 +81,9 @@ Your game keeps its own level order (a list in a director script, or a
 `next_scene` property on each level's exit). To move on, the director:
 
 1. loads the next level and unloads the current one in one step:
-   `ctx.scenes.load(next, {unload: [current], fade: 0.5, waitReady: true})`
-   (the old level stays in view until the new one is in; with `waitReady` the
-   view fades back in once the new level's voxels are drawn and solid);
+   `ctx.scenes.load(next, {unload: [current], fade: 0.5})`
+   (the old level stays in view until the new one is in; the view fades back
+   in once the new level's voxels are drawn and solid);
 2. once `ctx.scenes.status(next)` is `loaded`, makes it the active look:
    `ctx.scenes.setActive(next)`;
 3. places the kept player: a listed spawn of the shell's scene list does it

@@ -2283,7 +2283,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "load",
       "kind": "method",
       "detail": "(sceneId: string, options?: SceneLoadOptions | undefined): void",
-      "doc": "Request a load; it completes at a later step boundary. Loading or loaded ⇒ no-op, except that `waitReady` on a loaded scene not yet ready holds the view faded out until it is (a start scene behind a loading screen)."
+      "doc": "Request a load; it completes at a later step boundary, and its transition ends once the scene is ready (see `waitReady`). Loading or loaded ⇒ no-op, except that a load of a loaded scene not yet ready holds the view faded out until it is."
     },
     {
       "name": "unload",
@@ -2313,7 +2313,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "ready",
       "kind": "method",
       "detail": "(sceneId: string): boolean",
-      "doc": "Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (every chunk within 16 m drawn at full detail and shown by the page, not only sent), their light round the camera has settled"
+      "doc": "Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (every chunk within 16 m drawn at full detail and shown by the page in a frame it presented, not only sent), their light roun"
     },
     {
       "name": "loading",
@@ -2326,7 +2326,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(): SceneTransitionView | null",
       "returns": "SceneTransitionView",
-      "doc": "The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads), or null."
+      "doc": "The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads and until it is ready), or null: a loading screen shown while this is non-null lifts on a drawn scene."
     },
     {
       "name": "active",
@@ -2641,6 +2641,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "The window the times are measured over (ms)."
+    },
+    {
+      "name": "audio",
+      "kind": "property",
+      "detail": "BehaviorStatsAudio",
+      "doc": "Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once i"
     },
     {
       "name": "net",
@@ -4380,8 +4386,8 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "phase",
       "kind": "property",
-      "detail": "'loading' | 'out' | 'settling'",
-      "doc": "`out` while the view fades out, `loading` while the scene is read and prepared, `settling` while a scene in waits to be ready (`waitReady`)."
+      "detail": "'loading' | 'out'",
+      "doc": "`out` while the view fades out, `loading` while the scene is read, prepared and drawn (until it is ready)."
     },
     {
       "name": "fade",

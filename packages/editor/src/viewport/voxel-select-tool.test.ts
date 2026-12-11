@@ -124,7 +124,7 @@ describe('the Select rail: each gesture is one command', () => {
     await r.click(10.25, 6.25);
     expect(r.sent).toHaveLength(1);
     expect(r.sent[0]![1]['world']).toBe('yard');
-    expect(r.command()).toEqual({ v: 6, grid: 0, kind: 'copy', min: [4, -3, 8], max: [11, 3, 10], to: [17, -3, 11] });
+    expect(r.command()).toEqual({ v: 7, grid: 0, kind: 'copy', min: [4, -3, 8], max: [11, 3, 10], to: [17, -3, 11] });
     // The paste stays for another click; the box is now the one pasted.
     expect(r.states.at(-1)?.paste).not.toBeNull();
     expect(r.states.at(-1)?.box).toEqual({ grid: 0, size: '4.0 × 3.5 × 1.5 m' });
@@ -145,12 +145,12 @@ describe('the Select rail: each gesture is one command', () => {
     // Turned, the 8 × 3 box is 3 along x and 8 along z: its middle on the cursor's column.
     expect(r.states.at(-1)?.paste).toEqual({ turn: 1, mirror: 'x', to: [20 - 1, -3, 12 - 3] });
     await r.click(10.25, 6.25);
-    expect(r.command()).toEqual({ v: 6, grid: 0, kind: 'copy', min: [4, -3, 8], max: [11, 3, 10], to: [19, -3, 9], turn: 1, mirror: 'x' });
+    expect(r.command()).toEqual({ v: 7, grid: 0, kind: 'copy', min: [4, -3, 8], max: [11, 3, 10], to: [19, -3, 9], turn: 1, mirror: 'x' });
     // Three more turns and the mirror off again: the plain copy.
     for (let i = 0; i < 3; i++) r.key('r');
     r.key('m');
     await r.click(10.25, 6.25);
-    expect(r.command(1)).toEqual({ v: 6, grid: 0, kind: 'copy', min: [4, -3, 8], max: [11, 3, 10], to: [17, -3, 11] });
+    expect(r.command(1)).toEqual({ v: 7, grid: 0, kind: 'copy', min: [4, -3, 8], max: [11, 3, 10], to: [17, -3, 11] });
     // R and M are not the rail's without a paste in hand.
     r.tool.cancel();
     expect(r.key('r')).toBe(false);
@@ -168,7 +168,7 @@ describe('the Select rail: each gesture is one command', () => {
     r.tool.arm(arm({ select: { reach: { depthM: 1, heightM: 2 }, skipAir: true, grids: { 7: 'house-1' } } }));
     await r.click(10.25, 6.25);
     expect(r.sent).toHaveLength(1);
-    expect(r.command()).toEqual({ v: 6, grid: 0, kind: 'copy', min: [4, -3, 8], max: [11, 3, 10], to: [17, -3, 11], move: true, skipAir: true });
+    expect(r.command()).toEqual({ v: 7, grid: 0, kind: 'copy', min: [4, -3, 8], max: [11, 3, 10], to: [17, -3, 11], move: true, skipAir: true });
     expect(r.states.at(-1)?.held).toBeNull();
     expect(r.states.at(-1)?.paste).toBeNull();
     // Nothing left to paste: said, nothing sent.

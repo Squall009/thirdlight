@@ -156,9 +156,21 @@ describe('structured diagnostics', () => {
 describe('physics diagnostics reads', () => {
   it('names the deepest overlap as the entity pair, the character first; nothing before there was one', async () => {
     const { physicsDiagnostics } = await import('./diagnostics-reads');
-    expect(physicsDiagnostics({ diagnostics: () => ({ stallSteps: 2, penetrationCorrectedCount: 0 }) }, 'player-1')).toEqual({ stall: 2, penetration: 0, deepest: {} });
+    expect(physicsDiagnostics({ diagnostics: () => ({ stallSteps: 2, penetrationCorrectedCount: 0 }) }, 'player-1')).toEqual({ stall: 2, penetration: 0, deepest: {}, overrun: {} });
     const port = { diagnostics: () => ({ penetrationCorrectedCount: 3, deepestOverlap: { entityId: 'crate-2', depth: 0.25, step: 41 } }) };
     expect(physicsDiagnostics(port, 'player-1').deepest).toEqual({ physicsDeepestOverlap: { entities: ['player-1', 'crate-2'], depth: 0.25, physicsStep: 41 } });
-    expect(physicsDiagnostics({ diagnostics: () => { throw new Error('x'); } }, 'player-1')).toEqual({ stall: 0, penetration: 0, deepest: {} });
+    expect(physicsDiagnostics({ diagnostics: () => { throw new Error('x'); } }, 'player-1')).toEqual({ stall: 0, penetration: 0, deepest: {}, overrun: {} });
+  });
+
+  it('reports moves cut back to the collision bound as a warning with the bodies and amounts, never an error', async () => {
+    const { physicsDiagnostics } = await import('./diagnostics-reads');
+    const largestBoundOverrun = { entityId: 'voxel:1,0,-1', requested: { x: 0.0375, y: 0, z: 0 }, applied: { x: 0.0375, y: -0.0185, z: 0 }, allowance: 0.001, excess: 0.0033, step: 1244 };
+    const view = physicsDiagnostics({ diagnostics: () => ({ boundOverrunCount: 2, largestBoundOverrun }) }, 'player-1').overrun.physicsBoundOverrun!;
+    expect(view.count).toBe(2);
+    expect(view.largest).toEqual({ entities: ['player-1', 'voxel:1,0,-1'], requested: [0.0375, 0, 0], applied: [0.0375, -0.0185, 0], allowance: 0.001, excess: 0.0033, physicsStep: 1244 });
+    expect(view.warning).toContain('cut back');
+    // A further character is named by its own id.
+    expect(physicsDiagnostics({ diagnostics: () => ({ boundOverrunCount: 1, largestBoundOverrun: { ...largestBoundOverrun, characterId: 'npc-3' } }) }, 'player-1').overrun.physicsBoundOverrun!.largest.entities[0]).toBe('npc-3');
+    expect(physicsDiagnostics({ diagnostics: () => ({ boundOverrunCount: 0 }) }, 'player-1').overrun).toEqual({});
   });
 });

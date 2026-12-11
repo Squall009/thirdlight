@@ -394,7 +394,7 @@ export function createBackend(
     for (const v of written) voxels.applied(projectId, v, null);
   });
   // An agent's reads of the worlds, through the same open worlds the commands edit.
-  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), scenes: storedScenes, open: openHeightmap });
+  const voxelQueries = new VoxelQueries({ worlds: voxelWorlds, projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), scenes: storedScenes, open: openHeightmap });
   const voxels = makeVoxelRoutes({ worlds: voxelWorlds, worldDir: (projectId, world) => plantWorldDir(service.projectDir(projectId), world), projectDir: (projectId) => service.projectDir(projectId), requireAuth, sendJson, sendError, recordProblem, onApplied: (projectId, change) => {
     channel.sendVoxelsChanged(projectId, change);
     // A stroke can make (or take away) a seam two kits dress: Problems names it.

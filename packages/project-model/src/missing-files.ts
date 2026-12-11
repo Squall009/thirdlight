@@ -42,6 +42,12 @@ export interface MissingAssetFile {
    * until the original is back.
    */
   readonly fromCache?: true;
+  /**
+   * Another asset whose file holds exactly the bytes this asset recorded (the same digest and size): two
+   * ids were folded onto one file (a file written over another asset's, its own removed), and what names
+   * this id most likely wants that one.
+   */
+  readonly sameBytesAs?: { readonly assetId: string; readonly path: string };
 }
 
 /** One asset a Play stands a placeholder in for, or a refusal names. */

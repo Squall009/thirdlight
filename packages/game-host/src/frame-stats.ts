@@ -14,7 +14,7 @@
  * settled.
  */
 import { pageProfile } from './page-profile';
-import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime } from '@thirdlight/runtime';
+import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime } from '@thirdlight/runtime';
 
 /** What one window's snapshot is made from, read when the window ends. */
 export interface FrameStatsSources {
@@ -34,6 +34,8 @@ export interface FrameStatsSources {
   readonly occlusion?: () => BehaviorStatsOcclusion | undefined;
   /** The lighting drawn (absent: none reported). */
   readonly lighting?: () => BehaviorStatsLighting | undefined;
+  /** Whether the page's sound is on (absent: nothing said, locked). */
+  readonly audio?: () => BehaviorStatsAudio;
 }
 
 export interface FrameStats {
@@ -44,8 +46,11 @@ export interface FrameStats {
   frame(cpuMs: number, now: number): boolean;
   /** The last window's snapshot (null before the first window ends). */
   snapshot(): BehaviorStats | null;
-  /** The lighting changed between windows: the last snapshot with it (a snapshot of nothing measured before the first window). */
-  relit(lighting: BehaviorStatsLighting): BehaviorStats;
+  /**
+   * The lighting or the sound changed between windows: the last snapshot with them (a snapshot of nothing measured
+   * before the first window).
+   */
+  amend(part: Partial<Pick<BehaviorStats, 'lighting' | 'audio'>>): BehaviorStats;
 }
 
 const round = (v: number): number => Math.round(v * 100) / 100;
@@ -95,6 +100,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
         occlusion: sources.occlusion?.() ?? ENGINE_STATS_NONE.occlusion,
         lighting: sources.lighting?.() ?? ENGINE_STATS_NONE.lighting,
         windowMs: round(elapsed),
+        audio: sources.audio?.() ?? ENGINE_STATS_NONE.audio,
         // The connections' counters are the simulation's (joined where scripts read ctx.stats).
         net: ENGINE_STATS_NONE.net,
       };
@@ -108,8 +114,8 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
       return true;
     },
     snapshot: () => current,
-    relit(lighting) {
-      current = { ...(current ?? { ...ENGINE_STATS_NONE, quality: sources.quality(), frameRateCap: sources.frameRateCap() }), lighting };
+    amend(part) {
+      current = { ...(current ?? { ...ENGINE_STATS_NONE, quality: sources.quality(), frameRateCap: sources.frameRateCap() }), ...part };
       return current;
     },
   };
@@ -127,6 +133,8 @@ export interface HostStatsDeps {
   readonly worker: boolean;
   /** The frame-rate cap the page draws under (null: none). */
   readonly frameRateCap: () => number | null;
+  /** Whether the page's sound is on (absent: no sound owner, locked). */
+  readonly audio?: () => BehaviorStatsAudio;
   /** A new window's stats (to the simulation, the overlay). */
   readonly published: (stats: BehaviorStats) => void;
 }
@@ -149,10 +157,16 @@ export function geometryBytesOf(resident: Readonly<Record<string, { bytes: numbe
   return n;
 }
 
+/** The objects in the simulation, from its diagnostics (0 while it has none). */
+export function entityCountOf(d: { ok: true; diagnostics: { entityCount: number } } | { ok: false } | undefined): number {
+  return d?.ok === true ? d.diagnostics.entityCount : 0;
+}
+
 export function createHostStats(deps: HostStatsDeps): HostStats {
   let lastOcclusion: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } | undefined;
-  /** The lighting last reported. */
+  /** The lighting last reported, and the sound's state. */
   let lit: BehaviorStatsLighting | undefined;
+  let heard: BehaviorStatsAudio | undefined;
   const stats = createFrameStats({
     frame: () => {
       const d = deps.adapter()?.diagnostics?.();
@@ -171,6 +185,7 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     quality: () => deps.adapter()?.qualityLevel?.() ?? 'high',
     frameRateCap: deps.frameRateCap,
     lighting: () => lit,
+    audio: () => heard ?? ENGINE_STATS_NONE.audio,
   });
   let start = 0;
   return {
@@ -190,7 +205,11 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
       const near = l?.nearSettled ?? true;
       const relit = l !== undefined && (lit === undefined || l.tier !== lit.tier || l.live !== lit.live || l.settled !== lit.settled || near !== lit.nearSettled);
       if (relit) lit = { tier: l.tier, live: l.live, settled: l.settled, nearSettled: near };
-      const published = stats.frame(now - start, now) ? stats.snapshot()! : relit ? stats.relit(lit!) : null;
+      // The sound turning on (or refused) is reported at its frame too: a title's "press any key" follows it.
+      const a = deps.audio?.();
+      const reheard = a !== undefined && a !== heard;
+      if (reheard) heard = a;
+      const published = stats.frame(now - start, now) ? stats.snapshot()! : relit || reheard ? stats.amend({ ...(relit ? { lighting: lit! } : {}), ...(reheard ? { audio: heard! } : {}) }) : null;
       if (published === null) return;
       deps.published(published);
       // The profile judges frames at the cap and tier drawn (told with each window, as the simulation is).
@@ -198,4 +217,17 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     },
     snapshot: () => stats.snapshot(),
   };
+}
+
+/**
+ * An adapter with the light and textures round the camera in its lighting state: the voxel worlds' light volume and
+ * material pool are held by the page's draws, not the scene adapter, and a scene's readiness reads them from the stats
+ * the page reports. A frame the adapter skipped (the renderer starting, a precompile holding the present) showed the
+ * player nothing new, so it never reads as settled: a scene is ready only after a presented frame drew its worlds.
+ */
+export function withNearLight<A extends { lightingState?(): object; frameSkipped?(): boolean }>(a: A, draws: { nearSettled(): boolean } | null): A {
+  const own = a.lightingState?.bind(a);
+  if (draws === null || own === undefined) return a;
+  (a as { lightingState?: () => object }).lightingState = () => ({ ...own(), nearSettled: draws.nearSettled() && a.frameSkipped?.() !== true });
+  return a;
 }

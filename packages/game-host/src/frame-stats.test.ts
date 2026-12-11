@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { engineStatsOf, type BehaviorStats, type BehaviorStatsLighting } from '@thirdlight/runtime';
 
-import { createFrameStats, createHostStats, geometryBytesOf } from './frame-stats';
+import { createFrameStats, createHostStats, geometryBytesOf, withNearLight } from './frame-stats';
 import { statsOverlayLines, statsOverlayModeOf } from './stats-overlay';
 
 const sources = (gpu: { ms: number; frames: number; worst: number } | null) => ({
@@ -93,6 +93,52 @@ describe('frame stats', () => {
     frame();
     expect(published.map((p) => p.lighting.nearSettled)).toEqual([true, true, false, true]);
     expect(engineStatsOf(published[2])!.lighting.nearSettled).toBe(false);
+  });
+
+  it('reports the light round the camera settled only for a presented frame: a frame the adapter skipped (a precompile holding the present) reads as unsettled', () => {
+    const published: BehaviorStats[] = [];
+    let skipped = true;
+    const adapter = withNearLight({ qualityLevel: () => 'low', lightingState: () => ({ tier: 'low' as const, live: true, settled: true }), frameSkipped: () => skipped }, { nearSettled: () => true });
+    const host = createHostStats({ adapter: () => adapter, entities: () => 0, worker: true, frameRateCap: () => 30, published: (s) => void published.push(s) });
+    const frame = (): void => {
+      host.begin();
+      host.end();
+    };
+    // Frames held while the programs build: the draws' light is settled, but nothing was shown.
+    for (let i = 0; i < 5; i++) frame();
+    expect(published.map((p) => p.lighting.nearSettled)).toEqual([false]);
+    // The first presented frame: reported settled at once, which is what a scene's readiness waits for.
+    skipped = false;
+    frame();
+    expect(published.map((p) => p.lighting.nearSettled)).toEqual([false, true]);
+    expect(engineStatsOf(published[1])!.lighting.nearSettled).toBe(true);
+    // Held again (a scene attached, a new precompile): unsettled again until the next present.
+    skipped = true;
+    frame();
+    expect(published.at(-1)!.lighting.nearSettled).toBe(false);
+    // Draws not settled stay unsettled whether or not the frame was presented.
+    const unlit = withNearLight({ lightingState: () => ({ tier: 'low' as const, live: true, settled: true }), frameSkipped: () => false }, { nearSettled: () => false });
+    expect((unlit.lightingState() as unknown as { nearSettled: boolean }).nearSettled).toBe(false);
+  });
+
+  it('reports the sound turning on at its frame (ctx.stats.audio), between windows, and the runtime takes it', () => {
+    const published: BehaviorStats[] = [];
+    let sound: 'locked' | 'unlocked' = 'locked';
+    const host = createHostStats({ adapter: () => null, entities: () => 0, worker: true, frameRateCap: () => 30, audio: () => sound, published: (s) => void published.push(s) });
+    const frame = (): void => {
+      host.begin();
+      host.end();
+    };
+    frame();
+    frame();
+    expect(published.map((p) => p.audio)).toEqual(['locked']);
+    sound = 'unlocked';
+    frame();
+    expect(published.map((p) => p.audio)).toEqual(['locked', 'unlocked']);
+    expect(engineStatsOf(published[1])!.audio).toBe('unlocked');
+    // A report that says nothing of the sound reads as locked; a state it does not know is not stats.
+    expect(engineStatsOf({ ...published[1], audio: undefined })!.audio).toBe('locked');
+    expect(engineStatsOf({ ...published[1], audio: 'loud' })).toBeNull();
   });
 
   it('reads geometry bytes from the model kinds without their embedded images, and the overlay setting', () => {

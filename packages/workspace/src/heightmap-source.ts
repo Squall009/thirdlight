@@ -60,8 +60,13 @@ export interface HeightSource {
   close(): Promise<void>;
 }
 
-/** Opens an image of a project for reading; throws {@link HeightmapUnreadable} with why it cannot. */
-export type HeightmapOpen = (projectDir: string, spec: Pick<HeightmapSpec, 'image' | 'size'>) => Promise<HeightSource>;
+/**
+ * Opens an image of a project for reading, `image` relative to the game
+ * folder (where every asset path points and where an upload writes; a
+ * project in the data root is its own game folder); throws
+ * {@link HeightmapUnreadable} with why it cannot.
+ */
+export type HeightmapOpen = (gameDir: string, spec: Pick<HeightmapSpec, 'image' | 'size'>) => Promise<HeightSource>;
 
 /** An image the readers cannot read (its format named), or a raw image without its size. */
 export class HeightmapUnreadable extends Error {}
@@ -90,7 +95,7 @@ const projectPath = (v: unknown): v is string => typeof v === 'string' && v.leng
 export function parseHeightmapSpec(o: Record<string, unknown>, at: string, extra: readonly string[]): { ok: true; spec: HeightmapSpec } | { ok: false; error: VoxelWorldError } {
   const more = Object.keys(o).find((k) => !(HEIGHTMAP_FIELDS as readonly string[]).includes(k) && !extra.includes(k));
   if (more !== undefined) return refuse('invalid_request', 'validation', `unknown field ${more}`, `${at}/${more}`);
-  if (!projectPath(o.image)) return refuse('invalid_request', 'validation', 'image is the path of an image file in the project folder (relative, `/` between names, no `..` or hidden name)', `${at}/image`);
+  if (!projectPath(o.image)) return refuse('invalid_request', 'validation', 'image is the path of an image file in the game folder (relative, `/` between names, no `..` or hidden name)', `${at}/image`);
   if (!finite(o.metresPerPixel) || o.metresPerPixel <= 0) return refuse('invalid_request', 'validation', 'metresPerPixel is the metres a pixel covers (above 0)', `${at}/metresPerPixel`);
   const h = o.heights;
   if (typeof h !== 'object' || h === null || Array.isArray(h)) return refuse('invalid_request', 'validation', 'heights is {black, white} (metres) or {metresPerUnit, offset?}', `${at}/heights`);

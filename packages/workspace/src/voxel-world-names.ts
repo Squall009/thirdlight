@@ -3,6 +3,10 @@
  * `renameVoxelWorld {world, to}`), each one step on the project's undo line
  * (undo-timeline.ts), as a new world is (voxel-world-create.ts).
  *
+ * A folder under `voxels/` without its manifest (a write cut short, such as
+ * an import that failed) is deleted the same way: it is no world, yet it
+ * holds the name a new world would take.
+ *
  * A delete is refused while any scene's object names the world (its
  * `voxelWorld`, a structure, a water or a fog body: project-model
  * `worldReferences`), and the answer lists them. Otherwise the world's folder
@@ -55,6 +59,8 @@ export interface DeletedWorld {
   readonly world: string;
   /** The folder aside holding `world/` and `far/`. */
   readonly aside: string;
+  /** The folder held no world manifest (a write cut short: an import that failed); its redo needs only the folder. */
+  readonly unfinished?: true;
 }
 
 /** A rename applied: the names, and the project commands that pointed the objects at the new one (in order). */
@@ -175,12 +181,15 @@ export class WorldNames {
     if (again !== null) return { result: again };
     const projectDir = this.deps.service.projectDir(projectId);
     if (projectDir === null) return { result: refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`) };
-    if (!existsSync(join(worldFolder(projectDir, p.world), VOXEL_WORLD_MANIFEST))) return { result: refuse('world_not_found', 'not_found', `the project has no voxel world ${p.world}`, '/args/world') };
+    // A folder without its manifest (a write cut short) is no world, yet holds the name: it is deleted the same way.
+    const folder = worldFolder(projectDir, p.world);
+    if (!existsSync(folder)) return { result: refuse('world_not_found', 'not_found', `the project has no voxel world ${p.world}`, '/args/world') };
+    const unfinished = !existsSync(join(folder, VOXEL_WORLD_MANIFEST));
     const named = worldReferences(this.scenes(projectId), p.world);
     if (named.length > 0) return { result: inUse(p.world, named) };
     const playing = this.inPlay(projectId, p.world, 'delete');
     if (playing !== null) return { result: playing };
-    const put: DeletedWorld = { world: p.world, aside: join(this.trash(projectDir), `${this.next++}-${p.world}`) };
+    const put: DeletedWorld = { world: p.world, aside: join(this.trash(projectDir), `${this.next++}-${p.world}`), ...(unfinished ? { unfinished: true as const } : {}) };
     const t0 = performance.now();
     await this.deps.worlds.release(projectId, p.world);
     const moved = this.putAside(projectDir, put);
@@ -236,7 +245,7 @@ export class WorldNames {
       rmSync(put.aside, { recursive: true, force: true });
       return answer('undo', requestId, put.world, { from: null, to: put.world }, [], performance.now() - t0);
     }
-    if (!existsSync(join(dir, VOXEL_WORLD_MANIFEST))) return refuse('history_gone', 'conflict', `voxels/${put.world}/ no longer holds the world deleted`);
+    if (!existsSync(put.unfinished === true ? dir : join(dir, VOXEL_WORLD_MANIFEST))) return refuse('history_gone', 'conflict', `voxels/${put.world}/ no longer holds the world deleted`);
     const named = worldReferences(this.scenes(projectId), put.world);
     if (named.length > 0) return inUse(put.world, named);
     const playing = this.inPlay(projectId, put.world, 'delete');

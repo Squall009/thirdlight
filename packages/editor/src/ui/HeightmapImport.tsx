@@ -1,6 +1,6 @@
 /**
  * **Import heightmap…** in a voxel world object's Inspector section: an image
- * of the project folder (its path, or picked from the folder), its metres per
+ * of the game folder (its path, or picked from the folder), its metres per
  * pixel, its heights (black and white in metres, or metres a unit with an
  * offset), where it lies, a no-data value and the terrain material; a new
  * world made from it (the object pointed at it) or the object's world written
@@ -95,13 +95,13 @@ export function HeightmapImport({ entityId, component, world, terrain, host, fil
           <input className="tl-input" aria-label="heightmap world name" value={form.name} onChange={(e) => edit({ name: e.target.value })} />
         </label>
       )}
-      <label className="tl-field" title="The image's path in the project folder: PNG 8/16-bit, TIFF or GeoTIFF, JPEG, WebP, BMP, PGM, PFM, EXR, or raw 16-bit .r16/.raw.">
+      <label className="tl-field" title="The image's path in the game folder: PNG 8/16-bit, TIFF or GeoTIFF, JPEG, WebP, BMP, PGM, PFM, EXR, or raw 16-bit .r16/.raw.">
         <span className="tl-field__label">Image</span>
         <input className="tl-input" aria-label="heightmap image" placeholder="maps/terrain.tif" value={form.image} onChange={(e) => edit({ image: e.target.value })} />
       </label>
       {files !== undefined && (
         <div className="tl-inspector__modes">
-          <button className="tl-btn tl-btn--small" onClick={() => setPicking(true)} title="Pick a PNG, JPEG or WebP of the project folder (type the path of any other format)">
+          <button className="tl-btn tl-btn--small" onClick={() => setPicking(true)} title="Pick a PNG, JPEG or WebP of the game folder (type the path of any other format)">
             Pick…
           </button>
         </div>

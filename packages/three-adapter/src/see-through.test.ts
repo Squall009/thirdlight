@@ -22,7 +22,7 @@ import { batchKey, batchKeyParts, batchRefusal, BATCH_KEY, createAutoBatcher } f
 import { digestOf } from './material-graph';
 import { STATIC_KEY } from './static-merge';
 import { applyObjectSeeThrough, circleRect, emptyPack, mayFade, objectSeeThrough, packSubject, SEE_THROUGH_CELL_BIT, SEE_THROUGH_CUT_CELL_BIT, SEE_THROUGH_KEY, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughBoxBit, seeThroughEntitiesOf, seeThroughFadeAt, seeThroughOfComponents, SeeThroughView, subjectExtent, type SeeThroughEntities, type SeeThroughScripted, type SubjectExtent, type SubjectPack } from './see-through';
-import { SEE_THROUGH_CUT_EDGE, type SeeThroughCellSet } from './see-through-cell-mask';
+import { SEE_THROUGH_CUT_EDGE, SeeThroughCellMask, type SeeThroughCellSet } from './see-through-cell-mask';
 import { MERGE_PAIRWISE, mergeToFit, SEE_THROUGH_MEMBERS_KEY, type PackedBox, type SeeThroughMembers } from './see-through-occluders';
 import { RenderGraph } from './render-graph';
 import { graphDef, libraryScene, litScene, PLAIN_GRAPH_WGSL, PLAIN_GRAPHS, observerOf, SHADER_TYPE_MATERIALS, SHADER_TYPE_WGSL, wgslOf, wgslRenderer } from './test-wgsl';
@@ -166,6 +166,38 @@ describe('the see-through mask (CPU reference)', () => {
     expect(fadeAtWorld(o, [p], 1, 1, [0, 1.3, 5])).toBeCloseTo(ON.maxFade, 6);
     expect(fadeAtWorld(o, [p], 1, 1, [0, 0.4, 5])).toBe(0);
     expect(fadeAtWorld(o, [p], 1, 1, [0, 1.3, -5])).toBe(0);
+  });
+
+  it('a steep camera: a tall wall or prop right behind the subject never fades, high in the circle too; the same in front does', () => {
+    for (const [pitch, radius] of [[52, 0.2], [70, 0.2], [52, 0.5], [70, 0.5]] as const) {
+      const r = (pitch * Math.PI) / 180;
+      const cam = perspective([0, 0.9 + 10.5 * Math.sin(r), 10.5 * Math.cos(r)], [0, 0.9, 0]);
+      const p = emptyPack();
+      packSubject(cam, subject, { ...ON, radius }, ON.maxFade, p);
+      let inCircle = 0;
+      for (let y = 1; y <= 9; y += 0.25) for (let x = -1.5; x <= 1.5; x += 0.25) {
+        // Its back 0.4 m behind the body's middle (a wall it leans on, a kitchen's cupboards past it).
+        expect(fadeAtWorld(cam, [p], 1, 1, [x, y, -0.4])).toBe(0);
+        if (fadeAtWorld(cam, [p], 1, 1, [x, y, 1.2]) > 0) inCircle++;
+      }
+      expect(inCircle).toBeGreaterThan(20);
+    }
+  });
+
+  it('a voxel world\'s chosen cells take no depth margin; a placed model at the same point does', () => {
+    const cam = perspective([0, 2.5, 6], [0, 0.9, 0]);
+    const wide = { ...ON, depthMargin: 1.5 };
+    const p = emptyPack();
+    packSubject(cam, subject, wide, wide.maxFade, p);
+    // A wall just in front of the subject (its cell 0.5–1 m in front of the body's middle), nearer than the margin.
+    const face = new THREE.Vector3(0.1, 1.6, 1).applyMatrix4(cam.matrixWorldInverse);
+    const mask = new SeeThroughCellMask();
+    const e = SEE_THROUGH_MASK_EDGE;
+    mask.write(0, { origin: [-24, -12, -24], see: Uint32Array.of(24 + e * (12 + 3 + e * 25)), cut: null });
+    const draw = { world: [0.1, 1.6, 1] as const, normal: [0, 0, 1] as const, cells: { mask, cutFades: [0] } };
+    expect(seeThroughFadeAt([face.x, face.y, face.z], [p], 1, SEE_THROUGH_CELL_BIT, draw)).toBeGreaterThan(0.25 * wide.maxFade);
+    expect(seeThroughFadeAt([face.x, face.y, face.z], [p], 1, 1)).toBe(0);
+    mask.dispose();
   });
 
   it('has no circle for a subject behind a perspective camera', () => {

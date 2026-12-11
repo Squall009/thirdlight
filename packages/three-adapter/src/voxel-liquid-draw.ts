@@ -32,7 +32,7 @@ import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 import { isVoxelMaterial, LIGHTING_TIER_SETTINGS, mergeVoxelFluid, resolveMaterialInstances, resolveVoxelFluid, waterParamsAsFluid, type FluidTierSettings, type MaterialDef, type ResolvedVoxelFluid, type VoxelFluid } from '@thirdlight/project-model';
-import { LIQUID_FACE_NORMALS, LIQUID_FLOW_STEPS_PER_MS, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidEyeIn, mediumQuad, VOXEL_SIZE_M, type LiquidEyeAnswer, type LiquidPart } from '@thirdlight/voxel';
+import { LIQUID_FACE_NORMALS, LIQUID_FLOW_STEPS_PER_MS, LIQUID_JOIN, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidEyeIn, mediumQuad, VOXEL_SIZE_M, type LiquidEyeAnswer, type LiquidPart } from '@thirdlight/voxel';
 import { cameraRelative } from './camera-relative';
 import { disposeObjectTree } from './dispose';
 import { markOccludee } from './occludees';
@@ -62,12 +62,12 @@ const DEPTH_M = STEP_M;
 const SHORE_M = VOXEL_SIZE_M / LIQUID_SHORE_STEPS_PER_CELL;
 const FLOW_MS = 1 / LIQUID_FLOW_STEPS_PER_MS;
 
-/** One vertex's data from the part (`v` of quad `k`): depth (m), shore (m), flow x, y, z (m/s). */
-function vertexOf(l: LiquidPart, k: number, v: number): [number, number, number, number, number] {
+/** One vertex's data from the part (`v` of quad `k`): depth (m), shore (m), flow x, y, z (m/s), rise (steps). */
+function vertexOf(l: LiquidPart, k: number, v: number): [number, number, number, number, number, number] {
   const at = (k * 4 + v) * LIQUID_VERTEX_BYTES;
   const b = l.vertices;
   const i8 = (x: number): number => (x << 24) >> 24;
-  return [(b[at]! | (b[at + 1]! << 8)) * DEPTH_M, b[at + 2]! * SHORE_M, i8(b[at + 3]!) * FLOW_MS, i8(b[at + 4]!) * FLOW_MS, i8(b[at + 5]!) * FLOW_MS];
+  return [(b[at]! | (b[at + 1]! << 8)) * DEPTH_M, b[at + 2]! * SHORE_M, i8(b[at + 3]!) * FLOW_MS, i8(b[at + 4]!) * FLOW_MS, i8(b[at + 5]!) * FLOW_MS, i8(b[at + 6]!)];
 }
 
 /** A chunk's liquid as a geometry, its groups by material ({@link VoxelLiquidGeometry.ids}); null: no face. */
@@ -138,21 +138,22 @@ export function liquidGeometry(part: LiquidPart | null | undefined): VoxelLiquid
         const tz = j / cellsZ;
         for (let i = 0; i <= cellsX; i++) {
           const tx = i / cellsX;
-          const d = [0, 1, 2, 3, 4].map((c) => (v[0]![c]! * (1 - tx) + v[1]![c]! * tx) * (1 - tz) + (v[3]![c]! * (1 - tx) + v[2]![c]! * tx) * tz);
-          row.push(vertex([q.min[0] + (q.max[0] - q.min[0]) * tx, q.min[1], q.min[2] + (q.max[2] - q.min[2]) * tz], n, d, up, up));
+          const d = [0, 1, 2, 3, 4, 5].map((c) => (v[0]![c]! * (1 - tx) + v[1]![c]! * tx) * (1 - tz) + (v[3]![c]! * (1 - tx) + v[2]![c]! * tx) * tz);
+          row.push(vertex([q.min[0] + (q.max[0] - q.min[0]) * tx, q.min[1] + d[5]!, q.min[2] + (q.max[2] - q.min[2]) * tz], n, d, up, up));
         }
         at.push(row);
       }
       for (let j = 0; j < cellsZ; j++) for (let i = 0; i < cellsX; i++) quad(at[j]![i]!, at[j]![i + 1]!, at[j + 1]![i + 1]!, at[j + 1]![i]!, n);
     } else {
       // A side: along z (an x side) or x (a z side), then up; its top edge moves with the surface it meets, its foot
-      // only where it stands on a lower liquid's surface (not on a cell's floor: a fall's lip over open space).
+      // only where it stands on a lower liquid's surface (not on a cell's floor: a fall's lip over open space); a
+      // strip closing a seam between two tops stands on a surface at both edges.
       const along = axis === 0 ? 2 : 0;
-      const foot = q.min[1] % S !== 0 ? 1 : 0;
+      const foot = q.extra === LIQUID_JOIN || q.min[1] % S !== 0 ? 1 : 0;
       const corner = (c: number): number[] => {
         const p = [q.min[0], q.min[1], q.min[2]];
         p[along] = c === 1 || c === 2 ? q.max[along]! : q.min[along]!;
-        p[1] = c >= 2 ? q.max[1] : q.min[1];
+        p[1] = (c >= 2 ? q.max[1] : q.min[1]) + v[c]![5]!;
         return p;
       };
       const ix = [0, 1, 2, 3].map((c) => vertex(corner(c), n, v[c]!, 0, c >= 2 ? 1 : foot));

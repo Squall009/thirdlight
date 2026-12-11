@@ -329,8 +329,15 @@ const REGIONS_SPAN = threadProfiler.span('open regions', 'voxelMesh');
  * cells under it, reaches the far hold share, else air (v44 drew any prop cell
  * of such a level whole). Level-0 outputs and levels that leave prop cells
  * open are v44's.
+ *
+ * v46: the liquid part's vertices carry a rise (a seventh byte): a top's
+ * corners lie at the mean of the joined surfaces round them
+ * (derived-liquid-smooth.ts), so a surface stepping down from column to
+ * column is drawn as a slope; no step face between joined columns, a seam
+ * strip (spare byte 2) where their corners disagree. Every other output is
+ * v45's.
  */
-export const DERIVED_FORMAT_VERSION = 45;
+export const DERIVED_FORMAT_VERSION = 46;
 
 /** Chunk and brick occupancy flags. */
 export const OCCUPANCY = Object.freeze({ empty: 0, solid: 1, mixed: 2 });

@@ -435,7 +435,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A brush stroke: one shape dragged through dab centres; a cell's coverage is the most any dab gives it. */
-interface BrushEdit extends EditBase {
+interface BrushEdit extends EditBase, PaintOnly {
   readonly kind: 'brush';
   readonly shape: BrushShape;
   readonly size: readonly [number, number, number];
@@ -612,7 +612,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * are left out of the canonical form, so one copy has one payload.
  */
 interface CopyEdit extends EditBase {
-  readonly v: 4 | 5 | 6;
+  readonly v: 4 | 5 | 6 | 7;
   readonly kind: 'copy';
   /** The source cells, both corners inclusive. */
   readonly min: readonly [number, number, number];
@@ -1092,6 +1092,8 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * - `dig` removes (when smooth, lowers the density, emptying a cell to air);
  * - `paint` changes material, role and wetness of non-air cells and keeps
  *   their shape; when its voxel names no role, each cell keeps its own.
+ *   From version 7 it leaves liquid and gas cells, and with `only` paints
+ *   just the cells of the materials named.
  */
 type EditMode = 'place' | 'add' | 'dig' | 'paint';
 ```
@@ -1103,7 +1105,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A version this build reads. */
-type EditVersion = 2 | 3 | 4 | 5 | 6;
+type EditVersion = 2 | 3 | 4 | 5 | 6 | 7;
 ```
 
 <a id="type-edit-voxel"></a>
@@ -1419,7 +1421,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A box of whole cells, both corners inclusive. */
-interface FillEdit extends EditBase {
+interface FillEdit extends EditBase, PaintOnly {
   readonly kind: 'fill';
   readonly min: readonly [number, number, number];
   readonly max: readonly [number, number, number];
@@ -1441,7 +1443,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * the media it reaches instead.
  */
 interface FloodEdit extends EditBase {
-  readonly v: 3 | 4 | 5 | 6;
+  readonly v: 3 | 4 | 5 | 6 | 7;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];
