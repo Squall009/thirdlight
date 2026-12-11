@@ -42,6 +42,7 @@ import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-pl
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
 import { voxelMeter } from './voxel-meter';
 import { withNearLight } from './frame-stats';
+import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
 import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
 import {
   modesForRuntime,
@@ -1354,16 +1355,10 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       ...(uiDocs !== undefined && uiDocs.length > 0 ? { ui: { documents: uiDocs, ...(manifest.uiThemes !== undefined ? { themes: manifest.uiThemes } : {}) } } : {}),
     };
     const host = createGameHost(config);
-    // The first key or click in the game unlocks sound (music and cues).
-    const unlockOnce = (): void => {
-      void audio.unlock().catch(() => undefined);
-    };
-    globalThis.addEventListener?.('pointerdown', unlockOnce, { once: true });
-    globalThis.addEventListener?.('keydown', unlockOnce, { once: true });
-    releases.push(() => {
-      globalThis.removeEventListener?.('pointerdown', unlockOnce);
-      globalThis.removeEventListener?.('keydown', unlockOnce);
-    });
+    // Sound starts at the game's start where the browser allows it (the editor's Play click), else on the player's
+    // first click, tap or key that it accepts.
+    const autoplay = (globalThis.navigator as { getAutoplayPolicy?: (kind: 'audiocontext') => AutoplayPolicy } | undefined)?.getAutoplayPolicy;
+    releases.push(startAudioUnlock(audio, globalThis.addEventListener !== undefined ? (globalThis as unknown as AudioUnlockTarget) : undefined, autoplay !== undefined ? () => autoplay.call(globalThis.navigator, 'audiocontext') : undefined));
     releases.push(() => host.dispose());
     timings?.begin('mount');
     const mount = host.mount();

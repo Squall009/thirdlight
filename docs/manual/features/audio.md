@@ -60,9 +60,26 @@ for the first click), and `resources.resident` reports `audio` (decoded),
 project with `music`
 records (or short-sound records of the old fixed 2 s mono WAV profile) is
 upgraded on open: each becomes `audio` with its id and file kept, and the
-upgrade is listed in Problems. Sound starts with the first key press or
-click (the browser's sound rule). `tl_game_observe` reports `loops` (each
+upgrade is listed in Problems. `tl_game_observe` reports `loops` (each
 audio source's current gain).
+
+### When sound starts
+
+In the editor, sound starts when you press **Play**: the Play click lets the
+game's frame play sound. An exported game asks for sound as it starts too,
+and gets it where the browser allows (a site the player already uses);
+opened cold, a browser starts sound only after the player's first click, tap
+or key in the page (the browser's rule, not the engine's). Until then sounds
+wait (loops and music) or are dropped past their `maxLateMs`. Every click,
+tap or key is asked again until sound runs, so a first key the browser does
+not count (Escape) or a gamepad button (browsers never count one) does not
+leave the game silent. Scripts read the state as `ctx.stats.audio` and UI
+documents as `$flow.stats.audio`: `locked`, `unlocked`, `blocked` (no output
+device) or `unsupported` (no Web Audio).
+
+Tip: a title screen that shows **Press any key** while `ctx.stats.audio` is
+`locked` and moves on with the first key gets sound running before its
+music matters; a gamepad-only player still needs one click or key.
 
 ## Fonts
 

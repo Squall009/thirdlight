@@ -2643,6 +2643,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The window the times are measured over (ms)."
     },
     {
+      "name": "audio",
+      "kind": "property",
+      "detail": "BehaviorStatsAudio",
+      "doc": "Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once i"
+    },
+    {
       "name": "net",
       "kind": "property",
       "detail": "readonly NetLinkStats[]",

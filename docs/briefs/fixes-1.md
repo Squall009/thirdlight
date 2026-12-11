@@ -7,7 +7,7 @@ new is one line under the roadmap's "noted for after". Each row: state, one line
 | # | Fix | From | State |
 |---|---|---|---|
 | F1 | A scene transition waits for its scene to be ready by default (Play start included); `ready` covers what a player sees round the camera | owner; demo TL-DEMO-03, "Play start without the world" | done — every load, trigger, UI/save load and the start scenes wait for ready (`waitReady: false` opts out); the wait reads as phase `loading`; ready needs a presented frame (a precompile-held frame is unsettled); browser unverified, 8b5398c82 |
-| F2 | Sound starts at Play: autoplay allowed in the Play frame, unlock tried at start and on every activating event until it holds | owner; Sprout TL-REQ-36; demo | open |
+| F2 | Sound starts at Play: autoplay allowed in the Play frame, unlock tried at start and on every activating event until it holds | owner; Sprout TL-REQ-36; demo | done — `autoplay` on the Play frame; unlock asked at start and on every trusted pointer/key/touch event until it runs (audio-unlock.ts); `ctx.stats.audio` / `$flow.stats.audio`; browser unverified, COMMIT |
 | F3 | See-through thins every layer between camera and subject, never what stands behind it | owner; Temporal G53, G44 | open |
 | F4 | A collision-bound overrun never ends Play | Sprout TL-REQ-37, D466 | open |
 | F5 | Two ids on one texture file: a Problems row, and an open never refused over a dangling texture | Temporal G52 | open |
@@ -23,3 +23,4 @@ new is one line under the roadmap's "noted for after". Each row: state, one line
 
 Calls made while building:
 - F1: the wait reports phase `loading` (the `settling` phase is gone), so a loading screen bound to `loading` (Temporal's scene change) or to a non-null transition stays up; a start scene's hold ends without a swap (no fade-in); a transition whose scene is ready as it arrives ends at once; a reload of a loaded scene does not start a wait; graph Load scene's `waitReady` defaults to true.
+- F2: the lock state rides the page's stats (`ctx.stats.audio`: locked, unlocked, blocked, unsupported; reported at its frame), no new page-to-simulation channel; an autoplay refusal a later gesture may lift reads as `locked`; a gamepad button is not listened for (browsers never count it as activation); where `navigator.getAutoplayPolicy` says disallowed the start ask is skipped (no console warning).

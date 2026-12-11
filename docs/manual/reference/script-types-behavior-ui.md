@@ -83,12 +83,6 @@ export interface BehaviorUi {
 ## `BehaviorStats`
 
 ```ts
-/**
- * `ctx.stats` (and `$flow.stats` in UI documents): how the game runs on this
- * device, measured by the page over its last stats window. Presentation, not
- * simulation state: not in the digest or a save; a replay on another device
- * reads that device's. All zero until the first window ends.
- */
 export interface BehaviorStats {
   /** Frames drawn per second over the window. */
   readonly fps: number;
@@ -120,6 +114,13 @@ export interface BehaviorStats {
   readonly lighting: BehaviorStatsLighting;
   /** The window the times are measured over (ms). */
   readonly windowMs: number;
+  /**
+   * Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start
+   * (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key),
+   * `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported`
+   * without Web Audio. A title screen can say "press any key" while it is `locked`.
+   */
+  readonly audio: BehaviorStatsAudio;
   /**
    * Each network endpoint's latest connection: state, round trip, messages and bytes each way, events waiting
    * (counted by the simulation, not the page; empty before a connection opens).

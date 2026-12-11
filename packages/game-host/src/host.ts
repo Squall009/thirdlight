@@ -71,7 +71,8 @@ import { createSettingsStore } from './storage';
 import { readProjectSettings, type ProjectSaveService } from './project-saves';
 import { savesObservation as savesObservationOf, shellSaves, slotPictures, startHostSaves, type ProjectSavesObservation } from './host-saves';
 import { createDebugConsole, type DebugConsole } from './debug-console';
-import { createHostStats } from './frame-stats';
+import { soundStateOf } from './audio-unlock';
+import { createHostStats, entityCountOf } from './frame-stats';
 import { HOST_SPAN as HS, pageProfile } from './page-profile';
 import { FrameWatchdog } from './frame-watchdog';
 import { profileCapture } from './profile-host';
@@ -445,14 +446,12 @@ export function createGameHost(config: GameHostConfig): GameHost {
   const watchdog = new FrameWatchdog(P, config.onProblem);
   const hostStats = createHostStats({
     adapter: () => adapter,
-    entities: () => {
-      const d = runtime?.getDiagnostics();
-      return d?.ok === true ? d.diagnostics.entityCount : 0;
-    },
+    entities: () => entityCountOf(runtime?.getDiagnostics()),
     ...(config.textureStreaming !== undefined ? { textureStreaming: config.textureStreaming } : {}),
     ...(config.resources !== undefined ? { resources: config.resources } : {}),
     worker: config.runtimeFactory !== undefined,
     frameRateCap: () => (runtime?.framePacing !== undefined ? pacedFrameRateCap(runtime.framePacing()) : null),
+    audio: () => soundStateOf(config.audio.status()), // `ctx.stats.audio`: a title says "press any key" while locked
     published: (s) => {
       runtime?.setStats?.(s);
       statsOverlay?.update(s, overlayNetOf(runtime?.getDiagnostics()));

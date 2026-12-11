@@ -1145,6 +1145,14 @@ export interface BehaviorStatsLighting {
 }
 ```
 
+<a id="script-type-behavior-stats-audio"></a>
+## `BehaviorStatsAudio`
+
+```ts
+/** Whether the page's sound is on (`ctx.stats.audio`). */
+export type BehaviorStatsAudio = 'locked' | 'unlocked' | 'blocked' | 'unsupported';
+```
+
 <a id="script-type-net-link-stats"></a>
 ## `NetLinkStats`
 

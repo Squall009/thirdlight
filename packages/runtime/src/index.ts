@@ -419,7 +419,7 @@ export { AUDIO_BUS_NAMES, AUDIO_MAX_HANDLES, AUDIO_MAX_QUEUED_COMMANDS, AUDIO_MA
 // Graph-material parameters per object — ctx.materials, the catalogue and the renderer's changes.
 export { MATERIAL_WRITES_PER_STEP, RuntimeMaterials, materialCatalogOf, materialCatalogProblem, materialChangeKey, type BehaviorMaterials, type MaterialSaveEntry, type MaterialParamValue, type MaterialRenderChange, type RuntimeMaterialCatalog, type RuntimeMaterialParameter, type RuntimeMaterialParameterType } from './material-params';
 // The project UI — ctx.ui, the UI events of an input frame, the view-model diff the host draws from.
-export type { BehaviorUi, BehaviorUiEvent, BehaviorUiView, BehaviorStats, BehaviorStatsOcclusion, BehaviorStatsTime, BehaviorStatsLighting, BehaviorLighting, BehaviorDisplay } from './types';
+export type { BehaviorUi, BehaviorUiEvent, BehaviorUiView, BehaviorStats, BehaviorStatsAudio, BehaviorStatsOcclusion, BehaviorStatsTime, BehaviorStatsLighting, BehaviorLighting, BehaviorDisplay } from './types';
 export { FRAME_RATE_CAP_URL_PARAM, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap, UNCAPPED_TARGET_FPS, SIM_DELAY_URL_PARAM, simDelayFromUrl, type FramePacingStats } from './frame-pacing';
 // The frame-rate cap's values (project-model owns them), for the page's pacing and the shell.
 export { FRAME_RATE_CAPS, frameRateCapOf, projectFrameRateCap } from '@thirdlight/project-model';
@@ -432,7 +432,7 @@ export { DEFAULT_QUALITY_LEVELS, qualityLevelOf, qualityLevelsOf, type QualityLe
 // The simulation's step rate when a project sets none (project-model's).
 export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, NET_LINK_DEFAULT_SEED, netLinkConditionsOf, type NetLinkConditions } from '@thirdlight/project-model';
 export { clampAlpha, previewFrameSeconds } from './frame-clock';
-export { ENGINE_STATS_NONE, STATS_WINDOW_MS, engineStatsOf } from './engine-stats';
+export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, STATS_WINDOW_MS, engineStatsOf } from './engine-stats';
 export {
   MAX_FRAME_UI_EVENTS,
   UI_SECRET_MAX_CHARS,

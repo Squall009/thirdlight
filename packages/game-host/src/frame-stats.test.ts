@@ -121,6 +121,26 @@ describe('frame stats', () => {
     expect((unlit.lightingState() as unknown as { nearSettled: boolean }).nearSettled).toBe(false);
   });
 
+  it('reports the sound turning on at its frame (ctx.stats.audio), between windows, and the runtime takes it', () => {
+    const published: BehaviorStats[] = [];
+    let sound: 'locked' | 'unlocked' = 'locked';
+    const host = createHostStats({ adapter: () => null, entities: () => 0, worker: true, frameRateCap: () => 30, audio: () => sound, published: (s) => void published.push(s) });
+    const frame = (): void => {
+      host.begin();
+      host.end();
+    };
+    frame();
+    frame();
+    expect(published.map((p) => p.audio)).toEqual(['locked']);
+    sound = 'unlocked';
+    frame();
+    expect(published.map((p) => p.audio)).toEqual(['locked', 'unlocked']);
+    expect(engineStatsOf(published[1])!.audio).toBe('unlocked');
+    // A report that says nothing of the sound reads as locked; a state it does not know is not stats.
+    expect(engineStatsOf({ ...published[1], audio: undefined })!.audio).toBe('locked');
+    expect(engineStatsOf({ ...published[1], audio: 'loud' })).toBeNull();
+  });
+
   it('reads geometry bytes from the model kinds without their embedded images, and the overlay setting', () => {
     expect(geometryBytesOf({ model: { bytes: 1000, textures: { bytes: 600 } }, 'effect-model': { bytes: 50 }, texture: { bytes: 9999 } })).toBe(450);
     expect(statsOverlayModeOf({})).toBe('off');

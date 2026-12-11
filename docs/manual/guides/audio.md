@@ -37,8 +37,9 @@ it or reads it back.
    };
    ```
    Put it on an object and pick `blip` for **Sound**.
-5. **▶ play** and click or press a key in the game first: browsers start
-   sound only after the player's first key press or click.
+5. **▶ play**: sound starts with Play in the editor. An exported page opened
+   cold starts sound after the player's first click, tap or key (the
+   browser's rule; `ctx.stats.audio` says `locked` until then).
 
 Event sounds (a sound per named game event) are set in **File → Project
 Settings… → Audio**.
@@ -73,8 +74,9 @@ one-shots from scripts, event sounds or timeline keys.
 
 ## Pitfalls
 
-- **Nothing plays before the first key press or click.** A headless
-  play-test sees sounds as pending, never heard; check `audio.playing` and
+- **Nothing plays while the sound is locked** (`ctx.stats.audio`): an
+  exported page opened cold until the player's first click, tap or key. A
+  headless play-test sees sounds as pending, never heard; check `audio.playing` and
   `audio.started` instead, and listen in a real browser.
 - **Name sounds through asset properties**, not string literals: the
   export ships only the assets objects and properties reference (or that
