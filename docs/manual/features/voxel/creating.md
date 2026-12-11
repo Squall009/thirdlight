@@ -127,6 +127,11 @@ step, and its undo puts every name and file back as it was.
   are moved aside into the project's `cache/voxel-trash/`, so the undo is
   exact however large the world; after a backend restart (the undo line is
   gone) the next delete or rename removes them.
+  A folder a write left without its `world.json` (an import cut short) is
+  no world yet holds the name (a create there is refused `world_exists`,
+  saying so): `deleteVoxelWorld` removes it the same way, one undo step. The
+  Inspector's list offers worlds only; send the command (MCP) for such a
+  folder.
 - While a Play runs, a world it reads (any world its scenes named when it
   started) is neither renamed nor deleted (`world_in_play`, the Play named):
   the running game reads the world's files by that name. Stop the Play

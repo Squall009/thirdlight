@@ -294,7 +294,7 @@ export class WorldCreations {
     const projectDir = this.deps.projectDir(projectId);
     if (projectDir === null) return { result: refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`) };
     const dir = worldFolder(projectDir, parsed.world);
-    if (existsSync(dir)) return { result: refuse('world_exists', 'conflict', `voxels/${parsed.world}/ is there already${existsSync(join(dir, VOXEL_WORLD_MANIFEST)) ? ' (a voxel world)' : ''}: choose another name`, '/args/world') };
+    if (existsSync(dir)) return { result: refuse('world_exists', 'conflict', `voxels/${parsed.world}/ is there already${existsSync(join(dir, VOXEL_WORLD_MANIFEST)) ? ' (a voxel world)' : ' (no world: a write cut short; deleteVoxelWorld removes it)'}: choose another name`, '/args/world') };
     if (parsed.start.kind !== 'empty') {
       const refused = terrainMaterialRefusal(this.deps.materials(projectId), parsed.start.material, '/args/start/material');
       if (refused !== null) return { result: refused };
