@@ -187,4 +187,4 @@ Project materials.
 | `materials[].voxel.gas.noiseMetres` | number |  | 0.5 – 64, step 0.5, m | **Wisp size.** The size of the detail noise that breaks up its density (absent: smooth). |
 | `materials[].voxel.gas.interactive` | bool |  |  | **Interactive.** A subject passing through thins it (absent: off). |
 | `materials[].voxel.gas.regrowSeconds` | number |  | 0.5 – 600, step 0.5, s | **Regrow time.** Seconds a cleared spot takes to fill back, while interactive (absent: 4). |
-| `materials[].voxel.dressing` | string, id, 1–64 chars |  |  | **Dressing.** The dressing whose species grow on its surfaces (a dressingId; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants. (format id) |
+| `materials[].voxel.dressing` | string, id, 1–64 chars |  |  | **Scatter.** The scatter whose species grow on its surfaces (a dressingId: the stored name keeps "dressing"; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants. (format id) |

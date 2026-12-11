@@ -287,7 +287,7 @@ draws (budget 64), cover's main thread about +0.5 ms over the bare ground
 at full clock (the ground alone 5.8 ms). The split, by switching parts off: the grass's vertices and
 rasterising about 2.4 ms, its fragments 3.3 ms, its received shadows
 0.9 ms, the sky dome 0.65 ms. Cover rules, wind and bending: [Ground
-cover](voxel/dressing.md), [Wind](environment.md#wind).
+cover](voxel/scatter.md), [Wind](environment.md#wind).
 
 <a id="look-scenes"></a>
 **The look-reference scenes.** `node tools/perf/run.mjs look` builds four

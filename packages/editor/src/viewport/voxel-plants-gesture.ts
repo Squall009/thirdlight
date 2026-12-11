@@ -135,7 +135,7 @@ export class VoxelPlantsGesture {
     }
     if (a.tool === 'add' || a.tool === 'grow') {
       if (a.species === null) {
-        cb.refused(`${a.tool === 'add' ? 'Add' : 'Grow'} needs a species: pick one of a dressing's large species on the rail.`);
+        cb.refused(`${a.tool === 'add' ? 'Add' : 'Grow'} needs a species: pick one of a scatter's large species on the rail.`);
         return 'consume';
       }
       const pose = a.tool === 'add' ? { yaw: a.yaw, scale: a.scale } : { radius: a.radius };

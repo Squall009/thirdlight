@@ -133,7 +133,7 @@ describe('the Rules rail: what grows at the cursor', () => {
   it('says why nothing is listed: no dressing named, one the project lacks, one with no species', () => {
     const none = at([cover('grass')], ground({ material: 5 }));
     expect(none).toMatchObject({ dressing: null, species: [] });
-    expect(none.note).toContain('Road names no dressing');
+    expect(none.note).toContain('Road names no scatter');
     expect(at([cover('grass')], ground({ material: 6 })).note).toContain('"gone", which the project does not hold');
     expect(at([], ground()).note).toBe('Meadow has no species yet: nothing grows.');
     // A voxel id no material has is still read.

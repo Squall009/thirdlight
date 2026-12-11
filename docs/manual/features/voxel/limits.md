@@ -9,7 +9,7 @@ Each page says the limits of what it describes:
 
 - the world editor: [Limits to know](world-editor.md#limits-to-know);
 - fog's look: [Limits of today's look](fog.md#limits-of-todays-look);
-- ground cover: [What cover does and does not do](dressing.md#what-cover-does-and-does-not-do);
+- ground cover: [What cover does and does not do](scatter.md#what-cover-does-and-does-not-do);
 - the far field: the limits at the end of [The far field](streaming.md#the-far-field).
 
 ## Not built yet

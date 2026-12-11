@@ -863,7 +863,7 @@ boundary it changes that fails on the old code (checked by putting the old line 
   Tests: a species' model swapped five times on a one-atlas budget gets each impostor, one atlas held, the memory
   report equal to it, no problem told, none held once the species asks for none; refused then a tier with room bakes
   and tells its waiter; a model asked for while a let-go atlas is still drawn waits, then bakes. Manual
-  (dressing.md), the limit's comment and the design page say it.
+  (scatter.md), the limit's comment and the design page say it.
 - **Wind mark and the fade** (4b19fee0): `levelNearestMetres` less `LEVEL_FADE_APPROACH_M`. Test
   (`foliage-wind-reach.test.ts`): `lodLevelOf` under the nearest never gives the level for any current level or
   scale; an approach at 150 m/s, 30 picks a second, through `selectCopy` lists the level (drawn or fading) no nearer

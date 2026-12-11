@@ -30,7 +30,7 @@ import { INDEX_PAGE_DEFAULT, INDEX_PAGE_MAX } from '@thirdlight/project-model/li
 
 import type { FolderView, IndexEntryView, IndexQuery } from '../../session/catalog';
 import { ASSET_DRAG_TYPE, PREFAB_DRAG_TYPE } from '../../session/placement';
-import { isSearching, PROJECT_KINDS, parseSearch, searchQuery, typeOf, withType } from '../../session/project-search';
+import { isSearching, PROJECT_KINDS, parseSearch, searchQuery, shownKind, typeOf, withType } from '../../session/project-search';
 import { folderKey, folderTrail, freeFolderName, isAssetKind, isWithin, itemKey, parseProjectDrag, PROJECT_DRAG_TYPE, selectionOf, type ProjectItem, type ProjectSelection } from '../../session/project-items';
 import type { TileThumbnails } from '../../viewport/thumbnails';
 import { useCatalog } from '../catalog/catalog-context';
@@ -422,7 +422,7 @@ export function ProjectWindow(p: Props): JSX.Element {
             <option value="">any kind</option>
             {PROJECT_KINDS.map((k) => (
               <option key={k} value={k}>
-                {k}
+                {shownKind(k)}
               </option>
             ))}
           </select>

@@ -142,9 +142,9 @@ export function rulesAt(input: { readonly materials: readonly MaterialDef[]; rea
   const material = { voxelId: p.material, materialId: here?.materialId ?? null, name: materialName(p.material) };
   const fields = ruleFieldRows(p, materialName);
   const dressingId = voxelDressingIds(materials).get(p.material);
-  if (dressingId === undefined) return { material, dressing: null, note: `${material.name} names no dressing: nothing grows on it by rule. Give it one on its material (Project → the material → Dressing).`, species: [], fields };
+  if (dressingId === undefined) return { material, dressing: null, note: `${material.name} names no scatter: nothing grows on it by rule. Give it one on its material (Project → the material → Scatter).`, species: [], fields };
   const d = input.dressings.find((x2) => x2.dressingId === dressingId);
-  if (d === undefined) return { material, dressing: null, note: `${material.name} names the dressing "${dressingId}", which the project does not hold.`, species: [], fields };
+  if (d === undefined) return { material, dressing: null, note: `${material.name} names the scatter "${dressingId}", which the project does not hold.`, species: [], fields };
   const dressing = { dressingId: d.dressingId, name: d.name };
   if (d.species.length === 0) return { material, dressing, note: `${d.name} has no species yet: nothing grows.`, species: [], fields };
   const clear = input.clear ?? undefined;

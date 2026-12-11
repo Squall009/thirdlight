@@ -120,7 +120,7 @@ export const RULES_TOOLS = [{ id: 'read', label: 'Read', glyph: 'info', key: 'I'
 export const PLANTS_TOOLS = [
   { id: 'pick', label: 'Pick', glyph: 'select', key: 'Q', hint: 'Click a tree, bush or rock the rules grew to pick it (its trunk or the ground under it); drag it to move it over the ground; Delete takes it out. Click where an erased one stood to restore it.' },
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Click on the ground to add one plant of the picked species there, at the size and turn set below.' },
-  { id: 'grow', label: 'Grow', glyph: 'scatter', key: 'G', hint: 'Click on the ground to grow the picked species in the brush by its own density and spacing, on ground whose material names its dressing, clear of the plants standing; each is a hand-added plant.' },
+  { id: 'grow', label: 'Grow', glyph: 'scatter', key: 'G', hint: 'Click on the ground to grow the picked species in the brush by its own density and spacing, on ground whose material names its scatter, clear of the plants standing; each is a hand-added plant.' },
   { id: 'clear', label: 'Clear', glyph: 'erase', key: 'C', hint: 'Click on the ground to take out every tree, bush and rock standing in the brush; the rules keep each erase through every later generation.' },
 ] as const;
 

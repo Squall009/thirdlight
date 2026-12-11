@@ -16,7 +16,7 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`effects`](content-blocks-animators.md#content-effects) | Effects | `setEffect`, `deleteEffect`, `renameEffect`, `graphEdit` |
 | [`scriptLibraries`](content-blocks-animators.md#content-scriptLibraries) | Script libraries | `setScriptLibrary`, `deleteScriptLibrary` |
 | [`voxelKits`](content-blocks-animators.md#content-voxelKits) | Voxel kits | `setVoxelKit`, `deleteVoxelKit` |
-| [`dressings`](content-blocks-animators.md#content-dressings) | Dressings | `setDressing`, `deleteDressing` |
+| [`dressings`](content-blocks-animators.md#content-dressings) | Scatters | `setDressing`, `deleteDressing` |
 | [`materialProfiles`](content-blocks-animators.md#content-materialProfiles) | Physical profiles | `setMaterialProfile`, `deleteMaterialProfile` |
 | [`uiDocuments`](content-blocks-animators.md#content-uiDocuments) | UI documents | `setUiDocument`, `deleteUiDocument` |
 | [`modes`](content-blocks-animators.md#content-modes) | Game modes | `setModes` |

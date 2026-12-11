@@ -250,7 +250,7 @@ policy, and games should too:
 
 - **No map shadows by default.** Instance sets cast nothing unless they say
   `castShadow`; grass and small plants never should. A voxel world's ground
-  cover casts none ([Dressing](voxel/dressing.md)).
+  cover casts none ([Scatter](voxel/scatter.md)).
 - **Wind only near.** A foliage material's `windDistance` (m; 40 m is the
   policy's near ring) moves vertices only that close to the camera; past it
   they skip the wind's work and stand still (it fades out over the last

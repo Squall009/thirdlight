@@ -35,8 +35,8 @@ terrain and generated architecture: [the migration note](../migration.md#retired
 11. [Fog](fog.md): gas voxels, filled, painted and laid as fog bodies.
 12. [Splines](splines.md): roads, paths and rivers written into the world.
 13. [Props and plants](props-and-plants.md): stamped props, props that block
-    light, and the large plants a dressing places.
-14. [Dressing](dressing.md): what grows on a voxel material.
+    light, and the large plants a scatter places.
+14. [Scatter](scatter.md): what grows on a voxel material.
 15. [The world map, cut-aways and views](map-and-views.md): the Scene view
     over a whole world, rooms cut away as Play cuts them, debug views.
 16. [Streaming, levels and the far field](streaming.md): what loads, how it

@@ -32,8 +32,8 @@ the same record dresses a prop and a wall, so there is one oak, not an
   look, waves, flow, foam, caustics, underwater view and sounds, every
   field optional; the editor's Fluid card and its presets (ocean, lake,
   river, swamp, lava, acid) set it: [Fluids](fluids.md).
-- **`voxel.dressing`**: the dressing whose plants grow on its surfaces
-  (grass, flowers, reeds, pebbles: [Dressing](dressing.md)). A dressing the
+- **`voxel.dressing`**: the scatter whose plants grow on its surfaces
+  (grass, flowers, reeds, pebbles: [Scatter](scatter.md)). A scatter the
   project lacks is refused (`dressing_missing`); a liquid or a gas names
   none. An instance names its own, or grows its parent's.
 - **`voxel.kit`**: the voxel kit whose pieces its edges draw (a kit the

@@ -22,7 +22,7 @@ A command names an **op** (`createEntity`, `setComponent`, `publishBehavior`,
   else changed the project first. Read it again and resend. Nothing is
   overwritten by accident.
 - The answer names the new `revision`. A few commands run more commands
-  after themselves in the same undo step (a dressing or a material naming a
+  after themselves in the same undo step (a scatter or a material naming a
   model new to the world's stamps makes that model's two stamp materials
   and its stamp settings): the answer then lists them in `followed`
   `[{op, ok, requestId, revision}]` and gives `stepRevision`, the

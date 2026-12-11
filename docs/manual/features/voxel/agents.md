@@ -3,7 +3,7 @@
 **Goal:** an agent with no editor open makes a [voxel world](index.md),
 gives it materials, shapes and paints its ground, builds a house with a door
 and a flight of stairs, fills a pond, lays a bank of fog and a road, stamps a
-rock into it, grows trees from a material's dressing, reads it all back, plays
+rock into it, grows trees from a material's scatter, reads it all back, plays
 it and exports it. Every change is a `tl_command` (the editor sends the same
 commands) and one step on the project's undo line; every read is
 `tl_content_query target="voxels"`.
@@ -159,12 +159,12 @@ walk, plants keep off it) without the rock being voxels itself.
 {"op": "createEntity", "expectedRevision": "$revision", "args": {"sceneId": "$sceneId", "kind": "model", "name": "Rock", "static": true, "transform": {"position": [36, 0, -40]}, "model": {"asset": {"assetId": "$asset:rock.glb"}}}}
 ```
 
-## 9. Trees from a dressing
+## 9. Trees from a scatter
 
-A dressing lists what grows on a material; a `large` species is placed by
+A scatter lists what grows on a material; a `large` species is placed by
 the engine as a generated set (a list per 256 m tile, each plant stamped,
 never a scene object), made again when the ground under it changes. Make the
-dressing, then name it from the turf.
+scatter, then name it from the turf.
 
 ```json tl_command dressing
 {"op": "setDressing", "expectedRevision": "$revision", "args": {"dressing": {"dressingFormat": 1, "dressingId": "woods", "name": "Woods", "species": [{"model": "$asset:tree.glb", "class": "large", "density": 0.02, "spacing": 6, "scale": [0.6, 1.4]}]}}}
@@ -197,7 +197,7 @@ survey against its control points before [making a world from it](creating.md#ma
 With `world` and `points` (`[x, y, z]` metres, or `[x, z]` for the top), each
 point answers the cell there (a structure's where it is not air, else the
 world's, stamped props included: `roleName` `"prop"`) and the surface under it
-with the fields a dressing's rules read: height, slope, material, role,
+with the fields a scatter's rules read: height, slope, material, role,
 wetness, sky, the water standing on it, the gas over it, and with `distances`
 the metres to another material and to anything built. Here: the house's
 ground floor, the rock's middle, the pond, the hilltop and the road.

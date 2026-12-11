@@ -8,7 +8,7 @@ the exact fields and ops are in `tl_docs`.
 - **Whole documents and lists are replaced, not merged.** The environment
   document you name, the input actions, a dressing's species: read them
   first, change your part, send them back whole (`guides/environment`,
-  `guides/input`, `features/voxel/dressing`).
+  `guides/input`, `features/voxel/scatter`).
 - **A new object needs a scene** (or a parent); without one it is refused.
 - **An input takes one wire** in material graphs and visual scripts: over
   the API, disconnect the old wire before connecting a new one.

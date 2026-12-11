@@ -24,7 +24,7 @@
  *   surface under it (its fields, from the view's worker); the column lists
  *   each species of that material's dressing with "grows" or the condition
  *   that fails and the value read, and the fields as numbers. It writes
- *   nothing; the rules are edited on the material's Dressing card.
+ *   nothing; the rules are edited on the material's Scatter card.
  * - **Plants**: the large plants the rules grew (a generated set, never
  *   scene objects): pick one by its trunk or the ground under it, drag it
  *   over the ground, delete it, restore it, turn or size it, or add one of a
@@ -230,7 +230,7 @@ function MakeMedium({ view, use }: { view: SceneModeView; use: 'gas' | 'liquid' 
   );
 }
 
-const NO_KIT = 'The plants and the dressings Meadow, Shore and Gravel come with the Basic Kit (Create → Basic Kit); a ground made before it is added grows nothing until its material names a dressing.';
+const NO_KIT = 'The plants and the scatters Meadow, Shore and Gravel come with the Basic Kit (Create → Basic Kit); a ground made before it is added grows nothing until its material names a scatter.';
 
 /**
  * The starter grounds: a button a ground material that can be made (plain
@@ -254,7 +254,7 @@ function MakeGround({ view, empty }: { view: SceneModeView; empty?: boolean }): 
     <div className="tl-world-mode__make">
       {empty === true && <p className="tl-hint">{NO_MATERIAL}</p>}
       {offered.map((o) => (
-        <button key={o.ground.id} type="button" className="tl-btn" aria-label={`make a ${o.ground.name.toLowerCase()} material`} title={o.dressing ? `A plain ${o.ground.name.toLowerCase()} ground that grows ${o.ground.grows} (the dressing ${o.ground.dressing}).` : `A plain ${o.ground.name.toLowerCase()} ground.`} onClick={() => void make(o.ground)}>
+        <button key={o.ground.id} type="button" className="tl-btn" aria-label={`make a ${o.ground.name.toLowerCase()} material`} title={o.dressing ? `A plain ${o.ground.name.toLowerCase()} ground that grows ${o.ground.grows} (the scatter ${o.ground.dressing}).` : `A plain ${o.ground.name.toLowerCase()} ground.`} onClick={() => void make(o.ground)}>
           Make a {o.ground.name.toLowerCase()} material
         </button>
       ))}
@@ -480,7 +480,7 @@ function MakeGroundSection({ view }: { view: SceneModeView }): JSX.Element | nul
   );
 }
 
-/** What grows at the cursor and why not, and the surface's fields there. Reads only: the rules are the material's Dressing card's. */
+/** What grows at the cursor and why not, and the surface's fields there. Reads only: the rules are the material's Scatter card's. */
 function RulesColumn(view: SceneModeView): JSX.Element {
   const { world } = useWorldBrush(view, 'rules');
   useWorldStatus(view, 'Rules', RULES_HINT, world, { brush: false });
@@ -526,7 +526,7 @@ function RulesColumn(view: SceneModeView): JSX.Element {
                 </li>
               ))}
             </ul>
-            {answer.dressing !== null && <p className="tl-hint">The rules are edited on the material's Dressing card (Project → {answer.material.name} → Voxel use → Dressing). Cover is drawn within about 40 m of the camera.</p>}
+            {answer.dressing !== null && <p className="tl-hint">The rules are edited on the material's Scatter card (Project → {answer.material.name} → Voxel use → Scatter). Cover is drawn within about 40 m of the camera.</p>}
           </Section>
           <Section title="The ground here">
             <dl className="tl-world-rules__fields" aria-label="surface fields at the cursor">
@@ -597,7 +597,7 @@ function PlantsColumn(view: SceneModeView): JSX.Element {
       <Section title="Tool">
         <ToolGrid tools={PLANTS_TOOLS} active={state.plants} onPick={(id) => set({ plants: id as PlantsKind })} aria="world plants tool" cols={3} disabled={world === null} />
       </Section>
-      {options.length === 0 && <p className="tl-hint">No dressing holds a large species yet: give a ground material's dressing one (Project → the material → Dressing → a species of class large). Trees, bushes and rocks then grow where its rules say.</p>}
+      {options.length === 0 && <p className="tl-hint">No scatter holds a large species yet: give a ground material's scatter one (Project → the material → Scatter → a species of class large). Trees, bushes and rocks then grow where its rules say.</p>}
       {state.plants === 'pick' ? (
         <Section title="Picked">
           <PickedPlantSection view={view} />
@@ -619,7 +619,7 @@ function PlantsColumn(view: SceneModeView): JSX.Element {
             </select>
           </label>
           {state.plants === 'grow' ? (
-            <SliderField label="Radius" aria="plants brush radius" value={state.plantRadius} min={PLANT_BRUSH_LIMITS.radiusMin} max={PLANT_BRUSH_LIMITS.radiusMax} step={0.5} unit="m" hint="The species grows this far round the click, by its own density, spacing, size and turn, on ground whose material names its dressing." onChange={(plantRadius) => set({ plantRadius })} />
+            <SliderField label="Radius" aria="plants brush radius" value={state.plantRadius} min={PLANT_BRUSH_LIMITS.radiusMin} max={PLANT_BRUSH_LIMITS.radiusMax} step={0.5} unit="m" hint="The species grows this far round the click, by its own density, spacing, size and turn, on ground whose material names its scatter." onChange={(plantRadius) => set({ plantRadius })} />
           ) : (
             <>
               <SliderField label="Turn" aria="plants add turn" value={state.plantYaw} min={0} max={360} step={15} unit="°" hint="The added plant's turn about up." onChange={(plantYaw) => set({ plantYaw })} />
@@ -628,7 +628,7 @@ function PlantsColumn(view: SceneModeView): JSX.Element {
           )}
         </Section>
       )}
-      <p className="tl-hint">These plants are grown by the rules of the dressings their ground's materials name, and made again where the ground or the rules change; a hand edit here (a delete, a move, an added plant, a brush's erases and added plants) is kept through that. Each is one step on the undo line. They are drawn within the world's detail reach, their cells beyond it.</p>
+      <p className="tl-hint">These plants are grown by the rules of the scatters their ground's materials name, and made again where the ground or the rules change; a hand edit here (a delete, a move, an added plant, a brush's erases and added plants) is kept through that. Each is one step on the undo line. They are drawn within the world's detail reach, their cells beyond it.</p>
     </div>
   );
 }

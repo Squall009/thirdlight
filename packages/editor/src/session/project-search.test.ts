@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { kindsOfType, parseSearch, typeOf, withType } from './project-search';
+import { kindsOfType, parseSearch, shownKind, typeOf, withType } from './project-search';
 
 describe('the project window search', () => {
   it('reads t: kinds, l: labels and the words', () => {
@@ -26,5 +26,12 @@ describe('the project window search', () => {
     expect(typeOf('t:audio hello')).toBe('audio');
     expect(typeOf('t:script')).toBeNull();
     expect(typeOf('hello')).toBeNull();
+  });
+
+  it('shows the dressing kind as scatter, and t: takes either word', () => {
+    expect(shownKind('dressing')).toBe('scatter');
+    expect(shownKind('material')).toBe('material');
+    expect(kindsOfType('scatter')).toEqual(['dressing']);
+    expect(kindsOfType('dressing')).toEqual(['dressing']);
   });
 });

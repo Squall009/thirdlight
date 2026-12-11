@@ -7,7 +7,7 @@ and which ones you can change.
 
 A project holds as many assets, resources and scenes as a full game needs:
 models, textures, sounds, prefabs, scripts, materials, scenes, dialogues,
-voxel kits, dressings. There is no per-project count of any of them. Each is
+voxel kits, scatters. There is no per-project count of any of them. Each is
 its own file, so what is bounded is **one file's size** and **the running
 game's memory**.
 

@@ -13,7 +13,7 @@ command that makes any object, and one undo step too.
 
 The rail has seven parts: **Sculpt**, **Paint**, **Fill**, **Splines**,
 **Rules**, **Plants** and **Select**. Fog has a page of its own ([Fog](fog.md)), and so has what grows
-on the ground ([Dressing](dressing.md)).
+on the ground ([Scatter](scatter.md)).
 
 ## Opening it
 
@@ -181,13 +181,13 @@ click without a drag makes nothing. What the spline writes and keeps:
 ## Rules
 
 The Rules rail reads; it changes nothing. It answers "what grows here, and
-why not" for the plants a material's [dressing](dressing.md) grows.
+why not" for the plants a material's [scatter](scatter.md) grows.
 
 - **Read** (I): move the pointer over the ground. A small ring marks the
   cell read. **Click** to hold the read where it is (so the pointer can go
   to the column); click elsewhere to move it; Esc lets go.
-- **What grows here**: the material under the pointer and its dressing,
-  then every species of that dressing in order:
+- **What grows here**: the material under the pointer and its scatter,
+  then every species of that scatter in order:
   - ✓ **grows**, at its full density or at a share of it, with the
     conditions that thin it there;
   - ✗ **does not grow**, with the first condition that fails and the number
@@ -198,18 +198,18 @@ why not" for the plants a material's [dressing](dressing.md) grows.
     spacing, the share kept where a condition fades), where not the
     failing condition and the number read. Whether a plant stands at this
     very point is the Plants rail's to show.
-  A material that names no dressing says so.
+  A material that names no scatter says so.
 - **The ground here**: the numbers the conditions are checked against at
   that point: material, role, slope, height, open sky or under cover,
   wetness, water depth, the distance to another material and the distance
   to construction (8 m means "none within 8 m"). Read a spot where a plant
   should grow, and type what you see into the species' condition.
-- **Starter ground**: while the Basic Kit's dressings have no material yet,
+- **Starter ground**: while the Basic Kit's scatters have no material yet,
   buttons make a plain **grass**, **shore** or **gravel** material that
   names the kit's Meadow, Shore or Gravel. Without the kit in the project
   the panel says how to add it (Create → Basic Kit).
 
-The rules themselves are edited on the material's **Dressing card**
+The rules themselves are edited on the material's **Scatter card**
 (Project window → the material → Voxel use). The Scene view grows each
 change at once, here too. Cover is drawn within about 40 m of where the
 view looks.
@@ -220,14 +220,14 @@ are made. A script reads the same numbers with
 
 ## Plants
 
-The Plants rail works on the **large plants** the rules grew (a dressing's
-large species: [Large species](dressing.md#large-species)). They are not
+The Plants rail works on the **large plants** the rules grew (a scatter's
+large species: [Large species](scatter.md#large-species)). They are not
 scene objects, so the Hierarchy does not list them and the gizmo does not
 move them; this rail does. Each gesture is one command and one undo step:
 
 - **Pick**: click a tree, bush or rock (its trunk, or the ground under its
   crown: the plant standing nearest the point is picked). The column names
-  it (its model, dressing and species, whether a hand edit stands on it),
+  it (its model, scatter and species, whether a hand edit stands on it),
   where it stands, its turn and size.
 - **Move**: press on the picked plant and drag: its foot follows the ground
   under the pointer (a ring at the foot), and the release is one
@@ -243,8 +243,8 @@ move them; this rail does. Each gesture is one command and one undo step:
 - **Grow** (a brush): pick a species and a radius and click the ground: one
   `plantsAdd` with that radius grows the species round the click by its own
   density, spacing, size and turn, on ground whose material names its
-  dressing, clear of the plants standing
-  ([how hand edits last](dressing.md#large-species)).
+  scatter, clear of the plants standing
+  ([how hand edits last](scatter.md#large-species)).
 - **Clear** (a brush): a radius and a click: one `plantsErase` with that
   radius takes out every plant whose foot stands in it, those the rules grew
   (each an erase the rules keep) and those added by hand (gone).

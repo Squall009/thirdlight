@@ -16,6 +16,7 @@ import { prefabPicture } from '../../session/prefab-copy';
 import { TileImage } from '../assets/TileImage';
 import { kindIcon } from '../../session/item-icons';
 import { MaterialBadges } from '../material/MaterialVoxelSection';
+import { shownKind } from '../../session/project-search';
 
 /** How a list draws its items: tiles in a grid, or one row each. */
 export type ProjectView = 'grid' | 'list';
@@ -179,7 +180,7 @@ export function ItemTile(p: Common & { e: IndexEntryView; thumbnails?: TileThumb
       <span className="tl-tile__name">{p.e.name}</span>
       {p.view === 'list' && <span className="tl-project__cell tl-project__cell--path">{p.e.path ?? ''}</span>}
       <span className={p.view === 'grid' ? 'tl-tile__meta' : 'tl-project__cell tl-project__cell--kind'}>
-        {p.e.kind}
+        {shownKind(p.e.kind)}
         {p.badges !== undefined && p.badges.length > 0 && <MaterialBadges badges={p.badges} />}
       </span>
     </li>

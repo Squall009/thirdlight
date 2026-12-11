@@ -38,7 +38,7 @@ These protect the runtime and are not tuning values. A project has **no count
 limit on its assets or resources** (models, textures, audio, fonts,
 prefabs, scripts, scenes, materials, animators, timelines, UI documents and
 themes, dialogues and speakers, effects, graphs, script libraries,
-environment presets, event sounds, voxel kits and dressings): each is its own
+environment presets, event sounds, voxel kits and scatters): each is its own
 file, and only one file's size and the runtime's memory are bounded
 (`tests/count-caps.test.ts` and `tests/integration/count-caps` guard it). Each
 limit below is a per-file size, a per-object size or a runtime budget, with

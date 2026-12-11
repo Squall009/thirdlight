@@ -7,7 +7,7 @@ cheaply, placed by hand with a brush or from a list. Every setting is in
 An instance set is one object that draws up to 65,536 copies of one model.
 Copies have no ids, colliders or scripts. For copies a player interacts
 with, use objects or prefabs; for plants laid by rules over a voxel world,
-use a material's [dressing](../features/voxel/dressing.md) (see
+use a material's [scatter](../features/voxel/scatter.md) (see
 [which tool](which-tool.md)).
 
 ## In the editor
@@ -21,8 +21,10 @@ use a material's [dressing](../features/voxel/dressing.md) (see
    copies' own settings: **Density** (copies per m²), **Spacing**, **Scale
    min/max**, **Rotation**, **Align** (0 upright, 100 % along the surface)
    and **Seed**. Drag in the Scene view: copies land on anything that
-   collides — objects with a collider (a voxel world's ground takes none
-   yet). One stroke is one
+   collides — objects with a collider (a voxel world's ground takes none:
+   brush trees, bushes and rocks onto it with the world editor's Plants
+   rail, **Grow** and **Clear**, a material's scatter's large species;
+   [the world editor](../features/voxel/world-editor.md#plants)). One stroke is one
    undo step. The brush keys work while it is on: `[` / `]` size, `F` then
    drag to resize in the view, `X` paint / erase, `Ctrl` held erases one
    stroke.
