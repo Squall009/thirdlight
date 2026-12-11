@@ -2913,6 +2913,7 @@
 "type.PackedChannel": {"page":"types-g-p.md","section":"type-packed-channel"},
 "type.PackedFrom": {"page":"types-g-p.md","section":"type-packed-from"},
 "type.PaintInstancesArgs": {"page":"types-g-p.md","section":"type-paint-instances-args"},
+"type.PaintOnly": {"page":"types-g-p.md","section":"type-paint-only"},
 "type.PaintVec3": {"page":"types-g-p.md","section":"type-paint-vec3"},
 "type.PaintVerticesArgs": {"page":"types-g-p.md","section":"type-paint-vertices-args"},
 "type.PartialTransformArgs": {"page":"types-g-p.md","section":"type-partial-transform-args"},

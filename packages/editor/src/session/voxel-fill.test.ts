@@ -16,7 +16,7 @@ import { densityPercent, gasOverlayShown, worldBrushStore, paletteTiles, paintsF
 describe('a fill is one flood command', () => {
   it('fog: the seed, the level in cells, the gas, the reach in cells and the fade in metres, as the backend reads them', () => {
     const c = canonicalEditCommand(floodCommand({ grid: 0, seed: [4, -3, 9], levelM: 1.25, gas: 40, reachM: 32, fadeM: 1.5 })) as FloodEdit;
-    expect(c).toEqual({ v: 6, grid: 0, kind: 'flood', seed: [4, -3, 9], level: 2.5, value: { material: 40, role: VOXEL_ROLE.gas }, reach: 64, fade: 1.5 });
+    expect(c).toEqual({ v: 7, grid: 0, kind: 'flood', seed: [4, -3, 9], level: 2.5, value: { material: 40, role: VOXEL_ROLE.gas }, reach: 64, fade: 1.5 });
     // No fade: the field is left out (the command refuses a fade of 0).
     expect(canonicalEditCommand(floodCommand({ grid: 0, seed: [0, 0, 0], levelM: 2, gas: 40, reachM: 8, fadeM: 0 }))).not.toHaveProperty('fade');
   });
@@ -92,7 +92,7 @@ describe('the fog brush is one brush command', () => {
 
   it('paint is a gas of the picked gas at the density, the dabs as its points, the rim as set', () => {
     const c = canonicalEditCommand(voxelStrokeCommand({ ...base, kind: 'fog', voxel: GAS, density: 6 })) as BrushEdit;
-    expect(c).toEqual({ v: 6, grid: 0, kind: 'brush', shape: 'sphere', size: [2.5, 2.5, 2.5], points: [0.5, 0.5, 0.5, 3.5, 0.5, 0.5], mode: 'gas', voxel: GAS, smooth: true, density: 6 });
+    expect(c).toEqual({ v: 7, grid: 0, kind: 'brush', shape: 'sphere', size: [2.5, 2.5, 2.5], points: [0.5, 0.5, 0.5, 3.5, 0.5, 0.5], mode: 'gas', voxel: GAS, smooth: true, density: 6 });
     expect(canonicalEditCommand(voxelStrokeCommand({ ...base, soft: false, kind: 'fog', voxel: GAS, density: 6 }))).toMatchObject({ smooth: false });
     // Without a gas there is nothing to paint: never sent.
     expect(voxelStrokeCommand({ ...base, kind: 'fog', density: 6 })).toBeNull();

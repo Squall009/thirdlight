@@ -89,6 +89,13 @@ of a 1 m ball at cell (0, 4, 0):
   and leaves every cell's role and shape: a brush over a wall's top and
   the roof beside it repaints both and each stays what it is. With a
   `role`, a paint writes that one role into every cell it covers.
+- **Paint leaves liquids and gases.** From `"v": 7` a `paint` (brush, fill
+  or stamp) leaves liquid and gas cells as they are, so a band painted
+  over a room's whole box keeps its fog and a lake its water. `"only"`
+  (1 … 64 material ids) paints just the cells of those materials, a
+  liquid or a gas named there too: `{"mode": "paint", "only": [193],
+  …}` repaints one wall material and nothing beside it. Before `"v": 7`
+  a paint changes every cell that is not air, as it always did.
 - **What follows a stroke.** A [water body](water.md) whose reach a stroke
   meets writes its water again in the same step, and a [fog body](fog.md)
   whose box it meets its fog; a [spline](splines.md) that writes voxels

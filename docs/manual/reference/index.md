@@ -29,7 +29,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (acknowledgeBehaviorTrust to setTransform)](ops-detail-a-s.md) | 98 sections |
 | [Command op arguments (setUiDocument to writeKitTestScene)](ops-detail-s-w.md) | setUiDocument, setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
 | [Types (AcknowledgeBehaviorTrustArgs to GameMode)](types-a-g.md) | 98 sections |
-| [Types (GameShell to PublishAssetAnimation)](types-g-p.md) | 100 sections |
+| [Types (GameShell to PublishAssetAnimation)](types-g-p.md) | 101 sections |
 | [Types (PublishAssetArgs to UiTweenKind)](types-p-u.md) | 83 sections |
 | [Types (UiWidget to WindOctave)](types-u-w.md) | 33 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |

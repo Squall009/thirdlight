@@ -51,8 +51,8 @@ describe('the voxel brush: cells, spacing and the dabs of a drag', () => {
 
 describe('the voxel brush: a stroke is one edit command the backend reads', () => {
   it('each tool sends its mode: add and dig with the rim, smooth and flatten with no voxel, flatten its height', () => {
-    expect(read(stroke({ kind: 'add', voxel: { material: 7, role: VOXEL_ROLE.terrain, wetness: 0 }, cells: [[3, 0, 2], [5, 0, 2]] }))).toEqual({ v: 6, grid: 0, kind: 'brush', shape: 'sphere', size: [4.5, 4.5, 4.5], points: [3.5, 0.5, 2.5, 5.5, 0.5, 2.5], mode: 'add', voxel: { material: 7, role: VOXEL_ROLE.terrain, wetness: 0 }, smooth: true });
-    expect(read(stroke({ kind: 'dig', soft: false, shape: 'box', across: 1, grid: 4 }))).toEqual({ v: 6, grid: 4, kind: 'brush', shape: 'box', size: [0.5, 0.5, 0.5], points: [0.5, 0.5, 0.5], mode: 'dig', smooth: false });
+    expect(read(stroke({ kind: 'add', voxel: { material: 7, role: VOXEL_ROLE.terrain, wetness: 0 }, cells: [[3, 0, 2], [5, 0, 2]] }))).toEqual({ v: 7, grid: 0, kind: 'brush', shape: 'sphere', size: [4.5, 4.5, 4.5], points: [3.5, 0.5, 2.5, 5.5, 0.5, 2.5], mode: 'add', voxel: { material: 7, role: VOXEL_ROLE.terrain, wetness: 0 }, smooth: true });
+    expect(read(stroke({ kind: 'dig', soft: false, shape: 'box', across: 1, grid: 4 }))).toEqual({ v: 7, grid: 4, kind: 'brush', shape: 'box', size: [0.5, 0.5, 0.5], points: [0.5, 0.5, 0.5], mode: 'dig', smooth: false });
     // A voxel handed to a tool that writes none is left out (the command would be refused with it).
     expect(read(stroke({ kind: 'smooth', voxel: { material: 7, role: VOXEL_ROLE.terrain, wetness: 0 } }))).toMatchObject({ mode: 'smooth', smooth: true });
     expect(read(stroke({ kind: 'smooth' })).voxel).toBeUndefined();
@@ -77,7 +77,7 @@ describe('the voxel brush: a stroke is one edit command the backend reads', () =
 
   it('a paint names its material and wetness and no role, hard-rimmed', () => {
     const c = read(stroke({ kind: 'paint', soft: true, voxel: { material: 9, wetness: 5 } }));
-    expect(c).toMatchObject({ v: 6, mode: 'paint', voxel: { material: 9, wetness: 5 }, smooth: false });
+    expect(c).toMatchObject({ v: 7, mode: 'paint', voxel: { material: 9, wetness: 5 }, smooth: false });
     expect(c.voxel).not.toHaveProperty('role');
   });
 

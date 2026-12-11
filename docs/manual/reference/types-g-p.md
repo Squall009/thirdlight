@@ -1194,6 +1194,18 @@ interface PaintInstancesArgs extends InstanceStroke {
 }
 ```
 
+<a id="type-paint-only"></a>
+### PaintOnly
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** Version 7, a `paint` only (brush, fill or stamp): the materials whose cells it paints, ascending, each once. */
+interface PaintOnly {
+  readonly only?: readonly number[];
+}
+```
+
 <a id="type-paint-vec3"></a>
 ### PaintVec3
 

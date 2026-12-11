@@ -150,6 +150,8 @@ interface Plan {
   readonly density?: number;
   /** The exact shape written (set only). */
   readonly shape?: number;
+  /** A version 7 paint's reach: it leaves liquid and gas cells, and with `only` paints just those materials' cells. */
+  readonly paints?: { readonly only: readonly number[] | null };
   /** Coverage for the cells of one chunk, or null when the stroke cannot reach it. */
   readonly cover?: (grid: ChunkGrid, cx: number, cy: number, cz: number) => Cover | null;
   /** Listed cells by chunk key, local indices ascending (set and dig). */
@@ -343,6 +345,12 @@ function listPlan(grid: ChunkGrid, cells: readonly number[], mode: EditMode, vox
 }
 
 function planOf(grid: ChunkGrid, cmd: VoxelEditCommand, stamps: StampResolver | undefined): Plan {
+  const plan = strokePlan(grid, cmd, stamps);
+  if ((cmd.kind !== 'brush' && cmd.kind !== 'fill' && cmd.kind !== 'stamp') || cmd.mode !== 'paint' || cmd.v < 7) return plan;
+  return { ...plan, paints: { only: cmd.only ?? null } };
+}
+
+function strokePlan(grid: ChunkGrid, cmd: VoxelEditCommand, stamps: StampResolver | undefined): Plan {
   switch (cmd.kind) {
     case 'brush':
       return cmd.mode === 'smooth' || cmd.mode === 'flatten' ? surfacePlan(cmd) : brushPlan(cmd);
@@ -466,7 +474,7 @@ function nextVoxel(plan: Plan, cov: number, old: Readonly<VoxelRecord>, out: Vox
       break;
     }
     case 'paint':
-      if (oldAir) return false;
+      if (oldAir || !paintReaches(plan, old)) return false;
       out.material = v!.material;
       // A paint that names no role leaves each cell its own, and a role that holds no wetness dry.
       out.role = v!.role ?? old.role;
@@ -475,6 +483,13 @@ function nextVoxel(plan: Plan, cov: number, old: Readonly<VoxelRecord>, out: Vox
       break;
   }
   return out.material !== old.material || out.role !== old.role || out.wetness !== old.wetness || out.shape !== old.shape;
+}
+
+/** Whether a paint changes a cell (not air): before version 7 every one; from it, a named material's, else any but a liquid's or a gas's. */
+function paintReaches(plan: Plan, old: Readonly<VoxelRecord>): boolean {
+  if (plan.paints === undefined) return true;
+  const only = plan.paints.only;
+  return only !== null ? only.includes(old.material) : !isMediumRole(old.role);
 }
 
 /** Chunk keys of a cell box, in key order (x, then z, then y). */
