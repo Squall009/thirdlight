@@ -49,3 +49,35 @@ export function drawIntoOwnTarget<T>(renderer: OwnTargetRenderer, target: THREE.
     renderer.setMRT?.(mrt0);
   }
 }
+
+/**
+ * Run `draw` with the renderer's outputs (MRT) put aside and back, its target left to `draw`: for three's own helpers
+ * that set their targets themselves and keep whatever outputs are set (the PMREM generator's cube camera and blur).
+ */
+export function withOutputsAside<T>(renderer: OwnTargetRenderer, draw: () => T): T {
+  const mrt0 = renderer.getMRT?.() ?? null;
+  renderer.setMRT?.(null);
+  try {
+    return draw();
+  } finally {
+    renderer.setMRT?.(mrt0);
+  }
+}
+
+/** What the environment asks of three's PMREM generator. */
+export interface PmremLike {
+  fromScene(scene: THREE.Scene, sigma?: number, near?: number, far?: number, options?: { renderTarget?: unknown }): { texture: THREE.Texture; dispose(): void };
+  fromEquirectangular(texture: THREE.Texture): { texture: THREE.Texture; dispose(): void };
+  fromCubemap(texture: THREE.CubeTexture): { texture: THREE.Texture; dispose(): void };
+  dispose(): void;
+}
+
+/** A PMREM generator whose every bake draws with the renderer's outputs put aside (a bake made while a precompile holds the scene pass's). */
+export function pmremWithOutputsAside(renderer: OwnTargetRenderer, pmrem: PmremLike): PmremLike {
+  return {
+    fromScene: (scene, sigma, near, far, options) => withOutputsAside(renderer, () => pmrem.fromScene(scene, sigma, near, far, options)),
+    fromEquirectangular: (texture) => withOutputsAside(renderer, () => pmrem.fromEquirectangular(texture)),
+    fromCubemap: (texture) => withOutputsAside(renderer, () => pmrem.fromCubemap(texture)),
+    dispose: () => pmrem.dispose(),
+  };
+}

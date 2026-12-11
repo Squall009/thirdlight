@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { ExposureMeter } from './exposure-meter';
-import { drawIntoOwnTarget } from './own-target-draw';
+import { drawIntoOwnTarget, pmremWithOutputsAside, type PmremLike } from './own-target-draw';
 import { FarBrickPalette } from './voxel-far-palette';
 import type { VoxelSurface } from './voxel-surface';
 
@@ -102,5 +102,32 @@ describe('a draw into a target of its own', () => {
     ).toThrow('lost device');
     expect(drawn[1]).toEqual({ target: own, face: 0, level: 0, mrt: null });
     expect(state).toEqual({ target: before, face: 3, level: 1, mrt: 'scene outputs' });
+  });
+
+  it("bakes a sky's PMREM with no outputs while the scene pass holds its two: three's cube camera keeps whatever is set", () => {
+    const scene = scenePass();
+    const { renderer, state, drawn } = recordingRenderer(scene.target, scene.mrt);
+    const three = Object.assign(renderer, { coordinateSystem: THREE.WebGPUCoordinateSystem, xr: { enabled: false }, reversedDepthBuffer: false, autoClear: true });
+    const cube = new THREE.CubeRenderTarget(16);
+    const sky = new THREE.Scene();
+    // A generator whose bake draws as three's does: its cube camera sets its target face by face, never the outputs.
+    const generator: PmremLike = {
+      fromScene: (s) => {
+        new THREE.CubeCamera(0.1, 100, cube).update(three as unknown as THREE.Renderer, s);
+        return { texture: cube.texture, dispose: () => undefined };
+      },
+      fromEquirectangular: () => ({ texture: cube.texture, dispose: () => undefined }),
+      fromCubemap: () => ({ texture: cube.texture, dispose: () => undefined }),
+      dispose: () => undefined,
+    };
+    generator.fromScene(sky);
+    expect(drawn.length).toBe(6);
+    expect(drawn.every((d) => d.mrt === scene.mrt), 'unwrapped, the six faces draw with the scene pass\'s outputs (an empty output struct)').toBe(true);
+    drawn.length = 0;
+    pmremWithOutputsAside(renderer, generator).fromScene(sky);
+    expect(drawn.map((d) => [d.target, d.face, d.mrt])).toEqual([0, 1, 2, 3, 4, 5].map((f) => [cube, f, null]));
+    expect(state.target).toBe(scene.target);
+    expect(state.mrt).toBe(scene.mrt);
+    cube.dispose();
   });
 });
