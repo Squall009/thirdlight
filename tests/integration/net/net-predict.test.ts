@@ -160,6 +160,8 @@ describe('prediction and correction (netTransform.predict)', () => {
       const last = events.filter((e) => e.kind === 'corrected').at(-1);
       expect(last.snapped).toBe(true);
       expect(last.error).toBeCloseTo(30, 6);
+      // The script's own checks held (a throw there would only have switched it off).
+      expect((h.rt.getDiagnostics().diagnostics.errors as Any[]).filter((e) => e.code === 'module_error')).toEqual([]);
     } finally {
       h.dispose();
     }

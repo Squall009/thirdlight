@@ -1928,6 +1928,18 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Move the object the local player drives (a networked transform with `predict`) at once, before its server answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later (`snapshots`, `paths`) co"
     },
     {
+      "name": "spawn",
+      "kind": "method",
+      "detail": "(space: string, batch: NetSpawnBatch): number",
+      "doc": "Queue copies of a networked prefab (see `NetSpawnBatch`): each comes in with its network id in the space, at its start position and facing, with its own property values, as the step's spawn budget allows (a crowd takes a few steps; `find` n"
+    },
+    {
+      "name": "despawn",
+      "kind": "method",
+      "detail": "(space: string, netIds?: ArrayLike<number> | undefined): number",
+      "doc": "The copies with these network ids leave (at the next step boundary; `find` no longer names them now): a copy without a script waits in its prefab's pool for a later spawn, one with a script is destroyed. No ids: every copy of the space, its"
+    },
+    {
       "name": "events",
       "kind": "method",
       "detail": "(space?: string | undefined): readonly NetObjectEvent[]",

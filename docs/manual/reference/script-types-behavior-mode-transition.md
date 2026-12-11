@@ -1,8 +1,25 @@
-# Script API types (from `BehaviorModeEvent`)
+# Script API types (from `BehaviorModeTransition`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-mode-transition"></a>
+## `BehaviorModeTransition`
+
+```ts
+/** How a switch looks (absent fields: the target mode's own transition, then the camera's blend). */
+export interface BehaviorModeTransition {
+  /** The camera blend into the mode's camera: cut, linear or eased. */
+  blend?: 'cut' | 'linear' | 'eased';
+  /** Seconds of the camera blend (0–30). */
+  blendTime?: number;
+  /** A UI document shown from the switch for `fadeTime` seconds (its show/hide tweens make the fade). */
+  fade?: string;
+  /** Seconds the fade document stays (0.05–10; default 0.5). */
+  fadeTime?: number;
+}
+```
 
 <a id="script-type-behavior-mode-event"></a>
 ## `BehaviorModeEvent`
@@ -729,6 +746,30 @@ export interface NetPredictMove {
   readonly speed?: number;
   /** A set yaw (radians about +Y, 0 facing +Z); absent: it faces its travel. */
   readonly facing?: number;
+}
+```
+
+<a id="script-type-net-spawn-batch"></a>
+## `NetSpawnBatch`
+
+```ts
+/**
+ * Copies for `ctx.net.objects.spawn`, as arrays (typed or not): `n` copies of one prefab.
+ *
+ * - `prefab` — the prefab's id (its root has a `netObject`; the copies take its space and these ids);
+ * - `ids` — n network ids;
+ * - `positions` — 3n numbers, each copy's root position x, y, z (world metres);
+ * - `yaws` — optional, n yaws (radians about +Y, 0 facing +Z), or `rotations` — optional, 4n quaternion numbers;
+ *   neither: the prefab root's rotation;
+ * - `properties` — optional, n objects (or null): each copy's root script's property values over the prefab's.
+ */
+export interface NetSpawnBatch {
+  readonly prefab: string;
+  readonly ids: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly properties?: readonly (Readonly<Record<string, unknown>> | null | undefined)[];
 }
 ```
 

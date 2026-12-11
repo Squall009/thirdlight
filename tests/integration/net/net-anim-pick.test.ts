@@ -99,6 +99,8 @@ describe('animator feed and picking (netTransform)', () => {
       expect(along.every((r) => r.hit === 'walker')).toBe(true);
       expect(along.every((r) => r.left === null)).toBe(true);
       expect(hits.at(-1)!.x).toBeCloseTo(TO, 6);
+      // The script's own checks held (a throw there would only have switched it off).
+      expect((h.rt.getDiagnostics().diagnostics.errors as Any[]).filter((e) => e.code === 'module_error')).toEqual([]);
     } finally {
       h.dispose();
     }

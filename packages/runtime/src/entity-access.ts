@@ -244,6 +244,22 @@ export class EntityAccess {
 
   // ---- reads --------------------------------------------------------------------------------
 
+  /**
+   * The engine switches objects off or on at a step boundary, as a script's
+   * `object.active` write does (a networked copy parked in its pool, or taken
+   * from it).
+   */
+  switchNow(ids: readonly string[], active: boolean): void {
+    let changed = false;
+    for (const id of ids) {
+      if (this.selfInactive.has(id) !== active) continue;
+      if (active) this.selfInactive.delete(id);
+      else this.selfInactive.add(id);
+      changed = true;
+    }
+    if (changed) this.refreshInactive();
+  }
+
   /** Objects switched off (with their children). */
   inactive(): ReadonlySet<string> {
     return this.inactiveSet;

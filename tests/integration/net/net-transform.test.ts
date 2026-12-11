@@ -89,7 +89,7 @@ describe('snapshot interpolation (netTransform)', () => {
     // The curve's bend over 50 ms is under 4 mm; float32 positions add well under 1 mm.
     expect(worst).toBeLessThan(0.01);
     expect(worstYaw).toBeLessThan(0.01);
-    expect(h.rt.net.objects.counts()).toEqual({ rows: 1, moving: 1 });
+    expect(h.rt.net.objects.counts()).toMatchObject({ rows: 1, moving: 1 });
     h.dispose();
   });
 

@@ -1311,6 +1311,8 @@ export class RuntimeInstance implements Runtime {
     // The spawns and destroys the last step requested, in order.
     if (!this.entities.applySpawnOps()) return false;
     this.entities.spawnRequests.stepBoundary();
+    // The copies servers asked for, as the step's spawn slice pays for them; despawned ones parked or destroyed.
+    if (!this.entities.netSpawns.boundary()) return false;
     // A restart asked for last step, then the game mode's step start
     // (last step's events end; a script's switch applies now).
     if (this.run.restartDue && !this.restartRun(ordinal)) return false;

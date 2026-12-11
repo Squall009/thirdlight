@@ -9,7 +9,7 @@ import type { EntityV3, PrefabDefinition } from '@thirdlight/project-model';
 
 import { BehaviorHostError } from './behavior';
 import type { SavedSpawnCopy } from './save-sections';
-import { MAX_LIVE_SPAWNED, MAX_SPAWNS_PER_STEP, SPAWN_ID_PREFIX, expandPrefab, parseSpawnOptions } from './spawn';
+import { MAX_LIVE_SPAWNED, MAX_SPAWNS_PER_STEP, SPAWN_ID_PREFIX, expandPrefab, parseSpawnOptions, type SpawnPlacement } from './spawn';
 import type { BehaviorSpawnControl, TransformState } from './types';
 
 /** One requested spawn or destroy, applied at the next step boundary in request order. */
@@ -47,6 +47,8 @@ export class SpawnRequests {
   private refusalLogged = false;
   /** The property values each live copy was spawned with (by root id), kept by a save. */
   private readonly copyProperties = new Map<string, Readonly<Record<string, unknown>>>();
+  /** Copies a server asked for (`ctx.net.objects.spawn`), by root id: a save does not keep them (their server does). */
+  private readonly netCopies = new Set<string>();
 
   constructor(private readonly host: SpawnRequestHost) {}
 
@@ -129,10 +131,25 @@ export class SpawnRequests {
     if (op.properties !== undefined) this.copyProperties.set(op.entities[0]!.id, op.properties);
   }
 
+  /**
+   * A copy a server asked for: ids handed out and the prefab expanded as
+   * `ctx.spawn` does, its root's placement and property values given (checked
+   * by the caller); added by the caller at the step boundary.
+   */
+  netCopy(def: PrefabDefinition, placement: SpawnPlacement): EntityV3[] {
+    const ids = def.entities.map(() => this.allocate());
+    for (const id of ids) this.reserved.delete(id);
+    this.netCopies.add(ids[0]!);
+    return expandPrefab(def, ids, placement, (b) => this.host.entityRefKeysOf(b));
+  }
+
   /** Spawned objects left the game. */
   removed(ids: Iterable<string>): void {
-    if (this.copyProperties.size === 0) return;
-    for (const id of ids) this.copyProperties.delete(id);
+    if (this.copyProperties.size === 0 && this.netCopies.size === 0) return;
+    for (const id of ids) {
+      this.copyProperties.delete(id);
+      this.netCopies.delete(id);
+    }
   }
 
   /** The step boundary: the per-step budget and its refusal line start over. */
@@ -168,6 +185,7 @@ export class SpawnRequests {
       }
     }
     for (const rootId of roots) {
+      if (this.netCopies.has(rootId)) continue;
       const root = this.host.spawned().get(rootId)!;
       const prefabId = (root.components as { prefab?: { prefabId?: string } }).prefab?.prefabId;
       const t = this.host.transformOf(rootId);

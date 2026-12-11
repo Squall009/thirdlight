@@ -1023,6 +1023,21 @@ export interface BehaviorNetObjects {
    */
   predict(space: string, netId: number, move: NetPredictMove): boolean;
   /**
+   * Queue copies of a networked prefab (see `NetSpawnBatch`): each comes in with its network id in the space, at its
+   * start position and facing, with its own property values, as the step's spawn budget allows (a crowd takes a few
+   * steps; `find` names each once it is in). Returns how many were queued (a taken id, a bad entry: skipped, said in
+   * the play log).
+   * @graphNode skip networked objects are fed from code
+   */
+  spawn(space: string, batch: NetSpawnBatch): number;
+  /**
+   * The copies with these network ids leave (at the next step boundary; `find` no longer names them now): a copy
+   * without a script waits in its prefab's pool for a later spawn, one with a script is destroyed. No ids: every copy
+   * of the space, its pools and its queue go (a map change). Returns how many copies (queued ones included).
+   * @graphNode skip networked objects are fed from code
+   */
+  despawn(space: string, netIds?: ArrayLike<number>): number;
+  /**
    * The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of
    * all.
    * @graphNode skip networked objects are fed from code
@@ -1220,22 +1235,5 @@ export interface BehaviorDialogueHistoryEntry {
   readonly text: string;
   /** A line, or the option the player picked. */
   readonly choice: boolean;
-}
-```
-
-<a id="script-type-behavior-mode-transition"></a>
-## `BehaviorModeTransition`
-
-```ts
-/** How a switch looks (absent fields: the target mode's own transition, then the camera's blend). */
-export interface BehaviorModeTransition {
-  /** The camera blend into the mode's camera: cut, linear or eased. */
-  blend?: 'cut' | 'linear' | 'eased';
-  /** Seconds of the camera blend (0–30). */
-  blendTime?: number;
-  /** A UI document shown from the switch for `fadeTime` seconds (its show/hide tweens make the fade). */
-  fade?: string;
-  /** Seconds the fade document stays (0.05–10; default 0.5). */
-  fadeTime?: number;
 }
 ```

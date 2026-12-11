@@ -27,6 +27,7 @@ import { NET_TRANSFORM_DEFAULTS, NET_TRANSFORM_LIMITS } from '@thirdlight/projec
 import type { NetAnimatorFeed } from './animator-system';
 import { netPath, SnapshotBuffer, stepPath, yawRotation, type NetMotionTuning, type NetPath } from './net-motion';
 import { NET_CORRECTION_EVENT_M, NetPrediction, type NetCorrection, type NetPredictMove } from './net-predict';
+import type { NetSpawnBatch, NetSpawns } from './net-spawns';
 import { PATH_POINTS_PER_ADVANCE } from './path-follower';
 import type { TransformState } from './types';
 
@@ -127,6 +128,21 @@ export interface BehaviorNetObjects {
    */
   predict(space: string, netId: number, move: NetPredictMove): boolean;
   /**
+   * Queue copies of a networked prefab (see `NetSpawnBatch`): each comes in with its network id in the space, at its
+   * start position and facing, with its own property values, as the step's spawn budget allows (a crowd takes a few
+   * steps; `find` names each once it is in). Returns how many were queued (a taken id, a bad entry: skipped, said in
+   * the play log).
+   * @graphNode skip networked objects are fed from code
+   */
+  spawn(space: string, batch: NetSpawnBatch): number;
+  /**
+   * The copies with these network ids leave (at the next step boundary; `find` no longer names them now): a copy
+   * without a script waits in its prefab's pool for a later spawn, one with a script is destroyed. No ids: every copy
+   * of the space, its pools and its queue go (a map change). Returns how many copies (queued ones included).
+   * @graphNode skip networked objects are fed from code
+   */
+  despawn(space: string, netIds?: ArrayLike<number>): number;
+  /**
    * The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of
    * all.
    * @graphNode skip networked objects are fed from code
@@ -203,6 +219,8 @@ export class NetObjects {
   private eventsNow: NetObjectEvent[] = [];
   private eventsPrev: readonly NetObjectEvent[] = NO_EVENTS;
   private wasHidden = false;
+  /** The queue and pools of the copies a server asks for (bound by the entity set, which adds them). */
+  private spawner: NetSpawns | null = null;
 
   constructor(private readonly host: NetObjectsHost) {
     this.api = Object.freeze({
@@ -210,6 +228,8 @@ export class NetObjects {
       snapshots: (space: string, batch: NetSnapshotBatch): number => this.feedSnapshots(space, batch),
       paths: (space: string, batch: NetPathBatch): number => this.feedPaths(space, batch),
       predict: (space: string, netId: number, move: NetPredictMove): boolean => this.predict(space, netId, move),
+      spawn: (space: string, batch: NetSpawnBatch): number => this.spawner?.spawn(space, batch, NET_OBJECT_BATCH_MAX) ?? 0,
+      despawn: (space: string, netIds?: ArrayLike<number>): number => this.spawner?.despawn(space, netIds) ?? 0,
       events: (space?: string): readonly NetObjectEvent[] => (space === undefined ? this.eventsPrev : this.eventsPrev.filter((e) => e.space === space)),
     });
   }
@@ -219,40 +239,51 @@ export class NetObjects {
     return this.feedOf;
   }
 
-  /** Rows in the table and objects with motion state (only objects with the components have either). */
-  counts(): { readonly rows: number; readonly moving: number } {
-    return { rows: this.rows.size, moving: this.moving.size };
+  /** The queue and pools of spawned copies (the entity set's). */
+  bindSpawner(spawner: NetSpawns): void {
+    this.spawner = spawner;
+  }
+
+  /** Rows in the table, objects with motion state (only objects with the components have either), copies queued and pooled. */
+  counts(): { readonly rows: number; readonly moving: number; readonly queued: number; readonly pooled: number } {
+    const s = this.spawner?.counts();
+    return { rows: this.rows.size, moving: this.moving.size, queued: s?.queued ?? 0, pooled: s?.pooled ?? 0 };
   }
 
   /** Objects that came in (a loaded scene, a spawned copy): those with `netObject` take their place in the table. */
   add(entities: readonly EntityV3[]): void {
     for (const e of entities) {
-      const c = e.components as unknown as Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>;
-      const no = c['netObject'];
+      const no = (e.components as unknown as Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>)['netObject'];
       if (no === undefined) continue;
       const space = no['space'];
       const netId = no['netId'];
       if (typeof space !== 'string' || !Number.isInteger(netId)) continue;
-      let ids = this.table.get(space);
-      const taken = ids?.get(netId as number);
-      if (taken !== undefined) {
-        this.host.problem('net_id_taken', `object "${e.id}": network id ${String(netId)} in space "${space}" is already "${taken.id}"'s; it is not a networked object while that one is loaded`);
-        continue;
-      }
-      const nt = c['netTransform'];
-      let motion: Motion | null = null;
-      if (nt !== undefined) {
-        const tune = tuningOf(nt);
-        motion = { tune, snaps: null, path: null, pred: tune.predict ? new NetPrediction() : null, feed: { speedParam: tune.speedParam, movingParam: tune.movingParam, speed: 0, moving: false } };
-      }
-      const row: Row = { id: e.id, space, netId: netId as number, motion };
-      if (ids === undefined) this.table.set(space, (ids = new Map()));
-      ids.set(row.netId, row);
-      this.rows.set(e.id, row);
-      if (motion !== null) {
-        this.moving.set(e.id, row);
-        if (motion.feed.speedParam !== '' || motion.feed.movingParam !== '') this.feedOf.set(e.id, motion.feed);
-      }
+      this.addAs(e, space, netId as number);
+    }
+  }
+
+  /** An object takes its row under this space and id (a pooled copy comes back under a new one); a taken id is refused. */
+  addAs(e: EntityV3, space: string, netId: number): void {
+    const c = e.components as unknown as Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>;
+    let ids = this.table.get(space);
+    const taken = ids?.get(netId);
+    if (taken !== undefined) {
+      this.host.problem('net_id_taken', `object "${e.id}": network id ${String(netId)} in space "${space}" is already "${taken.id}"'s; it is not a networked object while that one is loaded`);
+      return;
+    }
+    const nt = c['netTransform'];
+    let motion: Motion | null = null;
+    if (nt !== undefined) {
+      const tune = tuningOf(nt);
+      motion = { tune, snaps: null, path: null, pred: tune.predict ? new NetPrediction() : null, feed: { speedParam: tune.speedParam, movingParam: tune.movingParam, speed: 0, moving: false } };
+    }
+    const row: Row = { id: e.id, space, netId, motion };
+    if (ids === undefined) this.table.set(space, (ids = new Map()));
+    ids.set(row.netId, row);
+    this.rows.set(e.id, row);
+    if (motion !== null) {
+      this.moving.set(e.id, row);
+      if (motion.feed.speedParam !== '' || motion.feed.movingParam !== '') this.feedOf.set(e.id, motion.feed);
     }
   }
 
@@ -273,6 +304,7 @@ export class NetObjects {
 
   /** A new run: the objects stand where they are with nothing to follow. */
   resetRun(): void {
+    this.spawner?.reset();
     for (const r of this.moving.values()) {
       const m = r.motion!;
       m.snaps = null;

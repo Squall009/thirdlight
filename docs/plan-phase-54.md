@@ -281,6 +281,8 @@ no second recording, no second follower.
 - 2026-12-11 (lead default): the animator feed is two `netTransform` fields, `speedParam` (float, ground m/s) and `movingParam` (bool, above 0.05 m/s, `NET_MOVING_SPEED`), absent "speed"/"moving" as a player character's, "" none; set each step on the object's animators and its children's; along a server path the path's own speed (corners not cut), else the drawn ground displacement (a snap reads 0).
 - 2026-12-11 (lead default): a collider on a `netTransform` object is made kinematic by the collider system's existing rule (an object moved by something other than physics), posed from its drawn transform: rays and `pickAt` find it, physics never moves it. `pickAt` shares the ray cast the test proves; a pointer pick in a browser is unverified.
 - 2026-12-11 (lead default): prediction is `netTransform.predict` + `correctDistance` (2 m) + `correctTime` (0.2 s); `ctx.net.objects.predict(space, netId, { velocity } | { points, speed }, facing?)`. The predicted object stands on the server time its moves are applied at (server clock + rtt/2, end of the step): each step's position is kept at that time (128 kept, `NET_PREDICT_HISTORY`), a snapshot is compared with the kept position at its time (the prediction and the later kept ones move by the error, the drawn offset shrinks linearly over correctTime; past correctDistance it snaps); a server path replaces the prediction, read at that time, its difference corrected so. A walk is the shared follower's `advancePath`. A `corrected` event (`error`, `snapped`) for corrections of 1 cm or more (`NET_CORRECTION_EVENT_M`).
+- 2026-12-11 (lead default): `ctx.net.objects.spawn(space, { prefab, ids, positions, yaws? | rotations?, properties? })` queues copies of a prefab whose root has `netObject` (the copy's root takes the space and id); the queue spends the arbiter's new `netSpawn` slice (2 ms, sim) at `SPAWN_COST_MS` (0.1 ms, the spawn comment's measure, now one constant) a spawned object, counted, not timed, so replays release alike; at least one a step; through the spawn path (`SpawnRequests.netCopy` + the entity set's add). A copy turns about any axis (the side view's rotate-about-Z rule is not applied).
+- 2026-12-11 (lead default): `despawn(space, ids?)`: rows leave at once, the copies at the next boundary; a copy with no script parks in a pool of its space and prefab (switched off through `EntityAccess.switchNow`, as `object.active`), reused by the next spawn of that prefab there (placed, switched on, new row, animators restarted, charged as a spawn); a copy with a script is destroyed (its script's state cannot be restarted). No ids: the space's copies, pools and queue go (a map change). Copies belong to no scene and to no save.
 
 ## 8. Progress
 
@@ -301,7 +303,7 @@ no second recording, no second follower.
 | 54.11 | done 2026-12-11 — `ctx.net.objects.paths` (typed batch) on the server clock, ground from the world's surface read, facing along travel or set, waypoint and arrival events; one follower (mover, patrol, net) owned by the redefinition check (ea806055) |
 | 54.12 | done 2026-12-11 — `netTransform.speedParam`/`movingParam` fed to its animators (and children's) from its motion; its collider a kinematic body posed where drawn: rays hit it, physics never moves it (16fd9c56) |
 | 54.13 | done 2026-12-11 — `netTransform.predict`, `correctDistance`, `correctTime`; `ctx.net.objects.predict` (velocity or walk); snapshots compared at their time, server paths replace it; smooth within, snap beyond; `corrected` event; 200 ms link test (16fd9c56) |
-| 54.14 | not started |
+| 54.14 | done 2026-12-11 — `ctx.net.objects.spawn` (queued, the arbiter's `netSpawn` slice at `SPAWN_COST_MS` a spawned object), `despawn` (pool a space and prefab for script-less copies; whole space at once); 400 in 20 steps, count back to start (COMMIT) |
 | 54.15 | not started |
 | 54b close | not started |
 | 54.16 | not started |
@@ -310,6 +312,16 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.14 — bulk spawn, despawn and the pool (2026-12-11)
+
+- `tests/integration/net/net-spawns.test.ts`, a real runtime: the budget gives 20 copies a step (2 ms / 0.1 ms), so 400
+  take 20 steps; after k boundaries exactly min(400, 20k) were alive and in the table, all 400 at the 20th, each at its
+  start position and yaw. 100 despawned left `find` in the same step and were pooled (switched off) at the boundary;
+  100 new ids took exactly those objects (no spawn id handed out), placed and switched on. Scripted copies took their
+  own `hp` (5, 6, the prefab's 1) and one despawned was destroyed. A whole-space despawn with 10 pooled and 50 just
+  queued returned the object count to its start and left 0 rows, queued, pooled and spawned; a second crowd and a
+  second map change did the same. The copies drawn in a browser: **unverified**.
 
 ### 54.13 — prediction and correction (2026-12-11)
 

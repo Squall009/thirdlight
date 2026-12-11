@@ -17,8 +17,8 @@ type Any = any;
 export const SETTINGS = { gravity_y: -20, run_speed: 4, jump_velocity: 8, max_fall_speed: -20, max_slope_climb_deg: 45, min_slope_slide_deg: 30, fixed_step_hz: 120 };
 export const T = (position: number[]) => ({ position, rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 
-function artifact(step: (ctx: Any) => void): BehaviorArtifact {
-  return { behaviorId: 'client', sourceDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), outputDigest: 'c'.repeat(64), ownedTransforms: [], requiredModules: [], enginePins: [], namespace: { default: { instantiate: () => ({}), step: (_s: unknown, ctx: never) => step(ctx), dispose: () => {} } } };
+function artifact(step: (ctx: Any) => void, behaviorId = 'client'): BehaviorArtifact {
+  return { behaviorId, sourceDigest: 'a'.repeat(64), manifestDigest: 'b'.repeat(64), outputDigest: 'c'.repeat(64), ownedTransforms: [], requiredModules: [], enginePins: [], namespace: { default: { instantiate: () => ({}), step: (_s: unknown, ctx: never) => step(ctx), dispose: () => {} } } };
 }
 
 /** The stand-in link: opens at once, stamps with the test's clock (ms). */
@@ -55,6 +55,8 @@ export interface NetOptions {
   readonly prefabs?: Any[];
   readonly physics3d?: Any;
   readonly rttMs?: number;
+  /** More scripts (a prefab's): an id, its declared properties, a step that does nothing by default. */
+  readonly behaviors?: readonly { readonly id: string; readonly properties?: Any[] }[];
 }
 
 /**
@@ -79,6 +81,8 @@ export function startNet(entities: Any[], offset: number, feed: (ctx: Any, local
   });
   const registry = createSimulationRegistry();
   registerSimulationModule(registry, spec.id, spec);
+  const extra = (opts.behaviors ?? []).map((b) => createBehaviorModuleSpec({ declaration: { properties: b.properties ?? [] } as never, artifact: artifact(() => {}, b.id) }));
+  for (const x of extra) registerSimulationModule(registry, x.id, x);
   const all = [
     { id: 'cam-main', components: { transform: T([0, 6, 12]), camera: { type: 'perspective', fovY: 50, near: 0.1, far: 200 } } },
     { id: 'client', components: { transform: T([0, 0, 0]), behavior: { behaviorId: 'client', values: {} } } },
@@ -87,7 +91,7 @@ export function startNet(entities: Any[], offset: number, feed: (ctx: Any, local
   const snapshot = { snapshotId: 'net@r1', projectId: 'net', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-a', revision: 1, entities: all }, ...(opts.animators !== undefined ? { animators: opts.animators } : {}), ...(opts.prefabs !== undefined ? { prefabs: opts.prefabs } : {}) };
   let hiddenNext: boolean | undefined;
   const sample = (stepIndex: number): ActionFrame => (hiddenNext === undefined ? { stepIndex } : ({ stepIndex, input: { hidden: hiddenNext } } as ActionFrame));
-  const res = instantiateRuntime({ snapshot, registry, modules: [spec.id], actions: { sample }, settings: SETTINGS, clock: () => clock.t, driver: { kind: 'manual' }, net: new Link(ms), ...(voxels !== undefined ? { voxels } : {}), ...(opts.physics3d !== undefined ? { physics: opts.physics3d } : {}) } as never);
+  const res = instantiateRuntime({ snapshot, registry, modules: [spec.id, ...extra.map((x) => x.id)], actions: { sample }, settings: SETTINGS, clock: () => clock.t, driver: { kind: 'manual' }, net: new Link(ms), ...(voxels !== undefined ? { voxels } : {}), ...(opts.physics3d !== undefined ? { physics: opts.physics3d } : {}) } as never);
   if (!res.ok) throw new Error(`instantiate failed: ${JSON.stringify(res.error)}`);
   const rt = res.runtime as Any;
   expect(rt.start().ok).toBe(true);

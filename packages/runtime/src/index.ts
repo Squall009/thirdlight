@@ -300,7 +300,7 @@ export { gunzip } from './gunzip';
 export { VIEW_LENS_DEFAULTS, viewLensOf } from '@thirdlight/project-model';
 export { inputView, type BehaviorInputView } from './behavior';
 // ctx.spawn / ctx.destroy (prefab copies in the running game).
-export { MAX_LIVE_SPAWNED, MAX_SPAWNS_PER_STEP, SPAWN_ID_PREFIX, expandPrefab, parseSpawnOptions, type SpawnOptions, type SpawnPlacement } from './spawn';
+export { MAX_LIVE_SPAWNED, MAX_SPAWNS_PER_STEP, SPAWN_COST_MS, SPAWN_ID_PREFIX, expandPrefab, parseSpawnOptions, type SpawnOptions, type SpawnPlacement } from './spawn';
 export type { BehaviorSpawnControl } from './types';
 // ctx.timers and the trigger events in ctx.events.
 export { MAX_TIMERS_PER_INSTANCE, MAX_TIMER_SECONDS } from './timers';

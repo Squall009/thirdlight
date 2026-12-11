@@ -59,7 +59,7 @@ describe('the networked objects table', () => {
       if (ctx.phase === 'intent' && ctx.net.objects.find('game', 0) === null) finds += 1;
     });
     tick(10);
-    expect(rt.net.objects.counts()).toEqual({ rows: 0, moving: 0 });
+    expect(rt.net.objects.counts()).toMatchObject({ rows: 0, moving: 0 });
     expect(finds).toBeGreaterThan(0);
     rt.dispose();
   });
@@ -74,7 +74,7 @@ describe('the networked objects table', () => {
     tick(5);
     expect(found).toEqual({ 'game:1': 'ship-a', 'game:2': 'ship-b', 'game:3': null, 'doors:1': 'door-1', 'nowhere:1': null });
     // Three rows (a, b, the door); only a's motion (c was refused), nothing for the 10,000 props.
-    expect(rt.net.objects.counts()).toEqual({ rows: 3, moving: 1 });
+    expect(rt.net.objects.counts()).toMatchObject({ rows: 3, moving: 1 });
     const problems = (rt.takeProblems() as { code: string; message: string }[]).filter((p) => p.code === 'net_id_taken');
     expect(problems).toHaveLength(1);
     expect(problems[0]!.message).toContain('ship-c');
@@ -98,12 +98,12 @@ describe('the networked objects table', () => {
     tick(5);
     expect(typeof spawned).toBe('string');
     expect(seen[seen.length - 1]).toBe(spawned);
-    expect(rt.net.objects.counts()).toEqual({ rows: 1, moving: 1 });
+    expect(rt.net.objects.counts()).toMatchObject({ rows: 1, moving: 1 });
     job = (ctx) => ctx.destroy(spawned);
     seen = [];
     tick(5);
     expect(seen[seen.length - 1]).toBeNull();
-    expect(rt.net.objects.counts()).toEqual({ rows: 0, moving: 0 });
+    expect(rt.net.objects.counts()).toMatchObject({ rows: 0, moving: 0 });
     rt.dispose();
   });
 });
