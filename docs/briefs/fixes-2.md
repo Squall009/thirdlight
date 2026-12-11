@@ -12,7 +12,7 @@ roadmap's "noted for after". Each row: state, one line, commit.
 | S3 | `hang`: an item's model axis points down the fall line on a slope (vines, curtains, icicles) | Temporal G48 | done — `hang` (+x, -x, +z, -z): the axis down the fall line, `yaw` a spread round it; cover only, card + reference + manual; looks unverified in a browser, 1e20e7224 |
 | S4 | `float`: an item stands on the liquid's surface where its water-depth rule holds (lilies, duckweed, litter) | Temporal G49 | done — `float`: on the liquid's top over its bed, level, the bed's conditions (waterDepth) picking where; cover only, card + reference + manual; looks unverified in a browser, 1edf0d223 |
 | S5 | A brush that adds and removes a material's large plants by hand (replaces G46's instance brush on voxel ground) | owner; Temporal G46 | done — `plantsAdd`/`plantsErase` with `at` + `radius` (Grow, Clear on the Plants rail): stored as hand erases and added plants, kept through regenerations; editor unverified in a browser, dff6f8c3e |
-| S6 | "Dressing" is called "Scatter" in the editor, the manual and tool texts (stored names and op names unchanged unless an add-only alias is cheap) | owner | open |
+| S6 | "Dressing" is called "Scatter" in the editor, the manual and tool texts (stored names and op names unchanged unless an add-only alias is cheap) | owner | done — words only: editor text, Project window kind (`t:scatter`), descriptor labels, MCP texts, manual (`scatter.md`); stored names, ops, types, codes unchanged, no alias; unverified in a browser, 4ba9e6f65 |
 | S7 | Answer to Temporal in `docs/requests/temporal-<date>.md` for G45, G46, G48, G49 | — | open |
 
 Internal calls:
