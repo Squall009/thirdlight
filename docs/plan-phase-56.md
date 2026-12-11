@@ -1,0 +1,366 @@
+# Plan — phase 56: the layer stack (56a) and world generators on it (56b)
+
+**Status: PROPOSED 2026-12-11**, waiting for the owner's approval. The formats (§4) were reviewed by a Fable reviewer,
+the owner's delegate (`docs/briefs/review-plan-56.md`: approve with changes, all applied). Written from a read of main
+`f003fedb` (fix batch 2 merged). Lean run rules apply when it is built (owner 2026-12-10): no close reviews, acceptance
+pages or phase run; one `tools/gate.sh check` before each merge.
+
+## 1. Where this comes from
+
+The owner (2026-12-11, condensed): "We really need a layer system for all of this. One underlying layer system for
+creation: splines, heightmaps, hand painting for materials, heights, sculpting, placement, that all gets baked down to
+the world voxels on export so everything is still fast in a build." Hand painting is "a layer perhaps but one that can
+be overwritten": order in the stack decides who wins. Biomes define materials by rules (slope, height, …: the scatter's
+condition language, no second one), are assigned by a colour map imported with the heightmap (one import makes a
+whole world: heights + biomes → materials → each material's scatter), blend at borders with jitter, are stored per
+256 m region (a per-column grid, a uniform region one value) and painted by brush. "No one wants to update a slope
+rule and wait 30 minutes": a change shows near the camera within seconds (each layer knows its area, the composite
+below a layer is cached per region, rebuilt nearest first; measured first). Temperature is not in v1. In the editor the
+stack is the source and voxels its compiled result; in an export voxels stay the single source. Existing worlds become
+a single base layer, no converter. Register row 2026-12-11 ("A layer system for world creation").
+
+What it answers besides: the demo's missing raster paint (`thirdlight-demo/ENGINE-NOTES.md:41`: 0.54 km² took 48
+strokes and 3.5 k dabs; a material map without changing heights is asked for) and Temporal's G42 (far cache of a
+10 km world kills the backend, `temporal/docs/engine-gaps.md:122`).
+
+## 2. What the read found
+
+| Fact | Where | What it means here |
+|---|---|---|
+| A stroke is applied to the world's cells and only the cells are kept: region files are rewritten, the command itself is not stored | `workspace/src/voxel-worlds.ts:16-28`, `:1053-1078` | There is no stroke log to replay; a sculpt layer must keep its written cells, not its strokes |
+| Undo keeps the before-image (or a cell delta) of each chunk a stroke changed, 64 MiB in memory then spilled to the project cache; it lasts while the world is open in this process | `voxel/src/undo-store.ts:1-16`, `voxel/src/edit-apply.ts:105`, `voxel-worlds.ts:37-40`, `:1246` | Layer strokes reuse the store; the compiled result needs no undo record (it is a function of the stack) |
+| One undo line holds project entries and world strokes by id; a restart starts with nothing to undo | `workspace/src/undo-timeline.ts:1-25` | Layer ops (add, move, settings) and layer strokes are steps on that line |
+| Region file v2: 64-byte header, 12-byte table entries, uniform chunks in the table, all-air absent, canonical bytes; the u32 at offset 56 is reserved and named by the unbuilt climate section. The chunk codec keeps a palette entry as four planes (material, role, shape, wetness); reserved bits are not stored; header byte 10 names the form of uniform entries only | `docs/architecture/voxel-format-spec.md:562-648`, `:411-441`; `voxel/src/record.ts:73-86` | Layer cells use the same file with form-2 values; a written flag cannot ride in a value (§4 L3). A biome grid does not go into the compiled region file (it ships; the grid is authoring only) |
+| Manifest format 3 refuses unknown fields; `props` was added inside format 3, absent = none, written byte for byte as before | `workspace/src/voxel-world-manifest.ts:73-94`, spec `:650-655`, `:700-720` | `layers` follows the same add-only pattern |
+| The world grid's prop overlay is already a layer in all but name: its own region files in `props/`, composed at every read by one function, flattened into the exported regions; its store refuses foreign values | `voxel/src/prop-overlay.ts:54` (`composePropValue`), `workspace/src/voxel-world-props.ts:15` (`checkPropOverlayStore`), `:42,56`, `voxel-world-open.ts:25` (`cache/voxel-flat`), `editor/src/voxel-world/range-world.ts:122` | It becomes the stack's top row unchanged; its read-time composition stays; the dug store (L3) checks its values the same way |
+| Splines write into grid-0 and keep a TLVO record of the cells they replaced, so a move puts the ground back; hand edits over a road are kept or reported by the fit rule | `workspace/src/voxel-spline-writes.ts:1-14`, `voxel/src/structures/world-writer.ts:1-28`, `:218` | On the stack the composite below is the "before"; the record and the misfit reports go for layered worlds |
+| A heightmap is written a region tile at a time from a window of image rows; nothing kept per chunk (G38's fix); the image is a project file path; the surface cell is filled by `fillShapeAt` in `SHAPE_FULL` steps of a cell | `workspace/src/heightmap-write.ts:1-24`, `:104`, `heightmap-import.ts:1-20`, `voxel/src/water/level-fill.ts:130`, manual `creating.md:68` | The heightmap layer is this writer reading from the composite below instead of a file; the image stays a project file the layer names |
+| The full far build gathers every node of every level in memory (`byLevel`) before writing, then bakes on four threads | `workspace/src/voxel-far-cache.ts:850-911` | G42: 4.5 GB after the column pass, 8.1 GB in the bake (Temporal's 10 km world, 12,341 files, 1.39 GB) |
+| A far rebuild after an edit builds exactly the changed chunks' ancestors, rewriting whole level files up to the top each time; the far follow gathers chunks and rebuilds once nothing came for 250 ms; a rebuild lost with the process leaves the cache at an older revision and the next read builds it again whole | `voxel-far-cache.ts:1054`, `voxel-far-follow.ts:1-20` (`:13-17`), `voxel/src/far-field.ts:176` | A world-wide biome rule change gathers every chunk: the follow must work in batches nearest the camera, and a restart mid-compile must not cost a whole far build (change 10, in 56.14) |
+| The far recolour is `FarRecolourQueue`, stepped inside the arbiter's `farRecolour` slice (4 ms); it sorts its keys once in `start()` by distance to the eye and carries the bricks' counters | `three-adapter/src/voxel-far-recolour.ts:9-30`, `shared/src/frame-arbiter.ts:81` | Only a sort is reusable: the compile queue with a moving focus is new, a small structure in `@thirdlight/shared`, and the recolour is ported onto it |
+| Derived data is never stored: every chunk's mesh, collision, light is derived in workers from voxels read by range; the far cache is the one stored derivative | `docs/architecture/voxel-engine.md:160-163` | Readers keep reading compiled region files: nothing downstream of the voxels changes |
+| The scatter's eleven conditions are one table answered by `dressingShare` / `dressingWhyNot` over a `SurfacePoint`, made by the surface fields' per-point form | `voxel/src/dressing-rules.ts:47`, `:175`, `:220`; `voxel/src/surface-fields.ts:733` | Biome rules are those conditions read on the composite below the biome layer: no second evaluator; three of them read nothing there (§3h) |
+| An edit is refused `over_budget` when its worst-case undo would pass the 64 MiB budget (the demo's "341 chunks a stroke") | `voxel/src/edit-apply.ts:604-616` (`checkBudget`) | `editLayer` strokes and layer ops do not inherit a chunk cap: their undo is column tiles, counted by bytes |
+| A world-wide plant change holds the backend's thread 40–55 s, and its far follow ran over 35 min | `docs/roadmap.md:215-217` (from 53.7) | The followers of a compile (plant tiles, overlay, far) must go in nearest-first batches too, or a rule change waits on them |
+| The demo world `echo-watershed-survey`: 774 stacked region files, 392 MB with its overlay and plants (ground 117 MB, `plants/` 85 MB of JSON, `props/` 191 MB: the followers' files are 70 %); far cache 119 MB | `~/projects/thirdlight-demo/thirdlight/voxels/` (read only) | 56.0's middle-size measurement world; the followers' write is the larger one |
+
+## 3. The design
+
+### 3a. One stack per world, compiled into the region files every reader already reads
+
+A voxel world (its world grid) holds an ordered list of layers, bottom to top. The **compiled result** is the world
+grid's region files in `grid-0/`, where they are today: the Scene view, Play, the far build, the surface fields,
+`queryVoxels` and the export read them unchanged. The stack is stored beside them (§4). Structure grids keep their own
+lattice and are not layers (owner 2026-11-26); they stand on the compiled ground as now.
+
+Foundations named first (design page §6): the region file and palette store (rows 3, the far runner's files), the
+surface fields (row 1) and the scatter's condition table (row 6) for rules, the regenerated-structure writers (row 5:
+spline writer, water and fog writers, the prop overlay), the voxel brush tool (row 8) for every layer brush, the far
+cache and its follow (row 3), the budget table (row 7), the `WorkerPool` and the far cache worker threads, the undo
+store and the one undo line. New: the stack's evaluator, the column grid file, the compile runner and the moving-focus
+queue (§6 row 9).
+
+### 3b. Layer kinds
+
+| Kind | Sub-phase | Shape | Its source | What it does to the composite below | Reach (composite / source) |
+|---|---|---|---|---|---|
+| `base` | 56a | 3D | cells (region files) | is the start of the fold; exactly one, always the bottom | 0 / 0 |
+| `sculpt` | 56a | 3D | two stores: cells written as something, cells written as air (§4 L3) | a written cell replaces the composite's cell, a dug cell makes it air; other cells pass | 0 / 0 |
+| `height` | 56a | 2D | per 0.5 m column: delta, target, weight | moves the column's top surface to lerp(h, target, weight) + delta (rules below) | 0 / 0 |
+| `paint` | 56a | 2D | per 0.5 m column: material, weight | the top surface's fill-role cells down to the layer's depth take the material where the weight (times the mask) beats the column's hash | 0 / 0 |
+| `stamp` | 56a (last, may move to 56b) | 3D | placements (stamp asset, cell, quarter turn, mirror, add or dig) | each placement written as the edit command's `stamp` kind writes it, so a stamp can be moved later | its boxes |
+| `spline` | 56a | 3D | the scene's splines with a `voxels` section in this world | the spline writer over the composite below as its ground | the writer's box |
+| `props` | 56a | 3D | the stamped objects (existing overlay files) | composed at read by `composePropValue`, as now; always the top row in v1 | — |
+| `heightmap` | 56b | 2D | a project image, its placement, heights, material | in covered columns: ground from the layer's bottom to the height in its material (surface by `fillShapeAt`), air above, as the import writes today | 1 column / 0 |
+| `biome` | 56b | 2D | per 1 m: a biome id; the biome assets | per column: the biome after the border blend, then its first rule that holds gives the material of the top surface's fill-role cells to the biome's depth | 16 columns (the 8 m distance conditions) / `widthM` + smoothing radius over its own grid (12 m = 24 columns by default) |
+
+"Top surface" is the surface fields' highest surface of the column (a body cell whose cell above is not closed); 2D
+layers act on it alone: under an overhang the top surface is the overhang, and a 2D layer never reaches the ground
+below it. Role tests ask the role traits table (`isFillRole`), never an id. Every kind's evaluator is a pure function of
+(the composite below over its box grown by its composite reach, its own source over its box grown by its source reach),
+a chunk column at a time: the same bytes in any order, on any thread. Each kind is one row of a kind table (dimension,
+the two reaches as functions of its settings, evaluator, brush ops, what its change dirties), as the role traits table
+is, so a later kind is a row. Every hash a 2D kind uses is one function, `hash(world id, layer id, column)`, so two
+layers at half weight never pick the same columns.
+
+**Height semantics (each a 56.2 test).** (a) A height layer works in absolute height. Lowering clears cells from the
+old top down to the new height and touches nothing under it, so a target inside a cave leaves the cave's floor as the
+column's top. Raising fills air, liquid and gas cells only, with the top cell's material *and role*, and stops under a
+body cell. (b) Dabs combine in one layer: effective = lerp(h, target, weight) + delta; a flatten dab of strength s sets
+weight′ = w + (1 − w)s, target′ the weighted mean of the old target and the dab's, and scales delta by (1 − s);
+raise and lower add to delta; smooth adds the delta that smooths the composite as it was at the stroke, so it goes
+stale when the ground under it changes later (Problems does not report it; a fresh smooth fixes it).
+
+**Masks.** A 2D layer (`height`, `paint`, `heightmap`, `biome`) may carry a mask: a 0.5 m column grid of weights
+0–255 painted with the brush. A height result is blended by it; a material result is kept where weight beats the
+column's hash (a dither, which the shader's material blend softens). 3D layers have no mask: their source is already
+where they write.
+
+**The media tail** is the fold's last stage, with its own reach. The stack's output holds no water, wet banks or fog,
+and a body's fill is not column-local. Each body (water, river mouth, fog) and the sea mask has a box; a body whose box
+meets a dirty box is written again once the chunk columns of the meeting are compiled, and a compiled chunk inside a
+body's box is published only with that body's write (no lake blinks off). A change that moves materials only
+(`changeFeeds`) skips the bodies. Play's start ring and the export wait for the tail too. Bodies are records, not
+layers, and keep their own rules.
+
+### 3c. Edits
+
+- **A sculpt stroke** (`editVoxels`, command v8 names a `layer`; absent: the world's edit layer) is applied by the
+  same `applyEdit` to a view of the composite at that layer (the cache below ⊕ the layer's stores); a changed cell
+  that is non-air goes into the cells store, one made air into the dug store (cleared from the other). A cell paint or
+  a smooth on a sculpt layer freezes the whole value of every cell it changed (shape and role too). Its undo is two
+  records under one step (cells, dug), the store as today.
+- **A column stroke** (`editLayer` v1, new): height raise, lower, smooth, flatten (with strength), paint and erase,
+  mask paint and erase, biome paint (56b). Same brush tool, dabs and one command at release. Undo record: the layer's
+  column tiles before (§4 L4's tile), budgeted by bytes, with no chunk cap of its own.
+- **Layer ops** are voxel world ops on the one undo line: `addVoxelLayer`, `setVoxelLayer` (name, on/off, settings,
+  mask on), `moveVoxelLayer`, `deleteVoxelLayer` (its folder moved aside for the undo, as a deleted world's). A
+  biome's rules are a project resource (`setBiome`, project history), and its change dirties the regions holding it.
+- The editor routes the brush to the selected layer (Sculpt and Select: a `sculpt` layer; height tools: a `height`
+  layer; Paint: a `paint` layer, or cell paint into a `sculpt` layer for caves and walls). A world with layers has a
+  **Hand edits** sculpt layer under `props`, the target when nothing is selected. A stroke on a layer that a layer
+  above overwrites in its box says so on the status line.
+- **One writer of `grid-0/`.** In a layered world only the compile writes `grid-0/`, through `VoxelWorlds`' staged
+  write, so `w.stamps`, the resident `RegionWorld` and the manifest's `regions` / `revision` stay true and no command
+  after a batch is refused `world_changed`; workers return chunk bytes, they rename no file. Every present writer goes
+  to a layer: `editVoxels` of every kind incl. `copy`, level fill and the water-table preview (the selected sculpt
+  layer); `importHeightmap` (56a: the base layer's files, its box dirtied; 56b: a heightmap layer); spline writes
+  (56.8); bodies (the tail); structure commands' ground writes, if any (56.5 lists them); `regenerateAll` (the compile
+  of the whole stack). A change whose grown box is at most N chunk columns (N from 56.0) compiles **inside its
+  command**: one staged write of layer files, compiled files and manifest, answered with its `voxelsChanged`. Only
+  larger boxes go to the runner (§3e).
+
+### 3d. Caching and its cost
+
+A **cache below a layer** is the composite under it for one region, stored as region file v2 bytes in the project's
+`cache/voxel-layers/<world>/<layer id>/` (derived, git-ignored, deleted freely). Its key is a content digest of the
+same form as a compiled region's (§3e step 6) over the layers under it; a key that differs is a miss. 56a keeps the
+selected layer's cache only, made when a layer is selected or edited, region by region nearest the camera first, under
+a disk budget per world (`LAYER_CACHE_BUDGET_BYTES`, defined once in `@thirdlight/voxel`; least recently used
+dropped). "The nearest cached layer under it" and several kept layers come only if 56.0 (a) shows a deep fold is slow.
+The uncached fold stays the definition: tests compare the cached result to it. A cached region is about the compiled
+region's size (Temporal's 10 km ground: about 113 KB a stacked file), so one cached layer over a whole 10 km world is
+about 1.4 GB; 56.0 sets the budget. Memory holds only the chunk columns in flight (a column and its ring, per worker),
+never a level or a region list; counted in tests.
+
+### 3e. Invalidation and the nearest-first compile
+
+1. A change names a box: a stroke its box; a layer op the layer's extent; a biome rule change the regions whose biome
+   grid lists that biome (each grid file lists its distinct values, read from headers only).
+2. The box grows by the reach of each layer above it as it goes up (box_k+1 = grow(box_k, reach_k+1), the composite
+   reach for a layer above, the source reach for the layer whose source changed). Caches inside the grown boxes are
+   dropped; the compiled chunk columns inside the top box are compiled in the command (at most N, §3c) or queued.
+3. The **compile runner** (workspace, in the world's queue, on the far cache worker threads) takes queued chunk
+   columns nearest the focus first (the editor's camera, sent by the Scene view as a hint; no revision; the queue is
+   re-bucketed by rings of distance when the focus moves a chunk): for each, the cache below the changed layer, then
+   each layer above it, then the media tail (§3b). Commands go before compile batches in the queue.
+4. A **batch** (16 chunk columns or 250 ms, whichever first; sizes from 56.0) is one staged write of the touched
+   compiled regions, then the existing `voxelsChanged` feed: the Scene view re-reads those chunks as for a stroke. The
+   first batch is the chunk columns round the camera.
+5. The **followers**: in 56a they run as they do after a stroke, per compiled box. In 56b (56.10) they run per batch,
+   nearest first: plant tiles where materials changed (`plant-commands.ts`'s rule), the overlay write of those
+   plants, the far follow in batches and the page's far re-read through the moving-focus queue. A world-wide change
+   thus reaches the camera first and the horizon last.
+6. **Keys are content.** A compiled region's key is a digest of: the evaluator's version; each layer's entry (kind,
+   settings, order, on); the digests of the source files over the region grown by reach; the biome resources and image
+   digests read; the media records in reach. Never a revision counter (two merged branches would both claim
+   "current"). `compiled.json` is written after the region files, at a region's completion and at settle, not in every
+   batch (a missing key costs only a recompile). At open, a region whose key does not match the stack is queued (a
+   compile cut by a restart finishes itself). A compiled region whose bytes equal the layer file below it (an
+   untouched base region) is a hard link to it, not a second file: git stores one blob.
+
+**Target** the numbers are judged by: the mesh rings round the camera, out to 64 m (the radius 56.20 tests), show a
+change within 5 s on this host; the far field within minutes, named in the progress.
+
+### 3f. What Play, scripts and exports see
+
+- **Play** reads the compiled files as today; if a compile is pending it waits only for the chunk columns in the start
+  focus's load ring and their media tail (first in the queue anyway) and shows "compiling layers: N regions".
+- **Game scripts** edit voxels, never layers: `ctx.voxels` writes the run-time overlay over the compiled base and a
+  save is made against the compiled chunks' hashes (spec §2.3), unchanged. A recompile changes those hashes; the
+  game's mismatch choice already decides. A run-time apply (`ctx.voxels`, an export's host) refuses a command naming a
+  `layer`; `editVoxels` with `grid` ≠ 0 and a `layer` is refused.
+- **An export** first settles the compile, its media tail and then the far follow, then ships what it ships today
+  (compiled regions, the overlay flattened, structures' grids, the sea mask, the far cache). No layer file, cache or
+  `compiled.json` ships; the runtime manifest does not move. In the build, voxels are the single source.
+
+### 3g. Existing worlds
+
+A manifest without `layers` reads as a base-only stack whose compiled result is its base (nothing to compile). The
+first layer op on it hard-links the `grid-0/` region files into `layers/0/` (files are only ever replaced by rename,
+so a link is safe; a copy where links fail) and records the spline layer and media tail: each spline's TLVO record and
+each body's writer takes its cells out of the base (the same paths as deleting it), so the stack writes them back and
+a later move gives the ground back. Nothing else is rewritten. Problems lists a world whose hand edits over a road were
+misfits, as they move into the base.
+
+### 3h. Biomes (56b)
+
+- **A biome** is a project resource (`content.biomes`): a name, a key colour, a surface depth (m), an ordered list of
+  rules `{ material, conditions }` (the scatter's `DressingConditions`) and a fallback material. The first rule whose
+  share (`dressingShare`) beats the column's hash wins (a rule's `fade` thins it into the next); none: the fallback.
+  A biome with one rule and no conditions is a plain material zone: the demo's raster paint.
+- **What each condition reads.** All are read on the composite below the biome layer, which is never circular, but
+  under it there is no water (bodies are the tail), no wet bank and no structure. The condition table gains a column
+  "answered below the media tail": `material`, `role`, `slope`, `height`, `sky`, `materialEdge`, `noise`, `area` are
+  (`material` / `materialEdge` read the composite below); `wetness`, `waterDepth`, `construction` are not, and
+  `setBiome` refuses a rule using one, by name. A shore rule from the body records and sea level waits (§10).
+- **The grid**: a biome id per 1 m column per region (`TLVC`, u16, the layer's id table maps it to a resource), a
+  uniform region a table with no data; painted by the biome brush, made by the colour-map import.
+- **Border blend**: within `widthM` of a column of another biome, the column takes the other biome where the
+  smoothed signed distance (0 at the border) beats value noise of `jitterM` scale (the shared `valueNoise01`, seeded),
+  so the border breaks into patches of each biome's ground; the shader's material blend hides the cells. Defaults
+  (engine defaults, logged): 1 m grid, `widthM` 12, `jitterM` 3.
+- **One import makes a world**: `createVoxelWorld { start: { kind: 'layers', heightmap: {…}, biomes: { image,
+  colours: [{ colour, biome }], tolerance } } }` makes a base (empty), a heightmap layer, a biome layer, the Hand
+  edits layer and the props row; `importBiomeMap` fills an existing biome layer. Unknown colours are reported with
+  their pixel counts and take the nearest listed colour within the tolerance, else biome 0 (none: the layer passes).
+  Each material's scatter (cover and large plants) follows its material as today.
+
+## 4. Format additions (versioned, add-only; reviewed)
+
+| # | What | Where it is stored | Version step |
+|---|---|---|---|
+| L1 | `layers` in `world.json`: bottom to top, each `{ id, kind, name, on, mask?, settings }`, and `nextLayer` (ids u32, never reused in a world, which the list alone cannot show after a delete). Settings per kind: `paint.depthM`; `heightmap` image path, its digest, placement, heights, material, bottom; `biome.blend { widthM, jitterM, seed }` and `biome.biomes: [{ id (u16, 0 = none, never reused), biome (resource id) }]`. Heights are in the surface fields' unit (a cell's `SHAPE_FULL` fill steps, imported from `record.ts` / `surface-fields.ts`, not a literal). `base` id 0 first, `props` last | the world manifest | inside format 3, as `props` was: absent = base only, the file byte for byte as before; unknown kinds refused |
+| L2 | A layer's files: `layers/<id>/` in the world's folder (`r.*.vxr` and `d.*.vxr` for a sculpt layer, `c.<x>.<z>.vxc` for 2D, `m.<x>.<z>.vxc` for its mask, `stamps.json` for a stamp layer), listed in its L1 entry by name as regions are. An absent grid file means the layer passes there | the world folder (committed) | new folder; a listed file missing is damage, never empty |
+| L3 | Sculpt layer: `r.*.vxr` holds the cells written as something (region file v2, form 2: a non-air cell is a written cell); `d.*.vxr` holds the cells written as air (region file v2 whose cells are air or the one value `LAYER_DUG_VALUE`, defined once in `@thirdlight/voxel`; any other value refused on write and read, as `checkPropOverlayStore` does). No cell set in both, refused otherwise. A dug-out chunk is a 12-byte uniform entry; store, staged write, canonical bytes, range reads and undo images reused as they are | `layers/<id>/` | none: no region, codec or value-form version moves |
+| L4 | Column grid `TLVC` v1, tiled like a region file: header (magic, version, channel type u8/u16/i16/i32, sample size in cells 1/2/4, channels, world id, layer id, rx, rz, the distinct values up to 64 else "many", CRC), then a table of chunk-column tiles (side × side): absent = the channel's default (the layer passes), uniform in the table, stored tiles each their own zstd frame with a CRC, row-major x fastest; sorted, canonical, no time. A uniform region is a file with a table and no data, listed like any other. The tile is the evaluator's unit, the undo's column tile and the dirty box's unit | `.vxc` files of L2 | new format, its own version register row |
+| L5 | Channels by kind: `height` delta i16, target i32 (both in L1's height unit), weight u8; `paint` material u16, weight u8; mask u8; `biome` u16 at 2 cells (1 m), an id of L1's table | inside L4 | — |
+| L6 | `compiled.json`: per compiled region file the content key it was made from (§3e step 6); written after the region files, at a region's completion and at settle | the world folder (committed, so a clone knows it is current) | new file, absent = compiled equals base |
+| L7 | Cache below a layer: region file v2 bytes and a key file (the same digest form as L6) | `cache/voxel-layers/<world>/<id>/` (git-ignored) | derived, refused and rebuilt on any mismatch |
+| L8 | Edit command v8: optional `layer` (absent: the edit layer; refused with `grid` ≠ 0 and at run time). `editLayer` v1: `{ v, world, layer, op, dabs, radius, rim, strength?, material?, biome?, target? }` | command route | add-only version step; v2–v7 read as before |
+| L9 | Undo record v3: a chunk kind 3, a column tile (L4's) | the undo store (cache) | add-only kind; a sculpt step is two chunk records under one step |
+| L10 | (56b) Biome resource format 1 `{ name, colour, depthM, rules: [{ material, conditions }], fallback }`, `setBiome` / `deleteBiome`, canonicalized field by field; rules with a condition not answered below the tail refused | `content.biomes` | new resource |
+| L11 | (56b) Far cache records per region column the key it was built from (L6's digests), in its own manifest; a rebuild compares keys and builds only the columns that differ | the far cache folder (cache) | `FAR_CACHE_FORMAT` 6 → 7; a format-6 cache built again once |
+
+The register row of 2026-11-12 ("voxels single source of truth") gains its editor-side change in the same commit as
+L1: in the editor a world's stack is the source and its voxels the compiled result; in an export voxels stay the one
+source.
+
+## 5. Items (the contract)
+
+Order inside an item: schema and commands, then runtime/adapter/host, then editor, exporter, tests, docs. Unit tests
+read and write real files and run real worker threads; they assert counts and bytes, never time.
+
+### 56a — the stack (build order: 56.0–56.6, 56.8, 56.9, 56.11–56.13, then 56.7; 56.7 moves to 56b if 56a runs long)
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 56.0 | **Measure first, then decide.** three.js check (assess only); `df` before and after. On the demo world and a 10 km bench world (a generated heightmap; it and its caches capped and deleted at 56.0's end unless 56.20 reuses the cached world): (a) the whole fold of one chunk column with no cache, per kind and for the import stack (heightmap + biome prototype), incl. `surfacePoint` + `dressingShare` per column; (b) one batch end to end on the 10 km world: staged write of the touched region files, `world.json` (12 k names) and its fsyncs; (c) one far-follow batch there, and how coarse levels are coalesced; (d) the plant tiles and overlay write of one batch; (e) the page's re-read and derive of the batch; cache bytes a region; G42's far build peak memory in a capped scope. Sets N (§3c), the batch size and `LAYER_CACHE_BUDGET_BYTES`. | a "measured / decision" table in Results; a bench script, not a test. **Decision stop:** the lead judges the numbers against §3e's target; if it is missed, §3d–§3e are edited before 56.1 (the owner is told only if the target cannot be met) |
+| 56.1 | **Formats** L1–L9: manifest `layers` and `nextLayer`, layer folders, the sculpt cells and dug stores, `TLVC` v1 tiles, `compiled.json`, cache keys, command v8, `editLayer` v1 parse, undo kind 3; spec §3.12, `format-versions.md`, the register row. | unit: round trips byte for byte; canonical bytes in any write order; each refusal named (a foreign value in a dug store, a cell in both stores); a world without `layers` reads and writes as before |
+| 56.2 | **The evaluator** (`@thirdlight/voxel` `layers/`): the kind table with both reaches, the fold over a chunk column and its ring, the 2D-to-3D column writer on `fillShapeAt`, masks, the one column hash, the top surface from the surface fields. | unit per kind on built worlds: §3b's height semantics (a)–(b) and the overhang each a test; two orders give the two winners; any chunk order the same bytes; a region border with reach agrees with one evaluation over both; two half-weight layers pick different columns |
+| 56.3 | **The compile runner**: dirty boxes grown by reach, in-command compile up to N, the selected layer's cache with keys and the budget, the moving-focus queue (new in `@thirdlight/shared`; the far recolour ported onto it), batches, content keys, `compiled.json` late, hard links for unchanged regions, recompile at open, the focus hint from the Scene view. | unit: a box dirties exactly its columns (counts); the first batch holds the columns nearest the focus, and a moved focus re-orders the rest; a cache hit evaluates only the layers above (counted) and equals the uncached fold; a runner stopped mid-way finishes the stale regions at open; an untouched region is a link (inode); resident columns stay under the bound |
+| 56.4 | **Base layer and existing worlds** (§3g): the hard link, splines and bodies taken out by their own removal paths, Problems for misfits. | unit on a copy of a test world with a road, a lake, fog and a hand edit over the road: compiled after layering equals `grid-0/` before, byte for byte; a road moved afterwards gives the base ground back; the misfit listed |
+| 56.5 | **Sculpt layers and the one writer**: command v8 `layer`, the layer view under `applyEdit`, the two stores, undo and redo of a step's two records with the compile following; the Hand edits layer; every present `grid-0/` writer (§3c) routed to a layer. | unit over HTTP: a stroke on a lower layer under a height raise shows through only where the raise does not cover; a dig is a dug cell; undo and redo give the layer and compiled bytes back; a direct `grid-0` write on a layered world is refused; a command after a batch is not refused `world_changed` |
+| 56.6 | **Height and paint layers, masks, `editLayer`**: raise, lower, smooth, flatten, paint, erase, mask. | unit: a paint follows a raised hill; flatten holds its target over a changed base; a mask at half weight keeps half the columns' paint (counts); order swap changes the winner; a stroke over more than 341 chunks' worth of columns is not refused |
+| 56.8 | **Splines on the stack**: the spline layer, the writer over the composite below; no TLVO record or misfit report for a layered world (an unlayered one keeps today's path). | unit: a road move gives the ground back; a hand edit in a layer above survives the move |
+| 56.9 | **Props row and the media tail** (§3b): the overlay shown as the top row (on/off hides it in the editor only; an export always bakes it); bodies re-written where their boxes meet a dirty box, chunks in a body's box published with it, `changeFeeds` skipping bodies; Problems names hand-placed props left floating or buried by a change below. | unit: a height raise under a lake's shore re-fills it as a stroke does now, and no batch publishes the lake's chunks without its water; a fog body re-written after a compile in its box; a material-only change writes no body |
+| 56.11 | **The Layers panel** (world mode): the list, add by kind, rename, drag to reorder, on/off, delete, select as the brush's target, mask paint, compile progress (regions pending, nearest done). Each a command; one undo. | unit on the session model (no browser): each control sends its command; the boot check stays green. Look **unverified** until the owner uses it |
+| 56.12 | **Export and Play**: export settles compile, media tail and far follow; nothing of the stack ships; Play waits for its start ring and its tail only; run-time refusal of `layer`. | unit: an export of a layered world served statically holds the compiled bytes and no layer file (scan); a Play edit leaves every layer file unchanged; a run-time command naming a `layer` is refused, as is `grid` ≠ 0 with a `layer` |
+| 56.13 | **Docs**: design page §2 and a §6 row 9 (the stack), the manual's `layers.md`, `edits.md`, `splines.md`, `creating.md`; the demo's answer line. | the docs check |
+| 56.7 | **Stamp layer**: placements as records, moved, turned, deleted; written as the `stamp` kind writes. A stamp into a sculpt layer already works without it; only "move it later" waits. | unit: a moved stamp leaves the composite below exactly where it was |
+
+### 56b — generators (build order: 56.14, 56.10, then 56.15–56.21)
+
+| Item | Builds | Proven by |
+|---|---|---|
+| 56.14 | **G42: a bounded far build, and restarts that cost only what changed.** The full build writes each region column's nodes as made and builds coarser levels from the files written; the bake reads nodes from files; a pause and cancel command; L11: per region column keys, a rebuild only of the columns whose key differs (a lost rebuild is no longer a whole build); its memory in the manual. | unit: nodes held at once never exceed one column's plus one level's coarse set (counts); bytes equal the old build on the test worlds; a cancel leaves no `.building` folder; a cache whose keys match all but one column rebuilds that column only (counted) |
+| 56.10 | **Followers in batches**: plant tiles, their overlay write and the far follow by batch nearest first, coarse levels coalesced as 56.0 (c) set; the page's far re-read through the moving-focus queue. | unit: a world-wide material change on the demo-sized bench writes its first batch's plant tiles and far nodes before any far one (order of writes recorded); the backend's thread never holds one batch's whole-world list (counts) |
+| 56.15 | **Heightmap layer**: image, placement, heights, material, bottom as settings; `importHeightmap` adds or replaces one; `createVoxelWorld {start: heightmap}` makes a stack. | unit: cells equal today's import of the same image; a sculpt above survives a re-import with a changed image |
+| 56.16 | **Biome resource** (L10): commands, canonicalizer, the Inspector's Biome card (the Scatter card's condition editors reused, conditions not answered below the tail left out), Problems for a missing material. | unit: canonicalizer keeps every field; unknown material refused; a `wetness` rule refused by name |
+| 56.17 | **Biome layer**: grid with its id table, border blend with its source reach, rule choice, depth; regions dirtied by a biome's rule change found from grid headers. | unit: across a 12 m band the share of each biome's columns falls with distance (counts); a uniform region equals the same grid written column by column; a rule change dirties only regions holding that biome; a paint dirties the blend's reach (24 columns) |
+| 56.18 | **Colour-map import and one-import worlds**: `createVoxelWorld {start: layers}`, `importBiomeMap`, the colour report. | unit over HTTP: a 2-biome map makes a world whose slopes over 40° take the rock rule's material; unknown colours counted |
+| 56.19 | **Biome brush and the Rules rail**: biome paint (`editLayer`), the probe naming the biome, the rule that won and why the earlier ones did not (`dressingWhyNot`). | unit on the session model and the worker's surface read |
+| 56.20 | **Speed on the 10 km world**: a slope rule changed with the camera in the middle; the runner's order and the followers' recorded; times written to Results as a bench against §3e's target, never asserted. | unit: the first batch holds the columns within 64 m of the focus; the bench numbers in Results |
+| 56.21 | **Docs**: manual `biomes.md`, `creating.md` (one import), `streaming.md` (far build memory); answers to Temporal (G42) and the demo (raster paint). | the docs check |
+
+## 6. How this phase is run
+
+Two sub-phases, each merged after one `tools/gate.sh check` (lean run). 56a leaves every existing world working as a
+base-only stack and adds layers on top, its followers as after a stroke; 56b adds the bounded far build, the batched
+followers (world-wide changes only arrive with biomes) and the generators. Foundations named in §3a; nothing second is
+built: no second rule evaluator, region format, brush, undo path, queue or writer. Files over 2,000 lines are split
+first (`voxel-worlds.ts` is 1,720 lines: the layer ops go in their own module).
+
+**Estimate** (agent time, unmeasured): 56a 90–140 h, 56b 60–95 h. Largest: 56.3, 56.5, 56.10, 56.14, 56.17. Gate
+time: about eight checks a sub-phase. Disk: 33 GB free today; the 10 km bench world (about 1.4 GB, plus its caches) is
+the one large item on this host, capped; `df` before and after, deleted at 56.0's end unless 56.20 reuses it.
+
+## 7. Questions for the owner (each with the default that stands if unanswered)
+
+1. **Where a hand stroke lands.** Default: on the layer selected in the Layers panel; every layered world has a Hand
+   edits layer near the top, used when none is selected. A stroke a higher layer hides says so on the status line.
+2. **Paint after the ground changes under it.** Default: the Paint brush paints a paint layer that follows the
+   surface, so a raised hill keeps its path. Painting cave walls or a house keeps today's cell paint in a sculpt
+   layer, and that freezes the painted cells whole: if the ground below later moves, those cells stay where they were
+   (Problems names them floating or buried).
+3. **Biome borders.** Default: blended over 12 m in patches of about 3 m, set per biome layer; you see ragged
+   patches of both grounds across a border, softened by the material blend, never a straight line.
+4. **Disk for speed.** Default: the cache that makes an edit show in seconds takes up to the budget 56.0 sets (about
+   one world's size for the selected layer), outside git; the first edit of a layer far from where it was cached
+   waits for that region's lower layers once. A world layered after this phase holds its ground twice in the project
+   only where a layer changed it (an untouched region is one file).
+
+## 8. Risks
+
+- **Seams at region borders** from a layer's reach: the evaluator works a chunk column with its ring, and 56.2 tests
+  borders against one evaluation over both sides.
+- **The followers, not the stack, set the wait**: 53.7's 40–55 s overlay hold and 35-minute far follow for a
+  world-wide plant change, and the demo's followers' files are 70 % of its world. 56.0 measures them; 56.10 batches
+  them; if the far follow stays dominant, the horizon catches up minutes after the camera's surroundings, and Results
+  says so.
+- **Rule evaluation in JavaScript may be too slow for "seconds"** on a big ring: 56.0 measures; the fallback is more
+  worker threads and a 1 m rule grid, never a second rule language.
+- **Frozen cells in sculpt layers**: a written cell keeps its shape and role over any later change below (order wins);
+  surprising when a lower heightmap moves. The status line and Problems name a sculpt layer whose cells float or are
+  buried by more than a cell after a change below; Problems does the same for hand-placed props.
+- **Stale smooth**: a smooth's delta was taken from the ground at the stroke; a later change below leaves it smoothing
+  what is no longer there. Re-smoothing fixes it.
+- **Disk**: layers × regions files, caches, and compiled regions that differ from their base; the budget, the links
+  and 56.0's numbers bound it.
+- **A long compile and the editor**: batches yield to commands; the view shows partly old ground until done, with the
+  progress named.
+- **Saves after a recompile** mismatch their chunks' hashes; games' own choice decides (games are on hold).
+- **Layering an old world** takes splines and bodies out of its base by their removal paths: a misfit hand edit over a
+  road moves into the base and is listed.
+
+## 9. Decision log
+
+- 2026-12-11 (owner): the direction in §1; two sub-phases; lean run rules; the plan approved before building; the
+  formats reviewed by a Fable reviewer. Register row of the same date.
+- 2026-12-11 (default chosen, planner): the compiled result stays `grid-0/` in the project (every reader unchanged, a
+  clone opens without compiling); the props overlay stays composed at read and is the fixed top row in v1; structure
+  grids, water and fog bodies are not layers (bodies are the media tail after the stack); 2D layers act on the top
+  surface only; biome rules use the scatter conditions read on the composite below; one nearest-first queue in
+  `@thirdlight/shared` serves the compile, the followers and the page's far re-read.
+- 2026-12-11 (reviewer, the owner's delegate): approve with changes; changes 1–11 applied (docs/briefs/review-plan-56.md)
+- 2026-12-11 (planner, from the review's optional suggestions): taken: 56a caches the selected layer only; the
+  moving-focus queue is new and the recolour ported onto it; `world.json`'s listing measured in 56.0 (b), a per-layer
+  `files.json` later if it shows; plant tiles' place in git noted in §10; Problems names floating or buried props; the
+  56.4 misfit case; no chunk cap on `editLayer`; the biome grid's 1 m and the blend width are engine defaults (the
+  former owner question 4 dropped). Shore conditions (`waterDepth` from body records) wait (§10).
+
+## Progress
+
+| Item | State |
+|---|---|
+| 56.0–56.13 (56a) | not started (plan proposed) |
+| 56.14–56.21 (56b) | not started |
+
+## Results
+
+(56.0 writes its "measured / decision" table here; each item its numbers and what is unverified.)
+
+## 10. Left out, noted for later
+
+- Temperature and climate-picked biomes (the climate field of spec §2.4 stays specified, unbuilt).
+- Biome conditions on water, wet banks and structures (`waterDepth` from body records and the sea level, with those
+  records in the key; `wetness`, `construction`).
+- Structure grids, water bodies and fog bodies as layers; a props row anywhere but the top.
+- 2D layers acting on every surface of a column (cave floors, storeys), not the top alone.
+- Blend modes and opacity beyond masks; layer groups; a layer shared between worlds or kept as an asset.
+- Procedural generator layers (noise terrain, erosion) and masks made from rules.
+- A biome's own scatter overrides (a biome gives materials; each material keeps its scatter).
+- Plant tiles and the plant overlay of a layered world are as derived as `grid-0/`; their place in git (the demo:
+  276 MB) is the next thing to look at, not solved here. A layer's file listing in its own `files.json`.
+- Layers at run time: games and exports never see them; a game edits voxels.
+- Evaluation on the GPU; undo across a backend restart (as today); two people editing one stack at once.
