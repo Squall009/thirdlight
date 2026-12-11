@@ -64,6 +64,7 @@ import { makeAdminRoutes } from './admin-routes';
 import { makeBehaviorSourceRoutes } from './behavior-source-routes';
 import { loadManual, makeDocsRoute, manualSummary } from './docs';
 import { makePlayRoutes } from './play-routes';
+import { NetSourceHost } from './net-sources';
 import { makeLightingBakeRoute } from './lighting-bake-route';
 import { makeEngineInfo } from './engine';
 import { makeHeightAlphaRoute } from './height-alpha';
@@ -185,6 +186,8 @@ export function createBackend(
 
   // The plays the last run held live when it ended: answered as lost to the restart.
   const lostPlays = playsLostToRestart(config.dataRoot, nowMs, logStartup);
+  // The test servers (a recording, a mock script) plays connect their endpoints to.
+  const netSources = new NetSourceHost(logStartup);
   const plays = new PlayManager({
     onLive: (rows) => lostPlays.live(rows),
     sendToOwner: (ownerSessionId, payload) => channel.sendToOwner(ownerSessionId, payload),
@@ -203,6 +206,7 @@ export function createBackend(
     // A play that ended before it was presented is a project problem saying why
     // (a Stop is the user's own choice; a preview failure is recorded where it is reported).
     onEnded: (rec) => {
+      netSources.stop(rec.playSessionId);
       // A play.started held for a detached owner is dropped with its play (it carries the snapshot).
       const owner = sessions.sessionForSessionId(rec.ownerSessionId);
       if (owner?.pendingPlayStarted?.playSessionId === rec.playSessionId) owner.pendingPlayStarted = null;
@@ -336,7 +340,7 @@ export function createBackend(
   // ---------- routes ----------
   // The prebuilt play scripts (bundle, worker, physics), read once per build, at digest-keyed URLs.
   const playBuild = createPlayBuildCache(config.previewStaticDir);
-  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots });
+  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots, netSources });
   warmPlay = warmPlayBuild;
   const lightingBake = makeLightingBakeRoute({
     sessions,
@@ -489,6 +493,7 @@ export function createBackend(
         channel.stopSweep();
         external.dispose();
         plays.dispose();
+        netSources.dispose();
         lightingBake.dispose();
         contentRoutes.dispose();
         playContent.dispose();

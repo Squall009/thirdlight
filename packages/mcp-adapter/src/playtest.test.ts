@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { INPUT_RELAY_MAX_FRAMES, INPUT_RELAY_MAX_STEPS } from '@thirdlight/protocol';
 
-import { checkPlaytestSpec, pickPath, runPlaytest, splitScript, type PlaytestBackend, type PlaytestFrame } from './playtest';
+import { checkPlaytestSpec, pickPath, runPlaytest, splitScript, splitWaits, type PlaytestBackend, type PlaytestFrame } from './playtest';
 
 const walk = (stepOffset: number, steps: number): PlaytestFrame => ({ stepOffset, steps, actions: { move: { v: 1, p: 'none' } } });
 const span = (fs: readonly PlaytestFrame[]): number => fs.reduce((n, f) => Math.max(n, f.stepOffset + (f.steps ?? 1)), 0);
@@ -66,6 +66,35 @@ describe('splitScript', () => {
       [0, 7000],
       [7000, 7200],
     ]);
+  });
+});
+
+describe('splitWaits', () => {
+  const wait = (stepOffset: number, name = 'welcome'): PlaytestFrame => ({ stepOffset, waitNet: { name } });
+  it('a script without waits is one stretch, as splitScript splits it', () => {
+    const r = splitWaits([walk(10, 20)], [40]);
+    expect(r.ok && r.value).toEqual([{ chunks: (splitScript([walk(10, 20)], [40]) as { value: unknown }).value }]);
+  });
+
+  it('ends a stretch at each wait (observed only at requested steps), the frames after it counting from the wait', () => {
+    const r = splitWaits([walk(0, 10), wait(10), walk(10, 5), wait(20, 'ready'), walk(25, 5)], [10, 17]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.map((g) => [g.wait?.name ?? null, g.chunks.map((c) => [c.start, c.length, c.observe])])).toEqual([
+      ['welcome', [[0, 10, true]]],
+      ['ready', [[0, 7, true], [7, 3, false]]],
+      [null, [[0, 10, true]]],
+    ]);
+    expect(r.value[2]!.chunks[0]!.frames).toEqual([walk(5, 5)]);
+  });
+
+  it('a wait is a frame of its own after the first step; a script may end on one', () => {
+    expect(splitWaits([wait(0)], []).ok).toBe(false);
+    expect(checkPlaytestSpec({ frames: [{ stepOffset: 3, steps: 2, waitNet: { name: 'x' } } as PlaytestFrame] }).ok).toBe(false);
+    expect(checkPlaytestSpec({ frames: [{ stepOffset: 3, waitNet: { name: 'x', maxSteps: 0 } }] }).ok).toBe(false);
+    expect(checkPlaytestSpec({ frames: [walk(0, 3), { stepOffset: 3, waitNet: { name: 'x', endpoint: 'game', maxSteps: 60 } }] }).ok).toBe(true);
+    const r = splitWaits([walk(0, 3), wait(3)], []);
+    expect(r.ok && r.value.map((g) => g.chunks.length)).toEqual([1, 0]);
   });
 });
 

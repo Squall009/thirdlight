@@ -10,7 +10,7 @@
  * Pure: no I/O.
  */
 import { ID_RE } from '@thirdlight/project-model/limits';
-import { netLinkConditionsOf, PROJECT_SAVE_FORMAT, SCRIPT_SAVE_LIMITS } from '@thirdlight/project-model/limits';
+import { netLinkConditionsOf, netSourcesOf, PROJECT_SAVE_FORMAT, SCRIPT_SAVE_LIMITS, type NetEndpointSource } from '@thirdlight/project-model/limits';
 import type { NetLinkConditions } from '@thirdlight/project-model';
 
 export { PROJECT_SAVE_FORMAT };
@@ -112,6 +112,8 @@ export interface PlayStartOptions {
   threads?: 'worker' | 'single';
   /** The network link conditions of this play (delay, jitter, bandwidth, a forced disconnect; seeded). */
   link?: NetLinkConditions;
+  /** Where each named endpoint connects for this play: live, a recording, or a mock server script (a test setting). */
+  net?: Readonly<Record<string, NetEndpointSource>>;
 }
 
 // ---- GET /api/v1/projects/:projectId/play/progress ---------
@@ -136,7 +138,7 @@ export const PLAY_START_PROJECT_SAVE_MAX_BYTES = 1_048_576;
 const PLAY_SAVE_SLOT_RE = /^[1-9][0-9]?$/;
 
 const PLAY_START_FIELDS = new Map([
-  ['options', '{ demo?: boolean, sceneId?, mode?, variables?, save?, saveSlot?, threads?, link? }'],
+  ['options', '{ demo?: boolean, sceneId?, mode?, variables?, save?, saveSlot?, threads?, link?, net? }'],
   ['sessionId', 'sess- + 32 hex (optional: the browser session to play in)'],
 ]);
 const PLAY_OPTIONS_FIELDS = new Map([
@@ -148,6 +150,7 @@ const PLAY_OPTIONS_FIELDS = new Map([
   ['saveSlot', '1-99 (a project save slot)'],
   ['threads', '"worker" | "single": where the simulation runs for this play (absent: the project setting sim_thread)'],
   ['link', '{ delayMs?, jitterMs?, bandwidthBytesPerSecond?, disconnectAfterS?, seed? }: the network link conditions of this play'],
+  ['net', '{ endpointId: { source: "live" } | { source: "recording", file (a recorded run in the game folder), connection? } | { source: "mock", script (a server module in the game folder) } }: where each endpoint connects for this play'],
 ]);
 
 /** Validate the start fields of the play-start options (pure). */
@@ -197,6 +200,11 @@ function parsePlayStartOptions(o: Record<string, unknown>): { ok: true; start: P
     const l = netLinkConditionsOf(o.link);
     if (!l.ok) return bad(`/options/link${l.path}`, `options.link: ${l.message}`);
     start.link = l.value;
+  }
+  if (o.net !== undefined) {
+    const n = netSourcesOf(o.net);
+    if (!n.ok) return bad(`/options/net${n.path}`, `options.net: ${n.message}`);
+    start.net = n.value;
   }
   if (start.save !== undefined && start.saveSlot !== undefined) return bad('/options/saveSlot', 'give options.save or options.saveSlot, not both');
   if (start.sceneId !== undefined && (start.save !== undefined || start.saveSlot !== undefined)) return bad('/options/sceneId', 'a save decides where the game continues: give options.sceneId or a save, not both');

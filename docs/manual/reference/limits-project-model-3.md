@@ -1,8 +1,15 @@
-# Limits and defaults: project-model (part 3, from `trim-sheet.ts`)
+# Limits and defaults: project-model (part 3, from `timelines.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--timelines"></a>
+## `timelines.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-timeline-limits"></a>`TIMELINE_LIMITS` | `{"tracks":32,"keys":256,"slots":16,"markers":64,"duration":600,"bytes":49152,"nameChars":128,"playing":8,"params":16}` | Engine limits of timelines (documented in docs/manual/features/timelines.md). |
 
 <a id="limits-project-model--trim-sheet"></a>
 ## `trim-sheet.ts`

@@ -30,6 +30,17 @@ describe('play start options', () => {
     }
   });
 
+  it('takes where each endpoint connects (live, a recording, a mock script in the game folder), rebuilt field by field', () => {
+    const net = { game: { source: 'recording', file: 'runs/login.json', connection: 2 }, chat: { source: 'mock', script: 'net/mock.mjs' }, auth: { source: 'live' } };
+    expect(parsePlayStartRequest({ options: { net } })).toEqual({ ok: true, request: { demo: true, start: { net } } });
+    const bads: unknown[] = [[], { Game: { source: 'live' } }, { game: { source: 'socket' } }, { game: { source: 'live', file: 'a.json' } }, { game: { source: 'recording', file: '../a.json' } }, { game: { source: 'recording', file: '/etc/a.json' } }, { game: { source: 'recording', file: 'a.txt' } }, { game: { source: 'recording', file: 'a.json', connection: 0 } }, { game: { source: 'mock', script: 'a/./b.mjs' } }, { game: { source: 'mock', script: 'b.ts' } }];
+    for (const bad of bads) {
+      const r = parsePlayStartRequest({ options: { net: bad } });
+      expect(r.ok, JSON.stringify(bad)).toBe(false);
+      if (!r.ok) expect(r.error.path ?? '').toMatch(/^\/options\/net/);
+    }
+  });
+
   it('refuses bad values and conflicting options', () => {
     for (const options of [
       { sceneId: 'Bad Scene' },

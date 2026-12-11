@@ -103,6 +103,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-net-link-delay-max-ms"></a>`NET_LINK_DELAY_MAX_MS` | `10000` | The longest delay or jitter a link takes (ms). |
 | <a id="limit-net-link-disconnect-max-s"></a>`NET_LINK_DISCONNECT_MAX_S` | `86400` | The latest forced disconnect (s): a day. |
 
+<a id="limits-project-model--net-sources"></a>
+## `net-sources.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-net-source-recording-max-bytes"></a>`NET_SOURCE_RECORDING_MAX_BYTES` | `67108864` | The largest recording a source reads (bytes). |
+
 <a id="limits-project-model--paint-brush"></a>
 ## `paint-brush.ts`
 
@@ -288,10 +295,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-texture-budget-max-mb"></a>`TEXTURE_BUDGET_MAX_MB` | `65536` | The largest: more than any browser GPU process holds. |
 | <a id="limit-texture-budget-min-mb"></a>`TEXTURE_BUDGET_MIN_MB` | `1` | The smallest budget a project may set (a test of the budget, a tiny page); the tails always stay. |
 | <a id="limit-texture-streaming-default-above-px"></a>`TEXTURE_STREAMING_DEFAULT_ABOVE_PX` | `1024` | Streaming is on by default above this longer edge: a 1024² texture's whole chain is 1.3 MiB as BC7 (0.7 as BC1), too little to be worth the requests. |
-
-<a id="limits-project-model--timelines"></a>
-## `timelines.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-timeline-limits"></a>`TIMELINE_LIMITS` | `{"tracks":32,"keys":256,"slots":16,"markers":64,"duration":600,"bytes":49152,"nameChars":128,"playing":8,"params":16}` | Engine limits of timelines (documented in docs/manual/features/timelines.md). |

@@ -103,6 +103,13 @@ const LINK_CONDITIONS_SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/** Where each endpoint connects for a play (a test setting; the backend checks it field by field). */
+const NET_SOURCES_SCHEMA = {
+  type: 'object',
+  description: 'where each named endpoint connects for this play: {source: "live"} (its Play address), {source: "recording", file (a recorded run in the game folder; its connection plays the server), connection?} or {source: "mock", script (a Node module in the game folder: export default {open?(link), message?(link, bytes), close?(link, code, reason)}, link = {id, send(bytes), close(code?, reason?)})}; the backend serves a recording or a mock on this machine for the play',
+  additionalProperties: { type: 'object' },
+} as const;
+
 /** The advertised tools (plain JSON Schema input schemas — no zod). */
 export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
   {
@@ -410,6 +417,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         saveSlot: { type: 'string', pattern: '^[1-9][0-9]?$', description: `continue from this project save slot of the Play page (1-${SAVE_LIMITS.slots})` },
         threads: { type: 'string', enum: ['worker', 'single'], description: 'where this play\'s simulation runs (a worker or the page\'s main thread), over the project setting sim_thread' },
         link: LINK_CONDITIONS_SCHEMA,
+        net: NET_SOURCES_SCHEMA,
       },
       additionalProperties: false,
     },
@@ -448,6 +456,8 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         threads: { type: 'string', enum: ['project', 'worker', 'single', 'both'] },
         runs: { type: 'integer', minimum: 1, maximum: 8 },
         link: LINK_CONDITIONS_SCHEMA,
+        net: NET_SOURCES_SCHEMA,
+        netLog: { type: 'boolean', description: 'each run also reports the newest network messages at its end (the observation\'s netMessages)' },
         frames: { type: 'array', minItems: 1, maxItems: 20000, items: { type: 'object' } },
         driver: { type: 'string', description: 'not taken here: a driver (the project\'s own Node module) runs from node tools/playtest.mjs <game folder> --driver <file>' },
         observe: {
@@ -777,7 +787,7 @@ async function playStart(ctx: McpContext, a: Record<string, unknown>): Promise<C
     options.demo = a.demo;
   }
   // The start options and the threading mode go in `options` too (the backend validates and resolves them).
-  for (const k of ['sceneId', 'mode', 'variables', 'save', 'saveSlot', 'threads', 'link'] as const) if (a[k] !== undefined) options[k] = a[k];
+  for (const k of ['sceneId', 'mode', 'variables', 'save', 'saveSlot', 'threads', 'link', 'net'] as const) if (a[k] !== undefined) options[k] = a[k];
   if (Object.keys(options).length > 0) body.options = options;
   if (a.sessionId !== undefined) {
     if (typeof a.sessionId !== 'string') return toolError('sessionId must be a string');
@@ -1319,6 +1329,8 @@ async function playtest(ctx: McpContext, a: Record<string, unknown>): Promise<Ca
   if (a.threads !== undefined) spec.threads = a.threads as PlaytestSpec['threads'];
   if (a.runs !== undefined) spec.runs = a.runs as number;
   if (a.link !== undefined) spec.link = a.link as PlaytestSpec['link'];
+  if (a.net !== undefined) spec.net = a.net as PlaytestSpec['net'];
+  if (a.netLog !== undefined) spec.netLog = a.netLog as boolean;
   if (a.frames !== undefined) spec.frames = a.frames as PlaytestSpec['frames'];
   if (a.observe !== undefined) spec.observe = a.observe as PlaytestSpec['observe'];
   if (a.timeoutMs !== undefined) spec.timeoutMs = a.timeoutMs as number;

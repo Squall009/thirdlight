@@ -285,6 +285,7 @@ no second recording, no second follower.
 - 2026-12-11 (lead default): `despawn(space, ids?)`: rows leave at once, the copies at the next boundary; a copy with no script parks in a pool of its space and prefab (switched off through `EntityAccess.switchNow`, as `object.active`), reused by the next spawn of that prefab there (placed, switched on, new row, animators restarted, charged as a spawn); a copy with a script is destroyed (its script's state cannot be restarted). No ids: the space's copies, pools and queue go (a map change). Copies belong to no scene and to no save.
 - 2026-12-11 (lead default): the crowd bench (500 networked skinned characters drawn at low, at the cap) is not run: no bench harness draws networked characters, and building one is more than the owner's one quick run allows; 54.15 is proven by counts (`net-crowd.test.ts`) and the bench is recorded as not run in §9.
 - 2026-12-11 (lead default): diagnostics: the runtime keeps a ring of the newest 256 messages both ways (`NET_MESSAGE_LOG_SIZE`, runtime `net-log.ts`): seq, the step's local time, endpoint, direction, length, the first 16 bytes as hex, and the name `ctx.net.decoder(endpoint, (bytes, direction) => name | null)` gave as it entered (a secret send: length only, never decoded). Read by the observation's `netMessages` section (only when named) and saved to a file by the playtest CLI; the `net` section gains `objects` {count, moving, correctionsPerSecond, spawnQueued, pooled}; the stats overlay (F3) adds a line a connection and one for the objects. The overlay has no save button (a browser download, unverified): the file is the CLI's.
+- 2026-12-11 (lead default): playtests' endpoint sources are a Play start option `net` {endpointId: {source: live} | {source: recording, file, connection?} | {source: mock, script}} (project-model `netSourcesOf`, field by field; files relative inside the game folder), taken by tl_play_start, tl_playtest and the CLI (`--net ID=live|recording:FILE[#N]|mock:FILE`). The backend (`NetSourceHost`) serves each on 127.0.0.1 (a free port) for the play's life and gives Play that `ws://` address, so nothing in the page, worker or runtime changes. A recording replays the chosen connection's received messages and close at their times after it opened, to every connection; a mock is a Node module (`export default {open?, message?, close?}`, link {id, send, close}) run on a worker thread of the backend, ended with the play. An input frame `{stepOffset, waitNet: {name, endpoint?, maxSteps? (1200)}}` steps on, neutral, 12 steps at a time until an incoming message the game's decoder names so arrives after the run began or the previous wait's message; runs report `waits`; `netLog` adds each run's `netMessages` (the CLI's `--net-log FILE`). The playtest file of a live recording from Play is not wired (roadmap noted line).
 
 ## 8. Progress
 
@@ -308,12 +309,23 @@ no second recording, no second follower.
 | 54.14 | done 2026-12-11 — `ctx.net.objects.spawn` (queued, the arbiter's `netSpawn` slice at `SPAWN_COST_MS` a spawned object), `despawn` (pool a space and prefab for script-less copies; whole space at once); 400 in 20 steps, count back to start (f2a9fbf3) |
 | 54.15 | done 2026-12-11 — 500 networked characters on paths proven by counts: spawned within the budget, all 500 moving at every step with their animators fed; the GPU bench not run (§9) (1aabe899) |
 | 54b close | not started |
-| 54.16 | done 2026-12-11 — `ctx.net.decoder`, a ring of the newest 256 messages (observe `netMessages`), `net.objects` (count, corrections/s, spawn queue) in observe and the F3 overlay |
-| 54.17 | not started |
+| 54.16 | done 2026-12-11 — `ctx.net.decoder`, a ring of the newest 256 messages (observe `netMessages`), `net.objects` (count, corrections/s, spawn queue) in observe and the F3 overlay (55cdddf1) |
+| 54.17 | done 2026-12-11 — Play start `net` sources (live, a recording, a mock script) served by the backend on localhost; tl_play_start, tl_playtest, CLI `--net`; input waits `waitNet` by decoded name; `netLog`; Play's own recording for tools not wired (roadmap) |
 | 54.18 | not started |
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.17 — playtests against a recorded or mock server (2026-12-11)
+
+- `tests/integration/net/net-playtest-sources.test.ts`: the runner (`runPlaytest`) over a stand-in of the play routes
+  that starts the backend's `NetSourceHost` and a real runtime (single thread, Node's WebSocket client), a game folder
+  on disk. Against a recording file and against a mock script, no game server: the play's start carried the source;
+  the input script's `waitNet` saw the `welcome` by the game's decoded name after some steps; the game logged
+  "welcomed" and three ticks; the run's message log read out:hello, in:welcome, in:tick ×3. Refusals: an undeclared
+  endpoint, a missing file, a mock that does not load (`field_value`). `play-start.test.ts` (the option field by
+  field, 10 bad shapes), `playtest.test.ts` (`splitWaits`). A real Play in a browser with a source, and the CLI against
+  a running backend: **unverified** (no browser test).
 
 ### 54.16 — diagnostics (2026-12-11)
 

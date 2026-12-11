@@ -15,6 +15,7 @@ export { ID_RE, MAX_ENTITY_DEPTH, MAX_LEN, MAX_REVISION, NAME_MAX, NAME_MIN } fr
 export * from './content-limits';
 // A play's network link conditions (Play and playtest options).
 export { NET_LINK_BANDWIDTH_MIN, NET_LINK_DELAY_MAX_MS, NET_LINK_DISCONNECT_MAX_S, netLinkConditionsOf } from './net-link';
+export { NET_SOURCE_RECORDING_MAX_BYTES, netSourcesOf, type NetEndpointSource } from './net-sources';
 // The simulation's step rate (default and choices).
 export { DEFAULT_FIXED_STEP_HZ, FIXED_STEP_HZ_CHOICES } from './content-settings';
 // The asset kinds (the editor's asset lists and pickers name them).

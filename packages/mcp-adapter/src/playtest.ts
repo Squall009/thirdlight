@@ -40,6 +40,19 @@ export interface PlaytestFrame {
   readonly pointer?: Readonly<Record<string, unknown>>;
   readonly gamepad?: Readonly<Record<string, unknown>>;
   readonly ui?: readonly string[];
+  /**
+   * A wait (it covers no step of the script): the run steps on, neutral, until a network message the game's decoder
+   * names `name` arrives (from `endpoint`, any when absent), at most `maxSteps` (default 1,200); the frames after it
+   * count from where the wait ended.
+   */
+  readonly waitNet?: PlaytestNetWait;
+}
+
+/** An input script's wait for a network message by the name the game's decoder (`ctx.net.decoder`) gives it. */
+export interface PlaytestNetWait {
+  readonly name: string;
+  readonly endpoint?: string;
+  readonly maxSteps?: number;
 }
 
 /** What each run reports. */
@@ -86,6 +99,10 @@ export interface PlaytestSpec {
   readonly runs?: number;
   /** The network link conditions of every run (delay, jitter, bandwidth, a forced disconnect; seeded: each run the same). */
   readonly link?: Readonly<Record<string, unknown>>;
+  /** Where each endpoint connects (live, a recording, a mock server script; the play start's `net`). */
+  readonly net?: Readonly<Record<string, unknown>>;
+  /** Each run also reports the newest network messages at its end (the observation's `netMessages`). */
+  readonly netLog?: boolean;
   /** The input script (or a driver). */
   readonly frames?: readonly PlaytestFrame[];
   readonly driver?: PlaytestDriver;
@@ -118,6 +135,10 @@ export interface PlaytestRun {
   /** A driver run: how many exercises it made and a digest of the run digests after each (runs that played alike agree). */
   readonly trace?: { readonly exercises: number; readonly digest: string };
   readonly log?: string[];
+  /** An input script's network waits: the name waited for and the steps it took. */
+  readonly waits?: { readonly name: string; readonly steps: number }[];
+  /** The newest network messages at the run's end (`netLog`). */
+  readonly netMessages?: unknown;
   /** Script errors and logs the play reported (the first 16; `errorCount` all). */
   readonly errors: unknown[];
   readonly errorCount: number;
@@ -177,7 +198,12 @@ const DEFAULT_TIMEOUT_MS = 600_000;
 const MAX_TIMEOUT_MS = 3_600_000;
 /** A relay body stays under the backend's bound with room for the envelope. */
 const CHUNK_BODY_BUDGET = INPUT_RELAY_MAX_BODY_BYTES - 512;
-const FRAME_FIELDS = ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui'];
+const FRAME_FIELDS = ['stepOffset', 'steps', 'actions', 'pointer', 'gamepad', 'ui', 'waitNet'];
+/** A network wait's default and largest bound (steps), and the neutral steps run between its looks at the messages. */
+const NET_WAIT_DEFAULT_STEPS = 1200;
+const NET_WAIT_CHUNK_STEPS = 12;
+/** The span a frame covers (a wait covers none). */
+const spanOf = (f: PlaytestFrame): number => (f.waitNet !== undefined ? 0 : (f.steps ?? 1));
 
 type Check<T> = { ok: true; value: T } | { ok: false; message: string };
 
@@ -194,6 +220,13 @@ function checkFrame(raw: unknown, where: string): Check<PlaytestFrame> {
   if (raw['pointer'] !== undefined && !isPlainObject(raw['pointer'])) return { ok: false, message: `${where}.pointer must be an object { x, y, ... }` };
   if (raw['gamepad'] !== undefined && parseRelayGamepad(raw['gamepad']) === null) return { ok: false, message: `${where}.gamepad must be { buttons?: up to 17 numbers 0-1, axes?: up to 4 numbers -1..1 }` };
   if (raw['ui'] !== undefined && parseRelayUiEdges(raw['ui']) === null) return { ok: false, message: `${where}.ui must be 1-8 of up, down, left, right, submit, cancel, pause` };
+  const w = raw['waitNet'];
+  if (w !== undefined) {
+    const shape = `${where}.waitNet must be { name (1-64 characters), endpoint?, maxSteps? (1-${PLAYTEST_MAX_SCRIPT_STEPS}) } on a frame of its own (stepOffset only)`;
+    if (Object.keys(raw).length !== 2 || !isPlainObject(w) || Object.keys(w).some((k) => !['name', 'endpoint', 'maxSteps'].includes(k))) return { ok: false, message: shape };
+    if (typeof w['name'] !== 'string' || w['name'].length < 1 || w['name'].length > 64 || (w['endpoint'] !== undefined && typeof w['endpoint'] !== 'string')) return { ok: false, message: shape };
+    if (w['maxSteps'] !== undefined && (!isInt(w['maxSteps']) || w['maxSteps'] < 1 || w['maxSteps'] > PLAYTEST_MAX_SCRIPT_STEPS)) return { ok: false, message: shape };
+  }
   return { ok: true, value: raw as unknown as PlaytestFrame };
 }
 
@@ -206,7 +239,7 @@ export function checkFrames(raw: unknown, what: string, maxFrames: number, maxSt
     const f = checkFrame(raw[i], `${what}[${i}]`);
     if (!f.ok) return f;
     if (f.value.stepOffset < end) return { ok: false, message: `${what}[${i}] starts at step ${f.value.stepOffset}, inside the frame before it (which ends at ${end}): frames are ascending and do not overlap` };
-    end = f.value.stepOffset + (f.value.steps ?? 1);
+    end = f.value.stepOffset + spanOf(f.value);
     if (end > maxSteps) return { ok: false, message: `${what} covers at most ${maxSteps} steps` };
     frames.push(f.value);
   }
@@ -277,6 +310,42 @@ export function splitScript(frames: readonly PlaytestFrame[], atSteps: readonly 
   return { ok: true, value: chunks };
 }
 
+/** A stretch of an input script between network waits: its exercises, then the wait that ends it (none: the script's end). */
+export interface ScriptSegment {
+  readonly chunks: ScriptChunk[];
+  readonly wait?: PlaytestNetWait;
+}
+
+/**
+ * Split an input script at its network waits: each stretch is split as `splitScript` does (observing at the
+ * requested steps inside it, counted as the script counts them: a wait takes none), then waits. The last stretch
+ * ends the run (observed at its end). A wait comes after the run's first step (the first exercise restarts the game).
+ */
+export function splitWaits(frames: readonly PlaytestFrame[], atSteps: readonly number[]): Check<ScriptSegment[]> {
+  const waits = frames.filter((f) => f.waitNet !== undefined);
+  if (waits.length > 0 && waits[0]!.stepOffset < 1) return { ok: false, message: 'a waitNet frame comes after the run\'s first step (stepOffset 1 or more): the first exercise restarts the game' };
+  const out: ScriptSegment[] = [];
+  let from = 0;
+  const stretch = (to: number | null): Check<ScriptChunk[]> => {
+    const fs = frames.filter((f) => f.waitNet === undefined && f.stepOffset >= from && (to === null || f.stepOffset < to)).map((f) => ({ ...f, stepOffset: f.stepOffset - from }));
+    const at = atSteps.filter((s) => s > from && (to === null || s <= to)).map((s) => s - from);
+    if (to === null) return fs.length === 0 && at.length === 0 ? { ok: true, value: [] } : splitScript(fs, at);
+    if (to === from) return { ok: true, value: [] };
+    const split = splitScript(fs, [...at, to - from]);
+    return split.ok ? { ok: true, value: split.value.map((c) => ({ ...c, observe: at.includes(c.start + c.length) })) } : split;
+  };
+  for (const w of waits) {
+    const chunks = stretch(w.stepOffset);
+    if (!chunks.ok) return chunks;
+    out.push({ chunks: chunks.value, wait: w.waitNet! });
+    from = w.stepOffset;
+  }
+  const end = stretch(null);
+  if (!end.ok) return end;
+  out.push({ chunks: end.value });
+  return { ok: true, value: out };
+}
+
 /** Read a dot path of an observation (null when absent). */
 export function pickPath(doc: unknown, path: string): unknown {
   let v: unknown = doc;
@@ -320,6 +389,8 @@ export function checkPlaytestSpec(spec: PlaytestSpec): Check<{ threads: Playtest
   const timeoutMs = spec.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!isInt(timeoutMs) || timeoutMs < 10_000 || timeoutMs > MAX_TIMEOUT_MS) return { ok: false, message: `timeoutMs must be 10000-${MAX_TIMEOUT_MS}` };
   if (spec.variables !== undefined && !isPlainObject(spec.variables)) return { ok: false, message: 'variables must be an object {key: JSON value}' };
+  if (spec.net !== undefined && !isPlainObject(spec.net)) return { ok: false, message: 'net must be an object { endpointId: { source: live | recording | mock, ... } } (the backend checks each source)' };
+  if (spec.netLog !== undefined && typeof spec.netLog !== 'boolean') return { ok: false, message: 'netLog must be true or false' };
   if (spec.link !== undefined && !isPlainObject(spec.link)) return { ok: false, message: 'link must be an object { delayMs?, jitterMs?, bandwidthBytesPerSecond?, disconnectAfterS?, seed? }' };
   return { ok: true, value: { threads, runs, frames, atSteps: [...atSteps].sort((a, b) => a - b), fields: [...fields], timeoutMs } };
 }
@@ -372,12 +443,13 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
   const checked = checkPlaytestSpec(spec);
   if (!checked.ok) return { ok: false, error: { code: 'playtest_invalid', message: checked.message } };
   const { threads, runs, frames, atSteps, fields, timeoutMs } = checked.value;
-  let chunks: ScriptChunk[] = [];
+  let segments: ScriptSegment[] = [];
   if (frames !== null) {
-    const split = splitScript(frames, atSteps);
+    const split = splitWaits(frames, atSteps);
     if (!split.ok) return { ok: false, error: { code: 'playtest_invalid', message: split.message } };
-    chunks = split.value;
+    segments = split.value;
   }
+  const chunks = segments.flatMap((g) => g.chunks);
   const began = Date.now();
   const deadline = began + timeoutMs;
   const left = (): number => deadline - Date.now();
@@ -429,6 +501,29 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
     }
   };
 
+  /** The newest network messages (the observation's `netMessages`; none: an empty list). */
+  const netMessagesOf = async (playSessionId: string): Promise<{ total: number; messages: { seq: number; direction: string; endpoint: string; name?: string }[] }> => {
+    const res = await backend.gameObserve(playSessionId, { sections: ['netMessages'] });
+    const m = isPlainObject(res.body) ? res.body['netMessages'] : undefined;
+    return isPlainObject(m) && typeof m['total'] === 'number' && Array.isArray(m['messages']) ? (m as never) : { total: 0, messages: [] };
+  };
+  /**
+   * Step on, neutral, until a message the game names `w.name` has arrived after message `after` (looking every few
+   * steps; one already there ends it at once): the steps it took and the message's place, which the next wait counts from.
+   */
+  const waitNet = async (playSessionId: string, w: PlaytestNetWait, after: number, observation: Record<string, unknown>): Promise<{ steps: number; seq: number; observation: Record<string, unknown> }> => {
+    const max = w.maxSteps ?? NET_WAIT_DEFAULT_STEPS;
+    for (let steps = 0; ; ) {
+      const { messages } = await netMessagesOf(playSessionId);
+      const hit = messages.find((e) => e.seq > after && e.direction === 'in' && e.name === w.name && (w.endpoint === undefined || e.endpoint === w.endpoint));
+      if (hit !== undefined) return { steps, seq: hit.seq, observation };
+      if (steps >= max) throw new PlaytestError('playtest_net_wait', `no network message named "${w.name}"${w.endpoint !== undefined ? ` from ${w.endpoint}` : ''} arrived within ${max} steps (is the game's ctx.net.decoder naming it?)`);
+      const n = Math.min(NET_WAIT_CHUNK_STEPS, max - steps);
+      observation = await exercise(playSessionId, [{ stepOffset: 0, steps: n }], false);
+      steps += n;
+    }
+  };
+
   const errorsOf = async (playSessionId: string): Promise<{ errors: unknown[]; errorCount: number }> => {
     const res = await backend.diagnostics(playSessionId);
     const d = isPlainObject(res.body) ? res.body['diagnostics'] : undefined;
@@ -444,6 +539,7 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
     if (spec.variables !== undefined) options['variables'] = spec.variables;
     if (mode !== 'project') options['threads'] = mode;
     if (spec.link !== undefined) options['link'] = spec.link;
+    if (spec.net !== undefined) options['net'] = spec.net;
     const started = await backend.startPlay({ options });
     if (!isPlainObject(started.body) || started.body['ok'] !== true) {
       const e = backendError('play start', started);
@@ -472,13 +568,29 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
         let result: unknown;
         const log: string[] = [];
         let driverTrace: { exercises: number; digest: string } | null = null;
+        const waits: { name: string; steps: number }[] = [];
         if (frames !== null) {
-          for (let c = 0; c < chunks.length; c += 1) {
-            const chunk = chunks[c]!;
-            last = await exercise(playSessionId, chunk.frames, c === 0);
-            // The run step as the game counts it (a restart inside the run, e.g. a shell's New game, counts from there).
-            const r = runOf(last);
-            if (chunk.observe) observations.push({ runStep: r.lastInput!.runStep, digest: r.lastInput!.digest, fields: pick(last) });
+          let first = true;
+          // A wait counts the messages that arrived after the run began (or after the message the wait before it saw).
+          let seen = segments.length > 1 ? (await netMessagesOf(playSessionId)).total : 0;
+          for (const seg of segments) {
+            for (const chunk of seg.chunks) {
+              last = await exercise(playSessionId, chunk.frames, first);
+              first = false;
+              // The run step as the game counts it (a restart inside the run, e.g. a shell's New game, counts from there).
+              const r = runOf(last);
+              if (chunk.observe) observations.push({ runStep: r.lastInput!.runStep, digest: r.lastInput!.digest, fields: pick(last) });
+            }
+            if (seg.wait === undefined) continue;
+            const w = await waitNet(playSessionId, seg.wait, seen, last!);
+            waits.push({ name: seg.wait.name, steps: w.steps });
+            seen = w.seq;
+            last = w.observation;
+          }
+          // A script that ends on a wait is observed where the wait ended.
+          if (segments.at(-1)!.chunks.length === 0) {
+            const r = runOf(last!);
+            observations.push({ runStep: r.lastInput!.runStep, digest: r.lastInput!.digest, fields: pick(last!) });
           }
         } else {
           let started = false;
@@ -533,6 +645,7 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
         }
         const end = runOf(last!);
         const errs = await errorsOf(playSessionId);
+        const netMessages = spec.netLog === true ? await netMessagesOf(playSessionId) : undefined;
         done.push({
           threads: mode,
           run,
@@ -542,6 +655,8 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
           runStep: end.lastInput!.runStep,
           digest: end.lastInput!.digest,
           ...(frames === null ? { result: result ?? null, log, ...(driverTrace !== null ? { trace: driverTrace } : {}) } : {}),
+          ...(waits.length > 0 ? { waits } : {}),
+          ...(netMessages !== undefined ? { netMessages } : {}),
           ...errs,
         });
       }
