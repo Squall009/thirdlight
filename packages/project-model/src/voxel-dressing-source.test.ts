@@ -6,7 +6,7 @@
  * ground-cover path decodes them.
  */
 import { describe, expect, it } from 'vitest';
-import { dressingRule, recordValue, SHAPE_FULL, VOXEL_ROLE, type SurfaceCells } from '@thirdlight/voxel';
+import { dressingRule, FILL_OUTSIDE, levelFill, recordValue, SHAPE_FULL, VOXEL_ROLE, type SurfaceCells } from '@thirdlight/voxel';
 
 import { coverPointAt, coverPointCopy, type CoverPoint } from './cover-points';
 import type { DressingSpecies } from './dressing';
@@ -197,6 +197,43 @@ describe('a chunk\'s cover from a box of cells', () => {
     const level = pointsOf(voxelCoverOfCells(flat, MIDDLE, table([{ model: 'vine', class: 'cover', density: 1, hang: '+z' }])), 0);
     const turns = level.map((p) => (Math.atan2(...(turn(coverPointCopy(p, { hang: '+z' }).rotation, [0, 0, 1]).filter((_, k) => k !== 1) as [number, number])) * 180) / Math.PI);
     expect(Math.max(...turns) - Math.min(...turns)).toBeGreaterThan(300);
+  });
+
+  it('floats a species on a flood: each plant on the water\'s top, level, where its water-depth condition holds on the bed', () => {
+    // A bowl 3 m deep (its bed 2 m up in the middle, 5 m at its rim 6 m out), flooded by the level fill to 4.2 m.
+    const bowl = terrain(64, 24, 64, (x, z) => 4 + 6 * Math.min(1, Math.hypot(x + 0.5 - 32, z + 0.5 - 32) / 12));
+    const WATER = 20;
+    const at = (x: number, y: number, z: number): number => (x < 0 || y < 0 || z < 0 || x >= bowl.sx || y >= bowl.sy || z >= bowl.sz ? FILL_OUTSIDE : bowl.values[(x * bowl.sz + z) * bowl.sy + y]!);
+    const flood = levelFill({ seed: [32, 6, 32], level: 8.4, material: WATER, reach: 40 }, { value: at });
+    expect(flood.status).toBe('filled');
+    expect(flood.values.length).toBeGreaterThan(300);
+    for (let i = 0; i < flood.values.length; i++) {
+      const [x, y, z] = [flood.cells[3 * i]!, flood.cells[3 * i + 1]!, flood.cells[3 * i + 2]!];
+      bowl.values[(x * bowl.sz + z) * bowl.sy + y] = flood.values[i]!;
+    }
+    const top = 8.4 * M;
+    const lily: DressingSpecies = { model: 'lily', class: 'cover', density: 4, float: true, conditions: { waterDepth: { min: 0.3 } } };
+    const floating = pointsOf(voxelCoverOfCells(bowl, MIDDLE, table([lily])), 0);
+    expect(floating.length).toBeGreaterThan(100);
+    for (const p of floating) {
+      expect(p.y, `${p.x}, ${p.z}`).toBeCloseTo(top, 5);
+      expect(p.normal[1]).toBeGreaterThan(0.999);
+    }
+    // Not floating: the same plants (the conditions are the bed's), each on the bed at least 0.3 m under the water's top.
+    const sunk = pointsOf(voxelCoverOfCells(bowl, MIDDLE, table([{ ...lily, float: undefined }])), 0);
+    const key = (p: CoverPoint): string => `${p.x.toFixed(4)},${p.z.toFixed(4)}`;
+    expect(sunk.map(key).sort()).toEqual(floating.map(key).sort());
+    for (const p of sunk) expect(p.y).toBeLessThan(top - 0.3 + 1e-4);
+    // With no water-depth condition: those over water float, those on the dry rim stand on the ground.
+    const any = pointsOf(voxelCoverOfCells(bowl, MIDDLE, table([{ model: 'lily', class: 'cover', density: 2, float: true }])), 0);
+    const onWater = any.filter((p) => Math.abs(p.y - top) < 1e-4);
+    // More of them than where the water is 0.3 m deep or more (the shallows float too).
+    expect(onWater.length).toBeGreaterThan(pointsOf(voxelCoverOfCells(bowl, MIDDLE, table([{ ...lily, density: 2 }])), 0).length);
+    expect(any.length - onWater.length).toBeGreaterThan(100);
+    // Those on the ground stand where the flood put no water in their column.
+    const wet = new Set<string>();
+    for (let i = 0; i < flood.values.length; i++) wet.add(`${flood.cells[3 * i]},${flood.cells[3 * i + 2]}`);
+    for (const p of any) if (Math.abs(p.y - top) >= 1e-4) expect(wet.has(`${Math.floor(p.x / M)},${Math.floor(p.z / M)}`), `${p.x}, ${p.z}`).toBe(false);
   });
 
   it('keeps the share of candidates the conditions give, each picked by its own point: the kept ones are a subset of the full set', () => {

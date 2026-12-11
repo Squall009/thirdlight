@@ -40,6 +40,7 @@ const FULL: DressingSpecies = {
   yaw: 180,
   align: 0.5,
   hang: '-z',
+  float: true,
   sink: 0.05,
   seed: 7,
   conditions: {
@@ -104,7 +105,7 @@ describe('the dressing asset (format 1)', () => {
     expect(JSON.stringify(meadow)).toBe(JSON.stringify(ALL));
     expect(Object.keys(meadow!)).toEqual(['dressingFormat', 'dressingId', 'name', 'species']);
     // Every field the format has is in the record that came back: the list a field added later must join.
-    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'hang', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway']);
+    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway']);
     // A large species' drawing fields (a cover species is refused them), each kept: with the cover's, every field of the format.
     expect(Object.keys(meadow!.species[2]!)).toEqual(['model', 'class', 'density', 'sink', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'bendAway']);
     expect(meadow!.species[2]).toEqual(TREE_DRAWN);
@@ -135,6 +136,7 @@ describe('the dressing asset (format 1)', () => {
     expect([...DRESSING_CLASSES]).toEqual(['cover', 'large']);
     // A hanging species' yaw is a spread round the fall line, absent 0: a spread of 0 goes, a whole turn stays.
     const hung = canonicalDressing({ ...MEADOW, species: [{ model: 'vine', class: 'cover', density: 2, hang: '+x', yaw: 0 }, { model: 'vine', class: 'cover', density: 2, hang: '+x', yaw: 360 }] });
+    expect(canonicalDressing({ ...MEADOW, species: [{ model: 'lily', class: 'cover', density: 1, float: false }] }).species[0]).toEqual({ model: 'lily', class: 'cover', density: 1 });
     expect(hung.species).toEqual([{ model: 'vine', class: 'cover', density: 2, hang: '+x' }, { model: 'vine', class: 'cover', density: 2, yaw: 360, hang: '+x' }]);
   });
 
@@ -167,6 +169,8 @@ describe('the dressing asset (format 1)', () => {
       [{ ...TREE_DRAWN, coverDistance: 20 }, 'field_unexpected', `${S}/coverDistance`],
       [{ ...FULL, hang: 'y' }, 'field_value', `${S}/hang`],
       [{ ...TREE_DRAWN, hang: '+z' }, 'field_unexpected', `${S}/hang`],
+      [{ ...FULL, float: 1 }, 'field_type', `${S}/float`],
+      [{ ...TREE_DRAWN, float: true }, 'field_unexpected', `${S}/float`],
       [{ ...TREE_DRAWN, castShadow: 'yes' }, 'field_type', `${S}/castShadow`],
       [{ ...TREE_DRAWN, castShadow: undefined }, 'field_unexpected', `${S}/shadowDistance`],
       [{ ...TREE_DRAWN, shadowDistance: 0 }, 'field_value', `${S}/shadowDistance`],

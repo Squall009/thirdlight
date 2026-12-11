@@ -1044,6 +1044,8 @@ interface DressingSpecies {
   align?: number;
   /** Cover only: the model axis turned down the fall line of the ground (absent: a random turn by `yaw`); with it `yaw` is a spread round the fall line (absent: 0). */
   hang?: HangAxis;
+  /** Cover only: each plant stands on the surface of the liquid standing over its ground, level (absent: on the ground, under any liquid). */
+  float?: boolean;
   /** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is stored lowered). */
   sink?: number;
   /** Picks the entry's jitter, sizes and turns with its place in the list (absent: 0). */

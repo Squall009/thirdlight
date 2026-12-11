@@ -69,6 +69,7 @@ species:
 | `yaw` | each plant is turned about up by a random angle from 0 to this (360 when left out) |
 | `align` | 0 stands upright, 1 stands square on a slope (cover only: a large plant stands upright) |
 | `hang` | cover only: `+x`, `-x`, `+z` or `-z`, the model's axis turned to point down the slope under each plant ([Hanging down a slope](#hanging-down-a-slope)); with it `yaw` is a spread round the fall line (0 when left out) |
+| `float` | cover only: `true` stands each plant on the surface of the water over its ground, level ([Floating on water](#floating-on-water)) |
 | `sink` | metres each plant is lowered into its ground (0 when left out; a large plant's foot is placed lowered, so its tiles are made again) |
 | `seed` | another whole number gives other positions, sizes and turns |
 | `conditions` | where it grows (below). None: on every surface of the materials naming the dressing |
@@ -238,6 +239,25 @@ every way. `hang` names the model's axis that points down the **fall line**
 
 On the card: **hang by** under **lean**; with it set, **turn** reads
 **spread**.
+
+## Floating on water
+
+Lily pads, duckweed, floating leaves and litter lie on the water, not on the
+bed under it. With `"float": true` a cover plant whose ground has liquid
+standing on it stands on that liquid's surface, level (its `align` has no
+slope to lean to there). Its conditions are still the bed's: `waterDepth`
+picks how deep the water under it is, so `{"min": 0.3, "max": 1.5}` keeps
+lilies off the shallows and out of the deep middle. On dry ground (where a
+species' conditions let it grow there) it stands on the ground as any plant.
+
+```json
+{"model": "lily", "class": "cover", "density": 2, "spacing": 0.6, "float": true,
+ "conditions": {"waterDepth": {"min": 0.3, "max": 1.5}}}
+```
+
+The water's surface is the level its cells hold (a cell's fill, in
+fifteenths of a cell), and a moving river's waves are not followed (a plant
+sits on the still level). `sink` lowers it into the water (a pad half under: 0.02).
 
 ## Sparser, denser, different: variants
 

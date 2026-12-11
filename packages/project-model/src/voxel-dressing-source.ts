@@ -169,6 +169,8 @@ export interface VoxelSpeciesSurface {
   grows(material: number): boolean;
   /** Props' boxes rule plants keep clear of (`@thirdlight/voxel` `propClearances`; absent: none). */
   readonly clear?: Float32Array;
+  /** A plant stands on the liquid's surface over its ground where there is one, level (a dressing's `float`). */
+  readonly float?: boolean;
 }
 
 /**
@@ -181,6 +183,8 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
   const { sx, sy, sz, ox, oy, oz, cellM, values } = t.cells;
   const n: number[] = [0, 1, 0];
   let grows = 0;
+  // The last answer's own surface height: a floating plant stands over it, and the next floor down lies under it.
+  let bed = 0;
   const ground: ScatterGround = { x: 0, y: 0, z: 0, slope: 0, wall: false, nx: 0, ny: 1, nz: 0, cavity: () => 0, layer: (layer) => (layer === GROWS_LAYER ? grows : 0) };
   const heightOf = (c: number, row: number): number => {
     const v = values[c * sy + row]!;
@@ -202,6 +206,7 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     ground.x = x;
     ground.z = z;
     ground.y = heightOf(c, row);
+    bed = ground.y;
     ground.slope = 0;
     ground.nx = 0;
     ground.ny = 1;
@@ -211,12 +216,17 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     const p = reader.fields(cx, cz, row, species.rule.distances);
     // A share of the candidates, each picked by its own point and floor: the same pick from whichever chunk asks.
     if (!shareKeeps(species.seed, oy + row, x, z, dressingShare(species.rule, p, x, z))) return ground;
-    reader.normal(cx, cz, row, n);
+    grows = 1;
     ground.slope = p.slope;
+    if (species.float === true && p.waterDepth > 0) {
+      // On the water: at its top, level (the conditions were the bed's).
+      ground.y = p.waterTop;
+      return ground;
+    }
+    reader.normal(cx, cz, row, n);
     ground.nx = n[0]!;
     ground.ny = n[1]!;
     ground.nz = n[2]!;
-    grows = 1;
     return ground;
   };
   const column = (x: number, z: number): [number, number] | null => {
@@ -236,7 +246,9 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
       if (col === null) return null;
       const rows = surfaceRows(t, col[0], col[1]);
       const c = col[0] * sz + col[1];
-      for (let i = rows.length - 1; i >= 0; i--) if (heightOf(c, rows[i]!) < y) return answer(x, z, col[0], col[1], rows[i]!);
+      // Under the floor last answered here (a floating plant's height is its water's, over its own floor).
+      const below = ground.x === x && ground.z === z && ground.y === y ? Math.min(y, bed) : y;
+      for (let i = rows.length - 1; i >= 0; i--) if (heightOf(c, rows[i]!) < below) return answer(x, z, col[0], col[1], rows[i]!);
       return null;
     },
   };
@@ -392,7 +404,7 @@ export function voxelCoverOfCells(cells: SurfaceCells, rect: ScatterRect, table:
       // The large class is stored with the dressing and placed by nothing here.
       if (s.class !== 'cover') return;
       const rule = dressingSpeciesRule(s, si);
-      const surface = voxelScatterSurface(reader, { rule: dressingRule(s.conditions), seed: scatterRuleSeed(rule), grows: (m) => dressingOf.get(m) === di, ...(clear !== undefined ? { clear } : {}) });
+      const surface = voxelScatterSurface(reader, { rule: dressingRule(s.conditions), seed: scatterRuleSeed(rule), grows: (m) => dressingOf.get(m) === di, ...(clear !== undefined ? { clear } : {}), ...(s.float === true ? { float: true } : {}) });
       const points = bakeCoverPoints(bakedSpeciesRule(rule), surface, rect, [0, 0, 0]);
       if (points.count > 0) sets.push({ dressing: d.dressingId, species: si, rule, points });
     });

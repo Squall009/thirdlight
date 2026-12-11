@@ -25,6 +25,8 @@
  *   ground under each plant, `yaw` then a spread round it (absent 0 with
  *   `hang`, so its default differs: the canonical form keeps a `yaw` of 360
  *   and drops one of 0 on a hanging species);
+ * - `float` (cover only): a plant stands on the surface of the liquid over
+ *   its ground where there is one (lily pads, duckweed), not on the bed;
  * - `sink`: metres a plant is lowered into its ground (absent 0);
  * - `seed`: picks the entry's jitter, sizes and turns (absent 0);
  * - `conditions`: where it grows, the eleven the voxel dressing rules read
@@ -104,6 +106,8 @@ export interface DressingSpecies {
   align?: number;
   /** Cover only: the model axis turned down the fall line of the ground (absent: a random turn by `yaw`); with it `yaw` is a spread round the fall line (absent: 0). */
   hang?: HangAxis;
+  /** Cover only: each plant stands on the surface of the liquid standing over its ground, level (absent: on the ground, under any liquid). */
+  float?: boolean;
   /** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is stored lowered). */
   sink?: number;
   /** Picks the entry's jitter, sizes and turns with its place in the list (absent: 0). */
@@ -129,7 +133,7 @@ export const DRESSING_LARGE_FIELDS = Object.freeze(['castShadow', 'shadowDistanc
 /** The drawing fields only a cover species takes (a large species is refused them). */
 export const DRESSING_COVER_FIELDS = Object.freeze(['coverDistance'] as const);
 /** The placement fields only a cover species takes (a large plant stands upright on its ground: refused them). */
-export const DRESSING_COVER_PLACEMENT_FIELDS = Object.freeze(['hang'] as const);
+export const DRESSING_COVER_PLACEMENT_FIELDS = Object.freeze(['hang', 'float'] as const);
 /** The fields that change only how a species' plants are drawn, never where they stand. */
 export const DRESSING_DRAWING_FIELDS = Object.freeze([...DRESSING_LARGE_FIELDS, ...DRESSING_COVER_FIELDS, 'bendAway'] as const);
 
@@ -178,7 +182,7 @@ export const DRESSING_LIMITS = Object.freeze({
 export const DRESSING_LAST_LEVEL_TRIANGLES_ADVISED: Readonly<Record<DressingClass, number>> = Object.freeze({ cover: 12, large: 300 });
 
 const DRESSING_FIELDS = ['dressingFormat', 'dressingId', 'name', 'species'];
-const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'hang', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway'];
+const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway'];
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -244,7 +248,7 @@ function validateArea(area: unknown, path: string, errors: ModelErrorV2[]): void
 }
 
 function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, scale?, yaw?, align?, hang?, sink?, seed?, conditions?, castShadow?, shadowDistance?, blobShadow?, impostorSize?, coverDistance?, bendAway?}', s, 'object');
+  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, scale?, yaw?, align?, hang?, float?, sink?, seed?, conditions?, castShadow?, shadowDistance?, blobShadow?, impostorSize?, coverDistance?, bendAway?}', s, 'object');
   for (const k of Object.keys(s)) if (!SPECIES_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown species field "${k}"`, k, SPECIES_FIELDS.join(', '));
   const L = DRESSING_LIMITS;
   if (typeof s['model'] !== 'string' || !ID_RE.test(s['model'])) err(errors, 'id_invalid', `${path}/model`, 'model names a model asset id', s['model']);
@@ -263,6 +267,7 @@ function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void
   const align = s['align'];
   if (align !== undefined && !(finite(align) && align >= 0 && align <= 1)) err(errors, 'field_value', `${path}/align`, 'align is 0-1 (0 upright, 1 along the ground\'s normal)', align);
   const hang = s['hang'];
+  if (s['float'] !== undefined && typeof s['float'] !== 'boolean') err(errors, 'field_type', `${path}/float`, 'float is true (the plants stand on the liquid\'s surface) or false', s['float'], 'boolean');
   if (hang !== undefined && !(HANG_AXES as readonly unknown[]).includes(hang)) err(errors, 'field_value', `${path}/hang`, `hang is the model axis that points down the slope: one of ${HANG_AXES.join(', ')}`, hang, HANG_AXES.join(' | '));
   if (s['seed'] !== undefined && !Number.isSafeInteger(s['seed'])) err(errors, 'field_value', `${path}/seed`, 'seed is a whole number', s['seed']);
   if (s['conditions'] !== undefined) validateConditions(s['conditions'], `${path}/conditions`, errors);
@@ -291,6 +296,7 @@ function validateDrawing(s: Record<string, unknown>, cls: unknown, path: string,
     impostorSize: 'ground cover never draws far enough for impostors (it thins out near the camera): impostorSize is a large species\' field',
     coverDistance: 'a large species is drawn to the world\'s detail reach, not a cover\'s: coverDistance is a cover species\' field',
     hang: 'a large plant stands upright on its ground (its cells are stamped so): hang is a cover species\' field',
+    float: 'a large plant is stamped into the ground\'s cells, never into a liquid: float is a cover species\' field',
   };
   const wrong = cls === 'cover' ? DRESSING_LARGE_FIELDS : cls === 'large' ? [...DRESSING_COVER_FIELDS, ...DRESSING_COVER_PLACEMENT_FIELDS] : [];
   for (const k of wrong) if (s[k] !== undefined) err(errors, 'field_unexpected', `${path}/${k}`, why[k]!, s[k]);
@@ -368,6 +374,7 @@ function canonicalSpecies(s: DressingSpecies): DressingSpecies {
   if (s.yaw !== undefined && s.yaw !== (s.hang !== undefined ? 0 : DRESSING_LIMITS.yawMax)) out.yaw = s.yaw;
   if (s.align !== undefined && s.align !== 0) out.align = s.align;
   if (s.hang !== undefined) out.hang = s.hang;
+  if (s.float === true) out.float = true;
   if (s.sink !== undefined && s.sink !== 0) out.sink = s.sink;
   if (s.seed !== undefined && s.seed !== 0) out.seed = s.seed;
   const conditions = s.conditions !== undefined ? canonicalConditions(s.conditions) : undefined;

@@ -2,8 +2,8 @@
  * The Dressing card of a voxel material: which dressing the material names
  * (`voxel.dressing`: pick, create, clear; on an instance its own, else its
  * parent's) and that dressing's contents: the ordered species entries, each
- * with its model, class, density, spacing, scale, turn, lean and hang (cover
- * only: a large plant stands upright), seed, how its plants are drawn (sink and
+ * with its model, class, density, spacing, scale, turn, lean, hang and float
+ * (cover only: a large plant stands upright on its ground), seed, how its plants are drawn (sink and
  * bend for both classes, the reach for cover; for a large species its
  * shadow near the camera, a disc under it and its impostor size) and the
  * eleven conditions that say where it grows. A model file of several pieces offers its pieces (the
@@ -324,6 +324,10 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
                     </option>
                   ))}
                 </select>
+              </label>
+              <label className="tl-field" title="Each plant stands on the surface of the water over its ground, level (lily pads, duckweed, floating leaves): the water-depth condition picks how deep. Off: on the ground, under the water.">
+                <span className="tl-field__label">floats</span>
+                <input type="checkbox" aria-label={`${aria} float`} checked={s.float === true} onChange={(e) => set({ float: e.target.checked ? true : undefined })} />
               </label>
             </>
           ) : (
