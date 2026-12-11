@@ -1283,7 +1283,7 @@ describe('voxel world routes', () => {
     try {
       // Add: a ridge of the picked ground over the stroke, higher than the flat rock beside it.
       const add = await drag({ kind: 'add', voxel: { material: 12, role: VOXEL_ROLE.terrain, wetness: 0 } }, 6, 14, 8);
-      expect(add.cmd).toMatchObject({ v: 6, mode: 'add', smooth: true, voxel: { material: 12, role: VOXEL_ROLE.terrain } });
+      expect(add.cmd).toMatchObject({ v: 7, mode: 'add', smooth: true, voxel: { material: 12, role: VOXEL_ROLE.terrain } });
       expect(add.cmd.points.length / 3).toBeLessThan(17);
       expect(height(20, 16)).toBeGreaterThan(4);
       expect(height(20, 30)).toBe(1);
