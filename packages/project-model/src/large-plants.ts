@@ -30,7 +30,7 @@
 import { isPlainObject } from '@thirdlight/shared';
 import { dressingRule, PLANT_TILE_M, plantTileKey, plantTileOf, SURFACE_DISTANCE_CAP_M, VOXEL_SIZE_M, type ShippedPlant } from '@thirdlight/voxel';
 import { DRESSING_DRAWING_FIELDS, DRESSING_LIMITS, dressingSpeciesRule } from './dressing';
-import { bakeScatterCell, scatterCandidateTurn, scatterRuleSeed } from './scatter';
+import { bakeScatterCell, scatterCandidateTurn, scatterRuleSeed, type ScatterRule, type ScatterSurface } from './scatter';
 import { ID_RE } from './validate';
 import { bakedSpeciesRule, voxelCoverTable, voxelPointScatterSurface, type PointSurfaceSource, type VoxelCoverTable } from './voxel-dressing-source';
 import type { BindableMaterial } from './voxel-materials';
@@ -152,7 +152,8 @@ function largeSpeciesSig(species: DressingSpecies): unknown {
  * (with their places in the dressing's list, which the candidate keys name) differ, or that names another dressing
  * with large species. A table edit touching no large species (a cover species, a material naming a dressing with none
  * before and after) changes none, and no tile is made again for it; nor does a change of a species' area boxes alone
- * ({@link changedLargeAreaBoxes}), nor of how its plants are drawn (`DRESSING_DRAWING_FIELDS`). Ascending.
+ * ({@link changedLargeAreaBoxes}), nor of how its plants are drawn (`DRESSING_DRAWING_FIELDS`). Where a large species
+ * keeps others clear (`clearOthers`), any large species' change is every material's. Ascending.
  */
 export function changedLargeMaterials(before: VoxelCoverTable, after: VoxelCoverTable): number[] {
   const sig = (t: VoxelCoverTable): Map<number, string> => {
@@ -164,7 +165,16 @@ export function changedLargeMaterials(before: VoxelCoverTable, after: VoxelCover
   };
   const a = sig(before);
   const b = sig(after);
-  return [...new Set([...a.keys(), ...b.keys()])].filter((m) => a.get(m) !== b.get(m)).sort((x, y) => x - y);
+  const all = [...new Set([...a.keys(), ...b.keys()])];
+  // Where a species keeps others clear, any large species' change can move another dressing's plants: every material.
+  const clears = (t: VoxelCoverTable): boolean => t.dressings.some((d) => d.species.some((s) => s.class === 'large' && (s.clearOthers ?? 0) > 0));
+  const every = (t: VoxelCoverTable): string =>
+    JSON.stringify(t.dressings.flatMap((d) => {
+      const large = d.species.flatMap((s, i) => (s.class === 'large' ? [[i, largeSpeciesSig(s)]] : []));
+      return large.length === 0 ? [] : [[d.dressingId, large]];
+    }));
+  if ((clears(before) || clears(after)) && every(before) !== every(after)) return all.sort((x, y) => x - y);
+  return all.filter((m) => a.get(m) !== b.get(m)).sort((x, y) => x - y);
 }
 
 /**
@@ -198,8 +208,13 @@ export function changedLargeAreaBoxes(before: VoxelCoverTable, after: VoxelCover
  */
 export function plantReachM(t: VoxelCoverTable): number {
   let spacing = 0;
-  for (const d of t.dressings) for (const s of d.species) if (s.class === 'large') spacing = Math.max(spacing, s.spacing ?? 0);
-  return spacing + SURFACE_DISTANCE_CAP_M + 2 * VOXEL_SIZE_M;
+  let clear = 0;
+  for (const d of t.dressings) for (const s of d.species) if (s.class === 'large') {
+    spacing = Math.max(spacing, s.spacing ?? 0);
+    clear = Math.max(clear, s.clearOthers ?? 0);
+  }
+  // A plant another species' gives way to lies that species' distance past it.
+  return spacing + clear + SURFACE_DISTANCE_CAP_M + 2 * VOXEL_SIZE_M;
 }
 
 /** The tiles a rectangle of world metres [x0, z0, x1, z1] (inclusive) meets once grown by `reach`, z then x. */
@@ -215,29 +230,81 @@ export function plantTilesOfRect(x0: number, z0: number, x1: number, z1: number,
  * A tile's generated plants from a world's cells read point by point
  * (`src`: its ground, its structures, and its hand-placed props' cells, never
  * the set's own), every large species of the table's dressings in turn.
+ *
+ * Species keep clear of each other by their `clearOthers` (dressing.ts): a
+ * plant within the larger of two species' distances (across the ground) of a
+ * plant of the species that wins (the larger distance; equal, the earlier in
+ * the table) is not placed. The winner's plants are its own rules' (placed
+ * over the tile and that distance round it, never after their own clearing),
+ * so a tile made alone is what a whole-world generation makes there.
  */
 export function largePlantsOfTile(src: PointSurfaceSource, tile: readonly [number, number], table: VoxelCoverTable): LargePlant[] {
   const out: LargePlant[] = [];
   if (table.materials.length === 0) return out;
   const rect: [number, number, number, number] = [tile[0] * PLANT_TILE_M, tile[1] * PLANT_TILE_M, (tile[0] + 1) * PLANT_TILE_M, (tile[1] + 1) * PLANT_TILE_M];
   const dressingOf = new Map(table.materials);
+  const large: LargeEntry[] = [];
   table.dressings.forEach((d, di) => {
     d.species.forEach((s, si) => {
       if (s.class !== 'large') return;
       const rule = dressingSpeciesRule(s, si);
       const surface = voxelPointScatterSurface(src, { rule: dressingRule(s.conditions), seed: scatterRuleSeed(rule), grows: (m) => dressingOf.get(m) === di });
-      const baked = bakeScatterCell([bakedSpeciesRule(rule)], surface, null, rect, null, [0, 0, 0]).cell.get(rule.id);
-      if (baked === undefined) return;
-      for (let i = 0; i < baked.cells.length / 2; i++) {
-        const ix = baked.cells[i * 2]!;
-        const iz = baked.cells[i * 2 + 1]!;
-        const c = baked.copies;
-        const turn = scatterCandidateTurn(rule, ix, iz);
-        out.push({ dressing: d.dressingId, species: si, key: [ix, iz], at: [c[i * 10]!, c[i * 10 + 1]!, c[i * 10 + 2]!], yaw: turn.yaw, scale: turn.scale });
-      }
+      large.push({ dressing: d.dressingId, index: si, rule, surface, clear: s.clearOthers ?? 0, around: null });
     });
   });
+  const most = Math.max(0, ...large.map((e) => e.clear));
+  large.forEach((e, k) => {
+    const baked = bakeScatterCell([bakedSpeciesRule(e.rule)], e.surface, null, rect, null, [0, 0, 0]).cell.get(e.rule.id);
+    if (baked === undefined) return;
+    // The species whose plants this one's give way to, and how near.
+    const winners = large.flatMap((h, j) => {
+      const r = Math.max(e.clear, h.clear);
+      return j !== k && r > 0 && (h.clear > e.clear || (h.clear === e.clear && j < k)) ? [{ h, r }] : [];
+    });
+    for (let i = 0; i < baked.cells.length / 2; i++) {
+      const ix = baked.cells[i * 2]!;
+      const iz = baked.cells[i * 2 + 1]!;
+      const c = baked.copies;
+      const at: [number, number, number] = [c[i * 10]!, c[i * 10 + 1]!, c[i * 10 + 2]!];
+      if (winners.some(({ h, r }) => plantWithin(h, rect, Math.max(h.clear, most), at[0], at[2], r))) continue;
+      const turn = scatterCandidateTurn(e.rule, ix, iz);
+      out.push({ dressing: e.dressing, species: e.index, key: [ix, iz], at, yaw: turn.yaw, scale: turn.scale });
+    }
+  });
   return out;
+}
+
+/** A large species as a tile's generation places it, and its own plants round the tile once another species asks (binned by {@link CLEAR_BIN_M}). */
+interface LargeEntry {
+  readonly dressing: string;
+  readonly index: number;
+  readonly rule: ScatterRule;
+  readonly surface: ScatterSurface;
+  readonly clear: number;
+  around: Map<string, [number, number][]> | null;
+}
+
+/** The side (m) of the squares a species' plants are binned in for another's clearing. */
+const CLEAR_BIN_M = 8;
+
+/** Whether a plant of species `h` (its own rules', over the tile and `reach` round it) stands within `r` of (x, z) across the ground. */
+function plantWithin(h: LargeEntry, rect: readonly [number, number, number, number], reach: number, x: number, z: number, r: number): boolean {
+  if (h.around === null) {
+    h.around = new Map();
+    const grown: [number, number, number, number] = [rect[0] - reach, rect[1] - reach, rect[2] + reach, rect[3] + reach];
+    const baked = bakeScatterCell([bakedSpeciesRule(h.rule)], h.surface, null, grown, null, [0, 0, 0]).cell.get(h.rule.id);
+    const c = baked?.copies ?? new Float32Array(0);
+    for (let i = 0; i < c.length / 10; i++) {
+      const k = `${Math.floor(c[i * 10]! / CLEAR_BIN_M)},${Math.floor(c[i * 10 + 2]! / CLEAR_BIN_M)}`;
+      let l = h.around.get(k);
+      if (l === undefined) h.around.set(k, (l = []));
+      l.push([c[i * 10]!, c[i * 10 + 2]!]);
+    }
+  }
+  for (let bx = Math.floor((x - r) / CLEAR_BIN_M); bx <= Math.floor((x + r) / CLEAR_BIN_M); bx++)
+    for (let bz = Math.floor((z - r) / CLEAR_BIN_M); bz <= Math.floor((z + r) / CLEAR_BIN_M); bz++)
+      for (const p of h.around.get(`${bx},${bz}`) ?? []) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < r * r) return true;
+  return false;
 }
 
 // ---- files ----------------------------------------------------------------------------------

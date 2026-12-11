@@ -2,7 +2,8 @@
  * The Dressing card of a voxel material: which dressing the material names
  * (`voxel.dressing`: pick, create, clear; on an instance its own, else its
  * parent's) and that dressing's contents: the ordered species entries, each
- * with its model, class, density, spacing, scale, turn, lean, hang and float
+ * with its model, class, density, spacing, the room it keeps other species
+ * off by, scale, turn, lean, hang and float
  * (cover only: a large plant stands upright on its ground), seed, how its plants are drawn (sink and
  * bend for both classes, the reach for cover; for a large species its
  * shadow near the camera, a disc under it and its impostor size) and the
@@ -289,6 +290,10 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
           <label className="tl-field" title="No two of this species' plants closer than this (0: none).">
             <span className="tl-field__label">spacing m</span>
             <NumberField aria={`${aria} spacing`} value={s.spacing} placeholder="0" min={0} max={spacingMax} step={0.05} onCommit={(v) => set({ spacing: v })} />
+          </label>
+          <label className="tl-field" title="Metres other species' plants keep from this species' plants: no grass inside a trunk, bushes apart from trees. Of two plants of different species, the one whose species keeps more stays (equal: the earlier in the list). A large plant keeps cover off from its trunk's cells.">
+            <span className="tl-field__label">clear others m</span>
+            <NumberField aria={`${aria} clearOthers`} value={s.clearOthers} placeholder="0" min={0} max={s.class === 'cover' ? L.coverClearOthersMax : L.spacingMax} step={0.1} onCommit={(v) => set({ clearOthers: v })} />
           </label>
           <div className="tl-field" title="Each plant's size: a random uniform scale between these.">
             <span className="tl-field__label">scale</span>

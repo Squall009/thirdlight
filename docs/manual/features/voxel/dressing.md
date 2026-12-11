@@ -65,6 +65,7 @@ species:
 | `class` | `cover`: small plants made near the camera (this page). `large`: trees, bushes, boulders, placed by the editor and stamped into the world ([Large species](#large-species)) |
 | `density` | candidates a square metre (0.0001–100). Each is kept where every condition holds; where a condition fades, that share of them |
 | `spacing` | metres kept between this species' own plants (0: none; a cover species at most 8, a large one at most 100) |
+| `clearOthers` | metres other species' plants keep from this species' plants (0: none; a cover species at most 8, a large one at most 100): [Keeping species apart](#keeping-species-apart) |
 | `scale` | `[min, max]`: each plant's random size |
 | `yaw` | each plant is turned about up by a random angle from 0 to this (360 when left out) |
 | `align` | 0 stands upright, 1 stands square on a slope (cover only: a large plant stands upright) |
@@ -114,10 +115,42 @@ dressings work in any project. The `material` condition narrows it further
 **A dressing is shared.** Every material that names it grows by it, and a
 change to it changes them all at once.
 
-**The order matters to positions, not to priority.** A species' place in the
+**The order matters to positions, and to ties.** A species' place in the
 list picks where its candidates fall, so moving an entry up or down, or
-removing one before it, moves its plants. No species gives way to another:
-each keeps only its own spacing.
+removing one before it, moves its plants. Species give way to each other
+only by their `clearOthers` ([Keeping species apart](#keeping-species-apart)),
+where the list's order settles a tie.
+
+### Keeping species apart
+
+`spacing` keeps a species' own plants apart; `clearOthers` keeps **other**
+species' plants off it: no grass inside a trunk, bushes a few metres from the
+trees, flowers out of the reeds.
+
+- Two plants of different species closer than the **larger** of their two
+  `clearOthers`: the one whose species keeps more stays, the other is not
+  placed. Equal: the earlier species stays (large before cover, then the
+  dressings by id, then the list's order). Grass at 0 and a tree at 1.5:
+  no grass within 1.5 m of a tree.
+- Each plant is judged against the other species' plants as that species'
+  own rules place them, not after they gave way themselves: a bush cleared
+  by a tree still keeps grass off where it would have stood. This keeps
+  every place decided by its own neighbourhood, whatever is made first.
+- Between dressings too: a meadow's grass gives way to a wood's trees on
+  the next material.
+- **Cover and large plants**: a large plant always stays (it is placed in
+  the editor and stamped). Cover reads where it stands from the world's
+  cells: the **solid cells** its model's stamp leaves (its `_COL` parts: the
+  trunk), and keeps off them by the larger of the two distances, measured
+  from the cells. A tree model without `_COL` parts leaves no solid cells:
+  give it a trunk collider. A hand-placed object of the same model, stamped,
+  keeps cover off the same way.
+- Large plants among themselves: measured between their places across the
+  ground.
+
+```json
+{"model": "oak", "class": "large", "density": 0.02, "spacing": 6, "clearOthers": 1.5}
+```
 
 ## The eleven conditions
 

@@ -36,6 +36,7 @@ const FULL: DressingSpecies = {
   class: 'cover',
   density: 6,
   spacing: 0.25,
+  clearOthers: 0.6,
   scale: [0.8, 1.3],
   yaw: 180,
   align: 0.5,
@@ -105,7 +106,7 @@ describe('the dressing asset (format 1)', () => {
     expect(JSON.stringify(meadow)).toBe(JSON.stringify(ALL));
     expect(Object.keys(meadow!)).toEqual(['dressingFormat', 'dressingId', 'name', 'species']);
     // Every field the format has is in the record that came back: the list a field added later must join.
-    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway']);
+    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'clearOthers', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway']);
     // A large species' drawing fields (a cover species is refused them), each kept: with the cover's, every field of the format.
     expect(Object.keys(meadow!.species[2]!)).toEqual(['model', 'class', 'density', 'sink', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'bendAway']);
     expect(meadow!.species[2]).toEqual(TREE_DRAWN);
@@ -170,6 +171,9 @@ describe('the dressing asset (format 1)', () => {
       [{ ...FULL, hang: 'y' }, 'field_value', `${S}/hang`],
       [{ ...TREE_DRAWN, hang: '+z' }, 'field_unexpected', `${S}/hang`],
       [{ ...FULL, float: 1 }, 'field_type', `${S}/float`],
+      [{ ...FULL, clearOthers: 9 }, 'field_value', `${S}/clearOthers`],
+      [{ ...FULL, clearOthers: -1 }, 'field_value', `${S}/clearOthers`],
+      [{ ...TREE_DRAWN, clearOthers: 101 }, 'field_value', `${S}/clearOthers`],
       [{ ...TREE_DRAWN, float: true }, 'field_unexpected', `${S}/float`],
       [{ ...TREE_DRAWN, castShadow: 'yes' }, 'field_type', `${S}/castShadow`],
       [{ ...TREE_DRAWN, castShadow: undefined }, 'field_unexpected', `${S}/shadowDistance`],

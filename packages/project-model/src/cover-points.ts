@@ -92,7 +92,8 @@ export function coverPointNormal(bu: number, bv: number): [number, number, numbe
   return [x / len, y / len, z / len];
 }
 
-interface Candidate {
+/** A candidate a rule keeps on a surface: where it stands, its ground's normal and floor, and its candidate cell. */
+export interface CoverCandidate {
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -105,19 +106,19 @@ interface Candidate {
 }
 
 /**
- * Rule `rule`'s points over the chunk whose world XZ box is `rect`, read
- * from `surface` (every floor it gives), in the frame of a source at world
- * `origin`.
+ * The candidates rule `rule` keeps over the world XZ box `rect`, read from `surface` (every floor it gives): those its
+ * conditions keep, its `spacing` held among them (decided from the candidates within it past the box too, so a
+ * candidate is kept or not whatever box asks). In candidate order.
  */
-export function bakeCoverPoints(rule: ScatterRule, surface: ScatterSurface, rect: ScatterRect, origin: readonly number[]): CoverPointSet {
+export function coverCandidates(rule: ScatterRule, surface: ScatterSurface, rect: ScatterRect): CoverCandidate[] {
   const size = 1 / Math.sqrt(rule.density);
   const seed = scatterRuleSeed(rule);
   const spacing = Math.max(0, rule.spacing ?? 0);
   const blocks = rule.blocks !== undefined ? new Set(rule.blocks) : null;
   const point = (ix: number, iz: number): [number, number] => [(ix + brushHash(seed, ix, iz, LANE.jx)) * size, (iz + brushHash(seed, ix, iz, LANE.jz)) * size];
-  const lane = (c: Candidate, l: number): number => brushHash(seed, c.ix, c.iz, l + c.floor * FLOOR_LANES);
-  // The candidates the conditions keep, by cell, over the chunk and the spacing round it.
-  const kept = new Map<string, Candidate[]>();
+  const lane = (c: CoverCandidate, l: number): number => brushHash(seed, c.ix, c.iz, l + c.floor * FLOOR_LANES);
+  // The candidates the conditions keep, by cell, over the box and the spacing round it.
+  const kept = new Map<string, CoverCandidate[]>();
   const x0 = Math.floor((rect[0] - spacing) / size);
   const z0 = Math.floor((rect[1] - spacing) / size);
   const x1 = Math.floor((rect[2] + spacing) / size);
@@ -126,14 +127,14 @@ export function bakeCoverPoints(rule: ScatterRule, surface: ScatterSurface, rect
     for (let ix = x0; ix <= x1; ix++) {
       const [x, z] = point(ix, iz);
       if ((rule.exclude !== undefined && surface.excluded?.(x, z, rule.exclude) === true) || surface.cleared?.(x, z, rule.id) === true) continue;
-      const list: Candidate[] = [];
+      const list: CoverCandidate[] = [];
       let g = surface.at(x, z);
       for (let floor = 0; g !== null; floor++) {
         const y = g.y;
         if (g.ny > SCATTER_MIN_NORMAL_Y) {
           let f = ruleConditionsAt(rule, g, blocks, (r) => g!.cavity(r));
           for (const c of rule.layers ?? []) if (f > 0) f *= ruleRangeAt(c, g.layer(c.layer));
-          const cand: Candidate = { x, y, z, nx: g.nx, ny: g.ny, nz: g.nz, floor, ix, iz };
+          const cand: CoverCandidate = { x, y, z, nx: g.nx, ny: g.ny, nz: g.nz, floor, ix, iz };
           if (f > 0 && lane(cand, LANE.keep) < f) list.push(cand);
         }
         g = surface.under?.(x, z, y) ?? null;
@@ -146,7 +147,7 @@ export function bakeCoverPoints(rule: ScatterRule, surface: ScatterSurface, rect
   // Spacing: a candidate gives way to one within it (any floor) with the higher priority, as the stored scatter decides.
   const reach = Math.ceil(spacing / size);
   const gap = spacing * spacing;
-  const gives = (c: Candidate): boolean => {
+  const gives = (c: CoverCandidate): boolean => {
     if (spacing <= 0) return false;
     const mine = lane(c, LANE.priority);
     for (let dz = -reach; dz <= reach; dz++) {
@@ -160,6 +161,15 @@ export function bakeCoverPoints(rule: ScatterRule, surface: ScatterSurface, rect
     }
     return false;
   };
+  const out: CoverCandidate[] = [];
+  for (const list of kept.values()) for (const c of list) if (c.x >= rect[0] && c.x < rect[2] && c.z >= rect[1] && c.z < rect[3] && !gives(c)) out.push(c);
+  return out;
+}
+
+/** Candidates of rule `rule` (kept over `rect`, {@link coverCandidates}) as its point set over that chunk, in the frame of a source at world `origin`. */
+export function packCoverPoints(rule: ScatterRule, candidates: readonly CoverCandidate[], rect: ScatterRect, origin: readonly number[]): CoverPointSet {
+  const seed = scatterRuleSeed(rule);
+  const lane = (c: CoverCandidate, l: number): number => brushHash(seed, c.ix, c.iz, l + c.floor * FLOOR_LANES);
   const ox = origin[0] ?? 0;
   const oy = origin[1] ?? 0;
   const oz = origin[2] ?? 0;
@@ -168,23 +178,29 @@ export function bakeCoverPoints(rule: ScatterRule, surface: ScatterSurface, rect
   const rows: { t: number; f: [number, number, number, number] }[] = [];
   let low = Infinity;
   let high = -Infinity;
-  for (const list of kept.values()) {
-    for (const c of list) {
-      if (c.x < rect[0] || c.x >= rect[2] || c.z < rect[1] || c.z >= rect[3] || gives(c)) continue;
-      const qx = Math.min(COVER_POINT_STEPS - 1, Math.round(((c.x - rect[0]) / w) * (COVER_POINT_STEPS - 1)));
-      const qz = Math.min(COVER_POINT_STEPS - 1, Math.round(((c.z - rect[1]) / d) * (COVER_POINT_STEPS - 1)));
-      const y = c.y - oy;
-      const t = byte(lane(c, LANE.threshold));
-      const [bu, bv] = octOf(c.nx, c.ny, c.nz);
-      rows.push({ t, f: [qx + qz * COVER_POINT_STEPS, y, t + byte(lane(c, LANE.yaw)) * 256 + byte(lane(c, LANE.scale)) * 65536, bu + bv * 256] });
-      low = Math.min(low, y);
-      high = Math.max(high, y);
-    }
+  for (const c of candidates) {
+    const qx = Math.min(COVER_POINT_STEPS - 1, Math.round(((c.x - rect[0]) / w) * (COVER_POINT_STEPS - 1)));
+    const qz = Math.min(COVER_POINT_STEPS - 1, Math.round(((c.z - rect[1]) / d) * (COVER_POINT_STEPS - 1)));
+    const y = c.y - oy;
+    const t = byte(lane(c, LANE.threshold));
+    const [bu, bv] = octOf(c.nx, c.ny, c.nz);
+    rows.push({ t, f: [qx + qz * COVER_POINT_STEPS, y, t + byte(lane(c, LANE.yaw)) * 256 + byte(lane(c, LANE.scale)) * 65536, bu + bv * 256] });
+    low = Math.min(low, y);
+    high = Math.max(high, y);
   }
   rows.sort((a, b) => a.t - b.t || a.f[0] - b.f[0] || a.f[1] - b.f[1]);
   const data = new Float32Array(rows.length * COVER_POINT_FLOATS);
   rows.forEach((r, i) => data.set(r.f, i * COVER_POINT_FLOATS));
   return { x0: rect[0] - ox, z0: rect[1] - oz, w, d, low: rows.length > 0 ? low : 0, high: rows.length > 0 ? high : 0, count: rows.length, data };
+}
+
+/**
+ * Rule `rule`'s points over the chunk whose world XZ box is `rect`, read
+ * from `surface` (every floor it gives), in the frame of a source at world
+ * `origin`.
+ */
+export function bakeCoverPoints(rule: ScatterRule, surface: ScatterSurface, rect: ScatterRect, origin: readonly number[]): CoverPointSet {
+  return packCoverPoints(rule, coverCandidates(rule, surface, rect), rect, origin);
 }
 
 /** Point `i` of a set (as the vertex stage reads it). */

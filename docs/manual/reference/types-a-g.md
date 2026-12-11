@@ -1036,6 +1036,8 @@ interface DressingSpecies {
   density: number;
   /** Metres kept between the entry's copies (absent: 0). */
   spacing?: number;
+  /** Metres other species' plants keep from this species' plants: the larger of two plants' wins (absent: 0). */
+  clearOthers?: number;
   /** Random uniform scale between these (absent: [1, 1]). */
   scale?: [number, number];
   /** Random turn about up, 0 to this many degrees (absent: 360). */

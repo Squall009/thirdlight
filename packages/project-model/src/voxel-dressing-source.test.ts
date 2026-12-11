@@ -11,7 +11,7 @@ import { dressingRule, FILL_OUTSIDE, levelFill, recordValue, SHAPE_FULL, VOXEL_R
 import { coverPointAt, coverPointCopy, type CoverPoint } from './cover-points';
 import type { DressingSpecies } from './dressing';
 import { scatterRuleSeed, type ScatterRect } from './scatter';
-import { voxelCoverOfCells, voxelScatterSurface, voxelSurfaceReader, type VoxelCoverOutput, type VoxelCoverTable } from './voxel-dressing-source';
+import { voxelCoverOfCells, voxelCoverTable, voxelScatterSurface, voxelSurfaceReader, type VoxelCoverOutput, type VoxelCoverTable } from './voxel-dressing-source';
 
 const R = VOXEL_ROLE;
 const GRASS = 3;
@@ -234,6 +234,63 @@ describe('a chunk\'s cover from a box of cells', () => {
     const wet = new Set<string>();
     for (let i = 0; i < flood.values.length; i++) wet.add(`${flood.cells[3 * i]},${flood.cells[3 * i + 2]}`);
     for (const p of any) if (Math.abs(p.y - top) >= 1e-4) expect(wet.has(`${Math.floor(p.x / M)},${Math.floor(p.z / M)}`), `${p.x}, ${p.z}`).toBe(false);
+  });
+
+  it('keeps a species\' plants off another\'s by the larger of their two clearOthers, the species keeping more (or the earlier) staying, whichever chunk asks', () => {
+    const grass: DressingSpecies = { model: 'grass', class: 'cover', density: 6 };
+    const flower: DressingSpecies = { model: 'flower', class: 'cover', density: 0.5, spacing: 1, clearOthers: 0.8 };
+    const out = voxelCoverOfCells(flat, MIDDLE, table([grass, flower]));
+    const grassPts = pointsOf(out, 0);
+    const flowers = pointsOf(out, 1);
+    // The flowers keep more: they are their own rules' alone, and no grass stands within 0.8 m of one.
+    expect(flowers.map((p) => [p.x, p.z])).toEqual(pointsOf(voxelCoverOfCells(flat, MIDDLE, table([grass, { ...flower, clearOthers: undefined }])), 1).map((p) => [p.x, p.z]));
+    expect(flowers.length).toBeGreaterThan(50);
+    const alone = pointsOf(voxelCoverOfCells(flat, MIDDLE, table([grass])), 0);
+    expect(grassPts.length).toBeLessThan(alone.length - 100);
+    // Every flower of the chunk and the reach round it (the job's area): those past the chunk clear its grass too.
+    const area = pointsOf(voxelCoverOfCells(flat, [8 - 0.8, 8 - 0.8, 24 + 0.8, 24 + 0.8], table([{ ...grass, density: 0.0001 }, flower])), 1);
+    let nearest = Infinity;
+    for (const g of grassPts) for (const f of area) nearest = Math.min(nearest, Math.hypot(g.x - f.x, g.z - f.z));
+    // Places are stored in steps of 16 m / 4,095 (a little more across the grown box).
+    expect(nearest).toBeGreaterThan(0.8 - 0.01);
+    // A plant's fate reads its neighbourhood only: two half chunks make the whole chunk's plants.
+    const halves = [[8, 8, 16, 24], [16, 8, 24, 24]].flatMap((r) => pointsOf(voxelCoverOfCells(flat, r as ScatterRect, table([grass, flower])), 0));
+    expect(halves.length).toBe(grassPts.length);
+    // The same places (each stored in steps of its own chunk's width).
+    for (const p of halves) expect(grassPts.some((q) => Math.abs(q.x - p.x) < 0.01 && Math.abs(q.z - p.z) < 0.01), `${p.x}, ${p.z}`).toBe(true);
+    // Listed the other way round (each at other places: a place in the list is part of the seed): the flowers still keep more.
+    const swapped = voxelCoverOfCells(flat, MIDDLE, table([flower, grass]));
+    expect(pointsOf(swapped, 0).length).toBe(pointsOf(voxelCoverOfCells(flat, MIDDLE, table([flower])), 0).length);
+    expect(pointsOf(swapped, 1).length).toBeLessThan(pointsOf(voxelCoverOfCells(flat, MIDDLE, table([{ ...flower, density: 0.0001 }, grass])), 1).length - 100);
+    // Equal distances: the earlier species stays, the later gives way.
+    const tie = voxelCoverOfCells(flat, MIDDLE, table([{ ...grass, clearOthers: 0.8 }, flower]));
+    expect(pointsOf(tie, 0).length).toBe(alone.length);
+    expect(pointsOf(tie, 1).length).toBeLessThan(flowers.length);
+  });
+
+  it('keeps cover off a stamped tree\'s solid cells by the larger of the tree species\' clearOthers and its own: none within it, grown past it', () => {
+    // A trunk 1 m across and 3 m tall in the tree's solid stamp material (7) on flat ground, at (16, 16) m.
+    const SOLID = 7;
+    const trunk = (x: number, z: number): boolean => x >= 31 && x <= 32 && z >= 31 && z <= 32;
+    const stood = box(64, 24, 64, (x, y, z) => (y < 4 ? ground(GRASS) : trunk(x, z) && y < 10 ? recordValue(SOLID, R.prop, SHAPE_FULL, 0) : 0));
+    const grass: DressingSpecies = { model: 'grass', class: 'cover', density: 6 };
+    const oak: DressingSpecies = { model: 'oak', class: 'large', density: 0.02, clearOthers: 1.5 };
+    const tableOf = (species: DressingSpecies[]): VoxelCoverTable =>
+      voxelCoverTable({ materials: [{ materialId: 'grass', name: 'Grass', shader: 'standard', params: {}, textures: {}, voxel: { id: GRASS, use: 'terrain', dressing: 'd' } }] as never, dressings: [{ dressingFormat: 1, dressingId: 'd', name: 'D', species }], assets: [{ assetId: 'oak', kind: 'model', voxelStamp: { solid: SOLID, cover: 8 } }] });
+    const t = tableOf([grass, oak]);
+    expect(t.stamps).toEqual([[SOLID, 1.5]]);
+    // From the trunk's square (15.5-16.5 m on each axis) across the ground.
+    const fromTrunk = (p: CoverPoint): number => Math.hypot(Math.max(15.5 - p.x, 0, p.x - 16.5), Math.max(15.5 - p.z, 0, p.z - 16.5));
+    const pts = pointsOf(voxelCoverOfCells(stood, MIDDLE, t), 0);
+    expect(pts.filter((p) => fromTrunk(p) < 1.5)).toEqual([]);
+    expect(pts.filter((p) => fromTrunk(p) < 2.5).length).toBeGreaterThan(20);
+    // Without the tree's distance the grass grows to its trunk's foot; with a grass of its own 2 m, that is kept.
+    const plain = pointsOf(voxelCoverOfCells(stood, MIDDLE, tableOf([grass, { ...oak, clearOthers: undefined }])), 0);
+    expect(plain.filter((p) => fromTrunk(p) < 1.5).length).toBeGreaterThan(20);
+    const shy = pointsOf(voxelCoverOfCells(stood, MIDDLE, tableOf([{ ...grass, clearOthers: 2 }, oak])), 0);
+    expect(shy.filter((p) => fromTrunk(p) < 2)).toEqual([]);
+    // Nothing keeps others clear: no stamps are listed (nothing reads them).
+    expect(tableOf([grass, { ...oak, clearOthers: undefined }]).stamps).toBeUndefined();
   });
 
   it('keeps the share of candidates the conditions give, each picked by its own point: the kept ones are a subset of the full set', () => {

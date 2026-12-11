@@ -58,6 +58,7 @@ export function withSpecies(d: DressingDef, index: number, patch: Partial<Dressi
     for (const k of Object.keys(patch) as (keyof DressingSpecies)[]) if (patch[k] === undefined) delete next[k];
     // A cover species' spacing has the cover job's bound; a class change brings it inside.
     if (next.class === 'cover' && next.spacing !== undefined && next.spacing > DRESSING_LIMITS.coverSpacingMax) next.spacing = DRESSING_LIMITS.coverSpacingMax;
+    if (next.class === 'cover' && next.clearOthers !== undefined && next.clearOthers > DRESSING_LIMITS.coverClearOthersMax) next.clearOthers = DRESSING_LIMITS.coverClearOthersMax;
     // A class change leaves the other class's drawing fields behind (the format refuses them on this one).
     for (const k of next.class === 'cover' ? DRESSING_LARGE_FIELDS : [...DRESSING_COVER_FIELDS, ...DRESSING_COVER_PLACEMENT_FIELDS]) delete next[k];
     return next;

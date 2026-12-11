@@ -17,6 +17,13 @@
  * - `density`: candidates per m² (each kept where its conditions hold
  *   fully);
  * - `spacing`: no two of the entry's copies closer than this (m; absent 0);
+ * - `clearOthers`: metres other species' plants keep from this one's (absent
+ *   0). Of two plants of different species closer than the larger of their
+ *   two, the one whose species asks more stays (a tie: the earlier species,
+ *   large before cover, then the dressings' order and the list's); each is
+ *   judged against the other's own placement, never after its clearing, so a
+ *   plant's fate reads only its neighbourhood (voxel-dressing-source.ts,
+ *   large-plants.ts);
  * - `scale`: a random uniform scale between these (absent [1, 1]);
  * - `yaw`: a random turn about up, 0 to this many degrees (absent 360);
  * - `align`: how far a copy leans to the ground's normal, 0 upright to 1
@@ -98,6 +105,8 @@ export interface DressingSpecies {
   density: number;
   /** Metres kept between the entry's copies (absent: 0). */
   spacing?: number;
+  /** Metres other species' plants keep from this species' plants: the larger of two plants' wins (absent: 0). */
+  clearOthers?: number;
   /** Random uniform scale between these (absent: [1, 1]). */
   scale?: [number, number];
   /** Random turn about up, 0 to this many degrees (absent: 360). */
@@ -156,6 +165,8 @@ export const DRESSING_LIMITS = Object.freeze({
    * known where a chunk is made.
    */
   coverSpacingMax: SURFACE_DISTANCE_CAP_M,
+  /** A cover entry's `clearOthers`: its job reads its neighbours over the same reach as its spacing. A large entry's is its spacing's bound. */
+  coverClearOthersMax: SURFACE_DISTANCE_CAP_M,
   scale: SCATTER_LIMITS.scale,
   /** Slopes are degrees from level. */
   slopeMax: 90,
@@ -182,7 +193,7 @@ export const DRESSING_LIMITS = Object.freeze({
 export const DRESSING_LAST_LEVEL_TRIANGLES_ADVISED: Readonly<Record<DressingClass, number>> = Object.freeze({ cover: 12, large: 300 });
 
 const DRESSING_FIELDS = ['dressingFormat', 'dressingId', 'name', 'species'];
-const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway'];
+const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'clearOthers', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway'];
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -248,7 +259,7 @@ function validateArea(area: unknown, path: string, errors: ModelErrorV2[]): void
 }
 
 function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, scale?, yaw?, align?, hang?, float?, sink?, seed?, conditions?, castShadow?, shadowDistance?, blobShadow?, impostorSize?, coverDistance?, bendAway?}', s, 'object');
+  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, clearOthers?, scale?, yaw?, align?, hang?, float?, sink?, seed?, conditions?, castShadow?, shadowDistance?, blobShadow?, impostorSize?, coverDistance?, bendAway?}', s, 'object');
   for (const k of Object.keys(s)) if (!SPECIES_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown species field "${k}"`, k, SPECIES_FIELDS.join(', '));
   const L = DRESSING_LIMITS;
   if (typeof s['model'] !== 'string' || !ID_RE.test(s['model'])) err(errors, 'id_invalid', `${path}/model`, 'model names a model asset id', s['model']);
@@ -260,6 +271,9 @@ function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void
   const sp = s['spacing'];
   const spMax = cls === 'cover' ? L.coverSpacingMax : L.spacingMax;
   if (sp !== undefined && !(finite(sp) && sp >= 0 && sp <= spMax)) err(errors, 'field_value', `${path}/spacing`, `spacing is 0-${spMax} m${cls === 'cover' ? ' for a cover species' : ''}`, sp);
+  const co = s['clearOthers'];
+  const coMax = cls === 'cover' ? L.coverClearOthersMax : L.spacingMax;
+  if (co !== undefined && !(finite(co) && co >= 0 && co <= coMax)) err(errors, 'field_value', `${path}/clearOthers`, `clearOthers is 0-${coMax} m${cls === 'cover' ? ' for a cover species' : ''} (the room other species' plants keep from this one's)`, co);
   const sc = s['scale'];
   if (sc !== undefined && !(Array.isArray(sc) && sc.length === 2 && sc.every((v) => finite(v) && v >= L.scale.min && v <= L.scale.max) && (sc[0] as number) <= (sc[1] as number))) err(errors, 'field_value', `${path}/scale`, `scale is [min, max] with ${L.scale.min} ≤ min ≤ max ≤ ${L.scale.max}`, sc);
   const yaw = s['yaw'];
@@ -369,6 +383,7 @@ function canonicalConditions(c: DressingConditions): DressingConditions | undefi
 function canonicalSpecies(s: DressingSpecies): DressingSpecies {
   const out: DressingSpecies = { model: s.model, ...(s.piece !== undefined ? { piece: s.piece } : {}), class: s.class, density: s.density };
   if (s.spacing !== undefined && s.spacing > 0) out.spacing = s.spacing;
+  if (s.clearOthers !== undefined && s.clearOthers > 0) out.clearOthers = s.clearOthers;
   if (s.scale !== undefined && !(s.scale[0] === 1 && s.scale[1] === 1)) out.scale = [s.scale[0], s.scale[1]];
   // A hanging species' yaw is a spread round the fall line (absent 0); another's a random turn (absent a whole one).
   if (s.yaw !== undefined && s.yaw !== (s.hang !== undefined ? 0 : DRESSING_LIMITS.yawMax)) out.yaw = s.yaw;

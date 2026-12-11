@@ -79,7 +79,7 @@ import { SceneOverlays } from '../../packages/editor/src/voxel-world/scene-voxel
 import { SceneRooms } from '../../packages/editor/src/voxel-world/scene-voxels-rooms';
 import type { SceneVoxelsOut } from '../../packages/editor/src/voxel-world/scene-voxels-wire';
 import { rockGlb, testTreeGlb } from './prop-stamp-models';
-import { cellsOf, placeAt, stampOf, wholeOf } from './prop-world';
+import { cellsOf, MATS, placeAt, stampOf, wholeOf } from './prop-world';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID } from './stream-node';
 
 const grid = chunkGrid(32);
@@ -811,11 +811,14 @@ describe('ctx.voxels.surfaceAt', () => {
 });
 
 describe('stamped objects in the running world', () => {
-  it('a stamped tree: a path goes round its trunk, a light ray stops at it, cover grows under its crown and not at its foot; it is no lit prop and no keep-clear box', async () => {
+  it('a stamped tree: a path goes round its trunk, a light ray stops at it, cover grows under its crown and not at its foot nor within its species\' clear distance of its trunk; it is no lit prop and no keep-clear box', async () => {
+    // The tree's model is a large species of the turf keeping others 0.5 m off: the cover reads it from its stamp's solid cells.
     const table = voxelCoverTable({
       materials: [{ materialId: 'ground', name: 'Ground', shader: 'standard', params: {}, textures: {}, voxel: { id: GROUND, use: 'terrain', dressing: 'turf' } }] as never,
-      dressings: [{ dressingFormat: 1, dressingId: 'turf', name: 'Turf', species: [{ model: 'tuft', class: 'cover', density: 8 }] }],
+      dressings: [{ dressingFormat: 1, dressingId: 'turf', name: 'Turf', species: [{ model: 'tuft', class: 'cover', density: 8 }, { model: 'tree', class: 'large', density: 0.001, clearOthers: 0.5 }] }],
+      assets: [{ assetId: 'tree', kind: 'model', voxelStamp: { solid: MATS.solid, cover: MATS.cover } }],
     });
+    expect(table.stamps).toEqual([[MATS.solid, 0.5]]);
     const batches: ChunkDrawBatch[] = [];
     // The tree's object: Static, its model's row names stamp materials, lit (it would be a lit prop if not stamped).
     const tree = { id: 'tree', static: true, components: { transform: { position: TREE_AT, ...T }, model: { asset: { assetId: 'tree' }, affectsLighting: true } } };
@@ -878,7 +881,12 @@ describe('stamped objects in the running world', () => {
     const points = [...held.values()].flatMap((sets) => sets.flatMap((s) => Array.from({ length: s.points.count }, (_, i) => coverPointAt(s.points, i))));
     expect(points.length).toBeGreaterThan(1000);
     expect(points.filter((p) => inTrunk([p.x, p.y, p.z])), 'none at the trunk\'s foot').toEqual([]);
-    const underCrown = points.filter((p) => Math.hypot(p.x - TREE_AT[0], p.z - TREE_AT[2]) < 1.4 && !inTrunk([p.x, p.y, p.z])).length;
+    // None within 0.5 m of a trunk cell's square across the ground (its solid cells on the ground's top row).
+    const trunkCells = wholeOf(TREE_CELLS).filter((c) => c[1] === 0);
+    const fromTrunk = (p: { x: number; z: number }): number => Math.min(...trunkCells.map(([x, , z]) => Math.hypot(Math.max(x * M - p.x, 0, p.x - (x + 1) * M), Math.max(z * M - p.z, 0, p.z - (z + 1) * M))));
+    expect(points.filter((p) => fromTrunk(p) < 0.5), 'none within the tree\'s clear distance').toEqual([]);
+    expect(points.filter((p) => fromTrunk(p) < 1).length, 'grown just past it').toBeGreaterThan(5);
+    const underCrown = points.filter((p) => Math.hypot(p.x - TREE_AT[0], p.z - TREE_AT[2]) < 1.5 && !inTrunk([p.x, p.y, p.z])).length;
     expect(underCrown, 'grown under the crown (the model\'s box keeps nothing clear)').toBeGreaterThan(5);
     expect(points.filter((p) => Math.abs(p.x - 10) < 0.95 && Math.abs(p.z - 12) < 0.95), 'the unstamped crate\'s box is kept clear').toEqual([]);
     // Nothing of the world's lit props is in the channel: the tree was the only lit object and it is stamped.
