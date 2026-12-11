@@ -390,6 +390,7 @@ export { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet,
 export { gridGasCells, gridWindowBox, overlayGridGas, type GasWindowGrid, type GridGasCells } from './gas-window-grid';
 export { closesMedium, joinMediumQuads, MEDIUM_FACE, MEDIUM_FACE_NORMALS, MEDIUM_QUAD_BYTES, MEDIUM_RUN_BYTES, mediumQuad, MediumQuadWriter, mediumRun, mergeLayerRects, type MediumQuads } from './derived-medium';
 export { LIQUID_BANK, LIQUID_BANK_RINGS } from './derived-liquid-bank';
+export { LIQUID_JOIN, LIQUID_JOIN_STEPS } from './derived-liquid-smooth';
 export { joinLiquid, LIQUID_DEPTH_CAP, LIQUID_FACE, LIQUID_FACE_NORMALS, LIQUID_QUAD_BYTES, LIQUID_REACH_CELLS, LIQUID_SHORE_CAP, LIQUID_SHORE_STEPS_PER_CELL, LIQUID_STEPS_PER_CELL, LIQUID_VERTEX_BYTES, liquidBuffers, liquidBytes, liquidEyeAt, liquidOfNeighbourhood, liquidQuad, liquidVertex, ownLiquid, type LiquidEye, type LiquidPart, type LiquidVertex, type UnitFlow } from './derived-liquid';
 export { LIQUID_EYE_JOIN_STEPS, LIQUID_EYE_REACH_CELLS, liquidEyeIn, liquidSurfaceOver, type LiquidEyeAnswer, type LiquidEyeGrid } from './liquid-eye';
 export { CONSTRUCTION_TILE_METRES, encodeShader, SHADER_BORDER_CELLS, SHADER_CONSTRUCTION_BIT, SHADER_READ_DEPTH_CELLS, TERRAIN_TILE_METRES, shaderBytes, shaderEntry, shaderEntryAt, shaderEntryWetness, shaderGridEntries, shaderGridSide, shaderMaterials, shaderOfNeighbourhood, shaderSolidEntry, type ShaderOut } from './derived-shader';

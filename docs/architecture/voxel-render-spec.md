@@ -165,6 +165,19 @@ no runs). Limits: a shore gentler than the rings (a beach rising less than a cel
 at the third ring, over ground still under the surface; a liquid written level with flat ground (a river at its
 banks' height) meets the ground's one-cell rounding along the cells, so its waterline follows them.
 
+**The slope (derived v46, never stored; default chosen)** (`@thirdlight/voxel` `derived-liquid-smooth.ts`): each
+vertex carries a seventh byte, its **rise** (i8, fill steps over its quad's corner). A top's corner lies at the
+rounded mean of the tops of the four columns meeting there that join it: within a cell (`LIQUID_JOIN_STEPS`, 15
+steps) of it, with no closed cell between the two in either column (the nearest such top a column shows); a carried
+bank top's corner the same over the liquid columns. So a surface stepping down from column to column (a river along a
+falling course: the cells hold its level column by column) is drawn as a ramp, a surface of one level stays flat at
+it, and a waterline corner lies between the levels of the water meeting there. No step or pour side is drawn between
+a column and a neighbour whose surface joins it; where the corners two joined tops give disagree (a fall beside a
+slope) a strip from the lower corners to the higher closes the seam (spare byte 2, `LIQUID_JOIN`, its foot moved by
+the waves too). A larger difference is a fall and keeps its face, its edges on the slopes of the tops they meet.
+The cells, the settle, the queries and the eye test read the cells' own levels: the drawn surface differs from them
+by less than half the step between two neighbouring columns.
+
 **Flow (49a.3; derived v39, never stored; default chosen, owner to confirm)** (`@thirdlight/voxel` `water/flow.ts`):
 one function of the cells and the world's flow records, answered per vertex by the liquid part (in a worker's
 derive), at a point (`liquidFlowAt`: the surface over the point, its cell's four corners blended) and over a box

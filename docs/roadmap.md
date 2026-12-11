@@ -526,6 +526,9 @@ Also future:
   replaces any gas there, its removal clears it); the voxel panel's paint with an `only` material list.
 - From fix batch 1 (F10, Temporal G43): a Problems row for a stamp id inside a range a project marks reserved (the
   engine has no reserved ranges; stamps now count down from 4095).
+- From fix batch 1 (F13, Temporal G51): far water drawn as a slope (the far liquid channel's rectangles are flat, so a
+  river past the detail ring still steps at 2 m columns); `waterDepth` bands and lily depths reading the drawn slope
+  rather than the cells' fill steps.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).

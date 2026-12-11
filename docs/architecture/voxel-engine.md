@@ -450,7 +450,8 @@ page in the same commit.
   one program for voxel liquid and mesh water, made per liquid material and again when the tier changes).
   **The surface.** Inside the detail ring each chunk's liquid part (`derived-liquid.ts`, render spec §1 *The liquid
   part*: the derive sections' liquid tops, the bottoms seen from below and the sides only where the liquid pours or
-  steps down, exact to the fill level, each vertex with its depth to the bed, distance to the shore and flow, capped
+  steps down, its tops' corners at the mean of the joined surfaces round them so a surface stepping down column by
+  column (a river) is a slope (`derived-liquid-smooth.ts`), each vertex with its depth to the bed, distance to the shore and flow, capped
   at the derive's 3-cell pad, its tops carried flat over the natural ground beside them until the ground drawn there
   covers them (`derived-liquid-bank.ts`, at most 3 rings: the ground hides them, so the waterline is where the soft
   ground crosses the surface, never a cell's edge, and no gap opens at a rounded bank; a beach gentler than the rings

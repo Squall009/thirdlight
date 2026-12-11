@@ -31,10 +31,12 @@
  * {@link LIQUID_BANK} (the draw takes it as any top): its corners' depth the
  * mean of the tops meeting there (0 where none does), their shore distance
  * 0 (the waves stay flat over the bank), their flow the flow function's at
- * the corner. Every value is read within the derive's pad, so a cell is
+ * the corner, and a corner a liquid's top shares on the surface's slope
+ * there (derived-liquid-smooth.ts), so the carried top meets it. Every value is read within the derive's pad, so a cell is
  * carried alike whichever unit derives it.
  */
-import type { FlowOf, LiquidCells, VertexWriter } from './derived-liquid';
+import { risenDepth, type FlowOf, type LiquidCells, type VertexWriter } from './derived-liquid';
+import type { LiquidSurface } from './derived-liquid-smooth';
 import { MEDIUM_FACE, type MediumQuadWriter } from './derived-medium';
 import { DENSITY_FULL, SHAPE_FULL } from './record';
 import { LATTICE_WINDOW, TERRAIN_MESHER_REACH } from './terrain-mesher';
@@ -76,7 +78,7 @@ let next = new Int32Array(0);
  * The bank tops of a unit's layers (`e` cells an edge), added to its quads
  * and vertices after its own tops.
  */
-export function bankTops(c: LiquidCells, e: number, out: MediumQuadWriter, verts: VertexWriter, fl: FlowOf): void {
+export function bankTops(c: LiquidCells, e: number, surface: LiquidSurface, out: MediumQuadWriter, verts: VertexWriter, fl: FlowOf): void {
   const R = c.r;
   const S = SHAPE_FULL;
   const w = e + 2 * R;
@@ -191,7 +193,8 @@ export function bankTops(c: LiquidCells, e: number, out: MediumQuadWriter, verts
           tops++;
         }
         cornerFlow(fl.cells, fl.field, cx + ox, y + oy, cz + oz, h + oy * S, m, flow);
-        verts.add(tops === 0 ? 0 : Math.floor((2 * sum + tops) / (2 * tops)), 0, flow);
+        const rise = surface.corner(cx, cz, h, null, 0) - h;
+        verts.add(tops === 0 ? 0 : risenDepth(Math.floor((2 * sum + tops) / (2 * tops)), rise), 0, flow, rise);
       }
     }
   }
