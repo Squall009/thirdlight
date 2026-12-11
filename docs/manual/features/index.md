@@ -40,6 +40,7 @@ The pages, and the Deployment sections each took:
 | [game-modes.md](game-modes.md) | Game modes | done |
 | [dialogue.md](dialogue.md) | Dialogue | done |
 | [voxel/](voxel/index.md) | — (new: the voxel chapter, read in order: cells, materials and kits, creating a world, the world editor, structures, water and fog, splines, props, plants and dressing, the map and views, streaming, edits and undo, exports and saves, scripting, agents, limits) | growing |
+| [online.md](online.md) | — (new: online games: endpoints, the connection, messages in the step, the server's clock, networked objects, testing without a server) | done |
 | [migration.md](migration.md) | Migration notes | done |
 
 Deployment keeps running the server: requirements, starting, the service,

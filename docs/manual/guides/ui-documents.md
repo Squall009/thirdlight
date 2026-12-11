@@ -43,7 +43,7 @@ switch a game mode, or a dialogue input.
 
 ## Through the API
 
-1. [`setUiDocument`](../reference/ops-detail-a-s.md#op-setUiDocument):
+1. [`setUiDocument`](../reference/ops-detail-s-w.md#op-setUiDocument):
    ```json
    {"document": {"uiDocumentId": "hud", "name": "HUD",
      "root": {"type": "panel", "anchor": [0, 0], "pivot": [0, 0], "offset": [12, 12], "size": [260, 44],

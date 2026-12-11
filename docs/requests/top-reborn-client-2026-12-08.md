@@ -4,8 +4,10 @@ The engine's answers to the client's `docs/engine-gap.md` (rev. 1, N1–N14), ch
 `884ad223` (phase 51b merged and deployed). Thirdlight never edits the client's repo; the client updates its own
 table after its own check.
 
-**Nothing here is built.** Every request below is planned in `docs/plan-phase-54.md` (approved by the owner
-2026-12-09), which runs after phases 52 and the rest of 53. Until then the status of each is `answered`.
+**Built since (2026-12-11):** N1–N8 and N10–N14 are built in phase 54 (branch `phase-54`, merged on the owner's
+word); N9 is not (phase 55). What was built for each is in "What was built" at the end; the plan below is kept as
+it was answered. Browser behaviour (a real socket in Play and an export, a hidden tab over 30 minutes, the crowd
+drawn on the Iris Xe) is unverified until the owner plays it.
 The phase has three parts, each merged by itself: 54a the connection, 54b networked objects, 54c tools. The first
 milestone (log in, walk and fight in one town) is possible after 54b.
 
@@ -57,3 +59,29 @@ milestone (log in, walk and fight in one town) is possible after 54b.
 - Your "Sections to come" (characters, world, UI, effects, script scale) are not answered here. Send them when
   written; the characters section is the one most likely to bound the first milestone.
 - Text frames, WebTransport and mobile are not planned in 54; nothing in it rules them out.
+
+## What was built (phase 54, 2026-12-11)
+
+The manual's chapter: `docs/manual/features/online.md`; the script reference (`ctx.net`, `ctx.net.time`,
+`ctx.net.objects`) is generated from the build.
+
+| # | Built | Where to look |
+|---|---|---|
+| N1 | `ctx.net.open(endpoint)` → a connection {id, endpoint, state, send(bytes, {secret?}), close(code?, reason?)}; `events(endpoint?)`; several endpoints, one connection each; 1 MiB per message and per step's sends; failures are events | 54.2 |
+| N2 | `content.netEndpoints` [{id, url (wss://), playUrl?}], Project Settings → Network, `setNetEndpoints`; Play's policy holds exactly these; an export writes `network.json` beside `index.html`, editable on the server | 54.1 |
+| N3 | Events ride the step's input in arrival order (256 events and 256 KiB a step, the rest waits); a recorded run holds them and what was sent, and replays with no server; a secret send is recorded as its length | 54.3 |
+| N4 | Hidden page: the game steps at `hidden_step_hz` (2) with no drawing, `ctx.input.pageHidden()`; on return networked objects stand at their newest state. The 30-minute browser run: not done | 54.4 |
+| N5 | `netObject` {space, netId} and `netTransform` (snapshot interpolation with a draw delay, extrapolation and a snap; paths on the server clock standing on the world's surface; facing; the animator's `speed`/`moving`; picking); `ctx.net.objects.find/snapshots/paths/events` with typed-array batches | 54.9–54.12 |
+| N6 | `netTransform.predict` with `ctx.net.objects.predict`; smooth correction within `correctDistance`, a snap beyond, a `corrected` event. Commands replayed by sequence: not built (M7) | 54.13 |
+| N7 | `ctx.net.objects.spawn/despawn`: batches with per-copy properties, a time budget a step with a queue, a pool a prefab, a whole space despawned at once | 54.14 |
+| N8 | A connection lives with the play across scene loads, reloads and run restarts; session state on a Keep loaded object | 54.5 |
+| N9 | Not built (phase 55) | — |
+| N10 | `ctx.net.time.now/sample`, `ctx.net.serverTime`, `ctx.net.rtt`, fed by your ping/pong | 54.6 |
+| N11 | `ctx.stats.net` and the observation's `net` (per connection, and the networked objects: count, corrections a second, spawn queue); the F3 overlay; your decoder `ctx.net.decoder(endpoint, (bytes, direction) => name)` names the newest 256 messages in the observation's `netMessages`, a playtest's `netLog` and the CLI's `--net-log FILE` | 54.7, 54.16 |
+| N12 | Play start `net` {endpoint: live / recording file / mock script from your folder} for `tl_play_start`, `tl_playtest` and `tools/playtest.mjs --net`; an input script waits for a message by your decoder's name (`waitNet`). Recording a Play to a file for this: not yet wired (use a run your tests record) | 54.17 |
+| N13 | `link` {delayMs, jitterMs, bandwidthBytesPerSecond, disconnectAfterS, seed} on Play and playtests; no packet loss (a WebSocket loses none: a drop is the disconnect) | 54.7 |
+| N14 | The UI text input's `password: true`: masked, the text given once on submit, never in recordings, observations, diagnostics or saves | 54.8 |
+
+The crowd: 500 networked characters on paths are proven by counts (all moving every step, animators fed); what
+they cost to draw on the Iris Xe was not measured.
+

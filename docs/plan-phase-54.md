@@ -310,8 +310,8 @@ no second recording, no second follower.
 | 54.15 | done 2026-12-11 — 500 networked characters on paths proven by counts: spawned within the budget, all 500 moving at every step with their animators fed; the GPU bench not run (§9) (1aabe899) |
 | 54b close | not started |
 | 54.16 | done 2026-12-11 — `ctx.net.decoder`, a ring of the newest 256 messages (observe `netMessages`), `net.objects` (count, corrections/s, spawn queue) in observe and the F3 overlay (55cdddf1) |
-| 54.17 | done 2026-12-11 — Play start `net` sources (live, a recording, a mock script) served by the backend on localhost; tl_play_start, tl_playtest, CLI `--net`; input waits `waitNet` by decoded name; `netLog`; Play's own recording for tools not wired (roadmap) |
-| 54.18 | not started |
+| 54.17 | done 2026-12-11 — Play start `net` sources (live, a recording, a mock script) served by the backend on localhost; tl_play_start, tl_playtest, CLI `--net`; input waits `waitNet` by decoded name; `netLog`; Play's own recording for tools not wired (roadmap) (121be168) |
+| 54.18 | done 2026-12-11 — manual chapter `features/online.md` (connection, messages in the step, networked objects, testing without a server), `ctx.net` reference generated; answers file, charter updated; 7 stale reference links fixed |
 | 54c close | not started |
 
 ## 9. Results

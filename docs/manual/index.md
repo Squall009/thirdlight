@@ -74,6 +74,7 @@ use and why.
   - [Saves](guides/saves.md)
   - [Input and rebinding](guides/input.md)
   - [Local co-op players](guides/co-op.md)
+  - [Online games: a connection, messages in the step, networked objects, testing without a server](features/online.md)
 - Presentation
   - [A HUD and menus with UI documents](guides/ui-documents.md)
   - [Dialogue](guides/dialogue.md)
@@ -89,7 +90,7 @@ use and why.
 
 [Features](features/index.md) holds the full description of each feature
 area, one page per area: everything a feature does, its settings and its
-edge cases. New: [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Decals](features/decals.md) and
+edge cases. New: [Online games](features/online.md), [Voxel worlds](features/voxel/index.md), [Occlusion culling](features/occlusion.md). Growing now: [Decals](features/decals.md) and
 [Vertex paint](features/vertex-paint.md) (painted in the Scene view or over
 MCP and drawn; the phase's acceptance follows).
 
