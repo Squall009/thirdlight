@@ -574,10 +574,19 @@ export function voxelDressingIds(materials: readonly BindableMaterial[]): Map<nu
   return out;
 }
 
-/** The first voxel material id no material of the list holds (null: every id is taken). */
-export function freeVoxelId(materials: readonly { readonly voxel?: { readonly id: number } }[], taken: ReadonlySet<number> = new Set()): number | null {
+/**
+ * The first voxel material id no material of the list holds (null: every id is taken): the lowest, or with `from`
+ * `top` the highest. Ids a stamp makes for itself come from the top, so they stay out of the low ranges a project
+ * numbers its own materials in (a build script's fixed table).
+ */
+export function freeVoxelId(materials: readonly { readonly voxel?: { readonly id: number } }[], taken: ReadonlySet<number> = new Set(), from: 'bottom' | 'top' = 'bottom'): number | null {
   const held = new Set([...taken, ...materials.flatMap((m) => (m.voxel !== undefined ? [m.voxel.id] : []))]);
-  for (let id = VOXEL_MATERIAL_LIMITS.idMin; id <= VOXEL_MATERIAL_LIMITS.idMax; id++) if (!held.has(id)) return id;
+  const { idMin, idMax } = VOXEL_MATERIAL_LIMITS;
+  if (from === 'top') {
+    for (let id = idMax; id >= idMin; id--) if (!held.has(id)) return id;
+    return null;
+  }
+  for (let id = idMin; id <= idMax; id++) if (!held.has(id)) return id;
   return null;
 }
 
