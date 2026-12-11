@@ -234,7 +234,7 @@ export function writeNewWorld(dir: string, made: CreatedWorld): WorldWrite {
  * then the manifest at revision 0. A refusal (an image the readers cannot read, heights past the world's cells) leaves
  * the folder for the caller to remove, as a throw does.
  */
-export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { start: { kind: 'heightmap' } }, projectDir: string, open: HeightmapOpen): Promise<{ ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError }> {
+export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { start: { kind: 'heightmap' } }, gameDir: string, open: HeightmapOpen): Promise<{ ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError }> {
   const t0 = performance.now();
   const gridDir = join(dir, gridFolder(WORLD_GRID_ID));
   mkdirSync(gridDir, { recursive: true });
@@ -248,7 +248,7 @@ export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { st
     bytes += after.length;
   };
   const g = { grid: chunkGrid(NEW_WORLD_STORAGE.edge), layout: NEW_WORLD_STORAGE.layout, footprint: NEW_WORLD_STORAGE.footprint, worldId: hexToBytes(made.worldId) };
-  const out = await writeHeightmapGround(projectDir, gridDir, g, made.start, open, new Set(), put, '/args/start');
+  const out = await writeHeightmapGround(gameDir, gridDir, g, made.start, open, new Set(), put, '/args/start');
   if (!out.ok) return out;
   files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   writeVoxelWorldManifest(dir, { worldId: made.worldId, ...NEW_WORLD_STORAGE }, files.map((f) => f.name));
@@ -260,6 +260,8 @@ export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { st
 /** What the create's answers are made from (the project's folder and its materials; `written`: told after every write, the far cache's build; `open`: the heightmap readers). */
 export interface WorldCreationsDeps {
   projectDir(projectId: string): string | null;
+  /** The game folder (a heightmap start's image is read from there). */
+  gameDir(projectId: string): string | null;
   materials(projectId: string): readonly MaterialDef[];
   written?(projectId: string, world: string): void;
   readonly open?: HeightmapOpen;
@@ -340,9 +342,9 @@ export class WorldCreations {
     try {
       let write: WorldWrite;
       if (made.start.kind === 'heightmap') {
-        const projectDir = this.deps.projectDir(projectId);
-        if (this.deps.open === undefined || projectDir === null) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
-        const out = await writeHeightmapWorld(dir, made as CreatedWorld & { start: { kind: 'heightmap' } }, projectDir, this.deps.open);
+        const gameDir = this.deps.gameDir(projectId);
+        if (this.deps.open === undefined || gameDir === null) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
+        const out = await writeHeightmapWorld(dir, made as CreatedWorld & { start: { kind: 'heightmap' } }, gameDir, this.deps.open);
         if (!out.ok) {
           rmSync(dir, { recursive: true, force: true });
           return out;

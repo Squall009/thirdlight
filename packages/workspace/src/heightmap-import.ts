@@ -62,10 +62,10 @@ export function terrainMaterialRefusal(materials: readonly MaterialDef[], materi
  * its height range read in one pass, the box checked against the world's cells, then the tiles written. `at`: where
  * the spec sits in the arguments (a refusal's path). Nothing is written when it is refused.
  */
-export async function writeHeightmapGround(projectDir: string, gridDir: string, g: HeightmapGrid, spec: HeightmapSpec, open: HeightmapOpen, existing: ReadonlySet<string>, put: HeightmapFileWrite, at: string): Promise<{ ok: true; written: HeightmapWritten } | { ok: false; error: VoxelWorldError }> {
+export async function writeHeightmapGround(gameDir: string, gridDir: string, g: HeightmapGrid, spec: HeightmapSpec, open: HeightmapOpen, existing: ReadonlySet<string>, put: HeightmapFileWrite, at: string): Promise<{ ok: true; written: HeightmapWritten } | { ok: false; error: VoxelWorldError }> {
   let source: Awaited<ReturnType<HeightmapOpen>>;
   try {
-    source = await open(projectDir, spec);
+    source = await open(gameDir, spec);
   } catch (e) {
     if (e instanceof HeightmapUnreadable) return refuse('heightmap_unreadable', 'validation', e.message, `${at}/image`);
     throw e;
@@ -102,6 +102,8 @@ export interface ImportedHeightmap {
 
 export interface HeightmapImportsDeps {
   projectDir(projectId: string): string | null;
+  /** The game folder (the image's path is read from there). */
+  gameDir(projectId: string): string | null;
   materials(projectId: string): readonly MaterialDef[];
   readonly worlds: Pick<VoxelWorlds, 'release'>;
   readonly open?: HeightmapOpen;
@@ -157,7 +159,8 @@ export class HeightmapImports {
     if (material !== null) return { result: material };
     const play = this.deps.playing?.(projectId, world) ?? null;
     if (play !== null) return { result: refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then import into it`, '/args/world') };
-    if (this.deps.open === undefined) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps') };
+    const gameDir = this.deps.gameDir(projectId);
+    if (this.deps.open === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps') };
     const t0 = performance.now();
     await this.deps.worlds.release(projectId, world);
     const aside = this.aside(projectDir);
@@ -178,7 +181,7 @@ export class HeightmapImports {
     const g: HeightmapGrid = { grid: chunkGrid(m.edge), layout: m.layout, footprint: m.footprint, worldId: hexToBytes(m.worldId) };
     let out: Awaited<ReturnType<typeof writeHeightmapGround>>;
     try {
-      out = await writeHeightmapGround(projectDir, gridDir, g, spec, this.deps.open, new Set(m.regions), put, '/args');
+      out = await writeHeightmapGround(gameDir, gridDir, g, spec, this.deps.open, new Set(m.regions), put, '/args');
     } catch (e) {
       // What was written goes back: the files kept aside return, the new ones go.
       this.swap(gridDir, aside, names, 'before', null);

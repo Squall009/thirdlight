@@ -128,11 +128,11 @@ function netpbmHeader(b: Uint8Array, fields: number): { values: string[]; dataAt
   return { values, dataAt: i + 1 };
 }
 
-/** Opens `image` of the project at `projectDir` for reading. */
-export const openHeightmap: HeightmapOpen = async (projectDir, spec) => {
-  const root = resolve(projectDir);
+/** Opens `image` of the game folder `gameDir` for reading. */
+export const openHeightmap: HeightmapOpen = async (gameDir, spec) => {
+  const root = resolve(gameDir);
   const path = resolve(join(root, spec.image));
-  if (!path.startsWith(root + sep)) refused(`${spec.image} is not inside the project folder`);
+  if (!path.startsWith(root + sep)) refused(`${spec.image} is not inside the game folder`);
   let size: number;
   try {
     const s = await stat(path);
@@ -140,7 +140,7 @@ export const openHeightmap: HeightmapOpen = async (projectDir, spec) => {
     size = s.size;
   } catch (e) {
     if (e instanceof HeightmapUnreadable) throw e;
-    return refused(`${spec.image} is not in the project folder`);
+    return refused(`${spec.image} is not in the game folder`);
   }
   const fh = await open(path, 'r');
   let kept = false;

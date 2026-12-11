@@ -90,7 +90,7 @@ describe('the heightmap readers', () => {
     const raw = put('g.raw', r16Of(field));
     await expect(openHeightmap(dir, { image: raw })).rejects.toThrow(HeightmapUnreadable);
     await expect(openHeightmap(dir, { image: raw, size: [W, H + 1] })).rejects.toThrow(/not the 2480 of 40 × 31/);
-    await expect(openHeightmap(dir, { image: 'maps/none.png' })).rejects.toThrow(/not in the project folder/);
+    await expect(openHeightmap(dir, { image: 'maps/none.png' })).rejects.toThrow(/not in the game folder/);
   });
 
   it('an image read whole is refused over the pixel cap from its header, before any decoder runs', async () => {

@@ -480,6 +480,8 @@ export interface WorkspaceService {
   importCacheDir(projectId: string): string | null;
   /** The project's folder (its voxel worlds' region files live there; null when the project cannot be opened). */
   projectDir(projectId: string): string | null;
+  /** The project's game folder (where asset paths point and uploads write; a data-root project's own folder; null when it cannot be opened). */
+  gameDir(projectId: string): string | null;
   /** Every file of a folder of the game folder, recursively: what a folder import would bring in, skip or report. */
   scanAssetFolder(projectId: string, folder: string): { ok: true; scan: FolderImportScan } | { ok: false; error: CommandError };
   /** Keep a folder's inspected files for the next `importAssets` of that folder (the command reads only these). */

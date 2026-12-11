@@ -14,9 +14,11 @@ first, then sculpt, paint, build and dress on it. The ground is natural
 ground (the terrain role), so it is drawn soft, its surface cells filled to
 the share under the surface: slopes between samples are smooth, not steps.
 
-1. **Put the image in the project folder**, for example `maps/valley.tif`
-   (the project window's upload, or MCP `tl_content_upload {dataBase64,
-   writeTo}`). The readers take PNG (8 or 16 bit), TIFF and GeoTIFF (integer
+1. **Put the image in the game folder** (the folder of `thirdlight.json`,
+   where every asset path points), for example `maps/valley.tif`: the
+   project window's upload, or MCP `tl_content_upload {dataBase64,
+   writeTo}`, writes it there. `image` is its path from the game folder; a
+   file in the project's own folder (`thirdlight/`) is not read. The readers take PNG (8 or 16 bit), TIFF and GeoTIFF (integer
    or float samples), JPEG, WebP, BMP, PGM, PFM, EXR, and raw 16-bit `.r16`
    / `.raw` (little-endian, with its width and height). A pixel's first
    channel is its sample. Any other file is refused, its format named

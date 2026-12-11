@@ -92,6 +92,8 @@ export const VOXEL_QUERY_OP = 'queryVoxels';
 export interface VoxelQueryDeps {
   readonly worlds: VoxelWorlds;
   projectDir(projectId: string): string | null;
+  /** The game folder (a heightmap read's image is read from there). */
+  gameDir(projectId: string): string | null;
   scenes(projectId: string): readonly unknown[];
   /** The heightmap readers (absent: a `heightmap` read is refused). */
   readonly open?: HeightmapOpen;
@@ -377,12 +379,12 @@ export class VoxelQueries {
     const parsed = parseHeightmapSpec({ metresPerPixel: 1, heights: { metresPerUnit: 1 }, material: 1, ...o }, '/args/heightmap', []);
     if (!parsed.ok) return parsed;
     const spec = parsed.spec;
-    const projectDir = this.deps.projectDir(projectId);
-    if (projectDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
+    const gameDir = this.deps.gameDir(projectId);
+    if (gameDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
     if (this.deps.open === undefined) return refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps');
     let source: HeightSource;
     try {
-      source = await this.deps.open(projectDir, spec);
+      source = await this.deps.open(gameDir, spec);
     } catch (e) {
       if (e instanceof HeightmapUnreadable) return refuse('heightmap_unreadable', 'validation', e.message, '/args/heightmap/image');
       throw e;

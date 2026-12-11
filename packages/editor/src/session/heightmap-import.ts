@@ -1,6 +1,6 @@
 /**
  * The Inspector's **Import heightmap…** for a voxel world object: the form
- * (an image of the project folder, its metres per pixel, how its samples
+ * (an image of the game folder, its metres per pixel, how its samples
  * become heights, where it lies, a no-data value, the terrain material, and
  * whether it makes a new world or writes into the world the object names)
  * read into the command MCP sends too: `createVoxelWorld {start: {kind:
@@ -18,7 +18,7 @@ export interface HeightmapForm {
   /** A new world (named `name`), or the world the object names. */
   readonly target: 'new' | 'this';
   readonly name: string;
-  /** The image: its path in the project folder. */
+  /** The image: its path in the game folder. */
   readonly image: string;
   readonly metresPerPixel: number;
   /** Heights from black and white (metres), or metres a unit with an offset. */
@@ -54,7 +54,7 @@ export function heightmapForm(terrain: readonly { readonly id: number }[], taken
 
 /** The heightmap's fields of the command (a start's or an import's), or why the form cannot be sent. */
 export function heightmapFields(f: HeightmapForm): { ok: true; fields: Record<string, unknown> } | { ok: false; why: string } {
-  if (f.image.trim() === '') return { ok: false, why: 'Pick an image of the project folder.' };
+  if (f.image.trim() === '') return { ok: false, why: 'Pick an image of the game folder.' };
   if (!(Number.isFinite(f.metresPerPixel) && f.metresPerPixel > 0)) return { ok: false, why: 'Metres per pixel is above 0.' };
   if (f.material === null) return { ok: false, why: 'The ground needs a terrain voxel material: give a material a voxel part with use "terrain" first.' };
   let heights: Record<string, number>;

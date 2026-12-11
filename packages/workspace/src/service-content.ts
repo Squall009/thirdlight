@@ -382,10 +382,7 @@ export function contentOps(core: Core) {
       const users = assetUsers(s.content, [...(s.v4?.scenes.values() ?? [])], new Set(found.map((f) => f.record.assetId)));
       const twins = sameBytesOwners(records, new Set(found.map((f) => f.record.assetId)));
       const files = found
-        .map(({ record, path, fromCache }) => {
-          const twin = twins(record);
-          return { assetId: record.assetId, displayName: record.displayName ?? record.assetId, kind: record.kind ?? 'model', path, usedBy: users.get(record.assetId) ?? [], ...(fromCache ? { fromCache: true as const } : {}), ...(twin !== null ? { sameBytesAs: twin } : {}) };
-        })
+        .map(({ record, path, fromCache }) => ({ assetId: record.assetId, displayName: record.displayName ?? record.assetId, kind: record.kind ?? 'model', path, usedBy: users.get(record.assetId) ?? [], ...(fromCache ? { fromCache: true as const } : {}), ...(twins(record) !== null ? { sameBytesAs: twins(record)! } : {}) }))
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
       return { ok: true, files };
     }) as { ok: true; files: MissingAssetFile[] } | { ok: false; error: CommandError };
@@ -528,6 +525,7 @@ export function contentOps(core: Core) {
 
   /** The project's folder (its voxel worlds live there) and import cache folder (thumbnails too); null when the project cannot be opened. */
   const projectDir = (projectId: string): string | null => withOpenSession(projectId, (s) => s.dir, () => null);
+  const gameDir = (projectId: string): string | null => withOpenSession(projectId, (s) => assetRoot(contentCtx(s)), () => null);
   const importCacheDir = (projectId: string): string | null => withOpenSession(projectId, (s) => join(s.dir, 'cache', 'imported'), () => null);
 
   return {
@@ -606,6 +604,7 @@ export function contentOps(core: Core) {
     writeImportHeader,
     importCacheDir,
     projectDir,
+    gameDir,
     writeAssetFolder,
     scanAssetFolder: scanFolder,
     prepareAssetImport,
