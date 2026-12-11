@@ -236,7 +236,7 @@ Shared physics (and the game's defaults as game data) materials name instead of 
 HUDs, menus and screens drawn by the game over the view (widget trees bound to script values).
 
 - In every project: no
-- Written by: [`setUiDocument`](ops-detail-a-s.md#op-setUiDocument), [`deleteUiDocument`](ops-detail-a-s.md#op-deleteUiDocument)
+- Written by: [`setUiDocument`](ops-detail-s-w.md#op-setUiDocument), [`deleteUiDocument`](ops-detail-a-s.md#op-deleteUiDocument)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

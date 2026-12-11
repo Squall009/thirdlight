@@ -125,6 +125,8 @@ export interface InputStatusEntry {
   readonly events?: readonly InputRebindEvent[];
   /** The player profile whose bindings are in effect. */
   readonly profile?: string;
+  /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
+  readonly hidden?: boolean;
 }
 
 /** Options of a listen-for-input rebind (`ctx.input.rebind`). */
@@ -258,8 +260,8 @@ function checkEvent(e: unknown, at: string): Fail | null {
 
 /** Validate a frame's `input` entry strictly; returns a frozen copy. */
 export function validateInputStatus(raw: unknown): { ok: true; input: InputStatusEntry } | Fail {
-  if (!isPlainObject(raw)) return { ok: false, field: 'input', message: 'input is { device?, actions?, events?, profile? }' };
-  const k = onlyKeys(raw, ['device', 'actions', 'events', 'profile'], 'input');
+  if (!isPlainObject(raw)) return { ok: false, field: 'input', message: 'input is { device?, actions?, events?, profile?, hidden? }' };
+  const k = onlyKeys(raw, ['device', 'actions', 'events', 'profile', 'hidden'], 'input');
   if (k !== null) return k;
   if (raw['device'] !== undefined) {
     const d = checkDevice(raw['device']);
@@ -282,6 +284,7 @@ export function validateInputStatus(raw: unknown): { ok: true; input: InputStatu
     }
   }
   if (raw['profile'] !== undefined && !(typeof raw['profile'] === 'string' && PROFILE_RE.test(raw['profile']))) return { ok: false, field: 'input/profile', message: 'a profile name is 1–32 letters, digits, _ or -' };
+  if (raw['hidden'] !== undefined && typeof raw['hidden'] !== 'boolean') return { ok: false, field: 'input/hidden', message: 'hidden is true or false' };
   return { ok: true, input: deepFreeze(structuredCloneJson(raw) as InputStatusEntry) };
 }
 
@@ -302,7 +305,8 @@ export function mergeInputStatus(a: InputStatusEntry | undefined, b: InputStatus
   const device = b.device ?? a.device;
   const actions = b.actions ?? a.actions;
   const profile = b.profile ?? a.profile;
-  return { ...(device !== undefined ? { device } : {}), ...(actions !== undefined ? { actions } : {}), ...(events.length > 0 ? { events } : {}), ...(profile !== undefined ? { profile } : {}) };
+  const hidden = b.hidden ?? a.hidden;
+  return { ...(device !== undefined ? { device } : {}), ...(actions !== undefined ? { actions } : {}), ...(events.length > 0 ? { events } : {}), ...(profile !== undefined ? { profile } : {}), ...(hidden !== undefined ? { hidden } : {}) };
 }
 
 const KEYBOARD_MOUSE: InputDeviceStatus = Object.freeze({ kind: 'keyboardMouse' });
@@ -328,6 +332,8 @@ export interface InputStatusView {
   events(): readonly InputRebindEvent[];
   rebinding(): InputRebindTarget | null;
   profile(): string;
+  /** Whether the game's page is hidden (the last `hidden` the host sent). */
+  hidden(): boolean;
   request(r: InputBindingRequest): void;
 }
 
@@ -338,6 +344,7 @@ export class RuntimeInputStatus {
   private eventsNow: readonly InputRebindEvent[] = NO_EVENTS;
   private listening: InputRebindTarget | null = null;
   private profileNow = 'default';
+  private hiddenNow = false;
   private queue: InputBindingRequest[] = [];
   /** Requests dropped over the per-step limit since the last take (the host warns). */
   private dropped = 0;
@@ -351,6 +358,7 @@ export class RuntimeInputStatus {
     if (entry.device !== undefined) this.deviceNow = entry.device;
     if (entry.actions !== undefined) this.actionsNow = entry.actions;
     if (entry.profile !== undefined) this.profileNow = entry.profile;
+    if (entry.hidden !== undefined) this.hiddenNow = entry.hidden;
     this.eventsNow = entry.events ?? NO_EVENTS;
     for (const e of this.eventsNow) {
       if (e.type === 'started' && e.action !== undefined) this.listening = Object.freeze({ action: e.action, index: e.index ?? 0, ...(e.part !== undefined ? { part: e.part } : {}) });
@@ -381,6 +389,7 @@ export class RuntimeInputStatus {
     events: (): readonly InputRebindEvent[] => this.eventsNow,
     rebinding: (): InputRebindTarget | null => this.listening,
     profile: (): string => this.profileNow,
+    hidden: (): boolean => this.hiddenNow,
     request: (r: InputBindingRequest): void => this.push(r),
   });
 }

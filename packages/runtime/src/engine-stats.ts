@@ -35,6 +35,7 @@ export const ENGINE_STATS_NONE: BehaviorStats = Object.freeze({
   occlusion: Object.freeze({ path: 'off' as const, tested: 0, culled: 0 }),
   lighting: Object.freeze({ tier: 'medium' as const, live: false, settled: false, nearSettled: false }),
   windowMs: 0,
+  net: Object.freeze([]),
 });
 
 /**
@@ -108,6 +109,8 @@ export function engineStatsOf(v: unknown): BehaviorStats | null {
     occlusion,
     lighting,
     windowMs: s['windowMs'] as number,
+    // The connections' counters are the simulation's, joined where scripts read them.
+    net: ENGINE_STATS_NONE.net,
   });
 }
 

@@ -6,7 +6,7 @@
  * session client after every applied change.
  */
 import { useCallback, useState, type MutableRefObject } from 'react';
-import type { EventCue, GameMode, GameShell, InputConfig, SaveSchema } from '@thirdlight/project-model';
+import type { EventCue, GameMode, GameShell, InputConfig, NetEndpoint, SaveSchema } from '@thirdlight/project-model';
 import type { SessionClient } from '../../session/client';
 import { mergeDocumentEdit, mergeListEdit } from '../../session/own-commands';
 import type { GameplayBackendError } from '../GameplayPanel';
@@ -33,6 +33,9 @@ export function useProjectSettings(clientRef: MutableRefObject<SessionClient | n
   /** The light layer names and the last setLightLayers error. */
   const [lightLayers, setLightLayers] = useState<string[]>([]);
   const [lightLayersError, setLightLayersError] = useState<string | null>(null);
+  /** The network endpoints and the last setNetEndpoints error. */
+  const [netEndpoints, setNetEndpoints] = useState<NetEndpoint[]>([]);
+  const [netEndpointsError, setNetEndpointsError] = useState<string | null>(null);
   /** The game modes, the behavior groups and the last setModes / setBehaviorGroups error. */
   const [modes, setModes] = useState<GameMode[]>([]);
   const [behaviorGroups, setBehaviorGroups] = useState<string[]>([]);
@@ -70,6 +73,14 @@ export function useProjectSettings(clientRef: MutableRefObject<SessionClient | n
     const res = await c.command('setLightLayers', { layers: next }, c.projection.revision);
     if (res.ok) setLightLayersError(null);
     else setLightLayersError((res.response as { message?: string }).message ?? 'the light layer names could not be saved');
+  }, [clientRef]);
+  /** Replace the network endpoints (one setNetEndpoints command). */
+  const saveNetEndpoints = useCallback(async (next: NetEndpoint[]) => {
+    const c = clientRef.current;
+    if (!c) return;
+    const res = await c.command('setNetEndpoints', { endpoints: next }, c.projection.revision);
+    if (res.ok) setNetEndpointsError(null);
+    else setNetEndpointsError((res.response as { message?: string }).message ?? 'the network endpoints could not be saved');
   }, [clientRef]);
   /** Replace the game modes (one setModes command) or the behavior groups (one setBehaviorGroups). */
   const saveModes = useCallback(async (next: GameMode[]) => {
@@ -143,6 +154,7 @@ export function useProjectSettings(clientRef: MutableRefObject<SessionClient | n
     setTags(stable('tags', c.getTags()));
     setCollisionLayers(stable('collisionLayers', c.getCollisionLayers()));
     setLightLayers(stable('lightLayers', c.getLightLayers()));
+    setNetEndpoints(stable('netEndpoints', c.getNetEndpoints()));
     setModes(stable('modes', c.getModes()));
     setBehaviorGroups(stable('behaviorGroups', c.getBehaviorGroups()));
     setEventCues(stable('eventCues', c.getEventCues()));
@@ -154,7 +166,7 @@ export function useProjectSettings(clientRef: MutableRefObject<SessionClient | n
 
   return {
     settings, gameplayError, setGameplayError, saveSettings, tags, tagsError, saveTags, collisionLayers, layersError, saveCollisionLayers,
-    lightLayers, lightLayersError, saveLightLayers,
+    lightLayers, lightLayersError, saveLightLayers, netEndpoints, netEndpointsError, saveNetEndpoints,
     saveSchema, saveSchemaError, saveSaveSchema, modes, behaviorGroups, modesError, saveModes, saveBehaviorGroups, shell, shellError, saveShell,
     eventCues, eventCuesError, saveEventCues, inputConfig, inputDefaults, inputError, saveInput, receive,
   };

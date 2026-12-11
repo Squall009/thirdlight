@@ -14,6 +14,7 @@ import type { AnimatorSystem } from './animator-system';
 import { arrivalProblem, playersArrive } from './arriving-players';
 import type { AudioMixer } from './audio-mixer';
 import type { GameplayBlocks } from './blocks';
+import type { NetObjects } from './net-objects';
 import type { ControllerPlacements } from './character-placement';
 import type { PlaneLocks } from './plane-locks';
 import type { ColliderSystem } from './collider-system';
@@ -26,6 +27,7 @@ import type { RuntimeFaults } from './runtime-faults';
 import { cloneTransform, messageOf, type ModuleEntry, type RuntimeSim } from './runtime-sim';
 import type { LiveTagIndex } from './scene-set';
 import type { SocketSystem } from './sockets';
+import { NetSpawns } from './net-spawns';
 import { SpawnRequests } from './spawn-requests';
 import { SpawnScenes } from './spawn-scenes';
 import { deepFreeze } from './snapshot';
@@ -46,6 +48,8 @@ export interface EntityHost {
   readonly materials: RuntimeMaterials;
   readonly animators: AnimatorSystem;
   readonly blocks: GameplayBlocks | null;
+  /** The networked objects' table (only objects with `netObject` enter it). */
+  readonly netObjects: NetObjects;
   readonly views: RuntimeViews;
   readonly sockets: SocketSystem;
   readonly entityAccess: EntityAccess;
@@ -67,6 +71,8 @@ export class RuntimeEntities {
   readonly spawnRequests: SpawnRequests;
   /** `ctx.spawn` of scripts that name no spawner. */
   readonly spawnControl: BehaviorSpawnControl;
+  /** The copies a server asks for (`ctx.net.objects.spawn`): their queue and pools. */
+  readonly netSpawns: NetSpawns;
   /** Each script object's own `ctx.spawn` (its copies are spawned in its scene). */
   private readonly spawnControls = new Map<string, BehaviorSpawnControl>();
   /** The scene each spawned copy was spawned in (a scene reload removes them). */
@@ -108,6 +114,51 @@ export class RuntimeEntities {
       refused: (message) => this.faults.record({ code: 'spawn_refused', message: clipMessage(message), stepIndex: this.sim.stepIndex }),
     });
     this.spawnControl = this.spawnRequests.control();
+    this.netSpawns = new NetSpawns({
+      prefabs: this.prefabs,
+      liveSpawned: () => this.spawned.size,
+      find: (space, netId) => host.netObjects.api.find(space, netId),
+      expand: (def, placement) => this.spawnRequests.netCopy(def, placement),
+      add: (entities) => this.addSpawned(entities, true),
+      destroy: (rootId) => this.removeSpawned(rootId),
+      copyOf: (rootId) => this.copyOf(rootId),
+      alive: (id) => this.spawned.has(id),
+      switchActive: (roots, active) => host.entityAccess.switchNow(roots, active),
+      place: (rootId, position, rotation) => {
+        for (const map of [sim.prev, sim.curr, sim.committed]) {
+          const t = map?.get(rootId);
+          if (t === undefined) continue;
+          for (let k = 0; k < 3; k++) t.position[k] = position[k]!;
+          for (let k = 0; k < 4; k++) t.rotation[k] = rotation[k]!;
+        }
+      },
+      revive: (root, objects, space, netId) => {
+        host.netObjects.addAs(root, space, netId);
+        // Its animators start again from their entry states.
+        const ids = new Set(objects.map((e) => e.id));
+        host.animators.remove(ids);
+        host.animators.add(objects);
+      },
+      release: (rootId) => host.netObjects.remove(new Set([rootId])),
+      valuesProblem: (b, values) => this.behaviorValuesProblem(b, values),
+      log: (message) => this.faults.log('thirdlight.runtime:net', 'warn', message),
+    });
+    host.netObjects.bindSpawner(this.netSpawns);
+  }
+
+  /** A spawned copy's objects, root first (spawn order puts parents before children); empty when it is not alive. */
+  private copyOf(rootId: string): EntityV3[] {
+    const root = this.spawned.get(rootId);
+    if (root === undefined) return [];
+    const ids = new Set([rootId]);
+    const out = [root];
+    for (const e of this.spawned.values()) {
+      if (e.parentId !== undefined && ids.has(e.parentId) && !ids.has(e.id)) {
+        ids.add(e.id);
+        out.push(e);
+      }
+    }
+    return out;
   }
 
   /** Why values cannot be a spawned copy's own for a behavior (its module's declaration; null: they can, or no module checks them). */
@@ -157,6 +208,7 @@ export class RuntimeEntities {
     host.liveTags?.add(frozen as readonly { id: string; tags?: number }[]);
     host.animators.add(frozen);
     host.blocks?.add(frozen);
+    host.netObjects.add(frozen);
     host.views.add(frozen);
     // Their models and authored sockets (resolved at the end of the step).
     host.sockets.add(frozen);
@@ -288,6 +340,7 @@ export class RuntimeEntities {
     host.liveTags?.remove(ids);
     host.animators.remove(ids);
     host.blocks?.remove(ids);
+    host.netObjects.remove(ids);
     host.views.remove(ids);
     // Their written fields go with them.
     host.entityAccess.removed(ids);
@@ -399,6 +452,7 @@ export class RuntimeEntities {
     for (const id of ids) this.spawned.delete(id);
     this.spawnScenes.removed(ids);
     this.spawnRequests.removed(ids);
+    this.netSpawns.removed(ids);
     this.host.sceneSetChanged();
   }
 

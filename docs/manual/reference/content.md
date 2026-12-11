@@ -33,6 +33,7 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`loadable`](content-blocks-animators.md#content-loadable) | Loadable resources | `setLabels`, `setAddress` |
 | [`collisionLayers`](content-blocks-collision-layers.md#content-collisionLayers) | Collision layers | `setCollisionLayers` |
 | [`lightLayers`](content-blocks-collision-layers.md#content-lightLayers) | Light layers | `setLightLayers` |
+| [`netEndpoints`](content-blocks-collision-layers.md#content-netEndpoints) | Network endpoints | `setNetEndpoints` |
 | [`saveSchema`](content-blocks-collision-layers.md#content-saveSchema) | Project saves | `setSaveSchema` |
 | [`settings`](content-blocks-collision-layers.md#content-settings) | Gameplay settings | `setSettings` |
 | [`scenes`](content-blocks-collision-layers.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |

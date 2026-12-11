@@ -511,6 +511,8 @@ const OWNED: readonly OwnedComponent[] = [
   'hitbox',
   'climbVolume',
   'gravity',
+  'netObject',
+  'netTransform',
   'cameraRegion',
   'probeVolume',
   'terrain',
@@ -560,6 +562,8 @@ const REMOVABLE: readonly OwnedComponent[] = [
   'hitbox',
   'climbVolume',
   'gravity',
+  'netObject',
+  'netTransform',
   'cameraRegion',
   'probeVolume',
   'terrain',
@@ -803,6 +807,8 @@ function validateSetComponentOne(
     component === 'hitbox' ||
     component === 'climbVolume' ||
     component === 'gravity' ||
+    component === 'netObject' ||
+    component === 'netTransform' ||
     component === 'cameraRegion' ||
     component === 'probeVolume' ||
     component === 'terrain' ||

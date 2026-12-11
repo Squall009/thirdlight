@@ -11,7 +11,8 @@
  *                       or --project <id> for a project in the backend's data root
  *   --input FILE        an input script: JSON, a list of tl_input_exercise frames
  *                       ({stepOffset (from the run's first step), steps?, actions?, pointer?, gamepad?, ui?})
- *                       or {frames: [...]}
+ *                       or {frames: [...]}; a frame {stepOffset, waitNet: {name, endpoint?, maxSteps?}} waits for
+ *                       a network message the game's decoder names so
  *   --driver FILE       the project's driver module (.mjs/.js; relative to the folder): its default export
  *                       async (game) => result plays each run (game.step(frames), game.wait(n),
  *                       game.observe(), game.log(text)); its result is the run's result
@@ -24,6 +25,10 @@
  *   --threads MODE      project (default) | worker | single | both
  *   --runs N            runs per threading mode (default 2)
  *   --timeout-ms N      the whole test's bound (default 600000)
+ *   --net ID=SOURCE     where endpoint ID connects (repeatable): live, recording:FILE[#CONNECTION] (a recorded run)
+ *                       or mock:FILE (a mock server module), FILE relative to the game folder
+ *   --link FILE         the network link conditions (JSON {delayMs?, jitterMs?, bandwidthBytesPerSecond?, ...})
+ *   --net-log FILE      write each run's newest network messages there (JSON: [{threads, run, netMessages}])
  *   --out FILE          also write the JSON result there
  *   --origin URL        (default $THIRDLIGHT_ORIGIN or http://127.0.0.1:8501)
  *   --token-file PATH   (default ~/thirdlight/owner-token)
@@ -63,6 +68,9 @@ function parse(argv) {
     else if (a === '--threads') o.threads = next();
     else if (a === '--runs') o.runs = next();
     else if (a === '--timeout-ms') o.timeoutMs = next();
+    else if (a === '--net') (o.net ??= []).push(next());
+    else if (a === '--link') o.link = next();
+    else if (a === '--net-log') o.netLog = next();
     else if (a === '--out') o.out = next();
     else if (a === '--origin') o.origin = next().replace(/\/$/, '');
     else if (a === '--token-file') o.tokenFile = resolve(next());
@@ -78,6 +86,15 @@ function readJson(file, what) {
   } catch (e) {
     throw new UsageError(`cannot read ${what} ${file}: ${e.message}`);
   }
+}
+
+/** `--net ID=SOURCE`: live, recording:FILE[#CONNECTION] or mock:FILE. */
+function netSourceOf(arg) {
+  const m = /^([a-z][a-z0-9_-]*)=(live|recording:([^#]+)(?:#(\d+))?|mock:(.+))$/.exec(arg);
+  if (m === null) throw new UsageError(`--net ${arg}: give ID=live, ID=recording:FILE[#CONNECTION] or ID=mock:FILE`);
+  if (m[2] === 'live') return [m[1], { source: 'live' }];
+  if (m[3] !== undefined) return [m[1], { source: 'recording', file: m[3], ...(m[4] !== undefined ? { connection: Number(m[4]) } : {}) }];
+  return [m[1], { source: 'mock', script: m[5] }];
 }
 
 const int = (v, what) => {
@@ -144,10 +161,14 @@ async function main() {
   if (o.threads !== undefined) spec.threads = o.threads;
   if (o.runs !== undefined) spec.runs = int(o.runs, '--runs');
   if (o.timeoutMs !== undefined) spec.timeoutMs = int(o.timeoutMs, '--timeout-ms');
+  if (o.net !== undefined) spec.net = Object.fromEntries(o.net.map(netSourceOf));
+  if (o.link !== undefined) spec.link = readJson(o.link, 'the link conditions');
+  if (o.netLog !== undefined) spec.netLog = true;
 
   const result = await runPlaytest(playtestBackend(client, projectId), projectId, spec);
   const text = `${JSON.stringify(result, null, 2)}\n`;
   if (o.out !== undefined) writeFileSync(o.out, text);
+  if (o.netLog !== undefined) writeFileSync(o.netLog, `${JSON.stringify((result.runs ?? []).map((r) => ({ threads: r.threads, run: r.run, netMessages: r.netMessages ?? null })), null, 2)}\n`);
   process.stdout.write(text);
   if (result.ok === false && result.error.code === 'playtest_invalid') process.exit(2);
   process.exit(result.ok === true && result.deterministic ? 0 : 1);
@@ -156,7 +177,7 @@ async function main() {
 main().catch((e) => {
   process.stderr.write(`playtest: ${e.message}\n`);
   if (e instanceof UsageError) {
-    process.stderr.write('usage: node tools/playtest.mjs <folder> (--input FILE | --driver FILE) [--scene ID] [--mode ID] [--variables FILE] [--observe FILE] [--fields a,b] [--at N,M] [--threads project|worker|single|both] [--runs N] [--timeout-ms N] [--out FILE] [--origin URL] [--token-file PATH]\n');
+    process.stderr.write('usage: node tools/playtest.mjs <folder> (--input FILE | --driver FILE) [--scene ID] [--mode ID] [--variables FILE] [--observe FILE] [--fields a,b] [--at N,M] [--threads project|worker|single|both] [--runs N] [--timeout-ms N] [--net ID=SOURCE] [--link FILE] [--net-log FILE] [--out FILE] [--origin URL] [--token-file PATH]\n');
     process.exit(2);
   }
   process.exit(1);

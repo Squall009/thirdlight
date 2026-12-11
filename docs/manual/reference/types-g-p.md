@@ -1,4 +1,4 @@
-# Types (GameShell to PublishAssetArgs)
+# Types (GameShell to PublishAssetAnimation)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1087,6 +1087,23 @@ Declared in `packages/project-model/src/quality-levels.ts`.
 type MsaaSamples = (typeof MSAA_SAMPLE_COUNTS)[number];
 ```
 
+<a id="type-net-endpoint"></a>
+### NetEndpoint
+
+Declared in `packages/project-model/src/net-endpoints.ts`.
+
+```ts
+/** One declared endpoint. */
+interface NetEndpoint {
+  /** What a script opens it by. */
+  id: string;
+  /** The address an exported game connects to (`wss://`). */
+  url: string;
+  /** The address Play connects to instead (absent: `url`). */
+  playUrl?: string;
+}
+```
+
 <a id="type-occlusion-culling-modes"></a>
 ### OCCLUSION_CULLING_MODES
 
@@ -1591,53 +1608,5 @@ Declared in `packages/commands/src/types.ts`.
 interface PublishAssetAnimation {
   entityId: string;
   roles: ModelAnimationRolesValue;
-}
-```
-
-<a id="type-publish-asset-args"></a>
-### PublishAssetArgs
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** `publishAsset` args. */
-interface PublishAssetArgs {
-  mode: 'create' | 'reimport';
-  assetId: string;
-  /** The kind discriminator: required on create; must match the record on reimport. */
-  kind?: AssetKind;
-  /** Display name; defaults to the assetId on create, unchanged on reimport. */
-  displayName?: string;
-  /** 64 lowercase hex; stage-free digest-addressed fact. */
-  sourceDigest: string;
-  sourceByteLength: number;
-  /** A file referenced in place: its path relative to the game folder. */
-  sourcePath?: string;
-  /** The original a converted model was made from (FBX). */
-  convertedFrom?: ConvertedFrom;
-  /** A texture packed from texture assets (channel by channel, layer by layer). */
-  packedFrom?: PackedFrom;
-  importRecipe: ImportRecipe | ImportRecipeV3;
-  metrics: AssetMetrics;
-  /** A project-model timestamp; a prepared fact. */
-  importedAt: string;
-  /** Atomic version-local role mapping. */
-  animation?: PublishAssetAnimation;
-  /**
-   * Model only: the "extract textures" import setting (true: on; false: off,
-   * the extracted textures are forgotten; absent: a create leaves it off, a
-   * reimport keeps the record's).
-   */
-  extractTextures?: boolean;
-  /** Model only: the texture asset each image of this version was extracted into (absent: none). */
-  textures?: Record<string, string>;
-  /**
-   * Model create only ("Bake to model"): the object whose clipped decal this
-   * model was cut from. In the same change (one undo) the asset's material
-   * map names the decal's material for the file's `<material>_decal`
-   * material, and the object's `decal` component is replaced by a `model` of
-   * this asset. Refused unless the object carries a clipped decal and no model.
-   */
-  bakeDecal?: { entityId: string };
 }
 ```

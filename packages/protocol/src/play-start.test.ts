@@ -20,6 +20,25 @@ describe('play start options', () => {
     // A play-test's threading mode.
     expect(parsePlayStartRequest({ options: { threads: 'single' } })).toEqual({ ok: true, request: { demo: true, start: { threads: 'single' } } });
     expect(parsePlayStartRequest({ options: { threads: 'worker', variables: { a: 1 } } })).toEqual({ ok: true, request: { demo: true, start: { variables: { a: 1 }, threads: 'worker' } } });
+    // The network link conditions (rebuilt field by field).
+    const link = { delayMs: 80, jitterMs: 40.5, bandwidthBytesPerSecond: 65536, disconnectAfterS: 30, seed: 9 };
+    expect(parsePlayStartRequest({ options: { link } })).toEqual({ ok: true, request: { demo: true, start: { link } } });
+    for (const bad of [[1], { delayMs: -1 }, { jitterMs: 10_001 }, { bandwidthBytesPerSecond: 100 }, { bandwidthBytesPerSecond: 2048.5 }, { disconnectAfterS: 1e9 }, { seed: -2 }, { loss: 0.1 }]) {
+      const r = parsePlayStartRequest({ options: { link: bad } });
+      expect(r.ok, JSON.stringify(bad)).toBe(false);
+      if (!r.ok) expect(r.error.path ?? '').toMatch(/^\/options\/link/);
+    }
+  });
+
+  it('takes where each endpoint connects (live, a recording, a mock script in the game folder), rebuilt field by field', () => {
+    const net = { game: { source: 'recording', file: 'runs/login.json', connection: 2 }, chat: { source: 'mock', script: 'net/mock.mjs' }, auth: { source: 'live' } };
+    expect(parsePlayStartRequest({ options: { net } })).toEqual({ ok: true, request: { demo: true, start: { net } } });
+    const bads: unknown[] = [[], { Game: { source: 'live' } }, { game: { source: 'socket' } }, { game: { source: 'live', file: 'a.json' } }, { game: { source: 'recording', file: '../a.json' } }, { game: { source: 'recording', file: '/etc/a.json' } }, { game: { source: 'recording', file: 'a.txt' } }, { game: { source: 'recording', file: 'a.json', connection: 0 } }, { game: { source: 'mock', script: 'a/./b.mjs' } }, { game: { source: 'mock', script: 'b.ts' } }];
+    for (const bad of bads) {
+      const r = parsePlayStartRequest({ options: { net: bad } });
+      expect(r.ok, JSON.stringify(bad)).toBe(false);
+      if (!r.ok) expect(r.error.path ?? '').toMatch(/^\/options\/net/);
+    }
   });
 
   it('refuses bad values and conflicting options', () => {

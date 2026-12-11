@@ -174,12 +174,13 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     step and recorded, a hidden tab, the clock; 54b networked objects as components an object opts into
     (`netObject`, `netTransform`: interpolation, paths, prediction, bulk spawn); 54c diagnostics and playtests
     against a recorded or mock server. From the TOP Reborn client's requests N1–N14
-    (`docs/requests/top-reborn-client-2026-12-08.md`).
+    (`docs/requests/top-reborn-client-2026-12-08.md`). DONE + merged 2026-12-11.
 15. **55 Worlds and content on demand** (the same requests' N9; no plan yet): a world fetched on first entry and
     kept in the browser's storage by version, with load progress.
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **Recording a Play for tools** (54.17): a Play in the editor or a playtest cannot yet hand its recorded run to a tool (the runtime's `ActionSource.record` is wired only where a test builds the source); a start option that records the relay's frames and a bounded way to fetch them (a run can pass the 1 MiB relay frame) would let an author record a live login and replay it as a playtest's `recording` source. The crowd bench of 100/250/500 drawn networked characters (54.15) was not run either.
 - **What 53 left of the demo, the phase run and the draw rings** (53, 2026-12-10; D1305, D1304 fixed): the phase run is about 70 minutes with the cached forest, cover and water worlds (the target 45 not reached; a forest world rebuild costs about 12 minutes when its placement code changes); a script's on-screen check uses the lens's far plane, not the raised one (D1350); the demo's main thread at low is over its 8.33 ms render row with occlusion on (perf row 22: the second render's instanced occluders encoded in both passes).
 - **Draw rings' loose ends still open** (52's close review, after 53): a fading model casts no shadow; the pieces' end is measured from the camera, not the streamer's focus; a copy chain clamped to 30 levels whose group culls takes its 30th level as the cull; cut-out leaf masks thin in their mips (D1300); far crowns paler than their models, impostors darker; L5's left hillside a shade softer; `nearReachOf` runs every frame outside a profiler span. (53 took the editor streamer's level, the fade at a world's open, the fade regroups and far cache sizes.)
 - **L33's camera sits at the lake's level** (53.0d, D1352 superseded): the waves put the eye above or below the surface by the moment the picture is taken, so L33 flips between the lake and its underside run to run; move the camera off the waving level or fix the wave time for pictures.

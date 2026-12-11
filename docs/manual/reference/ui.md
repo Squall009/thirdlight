@@ -94,6 +94,7 @@ One element of a UI document.
 | `value` | JSON (typed by uiBinding) (text) |  |  | **Value.** The starting text (or a view-model path). (applies when `type` is `input`) |
 | `placeholder` | string, ≤ 256 chars |  |  | **Placeholder.** Hint shown while empty. (applies when `type` is `input`) |
 | `maxLength` | int | `256` | 1 – 256, step 1 | **Max length.** The most characters typed. (applies when `type` is `input`) |
+| `password` | bool |  |  | **Password.** Masked as typed; binds no value; the text reaches the scripts once, in the step of its submit, and recordings, observations, diagnostics and saves keep its length only. (applies when `type` is `input`) |
 | `style` | JSON (typed by uiStyleRef) |  |  | **Style.** Styles of the document or its theme (1–4, later ones win). |
 | `css` | JSON (typed by uiStyle) |  |  | **Own style.** Style values of this widget only (over its named styles); the fields of `ui.style`. |
 | `visible` | JSON (typed by uiBinding) (bool) |  |  | **Visible.** Shown (true/false or a view-model path; "!path" negates). |

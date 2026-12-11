@@ -1,8 +1,157 @@
-# Script API types (from `AudioStingerOptions`)
+# Script API types (from `BehaviorRandomStream`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-random-stream"></a>
+## `BehaviorRandomStream`
+
+```ts
+/**
+ * One seeded random number stream (`ctx.random`, `ctx.random.stream(name)`).
+ * Replay-safe: the numbers come from the project's `random_seed` setting mixed with the
+ * script id, the object's id and the stream name, and advance only when drawn — a replay,
+ * the simulation worker and the page all draw the same numbers. Each new run starts over.
+ */
+export interface BehaviorRandomStream {
+  /**
+   * A number in [0, 1) (a multiple of 2^-32).
+   * @graphNode Seeded random
+   */
+  next(): number;
+  /**
+   * A number in [min, max).
+   * @graphNode Seeded random range
+   * @graphDefault max 1
+   */
+  range(min: number, max: number): number;
+  /**
+   * A whole number from `min` to `max`, both included (the bounds are rounded inward).
+   * @graphNode Seeded random integer
+   * @graphDefault max 6
+   */
+  int(min: number, max: number): number;
+  /**
+   * True with probability `p` (0: never, 1: always).
+   * @graphNode Seeded chance
+   * @graphDefault p 0.5
+   */
+  chance(p: number): boolean;
+  /**
+   * One item of `list` chosen evenly, or `undefined` when it is empty.
+   * @graphNode skip a list's random item is Seeded random integer with the list's Get item
+   */
+  pick<T>(list: readonly T[]): T | undefined;
+}
+```
+
+<a id="script-type-character-walk-options"></a>
+## `CharacterWalkOptions`
+
+```ts
+/** `ctx.character.walkTo`'s options. */
+export interface CharacterWalkOptions {
+  /** At the run speed. */
+  run?: boolean;
+  /** How near the mark counts as arrived (m, 0.01–100; absent: 0.1). */
+  arrive?: number;
+  /** Degrees about +Y to face once arrived (absent: as it walked in). */
+  facing?: number;
+  /** The player controller's object (absent: the first). */
+  entityId?: string;
+}
+```
+
+<a id="script-type-behavior-look-value"></a>
+## `BehaviorLookValue`
+
+```ts
+/**
+ * A look override (`ctx.look.set`): an emissive glow and a tint
+ * multiplied into the object's own colour, on every mesh under the object.
+ */
+export interface BehaviorLookValue {
+  /** The glow colour ('#rrggbb'). */
+  emissive?: string;
+  /** How strongly it glows (0–4; absent with a glow colour: 1). */
+  emissiveIntensity?: number;
+  /** A colour ('#rrggbb') multiplied into the object's own colour. */
+  tint?: string;
+}
+```
+
+<a id="script-type-audio-play-options"></a>
+## `AudioPlayOptions`
+
+```ts
+/** Options of `ctx.audio.play`. */
+export interface AudioPlayOptions {
+  /** 0–1 (1). */
+  volume?: number;
+  /** Loop until stopped (false). */
+  loop?: boolean;
+  /** Playback rate, 0.25–4 (1: as recorded; 2: an octave up and twice as fast). */
+  pitch?: number;
+  /** The bus (sfx). */
+  bus?: 'sfx' | 'music' | 'voice' | 'ui';
+  /** Seconds to fade in from silence (0). */
+  fadeIn?: number;
+  /** Positional: follow this entity (`position` is then an offset from it). */
+  entityId?: string;
+  /** Positional: world position in metres (or the offset from `entityId`). */
+  position?: readonly number[];
+  /** Positional: linear, inverse or exponential (linear). */
+  distanceModel?: 'linear' | 'inverse' | 'exponential';
+  /** Positional: full volume within this distance, m (2). */
+  refDistance?: number;
+  /** Positional: silent (linear) or no more fading (others) beyond this distance, m (30). */
+  maxDistance?: number;
+  /** Positional: how fast it fades (1). */
+  rolloff?: number;
+  /**
+   * How late it may still start, in ms (500): a sound whose file is not
+   * ready when it is played starts when it is, unless that is later than
+   * this; then it is dropped (the audio observation says which happened).
+   * 0: now or never. The simulation's timing never waits for it.
+   */
+  maxLateMs?: number;
+  /**
+   * What the sound belongs to (`object`): it stops when the script's object
+   * leaves the game (its scene unloads or reloads, a spawned copy is
+   * destroyed); `scene`: when the object's scene unloads or reloads (a
+   * spawned copy's: with the copy); `none`: it plays until stopped.
+   */
+  owner?: 'object' | 'scene' | 'none';
+  /** Seconds it fades out over when its owner stops it (0). */
+  fadeOut?: number;
+}
+```
+
+<a id="script-type-audio-finished-event"></a>
+## `AudioFinishedEvent`
+
+```ts
+/** A script sound's end (`ctx.audio.events()`), seen in the step after it happened. */
+export interface AudioFinishedEvent {
+  readonly kind: 'finished';
+  readonly handle: number;
+  readonly assetId: string;
+  /** `ended`: it played to its end; `stopped`: a script stopped it (after its fade). */
+  readonly reason: 'ended' | 'stopped';
+}
+```
+
+<a id="script-type-audio-music-options"></a>
+## `AudioMusicOptions`
+
+```ts
+/** Options of `ctx.audio.music`. */
+export interface AudioMusicOptions {
+  /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
+  owner?: 'object' | 'scene' | 'none';
+}
+```
 
 <a id="script-type-audio-stinger-options"></a>
 ## `AudioStingerOptions`
@@ -774,6 +923,137 @@ export interface SaveStorageInfo {
 export type AssetHandleState = 'loading' | 'ready' | 'failed';
 ```
 
+<a id="script-type-net-connection"></a>
+## `NetConnection`
+
+```ts
+/** A connection a script opened. */
+export interface NetConnection {
+  /** The connection's number (unique for the play). */
+  readonly id: number;
+  /** The endpoint id it was opened by. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /**
+   * Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when
+   * the connection is not open, the message is too long, the step's sends would pass the connection's buffer
+   * (1 MiB) or the step already made 1,024 sends. `secret` marks a message a recording keeps only the length of
+   * (a password).
+   */
+  send(data: Uint8Array, options?: { readonly secret?: boolean }): boolean;
+  /** Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows. */
+  close(code?: number, reason?: string): void;
+}
+```
+
+<a id="script-type-net-event"></a>
+## `NetEvent`
+
+```ts
+/** One event as a script reads it. */
+export interface NetEvent {
+  /** The endpoint id of its connection. */
+  readonly endpoint: string;
+  /** 'open', 'message', 'close' or 'error'. */
+  readonly kind: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly time: number;
+  /** A message's bytes (null for the other kinds). */
+  readonly data: Uint8Array | null;
+  /** A close's code (0 for the other kinds). */
+  readonly code: number;
+  /** A close's reason or an error's message ('' when none). */
+  readonly reason: string;
+}
+```
+
+<a id="script-type-behavior-net-time"></a>
+## `BehaviorNetTime`
+
+```ts
+/** `ctx.net.time` — the local clock and the samples of the game's own ping and pong. */
+export interface BehaviorNetTime {
+  /**
+   * This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection
+   * was opened.
+   * @graphNode skip the clock is fed from code
+   */
+  now(): number | null;
+  /**
+   * One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its
+   * answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False
+   * (said in the play log) for numbers that are not a round trip.
+   * @graphNode skip the clock is fed from code
+   */
+  sample(endpoint: string, sent: number, server: number, received?: number): boolean;
+}
+```
+
+<a id="script-type-behavior-net-objects"></a>
+## `BehaviorNetObjects`
+
+```ts
+/** `ctx.net.objects` — the objects with a network identity, and what moves the ones with a networked transform. */
+export interface BehaviorNetObjects {
+  /**
+   * The object with this network id in the space, or null.
+   * @graphNode skip networked objects are fed from code
+   */
+  find(space: string, netId: number): string | null;
+  /**
+   * Feed snapshots (see `NetSnapshotBatch`) to the space's objects with a networked transform; each is drawn its
+   * delay behind the server's clock. Returns how many were taken (an unknown id, an object without a networked
+   * transform or numbers that are not finite are skipped; said in the play log).
+   * @graphNode skip networked objects are fed from code
+   */
+  snapshots(space: string, batch: NetSnapshotBatch): number;
+  /**
+   * Give the space's objects paths (see `NetPathBatch`): each follows its points at its speed from its start time
+   * on the server's clock, standing on the ground with its transform's `ground`. Returns how many were taken.
+   * @graphNode skip networked objects are fed from code
+   */
+  paths(space: string, batch: NetPathBatch): number;
+  /**
+   * Move the object the local player drives (a networked transform with `predict`) at once, before its server
+   * answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later
+   * (`snapshots`, `paths`) corrects it. Returns false (said in the play log) for an unknown id, an object that does
+   * not predict, or a bad move.
+   * @graphNode skip networked objects are fed from code
+   */
+  predict(space: string, netId: number, move: NetPredictMove): boolean;
+  /**
+   * Queue copies of a networked prefab (see `NetSpawnBatch`): each comes in with its network id in the space, at its
+   * start position and facing, with its own property values, as the step's spawn budget allows (a crowd takes a few
+   * steps; `find` names each once it is in). Returns how many were queued (a taken id, a bad entry: skipped, said in
+   * the play log).
+   * @graphNode skip networked objects are fed from code
+   */
+  spawn(space: string, batch: NetSpawnBatch): number;
+  /**
+   * The copies with these network ids leave (at the next step boundary; `find` no longer names them now): a copy
+   * without a script waits in its prefab's pool for a later spawn, one with a script is destroyed. No ids: every copy
+   * of the space, its pools and its queue go (a map change). Returns how many copies (queued ones included).
+   * @graphNode skip networked objects are fed from code
+   */
+  despawn(space: string, netIds?: ArrayLike<number>): number;
+  /**
+   * The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of
+   * all.
+   * @graphNode skip networked objects are fed from code
+   */
+  events(space?: string): readonly NetObjectEvent[];
+}
+```
+
+<a id="script-type-net-message-decoder"></a>
+## `NetMessageDecoder`
+
+```ts
+/** A game's namer of its messages: a short name, or null when it does not know the message. */
+export type NetMessageDecoder = (data: Uint8Array, direction: NetMessageDirection) => string | null | undefined;
+```
+
 <a id="script-type-behavior-ui-view"></a>
 ## `BehaviorUiView`
 
@@ -808,6 +1088,11 @@ export interface BehaviorUiEvent {
   readonly value?: number | string | boolean | null;
   /** The list item it came from. */
   readonly index?: number;
+  /**
+   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
+   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
+   */
+  readonly secret?: true;
 }
 ```
 
@@ -857,6 +1142,34 @@ export interface BehaviorStatsLighting {
    * the voxels drawn round the focus, until the scene was first ready after its load.
    */
   readonly nearSettled: boolean;
+}
+```
+
+<a id="script-type-net-link-stats"></a>
+## `NetLinkStats`
+
+```ts
+/** One connection's counters (the endpoint's latest connection). */
+export interface NetLinkStats {
+  /** The endpoint id. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /** The smoothed round trip (ms) of the game's ping samples (`ctx.net.time.sample`), or null before the first. */
+  readonly rttMs: number | null;
+  /** Messages and bytes received since the connection opened. */
+  readonly messagesIn: number;
+  readonly bytesIn: number;
+  /** Messages and bytes sent since the connection opened. */
+  readonly messagesOut: number;
+  readonly bytesOut: number;
+  /** Messages and bytes each way over the last whole second of game time. */
+  readonly messagesInPerSecond: number;
+  readonly bytesInPerSecond: number;
+  readonly messagesOutPerSecond: number;
+  readonly bytesOutPerSecond: number;
+  /** Events that arrived and wait for a step (the step budget's queue). */
+  readonly queued: number;
 }
 ```
 
@@ -913,361 +1226,5 @@ export interface BehaviorDialogueEvent {
   readonly value: string;
   /** chosen: the option's index among those shown; else -1. */
   readonly index: number;
-}
-```
-
-<a id="script-type-behavior-dialogue-history-entry"></a>
-## `BehaviorDialogueHistoryEntry`
-
-```ts
-/** One line (or a chosen option) in the backlog. */
-export interface BehaviorDialogueHistoryEntry {
-  readonly dialogueId: string;
-  readonly nodeId: string;
-  readonly speaker: string;
-  /** The speaker's display name ('' for narration or a chosen option). */
-  readonly name: string;
-  readonly text: string;
-  /** A line, or the option the player picked. */
-  readonly choice: boolean;
-}
-```
-
-<a id="script-type-behavior-mode-transition"></a>
-## `BehaviorModeTransition`
-
-```ts
-/** How a switch looks (absent fields: the target mode's own transition, then the camera's blend). */
-export interface BehaviorModeTransition {
-  /** The camera blend into the mode's camera: cut, linear or eased. */
-  blend?: 'cut' | 'linear' | 'eased';
-  /** Seconds of the camera blend (0–30). */
-  blendTime?: number;
-  /** A UI document shown from the switch for `fadeTime` seconds (its show/hide tweens make the fade). */
-  fade?: string;
-  /** Seconds the fade document stays (0.05–10; default 0.5). */
-  fadeTime?: number;
-}
-```
-
-<a id="script-type-behavior-mode-event"></a>
-## `BehaviorModeEvent`
-
-```ts
-/** One enter or exit of a game mode switch (`ctx.modes.events()`). */
-export interface BehaviorModeEvent {
-  /** enter (the mode became current) or exit (it ended). */
-  readonly kind: 'enter' | 'exit';
-  /** The mode entered or left. */
-  readonly mode: string;
-  /** The mode on the other side of the switch ('' at a run start). */
-  readonly other: string;
-}
-```
-
-<a id="script-type-behavior-timeline-event"></a>
-## `BehaviorTimelineEvent`
-
-```ts
-/** One timeline event (seen in the step after it happened). */
-export interface BehaviorTimelineEvent {
-  /** started, ended or marker (a marker of the timeline was reached). */
-  readonly kind: 'started' | 'ended' | 'marker';
-  readonly handle: number;
-  /** The timeline's id. */
-  readonly timeline: string;
-  /** marker: its name ('' otherwise). */
-  readonly name: string;
-  /** ended: finished, skipped or stopped ('' otherwise). */
-  readonly reason: '' | 'finished' | 'skipped' | 'stopped';
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-environment-change-options"></a>
-## `EnvironmentChangeOptions`
-
-```ts
-/** How a change to an environment preset happens (`ctx.environment.set`). */
-export interface EnvironmentChangeOptions {
-  /** Seconds the blend takes (0–600; 0 or absent: at once). */
-  blend?: number;
-  /** How the blend progresses. */
-  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
-  /** Per-field changes over the preset: { sky?, fog?, post?, lights?, lightmap? }, each merged over the preset's (a light list adds entries). */
-  override?: { readonly [part: string]: unknown };
-}
-```
-
-<a id="script-type-wind-change"></a>
-## `WindChange`
-
-```ts
-/** A change of the global wind (`ctx.environment.setWind`): any of the wind's fields. */
-export interface WindChange {
-  /** Horizontal direction [x, z], each -1–1, not both 0. */
-  direction?: readonly [number, number];
-  /** Base strength (0–10; 0: still air). */
-  strength?: number;
-  /** Extra strength at the gust pattern's peaks (0–10). */
-  gust?: number;
-  /** Gusts per second (0–10): the pattern's speed when `speed` is not given. */
-  gustFrequency?: number;
-  /** Small-scale variation (0–1). */
-  turbulence?: number;
-  /** Metres per second the gust pattern travels (0–100). */
-  speed?: number;
-  /** Metres the gust pattern spans (0.5–10000). */
-  scale?: number;
-  /** A texture asset id: the gust pattern (its red channel). */
-  noise?: string;
-}
-```
-
-<a id="script-type-entity-write-result"></a>
-## `EntityWriteResult`
-
-```ts
-/** What `set` answers: queued (`ok`), or refused with the field and why. */
-export interface EntityWriteResult {
-  readonly ok: boolean;
-  /** The refused field (`light.type`), or the component ('' when queued). */
-  readonly field: string;
-  /** Why it was refused ('' when queued). */
-  readonly code: EntityWriteCode | '';
-  readonly message: string;
-}
-```
-
-<a id="script-type-ui-event-kind"></a>
-## `UiEventKind`
-
-```ts
-/** What a UI event is. */
-export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
-```
-
-<a id="script-type-declared-property"></a>
-## `DeclaredProperty`
-
-```ts
-export interface DeclaredProperty {
-  key: string;
-  label: string;
-  type: PropertyType;
-  default: PropertyValue;
-  min?: number;
-  max?: number;
-  step?: number;
-  maxLength?: number;
-  values?: string[];
-  bounds?: PropertyBounds;
-  /**
-   * Who may see and set the property. `public` (the default; the
-   * canonical form omits it) is shown in the Inspector of every object
-   * carrying the behavior and overridable per object; `private` is neither
-   * shown nor overridable — the script always reads `default`.
-   */
-  visibility?: PropertyVisibility;
-  /** The Inspector section the property is listed in (1–64 characters). */
-  group?: string;
-  /** A heading shown above the property in the Inspector (1–64 characters). */
-  header?: string;
-  /** The hover help of the property's field (1–256 characters). */
-  tooltip?: string;
-}
-```
-
-<a id="script-type-debug-command-arg"></a>
-## `DebugCommandArg`
-
-```ts
-export type DebugCommandArg = number | string | boolean;
-```
-
-<a id="script-type-save-storage-code"></a>
-## `SaveStorageCode`
-
-```ts
-export type SaveStorageCode = (typeof SAVE_STORAGE_CODES)[number];
-```
-
-<a id="script-type-project-save-file"></a>
-## `ProjectSaveFile`
-
-```ts
-/** A stored save document (the whole body of a slot; also what `tl_play_start` accepts as `save`). */
-export interface ProjectSaveFile {
-  readonly format: 'thirdlight.save';
-  readonly formatVersion?: number;
-  /** The project document's schema version. */
-  readonly version: number;
-  readonly playSeconds?: number;
-  /** The project's own document. */
-  readonly doc: unknown;
-  /** Engine state the schema opts into. */
-  readonly sections?: Readonly<Partial<Record<SaveSection, unknown>>>;
-  /** Format version 2: where the play stands (absent when the game that saved it does not keep it). */
-  readonly world?: WorldSave;
-}
-```
-
-<a id="script-type-dialogue-input-kind"></a>
-## `DialogueInputKind`
-
-```ts
-export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
-```
-
-<a id="script-type-physics-vec3"></a>
-## `PhysicsVec3`
-
-```ts
-/** A 3D vector (m). */
-export interface PhysicsVec3 {
-  x: number;
-  y: number;
-  z: number;
-}
-```
-
-<a id="script-type-plane-lock"></a>
-## `PlaneLock`
-
-```ts
-/** A plane: its normal's world axis and where it lies along that axis (m). */
-export interface PlaneLock {
-  axis: PlaneAxis;
-  origin: number;
-}
-```
-
-<a id="script-type-gamepad-family"></a>
-## `GamepadFamily`
-
-```ts
-/** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
-export type GamepadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
-```
-
-<a id="script-type-input-binding-status"></a>
-## `InputBindingStatus`
-
-```ts
-/** One binding of an action as scripts see it (its position in `bindings` is the index rebinding addresses). */
-export interface InputBindingStatus extends InputGlyph {
-  readonly device: InputBindingDevice;
-  /** The binding kind (key, gamepadButton, keys1d, pointerButton, …). */
-  readonly kind: string;
-  /** Hold instead of tap: seconds the binding must be held. */
-  readonly hold?: number;
-}
-```
-
-<a id="script-type-input-glyph-part"></a>
-## `InputGlyphPart`
-
-```ts
-/** One part of a composite binding's glyph. */
-export interface InputGlyphPart {
-  readonly part: InputBindingPart;
-  readonly label: string;
-  readonly icon: string;
-  /** The project's own image (a texture asset id), when it overrides the icon. */
-  readonly image?: string;
-}
-```
-
-<a id="script-type-input-binding-part"></a>
-## `InputBindingPart`
-
-```ts
-/** A composite binding's part (two keys/buttons: negative, positive; four keys: up, down, left, right). */
-export type InputBindingPart = 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right';
-```
-
-<a id="script-type-input-binding-conflict"></a>
-## `InputBindingConflict`
-
-```ts
-/** An action binding that uses the same input as a new binding. */
-export interface InputBindingConflict {
-  readonly action: string;
-  readonly index: number;
-  readonly part?: InputBindingPart;
-}
-```
-
-<a id="script-type-rebind-conflict-policy"></a>
-## `RebindConflictPolicy`
-
-```ts
-/** What happens when a new binding's input is already used by another action of the same map. */
-export type RebindConflictPolicy = 'swap' | 'refuse' | 'allow';
-```
-
-<a id="script-type-debug-command-arg-spec"></a>
-## `DebugCommandArgSpec`
-
-```ts
-/** One declared argument of a debug command. */
-export interface DebugCommandArgSpec {
-  /** The argument's name (a letter or _, then letters, digits, _ . : -). */
-  readonly name: string;
-  readonly type: DebugCommandArgType;
-  /** May be left out of a call (a call without it has no such key). */
-  readonly optional?: boolean;
-}
-```
-
-<a id="script-type-voxel-value"></a>
-## `VoxelValue`
-
-```ts
-/** A voxel as scripts read and write it. */
-export interface VoxelValue {
-  /** Material id (0: air). */
-  readonly material: number;
-  /** Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …). */
-  readonly role: number;
-  /** Fill level, 0 (empty) to 15 (full). */
-  readonly shape: number;
-  /** Wetness, 0 (dry) to 7. */
-  readonly wetness: number;
-}
-```
-
-<a id="script-type-voxel-ray-options"></a>
-## `VoxelRayOptions`
-
-```ts
-/** What stops a ray (`raycast`): a voxel drawn as a body (`solid`), or one that blocks light (`light`). */
-export interface VoxelRayOptions {
-  readonly stop?: 'solid' | 'light';
-}
-```
-
-<a id="script-type-voxel-ray-hit"></a>
-## `VoxelRayHit`
-
-```ts
-/** Where a ray met the world. */
-export interface VoxelRayHit {
-  /** Metres from the origin to where the ray enters the voxel. */
-  readonly distance: number;
-  /** That point (world metres). */
-  readonly point: readonly [number, number, number];
-  /** The centre of the voxel hit (world metres): `get`, `dig` and `set` at it act on that voxel. */
-  readonly at: readonly [number, number, number];
-  /** The face entered, as its outward normal (0, 0, 0: the ray started inside). */
-  readonly normal: readonly [number, number, number];
-  /** The voxel (null: met in the coarser levels or the far field, which hold no single voxel). */
-  readonly voxel: VoxelValue | null;
-  /** Met in the far field or a coarser level than full detail. */
-  readonly far: boolean;
-  /** Whose cells it met: 0 the world's own, else the structure's grid id (its object's `voxelStructure.grid`). */
-  readonly grid: number;
-  /** The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres). */
-  readonly cell: readonly [number, number, number];
 }
 ```

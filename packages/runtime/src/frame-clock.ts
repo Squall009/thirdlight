@@ -43,9 +43,13 @@ export function previewFrameSeconds(nowMs: number, lastMs: number): number {
   return Math.min(MAX_CATCHUP_SECONDS, Math.max(0, (nowMs - lastMs) / 1000));
 }
 
-/** The steps one frame may catch up at steps of `dt` seconds (at least one). */
-export function catchUpSteps(dt: number): number {
-  return Math.max(1, Math.floor(MAX_CATCHUP_SECONDS / dt + STEP_COUNT_EPS));
+/**
+ * The steps one frame may catch up at steps of `dt` seconds (at least one).
+ * `seconds`: the frame's catch-up bound, the usual one unless the frame comes
+ * from a slower driver (a hidden page's timer) whose frames are further apart.
+ */
+export function catchUpSteps(dt: number, seconds: number = MAX_CATCHUP_SECONDS): number {
+  return Math.max(1, Math.floor(seconds / dt + STEP_COUNT_EPS));
 }
 
 interface WallAnchor {
@@ -61,7 +65,7 @@ export interface DueSteps {
   readonly targetSim: number;
   /** Every step the clock asks for. */
   readonly rawN: number;
-  /** The steps this frame runs (at most `MAX_CATCHUP_SECONDS` of them). */
+  /** The steps this frame runs (at most the frame's catch-up bound of them). */
   readonly n: number;
 }
 
@@ -119,11 +123,11 @@ export class FrameClock {
     return elapsed;
   }
 
-  /** The steps owed `elapsed` wall seconds after the anchor, at `simTime` with steps of `dt`. */
-  due(elapsed: number, simTime: number, dt: number): DueSteps {
+  /** The steps owed `elapsed` wall seconds after the anchor, at `simTime` with steps of `dt`, at most `catchUpSeconds` of them. */
+  due(elapsed: number, simTime: number, dt: number, catchUpSeconds: number = MAX_CATCHUP_SECONDS): DueSteps {
     const targetSim = this.anchor!.simTime + elapsed * this.scale;
     const rawN = Math.floor((targetSim - simTime) / dt + STEP_COUNT_EPS);
-    return { targetSim, rawN, n: Math.min(rawN, catchUpSteps(dt)) };
+    return { targetSim, rawN, n: Math.min(rawN, catchUpSteps(dt, catchUpSeconds)) };
   }
 
   /**

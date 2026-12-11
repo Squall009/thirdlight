@@ -244,7 +244,8 @@ export const MAX_ANIMATOR_LAYERS = 3;
 export const MAX_LAYER_MASK = 128;
 /** Morph bindings per controller (a face rig's expression set). */
 export const MAX_ANIMATOR_MORPHS = 32;
-const PARAM_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+/** An animator parameter's (and a clip event's) name: a letter or _, then letters, digits or _ (at most 64). */
+export const ANIMATOR_PARAM_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 function isName(v: unknown): v is string {
   return typeof v === 'string' && v.length >= 1 && v.length <= 128 && !/[\u0000-\u001f\u007f]/.test(v);
@@ -436,7 +437,7 @@ export function validateAnimatorController(value: unknown, path: string, errors:
       onlyKeys(p, ['name', 'type', 'default'], pp, errors);
       const name = p['name'];
       const type = p['type'];
-      if (typeof name !== 'string' || !PARAM_RE.test(name)) return err(errors, 'field_value', `${pp}/name`, 'a parameter name is a letter or _ then letters, digits or _', name);
+      if (typeof name !== 'string' || !ANIMATOR_PARAM_RE.test(name)) return err(errors, 'field_value', `${pp}/name`, 'a parameter name is a letter or _ then letters, digits or _', name);
       if (params.has(name)) err(errors, 'field_value', `${pp}/name`, 'parameter names are unique', name);
       if (!(ANIMATOR_PARAMETER_TYPES as readonly unknown[]).includes(type)) return err(errors, 'field_value', `${pp}/type`, 'type is float, int, bool or trigger', type);
       params.set(name, type as AnimatorParameterType);
@@ -502,7 +503,7 @@ export function validateAnimatorController(value: unknown, path: string, errors:
       if (typeof e['assetId'] !== 'string' || !ID_RE.test(e['assetId'])) err(errors, 'field_value', `${ep}/assetId`, 'assetId is a model asset id', e['assetId']);
       if (!isName(e['clip'])) err(errors, 'field_value', `${ep}/clip`, 'clip is a clip name', e['clip']);
       if (!num(e['time'], 0, 600)) err(errors, 'field_value', `${ep}/time`, 'time is seconds into the clip', e['time']);
-      if (typeof e['name'] !== 'string' || !PARAM_RE.test(e['name'])) err(errors, 'field_value', `${ep}/name`, 'an event name is a letter or _ then letters, digits or _', e['name']);
+      if (typeof e['name'] !== 'string' || !ANIMATOR_PARAM_RE.test(e['name'])) err(errors, 'field_value', `${ep}/name`, 'an event name is a letter or _ then letters, digits or _', e['name']);
     });
 }
 
@@ -544,7 +545,7 @@ function checkLookAt(v: unknown, path: string, errors: ModelErrorV2[]): void {
   const pt = v['point'];
   if (pt !== undefined && (!Array.isArray(pt) || pt.length !== 3 || !pt.every((x) => num(x, -LOOK_AT_LIMITS.pointMax, LOOK_AT_LIMITS.pointMax)))) err(errors, 'field_value', `${path}/point`, 'point is a world position [x, y, z]', pt);
   if (v['weight'] !== undefined && !num(v['weight'], 0, 1)) err(errors, 'field_value', `${path}/weight`, 'weight is a number in [0, 1]', v['weight']);
-  if (v['weightParameter'] !== undefined && (typeof v['weightParameter'] !== 'string' || !PARAM_RE.test(v['weightParameter']))) err(errors, 'field_value', `${path}/weightParameter`, 'weightParameter names a float parameter of the controller', v['weightParameter']);
+  if (v['weightParameter'] !== undefined && (typeof v['weightParameter'] !== 'string' || !ANIMATOR_PARAM_RE.test(v['weightParameter']))) err(errors, 'field_value', `${path}/weightParameter`, 'weightParameter names a float parameter of the controller', v['weightParameter']);
   if (v['turnSpeed'] !== undefined && !num(v['turnSpeed'], LOOK_AT_LIMITS.turnSpeedMin, LOOK_AT_LIMITS.turnSpeedMax)) err(errors, 'field_value', `${path}/turnSpeed`, `turnSpeed is degrees a second [${LOOK_AT_LIMITS.turnSpeedMin}, ${LOOK_AT_LIMITS.turnSpeedMax}]`, v['turnSpeed']);
 }
 
@@ -575,7 +576,7 @@ export function validateAnimatorComponent(value: unknown, path: string, errors: 
   if (p === undefined) return;
   if (!isPlainObject(p) || Object.keys(p).length > MAX_ANIMATOR_PARAMETERS) return err(errors, 'field_value', `${path}/parameters`, 'parameters maps parameter names to numbers or booleans', p);
   for (const [k, x] of Object.entries(p)) {
-    if (!PARAM_RE.test(k)) err(errors, 'field_value', `${path}/parameters/${k}`, 'a parameter name', k);
+    if (!ANIMATOR_PARAM_RE.test(k)) err(errors, 'field_value', `${path}/parameters/${k}`, 'a parameter name', k);
     if (typeof x !== 'boolean' && !num(x, -1e6, 1e6)) err(errors, 'field_value', `${path}/parameters/${k}`, 'a parameter value is a number or a boolean', x);
   }
 }

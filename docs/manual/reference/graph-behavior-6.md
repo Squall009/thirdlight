@@ -1,8 +1,157 @@
-# Graph: Visual script (part 6, from Dialogue event (`api.dialogue.event`))
+# Graph: Visual script (part 6, from Dialogue running (`api.dialogue.isRunning`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-dialogue-is-running"></a>
+### Dialogue running (`api.dialogue.isRunning`)
+
+A conversation is running (this one, when given).
+
+Inputs:
+
+- `conversation` (number)
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-current"></a>
+### Dialogue state (`api.dialogue.current`)
+
+The conversation now (null when none).
+
+Outputs:
+
+- `conversation` (number)
+- `dialogueId` "dialogue" (string)
+- `nodeId` "node" (string)
+- `kind` (string)
+- `speaker` (string)
+- `text` (string)
+- `revealed` (number)
+- `total` (number)
+- `options` (list)
+- `found` (boolean)
+
+<a id="node-behavior--api-dialogue-advance"></a>
+### Advance dialogue (`api.dialogue.advance`)
+
+Advance: reveal the rest of the line, or go on after it.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-choose"></a>
+### Choose option (`api.dialogue.choose`)
+
+Pick an option of the choice shown (0 = the first shown).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `index` (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `index` | index | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-dialogue-resume"></a>
+### Resume dialogue (`api.dialogue.resume`)
+
+Continue after a Signal node that waits.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+<a id="node-behavior--api-dialogue-set-skip"></a>
+### Set dialogue skip (`api.dialogue.setSkip`)
+
+Skip lines already seen (until an unseen line or a choice).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `false` |  |
+
+<a id="node-behavior--api-dialogue-set-auto"></a>
+### Set dialogue auto (`api.dialogue.setAuto`)
+
+The player's auto-advance (null: the project's setting).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `on` (boolean)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `on` | on | boolean | `false` |  |
+
+<a id="node-behavior--api-dialogue-set-text-speed"></a>
+### Set text speed (`api.dialogue.setTextSpeed`)
+
+The player's text speed in characters per second (0: whole lines at once; null: the project's setting).
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `charsPerSecond` "chars per second" (number)
+
+Outputs:
+
+- `then` "" (exec): one wire
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `charsPerSecond` | chars per second | number | `0` | -1000000000 – 1000000000 |
+
+<a id="node-behavior--api-dialogue-events"></a>
+### Dialogue events (`api.dialogue.events`)
+
+The dialogue events of the previous step (line starts and ends, choices, picks, signals, starts and ends), in order.
+
+Outputs:
+
+- `value` (list)
 
 <a id="node-behavior--api-dialogue-event"></a>
 ### Dialogue event (`api.dialogue.event`)

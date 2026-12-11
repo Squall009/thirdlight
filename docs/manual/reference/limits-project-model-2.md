@@ -1,8 +1,30 @@
-# Limits and defaults: project-model (part 2, from `materials.ts`)
+# Limits and defaults: project-model (part 2, from `material-layers.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--material-layers"></a>
+## `material-layers.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-layer-max"></a>`MATERIAL_LAYER_MAX` | `255` | The most material layers a surface can index (one byte per index). |
+
+<a id="limits-project-model--material-profiles"></a>
+## `material-profiles.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-physical-defaults"></a>`PHYSICAL_DEFAULTS` | `{"density":1000,"friction":0.5,"restitution":0}` | What a material with no profile and no override has. |
+| <a id="limit-physical-limits"></a>`PHYSICAL_LIMITS` | `{"densityMax":30000,"frictionMax":4,"restitutionMax":1,"flowRateMax":100}` | The ranges of the physical numbers (a validator's and a descriptor's). |
+
+<a id="limits-project-model--material-schema"></a>
+## `material-schema.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-default-wind"></a>`DEFAULT_WIND` | `{"direction":[1,0],"strength":0.5,"gust":0.4,"gustFrequency":0.3,"turbulence":0.3}` | The wind when a project sets none — a light breeze along +X (0.5 with 0.4 gusts every ~3 s, a little turbulence): foliage moves a little in any scene; 0 strength stills it. |
 
 <a id="limits-project-model--materials"></a>
 ## `materials.ts`
@@ -64,6 +86,30 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-mode-defaults"></a>`MODE_DEFAULTS` | `{"ungrouped":"tick","pause":true,"timeScale":1,"physics":"run","fadeTime":0.5}` | Defaults, with their genre-neutral reasons. |
 | <a id="limit-mode-limits"></a>`MODE_LIMITS` | `{"nameLength":64,"timeScaleMin":0.1,"timeScaleMax":4,"blendTimeMax":30,"fadeTimeMin":0.05,"fadeTimeMax":10}` | Engine limits on one mode's values. The lists (modes, behavior groups, a mode's maps, documents and groups) have no count: a game has as many modes and groups as it needs, a mode's lists name distinct things the project has, and each whole list is one command, bounded by the request's bytes. |
 
+<a id="limits-project-model--net-endpoints"></a>
+## `net-endpoints.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-net-url-max-length"></a>`NET_URL_MAX_LENGTH` | `512` | The longest address. |
+
+<a id="limits-project-model--net-link"></a>
+## `net-link.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-net-link-bandwidth-min"></a>`NET_LINK_BANDWIDTH_MIN` | `1024` | The lowest bandwidth a link takes (bytes a second): a little above a dial-up modem. |
+| <a id="limit-net-link-default-seed"></a>`NET_LINK_DEFAULT_SEED` | `1` | The seed used when none is given. |
+| <a id="limit-net-link-delay-max-ms"></a>`NET_LINK_DELAY_MAX_MS` | `10000` | The longest delay or jitter a link takes (ms). |
+| <a id="limit-net-link-disconnect-max-s"></a>`NET_LINK_DISCONNECT_MAX_S` | `86400` | The latest forced disconnect (s): a day. |
+
+<a id="limits-project-model--net-sources"></a>
+## `net-sources.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-net-source-recording-max-bytes"></a>`NET_SOURCE_RECORDING_MAX_BYTES` | `67108864` | The largest recording a source reads (bytes). |
+
 <a id="limits-project-model--paint-brush"></a>
 ## `paint-brush.ts`
 
@@ -106,7 +152,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-fluid-ripple-budget-bytes-by-tier"></a>`FLUID_RIPPLE_BUDGET_BYTES_BY_TIER` | `{"low":327680,"medium":1114112,"high":4259840}` | The ripple field's GPU memory by tier (bytes): its targets at the tier's size and the rings' room. |
 | <a id="limit-fog-presence-budget-bytes-by-tier"></a>`FOG_PRESENCE_BUDGET_BYTES_BY_TIER` | `{"low":0,"medium":1048576,"high":1048576}` | Fog's presence field's GPU memory by tier (bytes): its targets where the tier runs interactive fog, else none. |
 | <a id="limit-fog-window-budget-bytes-by-tier"></a>`FOG_WINDOW_BUDGET_BYTES_BY_TIER` | `{"low":262144,"medium":2097152,"high":8388608}` | The fog's density window's GPU memory by tier (bytes): its cells at the tier's size, two bytes a texel. |
-| <a id="limit-frame-budget-by-tier"></a>`FRAME_BUDGET_BY_TIER` | `{"low":{"tier":"low","hz":30,"intervalMs":33.333333333333336,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.105},"gpuIdle":{"lighting":0.0525},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1},"fluidSettle":{"category":"voxelStream","thread":"sim","ms":2},"impostorBake":{"category":"props","thread":"page","ms":2},"fogWindow":{"category":"voxelApply","thread":"page","ms":1},"farRecolour":{"category":"voxelApply","thread":"page","ms":4}},"settleCellsPerTick":2048},"medium":{"tier":"medium","hz":60,"intervalMs":16.666666666666668,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.18},"gpuIdle":{"lighting":0.09},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1},"fluidSettle":{"category":"voxelStream","thread":"sim","ms":2},"impostorBake":{"category":"props","thread":"page","ms":2},"fogWindow":{"category":"voxelApply","thread":"page","ms":1},"farRecolour":{"category":"voxelApply","thread":"page","ms":4}},"settleCellsPerTick":2048},"high":{"tier":"high","hz":60,"intervalMs":16.666666666666668,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.18},"gpuIdle":{"lighting":0.09},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1},"fluidSettle":{"category":"voxelStream","thread":"sim","ms":2},"impostorBake":{"category":"props","thread":"page","ms":2},"fogWindow":{"category":"voxelApply","thread":"page","ms":1},"farRecolour":{"category":"voxelApply","thread":"page","ms":4}},"settleCellsPerTick":2048}}` | Each tier's frame budget: the one place it is defined. |
+| <a id="limit-frame-budget-by-tier"></a>`FRAME_BUDGET_BY_TIER` | `{"low":{"tier":"low","hz":30,"intervalMs":33.333333333333336,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.105},"gpuIdle":{"lighting":0.0525},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1},"fluidSettle":{"category":"voxelStream","thread":"sim","ms":2},"impostorBake":{"category":"props","thread":"page","ms":2},"fogWindow":{"category":"voxelApply","thread":"page","ms":1},"farRecolour":{"category":"voxelApply","thread":"page","ms":4},"netSpawn":{"category":"other","thread":"sim","ms":2}},"settleCellsPerTick":2048},"medium":{"tier":"medium","hz":60,"intervalMs":16.666666666666668,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.18},"gpuIdle":{"lighting":0.09},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1},"fluidSettle":{"category":"voxelStream","thread":"sim","ms":2},"impostorBake":{"category":"props","thread":"page","ms":2},"fogWindow":{"category":"voxelApply","thread":"page","ms":1},"farRecolour":{"category":"voxelApply","thread":"page","ms":4},"netSpawn":{"category":"other","thread":"sim","ms":2}},"settleCellsPerTick":2048},"high":{"tier":"high","hz":60,"intervalMs":16.666666666666668,"page":{"render":0.25,"voxelApply":0.25,"props":0.08,"characters":0.04,"effects":0.04,"lighting":0.06,"ui":0.04,"audio":0.02,"other":0.07},"sim":{"scripts":0.25,"physics":0.15,"pathfinding":0.1,"characters":0.1,"voxelStream":0.2,"audio":0.02,"other":0.08},"jobs":{"voxelMesh":0.8,"voxelStream":0.1},"gpu":{"render":0.55,"lighting":0.2,"effects":0.08,"other":0.12},"gpuPasses":{"shadows":0.02,"lighting":0.18},"gpuIdle":{"lighting":0.09},"slices":{"voxelBatch":{"category":"voxelApply","thread":"page","share":0.25},"farSelect":{"category":"voxelStream","thread":"sim","ms":2},"voxelDerive":{"category":"voxelStream","thread":"sim","ms":2},"voxelEditDerive":{"category":"voxelStream","thread":"sim","ms":8},"voxelCollisionAdd":{"category":"physics","thread":"sim","ms":4},"staticMerge":{"category":"props","thread":"page","ms":4},"decalClip":{"category":"props","thread":"page","ms":4},"surfacePrepare":{"category":"lighting","thread":"page","ms":1},"probePlace":{"category":"lighting","thread":"page","ms":1},"scenePrep":{"category":"other","thread":"sim","ms":4},"scatterBuild":{"category":"props","thread":"page","ms":4},"farFinePack":{"category":"voxelStream","thread":"sim","ms":4},"voxelCover":{"category":"voxelApply","thread":"page","ms":1},"fluidSettle":{"category":"voxelStream","thread":"sim","ms":2},"impostorBake":{"category":"props","thread":"page","ms":2},"fogWindow":{"category":"voxelApply","thread":"page","ms":1},"farRecolour":{"category":"voxelApply","thread":"page","ms":4},"netSpawn":{"category":"other","thread":"sim","ms":2}},"settleCellsPerTick":2048}}` | Each tier's frame budget: the one place it is defined. |
 | <a id="limit-gpu-pass-budget"></a>`GPU_PASS_BUDGET` | `{"near":"render","far":"render","shadows":"lighting","lighting":"lighting","post":"other","effects":"effects","fluids":"render","plants":"render","fog":"render"}` | The GPU budget row (`FrameBudget.gpu`) each measured category is held against: the draws are render, shadows join the lighting (a shadow is direct light, and the lighting choice is judged by both), the post stack is other, the fluids and plants are drawn surfaces and the fog a drawn volume (render). |
 | <a id="limit-impostor-budget-bytes-by-tier"></a>`IMPOSTOR_BUDGET_BYTES_BY_TIER` | `{"low":50331648,"medium":83886080,"high":125829120}` | GPU memory the page's impostor atlases may take by tier (bytes): an atlas is one model's (a species asking for `impostorSize`), about 10.7 MiB (two 1,024² RGBA8 targets with their mips), so low holds four models' at once and the higher tiers more. An atlas no set draws and no species asks for is let go. Past it a model is not baked and its far copies keep the model's last level, until an atlas is let go; never a count of species. |
 | <a id="limit-light-volume-budget-bytes-by-tier"></a>`LIGHT_VOLUME_BUDGET_BYTES_BY_TIER` | `{"low":37748736,"medium":37748736,"high":50331648}` | GPU memory the voxel light volume may take by tier (bytes): its pool of brick slots (each a brick's 64 cells' six faces, their colours and glows, and its lamp list), its index and the update's buffers. Its slots are as many as fit (the window's kept bricks: 8,977–9,910 of level 0 and the coarse levels at the town's views with ±48 m, measured in the phase plan), so the row is the pool's size, never a count of bricks a scene may have. |
@@ -249,48 +295,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-texture-budget-max-mb"></a>`TEXTURE_BUDGET_MAX_MB` | `65536` | The largest: more than any browser GPU process holds. |
 | <a id="limit-texture-budget-min-mb"></a>`TEXTURE_BUDGET_MIN_MB` | `1` | The smallest budget a project may set (a test of the budget, a tiny page); the tails always stay. |
 | <a id="limit-texture-streaming-default-above-px"></a>`TEXTURE_STREAMING_DEFAULT_ABOVE_PX` | `1024` | Streaming is on by default above this longer edge: a 1024² texture's whole chain is 1.3 MiB as BC7 (0.7 as BC1), too little to be worth the requests. |
-
-<a id="limits-project-model--timelines"></a>
-## `timelines.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-timeline-limits"></a>`TIMELINE_LIMITS` | `{"tracks":32,"keys":256,"slots":16,"markers":64,"duration":600,"bytes":49152,"nameChars":128,"playing":8,"params":16}` | Engine limits of timelines (documented in docs/manual/features/timelines.md). |
-
-<a id="limits-project-model--trim-sheet"></a>
-## `trim-sheet.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-trim-density-max"></a>`TRIM_DENSITY_MAX` | `65536` |  |
-| <a id="limit-trim-density-min"></a>`TRIM_DENSITY_MIN` | `1` | Texel density bounds (pixels per metre). |
-| <a id="limit-trim-padding-max"></a>`TRIM_PADDING_MAX` | `256` | The most padding a row may declare (pixels). |
-| <a id="limit-trim-sheet-defaults"></a>`TRIM_SHEET_DEFAULTS` | `{"size":[2048,2048],"texelDensity":512,"padding":8}` | A new sheet's values: 2048², 512 px/m (a 4 m wide strip), 8 px of padding — the trim sheet spec's and the Texture Designer's. |
-| <a id="limit-trim-sheet-size-max"></a>`TRIM_SHEET_SIZE_MAX` | `4096` | The largest sheet side (pixels): a sheet's textures are textures, so their import limit is the sheet's (a larger table would validate and then name pixels no texture of it can have). |
-
-<a id="limits-project-model--types-v3"></a>
-## `types-v3.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-instances"></a>`MAX_INSTANCES` | `65536` | Most copies in one instance set. |
-| <a id="limit-max-tags"></a>`MAX_TAGS` | `32` | At most this many tags per project: one per bit of the 32-bit tag mask queries filter by. |
-| <a id="limit-scene-limits-v3"></a>`SCENE_LIMITS_V3` | `{"playerSpawns":16,"lightsDirectional":1,"lightsAmbient":1,"audioVersions":8,"animationProfileBytes":4096}` | The v3/v4 scene limit values (contract material: fixtures reference them). |
-
-<a id="limits-project-model--ui-documents"></a>
-## `ui-documents.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-ui-limits"></a>`UI_LIMITS` | `{"documentBytes":49152,"widgets":512,"depth":16,"children":128,"styles":64,"tweens":32,"icons":64,"textChars":1024,"nameChars":64,"bindPathChars":128,"listItems":256,"layer":100,"px":16384,"degrees":3600}` |  |
-
-<a id="limits-project-model--validate"></a>
-## `validate.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-max-entity-depth"></a>`MAX_ENTITY_DEPTH` | `32` | The deepest an entity may sit in a scene's hierarchy (the root is depth 1). |
-| <a id="limit-max-len"></a>`MAX_LEN` | `1000000` |  |
-| <a id="limit-max-revision"></a>`MAX_REVISION` | `9007199254740991` |  |
-| <a id="limit-name-max"></a>`NAME_MAX` | `128` |  |
-| <a id="limit-name-min"></a>`NAME_MIN` | `1` |  |

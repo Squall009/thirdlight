@@ -48,6 +48,7 @@ const errs = (v: unknown): ModelErrorV2[] => {
 describe('UI documents: shape and limits', () => {
   it('accepts a document with every widget kind, bindings, actions, tweens and a world anchor', () => {
     expect(errs(doc())).toEqual([]);
+    expect(errs(doc({ root: { type: 'input', password: true, maxLength: 64, onSubmit: { do: 'event', name: 'login' } } }))).toEqual([]);
   });
 
   it('refuses unknown fields, bad values, bad bindings and broken local references', () => {
@@ -58,6 +59,8 @@ describe('UI documents: shape and limits', () => {
       ['raw css', doc({ styles: { a: { css: 'x' } as never } })],
       ['bad binding', doc({ root: { type: 'bar', value: { bind: 'a b' } } })],
       ['bad placeholder', doc({ root: { type: 'text', text: '{a..b}' } })],
+      ['password not a boolean', doc({ root: { type: 'input', password: 'yes' } as never })],
+      ['a password binding a value', doc({ root: { type: 'input', password: true, value: { bind: 'login.pass' } } })],
       ['nav to nothing', doc({ root: { type: 'button', id: 'x', nav: { up: 'ghost' } } })],
       ['tween missing', doc({ showTween: 'nope' })],
       ['duplicate id', doc({ root: { type: 'panel', children: [{ type: 'text', id: 'a', text: '' }, { type: 'text', id: 'a', text: '' }] } })],

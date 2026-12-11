@@ -140,6 +140,23 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 |---|---|---|
 | <a id="limit-intent-limits"></a>`INTENT_LIMITS` | `{"perInstancePerStep":40,"perStep":64,"transformWritesPerEntity":3,"logsPerStepPerInstance":16,"logMessageLength":256,"logsRetainedPerInstance":32}` | The intent/log bounds. (The per-instance log bound is a per-step count; the retained ring is the behavior host's per-instance ring.) |
 
+<a id="limits-runtime--net-log"></a>
+## `net-log.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-net-message-name-max"></a>`NET_MESSAGE_NAME_MAX` | `64` | The longest name a decoder's answer is kept as (characters). |
+
+<a id="limits-runtime--net"></a>
+## `net.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-max-frame-net-events"></a>`MAX_FRAME_NET_EVENTS` | `256` | Events one input frame carries; more wait for the next frame. |
+| <a id="limit-max-frame-net-sends"></a>`MAX_FRAME_NET_SENDS` | `1024` | Sends one step may make over all its connections (a recorded frame's `netSent` holds at most this many). |
+| <a id="limit-net-message-max-bytes"></a>`NET_MESSAGE_MAX_BYTES` | `1048576` | The longest message a script sends or receives (bytes). |
+| <a id="limit-net-reason-max-length"></a>`NET_REASON_MAX_LENGTH` | `123` | A close reason's longest text (the WebSocket protocol's 123 bytes, kept as characters). |
+
 <a id="limits-runtime--occlusion"></a>
 ## `occlusion.ts`
 
@@ -207,7 +224,7 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-max-live-spawned"></a>`MAX_LIVE_SPAWNED` | `16384` | Engine limit: spawned entities alive at once (prefab children count), a bound on one run's spawning (a script spawning every step without destroying stops here and is told so), not on what a scene holds. |
-| <a id="limit-max-spawns-per-step"></a>`MAX_SPAWNS_PER_STEP` | `64` | Engine limit: spawns one step may request (every script together), a runtime budget: a spawn costs about 0.1 ms (measured with 16,384 alive), so 64 keep a burst to a few milliseconds of the step; a game that fires more spreads them over steps. |
+| <a id="limit-max-spawns-per-step"></a>`MAX_SPAWNS_PER_STEP` | `64` | Engine limit: spawns one step may request (every script together), a runtime budget: at `SPAWN_COST_MS` each, 64 keep a burst to a few milliseconds of the step; a game that fires more spreads them over steps. |
 
 <a id="limits-runtime--timeline"></a>
 ## `timeline.ts`
@@ -234,6 +251,7 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | <a id="limit-ui-max-commands"></a>`UI_MAX_COMMANDS` | `64` | Pending presentation commands (tween plays, focus requests) between two host frames. |
 | <a id="limit-ui-max-shown"></a>`UI_MAX_SHOWN` | `32` | Documents shown at once. |
 | <a id="limit-ui-model-max-bytes"></a>`UI_MODEL_MAX_BYTES` | `65536` |  |
+| <a id="limit-ui-secret-max-chars"></a>`UI_SECRET_MAX_CHARS` | `256` | The longest text an event carries (a submitted input's: an input's `maxLength` is at most this). |
 
 <a id="limits-runtime--voxel-observe"></a>
 ## `voxel-observe.ts`

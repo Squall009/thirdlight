@@ -11,6 +11,7 @@ import type { ImportResourcesChange, ImportResourcesInverse } from './import-res
 import type { SetLoadingChange, SetLoadingInverse } from './loadable-ops';
 import type { MoveResourcesChange, MoveResourcesInverse } from './move-ops';
 import type { SetCollisionLayersChange, SetCollisionLayersInverse, SetLightLayersChange, SetLightLayersInverse } from './layer-types';
+import type { SetNetEndpointsChange, SetNetEndpointsInverse } from './net-endpoint-ops';
 import type { ModelAnimationComponentValue } from './types';
 
 // ---- change data --------------------------------------------------------
@@ -64,6 +65,9 @@ export type V3OwnedComponent =
   /** v4 scenes only: a climb volume and a gravity body. */
   | 'climbVolume'
   | 'gravity'
+  /** v4 scenes only: a network identity and a networked transform. */
+  | 'netObject'
+  | 'netTransform'
   /** v4 scenes only: a camera region. */
   | 'cameraRegion'
   /** v4 scenes only: a box the probe bake fills with probes. */
@@ -804,6 +808,7 @@ export type ChangeData =
   | SetInputChange
   | SetCollisionLayersChange
   | SetLightLayersChange
+  | SetNetEndpointsChange
   | SetSaveSchemaChange
   | SetSceneIndexChange
   | GraphEditChange
@@ -863,6 +868,7 @@ export type ForwardChange =
   | SetInputChange
   | SetCollisionLayersChange
   | SetLightLayersChange
+  | SetNetEndpointsChange
   | SetSaveSchemaChange
   | SetSceneIndexChange
   | GraphEditChange
@@ -1112,6 +1118,7 @@ export type InverseSpec =
   | SetInputInverse
   | SetCollisionLayersInverse
   | SetLightLayersInverse
+  | SetNetEndpointsInverse
   | SetSaveSchemaInverse
   | RemoveEntitiesInverse
   | SetAssetOptionsInverse

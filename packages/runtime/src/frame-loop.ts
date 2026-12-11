@@ -7,6 +7,7 @@
 import type { FrameRateCap } from '@thirdlight/project-model';
 
 import { displayControlOf, FramePacer } from './frame-pacing';
+import { HiddenFloor, type FloorTimers } from './hidden-floor';
 import type { BehaviorDisplay } from './types-behavior-world';
 
 export function hasRaf(): boolean {
@@ -26,8 +27,17 @@ export interface FrameLoopHost {
   running(): boolean;
   /** The runtime's clock (seconds): game time follows it, not the paced frames. */
   clock(): number;
-  /** One frame update at `t` seconds. */
-  runFrame(t: number): void;
+  /** One frame update at `t` seconds (`catchUpSeconds`: the frame's catch-up bound, absent: the usual one). */
+  runFrame(t: number, catchUpSeconds?: number): void;
+  /** The page was hidden or shown (an input event for the next step). */
+  visibility(hidden: boolean): void;
+}
+
+/** The part of the page's document the loop watches (absent in a worker or Node). */
+interface VisibilitySource {
+  readonly hidden: boolean;
+  addEventListener(type: 'visibilitychange', fn: () => void): void;
+  removeEventListener(type: 'visibilitychange', fn: () => void): void;
 }
 
 export class FrameLoop {
@@ -36,22 +46,50 @@ export class FrameLoop {
   /** `ctx.display` over the pacer. */
   readonly display: BehaviorDisplay;
   private rafId: number | null = null;
+  /** The frames while the page is hidden (no animation frames run then). */
+  private readonly floor: HiddenFloor;
+  private page: VisibilitySource | null = null;
 
+  /** `hiddenHz`: frames a second while the page is hidden (the project's `hidden_step_hz`). */
   constructor(
     cap: FrameRateCap | null,
     private readonly host: FrameLoopHost,
+    hiddenHz: number,
+    timers?: FloorTimers,
   ) {
     this.pacer = new FramePacer(cap);
     this.display = displayControlOf(this.pacer);
+    this.floor = new HiddenFloor(hiddenHz, () => {
+      if (this.host.running()) this.host.runFrame(this.host.clock(), this.floor.catchUpSeconds);
+    }, timers);
   }
 
-  /** Install the loop: exactly one live rAF callback while running (the wall anchor is set on its first frame). */
-  start(): void {
+  /** The page is hidden: frames come from the hidden rate's timer and draw nothing. */
+  get hidden(): boolean {
+    return this.floor.hidden;
+  }
+
+  /**
+   * Install the loop: exactly one live rAF callback while running (the wall anchor is set on its first frame),
+   * and the page's visibility watched (`page`: the document, absent where there is none).
+   */
+  start(page: VisibilitySource | null = (globalThis as { document?: VisibilitySource }).document ?? null): void {
     this.rafId = globalThis.requestAnimationFrame(this.onFrame);
+    if (page === null || typeof page.addEventListener !== 'function') return;
+    this.page = page;
+    page.addEventListener('visibilitychange', this.onVisibility);
+    if (page.hidden) this.onVisibility();
   }
 
-  /** Cancel the loop (its pending callback removed). */
+  /** Cancel the loop (its pending callback removed, the hidden frames stopped). */
   cancel(): void {
+    this.cancelRaf();
+    this.floor.stop();
+    this.page?.removeEventListener('visibilitychange', this.onVisibility);
+    this.page = null;
+  }
+
+  private cancelRaf(): void {
     if (this.rafId !== null) {
       const caf = globalThis.cancelAnimationFrame;
       if (typeof caf === 'function') caf(this.rafId);
@@ -59,12 +97,22 @@ export class FrameLoop {
     }
   }
 
+  private readonly onVisibility = (): void => {
+    const page = this.page;
+    if (page === null || !this.host.running() || !this.floor.set(page.hidden)) return;
+    this.host.visibility(page.hidden);
+    // Shown again: the animation frames take over (the clock drops what one frame cannot catch up).
+    if (page.hidden) this.cancelRaf();
+    else this.rafId = globalThis.requestAnimationFrame(this.onFrame);
+  };
+
   private readonly onFrame = (ts?: number): void => {
     if (!this.host.running()) return; // cancelled
+    if (this.floor.hidden) return; // the hidden rate's timer drives
     // A frame early for the frame-rate cap runs nothing: its steps run in the next drawn frame (game time is the clock's).
     const t = this.host.clock();
     if (this.pacer.frame(typeof ts === 'number' ? ts : t * 1000)) this.host.runFrame(t);
     // The loop reschedules itself, so stop/dispose cancelling it leaves no duplicate loop.
-    if (this.host.running()) this.rafId = globalThis.requestAnimationFrame(this.onFrame);
+    if (this.host.running() && !this.floor.hidden) this.rafId = globalThis.requestAnimationFrame(this.onFrame);
   };
 }

@@ -4,7 +4,7 @@
  * The recorded-exception table binds the exact per-pattern counts of the
  * pinned `three` full-core bundle under the export's pinned option set.
  * `game-host` initiates no fetch and adds 0 occurrences for a/b/c/e/g/i and
- * 0 additional for d/f/h/j (content.game/settings/media are embedded in
+ * 0 additional for d/f/h (j: +1, the socket transport's one named form) (content.game/settings/media are embedded in
  * manifest.json, so there is no game.json side-car and no extra fetch). The
  * table and the fetch list are RE-MEASURED on the real bundles — if the
  * measured text differs, the exception is re-reviewed, never widened.
@@ -17,7 +17,7 @@
  *      single shared `createGameHost` composition) readable — unminified and
  *      unshaken, so every occurrence is there to count — and asserts the exact
  *      counts = the recorded baseline + the applicable exception rows + the
- *      counted engine call sites — i.e. `game-host` contributes 0 to d/f/h/j
+ *      counted engine call sites — i.e. `game-host` contributes 0 to d/f/h, 1 to j (the socket transport)
  *      and a/b/c/e/g/i stay 0; the shipped bundle (minified, tree-shaken) is
  *      the same code with less: a/b/c/e/g/i stay 0 and no count grows;
  *   3. proves the export bundle's graph contains the SAME shared composition
@@ -39,7 +39,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { buildContentClosureM3, checkBundleGraphM3 } from '@thirdlight/exporter';
+import { buildContentClosureM3, checkBundleGraphM3, SOCKET_TRANSPORT_FORM, socketNameProblem } from '@thirdlight/exporter';
 import { buildM3Bundle, buildSimWorkerBundle, engineRelativeSource, MODULES_MODULE, modulesModuleSource, THREE_WEBGPU_ONLY_PLUGIN } from '../../../packages/exporter/src/export-bundle';
 import type { WorkspaceService } from '@thirdlight/workspace';
 import { fakeService, syntheticV3 } from '../m3-builds/helpers';
@@ -185,11 +185,15 @@ describe('M3 export bundle re-measurement + production parity', () => {
     // No artifact path is baked into the code: not an asset's, not a catalog file's.
     for (const a of [...closure.closure.assetArtifacts, ...closure.closure.contentFileArtifacts]) expect(text).not.toContain(a.path);
 
-    // f/j = exactly the table's counts + 0 from game-host + 0 from the
-    //    GLTFLoader subpath (d/f/j/a/b/c/e/g/i +0 for the subpath
-    //    row — the loader port adds no Node/URL/process surface).
+    // f/j = exactly the table's counts + 0 from the GLTFLoader subpath
+    //    (d/f/j/a/b/c/e/g/i +0 for the subpath row — the loader port adds no
+    //    Node/URL/process surface). game-host adds 0 to f and +1 to j: the
+    //    engine's socket transport reads the constructor off `globalThis`,
+    //    the one named form the scan allows, once in the page.
     expect(c.f).toBe(ref.f);
-    expect(c.j).toBe(ref.j);
+    expect(c.j).toBe(ref.j + 1);
+    expect(count(text, SOCKET_TRANSPORT_FORM)).toBe(1);
+    expect(socketNameProblem(text)).toBeNull();
 
     // h = the table's counts + the GLTFLoader subpath row: the
     //    `three-adapter` `./gltf-loader` subpath is in the export graph (the

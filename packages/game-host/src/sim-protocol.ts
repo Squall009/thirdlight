@@ -87,6 +87,8 @@ export interface SimInitMessage {
   readonly startMode?: string;
   /** The stored project settings document. */
   readonly projectSettings?: Readonly<Record<string, unknown>>;
+  /** The network endpoints' addresses where the game runs, by id: the worker opens `ctx.net`'s sockets itself. */
+  readonly net?: { readonly addresses: Readonly<Record<string, string>>; readonly link?: import('@thirdlight/runtime').NetLinkConditions };
   /**
    * Where the play's voxel worlds are read from (the worker entry's voxel
    * ports open them there) and, in an export, the worlds its build ships;
@@ -161,6 +163,7 @@ export type SimQuery =
   | { readonly op: 'debug.control'; readonly command: 'debugPause' | 'debugResume' | 'debugStep' }
   | { readonly op: 'debug.observation' }
   | { readonly op: 'voxels.observe' }
+  | { readonly op: 'net.messages'; readonly limit?: number }
   /** The run digest now and after the last exercise. */
   | { readonly op: 'runDigests' }
   /** Which run the simulation is in, and its step. */
@@ -187,6 +190,8 @@ export type MainToWorker =
   | { readonly t: 'voxels.focus'; readonly n: number; readonly cells: readonly number[] }
   /** A voxel world changed while the play runs (the editor's feed): the world's connections read what it names (VoxelPresentation.changed). */
   | { readonly t: 'voxels.changed'; readonly change: import('./voxel-play').PlayVoxelChange }
+  /** The page was hidden or shown (`now`: the page's clock, seconds): hidden, the worker drives its own frames at the hidden rate. */
+  | { readonly t: 'visibility'; readonly hidden: boolean; readonly now: number }
   | { readonly t: 'dispose' };
 
 /** The loaded scenes as the page mirrors them (entities only for a batch the page does not have yet). */

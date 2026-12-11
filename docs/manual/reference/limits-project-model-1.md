@@ -39,6 +39,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-block-tuning-limits"></a>`BLOCK_TUNING_LIMITS` | `{"maxPush":{"min":1,"max":1000}}` | The ranges of the blocks' tuning fields. |
 | <a id="limit-max-transition-fade"></a>`MAX_TRANSITION_FADE` | `5` | The longest transition fade (seconds, each way). |
 | <a id="limit-max-transition-unloads"></a>`MAX_TRANSITION_UNLOADS` | `16` | At most this many scenes a transition unloads (the exit zone's limit). |
+| <a id="limit-net-id-max"></a>`NET_ID_MAX` | `4294967295` | A network id: an unsigned 32-bit integer (what a server's typed arrays carry). |
+| <a id="limit-net-transform-defaults"></a>`NET_TRANSFORM_DEFAULTS` | `{"delay":0.1,"extrapolate":0.25,"snap":5,"ground":true,"speedParam":"speed","movingParam":"moving","predict":false,"correctDistance":2,"correctTime":0.2}` | A networked transform's tuning when a component leaves it out: drawn 0.1 s behind the server (a 20 Hz server's two snapshots), extrapolated at most 0.25 s past the newest (a few lost snapshots, not a long silence), a jump past 5 m (a teleport, never a step at a run's speed between snapshots), a path's points standing on the ground; the animator parameters a player character's are named like; no prediction, and a predicted object's error corrected over 0.2 s (a fifth of a second reads as a nudge, not a jump) while it is within 2 m (a 200 ms link's disagreement at a run's speed is well under it; past it the prediction was wrong, not late). |
+| <a id="limit-net-transform-limits"></a>`NET_TRANSFORM_LIMITS` | `{"delay":{"min":0,"max":2},"extrapolate":{"min":0,"max":2},"snap":{"min":0.01,"max":10000},"correctDistance":{"min":0.01,"max":1000},"correctTime":{"min":0,"max":2}}` |  |
 | <a id="limit-primitive-defaults"></a>`PRIMITIVE_DEFAULTS` | `{"collectibleAmount":1,"collectibleSize":[1,1,1],"patrolSize":[1,1,1],"patrolDirection":[1,0,0],"wallProbe":0.05,"ledgeProbe":0.4}` | The primitives' values when a component leaves them out, with genre-neutral reasons: a collectible adds 1 (one of something) over a 1 m area (about a hand's reach around an object a person picks up); a patroller is a 1 m body (a person-sized walker's width) that looks 0.05 m ahead for a wall and 0.4 m down for floor from 0.1 m above its underside (a drop deeper than 0.3 m, knee height, is a ledge) — the same probes the engine used before; it starts walking along +X. |
 | <a id="limit-primitive-limits"></a>`PRIMITIVE_LIMITS` | `{"amount":{"min":-1000000,"max":1000000},"respawn":{"min":0,"max":3600},"size":{"min":0.05,"max":500},"radius":{"min":0.025,"max":250},"speed":{"min":0,"max":50},"wait":{"min":0,"max":60},"wallProbe":{"min":0,"max":5},"ledgeProbe":{"min":0.1,"max":20},"damage":{"min":0,"max":1000}}` | The primitives' value ranges. |
 | <a id="limit-switch-default-action"></a>`SWITCH_DEFAULT_ACTION` | `"interact"` | The input action an `interact` switch reads when it names none. |
@@ -143,6 +146,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-default-fixed-step-hz"></a>`DEFAULT_FIXED_STEP_HZ` | `120` | The simulation's step rate when a project sets none (`fixed_step_hz`), and the rates it may choose. 120 Hz: two steps per 60 Hz display frame (smooth on common displays, cheap for any 2D scene); 60 halves the cost, 240 halves the step for fast motion. The runtime, the physics ports, the game page, the worker and the exporter all read these. |
+| <a id="limit-default-hidden-step-hz"></a>`DEFAULT_HIDDEN_STEP_HZ` | `2` | Frames a second a game runs while its page is hidden (another tab, the window minimised; `hidden_step_hz`): the browser stops drawing it, but an online game must keep reading its connection and answering the server. Each such frame catches up the game time since the last one, so the game and its keep-alives keep pace with real time; on return the drawn frames' usual bound applies, so nothing is played out in a burst. The range ends at 30 (above that, hiding saves little). |
+| <a id="limit-hidden-step-hz-max"></a>`HIDDEN_STEP_HZ_MAX` | `30` |  |
+| <a id="limit-hidden-step-hz-min"></a>`HIDDEN_STEP_HZ_MIN` | `1` |  |
 
 <a id="limits-project-model--content"></a>
 ## `content.ts`
@@ -325,25 +331,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-material-data-max"></a>`MATERIAL_DATA_MAX` | `64` | The largest data parameter, cells per side (engine limit): 64 × 64 RGBA8 is 16 KiB per object — enough for a per-cell overlay of a large board or map region, small enough to send whole on every change. |
-
-<a id="limits-project-model--material-layers"></a>
-## `material-layers.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-material-layer-max"></a>`MATERIAL_LAYER_MAX` | `255` | The most material layers a surface can index (one byte per index). |
-
-<a id="limits-project-model--material-profiles"></a>
-## `material-profiles.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-physical-defaults"></a>`PHYSICAL_DEFAULTS` | `{"density":1000,"friction":0.5,"restitution":0}` | What a material with no profile and no override has. |
-| <a id="limit-physical-limits"></a>`PHYSICAL_LIMITS` | `{"densityMax":30000,"frictionMax":4,"restitutionMax":1,"flowRateMax":100}` | The ranges of the physical numbers (a validator's and a descriptor's). |
-
-<a id="limits-project-model--material-schema"></a>
-## `material-schema.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-default-wind"></a>`DEFAULT_WIND` | `{"direction":[1,0],"strength":0.5,"gust":0.4,"gustFrequency":0.3,"turbulence":0.3}` | The wind when a project sets none — a light breeze along +X (0.5 with 0.4 gusts every ~3 s, a little turbulence): foliage moves a little in any scene; 0 strength stills it. |

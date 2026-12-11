@@ -16,12 +16,13 @@ import {
   type PointerSample,
 } from './actions';
 import { MAX_FRAME_ASSET_ANSWERS, validateAssetAnswers, type AssetHandleAnswer, type RuntimeAssetHandles } from './asset-handles';
+import { MAX_FRAME_NET_EVENTS, type NetSentRecord, type RuntimeNet } from './net';
 import type { GameplayBlocks } from './blocks';
 import { DebugCommands } from './debug-commands';
 import { validateDialogueInput, type DialogueInputRecord, type DialogueRunner } from './dialogue';
 import { clipMessage, type RuntimeError } from './errors';
 import { rideOnFrame } from './frame-queues';
-import { RuntimeInputStatus, type InputBindingRequest } from './input-status';
+import { mergeInputStatus, RuntimeInputStatus, type InputBindingRequest } from './input-status';
 import type { ModeState } from './modes';
 import { MAX_FRAME_SAVE_EVENTS, validateSaveEvents, type RuntimeSaves, type SaveEvent } from './project-saves';
 import { fail } from './runtime-config';
@@ -53,6 +54,7 @@ export class InputSourceError extends Error {
 export interface InputHost {
   readonly saves: RuntimeSaves;
   readonly assetHandles: RuntimeAssetHandles;
+  readonly net: RuntimeNet;
   readonly ui: UiState;
   readonly dialogue: DialogueRunner;
   readonly modes: ModeState;
@@ -84,10 +86,16 @@ export class RuntimeInput {
   /** Storage answers, UI events, dialogue inputs and asset answers queued by the host for the next sampled step. */
   private saveQueue: SaveEvent[] = [];
   private uiQueue: UiEventRecord[] = [];
+  /** The texts of the queued password submits, in queue order (never in a frame). */
+  private secrets: string[] = [];
   private dialogueQueue: DialogueInputRecord[] = [];
   private assetAnswerQueue: AssetHandleAnswer[] = [];
   /** Executed-step action samples. */
   samples = 0;
+  /** The page's visibility changed since the last sampled step (null: no change); it rides on the next frame's `input`. */
+  private hiddenChange: boolean | null = null;
+  /** The frame this step ran on, for the source's recording (null: none sampled, or the source keeps none). */
+  private recording: ActionFrame | null = null;
 
   constructor(
     private readonly sim: RuntimeSim,
@@ -117,16 +125,29 @@ export class RuntimeInput {
     raw = rideOnFrame(raw, 'ui', this.uiQueue.length, (n) => this.uiQueue.splice(0, n), MAX_FRAME_UI_EVENTS);
     raw = rideOnFrame(raw, 'dialogue', this.dialogueQueue.length, (n) => this.dialogueQueue.splice(0, n), DIALOGUE_FRAME_INPUTS);
     raw = rideOnFrame(raw, 'assets', this.assetAnswerQueue.length, (n) => this.assetAnswerQueue.splice(0, n), MAX_FRAME_ASSET_ANSWERS);
+    // The network events, in arrival order (the rest wait for the next step).
+    raw = rideOnFrame(raw, 'net', host.net.pending, (n) => host.net.take(n), MAX_FRAME_NET_EVENTS);
+    // The step's local time on the network clock (a replayed frame carries its own).
+    const netTime = host.net.stamp();
+    if (netTime !== undefined && typeof raw === 'object' && raw !== null && (raw as ActionFrame).netTime === undefined) raw = { ...(raw as ActionFrame), netTime };
+    // The page was hidden or shown (the frame's input status says so at this step).
+    if (this.hiddenChange !== null && typeof raw === 'object' && raw !== null) {
+      raw = { ...(raw as ActionFrame), input: mergeInputStatus((raw as ActionFrame).input, { hidden: this.hiddenChange }) };
+      this.hiddenChange = null;
+    }
     // Equal action values of the last frame are shared (immutable).
     const check = validateActionFrame(raw, stepIndex, this.lastFrame ?? undefined);
     if (!check.ok) throw new InputFrameError(check.field, check.message);
     this.lastFrame = check.frame;
     this.samples += 1;
+    if (this.actions.record !== undefined) this.recording = check.frame;
     this.debugCommands.deliver(check.frame);
     // storage's answers (the slot list, outcomes, a loaded document).
     if (check.frame.saves !== undefined) host.saves.deliver(check.frame.saves);
     // The answers to asset loads (a script sees ready in this step).
     host.assetHandles.deliver(check.frame.assets);
+    // This step's network events (a script reads them in the step they arrived).
+    host.net.deliver(check.frame.net, check.frame.netTime);
     // The host's input status (device, bindings, rebind events).
     this.status.apply(check.frame.input);
     this.deliverUiEvents(check.frame.ui, stepIndex);
@@ -135,11 +156,34 @@ export class RuntimeInput {
     return this.withHeldPointer(check.frame);
   }
 
+  /**
+   * The step ended: the source's recording gets the frame it ran on, with
+   * the step's sends (`sent`) in place of any a replayed frame carried.
+   */
+  endStep(sent: readonly NetSentRecord[] | undefined): void {
+    const f = this.recording;
+    if (f === null) return;
+    this.recording = null;
+    const { netSent: _replayed, ...input } = f;
+    this.actions.record?.(Object.freeze(sent === undefined ? input : { ...input, netSent: sent }));
+  }
+
   /** A step that runs on a given frame (the settle pre-roll) delivers nothing queued. */
   skipDelivery(): void {
     this.debugCommands.clearStep();
     this.host.ui.deliver(undefined);
     this.host.dialogue.deliver(undefined);
+    this.host.net.deliver(undefined);
+  }
+
+  /**
+   * A password submit as scripts read it, in this step only: its text taken from beside the queue (a replay, which
+   * never had it, reads as many `*`). The frame the recording keeps holds the length alone.
+   */
+  private withSecret(e: UiEventRecord): UiEventRecord {
+    if (typeof e.secret !== 'number') return e;
+    const text = this.secrets.shift() ?? '*'.repeat(e.secret);
+    return Object.freeze({ ...e, value: text, secret: true as const });
   }
 
   /**
@@ -148,7 +192,7 @@ export class RuntimeInput {
    */
   private deliverUiEvents(events: readonly UiEventRecord[] | undefined, stepIndex: number): void {
     const host = this.host;
-    host.ui.deliver(events);
+    host.ui.deliver(events?.some((e) => typeof e.secret === 'number') === true ? events.map((e) => this.withSecret(e)) : events);
     if (events === undefined) return;
     host.modes.deliver(events, stepIndex + 1);
     for (const e of events) {
@@ -249,7 +293,7 @@ export class RuntimeInput {
 
   queueUiEvent(event: UiEventRecord): Result {
     if (this.sim.stateName === 'disposed') return { ok: false, error: fail('runtime_disposed', 'runtime is disposed') };
-    const queued = queueUiEventChecked(this.host.ui, this.uiQueue, event);
+    const queued = queueUiEventChecked(this.host.ui, this.uiQueue, event, this.secrets);
     return queued.ok ? queued : { ok: false, error: fail('game_command_invalid', queued.message, { reason: queued.reason, ...(queued.path !== undefined ? { path: queued.path } : {}) }) };
   }
 
@@ -261,6 +305,12 @@ export class RuntimeInput {
     if (this.dialogueQueue.length >= DIALOGUE_FRAME_INPUTS * 4) return { ok: false, error: fail('game_command_invalid', `at most ${DIALOGUE_FRAME_INPUTS * 4} dialogue inputs may wait for the next step`, { reason: 'pending' }) };
     this.dialogueQueue.push(checked.input);
     return { ok: true };
+  }
+
+  /** The page was hidden or shown (the single-thread frame loop's report; the worker's arrives with its input). */
+  queueHidden(hidden: boolean): void {
+    // A replay's frames already say when its page was hidden.
+    if (this.actions.recorded !== true) this.hiddenChange = hidden;
   }
 
   queueSaveEvent(event: SaveEvent): Result {

@@ -1,8 +1,37 @@
-# Graph: Visual script (part 4, from Damage (`api.health.damage`))
+# Graph: Visual script (part 4, from Health)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="graph-behavior--health"></a>
+## Health
+
+- Health of (`api.health.get`): The object's health now, or null when it has no Health component. An empty entity means this object.
+- Damage (`api.health.damage`): Take `amount` (> 0) from the object's health, not below 0 (a `damaged` event, and `died` when it reaches 0). `source` names what did it (an object id or any text). False without health, when it is already at 0, or for a bad amount. An empty entity means this object.
+- Heal (`api.health.heal`): Give `amount` (> 0) back, not above its maximum (a `healed` event). False without health, at its maximum, or for a bad amount. An empty entity means this object.
+- Health events (`api.health.events`): Every object's health events of the previous step (damaged, healed, died), in the order they happened.
+
+<a id="node-behavior--api-health-get"></a>
+### Health of (`api.health.get`)
+
+The object's health now, or null when it has no Health component. An empty entity means this object.
+
+Inputs:
+
+- `entityId` "object" (string)
+
+Outputs:
+
+- `current` (number)
+- `max` (number)
+- `found` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `entityId` | object | string | `""` | ≤ 256 chars |
 
 <a id="node-behavior--api-health-damage"></a>
 ### Damage (`api.health.damage`)
@@ -1327,43 +1356,3 @@ Outputs:
 
 - `then` "" (exec): one wire
 - `value` (number)
-
-<a id="graph-behavior--camera"></a>
-## Camera
-
-- Activate camera (`api.camera.activate`): Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-- Deactivate camera (`api.camera.deactivate`): Disable a virtual camera (the view blends to the next one, or to the default pose when none is left).
-- Set camera priority (`api.camera.setPriority`): Set a camera's priority (−1000–1000; the enabled camera with the highest is live).
-- Set camera target (`api.camera.setTarget`): Point a camera at another target entity ('' for none). An empty entity means this object.
-- Set camera rig (`api.camera.set`): Set a camera's rig values (each optional): distance, yaw, pitch (kept within its pitch limits), progress and railSpeed of a rail camera, field of view, letterbox, the orbit point, the target offset.
-- Turn camera (`api.camera.turn`): Turn a camera by whole steps (an orbit-a-point camera: its turn step; positive turns left).
-- Shake camera (`api.camera.shake`): Shake the view: up to `amplitude` metres (and `rotation` degrees), `frequency` times a second (default 8), fading out over `seconds`. Seeded: the same run shakes the same way (`seed` picks another pattern).
-- Set see-through (`api.camera.setSeeThrough`): Change see-through (each field optional; the rest stay as the project or an earlier call set them): what stands between the camera and a subject thins to a dither in a soft circle round it. Whether it is on is the live camera's choice (its occlusion mode) until a call names `enabled`, which then holds over every camera; `enabled: null` gives it back to the cameras. `subjects` are entity ids (as ma
-- Live camera (`api.camera.live`): The live virtual camera, or null while none is (the view holds the default pose).
-- Camera blending (`api.camera.blending`): A blend between two cameras is in progress.
-- Camera state (`api.camera.get`): A virtual camera's live rig values, or null when there is no such camera.
-- World to screen (`api.camera.worldToScreen`): Where a world point appears on screen (x, y 0–1 from the top left), how far in front of the camera it is, and whether it is in view.
-- Screen to ray (`api.camera.screenToRay`): The ray from the camera through a screen point (x, y 0–1 from the top left): its origin and unit direction.
-
-<a id="node-behavior--api-camera-activate"></a>
-### Activate camera (`api.camera.activate`)
-
-Enable a virtual camera and bring it in front of the cameras of its priority (it goes live unless a higher priority is enabled). `false` when there is no such camera.
-
-Inputs:
-
-- `in` "" (exec): takes several wires
-- `cameraId` "camera" (string)
-- `time` (number)
-
-Outputs:
-
-- `then` "" (exec): one wire
-- `value` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `cameraId` | camera | string | `""` | ≤ 256 chars |
-| `blend` | blend | enum | `"cut"` | `cut`, `linear`, `eased`, `none` |

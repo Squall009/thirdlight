@@ -81,6 +81,8 @@ export interface PlayContentSet {
   readonly needsBasis: boolean;
   /** The voxel worlds the play's scenes name: the only ones its locator serves. */
   readonly voxelWorlds: ReadonlySet<string>;
+  /** The addresses the play may connect to, by endpoint id (its policy lists them and no other). */
+  readonly netAddresses: Readonly<Record<string, string>>;
   readonly issuedAtMs: number;
   /** Until when it is readable while its play runs: `PLAY_CONTENT_TTL` from publish at least, then its play's own expiry. */
   expiresAtMs: number;
@@ -110,6 +112,8 @@ export interface PublishPlayContentInput {
   needsBasis?: boolean;
   /** The voxel worlds the play's scenes name (none when absent). */
   voxelWorlds?: readonly string[];
+  /** The play's network addresses by endpoint id (none when absent). */
+  netAddresses?: Readonly<Record<string, string>>;
 }
 
 export type PublishPlayContentResult =
@@ -220,6 +224,7 @@ export class PlayContentStore {
       artifacts,
       needsBasis: input.needsBasis === true,
       voxelWorlds: new Set(input.voxelWorlds ?? []),
+      netAddresses: Object.freeze({ ...(input.netAddresses ?? {}) }),
       issuedAtMs: nowMs,
       expiresAtMs: nowMs + this.ttlMs,
       terminalAtMs: null,

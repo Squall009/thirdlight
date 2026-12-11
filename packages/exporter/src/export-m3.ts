@@ -38,6 +38,9 @@ import {
   isDistanceBricksBlob,
   isSplineMadeBlob,
   manifestBuildIdInputV5,
+  NET_DEPLOY_FILE,
+  netDeployFileText,
+  type NetEndpoint,
   RETIRED_SYSTEMS_PROBLEM,
   retiredSystemsProblemLines,
   type RuntimeContentManifestV5,
@@ -47,7 +50,7 @@ import { canonicalDocument } from './canonical';
 import type { ContentClosureCompilerPort } from './content-closure';
 import { buildContentClosureM3, type ContentClosureM3 } from './content-closure';
 import { buildM3Bundle, buildSimWorkerBundle, EXPORT_BUILD_OPTIONS, THREE_WEBGPU_ONLY_PLUGIN, type M2BundleResult } from './export-bundle';
-import { assertRelativeClosure, scanAssetContainer, scanWasmContainer, textPatternCounts, type ScanPatterns } from './export-content-scan';
+import { assertRelativeClosure, scanAssetContainer, scanWasmContainer, socketNameProblem, textPatternCounts, type ScanPatterns } from './export-content-scan';
 import { openStaging, resolveExportTarget, type ExportStaging } from './export-io';
 import type { ExportContext } from './export-types';
 import { clip, type ExportError, type ExportResult } from './errors';
@@ -380,6 +383,9 @@ export async function exportProjectM3(
       if (c.a + c.b + c.c + c.e + c.g + c.i !== 0) {
         return fail('export_bundle_forbidden_content', 'internal', `forbidden content in ${file} (a=${c.a} b=${c.b} c=${c.c} e=${c.e} g=${c.g} i=${c.i})`, { reason: `counts=${JSON.stringify(c)}` });
       }
+      // j: the socket constructor only in the engine's transport (its one named exception).
+      const socket = socketNameProblem(new TextDecoder().decode(bytes));
+      if (socket !== null) return fail('export_bundle_forbidden_content', 'internal', `forbidden content in ${file}: ${socket}`);
     }
     if (sc.built.wasm !== null) {
       const w = scanWasmContainer(sc.built.wasm, digestBytes(sc.built.wasm));
@@ -464,7 +470,7 @@ async function writeOutput(
     scripts: readonly ExportScript[];
     manifestBytes: Uint8Array;
     parsedManifest: RuntimeContentManifestV5;
-    captured: { scene: unknown; revision: number };
+    captured: { scene: unknown; content: unknown; revision: number };
     now: () => number;
     /** The voxel worlds' region files, copied whole from where the backend has them. */
     voxelFiles: readonly ShippedVoxelFileCopy[];
@@ -639,6 +645,11 @@ async function writeOutput(
     outputDigest,
   };
   staging.write(META_NAME, canonicalDocument(meta));
+  // The network endpoints' deploy file: the addresses by endpoint id, beside index.html. Outside the output
+  // digest and the manifest, so the server's copy can be edited without exporting again. Every export has
+  // one (no endpoints: an empty map), so the page always reads it and a missing file is a deploy mistake.
+  const endpoints = (parts.captured.content as { netEndpoints?: NetEndpoint[] } | null)?.netEndpoints ?? [];
+  staging.write(NET_DEPLOY_FILE, new TextEncoder().encode(netDeployFileText(endpoints)));
   return { ok: true, outputDigest };
 }
 

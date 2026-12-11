@@ -1,8 +1,53 @@
-# Limits and defaults: project-model (part 3, from `vertex-paint-stroke.ts`)
+# Limits and defaults: project-model (part 3, from `timelines.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--timelines"></a>
+## `timelines.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-timeline-limits"></a>`TIMELINE_LIMITS` | `{"tracks":32,"keys":256,"slots":16,"markers":64,"duration":600,"bytes":49152,"nameChars":128,"playing":8,"params":16}` | Engine limits of timelines (documented in docs/manual/features/timelines.md). |
+
+<a id="limits-project-model--trim-sheet"></a>
+## `trim-sheet.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-trim-density-max"></a>`TRIM_DENSITY_MAX` | `65536` |  |
+| <a id="limit-trim-density-min"></a>`TRIM_DENSITY_MIN` | `1` | Texel density bounds (pixels per metre). |
+| <a id="limit-trim-padding-max"></a>`TRIM_PADDING_MAX` | `256` | The most padding a row may declare (pixels). |
+| <a id="limit-trim-sheet-defaults"></a>`TRIM_SHEET_DEFAULTS` | `{"size":[2048,2048],"texelDensity":512,"padding":8}` | A new sheet's values: 2048², 512 px/m (a 4 m wide strip), 8 px of padding — the trim sheet spec's and the Texture Designer's. |
+| <a id="limit-trim-sheet-size-max"></a>`TRIM_SHEET_SIZE_MAX` | `4096` | The largest sheet side (pixels): a sheet's textures are textures, so their import limit is the sheet's (a larger table would validate and then name pixels no texture of it can have). |
+
+<a id="limits-project-model--types-v3"></a>
+## `types-v3.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-max-instances"></a>`MAX_INSTANCES` | `65536` | Most copies in one instance set. |
+| <a id="limit-max-tags"></a>`MAX_TAGS` | `32` | At most this many tags per project: one per bit of the 32-bit tag mask queries filter by. |
+| <a id="limit-scene-limits-v3"></a>`SCENE_LIMITS_V3` | `{"playerSpawns":16,"lightsDirectional":1,"lightsAmbient":1,"audioVersions":8,"animationProfileBytes":4096}` | The v3/v4 scene limit values (contract material: fixtures reference them). |
+
+<a id="limits-project-model--ui-documents"></a>
+## `ui-documents.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-ui-limits"></a>`UI_LIMITS` | `{"documentBytes":49152,"widgets":512,"depth":16,"children":128,"styles":64,"tweens":32,"icons":64,"textChars":1024,"nameChars":64,"bindPathChars":128,"listItems":256,"layer":100,"px":16384,"degrees":3600}` |  |
+
+<a id="limits-project-model--validate"></a>
+## `validate.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-max-entity-depth"></a>`MAX_ENTITY_DEPTH` | `32` | The deepest an entity may sit in a scene's hierarchy (the root is depth 1). |
+| <a id="limit-max-len"></a>`MAX_LEN` | `1000000` |  |
+| <a id="limit-max-revision"></a>`MAX_REVISION` | `9007199254740991` |  |
+| <a id="limit-name-max"></a>`NAME_MAX` | `128` |  |
+| <a id="limit-name-min"></a>`NAME_MIN` | `1` |  |
 
 <a id="limits-project-model--vertex-paint-stroke"></a>
 ## `vertex-paint-stroke.ts`

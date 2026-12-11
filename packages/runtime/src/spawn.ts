@@ -6,11 +6,12 @@
  */
 import { PLANE_ROTATION_TOLERANCE, mapComponentRefs, type EntityV3, type PrefabDefinition } from '@thirdlight/project-model';
 
+/** What one spawned object costs the step (ms), measured with 16,384 alive: the unit spawn budgets are counted in. */
+export const SPAWN_COST_MS = 0.1;
 /**
  * Engine limit: spawns one step may request (every script together), a
- * runtime budget: a spawn costs about 0.1 ms (measured with 16,384 alive), so
- * 64 keep a burst to a few milliseconds of the step; a game that fires more
- * spreads them over steps.
+ * runtime budget: at `SPAWN_COST_MS` each, 64 keep a burst to a few
+ * milliseconds of the step; a game that fires more spreads them over steps.
  */
 export const MAX_SPAWNS_PER_STEP = 64;
 /**

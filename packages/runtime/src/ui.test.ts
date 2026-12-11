@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_FRAME_UI_EVENTS,
   UI_MODEL_MAX_BYTES,
+  UI_SECRET_MAX_CHARS,
   UiState,
   applyUiOutputToModel,
   createBehaviorModuleSpec,
@@ -28,6 +29,7 @@ import {
   neutralFrame,
   registerSimulationModule,
   validateActionFrame,
+  validateUiEvent,
   type ActionFrame,
   type BehaviorContext,
   type Runtime,
@@ -268,6 +270,23 @@ const stepOf = (rt: Runtime): number => {
   const d = rt.getDiagnostics();
   return d.ok ? d.diagnostics.stepIndex : -1;
 };
+
+describe('a password submit as an event', () => {
+  it('is queued with its text and carried by a frame as its length only', () => {
+    const queued = { kind: 'submit', doc: 'login', widget: 'pass', name: 'login', value: 'hunter2', secret: true };
+    expect(validateUiEvent(queued, true).ok).toBe(true);
+    // A frame never holds the text: only the length, with no value.
+    expect(validateActionFrame({ stepIndex: 1, ui: [queued] }).ok).toBe(false);
+    expect(validateActionFrame({ stepIndex: 1, ui: [{ kind: 'submit', doc: 'login', widget: 'pass', name: 'login', value: 'hunter2', secret: 7 }] }).ok).toBe(false);
+    const ok = validateActionFrame({ stepIndex: 1, ui: [{ kind: 'submit', doc: 'login', widget: 'pass', name: 'login', secret: 7 }] });
+    expect(ok.ok && ok.frame.ui).toEqual([{ kind: 'submit', doc: 'login', widget: 'pass', name: 'login', secret: 7 }]);
+    // Only a submit is secret; a queued one needs its text, and the length form is not queued.
+    expect(validateUiEvent({ ...queued, kind: 'click' }, true).ok).toBe(false);
+    expect(validateUiEvent({ kind: 'submit', doc: 'login', widget: 'pass', name: 'login', secret: true }, true).ok).toBe(false);
+    expect(validateUiEvent({ kind: 'submit', doc: 'login', widget: 'pass', name: 'login', secret: 7 }, true).ok).toBe(false);
+    expect(validateActionFrame({ stepIndex: 1, ui: [{ kind: 'submit', doc: 'login', widget: '', name: '', secret: UI_SECRET_MAX_CHARS + 1 }] }).ok).toBe(false);
+  });
+});
 
 describe('ctx.ui in the runtime', () => {
   it('publishes values and shows documents; a queued event rides on the next frame and a show entry applies before scripts', () => {

@@ -615,6 +615,7 @@ Fields:
 - Any button pressed (`api.input.anyPressed`): Any key, mouse or pad button that went down this step, bound to an action or not — its device (keyboard, mouse, gamepad) and code (a key's code such as `KeyK` or `Space`, `left`/`right`/`middle`, `button0`…), or null. A key or pad button before a mouse button when several went down.
 - Set cursor (`api.input.setCursor`): Ask for a free or a locked cursor (locked: hidden and held in the view — its movement still counts); 'auto' goes back to the active input map's setting. Takes effect after the step (the player may have to click the view once before the browser locks it).
 - Using gamepad (`api.input.usingGamepad`): The player used a gamepad last (else the keyboard or mouse).
+- Page hidden (`api.input.pageHidden`): The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too).
 - Action glyph label (`api.input.glyphLabel`): An action's glyph label for the device used last ('' when it has no binding there) — e.g. "Space", "A", "Cross".
 - Action glyph icon (`api.input.glyphIcon`): An action's glyph icon id for the device used last ('' when it has no binding there) — e.g. key, pad-south, mouse-left.
 - Rebinding (`api.input.rebinding`): The rebind listening for input now (action, binding index, part), or null.
@@ -816,6 +817,15 @@ Fields:
 ### Using gamepad (`api.input.usingGamepad`)
 
 The player used a gamepad last (else the keyboard or mouse).
+
+Outputs:
+
+- `value` (boolean)
+
+<a id="node-behavior--api-input-page-hidden"></a>
+### Page hidden (`api.input.pageHidden`)
+
+The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too).
 
 Outputs:
 
@@ -1505,32 +1515,3 @@ Fields:
 |---|---|---|---|---|
 | `entityId` | entity | string | `""` | ≤ 256 chars |
 | `visible` | visible | boolean | `true` |  |
-
-<a id="graph-behavior--health"></a>
-## Health
-
-- Health of (`api.health.get`): The object's health now, or null when it has no Health component. An empty entity means this object.
-- Damage (`api.health.damage`): Take `amount` (> 0) from the object's health, not below 0 (a `damaged` event, and `died` when it reaches 0). `source` names what did it (an object id or any text). False without health, when it is already at 0, or for a bad amount. An empty entity means this object.
-- Heal (`api.health.heal`): Give `amount` (> 0) back, not above its maximum (a `healed` event). False without health, at its maximum, or for a bad amount. An empty entity means this object.
-- Health events (`api.health.events`): Every object's health events of the previous step (damaged, healed, died), in the order they happened.
-
-<a id="node-behavior--api-health-get"></a>
-### Health of (`api.health.get`)
-
-The object's health now, or null when it has no Health component. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "object" (string)
-
-Outputs:
-
-- `current` (number)
-- `max` (number)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |

@@ -44,10 +44,18 @@ export interface UiEventRecord {
   readonly value?: number | string | boolean | null;
   /** The list item it happened in (the item's index), when it came from a list template. */
   readonly index?: number;
+  /**
+   * A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so
+   * in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the
+   * text (a replay, which never had it, reads as many `*`).
+   */
+  readonly secret?: true | number;
 }
 
 /** Engine limits of UI events and the view model. */
 export const MAX_FRAME_UI_EVENTS = 16;
+/** The longest text an event carries (a submitted input's: an input's `maxLength` is at most this). */
+export const UI_SECRET_MAX_CHARS = 256;
 export const UI_MODEL_MAX_BYTES = 65_536;
 export const UI_VALUE_MAX_TEXT = 1024;
 export const UI_VALUE_MAX_ITEMS = 256;
@@ -130,10 +138,18 @@ export function validateUiEvents(raw: unknown): { ok: true; events: readonly UiE
   return { ok: true, events: Object.freeze(out) };
 }
 
-/** Validate one UI event (see `UiEventRecord`). */
-export function validateUiEvent(raw: unknown): { ok: true; event: UiEventRecord } | { ok: false; field: string; message: string } {
-  if (!isPlainObject(raw)) return { ok: false, field: '', message: 'a UI event is { kind, doc, widget, name, value?, index? }' };
-  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
+/**
+ * Validate one UI event (see `UiEventRecord`): as an input frame carries it, or (`queued`) as the host queues it,
+ * where a password's submit holds its text (`secret: true`) that no frame ever does.
+ */
+export function validateUiEvent(raw: unknown, queued = false): { ok: true; event: UiEventRecord } | { ok: false; field: string; message: string } {
+  if (!isPlainObject(raw)) return { ok: false, field: '', message: 'a UI event is { kind, doc, widget, name, value?, index?, secret? }' };
+  for (const k in raw) if (hasOwn.call(raw, k) && !['kind', 'doc', 'widget', 'name', 'value', 'index', 'secret'].includes(k)) return { ok: false, field: k, message: `unknown UI event field "${k}"` };
+  const secret = raw['secret'];
+  if (secret !== undefined) {
+    const ok = queued ? secret === true && raw['kind'] === 'submit' && typeof raw['value'] === 'string' : Number.isInteger(secret) && (secret as number) >= 0 && (secret as number) <= UI_SECRET_MAX_CHARS && raw['kind'] === 'submit' && raw['value'] === undefined;
+    if (!ok) return { ok: false, field: 'secret', message: queued ? 'secret is true on a submit whose value is the text' : `secret is a submitted text's length (0-${UI_SECRET_MAX_CHARS}) on a submit with no value` };
+  }
   const kind = raw['kind'];
   if (typeof kind !== 'string' || !(UI_EVENT_KINDS as readonly string[]).includes(kind)) return { ok: false, field: 'kind', message: `kind is one of ${UI_EVENT_KINDS.join(', ')}` };
   const doc = raw['doc'];
@@ -156,6 +172,7 @@ export function validateUiEvent(raw: unknown): { ok: true; event: UiEventRecord 
     name,
     ...(value !== undefined ? { value: Object.is(value, -0) ? 0 : (value as number | string | boolean | null) } : {}),
     ...(index !== undefined ? { index: index as number } : {}),
+    ...(secret !== undefined ? { secret: secret as true | number } : {}),
   });
   return { ok: true, event: ev };
 }

@@ -76,8 +76,8 @@ export class FrameDriver {
     return this.sim.stateName === 'running' && !this.paused && !this.debugHold && this.clock.anchored ? this.clock.scale : 0;
   }
 
-  /** One frame update + onFrame (frame ordering: step → onFrame). */
-  run(t: number): void {
+  /** One frame update + onFrame (frame ordering: step → onFrame); `catchUpSeconds`: the frame's catch-up bound. */
+  run(t: number, catchUpSeconds?: number): void {
     const clock = this.clock;
     const sim = this.sim;
     const host = this.host;
@@ -132,7 +132,7 @@ export class FrameDriver {
     }
     // The game mode's time scale — fewer or more fixed steps per wall second, each
     // step unchanged (1 without modes: exactly the arithmetic before).
-    const due = clock.due(elapsed, sim.simTime, sim.dt);
+    const due = clock.due(elapsed, sim.simTime, sim.dt, catchUpSeconds);
     let held = false;
     for (let i = 0; i < due.n; i += 1) {
       // A fail-stop (or a plain step's 3D physics fail-stop): no further frame/onFrame.

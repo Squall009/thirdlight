@@ -57,7 +57,7 @@ export function makeStaticRoutes(ctx: StaticRoutesContext) {
    * per-response nonce for the shell's injected page config; the
    * artifact responses use the same policy without a nonce.
    */
-  const previewCsp = (nonce?: string, allowEval = false): string =>
+  const previewCsp = (nonce?: string, allowEval = false, connect: readonly string[] = []): string =>
     // 'wasm-unsafe-eval': the game's physics (Rapier) is WebAssembly.
     // blob: (connect/img): GLTFLoader hands a GLB's embedded textures to the
     // image decoder as blob: URLs of bytes already in the page. worker-src
@@ -67,11 +67,13 @@ export function makeStaticRoutes(ctx: StaticRoutesContext) {
     // same-origin artifact URL (read as it plays, heard through Web Audio).
     // 'unsafe-eval' only for a play whose models carry KTX2/Basis textures:
     // three's Basis transcoder (Emscripten embind) builds functions at run
-    // time, and its worker inherits this policy.
+    // time, and its worker inherits this policy. `connect`: the play's declared network
+    // addresses (its project's endpoints), each exactly, and no other.
     "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'" +
     (allowEval ? " 'unsafe-eval'" : '') +
     (nonce !== undefined ? ` 'nonce-${nonce}'` : '') +
-    "; connect-src 'self' blob:; img-src 'self' data: blob:; media-src 'self'; style-src 'self'; font-src 'none'; worker-src 'self' blob:; " +
+    `; connect-src 'self' blob:${connect.map((u) => ` ${u}`).join('')}; img-src` +
+    " 'self' data: blob:; media-src 'self'; style-src 'self'; font-src 'none'; worker-src 'self' blob:; " +
     "object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; " +
     `frame-ancestors ${config.authoringOrigin}`;
 
@@ -105,14 +107,16 @@ export function makeStaticRoutes(ctx: StaticRoutesContext) {
    * injects the page config (no tokens, no API URLs) and loads the
    * pinned play bundle from the artifact root.
    */
-  const previewShellHtml = (playSessionId: string, contentId: string, nonce: string, roots?: { cacheRoot: string; buildRoot: string | null }): string => {
+  const previewShellHtml = (playSessionId: string, contentId: string, nonce: string, roots?: { cacheRoot: string; buildRoot: string | null }, net?: Readonly<Record<string, string>>): string => {
     const origin = config.authoringOrigin.replace(/"/g, '\\"');
     const root = `/play-content/${contentId}/`;
     // The project's cache root (declared artifacts by digest) and the play build (the bundle,
     // the worker and physics scripts) — URLs that stay the same from Play to Play, so the browser's caches hit.
     const cacheRoot = roots?.cacheRoot ?? null;
     const buildRoot = roots?.buildRoot ?? null;
-    const extra = `${cacheRoot !== null ? `window.__thirdlightCacheRoot = "${cacheRoot}";` : ''}${buildRoot !== null ? `window.__thirdlightBuildRoot = "${buildRoot}";` : ''}`;
+    // The play's network addresses by endpoint id (checked addresses; `<` escaped so the JSON cannot end the script).
+    const netJson = net !== undefined && Object.keys(net).length > 0 ? JSON.stringify(net).replace(/</g, '\\u003c') : null;
+    const extra = `${cacheRoot !== null ? `window.__thirdlightCacheRoot = "${cacheRoot}";` : ''}${buildRoot !== null ? `window.__thirdlightBuildRoot = "${buildRoot}";` : ''}${netJson !== null ? `window.__thirdlightNet = ${netJson};` : ''}`;
     return (
       '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8" />\n    <title>Thirdlight Play Preview</title>\n  </head>\n  <body>\n' +
       `    <script nonce="${nonce}">window.__thirdlightPreview = { v: 2, authoringOrigin: "${origin}", playSessionId: "${playSessionId}", contentId: "${contentId}", manifestPath: "./manifest.json" };window.__thirdlightContentRoot = "${root}";${extra}</script>\n` +

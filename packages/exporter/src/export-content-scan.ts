@@ -176,6 +176,27 @@ export function textPatternCounts(text: string, p: ScanPatterns): M2ScanCounts {
   };
 }
 
+/**
+ * The one form a shipped script may name the socket constructor in: the
+ * engine's socket transport (game-host `net-socket.ts`, `ctx.net`'s links)
+ * reads it off `globalThis`, once per script. Pattern j counts every other
+ * occurrence.
+ */
+export const SOCKET_TRANSPORT_FORM = 'globalThis.WebSocket';
+
+/**
+ * Why a shipped script (or its source map) names the socket constructor
+ * other than as the transport does (null: it does not). A script holds the
+ * transport at most once.
+ */
+export function socketNameProblem(text: string): string | null {
+  const all = countOccurrences(text, 'WebSocket');
+  const transport = countOccurrences(text, SOCKET_TRANSPORT_FORM);
+  if (all !== transport) return `${all - transport} use(s) of the socket constructor outside the engine's transport`;
+  if (transport > 1) return `the socket transport appears ${transport} times (at most once a script)`;
+  return null;
+}
+
 const LOADER_HTTPS_ADDITION = 12;
 const LOADER_IDENTIFIER_MIN = 37;
 

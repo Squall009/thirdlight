@@ -249,6 +249,9 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   /** v4 only: a volume the character climbs in, and a body that falls. */
   climbVolume?: import('./blocks').ClimbVolumeComponent;
   gravity?: import('./blocks').GravityComponent;
+  /** v4 only: a network identity, and motion from a server's snapshots or paths. */
+  netObject?: import('./blocks').NetObjectComponent;
+  netTransform?: import('./blocks').NetTransformComponent;
   playerSpawn?: PlayerSpawnComponent;
   light?: LightComponent;
   surface?: SurfaceComponent;
@@ -560,6 +563,8 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   loadable?: import('./loadable').LoadableEntry[];
   /** The light layers' names by bit (light-layers.ts; editor labels only; absent = "Layer 1" … "Layer 8"). */
   lightLayers?: string[];
+  /** The network endpoints scripts open by id (net-endpoints.ts; absent = none). */
+  netEndpoints?: import('./net-endpoints').NetEndpoint[];
 }
 
 /** One scene in the project's scene index. */

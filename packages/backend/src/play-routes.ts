@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeDiagnosticsRequest, makeInputRelayRequest, makePlayStarted, playSnapshotPath, makeScreenshotRequest, parseAdminNoArgsBody, parseDiagnosticsRequest, parseInputRelayRequest, parsePlayStartRequest, parseScreenshotRequest, parseStrictJsonBytes, SCREENSHOT_DATA_URL_MAX, sessionError, statusFor, WS_OUT_FRAME_MAX, makeGameControlRequest, makeGameObserveRequest, parseGameControlRequest, parseGameObserveRequest, relayAnswerWithinMs, GAME_CONTROL_BODY_MAX_BYTES, GAME_OBSERVE_BODY_MAX_BYTES, type RuntimeSnapshotDoc, type SessionError } from '@thirdlight/protocol';
 import { type CommandError, type QueryResult, type WorkspaceService } from '@thirdlight/workspace';
-import type { MissingPlayFile } from '@thirdlight/project-model';
+import type { MissingPlayFile, NetEndpoint } from '@thirdlight/project-model';
 import { type BackendConfig } from './config';
 import { createBehaviorCompilerPort } from './content';
 import { PlayContentStore, sha256HexBytes, type PlayServed } from './play-content';
@@ -14,6 +14,7 @@ import { PlayManager, type PlayRecord, type RelayOutcome, type InputRelayOutcome
 import type { PlaysLostToRestart } from './play-restart';
 import type { HeadlessEditors } from './headless';
 import { resolvePlayStart } from './play-start';
+import type { NetSourceHost } from './net-sources';
 import { startProgressRegistry } from './play-start-progress';
 import { withSourceLocations } from './source-locations';
 import type { PlayBuildCache } from './play-build';
@@ -56,6 +57,8 @@ export interface PlayRoutesContext {
   readonly ensureImported?: (projectId: string) => Promise<{ ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string }>;
   /** The texture arrays of per-layer texture slots (assembled once, cached). */
   readonly textureSlots?: ClosureTextureSlots;
+  /** The test servers of plays whose start names endpoint sources. */
+  readonly netSources: NetSourceHost;
 }
 
 /** How long a project must be left alone after a file check before its next Play is built ahead. */
@@ -88,8 +91,23 @@ function findLivePlay(d: Pick<PlayRoutesContext, 'plays' | 'lostPlays' | 'sendEr
   return null;
 }
 
+/**
+ * The play.started message. A snapshot that does not fit one WebSocket frame (1 MiB, WS_OUT_FRAME_MAX) goes by
+ * reference: the editor fetches it from the play's snapshot route over HTTP. Nothing is held on the frame bound. A
+ * snapshot over the bound on its own is not serialized into a message first.
+ */
+function playStartedPayload(rec: PlayRecord, startedBy: OriginDoc | null, snapshot: RuntimeSnapshotDoc, playContent: { contentId: string; buildId: string; path: string }, logStartup: (message: string) => void): string {
+  const { playSessionId, projectId } = rec;
+  const inline = snapshotBytesOf(rec).length <= WS_OUT_FRAME_MAX;
+  const payload = inline ? makePlayStarted({ playSessionId, startedBy, snapshot, playContent }) : '';
+  if (inline && utf8Len(payload) <= WS_OUT_FRAME_MAX) return payload;
+  const bytes = snapshotBytesOf(rec).length;
+  logStartup(`play.started: the ${bytes}-byte snapshot goes by reference (over the 1 MiB frame bound)`);
+  return makePlayStarted({ playSessionId, startedBy, snapshot: { ref: { path: playSnapshotPath(projectId, playSessionId), bytes } }, playContent });
+}
+
 export function makePlayRoutes(ctx: PlayRoutesContext) {
-  const { config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported, textureSlots } = ctx;
+  const { config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported, textureSlots, netSources } = ctx;
 
   const livePlay = (res: ServerResponse, projectId: string, playSessionId: string): PlayRecord | null => findLivePlay({ plays, lostPlays, sendError }, res, projectId, playSessionId);
 
@@ -322,7 +340,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       );
       return;
     }
-    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[] };
+    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[]; netAddresses: Readonly<Record<string, string>> };
     // The compiled outputs' source maps (kept on the play record, never served).
     let playSourceMaps: ReadonlyMap<string, { behaviorId?: string; libraryId?: string; sourceMap: string }> | undefined;
     let startNotes: string[] = [];
@@ -416,8 +434,8 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         manifestBytes: builtM3.built.manifestBytes,
         artifacts: builtM3.built.artifacts,
         needsBasis: builtM3.built.needsBasis,
-        // Any scene of the play may be loaded, so every world a scene names may be read.
-        voxelWorlds: referencedVoxelWorlds([snapshot.scene, ...(captured.read.scenes ?? [])]),
+        // Any scene may be loaded, so any world a scene names may be read; the endpoints at their Play addresses (the page's policy lists exactly these).
+        voxelWorlds: referencedVoxelWorlds([snapshot.scene, ...(captured.read.scenes ?? [])]), netAddresses: Object.fromEntries(((captured.read.content as { netEndpoints?: NetEndpoint[] }).netEndpoints ?? []).map((e) => [e.id, e.playUrl ?? e.url])),
       };
       playSourceMaps = new Map(builtM3.built.sourceMaps.map((m) => [m.outputDigest, m] as const));
       placeholders = builtM3.built.placeholders;
@@ -425,6 +443,10 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       for (const c of builtM3.built.checks) recordProblem(projectId, 'play', c.code, c.message);
       if (placeholders.length > 0) recordProblem(projectId, 'play', 'play_placeholders', `Play started with placeholders for ${placeholders.length} missing file${placeholders.length === 1 ? '' : 's'} no start scene draws: ${placeholders.slice(0, 4).map((p) => p.path ?? p.assetId).join(', ')}${placeholders.length > 4 ? ', …' : ''}`);
     }
+    // Test servers for the endpoints the start names (a recording, a mock script): Play connects to them instead.
+    const sourced = await netSources.start(playSessionId, service.projectDir(projectId), parsedReq.request.start?.net ?? {}, Object.keys(builtCore.netAddresses));
+    if (!sourced.ok) return void sendError(res, sourced.error, 400);
+    builtCore = { ...builtCore, netAddresses: { ...builtCore.netAddresses, ...sourced.addresses } };
     const published = playContent.publish({
       playSessionId,
       projectId,
@@ -434,6 +456,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     });
     mark('publish');
     if (!published.ok) {
+      netSources.stop(playSessionId);
       sendError(res, published.error, statusFor(published.error.cls));
       return;
     }
@@ -450,17 +473,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     const startedBy: OriginDoc | null =
       scope === 'admin' && req.headers.origin === undefined ? { kind: 'admin', clientId: 'operator' } : { kind: 'browser', clientId: session.sessionId };
     const playContentRef = { contentId: published.contentId, buildId: builtCore.buildId, path: `/play-content/${published.contentId}/` };
-    // A snapshot that does not fit one WebSocket frame (1 MiB,
-    // WS_OUT_FRAME_MAX) goes by reference: the editor fetches it from the
-    // play's snapshot route over HTTP. Nothing is held on the frame bound.
-    // A snapshot over the bound on its own is not serialized into a message first.
-    const inline = snapshotBytesOf(rec).length <= WS_OUT_FRAME_MAX;
-    let payload = inline ? makePlayStarted({ playSessionId, startedBy, snapshot, playContent: playContentRef }) : '';
-    if (!inline || utf8Len(payload) > WS_OUT_FRAME_MAX) {
-      const bytes = snapshotBytesOf(rec).length;
-      payload = makePlayStarted({ playSessionId, startedBy, snapshot: { ref: { path: playSnapshotPath(projectId, playSessionId), bytes } }, playContent: playContentRef });
-      logStartup(`play.started: the ${bytes}-byte snapshot goes by reference (over the 1 MiB frame bound)`);
-    }
+    const payload = playStartedPayload(rec, startedBy, snapshot, playContentRef, logStartup);
     let delivered = false;
     if (session.connected && session.socket) {
       try {

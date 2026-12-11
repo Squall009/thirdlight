@@ -174,7 +174,9 @@ describe('POST /api/v1/admin/projects/:projectId/export (real backend e2e)', () 
 
       // --- the game runs without the editor: no server/editor/MCP/credentials --
       const bundle = onDisk['js/main.js'] as string;
-      expect(count(bundle, 'WebSocket')).toBe(0);
+      // The socket constructor only in the engine's transport (ctx.net's links), once.
+      expect(count(bundle, 'WebSocket')).toBe(count(bundle, 'globalThis.WebSocket'));
+      expect(count(bundle, 'globalThis.WebSocket')).toBe(1);
       // No Node built-in module specifier (three's node materials have `node:` object keys).
       expect(bundle.match(/["'`]node:/g) ?? []).toEqual([]);
       expect(count(bundle, '/api/v1/')).toBe(0);

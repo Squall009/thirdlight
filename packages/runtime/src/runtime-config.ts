@@ -13,6 +13,7 @@ import { isSimulationRegistry } from './registry';
 import { SAVE_KEY_RE, SAVE_MAX_KEYS, SAVE_MAX_VALUE_CHARS, saveValueText } from './save-sections';
 import type { SimulationRegistry } from './types';
 import type { VoxelWorldPorts } from './voxel-world-host';
+import type { NetPort } from './net';
 import { isPlainObject } from '@thirdlight/shared';
 
 const MIN_FIXED_STEP_HZ = 1;
@@ -41,6 +42,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
     'actions',
     'physics',
     'voxels',
+    'net',
     'settings',
     'clock',
     'driver',
@@ -113,6 +115,14 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
       return { error: fail('config_invalid', 'config field "voxels" must be voxel world ports ({ open(world) })', { reason: 'shape', path: '/voxels' }) };
     }
     voxels = config.voxels as unknown as VoxelWorldPorts;
+  }
+  let net: NetPort | undefined;
+  if (config.net !== undefined) {
+    const n = config.net;
+    if (!isPlainObject(n) || typeof n['request'] !== 'function' || typeof n['bind'] !== 'function' || !Array.isArray(n['endpoints']) || !(n['endpoints'] as unknown[]).every((e) => typeof e === 'string')) {
+      return { error: fail('config_invalid', 'config field "net" must be a network port ({ endpoints, bind(sink), request(r) })', { reason: 'shape', path: '/net' }) };
+    }
+    net = n as unknown as NetPort;
   }
   let clock: () => number;
   let clockLabel: 'performance' | 'injected';
@@ -197,6 +207,7 @@ export function parseConfig(config: unknown): { cfg: ParsedConfig } | { error: R
       actions,
       ...(physics3d !== undefined ? { physics3d } : {}),
       ...(voxels !== undefined ? { voxels } : {}),
+      ...(net !== undefined ? { net } : {}),
       settings: config.settings,
       clock,
       clockLabel,
@@ -219,6 +230,8 @@ export interface ParsedConfig {
   physics3d?: PhysicsPort3D;
   /** The voxel worlds' ports (`config.voxels`). */
   voxels?: VoxelWorldPorts;
+  /** The host's network port (`config.net`). */
+  net?: NetPort;
   settings: unknown;
   clock: () => number;
   clockLabel: 'performance' | 'injected';

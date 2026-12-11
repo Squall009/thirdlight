@@ -4,6 +4,7 @@
  * primitives, animators and tag queries.
  */
 
+import type { NetLinkStats } from './net-stats';
 import { type HealthEventRecord } from './types-behavior';
 
 /** A blend a script names for the camera change it makes (absent: the camera's own). */
@@ -48,6 +49,11 @@ export interface BehaviorUiEvent {
   readonly value?: number | string | boolean | null;
   /** The list item it came from. */
   readonly index?: number;
+  /**
+   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
+   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
+   */
+  readonly secret?: true;
 }
 
 /**
@@ -247,6 +253,12 @@ export interface BehaviorStats {
   readonly lighting: BehaviorStatsLighting;
   /** The window the times are measured over (ms). */
   readonly windowMs: number;
+  /**
+   * Each network endpoint's latest connection: state, round trip, messages and bytes each way, events waiting
+   * (counted by the simulation, not the page; empty before a connection opens).
+   * @graphNode skip connections are read from code
+   */
+  readonly net: readonly NetLinkStats[];
 }
 
 /**

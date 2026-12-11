@@ -1,0 +1,61 @@
+/**
+ * The page's commands to the simulation worker's runtime (pause, scene
+ * requests, queued input entries, …), applied as they arrive.
+ */
+import type { Runtime } from '@thirdlight/runtime';
+import type { SimCommand } from './sim-protocol';
+
+type CommandResult = { ok: true } | { ok: false; error: { code: string; message: string } };
+
+/** Apply one command; a refusal says why (the worker reports it to the page). */
+export function applySimCommand(rt: Runtime, c: SimCommand): CommandResult {
+  let r: CommandResult = { ok: true };
+  switch (c.op) {
+    case 'setPaused':
+      rt.setPaused?.(c.paused);
+      break;
+    case 'requestScene':
+      r = rt.requestScene?.(c.sceneOp, c.sceneId) ?? { ok: false, error: { code: 'scene_invalid', message: 'this runtime has no scene set' } };
+      break;
+    case 'requestArrival':
+      r = rt.requestArrival?.(c.sceneId, c.spawnId) ?? { ok: false, error: { code: 'scene_invalid', message: 'this runtime has no scene set' } };
+      break;
+    case 'setCameraViewport':
+      rt.setCameraViewport?.(c.width, c.height);
+      break;
+    case 'setUiView':
+      rt.setUiView?.(c.width, c.height, c.pixelRatio);
+      break;
+    case 'setStats':
+      rt.setStats?.(c.stats);
+      break;
+    case 'setFrameRateCap':
+      rt.setFrameRateCap?.(c.fps);
+      break;
+    case 'splineData':
+      rt.addSplineData?.(c.items);
+      break;
+    case 'debugCommand':
+      r = rt.queueDebugCommand?.(c.call) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no debug commands' } };
+      break;
+    case 'saveEvent':
+      r = rt.queueSaveEvent?.(c.event) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no project saves' } };
+      break;
+    case 'assetAnswer':
+      r = rt.queueAssetAnswer?.(c.answer) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no asset handles' } };
+      break;
+    case 'requestSave':
+      r = rt.requestSave?.(c.slot, c.meta) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no project saves' } };
+      break;
+    case 'uiEvent':
+      r = rt.queueUiEvent?.(c.event) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no project UI' } };
+      break;
+    case 'dialogueInput':
+      r = rt.queueDialogueInput?.(c.input) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no conversations' } };
+      break;
+    case 'stop':
+      rt.stop();
+      break;
+  }
+  return r;
+}

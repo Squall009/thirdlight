@@ -158,6 +158,12 @@ export interface BehaviorContext {
    * (the game never waits for a load); release every handle you load.
    */
   readonly assets?: BehaviorAssets;
+  /**
+   * Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary
+   * messages, read this step's events (open, message, close, error) in the order they arrived. The engine holds
+   * the socket; the events arrive as input, so a recording replays them.
+   */
+  readonly net?: BehaviorNet;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -376,6 +382,29 @@ export interface ActionFrame {
    * @graphNode skip a script reads its handles with ctx.assets.state
    */
   assets?: readonly AssetHandleAnswer[];
+  /**
+   * Optional: the network events of this step (a connection opened, a
+   * message, a close, an error), in arrival order with their arrival time —
+   * part of the input so a recording replays them at the step they arrived.
+   * Absent: none.
+   * @graphNode skip a script reads them with ctx.net.events
+   */
+  net?: readonly NetEventRecord[];
+  /**
+   * Optional, in a recording only: the messages this step sent (a secret
+   * send by its length alone). Output kept beside the input, so a replay
+   * with no server can compare what it sends; never applied as input.
+   * @graphNode skip what a step sent, for replays to compare
+   */
+  netSent?: readonly NetSentRecord[];
+  /**
+   * Optional: the local time (ms, the clock network events are stamped
+   * with) the step was sampled at, once a connection was opened — part of the
+   * input so a replay reads the same `ctx.net.time.now()` and server time.
+   * Absent: no connection yet.
+   * @graphNode skip a script reads it with ctx.net.time.now
+   */
+  netTime?: number;
 }
 ```
 
@@ -443,6 +472,8 @@ export interface GameplaySettings {
   texture_budget_mb?: number;
   /** The most frames per second Play and the export draw (30, 60, 120; absent or 0: none, the display's rate). */
   frame_rate_cap?: number;
+  /** Frames a second the game runs while its page is hidden, drawing nothing (absent: `DEFAULT_HIDDEN_STEP_HZ`). */
+  hidden_step_hz?: number;
   /** The kind of ambient occlusion where a look turns it on (0 off, 1 SSAO, 2 GTAO; absent: SSAO). */
   ambient_occlusion?: number;
   /** The share of the screen's resolution Play and the export draw at (0.5–1; absent: 1). */
@@ -835,6 +866,13 @@ export interface BehaviorInputView {
    */
   usingGamepad(): boolean;
   /**
+   * The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden
+   * step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too).
+   * @graphPure
+   * @graphNode Page hidden
+   */
+  pageHidden(): boolean;
+  /**
    * Every project action with the player's current bindings — per binding its device (keyboard, mouse, gamepad), kind, label and icon (and a composite's parts). A binding's position is the index `rebind` takes.
    * @graphNode skip a list of records; a graph reads Action glyph label / icon
    */
@@ -990,31 +1028,4 @@ export interface AnimatorEventRecord {
   /** The step in which the clip passed the event. */
   readonly stepIndex: number;
 }
-```
-
-<a id="script-type-trigger-event-record"></a>
-## `TriggerEventRecord`
-
-```ts
-/**
- * One `ctx.events` entry for a trigger a script owns — the player
- * entered (`enter`) or left (`exit`) it in `stepIndex` (scripts see it in the
- * next step, like signals). A script owns the triggers on its own entity, on
- * the entity's descendants, and those named by its entityRef properties.
- */
-export interface TriggerEventRecord {
-  readonly type: 'enter' | 'exit';
-  /** The trigger's entity id. */
-  readonly trigger: string;
-  /** The player character that entered or left (a player controller's object; one event each, as a collect event's `by`). */
-  readonly by: string;
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-primitive-event-record"></a>
-## `PrimitiveEventRecord`
-
-```ts
-export type PrimitiveEventRecord = HealthEventRecord | ContactEventRecord | PatrolEventRecord | CollectEventRecord | FluidEventRecord;
 ```

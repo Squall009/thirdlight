@@ -6,7 +6,9 @@
  * animators (a controller's object and its children; each player its own)
  * get `speed` (horizontal, m/s), `grounded`, `velocityY` and the `landed`
  * trigger from that character's committed motion when their controller has
- * those parameters. An animator's start time is
+ * those parameters. A networked object's animators (its own and its
+ * children's) get the speed and moving parameters its networked transform
+ * names, from the motion the engine gave it this step. An animator's start time is
  * its component's `startTime`, or with `randomStart` a number drawn from the
  * game's seed and the object's id, so a replay, a reload and an export start
  * every copy at the same place.
@@ -47,12 +49,25 @@ export interface AnimatorSystemHost {
   grounded(id: string): boolean;
   /** Switched-off objects (their animators hold their pose). */
   inactive(): ReadonlySet<string>;
+  /** The networked objects moved this step, with the parameters they feed (none: no networked transform). */
+  netFeeds?(): ReadonlyMap<string, NetAnimatorFeed>;
   stepIndex(): number;
   /** The rig of an entity's model (null: no model, or its rig was not read). */
   rigOf(entityId: string): RigPoser | null;
   /** An entity's world matrix (its transform composed up its parents); false when it is not loaded. */
   worldMatrix(entityId: string, out: Mat4): boolean;
   warn(message: string): void;
+}
+
+/** What a networked object's motion gives its animators: a ground speed and whether it moves, under the names its transform gives. */
+export interface NetAnimatorFeed {
+  /** The float parameter the speed goes in ("": none). */
+  readonly speedParam: string;
+  /** The bool parameter `moving` goes in ("": none). */
+  readonly movingParam: string;
+  /** Ground speed (m/s) this step. */
+  readonly speed: number;
+  readonly moving: boolean;
 }
 
 interface AnimatorComponentLike {
@@ -69,6 +84,8 @@ interface Animated {
   /** The look-at constraint's state (when the component has one). */
   look: LookAtState | null;
 }
+
+const NO_FEEDS: ReadonlyMap<string, NetAnimatorFeed> = new Map();
 
 export class AnimatorSystem {
   private readonly controllers = new Map<string, AnimatorControllerLike>();
@@ -187,12 +204,12 @@ export class AnimatorSystem {
     this.motion.clear();
   }
 
-  /** The player character an object is (or is under), or null. */
-  private characterOf(id: string, characters: ReadonlySet<string>): string | null {
-    if (characters.size === 0) return null;
+  /** The object of `owners` (player characters, networked objects) an object is or is under, or null. */
+  private characterOf(id: string, owners: { readonly size: number; has(id: string): boolean }): string | null {
+    if (owners.size === 0) return null;
     let cur: string | undefined = id;
     for (let depth = 0; cur !== undefined && depth < 64; depth++) {
-      if (characters.has(cur)) return cur;
+      if (owners.has(cur)) return cur;
       cur = this.parentOf.get(cur);
     }
     return null;
@@ -228,6 +245,7 @@ export class AnimatorSystem {
     const ids = this.host.characterIds();
     const motions = new Map(ids.map((id) => [id, this.characterMotion(id)]));
     const characters = new Set(ids);
+    const feeds = this.host.netFeeds?.() ?? NO_FEEDS;
     const fired: AnimatorEventRecord[] = [];
     const dt = 1 / this.host.hz;
     const off = this.host.inactive();
@@ -243,6 +261,12 @@ export class AnimatorSystem {
         machine.set('grounded', grounded);
         machine.set('velocityY', vy);
         if (landed) machine.trigger('landed');
+      }
+      const net = this.characterOf(id, feeds);
+      if (net !== null) {
+        const f = feeds.get(net)!;
+        if (f.speedParam !== '') machine.set(f.speedParam, f.speed);
+        if (f.movingParam !== '') machine.set(f.movingParam, f.moving);
       }
       for (const e of machine.step(dt)) fired.push(Object.freeze({ entityId: id, name: e.name, clip: e.clip, stepIndex }));
       if (rec.look !== null) this.stepLook(id, rec.machine, rec.look, dt);

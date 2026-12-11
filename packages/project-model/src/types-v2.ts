@@ -517,6 +517,8 @@ export interface PrefabComponentsV4Extra {
   hitbox?: EntityComponentsV3['hitbox'];
   climbVolume?: EntityComponentsV3['climbVolume'];
   gravity?: EntityComponentsV3['gravity'];
+  netObject?: EntityComponentsV3['netObject'];
+  netTransform?: EntityComponentsV3['netTransform'];
   audioSource?: { assetId: string; volume: number; range: number; distanceModel?: 'linear' | 'inverse' | 'exponential'; refDistance?: number; rolloff?: number };
   faceMovement?: import('./blocks').FaceMovementComponent;
   /** A player character, its spawn, lights and cameras: a prefab holds what a scene object can (`PREFAB_V4_COMPONENTS`). */
@@ -662,6 +664,8 @@ export interface GameplaySettings {
   texture_budget_mb?: number;
   /** The most frames per second Play and the export draw (30, 60, 120; absent or 0: none, the display's rate). */
   frame_rate_cap?: number;
+  /** Frames a second the game runs while its page is hidden, drawing nothing (absent: `DEFAULT_HIDDEN_STEP_HZ`). */
+  hidden_step_hz?: number;
   /** The kind of ambient occlusion where a look turns it on (0 off, 1 SSAO, 2 GTAO; absent: SSAO). */
   ambient_occlusion?: number;
   /** The share of the screen's resolution Play and the export draw at (0.5–1; absent: 1). */

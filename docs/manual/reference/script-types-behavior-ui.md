@@ -1,8 +1,83 @@
-# Script API types (from `BehaviorStats`)
+# Script API types (from `BehaviorUi`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-ui"></a>
+## `BehaviorUi`
+
+```ts
+export interface BehaviorUi {
+  /**
+   * Publish a value at a view-model path ("hud.hp", "party.0.name"): a number, text (≤ 1024), true/false, null, a list (≤ 256) or an object (≤ 64 keys). `false` for a bad path or value, or past the view model's 64 KiB.
+   * @graphNode Set UI value
+   */
+  set(path: string, value: unknown): boolean;
+  /**
+   * The published value at a path (null when there is none).
+   * @graphPure
+   * @graphNode UI value
+   */
+  get(path: string): unknown;
+  /**
+   * Remove a path from the view model (`false` when it was not there).
+   * @graphNode Clear UI value
+   */
+  clear(path: string): boolean;
+  /**
+   * Show a UI document (on top of its layer; `layer` and `modal` override the document's). `false` when there is no such document.
+   * @graphNode Show UI
+   * @graphLabel docId document
+   */
+  show(docId: string, options?: { layer?: number; modal?: boolean }): boolean;
+  /**
+   * Hide a shown UI document (`false` when it was not shown).
+   * @graphNode Hide UI
+   * @graphLabel docId document
+   */
+  hide(docId: string): boolean;
+  /**
+   * The document is shown.
+   * @graphPure
+   * @graphNode UI shown
+   * @graphLabel docId document
+   */
+  isShown(docId: string): boolean;
+  /**
+   * Play a tween of a document (on a widget, or the whole document). Presentation only.
+   * @graphNode Play UI tween
+   * @graphLabel docId document
+   */
+  play(docId: string, tween: string, widgetId?: string): boolean;
+  /**
+   * Move the keyboard/gamepad focus to a widget of a shown document; `index` names the list item the widget is in (absent: the first such widget). `false` for an unknown document, a bad widget id or index.
+   * @graphNode Focus UI widget
+   * @graphLabel docId document
+   * @graphLabel widgetId widget
+   * @graphLabel index list item
+   */
+  focus(docId: string, widgetId: string, index?: number): boolean;
+  /**
+   * The view the UI is drawn over: its size in CSS px, its aspect (width / height) and the device pixels per CSS px. Read from the page each frame (not simulation state: a replay in another window reads that window's); 1280 × 720 at 1 until the page reported it.
+   * @graphPure
+   * @graphNode UI view
+   */
+  view(): BehaviorUiView;
+  /**
+   * The UI events of this step (clicks, submits, focus changes, shows and hides), in order.
+   * @graphPure
+   * @graphNode UI events
+   */
+  events(): readonly BehaviorUiEvent[];
+  /**
+   * The first UI event of this step with this name (a button's or an input's event), or null.
+   * @graphPure
+   * @graphNode UI event
+   */
+  event(name: string): BehaviorUiEvent | null;
+}
+```
 
 <a id="script-type-behavior-stats"></a>
 ## `BehaviorStats`
@@ -45,6 +120,12 @@ export interface BehaviorStats {
   readonly lighting: BehaviorStatsLighting;
   /** The window the times are measured over (ms). */
   readonly windowMs: number;
+  /**
+   * Each network endpoint's latest connection: state, round trip, messages and bytes each way, events waiting
+   * (counted by the simulation, not the page; empty before a connection opens).
+   * @graphNode skip connections are read from code
+   */
+  readonly net: readonly NetLinkStats[];
 }
 ```
 
@@ -581,6 +662,12 @@ export interface UiEventRecord {
   readonly value?: number | string | boolean | null;
   /** The list item it happened in (the item's index), when it came from a list template. */
   readonly index?: number;
+  /**
+   * A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so
+   * in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the
+   * text (a replay, which never had it, reads as many `*`).
+   */
+  readonly secret?: true | number;
 }
 ```
 
@@ -731,6 +818,8 @@ export interface InputStatusEntry {
   readonly events?: readonly InputRebindEvent[];
   /** The player profile whose bindings are in effect. */
   readonly profile?: string;
+  /** The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes. */
+  readonly hidden?: boolean;
 }
 ```
 
@@ -758,6 +847,47 @@ export interface AssetHandleAnswer {
   readonly assets?: readonly string[];
   /** Why the load failed (not ok only). */
   readonly message?: string;
+}
+```
+
+<a id="script-type-net-event-record"></a>
+## `NetEventRecord`
+
+```ts
+/** One network event as input (`ActionFrame.net`): the connection, the kind, the arrival time (ms, the host's clock). */
+export interface NetEventRecord {
+  /** The connection (`NetConnection.id`). */
+  readonly c: number;
+  readonly k: NetEventKind;
+  /** When it arrived (ms on the host's clock). */
+  readonly t: number;
+  /** A message's bytes (message only). */
+  readonly d?: Uint8Array;
+  /** A close's code (close only). */
+  readonly code?: number;
+  /** A close's reason or an error's message. */
+  readonly reason?: string;
+}
+```
+
+<a id="script-type-net-sent-record"></a>
+## `NetSentRecord`
+
+```ts
+/**
+ * One message a step sent, as a recording keeps it (`ActionFrame.netSent`):
+ * the connection, the length and the bytes, or for a secret send (a
+ * password) the length only — a secret's bytes are never stored.
+ */
+export interface NetSentRecord {
+  /** The connection (`NetConnection.id`). */
+  readonly c: number;
+  /** The message's length (bytes). */
+  readonly n: number;
+  /** The bytes (absent for a secret send). */
+  readonly d?: Uint8Array;
+  /** A secret send: only its length is kept. */
+  readonly s?: true;
 }
 ```
 
@@ -1215,154 +1345,5 @@ export interface FluidEventRecord {
   /** Its speed along Y as it crossed (m/s; negative: falling in). */
   readonly speed: number;
   readonly stepIndex: number;
-}
-```
-
-<a id="script-type-behavior-random-stream"></a>
-## `BehaviorRandomStream`
-
-```ts
-/**
- * One seeded random number stream (`ctx.random`, `ctx.random.stream(name)`).
- * Replay-safe: the numbers come from the project's `random_seed` setting mixed with the
- * script id, the object's id and the stream name, and advance only when drawn — a replay,
- * the simulation worker and the page all draw the same numbers. Each new run starts over.
- */
-export interface BehaviorRandomStream {
-  /**
-   * A number in [0, 1) (a multiple of 2^-32).
-   * @graphNode Seeded random
-   */
-  next(): number;
-  /**
-   * A number in [min, max).
-   * @graphNode Seeded random range
-   * @graphDefault max 1
-   */
-  range(min: number, max: number): number;
-  /**
-   * A whole number from `min` to `max`, both included (the bounds are rounded inward).
-   * @graphNode Seeded random integer
-   * @graphDefault max 6
-   */
-  int(min: number, max: number): number;
-  /**
-   * True with probability `p` (0: never, 1: always).
-   * @graphNode Seeded chance
-   * @graphDefault p 0.5
-   */
-  chance(p: number): boolean;
-  /**
-   * One item of `list` chosen evenly, or `undefined` when it is empty.
-   * @graphNode skip a list's random item is Seeded random integer with the list's Get item
-   */
-  pick<T>(list: readonly T[]): T | undefined;
-}
-```
-
-<a id="script-type-character-walk-options"></a>
-## `CharacterWalkOptions`
-
-```ts
-/** `ctx.character.walkTo`'s options. */
-export interface CharacterWalkOptions {
-  /** At the run speed. */
-  run?: boolean;
-  /** How near the mark counts as arrived (m, 0.01–100; absent: 0.1). */
-  arrive?: number;
-  /** Degrees about +Y to face once arrived (absent: as it walked in). */
-  facing?: number;
-  /** The player controller's object (absent: the first). */
-  entityId?: string;
-}
-```
-
-<a id="script-type-behavior-look-value"></a>
-## `BehaviorLookValue`
-
-```ts
-/**
- * A look override (`ctx.look.set`): an emissive glow and a tint
- * multiplied into the object's own colour, on every mesh under the object.
- */
-export interface BehaviorLookValue {
-  /** The glow colour ('#rrggbb'). */
-  emissive?: string;
-  /** How strongly it glows (0–4; absent with a glow colour: 1). */
-  emissiveIntensity?: number;
-  /** A colour ('#rrggbb') multiplied into the object's own colour. */
-  tint?: string;
-}
-```
-
-<a id="script-type-audio-play-options"></a>
-## `AudioPlayOptions`
-
-```ts
-/** Options of `ctx.audio.play`. */
-export interface AudioPlayOptions {
-  /** 0–1 (1). */
-  volume?: number;
-  /** Loop until stopped (false). */
-  loop?: boolean;
-  /** Playback rate, 0.25–4 (1: as recorded; 2: an octave up and twice as fast). */
-  pitch?: number;
-  /** The bus (sfx). */
-  bus?: 'sfx' | 'music' | 'voice' | 'ui';
-  /** Seconds to fade in from silence (0). */
-  fadeIn?: number;
-  /** Positional: follow this entity (`position` is then an offset from it). */
-  entityId?: string;
-  /** Positional: world position in metres (or the offset from `entityId`). */
-  position?: readonly number[];
-  /** Positional: linear, inverse or exponential (linear). */
-  distanceModel?: 'linear' | 'inverse' | 'exponential';
-  /** Positional: full volume within this distance, m (2). */
-  refDistance?: number;
-  /** Positional: silent (linear) or no more fading (others) beyond this distance, m (30). */
-  maxDistance?: number;
-  /** Positional: how fast it fades (1). */
-  rolloff?: number;
-  /**
-   * How late it may still start, in ms (500): a sound whose file is not
-   * ready when it is played starts when it is, unless that is later than
-   * this; then it is dropped (the audio observation says which happened).
-   * 0: now or never. The simulation's timing never waits for it.
-   */
-  maxLateMs?: number;
-  /**
-   * What the sound belongs to (`object`): it stops when the script's object
-   * leaves the game (its scene unloads or reloads, a spawned copy is
-   * destroyed); `scene`: when the object's scene unloads or reloads (a
-   * spawned copy's: with the copy); `none`: it plays until stopped.
-   */
-  owner?: 'object' | 'scene' | 'none';
-  /** Seconds it fades out over when its owner stops it (0). */
-  fadeOut?: number;
-}
-```
-
-<a id="script-type-audio-finished-event"></a>
-## `AudioFinishedEvent`
-
-```ts
-/** A script sound's end (`ctx.audio.events()`), seen in the step after it happened. */
-export interface AudioFinishedEvent {
-  readonly kind: 'finished';
-  readonly handle: number;
-  readonly assetId: string;
-  /** `ended`: it played to its end; `stopped`: a script stopped it (after its fade). */
-  readonly reason: 'ended' | 'stopped';
-}
-```
-
-<a id="script-type-audio-music-options"></a>
-## `AudioMusicOptions`
-
-```ts
-/** Options of `ctx.audio.music`. */
-export interface AudioMusicOptions {
-  /** What the track belongs to (`object`; see `AudioPlayOptions.owner`): when it goes, the music is released over the track's fade. */
-  owner?: 'object' | 'scene' | 'none';
 }
 ```

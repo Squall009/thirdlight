@@ -21,6 +21,7 @@ import { InputPanel } from '../InputPanel';
 import { TagsPanel } from '../TagsPanel';
 import { CollisionLayersPanel } from '../CollisionLayersPanel';
 import { LightLayersPanel } from '../LightLayersPanel';
+import { NetEndpointsPanel } from './NetEndpointsPanel';
 import { SavesPanel } from '../SavesPanel';
 import { ModesPanel } from '../ModesPanel';
 import { ShellPanel } from '../ShellPanel';
@@ -36,7 +37,7 @@ import { AudioPanel } from './AudioPanel';
 import { DialogueSettingsPanel } from './DialogueSettingsPanel';
 import { TrustPanel } from './TrustPanel';
 
-export type SettingsSection = 'gameplay' | 'input' | 'tags' | 'layers' | 'lightLayers' | 'quality' | 'audio' | 'dialogue' | 'saves' | 'modes' | 'shell' | 'scripts' | 'trust';
+export type SettingsSection = 'gameplay' | 'input' | 'tags' | 'layers' | 'lightLayers' | 'network' | 'quality' | 'audio' | 'dialogue' | 'saves' | 'modes' | 'shell' | 'scripts' | 'trust';
 
 /**
  * The sub-tabs in the order the window lists them, with the words the search
@@ -49,6 +50,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{ id: SettingsSection; label: stri
   { id: 'tags', label: 'Tags', keywords: ['tag', 'labels'] },
   { id: 'layers', label: 'Collision layers', keywords: ['physics', 'collision', 'layers', 'masks'] },
   { id: 'lightLayers', label: 'Light layers', keywords: ['lighting', 'layers', 'light mask', 'shadow caster mask', 'rendering layers', 'lighting channels'] },
+  { id: 'network', label: 'Network', keywords: ['endpoints', 'servers', 'online', 'websocket', 'connection', 'multiplayer'] },
   { id: 'quality', label: 'Quality', keywords: ['graphics', 'rendering', 'quality level'] },
   { id: 'audio', label: 'Audio', keywords: ['sound', 'event sounds', 'cues', 'signals'] },
   { id: 'dialogue', label: 'Dialogue', keywords: ['speakers', 'portraits', 'voice', 'text speed', 'backlog', 'conversations'] },
@@ -221,6 +223,8 @@ function Section(props: ProjectSettingsWindowProps & { id: SettingsSection }): J
       );
     case 'lightLayers':
       return <LightLayersPanel names={s.lightLayers} error={s.lightLayersError} onSetNames={(next) => void s.saveLightLayers(next)} />;
+    case 'network':
+      return <NetEndpointsPanel endpoints={s.netEndpoints} error={s.netEndpointsError} onSetEndpoints={(next) => void s.saveNetEndpoints(next)} />;
     case 'quality':
       return (
         <QualityPanel

@@ -6,7 +6,9 @@
  * A collider is static where its object stays. It becomes a kinematic body,
  * posed every step from its object's world transform, once the object or one
  * of its parents is moved by something other than physics — a script that
- * owns its transform, a timeline's transform track, a mover (a mover's own
+ * owns its transform, a timeline's transform track, its server (a networked
+ * transform: rays and pointer picks find it where it is drawn, physics never
+ * moves it), a mover (a mover's own
  * collider is the mover's; a collider on its child follows it here). This is
  * Unity's rule that a collider moves with its transform and a moving one
  * belongs on a kinematic body; Godot's AnimatableBody does the same. A mesh
@@ -61,6 +63,8 @@ export class ColliderSystem {
   private readonly movers = new Set<string>();
   /** Colliders posed every step from their world transform, and the shape each was built with. */
   private readonly moving = new Map<string, ColliderShape3D>();
+  /** Objects with a networked transform (their server moves them). */
+  private readonly netMoved = new Set<string>();
   /** Objects a timeline moved. */
   private readonly timelineMoved = new Set<string>();
   /** Mesh colliders already reported as unable to follow. */
@@ -115,6 +119,7 @@ export class ColliderSystem {
       const c = (e.components ?? {}) as Readonly<Record<string, unknown>>;
       if (c['collider'] !== undefined && c['controller'] === undefined) this.components.set(e.id, c);
       if (c['mover'] !== undefined) this.movers.add(e.id);
+      if (c['netTransform'] !== undefined) this.netMoved.add(e.id);
     }
     this.dirty = true;
   }
@@ -124,6 +129,7 @@ export class ColliderSystem {
     for (const id of ids) {
       this.components.delete(id);
       this.movers.delete(id);
+      this.netMoved.delete(id);
       this.moving.delete(id);
       this.timelineMoved.delete(id);
     }
@@ -146,11 +152,11 @@ export class ColliderSystem {
     this.dirty = true;
   }
 
-  /** Whether `id` or a parent of it is moved by a script, a timeline or a mover (`self`: its own mover counts). */
+  /** Whether `id` or a parent of it is moved by a script, a timeline, its server or a mover (its own mover does not count). */
   private followsMovement(id: string, owned: ReadonlySet<string>): boolean {
     let at: string | null | undefined = id;
     for (let depth = 0; at !== null && at !== undefined && depth < MAX_CHAIN; depth += 1) {
-      if (owned.has(at) || this.timelineMoved.has(at) || (at !== id && this.movers.has(at))) return true;
+      if (owned.has(at) || this.timelineMoved.has(at) || this.netMoved.has(at) || (at !== id && this.movers.has(at))) return true;
       at = this.host.parentOf(at);
     }
     return false;

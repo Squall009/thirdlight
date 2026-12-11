@@ -79,6 +79,27 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "readonly AssetHandleAnswer[] | undefined",
       "optional": true,
       "doc": "Optional: the host's answers to the scripts' asset loads this step (ready with the ids loaded, or failed) — part of the input so a recording replays them at the step they arrived, however long a load took. Absent: none."
+    },
+    {
+      "name": "net",
+      "kind": "property",
+      "detail": "readonly NetEventRecord[] | undefined",
+      "optional": true,
+      "doc": "Optional: the network events of this step (a connection opened, a message, a close, an error), in arrival order with their arrival time — part of the input so a recording replays them at the step they arrived. Absent: none."
+    },
+    {
+      "name": "netSent",
+      "kind": "property",
+      "detail": "readonly NetSentRecord[] | undefined",
+      "optional": true,
+      "doc": "Optional, in a recording only: the messages this step sent (a secret send by its length alone). Output kept beside the input, so a replay with no server can compare what it sends; never applied as input."
+    },
+    {
+      "name": "netTime",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "Optional: the local time (ms, the clock network events are stamped with) the step was sampled at, once a connection was opened — part of the input so a replay reads the same `ctx.net.time.now()` and server time. Absent: no connection yet."
     }
   ],
   "AnimatorEventRecord": [
@@ -920,6 +941,14 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Load assets by id, address or label and release them: a handle's state says when they are ready (the game never waits for a load); release every handle you load."
     },
     {
+      "name": "net",
+      "kind": "property",
+      "detail": "BehaviorNet | undefined",
+      "type": "BehaviorNet",
+      "optional": true,
+      "doc": "Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary messages, read this step's events (open, message, close, error) in the order they arrived. The engine holds the socket; the events arrive"
+    },
+    {
       "name": "ui",
       "kind": "property",
       "detail": "BehaviorUi | undefined",
@@ -1516,6 +1545,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The player used a gamepad last (else the keyboard or mouse)."
     },
     {
+      "name": "pageHidden",
+      "kind": "method",
+      "detail": "(): boolean",
+      "doc": "The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too)."
+    },
+    {
       "name": "bindings",
       "kind": "method",
       "detail": "(): readonly InputActionStatus[]",
@@ -1817,6 +1852,118 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(): number",
       "doc": "Seconds since the current mode was entered."
+    }
+  ],
+  "BehaviorNet": [
+    {
+      "name": "open",
+      "kind": "method",
+      "detail": "(endpoint: string): NetConnection | null",
+      "returns": "NetConnection",
+      "doc": "Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's connection while it is connecting or open. Null for an id the project does not declare (said in the play log)."
+    },
+    {
+      "name": "connection",
+      "kind": "method",
+      "detail": "(endpoint: string): NetConnection | null",
+      "returns": "NetConnection",
+      "doc": "The endpoint's latest connection (any state), or null when none was opened."
+    },
+    {
+      "name": "events",
+      "kind": "method",
+      "detail": "(endpoint?: string | undefined): readonly NetEvent[]",
+      "doc": "This step's events (of one endpoint, or of all), in the order they arrived."
+    },
+    {
+      "name": "time",
+      "kind": "property",
+      "detail": "BehaviorNetTime",
+      "type": "BehaviorNetTime",
+      "doc": "The local clock and the round trips that feed each endpoint's estimate of its server's clock."
+    },
+    {
+      "name": "objects",
+      "kind": "property",
+      "detail": "BehaviorNetObjects",
+      "type": "BehaviorNetObjects",
+      "doc": "The objects with a network identity (`netObject`), and the snapshots and paths that move them."
+    },
+    {
+      "name": "serverTime",
+      "kind": "method",
+      "detail": "(endpoint: string): number | null",
+      "doc": "The endpoint's server time now (ms on the server's clock: this step's local time plus the smoothed offset), or null before its first sample."
+    },
+    {
+      "name": "rtt",
+      "kind": "method",
+      "detail": "(endpoint: string): number | null",
+      "doc": "The endpoint's smoothed round trip (ms), or null before its first sample."
+    },
+    {
+      "name": "decoder",
+      "kind": "method",
+      "detail": "(endpoint: string, decode: NetMessageDecoder | null): boolean",
+      "doc": "Name the endpoint's messages for tools (the message list of a game observation, the playtest's waits): `decode` is given each message's bytes and direction ('in' or 'out') as it is received or sent and returns a short name, or null. Null re"
+    }
+  ],
+  "BehaviorNetObjects": [
+    {
+      "name": "find",
+      "kind": "method",
+      "detail": "(space: string, netId: number): string | null",
+      "doc": "The object with this network id in the space, or null."
+    },
+    {
+      "name": "snapshots",
+      "kind": "method",
+      "detail": "(space: string, batch: NetSnapshotBatch): number",
+      "doc": "Feed snapshots (see `NetSnapshotBatch`) to the space's objects with a networked transform; each is drawn its delay behind the server's clock. Returns how many were taken (an unknown id, an object without a networked transform or numbers tha"
+    },
+    {
+      "name": "paths",
+      "kind": "method",
+      "detail": "(space: string, batch: NetPathBatch): number",
+      "doc": "Give the space's objects paths (see `NetPathBatch`): each follows its points at its speed from its start time on the server's clock, standing on the ground with its transform's `ground`. Returns how many were taken."
+    },
+    {
+      "name": "predict",
+      "kind": "method",
+      "detail": "(space: string, netId: number, move: NetPredictMove): boolean",
+      "doc": "Move the object the local player drives (a networked transform with `predict`) at once, before its server answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later (`snapshots`, `paths`) co"
+    },
+    {
+      "name": "spawn",
+      "kind": "method",
+      "detail": "(space: string, batch: NetSpawnBatch): number",
+      "doc": "Queue copies of a networked prefab (see `NetSpawnBatch`): each comes in with its network id in the space, at its start position and facing, with its own property values, as the step's spawn budget allows (a crowd takes a few steps; `find` n"
+    },
+    {
+      "name": "despawn",
+      "kind": "method",
+      "detail": "(space: string, netIds?: ArrayLike<number> | undefined): number",
+      "doc": "The copies with these network ids leave (at the next step boundary; `find` no longer names them now): a copy without a script waits in its prefab's pool for a later spawn, one with a script is destroyed. No ids: every copy of the space, its"
+    },
+    {
+      "name": "events",
+      "kind": "method",
+      "detail": "(space?: string | undefined): readonly NetObjectEvent[]",
+      "doc": "The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of all."
+    }
+  ],
+  "BehaviorNetTime": [
+    {
+      "name": "now",
+      "kind": "method",
+      "detail": "(): number | null",
+      "doc": "This step's local time (ms, the clock events' `time` is on): the stamp a ping carries. Null until a connection was opened."
+    },
+    {
+      "name": "sample",
+      "kind": "method",
+      "detail": "(endpoint: string, sent: number, server: number, received?: number | undefined): boolean",
+      "doc": "One round trip of the game's ping: `sent` the local time the ping carried, `server` the server's time in its answer, `received` the answer's arrival (absent: the newest message event of the endpoint this step). False (said in the play log) "
     }
   ],
   "BehaviorPatrol": [
@@ -2494,6 +2641,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "The window the times are measured over (ms)."
+    },
+    {
+      "name": "net",
+      "kind": "property",
+      "detail": "readonly NetLinkStats[]",
+      "doc": "Each network endpoint's latest connection: state, round trip, messages and bytes each way, events waiting (counted by the simulation, not the page; empty before a connection opens)."
     }
   ],
   "BehaviorStatsLighting": [
@@ -2788,6 +2941,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | undefined",
       "optional": true,
       "doc": "The list item it came from."
+    },
+    {
+      "name": "secret",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings, observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`."
     }
   ],
   "BehaviorUiView": [
@@ -3504,6 +3664,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "string | undefined",
       "optional": true,
       "doc": "The player profile whose bindings are in effect."
+    },
+    {
+      "name": "hidden",
+      "kind": "property",
+      "detail": "boolean | undefined",
+      "optional": true,
+      "doc": "The game's page was hidden (true: another tab, minimised) or shown again (false); sent when it changes."
     }
   ],
   "IntentSet": [
@@ -3650,6 +3817,38 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "z",
       "kind": "property",
       "detail": "number"
+    }
+  ],
+  "NetConnection": [
+    {
+      "name": "id",
+      "kind": "property",
+      "detail": "number",
+      "doc": "The connection's number (unique for the play)."
+    },
+    {
+      "name": "endpoint",
+      "kind": "property",
+      "detail": "string",
+      "doc": "The endpoint id it was opened by."
+    },
+    {
+      "name": "state",
+      "kind": "property",
+      "detail": "NetConnectionState",
+      "doc": "'connecting', 'open', 'closing' or 'closed'."
+    },
+    {
+      "name": "send",
+      "kind": "method",
+      "detail": "(data: Uint8Array<ArrayBufferLike>, options?: { readonly secret?: boolean | undefined; } | undefined): boolean",
+      "doc": "Send one binary message (at most 1 MiB). Never blocks: the message leaves at the end of the step. False when the connection is not open, the message is too long, the step's sends would pass the connection's buffer (1 MiB) or the step alread"
+    },
+    {
+      "name": "close",
+      "kind": "method",
+      "detail": "(code?: number | undefined, reason?: string | undefined): void",
+      "doc": "Close it (an optional code 1000 or 3000–4999 and a reason of up to 123 characters); its `close` event follows."
     }
   ],
   "PhysicsHit": [
@@ -4002,6 +4201,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The most frames per second Play and the export draw (30, 60, 120; absent or 0: none, the display's rate)."
     },
     {
+      "name": "hidden_step_hz",
+      "kind": "property",
+      "detail": "number | undefined",
+      "optional": true,
+      "doc": "Frames a second the game runs while its page is hidden, drawing nothing (absent: `DEFAULT_HIDDEN_STEP_HZ`)."
+    },
+    {
       "name": "ambient_occlusion",
       "kind": "property",
       "detail": "number | undefined",
@@ -4322,6 +4528,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | undefined",
       "optional": true,
       "doc": "The list item it happened in (the item's index), when it came from a list template."
+    },
+    {
+      "name": "secret",
+      "kind": "property",
+      "detail": "number | true | undefined",
+      "optional": true,
+      "doc": "A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the text (a replay, which"
     }
   ],
   "Vec2": [

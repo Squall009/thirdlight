@@ -24,7 +24,7 @@
 import type { SpanCategory } from './profiler';
 
 /** The time slices the arbiter hands out. */
-export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour'] as const;
+export const FRAME_SLICE_IDS = ['voxelBatch', 'farSelect', 'voxelDerive', 'voxelEditDerive', 'voxelCollisionAdd', 'staticMerge', 'decalClip', 'surfacePrepare', 'probePlace', 'scenePrep', 'scatterBuild', 'farFinePack', 'voxelCover', 'fluidSettle', 'impostorBake', 'fogWindow', 'farRecolour', 'netSpawn'] as const;
 export type FrameSliceId = (typeof FRAME_SLICE_IDS)[number];
 
 /** One slice: a share of the frame interval, or fixed milliseconds; the budget category it is spent in, and the thread it runs on. */
@@ -55,7 +55,11 @@ export interface FrameSlice {
  * Play start's dozens of gas chunks at once would land on one frame; a scroll's
  * slabs are never cut); the far bricks baked again after a far palette change
  * 4 ms a frame (a town's materials arriving changes the palette under every
- * resident far node: baked in one task, that is many frames' time at once).
+ * resident far node: baked in one task, that is many frames' time at once);
+ * networked copies a server asks for 2 ms a step (a crowd arriving with a map
+ * is hundreds of copies: spread over steps, never one step's whole frame). The
+ * spawn queue spends it by the copies' measured cost, not by a clock, so a
+ * replay releases the same copies in the same steps.
  */
 export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = Object.freeze({
   voxelBatch: Object.freeze({ category: 'voxelApply', thread: 'page', share: 0.25 }),
@@ -75,6 +79,7 @@ export const FRAME_SLICE_DEFAULTS: Readonly<Record<FrameSliceId, FrameSlice>> = 
   impostorBake: Object.freeze({ category: 'props', thread: 'page', ms: 2 }),
   fogWindow: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 1 }),
   farRecolour: Object.freeze({ category: 'voxelApply', thread: 'page', ms: 4 }),
+  netSpawn: Object.freeze({ category: 'other', thread: 'sim', ms: 2 }),
 } satisfies Record<FrameSliceId, FrameSlice>);
 
 /** A slice as a reader of the arbiter gets it: its milliseconds at the interval it was asked at. */

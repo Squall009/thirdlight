@@ -95,6 +95,8 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
         occlusion: sources.occlusion?.() ?? ENGINE_STATS_NONE.occlusion,
         lighting: sources.lighting?.() ?? ENGINE_STATS_NONE.lighting,
         windowMs: round(elapsed),
+        // The connections' counters are the simulation's (joined where scripts read ctx.stats).
+        net: ENGINE_STATS_NONE.net,
       };
       windowStart = now;
       frames = 0;

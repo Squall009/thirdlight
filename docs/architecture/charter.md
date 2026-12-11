@@ -49,7 +49,7 @@ Hosting is an implementation detail for the user: opening the editor should not 
 
 Built since the first release: material and shader graphs (phase 18), probe baking and a surface radiance cache with bounced light (29, 42), occlusion culling (33), generated model LODs, terrain (30), GPU particle effects (20), timelines (23), visual scripting (19).
 
-Networking for a game whose authority is its own server (a connection, messages in the step, networked objects as components) is planned as phase 54 (owner, 2026-12-08). Still deferred: engine-hosted multiplayer (local co-op, replication, a headless server export; noted in `docs/plan-phase-54.md` §10), collaborative editing and embedded agents. Mobile is no longer a target (owner, 2026-10-28). RPG and other genre systems are game code in the game repos, never engine features (phase 24).
+Networking for a game whose authority is its own server (a connection, messages in the step, networked objects as components) is built in phase 54 (owner, 2026-12-08; built 2026-12-11). Still deferred: engine-hosted multiplayer (local co-op, replication, a headless server export; noted in `docs/plan-phase-54.md` §10), collaborative editing and embedded agents. Mobile is no longer a target (owner, 2026-10-28). RPG and other genre systems are game code in the game repos, never engine features (phase 24).
 
 Deferred is not prohibited, but a future requirement does not justify a speculative framework now.
 

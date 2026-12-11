@@ -25,16 +25,23 @@ import {
   createLocalSimAccess,
   linkBehaviorModules,
   memoryProjectSaveBackend,
+  linkTransport,
+  NetHost,
+  recordedTransport,
+  runSimWorker,
+  socketTransport,
   startRemoteSimulation,
   stepDigest,
   type GameHost,
+  type NetTransport,
   type ManifestBehaviorRow,
   type ProjectSaveBackend,
   type SimAccess,
+  type SimWorkerDeps,
   type SimWorkerHandle,
 } from '@thirdlight/game-host';
 import { createPhysicsPort3D } from '@thirdlight/physics-rapier';
-import { createRecordedActionSource, type ActionFrame, type Runtime } from '@thirdlight/runtime';
+import { createRecordedActionSource, type ActionFrame, type NetLinkConditions, type Runtime } from '@thirdlight/runtime';
 import { MODULE_SPECS, modulesOf } from '../../game-modules';
 
 type Any = any;
@@ -122,6 +129,21 @@ export interface HarnessConfig {
    * added here) made through the runtime and written by the host.
    */
   readonly storage?: boolean;
+  /** The network endpoints' addresses by id: `ctx.net`'s sockets open where the simulation runs (the worker, or here). */
+  readonly net?: {
+    readonly addresses: Readonly<Record<string, string>>;
+    /** Single mode: the link (absent: the socket, or the recorded transport for a replay). */
+    readonly transport?: NetTransport;
+    /** Single mode: the network clock (ms; absent: the host's). */
+    readonly clock?: () => number;
+    /** The link conditions (Play's test setting), over the link in both modes. */
+    readonly link?: NetLinkConditions;
+  };
+  /**
+   * Worker mode only: run the worker core on this thread with these extra platform pieces (a driven clock and
+   * timers, a network transport) instead of in a worker thread; messages are copied as a thread would.
+   */
+  readonly workerHere?: Partial<SimWorkerDeps>;
 }
 
 export interface Harness {
@@ -142,7 +164,25 @@ export interface Harness {
    * worker, in worker mode), carried out by the host into its storage.
    */
   storage(): Promise<Record<string, unknown>>;
+  /** Worker mode: the page was hidden or shown at its time `now` (seconds). */
+  setHidden?(hidden: boolean, now: number): void;
   dispose(): Promise<void>;
+}
+
+/** The worker core on this thread (`HarnessConfig.workerHere`): each message copied and delivered on a later task. */
+export function startHereSimWorker(extra: Partial<SimWorkerDeps>): SimWorkerHandle {
+  let toPage: ((m: unknown) => void) | null = null;
+  let toWorker: ((m: unknown) => void) | null = null;
+  const later = (fn: (() => void) | null): void => void setTimeout(() => fn?.(), 0);
+  runSimWorker(
+    { post: (m) => later(() => toPage?.(structuredClone(m))), listen: (fn) => void (toWorker = fn) },
+    { importModule: (url) => import(/* @vite-ignore */ url), moduleSpecs: MODULE_SPECS, ...extra },
+  );
+  return {
+    post: (m) => later(() => toWorker?.(structuredClone(m))),
+    listen: (fn) => void (toPage = fn),
+    terminate: () => undefined,
+  };
 }
 
 const STORAGE_SCHEMA = { version: 1, slots: 1, sections: ['storage'] };
@@ -245,7 +285,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       physics = cfg.wrapPhysics !== undefined ? cfg.wrapPhysics(made.port) : made.port;
     }
     const behaviorModules = await linkBehaviorModules(rows, pins, (path) => import(/* @vite-ignore */ urls[path]!));
-    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}) });
+    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, cfg.net.transport ?? (recorded !== null ? recordedTransport() : linkTransport(socketTransport(), cfg.net.link)), cfg.net.clock) } : {}) });
     const mounted = host.mount();
     if (!mounted.ok) throw new Error(JSON.stringify(mounted.error));
     await settleSaves(host);
@@ -273,7 +313,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       dispose: async () => host.dispose(),
     };
   }
-  const worker = await startNodeSimWorker();
+  const worker = cfg.workerHere !== undefined ? startHereSimWorker(cfg.workerHere) : await startNodeSimWorker();
   const remote = await startRemoteSimulation({
     worker,
     init: {
@@ -286,6 +326,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       modules,
       ...(cfg.variables !== undefined ? { variables: cfg.variables } : {}),
       ...(cfg.startMode !== undefined ? { startMode: cfg.startMode } : {}),
+      ...(cfg.net !== undefined ? { net: { addresses: cfg.net.addresses, ...(cfg.net.link !== undefined ? { link: cfg.net.link } : {}) } } : {}),
     },
     input: recorded !== null ? null : liveInput,
     ...(cfg.loadScene !== undefined ? { loadScene: cfg.loadScene } : {}),
@@ -316,6 +357,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
     audioCommands,
     tick,
     storage: () => storageOf(host, host.runtime, tick),
+    setHidden: (hidden, now) => remote.setHidden(hidden, now),
     dispose: async () => {
       host.dispose();
       await remote.dispose();

@@ -11,7 +11,7 @@
  */
 
 import { applyGraphOpsLocal } from '../graph/model';
-import type { DressingDef, PlaneLock, SaveSchema } from '@thirdlight/project-model';
+import type { DressingDef, NetEndpoint, PlaneLock, SaveSchema } from '@thirdlight/project-model';
 import type { DialogueDocument, DialogueSettings, DialogueSpeaker } from '@thirdlight/project-model';
 import type { AnimatorController, DescriptorRegistry, GraphDocument, GraphKindDef, EnvironmentConfig, SceneEnvironment, InputConfig, LightingBake, MaterialDef, EffectDef, ScriptLibrary, UiDocument, UiTheme, TimelineAsset, GameMode, EventCue, GameShell, LoadableEntry } from '@thirdlight/project-model';
 import type { ChangeData } from '@thirdlight/commands';
@@ -74,6 +74,8 @@ export class SessionProjectState {
   private collisionLayers: string[] = [];
   /** The light layer names by number (from `queryGameConfig`, then `setLightLayers` changes). */
   private lightLayers: string[] = [];
+  /** The network endpoints (from `queryGameConfig`, then `setNetEndpoints` changes). */
+  private netEndpoints: NetEndpoint[] = [];
   /** The game modes and behavior groups (from `queryGameConfig`, then setModes / setBehaviorGroups changes). */
   private modes: GameMode[] = [];
   private behaviorGroups: string[] = [];
@@ -118,6 +120,8 @@ export class SessionProjectState {
     this.collisionLayers = Array.isArray(layers) ? [...layers] : [];
     const lightLayers = (g as { lightLayers?: string[] }).lightLayers;
     this.lightLayers = Array.isArray(lightLayers) ? [...lightLayers] : [];
+    const endpoints = (g as { netEndpoints?: NetEndpoint[] }).netEndpoints;
+    this.netEndpoints = Array.isArray(endpoints) ? structuredClone(endpoints) : [];
     const modes = (g as { modes?: GameMode[] }).modes;
     this.modes = Array.isArray(modes) ? structuredClone(modes) : [];
     const groups = (g as { behaviorGroups?: string[] }).behaviorGroups;
@@ -194,6 +198,8 @@ export class SessionProjectState {
       this.collisionLayers = [...change.next];
     } else if (change.type === 'setLightLayers') {
       this.lightLayers = [...change.next];
+    } else if (change.type === 'setNetEndpoints') {
+      this.netEndpoints = structuredClone(change.next);
     } else if (change.type === 'setModes') {
       this.modes = structuredClone(change.next);
     } else if (change.type === 'setBehaviorGroups') {
@@ -347,6 +353,11 @@ export class SessionProjectState {
   /** The light layer names by number (index n names layer n + 1; "" or missing: unnamed). */
   getLightLayers(): string[] {
     return [...this.lightLayers];
+  }
+
+  /** The network endpoints (id, the export's address, the Play address). */
+  getNetEndpoints(): NetEndpoint[] {
+    return structuredClone(this.netEndpoints);
   }
 
   /** The game modes (the first is the start mode). */

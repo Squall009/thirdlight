@@ -20,6 +20,7 @@
  */
 import { threadProfiler as P } from '@thirdlight/shared';
 import { runtimeVoxels } from './runtime-voxels';
+import { RuntimeNet } from './net';
 import type { VoxelWorldObservation } from './voxel-observe';
 import type { RuntimeArgs } from './runtime-args';
 import { RuntimeSplines } from './splines';
@@ -29,7 +30,7 @@ import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } 
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
-import { projectFrameRateCap, seeThroughSettingsOfProject, type FogVolumeOverride } from '@thirdlight/project-model';
+import { HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject, type FogVolumeOverride } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
 import {
@@ -59,6 +60,7 @@ import { UiState, type UiEventRecord, type UiOutput, type UiStateView } from './
 import { EngineStatsHolder } from './engine-stats';
 import type { FramePacingStats } from './frame-pacing';
 import { FrameLoop } from './frame-loop';
+import { hiddenCatchUpSeconds } from './hidden-floor';
 import { ModeState, type ModeView } from './modes';
 import type { BehaviorDebugView, BehaviorPropertyView } from './behavior';
 import type { BehaviorLogLevel } from './intents';
@@ -130,9 +132,8 @@ export class RuntimeInstance implements Runtime {
   get curr(): ReadonlyMap<string, TransformState> {
     return this.sim.curr;
   }
-  private readonly snapshotId: string;
-  private readonly revision: number;
-  private readonly clockLabel: 'performance' | 'injected';
+  /** Which snapshot and revision run, and on which clock (the diagnostics' head). */
+  private readonly ident: { readonly snapshotId: string; readonly revision: number; readonly clockLabel: 'performance' | 'injected' };
   private readonly driverKind: 'raf' | 'manual';
   private onFrame?: () => void;
   private readonly modules: string[];
@@ -204,6 +205,8 @@ export class RuntimeInstance implements Runtime {
   /** The audio intent log (handles, fades, music, duck; the host plays its commands). */
   private readonly audio: AudioMixer;
   /** Scripts' asset handles (`ctx.assets`) and the host's answers waiting for the next sampled step. */
+  /** Scripts' network connections (`ctx.net`); the host's port holds the sockets, tools read its message ring. */
+  readonly net: RuntimeNet;
   private readonly assetHandles = new RuntimeAssetHandles((message) => this.faults.log('thirdlight.runtime:assets', 'warn', message));
   /** Effect and decal requests for the renderer (presentation only, never part of the simulation). */
   private readonly presentation = new PresentationRequests({ stepIndex: () => this.sim.stepIndex, prefab: (id) => this.entities.prefabs.get(id), problem: (code, message) => this.faults.problem(code, message) });
@@ -236,9 +239,11 @@ export class RuntimeInstance implements Runtime {
       timeScale: () => (this.modes.active ? this.modes.timeScale() : null),
       frameDone: () => this.onFrame?.(),
     }, args.isM2, args.timing.settleSteps);
-    this.snapshotId = args.snapshotId;
-    this.revision = args.revision;
-    this.clockLabel = args.clockLabel;
+    this.ident = { snapshotId: args.snapshotId, revision: args.revision, clockLabel: args.clockLabel };
+    this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message), args.actions.recorded === true, this.sim.hz, {
+      transform: (id) => this.sim.curr.get(id),
+      surfaceHeight: (x, y, z) => this.entities.voxels.api.surfaceAt(x, y, z)?.height ?? null,
+    });
     this.driverKind = args.driverKind;
     this.onFrame = args.onFrame;
     this.modules = [...args.modules];
@@ -250,8 +255,8 @@ export class RuntimeInstance implements Runtime {
     this.run.variables = args.variables;
     this.applyStartVariables();
     const rt = this;
-    const loopHost = { running: () => this.sim.stateName === 'running', clock: () => args.clock(), runFrame: (t: number) => this.frame.run(t) };
-    this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost);
+    const loopHost = { running: () => this.sim.stateName === 'running', clock: () => args.clock(), runFrame: (t: number, catchUp?: number) => this.frame.run(t, catchUp), visibility: (hidden: boolean) => this.input.queueHidden(hidden) };
+    this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost, hiddenStepHzOf(args.settings));
     this.chars = new RuntimeCharacters(this.sim, this.faults, {
       get blocks() { return rt.blocks; },
       get splines() { return rt.splines; },
@@ -300,6 +305,7 @@ export class RuntimeInstance implements Runtime {
     this.input = new RuntimeInput(this.sim, this.faults, args.actions, {
       get saves() { return rt.saves; },
       get assetHandles() { return rt.assetHandles; },
+      get net() { return rt.net; },
       get ui() { return rt.ui; },
       get dialogue() { return rt.dialogue; },
       get modes() { return rt.modes; },
@@ -317,6 +323,7 @@ export class RuntimeInstance implements Runtime {
       get materials() { return rt.materials; },
       get animators() { return rt.animators; },
       get blocks() { return rt.blocks; },
+      get netObjects() { return rt.net.objects; },
       get views() { return rt.views; },
       get sockets() { return rt.sockets; },
       get entityAccess() { return rt.entityAccess; },
@@ -340,6 +347,8 @@ export class RuntimeInstance implements Runtime {
     this.splines.flush(args.physics3d);
     // The start scenes' voxel worlds.
     this.entities.voxels.add(args.initialEntities);
+    // The start scenes' networked objects.
+    this.net.objects.add(args.initialEntities);
     // The start set's graph materials (the values scripts set per object).
     this.materials = new RuntimeMaterials(args.materialCatalog);
     this.materialIds = args.materialIds !== undefined ? new Set(args.materialIds) : null;
@@ -397,6 +406,7 @@ export class RuntimeInstance implements Runtime {
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
       inactive: () => this.entityAccess.inactive(),
+      netFeeds: () => this.net.objects.feeds(),
       stepIndex: () => this.sim.stepIndex,
       // The look-at reads the models' rigs and world matrices the sockets keep.
       rigOf: (id) => this.sockets.rigOf(id),
@@ -535,6 +545,7 @@ export class RuntimeInstance implements Runtime {
       shell: createShellControl({ listedIndex: () => rt.scenes.listedIndex(), count: () => rt.scenes.list.length, goTo: (i) => rt.scenes.requestListed(i), problem: (code, message) => rt.faults.problem(code, message) }),
       saves: this.saves,
       assetHandles: this.assetHandles,
+      net: this.net,
       ui: this.ui,
       engineStats: this.engineStats,
       loop: this.loop,
@@ -863,7 +874,7 @@ export class RuntimeInstance implements Runtime {
     return { ok: true };
   }
 
-  tick(nowSeconds: number): { ok: true } | { ok: false; error: RuntimeError } {
+  tick(nowSeconds: number, catchUpSeconds?: number): { ok: true } | { ok: false; error: RuntimeError } {
     if (this.sim.stateName === 'disposed') return { ok: false, error: fail('runtime_disposed', 'runtime is disposed') };
     if (this.driverKind === 'raf') {
       return {
@@ -880,9 +891,12 @@ export class RuntimeInstance implements Runtime {
     if (typeof nowSeconds !== 'number' || !Number.isFinite(nowSeconds)) {
       return { ok: false, error: fail('config_invalid', 'tick requires a finite number of seconds') };
     }
+    if (catchUpSeconds !== undefined && (typeof catchUpSeconds !== 'number' || !Number.isFinite(catchUpSeconds) || catchUpSeconds <= 0)) {
+      return { ok: false, error: fail('config_invalid', 'tick\'s catch-up bound must be a positive number of seconds') };
+    }
     // A tick is one frame of the host: the steps it runs share the frame's budgets (the worlds' path finding).
     this.entities.voxels.beginFrame();
-    this.frame.run(nowSeconds);
+    this.frame.run(nowSeconds, catchUpSeconds === undefined ? undefined : Math.min(catchUpSeconds, hiddenCatchUpSeconds(HIDDEN_STEP_HZ_MIN)));
     return { ok: true };
   }
 
@@ -891,8 +905,8 @@ export class RuntimeInstance implements Runtime {
     const sim = this.sim;
     const base: RuntimeDiagnostics = {
       state: sim.stateName,
-      snapshotId: this.snapshotId,
-      revision: this.revision,
+      snapshotId: this.ident.snapshotId,
+      revision: this.ident.revision,
       simTime: sim.simTime,
       stepIndex: sim.stepIndex,
       fixedStepHz: sim.hz,
@@ -900,7 +914,7 @@ export class RuntimeInstance implements Runtime {
       frameCount: this.frame.clock.frameCount,
       entityCount: sim.entityCount,
       modules: [...this.modules],
-      clock: this.clockLabel,
+      clock: this.ident.clockLabel,
       clockWarningCount: this.frame.clock.clockWarningCount,
       ...this.faults.base(),
     };
@@ -919,6 +933,10 @@ export class RuntimeInstance implements Runtime {
     if (splines !== null) m2.splines = splines;
     const voxelWorlds = this.entities.voxels.stats();
     if (voxelWorlds.length > 0) m2.voxelWorlds = voxelWorlds;
+    const net = this.net.stats();
+    if (net.length > 0) m2.net = net;
+    const netObjects = this.net.objects.summary();
+    if (netObjects.count + netObjects.spawnQueued + netObjects.pooled > 0) m2.netObjects = netObjects;
     return { ok: true, diagnostics: Object.assign(m2, this.faults.failure()) };
   }
 
@@ -1118,6 +1136,7 @@ export class RuntimeInstance implements Runtime {
     }
     this.sim.entries = [];
     this.entities.voxels.dispose();
+    this.net.dispose();
     if (this.sim.physics3d) {
       try {
         this.sim.physics3d.dispose();
@@ -1261,6 +1280,8 @@ export class RuntimeInstance implements Runtime {
     if (this.eventCues.length > 0) playEventCues(this.eventCues, this.blocks, this.animators, this.audio);
     // Fades and clips advance; finished sounds are seen next step.
     this.audio.endStep();
+    // The step's network requests leave (its sends never wait for a socket); the recording gets the step's frame and sends.
+    this.input.endStep(this.net.flush());
     this.sim.prev = backup; // prev := curr at the end of step n−1
     this.sim.stepIndex += 1;
     this.sim.simTime = this.sim.stepIndex / this.sim.hz; // single division
@@ -1292,6 +1313,8 @@ export class RuntimeInstance implements Runtime {
     // The spawns and destroys the last step requested, in order.
     if (!this.entities.applySpawnOps()) return false;
     this.entities.spawnRequests.stepBoundary();
+    // The copies servers asked for, as the step's spawn slice pays for them; despawned ones parked or destroyed.
+    if (!this.entities.netSpawns.boundary()) return false;
     // A restart asked for last step, then the game mode's step start
     // (last step's events end; a script's switch applies now).
     if (this.run.restartDue && !this.restartRun(ordinal)) return false;
@@ -1372,6 +1395,8 @@ export class RuntimeInstance implements Runtime {
       }
       this.phases.run('transform', action);
       P.end(S.scripts);
+      // Networked objects stand where their server's snapshots or paths put them (no transform intents).
+      this.net.objects.move(this.input.status.view.hidden());
       // After the transform phase the blocks test the character (triggers,
       // switches, the primitives; not while a game mode holds physics).
       P.begin(S.blocks);
@@ -1413,6 +1438,8 @@ export class RuntimeInstance implements Runtime {
     P.begin(S.audio);
     this.audio.endStep();
     P.end(S.audio);
+    // The step's network requests leave (its sends never wait for a socket); the recording gets the step's frame and sends.
+    this.input.endStep(this.net.flush());
     // The step-end promotion (`state.prev` during step n holds the state at
     // the end of step n−2): `prev := backup`
     // below, where `backup` is the pre-step `curr` — the post-reset `curr`
@@ -1544,6 +1571,7 @@ export class RuntimeInstance implements Runtime {
     this.sockets.reset();
     this.settleSockets();
     this.blocks?.resetRun();
+    this.net.objects.resetRun();
     // Every field scripts wrote back as authored (switched-off objects come back, colliders included).
     this.entityAccess.reset();
     this.splines.flush(this.sim.physics3d);

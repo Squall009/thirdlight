@@ -174,6 +174,7 @@ export type {
   SetTagsChange,
   SetCollisionLayersChange,
   SetLightLayersChange,
+  SetNetEndpointsChange,
   SetSaveSchemaChange,
   SetAssetOptionsArgs,
   SetAssetOptionsChange,

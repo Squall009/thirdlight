@@ -298,6 +298,7 @@ describe('gameplay settings resolution', () => {
       // The built-in stats overlay (0 off, 1 shown, 2 hidden until F3).
       'stats_overlay',
       // The frame-rate cap (0 none, 30, 60, 120).
+      'hidden_step_hz',
       'frame_rate_cap',
       'lod_bias',
       'lod_hysteresis',

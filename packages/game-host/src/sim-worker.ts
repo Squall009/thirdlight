@@ -8,7 +8,8 @@
  * `self`, a Node worker_threads `parentPort`) and gets its two platform
  * pieces injected — the physics port factory (physics-rapier; the Rapier WASM
  * comes inside the worker bundle) and the module importer for the compiled
- * scripts. It never touches the DOM, audio, storage or the network.
+ * scripts. It never touches the DOM, audio or storage; the scripts' network
+ * connections (`ctx.net`) have their sockets here, beside the simulation.
  *
  * One frame: the page sends `tick` (its clock and one input sample); the
  * worker runs the runtime's frame (`tick(now)`: the fixed steps the time
@@ -18,7 +19,7 @@
  * between frames, in order, and apply at the next step boundary — the same
  * boundary they reach in single-thread mode.
  */
-import { createRecordedActionSource, DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, type ActionSource, type PhysicsPort3D, type Runtime, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
+import { createRecordedActionSource, DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, type ActionSource, type FloorTimers, type PhysicsPort3D, type Runtime, type SimulationModuleSpec, type VoxelWorldPorts } from '@thirdlight/runtime';
 import { residentBytes, threadProfiler } from '@thirdlight/shared';
 import { chunkDrawBatchTransfer, livePoolQueues, poolWorkersEnded, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { composeGameRuntime, linkBehaviorModules } from './host';
@@ -29,7 +30,12 @@ import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { FrameEncoder } from './sim-state';
 import { PHYSICS_MEMORY_CAP_BYTES, type MainToWorker, type SimCommand, type SimEndpoint, type SimInitMessage, type SimQuery, type WorkerToMain } from './sim-protocol';
 import { stepDigest } from './step-digest';
+import { NetHost, recordedTransport, type NetTransport } from './net-host';
+import { linkTransport, type LinkClock } from './net-link';
+import { socketTransport } from './net-socket';
 import { TickInputSource } from './tick-input';
+import { applySimCommand } from './sim-worker-commands';
+import { createHiddenDriver, type HiddenDriver } from './sim-hidden';
 import { gridPlacementsOf, presentVoxelWorlds, type FollowedVoxelPorts, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
 
 /** The tick's work outside the runtime's steps: the frame's state for the page, and the scene requests handed out. */
@@ -70,9 +76,21 @@ export interface SimWorkerDeps {
    * stream nothing); `streams` is told the worlds they stream (Play's ports follow the edits made meanwhile).
    */
   voxelPorts?(root: string, worlds: readonly ShippedVoxelWorld[], streams: VoxelStreamsReport): FollowedVoxelPorts;
+  /** How the scripts' connections reach their servers (absent: this thread's sockets; null: no network). */
+  netTransport?: NetTransport | null;
+  /** Tests: the link conditioner's clock and timers (absent: this thread's). */
+  linkClock?: LinkClock;
+  /** Tests: the worker's clock (seconds) and timers, driving the hidden page's frames by hand (absent: this thread's). */
+  clock?: () => number;
+  floorTimers?: FloorTimers;
 }
 
 /** Run the simulation worker on this endpoint (call once, at the worker's start). */
+/** The network clock (ms) of a worker with an injected clock (seconds; tests), else the host's own. */
+function workerNetClock(clock: (() => number) | undefined): (() => number) | undefined {
+  return clock === undefined ? undefined : () => clock() * 1000;
+}
+
 export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
   // This worker's spans are the simulation's thread in a profile.
   threadProfiler.thread = 'sim';
@@ -92,6 +110,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
   let memoryProbe: (() => number | null) | undefined;
   let unregisterPhysics: (() => void) | undefined;
   let memoryStopped = false;
+  let hidden: HiddenDriver | null = null;
   let digestOn = false;
   let digests: string[] = [];
   let debugWatcher: ((stepIndex: number) => boolean) | null = null;
@@ -223,6 +242,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.variables !== undefined ? { variables: m.variables } : {}),
         ...(m.startMode !== undefined ? { startMode: m.startMode } : {}),
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
+        // The scripts' connections: their sockets live here, beside the simulation (the page never relays them);
+        // a replay's carry no socket (its frames hold what arrived).
+        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? linkTransport(deps.netTransport, m.net.link, deps.linkClock) : m.replay !== undefined ? recordedTransport() : linkTransport(socketTransport(), m.net.link), workerNetClock(deps.clock)) } : {}),
         // The waves read the active scene's wind (its look's as the page read it, else the project's).
         ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>> } } : {}),
       });
@@ -239,6 +261,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       encoder = new FrameEncoder({ shared: m.shared === true });
       digestOn = m.digestSteps === true;
       installWatcher();
+      hidden = createHiddenDriver({ hz: hiddenStepHzOf(m.settings), clock: deps.clock ?? (() => performance.now() / 1000), timers: deps.floorTimers, input: tickInput, frame: hiddenFrame });
       phase = 'ready';
       const cam = runtime.getCamera();
       const { state, transfer } = encoder.encode(runtime, 0, { memoryBytes: memoryNow() });
@@ -251,58 +274,16 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
     }
   };
 
+  /** A frame while the page is hidden: the steps and the scene requests, nothing for the page to draw. */
+  const hiddenFrame = (now: number, catchUpSeconds: number): void => {
+    if (runtime === null || memoryStopped) return;
+    runtime.tick(now, catchUpSeconds);
+    for (const req of runtime.takeSceneRequests?.() ?? []) post({ t: 'scene.request', sceneId: req.sceneId });
+  };
+
   const command = (c: SimCommand): void => {
-    const rt = runtime;
-    if (rt === null) return;
-    let r: { ok: true } | { ok: false; error: { code: string; message: string } } = { ok: true };
-    switch (c.op) {
-      case 'setPaused':
-        rt.setPaused?.(c.paused);
-        break;
-      case 'requestScene':
-        r = rt.requestScene?.(c.sceneOp, c.sceneId) ?? { ok: false, error: { code: 'scene_invalid', message: 'this runtime has no scene set' } };
-        break;
-      case 'requestArrival':
-        r = rt.requestArrival?.(c.sceneId, c.spawnId) ?? { ok: false, error: { code: 'scene_invalid', message: 'this runtime has no scene set' } };
-        break;
-      case 'setCameraViewport':
-        rt.setCameraViewport?.(c.width, c.height);
-        break;
-      case 'setUiView':
-        rt.setUiView?.(c.width, c.height, c.pixelRatio);
-        break;
-      case 'setStats':
-        rt.setStats?.(c.stats);
-        break;
-      case 'setFrameRateCap':
-        rt.setFrameRateCap?.(c.fps);
-        break;
-      case 'splineData':
-        rt.addSplineData?.(c.items);
-        break;
-      case 'debugCommand':
-        r = rt.queueDebugCommand?.(c.call) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no debug commands' } };
-        break;
-      case 'saveEvent':
-        r = rt.queueSaveEvent?.(c.event) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no project saves' } };
-        break;
-      case 'assetAnswer':
-        r = rt.queueAssetAnswer?.(c.answer) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no asset handles' } };
-        break;
-      case 'requestSave':
-        r = rt.requestSave?.(c.slot, c.meta) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no project saves' } };
-        break;
-      case 'uiEvent':
-        r = rt.queueUiEvent?.(c.event) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no project UI' } };
-        break;
-      case 'dialogueInput':
-        r = rt.queueDialogueInput?.(c.input) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this runtime has no conversations' } };
-        break;
-      case 'stop':
-        rt.stop();
-        break;
-    }
-    if (!r.ok) post({ t: 'cmd.error', op: c.op, error: { code: r.error.code, message: r.error.message } });
+    const r = runtime === null ? null : applySimCommand(runtime, c);
+    if (r !== null && !r.ok) post({ t: 'cmd.error', op: c.op, error: { code: r.error.code, message: r.error.message } });
   };
 
   const query = (q: SimQuery): unknown => {
@@ -326,6 +307,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return (debug ?? (rt.debugHeld === true ? debuggerOf() : null))?.observation() ?? null;
       case 'voxels.observe':
         return rt.voxelObservation?.() ?? null;
+      case 'net.messages':
+        return rt.net?.messages(q.limit) ?? null;
       case 'runDigests':
         return probe?.read() ?? null;
       case 'runNow':
@@ -336,6 +319,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
   const dispose = (): void => {
     if (phase === 'disposed') return;
     phase = 'disposed';
+    hidden?.stop();
     const rt = runtime;
     runtime = null;
     if (rt !== null) {
@@ -445,6 +429,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return;
       case 'voxels.changed':
         voxels?.changed(m.change);
+        return;
+      case 'visibility':
+        hidden?.set(m.hidden, m.now);
         return;
       case 'dispose':
         dispose();

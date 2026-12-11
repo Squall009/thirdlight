@@ -124,6 +124,8 @@ export const OWNED_FAMILIES = Object.freeze([
     names: ['isPlainObject', 'isPlainObjectStrict', 'isPlainRecord', 'isRecord', 'isObject', 'isObj', 'isPlain', 'isRow', 'isMap', 'deepFreeze', 'deepFreezeAll', 'deepFreezeExceptViews', 'deepFreezeForTest'],
   },
   { family: 'lru', owner: 'packages/shared/src/lru.ts', names: ['LruCache', 'LRUCache', 'LruMap', 'BoundedLru'] },
+  // The one waypoint follower movers, patrols and networked objects on a server's path advance through.
+  { family: 'path-follower', owner: 'packages/runtime/src/path-follower.ts', names: ['pathLengths', 'advancePath', 'pathPosition', 'reversePath', 'seekPath'] },
   // One search core (A*, Dijkstra) and its open list. Block layers' walk (project-model block-walk.ts: its `Heap`,
   // `findWalkPath`, `walkReach`) keeps its own until it retires with them; the ratchet takes no entry added by hand,
   // so its names are not listed here.

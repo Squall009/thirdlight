@@ -28,6 +28,21 @@ Names of the light layers by number (editor labels: objects, lights and scripts 
 |---|---|---|---|---|
 | `lightLayers` | list of string, ≤ 32 chars, ≤ 8 items | `[]` |  | **Light layers.** Up to 8 names, the first naming layer 1 ("" leaves one unnamed). |
 
+<a id="content-netEndpoints"></a>
+## netEndpoints — Network endpoints
+
+The servers the game may connect to. A script opens a connection by the id (ctx.net.open); Play connects to the Play address when there is one; an export writes the addresses to network.json beside index.html (editable on the server without exporting again).
+
+- In every project: no
+- Written by: [`setNetEndpoints`](ops-detail-a-s.md#op-setNetEndpoints)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `netEndpoints` | list of objects | `[]` |  | **Network endpoints.** One entry per server, unique ids. |
+| `netEndpoints[].id` | string, 1–32 chars |  |  | **Id.** What a script opens it by: a lower-case letter, then lower-case letters, digits, _ or -. (required) |
+| `netEndpoints[].url` | string, ≥ 1 chars |  |  | **Address.** The wss:// address an exported game connects to (up to 512 characters; no user name, password, query or fragment). (required) |
+| `netEndpoints[].playUrl` | string, ≥ 1 chars |  |  | **Play address.** The address Play connects to instead (wss://, or ws:// for localhost and private addresses; up to 512 characters). |
+
 <a id="content-saveSchema"></a>
 ## saveSchema — Project saves
 
@@ -86,6 +101,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 | `camera_far_m` | number | `100` | 0.01 – 10000000, step 0.1, m | **Far plane.** Nothing farther than this is drawn, for every camera that does not set its own far plane (beyond the near plane). Where a voxel world draws, the far plane is at least the detailed ground's reach (and its far field draws past it). |
 | `import_extract_textures` | int (one of 0 = New models, 1 = Every model (older imports too)) | `0` | step 1 | **Extract model textures.** Which models have the images inside their files taken out into compressed (KTX2) texture assets they share: new imports only, or every model — older imports are then extracted where their GLB file is, and Problems lists any model still holding images. |
 | `stats_overlay` | int (one of 0 = Off, 1 = Shown (F3 hides it), 2 = Hidden until F3) | `0` | step 1 | **Stats overlay.** A small box over the game with fps, frame, CPU and GPU times (average and worst), draw calls, triangles, texture memory against the budget, geometry, objects and the quality level, in Play and the export. F3 shows and hides it when on. Scripts read the same numbers in ctx.stats, UI documents in $flow.stats. |
+| `hidden_step_hz` | int | `2` | 1 – 30, step 1, Hz | **Hidden page rate.** Frames a second the game runs while its page is hidden (another tab, minimised): it draws nothing but keeps stepping and reading its network connections. Each hidden frame catches up the game time since the last one, so the game keeps pace with real time while hidden; on return nothing is played out in a burst (1 to 30). |
 | `frame_rate_cap` | int (one of 0 = None (the display's rate), 30 = 30 fps, 60 = 60 fps, 120 = 120 fps) | `0` | step 1 | **Frame-rate cap.** The most frames per second Play and the export draw (none: the display's rate). Game time is unaffected: the simulation keeps its fixed step. A player's settings field bound to frameRateCap, the UI action setSetting frameRateCap and scripts (ctx.display.setFrameRateCap) change it while the game runs; a page URL flag ?frameRateCap=30\|60\|120\|none overrides it. |
 | `lod_bias` | number | `1` | 0.25 – 4, step 0.1, × | **LOD bias.** Scales where every model switches to its coarser levels and stops being drawn: 2 keeps each level twice as far, 0.5 switches at half the distance (cheaper). Each model sets its own switch points in its import settings. |
 | `lod_hysteresis` | number | `0.1` | 0 – 0.5, step 0.1 | **LOD hysteresis.** A model switches back to its finer level only this share of the switch distance closer than where it switched, so one standing at a switch point does not flicker. |
@@ -176,7 +192,7 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 | `prefabs[].entities[].name` | string, name, 1–128 chars |  |  | **Name.** The object name. (written by a tool; format name) |
 | `prefabs[].entities[].parentLocalId` | string, id, 1–64 chars |  |  | **Parent.** The parent inside the prefab (none: a root). (may be null; written by a tool; format id) |
 | `prefabs[].entities[].tags` | int |  | 0 – 4294967295, step 1 | **Tags.** The tag bits each copy carries (a 32-bit mask). (written by a tool) |
-| `prefabs[].entities[].components` | components (39 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`) |
+| `prefabs[].entities[].components` | components (41 kinds) |  |  | **Components.** The prefab component vocabulary. (required; written by a tool; allowed: `transform`, `model`, `box`, `behavior`, `collider`, `controller`, `playerSpawn`, `light`, `surface`, `modelAnimation`, `materials`, `fogVolume`, `animator`, `mover`, `trigger`, `switch`, `health`, `audioSource`, `faceMovement`, `collectible`, `patrol`, `hitbox`, `climbVolume`, `gravity`, `netObject`, `netTransform`, `materialParams`, `effect`, `virtualCamera`, `cameraPath`, `blockFootprint`, `socketAttach`, `behaviorGroup`, `cameraRegion`, `probeVolume`, `spline`, `architecture`, `decal`, `windZone`, `interactor`, `voxelPortal`) |
 
 <a id="content-behaviors"></a>
 ## behaviors — Behaviors

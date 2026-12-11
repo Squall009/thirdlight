@@ -17,10 +17,10 @@ export interface PreviewRoutesContext {
   readonly sendJson: (res: ServerResponse, status: number, body: unknown) => void;
   readonly parseQuery: (qs: string) => Map<string, string>;
   readonly serveStatic: (res: ServerResponse, dir: string, urlPath: string) => void;
-  readonly previewCsp: (nonce?: string, allowEval?: boolean) => string;
+  readonly previewCsp: (nonce?: string, allowEval?: boolean, connect?: readonly string[]) => string;
   readonly locatorBaseHeaders: (res: ServerResponse) => void;
   readonly previewTemplate: () => string;
-  readonly previewShellHtml: (playSessionId: string, contentId: string, nonce: string, roots?: { cacheRoot: string; buildRoot: string | null }) => string;
+  readonly previewShellHtml: (playSessionId: string, contentId: string, nonce: string, roots?: { cacheRoot: string; buildRoot: string | null }, net?: Readonly<Record<string, string>>) => string;
   /** The prebuilt play scripts at digest-keyed URLs. */
   readonly playBuild: PlayBuildCache;
   /** COOP + COEP when the deployment asks for cross-origin isolation (`embeddable`: the play page itself). */
@@ -64,12 +64,14 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
    * year's `max-age` (the URL can never mean other bytes), 304 for a
    * revalidation that names it.
    */
-  const sendImmutable = (req: IncomingMessage, res: ServerResponse, a: { bytes: Uint8Array; digest: string; contentType: string }, maxAge: number): void => {
+  const sendImmutable = (req: IncomingMessage, res: ServerResponse, a: { bytes: Uint8Array; digest: string; contentType: string }, maxAge: number, connect: readonly string[] = []): void => {
     const etag = `"${a.digest}"`;
     res.setHeader('etag', etag);
     res.setHeader('cache-control', `private, max-age=${maxAge}, immutable`);
     res.setHeader('x-thirdlight-digest', a.digest);
     locatorBaseHeaders(res);
+    // A worker script runs under its own response's policy: a play's network addresses reach its simulation worker this way.
+    if (connect.length > 0) res.setHeader('content-security-policy', previewCsp(undefined, false, connect));
     if (etagMatches(req.headers['if-none-match'], etag)) {
       res.statusCode = 304;
       res.end();
@@ -277,11 +279,11 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
         }
         const nonce = hex(16);
         res.setHeader('content-type', 'text/html; charset=utf-8');
-        res.setHeader('content-security-policy', previewCsp(nonce, needsBasis(set)));
+        res.setHeader('content-security-policy', previewCsp(nonce, needsBasis(set), Object.values(set.netAddresses)));
         res.setHeader('referrer-policy', 'no-referrer');
         res.setHeader('cache-control', 'no-store');
         isolationHeaders(res, true);
-        res.end(previewShellHtml(psid, contentId, nonce, rootsOf(set)));
+        res.end(previewShellHtml(psid, contentId, nonce, rootsOf(set), set.netAddresses));
         return;
       }
       // The prebuilt play scripts, by the play build's digest.
@@ -292,7 +294,10 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
           locatorError(res, sessionError('path_rejected', 'not_found', 'no such play build file (a rebuilt build has a new address)'), 404);
           return;
         }
-        sendImmutable(req, res, file, IMMUTABLE_MAX_AGE);
+        // A play with network endpoints asks for its scripts with `?content=` (its simulation worker connects under that policy).
+        const netContent = query.get('content');
+        const netSet = isContentId(netContent) ? playContent.get(netContent) : undefined;
+        sendImmutable(req, res, file, IMMUTABLE_MAX_AGE, netSet !== undefined ? Object.values(netSet.netAddresses) : []);
         return;
       }
       // A play's voxel worlds, read under its locator (the locator is the permission).
@@ -338,11 +343,11 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
           }
           const nonce = hex(16);
           res.setHeader('content-type', 'text/html; charset=utf-8');
-          res.setHeader('content-security-policy', previewCsp(nonce, needsBasis(set)));
+          res.setHeader('content-security-policy', previewCsp(nonce, needsBasis(set), Object.values(set.netAddresses)));
           res.setHeader('referrer-policy', 'no-referrer');
           res.setHeader('cache-control', 'no-store');
           isolationHeaders(res, true);
-          res.end(previewShellHtml(set.playSessionId, set.contentId, nonce, rootsOf(set)));
+          res.end(previewShellHtml(set.playSessionId, set.contentId, nonce, rootsOf(set), set.netAddresses));
           return;
         }
         const verdict = locatorStatus(set);

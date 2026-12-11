@@ -129,7 +129,7 @@ and `ctx.shell.nextScene()` are deprecated (one Problems line per Play); see the
 2. The director: `{"sceneId": "scene-main", "kind": "group", "name": "Director", "keepLoaded": true}`
    (or [`updateEntity`](../reference/ops-detail-s-w.md#op-updateEntity)
    `{"entityId": "…", "keepLoaded": true}` on an existing object).
-3. The documents ([`setUiDocument`](../reference/ops-detail-a-s.md#op-setUiDocument)),
+3. The documents ([`setUiDocument`](../reference/ops-detail-s-w.md#op-setUiDocument)),
    for example the title:
    ```json
    {"document": {"uiDocumentId": "title", "name": "Title", "modal": true, "initialFocus": "new-game",

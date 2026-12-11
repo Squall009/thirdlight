@@ -14,7 +14,10 @@ exported games.
 - Widgets: panel (anchors, pivot, offset, size or stretch), stack, grid, list
   (repeats a template for a bound array), text (rich text `[b] [i]
   [color=#…] [size=N] [icon=name]`, `{path}` values), image (texture,
-  9-slice, or a save slot's picture: `saveSlot`), bar (linear or radial), button, text input. Styles and themes are
+  9-slice, or a save slot's picture: `saveSlot`), bar (linear or radial), button, text input (`password: true`
+  masks it and binds no value: the text reaches the scripts once, in the step of its submit event, `secret: true`;
+  recordings, observations, diagnostics and saves keep its length only, so send it with `{ secret: true }` and keep
+  it out of script state). Styles and themes are
   data (colours, project fonts, padding, borders, 9-slice backgrounds, hover /
   focus / pressed / disabled variants); tweens fade, slide, scale or "stamp".
 - Scripts: `ctx.ui.set('hud.hp', 3)` publishes values the documents bind to

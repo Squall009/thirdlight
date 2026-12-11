@@ -103,6 +103,7 @@ export const CHANGE_TYPES = [
   'setInput',
   'setCollisionLayers',
   'setLightLayers',
+  'setNetEndpoints',
   'setSaveSchema',
   'graphEdit',
   'setGraph',

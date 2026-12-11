@@ -1,8 +1,372 @@
-# Script API types (from `VoxelRegionInfo`)
+# Script API types (from `BehaviorDialogueHistoryEntry`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-dialogue-history-entry"></a>
+## `BehaviorDialogueHistoryEntry`
+
+```ts
+/** One line (or a chosen option) in the backlog. */
+export interface BehaviorDialogueHistoryEntry {
+  readonly dialogueId: string;
+  readonly nodeId: string;
+  readonly speaker: string;
+  /** The speaker's display name ('' for narration or a chosen option). */
+  readonly name: string;
+  readonly text: string;
+  /** A line, or the option the player picked. */
+  readonly choice: boolean;
+}
+```
+
+<a id="script-type-behavior-mode-transition"></a>
+## `BehaviorModeTransition`
+
+```ts
+/** How a switch looks (absent fields: the target mode's own transition, then the camera's blend). */
+export interface BehaviorModeTransition {
+  /** The camera blend into the mode's camera: cut, linear or eased. */
+  blend?: 'cut' | 'linear' | 'eased';
+  /** Seconds of the camera blend (0–30). */
+  blendTime?: number;
+  /** A UI document shown from the switch for `fadeTime` seconds (its show/hide tweens make the fade). */
+  fade?: string;
+  /** Seconds the fade document stays (0.05–10; default 0.5). */
+  fadeTime?: number;
+}
+```
+
+<a id="script-type-behavior-mode-event"></a>
+## `BehaviorModeEvent`
+
+```ts
+/** One enter or exit of a game mode switch (`ctx.modes.events()`). */
+export interface BehaviorModeEvent {
+  /** enter (the mode became current) or exit (it ended). */
+  readonly kind: 'enter' | 'exit';
+  /** The mode entered or left. */
+  readonly mode: string;
+  /** The mode on the other side of the switch ('' at a run start). */
+  readonly other: string;
+}
+```
+
+<a id="script-type-behavior-timeline-event"></a>
+## `BehaviorTimelineEvent`
+
+```ts
+/** One timeline event (seen in the step after it happened). */
+export interface BehaviorTimelineEvent {
+  /** started, ended or marker (a marker of the timeline was reached). */
+  readonly kind: 'started' | 'ended' | 'marker';
+  readonly handle: number;
+  /** The timeline's id. */
+  readonly timeline: string;
+  /** marker: its name ('' otherwise). */
+  readonly name: string;
+  /** ended: finished, skipped or stopped ('' otherwise). */
+  readonly reason: '' | 'finished' | 'skipped' | 'stopped';
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-environment-change-options"></a>
+## `EnvironmentChangeOptions`
+
+```ts
+/** How a change to an environment preset happens (`ctx.environment.set`). */
+export interface EnvironmentChangeOptions {
+  /** Seconds the blend takes (0–600; 0 or absent: at once). */
+  blend?: number;
+  /** How the blend progresses. */
+  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
+  /** Per-field changes over the preset: { sky?, fog?, post?, lights?, lightmap? }, each merged over the preset's (a light list adds entries). */
+  override?: { readonly [part: string]: unknown };
+}
+```
+
+<a id="script-type-wind-change"></a>
+## `WindChange`
+
+```ts
+/** A change of the global wind (`ctx.environment.setWind`): any of the wind's fields. */
+export interface WindChange {
+  /** Horizontal direction [x, z], each -1–1, not both 0. */
+  direction?: readonly [number, number];
+  /** Base strength (0–10; 0: still air). */
+  strength?: number;
+  /** Extra strength at the gust pattern's peaks (0–10). */
+  gust?: number;
+  /** Gusts per second (0–10): the pattern's speed when `speed` is not given. */
+  gustFrequency?: number;
+  /** Small-scale variation (0–1). */
+  turbulence?: number;
+  /** Metres per second the gust pattern travels (0–100). */
+  speed?: number;
+  /** Metres the gust pattern spans (0.5–10000). */
+  scale?: number;
+  /** A texture asset id: the gust pattern (its red channel). */
+  noise?: string;
+}
+```
+
+<a id="script-type-entity-write-result"></a>
+## `EntityWriteResult`
+
+```ts
+/** What `set` answers: queued (`ok`), or refused with the field and why. */
+export interface EntityWriteResult {
+  readonly ok: boolean;
+  /** The refused field (`light.type`), or the component ('' when queued). */
+  readonly field: string;
+  /** Why it was refused ('' when queued). */
+  readonly code: EntityWriteCode | '';
+  readonly message: string;
+}
+```
+
+<a id="script-type-ui-event-kind"></a>
+## `UiEventKind`
+
+```ts
+/** What a UI event is. */
+export type UiEventKind = 'click' | 'submit' | 'focus' | 'custom' | 'show' | 'hide' | 'toggle' | 'mode' | 'restart' | 'scene' | 'reload' | 'load' | 'unload' | 'hold';
+```
+
+<a id="script-type-declared-property"></a>
+## `DeclaredProperty`
+
+```ts
+export interface DeclaredProperty {
+  key: string;
+  label: string;
+  type: PropertyType;
+  default: PropertyValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  maxLength?: number;
+  values?: string[];
+  bounds?: PropertyBounds;
+  /**
+   * Who may see and set the property. `public` (the default; the
+   * canonical form omits it) is shown in the Inspector of every object
+   * carrying the behavior and overridable per object; `private` is neither
+   * shown nor overridable — the script always reads `default`.
+   */
+  visibility?: PropertyVisibility;
+  /** The Inspector section the property is listed in (1–64 characters). */
+  group?: string;
+  /** A heading shown above the property in the Inspector (1–64 characters). */
+  header?: string;
+  /** The hover help of the property's field (1–256 characters). */
+  tooltip?: string;
+}
+```
+
+<a id="script-type-debug-command-arg"></a>
+## `DebugCommandArg`
+
+```ts
+export type DebugCommandArg = number | string | boolean;
+```
+
+<a id="script-type-save-storage-code"></a>
+## `SaveStorageCode`
+
+```ts
+export type SaveStorageCode = (typeof SAVE_STORAGE_CODES)[number];
+```
+
+<a id="script-type-project-save-file"></a>
+## `ProjectSaveFile`
+
+```ts
+/** A stored save document (the whole body of a slot; also what `tl_play_start` accepts as `save`). */
+export interface ProjectSaveFile {
+  readonly format: 'thirdlight.save';
+  readonly formatVersion?: number;
+  /** The project document's schema version. */
+  readonly version: number;
+  readonly playSeconds?: number;
+  /** The project's own document. */
+  readonly doc: unknown;
+  /** Engine state the schema opts into. */
+  readonly sections?: Readonly<Partial<Record<SaveSection, unknown>>>;
+  /** Format version 2: where the play stands (absent when the game that saved it does not keep it). */
+  readonly world?: WorldSave;
+}
+```
+
+<a id="script-type-dialogue-input-kind"></a>
+## `DialogueInputKind`
+
+```ts
+export type DialogueInputKind = 'advance' | 'choose' | 'skip' | 'auto' | 'backlog';
+```
+
+<a id="script-type-net-event-kind"></a>
+## `NetEventKind`
+
+```ts
+/** What happened to a connection. */
+export type NetEventKind = 'open' | 'message' | 'close' | 'error';
+```
+
+<a id="script-type-physics-vec3"></a>
+## `PhysicsVec3`
+
+```ts
+/** A 3D vector (m). */
+export interface PhysicsVec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+```
+
+<a id="script-type-plane-lock"></a>
+## `PlaneLock`
+
+```ts
+/** A plane: its normal's world axis and where it lies along that axis (m). */
+export interface PlaneLock {
+  axis: PlaneAxis;
+  origin: number;
+}
+```
+
+<a id="script-type-gamepad-family"></a>
+## `GamepadFamily`
+
+```ts
+/** The gamepad families glyphs distinguish (from the pad's id; `generic` when unknown). */
+export type GamepadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
+```
+
+<a id="script-type-input-binding-status"></a>
+## `InputBindingStatus`
+
+```ts
+/** One binding of an action as scripts see it (its position in `bindings` is the index rebinding addresses). */
+export interface InputBindingStatus extends InputGlyph {
+  readonly device: InputBindingDevice;
+  /** The binding kind (key, gamepadButton, keys1d, pointerButton, …). */
+  readonly kind: string;
+  /** Hold instead of tap: seconds the binding must be held. */
+  readonly hold?: number;
+}
+```
+
+<a id="script-type-input-glyph-part"></a>
+## `InputGlyphPart`
+
+```ts
+/** One part of a composite binding's glyph. */
+export interface InputGlyphPart {
+  readonly part: InputBindingPart;
+  readonly label: string;
+  readonly icon: string;
+  /** The project's own image (a texture asset id), when it overrides the icon. */
+  readonly image?: string;
+}
+```
+
+<a id="script-type-input-binding-part"></a>
+## `InputBindingPart`
+
+```ts
+/** A composite binding's part (two keys/buttons: negative, positive; four keys: up, down, left, right). */
+export type InputBindingPart = 'negative' | 'positive' | 'up' | 'down' | 'left' | 'right';
+```
+
+<a id="script-type-input-binding-conflict"></a>
+## `InputBindingConflict`
+
+```ts
+/** An action binding that uses the same input as a new binding. */
+export interface InputBindingConflict {
+  readonly action: string;
+  readonly index: number;
+  readonly part?: InputBindingPart;
+}
+```
+
+<a id="script-type-rebind-conflict-policy"></a>
+## `RebindConflictPolicy`
+
+```ts
+/** What happens when a new binding's input is already used by another action of the same map. */
+export type RebindConflictPolicy = 'swap' | 'refuse' | 'allow';
+```
+
+<a id="script-type-debug-command-arg-spec"></a>
+## `DebugCommandArgSpec`
+
+```ts
+/** One declared argument of a debug command. */
+export interface DebugCommandArgSpec {
+  /** The argument's name (a letter or _, then letters, digits, _ . : -). */
+  readonly name: string;
+  readonly type: DebugCommandArgType;
+  /** May be left out of a call (a call without it has no such key). */
+  readonly optional?: boolean;
+}
+```
+
+<a id="script-type-voxel-value"></a>
+## `VoxelValue`
+
+```ts
+/** A voxel as scripts read and write it. */
+export interface VoxelValue {
+  /** Material id (0: air). */
+  readonly material: number;
+  /** Role (0: air): what the voxel is to meshing and collision (ground, wall, beam, …). */
+  readonly role: number;
+  /** Fill level, 0 (empty) to 15 (full). */
+  readonly shape: number;
+  /** Wetness, 0 (dry) to 7. */
+  readonly wetness: number;
+}
+```
+
+<a id="script-type-voxel-ray-options"></a>
+## `VoxelRayOptions`
+
+```ts
+/** What stops a ray (`raycast`): a voxel drawn as a body (`solid`), or one that blocks light (`light`). */
+export interface VoxelRayOptions {
+  readonly stop?: 'solid' | 'light';
+}
+```
+
+<a id="script-type-voxel-ray-hit"></a>
+## `VoxelRayHit`
+
+```ts
+/** Where a ray met the world. */
+export interface VoxelRayHit {
+  /** Metres from the origin to where the ray enters the voxel. */
+  readonly distance: number;
+  /** That point (world metres). */
+  readonly point: readonly [number, number, number];
+  /** The centre of the voxel hit (world metres): `get`, `dig` and `set` at it act on that voxel. */
+  readonly at: readonly [number, number, number];
+  /** The face entered, as its outward normal (0, 0, 0: the ray started inside). */
+  readonly normal: readonly [number, number, number];
+  /** The voxel (null: met in the coarser levels or the far field, which hold no single voxel). */
+  readonly voxel: VoxelValue | null;
+  /** Met in the far field or a coarser level than full detail. */
+  readonly far: boolean;
+  /** Whose cells it met: 0 the world's own, else the structure's grid id (its object's `voxelStructure.grid`). */
+  readonly grid: number;
+  /** The cell met, in that grid's own cells (a structure's are turned with it: `at` is the same cell in world metres). */
+  readonly cell: readonly [number, number, number];
+}
+```
 
 <a id="script-type-voxel-region-info"></a>
 ## `VoxelRegionInfo`
@@ -326,6 +690,138 @@ export interface VoxelBox {
  * end, or no world loaded).
  */
 export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
+```
+
+<a id="script-type-net-connection-state"></a>
+## `NetConnectionState`
+
+```ts
+/** A connection's state as a script reads it. */
+export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
+```
+
+<a id="script-type-net-snapshot-batch"></a>
+## `NetSnapshotBatch`
+
+```ts
+/**
+ * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids (e.g. a `Uint32Array`);
+ * - `times` — n server times (ms on the server's clock; a `Float64Array`);
+ * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`);
+ * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
+ * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
+ *
+ * Without either, the object keeps its rotation.
+ */
+export interface NetSnapshotBatch {
+  readonly ids: ArrayLike<number>;
+  readonly times: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+}
+```
+
+<a id="script-type-net-path-batch"></a>
+## `NetPathBatch`
+
+```ts
+/**
+ * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids;
+ * - `starts` — n server times (ms) at which each leaves its first point;
+ * - `speeds` — n speeds (m/s);
+ * - `counts` — n point counts (1–64 each);
+ * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
+ *   transform's `ground`, y only seeds where the surface is looked for);
+ * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
+ */
+export interface NetPathBatch {
+  readonly ids: ArrayLike<number>;
+  readonly starts: ArrayLike<number>;
+  readonly speeds: ArrayLike<number>;
+  readonly counts: ArrayLike<number>;
+  readonly points: ArrayLike<number>;
+  readonly facings?: ArrayLike<number>;
+}
+```
+
+<a id="script-type-net-predict-move"></a>
+## `NetPredictMove`
+
+```ts
+/** A predicted move: a velocity, or points to walk through at a speed. */
+export interface NetPredictMove {
+  /** Metres a second, x y z (with the transform's `ground`, y is the surface's). `[0, 0, 0]` stops it. */
+  readonly velocity?: ArrayLike<number>;
+  /** Points to walk through from where it stands, x y z in turn (1–64 points). */
+  readonly points?: ArrayLike<number>;
+  /** The walk's speed (m/s), with `points`. */
+  readonly speed?: number;
+  /** A set yaw (radians about +Y, 0 facing +Z); absent: it faces its travel. */
+  readonly facing?: number;
+}
+```
+
+<a id="script-type-net-spawn-batch"></a>
+## `NetSpawnBatch`
+
+```ts
+/**
+ * Copies for `ctx.net.objects.spawn`, as arrays (typed or not): `n` copies of one prefab.
+ *
+ * - `prefab` — the prefab's id (its root has a `netObject`; the copies take its space and these ids);
+ * - `ids` — n network ids;
+ * - `positions` — 3n numbers, each copy's root position x, y, z (world metres);
+ * - `yaws` — optional, n yaws (radians about +Y, 0 facing +Z), or `rotations` — optional, 4n quaternion numbers;
+ *   neither: the prefab root's rotation;
+ * - `properties` — optional, n objects (or null): each copy's root script's property values over the prefab's.
+ */
+export interface NetSpawnBatch {
+  readonly prefab: string;
+  readonly ids: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly properties?: readonly (Readonly<Record<string, unknown>> | null | undefined)[];
+}
+```
+
+<a id="script-type-net-object-event"></a>
+## `NetObjectEvent`
+
+```ts
+/**
+ * A waypoint reached or a path's end arrived at, in the step the server's time reached it; or a predicted object
+ * corrected by its server.
+ */
+export interface NetObjectEvent {
+  readonly space: string;
+  readonly netId: number;
+  /** The object. */
+  readonly entity: string;
+  /**
+   * 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point; 'corrected': its
+   * server put a predicted object elsewhere (`error` metres; `snapped`: at once, past its correction distance).
+   */
+  readonly kind: 'waypoint' | 'arrived' | 'corrected';
+  /** The point's index in the path (the last one's for an arrival; -1 for a correction). */
+  readonly index: number;
+  /** A correction's distance (m). */
+  readonly error?: number;
+  /** A correction put it there at once. */
+  readonly snapped?: boolean;
+}
+```
+
+<a id="script-type-net-message-direction"></a>
+## `NetMessageDirection`
+
+```ts
+export type NetMessageDirection = 'in' | 'out';
 ```
 
 <a id="script-type-entity-write-code"></a>

@@ -86,7 +86,7 @@ function prefabDepth(entities: Record<string, unknown>[]): number {
 export const PREFAB_EXCLUDED_COMPONENTS: readonly string[] = ['blockLayer', 'instances', 'terrain', 'vertexPaint', 'folder', 'voxelWorld', 'voxelStructure', 'waterBody', 'fogBody'];
 /** The components a v4 prefab part may carry besides transform, model, box and behavior. */
 export const PREFAB_V4_COMPONENTS: readonly string[] = V4_REGISTRY.filter((c) => !['transform', 'model', 'box', 'behavior', 'prefab'].includes(c) && !PREFAB_EXCLUDED_COMPONENTS.includes(c));
-const PREFAB_BLOCKS = ['mover', 'trigger', 'switch', 'audioSource', 'faceMovement', 'health', 'collectible', 'patrol', 'hitbox', 'climbVolume', 'gravity'] as const;
+const PREFAB_BLOCKS = ['mover', 'trigger', 'switch', 'audioSource', 'faceMovement', 'health', 'collectible', 'patrol', 'hitbox', 'climbVolume', 'gravity', 'netObject', 'netTransform'] as const;
 
 /** A v4 prefab part's components: the scene object's rules, less what a prefab cannot hold. */
 function validatePrefabPartComponents(comps: Record<string, unknown>, parentLocalId: unknown, path: string, errors: ModelErrorV2[]): void {

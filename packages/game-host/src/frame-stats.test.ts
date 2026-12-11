@@ -54,6 +54,16 @@ describe('frame stats', () => {
     expect(lines.find((l) => l.startsWith('tex'))).toBe('tex   64.0 MiB / 512.0 MiB');
   });
 
+  it('adds a line a connection and one for the networked objects when the simulation has them', () => {
+    const s = createFrameStats(sources(null), 100);
+    for (let t = 0; t <= 200; t += 20) s.frame(1, t);
+    const snap = s.snapshot()!;
+    expect(statsOverlayLines(snap).some((l) => l.startsWith('net'))).toBe(false);
+    const link = { endpoint: 'game', state: 'open' as const, rttMs: 84.4, messagesIn: 9, bytesIn: 90, messagesOut: 3, bytesOut: 30, messagesInPerSecond: 20, bytesInPerSecond: 12_000, messagesOutPerSecond: 4, bytesOutPerSecond: 64, queued: 2 };
+    const lines = statsOverlayLines(snap, { links: [link], objects: { count: 300, moving: 300, correctionsPerSecond: 3, spawnQueued: 40, pooled: 5 } });
+    expect(lines.slice(-2)).toEqual(['net game open rtt 84 ms  in 20/s 12.0 k B/s  out 4/s 64 B/s  queued 2', 'netobj 300  corrections 3/s  spawn queue 40  pooled 5']);
+  });
+
   it('reports the adapter\'s lighting at the frame it changes, not at the window\'s end, in stats the runtime takes', () => {
     let lighting: Omit<BehaviorStatsLighting, 'nearSettled'> & { nearSettled?: boolean } = { tier: 'medium', live: true, settled: false };
     const published: BehaviorStats[] = [];

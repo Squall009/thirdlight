@@ -152,7 +152,7 @@ function boxOf(b: { size?: number[]; material?: { color?: string } }): { size: [
 }
 
 /** The gameplay block component names (project-model BLOCK_COMPONENT_NAMES). */
-export const BLOCK_NAMES = ['mover', 'trigger', 'switch', 'health', 'audioSource', 'faceMovement', 'collectible', 'patrol', 'hitbox', 'climbVolume', 'gravity'] as const;
+export const BLOCK_NAMES = ['mover', 'trigger', 'switch', 'health', 'audioSource', 'faceMovement', 'collectible', 'patrol', 'hitbox', 'climbVolume', 'gravity', 'netObject', 'netTransform'] as const;
 export type BlockName = (typeof BLOCK_NAMES)[number];
 
 function blocksOf(components: Record<string, unknown>): Partial<Record<BlockName, Record<string, unknown>>> | undefined {
@@ -720,6 +720,7 @@ export class Projection {
       case 'setInput':
       case 'setCollisionLayers':
       case 'setLightLayers':
+      case 'setNetEndpoints':
       // Game modes and behavior groups (tracked by the client from the change data).
       case 'setModes':
       case 'setBehaviorGroups':

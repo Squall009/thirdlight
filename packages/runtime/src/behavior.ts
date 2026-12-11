@@ -35,6 +35,7 @@ import type { BehaviorEntityHandle } from './entity-access';
 import type { BehaviorMaterials } from './material-params';
 import type { BehaviorSaves } from './project-saves';
 import type { BehaviorAssets } from './asset-handles';
+import type { BehaviorNet } from './net';
 import type {
   DeclaredProperty,
   PropertyDeclaration,
@@ -303,6 +304,12 @@ export interface BehaviorContext {
    * (the game never waits for a load); release every handle you load.
    */
   readonly assets?: BehaviorAssets;
+  /**
+   * Connections to the project's network endpoints (Project Settings → Network), opened by id: send binary
+   * messages, read this step's events (open, message, close, error) in the order they arrived. The engine holds
+   * the socket; the events arrive as input, so a recording replays them.
+   */
+  readonly net?: BehaviorNet;
   /** The project UI — publish view-model values, show and hide UI documents, read the step's UI events. */
   readonly ui?: BehaviorUi;
   /**
@@ -1038,7 +1045,7 @@ export function createBehaviorModuleSpec(input: BehaviorHostInput): SimulationMo
         // Debug commands (the handler, when given, runs once per call of this step).
         if (src.debug !== undefined) fields['debug'] = { value: debugOf(src.debug), enumerable: true };
         // The splines and the voxel worlds.
-        for (const k of ['splines', 'voxels', 'water'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
+        for (const k of ['splines', 'voxels', 'water', 'net'] as const) if (src[k] !== undefined) fields[k] = { value: src[k], enumerable: true };
         // Graph-material parameters per object.
         if (src.materials !== undefined) fields['materials'] = { value: src.materials, enumerable: true };
         // Project saves.
@@ -1514,6 +1521,13 @@ export interface BehaviorInputView {
    */
   usingGamepad(): boolean;
   /**
+   * The game's page is hidden (another tab, the window minimised): the game keeps stepping at the project's hidden
+   * step rate and draws nothing. The change arrives as input, at the step it happened (a replay sees it there too).
+   * @graphPure
+   * @graphNode Page hidden
+   */
+  pageHidden(): boolean;
+  /**
    * Every project action with the player's current bindings — per binding its device (keyboard, mouse, gamepad), kind, label and icon (and a composite's parts). A binding's position is the index `rebind` takes.
    * @graphNode skip a list of records; a graph reads Action glyph label / icon
    */
@@ -1611,6 +1625,7 @@ const NO_INPUT_STATUS: InputStatusView = Object.freeze({
   events: (): readonly InputRebindEvent[] => [],
   rebinding: (): InputRebindTarget | null => null,
   profile: (): string => 'default',
+  hidden: (): boolean => false,
   request: (): void => undefined,
 });
 
@@ -1646,6 +1661,7 @@ export function inputView(frame: ActionFrame, setCursor: (mode: 'free' | 'locked
     // Bindings, the device in use and rebinding.
     device: (): InputDeviceStatus => status.device(),
     usingGamepad: (): boolean => status.device().kind === 'gamepad',
+    pageHidden: (): boolean => status.hidden(),
     bindings: (): readonly InputActionStatus[] => status.actions(),
     glyph: (action: string, device?: InputDeviceKind): InputGlyph | null => glyphOfAction(status.actions(), String(action), deviceKind(device)),
     glyphLabel: (action: string): string => glyphOfAction(status.actions(), String(action), status.device().kind)?.label ?? '',
