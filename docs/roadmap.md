@@ -522,6 +522,10 @@ Also future:
 - **The owner's own dogfood pass**: building a small game from the docs alone (deferred from 31.8).
 - The one walk graph for blocks and terrain (owner, 2026-10-22) is the voxel world's hierarchical walk graph
   (46e); the lighting phase after 41 became phases 42 and 43.
+- From fix batch 1 (F9, Temporal G40): a fog or water body owning the gas or liquid in its box (its rewrite
+  replaces any gas there, its removal clears it); the voxel panel's paint with an `only` material list.
+- From fix batch 1 (F10, Temporal G43): a Problems row for a stamp id inside a range a project marks reserved (the
+  engine has no reserved ranges; stamps now count down from 4095).
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).
