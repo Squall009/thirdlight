@@ -34,7 +34,7 @@ import { TIMELINE_LIMITS } from './timelines';
 import { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
 import { VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
 import { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
-import { FOLIAGE_NEAR_METRES, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from './scatter';
+import { FOLIAGE_NEAR_METRES, HANG_AXES, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from './scatter';
 import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 import { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS } from './voxel-materials';
@@ -577,8 +577,9 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
         num('density', 'Density', 'Candidates per m² (each kept where its conditions hold fully).', { required: true, min: DRESSING_LIMITS.density.min, max: DRESSING_LIMITS.density.max, step: 0.1, default: 1 }),
         num('spacing', 'Spacing', `Metres kept between the entry's copies (absent: 0; a cover species at most ${DRESSING_LIMITS.coverSpacingMax}, a large one ${DRESSING_LIMITS.spacingMax}).`, { min: 0, max: DRESSING_LIMITS.spacingMax, step: 0.1, unit: 'm' }),
         json('scale', 'Scale', `[min, max]: a random uniform scale between them (${DRESSING_LIMITS.scale.min}-${DRESSING_LIMITS.scale.max}; absent [1, 1]).`, { shape: '[number, number]' }),
-        num('yaw', 'Yaw', 'A random turn about up, 0 to this many degrees (absent: 360).', { min: 0, max: 360, step: 1, unit: 'deg' }),
+        num('yaw', 'Yaw', 'A random turn about up, 0 to this many degrees (absent: 360); with hang, the spread round the fall line (absent: 0).', { min: 0, max: 360, step: 1, unit: 'deg' }),
         num('align', 'Align', '0 upright, 1 along the ground\'s normal (absent: 0).', { min: 0, max: 1, step: 0.05 }),
+        enm('hang', 'Hang', 'Cover only: the model axis turned down the fall line of the ground under each plant (vines, moss curtains, icicles down a cliff; with align 1 the axis lies along the face). With it, yaw is a spread round the fall line, half either way (absent: 0); on level ground, which has no fall line, a plant turns at random. Absent: turned at random by yaw. Refused on a large species.', HANG_AXES, { when: when('class', 'cover') }),
         num('sink', 'Sink', 'Metres each plant is lowered into its ground (absent: 0; a large plant\'s foot is placed lowered).', { min: -SCATTER_LIMITS.sinkMax, max: SCATTER_LIMITS.sinkMax, step: 0.05, unit: 'm' }),
         int('seed', 'Seed', 'Picks the entry\'s jitter, sizes and turns, with its place in the list (absent: 0).'),
         json('conditions', 'Conditions', `Where it grows, each left out meaning any: {material?: [voxel ids], role?: [${DRESSING_ROLE_NAMES.join(' | ')}], slope?: range in degrees (0-${DRESSING_LIMITS.slopeMax}), height?: range in metres, sky?: true (open sky only) | false (under cover only), wetness?: range 0-${DRESSING_LIMITS.wetnessMax}, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-${DRESSING_LIMITS.distanceMax}: ${DRESSING_LIMITS.distanceMax} also means none nearer), noise?: range 0-1 over value noise with {scale (metres, ${DRESSING_LIMITS.noiseScaleMin}-${DRESSING_LIMITS.noiseScaleMax}), seed?}, area?: [{grow: inside | outside, min: [x, y, z], max: [x, y, z]}] boxes in world metres (it grows only in its inside boxes, when it lists any, and never in an outside box)}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density.`, { shape: 'DressingConditions' }),

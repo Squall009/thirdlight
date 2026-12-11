@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-collision-layers.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-loadable.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -21,7 +21,7 @@ interface AcknowledgeBehaviorTrustArgs {
 <a id="op-applyPrefabOverrides"></a>
 ## applyPrefabOverrides
 
-Writes: [`content.prefabs`](content-blocks-collision-layers.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -149,7 +149,7 @@ interface CreateFolderArgs {
 <a id="op-createPrefab"></a>
 ## createPrefab
 
-Writes: [`content.prefabs`](content-blocks-collision-layers.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -168,7 +168,7 @@ interface CreatePrefabArgs {
 <a id="op-createPrefabVariant"></a>
 ## createPrefabVariant
 
-Writes: [`content.prefabs`](content-blocks-collision-layers.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -184,7 +184,7 @@ interface CreatePrefabVariantArgs {
 <a id="op-createScene"></a>
 ## createScene
 
-Writes: [`content.scenes`](content-blocks-collision-layers.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
 
 Arguments (`args`):
 
@@ -225,7 +225,7 @@ Arguments (`args`):
 <a id="op-deleteAsset"></a>
 ## deleteAsset
 
-Writes: [`content.assets`](content-blocks-collision-layers.md#content-assets).
+Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
 
 Arguments (`args`):
 
@@ -236,7 +236,7 @@ Arguments (`args`):
 <a id="op-deleteBehavior"></a>
 ## deleteBehavior
 
-Writes: [`content.behaviors`](content-blocks-collision-layers.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-loadable.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -363,7 +363,7 @@ Arguments (`args`):
 <a id="op-deletePrefab"></a>
 ## deletePrefab
 
-Writes: [`content.prefabs`](content-blocks-collision-layers.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -374,7 +374,7 @@ Arguments (`args`):
 <a id="op-deleteScene"></a>
 ## deleteScene
 
-Writes: [`content.scenes`](content-blocks-collision-layers.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
 
 Arguments (`args`):
 
@@ -516,7 +516,7 @@ Types: [`GraphOp`](types-g-p.md#type-graph-op).
 <a id="op-importAssets"></a>
 ## importAssets
 
-Writes: [`content.assets`](content-blocks-collision-layers.md#content-assets).
+Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
 
 Arguments (`args`):
 
@@ -562,7 +562,7 @@ type ImportResourcesArgs = Record<string, never>;
 <a id="op-instantiatePrefab"></a>
 ## instantiatePrefab
 
-Writes: [`content.prefabs`](content-blocks-collision-layers.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -708,7 +708,7 @@ Arguments (`args`):
 <a id="op-publishAsset"></a>
 ## publishAsset
 
-Writes: [`content.assets`](content-blocks-collision-layers.md#content-assets).
+Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
 
 Arguments (`args`):
 
@@ -758,7 +758,7 @@ interface PublishAssetArgs {
 <a id="op-publishBehavior"></a>
 ## publishBehavior
 
-Writes: [`content.behaviors`](content-blocks-collision-layers.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-loadable.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -826,7 +826,7 @@ interface RenameFolderArgs {
 <a id="op-renameScene"></a>
 ## renameScene
 
-Writes: [`content.scenes`](content-blocks-collision-layers.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
 
 Arguments (`args`):
 
@@ -877,7 +877,7 @@ interface PrefabOverrideTargetArgs {
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-collision-layers.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-loadable.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -899,7 +899,7 @@ Arguments (`args`):
 <a id="op-setAddress"></a>
 ## setAddress
 
-Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-collision-layers.md#content-assets).
+Writes: [`content.loadable`](content-blocks-loadable.md#content-loadable), [`content.assets`](content-blocks-loadable.md#content-assets).
 
 Arguments (`args`):
 
@@ -928,7 +928,7 @@ Types: [`AnimatorController`](types-a-g.md#type-animator-controller).
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
 
-Writes: [`content.assets`](content-blocks-collision-layers.md#content-assets).
+Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
 
 Arguments (`args`):
 
@@ -1026,7 +1026,7 @@ Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
 
-Writes: [`content.collisionLayers`](content-blocks-collision-layers.md#content-collisionLayers).
+Writes: [`content.collisionLayers`](content-blocks-loadable.md#content-collisionLayers).
 
 Arguments (`args`):
 
@@ -1183,7 +1183,7 @@ Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 <a id="op-setLabels"></a>
 ## setLabels
 
-Writes: [`content.loadable`](content-blocks-animators.md#content-loadable), [`content.assets`](content-blocks-collision-layers.md#content-assets).
+Writes: [`content.loadable`](content-blocks-loadable.md#content-loadable), [`content.assets`](content-blocks-loadable.md#content-assets).
 
 Arguments (`args`):
 
@@ -1199,7 +1199,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-collision-layers.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-loadable.md#content-lighting).
 
 Arguments (`args`):
 
@@ -1212,7 +1212,7 @@ Types: [`LightingBake`](types-g-p.md#type-lighting-bake).
 <a id="op-setLightLayers"></a>
 ## setLightLayers
 
-Writes: [`content.lightLayers`](content-blocks-collision-layers.md#content-lightLayers).
+Writes: [`content.lightLayers`](content-blocks-loadable.md#content-lightLayers).
 
 Arguments (`args`):
 
@@ -1257,12 +1257,12 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-a-g.md#type-game-mode).
+Types: [`GameMode`](types-g-p.md#type-game-mode).
 
 <a id="op-setNetEndpoints"></a>
 ## setNetEndpoints
 
-Writes: [`content.netEndpoints`](content-blocks-collision-layers.md#content-netEndpoints).
+Writes: [`content.netEndpoints`](content-blocks-loadable.md#content-netEndpoints).
 
 Arguments (`args`):
 
@@ -1275,7 +1275,7 @@ Types: [`NetEndpoint`](types-g-p.md#type-net-endpoint).
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
-Writes: [`content.saveSchema`](content-blocks-collision-layers.md#content-saveSchema).
+Writes: [`content.saveSchema`](content-blocks-loadable.md#content-saveSchema).
 
 Arguments (`args`):
 
@@ -1312,7 +1312,7 @@ Types: [`ScriptLibraryPatch`](types-p-u.md#type-script-library-patch).
 <a id="op-setSettings"></a>
 ## setSettings
 
-Writes: [`content.settings`](content-blocks-collision-layers.md#content-settings).
+Writes: [`content.settings`](content-blocks-loadable.md#content-settings).
 
 Arguments (`args`):
 
@@ -1353,7 +1353,7 @@ Types: [`DialogueSpeaker`](types-a-g.md#type-dialogue-speaker).
 <a id="op-setStartScenes"></a>
 ## setStartScenes
 
-Writes: [`content.startScenes`](content-blocks-collision-layers.md#content-startScenes).
+Writes: [`content.startScenes`](content-blocks-loadable.md#content-startScenes).
 
 Arguments (`args`):
 

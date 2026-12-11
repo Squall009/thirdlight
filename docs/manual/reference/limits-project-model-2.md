@@ -1,8 +1,22 @@
-# Limits and defaults: project-model (part 2, from `material-layers.ts`)
+# Limits and defaults: project-model (part 2, from `material-alpha.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--material-alpha"></a>
+## `material-alpha.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-alpha-cutoff-default"></a>`MATERIAL_ALPHA_CUTOFF_DEFAULT` | `0.5` | The cutoff a cut-out material draws at when it names none (the material schema's default, and glTF's for MASK). |
+
+<a id="limits-project-model--material-graph-kinds"></a>
+## `material-graph-kinds.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-data-max"></a>`MATERIAL_DATA_MAX` | `64` | The largest data parameter, cells per side (engine limit): 64 × 64 RGBA8 is 16 KiB per object — enough for a per-cell overlay of a large board or map region, small enough to send whole on every change. |
 
 <a id="limits-project-model--material-layers"></a>
 ## `material-layers.ts`
@@ -285,13 +299,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-surface-rule-limits"></a>`SURFACE_RULE_LIMITS` | `{"value":100000,"cavityRadiusMax":64,"noiseScaleMin":0.01,"noiseScaleMax":100000,"nameLength":64}` | Bounds of the values a rule holds (dimensions of a value, not counts). |
-
-<a id="limits-project-model--texture-streaming"></a>
-## `texture-streaming.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-texture-budget-default-mb"></a>`TEXTURE_BUDGET_DEFAULT_MB` | `512` | The texture budget a project gets unless its settings name one (MiB). Unity's default streaming budget is 512 MB; a mid-range laptop (an integrated GPU sharing 8–16 GiB with the system, as the Iris Xe this engine is measured on) holds that beside the browser, the page and the game's geometry with room to spare. |
-| <a id="limit-texture-budget-max-mb"></a>`TEXTURE_BUDGET_MAX_MB` | `65536` | The largest: more than any browser GPU process holds. |
-| <a id="limit-texture-budget-min-mb"></a>`TEXTURE_BUDGET_MIN_MB` | `1` | The smallest budget a project may set (a test of the budget, a tiny page); the tails always stay. |
-| <a id="limit-texture-streaming-default-above-px"></a>`TEXTURE_STREAMING_DEFAULT_ABOVE_PX` | `1024` | Streaming is on by default above this longer edge: a 1024² texture's whole chain is 1.3 MiB as BC7 (0.7 as BC1), too little to be worth the requests. |

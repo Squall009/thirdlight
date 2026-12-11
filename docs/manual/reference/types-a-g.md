@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to GameMode)
+# Types (AcknowledgeBehaviorTrustArgs to GameDataJson)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1042,6 +1042,8 @@ interface DressingSpecies {
   yaw?: number;
   /** 0 upright, 1 along the ground's normal (absent: 0). */
   align?: number;
+  /** Cover only: the model axis turned down the fall line of the ground (absent: a random turn by `yaw`); with it `yaw` is a spread round the fall line (absent: 0). */
+  hang?: HangAxis;
   /** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is stored lowered). */
   sink?: number;
   /** Picks the entry's jitter, sizes and turns with its place in the list (absent: 0). */
@@ -1566,38 +1568,4 @@ Declared in `packages/project-model/src/game-data.ts`.
 
 ```ts
 type GameDataJson = null | boolean | number | string | GameDataJson[] | { [key: string]: GameDataJson };
-```
-
-<a id="type-game-mode"></a>
-### GameMode
-
-Declared in `packages/project-model/src/modes.ts`.
-
-```ts
-interface GameMode {
-  /** Stable id (scripts and UI actions name it). */
-  modeId: string;
-  /** Shown in the editor and the Play toolbar. */
-  name: string;
-  /** The input maps active in the mode (absent: every map). */
-  inputMaps?: string[];
-  /** A virtual camera entity that is live while the mode is (over priorities; absent: the priority rule). */
-  camera?: string;
-  /** UI documents shown while the mode is active (hidden when it ends). */
-  ui?: string[];
-  /** The behavior groups that tick (absent: every group; the others pause). */
-  groups?: string[];
-  /** Behaviors without a group: tick (default) or pause. */
-  ungrouped?: ModeUngrouped;
-  /** The engine pause may be used (default true). */
-  pause?: boolean;
-  /** A UI document drawn while the game is paused in this mode (absent: the engine's pause panel). */
-  pauseScreen?: string;
-  /** Simulation speed (0.1–4; default 1): fewer or more fixed steps per second, each step unchanged. */
-  timeScale?: number;
-  /** Physics, the character controller, movers and triggers step (run, default) or stand still (hold). */
-  physics?: ModePhysics;
-  /** How entering this mode looks (a script's switch may pass its own). */
-  enter?: ModeTransition;
-}
 ```

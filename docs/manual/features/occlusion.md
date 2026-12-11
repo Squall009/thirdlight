@@ -41,7 +41,7 @@ For a game:
 ## The setting
 
 **Project Settings → Quality → Rendering → Occlusion culling**
-([`occlusion_culling`](../reference/content-blocks-collision-layers.md#content-settings):
+([`occlusion_culling`](../reference/content-blocks-loadable.md#content-settings):
 0 off, 1 auto, 2 on). A project that does not set it uses **auto**, which
 culls wherever a voxel world's far field draws, and nothing elsewhere. On a
 voxel world the graphics card is the scarcer side: on the floor laptop at low,

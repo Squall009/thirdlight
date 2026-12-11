@@ -2,8 +2,8 @@
  * The Dressing card of a voxel material: which dressing the material names
  * (`voxel.dressing`: pick, create, clear; on an instance its own, else its
  * parent's) and that dressing's contents: the ordered species entries, each
- * with its model, class, density, spacing, scale, turn, lean (cover only:
- * a large plant stands upright), seed, how its plants are drawn (sink and
+ * with its model, class, density, spacing, scale, turn, lean and hang (cover
+ * only: a large plant stands upright), seed, how its plants are drawn (sink and
  * bend for both classes, the reach for cover; for a large species its
  * shadow near the camera, a disc under it and its impostor size) and the
  * eleven conditions that say where it grows. A model file of several pieces offers its pieces (the
@@ -24,7 +24,7 @@ import { createContext, useContext, useEffect, useState, type JSX } from 'react'
 import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from '@thirdlight/runtime';
 import type { FadeRange } from '@thirdlight/shared';
 import type { DressingAreaBox, DressingDef, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
-import { DRESSING_CLASSES, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { DRESSING_CLASSES, DRESSING_LIMITS, HANG_AXES } from '@thirdlight/project-model/dressing';
 import { DRESSING_ROLE_NAMES } from '@thirdlight/voxel';
 
 import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines, type ConditionRangeRow, type SpeciesLevels } from '../../session/dressing-edits';
@@ -297,15 +297,35 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
               <NumberField aria={`${aria} scale max`} value={s.scale?.[1]} placeholder="1" min={L.scale.min} max={L.scale.max} step={0.05} onCommit={(v) => set({ scale: scaleWith(s.scale, 1, v) })} />
             </span>
           </div>
-          <label className="tl-field" title="Each plant is turned about up by a random angle from 0 to this many degrees.">
-            <span className="tl-field__label">turn °</span>
-            <NumberField aria={`${aria} yaw`} value={s.yaw} placeholder="360" min={0} max={360} step={15} onCommit={(v) => set({ yaw: v })} />
-          </label>
-          {s.class === 'cover' ? (
-            <label className="tl-field" title="How far a plant leans to the ground's slope: 0 stands upright, 1 stands square on the ground.">
-              <span className="tl-field__label">lean 0–1</span>
-              <NumberField aria={`${aria} align`} value={s.align} placeholder="0" min={0} max={1} step={0.1} onCommit={(v) => set({ align: v })} />
+          {s.hang === undefined ? (
+            <label className="tl-field" title="Each plant is turned about up by a random angle from 0 to this many degrees.">
+              <span className="tl-field__label">turn °</span>
+              <NumberField aria={`${aria} yaw`} value={s.yaw} placeholder="360" min={0} max={360} step={15} onCommit={(v) => set({ yaw: v })} />
             </label>
+          ) : (
+            <label className="tl-field" title="Each hanging plant is turned off the fall line by a random angle, up to half of this either way (empty: none, every plant straight down).">
+              <span className="tl-field__label">spread °</span>
+              <NumberField aria={`${aria} yaw`} value={s.yaw} placeholder="0" min={0} max={360} step={5} onCommit={(v) => set({ yaw: v })} />
+            </label>
+          )}
+          {s.class === 'cover' ? (
+            <>
+              <label className="tl-field" title="How far a plant leans to the ground's slope: 0 stands upright, 1 stands square on the ground.">
+                <span className="tl-field__label">lean 0–1</span>
+                <NumberField aria={`${aria} align`} value={s.align} placeholder="0" min={0} max={1} step={0.1} onCommit={(v) => set({ align: v })} />
+              </label>
+              <label className="tl-field" title="Hang it down the slope: the model axis picked here points down the fall line of the ground under each plant (vines, moss curtains, icicles down a cliff: lean 1 lays the axis along the face). Level ground has no fall line: plants there turn at random.">
+                <span className="tl-field__label">hang by</span>
+                <select className="tl-input" aria-label={`${aria} hang`} value={s.hang ?? ''} onChange={(e) => set({ hang: e.target.value === '' ? undefined : (e.target.value as DressingSpecies['hang']) })}>
+                  <option value="">— turned at random —</option>
+                  {HANG_AXES.map((a) => (
+                    <option key={a} value={a}>
+                      model {a} down the slope
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
           ) : (
             <p className="tl-hint">A large plant stands upright on its ground (no lean).</p>
           )}

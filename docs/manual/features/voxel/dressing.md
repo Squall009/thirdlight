@@ -68,6 +68,7 @@ species:
 | `scale` | `[min, max]`: each plant's random size |
 | `yaw` | each plant is turned about up by a random angle from 0 to this (360 when left out) |
 | `align` | 0 stands upright, 1 stands square on a slope (cover only: a large plant stands upright) |
+| `hang` | cover only: `+x`, `-x`, `+z` or `-z`, the model's axis turned to point down the slope under each plant ([Hanging down a slope](#hanging-down-a-slope)); with it `yaw` is a spread round the fall line (0 when left out) |
 | `sink` | metres each plant is lowered into its ground (0 when left out; a large plant's foot is placed lowered, so its tiles are made again) |
 | `seed` | another whole number gives other positions, sizes and turns |
 | `conditions` | where it grows (below). None: on every surface of the materials naming the dressing |
@@ -204,12 +205,39 @@ A fringe of weeds where a wall meets the ground:
  "conditions": {"role": ["terrain"], "construction": {"max": 1}}}
 ```
 
+Vines hanging down a cliff (the model a strand running along its `-z` from its origin):
+
+```json
+{"model": "vine", "class": "cover", "density": 3, "align": 1, "hang": "-z", "yaw": 20,
+ "conditions": {"slope": {"min": 60}}}
+```
+
 Clover in patches about 8 m across:
 
 ```json
 {"model": "clover", "class": "cover", "density": 4,
  "conditions": {"sky": true, "noise": {"min": 0.6, "fade": 0.1, "scale": 8, "seed": 2}}}
 ```
+
+## Hanging down a slope
+
+A vine, a curtain of moss or an icicle should fall down a cliff, not point
+every way. `hang` names the model's axis that points down the **fall line**
+(the way water would run down the ground under the plant):
+
+- With `align` 1 the plant stands square on the face and the axis lies
+  along it, pointing down: a strand modelled along `-z` from its origin,
+  hung by `-z`, runs down the cliff from where it grows.
+- With `align` 0 the plant stands upright and the axis points downhill
+  across the ground (a fallen-leaf drift, a scree fan).
+- `yaw` becomes a spread: each plant is turned off the fall line by up to
+  half of it either way (`"yaw": 20`: ±10°). Left out, every plant points
+  straight down.
+- Level ground has no fall line (under about a degree): plants there turn at
+  random, a whole turn.
+
+On the card: **hang by** under **lean**; with it set, **turn** reads
+**spread**.
 
 ## Sparser, denser, different: variants
 

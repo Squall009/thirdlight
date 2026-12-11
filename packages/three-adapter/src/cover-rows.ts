@@ -51,7 +51,7 @@ const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
  * less the rule's sink and the point's threshold as its rank, its turn, its size thrice and no paint, its largest
  * scale; `set` null or `i` past its points: a copy of no size.
  */
-export function writeCoverPointRow(set: CoverPointSet | null, i: number, rule: Pick<ScatterRule, 'align' | 'yaw' | 'scale' | 'sink'>, out: Float32Array, o: number): void {
+export function writeCoverPointRow(set: CoverPointSet | null, i: number, rule: Pick<ScatterRule, 'align' | 'yaw' | 'scale' | 'sink' | 'hang'>, out: Float32Array, o: number): void {
   if (set === null || i >= set.count) {
     out.fill(0, o, o + COPY_ROW_FLOATS);
     out[o + 7] = 1;

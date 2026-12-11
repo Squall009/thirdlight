@@ -1,8 +1,24 @@
-# Content documents (collisionLayers to lighting)
+# Content documents (loadable to lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The project's content blocks and their fields. Paths with `[]` are list items and `{}` map values.
+
+<a id="content-loadable"></a>
+## loadable — Loadable resources
+
+The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
+
+- In every project: no
+- Written by: [`setLabels`](ops-detail-a-s.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `loadable` | list of objects | `[]` |  | **Loadable resources.** One entry per resource with an address or labels. |
+| `loadable[].kind` | enum: `prefab`, `behavior`, `material`, `animator`, `graph`, `effect`, `library`, `ui`, `uitheme`, `dialogue`, `timeline`, `envpreset` | `"prefab"` |  | **Kind.** The resource kind. (required) |
+| `loadable[].id` | string, id, 1–64 chars |  |  | **Id.** The resource id. (required; format id) |
+| `loadable[].address` | string, 1–128 chars |  |  | **Address.** The one name a script loads it by (unique in the project). |
+| `loadable[].labels` | list of string, 1–64 chars, ≥ 1 items, distinct |  |  | **Labels.** Names a script loads it by, with everything else carrying them (ascending). |
 
 <a id="content-collisionLayers"></a>
 ## collisionLayers — Collision layers

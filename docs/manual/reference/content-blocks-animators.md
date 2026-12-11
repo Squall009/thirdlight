@@ -1,4 +1,4 @@
-# Content documents (animators to loadable)
+# Content documents (animators to tags)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -199,8 +199,9 @@ What grows on voxel materials: a dressing is an ordered list of species entries 
 | `dressings[].species[].density` | number | `1` | 0.0001 – 100, step 0.1 | **Density.** Candidates per m² (each kept where its conditions hold fully). (required) |
 | `dressings[].species[].spacing` | number |  | 0 – 100, step 0.1, m | **Spacing.** Metres kept between the entry's copies (absent: 0; a cover species at most 8, a large one 100). |
 | `dressings[].species[].scale` | JSON: `[number, number]` () |  |  | **Scale.** [min, max]: a random uniform scale between them (0.01-100; absent [1, 1]). |
-| `dressings[].species[].yaw` | number |  | 0 – 360, step 1, deg | **Yaw.** A random turn about up, 0 to this many degrees (absent: 360). |
+| `dressings[].species[].yaw` | number |  | 0 – 360, step 1, deg | **Yaw.** A random turn about up, 0 to this many degrees (absent: 360); with hang, the spread round the fall line (absent: 0). |
 | `dressings[].species[].align` | number |  | 0 – 1, step 0.05 | **Align.** 0 upright, 1 along the ground's normal (absent: 0). |
+| `dressings[].species[].hang` | enum: `+x`, `-x`, `+z`, `-z` |  |  | **Hang.** Cover only: the model axis turned down the fall line of the ground under each plant (vines, moss curtains, icicles down a cliff; with align 1 the axis lies along the face). With it, yaw is a spread round the fall line, half either way (absent: 0); on level ground, which has no fall line, a plant turns at random. Absent: turned at random by yaw. Refused on a large species. (applies when `class` is `cover`) |
 | `dressings[].species[].sink` | number |  | -100 – 100, step 0.05, m | **Sink.** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is placed lowered). |
 | `dressings[].species[].seed` | int |  | step 1 | **Seed.** Picks the entry's jitter, sizes and turns, with its place in the list (absent: 0). |
 | `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-g.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}, area?: [{grow: inside \| outside, min: [x, y, z], max: [x, y, z]}] boxes in world metres (it grows only in its inside boxes, when it lists any, and never in an outside box)}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
@@ -419,19 +420,3 @@ Named tag bits objects carry.
 | `tags` | list of objects, ≤ 32 items | `[]` |  | **Tags.** Up to 32 tags. |
 | `tags[].bit` | int |  | 0 – 31, step 1 | **Bit.** The bit (0–31). (required) |
 | `tags[].name` | string, identifier, 1–32 chars |  |  | **Name.** A letter, then letters, digits, _ or - (unique ignoring case). (required; format identifier) |
-
-<a id="content-loadable"></a>
-## loadable — Loadable resources
-
-The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
-
-- In every project: no
-- Written by: [`setLabels`](ops-detail-a-s.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `loadable` | list of objects | `[]` |  | **Loadable resources.** One entry per resource with an address or labels. |
-| `loadable[].kind` | enum: `prefab`, `behavior`, `material`, `animator`, `graph`, `effect`, `library`, `ui`, `uitheme`, `dialogue`, `timeline`, `envpreset` | `"prefab"` |  | **Kind.** The resource kind. (required) |
-| `loadable[].id` | string, id, 1–64 chars |  |  | **Id.** The resource id. (required; format id) |
-| `loadable[].address` | string, 1–128 chars |  |  | **Address.** The one name a script loads it by (unique in the project). |
-| `loadable[].labels` | list of string, 1–64 chars, ≥ 1 items, distinct |  |  | **Labels.** Names a script loads it by, with everything else carrying them (ascending). |

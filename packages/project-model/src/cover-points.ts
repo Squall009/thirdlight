@@ -28,7 +28,7 @@
  * Pure.
  */
 import { brushHash, copyRotation, type Quat } from './instance-brush';
-import { SCATTER_MIN_NORMAL_Y, scatterRuleSeed, type ScatterRect, type ScatterRule, type ScatterSurface } from './scatter';
+import { SCATTER_MIN_NORMAL_Y, scatterRuleSeed, type HangAxis, type ScatterRect, type ScatterRule, type ScatterSurface } from './scatter';
 import { ruleConditionsAt, ruleRangeAt } from './surface-rules';
 
 /** Floats a point takes. */
@@ -218,8 +218,30 @@ export function coverPointsBelow(set: CoverPointSet, kept: number): number {
   return lo;
 }
 
-/** A point's copy as the vertex stage places it: its rotation for a rule's `align` and `yaw`, and its size in a rule's scale range. */
-export function coverPointCopy(p: CoverPoint, rule: Pick<ScatterRule, 'align' | 'yaw' | 'scale'>): { rotation: Quat; scale: number } {
+/** Each hang axis's angle about up from +z (radians), as a turn about up moves +z: the turn that brings it to +z less this. */
+export const HANG_AXIS_ANGLE: Readonly<Record<HangAxis, number>> = Object.freeze({ '+z': 0, '+x': Math.PI / 2, '-z': Math.PI, '-x': -Math.PI / 2 });
+
+/**
+ * Ground steeper than this (the normal's share across the ground, about a degree) has a fall line to hang by; flatter
+ * turns at random. Above the stored normal's rounding (its octahedral bytes are 1/128 apart), so level ground stays level.
+ */
+export const HANG_MIN_ACROSS = 0.02;
+
+/**
+ * A copy's turn about up (degrees) for a rule's `yaw` and `hang`, from its share of the turn (`share`, 0-1) and the
+ * ground's normal. Without `hang`: a share of `yaw` (absent 360). With it: the hang axis turned down the fall line
+ * (the normal's way across the ground: downhill), then by a share of `yaw` (absent 0) centred on it, so the lean to
+ * the normal carries the axis down the slope; on level ground, which has no fall line, a share of a whole turn.
+ */
+export function coverTurnDeg(share: number, nx: number, nz: number, rule: Pick<ScatterRule, 'yaw' | 'hang'>): number {
+  if (rule.hang === undefined) return share * (rule.yaw ?? 360);
+  if (Math.hypot(nx, nz) < HANG_MIN_ACROSS) return share * 360;
+  const down = Math.atan2(nx, nz) - HANG_AXIS_ANGLE[rule.hang];
+  return (down * 180) / Math.PI + (share - 0.5) * (rule.yaw ?? 0);
+}
+
+/** A point's copy as the vertex stage places it: its rotation for a rule's `align`, `yaw` and `hang`, and its size in a rule's scale range. */
+export function coverPointCopy(p: CoverPoint, rule: Pick<ScatterRule, 'align' | 'yaw' | 'scale' | 'hang'>): { rotation: Quat; scale: number } {
   const sc = rule.scale ?? [1, 1];
-  return { rotation: copyRotation(p.normal[0], p.normal[1], p.normal[2], rule.align ?? 0, p.yaw * (rule.yaw ?? 360)), scale: sc[0] + p.scale * (sc[1] - sc[0]) };
+  return { rotation: copyRotation(p.normal[0], p.normal[1], p.normal[2], rule.align ?? 0, coverTurnDeg(p.yaw, p.normal[0], p.normal[2], rule)), scale: sc[0] + p.scale * (sc[1] - sc[0]) };
 }

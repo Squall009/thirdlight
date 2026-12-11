@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
-import { COVER_POINT_STEPS, coverReachOf, INTERACTOR_DEFAULTS, scatterRuleSeed, type CoverPointSet, type RuleRange, type ScatterRule } from '@thirdlight/project-model';
+import { COVER_POINT_STEPS, coverReachOf, HANG_AXIS_ANGLE, HANG_MIN_ACROSS, INTERACTOR_DEFAULTS, scatterRuleSeed, type CoverPointSet, type RuleRange, type ScatterRule } from '@thirdlight/project-model';
 
 import { COVER_FADE_START, COVER_LANES, COVER_MIN_NORMAL_Y, coverMaskSide, listCoverPatches, planCover, type CoverPatch, type CoverPlan, type CoverRing, type CoverTileRef } from './cover-placement';
 import { COVER_POINT_BLOCK, COVER_POINT_ROW, CoverPointAtlas, listCoverPointBlocks } from './cover-points-gpu';
@@ -45,7 +45,7 @@ import type { ModelInstance } from './visual';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
-const { Fn, If, abs, acos, clamp, cos, cross, dot, float, floor, instanceIndex, int, ivec2, length, max, min, normalLocal, normalize, positionLocal, positionPrevious, select, sin, smoothstep, sqrt, texture, textureLoad, uint, uniform, vec2, vec3, vec4 } = TSL;
+const { Fn, If, abs, acos, atan, clamp, cos, cross, dot, float, floor, instanceIndex, int, ivec2, length, max, min, normalLocal, normalize, positionLocal, positionPrevious, select, sin, smoothstep, sqrt, texture, textureLoad, uint, uniform, vec2, vec3, vec4 } = TSL;
 
 /**
  * A texture as a node the draws read through: a node made once and handed in
@@ -149,7 +149,7 @@ export function coverPointsPlacement(d: CoverPointDrawInputs): CoverPlacement {
       const kept = float(k).lessThan(entry.y).and(inRing).and(threshold.lessThan(shareNode(d.plan.thinning, dist)));
       const sc = rule.scale ?? [1, 1];
       const size = float(sc[0]).add(size01.mul(sc[1] - sc[0]));
-      const quat = copyTurnNode(normal, turn01.mul(((rule.yaw ?? 360) * Math.PI) / 360), rule.align ?? 0).toVar();
+      const quat = copyTurnNode(normal, hangHalfNode(normal, turn01, rule), rule.align ?? 0).toVar();
       const placed = local.mul(vec4(positionLocal, 1)).xyz.mul(size);
       const ground = vec3(x, p.y.sub(rule.sink ?? 0), z).toVar();
       setCopyRoot(builder, ground);
@@ -159,6 +159,13 @@ export function coverPointsPlacement(d: CoverPointDrawInputs): CoverPlacement {
       normalLocal.assign(rotateNode(quat, normalize(local.mul(vec4(normalLocal, 0)).xyz)));
     }, 'void') as unknown as () => void,
   };
+}
+
+/** `coverTurnDeg` in the vertex stage, halved (radians): a point's turn about up from its share and its ground's normal. */
+export function hangHalfNode(normal: N, share: N, rule: Pick<ScatterRule, 'yaw' | 'hang'>): N {
+  if (rule.hang === undefined) return share.mul(((rule.yaw ?? 360) * Math.PI) / 360);
+  const down = atan(normal.x, normal.z).sub(HANG_AXIS_ANGLE[rule.hang]).add(share.sub(0.5).mul(((rule.yaw ?? 0) * Math.PI) / 180));
+  return select(length(normal.xz).lessThan(HANG_MIN_ACROSS), share.mul(Math.PI), down.mul(0.5));
 }
 
 /** `copyRotation` in the vertex stage: a turn of `half` (half the angle) about up, then a lean toward `normal` by `align`. */

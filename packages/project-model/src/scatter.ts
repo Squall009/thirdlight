@@ -50,6 +50,13 @@ export interface ScatterLayerCondition extends RuleRange {
   layer: number;
 }
 
+/**
+ * The model axes a copy may hang by: the one that points down the fall line of a slope (`ScatterRule.hang`), as
+ * the model is authored (+z its front in glTF).
+ */
+export const HANG_AXES = Object.freeze(['+x', '-x', '+z', '-z'] as const);
+export type HangAxis = (typeof HANG_AXES)[number];
+
 export interface ScatterRule extends RuleConditions {
   /** Names the rule: its copies, hand edits and stored entries (1-32 of A-Z a-z 0-9 _ -). Part of its jitter, so two rules never share candidates. */
   id: string;
@@ -65,6 +72,12 @@ export interface ScatterRule extends RuleConditions {
   yaw?: number;
   /** How far each copy leans to the ground's normal: 0 upright, 1 along it (absent: 0). */
   align?: number;
+  /**
+   * Ground cover from a dressing: the model axis turned to point down the fall line of the ground under each copy
+   * (a vine, a curtain of moss, an icicle hanging down a cliff), `yaw` then a spread round it (absent: turned at
+   * random by `yaw`). Not a stored rule's field.
+   */
+  hang?: HangAxis;
   /** Metres each copy is lowered into the ground (absent: 0). */
   sink?: number;
   /** Picks the jitter, scale and turn with the id (absent: 0). */

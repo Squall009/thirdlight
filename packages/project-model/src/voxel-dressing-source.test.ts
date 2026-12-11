@@ -147,6 +147,58 @@ describe('a chunk\'s cover from a box of cells', () => {
     }
   });
 
+  it('hangs a species down the fall line: its chosen model axis points down the slope under each plant, spread by its yaw', () => {
+    // A pyramid rising a cell a column toward its middle: four faces at 45 degrees, each falling another way.
+    const pyramid = terrain(64, 80, 64, (x, z) => 40 - Math.max(Math.abs(x - 32), Math.abs(z - 32)));
+    /** A vector turned by a unit quaternion (x, y, z, w). */
+    const turn = (q: readonly number[], v: readonly number[]): number[] => {
+      const [x, y, z, w] = q as [number, number, number, number];
+      const t = [2 * (y * v[2]! - z * v[1]!), 2 * (z * v[0]! - x * v[2]!), 2 * (x * v[1]! - y * v[0]!)];
+      return [v[0]! + w * t[0]! + (y * t[2]! - z * t[1]!), v[1]! + w * t[1]! + (z * t[0]! - x * t[2]!), v[2]! + w * t[2]! + (x * t[1]! - y * t[0]!)];
+    };
+    const axis = { '+x': [1, 0, 0], '-x': [-1, 0, 0], '+z': [0, 0, 1], '-z': [0, 0, -1] } as const;
+    for (const hang of ['+z', '-x'] as const) {
+      const vine: DressingSpecies = { model: 'vine', class: 'cover', density: 1, align: 1, hang };
+      const out = voxelCoverOfCells(pyramid, MIDDLE, table([vine]));
+      expect(out.sets[0]!.rule.hang).toBe(hang);
+      // Off the pyramid's edges (the ridges, where the fall line turns), every face.
+      const pts = pointsOf(out, 0).filter((p) => Math.abs(Math.abs(p.x - 16) - Math.abs(p.z - 16)) > 1.5);
+      expect(pts.length).toBeGreaterThan(100);
+      const faces = new Set<string>();
+      for (const p of pts) {
+        const [nx, ny, nz] = p.normal;
+        // The fall line: down the slope, along the ground (gravity less its share along the normal).
+        const fall = [ny * nx, ny * ny - 1, ny * nz];
+        const len = Math.hypot(fall[0]!, fall[1]!, fall[2]!);
+        const v = turn(coverPointCopy(p, out.sets[0]!.rule).rotation, axis[hang]);
+        expect((v[0]! * fall[0]! + v[1]! * fall[1]! + v[2]! * fall[2]!) / len, `${hang} at ${p.x}, ${p.z}`).toBeGreaterThan(0.999);
+        faces.add(`${Math.sign(Math.round(nx * 10))},${Math.sign(Math.round(nz * 10))}`);
+      }
+      expect(faces.size).toBe(4);
+      // Upright (no lean): the axis lies level, pointing downhill.
+      const upright = voxelCoverOfCells(pyramid, MIDDLE, table([{ ...vine, align: 0 }]));
+      for (const p of pointsOf(upright, 0).filter((q) => Math.abs(Math.abs(q.x - 16) - Math.abs(q.z - 16)) > 1.5)) {
+        const v = turn(coverPointCopy(p, upright.sets[0]!.rule).rotation, axis[hang]);
+        const across = Math.hypot(p.normal[0], p.normal[2]);
+        expect(v[1]).toBeCloseTo(0, 6);
+        expect((v[0]! * p.normal[0] + v[2]! * p.normal[2]) / across).toBeGreaterThan(0.999);
+      }
+    }
+    // A spread of 40 degrees turns each plant off the fall line by up to 20 either way, and some by more than 10.
+    const spread = voxelCoverOfCells(pyramid, MIDDLE, table([{ model: 'vine', class: 'cover', density: 1, hang: '+z', yaw: 40 }]));
+    const offs = pointsOf(spread, 0).filter((p) => Math.abs(Math.abs(p.x - 16) - Math.abs(p.z - 16)) > 1.5).map((p) => {
+      const v = turn(coverPointCopy(p, spread.sets[0]!.rule).rotation, [0, 0, 1]);
+      const across = Math.hypot(p.normal[0], p.normal[2]);
+      return (Math.acos(Math.min(1, (v[0]! * p.normal[0] + v[2]! * p.normal[2]) / across)) * 180) / Math.PI;
+    });
+    expect(Math.max(...offs)).toBeLessThanOrEqual(20 + 0.01);
+    expect(offs.some((a) => a > 10)).toBe(true);
+    // Level ground has no fall line: hanging plants there turn at random (a whole turn, whatever the spread).
+    const level = pointsOf(voxelCoverOfCells(flat, MIDDLE, table([{ model: 'vine', class: 'cover', density: 1, hang: '+z' }])), 0);
+    const turns = level.map((p) => (Math.atan2(...(turn(coverPointCopy(p, { hang: '+z' }).rotation, [0, 0, 1]).filter((_, k) => k !== 1) as [number, number])) * 180) / Math.PI);
+    expect(Math.max(...turns) - Math.min(...turns)).toBeGreaterThan(300);
+  });
+
   it('keeps the share of candidates the conditions give, each picked by its own point: the kept ones are a subset of the full set', () => {
     // Flat ground at 2 m; a height range ending 1 m under it with a 2 m fade holds half everywhere.
     const full: DressingSpecies = { model: 'grass', class: 'cover', density: 4, seed: 9 };

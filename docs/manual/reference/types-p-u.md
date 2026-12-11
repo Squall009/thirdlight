@@ -1,8 +1,21 @@
-# Types (PublishAssetArgs to UiTweenKind)
+# Types (PublishAssetAnimation to UiTweenKind)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-publish-asset-animation"></a>
+### PublishAssetAnimation
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** The version-local mapping moved with a reimport. */
+interface PublishAssetAnimation {
+  entityId: string;
+  roles: ModelAnimationRolesValue;
+}
+```
 
 <a id="type-publish-asset-args"></a>
 ### PublishAssetArgs
@@ -308,6 +321,12 @@ interface ScatterRule extends RuleConditions {
   yaw?: number;
   /** How far each copy leans to the ground's normal: 0 upright, 1 along it (absent: 0). */
   align?: number;
+  /**
+   * Ground cover from a dressing: the model axis turned to point down the fall line of the ground under each copy
+   * (a vine, a curtain of moss, an icicle hanging down a cliff), `yaw` then a spread round it (absent: turned at
+   * random by `yaw`). Not a stored rule's field.
+   */
+  hang?: HangAxis;
   /** Metres each copy is lowered into the ground (absent: 0). */
   sink?: number;
   /** Picks the jitter, scale and turn with the id (absent: 0). */

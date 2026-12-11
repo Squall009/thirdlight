@@ -1,8 +1,42 @@
-# Types (GameShell to PublishAssetAnimation)
+# Types (GameMode to PropertyVisibility)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-game-mode"></a>
+### GameMode
+
+Declared in `packages/project-model/src/modes.ts`.
+
+```ts
+interface GameMode {
+  /** Stable id (scripts and UI actions name it). */
+  modeId: string;
+  /** Shown in the editor and the Play toolbar. */
+  name: string;
+  /** The input maps active in the mode (absent: every map). */
+  inputMaps?: string[];
+  /** A virtual camera entity that is live while the mode is (over priorities; absent: the priority rule). */
+  camera?: string;
+  /** UI documents shown while the mode is active (hidden when it ends). */
+  ui?: string[];
+  /** The behavior groups that tick (absent: every group; the others pause). */
+  groups?: string[];
+  /** Behaviors without a group: tick (default) or pause. */
+  ungrouped?: ModeUngrouped;
+  /** The engine pause may be used (default true). */
+  pause?: boolean;
+  /** A UI document drawn while the game is paused in this mode (absent: the engine's pause panel). */
+  pauseScreen?: string;
+  /** Simulation speed (0.1–4; default 1): fewer or more fixed steps per second, each step unchanged. */
+  timeScale?: number;
+  /** Physics, the character controller, movers and triggers step (run, default) or stand still (hold). */
+  physics?: ModePhysics;
+  /** How entering this mode looks (a script's switch may pass its own). */
+  enter?: ModeTransition;
+}
+```
 
 <a id="type-game-shell"></a>
 ### GameShell
@@ -219,6 +253,28 @@ Declared in `packages/project-model/src/voxel-fluid.ts`.
 
 ```ts
 type GroupValue<G extends FluidGroup> = { -readonly [K in keyof (typeof FLUID_FIELDS)[G]]?: FieldValue<(typeof FLUID_FIELDS)[G][K]> };
+```
+
+<a id="type-hang-axes"></a>
+### HANG_AXES
+
+Declared in `packages/project-model/src/scatter.ts`.
+
+```ts
+/**
+ * The model axes a copy may hang by: the one that points down the fall line of a slope (`ScatterRule.hang`), as
+ * the model is authored (+z its front in glTF).
+ */
+const HANG_AXES: readonly ["+x", "-x", "+z", "-z"];
+```
+
+<a id="type-hang-axis"></a>
+### HangAxis
+
+Declared in `packages/project-model/src/scatter.ts`.
+
+```ts
+type HangAxis = (typeof HANG_AXES)[number];
 ```
 
 <a id="type-height-fog-config"></a>
@@ -1608,17 +1664,4 @@ Declared in `packages/project-model/src/types-v2.ts`.
 ```ts
 /** Declared-property visibility (Unity-like public/private). */
 type PropertyVisibility = 'public' | 'private';
-```
-
-<a id="type-publish-asset-animation"></a>
-### PublishAssetAnimation
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** The version-local mapping moved with a reimport. */
-interface PublishAssetAnimation {
-  entityId: string;
-  roles: ModelAnimationRolesValue;
-}
 ```
