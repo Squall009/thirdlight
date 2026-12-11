@@ -12,8 +12,11 @@
  * A change the backend applied to a grid (a structure made, regenerated, edited by hand, copied; an undo or redo of
  * one) names the grid's chunks: only those are read and derived again. A change reaching past the box the grid
  * streams round (a taller house) opens the grid again round its new chunks.
+ *
+ * Its floors grow ground cover as the world's ground does (a stream of its own in the world's pool, in the grid's
+ * frame): the page places the points with the grid's draws. The props kept clear of are turned into its frame.
  */
-import { ChunkDrawBatcher, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridDrawName, gridWalkOf, grownChunkBox, streamerWalkSource, VOXEL_SIZE_M, worldStreamer, type GridWalk, type ChunkBox, type ChunkDrawBatch, type DirtyTracker, type PlacedGrid, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, clearBoxesInFrame, GRID_EXTENT_MARGIN_CHUNKS, GridFrame, gridDrawName, gridWalkOf, grownChunkBox, streamerWalkSource, VOXEL_SIZE_M, worldStreamer, type GridWalk, type ChunkBox, type ChunkDrawBatch, type CoverClearBoxes, type DirtyTracker, type PlacedGrid, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 import { refreshGridChunks, type RangeWorld } from './range-world';
 import type { SceneVoxelsIn } from './scene-voxels-wire';
 
@@ -38,10 +41,13 @@ export class SceneGridStream {
   private told: readonly number[] | null = null;
   closed = false;
   /** Everything round the focus is streamed and drawn (until the next focus move or change). */
-  settled = false;
+  private streamed = false;
   private kick: (() => void) | null = null;
   /** The walk through its cells (its own frame), for picks. */
   private readonly walkSource;
+  /** Its floors' ground cover, and the props kept clear of as last told (world metres; null: none). */
+  readonly cover: ChunkCoverStream;
+  private clear: CoverClearBoxes | null = null;
 
   constructor(
     world: RangeWorld,
@@ -53,6 +59,7 @@ export class SceneGridStream {
     shared: { readonly tracker: DirtyTracker; readonly pieces: PieceTable },
     post: (b: ChunkDrawBatch) => void,
     private readonly onSettled: () => void,
+    growing: { readonly table: unknown; readonly clear: CoverClearBoxes | null } = { table: null, clear: null },
   ) {
     this.name = gridDrawName(worldName, place.gridId);
     this.gridId = place.gridId;
@@ -62,10 +69,18 @@ export class SceneGridStream {
     const cm = world.grid.edge * VOXEL_SIZE_M;
     this.box = { min: read.min.map((v) => v * cm), max: read.max.map((v) => (v + 1) * cm) };
     this.streamer = worldStreamer({ grid: world.grid, source, pool: world.pool, gridId: place.gridId, tracker: shared.tracker, extent: read, pieces: shared.pieces, fineBricks: false }, m);
-    this.batcher = new ChunkDrawBatcher(this.name, this.streamer, m.sectionEdge, post, { place: { world: worldName, grid: place.gridId, position: place.position, yawRad: place.yawRad, box: place.box } });
+    this.batcher = new ChunkDrawBatcher(this.name, this.streamer, m.sectionEdge, post, { place: { world: worldName, grid: place.gridId, position: place.position, yawRad: place.yawRad, box: place.box }, cover: { drawn: (cx, cy, cz, parts) => this.cover.drawn(cx, cy, cz, parts), removed: (cx, cy, cz) => this.cover.removed(cx, cy, cz) } });
+    this.cover = new ChunkCoverStream({ stream: this.streamer, pool: world.pool, send: (c) => this.batcher.cover(c), idle: () => this.onSettled() });
+    this.cover.setTable(growing.table);
+    this.setClear(growing.clear);
     this.worldName = worldName;
     this.walkSource = streamerWalkSource(this.streamer, null);
     void this.loop();
+  }
+
+  /** Everything round the focus is streamed and drawn, its cover made (until the next focus move or change). */
+  get settled(): boolean {
+    return this.streamed && this.cover.settled;
   }
 
   /** The grid as a ray walks it: its frame, its cells, the box of the chunks it holds (grid metres). */
@@ -81,10 +96,10 @@ export class SceneGridStream {
         // A read or derive that failed leaves its chunk as it was; the next focus or change tries again.
       }
       if (this.closed) return;
-      this.settled = true;
+      this.streamed = true;
       this.onSettled();
       await new Promise<void>((ok) => (this.kick = ok));
-      this.settled = false;
+      this.streamed = false;
     }
   }
 
@@ -107,6 +122,19 @@ export class SceneGridStream {
     if (p.position.every((v, a) => v === this.frame.position[a]) && p.yawRad === this.frame.yawRad) return;
     this.frame = new GridFrame(p);
     this.told = null;
+    // The props stand where they stood: in the grid's new frame they are elsewhere.
+    this.setClear(this.clear);
+  }
+
+  /** What grows on the project's voxel materials from now on (the cover job's table; null: nothing). */
+  setTable(table: unknown): void {
+    this.cover.setTable(table);
+  }
+
+  /** The props cover keeps clear of (world metres; null: none), turned into the grid's frame. */
+  setClear(list: CoverClearBoxes | null): void {
+    this.clear = list;
+    this.cover.setClear(list === null ? null : clearBoxesInFrame(list, this.frame));
   }
 
   /** Where the view looks (world metres): told to the grid's streamer once it moved its share of the gap. */
@@ -145,6 +173,7 @@ export class SceneGridStream {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.cover.close();
     this.batcher.close();
     this.wake();
   }

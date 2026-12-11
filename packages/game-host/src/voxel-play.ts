@@ -25,7 +25,10 @@
  * go with them too (`ctx.voxels.materialOf`), and what grows on them (the
  * build's dressings): each world's ground cover is made where it runs, a
  * job a chunk column in its pool after the column's chunks are drawn, and
- * leaves with its draw batches (`@thirdlight/voxel` cover-stream.ts).
+ * leaves with its draw batches (`@thirdlight/voxel` cover-stream.ts). A
+ * structure grid's floors grow their materials' cover the same way, a stream
+ * of its own in the grid's frame (the page places its points with the grid);
+ * the world's ground under a structure grows nothing (its stamp closes it).
  *
  * Structure grids: a world streams each of its structure grids beside its
  * world grid where the project's structure objects place them (the
@@ -45,7 +48,7 @@
  * a change of any other world is never sent. An export's ports have none.
  */
 import type { QualityLevelConfig, VoxelCoverTable, VoxelMaterialSources, VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
-import { ChunkCoverStream, ChunkDrawBatcher, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, VOXEL_DETAIL_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, clearBoxesInFrame, GridFrame, STAMP_CLASS, GRID_STAMP_URL_PARAM, gridDrawName, gridPlacementProblem, parseGridPlacements, setFineBricks, STRUCTURE_STAMP_RULES, VOXEL_GRIDS_URL_PARAM, VOXEL_DETAIL_URL_PARAM, type GridPlacement, type StructureStampRule, streamerWalkBlocks, streamerWalkSource, worldPieceTable, type ChunkDrawBatch, type CoverClearBoxes, type FarSeenWire, type PieceKitSource, type PieceTable, type VoxelStreamer } from '@thirdlight/voxel';
 
 /**
  * A change of a voxel world applied by the backend while a play runs, as the editor forwards it (its feed's
@@ -134,6 +137,8 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
         let growing: ChunkCoverStream | null = null;
         let clear: CoverClearBoxes | null = null;
         const gridBatchers: Array<[string, ChunkDrawBatcher]> = [];
+        // Each structure grid's own cover (its floors grow by their materials as the ground does), in its own frame.
+        const gridCovers: Array<{ readonly cover: ChunkCoverStream; readonly frame: GridFrame }> = [];
         // A bench's placement moves a grid the route or catalog places: its box is the route's (none there: left out).
         const routed = new Map((conn.placements ?? []).map((p) => [p.gridId, p]));
         const placed = await Promise.all(
@@ -169,7 +174,19 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
             conn.presentGrid?.(place, stream, sectionEdge);
             // A grid's draws: no walk blocks, sky heights or rooms (the world grid's alone feed the page's lighting).
             const name = gridDrawName(world, place.gridId);
-            const b = new ChunkDrawBatcher(name, stream, sectionEdge, send, { place: { world, grid: place.gridId, position: place.position, yawRad: place.yawRad, box: place.box } });
+            let gridCover: ChunkCoverStream | null = null;
+            const b = new ChunkDrawBatcher(name, stream, sectionEdge, send, {
+              place: { world, grid: place.gridId, position: place.position, yawRad: place.yawRad, box: place.box },
+              ...(growsAny ? { cover: { drawn: (cx: number, cy: number, cz: number, parts: number) => gridCover?.drawn(cx, cy, cz, parts), removed: (cx: number, cy: number, cz: number) => gridCover?.removed(cx, cy, cz) } } : {}),
+            });
+            if (growsAny) {
+              // A structure is placed once for the play (a moved structure object moves no grid while the game runs).
+              const frame = new GridFrame(place);
+              gridCover = new ChunkCoverStream({ stream, pool: conn.pool, send: (w) => b.cover(w) });
+              gridCover.setTable(grows);
+              if (clear !== null) gridCover.setClear(clearBoxesInFrame(clear, frame));
+              gridCovers.push({ cover: gridCover, frame });
+            }
             gridBatchers.push([name, b]);
             batchers.set(name, b);
           },
@@ -215,10 +232,12 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
           coverClear: (boxes) => {
             clear = boxes;
             growing?.setClear(boxes);
+            for (const g of gridCovers) g.cover.setClear(clearBoxesInFrame(boxes, g.frame));
           },
           close: () => {
             growing?.close();
             growing = null;
+            for (const g of gridCovers.splice(0)) g.cover.close();
             for (const [name, b] of gridBatchers.splice(0)) {
               b.close();
               if (batchers.get(name) === b) batchers.delete(name);

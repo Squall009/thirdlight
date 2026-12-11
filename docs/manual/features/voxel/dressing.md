@@ -335,8 +335,13 @@ from data.
   model keeps the plants out of its box (its collider, else its model's
   bounds). An object not marked Static is grown over. A tree model with no
   collider clears its whole crown's footprint: give it a trunk collider.
-- **It keeps clear of buildings.** Nothing grows under a structure's floor,
-  and a structure's own floors grow nothing.
+- **It grows on structures too.** A structure's floors, stairs and roofs
+  grow by their materials' dressings as the ground does (a ruined floor's
+  chips and moss, a roof's lichen), in the structure's own grid: the plants
+  stand and turn with the structure, and move with it in the editor. The
+  world's ground under a structure's floor grows nothing (the structure
+  closes it). Its `large` species grow on the world's ground only (not yet on
+  a structure's floors).
 - **It follows edits**: sculpt, paint, flood or drain, and the plants of
   the chunks round the edit are made again.
 - It does not collide, and it casts no shadow (it receives them; a cover

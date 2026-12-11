@@ -186,7 +186,7 @@ export interface VoxelWorldDrawsOptions {
    * Where the worlds' ground cover is drawn: the scene's point-set cover path's voxel source (voxel-cover.ts; absent
    * or null: the batches' cover is not drawn). Asked when a batch shows, so it may come with the adapter.
    */
-  cover?(): Pick<VoxelCover, 'receive' | 'close' | 'setBudget'> | null;
+  cover?(): Pick<VoxelCover, 'receive' | 'close' | 'setBudget' | 'place'> | null;
 }
 
 /**
@@ -947,6 +947,8 @@ export class VoxelWorldDraws {
     this.places.set(name, { position: [place.position[0], place.position[1], place.position[2]], yawRad: place.yawRad });
     const w = this.worlds.get(name);
     if (w === undefined || !w.shared) return;
+    // Its floors' cover moves with it.
+    if (w.grid !== undefined) this.opts.cover?.()?.place(name, { world: w.grid.world, position: [place.position[0], place.position[1], place.position[2]], yawRad: place.yawRad });
     w.view.root.position.set(place.position[0], place.position[1], place.position[2]);
     w.view.root.quaternion.setFromAxisAngle(GRID_UP, place.yawRad);
     w.view.placed();
@@ -1111,8 +1113,11 @@ export class VoxelWorldDraws {
     this.staging.commitMsMax = Math.max(this.staging.commitMsMax, performance.now() - t1);
     if (q.stage.steps > 1) this.staging.spread++;
     this.staging.framesMax = Math.max(this.staging.framesMax, q.stage.steps);
-    // The world grid's cover, after the chunks it grows on (a structure grid's batches carry none).
-    if (b.cover !== undefined && b.place === undefined) this.opts.cover?.()?.receive(b.world, b.edge, b.cover);
+    // The cover, after the chunks it grows on; a structure grid's in its frame, placed where the grid stands now.
+    if (b.cover !== undefined) {
+      const at = b.place === undefined ? undefined : (this.places.get(b.world) ?? b.place);
+      this.opts.cover?.()?.receive(b.world, b.edge, b.cover, at === undefined ? undefined : { world: b.place!.world, position: [at.position[0], at.position[1], at.position[2]], yawRad: at.yawRad });
+    }
     this.replaced += done.chunkBytes.length / 4;
     this.applied++;
     const was = [w.coarse, w.kits];

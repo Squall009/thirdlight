@@ -229,6 +229,8 @@ interface SourceBase {
 interface PointSource extends SourceBase {
   readonly kind: 'points';
   origin: [number, number, number];
+  /** Its turn about up (radians): a structure grid's points are in its frame, turned where it stands. */
+  yaw: number;
   /** A chunk's width and depth (m), and the chunks there are ("cx,cz"). */
   chunk: [number, number];
   chunks: ReadonlySet<string>;
@@ -276,6 +278,30 @@ export interface CoverGpuDiagnostics {
   rowTakes: number;
 }
 
+/** A source's draws' root placed where the source stands: at `origin`, turned by `yaw` about up (radians). */
+export function placeSourceRoot(root: THREE.Object3D, origin: readonly number[], yaw: number): void {
+  root.matrix.makeRotationY(yaw).setPosition(origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0);
+  root.updateMatrixWorld(true);
+}
+
+/** The world box [x0, z0, x1, z1] of a source's chunk square (its corner at (x, z) of its frame, `w` by `d`) where the source stands. */
+export function sourceChunkBox(origin: readonly number[], yaw: number, x: number, z: number, w: number, d: number): [number, number, number, number] {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < 4; k++) {
+    const lx = x + (k & 1 ? w : 0);
+    const lz = z + (k & 2 ? d : 0);
+    const wx = (origin[0] ?? 0) + c * lx + s * lz;
+    const wz = (origin[2] ?? 0) - s * lx + c * lz;
+    box[0] = Math.min(box[0], wx);
+    box[1] = Math.min(box[1], wz);
+    box[2] = Math.max(box[2], wx);
+    box[3] = Math.max(box[3], wz);
+  }
+  return box;
+}
+
 /** Ground cover drawn on the GPU from baked point sets. */
 export class CoverGpu {
   private readonly sources = new Map<string, Source>();
@@ -301,25 +327,26 @@ export class CoverGpu {
 
   /**
    * Block layer `id`'s cover rules drawn here (an empty list: none), at
-   * `origin`, its chunks `chunk` metres a side, those that exist named
-   * "cx,cz". A move makes every set again (the rules read world places).
+   * `origin` turned by `yaw` about up (radians), its chunks `chunk` metres a
+   * side, those that exist named "cx,cz". A move makes every set again (the
+   * rules read world places).
    */
-  setPoints(id: string, rules: readonly ScatterRule[], origin: readonly number[], chunk: readonly [number, number], chunks: ReadonlySet<string>): void {
+  setPoints(id: string, rules: readonly ScatterRule[], origin: readonly number[], chunk: readonly [number, number], chunks: ReadonlySet<string>, yaw = 0): void {
     const src = this.setSource(id, 'points', rules);
     if (src === null || src.kind !== 'points') return;
     const o: [number, number, number] = [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0];
-    const moved = !src.origin.every((v, i) => v === o[i]) || src.chunk[0] !== chunk[0] || src.chunk[1] !== chunk[1];
+    const moved = !src.origin.every((v, i) => v === o[i]) || src.yaw !== yaw || src.chunk[0] !== chunk[0] || src.chunk[1] !== chunk[1];
     src.origin = o;
+    src.yaw = yaw;
     src.chunk = [chunk[0], chunk[1]];
     src.chunks = chunks;
     if (!moved) return;
     // The draws place their points from the source's origin: they stand where it stands now (the sets are made again for it).
     for (const rd of src.draws ?? []) {
-      rd.rows?.setOrigin(o);
+      rd.rows?.setOrigin(o, yaw);
       for (const ring of rd.rings) {
         for (const pp of ring.values()) {
-          pp.root.matrix.makeTranslation(o[0], o[1], o[2]);
-          pp.root.updateMatrixWorld(true);
+          placeSourceRoot(pp.root, o, yaw);
         }
       }
     }
@@ -333,7 +360,7 @@ export class CoverGpu {
     if (src !== undefined) this.remove(id);
     if (rules.length === 0) return null;
     const base = { id, rules, rulesKey: key, hidden: false, draws: null, eye: uniform(new THREE.Vector2()), planned: '' };
-    src = { ...base, kind, origin: [0, 0, 0], chunk: [1, 1], chunks: new Set(), atlases: new Map(), pointNodes: new Map() };
+    src = { ...base, kind, origin: [0, 0, 0], yaw: 0, chunk: [1, 1], chunks: new Set(), atlases: new Map(), pointNodes: new Map() };
     this.sources.set(id, src);
     this.deps.changed?.();
     return src;
@@ -383,9 +410,9 @@ export class CoverGpu {
     const [w, d] = src.chunk;
     for (const atlas of src.atlases.values()) {
       for (const e of atlas.entries.values()) {
-        const x0 = src.origin[0] + e.cx * w;
-        const z0 = src.origin[2] + e.cz * d;
-        if (rect !== null && (rect[0] >= x0 + w || rect[2] <= x0 || rect[1] >= z0 + d || rect[3] <= z0)) continue;
+        // The chunk's box where it stands (a turned source's chunk: the box round its turned square).
+        const b = sourceChunkBox(src.origin, src.yaw, e.cx * w, e.cz * d, w, d);
+        if (rect !== null && (rect[0] >= b[2] || rect[2] <= b[0] || rect[1] >= b[3] || rect[3] <= b[1])) continue;
         atlas.invalidate(e);
       }
     }
@@ -425,8 +452,13 @@ export class CoverGpu {
     if (src.draws === null && !this.plan(src, W, cap)) return;
     src.planned = planned;
     const o = src.origin;
-    const ex = view.eye[0]! - o[0];
-    const ez = view.eye[2]! - o[2];
+    // The eye in the source's frame (turned back by its yaw): its chunks and reach are measured there.
+    const c = Math.cos(src.yaw);
+    const sn = Math.sin(src.yaw);
+    const dx0 = view.eye[0]! - o[0];
+    const dz0 = view.eye[2]! - o[2];
+    const ex = c * dx0 - sn * dz0;
+    const ez = sn * dx0 + c * dz0;
     (src.eye.value as THREE.Vector2).set(ex, ez);
     for (const rd of src.draws!) {
       let atlas = src.atlases.get(rd.rule.id);
@@ -463,9 +495,11 @@ export class CoverGpu {
           if (rows || e.set === null || e.set.count === 0) continue;
           const fx = Math.max(Math.abs(cx * W - ex), Math.abs((cx + 1) * W - ex));
           const fz = Math.max(Math.abs(cz * D - ez), Math.abs((cz + 1) * D - ez));
-          // Culled by its box (the points' heights and the copies' rise over them).
+          // Culled by its box (the points' heights and the copies' rise over them), its centre where the source stands.
           const half = (e.set.high - e.set.low + rise) / 2;
-          if (view.side(o[0] + (cx + 0.5) * W, o[1] + (e.set.low + e.set.high + rise) / 2, o[2] + (cz + 0.5) * D, Math.sqrt((W * W + D * D) / 4 + half * half)) === SphereSide.Outside) continue;
+          const lx = (cx + 0.5) * W;
+          const lz = (cz + 0.5) * D;
+          if (view.side(o[0] + c * lx + sn * lz, o[1] + (e.set.low + e.set.high + rise) / 2, o[2] - sn * lx + c * lz, Math.sqrt((W * W + D * D) / 4 + half * half)) === SphereSide.Outside) continue;
           near.push({ e, dmin, dmax: Math.hypot(fx, fz) });
         }
       }
@@ -478,7 +512,7 @@ export class CoverGpu {
         const byPage = rd.rings[k]!;
         let pp = byPage.get(0);
         if (pp === undefined) {
-          pp = this.makePage(src, rd, k, Math.max(1, Math.ceil(atlas.capacity / PATCH_ROW)), o, null, (part, blocks) => coverPointsPlacement({ ring, plan: rd.plan, rule: rd.rule, blocks, points, chunk: [W, D], eye: src.eye, local: part.local.clone() }));
+          pp = this.makePage(src, rd, k, Math.max(1, Math.ceil(atlas.capacity / PATCH_ROW)), null, (part, blocks) => coverPointsPlacement({ ring, plan: rd.plan, rule: rd.rule, blocks, points, chunk: [W, D], eye: src.eye, local: part.local.clone() }));
           byPage.set(0, pp);
         } else if (pp.data.length / 4 < atlas.capacity) this.lengthen(pp, Math.ceil(atlas.capacity / PATCH_ROW));
         const out = this.scratch(pp.data.length / 4);
@@ -499,6 +533,7 @@ export class CoverGpu {
       atlas,
       tuning: this.tuning,
       origin: src.origin,
+      yaw: src.yaw,
       ...(this.deps.dress !== undefined ? { dress: this.deps.dress } : {}),
       place: this.deps.place,
       released: () => this.deps.changed?.(),
@@ -618,7 +653,7 @@ export class CoverGpu {
   }
 
   /** A ring's draws (one per mesh part) over a list texture of `rows` rows, placed by `placement`, built against `bound` (a terrain's page). */
-  private makePage(src: Source, rd: RuleDraws, k: number, rows: number, origin: readonly number[], bound: THREE.Texture | null, placement: (part: InstanceSetPlan['parts'][number], list: N) => CoverPlacement): PagePatches {
+  private makePage(src: Source, rd: RuleDraws, k: number, rows: number, bound: THREE.Texture | null, placement: (part: InstanceSetPlan['parts'][number], list: N) => CoverPlacement): PagePatches {
     const ring = rd.plan.rings[k]!;
     const data = new Float32Array(PATCH_ROW * rows * 4);
     const tex = listTexture(data, rows);
@@ -642,8 +677,7 @@ export class CoverGpu {
       return mesh;
     });
     const undress = this.deps.dress?.(root, rd.rule.asset.assetId) ?? null;
-    root.matrix.makeTranslation(origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0);
-    root.updateMatrixWorld(true);
+    placeSourceRoot(root, src.origin, src.yaw);
     const pp: PagePatches = { texture: tex, data, list, bound, meshes, undress, root, perPatch: COVER_POINT_BLOCK, count: 0, held: false, dropped: false };
     // A ring the view does not reach yet draws nothing: its programs are built now, with the scene's, not when the view first reaches it.
     if (this.deps.warm !== undefined && meshes.length > 0) this.deps.warm(this.warmDraw(src, pp));

@@ -40,10 +40,11 @@
  * cover-stream.ts): the page hands over what the project's dressings grow
  * and the props to keep clear of; a column's cover is made in the world's
  * pool after its chunks are drawn and leaves with the draw batches. The
- * view runs no structure stamps, so a rule's distance to construction reads
- * the world grid's own cells only.
+ * grids' stamps close the world's cells where they stand (nothing grows under
+ * a floor), and each grid's floors grow their own cover in the grid's frame
+ * (scene-voxels-grids.ts).
  */
-import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
+import { ChunkCoverStream, ChunkDrawBatcher, chunksPerRegionSide, STAMP_CLASS, type CoverClearBoxes, type FlowField, chunkDrawBatchTransfer, chunkKey, FarWalkNodes, flowArrowsIn, residentFlowCells, streamerSurfaceSource, streamerWalkSource, VOXEL_SIZE_M, walkRay, walkWithGrids, worldPieceTable, worldStreamer, type ChunkCoord, type PlacedGrid, type PieceKitSource, type VoxelStreamer, type WalkSource } from '@thirdlight/voxel';
 import { RangeWorld, type WorldChange } from './range-world';
 import { SceneOverlays, type OverlayWorld } from './scene-voxels-overlays';
 import { SceneRooms } from './scene-voxels-rooms';
@@ -158,7 +159,7 @@ async function openGrid(w: Streamed, place: PlacedGrid): Promise<SceneGridStream
   const world = w.world!;
   const opened = await world.openGrid(place.gridId);
   if (opened === null || opened.extent === null || w.closed || w.places.get(place.gridId) === undefined) return null;
-  const g = new SceneGridStream(world, w.name, w.places.get(place.gridId)!, opened.source, opened.extent, w.open!, { tracker: w.streamer!.tracker, pieces: worldPieceTable(w.pieces.kits, w.pieces.seed) }, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), () => postState(w));
+  const g = new SceneGridStream(world, w.name, w.places.get(place.gridId)!, opened.source, opened.extent, w.open!, { tracker: w.streamer!.tracker, pieces: worldPieceTable(w.pieces.kits, w.pieces.seed) }, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), () => postState(w), growing);
   if (focus !== null) g.focus(focus.m[0], focus.m[1], focus.m[2]);
   if (mapEye !== null) g.map(mapEye);
   return g;
@@ -258,7 +259,15 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   const batcher = new ChunkDrawBatcher(m.world, streamer, m.sectionEdge, (batch) => post({ t: 'batch', batch }, chunkDrawBatchTransfer(batch)), { cover: { drawn: (cx, cy, cz, parts) => w.cover?.drawn(cx, cy, cz, parts), removed: (cx, cy, cz) => w.cover?.removed(cx, cy, cz) }, rooms: rooms.stitch });
   w.batcher = batcher;
   if (roomFocus !== null) batcher.setFocus(roomFocus.n, roomFocus.cells);
-  w.cover = new ChunkCoverStream({ stream: streamer, pool: world.pool, send: (c) => batcher.cover(c), idle: () => postState(w) });
+  // A structure's stamp closes the world's cells where it stands: nothing grows under its floor (the floor grows its own).
+  const built = (cx: number, cy: number, cz: number): Uint8Array | null => {
+    const classes = rooms.channel.rooms(cx, cy, cz);
+    return classes === null ? null : classes.map((c) => (c === STAMP_CLASS.stop ? 1 : 0));
+  };
+  w.cover = new ChunkCoverStream({ stream: streamer, pool: world.pool, send: (c) => batcher.cover(c), idle: () => postState(w), built });
+  rooms.channel.listen((cx, _cy, cz, classes) => {
+    if (classes) w.cover?.builtChanged(cx, cz);
+  });
   w.cover.setTable(growing.table);
   w.cover.setClear(growing.clear);
   if (focus !== null) streamer.setFocus(focus.x, focus.y, focus.z);
@@ -365,6 +374,11 @@ scope.onmessage = (e) => {
       for (const w of worlds.values()) {
         if (m.table !== undefined) w.cover?.setTable(growing.table);
         if (m.clear !== undefined) w.cover?.setClear(growing.clear);
+        for (const g of w.grids.values()) {
+          if (!(g instanceof SceneGridStream)) continue;
+          if (m.table !== undefined) g.setTable(growing.table);
+          if (m.clear !== undefined) g.setClear(growing.clear);
+        }
       }
       break;
     case 'flow':

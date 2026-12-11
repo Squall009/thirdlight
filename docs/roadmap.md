@@ -505,6 +505,10 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
   holds a fog box); E10 taken alone does not settle: its page opens before the screen makes the mist, and the world
   mode then shows "No gas voxel material" (whether the editor misses a material made while it is open was not
   traced); taken after E8 it settles.
+- From fix batch 2 (S1, 2026-12-11): a dressing's `large` species on a structure's floors (trees in a courtyard,
+  bushes in a ruin). Cover grows there; large plants are stored by 256 m world tile and stamped into the world grid,
+  so a structure's would need a plant list per structure grid in its own frame (a format of its own, stamped into
+  the grid and made again when the structure is regenerated): a format change, not a fix.
 
 Research inputs for 47–51: `docs/research/` (derived fields and shared tools, water, fog, vegetation, the
 duplication audit). Independent of the order, for an idle session: the liquid shader on today's river spline,

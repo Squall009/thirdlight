@@ -32,7 +32,7 @@ import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY } from './attribute-instancing';
 import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
 import { COPY_ROW_FLOATS, modelSphereOf } from './copy-rows-rule';
-import { COVER_DRAW_KEY, installCoverPlacement } from './cover-gpu';
+import { COVER_DRAW_KEY, installCoverPlacement, placeSourceRoot } from './cover-gpu';
 import type { CoverPlan } from './cover-placement';
 import { COVER_POINT_BLOCK, type CoverPointAtlas } from './cover-points-gpu';
 import { disposeSharingGeometry } from './dispose';
@@ -94,6 +94,8 @@ export interface CoverRowsOptions {
   readonly atlas: CoverPointAtlas;
   readonly tuning: LodTuning;
   readonly origin: readonly number[];
+  /** The source's turn about up (radians; absent: none): its points are in its turned frame. */
+  readonly yaw?: number;
   dress?(root: THREE.Object3D, assetId: string): (() => void) | null;
   place(root: THREE.Object3D, shown: boolean): void;
   /** The table let the set go (its renderer went): the rule draws without it again. */
@@ -148,7 +150,7 @@ export class CoverRows {
     }
     this.sphere = modelSphereOf(box);
     for (const part of o.model.parts) this.makeDraw(part);
-    this.setOrigin(o.origin);
+    this.setOrigin(o.origin, o.yaw ?? 0);
     this.undress = o.dress?.(this.root, o.rule.asset.assetId) ?? null;
   }
 
@@ -229,9 +231,9 @@ export class CoverRows {
     return this.table !== null;
   }
 
-  setOrigin(origin: readonly number[]): void {
-    this.root.matrix.makeTranslation(origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0);
-    this.root.updateMatrixWorld(true);
+  /** The source stands at `origin`, turned by `yaw` about up (radians): the table reads its copies through the root. */
+  setOrigin(origin: readonly number[], yaw = 0): void {
+    placeSourceRoot(this.root, origin, yaw);
   }
 
   /** A draw of the rule's other path is drawn in `scene`: its culled-instance table (if it has one) takes the rule next frame (true: one was found). */

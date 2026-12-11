@@ -661,10 +661,17 @@ describe('ctx.voxels in a world with structure grids', () => {
 });
 
 describe('ground cover in a game with structures and props', () => {
-  it('reaches the page with the world\'s draw batches: grown on the ground, none where a house stands (0°, 30°, 45°: its stamp closes the ground), a static model\'s box kept clear and a model that is not static grown over', async () => {
+  it('reaches the page with the world\'s draw batches: grown on the ground, none where a house stands (0°, 30°, 45°: its stamp closes the ground), the houses\' floors grown in their own grids, a static model\'s box kept clear and a model that is not static grown over', async () => {
     const table = voxelCoverTable({
-      materials: [{ materialId: 'ground', name: 'Ground', shader: 'standard', params: {}, textures: {}, voxel: { id: GROUND, use: 'terrain', dressing: 'turf' } }] as never,
-      dressings: [{ dressingFormat: 1, dressingId: 'turf', name: 'Turf', species: [{ model: 'tuft', class: 'cover', density: 4 }] }],
+      materials: [
+        { materialId: 'ground', name: 'Ground', shader: 'standard', params: {}, textures: {}, voxel: { id: GROUND, use: 'terrain', dressing: 'turf' } },
+        // The houses' stone names a dressing too: its chips grow under cover (their floors, under their roofs).
+        { materialId: 'stone', name: 'Stone', shader: 'standard', params: {}, textures: {}, voxel: { id: STONE, use: 'construction', dressing: 'ruin' } },
+      ] as never,
+      dressings: [
+        { dressingFormat: 1, dressingId: 'turf', name: 'Turf', species: [{ model: 'tuft', class: 'cover', density: 4 }] },
+        { dressingFormat: 1, dressingId: 'ruin', name: 'Ruin', species: [{ model: 'chips', class: 'cover', density: 4, conditions: { sky: false } }] },
+      ],
     });
     const batches: ChunkDrawBatch[] = [];
     // Two crates of one model on the open ground south of the houses: one marked static, one not.
@@ -674,7 +681,8 @@ describe('ground cover in a game with structures and props', () => {
       modelBounds: { crate: { min: [-1, 0, -1], max: [1, 1.5, 1] } },
     });
     await g.inStep(ready, 'the houses loaded and derived');
-    // What each column holds as the batches left it, once no batch brought cover for a while.
+    // What each column of each grid holds as the batches left it (by the batch's world: `a`, or a house's `a#<id>`),
+    // once no batch brought cover for a while.
     const held = new Map<string, readonly VoxelCoverSet[]>();
     let read = 0;
     let quiet = 0;
@@ -682,16 +690,20 @@ describe('ground cover in a game with structures and props', () => {
       const before = read;
       for (; read < batches.length; read++) {
         const b = batches[read]!;
-        if (b.world !== 'a') continue;
         for (const c of b.cover ?? []) {
-          if (c.sets === undefined) held.delete(`${c.cx},${c.cz}`);
-          else held.set(`${c.cx},${c.cz}`, c.sets as unknown as VoxelCoverSet[]);
+          if (c.sets === undefined) held.delete(`${b.world}|${c.cx},${c.cz}`);
+          else held.set(`${b.world}|${c.cx},${c.cz}`, c.sets as unknown as VoxelCoverSet[]);
         }
       }
-      quiet = held.size > 0 && read === before ? quiet + 1 : 0;
+      const keys = [...held.keys()];
+      const all = ['a', ...HOUSES.map((h) => `a#${h.id}`)].every((w) => keys.some((k) => k.startsWith(`${w}|`)));
+      quiet = all && read === before ? quiet + 1 : 0;
       return quiet >= 120 ? true : undefined;
     }, 'the ground cover of the drawn columns');
-    const points = [...held.values()].flatMap((sets) => sets.flatMap((s) => Array.from({ length: s.points.count }, (_, i) => coverPointAt(s.points, i))));
+    const pointsOf = (world: string, dressing: string) => [...held].filter(([k]) => k.startsWith(`${world}|`)).flatMap(([, sets]) => sets.filter((s) => s.dressing === dressing).flatMap((s) => Array.from({ length: s.points.count }, (_, i) => coverPointAt(s.points, i))));
+    const points = pointsOf('a', 'turf');
+    // The world grid's own stone is the houses' (their grids): no chips on the world grid.
+    expect(pointsOf('a', 'ruin')).toEqual([]);
     expect(points.length).toBeGreaterThan(5000);
     // On the ground's top (the cells' fill: 0 m), every one.
     for (const p of points) expect(p.y).toBeCloseTo(0, 5);
@@ -709,6 +721,15 @@ describe('ground cover in a game with structures and props', () => {
         return q[0] > -3 && q[0] < HOUSE.w * M + 3 && q[2] > -3 && q[2] < HOUSE.d * M + 3 && (q[0] < -0.75 || q[0] > HOUSE.w * M + 0.75 || q[2] < -0.75 || q[2] > HOUSE.d * M + 0.75);
       });
       expect(round.length, `round house ${h.id}`).toBeGreaterThan(100);
+      // Its floor grows its stone's chips, in its own grid's frame (metres from its cell 0): inside its walls, on the
+      // floor's top (its row 0, a whole cell), none of the ground's turf.
+      const chips = pointsOf(`a#${h.id}`, 'ruin');
+      expect(chips.length, `chips in house ${h.id}`).toBeGreaterThan(20);
+      for (const p of chips) {
+        expect(p.x > 0 && p.x < HOUSE.w * M && p.z > 0 && p.z < HOUSE.d * M, `chip of house ${h.id} at ${p.x}, ${p.z}`).toBe(true);
+        expect(p.y).toBeCloseTo(M, 5);
+      }
+      expect(pointsOf(`a#${h.id}`, 'turf')).toEqual([]);
     }
     const under = (x: number): number => points.filter((p) => p.x > x - 0.95 && p.x < x + 0.95 && p.z > 1.05 && p.z < 2.95).length;
     expect(under(-4)).toBe(0);
