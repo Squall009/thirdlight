@@ -20,7 +20,7 @@
  * Plain DOM, `textContent` only; styles as the debug console's (a
  * constructed stylesheet where the page has one, else a `<style>` element).
  */
-import type { BehaviorStats, BehaviorStatsTime } from '@thirdlight/runtime';
+import type { BehaviorStats, BehaviorStatsTime, NetLinkStats, NetObjectsSummary } from '@thirdlight/runtime';
 
 import type { HostDom, HostDomNode } from './dom';
 import type { ProfileReport } from './page-profile';
@@ -43,8 +43,8 @@ export interface StatsOverlay {
   /** Whether the profiler's view shows under the stats. */
   readonly profileShown: boolean;
   setProfileShown(shown: boolean): void;
-  /** Show a window's stats. */
-  update(stats: BehaviorStats): void;
+  /** Show a window's stats (with the simulation's network view, when it has connections or networked objects). */
+  update(stats: BehaviorStats, net?: StatsOverlayNet): void;
   /** The overlay's lines (tests). */
   lines(): readonly string[];
   dispose(): void;
@@ -63,8 +63,29 @@ const ms = (t: BehaviorStatsTime): string => `${t.avg.toFixed(1)} / ${t.worst.to
 const mib = (b: number): string => `${(b / MIB).toFixed(1)} MiB`;
 const count = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(2)} M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)} k` : String(n));
 
+/** The simulation's network view the overlay shows (its diagnostics' `net` and `netObjects`). */
+export interface StatsOverlayNet {
+  readonly links?: readonly NetLinkStats[];
+  readonly objects?: NetObjectsSummary;
+}
+
+/** The network view of a runtime's diagnostics (undefined when they are unavailable). */
+export function overlayNetOf(d: { ok: true; diagnostics: { net?: readonly NetLinkStats[]; netObjects?: NetObjectsSummary } } | { ok: false } | undefined): StatsOverlayNet | undefined {
+  if (d?.ok !== true) return undefined;
+  return { ...(d.diagnostics.net !== undefined ? { links: d.diagnostics.net } : {}), ...(d.diagnostics.netObjects !== undefined ? { objects: d.diagnostics.netObjects } : {}) };
+}
+
+/** The overlay's lines for the network: one a connection, one for the networked objects. */
+export function netOverlayLines(net: StatsOverlayNet | undefined): string[] {
+  const out: string[] = [];
+  for (const l of net?.links ?? []) out.push(`net ${l.endpoint} ${l.state}${l.rttMs !== null ? ` rtt ${l.rttMs.toFixed(0)} ms` : ''}  in ${l.messagesInPerSecond}/s ${count(l.bytesInPerSecond)} B/s  out ${l.messagesOutPerSecond}/s ${count(l.bytesOutPerSecond)} B/s  queued ${l.queued}`);
+  const o = net?.objects;
+  if (o !== undefined) out.push(`netobj ${count(o.count)}  corrections ${o.correctionsPerSecond}/s  spawn queue ${count(o.spawnQueued)}  pooled ${count(o.pooled)}`);
+  return out;
+}
+
 /** The overlay's text for one window's stats. */
-export function statsOverlayLines(s: BehaviorStats): string[] {
+export function statsOverlayLines(s: BehaviorStats, net?: StatsOverlayNet): string[] {
   return [
     `${s.fps.toFixed(0)} fps`,
     `frame ${ms(s.frameMs)}`,
@@ -74,6 +95,7 @@ export function statsOverlayLines(s: BehaviorStats): string[] {
     `tex   ${mib(s.textureBytes)} / ${mib(s.textureBudgetBytes)}`,
     `geo   ${mib(s.geometryBytes)}`,
     `objects ${count(s.entities)}  quality ${s.quality}${s.frameRateCap !== null ? `  cap ${s.frameRateCap} fps` : ''}`,
+    ...netOverlayLines(net),
   ];
 }
 
@@ -220,9 +242,9 @@ export function createStatsOverlay(deps: { readonly dom: HostDom; readonly conta
       setProfileShown(next);
       if (profileShown && shown) showProfile();
     },
-    update(stats) {
+    update(stats, net) {
       if (disposed) return;
-      current = statsOverlayLines(stats);
+      current = statsOverlayLines(stats, net);
       text.textContent = current.join('\n');
       // Read only while the view shows.
       if (shown && profileShown) showProfile();

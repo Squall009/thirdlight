@@ -99,6 +99,8 @@ export interface Runtime {
   environmentState?(): string | null;
   /** The voxel worlds' rooms, portals and newest path answers (a game observation's `voxels`; voxel-observe.ts). */
   voxelObservation?(): readonly import('./voxel-observe').VoxelWorldObservation[];
+  /** The network side of the play; tools read its newest messages each way (a game observation's `netMessages`; net-log.ts). */
+  readonly net?: { messages(limit?: number): import('./net-log').NetMessageLogView };
   /** The run's counters and the character's health. */
   gameCounters?(): { counters: Record<string, number>; health: { current: number; max: number } | null };
   /**
@@ -401,6 +403,8 @@ export interface RuntimeDiagnostics {
   voxelWorlds?: import('./voxel-world-host').VoxelHostStats[];
   /** Each network endpoint's latest connection's counters (only once a connection was opened; a game observation's `net`). */
   net?: readonly import('./net-stats').NetLinkStats[];
+  /** The networked objects: rows in the table, corrections a second, the spawn queue (only while any is in the table or queued). */
+  netObjects?: import('./net-objects').NetObjectsSummary;
 
 }
 

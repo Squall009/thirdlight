@@ -37,7 +37,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
 | [Script API types (from `BehaviorUi`)](script-types-behavior-ui.md) | 54 sections |
 | [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 50 sections |
-| [Script API types (from `BehaviorModeTransition`)](script-types-behavior-mode-transition.md) | 74 sections |
+| [Script API types (from `BehaviorDialogueHistoryEntry`)](script-types-behavior-dialogue-history-entry.md) | 76 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -66,7 +66,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: project-model (part 2, from `material-layers.ts`)](limits-project-model-2.md) | 28 sections |
 | [Limits and defaults: project-model (part 3, from `trim-sheet.ts`)](limits-project-model-3.md) | 13 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
-| [Limits and defaults: runtime](limits-runtime.md) | 31 sections |
+| [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
 | [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 20 sections |
 | [MCP tools (part 3, from tl_command: Game modes and behavior groups)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |

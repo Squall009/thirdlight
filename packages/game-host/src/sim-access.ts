@@ -6,7 +6,7 @@
  * from the page's runtime right away; in worker mode they are asked of the
  * worker (sim-remote.ts) and arrive with its next message.
  */
-import type { ActionFrame, OverlapShape3D, PhysicsPort3D, PhysicsVec3, Runtime, VoxelWorldObservation } from '@thirdlight/runtime';
+import type { ActionFrame, OverlapShape3D, PhysicsPort3D, PhysicsVec3, Runtime, VoxelWorldObservation, NetMessageLogView } from '@thirdlight/runtime';
 import { PlayDebugger, type DebugRequest } from './play-debug';
 import type { RelayActionSource, RelayEffect, RelayTestFrame } from './relay-input';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
@@ -33,6 +33,8 @@ export interface SimAccess {
   debugObservation(): Promise<unknown>;
   /** The observation's voxel worlds: rooms, portals, newest path answers (null: the runtime has none). */
   voxelObservation(): Promise<readonly VoxelWorldObservation[] | null>;
+  /** The newest network messages each way (null: the runtime has none). */
+  netMessages(limit?: number): Promise<NetMessageLogView | null>;
   diagnostics(): Promise<ReturnType<Runtime['getDiagnostics']>>;
   /** Start an exclusive input exercise (per-step frames from the next step); false while one runs. */
   /** Frames carry named actions and the pointer (version 2: no fixed move/jump channels). */
@@ -83,6 +85,7 @@ export function createLocalSimAccess(opts: { runtime: Runtime; relay?: RelayActi
     },
     debugObservation: () => Promise.resolve((debug ?? (rt.debugHeld === true ? debuggerOf() : null))?.observation() ?? null),
     voxelObservation: () => Promise.resolve(rt.voxelObservation?.() ?? null),
+    netMessages: (limit) => Promise.resolve(rt.net?.messages(limit) ?? null),
     diagnostics: () => Promise.resolve(rt.getDiagnostics()),
     beginInputTest: (frames, onComplete, options) => {
       if (opts.relay === undefined) return false;

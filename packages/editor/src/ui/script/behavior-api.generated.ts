@@ -1900,6 +1900,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(endpoint: string): number | null",
       "doc": "The endpoint's smoothed round trip (ms), or null before its first sample."
+    },
+    {
+      "name": "decoder",
+      "kind": "method",
+      "detail": "(endpoint: string, decode: NetMessageDecoder | null): boolean",
+      "doc": "Name the endpoint's messages for tools (the message list of a game observation, the playtest's waits): `decode` is given each message's bytes and direction ('in' or 'out') as it is received or sent and returns a short name, or null. Null re"
     }
   ],
   "BehaviorNetObjects": [

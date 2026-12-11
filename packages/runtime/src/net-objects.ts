@@ -204,6 +204,19 @@ function tuningOf(c: Readonly<Record<string, unknown>>): NetMotionTuning {
   });
 }
 
+/** The networked objects as tools read them (diagnostics' `netObjects`, the stats overlay). */
+export interface NetObjectsSummary {
+  /** Objects in the table (every space). */
+  readonly count: number;
+  /** Of them, those with a networked transform. */
+  readonly moving: number;
+  /** Corrections of predicted objects over the last whole second of game time (each one a `corrected` event). */
+  readonly correctionsPerSecond: number;
+  /** Copies a server asked for that wait for the spawn budget, and copies waiting in pools. */
+  readonly spawnQueued: number;
+  readonly pooled: number;
+}
+
 /** The runtime's table of networked objects and their motion. */
 export class NetObjects {
   readonly api: BehaviorNetObjects;
@@ -219,6 +232,10 @@ export class NetObjects {
   private eventsNow: NetObjectEvent[] = [];
   private eventsPrev: readonly NetObjectEvent[] = NO_EVENTS;
   private wasHidden = false;
+  /** Corrections this second of game time so far, the last whole second's, and the steps into this second. */
+  private correctionsNow = 0;
+  private correctionsLast = 0;
+  private stepOfSecond = 0;
   /** The queue and pools of the copies a server asks for (bound by the entity set, which adds them). */
   private spawner: NetSpawns | null = null;
 
@@ -248,6 +265,12 @@ export class NetObjects {
   counts(): { readonly rows: number; readonly moving: number; readonly queued: number; readonly pooled: number } {
     const s = this.spawner?.counts();
     return { rows: this.rows.size, moving: this.moving.size, queued: s?.queued ?? 0, pooled: s?.pooled ?? 0 };
+  }
+
+  /** The table's counts and the corrections a second, for tools. */
+  summary(): NetObjectsSummary {
+    const c = this.counts();
+    return { count: c.rows, moving: c.moving, correctionsPerSecond: this.correctionsLast, spawnQueued: c.queued, pooled: c.pooled };
   }
 
   /** Objects that came in (a loaded scene, a spawned copy): those with `netObject` take their place in the table. */
@@ -324,6 +347,11 @@ export class NetObjects {
   move(hidden: boolean): void {
     const shown = this.wasHidden && !hidden;
     this.wasHidden = hidden;
+    if (++this.stepOfSecond >= this.host.hz) {
+      this.stepOfSecond = 0;
+      this.correctionsLast = this.correctionsNow;
+      this.correctionsNow = 0;
+    }
     if (this.moving.size === 0) return;
     this.eventsNow = [];
     const times = new Map<string, number | null>();
@@ -378,6 +406,7 @@ export class NetObjects {
       this.stepServerPath(row, m.path, stamp, m.tune, server);
     }
     const fix: NetCorrection | null = m.pred!.step(dt, stamp, m.tune, this.host.surfaceHeight, server, out);
+    if (fix !== null && fix.error >= NET_CORRECTION_EVENT_M) this.correctionsNow += 1;
     if (fix !== null && fix.error >= NET_CORRECTION_EVENT_M) this.eventsNow.push(Object.freeze({ space: row.space, netId: row.netId, entity: row.id, kind: 'corrected' as const, index: -1, error: fix.error, snapped: fix.snapped }));
   }
 

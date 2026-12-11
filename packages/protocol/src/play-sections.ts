@@ -76,6 +76,8 @@ export const GAME_OBSERVATION_SECTIONS = [
   'voxels',
   // The network connections' counters: state, round trip, messages and bytes each way, events waiting (runtime net-stats.ts).
   'net',
+  // The newest network messages each way (time, endpoint, direction, length, first bytes, the game's name): only when named.
+  'netMessages',
 ] as const;
 
 /** Why a `sections` value is refused (it names the valid sections), or null. */

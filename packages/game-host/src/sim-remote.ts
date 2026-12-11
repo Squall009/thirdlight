@@ -29,7 +29,7 @@
  * tests) `tick(now)` resolves once the frame is applied and `onFrame` ran.
  */
 import { debugCallRefusal, ENGINE_DEBUG_COMMANDS, FramePacer, frameRateCapOf, projectFrameRateCap, validateAssetAnswers, validateDebugCommandCall, validateSaveEvents, type AssetHandleAnswer, type SaveEvent, type SplineSimData } from '@thirdlight/runtime';
-import { cameraBlendOf, engineStatsOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type VoxelWorldObservation } from '@thirdlight/runtime';
+import { cameraBlendOf, engineStatsOf, fixedStepHzOf, interpolateCameraPose, uiViewOf, validateDialogueInput, validateUiEvent, type DialogueInputRecord, type NetMessageLogView, type VoxelWorldObservation } from '@thirdlight/runtime';
 import type {
   UiEventRecord,
   UiOutput,
@@ -789,7 +789,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     debugRequest: (request) => ask({ op: 'debug.request', request }),
     debugControl: (command2) => ask({ op: 'debug.control', command: command2 }).then(() => undefined),
     debugObservation: () => ask({ op: 'debug.observation' }),
-    voxelObservation: () => ask({ op: 'voxels.observe' }) as Promise<readonly VoxelWorldObservation[] | null>,
+    voxelObservation: () => ask({ op: 'voxels.observe' }) as Promise<readonly VoxelWorldObservation[] | null>, netMessages: (limit) => ask({ op: 'net.messages', ...(limit !== undefined ? { limit } : {}) }) as Promise<NetMessageLogView | null>,
     diagnostics: async () => ((await ask({ op: 'diagnostics' })) as ReturnType<Runtime['getDiagnostics']> | null) ?? { ok: true, diagnostics: diagnostics() },
     beginInputTest: (frames, onComplete, options) => {
       if (relayActive || disposed) return false;

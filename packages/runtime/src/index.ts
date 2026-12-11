@@ -358,6 +358,8 @@ export { ASSET_KEY_MAX_LENGTH, MAX_FRAME_ASSET_ANSWERS, RuntimeAssetHandles, val
 export { MAX_FRAME_NET_EVENTS, MAX_FRAME_NET_SENDS, NET_MESSAGE_MAX_BYTES, NET_REASON_MAX_LENGTH, NET_SEND_BUFFER_BYTES, NET_STEP_EVENT_BYTES, RuntimeNet, validateNetEvents, validateNetSent, type BehaviorNet, type BehaviorNetTime, type NetConnection, type NetConnectionState, type NetEvent, type NetEventKind, type NetEventRecord, type NetPort, type NetRequest, type NetSentRecord } from './net';
 export { NET_CLOCK_SAMPLES } from './net-clock';
 export type { NetLinkStats } from './net-stats';
+export { NET_MESSAGE_HEAD_BYTES, NET_MESSAGE_LOG_SIZE, NET_MESSAGE_NAME_MAX, type NetMessageDecoder, type NetMessageDirection, type NetMessageEntry, type NetMessageLogView } from './net-log';
+export type { NetObjectsSummary } from './net-objects';
 export { parseRecordingText, recordingText } from './input-recording';
 export { HiddenFloor, hiddenCatchUpSeconds, threadTimers, type FloorTimers } from './hidden-floor';
 // Project save documents (ctx.saves).

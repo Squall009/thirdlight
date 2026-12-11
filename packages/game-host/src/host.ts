@@ -76,7 +76,7 @@ import { HOST_SPAN as HS, pageProfile } from './page-profile';
 import { FrameWatchdog } from './frame-watchdog';
 import { profileCapture } from './profile-host';
 import { threadProfiler as P } from '@thirdlight/shared';
-import { createStatsOverlay, statsOverlayModeOf, type StatsOverlay } from './stats-overlay';
+import { createStatsOverlay, overlayNetOf, statsOverlayModeOf, type StatsOverlay } from './stats-overlay';
 import { createUiLayer, pageUiView, type UiLayer } from './ui-layer';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { createPausePanel, type PausePanel } from './pause-panel';
@@ -455,7 +455,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     frameRateCap: () => (runtime?.framePacing !== undefined ? pacedFrameRateCap(runtime.framePacing()) : null),
     published: (s) => {
       runtime?.setStats?.(s);
-      statsOverlay?.update(s);
+      statsOverlay?.update(s, overlayNetOf(runtime?.getDiagnostics()));
     },
   });
   let startOutcome: GameStartOutcome | null = null;

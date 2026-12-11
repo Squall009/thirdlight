@@ -1144,5 +1144,12 @@ export interface BehaviorNet {
    * @graphNode skip the clock is fed from code
    */
   rtt(endpoint: string): number | null;
+  /**
+   * Name the endpoint's messages for tools (the message list of a game observation, the playtest's waits): `decode`
+   * is given each message's bytes and direction ('in' or 'out') as it is received or sent and returns a short name,
+   * or null. Null removes it. A secret send is never shown to it. False for an undeclared endpoint.
+   * @graphNode skip a decoder is code
+   */
+  decoder(endpoint: string, decode: NetMessageDecoder | null): boolean;
 }
 ```

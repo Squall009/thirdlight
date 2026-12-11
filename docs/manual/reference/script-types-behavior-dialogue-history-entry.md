@@ -1,8 +1,25 @@
-# Script API types (from `BehaviorModeTransition`)
+# Script API types (from `BehaviorDialogueHistoryEntry`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-dialogue-history-entry"></a>
+## `BehaviorDialogueHistoryEntry`
+
+```ts
+/** One line (or a chosen option) in the backlog. */
+export interface BehaviorDialogueHistoryEntry {
+  readonly dialogueId: string;
+  readonly nodeId: string;
+  readonly speaker: string;
+  /** The speaker's display name ('' for narration or a chosen option). */
+  readonly name: string;
+  readonly text: string;
+  /** A line, or the option the player picked. */
+  readonly choice: boolean;
+}
+```
 
 <a id="script-type-behavior-mode-transition"></a>
 ## `BehaviorModeTransition`
@@ -798,6 +815,13 @@ export interface NetObjectEvent {
   /** A correction put it there at once. */
   readonly snapped?: boolean;
 }
+```
+
+<a id="script-type-net-message-direction"></a>
+## `NetMessageDirection`
+
+```ts
+export type NetMessageDirection = 'in' | 'out';
 ```
 
 <a id="script-type-entity-write-code"></a>

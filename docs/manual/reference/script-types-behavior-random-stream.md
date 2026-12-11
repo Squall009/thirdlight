@@ -1046,6 +1046,14 @@ export interface BehaviorNetObjects {
 }
 ```
 
+<a id="script-type-net-message-decoder"></a>
+## `NetMessageDecoder`
+
+```ts
+/** A game's namer of its messages: a short name, or null when it does not know the message. */
+export type NetMessageDecoder = (data: Uint8Array, direction: NetMessageDirection) => string | null | undefined;
+```
+
 <a id="script-type-behavior-ui-view"></a>
 ## `BehaviorUiView`
 
@@ -1218,22 +1226,5 @@ export interface BehaviorDialogueEvent {
   readonly value: string;
   /** chosen: the option's index among those shown; else -1. */
   readonly index: number;
-}
-```
-
-<a id="script-type-behavior-dialogue-history-entry"></a>
-## `BehaviorDialogueHistoryEntry`
-
-```ts
-/** One line (or a chosen option) in the backlog. */
-export interface BehaviorDialogueHistoryEntry {
-  readonly dialogueId: string;
-  readonly nodeId: string;
-  readonly speaker: string;
-  /** The speaker's display name ('' for narration or a chosen option). */
-  readonly name: string;
-  readonly text: string;
-  /** A line, or the option the player picked. */
-  readonly choice: boolean;
 }
 ```

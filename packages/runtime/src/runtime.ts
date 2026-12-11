@@ -205,8 +205,8 @@ export class RuntimeInstance implements Runtime {
   /** The audio intent log (handles, fades, music, duck; the host plays its commands). */
   private readonly audio: AudioMixer;
   /** Scripts' asset handles (`ctx.assets`) and the host's answers waiting for the next sampled step. */
-  /** Scripts' network connections (`ctx.net`); the host's port holds the sockets. */
-  private readonly net: RuntimeNet;
+  /** Scripts' network connections (`ctx.net`); the host's port holds the sockets, tools read its message ring. */
+  readonly net: RuntimeNet;
   private readonly assetHandles = new RuntimeAssetHandles((message) => this.faults.log('thirdlight.runtime:assets', 'warn', message));
   /** Effect and decal requests for the renderer (presentation only, never part of the simulation). */
   private readonly presentation = new PresentationRequests({ stepIndex: () => this.sim.stepIndex, prefab: (id) => this.entities.prefabs.get(id), problem: (code, message) => this.faults.problem(code, message) });
@@ -935,6 +935,8 @@ export class RuntimeInstance implements Runtime {
     if (voxelWorlds.length > 0) m2.voxelWorlds = voxelWorlds;
     const net = this.net.stats();
     if (net.length > 0) m2.net = net;
+    const netObjects = this.net.objects.summary();
+    if (netObjects.count + netObjects.spawnQueued + netObjects.pooled > 0) m2.netObjects = netObjects;
     return { ok: true, diagnostics: Object.assign(m2, this.faults.failure()) };
   }
 

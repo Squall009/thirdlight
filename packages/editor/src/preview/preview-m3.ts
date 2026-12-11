@@ -25,7 +25,7 @@
  */
 import { sha256HexAsync } from '@thirdlight/shared';
 import { PREVIEW_MODULE_SPECS } from './module-specs';
-import type { NetLinkConditions, NetLinkStats, RuntimeSnapshot } from '@thirdlight/runtime';
+import type { NetLinkConditions, NetLinkStats, NetObjectsSummary, RuntimeSnapshot } from '@thirdlight/runtime';
 import {
   openRuntimeContent,
   type GameHost,
@@ -552,8 +552,8 @@ export function bootstrapPreviewM3(): void {
     // The parts only the simulation can answer (asked of the worker in worker mode).
     const behaviors = entityId !== undefined ? await behaviorValues(h.access, entityId) : null;
     const debug = await h.access.debugObservation();
-    // The voxel worlds' rooms, portals and newest paths, and the network connections' counters: read only when asked for (all parts, or named).
-    const [voxels, net] = await Promise.all([sections === undefined || sections.includes('voxels') ? h.access.voxelObservation() : null, sections === undefined || sections.includes('net') ? netObservation(h.access) : null]);
+    // The voxel worlds' rooms, portals and newest paths, and the network counters: read only when asked for (all parts, or named); the newest network messages only when named (up to 256 entries).
+    const [voxels, net, netMessages] = await Promise.all([sections === undefined || sections.includes('voxels') ? h.access.voxelObservation() : null, sections === undefined || sections.includes('net') ? netObservation(h.access) : null, sections?.includes('netMessages') === true ? h.access.netMessages() : null]);
     // The run digest now and after the last input exercise (asked of the worker in worker mode).
     const digests = await h.access.runDigests();
     // Which run this is (its number is the run id's replay epoch).
@@ -616,7 +616,7 @@ export function bootstrapPreviewM3(): void {
       // Its model's bones as drawn (after the clips and the look-at turn).
       ...(entityId !== undefined && h.adapter !== null ? renderedBonesOf(h.adapter, entityId) : {}),
       ...(debug !== null && debug !== undefined ? { debug } : {}),
-      ...(voxels !== null && voxels.length > 0 ? { voxels: structuredClone(voxels) } : {}), ...(net !== null && net.length > 0 ? { net: { connections: structuredClone(net) } } : {}),
+      ...(voxels !== null && voxels.length > 0 ? { voxels: structuredClone(voxels) } : {}), ...(net !== null ? { net: structuredClone(net) } : {}), ...(netMessages !== null ? { netMessages: structuredClone(netMessages) } : {}),
       ...debugCommandsObservation(h),
       ...savesObservationOf(h.host),
       ...uiObservation(h, o.ui),
@@ -735,10 +735,11 @@ function recordBundleTimings(timings: StartTimings): void {
   timings.record('bundleEval', entry.responseEnd, now);
 }
 
-/** Each network endpoint's latest connection's counters (empty: none opened). */
-async function netObservation(access: SimAccess): Promise<readonly NetLinkStats[]> {
+/** Each network endpoint's latest connection's counters and the networked objects (null: neither). */
+async function netObservation(access: SimAccess): Promise<{ connections: readonly NetLinkStats[]; objects?: NetObjectsSummary } | null> {
   const d = await access.diagnostics();
-  return d.ok ? (d.diagnostics.net ?? []) : [];
+  if (!d.ok || (d.diagnostics.net === undefined && d.diagnostics.netObjects === undefined)) return null;
+  return { connections: d.diagnostics.net ?? [], ...(d.diagnostics.netObjects !== undefined ? { objects: d.diagnostics.netObjects } : {}) };
 }
 
 /** The resolved start block the backend puts on the bridged snapshot. */

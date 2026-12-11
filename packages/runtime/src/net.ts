@@ -28,6 +28,7 @@ import { isPlainObject } from '@thirdlight/shared';
 
 import { NetClocks } from './net-clock';
 import { NetObjects, type BehaviorNetObjects, type NetObjectsHost } from './net-objects';
+import { NetMessageLog, type NetMessageDecoder, type NetMessageLogView } from './net-log';
 import { NetCounters, type NetLinkStats } from './net-stats';
 import type { BehaviorStats } from './types-behavior-world';
 
@@ -202,6 +203,13 @@ export interface BehaviorNet {
    * @graphNode skip the clock is fed from code
    */
   rtt(endpoint: string): number | null;
+  /**
+   * Name the endpoint's messages for tools (the message list of a game observation, the playtest's waits): `decode`
+   * is given each message's bytes and direction ('in' or 'out') as it is received or sent and returns a short name,
+   * or null. Null removes it. A secret send is never shown to it. False for an undeclared endpoint.
+   * @graphNode skip a decoder is code
+   */
+  decoder(endpoint: string, decode: NetMessageDecoder | null): boolean;
 }
 
 interface Conn {
@@ -283,6 +291,8 @@ export class RuntimeNet {
   private statsNow: readonly NetLinkStats[] | null = null;
   private merged: { base: BehaviorStats; net: readonly NetLinkStats[]; out: BehaviorStats } | null = null;
   private readonly declared: ReadonlySet<string>;
+  /** The last messages each way, for tools. */
+  private readonly messageLog: NetMessageLog;
 
   /**
    * `recorded`: the input is a recording (a replay), whose frames carry the
@@ -298,6 +308,7 @@ export class RuntimeNet {
     objects?: Pick<NetObjectsHost, 'transform' | 'surfaceHeight'>,
   ) {
     this.declared = new Set(port?.endpoints ?? []);
+    this.messageLog = new NetMessageLog(log);
     this.objects = new NetObjects({
       transform: (id) => objects?.transform(id),
       surfaceHeight: (x, y, z) => objects?.surfaceHeight(x, y, z) ?? null,
@@ -358,7 +369,10 @@ export class RuntimeNet {
     for (const e of events) {
       const c = this.conns.get(e.c);
       if (c === undefined) continue;
-      if (e.k === 'message') c.counters.received(e.d?.byteLength ?? 0);
+      if (e.k === 'message') {
+        c.counters.received(e.d?.byteLength ?? 0);
+        this.messageLog.add(e.t, c.endpoint, 'in', e.d ?? new Uint8Array(0), e.d?.byteLength ?? 0);
+      }
       if (e.k === 'open' && c.state === 'connecting') c.state = 'open';
       else if (e.k === 'close') {
         c.state = 'closed';
@@ -408,6 +422,11 @@ export class RuntimeNet {
     return out;
   }
 
+  /** The newest messages each way (at most `limit`), oldest first. */
+  messages(limit?: number): NetMessageLogView {
+    return this.messageLog.view(limit);
+  }
+
   /** The play ends: the host closes its sockets. */
   dispose(): void {
     this.port?.dispose?.();
@@ -442,6 +461,7 @@ export class RuntimeNet {
       const secret = options?.secret === true;
       this.out.push(Object.freeze({ op: 'send' as const, conn: c.id, data: copy, secret }));
       this.sent.push(Object.freeze(secret ? { c: c.id, n: copy.byteLength, s: true as const } : { c: c.id, n: copy.byteLength, d: copy }));
+      this.messageLog.add(this.now, c.endpoint, 'out', secret ? null : copy, copy.byteLength);
       return true;
     };
     const close = (code?: number, reason?: string): void => {
@@ -493,6 +513,14 @@ export class RuntimeNet {
       serverTime: (endpoint: string): number | null => (this.now === null ? null : this.clocks.serverTime(endpoint, this.now)),
       rtt: (endpoint: string): number | null => this.clocks.rtt(endpoint),
       objects: this.objects.api,
+      decoder: (endpoint: string, decode: NetMessageDecoder | null): boolean => {
+        if (typeof endpoint !== 'string' || !this.declared.has(endpoint) || (decode !== null && typeof decode !== 'function')) {
+          this.log(`ctx.net.decoder("${String(endpoint).slice(0, 40)}"): a decoder is a declared endpoint and a function (or null)`);
+          return false;
+        }
+        this.messageLog.setDecoder(endpoint, decode);
+        return true;
+      },
     });
   }
 

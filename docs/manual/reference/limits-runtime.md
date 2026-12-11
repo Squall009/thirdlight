@@ -140,6 +140,13 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 |---|---|---|
 | <a id="limit-intent-limits"></a>`INTENT_LIMITS` | `{"perInstancePerStep":40,"perStep":64,"transformWritesPerEntity":3,"logsPerStepPerInstance":16,"logMessageLength":256,"logsRetainedPerInstance":32}` | The intent/log bounds. (The per-instance log bound is a per-step count; the retained ring is the behavior host's per-instance ring.) |
 
+<a id="limits-runtime--net-log"></a>
+## `net-log.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-net-message-name-max"></a>`NET_MESSAGE_NAME_MAX` | `64` | The longest name a decoder's answer is kept as (characters). |
+
 <a id="limits-runtime--net"></a>
 ## `net.ts`
 

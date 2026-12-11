@@ -284,6 +284,7 @@ no second recording, no second follower.
 - 2026-12-11 (lead default): `ctx.net.objects.spawn(space, { prefab, ids, positions, yaws? | rotations?, properties? })` queues copies of a prefab whose root has `netObject` (the copy's root takes the space and id); the queue spends the arbiter's new `netSpawn` slice (2 ms, sim) at `SPAWN_COST_MS` (0.1 ms, the spawn comment's measure, now one constant) a spawned object, counted, not timed, so replays release alike; at least one a step; through the spawn path (`SpawnRequests.netCopy` + the entity set's add). A copy turns about any axis (the side view's rotate-about-Z rule is not applied).
 - 2026-12-11 (lead default): `despawn(space, ids?)`: rows leave at once, the copies at the next boundary; a copy with no script parks in a pool of its space and prefab (switched off through `EntityAccess.switchNow`, as `object.active`), reused by the next spawn of that prefab there (placed, switched on, new row, animators restarted, charged as a spawn); a copy with a script is destroyed (its script's state cannot be restarted). No ids: the space's copies, pools and queue go (a map change). Copies belong to no scene and to no save.
 - 2026-12-11 (lead default): the crowd bench (500 networked skinned characters drawn at low, at the cap) is not run: no bench harness draws networked characters, and building one is more than the owner's one quick run allows; 54.15 is proven by counts (`net-crowd.test.ts`) and the bench is recorded as not run in §9.
+- 2026-12-11 (lead default): diagnostics: the runtime keeps a ring of the newest 256 messages both ways (`NET_MESSAGE_LOG_SIZE`, runtime `net-log.ts`): seq, the step's local time, endpoint, direction, length, the first 16 bytes as hex, and the name `ctx.net.decoder(endpoint, (bytes, direction) => name | null)` gave as it entered (a secret send: length only, never decoded). Read by the observation's `netMessages` section (only when named) and saved to a file by the playtest CLI; the `net` section gains `objects` {count, moving, correctionsPerSecond, spawnQueued, pooled}; the stats overlay (F3) adds a line a connection and one for the objects. The overlay has no save button (a browser download, unverified): the file is the CLI's.
 
 ## 8. Progress
 
@@ -305,14 +306,23 @@ no second recording, no second follower.
 | 54.12 | done 2026-12-11 — `netTransform.speedParam`/`movingParam` fed to its animators (and children's) from its motion; its collider a kinematic body posed where drawn: rays hit it, physics never moves it (16fd9c56) |
 | 54.13 | done 2026-12-11 — `netTransform.predict`, `correctDistance`, `correctTime`; `ctx.net.objects.predict` (velocity or walk); snapshots compared at their time, server paths replace it; smooth within, snap beyond; `corrected` event; 200 ms link test (16fd9c56) |
 | 54.14 | done 2026-12-11 — `ctx.net.objects.spawn` (queued, the arbiter's `netSpawn` slice at `SPAWN_COST_MS` a spawned object), `despawn` (pool a space and prefab for script-less copies; whole space at once); 400 in 20 steps, count back to start (f2a9fbf3) |
-| 54.15 | done 2026-12-11 — 500 networked characters on paths proven by counts: spawned within the budget, all 500 moving at every step with their animators fed; the GPU bench not run (§9) |
+| 54.15 | done 2026-12-11 — 500 networked characters on paths proven by counts: spawned within the budget, all 500 moving at every step with their animators fed; the GPU bench not run (§9) (1aabe899) |
 | 54b close | not started |
-| 54.16 | not started |
+| 54.16 | done 2026-12-11 — `ctx.net.decoder`, a ring of the newest 256 messages (observe `netMessages`), `net.objects` (count, corrections/s, spawn queue) in observe and the F3 overlay |
 | 54.17 | not started |
 | 54.18 | not started |
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.16 — diagnostics (2026-12-11)
+
+- `tests/integration/net/net-diagnostics.test.ts`, real `ws` server, page and real worker: 300 networked objects
+  reported as `{count 300, moving 300, correctionsPerSecond 0, spawnQueued 0, pooled 0}`; of 277 messages (250 in,
+  27 out) the last 200 fetched in seq order, each named by the game's decoder (`in:move`, `in:chat`, `out:ack`), with
+  its length and first bytes; the secret login was `{length 15, head '', secret: true}` with no name (the decoder
+  never saw it). `frame-stats.test.ts`: the overlay's connection and objects lines. The observation over MCP and the
+  overlay in a browser: **unverified** (no browser test; the page reads the same access calls the test does).
 
 ### 54.15 — the crowd (2026-12-11)
 
