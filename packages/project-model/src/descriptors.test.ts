@@ -605,7 +605,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   gravity: [{ scale: 0.5, size: [1, 2, 1] }, {}],
   // A network identity and a networked transform.
   netObject: [{ space: 'game', netId: 1 }, { space: 'doors-2', netId: 4294967295 }],
-  netTransform: [{ delay: 0.2, extrapolate: 0.5, snap: 3, ground: false }, {}],
+  netTransform: [{ delay: 0.2, extrapolate: 0.5, snap: 3, ground: false, speedParam: 'walkSpeed', movingParam: 'walking', predict: true, correctDistance: 1.5, correctTime: 0.3 }, {}],
   audioSource: [{ assetId: 'cue-a', volume: 0.8, range: 12 }, { assetId: 'cue-a', volume: 0.8, range: 12, distanceModel: 'inverse', refDistance: 2, rolloff: 1.5 }],
   animator: [{ controller: 'ctl-a', parameters: { speed: 1, grounded: true }, startTime: 0.25 }, { controller: 'ctl-a', randomStart: true, lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, neck: { bone: 'Neck', yaw: 30, pitch: 20 }, chest: { bone: 'Spine', yaw: 15, pitch: 10 }, target: 'spawn-0001', weight: 0.5, weightParameter: 'speed', turnSpeed: 180 } }, { controller: 'ctl-a', lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, point: [1, 2, 3] } }],
   faceMovement: [{ yawRight: 90, yawLeft: -90, turnSeconds: 0.12 }, { mode: 'velocity', yawOffset: -90, turnSeconds: 0.2 }],

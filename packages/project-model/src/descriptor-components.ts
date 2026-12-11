@@ -1251,6 +1251,12 @@ export const netTransform: ComponentDescriptor = {
     num('extrapolate', 'Extrapolate', 'How long past its newest snapshot it carries on at its last velocity before it stops.', { ...NTL.extrapolate, step: 0.01, unit: 's', default: NTD.extrapolate }),
     num('snap', 'Snap distance', 'Two snapshots further apart than this are a jump (a teleport): it is not slid across.', { ...NTL.snap, step: 0.5, unit: 'm', default: NTD.snap }),
     bool('ground', 'Stand on the ground', "A path's points stand on the world's surface under them (a server's flat positions follow the terrain).", { default: NTD.ground }),
+    // Named as an animator parameter is; "" feeds none.
+    str('speedParam', 'Speed parameter', "The animator's float parameter that gets its ground speed (m/s) every step, on it and its children (empty: none).", { maxLength: 64, default: NTD.speedParam, group: 'Animator' }),
+    str('movingParam', 'Moving parameter', "The animator's bool parameter that says whether it moves (empty: none).", { maxLength: 64, default: NTD.movingParam, group: 'Animator' }),
+    bool('predict', 'Predict', 'The object the local player drives: the game\'s predicted moves (ctx.net.objects.predict) move it in the step they are given, and its server corrects it.', { default: NTD.predict, group: 'Prediction' }),
+    num('correctDistance', 'Correct within', 'An error its server finds up to this far is corrected smoothly; past it the object is put where the server says at once.', { ...NTL.correctDistance, step: 0.1, unit: 'm', default: NTD.correctDistance, group: 'Prediction' }),
+    num('correctTime', 'Correction time', 'How long a smooth correction takes.', { ...NTL.correctTime, step: 0.05, unit: 's', default: NTD.correctTime, group: 'Prediction' }),
   ]),
   add: { kind: 'menu', value: {} },
   handles: [],

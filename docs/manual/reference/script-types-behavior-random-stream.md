@@ -1015,7 +1015,16 @@ export interface BehaviorNetObjects {
    */
   paths(space: string, batch: NetPathBatch): number;
   /**
-   * The waypoints reached and arrivals of the engine's last move (the step before), of one space or of all.
+   * Move the object the local player drives (a networked transform with `predict`) at once, before its server
+   * answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later
+   * (`snapshots`, `paths`) corrects it. Returns false (said in the play log) for an unknown id, an object that does
+   * not predict, or a bad move.
+   * @graphNode skip networked objects are fed from code
+   */
+  predict(space: string, netId: number, move: NetPredictMove): boolean;
+  /**
+   * The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of
+   * all.
    * @graphNode skip networked objects are fed from code
    */
   events(space?: string): readonly NetObjectEvent[];
@@ -1228,20 +1237,5 @@ export interface BehaviorModeTransition {
   fade?: string;
   /** Seconds the fade document stays (0.05–10; default 0.5). */
   fadeTime?: number;
-}
-```
-
-<a id="script-type-behavior-mode-event"></a>
-## `BehaviorModeEvent`
-
-```ts
-/** One enter or exit of a game mode switch (`ctx.modes.events()`). */
-export interface BehaviorModeEvent {
-  /** enter (the mode became current) or exit (it ended). */
-  readonly kind: 'enter' | 'exit';
-  /** The mode entered or left. */
-  readonly mode: string;
-  /** The mode on the other side of the switch ('' at a run start). */
-  readonly other: string;
 }
 ```

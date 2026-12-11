@@ -36,8 +36,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
 | [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
 | [Script API types (from `BehaviorUi`)](script-types-behavior-ui.md) | 54 sections |
-| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 52 sections |
-| [Script API types (from `BehaviorTimelineEvent`)](script-types-behavior-timeline-event.md) | 70 sections |
+| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 51 sections |
+| [Script API types (from `BehaviorModeEvent`)](script-types-behavior-mode-event.md) | 72 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -62,8 +62,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 33 sections |
-| [Limits and defaults: project-model (part 2, from `material-profiles.ts`)](limits-project-model-2.md) | 27 sections |
+| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 32 sections |
+| [Limits and defaults: project-model (part 2, from `material-layers.ts`)](limits-project-model-2.md) | 28 sections |
 | [Limits and defaults: project-model (part 3, from `trim-sheet.ts`)](limits-project-model-3.md) | 13 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 31 sections |

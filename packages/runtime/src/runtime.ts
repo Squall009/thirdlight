@@ -406,6 +406,7 @@ export class RuntimeInstance implements Runtime {
       transformOf: (id) => this.sim.curr.get(id),
       grounded: (id) => this.controllers.grounded(id),
       inactive: () => this.entityAccess.inactive(),
+      netFeeds: () => this.net.objects.feeds(),
       stepIndex: () => this.sim.stepIndex,
       // The look-at reads the models' rigs and world matrices the sockets keep.
       rigOf: (id) => this.sockets.rigOf(id),

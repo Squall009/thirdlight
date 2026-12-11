@@ -1,8 +1,15 @@
-# Limits and defaults: project-model (part 2, from `material-profiles.ts`)
+# Limits and defaults: project-model (part 2, from `material-layers.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--material-layers"></a>
+## `material-layers.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-material-layer-max"></a>`MATERIAL_LAYER_MAX` | `255` | The most material layers a surface can index (one byte per index). |
 
 <a id="limits-project-model--material-profiles"></a>
 ## `material-profiles.ts`

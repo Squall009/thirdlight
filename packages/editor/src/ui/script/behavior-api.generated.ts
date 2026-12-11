@@ -1922,10 +1922,16 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "Give the space's objects paths (see `NetPathBatch`): each follows its points at its speed from its start time on the server's clock, standing on the ground with its transform's `ground`. Returns how many were taken."
     },
     {
+      "name": "predict",
+      "kind": "method",
+      "detail": "(space: string, netId: number, move: NetPredictMove): boolean",
+      "doc": "Move the object the local player drives (a networked transform with `predict`) at once, before its server answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later (`snapshots`, `paths`) co"
+    },
+    {
       "name": "events",
       "kind": "method",
       "detail": "(space?: string | undefined): readonly NetObjectEvent[]",
-      "doc": "The waypoints reached and arrivals of the engine's last move (the step before), of one space or of all."
+      "doc": "The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of all."
     }
   ],
   "BehaviorNetTime": [

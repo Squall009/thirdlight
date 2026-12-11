@@ -24,7 +24,9 @@
 import type { EntityV3 } from '@thirdlight/project-model';
 import { NET_TRANSFORM_DEFAULTS, NET_TRANSFORM_LIMITS } from '@thirdlight/project-model';
 
+import type { NetAnimatorFeed } from './animator-system';
 import { netPath, SnapshotBuffer, stepPath, yawRotation, type NetMotionTuning, type NetPath } from './net-motion';
+import { NET_CORRECTION_EVENT_M, NetPrediction, type NetCorrection, type NetPredictMove } from './net-predict';
 import { PATH_POINTS_PER_ADVANCE } from './path-follower';
 import type { TransformState } from './types';
 
@@ -32,6 +34,8 @@ import type { TransformState } from './types';
 export const NET_OBJECT_BATCH_MAX = 4096;
 /** Points one path may have (the follower crosses them all in one advance). */
 export const NET_PATH_MAX_POINTS = PATH_POINTS_PER_ADVANCE;
+/** Ground speed (m/s) above which a networked object's animator is told it moves (a drift of a centimetre a second is standing). */
+export const NET_MOVING_SPEED = 0.05;
 
 /**
  * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
@@ -72,16 +76,26 @@ export interface NetPathBatch {
   readonly facings?: ArrayLike<number>;
 }
 
-/** A waypoint reached or a path's end arrived at, in the step the server's time reached it. */
+/**
+ * A waypoint reached or a path's end arrived at, in the step the server's time reached it; or a predicted object
+ * corrected by its server.
+ */
 export interface NetObjectEvent {
   readonly space: string;
   readonly netId: number;
   /** The object. */
   readonly entity: string;
-  /** 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point. */
-  readonly kind: 'waypoint' | 'arrived';
-  /** The point's index in the path (the last one's for an arrival). */
+  /**
+   * 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point; 'corrected': its
+   * server put a predicted object elsewhere (`error` metres; `snapped`: at once, past its correction distance).
+   */
+  readonly kind: 'waypoint' | 'arrived' | 'corrected';
+  /** The point's index in the path (the last one's for an arrival; -1 for a correction). */
   readonly index: number;
+  /** A correction's distance (m). */
+  readonly error?: number;
+  /** A correction put it there at once. */
+  readonly snapped?: boolean;
 }
 
 /** `ctx.net.objects` — the objects with a network identity, and what moves the ones with a networked transform. */
@@ -105,7 +119,16 @@ export interface BehaviorNetObjects {
    */
   paths(space: string, batch: NetPathBatch): number;
   /**
-   * The waypoints reached and arrivals of the engine's last move (the step before), of one space or of all.
+   * Move the object the local player drives (a networked transform with `predict`) at once, before its server
+   * answers (see `NetPredictMove`): a velocity, or points to walk through at a speed. What its server says later
+   * (`snapshots`, `paths`) corrects it. Returns false (said in the play log) for an unknown id, an object that does
+   * not predict, or a bad move.
+   * @graphNode skip networked objects are fed from code
+   */
+  predict(space: string, netId: number, move: NetPredictMove): boolean;
+  /**
+   * The waypoints reached, arrivals and corrections of the engine's last move (the step before), of one space or of
+   * all.
    * @graphNode skip networked objects are fed from code
    */
   events(space?: string): readonly NetObjectEvent[];
@@ -119,6 +142,10 @@ export interface NetObjectsHost {
   surfaceHeight(x: number, y: number, z: number): number | null;
   /** The server time of a space's endpoint (ms), or null: no clock. */
   serverTime(space: string): number | null;
+  /** The round trip of a space's endpoint (ms), or null: none measured. */
+  rtt(space: string): number | null;
+  /** Fixed steps a second. */
+  readonly hz: number;
   log(message: string): void;
   problem(code: string, message: string): void;
 }
@@ -127,6 +154,10 @@ interface Motion {
   readonly tune: NetMotionTuning;
   snaps: SnapshotBuffer | null;
   path: NetPath | null;
+  /** With `predict`: the local player's moves and their corrections. */
+  readonly pred: NetPrediction | null;
+  /** What its animators are told (speed this step, moving). */
+  readonly feed: { readonly speedParam: string; readonly movingParam: string; speed: number; moving: boolean };
 }
 
 interface Row {
@@ -149,6 +180,11 @@ function tuningOf(c: Readonly<Record<string, unknown>>): NetMotionTuning {
     extrapolateMs: clampTo(c['extrapolate'], L.extrapolate, D.extrapolate) * 1000,
     snap: clampTo(c['snap'], L.snap, D.snap),
     ground: typeof c['ground'] === 'boolean' ? c['ground'] : D.ground,
+    speedParam: typeof c['speedParam'] === 'string' ? c['speedParam'] : D.speedParam,
+    movingParam: typeof c['movingParam'] === 'string' ? c['movingParam'] : D.movingParam,
+    predict: c['predict'] === true,
+    correctDistance: clampTo(c['correctDistance'], L.correctDistance, D.correctDistance),
+    correctTimeMs: clampTo(c['correctTime'], L.correctTime, D.correctTime) * 1000,
   });
 }
 
@@ -161,6 +197,9 @@ export class NetObjects {
   private readonly rows = new Map<string, Row>();
   /** Rows with a networked transform, in arrival order. */
   private readonly moving = new Map<string, Row>();
+  /** The animator feeds of rows whose transform names a parameter. */
+  private readonly feedOf = new Map<string, NetAnimatorFeed>();
+  private readonly serverPose: TransformState = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
   private eventsNow: NetObjectEvent[] = [];
   private eventsPrev: readonly NetObjectEvent[] = NO_EVENTS;
   private wasHidden = false;
@@ -170,8 +209,14 @@ export class NetObjects {
       find: (space: string, netId: number): string | null => this.table.get(space)?.get(netId)?.id ?? null,
       snapshots: (space: string, batch: NetSnapshotBatch): number => this.feedSnapshots(space, batch),
       paths: (space: string, batch: NetPathBatch): number => this.feedPaths(space, batch),
+      predict: (space: string, netId: number, move: NetPredictMove): boolean => this.predict(space, netId, move),
       events: (space?: string): readonly NetObjectEvent[] => (space === undefined ? this.eventsPrev : this.eventsPrev.filter((e) => e.space === space)),
     });
+  }
+
+  /** The animator feeds of the networked objects (their speed and moving this step). */
+  feeds(): ReadonlyMap<string, NetAnimatorFeed> {
+    return this.feedOf;
   }
 
   /** Rows in the table and objects with motion state (only objects with the components have either). */
@@ -195,11 +240,19 @@ export class NetObjects {
         continue;
       }
       const nt = c['netTransform'];
-      const row: Row = { id: e.id, space, netId: netId as number, motion: nt === undefined ? null : { tune: tuningOf(nt), snaps: null, path: null } };
+      let motion: Motion | null = null;
+      if (nt !== undefined) {
+        const tune = tuningOf(nt);
+        motion = { tune, snaps: null, path: null, pred: tune.predict ? new NetPrediction() : null, feed: { speedParam: tune.speedParam, movingParam: tune.movingParam, speed: 0, moving: false } };
+      }
+      const row: Row = { id: e.id, space, netId: netId as number, motion };
       if (ids === undefined) this.table.set(space, (ids = new Map()));
       ids.set(row.netId, row);
       this.rows.set(e.id, row);
-      if (row.motion !== null) this.moving.set(e.id, row);
+      if (motion !== null) {
+        this.moving.set(e.id, row);
+        if (motion.feed.speedParam !== '' || motion.feed.movingParam !== '') this.feedOf.set(e.id, motion.feed);
+      }
     }
   }
 
@@ -211,6 +264,7 @@ export class NetObjects {
       if (row === undefined) continue;
       this.rows.delete(id);
       this.moving.delete(id);
+      this.feedOf.delete(id);
       const space = this.table.get(row.space);
       space?.delete(row.netId);
       if (space?.size === 0) this.table.delete(row.space);
@@ -220,8 +274,12 @@ export class NetObjects {
   /** A new run: the objects stand where they are with nothing to follow. */
   resetRun(): void {
     for (const r of this.moving.values()) {
-      r.motion!.snaps = null;
-      r.motion!.path = null;
+      const m = r.motion!;
+      m.snaps = null;
+      m.path = null;
+      m.pred?.reset();
+      m.feed.speed = 0;
+      m.feed.moving = false;
     }
     this.eventsNow = [];
     this.eventsPrev = NO_EVENTS;
@@ -242,22 +300,69 @@ export class NetObjects {
       if (t === undefined) times.set(space, (t = this.host.serverTime(space)));
       return t;
     };
+    const hz = this.host.hz;
     for (const row of this.moving.values()) {
       const m = row.motion!;
       const out = this.host.transform(row.id);
       if (out === undefined) continue;
-      if (m.snaps !== null) {
+      const x0 = out.position[0];
+      const z0 = out.position[2];
+      const along0 = m.path?.travelled ?? 0;
+      if (m.pred !== null) this.movePredicted(row, m, timeOf(row.space), out);
+      else if (m.snaps !== null) {
         if (shown) m.snaps.hold();
         const t = timeOf(row.space);
         m.snaps.pose(t === null ? null : t - m.tune.delayMs, m.tune, out);
-      } else if (m.path !== null) {
-        const step = stepPath(m.path, timeOf(row.space), m.tune, this.host.surfaceHeight, out);
-        for (const index of step.reached) this.eventsNow.push(Object.freeze({ space: row.space, netId: row.netId, entity: row.id, kind: 'waypoint' as const, index }));
-        if (step.arrived) this.eventsNow.push(Object.freeze({ space: row.space, netId: row.netId, entity: row.id, kind: 'arrived' as const, index: m.path.state.points.length - 1 }));
-      }
+      } else if (m.path !== null) this.stepServerPath(row, m.path, timeOf(row.space), m.tune, out);
+      // Ground speed: along a server's path its own (corners are not cut); else as drawn, a jump read as standing.
+      const moved = Math.hypot(out.position[0] - x0, out.position[2] - z0);
+      const speed = m.path !== null && m.pred === null ? (m.path.travelled - along0) * hz : moved > m.tune.snap ? 0 : moved * hz;
+      m.feed.speed = speed;
+      m.feed.moving = speed > NET_MOVING_SPEED;
     }
     // Read by the next step's scripts.
     this.eventsPrev = this.eventsNow.length === 0 ? NO_EVENTS : Object.freeze(this.eventsNow);
+  }
+
+  /** One step of a server path: the pose, and the waypoints and arrival it reached. */
+  private stepServerPath(row: Row, path: NetPath, t: number | null, tune: NetMotionTuning, out: TransformState): void {
+    const step = stepPath(path, t, tune, this.host.surfaceHeight, out);
+    for (const index of step.reached) this.eventsNow.push(Object.freeze({ space: row.space, netId: row.netId, entity: row.id, kind: 'waypoint' as const, index }));
+    if (step.arrived) this.eventsNow.push(Object.freeze({ space: row.space, netId: row.netId, entity: row.id, kind: 'arrived' as const, index: path.state.points.length - 1 }));
+  }
+
+  /** One step of a predicted object: its prediction, what its server said, drawn with the correction's offset. */
+  private movePredicted(row: Row, m: Motion, t: number | null, out: TransformState): void {
+    // The predicted object stands at the server time the server applies a move given now: its clock plus half the
+    // round trip, at the end of this step (the step's move is done by then). Its positions are kept at that time, and
+    // a server path is read at it.
+    const dt = 1 / this.host.hz;
+    const stamp = t === null ? null : t + (this.host.rtt(row.space) ?? 0) / 2 + dt * 1000;
+    let server: TransformState | null = null;
+    if (m.path !== null && m.pred!.followsServer) {
+      server = this.serverPose;
+      for (let i = 0; i < 3; i++) server.position[i] = out.position[i]!;
+      for (let i = 0; i < 4; i++) server.rotation[i] = out.rotation[i]!;
+      this.stepServerPath(row, m.path, stamp, m.tune, server);
+    }
+    const fix: NetCorrection | null = m.pred!.step(dt, stamp, m.tune, this.host.surfaceHeight, server, out);
+    if (fix !== null && fix.error >= NET_CORRECTION_EVENT_M) this.eventsNow.push(Object.freeze({ space: row.space, netId: row.netId, entity: row.id, kind: 'corrected' as const, index: -1, error: fix.error, snapped: fix.snapped }));
+  }
+
+  private predict(space: string, netId: number, move: NetPredictMove): boolean {
+    const row = typeof space === 'string' && Number.isInteger(netId) ? this.table.get(space)?.get(netId) : undefined;
+    const pred = row?.motion?.pred ?? null;
+    if (pred === null) {
+      this.host.log(`ctx.net.objects.predict("${String(space).slice(0, 40)}", ${String(netId)}): no loaded object with a predicting networked transform (netTransform.predict) has that id`);
+      return false;
+    }
+    if (!pred.issue(move)) {
+      this.host.log('ctx.net.objects.predict: a move is { velocity: [x, y, z] } or { points: [x, y, z, …] (1–64 points), speed }, with facing? (a yaw)');
+      return false;
+    }
+    // The prediction leads from now; a server path it followed is left.
+    row!.motion!.path = null;
+    return true;
   }
 
   /** The row a batch entry names, or null (said in the play log once a batch). */
@@ -316,7 +421,8 @@ export class NetObjects {
       }
       const m = row.motion!;
       m.path = null;
-      (m.snaps ??= new SnapshotBuffer()).add(t, x, y, z, rot, qi);
+      if (m.pred !== null) m.pred.authoritySnapshot(t, x, y, z);
+      else (m.snaps ??= new SnapshotBuffer()).add(t, x, y, z, rot, qi);
       taken += 1;
     }
     return taken;
@@ -362,6 +468,7 @@ export class NetObjects {
       const m = row.motion!;
       m.snaps = null;
       m.path = netPath(points, speed, start, finite(f) ? f : null);
+      m.pred?.authorityPath();
       taken += 1;
     }
     return taken;

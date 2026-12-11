@@ -46,6 +46,11 @@ describe('netObject and netTransform (setComponent)', () => {
       expect(['field_value', 'field_missing', 'field_unexpected']).toContain(refused(s, 'setComponent', { entityId: 'group-0001', component: 'netObject', value }));
     }
     expect(refused(s, 'setComponent', { entityId: 'box-0001', component: 'netTransform', value: { delay: 5 } })).toBe('field_value');
+    // The animator's parameter names, prediction and its correction, stored in field order; "" names no parameter.
+    const fed = ok(s, 'setComponent', { entityId: 'box-0001', component: 'netTransform', value: { correctTime: 0.3, predict: true, movingParam: '', speedParam: 'walkSpeed', correctDistance: 1.5, delay: 0.15 } });
+    expect(JSON.stringify(comp(fed, 'box-0001', 'netTransform'))).toBe('{"delay":0.15,"snap":3,"ground":false,"speedParam":"walkSpeed","movingParam":"","predict":true,"correctDistance":1.5,"correctTime":0.3}');
+    expect(refused(s, 'setComponent', { entityId: 'box-0001', component: 'netTransform', value: { speedParam: '9lives' } })).toBe('field_value');
+    expect(refused(s, 'setComponent', { entityId: 'box-0001', component: 'netTransform', value: { correctTime: 3 } })).toBe('field_value');
     expect(refused(s, 'setComponent', { entityId: 'box-0001', component: 'netTransform', value: { ground: 1 } })).toBe('field_type');
     const undone = ok(s, 'undo', {});
     expect(comp(undone, 'box-0001', 'netTransform')).toBeUndefined();

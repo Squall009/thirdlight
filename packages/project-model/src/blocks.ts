@@ -18,6 +18,7 @@ import { COUNTER_NAME_RULE, isCounterName } from './counter-names';
 import { ID_RE } from './validate';
 // A space is named as an endpoint is (one space a connection).
 import { NET_ENDPOINT_ID_RE } from './net-endpoints';
+import { ANIMATOR_PARAM_RE } from './animator';
 import type { ModelErrorV2 } from './errors';
 
 export const MOVER_MODES = ['loop', 'pingpong', 'once'] as const;
@@ -651,23 +652,41 @@ export const canonicalHitbox = (c: HitboxComponent): HitboxComponent => ({
  * jump, never slid across. With `ground`, a path's points stand on the
  * world's surface under them. Its position and rotation are the object's
  * own (a root object's: the world's).
+ *
+ * Its animator (and its children's) gets its ground speed (m/s) in the float
+ * parameter `speedParam` and whether it moves in the bool `movingParam`, set
+ * from its motion each step (absent: "speed" and "moving", as a player
+ * character's speed is named; "": not fed). A collider on it is a kinematic
+ * body the engine poses: rays and pointer picks find it, physics never moves
+ * it.
+ *
+ * With `predict` it is the object the local player drives: the game's
+ * predicted moves (`ctx.net.objects.predict`) move it in the step they are
+ * given; what its server says corrects it, smoothly over `correctTime`
+ * seconds while the error is within `correctDistance` metres, at once beyond.
  */
 export const NET_OBJECT_FIELDS = ['space', 'netId'] as const;
-export const NET_TRANSFORM_FIELDS = ['delay', 'extrapolate', 'snap', 'ground'] as const;
+export const NET_TRANSFORM_FIELDS = ['delay', 'extrapolate', 'snap', 'ground', 'speedParam', 'movingParam', 'predict', 'correctDistance', 'correctTime'] as const;
 /** A network id: an unsigned 32-bit integer (what a server's typed arrays carry). */
 export const NET_ID_MAX = 0xffffffff;
 /**
  * A networked transform's tuning when a component leaves it out: drawn 0.1 s
  * behind the server (a 20 Hz server's two snapshots), extrapolated at most
  * 0.25 s past the newest (a few lost snapshots, not a long silence), a jump
- * past 5 m (a teleport, never a step at a run's speed between snapshots), and
- * a path's points standing on the ground.
+ * past 5 m (a teleport, never a step at a run's speed between snapshots),
+ * a path's points standing on the ground; the animator parameters a player
+ * character's are named like; no prediction, and a predicted object's error
+ * corrected over 0.2 s (a fifth of a second reads as a nudge, not a jump)
+ * while it is within 2 m (a 200 ms link's disagreement at a run's speed is
+ * well under it; past it the prediction was wrong, not late).
  */
-export const NET_TRANSFORM_DEFAULTS = Object.freeze({ delay: 0.1, extrapolate: 0.25, snap: 5, ground: true });
+export const NET_TRANSFORM_DEFAULTS = Object.freeze({ delay: 0.1, extrapolate: 0.25, snap: 5, ground: true, speedParam: 'speed', movingParam: 'moving', predict: false, correctDistance: 2, correctTime: 0.2 });
 export const NET_TRANSFORM_LIMITS = Object.freeze({
   delay: { min: 0, max: 2 },
   extrapolate: { min: 0, max: 2 },
   snap: { min: 0.01, max: 10_000 },
+  correctDistance: { min: 0.01, max: 1_000 },
+  correctTime: { min: 0, max: 2 },
 });
 
 export interface NetObjectComponent {
@@ -686,6 +705,16 @@ export interface NetTransformComponent {
   snap?: number;
   /** A path's points stand on the world's surface (absent: true). */
   ground?: boolean;
+  /** The animator's float parameter that gets its ground speed in m/s (absent: "speed"; "": none). */
+  speedParam?: string;
+  /** The animator's bool parameter that says whether it moves (absent: "moving"; "": none). */
+  movingParam?: string;
+  /** The object the local player drives: predicted moves move it at once, its server corrects it (absent: false). */
+  predict?: boolean;
+  /** Metres of error corrected smoothly; past it the object is put where its server says at once (absent: 2). */
+  correctDistance?: number;
+  /** Seconds a correction within `correctDistance` takes (absent: 0.2). */
+  correctTime?: number;
 }
 
 export function validateNetObjectComponent(value: unknown, path: string, errors: ModelErrorV2[]): void {
@@ -699,10 +728,16 @@ export function validateNetTransformComponent(value: unknown, path: string, erro
   if (!isPlainObject(value)) return err(errors, 'field_type', path, 'netTransform is an object', value);
   fields(value, NET_TRANSFORM_FIELDS, [], path, errors);
   const L2 = NET_TRANSFORM_LIMITS;
-  for (const [k, unit] of [['delay', ' s'], ['extrapolate', ' s'], ['snap', ' m']] as const) {
+  for (const [k, unit] of [['delay', ' s'], ['extrapolate', ' s'], ['snap', ' m'], ['correctDistance', ' m'], ['correctTime', ' s']] as const) {
     if (value[k] !== undefined && !num(value[k], L2[k].min, L2[k].max)) err(errors, 'field_value', `${path}/${k}`, `${k} is ${L2[k].min}–${L2[k].max}${unit}`, value[k]);
   }
-  if (value['ground'] !== undefined && typeof value['ground'] !== 'boolean') err(errors, 'field_type', `${path}/ground`, 'ground is true or false', value['ground']);
+  for (const k of ['ground', 'predict'] as const) {
+    if (value[k] !== undefined && typeof value[k] !== 'boolean') err(errors, 'field_type', `${path}/${k}`, `${k} is true or false`, value[k]);
+  }
+  for (const k of ['speedParam', 'movingParam'] as const) {
+    const v = value[k];
+    if (v !== undefined && (typeof v !== 'string' || (v !== '' && !ANIMATOR_PARAM_RE.test(v)))) err(errors, 'field_value', `${path}/${k}`, `${k} names an animator parameter (a letter or _, then letters, digits or _), or is "" for none`, v);
+  }
 }
 
 export const canonicalNetObject = (c: NetObjectComponent): NetObjectComponent => ({ space: c.space, netId: c.netId });
@@ -711,6 +746,11 @@ export const canonicalNetTransform = (c: NetTransformComponent): NetTransformCom
   ...(c.extrapolate !== undefined ? { extrapolate: c.extrapolate } : {}),
   ...(c.snap !== undefined ? { snap: c.snap } : {}),
   ...(c.ground !== undefined ? { ground: c.ground } : {}),
+  ...(c.speedParam !== undefined ? { speedParam: c.speedParam } : {}),
+  ...(c.movingParam !== undefined ? { movingParam: c.movingParam } : {}),
+  ...(c.predict !== undefined ? { predict: c.predict } : {}),
+  ...(c.correctDistance !== undefined ? { correctDistance: c.correctDistance } : {}),
+  ...(c.correctTime !== undefined ? { correctTime: c.correctTime } : {}),
 });
 
 export const BLOCK_COMPONENTS = {

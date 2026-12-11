@@ -1,8 +1,23 @@
-# Script API types (from `BehaviorTimelineEvent`)
+# Script API types (from `BehaviorModeEvent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-mode-event"></a>
+## `BehaviorModeEvent`
+
+```ts
+/** One enter or exit of a game mode switch (`ctx.modes.events()`). */
+export interface BehaviorModeEvent {
+  /** enter (the mode became current) or exit (it ended). */
+  readonly kind: 'enter' | 'exit';
+  /** The mode entered or left. */
+  readonly mode: string;
+  /** The mode on the other side of the switch ('' at a run start). */
+  readonly other: string;
+}
+```
 
 <a id="script-type-behavior-timeline-event"></a>
 ## `BehaviorTimelineEvent`
@@ -700,20 +715,47 @@ export interface NetPathBatch {
 }
 ```
 
+<a id="script-type-net-predict-move"></a>
+## `NetPredictMove`
+
+```ts
+/** A predicted move: a velocity, or points to walk through at a speed. */
+export interface NetPredictMove {
+  /** Metres a second, x y z (with the transform's `ground`, y is the surface's). `[0, 0, 0]` stops it. */
+  readonly velocity?: ArrayLike<number>;
+  /** Points to walk through from where it stands, x y z in turn (1–64 points). */
+  readonly points?: ArrayLike<number>;
+  /** The walk's speed (m/s), with `points`. */
+  readonly speed?: number;
+  /** A set yaw (radians about +Y, 0 facing +Z); absent: it faces its travel. */
+  readonly facing?: number;
+}
+```
+
 <a id="script-type-net-object-event"></a>
 ## `NetObjectEvent`
 
 ```ts
-/** A waypoint reached or a path's end arrived at, in the step the server's time reached it. */
+/**
+ * A waypoint reached or a path's end arrived at, in the step the server's time reached it; or a predicted object
+ * corrected by its server.
+ */
 export interface NetObjectEvent {
   readonly space: string;
   readonly netId: number;
   /** The object. */
   readonly entity: string;
-  /** 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point. */
-  readonly kind: 'waypoint' | 'arrived';
-  /** The point's index in the path (the last one's for an arrival). */
+  /**
+   * 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point; 'corrected': its
+   * server put a predicted object elsewhere (`error` metres; `snapped`: at once, past its correction distance).
+   */
+  readonly kind: 'waypoint' | 'arrived' | 'corrected';
+  /** The point's index in the path (the last one's for an arrival; -1 for a correction). */
   readonly index: number;
+  /** A correction's distance (m). */
+  readonly error?: number;
+  /** A correction put it there at once. */
+  readonly snapped?: boolean;
 }
 ```
 

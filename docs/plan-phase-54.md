@@ -278,6 +278,9 @@ no second recording, no second follower.
   finds a surface within 2 m); none found: the point's own height. Events `ctx.net.objects.events(space?)`: a
   `waypoint` (index) for each inner point and `arrived` (the last index) in the step whose server time first reaches
   it, read by the next step's scripts as the primitives' events are.
+- 2026-12-11 (lead default): the animator feed is two `netTransform` fields, `speedParam` (float, ground m/s) and `movingParam` (bool, above 0.05 m/s, `NET_MOVING_SPEED`), absent "speed"/"moving" as a player character's, "" none; set each step on the object's animators and its children's; along a server path the path's own speed (corners not cut), else the drawn ground displacement (a snap reads 0).
+- 2026-12-11 (lead default): a collider on a `netTransform` object is made kinematic by the collider system's existing rule (an object moved by something other than physics), posed from its drawn transform: rays and `pickAt` find it, physics never moves it. `pickAt` shares the ray cast the test proves; a pointer pick in a browser is unverified.
+- 2026-12-11 (lead default): prediction is `netTransform.predict` + `correctDistance` (2 m) + `correctTime` (0.2 s); `ctx.net.objects.predict(space, netId, { velocity } | { points, speed }, facing?)`. The predicted object stands on the server time its moves are applied at (server clock + rtt/2, end of the step): each step's position is kept at that time (128 kept, `NET_PREDICT_HISTORY`), a snapshot is compared with the kept position at its time (the prediction and the later kept ones move by the error, the drawn offset shrinks linearly over correctTime; past correctDistance it snaps); a server path replaces the prediction, read at that time, its difference corrected so. A walk is the shared follower's `advancePath`. A `corrected` event (`error`, `snapped`) for corrections of 1 cm or more (`NET_CORRECTION_EVENT_M`).
 
 ## 8. Progress
 
@@ -296,8 +299,8 @@ no second recording, no second follower.
 | 54.9 | done 2026-12-11 — `netObject` + `netTransform` components (blocks registry, commands, Inspector cards), the table in `ctx.net.objects` (`find`); 10,000 props: no row, no state; a duplicate id refused (512baa88) |
 | 54.10 | done 2026-12-11 — `ctx.net.objects.snapshots` (typed batch), buffer, draw delay, bounded extrapolation, snap; moved in the transform phase; a track within 3.1 mm under jitter; back from hidden it holds at the newest (fb0736c0) |
 | 54.11 | done 2026-12-11 — `ctx.net.objects.paths` (typed batch) on the server clock, ground from the world's surface read, facing along travel or set, waypoint and arrival events; one follower (mover, patrol, net) owned by the redefinition check (ea806055) |
-| 54.12 | not started |
-| 54.13 | not started |
+| 54.12 | done 2026-12-11 — `netTransform.speedParam`/`movingParam` fed to its animators (and children's) from its motion; its collider a kinematic body posed where drawn: rays hit it, physics never moves it (COMMIT) |
+| 54.13 | done 2026-12-11 — `netTransform.predict`, `correctDistance`, `correctTime`; `ctx.net.objects.predict` (velocity or walk); snapshots compared at their time, server paths replace it; smooth within, snap beyond; `corrected` event; 200 ms link test (COMMIT) |
 | 54.14 | not started |
 | 54.15 | not started |
 | 54b close | not started |
@@ -307,6 +310,26 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.13 — prediction and correction (2026-12-11)
+
+- `tests/integration/net/net-predict.test.ts`, a real runtime on a simulated 200 ms link (100 ms each way, the clock's
+  samples saying so: rtt 200), a server written in the test applying the client's moves when they reach it and
+  answering with 20 Hz snapshots and paths. Keys held a second at 4 m/s: moved a step's worth (3.33 cm) in the step
+  of the command; the snapshots never disagreed by 1 cm (no correction event); let go, it ended 4e-12 m from the
+  server's end (the simulated link has no jitter, so this is the method's agreement, not a noisy link's). A click,
+  answered by the server's path, a door shutting on it 1 s in: when the stop arrived the object had walked 0.83 m on;
+  one correction event (0.83 m, not snapped), pulled back in 24 steps (0.2 s) moving at most 3.5 cm a step, then
+  exactly at the stop. A 30 m teleport snapshot snapped at once (event `snapped`). Felt in a browser: **unverified**.
+
+### 54.12 — animator feed and picking (2026-12-11)
+
+- `tests/integration/net/net-anim-pick.test.ts`, a real runtime with the Rapier backend: a walker on a server path at
+  3 m/s fed its animator and its model child's `speed` = 3 (to 1e-9) and `moving` = true on each of 700+ whole steps of
+  the walk, 0 / false on the 100+ after it arrived; an object whose transform names "" kept its animator's defaults.
+  A script's ray down through where the last step left the walker hit it on every one of 500+ steps, the place it left
+  was empty, and its height stayed the path's (gravity never moved it); with the collider rule's new line removed the
+  rays miss. Pointer picks share the ray cast; one in a browser is **unverified**.
 
 ### 54.11 — path following (2026-12-11)
 

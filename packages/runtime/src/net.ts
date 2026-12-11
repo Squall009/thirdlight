@@ -302,6 +302,8 @@ export class RuntimeNet {
       transform: (id) => objects?.transform(id),
       surfaceHeight: (x, y, z) => objects?.surfaceHeight(x, y, z) ?? null,
       serverTime: (space) => (this.now === null || !this.declared.has(space) ? null : this.clocks.serverTime(space, this.now)),
+      rtt: (space) => (this.declared.has(space) ? this.clocks.rtt(space) : null),
+      hz: stepsPerSecond,
       log,
       problem,
     });

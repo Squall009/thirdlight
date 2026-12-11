@@ -49,11 +49,21 @@ export interface NetHarness {
   dispose(): void;
 }
 
+/** More of the game: its animator controllers and prefabs, a physics port, a link's round trip (ms; 0 by default). */
+export interface NetOptions {
+  readonly animators?: Any[];
+  readonly prefabs?: Any[];
+  readonly physics3d?: Any;
+  readonly rttMs?: number;
+}
+
 /**
  * Start a runtime over `entities` (a camera and the client are added). `feed` runs in the intent phase of every
- * step once the clock has its first sample, with the step's local time (ms).
+ * step once the clock has its first sample, with the step's local time (ms). With a round trip, each step's clock
+ * sample is a ping sent that long ago, answered by the server halfway.
  */
-export function startNet(entities: Any[], offset: number, feed: (ctx: Any, localMs: number) => void, voxels?: VoxelWorldPorts): NetHarness {
+export function startNet(entities: Any[], offset: number, feed: (ctx: Any, localMs: number) => void, voxels?: VoxelWorldPorts, opts: NetOptions = {}): NetHarness {
+  const rtt = opts.rttMs ?? 0;
   const clock = { t: 1000 };
   const ms = (): number => clock.t * 1000;
   const spec = createBehaviorModuleSpec({
@@ -63,7 +73,7 @@ export function startNet(entities: Any[], offset: number, feed: (ctx: Any, local
       ctx.net.open('game');
       const now = ctx.net.time.now() as number | null;
       if (now === null || ctx.net.connection('game')?.state !== 'open') return;
-      ctx.net.time.sample('game', now, now + offset, now);
+      ctx.net.time.sample('game', now - rtt, now - rtt / 2 + offset, now);
       feed(ctx, now);
     }),
   });
@@ -74,10 +84,10 @@ export function startNet(entities: Any[], offset: number, feed: (ctx: Any, local
     { id: 'client', components: { transform: T([0, 0, 0]), behavior: { behaviorId: 'client', values: {} } } },
     ...entities,
   ];
-  const snapshot = { snapshotId: 'net@r1', projectId: 'net', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-a', revision: 1, entities: all } };
+  const snapshot = { snapshotId: 'net@r1', projectId: 'net', revision: 1, scene: { schemaVersion: 4, sceneId: 'scene-a', revision: 1, entities: all }, ...(opts.animators !== undefined ? { animators: opts.animators } : {}), ...(opts.prefabs !== undefined ? { prefabs: opts.prefabs } : {}) };
   let hiddenNext: boolean | undefined;
   const sample = (stepIndex: number): ActionFrame => (hiddenNext === undefined ? { stepIndex } : ({ stepIndex, input: { hidden: hiddenNext } } as ActionFrame));
-  const res = instantiateRuntime({ snapshot, registry, modules: [spec.id], actions: { sample }, settings: SETTINGS, clock: () => clock.t, driver: { kind: 'manual' }, net: new Link(ms), ...(voxels !== undefined ? { voxels } : {}) } as never);
+  const res = instantiateRuntime({ snapshot, registry, modules: [spec.id], actions: { sample }, settings: SETTINGS, clock: () => clock.t, driver: { kind: 'manual' }, net: new Link(ms), ...(voxels !== undefined ? { voxels } : {}), ...(opts.physics3d !== undefined ? { physics: opts.physics3d } : {}) } as never);
   if (!res.ok) throw new Error(`instantiate failed: ${JSON.stringify(res.error)}`);
   const rt = res.runtime as Any;
   expect(rt.start().ok).toBe(true);
