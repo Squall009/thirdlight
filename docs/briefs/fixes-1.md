@@ -6,7 +6,7 @@ new is one line under the roadmap's "noted for after". Each row: state, one line
 
 | # | Fix | From | State |
 |---|---|---|---|
-| F1 | A scene transition waits for its scene to be ready by default (Play start included); `ready` covers what a player sees round the camera | owner; demo TL-DEMO-03, "Play start without the world" | open |
+| F1 | A scene transition waits for its scene to be ready by default (Play start included); `ready` covers what a player sees round the camera | owner; demo TL-DEMO-03, "Play start without the world" | done — every load, trigger, UI/save load and the start scenes wait for ready (`waitReady: false` opts out); the wait reads as phase `loading`; ready needs a presented frame (a precompile-held frame is unsettled); browser unverified, COMMIT |
 | F2 | Sound starts at Play: autoplay allowed in the Play frame, unlock tried at start and on every activating event until it holds | owner; Sprout TL-REQ-36; demo | open |
 | F3 | See-through thins every layer between camera and subject, never what stands behind it | owner; Temporal G53, G44 | open |
 | F4 | A collision-bound overrun never ends Play | Sprout TL-REQ-37, D466 | open |
@@ -20,3 +20,6 @@ new is one line under the roadmap's "noted for after". Each row: state, one line
 | F12 | A large KTX2 upload is not cut by the MCP adapter's 30 s timeout | demo TL-DEMO-03 rest | open |
 | F13 | A river running downhill draws a smooth slope, not stairs | owner | open |
 | F14 | Answer files for Sprout, Temporal and the demo in `docs/requests/` | — | open |
+
+Calls made while building:
+- F1: the wait reports phase `loading` (the `settling` phase is gone), so a loading screen bound to `loading` (Temporal's scene change) or to a non-null transition stays up; a start scene's hold ends without a swap (no fade-in); a transition whose scene is ready as it arrives ends at once; a reload of a loaded scene does not start a wait; graph Load scene's `waitReady` defaults to true.

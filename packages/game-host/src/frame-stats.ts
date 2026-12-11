@@ -199,3 +199,16 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     snapshot: () => stats.snapshot(),
   };
 }
+
+/**
+ * An adapter with the light and textures round the camera in its lighting state: the voxel worlds' light volume and
+ * material pool are held by the page's draws, not the scene adapter, and a scene's readiness reads them from the stats
+ * the page reports. A frame the adapter skipped (the renderer starting, a precompile holding the present) showed the
+ * player nothing new, so it never reads as settled: a scene is ready only after a presented frame drew its worlds.
+ */
+export function withNearLight<A extends { lightingState?(): object; frameSkipped?(): boolean }>(a: A, draws: { nearSettled(): boolean } | null): A {
+  const own = a.lightingState?.bind(a);
+  if (draws === null || own === undefined) return a;
+  (a as { lightingState?: () => object }).lightingState = () => ({ ...own(), nearSettled: draws.nearSettled() && a.frameSkipped?.() !== true });
+  return a;
+}

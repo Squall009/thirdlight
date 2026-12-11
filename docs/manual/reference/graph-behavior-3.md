@@ -419,21 +419,21 @@ Fields:
 <a id="graph-behavior--scenes"></a>
 ## Scenes
 
-- Load scene (`api.scenes.load`): Request a load; it completes at a later step boundary. Loading or loaded ⇒ no-op, except that `waitReady` on a loaded scene not yet ready holds the view faded out until it is (a start scene behind a loading screen).
+- Load scene (`api.scenes.load`): Request a load; it completes at a later step boundary, and its transition ends once the scene is ready (see `waitReady`). Loading or loaded ⇒ no-op, except that a load of a loaded scene not yet ready holds the view faded out until it is.
 - Unload scene (`api.scenes.unload`): Request an unload at the next step boundary. Unloaded ⇒ no-op.
 - Reload scene (`api.scenes.reload`): Request a reload at the next step boundary: the scene's objects return as authored (where it was loaded), the copies its objects spawned go, its scripts start over (as at a run restart), its sounds stop. Kept objects, `ctx.save`, the counters and the other scenes stay as they are; its players come back where it puts them. An unloaded scene loads; a loading one ⇒ no-op.
 - Scene status (`api.scenes.status`): Where a scene is in its load cycle.
 - Loaded scenes (`api.scenes.loaded`): The loaded scene ids, in load order.
-- Scene ready (`api.scenes.ready`): Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (every chunk within 16 m drawn at full detail and shown by the page, not only sent), their light round the camera has settled (the light volume's bricks within about 8 m lit; nothing to wait for where the quality level draws no volume), they collide under every character and have thei
+- Scene ready (`api.scenes.ready`): Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (every chunk within 16 m drawn at full detail and shown by the page in a frame it presented, not only sent), their light round the camera has settled (the light volume's bricks within about 8 m lit; nothing to wait for where the quality level draws no volume), they collide under every
 - Loading scenes (`api.scenes.loading`): The scenes being loaded (asked for, not yet in), in request order.
-- Scene transition (`api.scenes.transition`): The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads), or null.
+- Scene transition (`api.scenes.transition`): The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads and until it is ready), or null: a loading screen shown while this is non-null lifts on a drawn scene.
 - Active scene (`api.scenes.active`): The active scene: its sky, fog, post-processing and wind are the look (the first start scene at first; a transition that unloads it makes its scene active).
 - Set active scene (`api.scenes.setActive`): Make a loaded scene the active one: its look blends in over `blend` seconds (0: at once). Applies with the step.
 
 <a id="node-behavior--api-scenes-load"></a>
 ### Load scene (`api.scenes.load`)
 
-Request a load; it completes at a later step boundary. Loading or loaded ⇒ no-op, except that `waitReady` on a loaded scene not yet ready holds the view faded out until it is (a start scene behind a loading screen).
+Request a load; it completes at a later step boundary, and its transition ends once the scene is ready (see `waitReady`). Loading or loaded ⇒ no-op, except that a load of a loaded scene not yet ready holds the view faded out until it is.
 
 Inputs:
 
@@ -455,7 +455,7 @@ Fields:
 |---|---|---|---|---|
 | `sceneId` | scene | string | `""` | ≤ 256 chars |
 | `fadeColor` | fade color | string | `""` | ≤ 256 chars |
-| `waitReady` | wait ready | boolean | `false` |  |
+| `waitReady` | wait ready | boolean | `true` |  |
 
 <a id="node-behavior--api-scenes-unload"></a>
 ### Unload scene (`api.scenes.unload`)
@@ -528,7 +528,7 @@ Outputs:
 <a id="node-behavior--api-scenes-ready"></a>
 ### Scene ready (`api.scenes.ready`)
 
-Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (every chunk within 16 m drawn at full detail and shown by the page, not only sent), their light round the camera has settled (the light volume's bricks within about 8 m lit; nothing to wait for where the quality level draws no volume), they collide under every character and have thei
+Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus (every chunk within 16 m drawn at full detail and shown by the page in a frame it presented, not only sent), their light round the camera has settled (the light volume's bricks within about 8 m lit; nothing to wait for where the quality level draws no volume), they collide under every
 
 Inputs:
 
@@ -556,7 +556,7 @@ Outputs:
 <a id="node-behavior--api-scenes-transition"></a>
 ### Scene transition (`api.scenes.transition`)
 
-The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads), or null.
+The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads and until it is ready), or null: a loading screen shown while this is non-null lifts on a drawn scene.
 
 Outputs:
 

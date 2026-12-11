@@ -705,8 +705,10 @@ export interface BehaviorWorldView {
 /** The scene API a behavior script reaches as `ctx.scenes`. */
 export interface BehaviorSceneControl {
   /**
-   * Request a load; it completes at a later step boundary. Loading or loaded ⇒ no-op, except that `waitReady` on a
-   * loaded scene not yet ready holds the view faded out until it is (a start scene behind a loading screen).
+   * Request a load; it completes at a later step boundary, and its transition ends once the scene is ready (see
+   * `waitReady`). Loading or loaded ⇒ no-op, except that a load of a loaded scene not yet ready holds the view faded
+   * out until it is.
+   * @graphDefault waitReady true
    * @graphNode Load scene
    */
   load(sceneId: string, options?: SceneLoadOptions): void;
@@ -737,7 +739,7 @@ export interface BehaviorSceneControl {
   loaded(): readonly string[];
   /**
    * Whether a scene is ready, after it is loaded: the voxel worlds its objects name are drawn round the camera's focus
-   * (every chunk within 16 m drawn at full detail and shown by the page, not only sent), their light round the camera
+   * (every chunk within 16 m drawn at full detail and shown by the page in a frame it presented, not only sent), their light round the camera
    * has settled (the light volume's bricks within about 8 m lit; nothing to wait for where the quality level draws no
    * volume), they collide under every character and have their far field in view. A scene that names no voxel world is
    * ready when loaded. Only what can be drawn is waited for: a focus outside a world's box waits for the box's nearest
@@ -756,7 +758,8 @@ export interface BehaviorSceneControl {
    */
   loading(): readonly string[];
   /**
-   * The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads), or null.
+   * The scene transition in progress (its scene, `out` while the view fades out, `loading` while the scene loads and
+   * until it is ready), or null: a loading screen shown while this is non-null lifts on a drawn scene.
    * @graphPure
    * @graphNode Scene transition
    */

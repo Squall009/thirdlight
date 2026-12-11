@@ -1074,12 +1074,14 @@ export interface SceneLoadOptions {
   /** The fade's colour ("#rrggbb"; absent: black). */
   fadeColor?: string;
   /**
-   * The transition ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds drawn by the page round the
-   * camera, their light there settled, colliding round the players, their far field in view. Until then it shows as
-   * `settling` (the scene is in, its unloads done) and the view stays faded out, so a loading screen lifts on a ready
-   * scene; after `SCENE_READY_WAIT_S` (30 s of game time) it ends anyway and says so (a `scene_ready_timeout` problem
-   * and a warning naming what was still waited for). On a scene already loaded (the start scene at Play's start) it holds the view the same way until
-   * the scene is ready. Absent: false (it ends as the scene arrives).
+   * Whether the load is a transition that ends only once the scene is ready (`ctx.scenes.ready`): its voxel worlds
+   * drawn and presented by the page round the camera, their light there settled, colliding round the players, their
+   * far field in view. Until then `ctx.scenes.transition()` stays non-null in its `loading` phase (the scene is in, its
+   * unloads done) and the view stays faded out, so a loading screen bound to the transition lifts on a drawn scene;
+   * after `SCENE_READY_WAIT_S` (30 s of game time) it ends anyway and says so (a `scene_ready_timeout` problem and a
+   * warning naming what was still waited for). On a scene already loaded and not yet ready it holds the view the same
+   * way. Absent: true (every load waits, as the start scenes at Play's start and a trigger's transition do); `false`:
+   * the transition ends as the scene arrives (a scene loaded in the background, nothing to hide).
    */
   waitReady?: boolean;
 }
@@ -1098,15 +1100,14 @@ export type SceneStatus = 'unloaded' | 'loading' | 'loaded';
 
 ```ts
 /**
- * A scene transition in progress (a trigger's scene
- * transition, a move along the shell's scene list, a load with `unload` or
- * `fade`): the scene it waits for, and where it is — `out` while the view
- * fades out, `loading` while the scene is read and prepared.
+ * A scene transition in progress (a load, a trigger's scene transition, a move along the shell's scene list, the
+ * start scenes at a run's start): the scene it waits for, and where it is — `out` while the view fades out, `loading`
+ * while the scene is read, prepared and drawn (until it is ready, unless the load said `waitReady: false`).
  */
 export interface SceneTransitionView {
   readonly scene: string;
-  /** `out` while the view fades out, `loading` while the scene is read and prepared, `settling` while a scene in waits to be ready (`waitReady`). */
-  readonly phase: 'out' | 'loading' | 'settling';
+  /** `out` while the view fades out, `loading` while the scene is read, prepared and drawn (until it is ready). */
+  readonly phase: 'out' | 'loading';
   /** How far the view has faded out (0–1; 1 for a transition without a fade). */
   readonly fade: number;
   /** The fade's length (seconds; 0: none) and colour. */

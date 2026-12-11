@@ -41,6 +41,7 @@ import type { ShippedVoxelWorld } from './voxel-shipped';
 import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
 import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './voxel-play';
 import { voxelMeter } from './voxel-meter';
+import { withNearLight } from './frame-stats';
 import type { EffectDefLike, EnvironmentLike, FrameDrawnInfo, TextureStreamer, LightingBakeLike, MaterialDefLike, MaterialFunctionLike, SceneAdapter, SceneAdapterModels, SceneAdapterOptions, WindLike } from '@thirdlight/three-adapter';
 import {
   modesForRuntime,
@@ -1020,18 +1021,6 @@ function pageVoxelWorlds(voxels: NonNullable<GamePageOptions['voxels']>, adapter
       return p.ports;
     },
   };
-}
-
-/**
- * The adapter with the light and textures round the camera in its lighting state: the voxel worlds' light volume and
- * material pool are held by the page's draws, not the scene adapter, and a scene's readiness reads them from the stats
- * the page reports.
- */
-function withNearLight(a: SceneAdapter, draws: VoxelWorldDraws | null): SceneAdapter {
-  const own = a.lightingState;
-  if (draws === null || own === undefined) return a;
-  a.lightingState = () => ({ ...own(), nearSettled: draws.nearSettled() });
-  return a;
 }
 
 /** The scene preloader over a catalog's reads, each load timed in the page's start timings (when it keeps them). */

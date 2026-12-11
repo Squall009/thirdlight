@@ -20,8 +20,15 @@ export interface TransitionSpec {
   readonly unload: readonly string[];
   readonly fade: number;
   readonly color: string;
-  readonly waitReady?: boolean;
+  readonly waitReady: boolean;
 }
+
+/**
+ * The transition of a load that only waits for its scene to be ready (no unloads, no fade): what a load asked for
+ * without options (a UI action, a save's scenes) and the start scenes at a run's start go with, so a loading screen
+ * bound to the transition lifts on a scene a player can see.
+ */
+export const READY_WAIT: TransitionSpec = Object.freeze({ unload: Object.freeze([]), fade: 0, color: '#000000', waitReady: true });
 
 /** One requested scene operation, committed with its step. */
 export type SceneOp =
@@ -86,17 +93,21 @@ export function sceneRequestProblem(host: SceneRequestHost, op: 'load' | 'unload
   return null;
 }
 
-/** A load op from (validated) load options: its offset, and a transition when it unloads, fades or waits for readiness. */
+/**
+ * A load op from (validated) load options: its offset, and a transition when it unloads, fades or waits for
+ * readiness. A load waits for its scene to be ready unless `waitReady: false` says not to: a game that lifts its
+ * loading screen when the transition is over then shows its scene drawn.
+ */
 export function loadOp(sceneId: string, options: SceneLoadOptions | undefined): SceneOp {
   const at = options?.at;
   const unload = options?.unload ?? [];
   const fade = options?.fade ?? 0;
-  const waitReady = options?.waitReady === true;
+  const waitReady = options?.waitReady !== false;
   return {
     op: 'load',
     sceneId,
     ...(at !== undefined ? { at: Object.freeze([at[0], at[1], at[2]] as const) } : {}),
-    ...(unload.length > 0 || fade > 0 || waitReady ? { transition: Object.freeze({ unload: Object.freeze([...unload]), fade, color: options?.fadeColor ?? '#000000', ...(waitReady ? { waitReady } : {}) }) } : {}),
+    ...(unload.length > 0 || fade > 0 || waitReady ? { transition: Object.freeze({ unload: Object.freeze([...unload]), fade, color: options?.fadeColor ?? '#000000', waitReady }) } : {}),
   };
 }
 

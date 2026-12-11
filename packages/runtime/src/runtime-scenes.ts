@@ -23,7 +23,7 @@ import type { PlayerControllers } from './player-controllers';
 import type { WorldSave } from './project-saves';
 import type { RuntimeFaults } from './runtime-faults';
 import { messageOf, type RuntimeSim } from './runtime-sim';
-import { createSceneControl, FADE_COLOR_RE, sceneRequestProblem, type SceneOp, type SceneRequestHost, type TransitionSpec } from './scene-control';
+import { createSceneControl, FADE_COLOR_RE, READY_WAIT, sceneRequestProblem, type SceneOp, type SceneRequestHost, type TransitionSpec } from './scene-control';
 import { offsetEntities } from './scene-set';
 import { deepFreeze } from './snapshot';
 import type { RuntimeSplines } from './splines';
@@ -114,8 +114,11 @@ export class RuntimeScenes {
    * happen at one step boundary. `outLeft`: steps of fade-out still to go.
    */
   private readonly transitions = new Map<string, TransitionSpec & { readonly fadeSteps: number; outLeft: number }>();
-  /** Transitions whose scene is in and waits to be ready (`waitReady`; keyed by it): the view stays faded out. */
-  private readonly settling = new Map<string, TransitionSpec & { readonly since: number }>();
+  /**
+   * Transitions whose scene is in and waits to be ready (`waitReady`; keyed by it): the view stays faded out.
+   * `start`: a start scene held at the run's start (nothing was swapped, so its end is no swap to fade in).
+   */
+  private readonly settling = new Map<string, TransitionSpec & { readonly since: number; readonly start?: true }>();
   /** The last swap a transition made (the page fades back in once it drew that revision). */
   private lastSwap: { readonly scene: string; readonly revision: number; readonly seconds: number; readonly color: string } | null = null;
   private loadingViewCache: { key: string; view: SceneLoadingView } | null = null;
@@ -148,6 +151,7 @@ export class RuntimeScenes {
         this.batches.set(b.sceneId, { sceneId: b.sceneId, start: true, entities: Object.freeze(b.entities), ids: new Set(b.entities.map((e) => e.id)), colliderIds: colliderIdsOf(b.entities), readyOnce: false });
         this.status.set(b.sceneId, 'loaded');
       }
+      this.holdStartScenes();
     }
     this.requestHost = {
       hasCatalog: () => this.rows !== null,
@@ -245,9 +249,10 @@ export class RuntimeScenes {
       transition = { scene, phase: t.outLeft > 0 ? 'out' : 'loading', fade, seconds: t.fade, color: t.color, unload: t.unload };
       break;
     }
-    // A scene in that waits to be ready: the view stays faded out.
+    // A scene in that waits to be ready: the view stays faded out, and the transition still reads as loading (a
+    // game's loading screen bound to that phase stays up until the scene is drawn).
     if (transition === null) for (const [scene, t] of this.settling) {
-      transition = { scene, phase: 'settling', fade: 1, seconds: t.fade, color: t.color, unload: t.unload };
+      transition = { scene, phase: 'loading', fade: 1, seconds: t.fade, color: t.color, unload: t.unload };
       break;
     }
     const key = `${loading.join(',')}|${transition === null ? '' : `${transition.scene}:${transition.phase}:${transition.fade}`}|${this.lastSwap?.revision ?? -1}`;
@@ -307,7 +312,7 @@ export class RuntimeScenes {
       if (status === 'loaded') {
         this.pendingUnloads.delete(op.sceneId);
         this.pendingReloads.add(op.sceneId);
-      } else if (status === 'unloaded') this.enqueue({ op: 'load', sceneId: op.sceneId });
+      } else if (status === 'unloaded') this.enqueue({ op: 'load', sceneId: op.sceneId, transition: READY_WAIT });
       return;
     }
     if (op.op === 'activate') {
@@ -359,7 +364,7 @@ export class RuntimeScenes {
     const id = op === 'reload' && (value === undefined || value === '') ? this.host.environment.activeScene() : value;
     const problem = id === null ? 'no scene is active' : this.opProblem(op, id);
     if (problem !== null) return void this.faults.record({ code: 'scene_invalid', message: clipMessage(`${op}Scene: ${problem}`), stepIndex: this.sim.stepIndex, reason: op });
-    this.enqueue({ op, sceneId: id as string });
+    this.enqueue(op === 'load' ? { op, sceneId: id as string, transition: READY_WAIT } : { op, sceneId: id as string });
   }
 
   // ---- The step ---------------------------------------------------------
@@ -411,7 +416,7 @@ export class RuntimeScenes {
         this.faults.problem('scene_ready_timeout', message);
       }
       this.settling.delete(sceneId);
-      if (this.batches.has(sceneId)) this.lastSwap = { scene: sceneId, revision: this.revision, seconds: t.fade, color: t.color };
+      if (this.batches.has(sceneId) && t.start !== true) this.lastSwap = { scene: sceneId, revision: this.revision, seconds: t.fade, color: t.color };
       this.loadingViewCache = null;
     }
     if (this.readyLoads.size === 0) return true;
@@ -452,7 +457,7 @@ export class RuntimeScenes {
       }
       if (t !== undefined) {
         // With `waitReady` the view fades back in once the scene is ready (at a later boundary), not as it arrives.
-        if (t.waitReady === true && this.batches.has(sceneId)) this.settling.set(sceneId, { ...t, since: this.sim.simTime });
+        if (t.waitReady && this.batches.has(sceneId) && !this.ready(sceneId)) this.settling.set(sceneId, { ...t, since: this.sim.simTime });
         else this.lastSwap = { scene: sceneId, revision: this.revision, seconds: t.fade, color: t.color };
         this.loadingViewCache = null;
       }
@@ -488,7 +493,7 @@ export class RuntimeScenes {
     }
     const fade = t.fade !== undefined && Number.isFinite(t.fade) ? Math.max(0, Math.min(MAX_TRANSITION_FADE, t.fade)) : 0;
     const color = t.fadeColor !== undefined && FADE_COLOR_RE.test(t.fadeColor) ? t.fadeColor : '#000000';
-    this.enqueue({ op: 'load', sceneId: t.scene, transition: Object.freeze({ unload: Object.freeze(unload), fade, color }) });
+    this.enqueue({ op: 'load', sceneId: t.scene, transition: Object.freeze({ unload: Object.freeze(unload), fade, color, waitReady: true }) });
     if (t.spawn === null) return;
     this.host.placement.arriveAt(t.spawn, t.scene);
   }
@@ -553,7 +558,7 @@ export class RuntimeScenes {
         if (want.has(sceneId) || this.opProblem('unload', sceneId) !== null) continue;
         this.enqueue({ op: 'unload', sceneId });
       }
-      for (const sceneId of world.scenes) if (!this.batches.has(sceneId) && this.opProblem('load', sceneId) === null) this.enqueue({ op: 'load', sceneId });
+      for (const sceneId of world.scenes) if (!this.batches.has(sceneId) && this.opProblem('load', sceneId) === null) this.enqueue({ op: 'load', sceneId, transition: READY_WAIT });
     }
     this.listed = world.listedScene >= 0 ? world.listedScene : null;
   }
@@ -597,7 +602,17 @@ export class RuntimeScenes {
       if (this.batches.has(sceneId)) continue;
       if (!this.addBatch(sceneId, entities, true)) return false;
     }
+    this.holdStartScenes();
     return true;
+  }
+
+  /**
+   * A run's start scenes wait to be ready as a transition to them would: the transition reads as loading until they
+   * are drawn round the camera (or past the bound), so a game's loading screen at Play's start lifts on its world.
+   */
+  private holdStartScenes(): void {
+    for (const b of this.batches.values()) if (b.start && !this.settling.has(b.sceneId)) this.settling.set(b.sceneId, { ...READY_WAIT, since: this.sim.simTime, start: true });
+    this.loadingViewCache = null;
   }
 
   // ---- Loading and unloading ------------------------------------------------
