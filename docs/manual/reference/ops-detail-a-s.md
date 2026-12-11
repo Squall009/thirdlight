@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setTransform)
+# Command op arguments (acknowledgeBehaviorTrust to setStartScenes)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -664,23 +664,23 @@ Also `sceneId?: string` (read before validation): The scene the pasted objects g
 <a id="op-plantsAdd"></a>
 ## plantsAdd
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` by its place among the added). Every add is a change: a plant more. The editor sends it from the Plants rail's Add (a click on the ground).
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` by its place among the added). Every add is a change: a plant more. The editor sends it from the Plants rail's Add (a click on the ground). As a brush, `radius` (metres, at most 64) in place of `yaw` and `scale`: the species' own candidates within `radius` of `at` (its density, spacing, size and turn ranges) on ground whose material names `dressing`, its conditions not asked, none within its spacing of a plant of its species or within the larger `clearOthers` of another's, each added as one added plant, one step; nothing to add is refused with `no_change`, a species no material grows as large with `invalid_args`. The Plants rail's Grow sends it.
 
 Arguments (`args`):
 
 ```ts
-{ world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number }
+{ world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } | { world: string; dressing: string; species: number; at: [number, number, number]; radius: number }
 ```
 
 <a id="op-plantsErase"></a>
 ## plantsErase
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant taken away (the large-plant set's overrides, `plants/overrides.json`; its cells leave the prop overlay in the same step): `plant` a generated one's candidate key `<dressing>:<species>:<ix>,<iz>` (erased whatever its rules say, until restored) or `+<n>` for an added one (gone). A plant erased already is refused with `no_change`; one the lists do not hold with `plant_not_found`. The editor sends it from the world editor's Plants rail (Delete on a picked plant).
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant taken away (the large-plant set's overrides, `plants/overrides.json`; its cells leave the prop overlay in the same step): `plant` a generated one's candidate key `<dressing>:<species>:<ix>,<iz>` (erased whatever its rules say, until restored) or `+<n>` for an added one (gone). A plant erased already is refused with `no_change`; one the lists do not hold with `plant_not_found`. The editor sends it from the world editor's Plants rail (Delete on a picked plant). As a brush, `at` and `radius` (metres, at most 64) in place of `plant`: every plant standing within `radius` across the ground of `at` erased (generated ones by their keys, added ones gone), one step; none there is refused with `no_change`. The Plants rail's Clear sends it.
 
 Arguments (`args`):
 
 ```ts
-{ world: string; plant: string }
+{ world: string; plant: string } | { world: string; at: [number, number, number]; radius: number }
 ```
 
 <a id="op-plantsMove"></a>
@@ -1365,47 +1365,4 @@ type SceneIndexArgs =
   | { op: 'renameScene'; sceneId: string; name: string }
   | { op: 'deleteScene'; sceneId: string }
   | { op: 'setStartScenes'; sceneIds: string[] };
-```
-
-<a id="op-setTags"></a>
-## setTags
-
-Writes: [`content.tags`](content-blocks-animators.md#content-tags).
-
-Arguments (`args`):
-
-```ts
-/**
- * `setTags`: the whole tag registry. An entry with `bit` keeps
- * that bit (a rename keeps the bit); an entry without one gets the lowest
- * free bit. A tag an entity still carries cannot be left out.
- */
-interface SetTagsArgs {
-  tags: { bit?: number; name: string }[];
-}
-```
-
-<a id="op-setTimeline"></a>
-## setTimeline
-
-Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
-
-Arguments (`args`):
-
-```ts
-{ timeline: TimelineAsset }
-```
-
-Types: [`TimelineAsset`](types-p-u.md#type-timeline-asset).
-
-<a id="op-setTransform"></a>
-## setTransform
-
-Arguments (`args`):
-
-```ts
-interface SetTransformArgs {
-  entityId: string;
-  transform: PartialTransformArgs;
-}
 ```

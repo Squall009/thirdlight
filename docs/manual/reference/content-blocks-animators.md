@@ -391,7 +391,7 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
 
 - In every project: no
-- Written by: [`setTimeline`](ops-detail-a-s.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-s.md#op-deleteTimeline)
+- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-s.md#op-deleteTimeline)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -415,7 +415,7 @@ Standalone node graphs, edited in the graph editor.
 Named tag bits objects carry.
 
 - In every project: no
-- Written by: [`setTags`](ops-detail-a-s.md#op-setTags)
+- Written by: [`setTags`](ops-detail-s-w.md#op-setTags)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

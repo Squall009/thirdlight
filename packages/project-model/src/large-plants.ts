@@ -29,7 +29,7 @@
  */
 import { isPlainObject } from '@thirdlight/shared';
 import { dressingRule, PLANT_TILE_M, plantTileKey, plantTileOf, SURFACE_DISTANCE_CAP_M, VOXEL_SIZE_M, type ShippedPlant } from '@thirdlight/voxel';
-import { DRESSING_DRAWING_FIELDS, DRESSING_LIMITS, dressingSpeciesRule } from './dressing';
+import { DRESSING_DRAWING_FIELDS, DRESSING_LIMITS, dressingSpeciesRule, PLANT_BRUSH_LIMITS } from './dressing';
 import { bakeScatterCell, scatterCandidateTurn, scatterRuleSeed, type ScatterRule, type ScatterSurface } from './scatter';
 import { ID_RE } from './validate';
 import { bakedSpeciesRule, voxelCoverTable, voxelPointScatterSurface, type PointSurfaceSource, type VoxelCoverTable } from './voxel-dressing-source';
@@ -305,6 +305,65 @@ function plantWithin(h: LargeEntry, rect: readonly [number, number, number, numb
     for (let bz = Math.floor((z - r) / CLEAR_BIN_M); bz <= Math.floor((z + r) / CLEAR_BIN_M); bz++)
       for (const p of h.around.get(`${bx},${bz}`) ?? []) if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < r * r) return true;
   return false;
+}
+
+// ---- the hand brush ---------------------------------------------------------------------------
+
+/** Why a brush's centre and radius are not one (null: they are). */
+export function plantBrushError(o: Record<string, unknown>): string | null {
+  const at = o['at'];
+  if (!(Array.isArray(at) && at.length === 3 && at.every(finite))) return 'at is [x, y, z] in world metres (the brush\'s centre)';
+  const r = o['radius'];
+  const L = PLANT_BRUSH_LIMITS;
+  if (!(finite(r) && r >= L.radiusMin && r <= L.radiusMax)) return `radius is ${L.radiusMin}-${L.radiusMax} m`;
+  return null;
+}
+
+/** The placed plants whose foot stands within `radius` of (x, z) across the ground. */
+export function plantsWithin<P extends AddedPlant>(plants: Iterable<P>, x: number, z: number, radius: number): P[] {
+  const out: P[] = [];
+  for (const p of plants) if ((p.at[0] - x) ** 2 + (p.at[2] - z) ** 2 <= radius * radius) out.push(p);
+  return out;
+}
+
+/**
+ * The plants a hand brush grows of one large species (`pick`: its dressing and place in the list) within `radius`
+ * of (x, z): its rules' candidates there (its density, spacing, size and turn ranges, its sink) on the ground of
+ * every material naming its dressing, its conditions not asked (the hand decides where), each kept only where no
+ * plant standing (`standing`: the world's plants now) is within the species' spacing (its own species) or the larger
+ * of the two species' `clearOthers` (another). Null: the table holds no such large species (no material names the
+ * dressing, or the place is not a large species).
+ */
+export function brushPlantsOf(src: PointSurfaceSource, table: VoxelCoverTable, pick: { readonly dressing: string; readonly species: number }, x: number, z: number, radius: number, standing: readonly AddedPlant[]): AddedPlant[] | null {
+  const di = table.dressings.findIndex((d) => d.dressingId === pick.dressing);
+  const s = di < 0 ? undefined : table.dressings[di]!.species[pick.species];
+  if (s === undefined || s.class !== 'large') return null;
+  const dressingOf = new Map(table.materials);
+  const rule = dressingSpeciesRule(s, pick.species);
+  const surface = voxelPointScatterSurface(src, { rule: dressingRule(undefined), seed: scatterRuleSeed(rule), grows: (m) => dressingOf.get(m) === di });
+  const rect: [number, number, number, number] = [x - radius, z - radius, x + radius, z + radius];
+  const baked = bakeScatterCell([bakedSpeciesRule(rule)], surface, null, rect, null, [0, 0, 0]).cell.get(rule.id);
+  if (baked === undefined) return [];
+  const clearOf = (dressing: string, species: number): number => table.dressings.find((d) => d.dressingId === dressing)?.species[species]?.clearOthers ?? 0;
+  const own = s.spacing ?? 0;
+  const near = plantsWithin(standing, x, z, radius + Math.max(own, s.clearOthers ?? 0, ...table.dressings.flatMap((d) => d.species.map((q) => q.clearOthers ?? 0))));
+  const out: AddedPlant[] = [];
+  const c = baked.copies;
+  for (let i = 0; i < baked.cells.length / 2; i++) {
+    const at: [number, number, number] = [c[i * 10]!, c[i * 10 + 1]!, c[i * 10 + 2]!];
+    if ((at[0] - x) ** 2 + (at[2] - z) ** 2 > radius * radius) continue;
+    const blocked = near.some((p) => {
+      const same = p.dressing === pick.dressing && p.species === pick.species;
+      const r = same ? own : Math.max(s.clearOthers ?? 0, clearOf(p.dressing, p.species));
+      const d2 = (p.at[0] - at[0]) ** 2 + (p.at[2] - at[2]) ** 2;
+      // A plant of its own species on the very candidate (no spacing) is the same plant: never a second.
+      return same ? d2 <= r * r : r > 0 && d2 < r * r;
+    });
+    if (blocked) continue;
+    const turn = scatterCandidateTurn(rule, baked.cells[i * 2]!, baked.cells[i * 2 + 1]!);
+    out.push({ dressing: pick.dressing, species: pick.species, at, yaw: turn.yaw, scale: turn.scale });
+  }
+  return out;
 }
 
 // ---- files ----------------------------------------------------------------------------------

@@ -469,8 +469,26 @@ object**: a large world holds them by the hundred thousand.
   after the command answers.
 - **By hand**: the world editor's **Plants** rail
   ([world editor](world-editor.md#plants)) picks one, moves it, deletes it,
-  restores it or adds one of a species; a hand edit is kept through every
-  later regeneration (an edit whose plant is gone is kept and reported).
+  restores it or adds one of a species, and its **Grow** and **Clear**
+  brushes grow a species in, or take every plant out, round a click; a hand
+  edit is kept through every later regeneration (an edit whose plant is gone
+  is kept and reported).
+- **How hand edits last**: an erase (by Delete or Clear) holds the plant's
+  candidate, so the rules never grow it again while the candidate stands,
+  through any change of the ground, the conditions or the sizes. A change of
+  the species' `density` or `seed`, or of its place in the dressing's list,
+  moves its candidates: the erases then name none (kept and reported as
+  misfits) and the new plants stand where the rules put them; clear them
+  again. An added plant (by Add or Grow) is the hand's alone: no rule change
+  takes it away or moves it, and the rules' plants are not kept clear of it
+  (a new rule plant may stand beside it: Clear takes either).
+- **Grow** (`plantsAdd` with a `radius`): the species' own candidates in the
+  brush (its density, spacing, size and turn ranges, its sink), on ground
+  whose material names its dressing, its conditions not asked; none within
+  its `spacing` of a plant of its species standing, or within the larger
+  `clearOthers` of another species'. Each is stored as an added plant. Where
+  the rules' plants already stand it adds nothing. It keeps off the plants,
+  not off a hand-placed prop's foot.
 - **Drawn** as models, by their levels of detail, wherever their cells are not
   drawn: to the mesh rings' end on a world baked to 2 m, to the detail reach on
   one baked finer ([Stamped props](props-and-plants.md#stamped-props)), their

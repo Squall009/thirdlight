@@ -116,8 +116,8 @@ interface MutationFailure {
 | [`paintInstances`](ops-detail-a-s.md#op-paintInstances) | PaintInstancesArgs |  |
 | [`paintVertices`](ops-detail-a-s.md#op-paintVertices) | PaintVerticesArgs |  |
 | [`pasteEntities`](ops-detail-a-s.md#op-pasteEntities) | PasteEntitiesArgs |  |
-| [`plantsAdd`](ops-detail-a-s.md#op-plantsAdd) | { world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } |  |
-| [`plantsErase`](ops-detail-a-s.md#op-plantsErase) | { world: string; plant: string } |  |
+| [`plantsAdd`](ops-detail-a-s.md#op-plantsAdd) | { world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } \| { world |  |
+| [`plantsErase`](ops-detail-a-s.md#op-plantsErase) | { world: string; plant: string } \| { world: string; at: [number, number, number]; radius: number } |  |
 | [`plantsMove`](ops-detail-a-s.md#op-plantsMove) | { world: string; plant: string; at: [number, number, number]; yaw: number; scale: number } |  |
 | [`plantsRestore`](ops-detail-a-s.md#op-plantsRestore) | { world: string; plant: string } |  |
 | [`publishAsset`](ops-detail-a-s.md#op-publishAsset) | PublishAssetArgs | `assets` |
@@ -164,9 +164,9 @@ interface MutationFailure {
 | [`setShell`](ops-detail-a-s.md#op-setShell) | { shell: GameShell \| null } | `shell` |
 | [`setSpeaker`](ops-detail-a-s.md#op-setSpeaker) | { speaker: DialogueSpeaker } | `speakers` |
 | [`setStartScenes`](ops-detail-a-s.md#op-setStartScenes) | SceneIndexArgs | `startScenes` |
-| [`setTags`](ops-detail-a-s.md#op-setTags) | SetTagsArgs | `tags` |
-| [`setTimeline`](ops-detail-a-s.md#op-setTimeline) | { timeline: TimelineAsset } | `timelines` |
-| [`setTransform`](ops-detail-a-s.md#op-setTransform) | SetTransformArgs |  |
+| [`setTags`](ops-detail-s-w.md#op-setTags) | SetTagsArgs | `tags` |
+| [`setTimeline`](ops-detail-s-w.md#op-setTimeline) | { timeline: TimelineAsset } | `timelines` |
+| [`setTransform`](ops-detail-s-w.md#op-setTransform) | SetTransformArgs |  |
 | [`setUiDocument`](ops-detail-s-w.md#op-setUiDocument) | { document: UiDocument } | `uiDocuments` |
 | [`setUiTheme`](ops-detail-s-w.md#op-setUiTheme) | { theme: UiTheme } | `uiThemes` |
 | [`setVoxelKit`](ops-detail-s-w.md#op-setVoxelKit) | { kit: VoxelKit } | `voxelKits` |

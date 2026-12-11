@@ -43,7 +43,7 @@ import { forgetSeaColumns, seaColumnsOf, worldSeaMask } from './voxel-sea';
 import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, placedStructureGrids, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
+import { largePlantTable, plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, placedStructureGrids, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
   canonicalEditCommand,
   editBounds,
@@ -107,7 +107,7 @@ import { listedPropRegions } from './voxel-world-props';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
-import { PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
+import { plantCellSource, PLANT_OVERRIDES_FILE, readPlantOverrideBytes, worldPlants } from './voxel-plants';
 import { isPlantOp, PLANT_OP_FIELDS, plantOpFlip, plantOverridesDir, plantOverridesHash, type PlantOverridesFlip } from './voxel-plant-ops';
 
 export * from './voxel-world-manifest';
@@ -1175,7 +1175,8 @@ export class VoxelWorlds {
       parts = made.parts;
       materialSwaps = made.materialSwaps;
     } else if (isPlantOp(op)) {
-      const made = plantOpFlip(w.dir, op, a);
+      // A brush add reads the world's saved cells (every step is saved as it lands) and the materials' large species.
+      const made = plantOpFlip(w.dir, op, a, () => ({ table: largePlantTable(this.opts.content?.(w.projectId) as Parameters<typeof largePlantTable>[0]), src: plantCellSource(new FarWorldSource(w.dir, placementsOf(this.opts, w), false), new Int32Array(0)) }));
       if ('ok' in made) return made;
       plantFlip = made;
       record = [];

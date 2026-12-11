@@ -18,6 +18,9 @@
  *   **Restore**: one `plantsRestore`, the plant back where its rules put it.
  * - **Add**: a click on the ground, one `plantsAdd` of the species picked on
  *   the rail, at the size and turn given there.
+ * - **Grow** and **Clear**: brushes. A click on the ground is one `plantsAdd`
+ *   or one `plantsErase` with the rail's radius: the picked species grown in
+ *   the brush by its own rules, or every plant standing in it erased.
  *
  * Nothing is written while dragging; the view draws a plant where it now
  * stands when the change feed names its tile.
@@ -33,14 +36,19 @@ import { probePointM } from './voxel-rules-probe';
 
 /** What the Plants rail arms the tool with. */
 export interface PlantsArm {
-  /** Pick (select, move, delete, restore) or Add. */
-  readonly tool: 'pick' | 'add';
-  /** The species Add places: its dressing and its place in the dressing's list (null: none picked). */
+  /** Pick (select, move, delete, restore), Add one plant, or the Grow and Clear brushes. */
+  readonly tool: 'pick' | 'add' | 'grow' | 'clear';
+  /** The species Add and Grow place: its dressing and its place in the dressing's list (null: none picked). */
   readonly species: { readonly dressing: string; readonly species: number } | null;
   /** Add's turn about up, degrees, and its size. */
   readonly yaw: number;
   readonly scale: number;
+  /** The Grow and Clear brushes' radius, metres. */
+  readonly radius: number;
 }
+
+/** Whether a tool places at the pointer (its mark follows the pointer, not a picked plant). */
+export const plantsAtPointer = (tool: PlantsArm['tool']): boolean => tool !== 'pick';
 
 /** What the rail shows of the gesture. */
 export interface PlantsState {
@@ -121,12 +129,17 @@ export class VoxelPlantsGesture {
     const at = point(probePointM(hit));
     const cb = this.cb();
     if (cb === null) return null;
-    if (a.tool === 'add') {
+    if (a.tool === 'clear') {
+      this.run('plantsErase', { world: this.world, at, radius: a.radius });
+      return 'consume';
+    }
+    if (a.tool === 'add' || a.tool === 'grow') {
       if (a.species === null) {
-        cb.refused('Add needs a species: pick one of a dressing\'s large species on the rail.');
+        cb.refused(`${a.tool === 'add' ? 'Add' : 'Grow'} needs a species: pick one of a dressing's large species on the rail.`);
         return 'consume';
       }
-      this.run('plantsAdd', { world: this.world, dressing: a.species.dressing, species: a.species.species, at, yaw: a.yaw, scale: a.scale });
+      const pose = a.tool === 'add' ? { yaw: a.yaw, scale: a.scale } : { radius: a.radius };
+      this.run('plantsAdd', { world: this.world, dressing: a.species.dressing, species: a.species.species, at, ...pose });
       return 'consume';
     }
     const near = (erased: boolean): PickedPlant | null => this.host.plantNear?.(this.world, at[0], at[2], PLANT_PICK_RADIUS_M, erased) ?? null;

@@ -26,8 +26,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setTransform)](ops-detail-a-s.md) | 98 sections |
-| [Command op arguments (setUiDocument to writeKitTestScene)](ops-detail-s-w.md) | setUiDocument, setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
+| [Command op arguments (acknowledgeBehaviorTrust to setStartScenes)](ops-detail-a-s.md) | 95 sections |
+| [Command op arguments (setTags to writeKitTestScene)](ops-detail-s-w.md) | setTags, setTimeline, setTransform, setUiDocument, setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
 | [Types (AcknowledgeBehaviorTrustArgs to GameDataJson)](types-a-g.md) | 97 sections |
 | [Types (GameMode to PropertyVisibility)](types-g-p.md) | 103 sections |
 | [Types (PublishAssetAnimation to UiTweenKind)](types-p-u.md) | 84 sections |

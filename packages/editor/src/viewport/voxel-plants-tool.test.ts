@@ -80,7 +80,7 @@ function rig() {
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 let store: BrushStore;
-const PICK: PlantsArm = { tool: 'pick', species: null, yaw: 0, scale: 1 };
+const PICK: PlantsArm = { tool: 'pick', species: null, yaw: 0, scale: 1, radius: 8 };
 const arm = (plants: PlantsArm = PICK, o: Partial<VoxelBrushArm> = {}): VoxelBrushArm => ({ kind: 'paint', navigate: false, world: 'yard', grid: 0, entityId: null, store, uses: [], shape: 'sphere', soft: false, voxel: null, plants, ...o });
 
 /** Moves the pointer over (x, z) and lets its pick answer. */
@@ -191,18 +191,42 @@ describe('the Plants rail on the voxel brush tool', () => {
     const dressings = [{ dressingFormat: 1 as const, dressingId: 'woods', name: 'Woods', species: [{ model: 'grass', class: 'cover' as const, density: 2 }, { model: 'oak', class: 'large' as const, density: 0.01 }] }];
     expect(largeSpeciesOptions(dressings).map((o) => o.key)).toEqual(['woods:1']);
     const plants = worldBrushArming('plants', { ...WORLD_BRUSH_START, plants: 'add', plantYaw: 45, plantScale: 1.5 }, { solid: [], paint: [], gas: [], liquid: [] }, null, dressings).plants!;
-    expect(plants).toEqual({ tool: 'add', species: { dressing: 'woods', species: 1 }, yaw: 45, scale: 1.5 });
+    expect(plants).toEqual({ tool: 'add', species: { dressing: 'woods', species: 1 }, yaw: 45, scale: 1.5, radius: 8 });
     r.tool.arm(arm(plants));
     await moveTo(r, 30.1, 4.1);
     expect(r.tool.pointerDown(r.over(30.1, 4.1))).toBe('consume');
     await flush();
     expect(r.sent).toEqual([['plantsAdd', { world: 'yard', dressing: 'woods', species: 1, at: [30.25, 2, 4.25], yaw: 45, scale: 1.5 }]]);
-    r.tool.arm(arm({ tool: 'add', species: null, yaw: 0, scale: 1 }));
+    r.tool.arm(arm({ tool: 'add', species: null, yaw: 0, scale: 1, radius: 8 }));
     await moveTo(r, 31, 4);
     r.tool.pointerDown(r.over(31, 4));
     await flush();
     expect(r.sent).toHaveLength(1);
     expect(r.refused.at(-1)).toContain('Add needs a species');
+  });
+
+  it('grows the picked species and clears every plant round a click with the brush radius, one command each; Grow with no species sends nothing', async () => {
+    const r = rig();
+    const dressings = [{ dressingFormat: 1 as const, dressingId: 'woods', name: 'Woods', species: [{ model: 'oak', class: 'large' as const, density: 0.01 }] }];
+    const armed = (tool: 'grow' | 'clear', plantRadius: number): PlantsArm => worldBrushArming('plants', { ...WORLD_BRUSH_START, plants: tool, plantRadius }, { solid: [], paint: [], gas: [], liquid: [] }, null, dressings).plants!;
+    // The radius is held to the brush's bounds.
+    expect(armed('grow', 1000).radius).toBe(64);
+    r.tool.arm(arm(armed('grow', 6)));
+    await moveTo(r, 30.1, 4.1);
+    expect(r.tool.pointerDown(r.over(30.1, 4.1))).toBe('consume');
+    await flush();
+    expect(r.sent).toEqual([['plantsAdd', { world: 'yard', dressing: 'woods', species: 0, at: [30.25, 2, 4.25], radius: 6 }]]);
+    r.tool.arm(arm(armed('clear', 4)));
+    await moveTo(r, 8.3, 8.6);
+    expect(r.tool.pointerDown(r.over(8.3, 8.6))).toBe('consume');
+    await flush();
+    expect(r.sent[1]).toEqual(['plantsErase', { world: 'yard', at: [8.25, 2, 8.75], radius: 4 }]);
+    r.tool.arm(arm({ tool: 'grow', species: null, yaw: 0, scale: 1, radius: 6 }));
+    await moveTo(r, 31, 4);
+    r.tool.pointerDown(r.over(31, 4));
+    await flush();
+    expect(r.sent).toHaveLength(2);
+    expect(r.refused.at(-1)).toContain('Grow needs a species');
   });
 
   it('does nothing in Navigate, and lets the pick go when the rail is left', async () => {

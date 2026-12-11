@@ -240,6 +240,14 @@ move them; this rail does. Each gesture is one command and one undo step:
   rules put it.
 - **Add**: pick one of the project's large species, a turn and a size, and
   click the ground: one `plantsAdd` there.
+- **Grow** (a brush): pick a species and a radius and click the ground: one
+  `plantsAdd` with that radius grows the species round the click by its own
+  density, spacing, size and turn, on ground whose material names its
+  dressing, clear of the plants standing
+  ([how hand edits last](dressing.md#large-species)).
+- **Clear** (a brush): a radius and a click: one `plantsErase` with that
+  radius takes out every plant whose foot stands in it, those the rules grew
+  (each an erase the rules keep) and those added by hand (gone).
 
 A hand edit is kept when the ground elsewhere is repainted or the rules
 change; one whose plant the rules no longer grow is kept and reported, and

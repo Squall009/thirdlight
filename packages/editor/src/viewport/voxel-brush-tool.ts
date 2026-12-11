@@ -61,7 +61,7 @@ import { BrushCursor, tokenColour } from './brush-cursor';
 import type { ToolPress } from './tool-input';
 import { VoxelFillGesture, type VoxelFillArm, type VoxelFillCallbacks } from './voxel-fill-gesture';
 import type { FlowArrowsRead } from './voxel-flow-arrows';
-import { VoxelPlantsGesture, type PlantsArm, type PlantsHost, type PlantsState } from './voxel-plants-gesture';
+import { plantsAtPointer, VoxelPlantsGesture, type PlantsArm, type PlantsHost, type PlantsState } from './voxel-plants-gesture';
 import { VoxelRulesProbe, type RulesProbeHost, type RulesProbeRead } from './voxel-rules-probe';
 import { VoxelSelectGesture, type SelectAction, type SelectArm, type SelectState } from './voxel-select-gesture';
 
@@ -611,10 +611,13 @@ export class VoxelBrushTool {
   /** The plants gesture's mark: a ring at the picked plant's foot (filled while dragged), or under the pointer for Add. */
   private drawPlants(a: PlantsArm): void {
     const m = this.plants.marks();
-    const at = a.tool === 'add' ? m.cursor : m.foot;
+    const pointer = plantsAtPointer(a.tool);
+    const at = pointer ? m.cursor : m.foot;
     if (at === null) return this.cursor.hide();
-    this.cursor.setLook({ falloff: 'constant', hardness: 1, strength: 1, mask: null, state: a.tool === 'add' && a.species === null ? 'off' : 'paint' });
-    const r = a.tool === 'add' ? 1 : 0.75;
+    const off = (a.tool === 'add' || a.tool === 'grow') && a.species === null;
+    this.cursor.setLook({ falloff: 'constant', hardness: 1, strength: 1, mask: null, state: off ? 'off' : a.tool === 'clear' ? 'erase' : 'paint' });
+    // The brushes show their reach; Add a plant's foot, Pick the picked one's.
+    const r = a.tool === 'grow' || a.tool === 'clear' ? a.radius : a.tool === 'add' ? 1 : 0.75;
     this.cursor.place({ centre: new THREE.Vector3(at[0], at[1], at[2]), rx: r, rz: r, fill: a.tool === 'add' || this.plants.dragging() });
   }
 

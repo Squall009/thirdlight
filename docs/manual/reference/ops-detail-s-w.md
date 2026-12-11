@@ -1,8 +1,51 @@
-# Command op arguments (setUiDocument to writeKitTestScene)
+# Command op arguments (setTags to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setTags"></a>
+## setTags
+
+Writes: [`content.tags`](content-blocks-animators.md#content-tags).
+
+Arguments (`args`):
+
+```ts
+/**
+ * `setTags`: the whole tag registry. An entry with `bit` keeps
+ * that bit (a rename keeps the bit); an entry without one gets the lowest
+ * free bit. A tag an entity still carries cannot be left out.
+ */
+interface SetTagsArgs {
+  tags: { bit?: number; name: string }[];
+}
+```
+
+<a id="op-setTimeline"></a>
+## setTimeline
+
+Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
+
+Arguments (`args`):
+
+```ts
+{ timeline: TimelineAsset }
+```
+
+Types: [`TimelineAsset`](types-p-u.md#type-timeline-asset).
+
+<a id="op-setTransform"></a>
+## setTransform
+
+Arguments (`args`):
+
+```ts
+interface SetTransformArgs {
+  entityId: string;
+  transform: PartialTransformArgs;
+}
+```
 
 <a id="op-setUiDocument"></a>
 ## setUiDocument

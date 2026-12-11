@@ -154,6 +154,9 @@ export interface DressingDef {
   species: DressingSpecies[];
 }
 
+/** The world editor's large-plant brush radius (m): a brush add reads the world's cells under it, so one command's reading is bounded. */
+export const PLANT_BRUSH_LIMITS = Object.freeze({ radiusMin: 0.5, radiusMax: 64 });
+
 /** Bounds of a dressing's values (dimensions of a value, not counts): the scatter rules' own where a field is one of theirs. */
 export const DRESSING_LIMITS = Object.freeze({
   density: SCATTER_LIMITS.density,
