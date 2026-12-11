@@ -216,6 +216,30 @@ export type AssetFilesResult =
     }
   | { ok: false; error: CommandError };
 
+/**
+ * For a missing asset, another asset (not missing) whose current version
+ * recorded the same file bytes (digest and size): the asset its id was
+ * folded onto. Null when none or the asset records no bytes.
+ */
+function sameBytesOwners(records: readonly RecordLike[], missing: ReadonlySet<string>): (r: RecordLike) => { assetId: string; path: string } | null {
+  const key = (r: RecordLike): string | null => {
+    const v = currentVersionOf(r);
+    if (v === undefined) return null;
+    const f = fileFactsOfVersion(v);
+    return `${f.digest}:${f.byteLength}`;
+  };
+  const owners = new Map<string, { assetId: string; path: string }>();
+  for (const r of records) {
+    const k = key(r);
+    const file = fileOfRecord(r);
+    if (k !== null && file !== null && !missing.has(r.assetId) && !owners.has(k)) owners.set(k, { assetId: r.assetId, path: file });
+  }
+  return (r) => {
+    const k = key(r);
+    return k === null ? null : (owners.get(k) ?? null);
+  };
+}
+
 export function contentOps(core: Core) {
   /** Resolve the project for a content operation (the on-demand open). */
   function withOpenSession<T>(projectId: string, fn: (s: ProjectSession) => T, missing: (e: CommandError) => T): T {
@@ -356,8 +380,12 @@ export function contentOps(core: Core) {
       }
       if (found.length === 0) return { ok: true, files: [] };
       const users = assetUsers(s.content, [...(s.v4?.scenes.values() ?? [])], new Set(found.map((f) => f.record.assetId)));
+      const twins = sameBytesOwners(records, new Set(found.map((f) => f.record.assetId)));
       const files = found
-        .map(({ record, path, fromCache }) => ({ assetId: record.assetId, displayName: record.displayName ?? record.assetId, kind: record.kind ?? 'model', path, usedBy: users.get(record.assetId) ?? [], ...(fromCache ? { fromCache: true as const } : {}) }))
+        .map(({ record, path, fromCache }) => {
+          const twin = twins(record);
+          return { assetId: record.assetId, displayName: record.displayName ?? record.assetId, kind: record.kind ?? 'model', path, usedBy: users.get(record.assetId) ?? [], ...(fromCache ? { fromCache: true as const } : {}), ...(twin !== null ? { sameBytesAs: twin } : {}) };
+        })
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
       return { ok: true, files };
     }) as { ok: true; files: MissingAssetFile[] } | { ok: false; error: CommandError };

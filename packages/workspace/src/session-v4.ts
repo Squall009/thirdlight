@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { loadPreparedSources, publishBlob, readBlob, readSourceBlob, type ContentContext } from './content-store';
 import { hasTrimMaterials, upgradeTrimData, withTrimDataRecorded } from './trim-data-upgrade';
 import { loadabilityNotes, SCRIPT_NAMED_LABEL, upgradeLoadability, writeLoadabilityReport } from './upgrade-loadable';
-import { missingReferenceIds, rebuildFromFiles, restoreFromRecordCache, type RecoveryProblem } from './asset-recovery';
+import { clearedTextureProblems, missingReferenceIds, rebuildFromFiles, restoreFromRecordCache, type RecoveryProblem } from './asset-recovery';
 import { sha256HexNative } from './digest';
 import type { RetryRecord } from './envelope';
 import {
@@ -237,8 +237,9 @@ export function openV4(
 /**
  * Load the project, putting lost sidecars back first (`asset-recovery.ts`):
  * from the record cache, then, while the load names ids nothing holds, from
- * files named for them. An id still missing after that blocks the open as
- * any broken reference does, with a first detail that says what to do.
+ * files named for them. A material texture still missing after that is left
+ * out of its material (a Problems row); any other id still missing blocks the
+ * open as any broken reference does, with a first detail that says what to do.
  */
 function loadRecoveringSidecars(core: Core, dir: string, thirdlightDir: string, projectId: string, gameRoot: string): { load: ReturnType<typeof loadV4>; problems: RecoveryProblem[] } {
   let l = loadV4(core.ops, dir, projectId, gameRoot);
@@ -253,6 +254,14 @@ function loadRecoveringSidecars(core: Core, dir: string, thirdlightDir: string, 
   const rebuilt = rebuildFromFiles(core, ctx, missing, contentRevisionOnDisk(core, dir));
   problems.push(...rebuilt.problems);
   if (rebuilt.rebuilt.length > 0) l = loadV4(core.ops, dir, projectId, gameRoot);
+  // A material naming a texture nothing could put back is read without it (named in Problems), not a refused open.
+  if (l.kind === 'blocked' && missingReferenceIds(l.errors).length > 0) {
+    const lenient = loadV4(core.ops, dir, projectId, gameRoot, { missingTextures: 'clear' });
+    if (lenient.kind === 'loaded') {
+      problems.push(...clearedTextureProblems(core, dir, lenient.clearedTextures ?? [], lenient.state.content.assets as unknown as RecordLike[]));
+      return { load: lenient, problems };
+    }
+  }
   if (l.kind === 'blocked') {
     const still = missingReferenceIds(l.errors);
     if (still.length > 0) {

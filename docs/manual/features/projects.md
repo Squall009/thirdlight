@@ -114,8 +114,19 @@ merge) is put back when the project opens: from the record cache
 git-ignored) with its id, settings and labels, else, while a scene or
 resource still uses the id, by importing the file named for the id again
 with default settings. Problems says which (`asset_sidecar_restored`,
-`asset_sidecar_rebuilt`). An id that neither can put back still stops the
-open, which names it: put the sidecar back or import the file with that id.
+`asset_sidecar_rebuilt`). A material texture that neither can put back
+does not stop the open: the material draws without it (its file still
+names the id) and Problems names the material, the slot and the id
+(`material_texture_missing`). Any other id that neither can put back still
+stops the open, which names it: put the sidecar back or import the file with
+that id.
+
+**Two ids on one file**: when an asset's file is missing and another
+asset's file holds exactly the bytes it recorded (a file written over
+another asset's, its own removed), Problems says so after the file check
+(`asset_ids_share_file`, and the missing file's `sameBytesAs`); point what
+uses the missing id at the other one. Both ids stay while the project is
+open.
 
 `content.json` and the scene files are indented JSON with every list of
 objects written one item per line (one entity, material or retry record per
