@@ -295,7 +295,7 @@ no second recording, no second follower.
 | 54a close | not started |
 | 54.9 | done 2026-12-11 — `netObject` + `netTransform` components (blocks registry, commands, Inspector cards), the table in `ctx.net.objects` (`find`); 10,000 props: no row, no state; a duplicate id refused (512baa88) |
 | 54.10 | done 2026-12-11 — `ctx.net.objects.snapshots` (typed batch), buffer, draw delay, bounded extrapolation, snap; moved in the transform phase; a track within 3.1 mm under jitter; back from hidden it holds at the newest (fb0736c0) |
-| 54.11 | done 2026-12-11 — `ctx.net.objects.paths` (typed batch) on the server clock, ground from the world's surface read, facing along travel or set, waypoint and arrival events; one follower (mover, patrol, net) owned by the redefinition check |
+| 54.11 | done 2026-12-11 — `ctx.net.objects.paths` (typed batch) on the server clock, ground from the world's surface read, facing along travel or set, waypoint and arrival events; one follower (mover, patrol, net) owned by the redefinition check (ea806055) |
 | 54.12 | not started |
 | 54.13 | not started |
 | 54.14 | not started |
