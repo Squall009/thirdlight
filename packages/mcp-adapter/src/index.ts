@@ -16,6 +16,7 @@
  *   THIRDLIGHT_MCP_TOKEN         the backend's owner token (required)
  *   THIRDLIGHT_MCP_CLIENT_ID     recorded as origin.clientId on MCP commands (optional, default "mcp-harness")
  *   THIRDLIGHT_MCP_TIMEOUT_MS    per-backend-request timeout (optional, default 30000)
+ *                                (a content request that converts waits at least CONTENT_CONVERT_WAIT_MS)
  *
  * `stdout` carries ONLY the MCP message stream; all logging goes to `stderr`.
  */

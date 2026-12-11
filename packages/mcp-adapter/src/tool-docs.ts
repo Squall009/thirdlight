@@ -29,6 +29,7 @@ import {
   SCREENSHOT_MAX_WIDTH_MIN,
   RESOURCE_CREATING_OPS,
 } from '@thirdlight/protocol';
+import { CONTENT_CONVERT_WAIT_MS } from './backend-client';
 import {
   ENGINE_MATERIAL_PROFILES,
   PHYSICAL_LIMITS,
@@ -513,6 +514,7 @@ export const TOOL_DETAILS = {
     'in the import cache (git-ignored, made again from the FBX when missing). ' +
     'kind "texture" takes a PNG, JPEG, WebP or a Basis Universal KTX2 (ETC1S/UASTC with its mips; a 2D array is a texture array); ktx2 "color"|"normal"|"data" is an ' +
     'import setting of a PNG/JPEG/WebP: the image is the file, the KTX2 encoded from it is kept in the import cache. ' +
+    `A call that converts (ktx2, pack, an FBX, jobExport) waits for the backend up to ${CONTENT_CONVERT_WAIT_MS / 60_000} minutes (a 4096² map encodes in minutes), not the adapter's per-request bound. ` +
     'pack (instead of dataBase64/projectPath) makes a KTX2 texture from texture assets already in the project (PNG/JPEG/WebP/KTX2), channel by channel — ' +
     'several layers make a texture array (graph materials sample a layer: Sample texture / Normal map / Triplanar "layer"); layers that are each a whole UASTC KTX2 of one size and mip count are joined as stored (joined: true), ' +
     'otherwise a KTX2 is transcoded (or its lossless PNG read) and the layers encoded once, packedFrom.reencoded[i] true where layer i was encoded again from a lossy KTX2; the result carries packedFrom, which the publishAsset args (kind "texture") must include. ' +
