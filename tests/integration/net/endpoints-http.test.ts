@@ -8,7 +8,8 @@
  *   worker's script, asked for with the play's content id, carries the same
  *   policy, and without it the plain one;
  * - the export writes the export addresses to `network.json` beside
- *   index.html (never the Play addresses, never in the manifest); a copy
+ *   index.html (an empty map when none are declared: every export has the
+ *   file, so the page's read of it never fails; never the Play addresses, never in the manifest); a copy
  *   edited by hand is the one the page reads, and a ws:// address in it is
  *   refused; the shipped scripts name the socket constructor only in the
  *   engine's transport form.
@@ -57,6 +58,15 @@ describe('network endpoints over HTTP', () => {
       }
       expect(await applied('setNetEndpoints', { endpoints: 'game' })).toBe(false);
       expect(stored()).toBeUndefined();
+
+      // --- an export with no endpoints ----------------------------------------
+      // Its deploy file is there too, an empty map: the page reads it and finds no endpoint (no failed request, no warning).
+      const bare = await api(`${tb.authUrl}/api/v1/admin/projects/${PID}/export`, { body: {}, token: tb.adminToken, origin: null });
+      expect(bare.status).toBe(200);
+      const bareOut = bare.json as { outputDir: string; files: Record<string, number> };
+      expect(Object.keys(bareOut.files)).toContain('network.json');
+      const bareRead = parseNetDeployFile(readFileSync(join(exportRoot, bareOut.outputDir, 'network.json'), 'utf8'));
+      expect(bareRead).toEqual({ endpoints: {}, problems: [] });
       expect(await applied('setNetEndpoints', { endpoints: ENDPOINTS })).toBe(true);
       // Canonical: in id order, field by field.
       expect(stored()).toEqual([ENDPOINTS[1], ENDPOINTS[0]]);

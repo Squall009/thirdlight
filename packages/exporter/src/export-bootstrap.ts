@@ -13,7 +13,7 @@
  *      (`openRuntimeContent`);
  *   2. `./scene.json` — the start scene, digest-verified against
  *      `manifest.sceneDigest`;
- *   3. `./network.json` (only when the project declares network endpoints): the
+ *   3. `./network.json` (every export has one; no endpoints: an empty map): the
  *      servers' addresses, a deploy file the server's copy of may be edited (only
  *      `wss://` addresses are taken);
  *   4. the game page: the start scenes' assets (each read once and re-hashed
@@ -59,14 +59,15 @@ function hud(text: string, isError: boolean): void {
 const readArtifact = exportContentReader(document.baseURI);
 
 /**
- * The network endpoints' addresses from the deploy file beside index.html (null: no file, or none it takes).
- * What it refuses is said on the console; the game starts without those endpoints.
+ * The network endpoints' addresses from the deploy file beside index.html (null: none it takes).
+ * What it refuses, or a missing file, is said on the console; the game starts without those endpoints.
  */
 async function deployedNetAddresses(): Promise<Record<string, string> | null> {
   let text: string;
   try {
     text = new TextDecoder().decode(await readArtifact(NET_DEPLOY_FILE));
   } catch {
+    console.error(`[thirdlight] ${NET_DEPLOY_FILE} is missing beside index.html: the game starts without network endpoints`);
     return null;
   }
   const read = parseNetDeployFile(text);

@@ -96,7 +96,7 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
       },
     },
     scenes: { load: rec('scenes.load'), unload: rec('scenes.unload'), reload: rec('scenes.reload'), status: rec('scenes.status', 'loaded'), loaded: rec('scenes.loaded', () => ['scene-main']), ready: rec('scenes.ready', true), loading: rec('scenes.loading', () => []), transition: rec('scenes.transition', null), active: rec('scenes.active', 'scene-main'), setActive: rec('scenes.setActive') },
-    input: { value: rec('input.value', 1), vector: rec('input.vector', () => [1, 0]), pressed: rec('input.pressed', true), released: rec('input.released', true), held: rec('input.held', true), pointer: rec('input.pointer', () => ({ x: 0.5, y: 0.5, dx: 0, dy: 0, wheel: 0, over: true, entered: false, left: false, locked: false })), pointerPressed: rec('input.pointerPressed', true), pointerReleased: rec('input.pointerReleased', false), pointerHeld: rec('input.pointerHeld', true), anyPressed: rec('input.anyPressed', () => ({ device: 'keyboard', code: 'KeyK' })), setCursor: rec('input.setCursor'), usingGamepad: rec('input.usingGamepad', true), glyphLabel: rec('input.glyphLabel', 'A'), glyphIcon: rec('input.glyphIcon', 'pad-south'), rebinding: rec('input.rebinding', () => ({ action: 'jump', index: 0 })), cancelRebind: rec('input.cancelRebind'), resetBindings: rec('input.resetBindings'), useBindingProfile: rec('input.useBindingProfile'), bindingProfile: rec('input.bindingProfile', 'default') },
+    input: { value: rec('input.value', 1), vector: rec('input.vector', () => [1, 0]), pressed: rec('input.pressed', true), released: rec('input.released', true), held: rec('input.held', true), pointer: rec('input.pointer', () => ({ x: 0.5, y: 0.5, dx: 0, dy: 0, wheel: 0, over: true, entered: false, left: false, locked: false })), pointerPressed: rec('input.pointerPressed', true), pointerReleased: rec('input.pointerReleased', false), pointerHeld: rec('input.pointerHeld', true), anyPressed: rec('input.anyPressed', () => ({ device: 'keyboard', code: 'KeyK' })), setCursor: rec('input.setCursor'), usingGamepad: rec('input.usingGamepad', true), glyphLabel: rec('input.glyphLabel', 'A'), glyphIcon: rec('input.glyphIcon', 'pad-south'), rebinding: rec('input.rebinding', () => ({ action: 'jump', index: 0 })), cancelRebind: rec('input.cancelRebind'), resetBindings: rec('input.resetBindings'), useBindingProfile: rec('input.useBindingProfile'), bindingProfile: rec('input.bindingProfile', 'default'), pageHidden: rec('input.pageHidden', false) },
     animator: (id: string) => {
       calls.push('animator');
       // Per-instance speed and morph weights.
@@ -492,6 +492,10 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       // A frame's dialogue inputs (scripts drive conversations with ctx.dialogue); the variable map and the backlog records are read in code.
       'action.dialogue',
       'action.input',
+      // A step's network messages, what it sent and the server clock's samples arrive with the input (scripts read ctx.net).
+      'action.net',
+      'action.netSent',
+      'action.netTime',
       // The first key or pad button of a step is read with ctx.input.anyPressed.
       'action.press',
       // storage's answers arrive with the input; a migration is a function.
@@ -527,10 +531,28 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'input.rebind',
       'input.rebindEvents',
       'log',
+      // Connections, their messages (bytes), the server clock and the networked objects are fed from code; a decoder is code.
+      'net.connection',
+      'net.decoder',
+      'net.events',
+      'net.objects.despawn',
+      'net.objects.events',
+      'net.objects.find',
+      'net.objects.paths',
+      'net.objects.predict',
+      'net.objects.snapshots',
+      'net.objects.spawn',
+      'net.open',
+      'net.rtt',
+      'net.serverTime',
+      'net.time.now',
+      'net.time.sample',
       'physics.stageCharacterMove',
       'random.pick',
       'random.stream().pick',
       'saves.migration',
+      // The connections' counters are a list of records, read in code.
+      'stats.net',
       // The timeline events as a list (Timeline ended / marker check one).
       'timeline.events',
       // A region (point, box or ball) and a world handle are not graph types yet (brushes bring region inputs).

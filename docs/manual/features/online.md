@@ -25,7 +25,8 @@ MCP: `setNetEndpoints`. An address carries no credentials, query or fragment: a 
 messages.
 
 Play's page may connect to exactly the declared addresses and no other. An
-export writes them to `network.json` beside `index.html`; edit that file on
+export writes them to `network.json` beside `index.html` (every export has the
+file, an empty list when none are declared); edit that file on
 the server to point a build at another server without exporting again (a
 `ws://` entry there is refused).
 
