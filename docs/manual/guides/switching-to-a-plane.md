@@ -37,7 +37,7 @@ view:
   trigger between them: `{"size": [1, 2.2, 2.8], "signal": "pipe-in"}` at
   the entry, `"pipe-out"` at the exit.
 - **The section tag:** a tag `section` (**File → Project Settings… → Tags**, or
-  [`setTags`](../reference/ops-detail-a-s.md#op-setTags)) on the moving platform
+  [`setTags`](../reference/ops-detail-s-w.md#op-setTags)) on the moving platform
   and the one-way platforms: the script locks what carries it.
 - **The side camera:** a virtual camera, rig *Follow / orbit*, target the
   player, target offset [0, 1.5, 0], distance 14, yaw 0 (it looks along −Z,

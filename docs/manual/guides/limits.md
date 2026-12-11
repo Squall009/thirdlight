@@ -40,7 +40,7 @@ holds this build's value.
   shine, and shadowed ones share the shadow atlas, a memory budget.
 - **Runtime budgets.** Memory the running game may use: textures
   (`texture_budget_mb`, default
-  [512 MiB](../reference/limits-project-model-2.md#limit-texture-budget-default-mb)),
+  [512 MiB](../reference/limits-project-model-3.md#limit-texture-budget-default-mb)),
   light probes (128 MiB of GPU memory, fixed; the renderer's, not in the
   reference). A budget is never a refusal: the least needed detail is
   dropped first, and a ring that alone needs more is reported once in
