@@ -1,0 +1,22 @@
+# Fix batch 1 (owner, 2026-12-11)
+
+From the owner's play notes and the games' gap reports (triage: `docs/briefs/gap-triage-2026-12-11.md`). Lean run:
+build each fix with its unit tests, one `tools/gate.sh check` before the merge, merge, deploy. Scope fixed; anything
+new is one line under the roadmap's "noted for after". Each row: state, one line, commit.
+
+| # | Fix | From | State |
+|---|---|---|---|
+| F1 | A scene transition waits for its scene to be ready by default (Play start included); `ready` covers what a player sees round the camera | owner; demo TL-DEMO-03, "Play start without the world" | open |
+| F2 | Sound starts at Play: autoplay allowed in the Play frame, unlock tried at start and on every activating event until it holds | owner; Sprout TL-REQ-36; demo | open |
+| F3 | See-through thins every layer between camera and subject, never what stands behind it | owner; Temporal G53, G44 | open |
+| F4 | A collision-bound overrun never ends Play | Sprout TL-REQ-37, D466 | open |
+| F5 | Two ids on one texture file: a Problems row, and an open never refused over a dangling texture | Temporal G52 | open |
+| F6 | Heightmap import reads the game folder where the documented upload writes | Temporal G36 | open |
+| F7 | A failed import's folder can be deleted by command | Temporal G38 | open |
+| F8 | A material on a glowing model's slot keeps the slot's glow unless it sets its own | Temporal G39 | open |
+| F9 | Paint leaves liquid and fog cells alone (a filter) | Temporal G40; demo | open |
+| F10 | Stamp materials never take ids in the project's reserved ranges | Temporal G43 | open |
+| F11 | No empty `OutputType` WGSL error in editor Play (render passes with their own target) | demo TL-DEMO-07, D929 | open |
+| F12 | A large KTX2 upload is not cut by the MCP adapter's 30 s timeout | demo TL-DEMO-03 rest | open |
+| F13 | A river running downhill draws a smooth slope, not stairs | owner | open |
+| F14 | Answer files for Sprout, Temporal and the demo in `docs/requests/` | — | open |
