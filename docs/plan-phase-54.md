@@ -251,6 +251,13 @@ no second recording, no second follower.
   only. A replay, which never had the text, reads as many `*` (same length, so a secret send's recorded length
   matches); a script that keeps the password in its state diverges in a replay, as documented. An event action
   with its own value is not secret.
+- 2026-12-11 (lead default): `netObject` is { space, netId }: a space is named as an endpoint id is (the space of an
+  endpoint is timed by that endpoint's server clock; any other name has no clock), a network id an unsigned 32-bit
+  integer (what a server's typed arrays carry). Both components join the gameplay blocks' registry (one validator and
+  canonicalizer, prefabs and commands with it). The table lives in `ctx.net` (`NetObjects`, runtime `net-objects.ts`),
+  filled as objects attach and emptied as they leave; a second object with a taken id is refused (`net_id_taken`,
+  kept out of the table, not promoted when the first leaves). `netTransform` excludes controller, mover, patrol and
+  gravity, and needs `netObject` (a scene error, `component_missing`).
 
 ## 8. Progress
 
@@ -266,7 +273,7 @@ no second recording, no second follower.
 | 54.7 | done 2026-12-10 — seeded link conditioner (delay, jitter, bandwidth, forced disconnect) as Play/playtest `link`; counters in `ctx.stats.net` and observe `net`, equal to a real server's counts (9ff37892) |
 | 54.8 | done 2026-12-10 — `password: true` UI input: masked, text once in its submit (`secret: true`), frames keep its length; absent from recording, observation, diagnostics, save; login replay passes (d1cd3dda) |
 | 54a close | not started |
-| 54.9 | not started |
+| 54.9 | done 2026-12-11 — `netObject` + `netTransform` components (blocks registry, commands, Inspector cards), the table in `ctx.net.objects` (`find`); 10,000 props: no row, no state; a duplicate id refused |
 | 54.10 | not started |
 | 54.11 | not started |
 | 54.12 | not started |
@@ -280,6 +287,16 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.9 — `netObject` (2026-12-11)
+
+- `tests/integration/net/net-objects.test.ts`, a real runtime: a scene of 10,000 props without the component has 0
+  table rows and 0 objects with network state while the script's `find` runs every step; with three networked objects
+  among them, two take rows, the third (a taken id in its space) is refused once (`net_id_taken`) and has none, the
+  same id in another space is its own row; a spawned copy takes its row and gives it back when destroyed.
+  `packages/commands/src/net-components.test.ts`: stored canonical in field order, bad values refused, a transform
+  without an identity refused (`component_missing`), undo/redo. The Inspector cards come from the descriptors (the
+  Inspector field test edits each field over HTTP); the cards drawn in a browser are **unverified**.
 
 ### 54.8 — a masked text input (2026-12-10)
 

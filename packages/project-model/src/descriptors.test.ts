@@ -460,6 +460,7 @@ const contentErrors: Validate = (doc) => {
 const T = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
 const SPAWN = { id: 'spawn-0001', components: { transform: T, playerSpawn: {} } };
 const PARTNERS: Record<string, Obj> = {
+  netTransform: { netObject: { space: 'game', netId: 1 } },
   surface: { box: { size: [1, 1, 1] } },
   materials: { box: { size: [1, 1, 1] } },
   materialParams: { box: { size: [1, 1, 1] } },
@@ -602,6 +603,9 @@ const COMPONENT_BASES: Record<string, J[]> = {
   // A climb volume and a gravity body.
   climbVolume: [{ size: [1, 4, 1] }, { size: [2, 3, 0.5] }],
   gravity: [{ scale: 0.5, size: [1, 2, 1] }, {}],
+  // A network identity and a networked transform.
+  netObject: [{ space: 'game', netId: 1 }, { space: 'doors-2', netId: 4294967295 }],
+  netTransform: [{ delay: 0.2, extrapolate: 0.5, snap: 3, ground: false }, {}],
   audioSource: [{ assetId: 'cue-a', volume: 0.8, range: 12 }, { assetId: 'cue-a', volume: 0.8, range: 12, distanceModel: 'inverse', refDistance: 2, rolloff: 1.5 }],
   animator: [{ controller: 'ctl-a', parameters: { speed: 1, grounded: true }, startTime: 0.25 }, { controller: 'ctl-a', randomStart: true, lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, neck: { bone: 'Neck', yaw: 30, pitch: 20 }, chest: { bone: 'Spine', yaw: 15, pitch: 10 }, target: 'spawn-0001', weight: 0.5, weightParameter: 'speed', turnSpeed: 180 } }, { controller: 'ctl-a', lookAt: { head: { bone: 'Head', yaw: 60, pitch: 30 }, point: [1, 2, 3] } }],
   faceMovement: [{ yawRight: 90, yawLeft: -90, turnSeconds: 0.12 }, { mode: 'velocity', yawOffset: -90, turnSeconds: 0.2 }],
@@ -880,6 +884,7 @@ const UI_WIDGET_BASES: Record<string, unknown>[] = [
   { id: 'b', type: 'button', text: 'Go', direction: 'row', gap: 2, align: 'center', justify: 'center', onClick: { do: 'event', name: 'go' }, children: [] },
   { type: 'list', items: { bind: 'rows' }, itemKey: 'id', template: { type: 'text', text: '{$item}' }, direction: 'row', gap: 1, align: 'start', justify: 'start', columns: 2, wrap: true },
   { type: 'input', value: 'x', placeholder: 'Name', maxLength: 20, onSubmit: { do: 'event', name: 's' } },
+  { type: 'input', password: true, placeholder: 'Password', maxLength: 64, onSubmit: { do: 'event', name: 'login' } },
 ];
 
 function runUiProbes(): void {

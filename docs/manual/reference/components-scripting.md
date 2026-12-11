@@ -30,3 +30,38 @@ The group this object's behavior belongs to. A game mode lists the groups that t
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `group` | behaviorGroup id |  |  | **Group.** One of the project's behavior groups (Game modes panel). (required; scripts read) |
+
+<a id="component-netObject"></a>
+## netObject — Network object
+
+The object's network identity: an id the game's server knows it by, inside a space (an endpoint, or a set of objects the game names). Scripts find it by the pair (ctx.net.objects.find).
+
+- Category: Scripting
+- Added: from "+ Add component", starting as `{"space":"game","netId":0}`
+- On prefab objects: yes
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `space` | string, 1–32 chars | `"game"` |  | **Space.** The space its id is unique in: an endpoint id (its server's clock times its snapshots and paths) or a name for a set of objects. (required; scripts read) |
+| `netId` | int | `0` | 0 – 4294967295, step 1 | **Network id.** Its id in the space (0–4294967295); two loaded objects with one id in a space: the second is refused. (required; scripts read) |
+
+<a id="component-netTransform"></a>
+## netTransform — Network transform
+
+The engine moves the object from its server: snapshots drawn a little behind the server's clock, or a path followed at a speed from a start time (ctx.net.objects.snapshots / paths).
+
+- Category: Scripting
+- Added: from "+ Add component", starting as `{}`
+- On prefab objects: yes
+- Needs one of [`netObject`](#component-netObject) on the same object: it moves an object with a network identity
+- Cannot share an object with [`controller`](components-physics.md#component-controller): the character moves by input, not by its server
+- Cannot share an object with [`mover`](components-gameplay.md#component-mover): a mover and its server would both move it
+- Cannot share an object with [`patrol`](components-gameplay.md#component-patrol): a patrol and its server would both move it
+- Cannot share an object with [`gravity`](components-gameplay.md#component-gravity): its server sets its height
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `delay` | number | `0.1` | 0 – 2, step 0.01, s | **Draw delay.** How far behind the server's clock its snapshots are drawn (two snapshots of the server's rate keeps it between two). (scripts read) |
+| `extrapolate` | number | `0.25` | 0 – 2, step 0.01, s | **Extrapolate.** How long past its newest snapshot it carries on at its last velocity before it stops. (scripts read) |
+| `snap` | number | `5` | 0.01 – 10000, step 0.5, m | **Snap distance.** Two snapshots further apart than this are a jump (a teleport): it is not slid across. (scripts read) |
+| `ground` | bool | `true` |  | **Stand on the ground.** A path's points stand on the world's surface under them (a server's flat positions follow the terrain). (scripts read) |

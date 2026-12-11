@@ -6,7 +6,7 @@
 import { DEFAULT_PROBE_SPACING, PROBE_SPACING_MAX, PROBE_SPACING_MIN } from './probe-grids';
 import { INSTANCE_DENSITY_END_DEFAULT, INSTANCE_DENSITY_MIN_NEW, INSTANCE_DENSITY_SIZE_MIN, INSTANCE_DENSITY_START_DEFAULT } from './model-lod';
 import { LOOK_AT_LIMITS, MAX_ANIMATOR_PARAMETERS } from './animator';
-import { BLOCK_DEFAULTS, BLOCK_TUNING_LIMITS, HITBOX_SHAPES, GRAVITY_SCALE, MOVER_EASINGS, MOVER_MODES, PATROL_MODES, PRIMITIVE_DEFAULTS, PRIMITIVE_LIMITS, SWITCH_MODES, SWITCH_DEFAULT_ACTION, FACE_MOVEMENT_MODES, MAX_TRANSITION_FADE, MAX_TRANSITION_UNLOADS, TRIGGER_HEIGHT, TRIGGER_MODES, TRIGGER_RADIUS, TRIGGER_SHAPES } from './blocks';
+import { BLOCK_DEFAULTS, BLOCK_TUNING_LIMITS, HITBOX_SHAPES, GRAVITY_SCALE, NET_ID_MAX, NET_TRANSFORM_DEFAULTS, NET_TRANSFORM_LIMITS, MOVER_EASINGS, MOVER_MODES, PATROL_MODES, PRIMITIVE_DEFAULTS, PRIMITIVE_LIMITS, SWITCH_MODES, SWITCH_DEFAULT_ACTION, FACE_MOVEMENT_MODES, MAX_TRANSITION_FADE, MAX_TRANSITION_UNLOADS, TRIGGER_HEIGHT, TRIGGER_MODES, TRIGGER_RADIUS, TRIGGER_SHAPES } from './blocks';
 import {
   CAPSULE_LIMITS,
   CHARACTER_3D_LIMITS,
@@ -354,6 +354,7 @@ export const controller: ComponentDescriptor = {
     { component: 'patrol', reason: 'the character moves by input, not by itself' },
     { component: 'climbVolume', reason: 'the character climbs in a climb volume; it is not one' },
     { component: 'gravity', reason: 'the character falls under its own controller' },
+    { component: 'netTransform', reason: 'the character moves by input, not by its server' },
   ],
   prefab: true,
   rules: PHYSICS_RULES,
@@ -933,7 +934,7 @@ export const mover: ComponentDescriptor = {
   ],
   icon: 'mover',
   handles: [{ kind: 'path', label: 'Waypoints', bind: { points: 'waypoints' }, space: 'local', loop: when('mode', 'loop') }],
-  excludes: [{ component: 'controller', reason: 'the player moves by input, not along waypoints' }, { component: 'socketAttach', reason: 'a socket poses the object every step; a mover follows its waypoints' }, { component: 'patrol', reason: 'a mover and a patrol would both move it' }, { component: 'gravity', reason: 'a mover sets its position itself' }],
+  excludes: [{ component: 'controller', reason: 'the player moves by input, not along waypoints' }, { component: 'socketAttach', reason: 'a socket poses the object every step; a mover follows its waypoints' }, { component: 'patrol', reason: 'a mover and a patrol would both move it' }, { component: 'gravity', reason: 'a mover sets its position itself' }, { component: 'netTransform', reason: 'a mover and its server would both move it' }],
   prefab: true,
 };
 
@@ -1093,6 +1094,7 @@ export const patrol: ComponentDescriptor = {
     { component: 'controller', reason: 'the character moves by input, not by itself' },
     { component: 'mover', reason: 'a mover and a patrol would both move it' },
     { component: 'collider', reason: 'a patroller is not a physics body (give it a hitbox)' },
+    { component: 'netTransform', reason: 'a patrol and its server would both move it' },
   ],
   prefab: true,
 };
@@ -1135,6 +1137,7 @@ export const gravityC: ComponentDescriptor = {
     { component: 'controller', reason: 'the character falls under its own controller' },
     { component: 'mover', reason: 'a mover sets its position itself' },
     { component: 'collider', reason: 'a gravity body is not a physics body (give it a hitbox)' },
+    { component: 'netTransform', reason: 'its server sets its height' },
   ],
   prefab: true,
 };
@@ -1213,6 +1216,51 @@ export const faceMovement: ComponentDescriptor = {
   ],
   handles: [],
   excludes: [],
+  prefab: true,
+};
+
+// ---- Networked objects ------------------------------------------------
+
+const NTD = NET_TRANSFORM_DEFAULTS;
+const NTL = NET_TRANSFORM_LIMITS;
+
+export const netObject: ComponentDescriptor = {
+  name: 'netObject',
+  label: 'Network object',
+  tooltip: "The object's network identity: an id the game's server knows it by, inside a space (an endpoint, or a set of objects the game names). Scripts find it by the pair (ctx.net.objects.find).",
+  category: 'Scripting',
+  value: obj('netObject', 'Network object', 'A network id in a space.', [
+    // A space is named as an endpoint id is (lower-case letters, digits, _ and -).
+    str('space', 'Space', "The space its id is unique in: an endpoint id (its server's clock times its snapshots and paths) or a name for a set of objects.", { required: true, format: 'identifier', minLength: 1, maxLength: 32, default: 'game' }),
+    int('netId', 'Network id', 'Its id in the space (0–4294967295); two loaded objects with one id in a space: the second is refused.', { required: true, min: 0, max: NET_ID_MAX, default: 0 }),
+  ]),
+  // The endpoint id a project's first connection is usually given, and id 0.
+  add: { kind: 'menu', value: { space: 'game', netId: 0 } },
+  handles: [],
+  excludes: [],
+  prefab: true,
+};
+
+export const netTransform: ComponentDescriptor = {
+  name: 'netTransform',
+  label: 'Network transform',
+  tooltip: "The engine moves the object from its server: snapshots drawn a little behind the server's clock, or a path followed at a speed from a start time (ctx.net.objects.snapshots / paths).",
+  category: 'Scripting',
+  value: obj('netTransform', 'Network transform', 'Moved by its server.', [
+    num('delay', 'Draw delay', "How far behind the server's clock its snapshots are drawn (two snapshots of the server's rate keeps it between two).", { ...NTL.delay, step: 0.01, unit: 's', default: NTD.delay }),
+    num('extrapolate', 'Extrapolate', 'How long past its newest snapshot it carries on at its last velocity before it stops.', { ...NTL.extrapolate, step: 0.01, unit: 's', default: NTD.extrapolate }),
+    num('snap', 'Snap distance', 'Two snapshots further apart than this are a jump (a teleport): it is not slid across.', { ...NTL.snap, step: 0.5, unit: 'm', default: NTD.snap }),
+    bool('ground', 'Stand on the ground', "A path's points stand on the world's surface under them (a server's flat positions follow the terrain).", { default: NTD.ground }),
+  ]),
+  add: { kind: 'menu', value: {} },
+  handles: [],
+  requiresAnyOf: { components: ['netObject'], reason: 'it moves an object with a network identity' },
+  excludes: [
+    { component: 'controller', reason: 'the character moves by input, not by its server' },
+    { component: 'mover', reason: 'a mover and its server would both move it' },
+    { component: 'patrol', reason: 'a patrol and its server would both move it' },
+    { component: 'gravity', reason: 'its server sets its height' },
+  ],
   prefab: true,
 };
 

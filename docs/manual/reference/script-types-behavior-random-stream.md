@@ -990,6 +990,38 @@ export interface BehaviorNetTime {
 }
 ```
 
+<a id="script-type-behavior-net-objects"></a>
+## `BehaviorNetObjects`
+
+```ts
+/** `ctx.net.objects` — the objects with a network identity, and what moves the ones with a networked transform. */
+export interface BehaviorNetObjects {
+  /**
+   * The object with this network id in the space, or null.
+   * @graphNode skip networked objects are fed from code
+   */
+  find(space: string, netId: number): string | null;
+  /**
+   * Feed snapshots (see `NetSnapshotBatch`) to the space's objects with a networked transform; each is drawn its
+   * delay behind the server's clock. Returns how many were taken (an unknown id, an object without a networked
+   * transform or numbers that are not finite are skipped; said in the play log).
+   * @graphNode skip networked objects are fed from code
+   */
+  snapshots(space: string, batch: NetSnapshotBatch): number;
+  /**
+   * Give the space's objects paths (see `NetPathBatch`): each follows its points at its speed from its start time
+   * on the server's clock, standing on the ground with its transform's `ground`. Returns how many were taken.
+   * @graphNode skip networked objects are fed from code
+   */
+  paths(space: string, batch: NetPathBatch): number;
+  /**
+   * The waypoints reached and arrivals of the engine's last move (the step before), of one space or of all.
+   * @graphNode skip networked objects are fed from code
+   */
+  events(space?: string): readonly NetObjectEvent[];
+}
+```
+
 <a id="script-type-behavior-ui-view"></a>
 ## `BehaviorUiView`
 
@@ -1211,39 +1243,5 @@ export interface BehaviorModeEvent {
   readonly mode: string;
   /** The mode on the other side of the switch ('' at a run start). */
   readonly other: string;
-}
-```
-
-<a id="script-type-behavior-timeline-event"></a>
-## `BehaviorTimelineEvent`
-
-```ts
-/** One timeline event (seen in the step after it happened). */
-export interface BehaviorTimelineEvent {
-  /** started, ended or marker (a marker of the timeline was reached). */
-  readonly kind: 'started' | 'ended' | 'marker';
-  readonly handle: number;
-  /** The timeline's id. */
-  readonly timeline: string;
-  /** marker: its name ('' otherwise). */
-  readonly name: string;
-  /** ended: finished, skipped or stopped ('' otherwise). */
-  readonly reason: '' | 'finished' | 'skipped' | 'stopped';
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-environment-change-options"></a>
-## `EnvironmentChangeOptions`
-
-```ts
-/** How a change to an environment preset happens (`ctx.environment.set`). */
-export interface EnvironmentChangeOptions {
-  /** Seconds the blend takes (0–600; 0 or absent: at once). */
-  blend?: number;
-  /** How the blend progresses. */
-  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
-  /** Per-field changes over the preset: { sky?, fog?, post?, lights?, lightmap? }, each merged over the preset's (a light list adds entries). */
-  override?: { readonly [part: string]: unknown };
 }
 ```

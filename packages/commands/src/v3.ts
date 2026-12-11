@@ -19,7 +19,7 @@ import { validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
 import { SPLINE_FIELDS, validateSplineComponent } from '@thirdlight/project-model';
 import { SOCKET_ATTACH_FIELDS, validateSocketAttachComponent } from '@thirdlight/project-model';
-import { BLOCK_COMPONENTS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
+import { BLOCK_COMPONENTS, NET_OBJECT_FIELDS, NET_TRANSFORM_FIELDS, validateAnimatorComponent, validateFogVolumeComponent, validateMaterialMapping, validateMaterialParamsComponent, validateEffectComponent } from '@thirdlight/project-model';
 import {
   validateInstancesComponent,
   validateLightComponent,
@@ -78,6 +78,9 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   hitbox: ['shape', 'size', 'radius', 'damage'],
   climbVolume: ['size'],
   gravity: ['scale', 'size'],
+  // A network identity and a networked transform (project-model blocks.ts field order).
+  netObject: NET_OBJECT_FIELDS,
+  netTransform: NET_TRANSFORM_FIELDS,
   // A camera region (project-model cameras.ts field order).
   cameraRegion: CAMERA_REGION_FIELDS,
   probeVolume: ['size', 'spacing'],
@@ -160,6 +163,9 @@ export const V3_COMPONENTS: readonly V3OwnedComponent[] = [
   // v4 scenes only.
   'climbVolume',
   'gravity',
+  // v4 scenes only.
+  'netObject',
+  'netTransform',
   // v4 scenes only.
   'cameraRegion',
   'probeVolume',
@@ -318,6 +324,8 @@ export function validateV3ComponentValue(
     case 'hitbox':
     case 'climbVolume':
     case 'gravity':
+    case 'netObject':
+    case 'netTransform':
       BLOCK_COMPONENTS[component].validate(value, path, errors as unknown as Parameters<typeof validateAnimatorComponent>[2]);
       break;
     case 'light':

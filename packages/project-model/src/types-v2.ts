@@ -517,6 +517,8 @@ export interface PrefabComponentsV4Extra {
   hitbox?: EntityComponentsV3['hitbox'];
   climbVolume?: EntityComponentsV3['climbVolume'];
   gravity?: EntityComponentsV3['gravity'];
+  netObject?: EntityComponentsV3['netObject'];
+  netTransform?: EntityComponentsV3['netTransform'];
   audioSource?: { assetId: string; volume: number; range: number; distanceModel?: 'linear' | 'inverse' | 'exponential'; refDistance?: number; rolloff?: number };
   faceMovement?: import('./blocks').FaceMovementComponent;
   /** A player character, its spawn, lights and cameras: a prefab holds what a scene object can (`PREFAB_V4_COMPONENTS`). */

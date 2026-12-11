@@ -1,8 +1,42 @@
-# Script API types (from `WindChange`)
+# Script API types (from `BehaviorTimelineEvent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-timeline-event"></a>
+## `BehaviorTimelineEvent`
+
+```ts
+/** One timeline event (seen in the step after it happened). */
+export interface BehaviorTimelineEvent {
+  /** started, ended or marker (a marker of the timeline was reached). */
+  readonly kind: 'started' | 'ended' | 'marker';
+  readonly handle: number;
+  /** The timeline's id. */
+  readonly timeline: string;
+  /** marker: its name ('' otherwise). */
+  readonly name: string;
+  /** ended: finished, skipped or stopped ('' otherwise). */
+  readonly reason: '' | 'finished' | 'skipped' | 'stopped';
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-environment-change-options"></a>
+## `EnvironmentChangeOptions`
+
+```ts
+/** How a change to an environment preset happens (`ctx.environment.set`). */
+export interface EnvironmentChangeOptions {
+  /** Seconds the blend takes (0–600; 0 or absent: at once). */
+  blend?: number;
+  /** How the blend progresses. */
+  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
+  /** Per-field changes over the preset: { sky?, fog?, post?, lights?, lightmap? }, each merged over the preset's (a light list adds entries). */
+  override?: { readonly [part: string]: unknown };
+}
+```
 
 <a id="script-type-wind-change"></a>
 ## `WindChange`
@@ -615,6 +649,72 @@ export type VoxelPathStatus = 'found' | 'partial' | 'unreachable' | 'unknown';
 ```ts
 /** A connection's state as a script reads it. */
 export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
+```
+
+<a id="script-type-net-snapshot-batch"></a>
+## `NetSnapshotBatch`
+
+```ts
+/**
+ * Snapshots for `ctx.net.objects.snapshots`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids (e.g. a `Uint32Array`);
+ * - `times` — n server times (ms on the server's clock; a `Float64Array`);
+ * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`);
+ * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
+ * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
+ *
+ * Without either, the object keeps its rotation.
+ */
+export interface NetSnapshotBatch {
+  readonly ids: ArrayLike<number>;
+  readonly times: ArrayLike<number>;
+  readonly positions: ArrayLike<number>;
+  readonly rotations?: ArrayLike<number>;
+  readonly yaws?: ArrayLike<number>;
+}
+```
+
+<a id="script-type-net-path-batch"></a>
+## `NetPathBatch`
+
+```ts
+/**
+ * Paths for `ctx.net.objects.paths`, as typed arrays (any array of numbers is taken): `n` objects.
+ *
+ * - `ids` — n network ids;
+ * - `starts` — n server times (ms) at which each leaves its first point;
+ * - `speeds` — n speeds (m/s);
+ * - `counts` — n point counts (1–64 each);
+ * - `points` — 3 × (the counts' sum) numbers, x, y, z per point, each path's points in turn (world metres; with the
+ *   transform's `ground`, y only seeds where the surface is looked for);
+ * - `facings` — optional, n yaws (radians about +Y, 0 facing +Z); NaN (or absent): it faces along its travel.
+ */
+export interface NetPathBatch {
+  readonly ids: ArrayLike<number>;
+  readonly starts: ArrayLike<number>;
+  readonly speeds: ArrayLike<number>;
+  readonly counts: ArrayLike<number>;
+  readonly points: ArrayLike<number>;
+  readonly facings?: ArrayLike<number>;
+}
+```
+
+<a id="script-type-net-object-event"></a>
+## `NetObjectEvent`
+
+```ts
+/** A waypoint reached or a path's end arrived at, in the step the server's time reached it. */
+export interface NetObjectEvent {
+  readonly space: string;
+  readonly netId: number;
+  /** The object. */
+  readonly entity: string;
+  /** 'waypoint': it reached the path's point `index`; 'arrived': it reached the path's last point. */
+  readonly kind: 'waypoint' | 'arrived';
+  /** The point's index in the path (the last one's for an arrival). */
+  readonly index: number;
+}
 ```
 
 <a id="script-type-entity-write-code"></a>

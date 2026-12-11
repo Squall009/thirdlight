@@ -1883,6 +1883,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "The local clock and the round trips that feed each endpoint's estimate of its server's clock."
     },
     {
+      "name": "objects",
+      "kind": "property",
+      "detail": "BehaviorNetObjects",
+      "type": "BehaviorNetObjects",
+      "doc": "The objects with a network identity (`netObject`), and the snapshots and paths that move them."
+    },
+    {
       "name": "serverTime",
       "kind": "method",
       "detail": "(endpoint: string): number | null",
@@ -1893,6 +1900,32 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(endpoint: string): number | null",
       "doc": "The endpoint's smoothed round trip (ms), or null before its first sample."
+    }
+  ],
+  "BehaviorNetObjects": [
+    {
+      "name": "find",
+      "kind": "method",
+      "detail": "(space: string, netId: number): string | null",
+      "doc": "The object with this network id in the space, or null."
+    },
+    {
+      "name": "snapshots",
+      "kind": "method",
+      "detail": "(space: string, batch: NetSnapshotBatch): number",
+      "doc": "Feed snapshots (see `NetSnapshotBatch`) to the space's objects with a networked transform; each is drawn its delay behind the server's clock. Returns how many were taken (an unknown id, an object without a networked transform or numbers tha"
+    },
+    {
+      "name": "paths",
+      "kind": "method",
+      "detail": "(space: string, batch: NetPathBatch): number",
+      "doc": "Give the space's objects paths (see `NetPathBatch`): each follows its points at its speed from its start time on the server's clock, standing on the ground with its transform's `ground`. Returns how many were taken."
+    },
+    {
+      "name": "events",
+      "kind": "method",
+      "detail": "(space?: string | undefined): readonly NetObjectEvent[]",
+      "doc": "The waypoints reached and arrivals of the engine's last move (the step before), of one space or of all."
     }
   ],
   "BehaviorNetTime": [

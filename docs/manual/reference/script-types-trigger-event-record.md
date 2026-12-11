@@ -1131,6 +1131,8 @@ export interface BehaviorNet {
   events(endpoint?: string): readonly NetEvent[];
   /** The local clock and the round trips that feed each endpoint's estimate of its server's clock. */
   readonly time: BehaviorNetTime;
+  /** The objects with a network identity (`netObject`), and the snapshots and paths that move them. */
+  readonly objects: BehaviorNetObjects;
   /**
    * The endpoint's server time now (ms on the server's clock: this step's local time plus the smoothed offset), or
    * null before its first sample.

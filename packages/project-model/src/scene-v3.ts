@@ -899,6 +899,12 @@ export function validateEntityComponentsV3(
     if (isPlainObject(patrol) && patrol['mode'] === 'waypoints') errors.push(collisionConflict(path, 'a waypoint patrol sets its own height: only an edge-to-edge patrol falls with gravity', ['gravity', 'patrol']));
   }
   if (comps['climbVolume'] !== undefined && comps['controller'] !== undefined) errors.push(collisionConflict(path, 'the character climbs in a climb volume; it is not one', ['climbVolume', 'controller']));
+  // A networked transform moves the object from its network identity's server: nothing else moves it.
+  if (comps['netTransform'] !== undefined) {
+    if (comps['netObject'] === undefined) errors.push(componentMissing(`${path}/netTransform`, 'netObject', 'a networked transform moves an object with a network identity (netObject)'));
+    const clash = (['controller', 'mover', 'patrol', 'gravity'] as const).filter((c) => comps[c] !== undefined);
+    if (clash.length > 0) errors.push(collisionConflict(path, `a networked transform moves the object from its server: it cannot also carry ${clash.join(', ')}`, ['netTransform', ...clash]));
+  }
   if (comps['animator'] !== undefined) {
     validateAnimatorComponent(comps['animator'], `${path}/animator`, errors);
     if (comps['model'] === undefined) errors.push(componentMissing(`${path}/animator`, 'model', 'an animator sits only on an entity with a model'));

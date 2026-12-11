@@ -27,6 +27,7 @@
 import { isPlainObject } from '@thirdlight/shared';
 
 import { NetClocks } from './net-clock';
+import { NetObjects, type BehaviorNetObjects, type NetObjectsHost } from './net-objects';
 import { NetCounters, type NetLinkStats } from './net-stats';
 import type { BehaviorStats } from './types-behavior-world';
 
@@ -188,6 +189,8 @@ export interface BehaviorNet {
   events(endpoint?: string): readonly NetEvent[];
   /** The local clock and the round trips that feed each endpoint's estimate of its server's clock. */
   readonly time: BehaviorNetTime;
+  /** The objects with a network identity (`netObject`), and the snapshots and paths that move them. */
+  readonly objects: BehaviorNetObjects;
   /**
    * The endpoint's server time now (ms on the server's clock: this step's local time plus the smoothed offset), or
    * null before its first sample.
@@ -259,6 +262,8 @@ const closeCodeOk = (code: unknown): boolean => code === undefined || code === 1
 /** The runtime's side of `ctx.net`: the connections, the requests for the host, the events from it. */
 export class RuntimeNet {
   readonly api: BehaviorNet;
+  /** The networked objects' table and motion. */
+  readonly objects: NetObjects;
   private serial = 0;
   private readonly conns = new Map<number, Conn>();
   private readonly latest = new Map<string, Conn>();
@@ -290,8 +295,16 @@ export class RuntimeNet {
     private readonly problem: (code: string, message: string) => void,
     private readonly recorded = false,
     private readonly stepsPerSecond = 120,
+    objects?: Pick<NetObjectsHost, 'transform' | 'surfaceHeight'>,
   ) {
     this.declared = new Set(port?.endpoints ?? []);
+    this.objects = new NetObjects({
+      transform: (id) => objects?.transform(id),
+      surfaceHeight: (x, y, z) => objects?.surfaceHeight(x, y, z) ?? null,
+      serverTime: (space) => (this.now === null || !this.declared.has(space) ? null : this.clocks.serverTime(space, this.now)),
+      log,
+      problem,
+    });
     port?.bind((e) => {
       if (recorded) return;
       this.waiting.push(e);
@@ -477,6 +490,7 @@ export class RuntimeNet {
       }),
       serverTime: (endpoint: string): number | null => (this.now === null ? null : this.clocks.serverTime(endpoint, this.now)),
       rtt: (endpoint: string): number | null => this.clocks.rtt(endpoint),
+      objects: this.objects.api,
     });
   }
 

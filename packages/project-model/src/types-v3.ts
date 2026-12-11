@@ -249,6 +249,9 @@ export interface EntityComponentsV3 extends EntityComponentsV2 {
   /** v4 only: a volume the character climbs in, and a body that falls. */
   climbVolume?: import('./blocks').ClimbVolumeComponent;
   gravity?: import('./blocks').GravityComponent;
+  /** v4 only: a network identity, and motion from a server's snapshots or paths. */
+  netObject?: import('./blocks').NetObjectComponent;
+  netTransform?: import('./blocks').NetTransformComponent;
   playerSpawn?: PlayerSpawnComponent;
   light?: LightComponent;
   surface?: SurfaceComponent;

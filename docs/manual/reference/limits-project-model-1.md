@@ -39,6 +39,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-block-tuning-limits"></a>`BLOCK_TUNING_LIMITS` | `{"maxPush":{"min":1,"max":1000}}` | The ranges of the blocks' tuning fields. |
 | <a id="limit-max-transition-fade"></a>`MAX_TRANSITION_FADE` | `5` | The longest transition fade (seconds, each way). |
 | <a id="limit-max-transition-unloads"></a>`MAX_TRANSITION_UNLOADS` | `16` | At most this many scenes a transition unloads (the exit zone's limit). |
+| <a id="limit-net-id-max"></a>`NET_ID_MAX` | `4294967295` | A network id: an unsigned 32-bit integer (what a server's typed arrays carry). |
+| <a id="limit-net-transform-defaults"></a>`NET_TRANSFORM_DEFAULTS` | `{"delay":0.1,"extrapolate":0.25,"snap":5,"ground":true}` | A networked transform's tuning when a component leaves it out: drawn 0.1 s behind the server (a 20 Hz server's two snapshots), extrapolated at most 0.25 s past the newest (a few lost snapshots, not a long silence), a jump past 5 m (a teleport, never a step at a run's speed between snapshots), and a path's points standing on the ground. |
+| <a id="limit-net-transform-limits"></a>`NET_TRANSFORM_LIMITS` | `{"delay":{"min":0,"max":2},"extrapolate":{"min":0,"max":2},"snap":{"min":0.01,"max":10000}}` |  |
 | <a id="limit-primitive-defaults"></a>`PRIMITIVE_DEFAULTS` | `{"collectibleAmount":1,"collectibleSize":[1,1,1],"patrolSize":[1,1,1],"patrolDirection":[1,0,0],"wallProbe":0.05,"ledgeProbe":0.4}` | The primitives' values when a component leaves them out, with genre-neutral reasons: a collectible adds 1 (one of something) over a 1 m area (about a hand's reach around an object a person picks up); a patroller is a 1 m body (a person-sized walker's width) that looks 0.05 m ahead for a wall and 0.4 m down for floor from 0.1 m above its underside (a drop deeper than 0.3 m, knee height, is a ledge) — the same probes the engine used before; it starts walking along +X. |
 | <a id="limit-primitive-limits"></a>`PRIMITIVE_LIMITS` | `{"amount":{"min":-1000000,"max":1000000},"respawn":{"min":0,"max":3600},"size":{"min":0.05,"max":500},"radius":{"min":0.025,"max":250},"speed":{"min":0,"max":50},"wait":{"min":0,"max":60},"wallProbe":{"min":0,"max":5},"ledgeProbe":{"min":0.1,"max":20},"damage":{"min":0,"max":1000}}` | The primitives' value ranges. |
 | <a id="limit-switch-default-action"></a>`SWITCH_DEFAULT_ACTION` | `"interact"` | The input action an `interact` switch reads when it names none. |
@@ -335,18 +338,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-material-layer-max"></a>`MATERIAL_LAYER_MAX` | `255` | The most material layers a surface can index (one byte per index). |
-
-<a id="limits-project-model--material-profiles"></a>
-## `material-profiles.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-physical-defaults"></a>`PHYSICAL_DEFAULTS` | `{"density":1000,"friction":0.5,"restitution":0}` | What a material with no profile and no override has. |
-| <a id="limit-physical-limits"></a>`PHYSICAL_LIMITS` | `{"densityMax":30000,"frictionMax":4,"restitutionMax":1,"flowRateMax":100}` | The ranges of the physical numbers (a validator's and a descriptor's). |
-
-<a id="limits-project-model--material-schema"></a>
-## `material-schema.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-default-wind"></a>`DEFAULT_WIND` | `{"direction":[1,0],"strength":0.5,"gust":0.4,"gustFrequency":0.3,"turbulence":0.3}` | The wind when a project sets none — a light breeze along +X (0.5 with 0.4 gusts every ~3 s, a little turbulence): foliage moves a little in any scene; 0 strength stills it. |

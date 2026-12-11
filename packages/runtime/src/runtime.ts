@@ -240,7 +240,10 @@ export class RuntimeInstance implements Runtime {
       frameDone: () => this.onFrame?.(),
     }, args.isM2, args.timing.settleSteps);
     this.ident = { snapshotId: args.snapshotId, revision: args.revision, clockLabel: args.clockLabel };
-    this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message), args.actions.recorded === true, this.sim.hz);
+    this.net = new RuntimeNet(args.net, (message) => this.faults.log('thirdlight.runtime:net', 'warn', message), (code, message) => this.faults.problem(code, message), args.actions.recorded === true, this.sim.hz, {
+      transform: (id) => this.sim.curr.get(id),
+      surfaceHeight: (x, y, z) => this.entities.voxels.api.surfaceAt(x, y, z)?.height ?? null,
+    });
     this.driverKind = args.driverKind;
     this.onFrame = args.onFrame;
     this.modules = [...args.modules];
@@ -320,6 +323,7 @@ export class RuntimeInstance implements Runtime {
       get materials() { return rt.materials; },
       get animators() { return rt.animators; },
       get blocks() { return rt.blocks; },
+      get netObjects() { return rt.net.objects; },
       get views() { return rt.views; },
       get sockets() { return rt.sockets; },
       get entityAccess() { return rt.entityAccess; },
@@ -343,6 +347,8 @@ export class RuntimeInstance implements Runtime {
     this.splines.flush(args.physics3d);
     // The start scenes' voxel worlds.
     this.entities.voxels.add(args.initialEntities);
+    // The start scenes' networked objects.
+    this.net.objects.add(args.initialEntities);
     // The start set's graph materials (the values scripts set per object).
     this.materials = new RuntimeMaterials(args.materialCatalog);
     this.materialIds = args.materialIds !== undefined ? new Set(args.materialIds) : null;
@@ -1384,6 +1390,8 @@ export class RuntimeInstance implements Runtime {
       }
       this.phases.run('transform', action);
       P.end(S.scripts);
+      // Networked objects stand where their server's snapshots or paths put them (no transform intents).
+      this.net.objects.move(this.input.status.view.hidden());
       // After the transform phase the blocks test the character (triggers,
       // switches, the primitives; not while a game mode holds physics).
       P.begin(S.blocks);
@@ -1558,6 +1566,7 @@ export class RuntimeInstance implements Runtime {
     this.sockets.reset();
     this.settleSockets();
     this.blocks?.resetRun();
+    this.net.objects.resetRun();
     // Every field scripts wrote back as authored (switched-off objects come back, colliders included).
     this.entityAccess.reset();
     this.splines.flush(this.sim.physics3d);

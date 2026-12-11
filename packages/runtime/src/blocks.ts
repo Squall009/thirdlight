@@ -37,7 +37,8 @@ import { colliderShape3DOf, shapeAabb3, solidShapeOf } from './collider-specs';
 import { capsuleHalfTotal, playerCapsuleOf } from './scene-set';
 import { controllerCapsuleOffsetZ, controllerTuningOf } from '@thirdlight/project-model';
 import { rotate3, segmentBoxDistance2, segmentPointDistance2, segmentSegmentDistance2, sub3, type V3 } from './geometry3';
-import { advancePath, Primitives, reversePath, type PathState } from './primitives';
+import { advancePath, pathLengths, reversePath, type PathState } from './path-follower';
+import { Primitives } from './primitives';
 
 /**
  * Script messages per step (`ctx.messages.send`): far above what
@@ -408,12 +409,7 @@ export class GameplayBlocks {
         const base: Vec3 = [p[0], p[1], p[2]];
         const points: Vec3[] = [base, ...(m['waypoints'] as number[][]).map((w) => [base[0] + (w[0] ?? 0), base[1] + (w[1] ?? 0), base[2] + (w[2] ?? 0)] as Vec3)];
         const mode = m['mode'] as Mover['mode'];
-        const segs = mode === 'loop' ? points.length : points.length - 1;
-        const lengths = Array.from({ length: segs }, (_, i) => {
-          const a = points[i]!;
-          const b = points[(i + 1) % points.length]!;
-          return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-        });
+        const lengths = pathLengths(points, mode === 'loop');
         this.movers.set(e.id, {
           id: e.id,
           points,

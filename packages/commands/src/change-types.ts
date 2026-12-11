@@ -65,6 +65,9 @@ export type V3OwnedComponent =
   /** v4 scenes only: a climb volume and a gravity body. */
   | 'climbVolume'
   | 'gravity'
+  /** v4 scenes only: a network identity and a networked transform. */
+  | 'netObject'
+  | 'netTransform'
   /** v4 scenes only: a camera region. */
   | 'cameraRegion'
   /** v4 scenes only: a box the probe bake fills with probes. */

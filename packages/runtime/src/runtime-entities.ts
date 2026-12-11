@@ -14,6 +14,7 @@ import type { AnimatorSystem } from './animator-system';
 import { arrivalProblem, playersArrive } from './arriving-players';
 import type { AudioMixer } from './audio-mixer';
 import type { GameplayBlocks } from './blocks';
+import type { NetObjects } from './net-objects';
 import type { ControllerPlacements } from './character-placement';
 import type { PlaneLocks } from './plane-locks';
 import type { ColliderSystem } from './collider-system';
@@ -46,6 +47,8 @@ export interface EntityHost {
   readonly materials: RuntimeMaterials;
   readonly animators: AnimatorSystem;
   readonly blocks: GameplayBlocks | null;
+  /** The networked objects' table (only objects with `netObject` enter it). */
+  readonly netObjects: NetObjects;
   readonly views: RuntimeViews;
   readonly sockets: SocketSystem;
   readonly entityAccess: EntityAccess;
@@ -157,6 +160,7 @@ export class RuntimeEntities {
     host.liveTags?.add(frozen as readonly { id: string; tags?: number }[]);
     host.animators.add(frozen);
     host.blocks?.add(frozen);
+    host.netObjects.add(frozen);
     host.views.add(frozen);
     // Their models and authored sockets (resolved at the end of the step).
     host.sockets.add(frozen);
@@ -288,6 +292,7 @@ export class RuntimeEntities {
     host.liveTags?.remove(ids);
     host.animators.remove(ids);
     host.blocks?.remove(ids);
+    host.netObjects.remove(ids);
     host.views.remove(ids);
     // Their written fields go with them.
     host.entityAccess.removed(ids);
