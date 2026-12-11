@@ -43,7 +43,7 @@ export interface SeeThroughSettings {
   softness: number;
   /** How far a pixel fades at most (0 … below 1: a dither, never fully gone). */
   maxFade: number;
-  /** Metres a pixel must be nearer the camera than the subject's body, along the pixel's own view ray, to fade. */
+  /** Metres a pixel of a placed model must be nearer the camera than the subject's body, along the pixel's own view ray, to fade (a voxel world's cells that stand between take none). */
   depthMargin: number;
   /** Seconds a subject's fade eases in or out. */
   fadeTime: number;

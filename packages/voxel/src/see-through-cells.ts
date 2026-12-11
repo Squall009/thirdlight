@@ -4,10 +4,11 @@
  * stamp over it, the room a subject stands in), so a house on its own grid is read in the world's cells as its rooms
  * are, and nothing keeps a second copy of the world.
  *
- * Thinned (`see`): the cells that hide the subject's body from the eye (walked along rays from the eye to points over
- * the body, as far as the point where each ray passes the body's upright axis less the depth margin, the shader's own
- * rule), grown across the faces they show the camera (a wall run, a roof's slope, a slab) while they stay inside the
- * subject's circle, in front of the body along their own rays and above half the subject's height, each with the cells
+ * Thinned (`see`): every cell that hides the subject's body from the eye, however many walls or slabs deep (walked
+ * along rays from the eye to points over the body, as far as the body's surface: the depth margin, a placed model's
+ * rule, never keeps a cell that hides the body), grown across the faces they show the camera (a wall run, a roof's
+ * slope, a slab) while they stay inside the subject's circle, in front of the body ({@link FocusGeometry.inFront}: along
+ * their own rays and not past the subject across the ground) and above half the subject's height, each with the cells
  * behind its face through the wall's thickness. So a wall beside the subject or behind it, a floor and the ground under
  * it are never chosen, and the hole is round, cut from the cells and not from whole chunks or rooms' boxes.
  *
@@ -41,6 +42,12 @@ const WALL_CELLS = 4;
 const PARALLEL = 1e-4;
 /** A cell's half diagonal over its edge: how far a cell may reach past its centre. */
 const HALF_DIAGONAL = Math.sqrt(3) / 2;
+/**
+ * The share of a view ray's length that runs across the ground below which the ground test
+ * ({@link seeThroughPastSubject}) softens: a camera looking almost straight down has no ground direction to be behind
+ * along, so there the allowance grows without bound and everything over the body counts as in front.
+ */
+export const SEE_THROUGH_LEVEL_FLOOR = 0.1;
 /** A cell's six face neighbours. */
 const FACES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
 
@@ -56,7 +63,6 @@ export interface SeeThroughFocus {
   readonly radius: number;
   /** The circle's outer radius in metres at the subject's distance. */
   readonly circle: number;
-  readonly margin: number;
   readonly padding: number;
   readonly perspective: boolean;
   /** Cut-away on. */
@@ -66,14 +72,14 @@ export interface SeeThroughFocus {
 }
 
 /** Numbers a focus point takes on the wire: the subject's cell (x y z), then {@link packSeeThroughFocus}'s fields. */
-export const SEE_THROUGH_FOCUS_STRIDE = 19;
+export const SEE_THROUGH_FOCUS_STRIDE = 18;
 
 /** The cell a point (metres) is in, on one axis. */
 const cellOf = (m: number): number => Math.floor(m / VOXEL_SIZE_M);
 
 /** A focus point's numbers (pushed onto `out`): its cell first, as a point the rooms are read at. */
 export function packSeeThroughFocus(f: SeeThroughFocus, out: number[]): void {
-  out.push(cellOf(f.centre[0]), cellOf(f.centre[1]), cellOf(f.centre[2]), ...f.eye, ...f.centre, f.feet, f.height, f.radius, f.circle, f.margin, f.padding, (f.perspective ? 1 : 0) | (f.cut ? 2 : 0), ...f.forward);
+  out.push(cellOf(f.centre[0]), cellOf(f.centre[1]), cellOf(f.centre[2]), ...f.eye, ...f.centre, f.feet, f.height, f.radius, f.circle, f.padding, (f.perspective ? 1 : 0) | (f.cut ? 2 : 0), ...f.forward);
 }
 
 /** The focus at record `i` of a packed list (null: the list holds cells only, the rooms' old form). */
@@ -81,7 +87,7 @@ export function seeThroughFocusAt(cells: readonly number[], i: number): SeeThrou
   const o = i * SEE_THROUGH_FOCUS_STRIDE;
   if (cells.length < o + SEE_THROUGH_FOCUS_STRIDE) return null;
   const n = (k: number): number => cells[o + k]!;
-  return { eye: [n(3), n(4), n(5)], centre: [n(6), n(7), n(8)], feet: n(9), height: n(10), radius: n(11), circle: n(12), margin: n(13), padding: n(14), perspective: (n(15) & 1) !== 0, cut: (n(15) & 2) !== 0, forward: [n(16), n(17), n(18)] };
+  return { eye: [n(3), n(4), n(5)], centre: [n(6), n(7), n(8)], feet: n(9), height: n(10), radius: n(11), circle: n(12), padding: n(13), perspective: (n(14) & 1) !== 0, cut: (n(14) & 2) !== 0, forward: [n(15), n(16), n(17)] };
 }
 
 /** What the selection reads of the regions (OpenRegionStitch). */
@@ -169,6 +175,18 @@ const norm = (a: Vec3): [number, number, number] => {
   return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, -1];
 };
 
+/**
+ * How far point `p` lies past a subject (centre `c`) across the ground, seen along view direction `d` (unit: from the
+ * eye to the subject, or an orthographic view's own), in metres along the ground direction while the view is not
+ * steep: what the see-through steps compare with the body's radius, so nothing standing behind the subject fades
+ * under any camera pitch (a ray that meets the body has passed no point farther than its radius past the subject's
+ * middle along the eye's ground direction). Below {@link SEE_THROUGH_LEVEL_FLOOR} the distance shrinks to nothing.
+ */
+export function seeThroughPastSubject(p: Vec3, c: Vec3, d: Vec3): number {
+  const level = Math.hypot(d[0], d[2]);
+  return ((p[0] - c[0]) * d[0] + (p[2] - c[2]) * d[2]) / Math.max(level, SEE_THROUGH_LEVEL_FLOOR);
+}
+
 /** The geometry of one focus: the shader's tests, on cells. */
 class FocusGeometry {
   readonly axis: [number, number, number];
@@ -205,13 +223,20 @@ class FocusGeometry {
     return { o: [p[0] - d[0] * reach, p[1] - d[1] * reach, p[2] - d[2] * reach], d, reach };
   }
 
-  /** Whether some of a cell lies nearer the eye than the body along its own ray by the margin (its point nearest the eye). */
+  /**
+   * Whether some of a cell lies nearer the eye than the body along its own ray (its point nearest the eye) and some of
+   * it no farther past the subject across the ground than the body's radius (its point least far along the ground
+   * direction): the shader's rule for a world's cells, with no depth margin.
+   */
   inFront(x: number, y: number, z: number): boolean {
     const s = VOXEL_SIZE_M;
     const e = this.f.eye;
     const p: Vec3 = [Math.min(Math.max(e[0], x * s), (x + 1) * s), Math.min(Math.max(e[1], y * s), (y + 1) * s), Math.min(Math.max(e[2], z * s), (z + 1) * s)];
     const r = this.ray(p);
-    return r.reach <= this.bodyAt(r.o, r.d) - this.f.margin;
+    if (r.reach > this.bodyAt(r.o, r.d)) return false;
+    const a = this.axis;
+    const near: Vec3 = [(a[0] > 0 ? x : x + 1) * s, 0, (a[2] > 0 ? z : z + 1) * s];
+    return seeThroughPastSubject(near, this.f.centre, a) <= this.f.radius;
   }
 
   /** Whether a cell reaches into the subject's circle (its centre projected to the subject's distance, a half diagonal allowed). */
@@ -299,11 +324,12 @@ export function seeThroughCells(f: SeeThroughFocus, r: SeeThroughCellReader, bud
     see.add(i);
     if (grow) queue.push(x, y, z, axis);
   };
-  // Seeds: the cells along the rays from the eye to the body, up to where each passes the body less the margin.
+  // Seeds: the cells along the rays from the eye to the body, up to its surface, whatever the depth margin: every
+  // wall, slab or cell between the eye and the body hides it.
   for (const p of bodyPoints(g)) {
     if (truncated) break;
     const { o, d, reach } = g.ray(p);
-    const end = Math.min(reach, g.bodyAt(o, d) - f.margin);
+    const end = Math.min(reach, g.bodyAt(o, d)) - f.radius;
     walkCells(o, d, end, (x, y, z, axis) => {
       if (local(x, y, z) < 0 || !g.aboveHalf(y)) return !truncated;
       if (solid(x, y, z) === true) choose(x, y, z, axis, true);

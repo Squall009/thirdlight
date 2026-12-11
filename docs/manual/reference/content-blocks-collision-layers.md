@@ -114,7 +114,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 | `see_through_radius` | number | `0.2` | 0 – 1, step 0.05 | **See-through radius.** The circle's radius as a share of the view's height (never smaller than covers the subject's body). |
 | `see_through_softness` | number | `0.4` | 0 – 1, step 0.05 | **See-through softness.** The share of the radius over which the circle's edge softens (0: a hard edge). |
 | `see_through_max_fade` | number | `0.75` | 0 – 0.95, step 0.05 | **See-through max fade.** How far what is in front thins at most (up to 0.95): it stays a dither, never vanishes. |
-| `see_through_depth_margin_m` | number | `0.25` | 0 – 100, step 0.05, m | **See-through depth margin.** Metres a surface must be nearer the camera than the subject's body, along its own view ray, to fade (what the subject touches stays solid). |
+| `see_through_depth_margin_m` | number | `0.25` | 0 – 100, step 0.05, m | **See-through depth margin.** Metres a placed model's surface must be nearer the camera than the subject's body, along its own view ray, to fade (a table the subject stands at stays solid); a voxel world's cells take none. |
 | `see_through_fade_s` | number | `0.25` | 0 – 10, step 0.05, s | **See-through fade time.** Seconds the fade takes to ease in or out round a subject (0: at once). |
 | `see_through_padding_m` | number | `0.3` | 0 – 10, step 0.05, m | **See-through padding.** Metres the space from the camera to the subject's body is widened by when the engine looks for what stands in front: a larger padding also fades pieces just beside that line. |
 

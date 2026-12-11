@@ -1001,7 +1001,7 @@ describe('the Scene view\'s rooms, as Play\'s', () => {
     const points = [...HOUSES.map((h) => inRoom(h.id)), street(1)];
     // Each a see-through subject as the page sends it (its cell first: where its room is read), seen from above and south.
     const cells: number[] = [];
-    for (const p of points) packSeeThroughFocus({ eye: [p[0]!, p[1]! + 10, p[2]! - 8], centre: [p[0]!, p[1]!, p[2]!], feet: p[1]! - 0.9, height: 1.8, radius: 0.3, circle: 2, margin: 0.25, padding: 0.3, perspective: true, cut: false, forward: [0, -0.78, 0.62] }, cells);
+    for (const p of points) packSeeThroughFocus({ eye: [p[0]!, p[1]! + 10, p[2]! - 8], centre: [p[0]!, p[1]!, p[2]!], feet: p[1]! - 0.9, height: 1.8, radius: 0.3, circle: 2, padding: 0.3, perspective: true, cut: false, forward: [0, -0.78, 0.62] }, cells);
     present!.setFocus(1, cells);
     const play = await g.inStep(() => {
       const a = roomsAnswer(batches, 1);

@@ -8,7 +8,7 @@
  * chosen, a neighbour's room is never cut, a hall is cut whole, and the read bound (the cut chosen first).
  */
 import { describe, expect, it } from 'vitest';
-import { OpenRegionStitch, SEE_THROUGH_CELL_READS, SEE_THROUGH_MASK_EDGE, seeThroughCells, seeThroughCutReads, type OpenRegionInfo, type RegionStreamerView, type SeeThroughCellReader, type SeeThroughCut, type SeeThroughFocus } from '@thirdlight/voxel';
+import { OpenRegionStitch, SEE_THROUGH_CELL_READS, SEE_THROUGH_MASK_EDGE, seeThroughCells, seeThroughCutReads, seeThroughPastSubject, type OpenRegionInfo, type RegionStreamerView, type SeeThroughCellReader, type SeeThroughCut, type SeeThroughFocus } from '@thirdlight/voxel';
 
 import { walkWorld, WALK_GRID } from './walk-world';
 import { townWorld } from './worlds';
@@ -17,7 +17,6 @@ const M = 0.5;
 const E = SEE_THROUGH_MASK_EDGE;
 const HEIGHT = 1.8;
 const RADIUS = 0.3;
-const MARGIN = 0.25;
 
 /** A chosen cell's world cell from its index in the box. */
 function cellsOf(origin: readonly number[], list: Uint32Array): [number, number, number][] {
@@ -38,7 +37,7 @@ function focusAt(x: number, y: number, z: number, eye: readonly [number, number,
   const centre: [number, number, number] = [(x + 0.5) * M, feet + HEIGHT / 2, (z + 0.5) * M];
   const e: [number, number, number] = [centre[0] + eye[0], centre[1] + eye[1], centre[2] + eye[2]];
   const d = Math.hypot(...eye);
-  return { eye: e, centre, feet, height: HEIGHT, radius: RADIUS, circle, margin: MARGIN, padding: 0.3, perspective: true, cut, forward: [-eye[0] / d, -eye[1] / d, -eye[2] / d] };
+  return { eye: e, centre, feet, height: HEIGHT, radius: RADIUS, circle, padding: 0.3, perspective: true, cut, forward: [-eye[0] / d, -eye[1] / d, -eye[2] / d] };
 }
 
 /** How far a cell's centre lies past the subject along the camera's ground direction (metres; positive: behind it). */
@@ -278,7 +277,11 @@ describe('see-through cells on neutral fixtures', () => {
   });
 });
 
-/** The shader's in-front rule, written again: some point of the cell nearer the eye along its ray than where that ray passes the body's axis, less the margin. */
+/**
+ * The shader's in-front rule for a world's cells, written again: some point of the cell nearer the eye along its ray
+ * than where that ray passes the body's axis (cells take no depth margin), and some no farther past the subject across
+ * the ground than the body's radius.
+ */
 function inFrontByShader(f: SeeThroughFocus, c: readonly number[]): boolean {
   const lim = HEIGHT / 2 + f.circle;
   let best = -Infinity;
@@ -291,9 +294,12 @@ function inFrontByShader(f: SeeThroughFocus, c: readonly number[]): boolean {
     const b = d[1]!;
     const dd = d[0]! * w[0]! + d[1]! * w[1]! + d[2]! * w[2]!;
     const t = Math.min(lim, Math.max(-lim, (w[1]! - b * dd) / (1 - b * b)));
-    best = Math.max(best, t * b - dd - f.margin - reach);
+    best = Math.max(best, t * b - dd - reach);
   }
-  return best >= -1e-9;
+  const a = [f.centre[0] - f.eye[0], f.centre[1] - f.eye[1], f.centre[2] - f.eye[2]];
+  let past = Infinity;
+  for (const ox of [0, 1]) for (const oz of [0, 1]) past = Math.min(past, seeThroughPastSubject([(c[0]! + ox) * M, 0, (c[2]! + oz) * M], f.centre, a.map((v) => v / Math.hypot(a[0]!, a[1]!, a[2]!)) as [number, number, number]));
+  return best >= -1e-9 && past <= f.radius + 1e-9;
 }
 
 /** The first solid cell on the line from the eye to the body's middle (null: none, a window or a door on it). */

@@ -82,7 +82,7 @@ describe('the Scene view\'s voxel views on the page', () => {
     expect(parent.children.length).toBe(0);
     // A worker started later is told the views on and where the subjects stand.
     views.set({ regions: false, walk: true, roles: true });
-    const focus: SeeThroughFocus = { eye: [1, 12, -7], centre: [1, 2, 3], feet: 1.125, height: 1.75, radius: 0.25, circle: 2.5, margin: 0.25, padding: 0.25, perspective: true, cut: true, forward: [0, -0.75, 0.75] };
+    const focus: SeeThroughFocus = { eye: [1, 12, -7], centre: [1, 2, 3], feet: 1.125, height: 1.75, radius: 0.25, circle: 2.5, padding: 0.25, perspective: true, cut: true, forward: [0, -0.75, 0.75] };
     views.rooms.focus([focus, null]);
     const later: SceneVoxelsIn[] = [];
     views.started((m) => later.push(m));
