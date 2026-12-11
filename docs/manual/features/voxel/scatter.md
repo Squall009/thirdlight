@@ -1,13 +1,15 @@
-# Dressing: what grows on a voxel material
+# Scatter: what grows on a voxel material
 
-A **dressing** says what grows on the ground of a voxel world: grass,
-flowers, reeds, pebbles. A voxel material names one dressing, and wherever
-that material is the surface, the dressing's plants appear by its rules.
+A **scatter** says what grows on the ground of a voxel world: grass,
+flowers, reeds, pebbles. A voxel material names one scatter, and wherever
+that material is the surface, the scatter's plants appear by its rules.
 Its ground **cover** is never placed by hand and nothing of it is stored: it
 is made again from the voxels whenever the ground is sculpted, painted or
 flooded, in the editor's Scene view, in Play and in an exported game alike.
 Its **large** species (trees, bushes, rocks) are placed by the editor,
 stored by tile and stamped into the world ([Large species](#large-species)).
+
+Stored names keep the older word **dressing**: the file `assets/dressings/<id>.dressing.json`, the material's `voxel.dressing`, the fields (`dressingId`, `dressingFormat`), the ops `setDressing` and `deleteDressing`, the type `DressingDef` and the Problems codes; the editor, this manual and the tool texts say scatter.
 
 What a voxel world and a voxel material are: [What a voxel world is](world.md) and [Voxel materials](materials.md).
 The mode that sculpts and paints the ground, and reads the rules at a
@@ -15,12 +17,12 @@ point: [The world editor](world-editor.md).
 
 ## The short way: the Basic Kit's meadow
 
-A new project has no plants and no dressing. The engine's Basic Kit brings
+A new project has no plants and no scatter. The engine's Basic Kit brings
 a starter set:
 
 1. **Create → Basic Kit** in the Project window. Among its items are four
    plant models (`basic-grass`, `basic-flower`, `basic-reed`,
-   `basic-pebbles`) and three dressings: **Meadow**, **Shore** and
+   `basic-pebbles`) and three scatters: **Meadow**, **Shore** and
    **Gravel**.
 2. Select the scene's voxel world object and press **Edit world**.
 3. On **Sculpt** (Add) or **Paint**, an empty palette offers **Make a grass
@@ -41,7 +43,7 @@ step 3 makes one. Through the API the same is one
   "voxel": {"id": 3, "use": "terrain", "dressing": "basic-meadow"}}}}
 ```
 
-| Dressing | Meant for | What it grows |
+| Scatter | Meant for | What it grows |
 |---|---|---|
 | **Meadow** (`basic-meadow`) | a grass ground | grass (7 clumps a m²) on dry ground under open sky, thinning on slopes over 40°; flowers in soft patches and within 1.5 m of another material's edge, never within 2 m of a building; reeds where water is 5–70 cm deep |
 | **Shore** (`basic-shore`) | a bank of sand or mud | reeds in the shallows, pebbles in patches at the waterline, thin grass on the dry part |
@@ -52,9 +54,9 @@ The four plants are small on purpose (42, 39, 42 and 45 triangles up close,
 are placeholders to build with, and a project replaces them with its own
 models.
 
-## A dressing
+## A scatter
 
-A dressing is its own file (`assets/dressings/<id>.dressing.json`) and an
+A scatter is its own file (`assets/dressings/<id>.dressing.json`) and an
 item of the Project window. It is an **ordered list of species**. One
 species:
 
@@ -65,12 +67,15 @@ species:
 | `class` | `cover`: small plants made near the camera (this page). `large`: trees, bushes, boulders, placed by the editor and stamped into the world ([Large species](#large-species)) |
 | `density` | candidates a square metre (0.0001–100). Each is kept where every condition holds; where a condition fades, that share of them |
 | `spacing` | metres kept between this species' own plants (0: none; a cover species at most 8, a large one at most 100) |
+| `clearOthers` | metres other species' plants keep from this species' plants (0: none; a cover species at most 8, a large one at most 100): [Keeping species apart](#keeping-species-apart) |
 | `scale` | `[min, max]`: each plant's random size |
 | `yaw` | each plant is turned about up by a random angle from 0 to this (360 when left out) |
 | `align` | 0 stands upright, 1 stands square on a slope (cover only: a large plant stands upright) |
+| `hang` | cover only: `+x`, `-x`, `+z` or `-z`, the model's axis turned to point down the slope under each plant ([Hanging down a slope](#hanging-down-a-slope)); with it `yaw` is a spread round the fall line (0 when left out) |
+| `float` | cover only: `true` stands each plant on the surface of the water over its ground, level ([Floating on water](#floating-on-water)) |
 | `sink` | metres each plant is lowered into its ground (0 when left out; a large plant's foot is placed lowered, so its tiles are made again) |
 | `seed` | another whole number gives other positions, sizes and turns |
-| `conditions` | where it grows (below). None: on every surface of the materials naming the dressing |
+| `conditions` | where it grows (below). None: on every surface of the materials naming the scatter |
 | `coverDistance` | cover only: metres from the camera the cover reaches, thinning out to nothing there (40 when left out) |
 | `castShadow` | large only: its plants cast the sun's shadow (off when left out; ground cover never casts) |
 | `shadowDistance` | large only, with `castShadow`: only plants within this many metres of the camera cast (left out: every drawn plant). The card writes 40 when it turns shadows on |
@@ -104,18 +109,50 @@ large species is drawn (all of these but `sink`) makes no plant tile again.
 Every field of the record:
 [`DressingDef`](../../reference/types-a-g.md#type-dressing-def).
 
-**A species grows only on materials that name its dressing.** A species
+**A species grows only on materials that name its scatter.** A species
 with no `material` condition grows on all of them; that is how the kit's
-dressings work in any project. The `material` condition narrows it further
-(of the materials naming the dressing, only these ids).
+scatters work in any project. The `material` condition narrows it further
+(of the materials naming the scatter, only these ids).
 
-**A dressing is shared.** Every material that names it grows by it, and a
+**A scatter is shared.** Every material that names it grows by it, and a
 change to it changes them all at once.
 
-**The order matters to positions, not to priority.** A species' place in the
+**The order matters to positions, and to ties.** A species' place in the
 list picks where its candidates fall, so moving an entry up or down, or
-removing one before it, moves its plants. No species gives way to another:
-each keeps only its own spacing.
+removing one before it, moves its plants. Species give way to each other
+only by their `clearOthers` ([Keeping species apart](#keeping-species-apart)),
+where the list's order settles a tie.
+
+### Keeping species apart
+
+`spacing` keeps a species' own plants apart; `clearOthers` keeps **other**
+species' plants off it: no grass inside a trunk, bushes a few metres from the
+trees, flowers out of the reeds.
+
+- Two plants of different species closer than the **larger** of their two
+  `clearOthers`: the one whose species keeps more stays, the other is not
+  placed. Equal: the earlier species stays (large before cover, then the
+  scatters by id, then the list's order). Grass at 0 and a tree at 1.5:
+  no grass within 1.5 m of a tree.
+- Each plant is judged against the other species' plants as that species'
+  own rules place them, not after they gave way themselves: a bush cleared
+  by a tree still keeps grass off where it would have stood. This keeps
+  every place decided by its own neighbourhood, whatever is made first.
+- Between scatters too: a meadow's grass gives way to a wood's trees on
+  the next material.
+- **Cover and large plants**: a large plant always stays (it is placed in
+  the editor and stamped). Cover reads where it stands from the world's
+  cells: the **solid cells** its model's stamp leaves (its `_COL` parts: the
+  trunk), and keeps off them by the larger of the two distances, measured
+  from the cells. A tree model without `_COL` parts leaves no solid cells:
+  give it a trunk collider. A hand-placed object of the same model, stamped,
+  keeps cover off the same way.
+- Large plants among themselves: measured between their places across the
+  ground.
+
+```json
+{"model": "oak", "class": "large", "density": 0.02, "spacing": 6, "clearOthers": 1.5}
+```
 
 ## The eleven conditions
 
@@ -204,6 +241,13 @@ A fringe of weeds where a wall meets the ground:
  "conditions": {"role": ["terrain"], "construction": {"max": 1}}}
 ```
 
+Vines hanging down a cliff (the model a strand running along its `-z` from its origin):
+
+```json
+{"model": "vine", "class": "cover", "density": 3, "align": 1, "hang": "-z", "yaw": 20,
+ "conditions": {"slope": {"min": 60}}}
+```
+
 Clover in patches about 8 m across:
 
 ```json
@@ -211,25 +255,64 @@ Clover in patches about 8 m across:
  "conditions": {"sky": true, "noise": {"min": 0.6, "fade": 0.1, "scale": 8, "seed": 2}}}
 ```
 
+## Hanging down a slope
+
+A vine, a curtain of moss or an icicle should fall down a cliff, not point
+every way. `hang` names the model's axis that points down the **fall line**
+(the way water would run down the ground under the plant):
+
+- With `align` 1 the plant stands square on the face and the axis lies
+  along it, pointing down: a strand modelled along `-z` from its origin,
+  hung by `-z`, runs down the cliff from where it grows.
+- With `align` 0 the plant stands upright and the axis points downhill
+  across the ground (a fallen-leaf drift, a scree fan).
+- `yaw` becomes a spread: each plant is turned off the fall line by up to
+  half of it either way (`"yaw": 20`: ±10°). Left out, every plant points
+  straight down.
+- Level ground has no fall line (under about a degree): plants there turn at
+  random, a whole turn.
+
+On the card: **hang by** under **lean**; with it set, **turn** reads
+**spread**.
+
+## Floating on water
+
+Lily pads, duckweed, floating leaves and litter lie on the water, not on the
+bed under it. With `"float": true` a cover plant whose ground has liquid
+standing on it stands on that liquid's surface, level (its `align` has no
+slope to lean to there). Its conditions are still the bed's: `waterDepth`
+picks how deep the water under it is, so `{"min": 0.3, "max": 1.5}` keeps
+lilies off the shallows and out of the deep middle. On dry ground (where a
+species' conditions let it grow there) it stands on the ground as any plant.
+
+```json
+{"model": "lily", "class": "cover", "density": 2, "spacing": 0.6, "float": true,
+ "conditions": {"waterDepth": {"min": 0.3, "max": 1.5}}}
+```
+
+The water's surface is the level its cells hold (a cell's fill, in
+fifteenths of a cell), and a moving river's waves are not followed (a plant
+sits on the still level). `sink` lowers it into the water (a pad half under: 0.02).
+
 ## Sparser, denser, different: variants
 
 How much grows is the material's, not the brush's. To have the same ground
 grow less, more or other plants, make a **material instance** of it with a
-voxel id of its own and give the instance another dressing. Paint with the
-variant where the meadow should be thin. A variant that names no dressing
-grows what its parent grows. It cannot name "nothing": give it a dressing
+voxel id of its own and give the instance another scatter. Paint with the
+variant where the meadow should be thin. A variant that names no scatter
+grows what its parent grows. It cannot name "nothing": give it a scatter
 with no species.
 
 ## In the editor
 
-**The Dressing card** is on a material's Inspector, under **Voxel use**
+**The Scatter card** is on a material's Inspector, under **Voxel use**
 (select the material in the Project window). It shows for ground and
 construction materials, not for a liquid or a gas.
 
-- **dressing**: pick one, or **new** to make an empty one and name it here,
+- **scatter**: pick one, or **new** to make an empty one and name it here,
   or "nothing grows" to clear it. On a variant the empty choice is "the
   parent's".
-- **name**, and under it who shares the dressing.
+- **name**, and under it who shares the scatter.
 - **Each species** is a folded line (its model, class, density and how many
   conditions it has) with **↑**, **↓** and **remove**. Unfolded: its model,
   its **piece** (shown when the model's file holds several pieces: one of
@@ -249,9 +332,9 @@ construction materials, not for a liquid or a gas.
   **grows only in**; **remove** takes it off. An emptied field is an open
   end; a condition with every field empty is off.
 - **add species**: pick a model.
-- A dressing is **deleted** in the Project window (select it, **delete**).
+- A scatter is **deleted** in the Project window (select it, **delete**).
   It is refused while a material still names it: clear that material's
-  dressing first.
+  scatter first.
 
 There is no Apply and no preview window: each change is one command and one
 undo step, and the Scene view grows the cover again as it arrives. Cover
@@ -259,7 +342,7 @@ shows within about 40 m of where the view looks, so work close.
 
 **The Rules rail** of the [world editor](world-editor.md#rules) answers "why
 is nothing growing here": move over the ground and it lists every species of
-that material's dressing as growing (with its share) or not, with the
+that material's scatter as growing (with its share) or not, with the
 condition that fails and the number read there.
 
 ## Through the API
@@ -267,7 +350,7 @@ condition that fails and the number read there.
 The same commands, with `tl_command` over MCP:
 
 - [`setDressing`](../../reference/ops-detail-a-s.md#op-setDressing)
-  `{dressing}` creates or replaces one dressing, whole:
+  `{dressing}` creates or replaces one scatter, whole:
 
   ```json
   {"op": "setDressing", "args": {"dressing": {"dressingFormat": 1, "dressingId": "heath", "name": "Heath",
@@ -276,11 +359,11 @@ The same commands, with `tl_command` over MCP:
   ```
 
 - A material names it with [`setMaterial`](../../reference/ops-detail-a-s.md#op-setMaterial):
-  `"voxel": {"id": 3, "use": "terrain", "dressing": "heath"}`. A dressing
+  `"voxel": {"id": 3, "use": "terrain", "dressing": "heath"}`. A scatter
   the project lacks is refused (`dressing_missing`), and so is one on a
   liquid or a gas.
 - **The first time a large species' model is named** (by `setDressing`, or
-  by `setMaterial` naming a dressing that holds it), the backend makes its
+  by `setMaterial` naming a scatter that holds it), the backend makes its
   two stamp materials (`mat-<model>-solid` and `-cover`, voxel materials
   with the next free ids, flat colours from the model) and its stamp
   settings (`setAssetOptions` with `voxelStamp`), each a command of its
@@ -305,7 +388,7 @@ A script reads the numbers a rule reads with
 
 Use the editor to tune: density and conditions are judged by eye, with the
 Scene view growing each change and the Rules rail explaining a bare spot.
-Use the API to copy dressings between projects or to write many species
+Use the API to copy scatters between projects or to write many species
 from data.
 
 ## What cover does and does not do
@@ -315,7 +398,7 @@ from data.
   that reach it thins and each clump shrinks, to nothing at the reach: no
   full-sized clump stands at the line.
 - **Past it the ground takes the cover's colour.** The ground of a material
-  whose dressing grows cover is tinted toward the cover's mean colour by as
+  whose scatter grows cover is tinted toward the cover's mean colour by as
   much as the clumps have thinned away, the whole tint at the reach and
   everywhere farther (far terrain included), so a meadow keeps its colour
   where its grass ends. Only at shallow view angles: seen from above or on
@@ -335,8 +418,13 @@ from data.
   model keeps the plants out of its box (its collider, else its model's
   bounds). An object not marked Static is grown over. A tree model with no
   collider clears its whole crown's footprint: give it a trunk collider.
-- **It keeps clear of buildings.** Nothing grows under a structure's floor,
-  and a structure's own floors grow nothing.
+- **It grows on structures too.** A structure's floors, stairs and roofs
+  grow by their materials' scatters as the ground does (a ruined floor's
+  chips and moss, a roof's lichen), in the structure's own grid: the plants
+  stand and turn with the structure, and move with it in the editor. The
+  world's ground under a structure's floor grows nothing (the structure
+  closes it). Its `large` species grow on the world's ground only (not yet on
+  a structure's floors).
 - **It follows edits**: sculpt, paint, flood or drain, and the plants of
   the chunks round the edit are made again.
 - It does not collide, and it casts no shadow (it receives them; a cover
@@ -345,11 +433,11 @@ from data.
   interactors ([Wind](../environment.md#wind), [Foliage gives way to
   interactors](../environment.md#foliage-gives-way-to-interactors)).
 - A species' `model` is not refused when it is missing (deleting a model a
-  dressing names is not refused either): that species grows nothing, and
+  scatter names is not refused either): that species grows nothing, and
   Problems lists it ([below](#problems-for-a-species-model)). Its `piece` is
   checked when it is set: a piece the model's file does not hold is refused,
   naming the file's pieces. A model imported again without that piece keeps
-  the dressing as it is, grows nothing of that species until another piece
+  the scatter as it is, grows nothing of that species until another piece
   is chosen, and Problems lists it.
 - **A blade seen from behind is shaded darker** than one seen from the
   front, so a clump has light and dark blades whatever its colours. This is
@@ -370,21 +458,39 @@ crown, ground cover keeps off its foot, and from far off it is part of the
 far field in its two stamp materials' colours. **No plant is a scene
 object**: a large world holds them by the hundred thousand.
 
-- **Where they grow**: on the ground of every material naming the dressing
+- **Where they grow**: on the ground of every material naming the scatter
   where the conditions hold, one candidate a `1 / density` m², none within
   `spacing` of another of its species (up to 100 m), each its own size and
   turn from `scale` and `yaw`; never on a hand-placed prop's foot. A plant
   stands upright.
-- **When they are made again**: a change of a dressing's large species, or of
-  which dressing a material names, makes again the 256 m tiles where that
+- **When they are made again**: a change of a scatter's large species, or of
+  which scatter a material names, makes again the 256 m tiles where that
   material lies (a cover-only change makes none); a sculpt, paint or
   structure change makes again the tiles round it. Each belongs to the step
   of the command that caused it, on the one undo line, and is made just
   after the command answers.
 - **By hand**: the world editor's **Plants** rail
   ([world editor](world-editor.md#plants)) picks one, moves it, deletes it,
-  restores it or adds one of a species; a hand edit is kept through every
-  later regeneration (an edit whose plant is gone is kept and reported).
+  restores it or adds one of a species, and its **Grow** and **Clear**
+  brushes grow a species in, or take every plant out, round a click; a hand
+  edit is kept through every later regeneration (an edit whose plant is gone
+  is kept and reported).
+- **How hand edits last**: an erase (by Delete or Clear) holds the plant's
+  candidate, so the rules never grow it again while the candidate stands,
+  through any change of the ground, the conditions or the sizes. A change of
+  the species' `density` or `seed`, or of its place in the scatter's list,
+  moves its candidates: the erases then name none (kept and reported as
+  misfits) and the new plants stand where the rules put them; clear them
+  again. An added plant (by Add or Grow) is the hand's alone: no rule change
+  takes it away or moves it, and the rules' plants are not kept clear of it
+  (a new rule plant may stand beside it: Clear takes either).
+- **Grow** (`plantsAdd` with a `radius`): the species' own candidates in the
+  brush (its density, spacing, size and turn ranges, its sink), on ground
+  whose material names its scatter, its conditions not asked; none within
+  its `spacing` of a plant of its species standing, or within the larger
+  `clearOthers` of another species'. Each is stored as an added plant. Where
+  the rules' plants already stand it adds nothing. It keeps off the plants,
+  not off a hand-placed prop's foot.
 - **Drawn** as models, by their levels of detail, wherever their cells are not
   drawn: to the mesh rings' end on a world baked to 2 m, to the detail reach on
   one baked finer ([Stamped props](props-and-plants.md#stamped-props)), their
@@ -399,7 +505,7 @@ object**: a large world holds them by the hundred thousand.
 - **Its model** wants `_COL` collision parts (the trunk, the stems, the
   rock): those are its whole cells; the rest (leaves) are partly covered
   cells. The Basic Kit's tree, bush and rock are made so; its **Woodland**
-  dressing grows them with grass (name it on a grass-like ground material).
+  scatter grows them with grass (name it on a grass-like ground material).
 
 ## Budget
 
@@ -411,15 +517,15 @@ about 6,000 clumps and 77,000 triangles in view there. To stay inside:
 - Give a cover model **levels** (`_LOD0`, `_LOD1`, `_LOD2` nodes): most
   clumps in view draw the far ones. A few dozen triangles up close and a
   handful far off is the starter plants' measure.
-- Keep the **total density** of a dressing's cover species near 10 a m² or
+- Keep the **total density** of a scatter's cover species near 10 a m² or
   under.
 - A model for cover has **no collision node** and one small texture.
 
 ### Problems for a species' model
 
-Every dressing's species is checked against its model's current file when
+Every scatter's species is checked against its model's current file when
 the project opens and after each change, and Problems lists (the line names
-the dressing, the species' place in its list and the model):
+the scatter, the species' place in its list and the model):
 
 | Code | When | What to do |
 |---|---|---|
@@ -428,8 +534,8 @@ the dressing, the species' place in its list and the model):
 | `dressing_model_triangles` | its last level is over the count advised for its class: **12** triangles for cover, **300** for large plants (the low tier's ground-cover guide above; a forest's few hundred trees at their last level) | a lighter last level; this is advice, never a refusal |
 
 A line goes as soon as its cause does: the model imported again (an undo of
-its deletion too), the species changed, or the dressing deleted. The
-Dressing card shows the same levels and the advised count on each species.
+its deletion too), the species changed, or the scatter deleted. The
+Scatter card shows the same levels and the advised count on each species.
 
 Species cost GPU memory by the plants they hold near the camera, not by their
 number: a species holds places for its plants (rounded up to blocks of 256,

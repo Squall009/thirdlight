@@ -32,7 +32,16 @@ const TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   visualeffect: ['effect'],
   uidocument: ['ui'],
   conversation: ['dialogue'],
+  scatter: ['dressing'],
 };
+
+/** The words the window shows for a kind whose stored name is not the one the editor uses (the `dressing` kind is a material's scatter). */
+const KIND_SHOWN: Readonly<Record<string, string>> = { dressing: 'scatter' };
+
+/** A kind as the window shows it (its tile, the kind filter); `t:` takes either word. */
+export function shownKind(kind: string): string {
+  return KIND_SHOWN[kind] ?? kind;
+}
 
 /** What a search asks the index for. */
 export interface ProjectSearch {

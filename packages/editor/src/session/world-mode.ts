@@ -17,6 +17,7 @@ import { SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } fr
 
 import { brushStore, type BrushStore, type BrushUse } from './brush';
 import type { DressingDef } from '@thirdlight/project-model';
+import { PLANT_BRUSH_LIMITS } from '@thirdlight/project-model/dressing';
 import { liquidPresetMaterial, type FluidPreset } from '@thirdlight/project-model/fluid-presets';
 import type { PaletteLayer } from './layer-palette';
 import { addRoleOf, fogDensity, VOXEL_BRUSH, VOXEL_BRUSH_BOUNDS, type VoxelBrushKind, type VoxelBrushVoxel, type VoxelPaletteEntry } from './voxel-brush';
@@ -24,7 +25,7 @@ import { FLOW_GUIDE_START, splineStartVoxels, type FlowGuideStart, type SplineSt
 import { SELECT_REACH_START, type SelectReach } from './voxel-select';
 
 export type WorldRail = 'sculpt' | 'paint' | 'fill' | 'spline' | 'flow' | 'rules' | 'plants' | 'select';
-export type PlantsKind = 'pick' | 'add';
+export type PlantsKind = 'pick' | 'add' | 'grow' | 'clear';
 export type SculptKind = Extract<VoxelBrushKind, 'add' | 'dig' | 'smooth' | 'flatten'>;
 export type FogKind = Extract<VoxelBrushKind, 'fog' | 'fog-erase' | 'fog-smooth'>;
 export type FillKind = Exclude<VoxelFillKind, 'spline' | 'flow'>;
@@ -60,11 +61,12 @@ export interface WorldBrushState {
   readonly spline: SplineStartKind;
   /** Whether the Scene view shows fog by its density (the overlay) while a fog tool's column shows. */
   readonly overlay: boolean;
-  /** The Plants rail's tool, the species Add places (`<dressing>:<index>`; null: the first large species), its turn (degrees) and size. */
+  /** The Plants rail's tool, the species Add and Grow place (`<dressing>:<index>`; null: the first large species), Add's turn (degrees) and size, and the radius Grow and Clear brush (metres). */
   readonly plants: PlantsKind;
   readonly plantSpecies: string | null;
   readonly plantYaw: number;
   readonly plantScale: number;
+  readonly plantRadius: number;
   /** The Select rail: how far a laid box reaches under and over the cells dragged (metres), and whether a paste skips the source's air. */
   readonly selectDepth: number;
   readonly selectHeight: number;
@@ -77,7 +79,7 @@ export interface WorldBrushState {
   readonly tablePreview: boolean;
 }
 
-export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1, selectDepth: SELECT_REACH_START.depthM, selectHeight: SELECT_REACH_START.heightM, skipAir: false, tablePreview: false, flowSpeed: FLOW_GUIDE_START.speed, flowWidth: FLOW_GUIDE_START.widthM, flowFalloff: FLOW_GUIDE_START.falloffM });
+export const WORLD_BRUSH_START: WorldBrushState = Object.freeze({ sculpt: 'add', shape: 'sphere', soft: true, material: null, wetness: 0, fog: 'fog', density: 8, fill: 'fog', gas: null, liquid: null, depth: 2, fade: 1, reach: 32, boxHeight: 4, spline: 'road', overlay: false, plants: 'pick', plantSpecies: null, plantYaw: 0, plantScale: 1, plantRadius: 8, selectDepth: SELECT_REACH_START.depthM, selectHeight: SELECT_REACH_START.heightM, skipAir: false, tablePreview: false, flowSpeed: FLOW_GUIDE_START.speed, flowWidth: FLOW_GUIDE_START.widthM, flowFalloff: FLOW_GUIDE_START.falloffM });
 
 export const SCULPT_TOOLS = [
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Drag over the ground to add the picked material in front of it (hold Ctrl to dig instead).' },
@@ -118,6 +120,8 @@ export const RULES_TOOLS = [{ id: 'read', label: 'Read', glyph: 'info', key: 'I'
 export const PLANTS_TOOLS = [
   { id: 'pick', label: 'Pick', glyph: 'select', key: 'Q', hint: 'Click a tree, bush or rock the rules grew to pick it (its trunk or the ground under it); drag it to move it over the ground; Delete takes it out. Click where an erased one stood to restore it.' },
   { id: 'add', label: 'Add', glyph: 'raise', key: 'A', hint: 'Click on the ground to add one plant of the picked species there, at the size and turn set below.' },
+  { id: 'grow', label: 'Grow', glyph: 'scatter', key: 'G', hint: 'Click on the ground to grow the picked species in the brush by its own density and spacing, on ground whose material names its scatter, clear of the plants standing; each is a hand-added plant.' },
+  { id: 'clear', label: 'Clear', glyph: 'erase', key: 'C', hint: 'Click on the ground to take out every tree, bush and rock standing in the brush; the rules keep each erase through every later generation.' },
 ] as const;
 
 /** The Select rail's one tool: a drag boxes cells; the keys copy, cut, paste, turn and mirror. */
@@ -173,7 +177,7 @@ export interface WorldBrushArming {
   /** The rules probe has the tool in place of the brush (the Rules rail): the pointer reads, nothing is written. */
   readonly probe?: boolean;
   /** The plants gesture has the tool in place of the brush (the Plants rail). */
-  readonly plants?: { readonly tool: PlantsKind; readonly species: { readonly dressing: string; readonly species: number } | null; readonly yaw: number; readonly scale: number };
+  readonly plants?: { readonly tool: PlantsKind; readonly species: { readonly dressing: string; readonly species: number } | null; readonly yaw: number; readonly scale: number; readonly radius: number };
   /** The select gesture has the tool in place of the brush (the Select rail). */
   readonly select?: { readonly reach: SelectReach; readonly skipAir: boolean; readonly grids: Readonly<Record<number, string>> };
   readonly fill?: { readonly kind: VoxelFillKind; readonly material: number | null; readonly depthM: number; readonly reachM: number; readonly fadeM: number; readonly sceneId: string | null; readonly spline?: SplineStartVoxels | null; readonly heightM?: number; readonly density?: number; readonly guide?: FlowGuideStart };
@@ -215,7 +219,7 @@ export function worldBrushArming(rail: WorldRail, s: WorldBrushState, palettes: 
   if (rail === 'plants') {
     const options = largeSpeciesOptions(dressings);
     const o = options.find((x) => x.key === s.plantSpecies) ?? options[0] ?? null;
-    return { kind: 'paint', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.plants, plants: { tool: s.plants, species: o === null ? null : { dressing: o.dressing, species: o.species }, yaw: s.plantYaw, scale: s.plantScale } };
+    return { kind: 'paint', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.plants, plants: { tool: s.plants, species: o === null ? null : { dressing: o.dressing, species: o.species }, yaw: s.plantYaw, scale: s.plantScale, radius: Math.min(PLANT_BRUSH_LIMITS.radiusMax, Math.max(PLANT_BRUSH_LIMITS.radiusMin, s.plantRadius)) } };
   }
   if (rail === 'rules') return { kind: 'paint', shape: s.shape, soft: false, voxel: null, uses: WORLD_BRUSH_USES.rules, probe: true };
   if (rail === 'flow') {

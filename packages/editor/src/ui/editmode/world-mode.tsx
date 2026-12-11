@@ -24,11 +24,12 @@
  *   surface under it (its fields, from the view's worker); the column lists
  *   each species of that material's dressing with "grows" or the condition
  *   that fails and the value read, and the fields as numbers. It writes
- *   nothing; the rules are edited on the material's Dressing card.
+ *   nothing; the rules are edited on the material's Scatter card.
  * - **Plants**: the large plants the rules grew (a generated set, never
  *   scene objects): pick one by its trunk or the ground under it, drag it
  *   over the ground, delete it, restore it, turn or size it, or add one of a
- *   species at the cursor; each one plant override command.
+ *   species at the cursor; Grow and Clear brush a species in, or every plant
+ *   out, round the click; each one plant override command.
  * - **Select**: a drag boxes cells of the world or of a building's grid;
  *   Copy (Ctrl+C) or Cut (Ctrl+X) holds the box, Paste (Ctrl+V) shows it
  *   under the cursor (R turns, M mirrors) and a click sends one `copy`
@@ -51,7 +52,7 @@
  */
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import { FLUID_PRESETS, type FluidPreset } from '@thirdlight/project-model/fluid-presets';
-import { DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { DRESSING_LIMITS, PLANT_BRUSH_LIMITS } from '@thirdlight/project-model/dressing';
 import { SHAPE_FULL, VOXEL_SIZE_M, WETNESS_MAX, type BrushShape } from '@thirdlight/voxel';
 
 import type { BrushStore } from '../../session/brush';
@@ -229,7 +230,7 @@ function MakeMedium({ view, use }: { view: SceneModeView; use: 'gas' | 'liquid' 
   );
 }
 
-const NO_KIT = 'The plants and the dressings Meadow, Shore and Gravel come with the Basic Kit (Create → Basic Kit); a ground made before it is added grows nothing until its material names a dressing.';
+const NO_KIT = 'The plants and the scatters Meadow, Shore and Gravel come with the Basic Kit (Create → Basic Kit); a ground made before it is added grows nothing until its material names a scatter.';
 
 /**
  * The starter grounds: a button a ground material that can be made (plain
@@ -253,7 +254,7 @@ function MakeGround({ view, empty }: { view: SceneModeView; empty?: boolean }): 
     <div className="tl-world-mode__make">
       {empty === true && <p className="tl-hint">{NO_MATERIAL}</p>}
       {offered.map((o) => (
-        <button key={o.ground.id} type="button" className="tl-btn" aria-label={`make a ${o.ground.name.toLowerCase()} material`} title={o.dressing ? `A plain ${o.ground.name.toLowerCase()} ground that grows ${o.ground.grows} (the dressing ${o.ground.dressing}).` : `A plain ${o.ground.name.toLowerCase()} ground.`} onClick={() => void make(o.ground)}>
+        <button key={o.ground.id} type="button" className="tl-btn" aria-label={`make a ${o.ground.name.toLowerCase()} material`} title={o.dressing ? `A plain ${o.ground.name.toLowerCase()} ground that grows ${o.ground.grows} (the scatter ${o.ground.dressing}).` : `A plain ${o.ground.name.toLowerCase()} ground.`} onClick={() => void make(o.ground)}>
           Make a {o.ground.name.toLowerCase()} material
         </button>
       ))}
@@ -479,7 +480,7 @@ function MakeGroundSection({ view }: { view: SceneModeView }): JSX.Element | nul
   );
 }
 
-/** What grows at the cursor and why not, and the surface's fields there. Reads only: the rules are the material's Dressing card's. */
+/** What grows at the cursor and why not, and the surface's fields there. Reads only: the rules are the material's Scatter card's. */
 function RulesColumn(view: SceneModeView): JSX.Element {
   const { world } = useWorldBrush(view, 'rules');
   useWorldStatus(view, 'Rules', RULES_HINT, world, { brush: false });
@@ -525,7 +526,7 @@ function RulesColumn(view: SceneModeView): JSX.Element {
                 </li>
               ))}
             </ul>
-            {answer.dressing !== null && <p className="tl-hint">The rules are edited on the material's Dressing card (Project → {answer.material.name} → Voxel use → Dressing). Cover is drawn within about 40 m of the camera.</p>}
+            {answer.dressing !== null && <p className="tl-hint">The rules are edited on the material's Scatter card (Project → {answer.material.name} → Voxel use → Scatter). Cover is drawn within about 40 m of the camera.</p>}
           </Section>
           <Section title="The ground here">
             <dl className="tl-world-rules__fields" aria-label="surface fields at the cursor">
@@ -583,7 +584,7 @@ function PickedPlantSection({ view }: { view: SceneModeView }): JSX.Element {
   );
 }
 
-/** The large plants the rules grew: pick, move, delete, restore and add. They are a generated set, never scene objects. */
+/** The large plants the rules grew: pick, move, delete, restore and add, and the Grow and Clear brushes. They are a generated set, never scene objects. */
 function PlantsColumn(view: SceneModeView): JSX.Element {
   const { state, set, world } = useWorldBrush(view, 'plants');
   const t = PLANTS_TOOLS.find((x) => x.id === state.plants) ?? PLANTS_TOOLS[0];
@@ -596,13 +597,17 @@ function PlantsColumn(view: SceneModeView): JSX.Element {
       <Section title="Tool">
         <ToolGrid tools={PLANTS_TOOLS} active={state.plants} onPick={(id) => set({ plants: id as PlantsKind })} aria="world plants tool" cols={3} disabled={world === null} />
       </Section>
-      {options.length === 0 && <p className="tl-hint">No dressing holds a large species yet: give a ground material's dressing one (Project → the material → Dressing → a species of class large). Trees, bushes and rocks then grow where its rules say.</p>}
+      {options.length === 0 && <p className="tl-hint">No scatter holds a large species yet: give a ground material's scatter one (Project → the material → Scatter → a species of class large). Trees, bushes and rocks then grow where its rules say.</p>}
       {state.plants === 'pick' ? (
         <Section title="Picked">
           <PickedPlantSection view={view} />
         </Section>
+      ) : state.plants === 'clear' ? (
+        <Section title="Brush">
+          <SliderField label="Radius" aria="plants brush radius" value={state.plantRadius} min={PLANT_BRUSH_LIMITS.radiusMin} max={PLANT_BRUSH_LIMITS.radiusMax} step={0.5} unit="m" hint="Every plant whose foot stands this far from the click, across the ground, is taken out." onChange={(plantRadius) => set({ plantRadius })} />
+        </Section>
       ) : (
-        <Section title="Adds" aside={<span className="tl-sec__note">{picked === null ? '' : picked.dressingName}</span>}>
+        <Section title={state.plants === 'grow' ? 'Grows' : 'Adds'} aside={<span className="tl-sec__note">{picked === null ? '' : picked.dressingName}</span>}>
           <label className="tl-field">
             <span className="tl-field__label">species</span>
             <select className="tl-input" aria-label="plants add species" value={picked?.key ?? ''} disabled={options.length === 0} onChange={(e) => set({ plantSpecies: e.target.value })}>
@@ -613,11 +618,17 @@ function PlantsColumn(view: SceneModeView): JSX.Element {
               ))}
             </select>
           </label>
-          <SliderField label="Turn" aria="plants add turn" value={state.plantYaw} min={0} max={360} step={15} unit="°" hint="The added plant's turn about up." onChange={(plantYaw) => set({ plantYaw })} />
-          <SliderField label="Size" aria="plants add size" value={state.plantScale} min={0.25} max={4} step={0.05} decimals={2} hint="The added plant's uniform size." onChange={(plantScale) => set({ plantScale })} />
+          {state.plants === 'grow' ? (
+            <SliderField label="Radius" aria="plants brush radius" value={state.plantRadius} min={PLANT_BRUSH_LIMITS.radiusMin} max={PLANT_BRUSH_LIMITS.radiusMax} step={0.5} unit="m" hint="The species grows this far round the click, by its own density, spacing, size and turn, on ground whose material names its scatter." onChange={(plantRadius) => set({ plantRadius })} />
+          ) : (
+            <>
+              <SliderField label="Turn" aria="plants add turn" value={state.plantYaw} min={0} max={360} step={15} unit="°" hint="The added plant's turn about up." onChange={(plantYaw) => set({ plantYaw })} />
+              <SliderField label="Size" aria="plants add size" value={state.plantScale} min={0.25} max={4} step={0.05} decimals={2} hint="The added plant's uniform size." onChange={(plantScale) => set({ plantScale })} />
+            </>
+          )}
         </Section>
       )}
-      <p className="tl-hint">These plants are grown by the rules of the dressings their ground's materials name, and made again where the ground or the rules change; a hand edit here (a delete, a move, an added plant) is kept through that. Each is one step on the undo line. They are drawn within the world's detail reach, their cells beyond it.</p>
+      <p className="tl-hint">These plants are grown by the rules of the scatters their ground's materials name, and made again where the ground or the rules change; a hand edit here (a delete, a move, an added plant, a brush's erases and added plants) is kept through that. Each is one step on the undo line. They are drawn within the world's detail reach, their cells beyond it.</p>
     </div>
   );
 }
@@ -705,7 +716,7 @@ export const worldMode: SceneEditModeKind = {
     { id: 'spline', label: 'Splines', glyph: 'ramp', hint: 'Start a road, a path or a river as a spline that writes voxels.', navigate: WHAT_NAVIGATE },
     { id: 'flow', label: 'Flow', glyph: 'ramp', hint: 'Lay flow guides the water follows, and see which way it flows.', navigate: WHAT_NAVIGATE },
     { id: 'rules', label: 'Rules', glyph: 'rules', hint: 'Read what grows at a point of the ground and why not: the conditions at the cursor.', navigate: WHAT_NAVIGATE },
-    { id: 'plants', label: 'Plants', glyph: 'scatter', hint: 'Pick, move, delete, restore or add the trees, bushes and rocks the rules grew.', navigate: WHAT_NAVIGATE },
+    { id: 'plants', label: 'Plants', glyph: 'scatter', hint: 'Pick, move, delete, restore or add the trees, bushes and rocks the rules grew, or grow and clear them with a brush.', navigate: WHAT_NAVIGATE },
     { id: 'select', label: 'Select', glyph: 'select', hint: 'Box cells of the world or a building, then copy or cut them and paste them elsewhere, turned or mirrored.', navigate: WHAT_NAVIGATE },
   ],
   tools: ['voxel-brush'],

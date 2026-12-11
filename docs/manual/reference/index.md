@@ -21,16 +21,16 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents](content.md) | Content blocks |
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
-| [Content documents (animators to loadable)](content-blocks-animators.md) | 19 sections |
-| [Content documents (collisionLayers to lighting)](content-blocks-collision-layers.md) | collisionLayers — Collision layers, lightLayers — Light layers, netEndpoints — Network endpoints, saveSchema — Project saves, settings — Gameplay settings, scenes — Scenes, startScenes — Start scenes, assets — Assets, prefabs — Prefabs, behaviors — Behaviors, behaviorTrust — Script trust, lighting — Baked lighting |
+| [Content documents (animators to tags)](content-blocks-animators.md) | 18 sections |
+| [Content documents (loadable to lighting)](content-blocks-loadable.md) | 13 sections |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setTransform)](ops-detail-a-s.md) | 98 sections |
-| [Command op arguments (setUiDocument to writeKitTestScene)](ops-detail-s-w.md) | setUiDocument, setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
-| [Types (AcknowledgeBehaviorTrustArgs to GameMode)](types-a-g.md) | 98 sections |
-| [Types (GameShell to PublishAssetAnimation)](types-g-p.md) | 101 sections |
-| [Types (PublishAssetArgs to UiTweenKind)](types-p-u.md) | 83 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to setStartScenes)](ops-detail-a-s.md) | 95 sections |
+| [Command op arguments (setTags to writeKitTestScene)](ops-detail-s-w.md) | setTags, setTimeline, setTransform, setUiDocument, setUiTheme, setVoxelKit, undo, unpackPrefab, updateEntity, updatePrefab, writeKitTestScene |
+| [Types (AcknowledgeBehaviorTrustArgs to GameDataJson)](types-a-g.md) | 97 sections |
+| [Types (GameMode to PropertyVisibility)](types-g-p.md) | 103 sections |
+| [Types (PublishAssetAnimation to UiTweenKind)](types-p-u.md) | 84 sections |
 | [Types (UiWidget to WindOctave)](types-u-w.md) | 33 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
@@ -62,9 +62,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
-| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 32 sections |
-| [Limits and defaults: project-model (part 2, from `material-layers.ts`)](limits-project-model-2.md) | 28 sections |
-| [Limits and defaults: project-model (part 3, from `timelines.ts`)](limits-project-model-3.md) | 14 sections |
+| [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
+| [Limits and defaults: project-model (part 2, from `material-alpha.ts`)](limits-project-model-2.md) | 29 sections |
+| [Limits and defaults: project-model (part 3, from `texture-streaming.ts`)](limits-project-model-3.md) | 15 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |

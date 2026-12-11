@@ -141,6 +141,29 @@ describe('voxel ground cover through the point-set cover path', () => {
     s.cover.dispose();
   });
 
+  it('draws a structure grid\'s floors\' cover where the grid stands, turned with it; its reach is its world\'s; it moves with the grid', () => {
+    const s = stage();
+    s.cover.setReach((world) => (world === 'town' ? 12 : null));
+    const a = pointSet(60, 0, 0);
+    s.cover.voxels.receive('town#3', EDGE, [wire(0, 0, set('ruin', 0, GRASS, a))], { world: 'town', position: [100, 2, 50], yawRad: Math.PI / 2 });
+    const id = `${VOXEL_COVER_SOURCE}town#3|ruin|0`;
+    expect(s.cover.voxels.worldOf(id)).toBe('town');
+    // The eye stands over the grid's floor where it stands: (100, 50) is the grid's corner, its +x runs toward -z.
+    s.frames(104, 44, 4);
+    expect(s.table.taken.length).toBe(1);
+    const src = s.table.taken[0]!;
+    expect(src.cover!.reach).toBe(12);
+    // A row's place (the grid's frame) taken through the set's matrix lands where the grid's cell does.
+    const row = liveRows(src)[0]!;
+    const at = new THREE.Vector3(row[0]!, row[1]!, row[2]!).applyMatrix4(src.world);
+    expect([at.x, at.y, at.z].map((v) => Math.round(v * 1000) / 1000)).toEqual([100 + row[2]!, 2 + row[1]!, 50 - row[0]!].map((v) => Math.round(v * 1000) / 1000));
+    // Moved: the same rows, drawn where it stands now.
+    s.cover.voxels.place('town#3', { world: 'town', position: [10, 0, 0], yawRad: 0 });
+    const moved = new THREE.Vector3(row[0]!, row[1]!, row[2]!).applyMatrix4(s.table.taken[s.table.taken.length - 1]!.world);
+    expect([moved.x, moved.z].map((v) => Math.round(v * 1000) / 1000)).toEqual([10 + row[0]!, row[2]!].map((v) => Math.round(v * 1000) / 1000));
+    s.cover.dispose();
+  });
+
   it('replaces a column\'s set alone, lets a column go at once, and a species with its last column', () => {
     const s = stage();
     const grassId = `${VOXEL_COVER_SOURCE}town|meadow|0`;
@@ -250,17 +273,20 @@ describe('voxel ground cover through the point-set cover path', () => {
 
   it('reaches the path from a world\'s draw batches: after the batch\'s chunks, with the drawn level\'s budget, gone with the world', () => {
     const calls: unknown[][] = [];
-    const sink = { receive: (...a: unknown[]) => void calls.push(['receive', ...a]), close: (...a: unknown[]) => void calls.push(['close', ...a]), setBudget: (...a: unknown[]) => void calls.push(['budget', ...a]) };
+    const sink = { receive: (...a: unknown[]) => void calls.push(['receive', ...a]), close: (...a: unknown[]) => void calls.push(['close', ...a]), setBudget: (...a: unknown[]) => void calls.push(['budget', ...a]), place: (...a: unknown[]) => void calls.push(['place', ...a]) };
     const renderer = { backend: { isWebGLBackend: true, get: () => ({}), copyTextureToTexture: () => undefined }, initTexture: () => undefined, copyTextureToTexture: () => undefined } as VoxelGridRenderer;
     const scene = new THREE.Scene();
     const draws = new VoxelWorldDraws({ scene: () => scene, renderer: () => renderer, report: () => undefined, cover: () => sink });
     const cover = [wire(0, 0, set('meadow', 0, GRASS, pointSet(10, 0, 0)))];
     const batch = (extra: Partial<ChunkDrawBatch>): ChunkDrawBatch => ({ world: 'town', edge: chunkGrid(32).edge, chunks: [], swaps: [], sentAt: 0, joinMs: 0, ...extra });
     draws.receive(batch({ cover }));
-    expect(calls.filter((c) => c[0] === 'receive')).toEqual([['receive', 'town', 32, cover]]);
-    // A structure grid's batches carry none: its cover is not the world grid's.
-    draws.receive(batch({ world: 'town|grid:7', place: { world: 'town', grid: 7, position: [0, 0, 0], yawRad: 0, box: { minX: 0, minY: 0, minZ: 0, maxX: 15, maxY: 15, maxZ: 15 } }, cover }));
-    expect(calls.filter((c) => c[0] === 'receive').length).toBe(1);
+    expect(calls.filter((c) => c[0] === 'receive')).toEqual([['receive', 'town', 32, cover, undefined]]);
+    // A structure grid's batches carry its floors' cover, in its frame: handed on with where the grid stands.
+    draws.receive(batch({ world: 'town#7', place: { world: 'town', grid: 7, position: [4, 0, 2], yawRad: 0.5, box: { minX: 0, minY: 0, minZ: 0, maxX: 15, maxY: 15, maxZ: 15 } }, cover }));
+    expect(calls.filter((c) => c[0] === 'receive')).toEqual([['receive', 'town', 32, cover, undefined], ['receive', 'town#7', 32, cover, { world: 'town', position: [4, 0, 2], yawRad: 0.5 }]]);
+    // The grid moved: its cover moves with it.
+    draws.placeGrid('town#7', { position: [6, 1, 2], yawRad: 1 });
+    expect(calls.filter((c) => c[0] === 'place')).toEqual([['place', 'town#7', { world: 'town', position: [6, 1, 2], yawRad: 1 }]]);
     draws.receive(batch({ closed: true }));
     expect(calls.filter((c) => c[0] === 'close')).toEqual([['close', 'town']]);
     draws.dispose();

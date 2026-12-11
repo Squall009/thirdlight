@@ -57,6 +57,7 @@ import type { PaletteStore } from './palette-store';
 import { OverlayMerge } from './stream-overlay';
 import type { VoxelOverlay } from './voxel-overlay';
 import { DRESSING_CLEAR_FLOATS } from './dressing-rules';
+import type { GridFrame } from './grid-place';
 import { DERIVED_PART } from './record';
 import { SURFACE_DISTANCE_CAP_M, SURFACE_FIELDS_FED_BY } from './surface-fields';
 import { surfaceFieldsInputOf } from './surface-fields-job';
@@ -116,6 +117,34 @@ export function binClearBoxes(boxes: Float32Array, side: number, keyOf: (cx: num
     out.set(k, bin);
   }
   return out;
+}
+
+/**
+ * A keep-clear list (world metres) in a structure grid's frame: each box turned into the grid and grown to the box
+ * round its four turned corners, so a prop standing on a structure's floor keeps that floor's cover clear as it
+ * keeps the ground's. The ids are kept: a moved prop is told apart as in the world's own list.
+ */
+export function clearBoxesInFrame(list: CoverClearBoxes, frame: Pick<GridFrame, 'toGrid'>): CoverClearBoxes {
+  const out = new Float32Array(list.ids.length * DRESSING_CLEAR_FLOATS);
+  for (let i = 0; i < list.ids.length; i++) {
+    const o = i * DRESSING_CLEAR_FLOATS;
+    const b = list.boxes;
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    let y = 0;
+    for (let k = 0; k < 4; k++) {
+      const g = frame.toGrid(k & 1 ? b[o + 3]! : b[o]!, b[o + 1]!, k & 2 ? b[o + 5]! : b[o + 2]!);
+      x0 = Math.min(x0, g[0]);
+      x1 = Math.max(x1, g[0]);
+      z0 = Math.min(z0, g[2]);
+      z1 = Math.max(z1, g[2]);
+      y = g[1];
+    }
+    out.set([x0, y, z0, x1, y + (b[o + 4]! - b[o + 1]!), z1], o);
+  }
+  return { ids: [...list.ids], boxes: out };
 }
 
 /** One species' points over a chunk column as the cover job answers them: opaque here but for the buffer handed over. */

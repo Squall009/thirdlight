@@ -36,9 +36,12 @@ const FULL: DressingSpecies = {
   class: 'cover',
   density: 6,
   spacing: 0.25,
+  clearOthers: 0.6,
   scale: [0.8, 1.3],
   yaw: 180,
   align: 0.5,
+  hang: '-z',
+  float: true,
   sink: 0.05,
   seed: 7,
   conditions: {
@@ -103,7 +106,7 @@ describe('the dressing asset (format 1)', () => {
     expect(JSON.stringify(meadow)).toBe(JSON.stringify(ALL));
     expect(Object.keys(meadow!)).toEqual(['dressingFormat', 'dressingId', 'name', 'species']);
     // Every field the format has is in the record that came back: the list a field added later must join.
-    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'scale', 'yaw', 'align', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway']);
+    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'clearOthers', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway']);
     // A large species' drawing fields (a cover species is refused them), each kept: with the cover's, every field of the format.
     expect(Object.keys(meadow!.species[2]!)).toEqual(['model', 'class', 'density', 'sink', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'bendAway']);
     expect(meadow!.species[2]).toEqual(TREE_DRAWN);
@@ -132,6 +135,10 @@ describe('the dressing asset (format 1)', () => {
     expect(d.species[2]).toEqual({ model: 'oak-tree', class: 'large', density: 0.01 });
     expect(load({ dressings: [{ ...MEADOW, species: [] }] }).ok).toBe(true);
     expect([...DRESSING_CLASSES]).toEqual(['cover', 'large']);
+    // A hanging species' yaw is a spread round the fall line, absent 0: a spread of 0 goes, a whole turn stays.
+    const hung = canonicalDressing({ ...MEADOW, species: [{ model: 'vine', class: 'cover', density: 2, hang: '+x', yaw: 0 }, { model: 'vine', class: 'cover', density: 2, hang: '+x', yaw: 360 }] });
+    expect(canonicalDressing({ ...MEADOW, species: [{ model: 'lily', class: 'cover', density: 1, float: false }] }).species[0]).toEqual({ model: 'lily', class: 'cover', density: 1 });
+    expect(hung.species).toEqual([{ model: 'vine', class: 'cover', density: 2, hang: '+x' }, { model: 'vine', class: 'cover', density: 2, yaw: 360, hang: '+x' }]);
   });
 
   it('refuses bad values: the format, unknown fields at every level, each field out of form, a condition the vocabulary lacks', () => {
@@ -161,6 +168,13 @@ describe('the dressing asset (format 1)', () => {
       [{ ...FULL, blobShadow: 1 }, 'field_unexpected', `${S}/blobShadow`],
       [{ ...FULL, impostorSize: 0.02 }, 'field_unexpected', `${S}/impostorSize`],
       [{ ...TREE_DRAWN, coverDistance: 20 }, 'field_unexpected', `${S}/coverDistance`],
+      [{ ...FULL, hang: 'y' }, 'field_value', `${S}/hang`],
+      [{ ...TREE_DRAWN, hang: '+z' }, 'field_unexpected', `${S}/hang`],
+      [{ ...FULL, float: 1 }, 'field_type', `${S}/float`],
+      [{ ...FULL, clearOthers: 9 }, 'field_value', `${S}/clearOthers`],
+      [{ ...FULL, clearOthers: -1 }, 'field_value', `${S}/clearOthers`],
+      [{ ...TREE_DRAWN, clearOthers: 101 }, 'field_value', `${S}/clearOthers`],
+      [{ ...TREE_DRAWN, float: true }, 'field_unexpected', `${S}/float`],
       [{ ...TREE_DRAWN, castShadow: 'yes' }, 'field_type', `${S}/castShadow`],
       [{ ...TREE_DRAWN, castShadow: undefined }, 'field_unexpected', `${S}/shadowDistance`],
       [{ ...TREE_DRAWN, shadowDistance: 0 }, 'field_value', `${S}/shadowDistance`],
@@ -230,12 +244,14 @@ describe('the dressing asset (format 1)', () => {
 
   it('gives the scatter core each species as a ground cover rule it takes: its placement fields are the rule\'s own', () => {
     const rule = dressingSpeciesRule(FULL, 3);
-    expect(rule).toEqual({ id: 's3', asset: { assetId: 'reed', piece: 'reed_tall' }, density: 6, spacing: 0.25, scale: [0.8, 1.3], yaw: 180, align: 0.5, sink: 0.05, seed: 7, cover: true, coverDistance: 25, bendAway: 0.4 });
+    expect(rule).toEqual({ id: 's3', asset: { assetId: 'reed', piece: 'reed_tall' }, density: 6, spacing: 0.25, scale: [0.8, 1.3], yaw: 180, align: 0.5, hang: '-z', sink: 0.05, seed: 7, cover: true, coverDistance: 25, bendAway: 0.4 });
     // A large species is a stored rule carrying its drawing fields as the stored path reads them.
     const tree = dressingSpeciesRule(TREE_DRAWN, 1);
     expect(tree).toEqual({ id: 's1', asset: { assetId: 'oak-tree' }, density: 0.005, sink: 0.3, castShadow: true, shadowDistance: 40, blobShadow: 1.5, impostorSize: 0.02, bendAway: 0 });
     const errors: unknown[] = [];
-    validateScatterRules([rule, dressingSpeciesRule(TREE, 0), tree], '/rules', errors as never, false);
+    // `hang` is a dressing's alone (the cover path reads it; a stored rule has none): the rest is a stored rule's.
+    const { hang: _hang, ...stored } = rule;
+    validateScatterRules([stored, dressingSpeciesRule(TREE, 0), tree], '/rules', errors as never, false);
     expect(errors).toEqual([]);
     // Absent fields stay absent: a species without them is the rule it was.
     expect(dressingSpeciesRule(TREE, 0)).toEqual({ id: 's0', asset: { assetId: 'oak-tree' }, density: 0.01, spacing: 9, scale: [0.9, 1.4] });

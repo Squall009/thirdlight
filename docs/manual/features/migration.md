@@ -333,7 +333,7 @@ them.
   ([Structures](voxel/structures.md)).
 - **Heightfield terrain** (`terrain`, its tiles, rule materials, scatter
   and ground cover): a voxel world's terrain role, its
-  [materials](voxel/materials.md) and [dressings](voxel/dressing.md) (ground
+  [materials](voxel/materials.md) and [scatters](voxel/scatter.md) (ground
   cover and large plants).
 - **Generated architecture** (`architecture`, the graphs of kind
   `architecture-style`, `architecture-preset`, `room-program`,

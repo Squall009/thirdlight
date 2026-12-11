@@ -77,7 +77,7 @@ owner's word. Items named below are that plan's.
   builder's way (model children with a `voxelPortal`) is the documented one.
 - **E101** — `setDressing`'s follow-up commands and `revision_conflict`: built in 49h.7. The answer's `followed`
   `[{op, ok, requestId, revision}]` and `stepRevision` are documented (`concepts/editor-and-api`,
-  `features/voxel/dressing`): send the next command at `stepRevision`. MCP `tl_command` answers
+  `features/voxel/scatter`): send the next command at `stepRevision`. MCP `tl_command` answers
   `nextExpectedRevision` (the step's revision when it ran follow-ups, else the command's). The stamp materials stay
   their own commands in the same undo step, as before.
 - **E104** — the backend restarts: the start script reports a backend killed by a signal as a failure and logs the

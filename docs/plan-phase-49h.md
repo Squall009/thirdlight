@@ -1532,7 +1532,7 @@ stores, ships or validates changed. No pictures (nothing drawn changed).
   real backend: a structure made with `prop: "sf-door"` answers the warning and stores no prop; a later edit and the
   copy that names its own leaf answer none.
 - **E101 the revision to send next.** `followed` and `stepRevision` documented (`concepts/editor-and-api`,
-  `features/voxel/dressing`, the `tl_command` tool docs); MCP `tl_command` answers `nextExpectedRevision`
+  `features/voxel/scatter`, the `tl_command` tool docs); MCP `tl_command` answers `nextExpectedRevision`
   (`stepRevision` when the step ran follow-ups, else `revision`; none for a voxel world op). Test:
   `large-plants.test.ts` through MCP (in-memory transport, real backend): the `setMaterial` naming a dressing with a
   new large species answers `followed` setMaterial, setMaterial, setAssetOptions, `stepRevision` = revision + 3 =

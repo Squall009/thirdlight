@@ -35,7 +35,7 @@ Through the API it is a [`setMaterial`](../../reference/ops-detail-a-s.md#op-set
   "voxel": {"id": 31, "use": "gas", "gas": {"color": "#dfe6ea", "density": 0.5}}}}}
 ```
 
-A gas names no kit and no dressing. Changing the colour or the density is
+A gas names no kit and no scatter. Changing the colour or the density is
 live: nothing is remeshed.
 
 ## Filling a hollow

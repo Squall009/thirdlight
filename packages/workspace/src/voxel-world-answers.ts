@@ -138,9 +138,10 @@ export type VoxelWorldOpArgs =
        * The world's large plant `plant` taken away: a generated one (its candidate key
        * `<dressing>:<species>:<ix>,<iz>`) erased, whatever its rules say, until restored; an added one (`+<n>`, its
        * place in the added list) gone. Writes `plants/overrides.json`; the plant's cells leave the prop overlay in
-       * the same step.
+       * the same step. As a brush (`at`, `radius`): every plant standing within `radius` m of `at` across the ground,
+       * each erased as one would be.
        */
-      args: { world: string; plant: string };
+      args: { world: string; plant: string } | { world: string; at: [number, number, number]; radius: number };
     }
   | {
       op: 'plantsMove';
@@ -152,8 +153,13 @@ export type VoxelWorldOpArgs =
     }
   | {
       op: 'plantsAdd';
-      /** A plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` after). */
-      args: { world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number };
+      /**
+       * A plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` after). As a
+       * brush (`radius` in place of `yaw` and `scale`): the species' candidates within `radius` m of `at` on ground
+       * naming the dressing, its conditions not asked, none within its spacing (or another species' clearOthers) of
+       * a plant standing, each added with its rules' size and turn.
+       */
+      args: { world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } | { world: string; dressing: string; species: number; at: [number, number, number]; radius: number };
     }
   | {
       op: 'plantsRestore';
@@ -518,6 +524,8 @@ export interface VoxelWorldsOptions {
    * sets; absent: the default, 2 m, no fine level baked).
    */
   scenes?(projectId: string): readonly unknown[];
+  /** The project's content as stored: the materials and dressings a large-plant brush add grows from (absent: none, so it is refused). */
+  content?(projectId: string): unknown;
   /** A world's sea set again in its scenes moved its composed cells: the change the editor's feed names (the chunks to read again). */
   onSeaChanged?(projectId: string, change: VoxelCommandApplied): void;
   /** The structures' generator (default the building generator; tests give one of another version). */

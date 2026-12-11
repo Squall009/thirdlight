@@ -11,7 +11,7 @@
  */
 import type { FadeRange } from '@thirdlight/shared';
 import type { DressingAreaBox, DressingConditions, DressingDef, DressingNoise, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
-import { DRESSING_COVER_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { DRESSING_COVER_FIELDS, DRESSING_COVER_PLACEMENT_FIELDS, DRESSING_FORMAT, DRESSING_LARGE_FIELDS, DRESSING_LAST_LEVEL_TRIANGLES_ADVISED, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
 import { FOLIAGE_NEAR_METRES } from '@thirdlight/runtime';
 import { resolvedVoxelParts, voxelUseTakesKit, type MaterialVoxel } from '@thirdlight/project-model/voxel-materials';
 import { DRESSING_CONDITIONS, type DressingConditionName } from '@thirdlight/voxel';
@@ -58,8 +58,9 @@ export function withSpecies(d: DressingDef, index: number, patch: Partial<Dressi
     for (const k of Object.keys(patch) as (keyof DressingSpecies)[]) if (patch[k] === undefined) delete next[k];
     // A cover species' spacing has the cover job's bound; a class change brings it inside.
     if (next.class === 'cover' && next.spacing !== undefined && next.spacing > DRESSING_LIMITS.coverSpacingMax) next.spacing = DRESSING_LIMITS.coverSpacingMax;
+    if (next.class === 'cover' && next.clearOthers !== undefined && next.clearOthers > DRESSING_LIMITS.coverClearOthersMax) next.clearOthers = DRESSING_LIMITS.coverClearOthersMax;
     // A class change leaves the other class's drawing fields behind (the format refuses them on this one).
-    for (const k of next.class === 'cover' ? DRESSING_LARGE_FIELDS : DRESSING_COVER_FIELDS) delete next[k];
+    for (const k of next.class === 'cover' ? DRESSING_LARGE_FIELDS : [...DRESSING_COVER_FIELDS, ...DRESSING_COVER_PLACEMENT_FIELDS]) delete next[k];
     return next;
   }));
 }

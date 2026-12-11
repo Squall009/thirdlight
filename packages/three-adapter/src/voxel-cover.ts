@@ -24,15 +24,20 @@
  * only the share of its points with the lowest thresholds (the sets are
  * sorted by threshold), so the cover thins evenly and never ends at a place.
  *
+ * **A structure grid's cover** arrives with its own batches, its points in
+ * the grid's frame: its species are sources placed where the grid stands
+ * (turned with it), and move with it; its reach is its world's.
+ *
  * Nothing here is stored; a world's cover goes when its draws close.
  */
 import { frameSliceMs, residentBytes } from '@thirdlight/shared';
 import { COVER_POINT_FLOATS, VOXEL_COVER_POINT_BYTES, type CoverPointSet, type ScatterRule, type VoxelCoverSet } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M, type ChunkCoverWire } from '@thirdlight/voxel';
+import { sourceChunkBox } from './cover-gpu';
 
 /** What the voxel source uses of the point-set cover path (`CoverGpu`). */
 export interface PointCoverPath {
-  setPoints(id: string, rules: readonly ScatterRule[], origin: readonly number[], chunk: readonly [number, number], chunks: ReadonlySet<string>): void;
+  setPoints(id: string, rules: readonly ScatterRule[], origin: readonly number[], chunk: readonly [number, number], chunks: ReadonlySet<string>, yaw?: number): void;
   invalidatePoints(id: string, rect: readonly [number, number, number, number] | null): void;
   dropPoints(id: string, cx: number, cz: number): void;
   remove(id: string): void;
@@ -43,6 +48,13 @@ export const VOXEL_COVER_SOURCE = 'voxel-cover|';
 
 /** Steps the kept share moves in when the points held pass the budget (a share that followed every arrival would rewrite every row each time). */
 const SHARE_STEPS = 16;
+
+/** Where a structure grid's cover stands: its grid's place (its points are in the grid's frame) and the world it is a grid of. */
+export interface VoxelCoverPlace {
+  readonly world: string;
+  readonly position: readonly [number, number, number];
+  readonly yawRad: number;
+}
 
 /** One species of a world: a point source of the path. */
 interface Species {
@@ -83,6 +95,8 @@ export class VoxelCover {
   private readonly species = new Map<string, Species>();
   /** Per world: per chunk column, the species ids that hold a set there. */
   private readonly worlds = new Map<string, Map<string, string[]>>();
+  /** Per structure grid (its draw name): where its cover stands. A world grid's points are in world metres. */
+  private readonly places = new Map<string, VoxelCoverPlace>();
   private readonly asks: { id: string; cx: number; cz: number; reply: (set: CoverPointSet | null) => void }[] = [];
   private points = 0;
   private budget = Infinity;
@@ -100,9 +114,27 @@ export class VoxelCover {
     return id.startsWith(VOXEL_COVER_SOURCE);
   }
 
-  /** The world a point source of the path is a species of (null: not one held here). */
+  /** The world a point source of the path is a species of (a structure grid's: the world it stands in; null: not one held here). */
   worldOf(id: string): string | null {
-    return this.species.get(id)?.world ?? null;
+    const w = this.species.get(id)?.world;
+    return w === undefined ? null : (this.places.get(w)?.world ?? w);
+  }
+
+  /**
+   * Structure grid `name` (its draw name) stands at `place` from now on: its species' points, made in its frame, are
+   * drawn there (the sets need not be made again: they move with the grid).
+   */
+  place(name: string, place: VoxelCoverPlace): void {
+    const was = this.places.get(name);
+    if (was !== undefined && was.yawRad === place.yawRad && was.position.every((v, a) => v === place.position[a])) return;
+    this.places.set(name, { world: place.world, position: [place.position[0], place.position[1], place.position[2]], yawRad: place.yawRad });
+    for (const sp of this.species.values()) if (sp.world === name) this.locate(sp);
+  }
+
+  /** A species' source told where its world stands (a grid's place; a world grid's origin). */
+  private locate(sp: Species): void {
+    const at = this.places.get(sp.world);
+    this.path.setPoints(sp.id, [sp.rule], at?.position ?? [0, 0, 0], [sp.side, sp.side], sp.columns, at?.yawRad ?? 0);
   }
 
   /**
@@ -124,8 +156,12 @@ export class VoxelCover {
     for (const s of this.species.values()) this.path.invalidatePoints(s.id, null);
   }
 
-  /** A batch's cover of world `world` (chunks of `edge` cells): each column's sets replace what it held. */
-  receive(world: string, edge: number, entries: readonly ChunkCoverWire[]): void {
+  /**
+   * A batch's cover of world `world` (chunks of `edge` cells; a structure grid's draw name with its `place`): each
+   * column's sets replace what it held.
+   */
+  receive(world: string, edge: number, entries: readonly ChunkCoverWire[], place?: VoxelCoverPlace): void {
+    if (place !== undefined) this.place(world, place);
     const side = edge * VOXEL_SIZE_M;
     let columns = this.worlds.get(world);
     if (columns === undefined) this.worlds.set(world, (columns = new Map()));
@@ -160,9 +196,10 @@ export class VoxelCover {
       sp.rule = rule;
       sp.ruleKey = ruleKey;
       sp.side = side;
-      this.path.setPoints(id, [rule], [0, 0, 0], [side, side], sp.columns);
+      this.locate(sp);
     }
-    this.path.invalidatePoints(id, [cx * side, cz * side, (cx + 1) * side, (cz + 1) * side]);
+    const at = this.places.get(world);
+    this.path.invalidatePoints(id, at === undefined ? [cx * side, cz * side, (cx + 1) * side, (cz + 1) * side] : sourceChunkBox(at.position, at.yawRad, cx * side, cz * side, side, side));
   }
 
   /** A species no longer grows on a column: its set goes, and the species with its last. */
@@ -201,6 +238,7 @@ export class VoxelCover {
 
   /** A world's draws closed: every species of it goes. */
   close(world: string): void {
+    this.places.delete(world);
     if (!this.worlds.delete(world)) return;
     for (const sp of [...this.species.values()]) {
       if (sp.world !== world) continue;

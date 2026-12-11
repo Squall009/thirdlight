@@ -37,12 +37,21 @@
  * {@link voxelPointScatterSurface}: the same answers read point by point from
  * a world's cells, since a large species' spacing reaches far past a chunk.
  *
+ * **Species keep clear of each other** by their `clearOthers` (dressing.ts):
+ * a job grows its cover species over the chunk and that reach past it, each
+ * by its own rules, then drops a plant within the larger of two species'
+ * distances of a plant of the species that wins (the larger distance, then
+ * the earlier species), judged against what the winner's own rules placed.
+ * The large class is read from the cells: the solid cells its models' stamps
+ * leave (the table's `stamps`, by voxel material), so grass keeps off a
+ * trunk by the tree's distance wherever the tree was stamped.
+ *
  * Nothing is stored: the point sets are derived, made again when the
  * voxels, a dressing or a material's dressing change.
  *
  * Pure: no I/O, no three.js.
  */
-import { seedCellHash } from '@thirdlight/shared';
+import { isPlainObject, seedCellHash } from '@thirdlight/shared';
 import {
   clearedByProp,
   dressingRule,
@@ -73,7 +82,7 @@ import {
   type SurfaceSource,
   type SurfaceTable,
 } from '@thirdlight/voxel';
-import { bakeCoverPoints, COVER_POINT_FLOATS, type CoverPointSet } from './cover-points';
+import { COVER_POINT_FLOATS, coverCandidates, packCoverPoints, type CoverCandidate, type CoverPointSet } from './cover-points';
 import { dressingSpeciesRule, namedDressings, type DressingDef, type DressingSpecies } from './dressing';
 import { scatterRuleSeed, type ScatterGround, type ScatterRect, type ScatterRule, type ScatterSurface } from './scatter';
 import { voxelDressingIds, type BindableMaterial } from './voxel-materials';
@@ -102,10 +111,23 @@ export interface VoxelCoverDressing {
 export interface VoxelCoverTable {
   readonly dressings: readonly VoxelCoverDressing[];
   readonly materials: readonly (readonly [number, number])[];
+  /**
+   * Where the large species stand in the cells: pairs of the voxel material a large species' model's stamp gives its
+   * solid cells and the metres that species keeps other plants off (the most of the species placing that model).
+   * Listed only when some species keeps others clear (absent: none).
+   */
+  readonly stamps?: readonly (readonly [number, number])[];
 }
 
-/** The cover table of a content block: every dressing a voxel material names, its own or its instance chain's. */
-export function voxelCoverTable(content: { readonly materials?: readonly BindableMaterial[]; readonly dressings?: readonly DressingDef[] } | null | undefined): VoxelCoverTable {
+/** What the table reads of an asset record: a model's stamp materials (`voxelStamp`). */
+interface StampedAssetLike {
+  readonly assetId?: unknown;
+  readonly kind?: unknown;
+  readonly voxelStamp?: unknown;
+}
+
+/** The cover table of a content block: every dressing a voxel material names, its own or its instance chain's; with `assets`, where its large species stand. */
+export function voxelCoverTable(content: { readonly materials?: readonly BindableMaterial[]; readonly dressings?: readonly DressingDef[]; readonly assets?: readonly StampedAssetLike[] } | null | undefined): VoxelCoverTable {
   const dressings = namedDressings(content).map((d) => ({ dressingId: d.dressingId, species: d.species }));
   const index = new Map(dressings.map((d, i) => [d.dressingId, i]));
   const materials: [number, number][] = [];
@@ -114,7 +136,28 @@ export function voxelCoverTable(content: { readonly materials?: readonly Bindabl
     if (i !== undefined) materials.push([id, i]);
   }
   materials.sort((a, b) => a[0] - b[0]);
-  return { dressings, materials };
+  const stamps = stampClears(dressings, content?.assets ?? []);
+  return { dressings, materials, ...(stamps.length > 0 ? { stamps } : {}) };
+}
+
+/**
+ * The large species' models' solid stamp materials and the metres each keeps other plants off (none when no species
+ * keeps any clear: nothing reads them then). A model placed by several large species keeps the most of theirs.
+ */
+function stampClears(dressings: readonly VoxelCoverDressing[], assets: readonly StampedAssetLike[]): [number, number][] {
+  if (!dressings.some((d) => d.species.some((s) => (s.clearOthers ?? 0) > 0))) return [];
+  const solidOf = new Map<string, number>();
+  for (const a of assets) {
+    const stamp = isPlainObject(a) ? a.voxelStamp : undefined;
+    const solid = isPlainObject(stamp) ? stamp['solid'] : undefined;
+    if (typeof a?.assetId === 'string' && typeof solid === 'number') solidOf.set(a.assetId, solid);
+  }
+  const out = new Map<number, number>();
+  for (const d of dressings) for (const s of d.species) {
+    const m = s.class === 'large' ? solidOf.get(s.model) : undefined;
+    if (m !== undefined) out.set(m, Math.max(out.get(m) ?? 0, s.clearOthers ?? 0));
+  }
+  return [...out].sort((a, b) => a[0] - b[0]);
 }
 
 /** A box's surfaces with what was read of them so far: each surface's fields once, whichever species asks. */
@@ -169,6 +212,8 @@ export interface VoxelSpeciesSurface {
   grows(material: number): boolean;
   /** Props' boxes rule plants keep clear of (`@thirdlight/voxel` `propClearances`; absent: none). */
   readonly clear?: Float32Array;
+  /** A plant stands on the liquid's surface over its ground where there is one, level (a dressing's `float`). */
+  readonly float?: boolean;
 }
 
 /**
@@ -181,6 +226,8 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
   const { sx, sy, sz, ox, oy, oz, cellM, values } = t.cells;
   const n: number[] = [0, 1, 0];
   let grows = 0;
+  // The last answer's own surface height: a floating plant stands over it, and the next floor down lies under it.
+  let bed = 0;
   const ground: ScatterGround = { x: 0, y: 0, z: 0, slope: 0, wall: false, nx: 0, ny: 1, nz: 0, cavity: () => 0, layer: (layer) => (layer === GROWS_LAYER ? grows : 0) };
   const heightOf = (c: number, row: number): number => {
     const v = values[c * sy + row]!;
@@ -202,6 +249,7 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     ground.x = x;
     ground.z = z;
     ground.y = heightOf(c, row);
+    bed = ground.y;
     ground.slope = 0;
     ground.nx = 0;
     ground.ny = 1;
@@ -211,12 +259,17 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     const p = reader.fields(cx, cz, row, species.rule.distances);
     // A share of the candidates, each picked by its own point and floor: the same pick from whichever chunk asks.
     if (!shareKeeps(species.seed, oy + row, x, z, dressingShare(species.rule, p, x, z))) return ground;
-    reader.normal(cx, cz, row, n);
+    grows = 1;
     ground.slope = p.slope;
+    if (species.float === true && p.waterDepth > 0) {
+      // On the water: at its top, level (the conditions were the bed's).
+      ground.y = p.waterTop;
+      return ground;
+    }
+    reader.normal(cx, cz, row, n);
     ground.nx = n[0]!;
     ground.ny = n[1]!;
     ground.nz = n[2]!;
-    grows = 1;
     return ground;
   };
   const column = (x: number, z: number): [number, number] | null => {
@@ -236,7 +289,9 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
       if (col === null) return null;
       const rows = surfaceRows(t, col[0], col[1]);
       const c = col[0] * sz + col[1];
-      for (let i = rows.length - 1; i >= 0; i--) if (heightOf(c, rows[i]!) < y) return answer(x, z, col[0], col[1], rows[i]!);
+      // Under the floor last answered here (a floating plant's height is its water's, over its own floor).
+      const below = ground.x === x && ground.z === z && ground.y === y ? Math.min(y, bed) : y;
+      for (let i = rows.length - 1; i >= 0; i--) if (heightOf(c, rows[i]!) < below) return answer(x, z, col[0], col[1], rows[i]!);
       return null;
     },
   };
@@ -387,17 +442,134 @@ export function voxelCoverOfCells(cells: SurfaceCells, rect: ScatterRect, table:
   if (table.dressings.length === 0 || table.materials.length === 0) return { sets };
   const reader = voxelSurfaceReader(cells);
   const dressingOf = new Map(table.materials);
+  const grown: GrownSpecies[] = [];
   table.dressings.forEach((d, di) => {
     d.species.forEach((s, si) => {
-      // The large class is stored with the dressing and placed by nothing here.
+      // The large class is placed by the editor and stamped (its cells are read below), never here.
       if (s.class !== 'cover') return;
-      const rule = dressingSpeciesRule(s, si);
-      const surface = voxelScatterSurface(reader, { rule: dressingRule(s.conditions), seed: scatterRuleSeed(rule), grows: (m) => dressingOf.get(m) === di, ...(clear !== undefined ? { clear } : {}) });
-      const points = bakeCoverPoints(bakedSpeciesRule(rule), surface, rect, [0, 0, 0]);
-      if (points.count > 0) sets.push({ dressing: d.dressingId, species: si, rule, points });
+      grown.push({ dressing: d.dressingId, index: si, species: s, rule: dressingSpeciesRule(s, si), di, clear: s.clearOthers ?? 0, kept: [], near: null });
     });
   });
+  // Another species' plants are read as far past the chunk as the largest distance two of them keep.
+  const reach = grown.length > 1 ? Math.max(0, ...grown.map((g) => g.clear)) : 0;
+  const area: ScatterRect = [rect[0] - reach, rect[1] - reach, rect[2] + reach, rect[3] + reach];
+  for (const g of grown) {
+    const surface = voxelScatterSurface(reader, { rule: dressingRule(g.species.conditions), seed: scatterRuleSeed(g.rule), grows: (m) => dressingOf.get(m) === g.di, ...(clear !== undefined ? { clear } : {}), ...(g.species.float === true ? { float: true } : {}) });
+    g.kept = coverCandidates(bakedSpeciesRule(g.rule), surface, reach > 0 ? area : rect);
+  }
+  const stamps = stampCellsNear(cells, table.stamps, rect, Math.max(0, ...grown.map((g) => g.clear)));
+  grown.forEach((g, k) => {
+    const kept = g.kept.filter((c) => c.x >= rect[0] && c.x < rect[2] && c.z >= rect[1] && c.z < rect[3] && !clearedByOthers(grown, k, c) && !stamps.clears(c, g.clear));
+    const points = packCoverPoints(bakedSpeciesRule(g.rule), kept, rect, [0, 0, 0]);
+    if (points.count > 0) sets.push({ dressing: g.dressing, species: g.index, rule: g.rule, points });
+  });
   return { sets };
+}
+
+/** A cover species as a job grows it: where it is in the table, what it keeps others off by, and its own plants over the job's area. */
+interface GrownSpecies {
+  readonly dressing: string;
+  readonly index: number;
+  readonly species: DressingSpecies;
+  readonly rule: ScatterRule;
+  readonly di: number;
+  readonly clear: number;
+  kept: CoverCandidate[];
+  /** Its plants binned by square metres of {@link NEAR_CELL_M} (made when first asked). */
+  near: Map<string, CoverCandidate[]> | null;
+}
+
+/** The side (m) of the squares a job bins plants and stamp cells in for the clearing's searches. */
+const NEAR_CELL_M = 2;
+
+const nearKey = (x: number, z: number): string => `${Math.floor(x / NEAR_CELL_M)},${Math.floor(z / NEAR_CELL_M)}`;
+
+function binned<T extends { readonly x: number; readonly z: number }>(list: readonly T[]): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const c of list) {
+    const k = nearKey(c.x, c.z);
+    let l = out.get(k);
+    if (l === undefined) out.set(k, (l = []));
+    l.push(c);
+  }
+  return out;
+}
+
+/** The binned items within `r` metres of (x, z) across the ground (a superset: the squares the circle meets). */
+function* within<T>(bins: ReadonlyMap<string, T[]>, x: number, z: number, r: number): Generator<T> {
+  for (let bx = Math.floor((x - r) / NEAR_CELL_M); bx <= Math.floor((x + r) / NEAR_CELL_M); bx++)
+    for (let bz = Math.floor((z - r) / NEAR_CELL_M); bz <= Math.floor((z + r) / NEAR_CELL_M); bz++) yield* bins.get(`${bx},${bz}`) ?? [];
+}
+
+/**
+ * Whether plant `c` of species `k` gives way to another species' plant: one within the larger of the two species'
+ * distances, of the species that wins (the larger distance; equal, the earlier in the table).
+ */
+function clearedByOthers(grown: GrownSpecies[], k: number, c: CoverCandidate): boolean {
+  const g = grown[k]!;
+  for (let j = 0; j < grown.length; j++) {
+    const h = grown[j]!;
+    const r = Math.max(g.clear, h.clear);
+    if (j === k || r <= 0 || !(h.clear > g.clear || (h.clear === g.clear && j < k))) continue;
+    h.near ??= binned(h.kept);
+    for (const o of within(h.near, c.x, c.z, r)) if ((o.x - c.x) ** 2 + (o.y - c.y) ** 2 + (o.z - c.z) ** 2 < r * r) return true;
+  }
+  return false;
+}
+
+/** Metres under and over a plant's ground a stamped solid cell keeps it clear within (a trunk standing on that ground). */
+const STAMP_BELOW_M = 1;
+const STAMP_ABOVE_M = 2;
+
+/** A stamped solid cell: its square's least corner across the ground, its bottom and top, and the distance its species keeps. */
+interface StampCell {
+  readonly x: number;
+  readonly z: number;
+  readonly y0: number;
+  readonly y1: number;
+  readonly clear: number;
+}
+
+/**
+ * The large species' stamped solid cells of a box within its chunk `rect` and the most any keeps past it: what clears a
+ * cover plant (`clears(c, own)`: within the larger of its own distance and the stamp's of such a cell's square, across
+ * the ground, the cell between a metre under the plant and two over it).
+ */
+function stampCellsNear(cells: SurfaceCells, stamps: VoxelCoverTable['stamps'], rect: ScatterRect, ownMost: number): { clears(c: CoverCandidate, own: number): boolean } {
+  const none = { clears: () => false };
+  if (stamps === undefined || stamps.length === 0) return none;
+  const clearOf = new Map(stamps);
+  const most = Math.max(ownMost, ...stamps.map((s) => s[1]));
+  if (most <= 0) return none;
+  const { sx, sy, sz, ox, oy, oz, cellM, values } = cells;
+  const found: StampCell[] = [];
+  const x0 = Math.max(0, Math.floor((rect[0] - most) / cellM) - ox);
+  const x1 = Math.min(sx - 1, Math.floor((rect[2] + most) / cellM) - ox);
+  const z0 = Math.max(0, Math.floor((rect[1] - most) / cellM) - oz);
+  const z1 = Math.min(sz - 1, Math.floor((rect[3] + most) / cellM) - oz);
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+    const c = (x * sz + z) * sy;
+    for (let y = 0; y < sy; y++) {
+      const v = values[c + y]!;
+      if (v === 0) continue;
+      const clear = clearOf.get(valueMaterial(v));
+      if (clear !== undefined) found.push({ x: (ox + x) * cellM, z: (oz + z) * cellM, y0: (oy + y) * cellM, y1: (oy + y + 1) * cellM, clear });
+    }
+  }
+  if (found.length === 0) return none;
+  const bins = binned(found);
+  return {
+    clears(c, own) {
+      for (const s of within(bins, c.x, c.z, most + cellM)) {
+        const r = Math.max(own, s.clear);
+        if (r <= 0 || s.y0 > c.y + STAMP_ABOVE_M || s.y1 < c.y - STAMP_BELOW_M) continue;
+        const dx = Math.max(s.x - c.x, 0, c.x - (s.x + cellM));
+        const dz = Math.max(s.z - c.z, 0, c.z - (s.z + cellM));
+        if (dx * dx + dz * dz < r * r) return true;
+      }
+      return false;
+    },
+  };
 }
 
 /**

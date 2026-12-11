@@ -1,4 +1,4 @@
-# Content documents (animators to loadable)
+# Content documents (animators to tags)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -179,33 +179,36 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 | `voxelKits[].gameData` | JSON |  |  | **Game data.** The game's own data for the kit (break, sound, physics defaults …): JSON nested at most 32 deep, shipped as it is, never read by the engine. |
 
 <a id="content-dressings"></a>
-## dressings — Dressings
+## dressings — Scatters
 
-What grows on voxel materials: a dressing is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is kept and placed by no engine code yet.
+What grows on voxel materials: a scatter (stored as a dressing) is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is placed by the editor, stored by tile and stamped into the world.
 
 - In every project: no
 - Written by: [`setDressing`](ops-detail-a-s.md#op-setDressing), [`deleteDressing`](ops-detail-a-s.md#op-deleteDressing)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `dressings` | list of objects | `[]` |  | **Dressings.** The project's dressings (each its own file). |
-| `dressings[].dressingFormat` | int | `1` | 1 – 1, step 1 | **Format.** The dressing record's format (1); a newer one is refused. (required; written by a tool) |
-| `dressings[].dressingId` | string, id, 1–64 chars |  |  | **Id.** The stable dressing id. (required; format id) |
+| `dressings` | list of objects | `[]` |  | **Scatters.** The project's scatters (each its own file). |
+| `dressings[].dressingFormat` | int | `1` | 1 – 1, step 1 | **Format.** The scatter record's format (1); a newer one is refused. (required; written by a tool) |
+| `dressings[].dressingId` | string, id, 1–64 chars |  |  | **Id.** The stable scatter id. (required; format id) |
 | `dressings[].name` | string, name, 1–128 chars |  |  | **Name.** Shown in the project window. (required; format name) |
 | `dressings[].species` | list of objects | `[]` |  | **Species.** The species entries, in order (an entry's place in the list is part of its seed: moving it moves its plants). (required) |
 | `dressings[].species[].model` | string, id, 1–64 chars |  |  | **Model.** The model asset placed. (required; format id) |
 | `dressings[].species[].piece` | string, 1–128 chars |  |  | **Piece.** One piece of the model's file (the base name of its top-level <piece>_LOD<n> nodes; absent: the whole file): a kit of many cards or rocks dresses the ground a piece at a time. A piece the file does not hold is refused. |
-| `dressings[].species[].class` | enum: `cover`, `large` | `"cover"` |  | **Class.** cover: grass, flowers, reeds, pebbles, made near the camera from the voxels and never stored. large: trees, bushes, boulders; stored, and placed by no engine code yet. (required) |
+| `dressings[].species[].class` | enum: `cover`, `large` | `"cover"` |  | **Class.** cover: grass, flowers, reeds, pebbles, made near the camera from the voxels and never stored. large: trees, bushes, boulders; placed by the editor, stored by tile and stamped into the world. (required) |
 | `dressings[].species[].density` | number | `1` | 0.0001 – 100, step 0.1 | **Density.** Candidates per m² (each kept where its conditions hold fully). (required) |
 | `dressings[].species[].spacing` | number |  | 0 – 100, step 0.1, m | **Spacing.** Metres kept between the entry's copies (absent: 0; a cover species at most 8, a large one 100). |
+| `dressings[].species[].clearOthers` | number |  | 0 – 100, step 0.1, m | **Clear others.** Metres other species' plants keep from this species' plants (absent: 0; a cover species at most 8, a large one 100). Of two plants of different species closer than the larger of their two distances, the one whose species keeps more stays (equal: the earlier species, large before cover, then the dressings' order and the list's); each is judged against the other's own placement, so no clearing chains. Cover reads a large plant from its stamped solid cells (its model's _COL parts: the trunk), measured from them; grass keeps off a trunk by the tree's distance or its own, whichever is more. |
 | `dressings[].species[].scale` | JSON: `[number, number]` () |  |  | **Scale.** [min, max]: a random uniform scale between them (0.01-100; absent [1, 1]). |
-| `dressings[].species[].yaw` | number |  | 0 – 360, step 1, deg | **Yaw.** A random turn about up, 0 to this many degrees (absent: 360). |
+| `dressings[].species[].yaw` | number |  | 0 – 360, step 1, deg | **Yaw.** A random turn about up, 0 to this many degrees (absent: 360); with hang, the spread round the fall line (absent: 0). |
 | `dressings[].species[].align` | number |  | 0 – 1, step 0.05 | **Align.** 0 upright, 1 along the ground's normal (absent: 0). |
+| `dressings[].species[].hang` | enum: `+x`, `-x`, `+z`, `-z` |  |  | **Hang.** Cover only: the model axis turned down the fall line of the ground under each plant (vines, moss curtains, icicles down a cliff; with align 1 the axis lies along the face). With it, yaw is a spread round the fall line, half either way (absent: 0); on level ground, which has no fall line, a plant turns at random. Absent: turned at random by yaw. Refused on a large species. (applies when `class` is `cover`) |
+| `dressings[].species[].float` | bool | `false` |  | **Float.** Cover only: each plant stands on the surface of the liquid over its ground, level (lily pads, duckweed, floating leaves and litter), where its conditions hold (waterDepth picks the depths); on dry ground it stands on the ground. Absent: on the ground, under any liquid. Refused on a large species. (applies when `class` is `cover`) |
 | `dressings[].species[].sink` | number |  | -100 – 100, step 0.05, m | **Sink.** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is placed lowered). |
 | `dressings[].species[].seed` | int |  | step 1 | **Seed.** Picks the entry's jitter, sizes and turns, with its place in the list (absent: 0). |
 | `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-g.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}, area?: [{grow: inside \| outside, min: [x, y, z], max: [x, y, z]}] boxes in world metres (it grows only in its inside boxes, when it lists any, and never in an outside box)}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
 | `dressings[].species[].castShadow` | bool | `false` |  | **Casts shadow.** Large only: the plants cast the key light's shadow (absent: false). Ground cover never casts; the field on a cover species is refused. (applies when `class` is `large`) |
-| `dressings[].species[].shadowDistance` | number |  | 1 – 10000, step 1, m | **Shadow distance.** Large only, with castShadow: only plants within this many metres of the camera cast (absent: every drawn plant; the Dressing card writes 40 m when it turns shadows on). (applies when `class` is `large` and `castShadow` is `true`) |
+| `dressings[].species[].shadowDistance` | number |  | 1 – 10000, step 1, m | **Shadow distance.** Large only, with castShadow: only plants within this many metres of the camera cast (absent: every drawn plant; the Scatter card writes 40 m when it turns shadows on). (applies when `class` is `large` and `castShadow` is `true`) |
 | `dressings[].species[].blobShadow` | number |  | 0.05 – 100, step 0.05, m | **Blob shadow.** Large only: a soft dark disc of this radius (metres at the plant's scale) on the ground under each plant near the camera, a contact shadow without a shadow map (absent: none). (applies when `class` is `large`) |
 | `dressings[].species[].impostorSize` | number |  | 0.0001 – 1, step 0.005 | **Impostor size.** Large only: a plant smaller on screen than this share of the view's height is drawn as an octahedral impostor, one quad baked from the model (absent: its meshes all the way). (applies when `class` is `large`) |
 | `dressings[].species[].coverDistance` | number |  | 1 – 10000, step 1, m | **Cover distance.** Cover only: metres from the camera the cover reaches, thinning out to nothing there (absent: 40). (applies when `class` is `cover`) |
@@ -388,7 +391,7 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
 
 - In every project: no
-- Written by: [`setTimeline`](ops-detail-a-s.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-s.md#op-deleteTimeline)
+- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-s.md#op-deleteTimeline)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -412,26 +415,10 @@ Standalone node graphs, edited in the graph editor.
 Named tag bits objects carry.
 
 - In every project: no
-- Written by: [`setTags`](ops-detail-a-s.md#op-setTags)
+- Written by: [`setTags`](ops-detail-s-w.md#op-setTags)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `tags` | list of objects, ≤ 32 items | `[]` |  | **Tags.** Up to 32 tags. |
 | `tags[].bit` | int |  | 0 – 31, step 1 | **Bit.** The bit (0–31). (required) |
 | `tags[].name` | string, identifier, 1–32 chars |  |  | **Name.** A letter, then letters, digits, _ or - (unique ignoring case). (required; format identifier) |
-
-<a id="content-loadable"></a>
-## loadable — Loadable resources
-
-The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
-
-- In every project: no
-- Written by: [`setLabels`](ops-detail-a-s.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `loadable` | list of objects | `[]` |  | **Loadable resources.** One entry per resource with an address or labels. |
-| `loadable[].kind` | enum: `prefab`, `behavior`, `material`, `animator`, `graph`, `effect`, `library`, `ui`, `uitheme`, `dialogue`, `timeline`, `envpreset` | `"prefab"` |  | **Kind.** The resource kind. (required) |
-| `loadable[].id` | string, id, 1–64 chars |  |  | **Id.** The resource id. (required; format id) |
-| `loadable[].address` | string, 1–128 chars |  |  | **Address.** The one name a script loads it by (unique in the project). |
-| `loadable[].labels` | list of string, 1–64 chars, ≥ 1 items, distinct |  |  | **Labels.** Names a script loads it by, with everything else carrying them (ascending). |

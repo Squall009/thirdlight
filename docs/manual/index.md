@@ -48,7 +48,7 @@ use and why.
 
 - [Which tool for which job](guides/which-tool.md)
 - Building worlds
-  - [Voxel worlds: the chapter, in order (cells and materials, kits, creating a world, the world editor, structures, water, fog, splines, props and plants, dressing, the map and views, streaming, edits and undo, exports and saves, scripting, agents, limits)](features/voxel/index.md)
+  - [Voxel worlds: the chapter, in order (cells and materials, kits, creating a world, the world editor, structures, water, fog, splines, props and plants, scatter, the map and views, streaming, edits and undo, exports and saves, scripting, agents, limits)](features/voxel/index.md)
   - [Level editors: the voxel world editor, vertex paint, decals and their keys](guides/level-editors.md)
   - [Brushes: settings, cursor and keys](guides/brushes.md)
   - [Dress a scene with instance sets](guides/instance-sets.md)

@@ -130,7 +130,7 @@ middle), `"move": true` (the cells left behind become air: a move), and
 stays). Every cell of the box is read before any is written, so a move
 by a few cells onto its own box is exact. It copies the world's own
 cells: a stamped prop's cells belong to its object and large plants to
-their dressing, so neither is copied; a water or fog body the copy
+their scatter, so neither is copied; a water or fog body the copy
 reaches follows it in the same step. Nothing is kept between commands:
 to paste again, send the box again. A copy counts the chunks of both
 boxes against the one-stroke bound (`over_budget`), however far apart

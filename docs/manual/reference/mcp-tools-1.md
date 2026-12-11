@@ -48,7 +48,7 @@ In full, by area:
 - [Animator controllers and visual scripts as graphs](mcp-tools-2.md#tool-tl_command-animator-graphs) (`tool.tl_command.animator-graphs`)
 - [Visual effects](mcp-tools-2.md#tool-tl_command-effects) (`tool.tl_command.effects`)
 - [Script libraries and staged library edits](mcp-tools-2.md#tool-tl_command-script-libraries) (`tool.tl_command.script-libraries`)
-- [Voxel kits and dressings](mcp-tools-2.md#tool-tl_command-voxel-kits) (`tool.tl_command.voxel-kits`)
+- [Voxel kits and scatters](mcp-tools-2.md#tool-tl_command-voxel-kits) (`tool.tl_command.voxel-kits`)
 - [Project UI: documents, widgets, styles, actions](mcp-tools-2.md#tool-tl_command-ui) (`tool.tl_command.ui`)
 - [The game shell](mcp-tools-2.md#tool-tl_command-shell) (`tool.tl_command.shell`)
 - [Dialogue](mcp-tools-2.md#tool-tl_command-dialogue) (`tool.tl_command.dialogue`)

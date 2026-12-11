@@ -246,7 +246,7 @@ describe('the Dressing card: how a species is drawn', () => {
     const cover = withSpecies(large, 1, { class: 'cover' });
     // Its sink and bend are both classes': kept.
     expect(stored(cover).species[1]).toEqual({ model: 'flower', class: 'cover', density: 1, sink: 0.1, bendAway: 0.2 });
-    const back = withSpecies(withSpecies(cover, 1, { coverDistance: 25 }), 1, { class: 'large' });
+    const back = withSpecies(withSpecies(cover, 1, { coverDistance: 25, hang: '+z', float: true }), 1, { class: 'large' });
     expect(stored(back).species[1]).toEqual({ model: 'flower', class: 'large', density: 1, sink: 0.1, bendAway: 0.2 });
   });
 });

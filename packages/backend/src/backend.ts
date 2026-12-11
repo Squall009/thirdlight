@@ -370,6 +370,8 @@ export function createBackend(
     farJobs,
     // The scenes name each world's bake level: its far cache bakes down to the finest any of them asks.
     scenes: storedScenes,
+    // A large-plant brush add grows the species the materials' dressings hold.
+    content: (projectId) => ((c) => (c.ok ? c.read.content : null))(service.readCapturedV3(projectId)),
     // A sea set again moves its composed cells: the feed names their chunks, as a stroke's are.
     onSeaChanged: (projectId, change) => voxels.applied(projectId, change, null),
   });

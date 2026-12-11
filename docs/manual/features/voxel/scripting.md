@@ -298,7 +298,7 @@ if (s !== null && s.water !== null && s.water.depth > 1.2) startSwimming();
 if (s !== null && s.slope > 40) slide();
 ```
 
-These are the fields a material's [dressing](dressing.md) rules
+These are the fields a material's [scatter](scatter.md) rules
 are decided on, by the same arithmetic: what a script reads here is what a
 rule reads. In the editor, the world editor's
 [Rules rail](world-editor.md#rules) shows the same numbers at

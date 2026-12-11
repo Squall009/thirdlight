@@ -4,7 +4,7 @@ Props are scene objects; a world takes them in without becoming a scene of
 them. A static prop is **stamped** into the world's cells, so walkers go
 round it, bodies rest on it and light stops at it; a large prop may also
 just **block light**. Trees, bushes and rocks that grow by rule are the
-**large plants** of a dressing: stamped the same way, but never scene
+**large plants** of a scatter: stamped the same way, but never scene
 objects. Part of the [voxel chapter](index.md).
 
 ## Stamped props
@@ -71,8 +71,8 @@ triangle count: the project material the asset's mapping gives the slot (its
 colour × the mean of its `map`), else the texture asset its image was
 extracted into (its mean × the file's factor; the file keeps only a one-texel
 stand-in), else the file's own image and factor.
-A dressing's large species are stamped the same way ([Large
-species](dressing.md#large-species)).
+A scatter's large species are stamped the same way ([Large
+species](scatter.md#large-species)).
 
 ## Props that block light
 
@@ -93,10 +93,10 @@ lamps' shadows still come from the drawn props themselves.
 
 ## Large plants: `plantsMove`, `plantsErase`, `plantsRestore`, `plantsAdd`
 
-A material's [dressing](dressing.md) may hold `large` species (a tree, a
+A material's [scatter](scatter.md) may hold `large` species (a tree, a
 bush, a boulder). The backend places their plants on the world's ground by
-the dressing's rules and stamps each one into the world's cells, as a static
-prop is stamped; it places them again where the ground, the dressings or the
+the scatter's rules and stamps each one into the world's cells, as a static
+prop is stamped; it places them again where the ground, the scatters or the
 props round them change, as part of the step of the command that changed
 them. The command (a brush stroke too) answers at once and the trees arrive
 over the next seconds; one undo takes the command and its trees back, and an
@@ -104,7 +104,7 @@ edit made before they arrive replaces them (`tl_inspect target="project"`
 answers `followUps.plants.pending` 0 once they are all in). They
 are kept by 256 m tile in the world's folder (`voxels/<world>/plants/`), never
 as scene objects, so the Hierarchy does not list them: where they grow and
-why is in [Large species](dressing.md#large-species).
+why is in [Large species](scatter.md#large-species).
 
 A hand edit on a plant is kept through every later placement (one whose
 plant the rules no longer grow is kept and reported, and stands again if the
@@ -138,4 +138,4 @@ thins out (or in) over a quarter of a second rather than swapping. The
 Scene view and Play read the plants a tile at a time, round where they look,
 not the whole world at once.
 
-Next: [Dressing](dressing.md).
+Next: [Scatter](scatter.md).

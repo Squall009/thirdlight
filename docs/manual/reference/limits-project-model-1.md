@@ -157,6 +157,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-engine-timing-defaults"></a>`ENGINE_TIMING_DEFAULTS` | `{"dropThroughTime":0.125,"settleTime":0.1}` | Engine timing every project played with before it became data (recorded replays stay valid). Generic reasons: falling through a one-way platform ignores it for 0.125 s (enough to clear a thin platform at any normal fall speed); the world settles for 0.1 s before the first frame so resting bodies start at rest. |
 
+<a id="limits-project-model--cover-points"></a>
+## `cover-points.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-hang-min-across"></a>`HANG_MIN_ACROSS` | `0.02` | Ground steeper than this (the normal's share across the ground, about a degree) has a fall line to hang by; flatter turns at random. Above the stored normal's rounding (its octahedral bytes are 1/128 apart), so level ground stays level. |
+
 <a id="limits-project-model--decal-pages"></a>
 ## `decal-pages.ts`
 
@@ -187,7 +194,8 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-dressing-limits"></a>`DRESSING_LIMITS` | `{"density":{"min":0.0001,"max":100},"spacingMax":100,"coverSpacingMax":8,"scale":{"min":0.01,"max":100},"slopeMax":90,"yawMax":360,"wetnessMax":7,"distanceMax":8,"noiseScaleMin":0.01,"noiseScaleMax":100000}` | Bounds of a dressing's values (dimensions of a value, not counts): the scatter rules' own where a field is one of theirs. |
+| <a id="limit-dressing-limits"></a>`DRESSING_LIMITS` | `{"density":{"min":0.0001,"max":100},"spacingMax":100,"coverSpacingMax":8,"coverClearOthersMax":8,"scale":{"min":0.01,"max":100},"slopeMax":90,"yawMax":360,"wetnessMax":7,"distanceMax":8,"noiseScaleMin":0.01,"noiseScaleMax":100000}` | Bounds of a dressing's values (dimensions of a value, not counts): the scatter rules' own where a field is one of theirs. |
+| <a id="limit-plant-brush-limits"></a>`PLANT_BRUSH_LIMITS` | `{"radiusMin":0.5,"radiusMax":64}` | The world editor's large-plant brush radius (m): a brush add reads the world's cells under it, so one command's reading is bounded. |
 
 <a id="limits-project-model--effect-graph-kinds"></a>
 ## `effect-graph-kinds.ts`
@@ -317,17 +325,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 |---|---|---|
 | <a id="limit-manifest-content-file-max-bytes"></a>`MANIFEST_CONTENT_FILE_MAX_BYTES` | `33554432` | The most bytes one content file of a Play build or an export may hold; the play content store takes it as its single-artifact cap. |
 | <a id="limit-runtime-content-manifest-max-bytes"></a>`RUNTIME_CONTENT_MANIFEST_MAX_BYTES` | `33554432` | The manifest document cap: the manifest is one file like the content files it lists, so it has their per-file cap. Asset rows, rigs and prefabs are still inline and grow with the game; a fixed cap below a file's would bound how many assets a game ships. |
-
-<a id="limits-project-model--material-alpha"></a>
-## `material-alpha.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-material-alpha-cutoff-default"></a>`MATERIAL_ALPHA_CUTOFF_DEFAULT` | `0.5` | The cutoff a cut-out material draws at when it names none (the material schema's default, and glTF's for MASK). |
-
-<a id="limits-project-model--material-graph-kinds"></a>
-## `material-graph-kinds.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-material-data-max"></a>`MATERIAL_DATA_MAX` | `64` | The largest data parameter, cells per side (engine limit): 64 × 64 RGBA8 is 16 KiB per object — enough for a per-cell overlay of a large board or map region, small enough to send whole on every change. |

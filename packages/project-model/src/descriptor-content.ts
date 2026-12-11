@@ -34,7 +34,7 @@ import { TIMELINE_LIMITS } from './timelines';
 import { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
 import { VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
 import { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
-import { FOLIAGE_NEAR_METRES, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from './scatter';
+import { FOLIAGE_NEAR_METRES, HANG_AXES, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from './scatter';
 import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
 import { VOXEL_MATERIAL_LIMITS, VOXEL_MATERIAL_USES, VOXEL_SURFACES, VOXEL_TEXTURE_MAPS } from './voxel-materials';
@@ -375,7 +375,7 @@ const MATERIAL_ITEM = obj('*', 'Material', 'A project material: a shader and ove
       bool('interactive', 'Interactive', 'A subject passing through thins it (absent: off).'),
       num('regrowSeconds', 'Regrow time', `Seconds a cleared spot takes to fill back, while interactive (absent: ${VOXEL_MATERIAL_LIMITS.gasRegrowSecondsDefault}).`, { min: VOXEL_MATERIAL_LIMITS.gasRegrowSecondsMin, max: VOXEL_MATERIAL_LIMITS.gasRegrowSecondsMax, step: 0.5, unit: 's' }),
     ], { when: when('use', 'gas') }),
-    str('dressing', 'Dressing', 'The dressing whose species grow on its surfaces (a dressingId; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants.', ID),
+    str('dressing', 'Scatter', 'The scatter whose species grow on its surfaces (a dressingId: the stored name keeps "dressing"; absent: nothing grows; never with liquid or gas). A variant that names another one grows the same ground sparser, denser or with other plants.', ID),
   ]),
 ]);
 
@@ -563,27 +563,30 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
   },
   {
     key: 'dressings',
-    label: 'Dressings',
-    tooltip: 'What grows on voxel materials: a dressing is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is kept and placed by no engine code yet.',
+    label: 'Scatters',
+    tooltip: 'What grows on voxel materials: a scatter (stored as a dressing) is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is placed by the editor, stored by tile and stamped into the world.',
     required: false,
-    value: list('dressings', 'Dressings', 'The project\'s dressings (each its own file).', obj('*', 'Dressing', 'A dressing.', [
-      int('dressingFormat', 'Format', `The dressing record's format (${DRESSING_FORMAT}); a newer one is refused.`, { required: true, min: DRESSING_FORMAT, max: DRESSING_FORMAT, default: DRESSING_FORMAT, readOnly: true }),
-      str('dressingId', 'Id', 'The stable dressing id.', { ...ID, required: true }),
+    value: list('dressings', 'Scatters', 'The project\'s scatters (each its own file).', obj('*', 'Scatter', 'A scatter.', [
+      int('dressingFormat', 'Format', `The scatter record's format (${DRESSING_FORMAT}); a newer one is refused.`, { required: true, min: DRESSING_FORMAT, max: DRESSING_FORMAT, default: DRESSING_FORMAT, readOnly: true }),
+      str('dressingId', 'Id', 'The stable scatter id.', { ...ID, required: true }),
       str('name', 'Name', 'Shown in the project window.', { ...NAME, required: true }),
       list('species', 'Species', 'The species entries, in order (an entry\'s place in the list is part of its seed: moving it moves its plants).', obj('*', 'Species', 'One species entry.', [
         str('model', 'Model', 'The model asset placed.', { ...ID, required: true }),
         str('piece', 'Piece', 'One piece of the model\'s file (the base name of its top-level <piece>_LOD<n> nodes; absent: the whole file): a kit of many cards or rocks dresses the ground a piece at a time. A piece the file does not hold is refused.', { minLength: 1, maxLength: 128 }),
-        enm('class', 'Class', 'cover: grass, flowers, reeds, pebbles, made near the camera from the voxels and never stored. large: trees, bushes, boulders; stored, and placed by no engine code yet.', DRESSING_CLASSES, { required: true, default: 'cover' }),
+        enm('class', 'Class', 'cover: grass, flowers, reeds, pebbles, made near the camera from the voxels and never stored. large: trees, bushes, boulders; placed by the editor, stored by tile and stamped into the world.', DRESSING_CLASSES, { required: true, default: 'cover' }),
         num('density', 'Density', 'Candidates per m² (each kept where its conditions hold fully).', { required: true, min: DRESSING_LIMITS.density.min, max: DRESSING_LIMITS.density.max, step: 0.1, default: 1 }),
         num('spacing', 'Spacing', `Metres kept between the entry's copies (absent: 0; a cover species at most ${DRESSING_LIMITS.coverSpacingMax}, a large one ${DRESSING_LIMITS.spacingMax}).`, { min: 0, max: DRESSING_LIMITS.spacingMax, step: 0.1, unit: 'm' }),
+        num('clearOthers', 'Clear others', `Metres other species' plants keep from this species' plants (absent: 0; a cover species at most ${DRESSING_LIMITS.coverClearOthersMax}, a large one ${DRESSING_LIMITS.spacingMax}). Of two plants of different species closer than the larger of their two distances, the one whose species keeps more stays (equal: the earlier species, large before cover, then the dressings' order and the list's); each is judged against the other's own placement, so no clearing chains. Cover reads a large plant from its stamped solid cells (its model's _COL parts: the trunk), measured from them; grass keeps off a trunk by the tree's distance or its own, whichever is more.`, { min: 0, max: DRESSING_LIMITS.spacingMax, step: 0.1, unit: 'm' }),
         json('scale', 'Scale', `[min, max]: a random uniform scale between them (${DRESSING_LIMITS.scale.min}-${DRESSING_LIMITS.scale.max}; absent [1, 1]).`, { shape: '[number, number]' }),
-        num('yaw', 'Yaw', 'A random turn about up, 0 to this many degrees (absent: 360).', { min: 0, max: 360, step: 1, unit: 'deg' }),
+        num('yaw', 'Yaw', 'A random turn about up, 0 to this many degrees (absent: 360); with hang, the spread round the fall line (absent: 0).', { min: 0, max: 360, step: 1, unit: 'deg' }),
         num('align', 'Align', '0 upright, 1 along the ground\'s normal (absent: 0).', { min: 0, max: 1, step: 0.05 }),
+        enm('hang', 'Hang', 'Cover only: the model axis turned down the fall line of the ground under each plant (vines, moss curtains, icicles down a cliff; with align 1 the axis lies along the face). With it, yaw is a spread round the fall line, half either way (absent: 0); on level ground, which has no fall line, a plant turns at random. Absent: turned at random by yaw. Refused on a large species.', HANG_AXES, { when: when('class', 'cover') }),
+        bool('float', 'Float', 'Cover only: each plant stands on the surface of the liquid over its ground, level (lily pads, duckweed, floating leaves and litter), where its conditions hold (waterDepth picks the depths); on dry ground it stands on the ground. Absent: on the ground, under any liquid. Refused on a large species.', { when: when('class', 'cover'), default: false }),
         num('sink', 'Sink', 'Metres each plant is lowered into its ground (absent: 0; a large plant\'s foot is placed lowered).', { min: -SCATTER_LIMITS.sinkMax, max: SCATTER_LIMITS.sinkMax, step: 0.05, unit: 'm' }),
         int('seed', 'Seed', 'Picks the entry\'s jitter, sizes and turns, with its place in the list (absent: 0).'),
         json('conditions', 'Conditions', `Where it grows, each left out meaning any: {material?: [voxel ids], role?: [${DRESSING_ROLE_NAMES.join(' | ')}], slope?: range in degrees (0-${DRESSING_LIMITS.slopeMax}), height?: range in metres, sky?: true (open sky only) | false (under cover only), wetness?: range 0-${DRESSING_LIMITS.wetnessMax}, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-${DRESSING_LIMITS.distanceMax}: ${DRESSING_LIMITS.distanceMax} also means none nearer), noise?: range 0-1 over value noise with {scale (metres, ${DRESSING_LIMITS.noiseScaleMin}-${DRESSING_LIMITS.noiseScaleMax}), seed?}, area?: [{grow: inside | outside, min: [x, y, z], max: [x, y, z]}] boxes in world metres (it grows only in its inside boxes, when it lists any, and never in an outside box)}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density.`, { shape: 'DressingConditions' }),
         bool('castShadow', 'Casts shadow', 'Large only: the plants cast the key light\'s shadow (absent: false). Ground cover never casts; the field on a cover species is refused.', { when: LARGE, default: false }),
-        num('shadowDistance', 'Shadow distance', `Large only, with castShadow: only plants within this many metres of the camera cast (absent: every drawn plant; the Dressing card writes ${FOLIAGE_NEAR_METRES} m when it turns shadows on).`, { when: [LARGE, when('castShadow', true)], min: SCATTER_LIMITS.shadowDistance.min, max: SCATTER_LIMITS.shadowDistance.max, step: 1, unit: 'm' }),
+        num('shadowDistance', 'Shadow distance', `Large only, with castShadow: only plants within this many metres of the camera cast (absent: every drawn plant; the Scatter card writes ${FOLIAGE_NEAR_METRES} m when it turns shadows on).`, { when: [LARGE, when('castShadow', true)], min: SCATTER_LIMITS.shadowDistance.min, max: SCATTER_LIMITS.shadowDistance.max, step: 1, unit: 'm' }),
         num('blobShadow', 'Blob shadow', 'Large only: a soft dark disc of this radius (metres at the plant\'s scale) on the ground under each plant near the camera, a contact shadow without a shadow map (absent: none).', { when: LARGE, min: SCATTER_LIMITS.blobShadow.min, max: SCATTER_LIMITS.blobShadow.max, step: 0.05, unit: 'm' }),
         num('impostorSize', 'Impostor size', 'Large only: a plant smaller on screen than this share of the view\'s height is drawn as an octahedral impostor, one quad baked from the model (absent: its meshes all the way).', { when: LARGE, min: SCATTER_LIMITS.impostorSize.min, max: SCATTER_LIMITS.impostorSize.max, step: 0.005 }),
         num('coverDistance', 'Cover distance', `Cover only: metres from the camera the cover reaches, thinning out to nothing there (absent: ${SCATTER_COVER_DISTANCE_DEFAULT}).`, { when: when('class', 'cover'), min: SCATTER_LIMITS.coverDistance.min, max: SCATTER_LIMITS.coverDistance.max, step: 1, unit: 'm' }),

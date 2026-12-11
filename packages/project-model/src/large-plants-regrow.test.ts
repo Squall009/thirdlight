@@ -75,6 +75,12 @@ describe('the materials a large table change makes again', () => {
     // Material 4 now names the woods: only its ground grows otherwise.
     expect(changedLargeMaterials(a, table([TREE], [GRASS], [[3, 1], [4, 1]]))).toEqual([4]);
     expect(changedLargeMaterials(a, table([TREE], [GRASS], [[4, 0]]))).toEqual([3]);
+    // Where a large species keeps others clear, a large species' change in one dressing moves another's plants: both materials.
+    const both = (meadow: DressingSpecies[], woods: DressingSpecies[]): VoxelCoverTable => table(woods, meadow);
+    expect(changedLargeMaterials(both([GRASS, TREE], [TREE]), both([GRASS, TREE], [{ ...TREE, clearOthers: 3 }]))).toEqual([3, 4]);
+    expect(changedLargeMaterials(both([GRASS, TREE], [{ ...TREE, clearOthers: 3 }]), both([GRASS, { ...TREE, density: 0.01 }], [{ ...TREE, clearOthers: 3 }]))).toEqual([3, 4]);
+    // A cover-only edit still changes none.
+    expect(changedLargeMaterials(both([GRASS, TREE], [{ ...TREE, clearOthers: 3 }]), both([{ ...GRASS, density: 2 }, TREE], [{ ...TREE, clearOthers: 3 }]))).toEqual([]);
   });
 });
 
@@ -112,6 +118,36 @@ describe('what a candidate reads', () => {
     expect(g!.layer(0)).toBe(1);
     expect(new Set(reads.map(([x, , z]) => `${x},${z}`)).size).toBeGreaterThan(1);
     expect(reads.length).toBeGreaterThan(28);
+  });
+});
+
+describe('large species keeping clear of each other', () => {
+  it('places no bush within a tree\'s distance (the tree\'s plants as its own rules place them), across a tile\'s edge too; the trees stay', () => {
+    const tree: DressingSpecies = { ...TREE, clearOthers: 4 };
+    const bush: DressingSpecies = { model: 'bush', class: 'large', density: 0.05, spacing: 2 };
+    const t = table([tree, bush]);
+    const tiles = [[0, 0], [1, 0]] as const;
+    const placed = tiles.flatMap((tile) => largePlantsOfTile(source([]), tile, t));
+    const trees = placed.filter((p) => p.species === 0);
+    const bushes = placed.filter((p) => p.species === 1);
+    // The trees are their own rules' alone (no bush clears a tree: the tree keeps more).
+    const alone = tiles.flatMap((tile) => largePlantsOfTile(source([]), tile, table([tree, { ...bush, density: 0.0001 }]))).filter((p) => p.species === 0);
+    expect(trees.map((p) => p.key)).toEqual(alone.map((p) => p.key));
+    expect(bushes.length).toBeGreaterThan(100);
+    const unclear = tiles.flatMap((tile) => largePlantsOfTile(source([]), tile, table([TREE, bush]))).filter((p) => p.species === 1);
+    expect(bushes.length).toBeLessThan(unclear.length);
+    let nearest = Infinity;
+    for (const b of bushes) for (const tr of trees) nearest = Math.min(nearest, Math.hypot(b.at[0] - tr.at[0], b.at[2] - tr.at[2]));
+    expect(nearest).toBeGreaterThanOrEqual(4);
+    // The bushes the clearing kept are those of the plain set no tree stands within 4 m of (away from the tiles' outer
+    // edges, where the trees of tiles not made here count too; the edge between the two tiles is inside).
+    const inner = (p: { at: readonly number[] }): boolean => p.at[2]! > 8 && p.at[2]! < 248 && p.at[0]! < 504;
+    const kept = unclear.filter((b) => inner(b) && trees.every((tr) => Math.hypot(b.at[0] - tr.at[0], b.at[2] - tr.at[2]) >= 4));
+    expect(bushes.filter(inner).map((p) => p.key)).toEqual(kept.map((p) => p.key));
+    expect(kept.some((b) => Math.abs(b.at[0] - 256) < 4)).toBe(true);
+    // Equal distances: the earlier species stays.
+    const tie = largePlantsOfTile(source([]), [0, 0], table([tree, { ...bush, clearOthers: 4 }]));
+    expect(tie.filter((p) => p.species === 0).length).toBe(trees.filter((p) => p.at[0] < 256).length);
   });
 });
 

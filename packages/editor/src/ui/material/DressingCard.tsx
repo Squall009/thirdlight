@@ -2,8 +2,9 @@
  * The Dressing card of a voxel material: which dressing the material names
  * (`voxel.dressing`: pick, create, clear; on an instance its own, else its
  * parent's) and that dressing's contents: the ordered species entries, each
- * with its model, class, density, spacing, scale, turn, lean (cover only:
- * a large plant stands upright), seed, how its plants are drawn (sink and
+ * with its model, class, density, spacing, the room it keeps other species
+ * off by, scale, turn, lean, hang and float
+ * (cover only: a large plant stands upright on its ground), seed, how its plants are drawn (sink and
  * bend for both classes, the reach for cover; for a large species its
  * shadow near the camera, a disc under it and its impostor size) and the
  * eleven conditions that say where it grows. A model file of several pieces offers its pieces (the
@@ -24,7 +25,7 @@ import { createContext, useContext, useEffect, useState, type JSX } from 'react'
 import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from '@thirdlight/runtime';
 import type { FadeRange } from '@thirdlight/shared';
 import type { DressingAreaBox, DressingDef, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
-import { DRESSING_CLASSES, DRESSING_LIMITS } from '@thirdlight/project-model/dressing';
+import { DRESSING_CLASSES, DRESSING_LIMITS, HANG_AXES } from '@thirdlight/project-model/dressing';
 import { DRESSING_ROLE_NAMES } from '@thirdlight/voxel';
 
 import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines, type ConditionRangeRow, type SpeciesLevels } from '../../session/dressing-edits';
@@ -259,7 +260,7 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
         <button type="button" className="tl-btn tl-btn--small" aria-label={`${aria} down`} disabled={i === d.species.length - 1} title="Later in the list (its plants move: an entry's place picks their positions)" onClick={() => p.send(withSpeciesMoved(d, i, i + 1))}>
           ↓
         </button>
-        <button type="button" className="tl-btn tl-btn--small" aria-label={`${aria} remove`} title="Take the species out of the dressing (the entries after it move up, and their plants with them)" onClick={() => p.send(withSpeciesRemoved(d, i))}>
+        <button type="button" className="tl-btn tl-btn--small" aria-label={`${aria} remove`} title="Take the species out of the scatter (the entries after it move up, and their plants with them)" onClick={() => p.send(withSpeciesRemoved(d, i))}>
           remove
         </button>
       </div>
@@ -281,7 +282,7 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
               ))}
             </select>
           </label>
-          {s.class === 'large' && <p className="tl-hint">A large species (a tree, a bush, a boulder) is placed by the editor on the ground of the materials naming this dressing, each plant stamped into the world's cells (walkers go round it, light stops at it, it shows in the far field); no plant is a scene object. Its spacing may reach {L.spacingMax} m. The world editor's Plants rail moves, deletes and adds single plants.</p>}
+          {s.class === 'large' && <p className="tl-hint">A large species (a tree, a bush, a boulder) is placed by the editor on the ground of the materials naming this scatter, each plant stamped into the world's cells (walkers go round it, light stops at it, it shows in the far field); no plant is a scene object. Its spacing may reach {L.spacingMax} m. The world editor's Plants rail moves, deletes and adds single plants, and its Grow and Clear brushes grow or clear them round a click.</p>}
           <label className="tl-field" title="Candidates per square metre; each is kept where its conditions hold fully, and a share of them where a condition fades.">
             <span className="tl-field__label">density /m²</span>
             <NumberField aria={`${aria} density`} value={s.density} placeholder="" min={L.density.min} max={L.density.max} step={0.1} onCommit={(v) => v !== undefined && set({ density: v })} />
@@ -290,6 +291,10 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
             <span className="tl-field__label">spacing m</span>
             <NumberField aria={`${aria} spacing`} value={s.spacing} placeholder="0" min={0} max={spacingMax} step={0.05} onCommit={(v) => set({ spacing: v })} />
           </label>
+          <label className="tl-field" title="Metres other species' plants keep from this species' plants: no grass inside a trunk, bushes apart from trees. Of two plants of different species, the one whose species keeps more stays (equal: the earlier in the list). A large plant keeps cover off from its trunk's cells.">
+            <span className="tl-field__label">clear others m</span>
+            <NumberField aria={`${aria} clearOthers`} value={s.clearOthers} placeholder="0" min={0} max={s.class === 'cover' ? L.coverClearOthersMax : L.spacingMax} step={0.1} onCommit={(v) => set({ clearOthers: v })} />
+          </label>
           <div className="tl-field" title="Each plant's size: a random uniform scale between these.">
             <span className="tl-field__label">scale</span>
             <span className="tl-dressing__range">
@@ -297,15 +302,39 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
               <NumberField aria={`${aria} scale max`} value={s.scale?.[1]} placeholder="1" min={L.scale.min} max={L.scale.max} step={0.05} onCommit={(v) => set({ scale: scaleWith(s.scale, 1, v) })} />
             </span>
           </div>
-          <label className="tl-field" title="Each plant is turned about up by a random angle from 0 to this many degrees.">
-            <span className="tl-field__label">turn °</span>
-            <NumberField aria={`${aria} yaw`} value={s.yaw} placeholder="360" min={0} max={360} step={15} onCommit={(v) => set({ yaw: v })} />
-          </label>
-          {s.class === 'cover' ? (
-            <label className="tl-field" title="How far a plant leans to the ground's slope: 0 stands upright, 1 stands square on the ground.">
-              <span className="tl-field__label">lean 0–1</span>
-              <NumberField aria={`${aria} align`} value={s.align} placeholder="0" min={0} max={1} step={0.1} onCommit={(v) => set({ align: v })} />
+          {s.hang === undefined ? (
+            <label className="tl-field" title="Each plant is turned about up by a random angle from 0 to this many degrees.">
+              <span className="tl-field__label">turn °</span>
+              <NumberField aria={`${aria} yaw`} value={s.yaw} placeholder="360" min={0} max={360} step={15} onCommit={(v) => set({ yaw: v })} />
             </label>
+          ) : (
+            <label className="tl-field" title="Each hanging plant is turned off the fall line by a random angle, up to half of this either way (empty: none, every plant straight down).">
+              <span className="tl-field__label">spread °</span>
+              <NumberField aria={`${aria} yaw`} value={s.yaw} placeholder="0" min={0} max={360} step={5} onCommit={(v) => set({ yaw: v })} />
+            </label>
+          )}
+          {s.class === 'cover' ? (
+            <>
+              <label className="tl-field" title="How far a plant leans to the ground's slope: 0 stands upright, 1 stands square on the ground.">
+                <span className="tl-field__label">lean 0–1</span>
+                <NumberField aria={`${aria} align`} value={s.align} placeholder="0" min={0} max={1} step={0.1} onCommit={(v) => set({ align: v })} />
+              </label>
+              <label className="tl-field" title="Hang it down the slope: the model axis picked here points down the fall line of the ground under each plant (vines, moss curtains, icicles down a cliff: lean 1 lays the axis along the face). Level ground has no fall line: plants there turn at random.">
+                <span className="tl-field__label">hang by</span>
+                <select className="tl-input" aria-label={`${aria} hang`} value={s.hang ?? ''} onChange={(e) => set({ hang: e.target.value === '' ? undefined : (e.target.value as DressingSpecies['hang']) })}>
+                  <option value="">— turned at random —</option>
+                  {HANG_AXES.map((a) => (
+                    <option key={a} value={a}>
+                      model {a} down the slope
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="tl-field" title="Each plant stands on the surface of the water over its ground, level (lily pads, duckweed, floating leaves): the water-depth condition picks how deep. Off: on the ground, under the water.">
+                <span className="tl-field__label">floats</span>
+                <input type="checkbox" aria-label={`${aria} float`} checked={s.float === true} onChange={(e) => set({ float: e.target.checked ? true : undefined })} />
+              </label>
+            </>
           ) : (
             <p className="tl-hint">A large plant stands upright on its ground (no lean).</p>
           )}
@@ -315,8 +344,8 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
           </label>
           <DrawingRows aria={aria} species={s} set={set} castShadow={(on) => p.send(withCastShadow(d, i, on))} />
           <div className="tl-subhead">Where it grows</div>
-          <p className="tl-hint">It grows on the materials that name this dressing, where every condition below holds. Empty fields are open: no condition.</p>
-          <TickSet label="Material" aria={`${aria} material`} options={p.voxelMaterials} value={c.material} hint="Only on these voxel materials (none ticked: on every material that names the dressing)." onChange={(v) => p.send(withCondition(d, i, 'material', v))} />
+          <p className="tl-hint">It grows on the materials that name this scatter, where every condition below holds. Empty fields are open: no condition.</p>
+          <TickSet label="Material" aria={`${aria} material`} options={p.voxelMaterials} value={c.material} hint="Only on these voxel materials (none ticked: on every material that names the scatter)." onChange={(v) => p.send(withCondition(d, i, 'material', v))} />
           <TickSet label="Role" aria={`${aria} role`} options={DRESSING_ROLE_NAMES.map((r) => ({ id: r, label: r }))} value={c.role} hint="Only on surfaces of these kinds (none ticked: any): terrain is ground, the rest are built." onChange={(v) => p.send(withCondition(d, i, 'role', v))} />
           <label className="tl-field" title="Open sky: nothing closed over the surface. Under cover: a cave's floor, a room, under a roof.">
             <span className="tl-field__label">Sky</span>
@@ -363,7 +392,7 @@ export function DressingCard(p: { material: MaterialDef; inherited: string | und
     void host.command('setDressing', { dressing: next }).then(setProblem);
   };
   const create = async (): Promise<void> => {
-    const name = `${p.material.name} dressing`;
+    const name = `${p.material.name} scatter`;
     const d = newDressing(await host.newId(name), name);
     const refused = await host.command('setDressing', { dressing: d });
     setProblem(refused);
@@ -373,15 +402,15 @@ export function DressingCard(p: { material: MaterialDef; inherited: string | und
   const voxelMaterials = p.materials.flatMap((m) => (m.voxel !== undefined ? [{ id: m.voxel.id, label: `${m.name} · ${m.voxel.id}` }] : [])).sort((a, b) => a.id - b.id);
   return (
     <div className="tl-dressing" aria-label="dressing card" data-dressing={shown ?? ''}>
-      <div className="tl-subhead">Dressing: what grows on it</div>
+      <div className="tl-subhead">Scatter: what grows on it</div>
       <div className="tl-field">
-        <span className="tl-field__label">dressing</span>
+        <span className="tl-field__label">scatter</span>
         <RefPicker aria="voxel dressing" kinds={DRESSING_KINDS} value={own ?? ''} none={instance && p.inherited !== undefined ? `— the parent's (${p.inherited}) —` : '— nothing grows —'} onPick={(id) => p.onSave(materialWithDressing(p.material, id === '' ? undefined : id))} />
-        <button type="button" className="tl-btn tl-btn--small" aria-label="new dressing" title="Make an empty dressing and name it here" onClick={() => void create()}>
+        <button type="button" className="tl-btn tl-btn--small" aria-label="new dressing" title="Make an empty scatter and name it here" onClick={() => void create()}>
           new
         </button>
       </div>
-      {instance && <p className="tl-hint">A variant grows what its parent grows until it names a dressing of its own (a sparser or denser one: density by variants). It cannot name "nothing": use a dressing with no species.</p>}
+      {instance && <p className="tl-hint">A variant grows what its parent grows until it names a scatter of its own (a sparser or denser one: density by variants). It cannot name "nothing": use a scatter with no species.</p>}
       {shown !== undefined && dressing === null && <p className="tl-hint">Reading {shown}…</p>}
       {dressing !== null && (
         <>
@@ -390,7 +419,7 @@ export function DressingCard(p: { material: MaterialDef; inherited: string | und
             <input key={`${dressing.dressingId}:${dressing.name}`} className="tl-input" aria-label="dressing name" defaultValue={dressing.name} maxLength={128} onBlur={(e) => e.target.value.trim() !== '' && e.target.value.trim() !== dressing.name && send(withName(dressing, e.target.value.trim()))} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
           </label>
           <p className="tl-hint" aria-label="dressing users">
-            Shared: a change here changes every material that names this dressing ({users.length === 0 ? 'none yet' : users.map((u) => `${u.name}${u.inherited ? ' (from its parent)' : ''}`).join(', ')}). The Scene view grows it again at once; cover shows within about 40 m of the camera.
+            Shared: a change here changes every material that names this scatter ({users.length === 0 ? 'none yet' : users.map((u) => `${u.name}${u.inherited ? ' (from its parent)' : ''}`).join(', ')}). The Scene view grows it again at once; cover shows within about 40 m of the camera.
           </p>
           {dressing.species.map((s, i) => (
             <SpeciesEntry key={i} dressing={dressing} index={i} species={s} voxelMaterials={voxelMaterials} send={send} />

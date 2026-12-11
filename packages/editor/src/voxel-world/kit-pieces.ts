@@ -40,8 +40,23 @@ export async function readVoxelKits(r: KitRoute): Promise<ProjectVoxelKits> {
   const res = await fetch(`${r.api}/commands`, { method: 'POST', headers: { ...r.headers, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'queryGameConfig', projectId: r.projectId, args: { omit: ['dialogues'] } }) });
   if (!res.ok) throw new Error(`queryGameConfig: HTTP ${res.status}`);
   const body = (await res.json()) as { voxelKits?: VoxelKitRecordLike[]; materials?: MaterialDef[]; settings?: unknown; dressings?: DressingDef[] };
+  const assets = await stampedModels(r, body.dressings ?? []);
   // Each kit with the material ids it binds: the material records' (voxel.kit), then its own test list for the rest.
-  return { kits: boundVoxelKits(body.voxelKits ?? [], body.materials ?? []), seed: voxelPieceSeedOf(body.settings), materials: body.materials ?? [], cover: voxelCoverTable({ materials: body.materials ?? [], dressings: body.dressings ?? [] }) };
+  return { kits: boundVoxelKits(body.voxelKits ?? [], body.materials ?? []), seed: voxelPieceSeedOf(body.settings), materials: body.materials ?? [], cover: voxelCoverTable({ materials: body.materials ?? [], dressings: body.dressings ?? [], assets }) };
+}
+
+/**
+ * The large species' model records (their stamp materials: where the cover reads a tree standing) when some species
+ * keeps others clear; none otherwise (nothing reads them), or when they cannot be read.
+ */
+async function stampedModels(r: KitRoute, dressings: readonly DressingDef[]): Promise<readonly { assetId: string; voxelStamp?: unknown }[]> {
+  if (!dressings.some((d) => d.species.some((s) => (s.clearOthers ?? 0) > 0))) return [];
+  const ids = [...new Set(dressings.flatMap((d) => d.species.filter((s) => s.class === 'large').map((s) => s.model)))].sort();
+  if (ids.length === 0) return [];
+  const res = await fetch(`${r.api}/commands`, { method: 'POST', headers: { ...r.headers, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'queryAssets', projectId: r.projectId, args: { ids } }) });
+  if (!res.ok) return [];
+  const body = (await res.json()) as { ok?: boolean; assets?: { assetId: string; voxelStamp?: unknown }[] };
+  return body.ok === true ? (body.assets ?? []) : [];
 }
 
 /** Reads a kit mesh's GLB from the backend: the asset's version whose source digest the mesh names, else its current one (as a build ships it). */

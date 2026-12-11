@@ -70,7 +70,7 @@ under its section and changes nothing.
   many in one command.
 - [`setComponent`](../reference/ops-detail-a-s.md#op-setComponent) sets a
   component's fields; a `null` value removes the component.
-- [`setTransform`](../reference/ops-detail-a-s.md#op-setTransform) moves,
+- [`setTransform`](../reference/ops-detail-s-w.md#op-setTransform) moves,
   turns or scales an object.
 - [`updateEntity`](../reference/ops-detail-s-w.md#op-updateEntity) renames it,
   changes its parent, its flags or its tags.

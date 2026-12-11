@@ -590,4 +590,64 @@ describe('the large-plant set through the commands', () => {
     expect(folderState()).toEqual(s0);
     expect(content().dressings[0]!.species).toEqual(species0);
   }, 240_000);
+  it('a brush erases every plant in it and grows a species in it by its rules, each kept through a regeneration by a rule change; a step each, undone', async () => {
+    const s0 = folderState();
+    type Tiles = { tiles: Array<{ plants: ShippedPlant[] }> };
+    const standing = async (): Promise<ShippedPlant[]> => ((await (await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}/plants`, { headers: auth })).json()) as Tiles).tiles.flatMap((t) => t.plants);
+    const inDisc = (p: { at: readonly number[] }, x: number, z: number, r: number): boolean => (p.at[0]! - x) ** 2 + (p.at[2]! - z) ** 2 <= r * r;
+    const [X, Z, R] = [270, 20, 8];
+    const there = allPlants().filter((p) => inDisc(p, X, Z, R));
+    expect(there.length).toBeGreaterThan(0);
+    // Refusals: a brush with a plant's name, a radius past the bound, a brush add with a turn, a species no material grows.
+    expect((await voxel('plantsErase', { plant: keyOf(there[0]!), at: [X, SURFACE_M, Z], radius: R })).json).toMatchObject({ ok: false, error: { code: 'invalid_args' } });
+    expect((await voxel('plantsErase', { at: [X, SURFACE_M, Z], radius: 1000 })).json).toMatchObject({ ok: false, error: { code: 'invalid_args' } });
+    expect((await voxel('plantsAdd', { dressing: 'woods', species: 0, at: [X, SURFACE_M, Z], radius: R, yaw: 0 })).json).toMatchObject({ ok: false, error: { code: 'invalid_args' } });
+    expect((await voxel('plantsAdd', { dressing: 'woods', species: 5, at: [X, SURFACE_M, Z], radius: R })).json).toMatchObject({ ok: false, error: { code: 'invalid_args' } });
+    // Where the rules' plants stand, a brush add grows nothing more (each spot within the spacing of one).
+    expect((await voxel('plantsAdd', { dressing: 'woods', species: 0, at: [X, SURFACE_M, Z], radius: R })).json).toMatchObject({ ok: false, error: { code: 'no_change' } });
+    // On stone (no material naming the dressing) it grows nothing either.
+    expect((await voxel('plantsAdd', { dressing: 'woods', species: 0, at: [330, SURFACE_M, Z], radius: R })).json).toMatchObject({ ok: false, error: { code: 'no_change' } });
+    expect(folderState()).toEqual(s0);
+    // The erase brush: every plant in the disc erased by its key, one step; none drawn there.
+    await voxelOk('plantsErase', { at: [X, SURFACE_M, Z], radius: R });
+    expect((overrides() as { erased: string[] }).erased).toEqual(there.map(keyOf).sort());
+    expect((await standing()).filter((p) => inDisc(p, X, Z, R))).toEqual([]);
+    expect((await voxel('plantsErase', { at: [X, SURFACE_M, Z], radius: R })).json).toMatchObject({ ok: false, error: { code: 'no_change' } });
+    const s1 = folderState();
+    // The add brush over half the cleared disc: its plants by the species' own spacing, sizes and turns, on the grass.
+    const [AX, AR] = [X + 3, 4];
+    await voxelOk('plantsAdd', { dressing: 'woods', species: 0, at: [AX, SURFACE_M, Z], radius: AR });
+    const added = (overrides() as { added: Array<{ dressing: string; species: number; at: number[]; yaw: number; scale: number }> }).added;
+    expect(added.length).toBeGreaterThan(0);
+    for (const p of added) {
+      expect(inDisc(p, AX, Z, AR)).toBe(true);
+      expect(p.at[1]).toBe(SURFACE_M);
+      expect(p.scale).toBeGreaterThanOrEqual(0.5);
+      expect(p.scale).toBeLessThanOrEqual(1.5);
+    }
+    for (let i = 0; i < added.length; i++) for (let j = i + 1; j < added.length; j++) expect(Math.hypot(added[i]!.at[0]! - added[j]!.at[0]!, added[i]!.at[2]! - added[j]!.at[2]!)).toBeGreaterThanOrEqual(6);
+    for (const p of added) expect(isWhole((await overlayCells()).get(trunkCell(p.at)))).toBe(true);
+    // Brushed again on the same spot: nothing new (each spot within the spacing of a plant now standing).
+    expect((await voxel('plantsAdd', { dressing: 'woods', species: 0, at: [AX, SURFACE_M, Z], radius: AR })).json).toMatchObject({ ok: false, error: { code: 'no_change' } });
+    const s2 = folderState();
+    // A rule change (the species' size range) makes both tiles again: the erased stay erased, the added stay added.
+    const changed = await ok('setDressing', { dressing: { ...WOODS, species: [{ ...WOODS.species[0]!, model: treeId, scale: [0.6, 1.4] }] } });
+    expect(reportOf(changed).written).toEqual(['tile_0_0.json', 'tile_1_0.json']);
+    expect(allPlants().filter((p) => inDisc(p, X, Z, R)).map(keyOf).sort()).toEqual(there.map(keyOf).sort());
+    expect(folderState()['plants/overrides.json']).toBe(s2['plants/overrides.json']);
+    const now = await standing();
+    for (const p of added) expect(now.some((q) => q.at[0] === p.at[0] && q.at[2] === p.at[2] && q.scale === p.scale)).toBe(true);
+    expect(now.filter((p) => inDisc(p, X, Z, R)).length).toBe(added.length);
+    // The erase brush takes an added plant away too.
+    await voxelOk('plantsErase', { at: [AX, SURFACE_M, Z], radius: AR });
+    expect((overrides() as { added: unknown[] }).added).toEqual([]);
+    // Undone: the erase and the rule change back to the add's files, then the add, then the erase.
+    await lineStep('undo');
+    await lineStep('undo');
+    expect(folderState()).toEqual(s2);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s1);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+  }, 240_000);
 });

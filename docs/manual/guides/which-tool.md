@@ -25,7 +25,7 @@ without them ([Retired level systems](../features/migration.md#retired-level-sys
 | Something the player uses, a script drives, or that moves | An object (box, model, prefab copy) | Each has an id, components, a collider and scripts |
 | The same object many times, each with its own behaviour | A [prefab](prefabs.md) | One definition; placed copies follow its edits except what they override, and every spawn uses its latest contents |
 | Many copies placed by hand: rocks, crates, grass patches | An [instance set](instance-sets.md) | Up to 65,536 copies of one model in a few draws; no ids or colliders |
-| Plants laid by rules over the ground: grass, flowers, bushes, trees | A material's [dressing](../features/voxel/dressing.md) in a voxel world | Ground cover made near the camera from the voxel material it grows on; large plants placed by rule in the editor and stamped |
+| Plants laid by rules over the ground: grass, flowers, bushes, trees | A material's [scatter](../features/voxel/scatter.md) in a voxel world | Ground cover made near the camera from the voxel material it grows on; large plants placed by rule in the editor and stamped |
 
 ## Behaviour
 

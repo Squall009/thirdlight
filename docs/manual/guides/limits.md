@@ -7,7 +7,7 @@ and which ones you can change.
 
 A project holds as many assets, resources and scenes as a full game needs:
 models, textures, sounds, prefabs, scripts, materials, scenes, dialogues,
-voxel kits, dressings. There is no per-project count of any of them. Each is
+voxel kits, scatters. There is no per-project count of any of them. Each is
 its own file, so what is bounded is **one file's size** and **the running
 game's memory**.
 
@@ -40,7 +40,7 @@ holds this build's value.
   shine, and shadowed ones share the shadow atlas, a memory budget.
 - **Runtime budgets.** Memory the running game may use: textures
   (`texture_budget_mb`, default
-  [512 MiB](../reference/limits-project-model-2.md#limit-texture-budget-default-mb)),
+  [512 MiB](../reference/limits-project-model-3.md#limit-texture-budget-default-mb)),
   light probes (128 MiB of GPU memory, fixed; the renderer's, not in the
   reference). A budget is never a refusal: the least needed detail is
   dropped first, and a ring that alone needs more is reported once in
@@ -78,7 +78,7 @@ budget**.
 **API:** [`setSettings`](../reference/ops-detail-a-s.md#op-setSettings)
 `{"settings": {"texture_budget_mb": 768}}`
 (see
-[the settings](../reference/content-blocks-collision-layers.md#content-settings)).
+[the settings](../reference/content-blocks-loadable.md#content-settings)).
 
 Raise a budget only for machines that have the memory: the defaults hold a
 large landscape on a laptop with an integrated GPU sharing 8–16 GiB.
