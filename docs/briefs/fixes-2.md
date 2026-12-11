@@ -7,7 +7,7 @@ roadmap's "noted for after". Each row: state, one line, commit.
 
 | # | Fix | From | State |
 |---|---|---|---|
-| S1 | Scatter grows on a material's surfaces in structure grids too (nothing still grows on world ground under a structure's floor) | owner; Temporal G45 | done — cover grows in structure grids (Play + editor, the page turns it with the grid), world ground under a floor grows none in the editor too; large in structures noted for after; editor unverified in a browser, (commit) |
+| S1 | Scatter grows on a material's surfaces in structure grids too (nothing still grows on world ground under a structure's floor) | owner; Temporal G45 | done — cover grows in structure grids (Play + editor, the page turns it with the grid), world ground under a floor grows none in the editor too; large in structures noted for after; editor unverified in a browser, a6cb7df33 |
 | S2 | An item keeps clear of other items by a distance of its own (no grass inside a trunk, bushes apart from trees) | owner | open |
 | S3 | `hang`: an item's model axis points down the fall line on a slope (vines, curtains, icicles) | Temporal G48 | open |
 | S4 | `float`: an item stands on the liquid's surface where its water-depth rule holds (lilies, duckweed, litter) | Temporal G49 | open |
