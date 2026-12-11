@@ -466,3 +466,42 @@ describe('UI sounds', () => {
     expect(played.at(-1)).toBe('soft-click');
   });
 });
+
+describe('a password input', () => {
+  it('is masked, binds no value, submits its text once as a secret and forgets it', () => {
+    const LOGIN: UiDocument = {
+      uiDocumentId: 'login',
+      name: 'Login',
+      root: {
+        type: 'stack',
+        children: [
+          { id: 'user', type: 'input', value: { bind: 'login.user' }, onSubmit: { do: 'event', name: 'user' } },
+          { id: 'pass', type: 'input', password: true, maxLength: 64, onSubmit: [{ do: 'event', name: 'login' }, { do: 'event', name: 'tagged', value: 'x' }] },
+        ],
+      },
+    };
+    const container = new El('div');
+    const events: UiEventRecord[] = [];
+    const l = createUiLayer({ dom: fakeDom as never, container: container as never, documents: [LOGIN], readArtifact: async () => new ArrayBuffer(0), queueEvent: (e) => events.push(e), engineAction: () => undefined, setActiveMaps: () => undefined, viewport: () => ({ width: 1000, height: 500 }) });
+    l.applyOutput({ set: [['login', { user: 'ann' }]], commands: [], shown: [{ doc: 'login', layer: 0, modal: false }] });
+    l.frame();
+    const user = widget(container, 'user');
+    const pass = widget(container, 'pass');
+    expect(user.attrs['type']).toBe('text');
+    expect(user.value).toBe('ann');
+    expect(pass.attrs['type']).toBe('password');
+    const enter = (el: El): void => {
+      for (const h of el.listeners.get('keydown') ?? []) h({ key: 'Enter', preventDefault() {} });
+    };
+    pass.value = 'hunter2';
+    enter(pass);
+    // The text rides as a secret on the action that carries it; an action with its own value is an ordinary event.
+    expect(events).toEqual([
+      { kind: 'submit', doc: 'login', widget: 'pass', name: 'login', value: 'hunter2', secret: true },
+      { kind: 'submit', doc: 'login', widget: 'pass', name: 'tagged', value: 'x' },
+    ]);
+    expect(pass.value).toBe('');
+    enter(user);
+    expect(events.at(-1)).toEqual({ kind: 'submit', doc: 'login', widget: 'user', name: 'user', value: 'ann' });
+  });
+});

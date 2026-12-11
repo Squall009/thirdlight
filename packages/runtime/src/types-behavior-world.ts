@@ -49,6 +49,11 @@ export interface BehaviorUiEvent {
   readonly value?: number | string | boolean | null;
   /** The list item it came from. */
   readonly index?: number;
+  /**
+   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
+   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
+   */
+  readonly secret?: true;
 }
 
 /**

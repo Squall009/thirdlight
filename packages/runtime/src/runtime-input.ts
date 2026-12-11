@@ -86,6 +86,8 @@ export class RuntimeInput {
   /** Storage answers, UI events, dialogue inputs and asset answers queued by the host for the next sampled step. */
   private saveQueue: SaveEvent[] = [];
   private uiQueue: UiEventRecord[] = [];
+  /** The texts of the queued password submits, in queue order (never in a frame). */
+  private secrets: string[] = [];
   private dialogueQueue: DialogueInputRecord[] = [];
   private assetAnswerQueue: AssetHandleAnswer[] = [];
   /** Executed-step action samples. */
@@ -175,12 +177,22 @@ export class RuntimeInput {
   }
 
   /**
+   * A password submit as scripts read it, in this step only: its text taken from beside the queue (a replay, which
+   * never had it, reads as many `*`). The frame the recording keeps holds the length alone.
+   */
+  private withSecret(e: UiEventRecord): UiEventRecord {
+    if (typeof e.secret !== 'number') return e;
+    const text = this.secrets.shift() ?? '*'.repeat(e.secret);
+    return Object.freeze({ ...e, value: text, secret: true as const });
+  }
+
+  /**
    * A step's UI events: show/hide entries apply before any script runs, a mode action switches now
    * (before the scripts), a restart and a move along the shell's scene list apply at the next boundary.
    */
   private deliverUiEvents(events: readonly UiEventRecord[] | undefined, stepIndex: number): void {
     const host = this.host;
-    host.ui.deliver(events);
+    host.ui.deliver(events?.some((e) => typeof e.secret === 'number') === true ? events.map((e) => this.withSecret(e)) : events);
     if (events === undefined) return;
     host.modes.deliver(events, stepIndex + 1);
     for (const e of events) {
@@ -281,7 +293,7 @@ export class RuntimeInput {
 
   queueUiEvent(event: UiEventRecord): Result {
     if (this.sim.stateName === 'disposed') return { ok: false, error: fail('runtime_disposed', 'runtime is disposed') };
-    const queued = queueUiEventChecked(this.host.ui, this.uiQueue, event);
+    const queued = queueUiEventChecked(this.host.ui, this.uiQueue, event, this.secrets);
     return queued.ok ? queued : { ok: false, error: fail('game_command_invalid', queued.message, { reason: queued.reason, ...(queued.path !== undefined ? { path: queued.path } : {}) }) };
   }
 

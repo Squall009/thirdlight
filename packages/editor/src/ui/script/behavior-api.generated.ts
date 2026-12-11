@@ -2884,6 +2884,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | undefined",
       "optional": true,
       "doc": "The list item it came from."
+    },
+    {
+      "name": "secret",
+      "kind": "property",
+      "detail": "true | undefined",
+      "optional": true,
+      "doc": "A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings, observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`."
     }
   ],
   "BehaviorUiView": [
@@ -4464,6 +4471,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "detail": "number | undefined",
       "optional": true,
       "doc": "The list item it happened in (the item's index), when it came from a list template."
+    },
+    {
+      "name": "secret",
+      "kind": "property",
+      "detail": "number | true | undefined",
+      "optional": true,
+      "doc": "A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the text (a replay, which"
     }
   ],
   "Vec2": [

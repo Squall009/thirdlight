@@ -4,13 +4,14 @@
  * events, the view the host draws over). The UI events are read in the
  * intent phase only, once per step.
  */
-import type { BehaviorUi, SimulationPhase } from './types';
-import { MAX_FRAME_UI_EVENTS, validateUiEvent, type UiEventRecord, type UiState } from './ui';
+import type { BehaviorUi, BehaviorUiEvent, SimulationPhase } from './types';
+import { MAX_FRAME_UI_EVENTS, UI_SECRET_MAX_CHARS, validateUiEvent, type UiEventRecord, type UiState } from './ui';
 
-const NO_EVENTS: readonly UiEventRecord[] = Object.freeze([]);
+const NO_EVENTS: readonly BehaviorUiEvent[] = Object.freeze([]);
 
 export function createUiControl(ui: UiState, phase: SimulationPhase): BehaviorUi {
-  const events = (): readonly UiEventRecord[] => (phase === 'intent' ? ui.events() : NO_EVENTS);
+  // The step's events as delivered: a password's submit carries its text and `secret: true` (never the frame's length).
+  const events = (): readonly BehaviorUiEvent[] => (phase === 'intent' ? (ui.events() as readonly BehaviorUiEvent[]) : NO_EVENTS);
   return Object.freeze({
     set: (path: string, value: unknown): boolean => ui.set(path, value),
     get: (path: string): unknown => ui.get(path),
@@ -22,7 +23,7 @@ export function createUiControl(ui: UiState, phase: SimulationPhase): BehaviorUi
     focus: (docId: string, widgetId: string, index?: number): boolean => ui.command('focus', docId, widgetId, undefined, index),
     view: () => ui.screenView(),
     events,
-    event: (name: string): UiEventRecord | null => events().find((e) => e.name === name) ?? null,
+    event: (name: string): BehaviorUiEvent | null => events().find((e) => e.name === name) ?? null,
   });
 }
 
@@ -40,13 +41,22 @@ export function uiControlOf(made: Map<SimulationPhase, BehaviorUi>, ui: UiState,
  * A UI event the host queues for the next sampled step (`Runtime.queueUiEvent`),
  * checked and put on `queue`; a refusal says why (`reason`, the field's `path`).
  */
-export function queueUiEventChecked(ui: UiState, queue: UiEventRecord[], event: UiEventRecord): { ok: true } | { ok: false; message: string; reason: string; path?: string } {
-  const checked = validateUiEvent(event);
+export function queueUiEventChecked(ui: UiState, queue: UiEventRecord[], event: UiEventRecord, secrets: string[]): { ok: true } | { ok: false; message: string; reason: string; path?: string } {
+  const checked = validateUiEvent(event, true);
   if (!checked.ok) return { ok: false, message: `UI event: ${checked.message}`, reason: 'ui_event', path: `/${checked.field}` };
   if ((checked.event.kind === 'show' || checked.event.kind === 'hide' || checked.event.kind === 'toggle') && !ui.hasDocument(checked.event.doc)) {
     return { ok: false, message: `no UI document "${checked.event.doc}"`, reason: 'ui_event' };
   }
   if (queue.length >= MAX_FRAME_UI_EVENTS * 4) return { ok: false, message: `at most ${MAX_FRAME_UI_EVENTS * 4} UI events may wait for the next step`, reason: 'pending' };
-  queue.push(checked.event);
+  const e = checked.event;
+  if (e.secret === true) {
+    // A password's text waits beside the queue; the frame (and so a recording) carries its length only.
+    const text = (e.value as string).slice(0, UI_SECRET_MAX_CHARS);
+    secrets.push(text);
+    const { value: _text, ...rest } = e;
+    queue.push(Object.freeze({ ...rest, secret: text.length }));
+    return { ok: true };
+  }
+  queue.push(e);
   return { ok: true };
 }

@@ -244,6 +244,7 @@ The limits and defaults `@thirdlight/runtime` defines, by source file. Values ar
 | <a id="limit-ui-max-commands"></a>`UI_MAX_COMMANDS` | `64` | Pending presentation commands (tween plays, focus requests) between two host frames. |
 | <a id="limit-ui-max-shown"></a>`UI_MAX_SHOWN` | `32` | Documents shown at once. |
 | <a id="limit-ui-model-max-bytes"></a>`UI_MODEL_MAX_BYTES` | `65536` |  |
+| <a id="limit-ui-secret-max-chars"></a>`UI_SECRET_MAX_CHARS` | `256` | The longest text an event carries (a submitted input's: an input's `maxLength` is at most this). |
 
 <a id="limits-runtime--voxel-observe"></a>
 ## `voxel-observe.ts`

@@ -416,7 +416,9 @@ class DocView {
       rec.barFill = fill;
     }
     if (w.type === 'input') {
-      el.setAttribute?.('type', 'text');
+      // A password is masked as typed and never fills the field from the view model.
+      el.setAttribute?.('type', w.password === true ? 'password' : 'text');
+      if (w.password === true) el.setAttribute?.('autocomplete', 'current-password');
       if (w.placeholder !== undefined) el.setAttribute?.('placeholder', w.placeholder);
       el.setAttribute?.('maxlength', String(w.maxLength ?? 256));
       listen(rec, 'keydown', (e) => {
@@ -424,7 +426,9 @@ class DocView {
         if (key === 'Enter') {
           (e as { preventDefault?: () => void }).preventDefault?.();
           this.layer.sound(this, rec, 'click');
-          this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', String(el.value ?? '').slice(0, w.maxLength ?? 256));
+          this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', String(el.value ?? '').slice(0, w.maxLength ?? 256), w.password === true);
+          // A password is given once: the field forgets it on submit.
+          if (w.password === true) el.value = '';
           el.blur?.();
         } else if (key === 'Escape') el.blur?.();
       });
@@ -544,7 +548,7 @@ class DocView {
     if (rec.tokens !== undefined && rec.textEl !== undefined) this.renderText(rec);
     if (w.type === 'image') this.renderImage(rec);
     if (w.type === 'bar') this.renderBar(rec);
-    if (w.type === 'input' && w.value !== undefined && this.focus !== rec) {
+    if (w.type === 'input' && w.password !== true && w.value !== undefined && this.focus !== rec) {
       const v = uiValueText(this.resolve(w.value, s));
       if (rec.el.value !== v) rec.el.value = v;
     }
@@ -1359,7 +1363,8 @@ class LayerImpl implements UiLayer {
     this.runActions(v, rec, actionsOf(rec.w.onClick), 'click');
   }
 
-  runActions(v: DocView, rec: Rec | null, actions: readonly UiAction[], kind: 'click' | 'submit' | 'custom', text?: string): void {
+  /** `secret`: `text` is a password, sent as a secret submit (only an event action that carries the text itself). */
+  runActions(v: DocView, rec: Rec | null, actions: readonly UiAction[], kind: 'click' | 'submit' | 'custom', text?: string, secret = false): void {
     const doc = v.doc.uiDocumentId;
     const widget = rec?.w.id ?? '';
     const index = rec?.scope.index;
@@ -1368,7 +1373,8 @@ class LayerImpl implements UiLayer {
         case 'event': {
           const raw = a.value !== undefined ? v.resolve(a.value, rec?.scope ?? {}) : text;
           const value = raw === undefined || raw === null || typeof raw === 'number' || typeof raw === 'boolean' ? raw : typeof raw === 'string' ? raw.slice(0, 256) : uiValueText(raw).slice(0, 256);
-          this.deps.queueEvent({ kind, doc, widget, name: a.name, ...(value !== undefined ? { value: typeof value === 'number' && !Number.isFinite(value) ? null : value } : {}), ...(index !== undefined ? { index } : {}) });
+          const isSecret = secret && a.value === undefined && typeof value === 'string';
+          this.deps.queueEvent({ kind, doc, widget, name: a.name, ...(value !== undefined ? { value: typeof value === 'number' && !Number.isFinite(value) ? null : value } : {}), ...(index !== undefined ? { index } : {}), ...(isSecret ? { secret: true as const } : {}) });
           break;
         }
         case 'engine':

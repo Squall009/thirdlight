@@ -1024,6 +1024,11 @@ export interface BehaviorUiEvent {
   readonly value?: number | string | boolean | null;
   /** The list item it came from. */
   readonly index?: number;
+  /**
+   * A password input's submit: `value` is its text, in this step only (a replay reads as many `*`). Recordings,
+   * observations, diagnostics and saves never hold it; keep it out of script state and send it with `{ secret: true }`.
+   */
+  readonly secret?: true;
 }
 ```
 
@@ -1240,30 +1245,5 @@ export interface EnvironmentChangeOptions {
   easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
   /** Per-field changes over the preset: { sky?, fog?, post?, lights?, lightmap? }, each merged over the preset's (a light list adds entries). */
   override?: { readonly [part: string]: unknown };
-}
-```
-
-<a id="script-type-wind-change"></a>
-## `WindChange`
-
-```ts
-/** A change of the global wind (`ctx.environment.setWind`): any of the wind's fields. */
-export interface WindChange {
-  /** Horizontal direction [x, z], each -1–1, not both 0. */
-  direction?: readonly [number, number];
-  /** Base strength (0–10; 0: still air). */
-  strength?: number;
-  /** Extra strength at the gust pattern's peaks (0–10). */
-  gust?: number;
-  /** Gusts per second (0–10): the pattern's speed when `speed` is not given. */
-  gustFrequency?: number;
-  /** Small-scale variation (0–1). */
-  turbulence?: number;
-  /** Metres per second the gust pattern travels (0–100). */
-  speed?: number;
-  /** Metres the gust pattern spans (0.5–10000). */
-  scale?: number;
-  /** A texture asset id: the gust pattern (its red channel). */
-  noise?: string;
 }
 ```

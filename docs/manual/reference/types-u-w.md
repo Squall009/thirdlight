@@ -86,6 +86,12 @@ interface UiWidget {
   placeholder?: string;
   maxLength?: number;
   onSubmit?: UiAction | UiAction[];
+  /**
+   * A password: the text is masked as typed, binds no value, and reaches the
+   * scripts once, in the step of its submit; recordings, observations,
+   * diagnostics and saves keep its length only.
+   */
+  password?: boolean;
 }
 ```
 

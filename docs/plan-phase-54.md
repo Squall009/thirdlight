@@ -244,6 +244,13 @@ no second recording, no second follower.
   same; `ctx.stats.net` (joined to the page's stats where scripts read them) and the observation's `net` section
   (read from the runtime diagnostics' `net`, so no new runtime member). Queue depth is the events waiting for a
   step; the conditioner's in-flight messages are not counted.
+- 2026-12-10 (lead default): a password input is `password: true` on the UI input widget (masked, `autocomplete
+  current-password`, binds no value: the model refuses one, the field empties on submit). Its submit is queued
+  with the text (`secret: true`); the runtime keeps the text beside its UI queue and the frame carries the length
+  (`secret: n`, no value), so a recording never holds it; scripts read `{ value: text, secret: true }` in that step
+  only. A replay, which never had the text, reads as many `*` (same length, so a secret send's recorded length
+  matches); a script that keeps the password in its state diverges in a replay, as documented. An event action
+  with its own value is not secret.
 
 ## 8. Progress
 
@@ -257,7 +264,7 @@ no second recording, no second follower.
 | 54.5 | done 2026-12-10 — proven as built: connections live with the play across scene swaps (two voxel worlds), a reload and a run restart; nothing lost or reordered (67ff6cfa) |
 | 54.6 | done 2026-12-10 — `ctx.net.time.now/sample`, `ctx.net.serverTime/rtt` per endpoint, `ActionFrame.netTime`; 100 % of reports within 20 ms on a 150 ms-jitter link, replay identical (9fcabd9b) |
 | 54.7 | done 2026-12-10 — seeded link conditioner (delay, jitter, bandwidth, forced disconnect) as Play/playtest `link`; counters in `ctx.stats.net` and observe `net`, equal to a real server's counts (9ff37892) |
-| 54.8 | not started |
+| 54.8 | done 2026-12-10 — `password: true` UI input: masked, text once in its submit (`secret: true`), frames keep its length; absent from recording, observation, diagnostics, save; login replay passes (COMMIT) |
 | 54a close | not started |
 | 54.9 | not started |
 | 54.10 | not started |
@@ -273,6 +280,16 @@ no second recording, no second follower.
 | 54c close | not started |
 
 ## 9. Results
+
+### 54.8 — a masked text input (2026-12-10)
+
+- `tests/integration/net/password-login.test.ts`, real `ws` server, page and real worker: the password submitted
+  at frame 40, sent secret, the server answered OK (got it twice: once a mode); the script saw one secret submit.
+  The password (text and hex) is in neither the recording file, the game observation, the runtime diagnostics
+  nor the save; the recording's submit is `{…, secret: 28}` and its secret send length 28. Replayed with the
+  server gone (page and worker): every step's digest equal, the sends equal (the secret by length).
+  `ui-layer.test.ts`: type password, the secret submit, the field emptied. A real browser's masked field and
+  its autofill are **unverified** (no browser test).
 
 ### 54.7 — the link conditioner and counters (2026-12-10)
 

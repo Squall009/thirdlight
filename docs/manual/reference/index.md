@@ -36,8 +36,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
 | [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
 | [Script API types (from `BehaviorUi`)](script-types-behavior-ui.md) | 54 sections |
-| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 54 sections |
-| [Script API types (from `EntityWriteResult`)](script-types-entity-write-result.md) | 64 sections |
+| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 53 sections |
+| [Script API types (from `WindChange`)](script-types-wind-change.md) | 65 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

@@ -253,6 +253,12 @@ export interface UiWidget {
   placeholder?: string;
   maxLength?: number;
   onSubmit?: UiAction | UiAction[];
+  /**
+   * A password: the text is masked as typed, binds no value, and reaches the
+   * scripts once, in the step of its submit; recordings, observations,
+   * diagnostics and saves keep its length only.
+   */
+  password?: boolean;
 }
 
 export interface UiDocument {
@@ -622,7 +628,7 @@ const TYPE_KEYS: Record<UiWidgetType, readonly string[]> = {
   bar: ['value', 'min', 'max', 'direction', 'shape', 'fillColor', 'fillStyle', 'startAngle'],
   button: ['text', 'children', 'onClick', 'direction', 'gap', 'align', 'justify'],
   list: ['items', 'itemKey', 'template', 'direction', 'gap', 'align', 'justify', 'columns', 'wrap'],
-  input: ['value', 'placeholder', 'maxLength', 'onSubmit'],
+  input: ['value', 'placeholder', 'maxLength', 'onSubmit', 'password'],
 };
 
 function styleRefs(errors: ModelErrorV2[], v: unknown, path: string, refs: DocRefs): void {
@@ -821,6 +827,8 @@ function validateWidget(errors: ModelErrorV2[], v: unknown, path: string, refs: 
       if (v['placeholder'] !== undefined && !isText(v['placeholder'], 256)) err(errors, 'field_value', `${path}/placeholder`, 'a placeholder has at most 256 characters', v['placeholder'], '≤ 256 characters');
       if (v['maxLength'] !== undefined && !(Number.isInteger(v['maxLength']) && isNum(v['maxLength'], 1, 256))) err(errors, 'field_value', `${path}/maxLength`, 'maxLength is an integer 1–256', v['maxLength'], '1..256');
       validateActions(errors, v['onSubmit'], `${path}/onSubmit`, refs);
+      if (v['password'] !== undefined && typeof v['password'] !== 'boolean') err(errors, 'field_value', `${path}/password`, 'password is true or false', v['password'], 'true | false');
+      if (v['password'] === true && v['value'] !== undefined) err(errors, 'field_value', `${path}/value`, 'a password input binds no value: its text reaches the scripts once, on submit', v['value'], 'no value');
       break;
     default:
       break;

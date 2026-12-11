@@ -433,6 +433,7 @@ export { clampAlpha, previewFrameSeconds } from './frame-clock';
 export { ENGINE_STATS_NONE, STATS_WINDOW_MS, engineStatsOf } from './engine-stats';
 export {
   MAX_FRAME_UI_EVENTS,
+  UI_SECRET_MAX_CHARS,
   UI_EVENT_KINDS,
   UI_DEFAULT_VIEW,
   UI_MAX_COMMANDS,

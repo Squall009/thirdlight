@@ -599,10 +599,10 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     timelineView: () => (gone() ? null : mirror.timeline),
     // The worker's scene loading view.
     sceneLoadingView: () => mirror.loading ?? NO_LOADING,
-    // The project UI — events go to the worker's runtime (its next sampled frame); its diffs arrive with the frames.
+    // The project UI — events go to the worker's runtime (its next sampled frame; a password's text kept out of it); its diffs arrive with the frames.
     queueUiEvent: (event: UiEventRecord) => {
       if (gone()) return { ok: false, error: rtError('runtime_disposed', 'runtime is disposed') };
-      const checked = validateUiEvent(event);
+      const checked = validateUiEvent(event, true);
       if (!checked.ok) return { ok: false, error: rtError('game_command_invalid', `UI event: ${checked.message}`, { reason: 'ui_event' }) };
       command({ op: 'uiEvent', event: checked.event });
       return { ok: true };

@@ -662,6 +662,12 @@ export interface UiEventRecord {
   readonly value?: number | string | boolean | null;
   /** The list item it happened in (the item's index), when it came from a list template. */
   readonly index?: number;
+  /**
+   * A password input's submit. As the host queues it: `true`, with the text as `value`. In an input frame (and so
+   * in a recording): the text's length, with no value. As a script reads it, in that step only: `true`, with the
+   * text (a replay, which never had it, reads as many `*`).
+   */
+  readonly secret?: true | number;
 }
 ```
 

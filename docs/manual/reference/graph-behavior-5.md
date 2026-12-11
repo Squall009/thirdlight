@@ -1153,6 +1153,7 @@ Outputs:
 - `name` (string)
 - `value` (number): type from field `value_type`
 - `index` (number)
+- `secret` (boolean)
 - `found` (boolean)
 
 Fields:
