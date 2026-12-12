@@ -501,6 +501,10 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   `GET …/voxels/<world>/layers/biome?x&z[&layer]` (world cells); the editor adds a missing biome by `setVoxelLayer`
   before the stroke (two undo steps).
 
+- 2026-12-12 (56.20 agent): the speed bench ran on a 1 km world, not 10 km: the open compile ran at 13.5 columns a
+  second, so a 10 km world's first compile alone was ~8.4 h. The target is missed (ring 42–47 s); the cause, batches
+  waiting behind the far follow's rebuild in the world's queue, is noted for after rather than fixed in a bench item.
+
 ## Progress
 
 | Item | State |
@@ -525,7 +529,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.17 | done — biome layer folded (`biome-fold.ts`: blend within the source reach, rule choice on the composite below, depth, mask); workspace jobs read `content.biomes`; keys list the biomes grid headers hold, a `setBiome` requeues only those regions; 7 voxel + 1 workspace tests; de1daf7a9 |
 | 56.18 | done — `createVoxelWorld {start: layers}` (heightmap + biome map in one import), `importBiomeMap` (colour table, tolerance, placement from the heightmap), the colour report; the Import heightmap… form's biome map and colour table (look unverified); 2 HTTP + 1 session tests; 1bff6d37f |
 | 56.19 | done — biome brush (`editLayer` op `biome`, picker in the Layers panel, table entry added first), probe route `GET …/layers/biome` and the Rules rail's Biome here (look unverified); 2 HTTP + 2 session tests; d48c9a5a0 |
-| 56.20–56.21 (56b) | not started |
+| 56.20 | done — bench `layer-costs speed` on a 1 km one-import world (10 km's first compile ~8.4 h): rule change → ring 42–47 s (target 5 s missed), whole 13–14 min; nearest first; cause: compile batches wait behind far rebuilds in the world's queue (noted); 1 unit test |
+| 56.21 | not started |
 
 ## Results
 
@@ -945,6 +950,55 @@ biome layer, the Rules rail's Biome here (ui/editmode/world-biome.tsx). Tests: `
 (probe: meadow slope rock rule won, flat fallback with the rule's `slope` why, the unlisted block passes, each equal to
 the compiled top; brush r 20 m: 0 of 65,536 columns changed past radius + sample + blend width, every core column
 sand, undo restores all), `biome-rules.test.ts` (4), `voxel-layers.test.ts` +2. Editor visuals unverified.
+
+### 56.20 — speed on a one-import world (2026-12-12)
+
+**Bench**: `node tools/voxel-bench/run.mjs layer-costs speed [--size-km K] [--mpp M] [--keep]` (`layer-speed.ts`,
+`layer-speed-run.ts`), in a capped unit (`systemd-run -p MemoryMax=12G`). A real backend (dist/) over HTTP: a generated
+heightmap (hills, ridges and gullies, slopes 0° to about 60°, 2 m a pixel) and a three-biome BMP colour map (three wavy
+sectors meeting in the middle: meadow turf with rock over 40°, highland loam / rock over 35°, desert sand / rock over
+45°; turf grows sparse large trees) made into one world by `createVoxelWorld {start: layers}`; the camera's focus put
+in the middle; the open compile, its plant tiles and the whole far build let finish; then `setBiome` lowers meadow's
+rock rule to 25°. Recorded from the Layers panel's read (pending columns and the camera's ring, polled every 250 ms)
+and from the files on disk (each compiled region file's, plant tile's and finest far file's first change, statted
+every second, so nothing asked of the backend reorders it); never asserted. `df -h /` 31 G free before and after; the
+data root, profiles and copies deleted.
+
+**Not 10 km: 1 km.** The 1 km world's first compile ran at 13.5 chunk columns a second; a 10 km world's 409,600
+columns would take about 8.4 h before the rule change could even start, past the hour this item had. Two runs of the
+same 1 km world (the second with CPU profiles; numbers second in brackets). Host load 3.4–4.8 (shared box: a baseline).
+
+| What | 1 km world (1,000 m, 4,096 chunk columns, 16 regions) |
+|---|---|
+| `createVoxelWorld {start: layers}` (heights written, biome grids) | 8.7 s [8.8] |
+| open compile of the biomes' ground, whole world | 297 s [304] (13.5 columns a second) |
+| whole far build after it | 6.9 s [16.6] |
+| `setBiome` answer | 2.5 s [2.9] |
+| queued by the rule change | 3,840 columns, 16 regions (every region holds meadow or its blend reach) |
+| **ring round the camera (64 m, 81 columns) compiled** | **42.2 s [47.0]** (target: 5 s) |
+| the camera's 256 m regions' files: first / all written | 42.0 / 85.9 s [40.6 / 79.7] |
+| plant tiles round the camera: first / all written | 42.0 / 100.1 s [40.6 / 102.6] |
+| far field: first follow landed / the finest far files over the camera | 37.4 s [39.6] / 93.2 s [87.2] |
+| whole compile settled | 807 s [851] (4.8 columns a second) |
+| plant tiles settled (154–155 runs) / far settled | 812 s / 813 s [855 / 856] |
+| backend peak RSS / the unit's peak (page cache included) | 2.35 GB / 2.47 GB [2.82 / 3.07] |
+
+**Order** (second run): nearest first throughout. Compiled region files: ring 0 (within 256 m of the camera) first written at 40.6
+s, all by 79.7 s; ring 1 from 191 s (median 218 s, last 805 s). Plant tiles: the camera's three tiles 40.6–102.6 s, the
+next ring's six 200–370 s. Far: the follow rebuilt 97 times (a rebuild every ~8.8 s, on its 10 s timer, each with the
+40–80 columns compiled since); the finest far files (L2, 1 km) over the camera landed with the first batches.
+
+**Against §3e's target: missed.** Ground round the camera 42–47 s, not 5 s; plants and far near the camera within
+about a minute of it, not 10 s; the whole 1 km world in 13–14 min. **Why** (profiled): the backend's main thread was idle
+96 % of the run (1,139 of 1,187 s), and a fold costs about 27 ms a column (timed alone on the compiled world), so
+neither the thread nor the evaluator is the limit. Every batch's write waits for the world's queue, and the far
+follow's rebuild runs inside that queue (`farFollowRun` → `queued(w, …)` awaiting its worker), 5–9 s each: the compile
+lands one batch a rebuild, and the first batch waited 37 s behind the rebuild of what the open compile had gathered.
+The open compile (no far cache yet) was slow too, at 13.5 columns a second against about 150 the folds allow; plant
+runs hold the queue then (not traced further). The fix (rebuild off the world's queue, reading compiled files as
+they stand, or compile batches given the queue before follower work) is noted for after in the roadmap; not done
+here (this item measures). Unit test: `voxel-layer-biome.test.ts` +1 (a dunes rule change with the camera over its
+region: the first batch is exactly the 9 × 2 columns within 64 m of it, no later batch holds any of them).
 
 ## 10. Left out, noted for later
 

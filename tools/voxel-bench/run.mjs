@@ -37,7 +37,7 @@
  *   node tools/voxel-bench/run.mjs bench-world forest|cover|water [--rebuild] # a cached bench world: the town copied with hard links beside it on staging, the bench placed once, keyed (bench-world-cli.ts)
  *   node tools/voxel-bench/run.mjs bench-water remove # what a cut picture run left of the bench water taken out on staging (bench-water-cli.ts)
  *   node tools/voxel-bench/run.mjs heightmap-import [--size N] # a generated N × N heightmap imported over HTTP into a real backend at V8's default heap: peak heap, RSS, answer bytes (heightmap-import-cli.ts)
- *   node tools/voxel-bench/run.mjs layer-costs fold|batch|project|http [options] # a layer stack's compile costs before it is built: one column's fold, one batch's staged write and derive, the followers over HTTP (layer-costs-cli.ts)
+ *   node tools/voxel-bench/run.mjs layer-costs fold|batch|project|http|speed [options] # a layer stack's compile costs: one column's fold, one batch's staged write and derive, the followers over HTTP; speed: a rule change on a one-import world (layer-costs-cli.ts)
  *   node tools/voxel-bench/run.mjs edit-times [options] # edit-time costs on a linked copy of a staging town: a plain command, a stroke, a large species on the grass, with their far follow-ups (edit-times-cli.ts)
  *   node tools/voxel-bench/run.mjs pictures [--out DIR] # the phase's picture set: the fixed list's world pictures and editor screens, settled, as a pack an agent reads (pictures-cli.ts; docs/pictures.md)
  *   node tools/voxel-bench/run.mjs play-start [--starter] # Play's start to its first drawn voxels, stage by stage, cold and warm (play-start-cli.ts)

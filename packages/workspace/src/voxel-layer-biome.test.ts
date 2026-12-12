@@ -2,7 +2,8 @@
  * A biome layer compiled on real files: the world's compile equals the fold
  * with the project's biomes, and a biome's rule change queues only the
  * region columns whose biome grids in reach list it in their headers
- * (counts), leaving the rest's keys and files as they were.
+ * (counts), leaving the rest's keys and files as they were. A rule change with the camera over the world writes the
+ * chunk columns within 64 m of it first.
  */
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +16,7 @@ import { zstdCompress } from './voxel-world-files';
 import { manifestBytes, parseVoxelWorldManifest, readVoxelWorldManifest, writeVoxelWorld, VOXEL_WORLD_MANIFEST } from './voxel-world-manifest';
 import { layerBiomesOf, layerFolder } from './voxel-world-layers';
 import { foldLayerColumn } from './voxel-layer-column';
+import { LAYER_COMPILE_RING } from './voxel-layer-runner';
 import { VoxelWorlds } from './voxel-worlds';
 
 const grid = chunkGrid(32);
@@ -109,5 +111,27 @@ describe('a biome layer compiled', () => {
     await again.layers.settled('p', 'w');
     expect(differs(worldDir, content)).toBe(0);
     expect(bytesOf(3)).toEqual(baseOf(3));
+  });
+
+  it('writes the chunk columns within 64 m of the camera first after a rule change', async () => {
+    const { projectDir } = biomeWorld();
+    const content = { biomes: [biome('dunes', 9), biome('meadow', 11)] };
+    const batches: Array<ReadonlyArray<readonly [number, number, number]>> = [];
+    const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null), content: () => content, onLayersCompiled: (_p, c) => void batches.push(c.chunks) });
+    await worlds.layers.settled('p', 'w');
+    batches.length = 0;
+    // The camera over dunes' region, away from its edges (chunk column 56, 1); a chunk column is 16 m.
+    await worlds.layers.focus('p', 'w', [56 * 32 + 5, 1 * 32 + 5]);
+    content.biomes[0] = biome('dunes', 12, [{ material: 13, conditions: { slope: { max: 30 } } }]);
+    expect(await worlds.layers.biomesChanged('p', ['dunes'])).toBe(2);
+    const settled = (await worlds.layers.settled('p', 'w'))!;
+    expect(LAYER_COMPILE_RING * 16).toBe(64);
+    const ring = (c: readonly [number, number, number]): number => Math.max(Math.abs(c[0] - 56), Math.abs(c[2] - 1));
+    const first = new Set(batches[0]!.map((c) => `${c[0]},${c[2]}`));
+    // Every chunk column of the ring (9 × 2: the world is two deep) and nothing farther; later batches none of it.
+    expect(first.size).toBe((2 * LAYER_COMPILE_RING + 1) * COLS_Z);
+    expect(batches[0]!.every((c) => ring(c) <= LAYER_COMPILE_RING)).toBe(true);
+    expect(batches.slice(1).every((b) => b.every((c) => ring(c) > LAYER_COMPILE_RING))).toBe(true);
+    expect(settled.pending).toEqual({ columns: 0, regions: 0 });
   });
 });

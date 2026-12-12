@@ -541,6 +541,10 @@ Also future:
   (the route has them; the Inspector shows them for the fine bake only).
 - From 56.10: each plant run reads the project's whole plant set (every tile's list) to diff the overlay, so a
   world-wide change's runs each read it once; a per-tile read would bound it to the run's tiles.
+- From 56.20: a layer compile lands one batch per far rebuild, because the far follow's rebuild (5–9 s) holds the
+  world's queue (`farFollowRun` → `queued`) that each batch's write waits for; a biome rule change on a 1 km world showed
+  round the camera after 42–47 s (target 5 s) and settled in 13–14 min. Run the rebuild off the queue (or give compile
+  batches the queue first), then measure again on 10 km; the open compile's 13.5 columns a second (plant runs) too.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).
