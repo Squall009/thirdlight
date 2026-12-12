@@ -24,3 +24,73 @@ Internal calls:
 - W4: the depth is the far rect's liquid top minus its bed, taken when the far cache is built; one far cache
   rebuild on the first open, as format steps do.
 - U1: the keyboard is the engine's (no game UI needed), styled from the UI theme; a game may turn it off per field.
+
+## Design notes
+
+**W2, the sea past the regions.** Sits on §6 row 3: the far water's draw (`FarLiquidView`'s material: the fluid's
+look, `far-depth.ts`, scene fog, hidden where level 0 draws) and the world's sea mask `sea.bin` beside the far cache
+(already built and shipped). No new channel, window or fill. Code: a `FarSeaView` beside `FarLiquidView` in
+`FarMediaViews` (three-adapter `voxel-far-sea.ts`, `voxel-far-mesh.ts`), drawing flat quads at the sea's level in its
+fluid's look: (a) four quads from the mask's box out to the far plane's reach, placed again on a re-base; (b) the
+region columns no region file covers (`regionFilesColumns`) whose mask bits are sea, merged into rectangles. The sea
+spec (`voxelWorld.sea`, which `VoxelWorldOpenOptions.sea` already carries) is handed to the far view too. Seam: a far
+liquid rect of the sea's material within one height step of the level is drawn at the level exactly
+(`farLiquidGeometry`), so a coarse node's quantized sea (up to 4 m steps at level 6) meets the plane flush. No stored
+change. Tests (~6, vitest): quad sets for a mask with gaps (area equals the gap sea columns, none over a region
+column), no sea draws nothing, the seam snap; one far build in a real worker of a one-island world on disk (only the
+island's region files, the plane's quads read from its cache and mask).
+Questions for the reviewer: does the sea need any new stored field, or is the level, fluid and `sea.bin` enough (my
+answer: enough)? Past the mask's box, is no cell composed for swimmers and `ctx.water` acceptable for this row?
+
+**W4, far water by depth.** Sits on §6 row 3's liquid channel (`Q<level>/`, built with the nodes and alone after a
+liquid-only change); no new channel. Code: `@thirdlight/voxel` `far-liquid.ts` (channel blob), `far-liquid-build.ts`
+(`FarLiquidTops` reads on down past a liquid top to the first far-body cell, the bed, capped at 255 steps; `complete()`
+waits for beds; `farLiquidParent` carries the depth of the column it takes, mean on ties), `stream-handlers.ts`,
+three-adapter `voxel-far-liquid.ts` (a depth attribute; the look gains the fluid's shallow colour and absorption;
+colour = mix(shallow, deep, 1 − e^(−absorption × depth)), the near shader's falloff with the vertical depth).
+Format: liquid channel blob v1 → v2, add-only: after the columns, `edge × edge` depth bytes (eighths of the node's
+cell, as height; 255 = deep or no bed within reach). A v1 blob decodes as depth 255 (today's look), so old exports
+still draw. Rebuild once: `farCacheStale` answers stale when the manifest's `liquid.version` is not the current one;
+the column keys (`farColumnKeys`) hold that version, so every column is built again once; `FAR_CACHE_FORMAT` stays 7.
+The worker→page rects gain a field (`FAR_LIQUID_RECT_FIELDS` 6 → 7, not stored). Tests (~8): v1/v2 round trips and the
+v1 read; beds over a 2 m shelf and a 20 m basin from real cells, in any chunk order; parent depth; the stale check;
+one far build in a real worker, the shelf's rects shallower than the basin's.
+Questions for the reviewer: (1) depth as a third byte a column in the v2 blob (above) or a bed height; (2) the version
+step on the channel alone with the manifest's `liquid.version` as the stale test, or `FAR_CACHE_FORMAT` 7 → 8; (3) rects
+merge on (height, liquid, depth band): bands of log2 metres (≤ 8 bands), or exact depth (more quads on a sloping bed).
+
+**U1, pad keyboard.** No §6 row (not voxel): sits on the UI layer's focus navigation (`ui-nav.ts`, `handleEdges`),
+`glyphs.ts` (`padButtonGlyph`, `gamepadFamily`, the last-used device), the theme's styles, and N14's path (the DOM
+field holds the text; `runActions(..., secret)` → `queueUiEventChecked` puts only the length in the frame). Code: a new
+game-host `ui-osk.ts` (ui-layer.ts is at 1,692 lines): opened by confirm on a focused `input` from a pad; d-pad/stick
+move, A types, B backspace, X shift, Y space, Start done (submits through the existing path); it writes the DOM field's
+value as typing does, never a UI event or the view model. While it is open the pad is held: input `browser.ts` gets a
+hold beside `withoutConfirm`/`suspend` so frames carry the pad released (real and virtual pads), like the editable
+suspension does for keys; the menu edges still reach `sampleUi`. `observe()`/`elements()` list the keyboard as open,
+never its focused key or the field's text; no focus events per key. project-model `ui-documents.ts`: optional
+`keyboard: false` on an `input` (validation, the field list at line 633, the canonicalizer). Tests (~7): a playtest
+types a password with virtual pad frames only, submits, the script gets it once; the recording, `tl_game_observe`,
+diagnostics and the save searched for the value and for the key sequence (0 hits); frames during typing carry no pad
+buttons; `keyboard: false` opens nothing; glyphs follow the pad family.
+Questions for the reviewer: (1) the field's name and shape (`keyboard: false` or `keyboard: 'off' | 'auto'`); (2) is
+holding the pad out of frames while the keyboard is open (any input, not only a password) the right protocol rule?
+
+**G41, coarse floor hand-over.** Why a body drops or sticks today (read from code, not yet reproduced in a test):
+`CollisionRing.columnSettled` is all-or-nothing over every chunk row within the collision height of every focus (the
+camera ~10 m over the body among them), and a row counts only after a `chunk` event put it in the host's `derived`
+set or a collision-only source exists (`chunkCollides`). A row whose sections are all stranded (their apron reaches a
+chunk never loaded) is ready to the sections but gets no `chunk` event, so it never counts and the floor is never
+handed over; a 16 m ring asks rows an 8 m one does not. When a column does settle, `VoxelFloors.update` removes the
+floor in one step: the floor's corners take the higher ground (up to ~1.5–2 m over the fine floor), so a body on it
+falls that far (only the lift case, `riseAt`, is handled); a floor beside a settled column stands in the way. Sits on
+the collision ring and the coarse floor (from the far cache's ground tops, §6 row 3's runner); no new ring or budget.
+Code: `collision-ring.ts` (a column settles when the rows a body there can touch are in: from its floor's lowest corner
+less a chunk to the highest plus the body's reach; a row past the world's cells, air with air round it, counts as
+ready), runtime `voxel-world-host.ts` (`chunkCollides`: a chunk whose sections are all air or stranded counts),
+`voxel-floor.ts` (at hand-over a body the floor held is set on the fine top under it by a ray down, `lowered`, as
+`riseAt` lifts). No stored data: the floor stays derived. Tests (~6, real files and workers, the Rapier port): the
+16 m ring with the camera 10 m over the body hands every floor over (from below and from above); a body on a floor
+1.5 m over the fine ground ends on it with no step airborne; a body at 150 m/s over 8 columns is never neither held
+nor suspended; diagnostics name the chunk a floor waits for.
+Questions for the reviewer: none on format (derived only); is setting the body down at hand-over (a snap of up to 2 m)
+acceptable, or should the floor be built lower (a mean of the column's tops, not its highest corner)?
