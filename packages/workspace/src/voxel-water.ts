@@ -55,7 +55,7 @@ import {
   VOXEL_SIZE_M,
   writeCells,
   type CellBox,
-  type CellSet,
+  CellSet,
   type CellWrites,
   type ChunkUndo,
   type FillWorld,
@@ -270,6 +270,18 @@ export class StepWrites {
   }
 }
 
+/**
+ * The cells of a set inside a box. A bank read from such a part is the whole set's bank inside the box: a part's edge
+ * where the set goes on is liquid beside liquid, which no bank wets.
+ */
+function cellsWithin(set: CellSet, b: CellBox): CellSet {
+  const out = new CellSet();
+  set.forEach((x, y, z) => {
+    if (x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY && z >= b.minZ && z <= b.maxZ) out.add(x, y, z);
+  });
+  return out;
+}
+
 /** What a river's cell reads as to a body (see {@link WaterWorld.rivers}): ground. */
 const RIVER_TO_A_BODY = recordValue(1, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
 
@@ -317,29 +329,46 @@ export class WaterBodies {
   /**
    * After a change of the world's cells inside `boxes` (world cells): every body of `bodies` (the world's, as the
    * scenes hold them) whose reach a box meets is followed round it, its writes made into the world grid. Null:
-   * no body met.
+   * no body met. `read`, when given, is told the column (x, z) of every cell the fill reads: the work counted.
    */
-  follow(w: WaterWorld, bodies: readonly SceneWaterBody[], boxes: readonly CellBox[]): WaterWrites | null {
+  follow(w: WaterWorld, bodies: readonly SceneWaterBody[], boxes: readonly CellBox[], read?: (x: number, z: number) => void): WaterWrites | null {
     const t0 = performance.now();
     const out = new StepWrites();
     let fw: FillWorld | null = null;
+    const counted = (f: FillWorld): FillWorld => {
+      if (read === undefined) return f;
+      const value = (x: number, y: number, z: number): number => {
+        read(x, z);
+        return f.value(x, y, z);
+      };
+      return f.stops === undefined ? { value } : { value, stops: f.stops };
+    };
     for (const b of bodies) {
       const spec = waterSpecOf(b);
       if (spec === null) continue;
       const hit = boxes.filter((box) => meets(spec, box));
       if (hit.length === 0) continue;
-      fw ??= waterFillWorld(w);
+      fw ??= counted(waterFillWorld(w));
       const bw = bodyFillWorld(fw, w, spec);
       let owned = this.ownedOf(w, b.entityId, spec, bw);
       const first = owned;
       let written = 0;
       let whole: FollowWholeWhy | null = null;
+      // Where the follow can have moved what the body owns: the boxes and the cells it wrote, grown by the bank's side.
+      let near: CellBox | null = null;
+      const grow = (b: CellBox): void => {
+        const g = { minX: b.minX - 2, minY: b.minY - 2, minZ: b.minZ - 2, maxX: b.maxX + 2, maxY: b.maxY + 2, maxZ: b.maxZ + 2 };
+        near = near === null ? g : { minX: Math.min(near.minX, g.minX), minY: Math.min(near.minY, g.minY), minZ: Math.min(near.minZ, g.minZ), maxX: Math.max(near.maxX, g.maxX), maxY: Math.max(near.maxY, g.maxY), maxZ: Math.max(near.maxZ, g.maxZ) };
+      };
       for (const box of hit) {
         const f = followBody(spec, bw, owned, box);
         if (f.kind === 'whole') {
           whole = f.why;
           break;
         }
+        grow(box);
+        const c = f.writes.cells;
+        for (let i = 0; i < c.length; i += 3) grow({ minX: c[i]!, minY: c[i + 1]!, minZ: c[i + 2]!, maxX: c[i]!, maxY: c[i + 1]!, maxZ: c[i + 2]! });
         written += out.write(w, f.writes);
         owned = f.owned;
       }
@@ -347,7 +376,8 @@ export class WaterBodies {
         this.whole(w, bw, out, b, spec, owned, whole, spec.level, first);
         continue;
       }
-      if (owned !== first) written += out.write(w, bankWrites(bodyBank(spec.level, first, bw), bodyBank(spec.level, owned, bw), bw));
+      // The bank moves only beside what the follow moved: read there alone (a lake's whole shore is not read for a change at one end).
+      if (owned !== first && near !== null) written += out.write(w, bankWrites(bodyBank(spec.level, cellsWithin(first, near), bw), bodyBank(spec.level, cellsWithin(owned, near), bw), bw));
       const report: WaterBodyReport = { entityId: b.entityId, status: 'filled', cells: owned.size, leaks: [], via: 'local', written };
       out.bodies.push(report);
       this.keep(w, b.entityId, spec, owned, report);

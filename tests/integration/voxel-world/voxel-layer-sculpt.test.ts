@@ -3,7 +3,7 @@
  * made a stack by `addVoxelLayer` (a height layer, over the Hand edits layers the stack is made with). A dig into the
  * Hand edits layer under a height raise lands in the layer's dug store, never in the world grid, and shows in the
  * compiled grid only where the raise does not fill it back; undo and redo give the layer's and the grid's bytes back;
- * a generated layer is refused; a body that would write the grid directly is refused; a stroke the compile writes in
+ * a generated layer is refused; a body is written over the compiled grid; a stroke the compile writes in
  * batches leaves the next command free of `world_changed`. A heightmap imported writes the base layer, and the compile
  * follows it into the grid; its undo gives both back.
  */
@@ -112,6 +112,7 @@ describe('strokes into a layered world', () => {
       ['sculpt', 'Hand edits'],
       ['paint', 'Hand paint'],
       ['height', 'Hills'],
+      ['props', 'Props'],
     ]);
     const hand = m0.layers![1]!.id;
     expect(folderBytes('grid-0')).toEqual(grid0);
@@ -171,11 +172,11 @@ describe('strokes into a layered world', () => {
     expect(folderBytes('grid-0')).toEqual(afterStroke.grid);
     expect(folderBytes(`layers/${hand}`)).toEqual(afterStroke.layer);
 
-    // A water body in the pit would write the grid directly: refused, the grid unchanged.
+    // A water body in the pit: its water written over the compiled grid (the compile's media tail), the layers untouched.
     const lake = await cmd('createEntity', { sceneId: 'scene-main', kind: 'group', name: 'Pond', transform: { position: [-1.25, -1, 2.5] }, components: { waterBody: { world: WORLD, level: -0.75, material: WATER, reach: 6 } } });
-    expect(lake.status).not.toBe(200);
-    expect(JSON.stringify(lake.json)).toContain('world_grid_compiled');
-    expect(folderBytes('grid-0')).toEqual(afterStroke.grid);
+    expect(lake.status, JSON.stringify(lake.json).slice(0, 400)).toBe(200);
+    expect(valueMaterial(at(await compiled(), -3, -3, 5))).toBe(WATER);
+    expect(folderBytes(`layers/${hand}`)).toEqual(afterStroke.layer);
 
     // A paint over 40 chunk columns compiles in batches after its answer; the next command is not refused world_changed.
     const wide = await edit({ kind: 'fill', min: [-320, -1, -64], max: [319, -1, -1], mode: 'paint', voxel: { material: PAINT, role: VOXEL_ROLE.terrain, wetness: 0 } });

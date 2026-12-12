@@ -23,7 +23,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { CellSet, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
+import { CellSet, SPLINE_WRITER, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
 import { compiledLayers, layerFileRegion, type StackSplines } from './voxel-layer-keys';
 import { ChunkCodec, foldLayerView, LayerKindNotBuilt } from './voxel-layer-column';
 import type { LayerCompiler, LayerCompiled } from './voxel-layer-runner';
@@ -368,6 +368,40 @@ export class LayerStrokes {
     return this.remember(w, requestId, answer);
   }
 
+  /**
+   * `setVoxelLayer` (in the world's queue, after its checks): a layer's name, or whether it is on. A layer switched on
+   * or off that holds files (or the spline layer, over its splines' boxes) compiles its regions; the props row's switch
+   * changes no compiled cell (the editor stops drawing the overlay; an export ships it all the same), nor does a name.
+   * One undo step, as a layer op.
+   */
+  async set(w: OpenWorld, a: Record<string, unknown>, requestId: string | null): Promise<VoxelCommandResult> {
+    const t0 = performance.now();
+    const layers = w.manifest.layers;
+    if (layers === undefined) return refuse('layer_not_found', 'not_found', `voxel world ${w.name} is no layer stack`, '/args/layer');
+    const id = a.layer;
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0) return refuse('invalid_args', 'validation', 'layer is the id of a layer of the world', '/args/layer');
+    const l = layers.find((x) => x.id === id);
+    if (l === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${id}`, '/args/layer');
+    if (a.on !== undefined && typeof a.on !== 'boolean') return refuse('invalid_args', 'validation', 'on is true or false', '/args/on');
+    if (a.name !== undefined && (typeof a.name !== 'string' || a.name.trim().length === 0 || a.name.length > LAYER_NAME_MAX || /\p{Cc}/u.test(a.name))) return refuse('invalid_args', 'validation', `name is 1 … ${LAYER_NAME_MAX} characters, not blank`, '/args/name');
+    if (a.on === false && l.kind === 'base') return refuse('invalid_args', 'validation', 'the base layer is always on: the stack starts from it', '/args/on');
+    const on = (a.on as boolean | undefined) ?? l.on;
+    const name = (a.name as string | undefined) ?? l.name;
+    if (on === l.on && name === l.name) return refuse('no_change', 'validation', `layer ${id} already is ${on ? 'on' : 'off'} and named ${name}`);
+    if (on !== l.on && LAYER_KIND_TABLE[l.kind].folded === false && l.kind !== 'props') return refuse('layer_not_built', 'conflict', `a ${l.kind} layer is not built yet`, '/args/on');
+    const nextLayer = w.manifest.nextLayer ?? layers.length;
+    const before: LayerStack = { layers, nextLayer };
+    const after: LayerStack = { layers: layers.map((x) => (x.id === id ? ({ ...x, on, name } as VoxelLayer) : x)), nextLayer };
+    const stroke = this.host.nextStroke();
+    w.history.push({ stroke, id: await w.undo.put([]), cells: 0, box: { ...NO_CELLS }, parts: 0, materialSwaps: [], stack: { before, after } });
+    for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
+    const out = await this.toStack(w, 'setVoxelLayer', after, requestId, stroke, t0);
+    if (out.ok) return this.remember(w, requestId, { ...out, layers: { queued: out.layers?.queued ?? 0, layer: id } });
+    // Not written: the step goes again.
+    w.history.pop();
+    return out;
+  }
+
   /** The stack written as given (the layers' files as the world holds them now): a refusal, or null once written. */
   writeStack(w: OpenWorld, s: LayerStack): { ok: false; error: VoxelWorldError } | null {
     const now = new Map((w.manifest.layers ?? []).map((l) => [l.id, l]));
@@ -390,24 +424,45 @@ export class LayerStrokes {
       return refuse('history_gone', 'conflict', `voxel world ${w.name} is no layer stack any more: its layer step ${top.stroke} cannot be ${op === 'undo' ? 'undone' : 'redone'}`);
     }
     const target = op === 'undo' ? top.stack!.before : top.stack!.after;
-    const keep = new Set(target.layers.map((l) => l.id));
-    const going = w.manifest.layers.filter((l) => !keep.has(l.id));
-    const goneAt = going.length === 0 ? -1 : compiledLayers(w.manifest.layers).findIndex((l) => l.id === going[0]!.id);
-    const holding = going.filter((l) => l.files.length > 0);
-    const kind = holding.length === 0 ? null : notBuilt(target.layers);
-    if (kind !== null) return notBuiltRefusal(w, kind);
     from.pop();
-    const refused = this.writeStack(w, target);
-    if (refused !== null) {
+    const out = await this.toStack(w, op, target, requestId, top.stroke, t0);
+    if (!out.ok) {
       from.push(top);
-      return refused;
+      return out;
     }
     to.push(top);
-    const boxes = holding.flatMap((l) => this.filesBoxes(w, l));
-    const compiled = boxes.length === 0 ? null : await this.host.compiler.follow(w, Math.max(0, goneAt - 1), boxes);
+    return this.remember(w, requestId, out);
+  }
+
+  /**
+   * The stack set to `target` and compiled where it changes compiled cells: each layer that goes, or is switched on
+   * or off, compiled out (or in) over the regions it holds files in (the spline layer: over its splines' boxes).
+   */
+  private async toStack(w: OpenWorld, op: VoxelCommandApplied['op'], target: LayerStack, requestId: string | null, stroke: number, t0: number): Promise<VoxelCommandApplied | { ok: false; error: VoxelWorldError }> {
+    const now = w.manifest.layers!;
+    const wanted = new Map(target.layers.map((l) => [l.id, l]));
+    // Gone, or switched: what each changes of the compiled cells is where it holds anything.
+    const moved = now.filter((l) => l.kind !== 'props' && (!wanted.has(l.id) || wanted.get(l.id)!.on !== l.on));
+    const holding = moved.filter((l) => l.files.length > 0 || l.kind === 'spline');
+    const kind = holding.length === 0 ? null : notBuilt(target.layers);
+    if (kind !== null) return notBuiltRefusal(w, kind);
+    // The lowest place in either stack: the compile goes from the layer under it up.
+    const at = holding.length === 0 ? -1 : Math.min(...holding.map((l) => compiledLayers(now).findIndex((x) => x.id === l.id)));
+    const boxes = holding.flatMap((l) => this.layerBoxes(w, l));
+    const refused = this.writeStack(w, target);
+    if (refused !== null) return refused;
+    const compiled = boxes.length === 0 ? null : await this.host.compiler.follow(w, Math.max(0, at - 1), boxes);
     if (compiled === null) this.host.compiler.rekey(w);
-    const answer = await this.answer(w, op, requestId, top.stroke, 0, boxRound(boxes), boxes, compiled ?? { compiled: null, queued: 0 }, undefined, t0, performance.now());
-    return this.remember(w, requestId, answer);
+    return this.answer(w, op, requestId, stroke, 0, boxRound(boxes), boxes, compiled ?? { compiled: null, queued: 0 }, undefined, t0, performance.now());
+  }
+
+  /** What a layer's compiled cells lie in: its files' region columns, or the spline layer's splines' boxes. */
+  private layerBoxes(w: OpenWorld, l: VoxelLayer): CellBox[] {
+    if (l.kind !== 'spline') return this.filesBoxes(w, l);
+    return this.host.splines(w).flatMap((x) => {
+      const b = SPLINE_WRITER.box(x.definition);
+      return b === null ? [] : [b];
+    });
   }
 
   /** The cells of the region columns a layer's files lie in (what its going changes; the dirty columns read x and z only). */

@@ -225,6 +225,19 @@ export function handEditsLayers(first: number): VoxelLayer[] {
   return [{ id: first, kind: 'sculpt', name: HAND_EDITS_NAME, on: true, files: [], settings: {} } as VoxelLayer, { id: first + 1, kind: 'paint', name: HAND_PAINT_NAME, on: true, files: [], settings: { depthM: PAINT_LAYER_DEPTH_M } } as VoxelLayer];
 }
 
+/** The props row's name: the stamped objects' overlay as the stack's top row. */
+export const PROPS_ROW_NAME = 'Props';
+
+/** The props row a stack is made with, last: the overlay keeps its own files (the manifest's `props`), so it lists none. */
+export function propsRowEntry(id: number): VoxelLayer {
+  return { id, kind: 'props', name: PROPS_ROW_NAME, on: true, files: [], settings: {} } as VoxelLayer;
+}
+
+/** Whether a world's prop overlay is drawn in the editor: always, unless its stack's props row is switched off (an export ships it either way). */
+export function propsRowShown(layers: readonly VoxelLayer[] | undefined): boolean {
+  return layers?.find((l) => l.kind === 'props')?.on !== false;
+}
+
 /**
  * The world's edit layer: where a voxel stroke naming no layer lands. The
  * Hand edits sculpt layer is made with the stack, so it is the sculpt layer

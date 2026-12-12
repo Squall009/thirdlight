@@ -126,7 +126,7 @@ describe('an existing world made a layer stack', () => {
     expect(out).toMatchObject({ splines: 1, water: 1, fog: 1 });
     expect(out.cells).toBeGreaterThan(1000);
     console.info(`[layer base] made a stack: ${out.cells} cells taken out of the base, ${out.links} files linked, ${out.own} of their own, ${out.misfits.length} misfit(s)`);
-    expect(out.layers.map((l) => l.kind)).toEqual(['base', 'spline', 'sculpt', 'paint']);
+    expect(out.layers.map((l) => l.kind)).toEqual(['base', 'spline', 'sculpt', 'paint', 'props']);
     // The world grid: the same files, the same bytes.
     const m = readVoxelWorldManifest(worldDir);
     expect(m.regions).toEqual(m0.regions);

@@ -26,6 +26,9 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
 
 const S = LAYER_HEIGHT_STEPS;
+/** The added layers' ids: the stack is made with Hand edits 1, Hand paint 2 and the props row 3. */
+const HILLS = 4;
+const PATHS = 5;
 const ROCK = recordValue(2, VOXEL_ROLE.terrain, SHAPE_FULL, 0);
 const SAND = 8;
 const CLAY = 11;
@@ -51,7 +54,7 @@ interface World {
   step(op: 'undo' | 'redo'): Promise<VoxelCommandResult>;
 }
 
-/** A world made a stack, its Hills (height) and Paths (paint) layers added: ids 3 and 4 over Hand edits 1 and Hand paint 2. */
+/** A world made a stack, its Hills (height) and Paths (paint) layers added: ids 4 and 5 over Hand edits 1 and Hand paint 2, under the props row (3). */
 async function newWorld(): Promise<World> {
   const projectDir = join(root, `p${++n}`);
   const worldDir = join(projectDir, 'voxels', 'w');
@@ -72,7 +75,7 @@ async function newWorld(): Promise<World> {
   };
   expect((await send('addVoxelLayer', { kind: 'height', name: 'Hills' })).ok).toBe(true);
   expect((await send('addVoxelLayer', { kind: 'paint', name: 'Paths' })).ok).toBe(true);
-  expect(readVoxelWorldManifest(worldDir).layers!.map((l) => `${l.id}:${l.kind}`)).toEqual(['0:base', '1:sculpt', '2:paint', '3:height', '4:paint']);
+  expect(readVoxelWorldManifest(worldDir).layers!.map((l) => `${l.id}:${l.kind}`)).toEqual(['0:base', '1:sculpt', '2:paint', '4:height', '5:paint', '3:props']);
   return w;
 }
 
@@ -118,12 +121,12 @@ describe('a height and a paint layer under column strokes', () => {
   it('a paint follows a raised hill; a flatten holds its target over ground dug and piled below it', async () => {
     const w = await newWorld();
     const area = covered(0, 0, 4);
-    const painted = ok(await w.stroke(4, 'paint', { dabs: [0, 0], radius: 4, material: SAND }));
-    expect(painted.layers).toMatchObject({ layer: 4, samples: area.length * 2, queued: 0 });
+    const painted = ok(await w.stroke(PATHS, 'paint', { dabs: [0, 0], radius: 4, material: SAND }));
+    expect(painted.layers).toMatchObject({ layer: PATHS, samples: area.length * 2, queued: 0 });
     let g = await compiled(w.worldDir);
     expect(area.filter(([x, z]) => topOf(g, x, z).y === 3 && valueMaterial(topOf(g, x, z).v) === SAND)).toHaveLength(area.length);
     // Hills raised 3 cells under the paint: the paint is on the hill's top, where it was on the flat.
-    ok(await w.stroke(3, 'raise', { dabs: [0, 0], radius: 10, strength: 3 * S }));
+    ok(await w.stroke(HILLS, 'raise', { dabs: [0, 0], radius: 10, strength: 3 * S }));
     g = await compiled(w.worldDir);
     expect(area.filter(([x, z]) => topOf(g, x, z).y === 6 && valueMaterial(topOf(g, x, z).v) === SAND)).toHaveLength(area.length);
     expect(valueMaterial(topOf(g, 8, 0).v)).toBe(2);
@@ -132,7 +135,7 @@ describe('a height and a paint layer under column strokes', () => {
 
     // A whole flatten to 6 cells high round (24, −24), off the hill: its target holds whatever the ground under it does.
     const flat = covered(24, -24, 3);
-    ok(await w.stroke(3, 'flatten', { dabs: [24, -24], radius: 3, target: 6 * S }));
+    ok(await w.stroke(HILLS, 'flatten', { dabs: [24, -24], radius: 3, target: 6 * S }));
     g = await compiled(w.worldDir);
     expect(flat.filter(([x, z]) => heightOf(g, x, z) === 6 * S)).toHaveLength(flat.length);
     // Dug 2 cells into Hand edits (under Hills): the flatten fills it back to its target.
@@ -150,14 +153,14 @@ describe('a height and a paint layer under column strokes', () => {
   it('a mask at half weight keeps about half the columns\' paint; a swap of two paint layers swaps the winner', async () => {
     const w = await newWorld();
     const area = covered(-20, 20, 12);
-    ok(await w.stroke(4, 'paint', { dabs: [-20, 20], radius: 12, material: GRAVEL }));
+    ok(await w.stroke(PATHS, 'paint', { dabs: [-20, 20], radius: 12, material: GRAVEL }));
     let g = await compiled(w.worldDir);
     const gravel = (): number => area.filter(([x, z]) => valueMaterial(topOf(g, x, z).v) === GRAVEL).length;
     expect(gravel()).toBe(area.length);
     // The mask lowered to half: the layer had none, so it is switched on; about half the columns keep the paint.
-    const masked = ok(await w.stroke(4, 'maskErase', { dabs: [-20, 20], radius: 12, strength: 0.5 }));
+    const masked = ok(await w.stroke(PATHS, 'maskErase', { dabs: [-20, 20], radius: 12, strength: 0.5 }));
     expect(masked.layers!.samples).toBe(area.length);
-    const paths = (): VoxelLayer => readVoxelWorldManifest(w.worldDir).layers!.find((l) => l.id === 4)!;
+    const paths = (): VoxelLayer => readVoxelWorldManifest(w.worldDir).layers!.find((l) => l.id === PATHS)!;
     expect(paths().mask).toEqual({ on: true, files: ['m.-1.0.vxc'] });
     g = await compiled(w.worldDir);
     const kept = gravel();
@@ -194,35 +197,35 @@ describe('a height and a paint layer under column strokes', () => {
     // A step 4 cells high over x [0, 8), z [-16, 16), dabs along a line.
     const dabs: number[] = [];
     for (let z = -16; z <= 16; z++) dabs.push(4, z);
-    ok(await w.stroke(3, 'raise', { dabs, radius: 4, strength: 4 * S }));
+    ok(await w.stroke(HILLS, 'raise', { dabs, radius: 4, strength: 4 * S }));
     let g = await compiled(w.worldDir);
     expect(heightOf(g, 6, 0)).toBe(GROUND + 4 * S);
     expect(heightOf(g, 9, 0)).toBe(GROUND);
-    const before = { grid: bytesOf(w.worldDir, 'grid-0'), layer: bytesOf(w.worldDir, 'layers/3'), list: readVoxelWorldManifest(w.worldDir).layers!.find((l) => l.id === 3)!.files };
-    const smoothed = ok(await w.stroke(3, 'smooth', { dabs: [8, 0], radius: 3 }));
+    const before = { grid: bytesOf(w.worldDir, 'grid-0'), layer: bytesOf(w.worldDir, `layers/${HILLS}`), list: readVoxelWorldManifest(w.worldDir).layers!.find((l) => l.id === HILLS)!.files };
+    const smoothed = ok(await w.stroke(HILLS, 'smooth', { dabs: [8, 0], radius: 3 }));
     expect(smoothed.layers!.samples).toBeGreaterThan(0);
     g = await compiled(w.worldDir);
     // Either side of the step's edge moves toward the other.
     expect(heightOf(g, 7, 0)).toBeLessThan(GROUND + 4 * S);
     expect(heightOf(g, 8, 0)).toBeGreaterThan(GROUND);
     expect(heightOf(g, 7, 0)).toBeGreaterThan(heightOf(g, 8, 0));
-    const after = { grid: bytesOf(w.worldDir, 'grid-0'), layer: bytesOf(w.worldDir, 'layers/3') };
+    const after = { grid: bytesOf(w.worldDir, 'grid-0'), layer: bytesOf(w.worldDir, `layers/${HILLS}`) };
     ok(await w.step('undo'));
     expect(bytesOf(w.worldDir, 'grid-0')).toEqual(before.grid);
-    expect(bytesOf(w.worldDir, 'layers/3')).toEqual(before.layer);
-    expect(readVoxelWorldManifest(w.worldDir).layers!.find((l) => l.id === 3)!.files).toEqual(before.list);
+    expect(bytesOf(w.worldDir, `layers/${HILLS}`)).toEqual(before.layer);
+    expect(readVoxelWorldManifest(w.worldDir).layers!.find((l) => l.id === HILLS)!.files).toEqual(before.list);
     ok(await w.step('redo'));
     expect(bytesOf(w.worldDir, 'grid-0')).toEqual(after.grid);
-    expect(bytesOf(w.worldDir, 'layers/3')).toEqual(after.layer);
+    expect(bytesOf(w.worldDir, `layers/${HILLS}`)).toEqual(after.layer);
   });
 
   it('a stroke over more columns than 341 chunks hold is not refused: compiled in batches after it', async () => {
     const w = await newWorld();
-    const out = ok(await w.stroke(4, 'paint', { dabs: [0, 0], radius: 330, material: SAND }));
+    const out = ok(await w.stroke(PATHS, 'paint', { dabs: [0, 0], radius: 330, material: SAND }));
     const tiles = dabCoverage({ dabs: [0, 0], radius: 330, rim: 0 }, 32).size;
     expect(tiles).toBeGreaterThan(341);
     expect(out.layers!.queued).toBeGreaterThan(341);
-    expect(readVoxelWorldManifest(w.worldDir).layers!.find((l) => l.id === 4)!.files).toEqual(['c.-1.-1.vxc', 'c.-1.0.vxc', 'c.0.-1.vxc', 'c.0.0.vxc']);
+    expect(readVoxelWorldManifest(w.worldDir).layers!.find((l) => l.id === PATHS)!.files).toEqual(['c.-1.-1.vxc', 'c.-1.0.vxc', 'c.0.-1.vxc', 'c.0.0.vxc']);
     const settled = await w.worlds.layers.settled('p', 'w');
     expect(settled!.pending).toEqual({ columns: 0, regions: 0 });
     const g = await compiled(w.worldDir);
@@ -234,15 +237,15 @@ describe('a height and a paint layer under column strokes', () => {
     const w = await newWorld();
     expect(code(await w.stroke(0, 'raise', { dabs: [0, 0], radius: 2, strength: 4 }))).toBe('layer_not_manual');
     expect(code(await w.stroke(1, 'raise', { dabs: [0, 0], radius: 2, strength: 4 }))).toBe('layer_wrong_kind');
-    expect(code(await w.stroke(3, 'paint', { dabs: [0, 0], radius: 2, material: SAND }))).toBe('layer_wrong_kind');
+    expect(code(await w.stroke(HILLS, 'paint', { dabs: [0, 0], radius: 2, material: SAND }))).toBe('layer_wrong_kind');
     expect(code(await w.stroke(9, 'raise', { dabs: [0, 0], radius: 2, strength: 4 }))).toBe('layer_not_found');
-    expect(code(await w.stroke(4, 'erase', { dabs: [0, 0], radius: 2 }))).toBe('no_change');
-    expect(code(await w.send('editLayer', { command: { v: 1, world: 'other', layer: 4, op: 'erase', dabs: [0, 0], radius: 2, rim: 0 } }))).toBe('invalid_args');
+    expect(code(await w.stroke(PATHS, 'erase', { dabs: [0, 0], radius: 2 }))).toBe('no_change');
+    expect(code(await w.send('editLayer', { command: { v: 1, world: 'other', layer: PATHS, op: 'erase', dabs: [0, 0], radius: 2, rim: 0 } }))).toBe('invalid_args');
     const plain = join(root, `plain${++n}`);
     mkdirSync(join(plain, 'voxels', 'w'), { recursive: true });
     writeVoxelWorld(join(plain, 'voxels', 'w'), { worldId: WORLD_ID, edge: 32, layout: 'stacked', footprint: 512 }, ground());
     const other = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? plain : null) });
-    const r = await other.command('p', { op: 'editLayer', projectId: 'p', args: { world: 'w', command: { v: 1, world: 'w', layer: 3, op: 'raise', dabs: [0, 0], radius: 2, rim: 0, strength: 4 } } });
+    const r = await other.command('p', { op: 'editLayer', projectId: 'p', args: { world: 'w', command: { v: 1, world: 'w', layer: HILLS, op: 'raise', dabs: [0, 0], radius: 2, rim: 0, strength: 4 } } });
     expect(code(r)).toBe('layer_not_found');
   });
 });
@@ -278,7 +281,7 @@ describe('a layer stroke whose compile cannot write', () => {
     expect(heightOf(await compiled(w.worldDir), 1, 1)).toBe(2 * S);
     // A column stroke under the same fault, then the world opened again by a new backend: the open compiles it.
     failGrid();
-    ok(await w.stroke(4, 'paint', { dabs: [20, 20], radius: 2, material: SAND }));
+    ok(await w.stroke(PATHS, 'paint', { dabs: [20, 20], radius: 2, material: SAND }));
     expect(valueMaterial(topOf(await compiled(w.worldDir), 20, 20).v)).toBe(2);
     w.fault.ops = null;
     const again = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? w.projectDir : null) });

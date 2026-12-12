@@ -18,6 +18,7 @@ import { LayerColumnStrokes } from './voxel-layer-column-strokes';
 import type { StackSplines } from './voxel-layer-keys';
 import { LayerSplines } from './voxel-layer-splines';
 import type { WaterWorld } from './voxel-water';
+import type { LayerMediaZones, MediaTailWrites } from './voxel-layer-media';
 import type { WaterTableSpec } from './voxel-water-table';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { changedRefusal, queued } from './voxel-world-open';
@@ -45,6 +46,12 @@ export interface LayerWorldsHost {
   farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
   /** The splines the project's scenes write into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
+  /** Where the world's bodies keep their media through a compile (null: none). */
+  mediaZones(w: OpenWorld): LayerMediaZones | null;
+  /** The media tail over the columns a compile moved, written into the world grid in memory (null: no body met). */
+  tail(w: OpenWorld, box: CellBox): Promise<MediaTailWrites | null>;
+  /** The chunks of the sea's rows in the chunk columns a write of `chunks` flipped against the sea's mask (none: no sea, or none flipped). */
+  seaFlips(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>): Array<readonly [number, number, number]>;
 }
 
 /** A change of a world's stack: its layer files (null: the file goes), the stack's entries (absent: as they are), and the boxes it changed from layer `from` (its place in the stack) up. */
@@ -83,6 +90,9 @@ export class VoxelWorldLayers {
         threads: host.farJobs.layerThreads ?? 1,
         projectDir: (projectId) => host.opts.projectDir(projectId),
         splines: (w) => host.splines(w),
+        mediaZones: (w) => host.mediaZones(w),
+        tail: (w, box) => host.tail(w, box),
+        seaFlips: (w, chunks) => host.seaFlips(w, chunks),
       },
       { ...(host.opts.layerCacheBudgetBytes !== undefined ? { cacheBudgetBytes: host.opts.layerCacheBudgetBytes } : {}) },
     );

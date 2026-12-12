@@ -97,6 +97,7 @@ import { FarFollow, type FarChannelChunks, type FarChannelsOnly, type FarFollowL
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
 import { chunkCellBoxes, followFog, placeFogBodies, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
+import { followMediaTail, mediaZonesOf } from './voxel-layer-media';
 import type { PropGrid } from './voxel-props';
 import { fillTableDug, tableGround } from './voxel-water-table';
 import { worldSplineChanges } from './spline-commands';
@@ -105,7 +106,7 @@ import { applySplineChanges, listedSplineRecords, readSplineRecord, staleSplines
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 import { listedPropRegions } from './voxel-world-props';
-import { editLayerOf, strokeLayerTarget } from './voxel-world-layers';
+import { editLayerOf, propsRowShown, strokeLayerTarget } from './voxel-world-layers';
 import { VoxelWorldLayers } from './voxel-world-layer-ops';
 import type { LayerStoreSave } from './voxel-layer-strokes';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
@@ -226,7 +227,16 @@ export class VoxelWorlds {
     this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles, layerParts) => this.save(w, undefined, undefined, undefined, layerFiles, layerParts), nextStroke: () => this.nextStroke++, waterWorld: (w) => this.waterWorld(w), waterTable: (w) => (this.opts.scenes === undefined ? null : voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name)), farAfter: (w, before, chunks) => this.farAfter(w, before, chunks), splines: (w) => (this.opts.scenes === undefined ? [] : worldSplineChanges(this.opts.scenes(w.projectId), w.name).map((c) => ({ entityId: c.entityId, definition: c.definition! }))), media: async (w) => {
       const lattices = latticeGridsOf(this.opts, w, this.generator);
       return { water: await this.waterWorld(w), bodies: waterBodiesOf(this.opts, w), lattices, fog: placeFogBodies(fogBodiesOf(this.opts, w), lattices) };
-    } });
+    }, mediaZones: (w) => {
+      const fog = fogBodiesOf(this.opts, w);
+      return mediaZonesOf(waterBodiesOf(this.opts, w), fog.length === 0 ? [] : placeFogBodies(fog, latticeGridsOf(this.opts, w, this.generator)), w.name);
+    }, tail: async (w, box) => {
+      const bodies = waterBodiesOf(this.opts, w);
+      const fog = fogBodiesOf(this.opts, w);
+      if (bodies.length === 0 && fog.length === 0) return null;
+      const lattices = fog.length === 0 ? new Map<number, PropGrid>() : latticeGridsOf(this.opts, w, this.generator);
+      return followMediaTail(this.water, await this.waterWorld(w), w.name, bodies, lattices, placeFogBodies(fog, lattices), box);
+    }, seaFlips: (w, chunks) => this.seaFlipChunks(w, chunks) });
   }
 
   /**
@@ -267,7 +277,8 @@ export class VoxelWorlds {
         world: name,
         manifest: w.manifest,
         files: tags(w.world),
-        ...(w.props.has(WORLD_GRID_ID) ? { props: tags(w.props.get(WORLD_GRID_ID)!) } : {}),
+        // The props row switched off: the editor draws the world without the overlay (an export bakes it all the same).
+        ...(w.props.has(WORLD_GRID_ID) && propsRowShown(w.manifest.layers) ? { props: tags(w.props.get(WORLD_GRID_ID)!) } : {}),
         grids: w.manifest.grids.map((g) => {
           const report = w.reports.get(g.id);
           const place = places.find((p) => p.gridId === g.id);
@@ -784,7 +795,7 @@ export class VoxelWorlds {
     const args = envelope.args;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return refuse('invalid_request', 'validation', 'args must be an object', '/args');
     const a = args as Record<string, unknown>;
-    const allowed = op === 'editVoxels' || op === 'editLayer' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
+    const allowed = op === 'editVoxels' || op === 'editLayer' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : op === 'setVoxelLayer' ? ['world', 'layer', 'on', 'name'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
     const extra = Object.keys(a).find((k) => !allowed.includes(k));
     if (extra !== undefined) return refuse('invalid_request', 'validation', `unknown field ${extra}`, `/args/${extra}`);
     if (typeof a.world !== 'string') return refuse('invalid_request', 'validation', 'args.world names the voxel world', '/args/world');
@@ -1034,6 +1045,7 @@ export class VoxelWorlds {
     const layered = w.manifest.layers !== undefined;
     // A layered world's hand edits land on its layers, and its layer ops change its stack: the compile writes its grid.
     if (op === 'addVoxelLayer') return this.layers.strokes.add(w, a, requestId);
+    if (op === 'setVoxelLayer') return this.layers.strokes.set(w, a, requestId);
     if (op === 'editLayer') return this.layers.columns.stroke(w, a, requestId);
     if (op === SPLINE_WRITE_OP && layered) return this.layers.splines.write(w, a.changes as readonly SplineChange[], requestId);
     if ((op === 'undo' || op === 'redo') && layered) {
@@ -1240,11 +1252,13 @@ export class VoxelWorlds {
       // Undoing a change takes each cell back from the material it took to the one it left; a redo makes it again.
       materialSwaps = op === 'undo' ? top.materialSwaps.map((sw) => materialSwap(swapTo(sw), swapFrom(sw))).sort((x, y) => x - y) : top.materialSwaps;
     }
-    if (layered && stepped === null && record.some((u) => u.grid === WORLD_GRID_ID)) {
+    // A body's media are the compile's tail: written over the compiled grid as they stand (the compile carries them on).
+    const bodyWrite = layered && (op === WATER_WRITE_OP || op === FOG_WRITE_OP);
+    if (layered && !bodyWrite && stepped === null && record.some((u) => u.grid === WORLD_GRID_ID)) {
       // Only the compile writes a layered world's grid: a writer that would write it directly is refused, its cells put back.
       this.undoInto(w, record);
       this.water.forget(worldKey(w));
-      return refuse('world_grid_compiled', 'conflict', `voxel world ${w.name} is a layer stack: its world grid is written only by the stack's compile, and ${op} would write it directly (water and fog bodies follow the compile with the media tail: not built yet)`);
+      return refuse('world_grid_compiled', 'conflict', `voxel world ${w.name} is a layer stack: its world grid is written only by the stack's compile, and ${op} would write it directly`);
     }
     const t1 = performance.now();
     const structural = op === STRUCTURE_WRITE_OP || stepped?.structural === true;
@@ -1279,7 +1293,7 @@ export class VoxelWorlds {
       made = this.nextStroke++;
       const overrides = [...flips].map(([grid, f]) => ({ grid, before: f.before, after: f.after }));
       const records = [...recordFlips].map(([entityId, f]) => ({ entityId, before: f.before, after: f.after }));
-      w.history.push({ stroke: made, id: await w.undo.put(record), cells, box, ...(boxes !== undefined ? { boxes } : {}), parts, materialSwaps, ...(overrides.length > 0 ? { overrides } : {}), ...(records.length > 0 ? { records } : {}), ...(structural ? { structural: true as const } : {}), ...(water !== undefined && op === 'editVoxels' ? { water: { box: water.box, parts: water.parts, chunks: water.chunks } } : {}), ...(plantFlip !== undefined ? { plants: plantFlip } : {}) });
+      w.history.push({ stroke: made, id: await w.undo.put(record), cells, box, ...(boxes !== undefined ? { boxes } : {}), parts, materialSwaps, ...(overrides.length > 0 ? { overrides } : {}), ...(records.length > 0 ? { records } : {}), ...(structural ? { structural: true as const } : {}), ...(bodyWrite ? { media: true as const } : {}), ...(water !== undefined && op === 'editVoxels' ? { water: { box: water.box, parts: water.parts, chunks: water.chunks } } : {}), ...(plantFlip !== undefined ? { plants: plantFlip } : {}) });
       // A new edit ends the redo of what was undone before it.
       for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
       for (const r of structures ?? []) if (r.kind === 'write') w.reports.set(r.grid, r);
@@ -1291,6 +1305,9 @@ export class VoxelWorlds {
     // A scene's record names a chunk once an edit of it: each chunk is answered once.
     const chunksOf = (id: number): Array<readonly [number, number, number]> => [...new Map(record.filter((u) => u.grid === id).map((u) => [`${u.cx},${u.cy},${u.cz}`, [u.cx, u.cy, u.cz] as const])).values()];
     const chunks = chunksOf(WORLD_GRID_ID);
+    // A layered world's compile folds again what it held of these columns from the files before them; a step's, all of
+    // them (its chunks came back as they were when the body was written, which a compile since may have moved).
+    if (bodyWrite || (layered && stepped?.media === true)) this.layers.compiler.mediaWritten(w, chunks, stepped !== null);
     const gridIds = [...new Set(record.map((u) => u.grid).filter((g) => g !== WORLD_GRID_ID))].sort((x, y) => x - y);
     // The far field reads the grids where they stand: a hand edit on a grid builds the world chunks under it again
     // (a structure command does that itself once its objects are where the command leaves them).

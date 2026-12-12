@@ -409,6 +409,11 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   take directly is refused `world_grid_compiled` (cells put back), and a structure grid stroke there follows no body;
   a heightmap import into a layered world writes the base layer and the reopen compiles it (its step compares the
   stack, since the compile moves the manifest on).
+- 2026-12-12 (56.9 agent): the media tail is carried, not re-filled: a column's fold keeps the media its compiled file
+  held where the stack's cell under them did not move (bodies' zones only, so a moved river's liquid is not kept),
+  and only columns moved in more than material are followed, in the batch's own write. A cold body (nothing held
+  after an open) is read whole once by its first follow. A body's write in a layered world goes on the grid as it is,
+  its step folding its columns again; the props row is made with every stack and switched by `setVoxelLayer`.
 - 2026-12-12 (56.4 agent): making a world a stack removes splines first, then water bodies (read with no river cells,
   since no spline writes the base any more), then the world grid's fog bodies; keys before the manifest (a cut before
   the manifest leaves an unlayered world and a base folder made again next time). The world's stroke history is
@@ -426,7 +431,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.5 | done — strokes land on sculpt layers (view under `applyEdit`, cells/dug stores, two undo records, compile after), Hand edits layers with the stack, `addVoxelLayer` (adopts first), base-layer imports, direct grid writes refused `world_grid_compiled`; 3 unit tests, 1e16914e |
 | 56.6 | done — `editLayer` on height and paint layers (raise, lower, smooth, flatten, paint, erase, mask) into TLVC grids, undo kind 3 tiles, compile following; a compile whose write fails keeps the stroke's undo step and requeues; 6 unit tests, 827dc48b |
 | 56.8 | done — spline layer folded over the composite below; layered worlds keep no TLVO record or misfit, compile box(before)∪box(after); adopted spline worlds take strokes; 1 unit test over HTTP + 1 fold test, 827dc48b |
-| 56.7, 56.9–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.9 | done — media tail: folds carry bodies' media, bodies followed round the moved columns in the batch's write, paints skip them; body writes in layered worlds; props row + `setVoxelLayer`; overlay plant write bounded; Problems for floating props not built; 3 unit tests, COMMIT |
+| 56.7, 56.10–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -646,6 +652,38 @@ fold equals `rewriteInWorld` for two crossing roads), `voxel-layer-base.test.ts`
 the old strip back as the base, 0 cells differ; a hand paint over the road survives; no `.tlvo`; undo brings the road
 back). Not built: water and fog bodies along a moved road are not re-filled (media tail, 56.9; a lake's bank beside
 the old road keeps its wet cells).
+
+### 56.9 — props row and the media tail (2026-12-12)
+
+Workspace `voxel-layer-media.ts`: `mediaZonesOf` (each water body's reach square up to its bank's top, each
+world-lattice fog body's box), `carryMedia` (in the column fold, `foldLayerColumn`'s `media`: a compiled cell's body
+liquid or fog gas kept where the stack's cell is air, a bank's wetness where the stack's cell is the same shape and
+role, dry), `followMediaTail` (`WaterBodies.follow` round the moved columns, then `followFog`). `LayerCompiler.write`
+runs the tail after a batch's chunks are decoded and before its staged write, over the columns whose cells moved in
+more than material (`mediaBox`): the tail's chunks go out in the same write and answer (no batch lands a body's
+chunks without its media); a material-only batch writes no body (`tailSkipped`). A compile's answer names the sea's
+rows of the columns it flipped. `WaterBodies.follow` reads a body's bank only beside what the follow moved (it read
+the whole shore before) and counts the columns its fill reads. `writeWater` / `writeFog` in a layered world are
+written over the compiled grid (the 56.5 refusal lifted for them; their entry `media`): queued or in-flight columns
+there are folded again, and a step of one folds all its columns again (`LayerCompiler.mediaWritten`). The props row
+is made with every stack (`propsRowEntry`, last); `setVoxelLayer { layer, on?, name? }` (one undo step; a switched
+layer holding files, or the spline layer, compiles its regions; the base stays on); with the props row off the
+world's `info` lists no overlay, so the editor draws none; the export still ships it flattened (unchanged path).
+Overlay: `propChangePlan` (voxel-props.ts) places the changed plants and only the unchanged plants whose stamp can
+reach a dirty chunk (whole as before when a grid's place or a plant model changed, or a plant stands in a grid), and
+`writePropChanges` reads the world's manifest, not its `info` (which ran each body's fill check). Unit tests:
+`voxel-layer-media.test.ts` (1, real files, a lake in a pit and a fog body, a stack with Hills): a 2-cell raise under
+the west shore leaves no hole, the fill read 883 columns at most (the moved chunk column inside the reach and the
+seed's), under the lake's 1,024, never whole; a channel lowered by the east shore fills under the level; a dig under
+the fog takes its gas inside its box; a world-wide paint in batches writes no body (`tailRuns` unchanged), lake and
+gas unchanged; a world-wide 1-cell raise in batches: every landed batch's files hold the lake's top row (512 cells)
+and no hole, no body written whole; a pond made in the layered world is written, kept through a paint, undone.
+`voxel-props-plan.test.ts` (1: 4,096 plants, 4 changed: the same chunks and cells as the whole comparison, under
+512 plants placed; nothing changed places none). `voxel-world-layers.test.ts` (+ `setVoxelLayer`: props row off,
+rename, base refused, `no_change`, undo). Updated: the sculpt test's pond is now written (was refused). Not built:
+Problems naming hand-placed props left floating or buried by a change below; the overlay and the lake re-fill still
+run on the backend's thread (bounded to the box, not moved to a worker); a structure-grid stroke in a layered world
+still follows no body. Nothing visual verified (the editor's props-row toggle needs its panel, 56.11).
 
 ## 10. Left out, noted for later
 

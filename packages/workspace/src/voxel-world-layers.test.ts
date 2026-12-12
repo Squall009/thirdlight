@@ -239,22 +239,37 @@ describe('a layer added (addVoxelLayer)', () => {
     const out = await add({ kind: 'paint', name: 'Paths' });
     expect(out.ok, JSON.stringify(out)).toBe(true);
     const kinds = (): string[] => readVoxelWorldManifest(worldDir).layers!.map((l) => `${l.kind}:${l.name}`);
-    expect(kinds()).toEqual(['base:Base', 'sculpt:Hand edits', 'paint:Hand paint', 'paint:Paths']);
-    expect(readVoxelWorldManifest(worldDir).nextLayer).toBe(4);
+    expect(kinds()).toEqual(['base:Base', 'sculpt:Hand edits', 'paint:Hand paint', 'paint:Paths', 'props:Props']);
+    expect(readVoxelWorldManifest(worldDir).nextLayer).toBe(5);
     // Under a named layer; under the base refused.
     const under = await add({ kind: 'sculpt', name: 'Caves', below: 1 });
     expect(under.ok, JSON.stringify(under)).toBe(true);
-    expect(kinds()).toEqual(['base:Base', 'sculpt:Caves', 'sculpt:Hand edits', 'paint:Hand paint', 'paint:Paths']);
+    expect(kinds()).toEqual(['base:Base', 'sculpt:Caves', 'sculpt:Hand edits', 'paint:Hand paint', 'paint:Paths', 'props:Props']);
     const below0 = await add({ kind: 'sculpt', below: 0 });
     expect(below0.ok ? null : below0.error.code).toBe('invalid_args');
     // Undo takes the layers out again, newest first; the world stays a stack. Redo adds them back, ids kept.
     const stroke = (o: typeof out): number => (o.ok ? o.stroke : -1);
     expect((await worlds.step('p', 'w', 'undo', stroke(under), null)).ok).toBe(true);
     expect((await worlds.step('p', 'w', 'undo', stroke(out), null)).ok).toBe(true);
-    expect(kinds()).toEqual(['base:Base', 'sculpt:Hand edits', 'paint:Hand paint']);
-    expect(readVoxelWorldManifest(worldDir).nextLayer).toBe(5);
+    expect(kinds()).toEqual(['base:Base', 'sculpt:Hand edits', 'paint:Hand paint', 'props:Props']);
+    expect(readVoxelWorldManifest(worldDir).nextLayer).toBe(6);
     expect((await worlds.step('p', 'w', 'redo', stroke(out), null)).ok).toBe(true);
-    expect(readVoxelWorldManifest(worldDir).layers!.map((l) => l.id)).toEqual([0, 1, 2, 3]);
+    expect(readVoxelWorldManifest(worldDir).layers!.map((l) => l.id)).toEqual([0, 1, 2, 4, 3]);
+    // setVoxelLayer: the props row switched off (the editor's info lists no overlay), a layer renamed, undone in turn;
+    // the base stays on; a switch that changes nothing is refused.
+    const set = (args: Record<string, unknown>) => worlds.command('p', { op: 'setVoxelLayer', projectId: 'p', args: { world: 'w', ...args } });
+    const off = await set({ layer: 3, on: false });
+    expect(off.ok, JSON.stringify(off)).toBe(true);
+    expect(readVoxelWorldManifest(worldDir).layers!.find((l) => l.kind === 'props')!.on).toBe(false);
+    const renamed = await set({ layer: 4, name: 'Trails', on: false });
+    expect(renamed.ok, JSON.stringify(renamed)).toBe(true);
+    expect(kinds()).toEqual(['base:Base', 'sculpt:Hand edits', 'paint:Hand paint', 'paint:Trails', 'props:Props']);
+    expect((await set({ layer: 0, on: false })).ok ? null : 'refused').toBe('refused');
+    const same = await set({ layer: 4, name: 'Trails' });
+    expect(same.ok ? null : same.error.code).toBe('no_change');
+    expect((await worlds.step('p', 'w', 'undo', stroke(renamed), null)).ok).toBe(true);
+    expect((await worlds.step('p', 'w', 'undo', stroke(off), null)).ok).toBe(true);
+    expect(readVoxelWorldManifest(worldDir).layers!.map((l) => `${l.name}:${l.on}`)).toEqual(['Base:true', 'Hand edits:true', 'Hand paint:true', 'Paths:true', 'Props:true']);
     // No compiled cell moved: the grid's bytes as they were, every key current, nothing queued.
     expect(readFileSync(join(worldDir, 'grid-0', 'r.0.0.0.vxr'))).toEqual(grid0);
     const settled = await worlds.layers.settled('p', 'w');

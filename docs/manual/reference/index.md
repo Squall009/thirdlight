@@ -27,7 +27,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to setKit)](ops-detail-a-s.md) | 83 sections |
-| [Command op arguments (setLabels to writeKitTestScene)](ops-detail-s-w.md) | 25 sections |
+| [Command op arguments (setLabels to writeKitTestScene)](ops-detail-s-w.md) | 26 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to GameDataJson)](types-a-g.md) | 97 sections |
 | [Types (GameMode to PropertyVisibility)](types-g-p.md) | 103 sections |
 | [Types (PublishAssetAnimation to UiTweenKind)](types-p-u.md) | 84 sections |

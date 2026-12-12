@@ -30,7 +30,7 @@ import type { PropGrid } from './voxel-props';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER } from './voxel-spline-writes';
 import { WaterBodies, type WaterWorld } from './voxel-water';
 import { RegionWorld, type StagedFile, type StagedOutcome } from './voxel-world-files';
-import { handEditsLayers, layerFolder, type VoxelLayer } from './voxel-world-layers';
+import { handEditsLayers, propsRowEntry, layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { gridFolder } from './voxel-world-manifest';
 import { fileStamp, refuse, type OpenWorld, type VoxelWorldError } from './voxel-world-answers';
 
@@ -119,6 +119,8 @@ export async function adoptWorld(w: OpenWorld, host: LayerAdoptHost): Promise<La
   if (splineIds.length > 0 || splines.length > 0) layers.push(splineLayerEntry(BASE_LAYER_ID + 1));
   // Where hand edits land from now on: they hold nothing yet, so the compile is still the world grid as it is.
   layers.push(...handEditsLayers(layers.length));
+  // The stamped objects' overlay as the stack's top row (its files stay the overlay's own, composed at every read).
+  layers.push(propsRowEntry(layers.length));
   const next = { ...w.manifest, layers, nextLayer: layers.length };
   // The world grid is the stack's compile as it stands: its keys are written before the manifest names the stack.
   const digests = new SourceDigests();

@@ -39,10 +39,10 @@ import type { MutationResult } from '@thirdlight/commands';
 import { ensurePropStamp, type StampImageDecode } from './prop-stamps';
 import { heldMaterialIds } from './plant-materials';
 import type { WorkspaceService } from './types';
-import { propChunkRebuild, propChunkWrites, propPlacements, readStampFile, stampMaterialsOf, stampedWorlds, type PropGrid, type PropModel, type PropRecords } from './voxel-props';
+import { propChangePlan, propChunkRebuild, propPlacements, readStampFile, stampMaterialsOf, stampedWorlds, type PropGrid, type PropModel, type PropRecords } from './voxel-props';
 import type { VoxelCommandApplied, VoxelWorldError, VoxelWorlds } from './voxel-worlds';
 import { heldPropChunks } from './voxel-world-props';
-import { VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
+import { readVoxelWorldManifest, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
 
 /** A project as the writer reads it: every scene once, its content block (model records, materials, dressings), and its worlds' large plants as their files hold them. */
 export interface ProjectRecords {
@@ -242,13 +242,21 @@ export async function writePropChanges(worlds: VoxelWorlds, source: PropRecordSo
   const was = source.records(projectId, before);
   const now = source.records(projectId, after);
   for (const world of names) {
-    const info = await worlds.info(projectId, world);
-    if (!info.ok) continue;
-    const grid = chunkGrid(info.manifest.edge as ChunkEdge);
+    // The world's grid alone is read here (its edge): not its bodies' reports, which a world read again fills whole.
+    const worldDir = source.worldDir(projectId, world);
+    let edge: ChunkEdge;
+    try {
+      if (worldDir === null) continue;
+      edge = readVoxelWorldManifest(worldDir).edge as ChunkEdge;
+    } catch {
+      continue;
+    }
+    const grid = chunkGrid(edge);
     const t0 = performance.now();
-    const dir = whole.has(world) ? source.worldDir(projectId, world) : null;
+    const dir = whole.has(world) ? worldDir : null;
     const held = dir === null ? null : await heldPropChunks(dir);
-    const plan = held !== null ? propChunkRebuild(grid, held, await propPlacements(now, world)) : propChunkWrites(grid, await propPlacements(was, world), await propPlacements(now, world));
+    // Only the plants that can reach what the step changed are placed (a world-wide forest is not resampled for a tile).
+    const plan = held !== null ? propChunkRebuild(grid, held, await propPlacements(now, world)) : await propChangePlan(grid, was, now, world);
     ms += performance.now() - t0;
     resampled += plan.resampled;
     if (plan.writes.length === 0) {

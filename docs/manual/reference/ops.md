@@ -172,6 +172,7 @@ interface MutationFailure {
 | [`setUiDocument`](ops-detail-s-w.md#op-setUiDocument) | { document: UiDocument } | `uiDocuments` |
 | [`setUiTheme`](ops-detail-s-w.md#op-setUiTheme) | { theme: UiTheme } | `uiThemes` |
 | [`setVoxelKit`](ops-detail-s-w.md#op-setVoxelKit) | { kit: VoxelKit } | `voxelKits` |
+| [`setVoxelLayer`](ops-detail-s-w.md#op-setVoxelLayer) | { world: string; layer: number; on?: boolean; name?: string } |  |
 | [`undo`](ops-detail-s-w.md#op-undo) | EmptyArgs |  |
 | [`unpackPrefab`](ops-detail-s-w.md#op-unpackPrefab) | UnpackPrefabArgs |  |
 | [`updateEntity`](ops-detail-s-w.md#op-updateEntity) | UpdateEntityArgs |  |

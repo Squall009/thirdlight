@@ -273,6 +273,17 @@ Arguments (`args`):
 
 Types: [`VoxelKit`](types-u-w.md#type-voxel-kit).
 
+<a id="op-setVoxelLayer"></a>
+## setVoxelLayer
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A layer of the world's stack renamed, or switched on or off (`layer` its id). A layer switched that holds anything (or the spline layer, over its splines' boxes) compiles its regions again; a name changes no cell. The props row (the stamped objects' overlay, the stack's top row) switched off hides the overlay in the editor only: an export always ships it. The base layer is always on (`invalid_args`); an unknown layer is refused with `layer_not_found`, a switch that changes nothing with `no_change`. One undo step on the project's line.
+
+Arguments (`args`):
+
+```ts
+{ world: string; layer: number; on?: boolean; name?: string }
+```
+
 <a id="op-undo"></a>
 ## undo
 

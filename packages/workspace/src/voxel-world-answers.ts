@@ -179,6 +179,16 @@ export type VoxelWorldOpArgs =
       args: { world: string; kind: 'sculpt' | 'height' | 'paint'; name?: string; below?: number };
     }
   | {
+      op: 'setVoxelLayer';
+      /**
+       * A layer of the world's stack renamed, or switched on or off (`layer` its id). A layer switched that holds
+       * anything compiles its regions again (the spline layer: its splines' boxes); the base is always on. The props
+       * row switched off hides the stamped objects' overlay in the editor only: an export always ships it. One undo
+       * step on the project's line.
+       */
+      args: { world: string; layer: number; on?: boolean; name?: string };
+    }
+  | {
       op: 'editLayer';
       /**
        * A column stroke on a height or paint layer's own grid, or on its mask (`editLayer` v1: one brush drag, sent at
@@ -489,6 +499,8 @@ export interface HistoryEntry {
   readonly records?: ReadonlyArray<{ readonly entityId: string; readonly before: Uint8Array | null; readonly after: Uint8Array | null }>;
   /** A structure command's writes: the far field under its grids is the command's to build again (its objects may come or go with it). */
   readonly structural?: true;
+  /** A water or fog body's write into a layered world's grid (the compile's tail): its step has the compile fold its columns again. */
+  readonly media?: true;
   /** The water and fog a stroke wrote after its edit (answered again by its undo and redo). */
   readonly water?: { readonly box: Readonly<CellBox>; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> };
   /** A plant override command's overrides file: its bytes before and after (null: no file). */

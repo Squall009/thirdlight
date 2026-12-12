@@ -76,6 +76,7 @@ import { hexToBytes } from '@thirdlight/shared';
 import { pickStore, zstdCompress, zstdDecompress } from './voxel-world-files';
 import { gridFolder } from './voxel-world-manifest';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
+import { carryMedia, type LayerMediaZones } from './voxel-layer-media';
 
 /** What a job needs of the world: its id and storage. */
 export interface LayerWorldInfo {
@@ -110,6 +111,8 @@ export interface LayerColumnTask {
   readonly cache?: LayerCacheUse;
   /** The splines writing into the world, in their objects' id order: the spline layer's source. */
   readonly splines?: readonly SplineVoxelDefinition[];
+  /** Where the media the compiled files hold are carried through (voxel-layer-media.ts; absent: the world has no body). */
+  readonly media?: LayerMediaZones;
 }
 
 /** A cache job: a whole region folded below the selected layer, its cache files written. */
@@ -150,6 +153,8 @@ export interface LayerColumnResult {
   readonly cached: boolean;
   /** Cells its box held (the column and its ring, over its rows). */
   readonly heldCells: number;
+  /** Cells whose media (a body's liquid, its bank's wetness, a fog body's gas) the compiled files held and the fold kept. */
+  readonly carried: number;
 }
 
 export interface LayerCacheResult {
@@ -588,6 +593,7 @@ export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
   const swaps = new Set<number>();
   let cells = 0;
   let parts = 0;
+  let carried = 0;
   const rows = new Set(compiled.chunksAt(task.cx, task.cz));
   if (folded !== null) for (let y = folded.box.oy / e; y < (folded.box.oy + folded.box.sy) / e; y++) rows.add(y);
   for (const cy of [...rows].sort((a, b) => a - b)) {
@@ -595,6 +601,7 @@ export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
     const inBox = folded !== null && cy * e >= folded.box.oy && cy * e < folded.box.oy + folded.box.sy;
     if (inBox) outOfBox(folded.box, g, task.cx, cy, task.cz, now);
     else now.fill(0);
+    if (task.media !== undefined) carried += carryMedia(g, task.cx, cy, task.cz, was, now, task.media);
     let changed = 0;
     for (let i = 0; i < now.length; i++) {
       const a = was[i]!;
@@ -608,7 +615,7 @@ export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
     cells += changed;
     chunks.push({ cy, bytes: codec.bytes(task.cx, cy, task.cz, now) });
   }
-  return { kind: 'column', cx: task.cx, cz: task.cz, chunks, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), evaluated: folded?.evaluated ?? 0, cached, heldCells: folded?.held ?? 0 };
+  return { kind: 'column', cx: task.cx, cz: task.cz, chunks, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), evaluated: folded?.evaluated ?? 0, cached, heldCells: folded?.held ?? 0, carried };
 }
 
 /** A cache job: every column of a region folded below the selected layer, its cache files written. */

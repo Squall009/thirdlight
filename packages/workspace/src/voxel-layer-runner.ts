@@ -35,11 +35,12 @@ import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, statS
 import { join } from 'node:path';
 import { FocusQueue } from '@thirdlight/shared';
 import { gridFolder, type VoxelWorldManifest } from './voxel-world-manifest';
-import { chunkGrid, chunksPerRegionSide, LAYER_CACHE_BUDGET_BYTES, parseRegionFileName, WORLD_GRID_ID, type CellBox, type ChunkUndo } from '@thirdlight/voxel';
+import { chunkGrid, chunksPerRegionSide, DERIVED_PART, LAYER_CACHE_BUDGET_BYTES, parseRegionFileName, WORLD_GRID_ID, type CellBox, type ChunkUndo } from '@thirdlight/voxel';
 import { compiledLayers, columnKey, keyXZ, layerDirtyColumns, regionColumnFiles, regionColumnKey, regionColumns, regionKey, regionOfColumn, SourceDigests, stackRegions, type StackSplines } from './voxel-layer-keys';
 import { foldLayerColumn, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
 import { COMPILED_KEYS_FILE, LAYER_CACHE_SEGMENTS, layerCacheDir, readCompiledKeys, readLayerCacheKeys, writeCompiledKeys, writeLayerCacheKeys } from './voxel-layer-files';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
+import type { ColumnSquare, LayerMediaZones, MediaTailWrites } from './voxel-layer-media';
 import { fileStamp, worldKey, type OpenWorld } from './voxel-world-answers';
 
 /** Chunk columns a change compiles inside its command; a larger change goes to the runner. */
@@ -78,6 +79,15 @@ export interface LayerRunnerHost {
   projectDir(projectId: string): string | null;
   /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
+  /** Where the world's bodies keep their media through a compile (null: it has no body). */
+  mediaZones(w: OpenWorld): LayerMediaZones | null;
+  /**
+   * The media tail over the columns a compile moved (world cells), written into the world grid in memory before the
+   * compile's staged write (null: no body met).
+   */
+  tail(w: OpenWorld, box: CellBox): Promise<MediaTailWrites | null>;
+  /** The chunks of the sea's rows in the chunk columns a written compile flipped against the sea's mask (none: no sea, or none flipped). */
+  seaFlips(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>): Array<readonly [number, number, number]>;
 }
 
 export interface LayerRunnerOptions {
@@ -112,6 +122,17 @@ export interface LayerRunnerStats {
    */
   failedWrites: number;
   stopped: string | null;
+  /** Media cells the folds kept from the compiled files (voxel-layer-media.ts). */
+  carried: number;
+  /** Writes whose moved columns met a body and were followed; writes that moved materials only, no body followed. */
+  tailRuns: number;
+  tailSkipped: number;
+  /** Water bodies followed and the columns (x, z) their fill read, over all tails. */
+  tailBodies: number;
+  tailColumns: number;
+  /** Water bodies a tail wrote whole from their seeds, and the square of every column a tail's fill read (null: none). */
+  tailWhole: number;
+  tailRead: ColumnSquare | null;
 }
 
 interface CacheState {
@@ -141,7 +162,7 @@ interface WorldRun {
   readonly digests: SourceDigests;
 }
 
-const emptyStats = (): LayerRunnerStats => ({ batches: 0, columns: 0, inCommand: 0, stale: 0, peakInFlight: 0, peakHeldCells: 0, evaluated: 0, cacheHits: 0, cacheRegions: 0, cacheDropped: 0, links: 0, batchColumns: [], failedWrites: 0, stopped: null });
+const emptyStats = (): LayerRunnerStats => ({ batches: 0, columns: 0, inCommand: 0, stale: 0, peakInFlight: 0, peakHeldCells: 0, evaluated: 0, cacheHits: 0, cacheRegions: 0, cacheDropped: 0, links: 0, batchColumns: [], failedWrites: 0, stopped: null, carried: 0, tailRuns: 0, tailSkipped: 0, tailBodies: 0, tailColumns: 0, tailWhole: 0, tailRead: null });
 
 /** A compile's write of the world grid failed: its columns are queued again, the grid in memory as on disk. */
 export class LayerCompileWriteFailed extends Error {
@@ -216,9 +237,10 @@ export class LayerCompiler {
         s.gen.set(c, (s.gen.get(c) ?? 0) + 1);
       }
       const splines = this.splinesOf(w).map((x) => x.definition);
+      const media = this.host.mediaZones(w);
       const results = [...cols].map((c) => {
         const [cx, cz] = keyXZ(c);
-        const r = foldLayerColumn({ kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines });
+        const r = foldLayerColumn({ kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines, ...(media !== null ? { media } : {}) });
         this.count(s, r);
         return r;
       });
@@ -274,6 +296,25 @@ export class LayerCompiler {
     const s = this.stateOf(w);
     for (const r of stackRegions(w.manifest, this.layersOf(w), this.splinesOf(w))) if ((s.outstanding.get(r)?.size ?? 0) === 0) s.due.add(r);
     this.writeKeys(s);
+  }
+
+  /**
+   * A body's media written into the world grid outside a compile (a water or fog body made, changed or stepped): the
+   * columns of `chunks` a compile holds queued or in flight are folded again, so no answer folded from the files
+   * before the write lands over it; `all`: every column of `chunks` is folded again (written where it differs).
+   */
+  mediaWritten(w: OpenWorld, chunks: ReadonlyArray<readonly [number, number, number]>, all = false): void {
+    if (w.manifest.layers === undefined) return;
+    const s = all ? this.stateOf(w) : this.runs.get(worldKey(w));
+    if (s === undefined) return;
+    let again = 0;
+    for (const col of new Set(chunks.map(([cx, , cz]) => columnKey(cx, cz)))) {
+      const [cx, cz] = keyXZ(col);
+      if (!all && !(s.outstanding.get(regionKey(...regionOfColumn(w.manifest, cx, cz)))?.has(col) ?? false)) continue;
+      this.enqueue(s, col);
+      again++;
+    }
+    if (again > 0) this.kick(s);
   }
 
   /** The camera the Scene view shows (world cells; null: none): the queue works nearest it first. */
@@ -372,7 +413,7 @@ export class LayerCompiler {
   /** A copy of a world's counts since its runner started (null: none yet). */
   stats(w: OpenWorld): LayerRunnerStats | null {
     const s = this.runs.get(worldKey(w))?.stats;
-    return s === undefined ? null : { ...s, batchColumns: [...s.batchColumns] };
+    return s === undefined ? null : { ...s, batchColumns: [...s.batchColumns], tailRead: s.tailRead === null ? null : { ...s.tailRead } };
   }
 
   /** Stops a world's runner (its world closed): nothing more is folded or written for it. */
@@ -445,6 +486,7 @@ export class LayerCompiler {
     s.stats.evaluated += r.evaluated;
     if (r.cached) s.stats.cacheHits++;
     s.stats.peakHeldCells = Math.max(s.stats.peakHeldCells, r.heldCells);
+    s.stats.carried += r.carried;
   }
 
   private kick(s: WorldRun): void {
@@ -489,6 +531,7 @@ export class LayerCompiler {
     const done: LayerColumnResult[] = [];
     let taken = 0;
     let splines: LayerColumnTask['splines'];
+    let media: LayerMediaZones | null | undefined;
     for (;;) {
       const timeUp = !first && performance.now() - t0 >= LAYER_COMPILE_BATCH_MS;
       while (!s.stopped && !timeUp && inFlight.size < this.host.threads && taken < cap && s.queue.size > 0) {
@@ -498,7 +541,8 @@ export class LayerCompiler {
         const layers = this.layersOf(w);
         const gen = s.gen.get(col) ?? 0;
         splines ??= this.splinesOf(w).map((x) => x.definition);
-        const task: LayerTask = { kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines };
+        if (media === undefined) media = this.host.mediaZones(w);
+        const task: LayerTask = { kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines, ...(media !== null ? { media } : {}) };
         inFlight.set(col, this.host.run(task).then((r) => ({ col, gen, r })));
         taken++;
         s.stats.peakInFlight = Math.max(s.stats.peakInFlight, inFlight.size);
@@ -565,11 +609,40 @@ export class LayerCompiler {
       }
     }
     w.world.markEdited(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
+    // The media tail over the columns whose stack cells moved (a change of materials alone moved none), in the same write.
+    const moved = mediaBox(results, e);
+    let tail: MediaTailWrites | null = null;
+    if (moved !== null) {
+      tail = await this.host.tail(w, moved);
+      if (tail !== null) {
+        s.stats.tailRuns++;
+        s.stats.tailBodies += tail.water;
+        s.stats.tailColumns += tail.columns;
+        s.stats.tailWhole += tail.whole;
+        const r = tail.read;
+        const was = s.stats.tailRead;
+        if (r !== null) s.stats.tailRead = was === null ? { ...r } : { minX: Math.min(was.minX, r.minX), maxX: Math.max(was.maxX, r.maxX), minZ: Math.min(was.minZ, r.minZ), maxZ: Math.max(was.maxZ, r.maxZ) };
+        cells += tail.cells;
+        parts |= tail.parts;
+        for (const sw of tail.materialSwaps) swaps.add(sw);
+        const have = new Set(chunks.map((c) => c.join(',')));
+        for (const c of tail.chunks) if (!have.has(c.join(','))) chunks.push(c);
+        if (tail.box !== null) {
+          lo[0] = Math.min(lo[0]!, tail.box.minX);
+          lo[1] = Math.min(lo[1]!, tail.box.minY);
+          lo[2] = Math.min(lo[2]!, tail.box.minZ);
+          hi[0] = Math.max(hi[0]!, tail.box.maxX);
+          hi[1] = Math.max(hi[1]!, tail.box.maxY);
+          hi[2] = Math.max(hi[2]!, tail.box.maxZ);
+        }
+      }
+    } else if (results.some((r) => r.chunks.length > 0)) s.stats.tailSkipped++;
     let tags = new Map<string, string | null>();
     if (chunks.length > 0) {
       const saved = this.host.save(w);
       if (!saved.ok) {
         // The grid in memory goes back to what its files hold, and the columns wait again: a later batch writes them.
+        if (tail !== null) w.world.undo([...tail.record]);
         w.world.undo(before);
         s.stats.failedWrites++;
         for (const r of results) this.enqueue(s, columnKey(r.cx, r.cz));
@@ -578,6 +651,9 @@ export class LayerCompiler {
       }
       w.world.trim();
       tags = saved.tags;
+      // A compile that joins a basin to the sea (or cuts one off) moves the sea's cells in the columns it flipped: named with it.
+      const have = new Set(chunks.map((c) => c.join(',')));
+      for (const c of this.host.seaFlips(w, chunks)) if (!have.has(c.join(','))) chunks.push(c);
     }
     this.writeKeys(s);
     if (chunks.length === 0) return null;
@@ -668,6 +744,21 @@ export class LayerCompiler {
     }
     this.saveCacheKeys(s);
   }
+}
+
+/**
+ * The cells of the columns whose stack cells moved in more than their materials (their written rows; null: none): what
+ * the media tail follows. A column changed only in materials or wetness keeps its media as the fold carried them.
+ */
+function mediaBox(results: readonly LayerColumnResult[], e: number): CellBox | null {
+  let b: CellBox | null = null;
+  for (const r of results) {
+    if (r.chunks.length === 0 || (r.parts & ~DERIVED_PART.shader) === 0) continue;
+    const ys = r.chunks.map((c) => c.cy);
+    const c: CellBox = { minX: r.cx * e, maxX: r.cx * e + e - 1, minZ: r.cz * e, maxZ: r.cz * e + e - 1, minY: Math.min(...ys) * e, maxY: Math.max(...ys) * e + e - 1 };
+    b = b === null ? c : { minX: Math.min(b.minX, c.minX), minY: Math.min(b.minY, c.minY), minZ: Math.min(b.minZ, c.minZ), maxX: Math.max(b.maxX, c.maxX), maxY: Math.max(b.maxY, c.maxY), maxZ: Math.max(b.maxZ, c.maxZ) };
+  }
+  return b;
 }
 
 /** A focus in chunk columns as region columns (the cache's queue works by region). */
