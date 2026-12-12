@@ -791,6 +791,17 @@ export type VoxelMismatchChoice = 'save' | 'base';
 export type VoxelRestoreResult = { readonly ok: true; readonly edit: number; readonly chunks: number } | VoxelRefused;
 ```
 
+<a id="script-type-voxel-change-kind"></a>
+## `VoxelChangeKind`
+
+```ts
+/**
+ * What a change is: a change of the game's swapped in (`edit`), or pieces of the world arriving round the focus
+ * (`loaded`: their cells read and take changes, `isResident` is true there) or leaving it (`unloaded`) as the rings move.
+ */
+export type VoxelChangeKind = 'edit' | 'loaded' | 'unloaded';
+```
+
 <a id="script-type-voxel-box"></a>
 ## `VoxelBox`
 

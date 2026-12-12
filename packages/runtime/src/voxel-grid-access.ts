@@ -237,6 +237,10 @@ export class VoxelChanges {
   private readonly only = new Map<number, Map<string, boolean>>();
   /** The change whose commands are being applied (a group may swap before its edit call returns). */
   private applying: PendingChange | null = null;
+  /** Each grid's pieces reported resident, and the boxes arrived and left since the last report (`residency`). */
+  private readonly resident = new Map<number, Set<string>>();
+  private arrived: VoxelBox[] = [];
+  private left: VoxelBox[] = [];
 
   constructor(
     private readonly world: string,
@@ -296,12 +300,37 @@ export class VoxelChanges {
   }
 
   private report(p: PendingChange): void {
-    this.changed(Object.freeze({ world: this.world, edit: p.edit, chunks: Object.freeze([...p.chunks.values()]), shaderOnly: p.shaderOnly }));
+    this.changed(Object.freeze({ world: this.world, kind: 'edit', edit: p.edit, chunks: Object.freeze([...p.chunks.values()]), shaderOnly: p.shaderOnly }));
   }
 
-  /** A new run or the world gone: nothing waits. */
-  clear(): void {
+  /**
+   * A piece of `grid` arrived (its cells read) or left. Told once each way: a piece whose content swaps in again while
+   * it stays (a restore) is not reported again.
+   */
+  residency(grid: number, loaded: boolean, cx: number, cy: number, cz: number, boxOf: (cx: number, cy: number, cz: number) => VoxelBox): void {
+    let set = this.resident.get(grid);
+    if (set === undefined) this.resident.set(grid, (set = new Set()));
+    const id = `${cx},${cy},${cz}`;
+    if (loaded === set.has(id)) return;
+    if (loaded) set.add(id);
+    else set.delete(id);
+    (loaded ? this.arrived : this.left).push(boxOf(cx, cy, cz));
+  }
+
+  /** The pieces arrived and left since the last call, one entry each way (none when nothing moved). */
+  reportResidency(): void {
+    if (this.arrived.length > 0) this.changed(Object.freeze({ world: this.world, kind: 'loaded', edit: 0, chunks: Object.freeze(this.arrived), shaderOnly: false }));
+    if (this.left.length > 0) this.changed(Object.freeze({ world: this.world, kind: 'unloaded', edit: 0, chunks: Object.freeze(this.left), shaderOnly: false }));
+    this.arrived = [];
+    this.left = [];
+  }
+
+  /** A new run or the world gone: nothing waits (what is resident stays known while the world is). */
+  clear(gone = false): void {
     this.pending.clear();
     this.only.clear();
+    this.arrived = [];
+    this.left = [];
+    if (gone) this.resident.clear();
   }
 }

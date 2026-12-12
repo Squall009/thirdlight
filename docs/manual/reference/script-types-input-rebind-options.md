@@ -501,14 +501,15 @@ export interface BehaviorVoxelWorld {
 ## `VoxelChange`
 
 ```ts
-/** A change whose meshes, colliders and shader data were swapped in. */
+/** A change whose meshes, colliders and shader data were swapped in, or pieces of a world that arrived or left since the previous step. */
 export interface VoxelChange {
   readonly world: string;
-  /** The id the change's call answered with. */
+  readonly kind: VoxelChangeKind;
+  /** The id the change's call answered with (0: a `loaded` or `unloaded` entry, which no call made). */
   readonly edit: number;
-  /** The world's pieces whose derived data the swap replaced (each one's box). */
+  /** The world's pieces whose derived data the swap replaced, or that arrived or left (each one's box; a structure's pieces as world boxes). */
   readonly chunks: readonly VoxelBox[];
-  /** Meshes and colliders stand: only the shader data (a change of material or wetness) or the liquid's faces (a change only between air and liquid, or of a liquid's fill or material) were replaced. */
+  /** Meshes and colliders stand: only the shader data (a change of material or wetness) or the liquid's faces (a change only between air and liquid, or of a liquid's fill or material) were replaced. False on `loaded` and `unloaded`. */
   readonly shaderOnly: boolean;
 }
 ```

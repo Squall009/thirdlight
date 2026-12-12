@@ -20,7 +20,7 @@ for now (owner). Order: W1, U4 first (the owner's), then the rows top to bottom.
 | G47 | An encoded PNG keeps only its KTX2 in the game folder (the source PNG not copied in beside it); existing pairs untouched | Temporal G47 | done — an upload's encoded publish files the cache's KTX2 as `<name>.ktx2`, a plain KTX2 version (no `convertedFrom`, no PNG held or filed); integrity, file check (cache cleared) and re-import work on it; a PNG already in the folder stays its source, 4c87f20e |
 | E87 | Play's diagnostics trim keeps the voxel world's row (drops other rows first) | Skyforge E87 | done — `runtime.voxelWorlds` is kept through the other lists, log lines and parts (the runtime's own fields too) and cut, oldest first, only before the errors, 9be77e93 |
 | D1 | `ctx.effects.setParams(handle, values)` changes a running effect's exposed parameters | demo | done — `setParams` → `{ok, changed}` or `unknown_handle`/`unknown_param`/`invalid` (snapshot `effectParameters` from the manifest); player merges onto the play (CPU instance, GPU slot row); look in a browser unverified, 815f9f16 |
-| D2 | Residency events (a region or chunk arriving, leaving) in `ctx.voxels.changes` | demo | open |
+| D2 | Residency events (a region or chunk arriving, leaving) in `ctx.voxels.changes` | demo | done — `VoxelChange.kind` `edit`/`loaded`/`unloaded`: at most one entry each way a world a step, each piece (structures' too) once each way, resident when told; real-worker test, COMMIT |
 | D3 | LOD screen sizes per stamped piece and per plant species (fields, absent = today's) | demo | open |
 | D4 | `interactor.strength` writable from scripts | demo | open |
 | D5 | Wakes from scripted movers (an object moved by script through water makes a wake as a body does) | demo | open |
@@ -67,4 +67,7 @@ lead follows):
   play/stop. The runtime remembers a run's newest 1,024 script handles (a play that ends by itself is never told to the
   simulation); a set changes no component play; a pooled play is reused under its merged values' key. No graph node
   (values are named parameters). Without the table (a run not given it) only handles and value shapes are checked.
+- D2 (built): on the streamer's own `loaded`/`unloaded` events and the world's change list (`VoxelChanges`), no new
+  channel. A piece is a chunk (16 m), named by its box; a restore's swap re-landing a resident piece is not news. `kind`
+  is a new field on every entry (`edit` for the changes there before), `edit` 0 on residency entries.
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.

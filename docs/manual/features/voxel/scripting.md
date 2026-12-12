@@ -75,9 +75,14 @@ not loaded: nothing was written), `invalid` or `no_world`. A change is
 **read at once** in the same step; its meshes, colliders and shading follow
 together a little later, in one swap, so no frame shows half a change.
 Then it is reported once in `ctx.voxels.changes` at the next step's start:
-`{world, edit, chunks, shaderOnly}` (`edit` is the id the call answered,
-`chunks` the boxes rebuilt in metres, `shaderOnly` true for a paint).
-Loading and unloading as the camera moves is not reported.
+`{world, kind: 'edit', edit, chunks, shaderOnly}` (`edit` is the id the call
+answered, `chunks` the boxes rebuilt in metres, `shaderOnly` true for a paint).
+Pieces of the world arriving and leaving as the rings move are in the same
+list: at most one `{kind: 'loaded', edit: 0, chunks}` and one
+`{kind: 'unloaded', ...}` a world each step, each piece (a structure's too, as a
+world box) told once each way. A `loaded` piece reads and takes changes from
+that step (`isResident` is true there), so a game repaints or retries what it
+was refused `not_resident` for when the piece comes back.
 
 A game's changes are its own: they are kept over the world's files while
 the game runs and never written to them. A restart, or reloading the scene

@@ -509,6 +509,8 @@ describe('the visual-script catalogue (every node type compiles and runs)', () =
       'debug.command',
       'dialogue.history',
       'dialogue.variables',
+      // A running play's parameters are named values (a record), set in code.
+      'effects.setParams',
       // A player controller intent's object is script-only (a node drives the first player controller).
       'emit(character_enable).entityId',
       'emit(character_move).entityId',

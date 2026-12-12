@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EntityV3 } from '@thirdlight/project-model';
 import { PROP_SAMPLES_PER_AXIS, VOXEL_SIZE_M, type PropShape } from '@thirdlight/voxel';
 import { modelBoundsBox, type TurnedBox } from './prop-light-shape';
-import { voxelPortalInfo, voxelRegionInfo } from './voxel-api';
+import { voxelPortalInfo, voxelRegionInfo, type VoxelChange } from './voxel-api';
+import { VoxelChanges } from './voxel-grid-access';
 import { VoxelWorldHost } from './voxel-world-host';
 import { RuntimeVoxels } from './voxel-worlds';
 import type { WorldTransform } from './world-transform';
@@ -140,5 +141,35 @@ describe('stamped objects whose cells do not collide', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('pieces arriving and leaving, as scripts hear them', () => {
+  it('a piece is told once each way, one entry a kind per report; content swapping in again while it stays is not news', () => {
+    const out: VoxelChange[] = [];
+    const c = new VoxelChanges('w', (x) => out.push(x));
+    const box = (cx: number, cy: number, cz: number) => ({ min: [cx * 16, cy * 16, cz * 16] as const, max: [cx * 16 + 16, cy * 16 + 16, cz * 16 + 16] as const });
+    c.residency(0, true, 0, 0, 0, box);
+    c.residency(0, true, 1, 0, 0, box);
+    c.residency(0, true, 0, 0, 0, box); // a restore's swap: still resident
+    c.residency(3, true, 0, 0, 0, box); // a structure grid's piece of the same coordinates
+    c.residency(0, false, 5, 0, 0, box); // never told loaded: not news
+    c.reportResidency();
+    expect(out.map((x) => [x.kind, x.edit, x.chunks.length, x.shaderOnly])).toEqual([['loaded', 0, 3, false]]);
+    c.residency(0, false, 1, 0, 0, box);
+    c.residency(0, false, 1, 0, 0, box);
+    c.residency(0, true, 2, 0, 0, box);
+    c.reportResidency();
+    c.reportResidency();
+    expect(out.slice(1).map((x) => [x.kind, x.chunks.map((b) => b.min[0])])).toEqual([['loaded', [32]], ['unloaded', [16]]]);
+    // A new run keeps what is resident known; the world gone forgets it.
+    c.clear();
+    c.residency(0, true, 0, 0, 0, box);
+    c.reportResidency();
+    expect(out).toHaveLength(3);
+    c.clear(true);
+    c.residency(0, true, 0, 0, 0, box);
+    c.reportResidency();
+    expect(out).toHaveLength(4);
   });
 });
