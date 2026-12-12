@@ -128,7 +128,7 @@ export { PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 export { PropRecordSource, projectRecords, type ProjectRecords } from './prop-commands';
 export { inThreadPlantTiles, parsePlantTilesQuery, plantCellSource, plantTileFile, plantTileJob, PLANT_OVERRIDES_FILE, PLANTS_FOLDER, plantTilesAnswer, plantListReads, plantWorldDir, readPlantLists, readPlantOverrides, worldPlants, worldPlantTiles, type PlantTilesAnswer, type PlantTileResult, type PlantTileTask } from './voxel-plants';
 export { PlantFollow, type PlantBoxes, type PlantGuard, type PlantReport, type PlantStep } from './plant-commands';
-export type { PlantFollowState } from './plant-follow-ups';
+export { PLANT_RUN_BATCH_COLUMNS, type PlantFollowState } from './plant-follow-ups';
 export { heldMaterialIds, plantMaterialReads, tilesOfMaterials } from './plant-materials';
 export { PLANT_OPS, isPlantOp, type PlantOp } from './voxel-plant-ops';
 export {

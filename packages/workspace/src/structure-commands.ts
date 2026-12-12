@@ -162,6 +162,13 @@ function fogCopies(copies: ReadonlyMap<string, number>): Map<string, { world: st
   }));
 }
 
+/** The world cells of each chunk column `chunks` meet, a box each (full height: plant tiles read x and z alone). */
+function columnBoxes(edge: number, chunks: ReadonlyArray<readonly [number, number, number]>): CellBox[] {
+  const out = new Map<string, CellBox>();
+  for (const [cx, , cz] of chunks) out.set(`${cx},${cz}`, { minX: cx * edge, minY: 0, minZ: cz * edge, maxX: (cx + 1) * edge - 1, maxY: 0, maxZ: (cz + 1) * edge - 1 });
+  return [...out.values()];
+}
+
 export class StructureCommands {
   /** Per project and world, the world chunks each grid was last seen over (what the far field builds again when it goes or moves). */
   private readonly farSeen = new Map<string, Map<number, Array<readonly [number, number, number]>>>();
@@ -199,6 +206,17 @@ export class StructureCommands {
   /** Where the plants' tiles made after the steps stand (null: no plant here). */
   plantFollowUps(projectId: string): PlantFollowState | null {
     return this.follows?.state(projectId) ?? null;
+  }
+
+  /**
+   * A layer compile's batch written after its command: the plant tiles its chunk columns meet are due, made after
+   * those of the batches before it (plant-follow-ups.ts). It changes no record and stops no run.
+   */
+  compiled(projectId: string, change: VoxelCommandApplied): void {
+    const edge = this.worlds.worlds.openNow(projectId, change.world)?.manifest.edge;
+    if (this.follows === null || change.chunks.length === 0 || edge === undefined) return;
+    this.follows.begin(projectId);
+    this.follows.end(projectId, false, { boxes: new Map([[change.world, columnBoxes(edge, change.chunks)]]), batch: true });
   }
 
   /** Holds the project's next plant run once begun, before it reads the project (null: no plant here). */
@@ -375,7 +393,10 @@ export class StructureCommands {
 
   /** A stroke's (or its step's) follow-up: the prop overlays from the records, and the plants' tiles its box meets due after it. */
   private async followStroke(projectId: string, before: ProjectRecords, r: VoxelCommandApplied, due: (step?: PlantStep) => void): Promise<VoxelCommandApplied> {
-    const boxes: PlantBoxes = new Map(r.box.maxX >= r.box.minX ? [[r.world, r.boxes ?? [r.box]]] : []);
+    // A layered world's change compiled only in part: the tiles of what it wrote now; the batches bring the rest's.
+    const queued = (r.layers?.queued ?? 0) > 0;
+    const edge = this.worlds.worlds.openNow(projectId, r.world)?.manifest.edge;
+    const boxes: PlantBoxes = new Map(queued ? (r.chunks.length > 0 && edge !== undefined ? [[r.world, columnBoxes(edge, r.chunks)]] : []) : r.box.maxX >= r.box.minX ? [[r.world, r.boxes ?? [r.box]]] : []);
     due({ before, boxes });
     const props = await this.writeProps(projectId, before);
     return { ...r, ...(props !== null && props.voxels.length > 0 ? { followed: props.voxels } : {}) };

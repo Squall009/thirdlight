@@ -18,11 +18,25 @@
  *
  * The overlay's plant cells are written from the plants its last write held
  * (kept across a stop: the tiles a stopped run wrote are in the next write).
+ *
+ * A layer compile's batches are steps that change no record and stop no run:
+ * a run takes every command's step due and the batches' in the order they
+ * came, up to {@link PLANT_RUN_BATCH_COLUMNS} of their chunk columns, and the
+ * rest are made by the runs after it. A world-wide change thus writes the
+ * tiles and overlay round the camera first, a bounded piece at a time.
  */
 import type { PlantFollow, PlantReport, PlantStep } from './plant-commands';
 import type { ProjectRecords } from './prop-commands';
 import type { UndoTimeline } from './undo-timeline';
 import type { VoxelCommandApplied } from './voxel-worlds';
+
+/**
+ * The chunk columns of compile batches one run makes the tiles of at most: a plant tile's area at 32-cell chunks
+ * (256 m), so a run makes about the tiles of one, plus those its edges reach.
+ */
+export const PLANT_RUN_BATCH_COLUMNS = 256;
+/** The tile files written that a project's state keeps, newest last. */
+const WRITTEN_KEPT = 256;
 
 /** Where a project's follow-ups stand (`queryProject`'s `followUps.plants`, what a client waits on). */
 export interface PlantFollowState {
@@ -36,6 +50,10 @@ export interface PlantFollowState {
   readonly reports: readonly PlantReport[];
   /** The last run's failure (absent: none). */
   readonly failed?: string;
+  /** The last tile files written, in the order written (`world/file`, at most 256). */
+  readonly written: readonly string[];
+  /** The most compile batch chunk columns one run took. */
+  readonly peakBatchColumns: number;
 }
 
 interface Line {
@@ -56,6 +74,25 @@ interface Line {
   failed: string | null;
   /** The next run, once begun, waits here before it reads the project (`holdNextRun`); null: none held. */
   held: { readonly begun: () => void; readonly gate: Promise<void> } | null;
+  written: string[];
+  peakBatchColumns: number;
+}
+
+/** A run's steps: every command's step pending, and compile batches in order up to {@link PLANT_RUN_BATCH_COLUMNS} columns (at least one). */
+function runSteps(steps: readonly PlantStep[]): { taken: PlantStep[]; batchColumns: number } {
+  const taken: PlantStep[] = [];
+  let batchColumns = 0;
+  for (const s of steps) {
+    if (s.batch !== true) {
+      taken.push(s);
+      continue;
+    }
+    const n = [...s.boxes.values()].reduce((k, b) => k + b.length, 0);
+    if (batchColumns > 0 && batchColumns + n > PLANT_RUN_BATCH_COLUMNS) continue;
+    batchColumns += n;
+    taken.push(s);
+  }
+  return { taken, batchColumns };
 }
 
 export interface PlantFollowUpsDeps {
@@ -76,7 +113,7 @@ export class PlantFollowUps {
 
   private line(projectId: string): Line {
     let l = this.lines.get(projectId);
-    if (l === undefined) this.lines.set(projectId, (l = { gen: 0, active: 0, waiters: [], running: false, steps: [], overlay: null, run: Promise.resolve(), finished: 0, stopped: 0, reports: [], failed: null, held: null }));
+    if (l === undefined) this.lines.set(projectId, (l = { gen: 0, active: 0, waiters: [], running: false, steps: [], overlay: null, run: Promise.resolve(), finished: 0, stopped: 0, reports: [], failed: null, held: null, written: [], peakBatchColumns: 0 }));
     return l;
   }
 
@@ -116,7 +153,7 @@ export class PlantFollowUps {
 
   state(projectId: string): PlantFollowState {
     const l = this.line(projectId);
-    return { pending: l.steps.length, finished: l.finished, stopped: l.stopped, reports: l.reports, ...(l.failed !== null ? { failed: l.failed } : {}) };
+    return { pending: l.steps.length, finished: l.finished, stopped: l.stopped, reports: l.reports, ...(l.failed !== null ? { failed: l.failed } : {}), written: [...l.written], peakBatchColumns: l.peakBatchColumns };
   }
 
   /**
@@ -139,7 +176,12 @@ export class PlantFollowUps {
       const keep = (): boolean => l.gen === gen && l.active === 0;
       const wait = (): Promise<void> => (l.active === 0 ? Promise.resolve() : new Promise<void>((ok) => l.waiters.push(ok)));
       if (l.gen !== gen || l.steps.length === 0) return;
-      const steps = [...l.steps];
+      const { taken: steps, batchColumns } = runSteps(l.steps);
+      l.peakBatchColumns = Math.max(l.peakBatchColumns, batchColumns);
+      const wrote = (world: string, file: string): void => {
+        l.written.push(`${world}/${file}`);
+        if (l.written.length > WRITTEN_KEPT) l.written.splice(0, l.written.length - WRITTEN_KEPT);
+      };
       l.running = true;
       try {
         await wait();
@@ -155,13 +197,13 @@ export class PlantFollowUps {
           l.overlay = null;
           return;
         }
-        const reports = await this.d.plants.regenerate(projectId, steps, now, { keep, wait });
+        const reports = await this.d.plants.regenerate(projectId, steps, now, { keep, wait, wrote });
         // The overlay is written on the undo line; a step under way there first: tried again once it ended.
-        let wrote: ProjectRecords['plants'] | null | 'busy' = 'busy';
-        while (wrote === 'busy') {
+        let written: ProjectRecords['plants'] | null | 'busy' = 'busy';
+        while (written === 'busy') {
           await wait();
           if (l.gen !== gen) break;
-          wrote = await this.d.timeline.followUp(projectId, async () => {
+          written = await this.d.timeline.followUp(projectId, async () => {
             if (l.gen !== gen) return null;
             if (l.active > 0) return 'busy' as const;
             const after = this.d.read(projectId);
@@ -171,13 +213,14 @@ export class PlantFollowUps {
             return after.plants ?? new Map();
           });
         }
-        if (wrote === null || wrote === 'busy') {
+        if (written === null || written === 'busy') {
           l.stopped++;
           return;
         }
-        // Steps that came while the overlay was written are made by the next run, from the plants it wrote.
+        // Steps that came while the overlay was written, and batches past this run's, are made by the next run, from
+        // the plants it wrote.
         l.steps = l.steps.filter((s) => !steps.includes(s));
-        l.overlay = l.steps.length === 0 ? null : wrote;
+        l.overlay = l.steps.length === 0 ? null : written;
         l.finished++;
         l.reports = reports;
         l.failed = null;
@@ -188,6 +231,8 @@ export class PlantFollowUps {
         l.failed = e instanceof Error ? e.message : String(e);
       } finally {
         l.running = false;
+        // Steps left with none newer (batches past this run's): the next run makes them.
+        if (l.steps.length > 0 && l.active === 0 && l.gen === gen) this.start(projectId, l);
       }
     });
   }
