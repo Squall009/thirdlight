@@ -13,7 +13,7 @@ for now (owner). Order: W1, U4 first (the owner's), then the rows top to bottom.
 | W5 | 4096² PNG to UASTC with mips: measure on this host (bench, not a unit test); then fix the manual's "about 40 s" (`assets.md:205`) or the encode (mips in parallel workers) if it is slower than intended. A cost goes to `docs/perf-recommendations.md` | TOP W5 | done — measured 157 s on one worker (manual said 40 s); stripes now separate pool jobs: 51 s on four, same bytes; manual fixed, perf row 59 (production's 8 GB pool is one worker), 1c6ac6f1 |
 | W6 | Re-importing a folder re-imports a known path whose file changed (digest against `sourceDigest`), skips it only when unchanged (`folder-import.ts`) | TOP W6 | done — after the command (also on `no_change`), known files hashed against their versions; changed ones re-imported by the file check's path (`folderImport.reimported`), 849defaf |
 | W7 | The full kit-check report (each T-row, triangles per slot, texture sizes) through a route and an MCP query (`tl_content_query`), not only its warn/err lines in Problems | TOP W7 | done — `GET content/voxel-kits[?voxelKitId=]` and `tl_content_query {target: "voxelKits"}`: the kit check's whole report (rows, pieces, totals, state), efc7b5af |
-| W8 | T9 checks a kit's texture sizes and aspect against its `sheetLayout` through the texture set it names (`material`); the T9 text updated | TOP W8 | open |
+| W8 | T9 checks a kit's texture sizes and aspect against its `sheetLayout` through the texture set it names (`material`); the T9 text updated | TOP W8 | done — the material's map sizes read from their stored files; T9 err when not square, warn at another side or unread, info without a material; manual + trim-layout page, 4c3e2252 |
 | N15 | `netTransform.ground` also stands snapshot-interpolated objects on the surface (as paths and the predicted object already do) | TOP N15 | open |
 | U2 | `setUiDocument` accepts `{action:<id>}` placeholders in text for known action ids (`ui-documents.ts:656` `textRefs`); unknown ids keep their named refusal | TOP U2 | open |
 | U3 | A virtual pad's frames (`tl_input_exercise`, playtests) set `anyPressed`, the last-used device and the glyphs, as a real pad does | TOP U3 | open |
@@ -53,6 +53,8 @@ lead follows):
 - W5 is a measure first; nothing changes until the number is known.
 - W6 (built): the re-import runs after the `importAssets` command, not before (re-imports move the revision the
   command was sent at); each is its own undo step, as the file check's.
+- W8 (built): T9 compares each map with the layout's `size` only (square sheets); a kit with no `material` keeps its
+  pieces' own images unchecked (info), as before.
 - W5 (built): measured 157 s for a 4096² normal map on one worker (38 s a 2048²), about four times the manual's 40 s: the
   stripes ran one after another in one worker. A large image is now planned in a worker and its stripes (2 Mpix each)
   and the levels below are separate pool jobs, joined in a worker: 51 s on four workers, the same bytes. Production's
