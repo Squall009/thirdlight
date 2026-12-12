@@ -954,10 +954,11 @@ export class ContentRoutes {
    * KTX2 encoding on import — an import setting of the PNG/JPEG/WebP, as Unity's
    * texture compression is: encode the image (the worker thread), stage the
    * KTX2 and inspect it through the texture profile; the KTX2 goes into the
-   * import cache, never into the game folder. As with an FBX, the response
-   * carries `convertedFrom` for the `publishAsset` args: the image's
-   * digest/size, its game-folder path (an uploaded image is held and the
-   * publish files it), the encoder and the encoding.
+   * import cache. As with an FBX, the response carries `convertedFrom` for
+   * the `publishAsset` args: the image's digest/size, its game-folder path
+   * (a file already there stays the version's source), the encoder and the
+   * encoding. An uploaded image is not kept: its publish files the KTX2 from
+   * the cache into the game folder as the version's own file.
    */
   private async inspectEncoded(res: ServerResponse, projectId: string, source: FbxSource, mode: Ktx2Mode, displayName: string | undefined): Promise<void> {
     const failed = (code: string, cls: SessionError['cls'], message: string, extra: Partial<SessionError> = {}): void => {
@@ -1008,20 +1009,12 @@ export class ContentRoutes {
         this.deps.sendJson(res, 200, { ok: true, proposal: p, truncated: false, jobId: job.jobId });
         return;
       }
-      // The encoding is an import setting of the image: the KTX2 goes to the import cache, not into the game folder.
+      // The KTX2 goes to the import cache: a file in the game folder stays its source; an upload's publish files the KTX2.
       const convertedFrom = { format: encoded.source.format, ...original, converter: { name: KTX2_ENCODER.name, version: KTX2_ENCODER.version }, encoding: mode };
       const ktx = this.deps.service.writeImportedArtifact(projectId, importKeyOfConverted(convertedFrom), encoded.ktx2);
       if (!ktx.ok) {
         this.jobs.fail(job.jobId, ktx.error.code, ktx.error.message);
         return this.deps.sendError(res, commandErrorToSession(ktx.error));
-      }
-      if (source.kind === 'stage') {
-        // An uploaded image is held until the publish files it into the game folder.
-        const orig = this.deps.service.holdAssetBytes(projectId, source.bytes);
-        if (!orig.ok) {
-          this.jobs.fail(job.jobId, orig.error.code, orig.error.message);
-          return this.deps.sendError(res, commandErrorToSession(orig.error));
-        }
       }
       this.jobs.finish(job.jobId, { proposalId: p.proposalId, status: p.status });
       this.deps.sendJson(res, 200, { ok: true, proposal: p, convertedFrom, truncated: false, jobId: job.jobId });

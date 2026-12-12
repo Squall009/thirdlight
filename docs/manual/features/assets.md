@@ -204,7 +204,12 @@ needed). Import a `.ktx2` as it is, or let the backend encode a PNG/JPEG on
 import: the project window's **texture import encoding** → *KTX2 colour (ETC1S)* for albedo and
 emissive art, *KTX2 normal map (UASTC)* for normal maps (MCP:
 `tl_content_upload {kind: "texture", ktx2: "color" | "normal"}`, then publish
-with the returned `convertedFrom`). Encoding takes seconds to minutes (a 2048²
+with the returned `convertedFrom`). An uploaded image keeps only its KTX2: the
+publish files the encoded `.ktx2` into the game folder as the asset's own file
+(no PNG beside it, no encode setting; re-encoding means uploading the image
+again). An image already in the game folder imported with an encoding stays
+the asset's source (its KTX2 in the import cache, made again when missing), as
+do textures imported that way before. Encoding takes seconds to minutes (a 2048²
 normal map about 40 s on the engine's host) in a worker thread; one encode takes up to 12
 Mpix, and a larger image (up to 32 Mpix, e.g. an authored 4096² tile) is
 encoded in UASTC in stripes and put together, whatever its encoding, without
@@ -214,7 +219,7 @@ worker and about 50 s on four (the backend runs as many as the host's memory
 allows, at most four; a service capped at 8 GB runs one); WebP sources
 and data maps (ORM, masks) stay images (a WebP is decoded with libwebp,
 `@jsquash/webp`, pinned, and encoded like a PNG). The selected asset shows
-`KTX2 · ETC1S · n mip levels` and the original it was encoded from. UI
+`KTX2 · ETC1S · n mip levels` and, for an image in the game folder, the original it was encoded from. UI
 images, portraits and input glyphs are drawn by the page and need a PNG,
 JPEG or WebP. The encoder is the pinned `ktx2-encoder` package.
 *KTX2 data (UASTC, linear)* is for masks, heights and packed
