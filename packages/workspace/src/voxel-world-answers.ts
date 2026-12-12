@@ -534,6 +534,8 @@ export interface VoxelWorldsOptions {
   content?(projectId: string): unknown;
   /** A layered world's compile wrote a batch after its command answered: the change the editor's feed names (the chunks to read again). */
   onLayersCompiled?(projectId: string, change: VoxelCommandApplied): void;
+  /** A world made a stack kept cells changed by hand over its splines in its base as they were (world cells). */
+  onLayerMisfits?(projectId: string, world: string, misfits: ReadonlyArray<{ readonly entityId: string; readonly x: number; readonly y: number; readonly z: number }>): void;
   /** Bytes of the selected layer's cache a world keeps (default `LAYER_CACHE_BUDGET_BYTES`). */
   readonly layerCacheBudgetBytes?: number;
   /** A world's sea set again in its scenes moved its composed cells: the change the editor's feed names (the chunks to read again). */

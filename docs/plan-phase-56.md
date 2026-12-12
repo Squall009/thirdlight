@@ -391,6 +391,10 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 - 2026-12-12 (56.3 agent): the far recolour keeps its order with 32-cell rings on the shared queue; `VoxelWorlds.residency`
   moved to `VoxelWorlds.worlds.residency` (the class stays under 80 members); the Scene view's hint is sent per open
   world after a 16-cell-column move, the backend ignoring it for unlayered worlds.
+- 2026-12-12 (56.4 agent): making a world a stack removes splines first, then water bodies (read with no river cells,
+  since no spline writes the base any more), then the world grid's fog bodies; keys before the manifest (a cut before
+  the manifest leaves an unlayered world and a base folder made again next time). The world's stroke history is
+  dropped (its strokes describe the world before the stack); the base's links are counted by inode, not assumed.
 
 ## Progress
 
@@ -400,7 +404,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.1 | done — formats L1–L9: manifest `layers`/`nextLayer`, sculpt cells + dug stores, `TLVC` v1, keys, command v8, `editLayer` v1, undo v3; spec §3.12; 27 unit tests, 3442024a |
 | 56.2 | done — the evaluator in `layers/`: kind table with both reaches, chunk-column fold with its ring, column writer, masks, one column hash; 14 unit tests, 918b09c0 |
 | 56.3 | done — compile runner (`voxel-layer-runner.ts`, fold jobs on the far threads, `FocusQueue` in shared with the far recolour on it, keys, links, cache, focus route + Scene view hint); 11 unit tests, 4b87470a |
-| 56.4–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.4 | done — `adoptWorld` / `VoxelWorlds.layers.adopt`: base linked to `grid-0/`, splines, water and fog taken out of it by their removal paths, keys written, records gone, misfits to Problems; 1 unit test over HTTP, COMMIT |
+| 56.5–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -546,6 +551,25 @@ and `compiled.json` as in this thread, jobs in flight = `FAR_BAKE_THREADS`, the 
 Scene view's focus post in a browser (typed and built only); the route has no HTTP test. Plant tiles are not remade by
 a batch (56.10's followers); a stack holding an `on` stamp, spline, heightmap or biome layer is refused
 `LayerKindNotBuilt` until their items.
+
+### 56.4 — base layer and existing worlds (2026-12-12)
+
+Workspace `voxel-layer-adopt.ts` (`adoptWorld`), reached as `VoxelWorlds.layers.adopt(projectId, world)` in the
+world's queue (the first layer op will call it): the world grid's files hard-linked into `layers/0/` (a copy where a
+link is refused), the splines' records put back, the water bodies cleared with their banks and the world grid's fog
+bodies cleared, each by its own removal function writing into the base's files only; `compiled.json` keys written for
+every compiled file, then the manifest names the stack `[base, spline]` (the spline layer only when splines wrote);
+the spline records deleted, the world's stroke history dropped; misfits (cells a spline wrote that were changed since)
+answered and recorded in Problems (`layer_base_misfits`, one line a world). Unit test
+`tests/integration/voxel-world/voxel-layer-base.test.ts` (1, real backend over HTTP, a road with a cell painted on it,
+a lake in a pit, a fog body, a field in a region of its own): `grid-0/` byte for byte unchanged; the base equals, cell
+for cell, what deleting the road, lake and fog through their commands gives (11,383 cells taken out); the untouched
+region's base file is a link (same inode), the 4 rewritten ones are not; every compiled file keyed and the open
+compiles 0 columns; the record gone; the painted cell kept in the base and named (1 misfit) in Problems; a second
+call refused `layers_exist`. Unverified / not yet possible: "a road moved afterwards gives the base ground back"
+needs the spline layer's fold (56.8): until then the runner refuses a stack with an `on` spline layer, and a compile
+of a region with a body would leave the body out until the media tail (56.9); no command calls `adopt` yet (56.5,
+56.11). The sea and structure-grid fog are left as they are.
 
 ## 10. Left out, noted for later
 

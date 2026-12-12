@@ -219,6 +219,8 @@ export { inProcessFarJobs, rebuildFarWorldCache, runLayerTaskHere, type FarCache
 export { foldLayerCache, foldLayerColumn, LayerKindNotBuilt, type LayerCacheResult, type LayerCacheTask, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
 export { LAYER_COMPILE_BATCH_COLUMNS, LAYER_COMPILE_BATCH_MS, LAYER_COMPILE_IN_COMMAND_COLUMNS, LAYER_COMPILE_RING, LayerCompiler, type LayerCompiled, type LayerRunnerHost, type LayerRunnerStats } from './voxel-layer-runner';
 export { compiledLayers, layerDirtyColumns, regionColumnKey, SourceDigests } from './voxel-layer-keys';
+export { adoptWorld, type LayerAdopted, type LayerBaseMisfit, type WorldMedia } from './voxel-layer-adopt';
+export { VoxelWorldLayers, type LayerChange, type LayerCompileAnswer } from './voxel-world-layer-ops';
 export { rebuildFarLiquid, type FarChannelRebuild } from './voxel-far-liquid-build';
 export { rebuildFarGas } from './voxel-far-gas-build';
 export type { FarChannelChunks, FarChannelsOnly } from './voxel-far-follow';

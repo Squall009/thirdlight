@@ -222,7 +222,10 @@ export class VoxelWorlds {
     this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
-    this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles) => this.save(w, undefined, undefined, undefined, layerFiles), farAfter: (w, before, chunks) => this.farAfter(w, before, chunks) });
+    this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles) => this.save(w, undefined, undefined, undefined, layerFiles), farAfter: (w, before, chunks) => this.farAfter(w, before, chunks), media: async (w) => {
+      const lattices = latticeGridsOf(this.opts, w, this.generator);
+      return { water: await this.waterWorld(w), bodies: waterBodiesOf(this.opts, w), lattices, fog: placeFogBodies(fogBodiesOf(this.opts, w), lattices) };
+    } });
   }
 
   /**

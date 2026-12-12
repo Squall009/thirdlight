@@ -10,12 +10,13 @@ import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CellBox } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
+import { adoptWorld, type LayerAdopted, type WorldMedia } from './voxel-layer-adopt';
 import { LayerCompiler, type LayerCompiled, type LayerRunnerStats } from './voxel-layer-runner';
 import { runLayerTaskHere, type FarCacheJobs } from './voxel-far-jobs';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { changedRefusal, queued } from './voxel-world-open';
 import type { StagedFile, StagedOutcome } from './voxel-world-files';
-import { LAYER_COMPILE_OP, NO_CELLS, NO_STROKE, refuse, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWorldError, type VoxelWorldsOptions } from './voxel-world-answers';
+import { LAYER_COMPILE_OP, NO_CELLS, NO_STROKE, refuse, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWorldError, type VoxelWorldsOptions, worldKey } from './voxel-world-answers';
 
 /** What the layers ask of the voxel worlds that own the open worlds. */
 export interface LayerWorldsHost {
@@ -26,6 +27,8 @@ export interface LayerWorldsHost {
   refresh(w: OpenWorld): Promise<string[] | { ok: false; error: VoxelWorldError }>;
   /** The world's staged write: its grids' edited chunks, `layerFiles` and the next manifest. */
   save(w: OpenWorld, layerFiles?: readonly StagedFile[]): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }>;
+  /** The world's water and fog bodies as its scenes hold them now, and the world as the water reads it. */
+  media(w: OpenWorld): Promise<WorldMedia>;
   /** The far follow of changed world chunks, as after a stroke. */
   farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
 }
@@ -111,6 +114,27 @@ export class VoxelWorldLayers {
       }
       const out = await this.compiler.change(w, change.from, change.boxes);
       return this.answer(w, out.compiled, out.queued);
+    });
+  }
+
+  /**
+   * Makes a world without layers a stack (the first layer op on it): its region files the base and the compiled result
+   * at once, what its splines and bodies wrote taken out of the base. Cells changed by hand over a spline are answered
+   * as misfits and go to Problems.
+   */
+  async adopt(projectId: string, world: string): Promise<LayerAdopted | { ok: false; error: VoxelWorldError }> {
+    const w = await this.host.load(projectId, world);
+    if ('ok' in w) return w;
+    return queued(w, async () => {
+      const fresh = await this.host.refresh(w);
+      if (!Array.isArray(fresh)) return fresh;
+      if (fresh.length > 0) return changedRefusal(w, fresh);
+      const out = await adoptWorld(w, { media: (x) => this.host.media(x), save: (x) => this.host.save(x) });
+      if (!out.ok) return out;
+      this.compiler.stop(worldKey(w));
+      this.compiler.opened(w);
+      if (out.misfits.length > 0) this.host.opts.onLayerMisfits?.(projectId, world, out.misfits);
+      return out;
     });
   }
 

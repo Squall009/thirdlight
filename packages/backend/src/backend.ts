@@ -73,6 +73,7 @@ import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
 import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
 import { openHeightmap } from './heightmap-readers';
+import { LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine } from './spline-problems';
 
 export interface SessionView {
   sessionId: string;
@@ -375,7 +376,7 @@ export function createBackend(
     // A sea set again moves its composed cells: the feed names their chunks, as a stroke's are.
     onSeaChanged: (projectId, change) => voxels.applied(projectId, change, null),
     // A layered world's compile wrote a batch after its command: the feed names its chunks, as a stroke's are.
-    onLayersCompiled: (projectId, change) => voxels.applied(projectId, change, null),
+    onLayersCompiled: (projectId, change) => voxels.applied(projectId, change, null), onLayerMisfits: (projectId, world, misfits) => recordProblem(projectId, 'workspace', LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine(world, misfits)),
   });
   const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), forget: (projectId) => void undoTimeline.forget(projectId) }, resolveExternal: external.resolve, onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
 

@@ -49,3 +49,17 @@ export function createSplineProblemChecker(deps: {
     rewritten: (projectId) => check(projectId),
   };
 }
+
+/**
+ * A world made a layer stack whose splines' cells had been changed by hand: those cells stay in its base as they
+ * were (the road's ground came back everywhere else under the spline layer), so a later move of the spline leaves
+ * them where they are.
+ */
+export const LAYER_BASE_MISFITS_PROBLEM = 'layer_base_misfits';
+
+/** The problem line of a world made a stack with hand-changed spline cells (world cells; the first few named). */
+export function layerBaseMisfitsLine(world: string, misfits: ReadonlyArray<{ readonly entityId: string; readonly x: number; readonly y: number; readonly z: number }>): string {
+  const splines = [...new Set(misfits.map((m) => m.entityId))].sort();
+  const some = misfits.slice(0, 3).map((m) => `(${m.x}, ${m.y}, ${m.z})`).join(', ');
+  return `voxel world ${world} became a layer stack with ${misfits.length} cell(s) changed by hand over spline(s) ${splines.join(', ')} (cells ${some}${misfits.length > 3 ? ', …' : ''}): they stay in the base layer as they were, so moving the spline leaves them in place; edit them on a layer above to keep them with the road`;
+}
