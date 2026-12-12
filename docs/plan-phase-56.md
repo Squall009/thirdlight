@@ -399,7 +399,7 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.0 | done — measured (Results 56.0): fold 11–24 ms a column, batch write ~0.1 s, ground ring in ~1.5–4 s; misses are followers (far ≥ 4.9 s a call, a dressed tile 30–47 s, water re-fill 11 s); G42 peak 8.6 GB; suggests N 16, ring-first batches, cache 1 GiB; bench `layer-costs`, 32bcb460 |
 | 56.1 | done — formats L1–L9: manifest `layers`/`nextLayer`, sculpt cells + dug stores, `TLVC` v1, keys, command v8, `editLayer` v1, undo v3; spec §3.12; 27 unit tests, 3442024a |
 | 56.2 | done — the evaluator in `layers/`: kind table with both reaches, chunk-column fold with its ring, column writer, masks, one column hash; 14 unit tests, 918b09c0 |
-| 56.3 | done — compile runner (`voxel-layer-runner.ts`, fold jobs on the far threads, `FocusQueue` in shared with the far recolour on it, keys, links, cache, focus route + Scene view hint); 11 unit tests, COMMIT |
+| 56.3 | done — compile runner (`voxel-layer-runner.ts`, fold jobs on the far threads, `FocusQueue` in shared with the far recolour on it, keys, links, cache, focus route + Scene view hint); 11 unit tests, 4b87470a |
 | 56.4–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
