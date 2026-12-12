@@ -127,8 +127,8 @@ describe('edit commands', () => {
     expect(c).toEqual({ v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [0, 1, 2], mode: 'dig', smooth: false });
     expect(c.kind === 'brush' && Object.is(c.points[0], 0)).toBe(true);
     const bad: [unknown, string][] = [
-      // Versions 3 to 7 are read (the flood and the two brush modes, the copy, the water table, a strength, paint that leaves liquids and gas): the next unknown one is 8.
-      [{ v: 8, grid: 0, kind: 'dig', cells: [0, 0, 0] }, '/v'],
+      // Versions 3 to 8 are read (the flood and the two brush modes, the copy, the water table, a strength, paint that leaves liquids and gas, a layer): the next unknown one is 9.
+      [{ v: 9, grid: 0, kind: 'dig', cells: [0, 0, 0] }, '/v'],
       [{ v: 1, grid: 0, kind: 'dig', cells: [0, 0, 0] }, '/v'],
       [{ v: 2, grid: 0, kind: 'dig', cells: [0, 0, 0], extra: 1 }, '/extra'],
       [{ v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [1, 1, 1], points: [0, 0, 0], mode: 'place', voxel: stone, smooth: true }, '/smooth'],

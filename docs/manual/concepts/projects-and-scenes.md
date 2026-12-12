@@ -64,7 +64,7 @@ may refer to an object in another.
   makes a new one. Which scenes are open is remembered by your browser, not
   by the project.
 - **Through the API.** [`createScene`](../reference/ops-detail-a-s.md#op-createScene),
-  [`setStartScenes`](../reference/ops-detail-a-s.md#op-setStartScenes), and
+  [`setStartScenes`](../reference/ops-detail-s-w.md#op-setStartScenes), and
   `sceneId` on every command that creates an object (there is no default
   scene).
 

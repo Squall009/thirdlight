@@ -53,7 +53,7 @@ UI document, …). Double-click a resource to open its editor.
 [`importAssets`](../reference/ops-detail-a-s.md#op-importAssets) imports a
 folder; [`publishAsset`](../reference/ops-detail-a-s.md#op-publishAsset) makes
 an uploaded file an asset; [`setAssetOptions`](../reference/ops-detail-a-s.md#op-setAssetOptions)
-changes import settings; [`setLabels`](../reference/ops-detail-a-s.md#op-setLabels)
+changes import settings; [`setLabels`](../reference/ops-detail-s-w.md#op-setLabels)
 and [`setAddress`](../reference/ops-detail-a-s.md#op-setAddress) name things
 for scripts; [`deleteAsset`](../reference/ops-detail-a-s.md#op-deleteAsset)
 deletes a file and its sidecar, and is refused while anything uses it.

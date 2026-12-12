@@ -66,10 +66,10 @@ Everything the editor does, the bake included:
   "intensity": 30, "range": 8, "lightMask": 2, "mode": "mixed"}`.
 - Static: [`updateEntity`](../reference/ops-detail-s-w.md#op-updateEntity)
   `{"entityId": "<id>", "static": true}`.
-- Layer names: [`setLightLayers`](../reference/ops-detail-a-s.md#op-setLightLayers)
+- Layer names: [`setLightLayers`](../reference/ops-detail-s-w.md#op-setLightLayers)
   `{"layers": ["World", "Interior"]}`; an object's layers are its
   `lightLayers` mask (bit n = layer n + 1).
-- Quality levels: [`setEnvironment`](../reference/ops-detail-a-s.md#op-setEnvironment)
+- Quality levels: [`setEnvironment`](../reference/ops-detail-s-w.md#op-setEnvironment)
   without `sceneId`, `environment.qualityLevels`
   ([`QualityLevelConfig`](../reference/types-p-u.md#type-quality-level-config))
   and `environment.quality` (the starting level). A level's `lighting` names
@@ -83,7 +83,7 @@ Everything the editor does, the bake included:
   (the connected browser, else the backend's headless one, on WebGPU) to run
   the Lighting window's bake on the scene it has open, and waits for it
   ([`tl_bake_lighting`](../reference/mcp-tools-1.md#tool-tl_bake_lighting)).
-- Clear a bake: [`setLighting`](../reference/ops-detail-a-s.md#op-setLighting)
+- Clear a bake: [`setLighting`](../reference/ops-detail-s-w.md#op-setLighting)
   `{"sceneId": "<scene>", "lighting": null}`.
 - Check it in Play: `tl_diagnostics` shows `renderer.probes` (tiles,
   probes, resident, beyond the budget) and `renderer.quality`;

@@ -56,7 +56,7 @@ Everything a script can do: [Scripting](../features/scripting.md) and the
 Scripts are published through the route the editor's **Publish** uses:
 MCP's `tl_script_publish` sends to it, and so can any HTTP client.
 
-1. The library ([`setScriptLibrary`](../reference/ops-detail-a-s.md#op-setScriptLibrary)):
+1. The library ([`setScriptLibrary`](../reference/ops-detail-s-w.md#op-setScriptLibrary)):
    `{"libraryId": "scoring", "name": "Scoring", "files": [{"path": "src/index.ts", "text": "…"}, {"path": "src/table.json", "text": "{ \"coin\": 5, \"gem\": 25 }\n"}]}`.
 2. The script's record ([`publishBehavior`](../reference/ops-detail-a-s.md#op-publishBehavior)):
    `{"behaviorId": "scorer", "displayName": "Scorer", "mode": "declaration-create", "declaration": {"properties": []}}`.

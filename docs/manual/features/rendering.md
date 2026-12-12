@@ -137,7 +137,7 @@ through (`occlusion: "seeThrough"`; the others pull the camera in or do
 nothing, see [Scenes and cameras](scenes-and-cameras.md#cameras-virtual-cameras)).
 It is on while such a camera is on screen; a blend switches at its midpoint
 and the fade eases. The look is set in Project Settings → Quality →
-Rendering (MCP: [`setSettings`](../reference/ops-detail-a-s.md#op-setSettings)),
+Rendering (MCP: [`setSettings`](../reference/ops-detail-s-w.md#op-setSettings)),
 where **See-through** also makes it the choice of cameras that make none:
 
 | Setting | Key | Default | |

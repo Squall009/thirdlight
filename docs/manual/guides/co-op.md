@@ -30,7 +30,7 @@ in the scene's order), so a one-player game never names it.
 
 ## Through the API
 
-1. Add the actions with [`setInput`](../reference/ops-detail-a-s.md#op-setInput)
+1. Add the actions with [`setInput`](../reference/ops-detail-s-w.md#op-setInput)
    (the whole list: the defaults plus yours, see [the input guide](input.md#through-the-api)):
    `{"name": "move_p2", "type": "axis1d", "map": "gameplay", "bindings": [{"kind": "keys1d", "negative": "Numpad4", "positive": "Numpad6"}, {"kind": "gamepadAxis", "axis": 0, "pad": 1}]}`
    and `{"name": "jump_p2", "type": "button", "map": "gameplay", "bindings": [{"kind": "key", "code": "Numpad8"}, {"kind": "gamepadButton", "button": 0, "pad": 1}]}`.
