@@ -404,7 +404,7 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.1 | done — formats L1–L9: manifest `layers`/`nextLayer`, sculpt cells + dug stores, `TLVC` v1, keys, command v8, `editLayer` v1, undo v3; spec §3.12; 27 unit tests, 3442024a |
 | 56.2 | done — the evaluator in `layers/`: kind table with both reaches, chunk-column fold with its ring, column writer, masks, one column hash; 14 unit tests, 918b09c0 |
 | 56.3 | done — compile runner (`voxel-layer-runner.ts`, fold jobs on the far threads, `FocusQueue` in shared with the far recolour on it, keys, links, cache, focus route + Scene view hint); 11 unit tests, 4b87470a |
-| 56.4 | done — `adoptWorld` / `VoxelWorlds.layers.adopt`: base linked to `grid-0/`, splines, water and fog taken out of it by their removal paths, keys written, records gone, misfits to Problems; 1 unit test over HTTP, COMMIT |
+| 56.4 | done — `adoptWorld` / `VoxelWorlds.layers.adopt`: base linked to `grid-0/`, splines, water and fog taken out of it by their removal paths, keys written, records gone, misfits to Problems; 1 unit test over HTTP, 04dcafb5 |
 | 56.5–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
