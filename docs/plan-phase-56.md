@@ -145,7 +145,8 @@ a disk budget per world (`LAYER_CACHE_BUDGET_BYTES`, defined once in `@thirdligh
 dropped). "The nearest cached layer under it" and several kept layers come only if 56.0 (a) shows a deep fold is slow.
 The uncached fold stays the definition: tests compare the cached result to it. A cached region is about the compiled
 region's size (Temporal's 10 km ground: about 113 KB a stacked file), so one cached layer over a whole 10 km world is
-about 1.4 GB; 56.0 sets the budget. Memory holds only the chunk columns in flight (a column and its ring, per worker),
+about 1.4 GB; 56.0 measured 627 KB a region mean on its 10 km world (about 1.0 GB a layer), and the deep fold is not
+slow (11–24 ms a column uncached), so `LAYER_CACHE_BUDGET_BYTES` is 1 GiB a world and only the selected layer is cached. Memory holds only the chunk columns in flight (a column and its ring, per worker),
 never a level or a region list; counted in tests.
 
 ### 3e. Invalidation and the nearest-first compile
@@ -159,12 +160,14 @@ never a level or a region list; counted in tests.
    columns nearest the focus first (the editor's camera, sent by the Scene view as a hint; no revision; the queue is
    re-bucketed by rings of distance when the focus moves a chunk): for each, the cache below the changed layer, then
    each layer above it, then the media tail (§3b). Commands go before compile batches in the queue.
-4. A **batch** (16 chunk columns or 250 ms, whichever first; sizes from 56.0) is one staged write of the touched
+4. A **batch** (from 56.0: the camera ring first, up to 81 chunk columns, then 64 chunk columns or 250 ms, whichever
+   first; in the command at most 16 chunk columns, never the media tail or plants) is one staged write of the touched
    compiled regions, then the existing `voxelsChanged` feed: the Scene view re-reads those chunks as for a stroke. The
    first batch is the chunk columns round the camera.
 5. The **followers**: in 56a they run as they do after a stroke, per compiled box. In 56b (56.10) they run per batch,
    nearest first: plant tiles where materials changed (`plant-commands.ts`'s rule), the overlay write of those
-   plants, the far follow in batches and the page's far re-read through the moving-focus queue. A world-wide change
+   plants, the far follow in its own batches (at least 256 chunk columns or 10 s gathered: one call costs at least
+   4.9 s, 56.0 (c)) and the page's far re-read through the moving-focus queue. A world-wide change
    thus reaches the camera first and the horizon last.
 6. **Keys are content.** A compiled region's key is a digest of: the evaluator's version; each layer's entry (kind,
    settings, order, on); the digests of the source files over the region grown by reach; the biome resources and image
@@ -175,7 +178,10 @@ never a level or a region list; counted in tests.
    untouched base region) is a hard link to it, not a second file: git stores one blob.
 
 **Target** the numbers are judged by: the mesh rings round the camera, out to 64 m (the radius 56.20 tests), show a
-change within 5 s on this host; the far field within minutes, named in the progress.
+change within 5 s on this host; the far field within minutes, named in the progress. **Decided at 56.0 (lead):** the 5 s
+target is the ground; plants and water follow nearest-first after it, aiming at the near ring within about 10 s of the
+ground once 56.9 and 56.10 bound the lake re-fill and the overlay's plant write to the dirty box and take them off the
+backend's main thread (56.0 (d): 11 s and 20 s a step today, world-wide).
 
 ### 3f. What Play, scripts and exports see
 
@@ -352,6 +358,10 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   timed as its steps on real chunks (no evaluator yet); the demo was measured on a copy (3.4 GB, deleted).
 - 2026-12-11 (owner): plan approved; q1 changed: manual edits only ever land on manual layers (`sculpt`, `height`,
   `paint`, `stamp`), never on generated ones; q2–q4 defaults stand. Register row of the same date.
+
+- 2026-12-12 (lead, 56.0 decision): budgets as above (in-command 16 columns; batches ring-first 81, then 64 or 250 ms;
+  far follow ≥ 256 columns or 10 s; cache 1 GiB a world, selected layer only); the 5 s target is the ground, plants and
+  water follow within about 10 s once bounded to the dirty box (56.9, 56.10). No owner stop: the ground meets the target.
 
 ## Progress
 
