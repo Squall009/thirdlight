@@ -202,6 +202,26 @@ export class VoxelWorldLayers {
     if (!('ok' in w)) await queued(w, () => Promise.resolve(this.compiler.select(w, layer)));
   }
 
+  /**
+   * Resolves once the ring round the compile's focus (the Scene view's camera) is compiled with its media tail: what
+   * a Play reads first. Answers what is still compiling elsewhere (null: no such world; nothing for a world without
+   * layers).
+   */
+  async startRingReady(projectId: string, world: string): Promise<{ columns: number; regions: number } | null> {
+    const w = await this.host.load(projectId, world);
+    if ('ok' in w) return null;
+    if (w.manifest.layers === undefined) return { columns: 0, regions: 0 };
+    await queued(w, () => Promise.resolve());
+    return this.compiler.ringSettled(w);
+  }
+
+  /** A world's columns waiting or in flight and the regions they lie in, now (null: no such world). */
+  async pending(projectId: string, world: string): Promise<{ columns: number; regions: number } | null> {
+    const w = await this.host.load(projectId, world);
+    if ('ok' in w) return null;
+    return this.compiler.pending(w);
+  }
+
   /** Resolves once a world's compile has written every queued column and its keys; its counts (null: no such world). */
   async settled(projectId: string, world: string): Promise<{ stats: LayerRunnerStats | null; pending: { columns: number; regions: number } } | null> {
     const w = await this.host.load(projectId, world);

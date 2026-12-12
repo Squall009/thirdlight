@@ -697,6 +697,8 @@ export class VoxelWorlds {
     if ('ok' in w) return { ok: false, code: w.error.code, message: w.error.message };
     const wait = this.opts.farExportWaitMs ?? FAR_EXPORT_WAIT_MS;
     const t0 = performance.now();
+    // A layered world ships its compiled result: the compile (its media tail in each batch's write) lands first, then the far field follows it.
+    await this.layers.settled(projectId, name);
     await this.farGather.settle(worldKey(w));
     if (this.farStale(w) !== null) await waitAtMost(this.buildFar(w), wait);
     if (this.wantedBake(w) < FAR_MIN_LEVEL && farCacheStale(w.farDir, w.manifest) === null) await waitAtMost(this.bakeFine(w), Math.max(0, wait - (performance.now() - t0)));

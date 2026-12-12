@@ -171,7 +171,7 @@ export {
   type RegionRange,
   type RegionTile,
 } from './region-file';
-export { canonicalEditCommand, BRUSH_MODES, BRUSH_SHAPES, EDIT_MODES, EditCommandError, SURFACE_MODES, VOXEL_EDIT_VERSION, VOXEL_EDIT_VERSIONS, type BrushEdit, type BrushMode, type BrushShape, type CopyEdit, type CopyTurn, type DigEdit, type EditMode, type EditVersion, type EditVoxel, type FillEdit, type FloodEdit, type FloodValue, type SurfaceMode, type SetEdit, type SetVoxel, type StampEdit, type VoxelEditCommand } from './edit-command';
+export { canonicalEditCommand, runtimeEditCommand, BRUSH_MODES, BRUSH_SHAPES, EDIT_MODES, EditCommandError, SURFACE_MODES, VOXEL_EDIT_VERSION, VOXEL_EDIT_VERSIONS, type BrushEdit, type BrushMode, type BrushShape, type CopyEdit, type CopyTurn, type DigEdit, type EditMode, type EditVersion, type EditVoxel, type FillEdit, type FloodEdit, type FloodValue, type SurfaceMode, type SetEdit, type SetVoxel, type StampEdit, type VoxelEditCommand } from './edit-command';
 export { copyBoxes, copySourceOffset, type CopyBoxes } from './edit-copy';
 export { CellDelta, chunkScratch, decodeDenseChunk, DELTA_CELL_BYTES, denseValue, diffDense, encodeDenseChunk, exportOrAir, writeDenseValue } from './cell-delta';
 export { checkStampShape, STAMP_SIDE_MAX, stampShapeHash, type StampResolver, type StampShape } from './stamp-shape';

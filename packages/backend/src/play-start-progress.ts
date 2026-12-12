@@ -12,7 +12,7 @@ import { CLOSURE_STAGES } from '@thirdlight/exporter';
 import type { PlayStartProgress, SessionError } from '@thirdlight/protocol';
 
 /** The start route's stages in the order it runs them (each `mark`ed as it ends). */
-export const PLAY_START_STAGES = ['session', 'request', 'check', 'warm', 'state', 'capture', 'bundle', 'closure', 'publish'] as const;
+export const PLAY_START_STAGES = ['session', 'request', 'check', 'warm', 'state', 'capture', 'bundle', 'closure', 'layers', 'publish'] as const;
 
 /** What each stage does, as the editor and the tools say it. */
 const STAGE_WORDS: Readonly<Record<string, string>> = {
@@ -29,6 +29,7 @@ const STAGE_WORDS: Readonly<Record<string, string>> = {
   'closure.scenes': 'writing the scenes',
   'closure.rigs': 'reading the rigs',
   'closure.manifest': 'writing the manifest',
+  layers: "compiling the layers round the start (the Scene view's camera)",
   publish: 'publishing the play content',
 };
 
@@ -46,6 +47,8 @@ export interface StartUnderWay {
   readonly startedAt: number;
   readonly done: Readonly<Record<string, number>>;
   readonly closure: Readonly<Record<string, number>>;
+  /** A stage's words for this start, where they hold a count (`layers`: the regions still compiling). */
+  readonly notes?: Readonly<Record<string, string>>;
 }
 
 /** The progress answer of a start under way (`starting: false` when none is). */
@@ -61,7 +64,7 @@ export function startProgressOf(s: StartUnderWay | undefined, now: number): Play
     ok: true,
     starting: true,
     stage,
-    what: STAGE_WORDS[stage] ?? stage,
+    what: s.notes?.[stage] ?? STAGE_WORDS[stage] ?? stage,
     elapsedMs,
     stageMs: Math.max(0, elapsedMs - ended),
     done: { ...s.done, ...Object.fromEntries(Object.entries(s.closure).map(([k, v]) => [`closure.${k}`, v])) },
@@ -80,8 +83,8 @@ export function startProgressRegistry(deps: {
 }) {
   const underWay = new Map<string, StartUnderWay>();
   return {
-    begin(projectId: string, startedAt: number): StartUnderWay & { done: Record<string, number>; closure: Record<string, number> } {
-      const mine = { startedAt, done: {} as Record<string, number>, closure: {} as Record<string, number> };
+    begin(projectId: string, startedAt: number): StartUnderWay & { done: Record<string, number>; closure: Record<string, number>; notes: Record<string, string> } {
+      const mine = { startedAt, done: {} as Record<string, number>, closure: {} as Record<string, number>, notes: {} as Record<string, string> };
       underWay.set(projectId, mine);
       return mine;
     },

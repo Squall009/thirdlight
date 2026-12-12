@@ -157,6 +157,8 @@ interface WorldRun {
   cache: CacheState | null;
   first: boolean;
   running: Promise<void> | null;
+  /** Waiters woken after each batch and when a run ends (`ringSettled`). */
+  readonly wake: Array<() => void>;
   stopped: boolean;
   readonly stats: LayerRunnerStats;
   readonly digests: SourceDigests;
@@ -189,7 +191,7 @@ export class LayerCompiler {
     if (s === undefined || s.w !== w) {
       if (s !== undefined) s.stopped = true;
       const keys = readCompiledKeys(w.dir);
-      s = { w, queue: new FocusQueue(keyXZ, 1), gen: new Map(), outstanding: new Map(), due: new Set(), keys: keys ?? new Map(), keysHash: keys === null ? null : fileHash(join(w.dir, COMPILED_KEYS_FILE)), cache: null, first: true, running: null, stopped: false, stats: emptyStats(), digests: new SourceDigests() };
+      s = { w, queue: new FocusQueue(keyXZ, 1), gen: new Map(), outstanding: new Map(), due: new Set(), keys: keys ?? new Map(), keysHash: keys === null ? null : fileHash(join(w.dir, COMPILED_KEYS_FILE)), cache: null, first: true, running: null, wake: [], stopped: false, stats: emptyStats(), digests: new SourceDigests() };
       this.runs.set(key, s);
     }
     return s;
@@ -397,6 +399,38 @@ export class LayerCompiler {
     while (s !== undefined && s.running !== null) await s.running;
   }
 
+  /**
+   * Resolves once no column of the ring round the focus ({@link LAYER_COMPILE_RING} columns each way) waits or is
+   * in flight: what a Play starting there reads first. A batch's media tail goes out in its own write, so the ring's
+   * bodies are followed by then. With no focus there is no start ring known, and it waits for the whole compile.
+   * Answers what is still waiting elsewhere.
+   */
+  async ringSettled(w: OpenWorld): Promise<{ columns: number; regions: number }> {
+    const s = this.runs.get(worldKey(w));
+    if (s === undefined) return { columns: 0, regions: 0 };
+    if (s.queue.focus === null) await this.settled(w);
+    while (s.running !== null && this.ringPending(s) > 0) await new Promise<void>((r) => s.wake.push(r));
+    return this.pending(w);
+  }
+
+  /** Columns of the ring round the focus still waiting or in flight (none without a focus). */
+  private ringPending(s: WorldRun): number {
+    const f = s.queue.focus;
+    if (f === null) return 0;
+    const [fx = 0, fz = 0] = f;
+    let n = 0;
+    for (const set of s.outstanding.values())
+      for (const col of set) {
+        const [cx, cz] = keyXZ(col);
+        if (Math.max(Math.abs(cx - fx), Math.abs(cz - fz)) <= LAYER_COMPILE_RING) n++;
+      }
+    return n;
+  }
+
+  private wakeAll(s: WorldRun): void {
+    for (const r of s.wake.splice(0)) r();
+  }
+
   /** Columns waiting or in flight, and regions whose key is not written yet. */
   pending(w: OpenWorld): { columns: number; regions: number } {
     const s = this.runs.get(worldKey(w));
@@ -498,6 +532,7 @@ export class LayerCompiler {
     });
     s.running = run.finally(() => {
       s.running = null;
+      this.wakeAll(s);
       // A change queued while the last batch was written starts the next run.
       if (!s.stopped && (s.queue.size > 0 || (s.cache?.queue.size ?? 0) > 0)) this.kick(s);
     });
@@ -508,6 +543,7 @@ export class LayerCompiler {
     while (!s.stopped) {
       if (s.queue.size > 0) {
         await this.batch(s);
+        this.wakeAll(s);
         continue;
       }
       // Settled: the keys still due (none of whose columns waits any more).

@@ -560,3 +560,15 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
   if ((cmd.kind === 'brush' || cmd.kind === 'stamp') && cmd.smooth && cmd.mode !== 'add' && cmd.mode !== 'dig' && cmd.mode !== 'smooth' && cmd.mode !== 'flatten' && cmd.mode !== 'gas' && cmd.mode !== 'degas') throw new EditCommandError('/smooth', 'only add, dig, gas and degas strokes are smooth');
   return cmd;
 }
+
+/**
+ * A command as a running game applies it (a script's `ctx.voxels`, an
+ * export's host): canonical, and naming no layer. A game edits the voxels
+ * it was shipped, over the compiled result; the layer stack is the
+ * editor's and never ships, so a stroke naming a layer has nowhere to land.
+ */
+export function runtimeEditCommand(input: unknown): VoxelEditCommand {
+  const cmd = canonicalEditCommand(input);
+  if (cmd.layer !== undefined) throw new EditCommandError('/layer', 'a running game edits the voxels, never a layer: the layer stack is the editor\'s and does not ship');
+  return cmd;
+}

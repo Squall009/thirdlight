@@ -63,7 +63,7 @@ import { makeStaticRoutes } from './static-routes';
 import { makeAdminRoutes } from './admin-routes';
 import { makeBehaviorSourceRoutes } from './behavior-source-routes';
 import { loadManual, makeDocsRoute, manualSummary } from './docs';
-import { makePlayRoutes } from './play-routes';
+import { layerStartRing, makePlayRoutes } from './play-routes';
 import { NetSourceHost } from './net-sources';
 import { makeLightingBakeRoute } from './lighting-bake-route';
 import { makeEngineInfo } from './engine';
@@ -341,7 +341,7 @@ export function createBackend(
   // ---------- routes ----------
   // The prebuilt play scripts (bundle, worker, physics), read once per build, at digest-keyed URLs.
   const playBuild = createPlayBuildCache(config.previewStaticDir);
-  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots, netSources });
+  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots, netSources, layerStart: (projectId, worlds, regions) => layerStartRing(voxelWorlds.layers, projectId, worlds, regions) });
   warmPlay = warmPlayBuild;
   const lightingBake = makeLightingBakeRoute({
     sessions,

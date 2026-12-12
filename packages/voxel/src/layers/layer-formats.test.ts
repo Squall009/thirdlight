@@ -9,7 +9,7 @@ import { crc32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 import { chunkGrid } from '../coords';
 import { CellDelta } from '../cell-delta';
-import { canonicalEditCommand, EditCommandError, VOXEL_EDIT_VERSION } from '../edit-command';
+import { canonicalEditCommand, EditCommandError, runtimeEditCommand, VOXEL_EDIT_VERSION } from '../edit-command';
 import { createWorldStore } from '../palette-store';
 import { readValue, recordValue, SHAPE_FULL, VOXEL_ROLE, type VoxelRecord } from '../record';
 import { chunkUndos, decodeUndoRecord, encodeUndoRecord, isTileUndo, UNDO_RECORD_VERSION, type UndoEntry } from '../undo-store';
@@ -235,6 +235,13 @@ describe('stroke command v8: layer', () => {
     expect(() => canonicalEditCommand({ v: 8, ...brush, grid: 2, layer: 3 })).toThrow(EditCommandError);
     expect(() => canonicalEditCommand({ v: 8, ...brush, grid: 2, layer: 3 })).toThrow(/\/layer: a structure grid's stroke names no layer/);
     expect(() => canonicalEditCommand({ v: 8, ...brush, layer: 2 ** 32 })).toThrow(/\/layer/);
+  });
+  it('a running game refuses any stroke naming a layer, on any grid, and applies the rest as the editor does', () => {
+    expect(() => runtimeEditCommand({ v: 8, ...brush, layer: 0 })).toThrow(/\/layer: a running game edits the voxels, never a layer/);
+    expect(() => runtimeEditCommand({ v: 8, ...brush, layer: 3 })).toThrow(EditCommandError);
+    expect(() => runtimeEditCommand({ v: 8, ...brush, grid: 2, layer: 3 })).toThrow(/\/layer/);
+    expect(runtimeEditCommand({ v: 8, ...brush })).toEqual(canonicalEditCommand({ v: 8, ...brush }));
+    expect(runtimeEditCommand({ v: 2, grid: 0, kind: 'dig', cells: [0, 0, 0] })).toEqual({ v: 2, grid: 0, kind: 'dig', cells: [0, 0, 0] });
   });
 });
 

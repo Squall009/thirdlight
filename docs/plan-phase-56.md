@@ -409,6 +409,10 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   take directly is refused `world_grid_compiled` (cells put back), and a structure grid stroke there follows no body;
   a heightmap import into a layered world writes the base layer and the reopen compiles it (its step compares the
   stack, since the compile moves the manifest on).
+- 2026-12-12 (56.12 agent): Play's start ring is the ring round the compile's focus (the Scene view's camera): the
+  backend does not know where the game's player starts before the game runs, and the editor's camera is where the
+  compile began anyway. With no camera it waits for the whole compile. The refusal of `layer` lives in the format
+  package (`runtimeEditCommand`), the one apply a running game has.
 - 2026-12-12 (56.9 agent): the media tail is carried, not re-filled: a column's fold keeps the media its compiled file
   held where the stack's cell under them did not move (bodies' zones only, so a moved river's liquid is not kept),
   and only columns moved in more than material are followed, in the batch's own write. A cold body (nothing held
@@ -432,7 +436,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.6 | done — `editLayer` on height and paint layers (raise, lower, smooth, flatten, paint, erase, mask) into TLVC grids, undo kind 3 tiles, compile following; a compile whose write fails keeps the stroke's undo step and requeues; 6 unit tests, 827dc48b |
 | 56.8 | done — spline layer folded over the composite below; layered worlds keep no TLVO record or misfit, compile box(before)∪box(after); adopted spline worlds take strokes; 1 unit test over HTTP + 1 fold test, 827dc48b |
 | 56.9 | done — media tail: folds carry bodies' media, bodies followed round the moved columns in the batch's write, paints skip them; body writes in layered worlds; props row + `setVoxelLayer`; overlay plant write bounded; Problems for floating props not built; 3 unit tests, d0ee662a6 |
-| 56.7, 56.10–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.12 | done — export settles the compile before the far field, ships its compiled regions and no stack file (same bytes as the voxels without layers); Play waits for the ring round the Scene view's camera ("compiling layers: N regions"); a running game refuses a stroke naming a layer; COMMIT |
+| 56.7, 56.10, 56.11, 56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -684,6 +689,27 @@ rename, base refused, `no_change`, undo). Updated: the sculpt test's pond is now
 Problems naming hand-placed props left floating or buried by a change below; the overlay and the lake re-fill still
 run on the backend's thread (bounded to the box, not moved to a worker); a structure-grid stroke in a layered world
 still follows no body. Nothing visual verified (the editor's props-row toggle needs its panel, 56.11).
+
+### 56.12 — export and Play (2026-12-12)
+
+`VoxelWorlds.shippedFiles` awaits the world's compile (`layers.settled`; each batch's media tail is in its write)
+before the far gather settles, so an export ships the compiled result with the far field following it; the shipped
+list is the manifest's regions, flattened overlay, grids and far cache as before (no layer file, cache or
+`compiled.json` is listed, and the shipped world names no layers). Play: a stage `layers` between `closure` and
+`publish` (`layerStartRing`, play-routes.ts) names the regions still compiling ("compiling layers: N regions" in the
+start's progress) and waits for `VoxelWorldLayers.startRingReady` per world: `LayerCompiler.ringSettled` resolves
+once no column within the start ring (4 columns each way) of the compile's focus waits or is in flight (woken after
+each batch); with no focus it waits for the whole compile. A running game applies its commands through
+`runtimeEditCommand` (voxel), which refuses a `layer` on any grid (`grid` ≠ 0 with a `layer` was already refused by
+the format). Unit tests: `voxel-layer-export.test.ts` (2, HTTP, two projects): a world-wide paint queued in batches
+(80 columns), the 20 columns of the ring round the camera painted once `startRingReady` answers; Play's locator serves
+a compiled region and refuses `layers/…` and `compiled.json`; a dig in batches pending when the export is asked: the
+export holds every compiled region's bytes and none of the layer files', the compile cache's or the keys', no such
+name in the output; the same cells written plainly into a world without layers ship the same region names, digests
+and lengths. `layer-formats.test.ts` (+1: `runtimeEditCommand`), `play-start.test.ts` (the `layers` stage and its
+words). Not tested: a Play edit reaching no layer file is shown only by the path (the run-time apply writes the game's
+memory; Play's locator serves no layer path), no Play started in a browser; Play's start ring is the Scene view's
+camera, not the player's spawn.
 
 ## 10. Left out, noted for later
 
