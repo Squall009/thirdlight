@@ -80,9 +80,11 @@ export type VoxelWorldOpArgs =
        * `image`, `metresPerPixel`, `heights`, `origin`, `noData`, `material`, `size`): in every column the image covers
        * with data, the ground from under its lowest surface up to the surface (the surface's cell filled to its share),
        * the cells above it cleared. One undo step on the project's line: undo puts the world's region files back as they
-       * were, redo writes the import's again.
+       * were, redo writes the import's again. A layered world takes the image as a heightmap layer instead: `layer`
+       * names it (a heightmap layer), else the stack's lowest, else a new one above the base; its settings and grids
+       * are set and the compile follows.
        */
-      args: { world: string } & HeightmapArgs;
+      args: { world: string; layer?: number } & HeightmapArgs;
     }
   | {
       op: 'deleteVoxelWorld';

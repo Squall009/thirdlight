@@ -111,7 +111,7 @@ interface MutationFailure {
 | [`editVoxels`](ops-detail-a-s.md#op-editVoxels) | { world: string; command: VoxelEditCommand } |  |
 | [`graphEdit`](ops-detail-a-s.md#op-graphEdit) | { owner: { kind: string; id: string }; ops: GraphOp[] } | `effects`, `dialogues`, `graphs` |
 | [`importAssets`](ops-detail-a-s.md#op-importAssets) | ImportAssetsArgs | `assets` |
-| [`importHeightmap`](ops-detail-a-s.md#op-importHeightmap) | { world: string } & HeightmapArgs |  |
+| [`importHeightmap`](ops-detail-a-s.md#op-importHeightmap) | { world: string; layer?: number } & HeightmapArgs |  |
 | [`importResources`](ops-detail-a-s.md#op-importResources) | ImportResourcesArgs |  |
 | [`instantiatePrefab`](ops-detail-a-s.md#op-instantiatePrefab) | InstantiatePrefabArgs | `prefabs` |
 | [`moveEntities`](ops-detail-a-s.md#op-moveEntities) | MoveEntitiesArgs |  |
@@ -146,7 +146,7 @@ interface MutationFailure {
 | [`setCollisionLayers`](ops-detail-a-s.md#op-setCollisionLayers) | { layers: string[] } | `collisionLayers` |
 | [`setComponent`](ops-detail-a-s.md#op-setComponent) | SetComponentArgs |  |
 | [`setDialogue`](ops-detail-a-s.md#op-setDialogue) | { dialogue: { dialogueId: string; name: string; graph?: GraphData } } | `dialogues` |
-| [`setDialogueSettings`](ops-detail-a-s.md#op-setDialogueSettings) | { settings: DialogueSettings \| null } | `dialogueSettings` |
+| [`setDialogueSettings`](ops-detail-s-w.md#op-setDialogueSettings) | { settings: DialogueSettings \| null } | `dialogueSettings` |
 | [`setDressing`](ops-detail-s-w.md#op-setDressing) | { dressing: DressingDef } | `dressings` |
 | [`setEffect`](ops-detail-s-w.md#op-setEffect) | { effect: EffectDef } | `effects` |
 | [`setEnvironment`](ops-detail-s-w.md#op-setEnvironment) | { environment: EnvironmentConfig \| SceneEnvironment; sceneId?: string } | `environment` |

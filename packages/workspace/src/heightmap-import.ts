@@ -14,9 +14,13 @@
  * again. A step whose world no longer holds what the step left (its manifest
  * changed since) is skipped and named, as any.
  *
- * A layered world's import writes its base layer's files instead (its
- * world grid is the compile's): the world opened again finds the keys of
- * the regions it changed stale and compiles them, as after a restart.
+ * A layered world takes the image as a heightmap layer instead (its world
+ * grid is the compile's; heightmap-layer.ts): the layer `layer` names, else
+ * the stack's lowest heightmap layer, else a new one just above the base.
+ * Its grids are written as the region files are (kept aside for the undo)
+ * and its entry's settings set; the world opened again finds the keys of the
+ * regions it changed stale and compiles them, as after a restart. A step
+ * sets the stack back with the grids.
  *
  * The world closed by the import holds none of its strokes made before: as
  * after a rename, they are skipped (and named) at the next undo. Water and
@@ -29,16 +33,17 @@ import { join } from 'node:path';
 import { parseOrigin } from '@thirdlight/commands';
 import { resolvedVoxelParts, type MaterialDef } from '@thirdlight/project-model';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
-import { ALL_DERIVED_PARTS, BASE_LAYER_ID, chunkGrid, VOXEL_WORLD_NAME_RE, WORLD_CELL_MAX_XZ, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_XZ, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
+import { ALL_DERIVED_PARTS, chunkGrid, VOXEL_WORLD_NAME_RE, WORLD_CELL_MAX_XZ, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_XZ, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
 import { coveredCells, heightRange, HeightmapUnreadable, parseHeightmapSpec, type HeightmapOpen, type HeightmapSpec } from './heightmap-source';
 import { heightmapBox, newWriteCounts, writeHeightmapTiles, type HeightmapFileWrite, type HeightmapGrid, type HeightmapWriteCounts } from './heightmap-write';
+import { fileSha256, HEIGHTMAP_LAYER_NAME, heightmapLayerEntry, heightmapSettings, imagePath, writeHeightmapLevels, type HeightmapLevelsPut } from './heightmap-layer';
 import { ANSWERS_KEPT, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
 import { replaceFile } from './voxel-world-files';
 import { gridFolder, manifestBytes, readVoxelWorldManifest, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
 import type { VoxelWorlds } from './voxel-worlds';
-import { layerFolder, layerJson } from './voxel-world-layers';
+import { layerFolder, layerJson, type VoxelLayer } from './voxel-world-layers';
 
 export const IMPORT_HEIGHTMAP_OP = 'importHeightmap';
 
@@ -67,7 +72,7 @@ export function terrainMaterialRefusal(materials: readonly MaterialDef[], materi
  * its height range read in one pass, the box checked against the world's cells, then the tiles written. `at`: where
  * the spec sits in the arguments (a refusal's path). Nothing is written when it is refused.
  */
-export async function writeHeightmapGround(gameDir: string, gridDir: string, g: HeightmapGrid, spec: HeightmapSpec, open: HeightmapOpen, existing: ReadonlySet<string>, put: HeightmapFileWrite, at: string): Promise<{ ok: true; written: HeightmapWritten } | { ok: false; error: VoxelWorldError }> {
+export async function writeHeightmapGround(gameDir: string, gridDir: string, g: HeightmapGrid, spec: HeightmapSpec, open: HeightmapOpen, existing: ReadonlySet<string>, put: HeightmapFileWrite, at: string, levels?: HeightmapLevelsWrite): Promise<{ ok: true; written: HeightmapWritten } | { ok: false; error: VoxelWorldError }> {
   let source: Awaited<ReturnType<HeightmapOpen>>;
   try {
     source = await open(gameDir, spec);
@@ -83,11 +88,21 @@ export async function writeHeightmapGround(gameDir: string, gridDir: string, g: 
     if (box.minX < WORLD_CELL_MIN_XZ || box.minZ < WORLD_CELL_MIN_XZ || box.maxX > WORLD_CELL_MAX_XZ || box.maxZ > WORLD_CELL_MAX_XZ) return refuse('invalid_request', 'validation', `the image's ${source.width} × ${source.height} pixels at ${spec.metresPerPixel} m from [${spec.origin.join(', ')}] leave the world's cells (x and z ${WORLD_CELL_MIN_XZ * 0.5} … ${(WORLD_CELL_MAX_XZ + 1) * 0.5} m)`, `${at}/origin`);
     if (box.minY < WORLD_CELL_MIN_Y || box.maxY > WORLD_CELL_MAX_Y) return refuse('invalid_request', 'validation', `the heights ${range.min.toFixed(2)} … ${range.max.toFixed(2)} m (with the ground under them) leave the world's cells (y ${WORLD_CELL_MIN_Y * 0.5} … ${(WORLD_CELL_MAX_Y + 1) * 0.5} m)`, `${at}/heights`);
     if (box.minX > box.maxX || box.minZ > box.maxZ) return refuse('no_change', 'validation', 'the image covers no cell centre: nothing to write', `${at}/metresPerPixel`);
+    if (levels !== undefined) {
+      const names = await writeHeightmapLevels(g, levels.layerId, source, spec, box, levels.put, counts);
+      return { ok: true, written: { box, cells: (box.maxX - box.minX + 1) * (box.maxZ - box.minZ + 1), regions: names, format: source.format, counts } };
+    }
     const w = await writeHeightmapTiles(gridDir, g, source, spec, box, existing, put, counts);
     return { ok: true, written: { box: { ...box, maxY: w.top }, cells: w.cells, regions: w.regions, format: source.format, counts } };
   } finally {
     await source.close();
   }
+}
+
+/** Where an import into a heightmap layer writes: the layer's id (its grids' header) and each grid file made. */
+export interface HeightmapLevelsWrite {
+  readonly layerId: number;
+  readonly put: HeightmapLevelsPut;
 }
 
 /** An import applied: where its files wait, and the manifests each way (an undo or redo checks the world is as the other left it). */
@@ -152,7 +167,8 @@ export class HeightmapImports {
     const args = a as Record<string, unknown>;
     if (typeof args.world !== 'string' || !VOXEL_WORLD_NAME_RE.test(args.world)) return { result: refuse('invalid_request', 'validation', `args.world names a world's folder (${VOXEL_WORLD_NAME_RE.source})`, '/args/world') };
     const world = args.world;
-    const parsed = parseHeightmapSpec(Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'world')), '/args', []);
+    if (args.layer !== undefined && (typeof args.layer !== 'number' || !Number.isInteger(args.layer) || args.layer < 0)) return { result: refuse('invalid_request', 'validation', "args.layer is a heightmap layer's id in the world's stack", '/args/layer') };
+    const parsed = parseHeightmapSpec(Object.fromEntries(Object.entries(args).filter(([k]) => k !== 'world' && k !== 'layer')), '/args', []);
     if (!parsed.ok) return { result: parsed };
     const spec = parsed.spec;
     const projectDir = this.deps.projectDir(projectId);
@@ -168,12 +184,16 @@ export class HeightmapImports {
     if (play !== null) return { result: refuse('world_in_play', 'conflict', `voxel world ${world} is read by the running Play (${play}): stop the Play, then import into it`, '/args/world') };
     const gameDir = this.deps.gameDir(projectId);
     if (this.deps.open === undefined || gameDir === null) return { result: refuse('heightmap_unreadable', 'internal', 'this backend reads no heightmaps') };
+    // A layered world takes the image as a heightmap layer: the one named, else its lowest, else a new one on the base.
+    const target = m.layers === undefined ? null : heightmapTarget(m, args.layer as number | undefined);
+    if (target !== null && !target.ok) return { result: target };
     const t0 = performance.now();
     await this.deps.worlds.release(projectId, world);
     const aside = this.aside(projectDir);
-    // A layered world's ground is its base layer: the import writes the base, and the compile follows at the world's next open.
-    const base = m.layers?.find((l) => l.id === BASE_LAYER_ID);
-    const folder = base !== undefined ? layerFolder(BASE_LAYER_ID) : gridFolder(WORLD_GRID_ID);
+    // Made now: an import that replaces no file (a new heightmap layer) still has its files kept here for its steps.
+    mkdirSync(aside, { recursive: true });
+    const layerId = target === null ? null : target.id;
+    const folder = layerId !== null ? layerFolder(layerId) : gridFolder(WORLD_GRID_ID);
     const gridDir = join(dir, folder);
     mkdirSync(gridDir, { recursive: true });
     const names: string[] = [];
@@ -189,9 +209,22 @@ export class HeightmapImports {
       files.push({ name, etag: r.hash });
     };
     const g: HeightmapGrid = { grid: chunkGrid(m.edge), layout: m.layout, footprint: m.footprint, worldId: hexToBytes(m.worldId) };
+    const had = target?.ok === true ? (target.layer?.files ?? []) : m.regions;
+    const levels: HeightmapLevelsWrite | undefined =
+      layerId === null
+        ? undefined
+        : {
+            layerId,
+            put: (name, bytes) => {
+              const path = join(gridDir, name);
+              put(name, existsSync(path) ? new Uint8Array(readFileSync(path)) : null, bytes);
+            },
+          };
     let out: Awaited<ReturnType<typeof writeHeightmapGround>>;
     try {
-      out = await writeHeightmapGround(gameDir, gridDir, g, spec, this.deps.open, new Set(base?.files ?? m.regions), put, '/args');
+      out = await writeHeightmapGround(gameDir, gridDir, g, spec, this.deps.open, new Set(had), put, '/args', levels);
+      // A heightmap layer's grids the new image no longer reaches go.
+      if (levels !== undefined && out.ok) for (const name of had) if (!out.written.regions.has(name)) levels.put(name, null);
     } catch (e) {
       // What was written goes back: the files kept aside return, the new ones go.
       this.swap(gridDir, aside, names, 'before', null);
@@ -200,7 +233,12 @@ export class HeightmapImports {
     }
     if (!out.ok) return { result: out };
     const listed = [...out.written.regions].sort();
-    const after: VoxelWorldManifest = base === undefined ? { ...m, revision: m.revision + 1, regions: listed } : { ...m, revision: m.revision + 1, layers: m.layers!.map((l) => (l.id === BASE_LAYER_ID ? { ...l, files: listed } : l)) };
+    let after: VoxelWorldManifest = { ...m, revision: m.revision + 1, regions: listed };
+    if (target?.ok === true) {
+      const entry = heightmapLayerEntry(target.id, target.layer?.name ?? HEIGHTMAP_LAYER_NAME, listed, heightmapSettings(spec, fileSha256(imagePath(gameDir, spec)), out.written.box.minY), target.layer ?? undefined);
+      const layers = target.layer === null ? [m.layers![0]!, entry, ...m.layers!.slice(1)] : m.layers!.map((l) => (l.id === target.id ? entry : l));
+      after = { ...m, revision: m.revision + 1, layers, nextLayer: target.layer === null ? target.id + 1 : m.nextLayer };
+    }
     const left = this.writeManifest(dir, after);
     if (!left.ok) {
       this.swap(gridDir, aside, names, 'before', null);
@@ -273,6 +311,22 @@ export class HeightmapImports {
     const r = replaceFile(dir, VOXEL_WORLD_MANIFEST, manifestBytes(next), sha256HexNative(readFileSync(join(dir, VOXEL_WORLD_MANIFEST))));
     return r.ok ? { ok: true, hash: r.hash! } : refuse('write_failed', 'internal', `${VOXEL_WORLD_MANIFEST}: ${r.why}`);
   }
+}
+
+/**
+ * The heightmap layer an import into a layered world sets: the one `layer` names (refused unless a heightmap layer),
+ * else the stack's lowest heightmap layer, else a new one (`layer` null) with the stack's next id.
+ */
+function heightmapTarget(m: VoxelWorldManifest, layer: number | undefined): { ok: true; id: number; layer: VoxelLayer | null } | { ok: false; error: VoxelWorldError } {
+  const layers = m.layers ?? [];
+  if (layer !== undefined) {
+    const named = layers.find((l) => l.id === layer);
+    if (named === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${layer}`, '/args/layer');
+    if (named.kind !== 'heightmap') return refuse('layer_wrong_kind', 'validation', `layer ${layer} (${named.name}) is a ${named.kind} layer: an image is imported into a heightmap layer`, '/args/layer');
+    return { ok: true, id: named.id, layer: named };
+  }
+  const lowest = layers.find((l) => l.kind === 'heightmap');
+  return lowest !== undefined ? { ok: true, id: lowest.id, layer: lowest } : { ok: true, id: m.nextLayer ?? 1, layer: null };
 }
 
 /** A layered world's stack as a digest: what an import's step finds it left, whatever the compile wrote since. */

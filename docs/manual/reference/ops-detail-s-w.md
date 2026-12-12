@@ -1,8 +1,21 @@
-# Command op arguments (setDressing to writeKitTestScene)
+# Command op arguments (setDialogueSettings to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setDialogueSettings"></a>
+## setDialogueSettings
+
+Writes: [`content.dialogueSettings`](content-blocks-animators.md#content-dialogueSettings).
+
+Arguments (`args`):
+
+```ts
+{ settings: DialogueSettings | null }
+```
+
+Types: [`DialogueSettings`](types-a-g.md#type-dialogue-settings).
 
 <a id="op-setDressing"></a>
 ## setDressing

@@ -20,7 +20,7 @@
  * whose nearest sample is the no-data value has no height, and its column is
  * left as it was.
  */
-import { MATERIAL_ID_MAX, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { HEIGHTMAP_STEP_M, MATERIAL_ID_MAX, VOXEL_SIZE_M } from '@thirdlight/voxel';
 import { refuse, type VoxelWorldError } from './voxel-world-answers';
 
 /** How a sample becomes metres: black and white of the format's range, or metres a unit with an offset. */
@@ -71,13 +71,12 @@ export type HeightmapOpen = (gameDir: string, spec: Pick<HeightmapSpec, 'image' 
 /** An image the readers cannot read (its format named), or a raw image without its size. */
 export class HeightmapUnreadable extends Error {}
 
-/**
- * Heights are snapped to this step (a power of two of a metre, so the snap is exact and a height in whole
+/*
+ * Heights are snapped to HEIGHTMAP_STEP_M (a power of two of a metre, so the snap is exact and a height in whole
  * centimetres or millimetres never lies halfway between two steps): the same height stored two ways (a 16-bit PNG
  * in centimetres, a float GeoTIFF in metres, whose float rounding is far under a step) gives the same cells, and a
- * fill level is never decided by that rounding.
+ * fill level is never decided by that rounding. A heightmap layer keeps its sampled heights in that step.
  */
-export const HEIGHT_STEP_M = 1 / 4096;
 
 /** Rows a full pass over an image (its height range) reads at a time. */
 export const HEIGHTMAP_PASS_ROWS = 256;
@@ -133,7 +132,7 @@ export function parseHeightmapSpec(o: Record<string, unknown>, at: string, extra
 /** Metres of a sample under a mapping (`unitMax`: the format's largest sample, 1 for floats). */
 export function sampleMetres(v: number, mapping: HeightMapping, unitMax: number): number {
   const m = 'black' in mapping ? mapping.black + (v / unitMax) * (mapping.white - mapping.black) : mapping.offset + v * mapping.metresPerUnit;
-  return Math.round(m / HEIGHT_STEP_M) * HEIGHT_STEP_M;
+  return Math.round(m / HEIGHTMAP_STEP_M) * HEIGHTMAP_STEP_M;
 }
 
 /** The no-data value an import uses: the spec's (null: none), else the file's own. */

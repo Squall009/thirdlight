@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setDialogueSettings)
+# Command op arguments (acknowledgeBehaviorTrust to setDialogue)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -572,12 +572,12 @@ interface ImportAssetsArgs {
 <a id="op-importHeightmap"></a>
 ## importHeightmap
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A heightmap written into an existing world over the image's extent (the same fields as a heightmap start). An image the readers cannot read is refused with `heightmap_unreadable`, its format named; a material not a terrain voxel material with `material_not_terrain`; a world no folder holds with `world_not_found`; an image whose every sample is the no-data value with `no_change`; one past the world's cells with `invalid_request`; while a Play reads the world with `world_in_play`. Its optional `expectedRevision` is the world's. The answer's `heightmap` counts what the write held at most (image rows, region files) and wrote (tiles, chunks). One undo step: undo puts the world's region files back byte for byte (kept aside in the project's cache), redo puts the import's back; the world's strokes made before are skipped (named) at the next step, as after a rename. The editor sends it from a voxel world object's **Import heightmap…** in the Inspector.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A heightmap written into an existing world over the image's extent (the same fields as a heightmap start). Into a layered world it sets a heightmap layer instead: the one `layer` names (refused `layer_wrong_kind` unless a heightmap layer), else the stack's lowest, else a new one above the base; the compile follows, and its undo sets the stack and the layer's grids back. An image the readers cannot read is refused with `heightmap_unreadable`, its format named; a material not a terrain voxel material with `material_not_terrain`; a world no folder holds with `world_not_found`; an image whose every sample is the no-data value with `no_change`; one past the world's cells with `invalid_request`; while a Play reads the world with `world_in_play`. Its optional `expectedRevision` is the world's. The answer's `heightmap` counts what the write held at most (image rows, region files) and wrote (tiles, chunks). One undo step: undo puts the world's region files back byte for byte (kept aside in the project's cache), redo puts the import's back; the world's strokes made before are skipped (named) at the next step, as after a rename. The editor sends it from a voxel world object's **Import heightmap…** in the Inspector.
 
 Arguments (`args`):
 
 ```ts
-{ world: string } & HeightmapArgs
+{ world: string; layer?: number } & HeightmapArgs
 ```
 
 Types: [`HeightmapArgs`](types-g-p.md#type-heightmap-args).
@@ -1119,16 +1119,3 @@ Arguments (`args`):
 ```
 
 Types: [`GraphData`](types-g-p.md#type-graph-data).
-
-<a id="op-setDialogueSettings"></a>
-## setDialogueSettings
-
-Writes: [`content.dialogueSettings`](content-blocks-animators.md#content-dialogueSettings).
-
-Arguments (`args`):
-
-```ts
-{ settings: DialogueSettings | null }
-```
-
-Types: [`DialogueSettings`](types-a-g.md#type-dialogue-settings).

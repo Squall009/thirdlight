@@ -33,6 +33,8 @@ import {
   foldLayers,
   foldRing,
   HEIGHT_GRID,
+  HEIGHTMAP_GRID,
+  heightmapLevelCells,
   LAYER_HEIGHT_STEPS,
   columnHeight,
   columnTop,
@@ -56,6 +58,7 @@ import {
   valueRole,
   valueShape,
   valueWetness,
+  VOXEL_SIZE_M,
   writeRegion,
   WORLD_GRID_ID,
   type ChunkEdge,
@@ -414,6 +417,22 @@ class StackSources {
     });
   }
 
+  /** The rows a heightmap layer writes in a chunk column (its bottom up to its highest surface there), or null where its image does not reach. */
+  heightmapRows(l: VoxelLayer & { kind: 'heightmap' }, cx: number, cz: number): { lo: number; hi: number } | null {
+    const r = this.reader(l, 'c', HEIGHTMAP_GRID);
+    const e = this.world.edge;
+    let top = -Infinity;
+    for (let x = cx * e; x < cx * e + e; x++) {
+      for (let z = cz * e; z < cz * e + e; z++) {
+        const level = heightmapLevelCells(r.value(0, x, z));
+        if (!Number.isNaN(level) && level > top) top = level;
+      }
+    }
+    if (top === -Infinity) return null;
+    const bottom = heightmapBottomRow(l);
+    return { lo: bottom, hi: Math.max(bottom, Math.ceil(top) - 1) };
+  }
+
   /** The highest cell a height layer can lift a column's top to, above `top` (its old top cell): from its tile's largest raise and target. */
   heightReach(l: VoxelLayer, cx: number, cz: number, top: number): number {
     const r = this.reader(l, 'c', HEIGHT_GRID);
@@ -428,6 +447,11 @@ class StackSources {
     }
     return Math.max(top + Math.ceil(raise / LAYER_HEIGHT_STEPS) + 1, Number.isFinite(target) ? Math.ceil(target / LAYER_HEIGHT_STEPS) + 1 : top);
   }
+}
+
+/** The world row a heightmap layer's ground starts at. */
+export function heightmapBottomRow(l: VoxelLayer & { kind: 'heightmap' }): number {
+  return Math.round(l.settings.bottom / VOXEL_SIZE_M);
 }
 
 /** Fills a box's rows of one chunk from its cells (local index order). */
@@ -499,6 +523,9 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
         out.push({ id: l.id, kind: 'spline', edge: src.world.edge, definitions: meets });
         break;
       }
+      case 'heightmap':
+        out.push({ id: l.id, kind: 'heightmap', levels: src.reader(l, 'c', HEIGHTMAP_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, bottom: heightmapBottomRow(l), material: l.settings.material });
+        break;
       case 'props':
         out.push({ id: l.id, kind: 'props' });
         break;
@@ -519,6 +546,10 @@ function columnRows(src: StackSources, layers: readonly VoxelLayer[], start: Ran
   for (const l of layers) {
     if (!l.on) continue;
     if (l.kind === 'sculpt') rows.push(...src.store(l, 'r').chunksAt(cx, cz), ...src.store(l, 'd').chunksAt(cx, cz));
+    if (l.kind === 'heightmap') {
+      const h = src.heightmapRows(l, cx, cz);
+      if (h !== null) rows.push(Math.floor(h.lo / e), Math.floor(h.hi / e));
+    }
     if (l.kind !== 'spline') continue;
     for (const d of src.splines) {
       const b = SPLINE_WRITER.box(d);

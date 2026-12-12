@@ -20,6 +20,10 @@
  *   composite below as its ground, in the order given, a spline reading
  *   what the ones before it wrote (the writer reads and writes its own
  *   columns only, so its reach is its box);
+ * - `heightmap`: in each column its image covers, the ground from the
+ *   layer's bottom row up to the sampled surface in its material, air above
+ *   (as an import writes it); a mask lerps the surface from the composite's
+ *   top towards the image's;
  * - `props`: composed at read over the compiled cells, never folded in.
  */
 import { CellDelta } from '../cell-delta';
@@ -29,8 +33,8 @@ import { MATERIAL_ID_MAX } from '../record';
 import { SURFACE_NO_ROW } from '../surface-fields';
 import { columnTileSamples, columnTileSide, type ColumnData, type ColumnTile } from './column-grid';
 import { layerColumnThreshold } from './column-hash';
-import { columnHeight, columnTop, moveColumnTop, paintColumnTop, type FoldBox } from './column-writer';
-import { LAYER_DUG_VALUE, type ColumnGridForm } from './layer-format';
+import { columnHeight, columnTop, groundColumn, moveColumnTop, paintColumnTop, type FoldBox } from './column-writer';
+import { heightmapLevelCells, LAYER_DUG_VALUE, LAYER_HEIGHT_STEPS, type ColumnGridForm } from './layer-format';
 import { sampleHeight } from './height-dabs';
 import { LAYER_KIND_TABLE } from './kinds';
 
@@ -78,6 +82,15 @@ export type FoldLayer = { readonly id: number; readonly on?: boolean } & (
       readonly edge: ChunkEdge;
       /** The splines writing into the world, in their order (their object ids'). */
       readonly definitions: readonly SplineVoxelDefinition[];
+    }
+  | {
+      readonly kind: 'heightmap';
+      /** Its sampled surface (HEIGHTMAP_GRID) by world column. */
+      readonly levels: ColumnReader;
+      readonly mask: ColumnReader | null;
+      /** The world row its ground starts at. */
+      readonly bottom: number;
+      readonly material: number;
     }
   | { readonly kind: 'props' }
 );
@@ -162,6 +175,29 @@ function foldPaint(box: FoldBox, layerId: number, depthM: number, grid: ColumnRe
       // Kept where weight × mask beats the column's hash: a dither of the weight, the same columns on every read.
       if (weight * maskAt(mask, x, z) <= layerColumnThreshold(ctx.worldSeed, layerId, x, z) * 255) continue;
       changed += paintColumnTop(box, ix * box.sz + iz, material, depthCells);
+    }
+  }
+  return changed;
+}
+
+function foldHeightmap(box: FoldBox, levels: ColumnReader, mask: ColumnReader | null, bottom: number, material: number): number {
+  let changed = 0;
+  for (let ix = 0; ix < box.sx; ix++) {
+    for (let iz = 0; iz < box.sz; iz++) {
+      const x = box.ox + ix;
+      const z = box.oz + iz;
+      let level = heightmapLevelCells(levels.value(0, x, z));
+      if (Number.isNaN(level)) continue;
+      const m = maskAt(mask, x, z);
+      if (m === 0) continue;
+      const c = ix * box.sz + iz;
+      if (m < 255) {
+        // Part of the way from the composite's top (or the ground's bottom where it has none) to the image's surface.
+        const t = columnTop(box, c);
+        const from = t === SURFACE_NO_ROW ? bottom : columnHeight(box, c, t) / LAYER_HEIGHT_STEPS;
+        level = from + ((level - from) * m) / 255;
+      }
+      changed += groundColumn(box, c, level, bottom, material);
     }
   }
   return changed;
@@ -256,6 +292,9 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
         break;
       case 'spline':
         n = foldSpline(box, l.edge, l.definitions);
+        break;
+      case 'heightmap':
+        n = foldHeightmap(box, l.levels, l.mask, l.bottom, l.material);
         break;
     }
     counts.set(l.id, n);

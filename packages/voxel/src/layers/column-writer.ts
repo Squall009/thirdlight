@@ -20,7 +20,7 @@
  * A role whose shape is not a fill (a block's integrity) is whole or gone:
  * whole where at least half the cell is under the height.
  */
-import { fillLevel, recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, valueWetness } from '../record';
+import { fillLevel, recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, valueWetness, VOXEL_ROLE } from '../record';
 import { isFillRole, isMediumRole } from '../role-traits';
 import { SURFACE_NO_ROW, surfaceTopDown } from '../surface-fields';
 import { fillShapeAt } from '../water/level-fill';
@@ -136,6 +136,25 @@ export function paintColumnTop(box: FoldBox, c: number, material: number, depthC
     const v = box.values[base + y]!;
     if (v === 0 || !isFillRole(valueRole(v)) || valueMaterial(v) === material) continue;
     box.values[base + y] = recordValue(material, valueRole(v), valueShape(v), valueWetness(v));
+    changed++;
+  }
+  return changed;
+}
+
+/**
+ * A heightmap's ground in column `c`: every cell from world row `bottom` up
+ * takes `material` as terrain filled to its share under `level` (cells; a
+ * surface cell is a part of a cell, as an import writes it), air above it.
+ * Rows under `bottom` are left alone. Returns the cells it changed.
+ */
+export function groundColumn(box: FoldBox, c: number, level: number, bottom: number, material: number): number {
+  const base = c * box.sy;
+  let changed = 0;
+  for (let y = Math.max(0, bottom - box.oy); y < box.sy; y++) {
+    const shape = fillShapeAt(level, box.oy + y);
+    const v = shape === 0 ? 0 : recordValue(material, VOXEL_ROLE.terrain, shape, 0);
+    if (box.values[base + y] === v) continue;
+    box.values[base + y] = v;
     changed++;
   }
   return changed;

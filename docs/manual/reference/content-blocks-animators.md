@@ -379,7 +379,7 @@ Who speaks in conversations: name, name-plate colour, portraits per expression, 
 Text speed, auto-advance and its delay, the music/SFX duck under a voice, the backlog length, the dialogue UI document and theme.
 
 - In every project: no
-- Written by: [`setDialogueSettings`](ops-detail-a-s.md#op-setDialogueSettings)
+- Written by: [`setDialogueSettings`](ops-detail-s-w.md#op-setDialogueSettings)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

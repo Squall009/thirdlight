@@ -458,6 +458,15 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   wrote now (in 56a it made the whole box's from the ground not yet compiled). The page re-reads an edit's far nodes
   64 at a time nearest the eye.
 
+- 2026-12-12 (56.15 agent): a heightmap layer keeps the image read at the world's columns in its own grids
+  (`c.<x>.<z>.vxc`, i32 in 1/4096 m, committed with the layer), not files 'none': the fold runs on worker threads
+  that have no image readers, a clone compiles without them, and the grids key the compile as any 2D layer's do. The
+  image stays the source: its digest is in the settings and setting the layer again reads it again. A heightmap reads
+  no composite round a column (reach 0, was 1: the image's mix is in its grid). A heightmap start writes its compiled
+  files with the import's writer (bounded, a tile column at a time) and keys them, rather than queuing a whole-world
+  compile; the test proves the fold gives the same cells. A layered import compiles at the world's reopen, as the
+  base import did in 56a.
+
 ## Progress
 
 | Item | State |
@@ -477,7 +486,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
 | 56.14 | done — bounded far build (`voxel-far-build.ts`): columns written as made under content keys (`columns/`, format 7), levels a file group at a time, bricks as they land; keyed rebuild and resume; pause/cancel on the far bake route; 2 new unit tests; f76e543d6 |
 | 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; 3b4801f6b |
-| 56.15–56.21 (56b) | not started |
+| 56.15 | done — heightmap layer (image read once into `HEIGHTMAP_GRID` grids, folded as the import writes); `importHeightmap` sets one in a layered world (undo by its kept files); a heightmap start makes a stack keyed current; 2 HTTP tests (cells equal today's import, recompiled under a surviving dig, undo); COMMIT |
+| 56.16–56.21 (56b) | not started |
 
 ## Results
 
@@ -816,6 +826,25 @@ took 238 of 384; `far-fine.test.ts` (one more): a 64 × 64 column edit's 320 coa
 nearer than the one before, the eye's node in the first. Not met as written: the proof ran on small worlds, not the
 demo-sized bench (unmeasured there); each plant run still reads the project's whole plant set once (noted); the
 page's slices are drawn as frames reach them, unverified in a browser.
+
+### 56.15 — the heightmap layer (2026-12-12)
+
+Voxel: `HEIGHTMAP_GRID` (level i32 in `HEIGHTMAP_STEP_M`, default `HEIGHTMAP_NO_LEVEL`), `heightmapLevelCells`, the
+kind's form now keeps column grids, its row folded (composite reach 0: it reads only its own column),
+`groundColumn` (column-writer.ts) and the fold's `heightmap` kind (mask: the surface lerped from the composite's top).
+Workspace: `heightmap-layer.ts` (`writeHeightmapLevels`: the image a region tile row at a time through `RowWindow`,
+the import's own `heightAt`; `heightmapSettings`, `heightmapLayerEntry`, `fileSha256`), the column job reading the
+layer's grids and rows (bottom up to its highest surface in the chunk column), `importHeightmap` into a layered world
+setting a heightmap layer (`layer`, else the lowest, else a new one above the base; `layer_wrong_kind`), its grids kept
+aside for the undo as the region files are, and `createVoxelWorld {start: heightmap}` making `[base (empty),
+heightmap, Hand edits, Hand paint, props]` with its compiled files written by the import's writer and keyed. Unit test
+`tests/integration/voxel-world/voxel-heightmap-layer.test.ts` (2, real backend over HTTP, a 48 px raw image with a
+no-data hole): the same image imported into a world without layers and into a layered one gives 0 differing cells
+over the whole box (1.2 M cells); a dig into Hand edits, then the layer set again with an image 2 m lower in rock:
+rock, exactly 4 rows lower, the dig still air; its undo gives the first import's cells back (bar the dig);
+a heightmap start opens with 0 columns compiled and each chunk column's fold of its stack differs from its compiled
+files in 0 cells. `voxel-layer-sculpt.test.ts` now imports into a heightmap layer (base unchanged, undo takes the
+layer out). Nothing visual; the editor's import form sends the same command (no layer picker: unverified in a browser).
 
 ## 10. Left out, noted for later
 

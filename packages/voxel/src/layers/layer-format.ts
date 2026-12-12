@@ -94,6 +94,32 @@ export const PAINT_GRID: ColumnGridForm = Object.freeze({
   sampleCells: 1,
 });
 
+/**
+ * A heightmap's sampled surface steps: what a heightmap layer's image gives
+ * each 0.5 m column, in {@link HEIGHTMAP_STEP_M} from 0 m (heights are snapped
+ * to that step when the image is read, so the integer is exact).
+ */
+export const HEIGHTMAP_STEP_M = 1 / 4096;
+
+/** A heightmap grid's value where the image holds no data or does not reach: the layer passes there. */
+export const HEIGHTMAP_NO_LEVEL = -0x80000000;
+
+/** The surface of a heightmap grid's value, in cells (a 32-bit float, as the import's ground is written from), or NaN where it holds none. */
+export function heightmapLevelCells(v: number): number {
+  return v === HEIGHTMAP_NO_LEVEL ? Number.NaN : Math.fround((v * HEIGHTMAP_STEP_M) / VOXEL_SIZE_M);
+}
+
+/**
+ * A heightmap layer's grid: per 0.5 m column the image's surface sampled
+ * under it (bilinear, snapped), in {@link HEIGHTMAP_STEP_M}. It is the image
+ * read once (the layer's source is the image; this is it at the world's
+ * columns, so the fold, on any thread, reads files only).
+ */
+export const HEIGHTMAP_GRID: ColumnGridForm = Object.freeze({
+  channels: Object.freeze([{ name: 'level', type: 'i32', fallback: HEIGHTMAP_NO_LEVEL }] as const),
+  sampleCells: 1,
+});
+
 /** A biome layer's grid: per 1 m column a biome id of the layer's table (0: none, the layer passes). */
 export const BIOME_GRID: ColumnGridForm = Object.freeze({
   channels: Object.freeze([{ name: 'biome', type: 'u16', fallback: 0 }] as const),
@@ -131,7 +157,7 @@ export const LAYER_KIND_FORMS: Readonly<Record<LayerKind, LayerKindForm>> = Obje
   stamp: { shape: '3d', manual: true, files: 'stamps', grid: null },
   spline: { shape: '3d', manual: false, files: 'none', grid: null },
   props: { shape: '3d', manual: false, files: 'none', grid: null },
-  heightmap: { shape: '2d', manual: false, files: 'none', grid: null },
+  heightmap: { shape: '2d', manual: false, files: 'columns', grid: HEIGHTMAP_GRID },
   biome: { shape: '2d', manual: false, files: 'columns', grid: BIOME_GRID },
 });
 

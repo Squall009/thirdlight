@@ -58,8 +58,8 @@ export const LAYER_KIND_TABLE: Readonly<Record<LayerKind, LayerKindRow>> = Objec
   stamp: { ...LAYER_KIND_FORMS.stamp, compositeReach: boxes, sourceReach: boxes, brush: 'voxels', dirties: 'boxes', folded: false },
   spline: { ...LAYER_KIND_FORMS.spline, compositeReach: boxes, sourceReach: boxes, brush: null, dirties: 'boxes', folded: true },
   props: { ...LAYER_KIND_FORMS.props, compositeReach: () => null, sourceReach: () => null, brush: null, dirties: 'nothing', folded: true },
-  // A heightmap's surface cell reads the image a column beside it (the import's mix).
-  heightmap: { ...LAYER_KIND_FORMS.heightmap, compositeReach: () => 1, sourceReach: none, brush: opsOf('heightmap'), dirties: 'image', folded: false },
+  // A heightmap reads its own sampled column only (the image's mix is in its grid) and nothing round it below.
+  heightmap: { ...LAYER_KIND_FORMS.heightmap, compositeReach: none, sourceReach: none, brush: opsOf('heightmap'), dirties: 'image', folded: true },
   // Its rules read the surface fields' distances (8 m) round a column; its border blend reads its own grid over the blend's width.
   biome: { ...LAYER_KIND_FORMS.biome, compositeReach: () => SURFACE_PAD_CELLS, sourceReach: blendColumns, brush: opsOf('biome'), dirties: 'tiles', folded: false },
 });

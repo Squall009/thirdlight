@@ -25,6 +25,7 @@ import type { MaterialDef } from '@thirdlight/project-model';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import {
   ALL_DERIVED_PARTS,
+  BASE_LAYER_ID,
   chunkGrid,
   chunksPerRegionSide,
   createDenseChunk,
@@ -56,7 +57,11 @@ import { parseHeightmapSpec, type HeightmapOpen, type HeightmapSpec } from './he
 import { terrainMaterialRefusal, writeHeightmapGround } from './heightmap-import';
 import type { HeightmapFileWrite } from './heightmap-write';
 import { pickStore, replaceFile, zstdCompress } from './voxel-world-files';
-import { gridFolder, readVoxelWorldManifest, writeVoxelWorldManifest, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER } from './voxel-world-manifest';
+import { gridFolder, manifestBytes, readVoxelWorldManifest, writeVoxelWorldManifest, VOXEL_WORLD_FORMAT, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
+import { fileSha256, HEIGHTMAP_LAYER_NAME, heightmapLayerEntry, heightmapSettings, imagePath } from './heightmap-layer';
+import { handEditsLayers, layerFolder, propsRowEntry, type VoxelLayer } from './voxel-world-layers';
+import { compiledLayers, keyXZ, regionColumnFiles, regionColumnKey, SourceDigests, stackRegions } from './voxel-layer-keys';
+import { writeCompiledKeys } from './voxel-layer-files';
 import { ANSWERS_KEPT, NO_CELLS, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
 
 /** The op that makes a world (one of the voxel world ops). */
@@ -230,8 +235,9 @@ export function writeNewWorld(dir: string, made: CreatedWorld): WorldWrite {
 }
 
 /**
- * Writes a new world's folder from a heightmap start: its region files a tile column at a time (heightmap-write.ts),
- * then the manifest at revision 0. A refusal (an image the readers cannot read, heights past the world's cells) leaves
+ * Writes a new world's folder from a heightmap start, as a layer stack: the image's heightmap layer over an empty base
+ * (heightmap-layer.ts), its compiled region files a tile column at a time (heightmap-write.ts) with their keys, then
+ * the manifest at revision 0. A refusal (an image the readers cannot read, heights past the world's cells) leaves
  * the folder for the caller to remove, as a throw does.
  */
 export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { start: { kind: 'heightmap' } }, gameDir: string, open: HeightmapOpen): Promise<{ ok: true; write: WorldWrite } | { ok: false; error: VoxelWorldError }> {
@@ -248,14 +254,47 @@ export async function writeHeightmapWorld(dir: string, made: CreatedWorld & { st
     bytes += after.length;
   };
   const g = { grid: chunkGrid(NEW_WORLD_STORAGE.edge), layout: NEW_WORLD_STORAGE.layout, footprint: NEW_WORLD_STORAGE.footprint, worldId: hexToBytes(made.worldId) };
+  // The stack: an empty base, the image's heightmap layer, the Hand edits layers and the props row.
+  const levelsDir = join(dir, layerFolder(HEIGHTMAP_START_LAYER));
+  mkdirSync(levelsDir, { recursive: true });
+  const levels = await writeHeightmapGround(gameDir, levelsDir, g, made.start, open, new Set(), put, '/args/start', {
+    layerId: HEIGHTMAP_START_LAYER,
+    put: (name, b) => {
+      if (b === null) return;
+      const r = replaceFile(levelsDir, name, b, null);
+      if (!r.ok) throw new Error(`${layerFolder(HEIGHTMAP_START_LAYER)}/${name}: ${r.why}`);
+      bytes += b.length;
+    },
+  });
+  if (!levels.ok) return levels;
+  // Its compile, written by the import's own writer (the fold of this stack gives the same cells), keyed as current.
   const out = await writeHeightmapGround(gameDir, gridDir, g, made.start, open, new Set(), put, '/args/start');
   if (!out.ok) return out;
   files.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  writeVoxelWorldManifest(dir, { worldId: made.worldId, ...NEW_WORLD_STORAGE }, files.map((f) => f.name));
+  const layers: VoxelLayer[] = [
+    { id: BASE_LAYER_ID, kind: 'base', name: 'Base', on: true, files: [], settings: {} } as VoxelLayer,
+    heightmapLayerEntry(HEIGHTMAP_START_LAYER, HEIGHTMAP_LAYER_NAME, [...levels.written.regions], heightmapSettings(made.start, fileSha256(imagePath(gameDir, made.start)), levels.written.box.minY)),
+    ...handEditsLayers(HEIGHTMAP_START_LAYER + 1),
+  ];
+  layers.push(propsRowEntry(layers.length));
+  const m: VoxelWorldManifest = { format: VOXEL_WORLD_FORMAT, worldId: made.worldId, ...NEW_WORLD_STORAGE, regions: files.map((f) => f.name), grids: [], layers, nextLayer: layers.length, revision: 0 };
+  const keys = new Map<string, string>();
+  const digests = new SourceDigests();
+  for (const r of stackRegions(m, compiledLayers(layers))) {
+    const [rx, rz] = keyXZ(r);
+    const key = regionColumnKey(dir, m, compiledLayers(layers), rx, rz, digests);
+    for (const f of regionColumnFiles(m.layout, m.regions, rx, rz)) keys.set(f, key);
+  }
+  writeCompiledKeys(dir, keys, null);
+  const written = replaceFile(dir, VOXEL_WORLD_MANIFEST, manifestBytes(m), null);
+  if (!written.ok) throw new Error(`${VOXEL_WORLD_MANIFEST}: ${written.why}`);
   bytes += readFileSync(join(dir, VOXEL_WORLD_MANIFEST)).length;
   const c = out.written.counts;
   return { ok: true, write: { files, bytes, cells: out.written.cells, box: out.written.box, ms: performance.now() - t0, heightmap: { format: out.written.format, rows: c.rows.most, regions: c.regionsMost, tiles: c.tiles, built: c.built, uniform: c.uniform } } };
 }
+
+/** The heightmap layer's id in a world a heightmap start makes (the base is 0). */
+const HEIGHTMAP_START_LAYER = BASE_LAYER_ID + 1;
 
 /** What the create's answers are made from (the project's folder and its materials; `written`: told after every write, the far cache's build; `open`: the heightmap readers). */
 export interface WorldCreationsDeps {
