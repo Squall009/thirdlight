@@ -622,7 +622,8 @@ export interface BehaviorEntityHandle {
    * same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`,
    * transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light
    * `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: value } }),
-   * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded).
+   * `materials` ({ slot: materialId | null } on a model, box or instance set: shown once the material has loaded),
+   * interactor `strength` (how hard it bends foliage; drawn the frame after).
    * Any other field is refused: the result names it (nothing of a refused patch is written).
    * @graphNode Set component
    */

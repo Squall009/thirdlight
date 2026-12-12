@@ -204,6 +204,31 @@ describe('EntityAccess', () => {
     expect(t.access.fogVolumeOverrides().size).toBe(0);
   });
 
+  it("an interactor's strength written by a script reads back the next step, is saved, restored and put back by a new run; its radius and recovery stay fixed", () => {
+    const t = harness([ent('presser', { interactor: { radius: 1.2, strength: 1, recovery: 0.5 } }), ent('box', {})]);
+    expect(t.h('presser').set('interactor', { radius: 2 })).toMatchObject({ ok: false, code: 'field_not_writable', field: 'interactor.radius' });
+    expect(t.h('presser').set('interactor', { recovery: 2 })).toMatchObject({ ok: false, code: 'field_not_writable', field: 'interactor.recovery' });
+    expect(t.h('presser').set('interactor', { strength: 5 })).toMatchObject({ ok: false, code: 'field_value', field: 'interactor.strength' });
+    expect(t.h('box').set('interactor', { strength: 0.5 })).toMatchObject({ ok: false, code: 'component_missing' });
+    expect(t.h('presser').set('interactor', { strength: 0.25 }).ok).toBe(true);
+    expect(t.h('presser').get('interactor')).toMatchObject({ strength: 1 });
+    t.next();
+    expect(t.h('presser').get('interactor')).toEqual({ radius: 1.2, strength: 0.25, recovery: 0.5 });
+    expect(t.access.interactorOverrides().get('presser')).toEqual({ strength: 0.25 });
+    const saved = t.access.saveState();
+    expect(saved).toEqual({ presser: { interactor: { strength: 0.25 } } });
+    expect(t.access.checkState(JSON.parse(JSON.stringify(saved)))).toBeNull();
+    expect(t.access.checkState({ presser: { interactor: { radius: 3 } } })).toMatch(/interactor\.radius is fixed/);
+    expect(t.access.checkState({ box: { interactor: { strength: 1 } } })).toMatch(/writes the interactor of "box", which has none/);
+    t.access.reset();
+    expect(t.access.interactorOverrides().size).toBe(0);
+    expect(t.access.digestText()).toBeNull();
+    t.access.restoreState(JSON.parse(JSON.stringify(saved)));
+    expect(t.h('presser').get('interactor')).toMatchObject({ strength: 0.25 });
+    t.access.removed(new Set(['presser']));
+    expect(t.access.interactorOverrides().size).toBe(0);
+  });
+
   it('objects that leave take their writes along', () => {
     const t = harness([ent('lamp', { light: { type: 'point', color: '#ffffff', intensity: 3 } }), ent('box', {})]);
     t.h('lamp').set('light', { intensity: 9 });

@@ -516,7 +516,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     // The switched-off objects, and the light and fog volume values, swaps and looks (ctx.look) scripts wrote.
     inactiveEntities: () => mirror.inactive,
     lightOverrides: () => mirror.lights,
-    fogVolumeOverrides: () => mirror.fogVolumes,
+    writtenVisuals: () => mirror.writtenVisuals(),
     materialSwaps: () => mirror.swapEntities,
     entityLooks: () => mirror.looks,
     animatorPoses: (): ReadonlyMap<string, AnimatorPose> => mirror.poses,

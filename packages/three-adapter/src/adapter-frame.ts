@@ -17,7 +17,7 @@ import type { DecalRequestLike } from './decal-projectors';
 import { adapterError, type AdapterError } from './errors';
 import { ViewFarPlane } from './far-depth';
 import type { LightValueOverride } from './lights-shadows';
-import { resolveVoxelWorld, type FogVolumeOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
+import { resolveVoxelWorld, type FogVolumeOverride, type InteractorOverride, type ResolvedVoxelDraw } from '@thirdlight/project-model';
 import type { MaterialMappingLike } from './material-swaps';
 import { setEntityLook } from './node-materials';
 import type { AnyRenderer } from './renderer-factory';
@@ -45,6 +45,7 @@ const FS = Object.freeze({
 export const NO_HIDDEN: ReadonlySet<string> = new Set();
 /** No fog volume values written (a runtime that writes none). */
 const NO_FOG_OVERRIDES: ReadonlyMap<string, FogVolumeOverride> = new Map();
+const NO_INTERACTOR_OVERRIDES: ReadonlyMap<string, InteractorOverride> = new Map();
 
 type LookLike = { readonly emissive?: string; readonly emissiveIntensity?: number; readonly tint?: string };
 type FrameResult = { ok: true } | { ok: false; error: AdapterError };
@@ -65,7 +66,7 @@ type FrameRuntime = {
   hiddenEntities?: () => ReadonlySet<string>;
   entityLooks?: () => ReadonlyMap<string, LookLike>;
   lightOverrides?: () => ReadonlyMap<string, LightValueOverride>;
-  fogVolumeOverrides?: () => ReadonlyMap<string, FogVolumeOverride>;
+  writtenVisuals?: () => { readonly fogVolumes: ReadonlyMap<string, FogVolumeOverride>; readonly interactors: ReadonlyMap<string, InteractorOverride> };
   readCameraView?: (p: number[], r: number[]) => { fovY: number; near: number; far: number } | null;
   setCameraViewport?: (w: number, h: number) => boolean;
   takeDecalRequests?: () => DecalRequestLike[];
@@ -405,7 +406,10 @@ export class AdapterFrame {
     P.begin(FS.lights);
     this.applyLightOverrides();
     // The fog volume values scripts wrote: the environment frame reads the volumes with them.
-    p.entities.fogVolumeOverrides = this.rt.fogVolumeOverrides?.() ?? NO_FOG_OVERRIDES;
+    // The interactor values too: the interaction field presses with them this frame.
+    const written = this.rt.writtenVisuals?.();
+    p.entities.fogVolumeOverrides = written?.fogVolumes ?? NO_FOG_OVERRIDES;
+    p.entities.interactorOverrides = written?.interactors ?? NO_INTERACTOR_OVERRIDES;
     p.environment.applyBlend();
     P.end(FS.lights);
     P.begin(FS.materials);

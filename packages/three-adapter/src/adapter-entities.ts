@@ -26,7 +26,7 @@ import { propCellsFromUrl, StampedDrawCut } from './stamped-draw-cut';
 import { pageSearch } from './renderer-factory';
 import type { FogVolumeLike } from './environment';
 import type { WindZoneLike } from './wind-field';
-import type { FogVolumeOverride, WindZoneComponent } from '@thirdlight/project-model';
+import type { FogVolumeOverride, InteractorOverride, WindZoneComponent } from '@thirdlight/project-model';
 import type { AuthoredSurface } from './lighting';
 import { addBoxLightmapUv, type LightmapSet } from './lightmaps';
 import type { SceneLights } from './lights-shadows';
@@ -79,6 +79,8 @@ export class AdapterEntities {
   /** The fog volume values a running game's scripts wrote, by object (over the documents'; empty while none). */
   fogVolumeOverrides: ReadonlyMap<string, FogVolumeOverride> = new Map();
   private readonly windZoneIds = new Set<string>();
+  /** The interactor values a running game's scripts wrote, by object (over the documents'; empty while none). */
+  interactorOverrides: ReadonlyMap<string, InteractorOverride> = new Map();
   /** Objects with an `interactor` component (they press into the interaction field). */
   private readonly interactorIds = new Set<string>();
   private readonly tmpWorld: number[] = [0, 0, 0];

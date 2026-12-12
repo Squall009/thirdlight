@@ -137,6 +137,8 @@ const SCRIPT_WRITABLE: Readonly<Record<string, readonly string[]>> = {
   voxelPortal: ['open'],
   // A box's colour and thickness (a room's smoke thickening, a valley's mist turning red); its size and edges stay fixed.
   fogVolume: ['color', 'density'],
+  // How hard it presses (a creature crouching, a vehicle's engine off); the renderer reads it the frame after.
+  interactor: ['strength'],
 };
 
 function markField(f: FieldDescriptor, read: boolean, write: boolean): FieldDescriptor {

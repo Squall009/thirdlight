@@ -469,8 +469,8 @@ export type { DialogueDocument, DialogueSettings, DialogueSpeaker, RuntimeDialog
 // Game modes (ctx.modes), the run lifecycle (ctx.lifecycle) and the mode view the host reads.
 export type { BehaviorLifecycle, BehaviorModeEvent, BehaviorModes, BehaviorModeTransition } from './types';
 // Generic component access (ctx.entity) and the shell's scene list (ctx.shell).
-export { MAX_ENTITY_WRITES_PER_STEP, type BehaviorEntityControl, type BehaviorEntityHandle, type EntityFieldsSave, type EntityWriteCode, type EntityWriteResult, type LightOverride } from './entity-access';
-export type { FogVolumeOverride } from '@thirdlight/project-model';
+export { MAX_ENTITY_WRITES_PER_STEP, type BehaviorEntityControl, type BehaviorEntityHandle, type EntityFieldsSave, type EntityWriteCode, type EntityWriteResult, type LightOverride, type WrittenVisuals } from './entity-access';
+export type { FogVolumeOverride, InteractorOverride } from '@thirdlight/project-model';
 export type { BehaviorShell } from './types';
 // Where the character may climb (read by the character controller modules).
 export type { ClimbQuery } from './types';

@@ -51,6 +51,7 @@ export class FrameEncoder {
   private inactive: string[] | null = null;
   private lightsRef: unknown = null;
   private fogVolumesRef: string | null = null;
+  private interactorsRef: string | null = null;
   /** The material swaps last sent ('': none). */
   private swapsKey = '';
   /** The cut-away state last sent (the runtime hands out a new object only when it changes). */
@@ -262,12 +263,21 @@ export class FrameEncoder {
         out.lights = [...lights].map(([id, l]) => [id, { ...l }] as const);
       }
     }
-    const fog = rt.fogVolumeOverrides?.();
+    const written = rt.writtenVisuals?.();
+    const fog = written?.fogVolumes;
     if (fog !== undefined && (fog.size > 0 || this.fogVolumesRef !== null)) {
       const key = fog.size === 0 ? null : JSON.stringify([...fog]);
       if (key !== this.fogVolumesRef) {
         this.fogVolumesRef = key;
         out.fogVolumes = [...fog].map(([id, f]) => [id, { ...f }] as const);
+      }
+    }
+    const presses = written?.interactors;
+    if (presses !== undefined && (presses.size > 0 || this.interactorsRef !== null)) {
+      const key = presses.size === 0 ? null : JSON.stringify([...presses]);
+      if (key !== this.interactorsRef) {
+        this.interactorsRef = key;
+        out.interactors = [...presses].map(([id, f]) => [id, { ...f }] as const);
       }
     }
     // The material swaps (only when they changed; never for a game that made none).
@@ -537,6 +547,11 @@ export class FrameMirror {
   lights: ReadonlyMap<string, import('@thirdlight/runtime').LightOverride> = new Map();
   /** The fog volume values scripts wrote. */
   fogVolumes: ReadonlyMap<string, import('@thirdlight/runtime').FogVolumeOverride> = new Map();
+  interactors: ReadonlyMap<string, import('@thirdlight/runtime').InteractorOverride> = new Map();
+  /** The fog volume and interactor values scripts wrote, as the runtime hands them to the renderer. */
+  writtenVisuals(): import('@thirdlight/runtime').WrittenVisuals {
+    return { fogVolumes: this.fogVolumes, interactors: this.interactors };
+  }
   /** The material swaps of objects. */
   swapEntities: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map();
   /** The look overrides. */
@@ -777,6 +792,7 @@ export class FrameMirror {
     if (s.inactive !== undefined) this.inactive = new Set(s.inactive);
     if (s.lights !== undefined) this.lights = new Map(s.lights);
     if (s.fogVolumes !== undefined) this.fogVolumes = new Map(s.fogVolumes);
+    if (s.interactors !== undefined) this.interactors = new Map(s.interactors);
     if (s.swaps !== undefined) this.swapEntities = new Map(s.swaps.entities);
     if (s.looks !== undefined) this.looks = new Map(s.looks);
     if (s.poses !== undefined) this.poses = new Map(s.poses);

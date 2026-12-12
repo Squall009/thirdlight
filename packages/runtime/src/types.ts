@@ -70,8 +70,8 @@ export interface Runtime {
   inactiveEntities?(): ReadonlySet<string>;
   /** The light values scripts wrote (`ctx.entity(id).set('light', …)`); the renderer applies them. */
   lightOverrides?(): ReadonlyMap<string, import('./entity-access').LightOverride>;
-  /** The fog volume values scripts wrote (`ctx.entity(id).set('fogVolume', …)`); the renderer draws them. */
-  fogVolumeOverrides?(): ReadonlyMap<string, import('@thirdlight/project-model').FogVolumeOverride>;
+  /** The fog volume and interactor values scripts wrote (`ctx.entity(id).set('fogVolume' | 'interactor', …)`), which only the renderer reads. */
+  writtenVisuals?(): import('./entity-access').WrittenVisuals;
   /** The material swaps made (slot → material over each object's authored mapping); the renderer puts them on once loaded. */
   materialSwaps?(): ReadonlyMap<string, Readonly<Record<string, string>>>;
   /** The fields scripts wrote as digest text (null while none). */

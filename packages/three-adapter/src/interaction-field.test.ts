@@ -217,6 +217,25 @@ describe('the objects that press', () => {
     expect(view.objects().some((o) => o.id === 'walker')).toBe(false);
   });
 
+  it("presses with the strength a running game's script wrote over the component's, the rest as authored", () => {
+    const w = world();
+    w.at.set('presser', new THREE.Vector3(3, 0, 0));
+    w.comps.set('presser', { interactor: { radius: 0.5, strength: 1, recovery: 0 } });
+    w.ids.push('presser');
+    const written = new Map<string, { strength?: number }>();
+    const view = new InteractorView({ ...w.deps, cameraTarget: () => null, written: (id) => written.get(id) }, null);
+    view.gather(1 / 60);
+    expect([view.stamps().count, view.stamps().packed[7]]).toEqual([1, 1]);
+    written.set('presser', { strength: 0.25 });
+    view.gather(1 / 60);
+    expect(view.stamps().packed[7]).toBe(0.25);
+    expect(view.stamps().packed[6]).toBe(0.5);
+    // Written down to nothing: it presses nothing.
+    written.set('presser', { strength: 0 });
+    view.gather(1 / 60);
+    expect(view.stamps().count).toBe(0);
+  });
+
   it('runs the GPU pass only while something changes or the window must follow, and holds nothing before anything presses', () => {
     const field = new InteractionField();
     const r = fakeRenderer();

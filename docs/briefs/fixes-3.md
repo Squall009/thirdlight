@@ -74,4 +74,8 @@ lead follows):
   port (`blockInstance`), no new LOD path: the model component and a scatter rule (a species' `lod` passes into its rule)
   take an optional `lod` that overrides the asset's for that placement; a template is keyed by it. The scatter card's two
   LOD rows were not looked at in a browser (unverified).
+- D4 (built): on the generic component writes (`ctx.entity().set`, descriptor marks, saves) and the interaction field's
+  gather, as `fogVolume`: one more writable field; the renderer reads the written values beside the fog volumes'
+  (`writtenVisuals()`, one read for both, mirrored from the worker). Radius and recovery stay authored. The bend itself was
+  not looked at in a picture (unverified); D3's model `lod` re-pinned the script-access digest with it.
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.

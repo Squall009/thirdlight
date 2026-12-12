@@ -286,6 +286,11 @@ read the same field.
   presses nothing) and `recovery` (seconds, default 1). A subject without
   it uses these defaults. Projects that used the older `foliageBend`
   component open with it renamed (same fields).
+- A script changes how hard an object presses while the game runs
+  (`ctx.entity(id).set('interactor', { strength: 0.2 })`: a creature
+  crouching, a vehicle's engine off); the field presses with it the frame
+  after, a save keeps it and a new run puts the authored value back. Its
+  `radius` and `recovery` stay as authored.
 - A scatter or cover rule's `bendAway` (0–4, default 1; the rule card's
   *Gives way* slider) scales how readily its copies give way (0 for trees
   or rocks drawn with a foliage material).
