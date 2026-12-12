@@ -121,6 +121,8 @@ export {
   type WorldDirOptions,
 } from './voxel-world-files';
 export { checkPropOverlayStore, listedPropRegions, openPropOverlay, writePropOverlay } from './voxel-world-props';
+export { LAYER_NAME_MAX, LAYERS_FOLDER, layerFolder, layerJson, parseVoxelLayers, strokeLayerRefusal, type BiomeLayerSettings, type HeightmapLayerSettings, type PaintLayerSettings, type VoxelLayer, type VoxelLayerMask } from './voxel-world-layers';
+export { COMPILED_KEYS_FILE, columnGridForm, LAYER_CACHE_KEYS_FILE, LAYER_CACHE_SEGMENTS, layerCacheDir, layerOf, openSculptLayer, readColumnGridFile, readCompiledKeys, readLayerCacheKeys, writeColumnGridFile, writeCompiledKeys, writeLayerCacheKeys, writeSculptLayer, type SculptStores } from './voxel-layer-files';
 export { propChunkWrites, propPlacements, stampMaterialsOf, type PropGrid, type PropModel, type PropPlacement, type PropRecords, type PropWritePlan } from './voxel-props';
 export { PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 export { PropRecordSource, projectRecords, type ProjectRecords } from './prop-commands';

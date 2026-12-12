@@ -19,6 +19,7 @@ import {
   damagedRegionChunks,
   decodeOverrides,
   DEFAULT_REGION_FOOTPRINT,
+  chunkUndos,
   decodeUndoRecord,
   DenseReferenceStore,
   EditCommandError,
@@ -179,7 +180,7 @@ describe('edit commands', () => {
     // Some records keep cell deltas, the 16 m fill keeps whole before-images; both survive their bytes.
     const kinds = new Set(records.flat().map((u) => u.before.kind));
     expect(kinds).toEqual(new Set(['delta', 'image']));
-    for (let i = records.length - 1; i >= 0; i--) applyUndo(grids(pick), decodeUndoRecord(grid, encodeUndoRecord(grid, records[i]!)));
+    for (let i = records.length - 1; i >= 0; i--) applyUndo(grids(pick), chunkUndos(decodeUndoRecord(grid, encodeUndoRecord(grid, records[i]!))));
     expectSame(pick, original);
     // Redo: the same commands on the state they were first applied to give the same voxels.
     for (const cmd of cmds) applyEdit(grids(pick), cmd, { stamps });
@@ -256,7 +257,7 @@ describe('undo store', () => {
     expect(undo.memoryBytes).toBeLessThanOrEqual(budget);
     expect(undo.spilledRecords).toBeGreaterThan(0);
     expect(readdirSync(spill.dir).length).toBe(undo.spilledRecords);
-    for (let i = all.length - 1; i >= 0; i--) applyUndo(grids(s), await undo.take(all[i]!));
+    for (let i = all.length - 1; i >= 0; i--) applyUndo(grids(s), chunkUndos(await undo.take(all[i]!)));
     expectSame(s, townStore());
     expect(readdirSync(spill.dir)).toEqual([]);
     expect(undo.memoryBytes).toBe(0);

@@ -46,6 +46,7 @@ import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import { largePlantTable, plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, placedStructureGrids, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
   canonicalEditCommand,
+  chunkUndos,
   editBounds,
   editBoxes,
   editChunks,
@@ -104,6 +105,7 @@ import { applySplineChanges, listedSplineRecords, readSplineRecord, staleSplines
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 import { listedPropRegions } from './voxel-world-props';
+import { strokeLayerRefusal } from './voxel-world-layers';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
@@ -1055,6 +1057,8 @@ export class VoxelWorlds {
         const cmd = canonicalEditCommand(a.command);
         const target = cmd.grid === WORLD_GRID_ID ? w.world : w.grids.get(cmd.grid);
         if (target === undefined || (cmd.grid !== WORLD_GRID_ID && !w.manifest.grids.some((g) => g.id === cmd.grid))) return refuse('grid_not_found', 'not_found', `voxel world ${w.name} has no structure grid ${cmd.grid}`, '/args/command/grid');
+        const layerRefused = cmd.grid === WORLD_GRID_ID ? strokeLayerRefusal(w.manifest.layers, cmd) : null;
+        if (layerRefused !== null) return layerRefused;
         await target.ensure(editChunks(w.world.opts.grid, cmd));
         // Made with the water table's preview on: the ground it opens under the table is read first, filled after.
         const table = cmd.grid === WORLD_GRID_ID && cmd.waterTable === true && this.opts.scenes !== undefined ? voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name) : null;
@@ -1189,7 +1193,7 @@ export class VoxelWorlds {
       if (top === undefined || top.stroke !== stroke) return refuse('history_gone', 'conflict', `voxel world ${w.name} holds no stroke ${stroke} to ${op} (the world was read again since, or the stroke was stepped by another command)`);
       from.pop();
       try {
-        record = await w.undo.take(top.id);
+        record = chunkUndos(await w.undo.take(top.id));
       } catch (e) {
         return refuse('history_gone', 'conflict', `voxel world ${w.name}: the record of stroke ${stroke} is lost (${e instanceof Error ? e.message : String(e)}); it cannot be ${op === 'undo' ? 'undone' : 'redone'}`);
       }

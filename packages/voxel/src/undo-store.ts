@@ -8,12 +8,18 @@
  * read back when undone. There is no count of steps: a thousand dabs and
  * three huge fills cost what their chunks cost.
  *
- * Record bytes, version 2 (little-endian; cell deltas of 6-byte cells and
+ * Record bytes, version 3 (little-endian; cell deltas of 6-byte cells and
  * voxel values of record value form 2):
  *   'T' 'L' 'V' 'U', u8 version, u8 chunk edge, u8 chunk codec version,
- *   u8 record value form of its deltas (record.ts), u32 chunk count, then per chunk: u32 grid, i16 cx,
- *   i16 cy, i16 cz, u8 kind (0 cell delta, 1 image, 2 absent), u32 length,
+ *   u8 record value form of its deltas (record.ts), u32 entry count, then per entry: u32 grid, i16 cx,
+ *   i16 cy, i16 cz, u8 kind (0 cell delta, 1 image, 2 absent, 3 column tile), u32 length,
  *   the payload; then the CRC-32 of everything before it.
+ *
+ * Kind 3 (version 3) is a layer's column tile before a column stroke: the
+ * grid field holds the layer id, cx and cz the tile's chunk column, cy which
+ * grid of the layer (0 its channels, 1 its mask), and the payload the tile as
+ * `encodeColumnTile` writes it (none: the tile was absent). Version 2 records
+ * (no tiles) are read as before.
  */
 import { crc32 } from '@thirdlight/shared';
 import { CellDelta } from './cell-delta';
@@ -21,16 +27,56 @@ import type { ChunkGrid } from './coords';
 import { UNDO_CHUNK_HEADER_BYTES, UNDO_MEMORY_BUDGET_BYTES, undoRecordBytes, type ChunkUndo } from './edit-apply';
 import { PALETTE_CODEC_VERSION, readPaletteHeader } from './palette-codec';
 import { checkValueForm, RECORD_VALUE_FORM } from './record';
+import { checkColumnTileBytes } from './layers/column-grid';
 
-/** The undo record format this build writes and reads. */
-export const UNDO_RECORD_VERSION = 2;
+/** The undo record format this build writes. */
+export const UNDO_RECORD_VERSION = 3;
+
+/** The undo record versions this build reads. */
+const UNDO_RECORD_READS: readonly number[] = [2, 3];
+
+/**
+ * A layer's column tile as it was before a column stroke: which layer and
+ * grid (`c` its channels, `m` its mask), the tile's chunk column, and the
+ * tile's bytes (`encodeColumnTile`; empty: it was absent).
+ */
+export interface TileUndo {
+  readonly layer: number;
+  readonly file: 'c' | 'm';
+  readonly tx: number;
+  readonly tz: number;
+  readonly before: Uint8Array;
+}
+
+/** One entry of an undo record: a chunk's before-state, or a layer's column tile. */
+export type UndoEntry = ChunkUndo | TileUndo;
+
+/** Whether an undo entry is a column tile. */
+export function isTileUndo(e: UndoEntry): e is TileUndo {
+  return 'layer' in e;
+}
+
+/** A record's chunks, refusing a record that holds a column tile (a stroke's record never does). */
+export function chunkUndos(record: readonly UndoEntry[]): ChunkUndo[] {
+  return record.map((e) => {
+    if (isTileUndo(e)) throw new RangeError(`undo record: a column tile of layer ${e.layer} where chunks were expected`);
+    return e;
+  });
+}
+
+/** Bytes an undo record holds in memory (what the budget counts). */
+export function undoEntryBytes(record: readonly UndoEntry[]): number {
+  let n = 0;
+  for (const e of record) n += isTileUndo(e) ? UNDO_CHUNK_HEADER_BYTES + e.before.length : undoRecordBytes([e]);
+  return n;
+}
 
 const MAGIC = [0x54, 0x4c, 0x56, 0x55] as const;
 const HEADER = 12;
 
 /** The record's bytes (see the file comment). */
-export function encodeUndoRecord(grid: ChunkGrid, record: readonly ChunkUndo[]): Uint8Array {
-  const payloads = record.map((u) => (u.before.kind === 'delta' ? u.before.delta.encode() : u.before.bytes));
+export function encodeUndoRecord(grid: ChunkGrid, record: readonly UndoEntry[]): Uint8Array {
+  const payloads = record.map((u) => (isTileUndo(u) ? u.before : u.before.kind === 'delta' ? u.before.delta.encode() : u.before.bytes));
   let n = HEADER + 4;
   for (const p of payloads) n += UNDO_CHUNK_HEADER_BYTES + (p?.length ?? 0);
   const out = new Uint8Array(n);
@@ -44,11 +90,12 @@ export function encodeUndoRecord(grid: ChunkGrid, record: readonly ChunkUndo[]):
   let at = HEADER;
   record.forEach((u, k) => {
     const p = payloads[k] ?? null;
-    view.setUint32(at, u.grid, true);
-    view.setInt16(at + 4, u.cx, true);
-    view.setInt16(at + 6, u.cy, true);
-    view.setInt16(at + 8, u.cz, true);
-    out[at + 10] = u.before.kind === 'delta' ? 0 : p === null ? 2 : 1;
+    const tile = isTileUndo(u);
+    view.setUint32(at, tile ? u.layer : u.grid, true);
+    view.setInt16(at + 4, tile ? u.tx : u.cx, true);
+    view.setInt16(at + 6, tile ? (u.file === 'c' ? 0 : 1) : u.cy, true);
+    view.setInt16(at + 8, tile ? u.tz : u.cz, true);
+    out[at + 10] = tile ? 3 : u.before.kind === 'delta' ? 0 : p === null ? 2 : 1;
     view.setUint32(at + 11, p?.length ?? 0, true);
     at += UNDO_CHUNK_HEADER_BYTES;
     if (p !== null) {
@@ -61,16 +108,17 @@ export function encodeUndoRecord(grid: ChunkGrid, record: readonly ChunkUndo[]):
 }
 
 /** Reads {@link encodeUndoRecord}'s bytes; throws on damage, another edge or an unknown version. */
-export function decodeUndoRecord(grid: ChunkGrid, bytes: Uint8Array): ChunkUndo[] {
+export function decodeUndoRecord(grid: ChunkGrid, bytes: Uint8Array): UndoEntry[] {
   if (bytes.length < HEADER + 4 || !MAGIC.every((b, i) => bytes[i] === b)) throw new RangeError('undo record: bad magic');
-  if (bytes[4] !== UNDO_RECORD_VERSION) throw new RangeError(`undo record: unknown version ${bytes[4]}`);
+  if (!UNDO_RECORD_READS.includes(bytes[4]!)) throw new RangeError(`undo record: unknown version ${bytes[4]}`);
+  const version = bytes[4]!;
   if (bytes[5] !== grid.edge || bytes[6] !== PALETTE_CODEC_VERSION) throw new RangeError('undo record: another chunk edge or codec');
   checkValueForm('undo record', bytes[7]!);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const end = bytes.length - 4;
   if (crc32(bytes.subarray(0, end)) !== view.getUint32(end, true)) throw new RangeError('undo record: checksum mismatch');
   const count = view.getUint32(8, true);
-  const out: ChunkUndo[] = [];
+  const out: UndoEntry[] = [];
   let at = HEADER;
   for (let k = 0; k < count; k++) {
     if (at + UNDO_CHUNK_HEADER_BYTES > end) throw new RangeError('undo record: truncated');
@@ -89,7 +137,10 @@ export function decodeUndoRecord(grid: ChunkGrid, bytes: Uint8Array): ChunkUndo[
       readPaletteHeader(grid, p);
       out.push({ grid: g, cx, cy, cz, before: { kind: 'image', bytes: p } });
     } else if (kind === 2 && len === 0) out.push({ grid: g, cx, cy, cz, before: { kind: 'image', bytes: null } });
-    else throw new RangeError(`undo record: chunk kind ${kind}`);
+    else if (kind === 3 && version >= 3 && (cy === 0 || cy === 1)) {
+      checkColumnTileBytes(p);
+      out.push({ layer: g, file: cy === 0 ? 'c' : 'm', tx: cx, tz: cz, before: p });
+    } else throw new RangeError(`undo record: chunk kind ${kind}`);
   }
   if (at !== end) throw new RangeError('undo record: trailing bytes');
   return out;
@@ -112,7 +163,7 @@ export interface UndoSpill {
  * record, nor a take miss a record that is between memory and disk.
  */
 export class UndoStore {
-  private readonly held = new Map<number, { record: ChunkUndo[]; bytes: number }>();
+  private readonly held = new Map<number, { record: UndoEntry[]; bytes: number }>();
   private readonly spilled = new Map<number, number>();
   private nextId = 1;
   private heldBytes = 0;
@@ -135,10 +186,10 @@ export class UndoStore {
   }
 
   /** Keeps a record; returns its id. Spills the oldest records while memory is over budget. */
-  put(record: readonly ChunkUndo[]): Promise<number> {
+  put(record: readonly UndoEntry[]): Promise<number> {
     const id = this.nextId++;
     return this.serial(async () => {
-      const bytes = undoRecordBytes(record);
+      const bytes = undoEntryBytes(record);
       this.held.set(id, { record: [...record], bytes });
       this.heldBytes += bytes;
       // Oldest first: Map iteration is insertion order, and ids only grow.
@@ -159,7 +210,7 @@ export class UndoStore {
   }
 
   /** The record (from memory or the spill), forgetting it. */
-  take(id: number): Promise<ChunkUndo[]> {
+  take(id: number): Promise<UndoEntry[]> {
     return this.serial(async () => {
       const h = this.held.get(id);
       if (h !== undefined) {

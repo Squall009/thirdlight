@@ -359,6 +359,17 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 - 2026-12-11 (owner): plan approved; q1 changed: manual edits only ever land on manual layers (`sculpt`, `height`,
   `paint`, `stamp`), never on generated ones; q2–q4 defaults stand. Register row of the same date.
 
+- 2026-12-12 (56.1 agent): L1 entries list their files (`files`, and `mask: { on, files }`), as the world grid's
+  regions are; a biome layer's settings carry `nextBiome` so a deleted biome id is never given again (as `nextLayer`).
+- 2026-12-12 (56.1 agent): a mask tile's default is 255 (stored in the `TLVC` header with every channel's default), so
+  a mask switched on changes nothing until painted; every other channel's default is 0.
+- 2026-12-12 (56.1 agent): `editLayer` heights are in height steps everywhere (`raise`/`lower` `strength` 1 … 32,767,
+  `flatten` `target`); shares (0 … 1) for smooth, flatten, paint, erase and masks.
+- 2026-12-12 (56.1 agent): until 56.5, a voxel stroke into a layered world is refused `layer_not_built` (only the
+  compile writes `grid-0/`); a stroke naming a height, paint or stamp layer `layer_wrong_kind`; at most one spline layer.
+- 2026-12-12 (56.1 agent): `LAYER_DUG_VALUE` is a whole dry terrain cell of material 4,095; a dug store's file names
+  start `d.` (`regionFileName`'s prefix), its header the world grid's id 0.
+
 - 2026-12-12 (lead, 56.0 decision): budgets as above (in-command 16 columns; batches ring-first 81, then 64 or 250 ms;
   far follow ≥ 256 columns or 10 s; cache 1 GiB a world, selected layer only); the 5 s target is the ground, plants and
   water follow within about 10 s once bounded to the dirty box (56.9, 56.10). No owner stop: the ground meets the target.
@@ -368,7 +379,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | Item | State |
 |---|---|
 | 56.0 | done — measured (Results 56.0): fold 11–24 ms a column, batch write ~0.1 s, ground ring in ~1.5–4 s; misses are followers (far ≥ 4.9 s a call, a dressed tile 30–47 s, water re-fill 11 s); G42 peak 8.6 GB; suggests N 16, ring-first batches, cache 1 GiB; bench `layer-costs`, 32bcb460 |
-| 56.1–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.1 | done — formats L1–L9: manifest `layers`/`nextLayer`, sculpt cells + dug stores, `TLVC` v1, keys, command v8, `editLayer` v1, undo v3; spec §3.12; 27 unit tests, (commit below) |
+| 56.2–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -460,6 +472,19 @@ latency, not overhead); **far follow its own batch** (≥ 256 columns or ≥ 10 
 = 1 GiB** a world (the whole 10 km world's one layer). A deep fold is not slow (each kind adds 0.1–4 ms to a 4–6 ms
 read), so "the nearest cached layer under it" and several kept layers are not needed. `world.json`'s listing costs
 3 ms at 4,843 names: no `files.json`.
+
+### 56.1 — formats (2026-12-12)
+
+Built as spec §3.12: `@thirdlight/voxel` `layers/` (`layer-format.ts` kinds, channel forms, `LAYER_DUG_VALUE`,
+`LAYER_HEIGHT_STEPS`, `LAYER_CACHE_BUDGET_BYTES`; `column-grid.ts` `TLVC` v1; `sculpt-stores.ts`; `layer-key.ts`;
+`edit-layer.ts`), stroke command v8, undo record v3; workspace `voxel-world-layers.ts` (L1 parse and bytes, the
+stroke refusals) and `voxel-layer-files.ts` (sculpt stores, column grid files, `compiled.json`, cache keys). Unit
+tests: `layers/layer-formats.test.ts` (18: round trips byte for byte, canonical bytes in any order, a uniform region a
+table with no data, each refusal named, undo v2 read and v3 tiles) and `voxel-world-layers.test.ts` (9, real files and
+a real `VoxelWorlds`: a manifest with a stack byte for byte and one without as before, stack refusals, both sculpt
+stores in any write order, a foreign dug value and a cell in both refused on write and on read, zstd column grids, a
+listed missing file as damage, keys, `layer_not_manual` / `layer_wrong_kind` / `layer_not_found` /
+`layer_not_built` with `grid-0/` unchanged). Nothing visual; nothing unverified.
 
 ## 10. Left out, noted for later
 
