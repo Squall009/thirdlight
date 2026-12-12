@@ -57,6 +57,7 @@ export interface TrimCheckView {
 import { type CommandResult, type ProjectFileListing, type IntegrityEntryView, type FileCheckView, makeAssetId, SessionClientCore } from './client-core';
 import { FetchGate } from './fetch-gate';
 import type { HeightmapRead } from './heightmap-import';
+import type { LayerStackRead } from './voxel-layers';
 
 /**
  * Texture-array requests in flight at once. The backend assembles arrays one at a time, so two keep it busy (one
@@ -1002,6 +1003,25 @@ export class SessionClient extends SessionClientCore {
    * Which textures carry a height in A, as the backend checks a layered surface's albedos: `height`, `flat` (none:
    * its blends are soft, a brightness height stands in), or null (not a readable single texture). Null on a failure.
    */
+  /** A voxel world's layer stack (null: no stack yet) and its compile's progress, as the Layers panel shows them; null on a failure. */
+  async voxelLayers(world: string): Promise<LayerStackRead | null> {
+    try {
+      const r = await this.request<{ ok: true } & LayerStackRead>(`/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/layers`, { method: 'GET' });
+      return { layers: r.layers, pending: r.pending };
+    } catch {
+      return null;
+    }
+  }
+
+  /** The layer the brush targets in a world (null: none): the backend keeps the composite below it cached. A hint: a failure is ignored. */
+  async selectVoxelLayer(world: string, layer: number | null): Promise<void> {
+    try {
+      await this.request(`/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/layers/select`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ layer }) });
+    } catch {
+      // A lost hint costs a cache, never content.
+    }
+  }
+
   /** The material ids the cells of the project's voxel worlds hold, recorded or not (empty: none, or not known). */
   async heldVoxelIds(): Promise<ReadonlySet<number>> {
     try {

@@ -189,6 +189,25 @@ export type VoxelWorldOpArgs =
       args: { world: string; layer: number; on?: boolean; name?: string };
     }
   | {
+      op: 'moveVoxelLayer';
+      /**
+       * A layer of the world's stack moved under `below` (a layer's id; absent: under the props row, the top of what
+       * compiles). Order decides who wins where two layers write. The base stays at the bottom and the props row at
+       * the top. The regions the moved layer holds anything in compile again. One undo step on the project's line.
+       */
+      args: { world: string; layer: number; below?: number };
+    }
+  | {
+      op: 'deleteVoxelLayer';
+      /**
+       * A manual layer taken out of the world's stack; its folder is moved aside into the project's cache, so the
+       * undo brings it back as it was. The regions it held anything in compile again. The base, the props row and the
+       * generated layers are refused (`layer_not_manual`), as is the stack's only sculpt layer (strokes naming no layer
+       * land on it). One undo step on the project's line.
+       */
+      args: { world: string; layer: number };
+    }
+  | {
       op: 'editLayer';
       /**
        * A column stroke on a height or paint layer's own grid, or on its mask (`editLayer` v1: one brush drag, sent at
@@ -471,7 +490,11 @@ export interface VoxelCommandApplied {
    * columns its compile left queued (written later in batches, each on the editors' feed as `compileLayers`); for a
    * column stroke, the samples of the layer's grid it changed.
    */
-  readonly layers?: { readonly queued: number; readonly layer?: number; readonly samples?: number };
+  /**
+   * A layered change: the chunk columns left to the compile, the layer it landed on, the samples a column stroke
+   * changed, and the layers that are on above it and hold something where it landed (it may not show under them).
+   */
+  readonly layers?: { readonly queued: number; readonly layer?: number; readonly samples?: number; readonly over?: readonly number[] };
 }
 
 export type VoxelCommandResult = VoxelCommandApplied | { ok: false; error: VoxelWorldError };
@@ -508,7 +531,7 @@ export interface HistoryEntry {
   /** A stroke into a sculpt layer: the layer, and the record of its dug store (`id` steps its cells store). */
   readonly layer?: { readonly id: number; readonly dug: number };
   /** A layer op: the world's stack before and after it. */
-  readonly stack?: { readonly before: LayerStack; readonly after: LayerStack };
+  readonly stack?: { readonly before: LayerStack; readonly after: LayerStack; readonly aside?: LayerAside };
   /**
    * A column stroke (`editLayer`): the layer whose grid tiles its record (`id`) holds, and whether the stroke switched
    * the layer's mask on (a mask painted on a layer that had none: taken off again when an undo leaves it no file).
@@ -525,6 +548,12 @@ export interface HistoryEntry {
 export interface LayerStack {
   readonly layers: readonly VoxelLayer[];
   readonly nextLayer: number;
+}
+
+/** A deleted layer's folder, moved aside for its undo: the layer, and where its folder lies meanwhile. */
+export interface LayerAside {
+  readonly layer: number;
+  readonly path: string;
 }
 
 /** What a world folder holds as this process last read or wrote it. */

@@ -413,6 +413,12 @@ export class LayerCompiler {
     return this.pending(w);
   }
 
+  /** Columns of the ring round a world's focus still waiting or in flight (none without a focus or a compile). */
+  ringPendingOf(w: OpenWorld): number {
+    const s = this.runs.get(worldKey(w));
+    return s === undefined ? 0 : this.ringPending(s);
+  }
+
   /** Columns of the ring round the focus still waiting or in flight (none without a focus). */
   private ringPending(s: WorldRun): number {
     const f = s.queue.focus;

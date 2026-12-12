@@ -423,6 +423,19 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   the manifest leaves an unlayered world and a base folder made again next time). The world's stroke history is
   dropped (its strokes describe the world before the stack); the base's links are counted by inode, not assumed.
 
+- 2026-12-12 (56.11 agent): with no layer (or a generated one) selected, Paint is cell paint into the Hand edits sculpt
+  layer (wetness, walls and caves as before); the Hand paint layer takes column paint once selected. A height layer's
+  Add / Dig raise / lower a cell (0.5 m, `LAYER_RAISE_STEPS`) at the brush's middle a stroke; a soft rim is half the
+  radius. Mask and Erase are the panel's switches, not new tools (Dig erases a mask). `editLayerOf` moved to
+  `@thirdlight/voxel` (the editor routes by it too).
+- 2026-12-12 (56.11 agent): `moveVoxelLayer {layer, below?}` keeps the base at the bottom and the props row on top and
+  compiles only the moved layer's regions (the one layer a move explains; else every layer whose place changed);
+  `deleteVoxelLayer` takes manual layers only, never the stack's only sculpt layer, its folder aside in
+  `cache/voxel-layer-trash/<process>/` (a later process removes it). A stroke's answer names the layers on above it
+  holding anything where it landed (`layers.over`, at the grain they are stored: chunks, tiles, spline boxes); the
+  panel reads `GET …/voxels/:world/layers` (stack, pending, ring) each second while compiling and posts its selection
+  to `…/layers/select`. The panel shows on Sculpt, Paint, Fill and Select.
+
 ## Progress
 
 | Item | State |
@@ -437,7 +450,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.8 | done — spline layer folded over the composite below; layered worlds keep no TLVO record or misfit, compile box(before)∪box(after); adopted spline worlds take strokes; 1 unit test over HTTP + 1 fold test, 827dc48b |
 | 56.9 | done — media tail: folds carry bodies' media, bodies followed round the moved columns in the batch's write, paints skip them; body writes in layered worlds; props row + `setVoxelLayer`; overlay plant write bounded; Problems for floating props not built; 3 unit tests, d0ee662a6 |
 | 56.12 | done — export settles the compile before the far field, ships its compiled regions and no stack file (same bytes as the voxels without layers); Play waits for the ring round the Scene view's camera ("compiling layers: N regions"); a running game refuses a stroke naming a layer; bdb7a5cf1 |
-| 56.7, 56.10, 56.11, 56.13 (56a) | not started (approved 2026-12-11) |
+| 56.11 | done — Layers panel (`world-layers.tsx`, `session/voxel-layers.ts`): list, add, rename, drag/step move, on/off, delete, select as target, mask/erase, progress; `moveVoxelLayer`, `deleteVoxelLayer`, strokes routed, `over` on the status line; 9 unit tests + 1 HTTP; look unverified, COMMIT |
+| 56.7, 56.10, 56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -710,6 +724,22 @@ and lengths. `layer-formats.test.ts` (+1: `runtimeEditCommand`), `play-start.tes
 words). Not tested: a Play edit reaching no layer file is shown only by the path (the run-time apply writes the game's
 memory; Play's locator serves no layer path), no Play started in a browser; Play's start ring is the Scene view's
 camera, not the player's spawn.
+
+### 56.11 — the Layers panel (2026-12-12)
+
+Workspace: `moveVoxelLayer` and `deleteVoxelLayer` (`LayerStrokes.move` / `remove`, one undo step each through the
+stack step; `toStack` compiles layers that move or come back, moving a deleted layer's folder aside or back with the
+stack written), `layersOver` (`voxel-layer-over.ts`, the answer's `layers.over`), `VoxelWorldLayers.stack`; backend
+`GET …/voxels/:world/layers` and `POST …/layers/select`. Editor: `session/voxel-layers.ts` (rows, each control's
+command, `brushLayerTarget`, `layerStrokeRequest`: a brush stroke as a voxel stroke naming its sculpt layer or as an
+`editLayer` column stroke, the status words), `ui/editmode/world-layers.tsx` (the panel), `useVoxelBrush` (strokes,
+fills and pastes sent to the target; the panel's commands and reads). Unit tests: `voxel-layer-ops.test.ts` (2, real
+files: two painted layers swap their winner on a move and back on undo/redo, a delete shows the lower paint and its
+undo puts the folder back byte for byte, every refusal by code, `over` named and not named, the panel's read),
+`voxel-layers.test.ts` (6: rows, each control's arguments, the routing of every rail and kind, each converted stroke
+read by `canonicalEditLayer` / `canonicalEditCommand`, the words), `voxel-layer-sculpt.test.ts` (+1 over HTTP: the
+route's stack and progress, select, 401 and 400, a move and a delete undone; the dig's answer names Hills over it).
+**Unverified**: the panel in a browser (drag, rename, the status line); nothing looked at.
 
 ## 10. Left out, noted for later
 

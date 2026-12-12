@@ -21,9 +21,9 @@
  * the stack before and after. A world that is no stack yet is made one first
  * (voxel-layer-adopt.ts); its undo takes the layer out again, never the stack.
  */
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { CellSet, SPLINE_WRITER, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { CellSet, SPLINE_WRITER, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, editLayerOf, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
 import { compiledLayers, layerFileRegion, type StackSplines } from './voxel-layer-keys';
 import { ChunkCodec, foldLayerView, LayerKindNotBuilt } from './voxel-layer-column';
 import type { LayerCompiler, LayerCompiled } from './voxel-layer-runner';
@@ -32,9 +32,10 @@ import type { WaterWorld } from './voxel-water';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 import { RegionWorld, type PreparedSave, type StagedFile, type StagedOutcome } from './voxel-world-files';
 import { LAYER_NAME_MAX, layerFolder, PAINT_LAYER_DEPTH_M, type VoxelLayer } from './voxel-world-layers';
+import { layersOver } from './voxel-layer-over';
 import { worldOptions } from './voxel-world-manifest';
 import { changedRefusal } from './voxel-world-open';
-import { ANSWERS_KEPT, NO_CELLS, refuse, type HistoryEntry, type LayerStack, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
+import { ANSWERS_KEPT, NO_CELLS, refuse, type HistoryEntry, type LayerAside, type LayerStack, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelStepDirection, type VoxelWorldError } from './voxel-world-answers';
 
 /** A layer store's prepared saves, written with the world's staged write. */
 export interface LayerStoreSave {
@@ -60,6 +61,8 @@ export interface LayerStrokeHost {
   adopt(w: OpenWorld): Promise<{ ok: false; error: VoxelWorldError } | null>;
   /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
+  /** A new place for a deleted layer's folder while its delete can be undone (null: the project has no folder). */
+  aside(w: OpenWorld, layer: number): string | null;
 }
 
 /** A sculpt layer's two stores as this process holds them, with the listing they were opened from. */
@@ -402,6 +405,72 @@ export class LayerStrokes {
     return out;
   }
 
+  /** The layer an op names (`a.layer`), or its refusal. */
+  private named(w: OpenWorld, a: Record<string, unknown>): { ok: true; layers: readonly VoxelLayer[]; l: VoxelLayer } | { ok: false; error: VoxelWorldError } {
+    const layers = w.manifest.layers;
+    if (layers === undefined) return refuse('layer_not_found', 'not_found', `voxel world ${w.name} is no layer stack`, '/args/layer');
+    const id = a.layer;
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0) return refuse('invalid_args', 'validation', 'layer is the id of a layer of the world', '/args/layer');
+    const l = layers.find((x) => x.id === id);
+    if (l === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${id}`, '/args/layer');
+    return { ok: true, layers, l };
+  }
+
+  /** A layer op as one undo step: written and compiled to `after`, its step taken off again when that is refused. */
+  private async stackStep(w: OpenWorld, op: 'moveVoxelLayer' | 'deleteVoxelLayer', layers: readonly VoxelLayer[], after: readonly VoxelLayer[], layer: number, requestId: string | null, t0: number, aside?: LayerAside): Promise<VoxelCommandResult> {
+    const nextLayer = w.manifest.nextLayer ?? layers.length;
+    const before: LayerStack = { layers, nextLayer };
+    const target: LayerStack = { layers: after, nextLayer };
+    const stroke = this.host.nextStroke();
+    w.history.push({ stroke, id: await w.undo.put([]), cells: 0, box: { ...NO_CELLS }, parts: 0, materialSwaps: [], stack: { before, after: target, ...(aside !== undefined ? { aside } : {}) } });
+    for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
+    const out = await this.toStack(w, op, target, requestId, stroke, t0, aside === undefined ? undefined : { from: join(w.dir, layerFolder(aside.layer)), to: aside.path });
+    if (out.ok) return this.remember(w, requestId, { ...out, layers: { queued: out.layers?.queued ?? 0, layer } });
+    w.history.pop();
+    return out;
+  }
+
+  /**
+   * `moveVoxelLayer` (in the world's queue, after its checks): a layer moved under `below` (absent: under the props
+   * row). The base stays at the bottom, the props row at the top; the regions the moved layer holds anything in
+   * compile again (where it holds nothing its place changes no cell). One undo step, as a layer op.
+   */
+  async move(w: OpenWorld, a: Record<string, unknown>, requestId: string | null): Promise<VoxelCommandResult> {
+    const t0 = performance.now();
+    const n = this.named(w, a);
+    if (!n.ok) return n;
+    const { layers, l } = n;
+    if (l.kind === 'base' || l.kind === 'props') return refuse('invalid_args', 'validation', `the ${l.kind === 'base' ? 'base layer stays at the bottom' : 'props row stays at the top'} of the stack`, '/args/layer');
+    const below = a.below;
+    if (below !== undefined && (typeof below !== 'number' || !Number.isInteger(below) || below < 0)) return refuse('invalid_args', 'validation', 'below is the id of the layer it goes under', '/args/below');
+    if (below === l.id) return refuse('invalid_args', 'validation', 'a layer cannot go under itself', '/args/below');
+    if (below !== undefined && !layers.some((x) => x.id === below)) return refuse('layer_not_found', 'not_found', `the world has no layer ${below}`, '/args/below');
+    if (below === layers[0]?.id) return refuse('invalid_args', 'validation', 'nothing goes under the base layer', '/args/below');
+    const rest = layers.filter((x) => x.id !== l.id);
+    const at = below !== undefined ? rest.findIndex((x) => x.id === below) : rest.findIndex((x) => x.kind === 'props');
+    const after = at < 0 ? [...rest, l] : [...rest.slice(0, at), l, ...rest.slice(at)];
+    if (after.every((x, i) => x.id === layers[i]!.id)) return refuse('no_change', 'validation', `layer ${l.id} (${l.name}) already is there`);
+    return this.stackStep(w, 'moveVoxelLayer', layers, after, l.id, requestId, t0);
+  }
+
+  /**
+   * `deleteVoxelLayer` (in the world's queue, after its checks): a manual layer taken out of the stack, its folder
+   * moved aside (the step's undo moves it back), its regions compiled again. The stack's only sculpt layer stays:
+   * strokes naming no layer land on it.
+   */
+  async remove(w: OpenWorld, a: Record<string, unknown>, requestId: string | null): Promise<VoxelCommandResult> {
+    const t0 = performance.now();
+    const n = this.named(w, a);
+    if (!n.ok) return n;
+    const { layers, l } = n;
+    if (!isManualLayerKind(l.kind)) return refuse('layer_not_manual', 'validation', `layer ${l.id} (${l.name}) is a ${l.kind} layer, made and changed through its own sources: only a manual layer (sculpt, height, paint, stamp) is deleted`, '/args/layer');
+    const rest = layers.filter((x) => x.id !== l.id);
+    if (l.kind === 'sculpt' && editLayerOf(rest) === null) return refuse('invalid_args', 'validation', `layer ${l.id} (${l.name}) is the stack's only sculpt layer, where strokes naming no layer land: add another sculpt layer first`, '/args/layer');
+    const path = this.host.aside(w, l.id);
+    if (path === null) return refuse('write_failed', 'internal', `voxel world ${w.name}: no project folder to keep the deleted layer in`);
+    return this.stackStep(w, 'deleteVoxelLayer', layers, rest, l.id, requestId, t0, { layer: l.id, path });
+  }
+
   /** The stack written as given (the layers' files as the world holds them now): a refusal, or null once written. */
   writeStack(w: OpenWorld, s: LayerStack): { ok: false; error: VoxelWorldError } | null {
     const now = new Map((w.manifest.layers ?? []).map((l) => [l.id, l]));
@@ -424,8 +493,10 @@ export class LayerStrokes {
       return refuse('history_gone', 'conflict', `voxel world ${w.name} is no layer stack any more: its layer step ${top.stroke} cannot be ${op === 'undo' ? 'undone' : 'redone'}`);
     }
     const target = op === 'undo' ? top.stack!.before : top.stack!.after;
+    const aside = top.stack!.aside;
+    const folder = aside === undefined ? undefined : join(w.dir, layerFolder(aside.layer));
     from.pop();
-    const out = await this.toStack(w, op, target, requestId, top.stroke, t0);
+    const out = await this.toStack(w, op, target, requestId, top.stroke, t0, aside === undefined ? undefined : op === 'undo' ? { from: aside.path, to: folder! } : { from: folder!, to: aside.path });
     if (!out.ok) {
       from.push(top);
       return out;
@@ -435,22 +506,36 @@ export class LayerStrokes {
   }
 
   /**
-   * The stack set to `target` and compiled where it changes compiled cells: each layer that goes, or is switched on
-   * or off, compiled out (or in) over the regions it holds files in (the spline layer: over its splines' boxes).
+   * The stack set to `target` and compiled where it changes compiled cells: each layer that goes, comes back, moves,
+   * or is switched on or off, compiled out (or in) over the regions it holds files in (the spline layer: over its
+   * splines' boxes). `folder`: a deleted layer's folder moved aside (or back) with the stack written.
    */
-  private async toStack(w: OpenWorld, op: VoxelCommandApplied['op'], target: LayerStack, requestId: string | null, stroke: number, t0: number): Promise<VoxelCommandApplied | { ok: false; error: VoxelWorldError }> {
+  private async toStack(w: OpenWorld, op: VoxelCommandApplied['op'], target: LayerStack, requestId: string | null, stroke: number, t0: number, folder?: { readonly from: string; readonly to: string }): Promise<VoxelCommandApplied | { ok: false; error: VoxelWorldError }> {
     const now = w.manifest.layers!;
     const wanted = new Map(target.layers.map((l) => [l.id, l]));
-    // Gone, or switched: what each changes of the compiled cells is where it holds anything.
-    const moved = now.filter((l) => l.kind !== 'props' && (!wanted.has(l.id) || wanted.get(l.id)!.on !== l.on));
+    // Gone, switched or moved: what each changes of the compiled cells is where it holds anything.
+    const reordered = new Set(reorderedLayers(now, target.layers));
+    const held = new Set(now.map((l) => l.id));
+    // A layer the target lists that the stack does not (a delete undone) comes back holding its files.
+    const moved = [...now.filter((l) => l.kind !== 'props' && (!wanted.has(l.id) || wanted.get(l.id)!.on !== l.on || reordered.has(l.id))), ...target.layers.filter((l) => l.kind !== 'props' && !held.has(l.id))];
     const holding = moved.filter((l) => l.files.length > 0 || l.kind === 'spline');
     const kind = holding.length === 0 ? null : notBuilt(target.layers);
     if (kind !== null) return notBuiltRefusal(w, kind);
     // The lowest place in either stack: the compile goes from the layer under it up.
-    const at = holding.length === 0 ? -1 : Math.min(...holding.map((l) => compiledLayers(now).findIndex((x) => x.id === l.id)));
+    const places = (l: VoxelLayer): number[] => [compiledLayers(now), compiledLayers(target.layers)].map((st) => st.findIndex((x) => x.id === l.id)).filter((i) => i >= 0);
+    const at = holding.length === 0 ? -1 : Math.min(...holding.flatMap(places));
     const boxes = holding.flatMap((l) => this.layerBoxes(w, l));
+    // A deleted layer's folder goes aside (or comes back) with the stack that drops (or lists) it.
+    const shift = folder !== undefined && existsSync(folder.from);
+    if (shift) {
+      mkdirSync(dirname(folder.to), { recursive: true });
+      renameSync(folder.from, folder.to);
+    }
     const refused = this.writeStack(w, target);
-    if (refused !== null) return refused;
+    if (refused !== null) {
+      if (shift) renameSync(folder.to, folder.from);
+      return refused;
+    }
     const compiled = boxes.length === 0 ? null : await this.host.compiler.follow(w, Math.max(0, at - 1), boxes);
     if (compiled === null) this.host.compiler.rekey(w);
     return this.answer(w, op, requestId, stroke, 0, boxRound(boxes), boxes, compiled ?? { compiled: null, queued: 0 }, undefined, t0, performance.now());
@@ -483,7 +568,9 @@ export class LayerStrokes {
     const c = compiled.compiled;
     const chunks = c?.chunks ?? [];
     const far = chunks.length === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks);
-    return { ok: true, op, requestId, world: w.name, revision: w.manifest.revision, far, cells, chunks, box, ...(boxes.length > 1 ? { boxes } : {}), parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke, duplicated: false, ms: { apply: t1 - t0, save: performance.now() - t1 }, layers: { queued: compiled.queued, ...(layer !== undefined ? { layer } : {}) } };
+    // A hand edit under a layer that writes where it landed may not show: the answer names those layers.
+    const over = layer !== undefined && STROKE_OPS.has(op) ? layersOver(w.dir, w.manifest, layer, boxes.length > 0 ? boxes : [box], this.host.splines(w)) : [];
+    return { ok: true, op, requestId, world: w.name, revision: w.manifest.revision, far, cells, chunks, box, ...(boxes.length > 1 ? { boxes } : {}), parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke, duplicated: false, ms: { apply: t1 - t0, save: performance.now() - t1 }, layers: { queued: compiled.queued, ...(layer !== undefined ? { layer } : {}), ...(over.length > 0 ? { over } : {}) } };
   }
 
   remember(w: OpenWorld, requestId: string | null, answer: VoxelCommandApplied): VoxelCommandApplied {
@@ -493,6 +580,28 @@ export class LayerStrokes {
     }
     return answer;
   }
+}
+
+/** The ops whose answers name the layers over the stroke (a hand edit, not its undo or a layer op). */
+const STROKE_OPS: ReadonlySet<string> = new Set(['editVoxels', 'editLayer', 'writeKitTestScene']);
+
+/**
+ * The layers kept in both stacks whose place among the others changed: the one layer moved when one move explains
+ * the change (its place changes cells only where it holds anything), else every layer whose place changed.
+ */
+export function reorderedLayers(now: readonly VoxelLayer[], next: readonly VoxelLayer[]): number[] {
+  const kept = new Set(next.map((l) => l.id));
+  const a = now.map((l) => l.id).filter((id) => kept.has(id));
+  const inA = new Set(a);
+  const b = next.map((l) => l.id).filter((id) => inA.has(id));
+  if (a.every((id, i) => id === b[i])) return [];
+  const without = (xs: readonly number[], id: number): number[] => xs.filter((x) => x !== id);
+  const one = a.find((id) => {
+    const x = without(a, id);
+    const y = without(b, id);
+    return x.every((v, i) => v === y[i]);
+  });
+  return one !== undefined ? [one] : a.filter((id, i) => b[i] !== id);
 }
 
 /** A refusal found while the view is edited (nothing of the layer is written yet). */

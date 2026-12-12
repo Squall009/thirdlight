@@ -140,6 +140,18 @@ export function isManualLayerKind(kind: LayerKind): boolean {
   return LAYER_KIND_FORMS[kind].manual;
 }
 
+/**
+ * A stack's edit layer: where a voxel stroke naming no layer lands. The Hand
+ * edits sculpt layer is made with the stack, so it is the sculpt layer of the
+ * lowest id; a later sculpt layer (a higher id) takes a stroke only when it is
+ * named. Null: the stack holds no sculpt layer.
+ */
+export function editLayerOf<L extends { readonly id: number; readonly kind: LayerKind }>(layers: readonly L[]): L | null {
+  let best: L | null = null;
+  for (const l of layers) if (l.kind === 'sculpt' && (best === null || l.id < best.id)) best = l;
+  return best;
+}
+
 /** A stamp layer's placement list, its one file. */
 export const LAYER_STAMPS_FILE = 'stamps.json';
 

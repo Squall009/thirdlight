@@ -1,8 +1,99 @@
-# Command op arguments (setLabels to writeKitTestScene)
+# Command op arguments (setDressing to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setDressing"></a>
+## setDressing
+
+Writes: [`content.dressings`](content-blocks-animators.md#content-dressings).
+
+Arguments (`args`):
+
+```ts
+{ dressing: DressingDef }
+```
+
+Types: [`DressingDef`](types-a-g.md#type-dressing-def).
+
+<a id="op-setEffect"></a>
+## setEffect
+
+Writes: [`content.effects`](content-blocks-animators.md#content-effects).
+
+Arguments (`args`):
+
+```ts
+{ effect: EffectDef }
+```
+
+Types: [`EffectDef`](types-a-g.md#type-effect-def).
+
+<a id="op-setEnvironment"></a>
+## setEnvironment
+
+Writes: [`content.environment`](content-blocks-environment.md#content-environment).
+
+Arguments (`args`):
+
+```ts
+{ environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
+```
+
+Types: [`EnvironmentConfig`](types-a-g.md#type-environment-config), [`SceneEnvironment`](types-p-u.md#type-scene-environment).
+
+<a id="op-setEventCues"></a>
+## setEventCues
+
+Writes: [`content.eventCues`](content-blocks-animators.md#content-eventCues).
+
+Arguments (`args`):
+
+```ts
+{ cues: EventCue[] }
+```
+
+Types: [`EventCue`](types-a-g.md#type-event-cue).
+
+<a id="op-setGraph"></a>
+## setGraph
+
+Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
+
+Arguments (`args`):
+
+```ts
+{ graph: GraphDocument }
+```
+
+Types: [`GraphDocument`](types-g-p.md#type-graph-document).
+
+<a id="op-setInput"></a>
+## setInput
+
+Writes: [`content.input`](content-blocks-environment.md#content-input).
+
+Arguments (`args`):
+
+```ts
+{ input: InputConfig | null }
+```
+
+Types: [`InputConfig`](types-g-p.md#type-input-config).
+
+<a id="op-setKit"></a>
+## setKit
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
+Arguments (`args`):
+
+```ts
+{ kit: RetiredObject }
+```
+
+Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 
 <a id="op-setLabels"></a>
 ## setLabels

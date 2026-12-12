@@ -252,6 +252,30 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, 200, { ok: true });
   };
 
+  /** GET …/voxels/:world/layers — the world's stack (null: no stack yet) and its compile's progress: what the Layers panel lists. */
+  const layerStack = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) return sendError(res, auth);
+    const r = await worlds.layers.stack(projectId, world);
+    sendJson(res, r.ok ? 200 : statusFor(r.error.cls), r);
+  };
+
+  /**
+   * POST …/voxels/:world/layers/select {layer: id | null} — the layer the editor's brush targets: the compile keeps the
+   * composite below it cached. A hint, not the project's state.
+   */
+  const layerSelect = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) return sendError(res, auth);
+    const body = await readBody(req);
+    if (!body.ok) return sendError(res, body.error);
+    const strict = parseStrictJsonBytes(body.bytes);
+    const layer = strict.ok ? (strict.value as { layer?: unknown } | null)?.layer : undefined;
+    if (!(layer === null || (typeof layer === 'number' && Number.isInteger(layer) && layer >= 0))) return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"layer": id | null}'));
+    await worlds.layers.select(projectId, world, layer);
+    sendJson(res, 200, { ok: true });
+  };
+
   /** A voxel world command from the command route (envelope already parsed as strict JSON); the voxel query is answered beside them. */
   const command = async (res: ServerResponse, projectId: string, envelope: Record<string, unknown>): Promise<void> => {
     if (envelope.op === VOXEL_QUERY_OP) return query(res, projectId, envelope);
@@ -266,5 +290,5 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, statusFor(r.error.cls), r);
   };
 
-  return { info, region, plants, heldIds, farInfo, farRegion, farBake, layerFocus, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
+  return { info, region, plants, heldIds, farInfo, farRegion, farBake, layerFocus, layerStack, layerSelect, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
 }

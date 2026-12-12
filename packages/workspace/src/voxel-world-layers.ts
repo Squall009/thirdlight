@@ -24,7 +24,7 @@
  */
 import { ID_RE } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
-import { BASE_LAYER_ID, BIOME_ID_MAX, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout, type VoxelEditCommand } from '@thirdlight/voxel';
+import { BASE_LAYER_ID, BIOME_ID_MAX, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout, type VoxelEditCommand } from '@thirdlight/voxel';
 import { parseHeightmapSpec, type HeightmapSpec } from './heightmap-source';
 import { refuse, type VoxelWorldError } from './voxel-world-answers';
 
@@ -236,18 +236,6 @@ export function propsRowEntry(id: number): VoxelLayer {
 /** Whether a world's prop overlay is drawn in the editor: always, unless its stack's props row is switched off (an export ships it either way). */
 export function propsRowShown(layers: readonly VoxelLayer[] | undefined): boolean {
   return layers?.find((l) => l.kind === 'props')?.on !== false;
-}
-
-/**
- * The world's edit layer: where a voxel stroke naming no layer lands. The
- * Hand edits sculpt layer is made with the stack, so it is the sculpt layer
- * of the lowest id; a later sculpt layer (a higher id) is a stroke's only
- * when it is named. Null: the stack holds no sculpt layer.
- */
-export function editLayerOf(layers: readonly VoxelLayer[]): VoxelLayer | null {
-  let best: VoxelLayer | null = null;
-  for (const l of layers) if (l.kind === 'sculpt' && (best === null || l.id < best.id)) best = l;
-  return best;
 }
 
 /**

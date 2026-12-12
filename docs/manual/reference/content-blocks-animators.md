@@ -112,7 +112,7 @@ State machines for model animation.
 Visual effects: particle systems authored as node graphs.
 
 - In every project: no
-- Written by: [`setEffect`](ops-detail-a-s.md#op-setEffect), [`deleteEffect`](ops-detail-a-s.md#op-deleteEffect), [`renameEffect`](ops-detail-a-s.md#op-renameEffect), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+- Written by: [`setEffect`](ops-detail-s-w.md#op-setEffect), [`deleteEffect`](ops-detail-a-s.md#op-deleteEffect), [`renameEffect`](ops-detail-a-s.md#op-renameEffect), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -184,7 +184,7 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 What grows on voxel materials: a scatter (stored as a dressing) is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is placed by the editor, stored by tile and stamped into the world.
 
 - In every project: no
-- Written by: [`setDressing`](ops-detail-a-s.md#op-setDressing), [`deleteDressing`](ops-detail-a-s.md#op-deleteDressing)
+- Written by: [`setDressing`](ops-detail-s-w.md#op-setDressing), [`deleteDressing`](ops-detail-a-s.md#op-deleteDressing)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -324,7 +324,7 @@ The menus around the game and its HUD, drawn with the project's UI documents: a 
 Sounds the game plays when a signal is sent or an event happens (a trigger entered, something collected, damaged, touched…), by name.
 
 - In every project: no
-- Written by: [`setEventCues`](ops-detail-a-s.md#op-setEventCues)
+- Written by: [`setEventCues`](ops-detail-s-w.md#op-setEventCues)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -403,7 +403,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 Standalone node graphs, edited in the graph editor.
 
 - In every project: no
-- Written by: [`setGraph`](ops-detail-a-s.md#op-setGraph), [`deleteGraph`](ops-detail-a-s.md#op-deleteGraph), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-s.md#op-deleteGraph), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

@@ -6,12 +6,14 @@
  * and a settle that waits for the compile. The compile itself is the runner
  * (voxel-layer-runner.ts), the one writer of a layered world's grid.
  */
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CellBox } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
 import { adoptWorld, type LayerAdopted, type WorldMedia } from './voxel-layer-adopt';
 import { LayerCompiler, type LayerCompiled, type LayerRunnerStats } from './voxel-layer-runner';
+import { LAYER_TRASH_SEGMENTS } from './voxel-layer-files';
 import { runLayerTaskHere, type FarCacheJobs } from './voxel-far-jobs';
 import { LayerStrokes, type LayerStoreSave } from './voxel-layer-strokes';
 import { LayerColumnStrokes } from './voxel-layer-column-strokes';
@@ -63,6 +65,16 @@ export interface LayerChange {
   readonly boxes: readonly CellBox[];
 }
 
+/** A world's stack as the editor's Layers panel reads it, and how far its compile is. */
+export interface LayerStackView {
+  readonly ok: true;
+  readonly world: string;
+  /** Bottom to top (null: the world is no stack yet, its region files its only layer). */
+  readonly layers: readonly VoxelLayer[] | null;
+  /** Chunk columns waiting or in flight, the regions they lie in, and those within the ring round the camera. */
+  readonly pending: { readonly columns: number; readonly regions: number; readonly ring: number };
+}
+
 /** A compile's answer: what it wrote now, and the columns left queued for the runner. */
 export type LayerCompileAnswer = VoxelCommandApplied & { readonly layers: { readonly queued: number } };
 
@@ -75,6 +87,11 @@ export class VoxelWorldLayers {
   readonly columns: LayerColumnStrokes;
   /** The splines' changes of layered worlds (voxel-layer-splines.ts). */
   readonly splines: LayerSplines;
+
+  /** This process's folder for deleted layers (its undo line is its own), and the projects whose older folders went. */
+  private readonly token = randomBytes(8).toString('hex');
+  private readonly swept = new Set<string>();
+  private asideNext = 1;
 
   constructor(private readonly host: LayerWorldsHost) {
     const why = (out: Exclude<StagedOutcome, { ok: true }>): string => (out.kind === 'external' ? `changed on disk outside this backend: ${out.changed.join(', ')}` : out.why);
@@ -109,9 +126,22 @@ export class VoxelWorldLayers {
         return out.ok ? null : out;
       },
       splines: (w) => host.splines(w),
+      aside: (w, layer) => this.asidePath(w, layer),
     });
     this.columns = new LayerColumnStrokes({ compiler: this.compiler, strokes: this.strokes, save: (w, files) => host.save(w, files), nextStroke: () => host.nextStroke(), splines: (w) => host.splines(w) });
     this.splines = new LayerSplines({ compiler: this.compiler, strokes: this.strokes, nextStroke: () => host.nextStroke() });
+  }
+
+  /** A new place for a deleted layer's folder, in this process's trash folder (older processes' removed once). */
+  private asidePath(w: OpenWorld, layer: number): string | null {
+    const projectDir = this.host.opts.projectDir(w.projectId);
+    if (projectDir === null) return null;
+    const root = join(projectDir, ...LAYER_TRASH_SEGMENTS);
+    if (!this.swept.has(projectDir)) {
+      this.swept.add(projectDir);
+      if (existsSync(root)) for (const d of readdirSync(root)) if (d !== this.token) rmSync(join(root, d), { recursive: true, force: true });
+    }
+    return join(root, this.token, `${this.asideNext++}-${w.name}-${layer}`);
   }
 
   /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow). */
@@ -213,6 +243,17 @@ export class VoxelWorldLayers {
     if (w.manifest.layers === undefined) return { columns: 0, regions: 0 };
     await queued(w, () => Promise.resolve());
     return this.compiler.ringSettled(w);
+  }
+
+  /** A world's stack and its compile's progress, as the Layers panel shows them (or why the world cannot be read). */
+  async stack(projectId: string, world: string): Promise<LayerStackView | { ok: false; error: VoxelWorldError }> {
+    const w = await this.host.load(projectId, world);
+    if ('ok' in w) return w;
+    return queued(w, async () => {
+      const fresh = await this.host.refresh(w);
+      if (!Array.isArray(fresh)) return fresh;
+      return { ok: true, world: w.name, layers: w.manifest.layers ?? null, pending: { ...this.compiler.pending(w), ring: this.compiler.ringPendingOf(w) } };
+    });
   }
 
   /** A world's columns waiting or in flight and the regions they lie in, now (null: no such world). */

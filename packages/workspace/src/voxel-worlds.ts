@@ -45,6 +45,7 @@ import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import { largePlantTable, plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, placedStructureGrids, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
+  editLayerOf,
   canonicalEditCommand,
   chunkUndos,
   editBounds,
@@ -106,7 +107,7 @@ import { applySplineChanges, listedSplineRecords, readSplineRecord, staleSplines
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 import { listedPropRegions } from './voxel-world-props';
-import { editLayerOf, propsRowShown, strokeLayerTarget } from './voxel-world-layers';
+import { propsRowShown, strokeLayerTarget } from './voxel-world-layers';
 import { VoxelWorldLayers } from './voxel-world-layer-ops';
 import type { LayerStoreSave } from './voxel-layer-strokes';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
@@ -797,7 +798,7 @@ export class VoxelWorlds {
     const args = envelope.args;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return refuse('invalid_request', 'validation', 'args must be an object', '/args');
     const a = args as Record<string, unknown>;
-    const allowed = op === 'editVoxels' || op === 'editLayer' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : op === 'setVoxelLayer' ? ['world', 'layer', 'on', 'name'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
+    const allowed = op === 'editVoxels' || op === 'editLayer' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : op === 'setVoxelLayer' ? ['world', 'layer', 'on', 'name'] : op === 'moveVoxelLayer' ? ['world', 'layer', 'below'] : op === 'deleteVoxelLayer' ? ['world', 'layer'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
     const extra = Object.keys(a).find((k) => !allowed.includes(k));
     if (extra !== undefined) return refuse('invalid_request', 'validation', `unknown field ${extra}`, `/args/${extra}`);
     if (typeof a.world !== 'string') return refuse('invalid_request', 'validation', 'args.world names the voxel world', '/args/world');
@@ -1048,6 +1049,8 @@ export class VoxelWorlds {
     // A layered world's hand edits land on its layers, and its layer ops change its stack: the compile writes its grid.
     if (op === 'addVoxelLayer') return this.layers.strokes.add(w, a, requestId);
     if (op === 'setVoxelLayer') return this.layers.strokes.set(w, a, requestId);
+    if (op === 'moveVoxelLayer') return this.layers.strokes.move(w, a, requestId);
+    if (op === 'deleteVoxelLayer') return this.layers.strokes.remove(w, a, requestId);
     if (op === 'editLayer') return this.layers.columns.stroke(w, a, requestId);
     if (op === SPLINE_WRITE_OP && layered) return this.layers.splines.write(w, a.changes as readonly SplineChange[], requestId);
     if ((op === 'undo' || op === 'redo') && layered) {

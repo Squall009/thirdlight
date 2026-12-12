@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setKit)
+# Command op arguments (acknowledgeBehaviorTrust to setDialogueSettings)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -465,6 +465,17 @@ Arguments (`args`):
 { voxelKitId: string }
 ```
 
+<a id="op-deleteVoxelLayer"></a>
+## deleteVoxelLayer
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A manual layer (`sculpt`, `height`, `paint`, `stamp`) taken out of the world's stack; its folder is moved aside into the project's cache (`cache/voxel-layer-trash/`), so the undo brings it back byte for byte, and the regions it held anything in compile again. The base, the props row and the generated layers are refused with `layer_not_manual`, the stack's only sculpt layer (where strokes naming no layer land) with `invalid_args`, an unknown layer with `layer_not_found`. One undo step on the project's line; what lies aside is removed by a later backend process.
+
+Arguments (`args`):
+
+```ts
+{ world: string; layer: number }
+```
+
 <a id="op-deleteVoxelWorld"></a>
 ## deleteVoxelWorld
 
@@ -636,6 +647,17 @@ interface MoveResourcesArgs {
   folders?: string[];
   to: string;
 }
+```
+
+<a id="op-moveVoxelLayer"></a>
+## moveVoxelLayer
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A layer of the world's stack moved under `below` (a layer's id; absent: under the props row, the top of what compiles). Order decides who wins where two layers write: the higher one. The base stays at the bottom and the props row at the top (`invalid_args`), as does a layer moved under itself or under the base; an unknown layer or `below` is refused with `layer_not_found`, a move to where it already is with `no_change`. The regions the moved layer holds anything in compile again (in batches when they are many, the answer's `layers.queued`). One undo step on the project's line.
+
+Arguments (`args`):
+
+```ts
+{ world: string; layer: number; below?: number }
 ```
 
 <a id="op-paintInstances"></a>
@@ -1110,94 +1132,3 @@ Arguments (`args`):
 ```
 
 Types: [`DialogueSettings`](types-a-g.md#type-dialogue-settings).
-
-<a id="op-setDressing"></a>
-## setDressing
-
-Writes: [`content.dressings`](content-blocks-animators.md#content-dressings).
-
-Arguments (`args`):
-
-```ts
-{ dressing: DressingDef }
-```
-
-Types: [`DressingDef`](types-a-g.md#type-dressing-def).
-
-<a id="op-setEffect"></a>
-## setEffect
-
-Writes: [`content.effects`](content-blocks-animators.md#content-effects).
-
-Arguments (`args`):
-
-```ts
-{ effect: EffectDef }
-```
-
-Types: [`EffectDef`](types-a-g.md#type-effect-def).
-
-<a id="op-setEnvironment"></a>
-## setEnvironment
-
-Writes: [`content.environment`](content-blocks-environment.md#content-environment).
-
-Arguments (`args`):
-
-```ts
-{ environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
-```
-
-Types: [`EnvironmentConfig`](types-a-g.md#type-environment-config), [`SceneEnvironment`](types-p-u.md#type-scene-environment).
-
-<a id="op-setEventCues"></a>
-## setEventCues
-
-Writes: [`content.eventCues`](content-blocks-animators.md#content-eventCues).
-
-Arguments (`args`):
-
-```ts
-{ cues: EventCue[] }
-```
-
-Types: [`EventCue`](types-a-g.md#type-event-cue).
-
-<a id="op-setGraph"></a>
-## setGraph
-
-Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
-
-Arguments (`args`):
-
-```ts
-{ graph: GraphDocument }
-```
-
-Types: [`GraphDocument`](types-g-p.md#type-graph-document).
-
-<a id="op-setInput"></a>
-## setInput
-
-Writes: [`content.input`](content-blocks-environment.md#content-input).
-
-Arguments (`args`):
-
-```ts
-{ input: InputConfig | null }
-```
-
-Types: [`InputConfig`](types-g-p.md#type-input-config).
-
-<a id="op-setKit"></a>
-## setKit
-
-A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
-
-Arguments (`args`):
-
-```ts
-{ kit: RetiredObject }
-```
-
-Types: [`RetiredObject`](types-p-u.md#type-retired-object).

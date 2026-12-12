@@ -136,7 +136,8 @@ describe('strokes into a layered world', () => {
     const dug = await edit({ kind: 'fill', min: [-5, -3, 0], max: [4, -1, 9], mode: 'dig' });
     expect(dug.status, JSON.stringify(dug.json)).toBe(200);
     expect(dug.json['cells']).toBe(300);
-    expect((dug.json['layers'] as { layer: number; queued: number })).toEqual({ layer: hand, queued: 0 });
+    // The answer names Hills: it lies over the Hand edits and writes where the pit is.
+    expect((dug.json['layers'] as { layer: number; queued: number })).toEqual({ layer: hand, queued: 0, over: [hills] });
     expect((dug.json['chunks'] as unknown[]).length).toBeGreaterThan(0);
     // The layer holds the dig as dug cells (none in its cells store); the base is as it was.
     const handLayer = layerOf(hand);
@@ -242,5 +243,35 @@ describe('strokes into a layered world', () => {
     settled = await backend._test.voxelWorlds.layers.settled(PROJECT, WORLD);
     expect(settled!.pending).toEqual({ columns: 0, regions: 0 });
     expect(folderBytes('grid-0')).toEqual(grid0);
+  }, 240_000);
+
+  it("serves the Layers panel: the stack and its compile's progress, the brush's selected layer, a move and a delete over the command route", async () => {
+    const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
+    const url = `${base()}/api/v1/projects/${PROJECT}/voxels/${WORLD}/layers`;
+    const read = async (): Promise<{ layers: VoxelLayer[]; pending: { columns: number; regions: number; ring: number } }> => {
+      const r = await fetch(url, { headers });
+      expect(r.status).toBe(200);
+      return (await r.json()) as { layers: VoxelLayer[]; pending: { columns: number; regions: number; ring: number } };
+    };
+    await backend._test.voxelWorlds.layers.settled(PROJECT, WORLD);
+    const stack = await read();
+    expect(stack.layers.map((l) => l.kind)).toEqual(['base', 'sculpt', 'paint', 'height', 'props']);
+    expect(stack.pending).toEqual({ columns: 0, regions: 0, ring: 0 });
+    const hills = stack.layers[3]!.id;
+    const paint = stack.layers[2]!.id;
+    const sel = await fetch(`${url}/select`, { method: 'POST', headers, body: JSON.stringify({ layer: hills }) });
+    expect(sel.status).toBe(200);
+    expect((await fetch(`${url}/select`, { method: 'POST', headers, body: JSON.stringify({ layer: 'Hills' }) })).status).toBe(400);
+    expect((await fetch(url, { headers: { 'content-type': 'application/json' } })).status).toBe(401);
+    // Hills moved under Hand paint, then Hand paint deleted (its folder aside), each one command; undone in turn.
+    const moved = await voxel('moveVoxelLayer', { layer: hills, below: paint });
+    expect(moved.status, JSON.stringify(moved.json)).toBe(200);
+    expect((await read()).layers.map((l) => l.kind)).toEqual(['base', 'sculpt', 'height', 'paint', 'props']);
+    const gone = await voxel('deleteVoxelLayer', { layer: paint });
+    expect(gone.status, JSON.stringify(gone.json)).toBe(200);
+    expect((await read()).layers.map((l) => l.kind)).toEqual(['base', 'sculpt', 'height', 'props']);
+    for (let i = 0; i < 2; i++) expect((await post(commandEnvelope('undo', PROJECT, await revision(), {}, null))).status).toBe(200);
+    expect((await read()).layers.map((l) => l.kind)).toEqual(['base', 'sculpt', 'paint', 'height', 'props']);
+    await backend._test.voxelWorlds.layers.settled(PROJECT, WORLD);
   }, 240_000);
 });

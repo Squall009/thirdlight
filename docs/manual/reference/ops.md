@@ -103,6 +103,7 @@ interface MutationFailure {
 | [`deleteUiDocument`](ops-detail-a-s.md#op-deleteUiDocument) | { uiDocumentId: string } | `uiDocuments` |
 | [`deleteUiTheme`](ops-detail-a-s.md#op-deleteUiTheme) | { uiThemeId: string } | `uiThemes` |
 | [`deleteVoxelKit`](ops-detail-a-s.md#op-deleteVoxelKit) | { voxelKitId: string } | `voxelKits` |
+| [`deleteVoxelLayer`](ops-detail-a-s.md#op-deleteVoxelLayer) | { world: string; layer: number } |  |
 | [`deleteVoxelWorld`](ops-detail-a-s.md#op-deleteVoxelWorld) | { world: string } |  |
 | [`editBlocks`](ops-detail-a-s.md#op-editBlocks) | { entityId: string; edits: unknown[] } |  |
 | [`editLayer`](ops-detail-a-s.md#op-editLayer) | { world: string; command: { v: 1; world: string; layer: number; op: 'raise' \| 'lower' \| 'smooth' \| 'flatten' \| 'paint' \| |  |
@@ -115,6 +116,7 @@ interface MutationFailure {
 | [`instantiatePrefab`](ops-detail-a-s.md#op-instantiatePrefab) | InstantiatePrefabArgs | `prefabs` |
 | [`moveEntities`](ops-detail-a-s.md#op-moveEntities) | MoveEntitiesArgs |  |
 | [`moveResources`](ops-detail-a-s.md#op-moveResources) | MoveResourcesArgs |  |
+| [`moveVoxelLayer`](ops-detail-a-s.md#op-moveVoxelLayer) | { world: string; layer: number; below?: number } |  |
 | [`paintInstances`](ops-detail-a-s.md#op-paintInstances) | PaintInstancesArgs |  |
 | [`paintVertices`](ops-detail-a-s.md#op-paintVertices) | PaintVerticesArgs |  |
 | [`pasteEntities`](ops-detail-a-s.md#op-pasteEntities) | PasteEntitiesArgs |  |
@@ -145,13 +147,13 @@ interface MutationFailure {
 | [`setComponent`](ops-detail-a-s.md#op-setComponent) | SetComponentArgs |  |
 | [`setDialogue`](ops-detail-a-s.md#op-setDialogue) | { dialogue: { dialogueId: string; name: string; graph?: GraphData } } | `dialogues` |
 | [`setDialogueSettings`](ops-detail-a-s.md#op-setDialogueSettings) | { settings: DialogueSettings \| null } | `dialogueSettings` |
-| [`setDressing`](ops-detail-a-s.md#op-setDressing) | { dressing: DressingDef } | `dressings` |
-| [`setEffect`](ops-detail-a-s.md#op-setEffect) | { effect: EffectDef } | `effects` |
-| [`setEnvironment`](ops-detail-a-s.md#op-setEnvironment) | { environment: EnvironmentConfig \| SceneEnvironment; sceneId?: string } | `environment` |
-| [`setEventCues`](ops-detail-a-s.md#op-setEventCues) | { cues: EventCue[] } | `eventCues` |
-| [`setGraph`](ops-detail-a-s.md#op-setGraph) | { graph: GraphDocument } | `graphs` |
-| [`setInput`](ops-detail-a-s.md#op-setInput) | { input: InputConfig \| null } | `input` |
-| [`setKit`](ops-detail-a-s.md#op-setKit) | { kit: RetiredObject } |  |
+| [`setDressing`](ops-detail-s-w.md#op-setDressing) | { dressing: DressingDef } | `dressings` |
+| [`setEffect`](ops-detail-s-w.md#op-setEffect) | { effect: EffectDef } | `effects` |
+| [`setEnvironment`](ops-detail-s-w.md#op-setEnvironment) | { environment: EnvironmentConfig \| SceneEnvironment; sceneId?: string } | `environment` |
+| [`setEventCues`](ops-detail-s-w.md#op-setEventCues) | { cues: EventCue[] } | `eventCues` |
+| [`setGraph`](ops-detail-s-w.md#op-setGraph) | { graph: GraphDocument } | `graphs` |
+| [`setInput`](ops-detail-s-w.md#op-setInput) | { input: InputConfig \| null } | `input` |
+| [`setKit`](ops-detail-s-w.md#op-setKit) | { kit: RetiredObject } |  |
 | [`setLabels`](ops-detail-s-w.md#op-setLabels) | SetLabelsArgs | `loadable`, `assets` |
 | [`setLighting`](ops-detail-s-w.md#op-setLighting) | { sceneId: string; lighting: LightingBake \| null } | `lighting` |
 | [`setLightLayers`](ops-detail-s-w.md#op-setLightLayers) | { layers: string[] } | `lightLayers` |

@@ -28,6 +28,11 @@ import { writeAtomic } from './write';
 export const COMPILED_KEYS_FILE = 'compiled.json';
 /** Where a project keeps the caches below its worlds' layers: a folder per world, then per layer. */
 export const LAYER_CACHE_SEGMENTS = ['cache', 'voxel-layers'] as const;
+/**
+ * Where deleted layers' folders lie while their delete can be undone: a folder per backend process (its undo line
+ * is the process's own), whose earlier processes' folders are removed the first time a layer of the project goes.
+ */
+export const LAYER_TRASH_SEGMENTS = ['cache', 'voxel-layer-trash'] as const;
 /** A cached layer's keys, beside its region files. */
 export const LAYER_CACHE_KEYS_FILE = 'keys.json';
 
