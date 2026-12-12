@@ -207,6 +207,17 @@ the finer bake only. While a build runs, the far route's answer names how many
 region columns are written and whether it is paused. The column files add
 about a fifth to the cache's size and are never shipped.
 
+**After a layer change.** When a [layer](layers.md) or a [biome](biomes.md)
+change compiles a large part of a world, the far cache follows the compile in
+batches nearest the camera first (a rebuild once 256 chunk columns are
+gathered, 10 s after the first, or when the compile is done), so the far
+field round the camera changes before the horizon. A rebuild costs seconds
+whatever it holds, and while one runs the compile's next batch waits for it:
+on a 1 km world a biome rule change showed round the camera after about 45 s
+and the whole world (ground, plants and far field) settled in about 14
+minutes on the engine's shared test host. A world of kilometres takes
+proportionally longer; the Layers panel's progress names the regions left.
+
 A stamped object's cells (a tree, a rock)
 are kept in each coarser cell by how much of it they cover, and drawn where
 they cover about a quarter of it or more, so a sparse crown thins with

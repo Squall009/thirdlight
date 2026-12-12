@@ -175,7 +175,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     (`netObject`, `netTransform`: interpolation, paths, prediction, bulk spawn); 54c diagnostics and playtests
     against a recorded or mock server. From the TOP Reborn client's requests N1–N14
     (`docs/requests/top-reborn-client-2026-12-08.md`). DONE + merged 2026-12-11.
-15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, APPROVED 2026-12-11): one layer stack per world compiled to voxels, biomes on it. Before 55.
+15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, APPROVED 2026-12-11): one layer stack per world compiled to voxels, biomes on it. Before 55. DONE 2026-12-12 on `phase-56` (56a merged; 56b to merge after its check); 56.7 (stamp layer) moved to noted for after.
 16. **55 Worlds and content on demand** (the same requests' N9; no plan yet): a world fetched on first entry and
     kept in the browser's storage by version, with load progress.
 
@@ -541,6 +541,9 @@ Also future:
   (the route has them; the Inspector shows them for the fine bake only).
 - From 56.10: each plant run reads the project's whole plant set (every tile's list) to diff the overlay, so a
   world-wide change's runs each read it once; a per-tile read would bound it to the run's tiles.
+- From 56.7 (moved, 56 ran long): the stamp layer: stamped shapes kept as placement records (shape, cell, quarter
+  turn, mirror, add or dig) folded as `editVoxels`' `stamp` kind writes them, so a placed stamp can be moved, turned
+  or deleted later; a stamp into a sculpt layer works today, frozen where it landed.
 - From 56.20: a layer compile lands one batch per far rebuild, because the far follow's rebuild (5–9 s) holds the
   world's queue (`farFollowRun` → `queued`) that each batch's write waits for; a biome rule change on a 1 km world showed
   round the camera after 42–47 s (target 5 s) and settled in 13–14 min. Run the rebuild off the queue (or give compile

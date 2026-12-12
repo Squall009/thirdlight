@@ -1,6 +1,6 @@
 # Plan — phase 56: the layer stack (56a) and world generators on it (56b)
 
-**Status: APPROVED 2026-12-11** by the owner, with one change (§7 q1: hand edits only ever land on manual layers); the other defaults stand. The formats (§4) were reviewed by a Fable reviewer,
+**Status: DONE 2026-12-12** (56a merged; 56b built on `phase-56`, 56.7 moved to the roadmap's noted for after). **APPROVED 2026-12-11** by the owner, with one change (§7 q1: hand edits only ever land on manual layers); the other defaults stand. The formats (§4) were reviewed by a Fable reviewer,
 the owner's delegate (`docs/briefs/review-plan-56.md`: approve with changes, all applied). Written from a read of main
 `f003fedb` (fix batch 2 merged). Lean run rules apply when it is built (owner 2026-12-10): no close reviews, acceptance
 pages or phase run; one `tools/gate.sh check` before each merge.
@@ -505,6 +505,10 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   second, so a 10 km world's first compile alone was ~8.4 h. The target is missed (ring 42–47 s); the cause, batches
   waiting behind the far follow's rebuild in the world's queue, is noted for after rather than fixed in a bench item.
 
+- 2026-12-12 (56.20 agent): 56.7 (stamp layer) moved to the roadmap's noted for after rather than started: its
+  placements need stamp shapes on the fold threads, new ops with undo and keys and an editor gesture, well over the
+  two hours left for it; a stamp into a sculpt layer works and stays where it landed.
+
 ## Progress
 
 | Item | State |
@@ -521,7 +525,7 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.12 | done — export settles the compile before the far field, ships its compiled regions and no stack file (same bytes as the voxels without layers); Play waits for the ring round the Scene view's camera ("compiling layers: N regions"); a running game refuses a stroke naming a layer; bdb7a5cf1 |
 | 56.11 | done — Layers panel (`world-layers.tsx`, `session/voxel-layers.ts`): list, add, rename, drag/step move, on/off, delete, select as target, mask/erase, progress; `moveVoxelLayer`, `deleteVoxelLayer`, strokes routed, `over` on the status line; 9 unit tests + 1 HTTP; look unverified, 8848ac300 |
 | 56.13 | done — design page §2 bullet + §6 row 9, manual `layers.md` (new) with `edits.md`, `splines.md`, `creating.md`, `world-editor.md`, index; demo answer `docs/requests/demo-2026-12-12.md`; docs check green, 4f06db130 |
-| 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
+| 56.7 | moved to noted for after (roadmap): scoped at more than 2 h (placement records, a stamp fold with shapes on the fold threads, ops, undo, keys, editor); a stamp into a sculpt layer works, moving it later waits |
 | 56.14 | done — bounded far build (`voxel-far-build.ts`): columns written as made under content keys (`columns/`, format 7), levels a file group at a time, bricks as they land; keyed rebuild and resume; pause/cancel on the far bake route; 2 new unit tests; f76e543d6 |
 | 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; 3b4801f6b |
 | 56.15 | done — heightmap layer (image read once into `HEIGHTMAP_GRID` grids, folded as the import writes); `importHeightmap` sets one in a layered world (undo by its kept files); a heightmap start makes a stack keyed current; 2 HTTP tests (cells equal today's import, recompiled under a surviving dig, undo); d72eecf3f |
@@ -529,8 +533,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.17 | done — biome layer folded (`biome-fold.ts`: blend within the source reach, rule choice on the composite below, depth, mask); workspace jobs read `content.biomes`; keys list the biomes grid headers hold, a `setBiome` requeues only those regions; 7 voxel + 1 workspace tests; de1daf7a9 |
 | 56.18 | done — `createVoxelWorld {start: layers}` (heightmap + biome map in one import), `importBiomeMap` (colour table, tolerance, placement from the heightmap), the colour report; the Import heightmap… form's biome map and colour table (look unverified); 2 HTTP + 1 session tests; 1bff6d37f |
 | 56.19 | done — biome brush (`editLayer` op `biome`, picker in the Layers panel, table entry added first), probe route `GET …/layers/biome` and the Rules rail's Biome here (look unverified); 2 HTTP + 2 session tests; d48c9a5a0 |
-| 56.20 | done — bench `layer-costs speed` on a 1 km one-import world (10 km's first compile ~8.4 h): rule change → ring 42–47 s (target 5 s missed), whole 13–14 min; nearest first; cause: compile batches wait behind far rebuilds in the world's queue (noted); 1 unit test |
-| 56.21 | not started |
+| 56.20 | done — bench `layer-costs speed` on a 1 km one-import world (10 km's first compile ~8.4 h): rule change → ring 42–47 s (target 5 s missed), whole 13–14 min; nearest first; cause: compile batches wait behind far rebuilds in the world's queue (noted); 1 unit test; 2e2aee27e |
+| 56.21 | done — manual `biomes.md` (new), `creating.md` (one import), `streaming.md` (far follow after a layer change, measured), `layers.md` biome row, index; answers `temporal-2026-12-12.md` (G42, layers) and `demo-2026-12-12.md` (raster paint = biome map); docs check green |
 
 ## Results
 
@@ -999,6 +1003,17 @@ runs hold the queue then (not traced further). The fix (rebuild off the world's 
 they stand, or compile batches given the queue before follower work) is noted for after in the roadmap; not done
 here (this item measures). Unit test: `voxel-layer-biome.test.ts` +1 (a dunes rule change with the camera over its
 region: the first batch is exactly the 9 × 2 columns within 64 m of it, no later batch holds any of them).
+
+### 56.21 — docs (2026-12-12)
+
+Manual: `features/voxel/biomes.md` (new: a biome and what its rules can read, the biome layer and its blend, one
+import, the brush and Biome here, a rule change and what it costs, not built), `creating.md` (one import makes a
+world; the `layers` start), `streaming.md` (the far field after a layer change, with 56.20's numbers; far build memory
+and pause/cancel were written by 56.14), `layers.md` (a Biome row), the chapter index. Answers:
+`docs/requests/temporal-2026-12-12.md` (G42 bounded far build, restarts, pause/cancel; heightmap and biome layers;
+hand edits on manual layers only; 56.20's numbers) and `docs/requests/demo-2026-12-12.md` (raster/class-map paint is
+the biome map). `tools/check-docs.mjs` green. Also fixed a red found on the way: `docs.test.ts` read a reference page
+by its old split name (`types-a-g`, now `types-a-f` since the biome types).
 
 ## 10. Left out, noted for later
 
