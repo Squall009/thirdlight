@@ -82,4 +82,8 @@ lead follows):
   second path: an object with an `interactor` and no body is followed by its origin, so it splashes, wakes and fires
   `fluidEnter`/`fluidLeave` as a body does; its velocity is its move between two checks (`fluid-movers.ts`), as a
   script's write lands after the check. The puffs were not looked at in a picture (unverified).
+- D6 (built): on the frame profiler's ring (`SpanRecorder`, the `interaction field` span the frame already records)
+  and the adapter's diagnostics, no second timer: `renderer.interaction.pageTime` {frames, meanMs, maxMs}, page time as
+  measured (the stage: gather, pass submit, ripples, fog presence); the GPU's share stays in the GPU measurement with the
+  particles. Not read from a live `tl_diagnostics` call on a page here (unverified).
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.

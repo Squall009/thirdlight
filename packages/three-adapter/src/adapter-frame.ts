@@ -41,6 +41,9 @@ const FS = Object.freeze({
   draw: P.span('draw submit', 'render'),
 });
 
+/** The interaction field's stage (what presses gathered, the field's pass, the ripples and fog presence that read it). */
+export const INTERACTION_SPAN = FS.interaction;
+
 /** The hidden set while the runtime hides nothing. */
 export const NO_HIDDEN: ReadonlySet<string> = new Set();
 /** No fog volume values written (a runtime that writes none). */

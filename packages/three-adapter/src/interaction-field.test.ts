@@ -19,6 +19,9 @@ import { describe, expect, it } from 'vitest';
 import type { N } from './effects-tsl';
 import { InteractionFieldReference } from './interaction-field-reference';
 import { bendCapacity, InteractionField, INTERACTION_TEXELS, STAMP_FLOATS, type InteractionStamps } from './interaction-field';
+import { threadProfiler } from '@thirdlight/shared';
+import { interactionDiagnostics } from './adapter-diagnostics';
+import { INTERACTION_SPAN } from './adapter-frame';
 import { InteractorView, type InteractorDeps } from './interactors';
 import { createMaterialLibrary } from './material-library';
 import { computeWgsl, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
@@ -234,6 +237,30 @@ describe('the objects that press', () => {
     written.set('presser', { strength: 0 });
     view.gather(1 / 60);
     expect(view.stamps().count).toBe(0);
+  });
+
+  it("tells what presses with the stage's page time as the frame profiler measured it (frames, mean and largest ms), once a frame ran it", () => {
+    const w = world();
+    const view = new InteractorView(w.deps, null);
+    view.gather(1 / 60);
+    const field = new InteractionField();
+    // Nothing presses and the field holds nothing: nothing to tell.
+    expect(interactionDiagnostics([], field.state(), undefined)).toBeUndefined();
+    const before = interactionDiagnostics(view.objects(), field.state(), undefined);
+    expect(before?.objects.map((o) => o.id)).toEqual(['walker']);
+    for (let f = 0; f < 3; f++) {
+      threadProfiler.beginFrame();
+      threadProfiler.begin(INTERACTION_SPAN);
+      view.gather(1 / 60);
+      threadProfiler.end(INTERACTION_SPAN);
+      threadProfiler.endFrame();
+    }
+    const d = interactionDiagnostics(view.objects(), field.state(), undefined);
+    expect(Object.keys(d!.pageTime!).sort()).toEqual(['frames', 'maxMs', 'meanMs']);
+    expect(d!.pageTime!.frames).toBeGreaterThanOrEqual(3);
+    expect(Number.isFinite(d!.pageTime!.meanMs) && d!.pageTime!.meanMs >= 0).toBe(true);
+    expect(d!.pageTime!.maxMs).toBeGreaterThanOrEqual(d!.pageTime!.meanMs);
+    expect(d!.field).toMatchObject({ live: false, stamps: 0 });
   });
 
   it('runs the GPU pass only while something changes or the window must follow, and holds nothing before anything presses', () => {
