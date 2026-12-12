@@ -44,8 +44,10 @@ export interface LayerWorldsHost {
   waterTable(w: OpenWorld): WaterTableSpec | null;
   /** The world's water and fog bodies as its scenes hold them now, and the world as the water reads it. */
   media(w: OpenWorld): Promise<WorldMedia>;
-  /** The far follow of changed world chunks, as after a stroke. */
-  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
+  /** The far follow of changed world chunks, as after a stroke (`batch`: a compile batch's, gathered by the far follow's batch rule). */
+  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, batch?: boolean): Promise<VoxelCommandApplied['far']>;
+  /** Builds the world's gathered far changes now (its compile settled). */
+  farFlush(w: OpenWorld): void;
   /** The splines the project's scenes write into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
   /** Where the world's bodies keep their media through a compile (null: none). */
@@ -102,7 +104,12 @@ export class VoxelWorldLayers {
           const out = host.save(w);
           return out.ok ? out : { ok: false, why: why(out) };
         },
-        landed: async (w, c) => host.opts.onLayersCompiled?.(w.projectId, await this.answer(w, c, 0)),
+        landed: async (w, c) => {
+          const answer = await this.answer(w, c, 0, true);
+          // The compile's last batch: nothing more joins the far batch gathered.
+          if (this.compiler.pending(w).columns === 0) host.farFlush(w);
+          host.opts.onLayersCompiled?.(w.projectId, answer);
+        },
         run: (task) => (host.farJobs.layers ?? runLayerTaskHere)(task),
         threads: host.farJobs.layerThreads ?? 1,
         projectDir: (projectId) => host.opts.projectDir(projectId),
@@ -120,7 +127,7 @@ export class VoxelWorldLayers {
       nextStroke: () => host.nextStroke(),
       waterWorld: (w) => host.waterWorld(w),
       waterTable: (w) => host.waterTable(w),
-      farAfter: (w, before, chunks) => host.farAfter(w, before, chunks),
+      farAfter: (w, before, chunks, batch) => host.farAfter(w, before, chunks, batch),
       adopt: async (w) => {
         const out = await this.adoptHere(w);
         return out.ok ? null : out;
@@ -144,10 +151,12 @@ export class VoxelWorldLayers {
     return join(root, this.token, `${this.asideNext++}-${w.name}-${layer}`);
   }
 
-  /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow). */
-  private async answer(w: OpenWorld, c: LayerCompiled | null, queuedColumns: number): Promise<LayerCompileAnswer> {
+  /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow; `batch`: a batch's, by the batch rule). */
+  private async answer(w: OpenWorld, c: LayerCompiled | null, queuedColumns: number, batch = false): Promise<LayerCompileAnswer> {
     const chunks = c?.chunks ?? [];
-    const far = chunks.length === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks);
+    // A change whose columns are all queued wrote the world's revision with no chunk: the far follow is told (none
+    // gathered), so the batches that follow build on the cache as it was, not find it stale.
+    const far = chunks.length === 0 && queuedColumns === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks, batch || chunks.length === 0);
     return { ok: true, op: LAYER_COMPILE_OP, requestId: null, world: w.name, revision: w.manifest.revision, far, cells: c?.cells ?? 0, chunks, box: c?.box ?? NO_CELLS, parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: 0 }, layers: { queued: queuedColumns } };
   }
 

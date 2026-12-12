@@ -1,4 +1,5 @@
 /** What the voxel worlds answer (info, files, far cache, commands and their reports) and the state the backend keeps a world open with. */
+import type { FarFollowBatch } from './voxel-far-follow';
 import type { FarChannelRebuild } from './voxel-far-liquid-build';
 import { statSync } from 'node:fs';
 import {
@@ -617,6 +618,8 @@ export interface VoxelWorldsOptions {
   readonly farExportWaitMs?: number;
   /** How long a command's far changes wait for more before they are built (default `FAR_FOLLOW_SETTLE_MS`). */
   readonly farFollowSettleMs?: number;
+  /** When a layer compile's gathered far changes are built (default `FAR_FOLLOW_BATCH_COLUMNS` chunk columns or `FAR_FOLLOW_BATCH_MS`). */
+  readonly farFollowBatch?: FarFollowBatch;
   /**
    * The project's scenes as stored: their voxel world components name each world's bake level (the finest any of them
    * sets; absent: the default, 2 m, no fine level baked).

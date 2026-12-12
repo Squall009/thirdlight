@@ -229,10 +229,10 @@ export class VoxelWorlds {
       // A layered world whose compiled keys do not match its stack compiles those regions again.
       (w) => void queued(w, () => Promise.resolve(this.layers.compiler.opened(w))),
     );
-    this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs);
+    this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs, opts.farFollowBatch);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
-    this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles, layerParts) => this.save(w, undefined, undefined, undefined, layerFiles, layerParts), nextStroke: () => this.nextStroke++, waterWorld: (w) => this.waterWorld(w), waterTable: (w) => (this.opts.scenes === undefined ? null : voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name)), farAfter: (w, before, chunks) => this.farAfter(w, before, chunks), splines: (w) => (this.opts.scenes === undefined ? [] : worldSplineChanges(this.opts.scenes(w.projectId), w.name).map((c) => ({ entityId: c.entityId, definition: c.definition! }))), media: async (w) => {
+    this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles, layerParts) => this.save(w, undefined, undefined, undefined, layerFiles, layerParts), nextStroke: () => this.nextStroke++, waterWorld: (w) => this.waterWorld(w), waterTable: (w) => (this.opts.scenes === undefined ? null : voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name)), farAfter: (w, before, chunks, batch) => this.farAfter(w, before, chunks, null, true, batch === true), farFlush: (w) => this.farGather.flush(worldKey(w)), splines: (w) => (this.opts.scenes === undefined ? [] : worldSplineChanges(this.opts.scenes(w.projectId), w.name).map((c) => ({ entityId: c.entityId, definition: c.definition! }))), media: async (w) => {
       const lattices = latticeGridsOf(this.opts, w, this.generator);
       return { water: await this.waterWorld(w), bodies: waterBodiesOf(this.opts, w), lattices, fog: placeFogBodies(fogBodiesOf(this.opts, w), lattices) };
     }, mediaZones: (w) => {
@@ -654,7 +654,7 @@ export class VoxelWorlds {
    * instead; else the reason it is now stale (built again whole when next
    * read).
    */
-  private async farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, only: FarChannelsOnly | null = null, gasMoved = true): Promise<VoxelCommandApplied['far']> {
+  private async farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, only: FarChannelsOnly | null = null, gasMoved = true, batch = false): Promise<VoxelCommandApplied['far']> {
     // A column of a fine bake under way may have read these chunks before they changed: built again when it lands
     // (fine bricks read no liquid or gas: a change of only those is not one for them).
     if (only === null) this.fineBakes.get(worldKey(w))?.changed.push(...chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
@@ -674,7 +674,9 @@ export class VoxelWorlds {
       if (stale !== null) return { stale };
     }
     this.farFollowing.set(key, w);
-    return { queued: this.farGather.add(key, base, chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })), only, gasMoved) };
+    const coords = chunks.map(([cx, cy, cz]) => ({ cx, cy, cz }));
+    // A layer compile's batch is gathered by the far follow's batch rule (voxel-far-follow.ts), a command's by its settle.
+    return { queued: batch ? this.farGather.addBatch(key, base, coords) : this.farGather.add(key, base, coords, only, gasMoved) };
   }
 
   /** A world's gathered far changes built (voxel-far-follow.ts), in its queue: on the cache as it is when their turn comes. */

@@ -175,6 +175,16 @@ export const FAR_GAS_LEVELS = 192;
  */
 export const FAR_FOLLOW_SETTLE_MS = 250;
 
+/**
+ * A layer compile's far follow gathers its batches until this many chunk columns wait, or
+ * {@link FAR_FOLLOW_BATCH_MS} passed since the first, or the compile settles: one rebuild costs seconds whatever it
+ * holds (it reads and rewrites each touched level file once), so a world-wide change is a few rebuilds nearest the
+ * camera first, not one a compile batch.
+ */
+export const FAR_FOLLOW_BATCH_COLUMNS = 256;
+/** How long a layer compile's far follow gathers at most before it rebuilds (ms). */
+export const FAR_FOLLOW_BATCH_MS = 10_000;
+
 /** Where a far field reads the far cache's nodes. */
 export interface FarNodeSource {
   readonly grid: ChunkGrid;

@@ -56,7 +56,7 @@ export interface LayerStrokeHost {
   /** The world's water table (null: none). */
   waterTable(w: OpenWorld): WaterTableSpec | null;
   /** The far follow of compiled chunks, as after a stroke. */
-  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
+  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, batch?: boolean): Promise<VoxelCommandApplied['far']>;
   /** Makes a world without layers a stack, inside its queue (the refusal, or nothing). */
   adopt(w: OpenWorld): Promise<{ ok: false; error: VoxelWorldError } | null>;
   /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
@@ -567,7 +567,9 @@ export class LayerStrokes {
   async answer(w: OpenWorld, op: VoxelCommandApplied['op'], requestId: string | null, stroke: number, cells: number, box: CellBox, boxes: readonly CellBox[], compiled: { compiled: LayerCompiled | null; queued: number }, layer: number | undefined, t0: number, t1: number): Promise<VoxelCommandApplied> {
     const c = compiled.compiled;
     const chunks = c?.chunks ?? [];
-    const far = chunks.length === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks);
+    // A change whose columns are all queued wrote the world's revision with no chunk: the far follow is told (none
+    // gathered), so the compile's batches build on the cache as it was, not find it stale.
+    const far = chunks.length === 0 && compiled.queued === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks, chunks.length === 0);
     // A hand edit under a layer that writes where it landed may not show: the answer names those layers.
     const over = layer !== undefined && STROKE_OPS.has(op) ? layersOver(w.dir, w.manifest, layer, boxes.length > 0 ? boxes : [box], this.host.splines(w)) : [];
     return { ok: true, op, requestId, world: w.name, revision: w.manifest.revision, far, cells, chunks, box, ...(boxes.length > 1 ? { boxes } : {}), parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke, duplicated: false, ms: { apply: t1 - t0, save: performance.now() - t1 }, layers: { queued: compiled.queued, ...(layer !== undefined ? { layer } : {}), ...(over.length > 0 ? { over } : {}) } };
