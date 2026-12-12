@@ -12,7 +12,12 @@
  *   file, so the page's read of it never fails; never the Play addresses, never in the manifest); a copy
  *   edited by hand is the one the page reads, and a ws:// address in it is
  *   refused; the shipped scripts name the socket constructor only in the
- *   engine's transport form.
+ *   engine's transport form;
+ * - a player-chosen endpoint: Play's policy adds exactly `wss:` and `ws://`
+ *   to localhost and 127.0.0.1 beside the exact addresses (a LAN Play
+ *   address still listed), the same on the shell and the worker's script;
+ *   the page config names the player ids; the export's `network.json` lists
+ *   them, with a default only where there is one.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -66,7 +71,7 @@ describe('network endpoints over HTTP', () => {
       const bareOut = bare.json as { outputDir: string; files: Record<string, number> };
       expect(Object.keys(bareOut.files)).toContain('network.json');
       const bareRead = parseNetDeployFile(readFileSync(join(exportRoot, bareOut.outputDir, 'network.json'), 'utf8'));
-      expect(bareRead).toEqual({ endpoints: {}, problems: [] });
+      expect(bareRead).toEqual({ endpoints: {}, player: [], problems: [] });
       expect(await applied('setNetEndpoints', { endpoints: ENDPOINTS })).toBe(true);
       // Canonical: in id order, field by field.
       expect(stored()).toEqual([ENDPOINTS[1], ENDPOINTS[0]]);
@@ -92,7 +97,7 @@ describe('network endpoints over HTTP', () => {
       const connect = /connect-src ([^;]*)/.exec(csp)![1]!.trim().split(/\s+/);
       expect(connect.sort()).toEqual(["'self'", 'blob:', 'ws://localhost:9001/game', 'wss://chat.example.com/socket'].sort());
       const html = await shell.text();
-      expect(html).toContain('window.__thirdlightNet = {"chat":"wss://chat.example.com/socket","game":"ws://localhost:9001/game"};');
+      expect(html).toContain('window.__thirdlightNet = {"addresses":{"chat":"wss://chat.example.com/socket","game":"ws://localhost:9001/game"},"player":[]};');
       // The simulation worker's script runs under its own response's policy: the play's, when asked for with the play's content id.
       const build = /<script src="(\/play-build\/[0-9a-f]{64}\/)game\.js"><\/script>/.exec(html)![1]!;
       const withPlay = await fetch(`${tb.prevUrl}${build}sim-worker.js?content=${content.contentId}`);
@@ -109,7 +114,7 @@ describe('network endpoints over HTTP', () => {
       expect(Object.keys(out.files)).toContain('network.json');
       const dir = join(exportRoot, out.outputDir);
       const deployed = readFileSync(join(dir, 'network.json'), 'utf8');
-      expect(JSON.parse(deployed)).toEqual({ endpoints: { chat: 'wss://chat.example.com/socket', game: 'wss://game.example.com/socket' } });
+      expect(JSON.parse(deployed)).toEqual({ endpoints: { chat: 'wss://chat.example.com/socket', game: 'wss://game.example.com/socket' }, player: [] });
       // Never the Play address, and no address in the manifest the build is bound to.
       for (const f of ['manifest.json', 'index.html', 'js/main.js', 'js/sim-worker.js']) {
         const text = readFileSync(join(dir, f), 'utf8');
@@ -122,10 +127,47 @@ describe('network endpoints over HTTP', () => {
         }
       }
       // Edited on the server: the edited address is the one the page reads; a ws:// one is refused.
-      writeFileSync(join(dir, 'network.json'), JSON.stringify({ endpoints: { game: 'wss://moved.example.com/socket', chat: 'ws://chat.example.com/socket' } }));
+      writeFileSync(join(dir, 'network.json'), JSON.stringify({ endpoints: { game: 'wss://moved.example.com/socket', chat: 'ws://chat.example.com/socket' }, player: [] }));
       const read = parseNetDeployFile(readFileSync(join(dir, 'network.json'), 'utf8'));
       expect(read.endpoints).toEqual({ game: 'wss://moved.example.com/socket' });
       expect(read.problems).toHaveLength(1);
+
+      // --- a player-chosen endpoint --------------------------------------------
+      // A fixed endpoint with no address is still refused; "player" is the one other address value.
+      expect(await applied('setNetEndpoints', { endpoints: [{ id: 'game' }] })).toBe(false);
+      expect(await applied('setNetEndpoints', { endpoints: [{ id: 'game', url: 'wss://a.example/', address: 'any' }] })).toBe(false);
+      const PLAYER = [
+        { id: 'lan', url: 'wss://lan.example.com/socket', playUrl: 'ws://192.168.1.20:9001/' },
+        { id: 'lobby', address: 'player' },
+        { id: 'realm', url: 'wss://realm.example.com/socket', address: 'player' },
+      ];
+      expect(await applied('setNetEndpoints', { endpoints: PLAYER })).toBe(true);
+      expect(stored()).toEqual(PLAYER);
+      const sid2 = mkSessionId();
+      const est2 = await establish(tb, sid2);
+      const ws2 = await upgrade(tb, sid2, est2.wsToken);
+      await ws2.waitFor((m) => (m as { type?: string }).type === 'attached');
+      const editor2 = new FakeEditor(ws2);
+      const play2 = await api(`${tb.authUrl}/api/v1/projects/${PID}/play`, { body: {}, token: tb.authToken });
+      expect(play2.status).toBe(200);
+      const psid2 = (play2.json as { playSessionId: string }).playSessionId;
+      const content2 = (play2.json as { playContent: { contentId: string } }).playContent;
+      const shell2 = await fetch(`${tb.prevUrl}/play/${psid2}?content=${content2.contentId}`);
+      const connect2 = /connect-src ([^;]*)/.exec(shell2.headers.get('content-security-policy') ?? '')![1]!.trim();
+      expect(connect2.split(/\s+/).sort()).toEqual(["'self'", 'blob:', 'ws://192.168.1.20:9001/', 'wss://realm.example.com/socket', 'wss:', 'ws://localhost:*', 'ws://127.0.0.1:*'].sort());
+      expect(connect2.split(/\s+/).filter((t) => t === 'ws:' || t === '*' || t === 'https:')).toEqual([]);
+      const html2 = await shell2.text();
+      expect(html2).toContain('window.__thirdlightNet = {"addresses":{"lan":"ws://192.168.1.20:9001/","realm":"wss://realm.example.com/socket"},"player":["lobby","realm"]};');
+      const build2 = /<script src="(\/play-build\/[0-9a-f]{64}\/)game\.js"><\/script>/.exec(html2)![1]!;
+      const worker2 = await fetch(`${tb.prevUrl}${build2}sim-worker.js?content=${content2.contentId}`);
+      expect(/connect-src ([^;]*)/.exec(worker2.headers.get('content-security-policy') ?? '')![1]!.trim()).toBe(connect2);
+      editor2.close();
+      const exp2 = await api(`${tb.authUrl}/api/v1/admin/projects/${PID}/export`, { body: {}, token: tb.adminToken, origin: null });
+      expect(exp2.status).toBe(200);
+      const out2 = exp2.json as { outputDir: string };
+      const deployed2 = readFileSync(join(exportRoot, out2.outputDir, 'network.json'), 'utf8');
+      expect(JSON.parse(deployed2)).toEqual({ endpoints: { lan: 'wss://lan.example.com/socket', realm: 'wss://realm.example.com/socket' }, player: ['lobby', 'realm'] });
+      expect(parseNetDeployFile(deployed2)).toEqual({ endpoints: { lan: 'wss://lan.example.com/socket', realm: 'wss://realm.example.com/socket' }, player: ['lobby', 'realm'], problems: [] });
     } finally {
       await tb.teardown();
       rmSync(exportRoot, { recursive: true, force: true });

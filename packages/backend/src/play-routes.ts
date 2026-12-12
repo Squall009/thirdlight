@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { makeDiagnosticsRequest, makeInputRelayRequest, makePlayStarted, playSnapshotPath, makeScreenshotRequest, parseAdminNoArgsBody, parseDiagnosticsRequest, parseInputRelayRequest, parsePlayStartRequest, parseScreenshotRequest, parseStrictJsonBytes, SCREENSHOT_DATA_URL_MAX, sessionError, statusFor, WS_OUT_FRAME_MAX, makeGameControlRequest, makeGameObserveRequest, parseGameControlRequest, parseGameObserveRequest, relayAnswerWithinMs, GAME_CONTROL_BODY_MAX_BYTES, GAME_OBSERVE_BODY_MAX_BYTES, type RuntimeSnapshotDoc, type SessionError } from '@thirdlight/protocol';
 import { type CommandError, type QueryResult, type WorkspaceService } from '@thirdlight/workspace';
 import type { MissingPlayFile, NetEndpoint } from '@thirdlight/project-model';
+import { netPlayerEndpointIds } from '@thirdlight/project-model/net-endpoints';
 import { type BackendConfig } from './config';
 import { createBehaviorCompilerPort } from './content';
 import { PlayContentStore, sha256HexBytes, type PlayServed } from './play-content';
@@ -68,6 +69,19 @@ export interface PlayRoutesContext {
 
 /** How long a project must be left alone after a file check before its next Play is built ahead. */
 export const PLAY_BUILD_AHEAD_IDLE_MS = 1_000;
+
+/**
+ * A play's network endpoints: each one's Play address (its Play address, else its address; a player-chosen endpoint
+ * only when it has a default), the player-chosen ids, and every declared id (a test server may stand in for any).
+ */
+function playNetOf(endpoints: readonly NetEndpoint[]): { netAddresses: Record<string, string>; netPlayer: string[]; netDeclared: string[] } {
+  const netAddresses: Record<string, string> = {};
+  for (const e of endpoints) {
+    const address = e.playUrl ?? e.url;
+    if (address !== undefined) netAddresses[e.id] = address;
+  }
+  return { netAddresses, netPlayer: netPlayerEndpointIds(endpoints), netDeclared: endpoints.map((e) => e.id) };
+}
 
 /** Each play's snapshot as JSON bytes, serialized once (the snapshot is frozen with the play; released when it ends). */
 function snapshotBytesOf(rec: PlayRecord): Uint8Array {
@@ -353,7 +367,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       );
       return;
     }
-    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[]; netAddresses: Readonly<Record<string, string>> };
+    let builtCore: { buildId: string; contentDigest: string; manifestBytes: Uint8Array; artifacts: readonly PlayServed[]; needsBasis: boolean; voxelWorlds: readonly string[]; netAddresses: Readonly<Record<string, string>>; netPlayer: readonly string[]; netDeclared: readonly string[] };
     // The compiled outputs' source maps (kept on the play record, never served).
     let playSourceMaps: ReadonlyMap<string, { behaviorId?: string; libraryId?: string; sourceMap: string }> | undefined;
     let startNotes: string[] = [];
@@ -448,7 +462,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
         artifacts: builtM3.built.artifacts,
         needsBasis: builtM3.built.needsBasis,
         // Any scene may be loaded, so any world a scene names may be read; the endpoints at their Play addresses (the page's policy lists exactly these).
-        voxelWorlds: referencedVoxelWorlds([snapshot.scene, ...(captured.read.scenes ?? [])]), netAddresses: Object.fromEntries(((captured.read.content as { netEndpoints?: NetEndpoint[] }).netEndpoints ?? []).map((e) => [e.id, e.playUrl ?? e.url])),
+        voxelWorlds: referencedVoxelWorlds([snapshot.scene, ...(captured.read.scenes ?? [])]), ...playNetOf((captured.read.content as { netEndpoints?: NetEndpoint[] }).netEndpoints ?? []),
       };
       playSourceMaps = new Map(builtM3.built.sourceMaps.map((m) => [m.outputDigest, m] as const));
       placeholders = builtM3.built.placeholders;
@@ -459,7 +473,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     // A layered world's compile pending: Play reads the compiled files, so it waits for those round its start only.
     await (layerStart?.(projectId, builtCore.voxelWorlds, (n) => void (under.notes.layers = `compiling layers: ${n} region${n === 1 ? '' : 's'}`)) ?? Promise.resolve()).then(() => mark('layers'));
     // Test servers for the endpoints the start names (a recording, a mock script): Play connects to them instead.
-    const sourced = await netSources.start(playSessionId, service.projectDir(projectId), parsedReq.request.start?.net ?? {}, Object.keys(builtCore.netAddresses));
+    const sourced = await netSources.start(playSessionId, service.projectDir(projectId), parsedReq.request.start?.net ?? {}, builtCore.netDeclared);
     if (!sourced.ok) return void sendError(res, sourced.error, 400);
     builtCore = { ...builtCore, netAddresses: { ...builtCore.netAddresses, ...sourced.addresses } };
     const published = playContent.publish({

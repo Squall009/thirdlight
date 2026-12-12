@@ -106,8 +106,9 @@ The servers the game may connect to. A script opens a connection by the id (ctx.
 |---|---|---|---|---|
 | `netEndpoints` | list of objects | `[]` |  | **Network endpoints.** One entry per server, unique ids. |
 | `netEndpoints[].id` | string, 1–32 chars |  |  | **Id.** What a script opens it by: a lower-case letter, then lower-case letters, digits, _ or -. (required) |
-| `netEndpoints[].url` | string, ≥ 1 chars |  |  | **Address.** The wss:// address an exported game connects to (up to 512 characters; no user name, password, query or fragment). (required) |
+| `netEndpoints[].url` | string, ≥ 1 chars |  |  | **Address.** The wss:// address an exported game connects to (up to 512 characters; no user name, password, query or fragment). Required unless the player chooses the address; then the default. |
 | `netEndpoints[].playUrl` | string, ≥ 1 chars |  |  | **Play address.** The address Play connects to instead (wss://, or ws:// for localhost and private addresses; up to 512 characters). |
+| `netEndpoints[].address` | enum: `player` |  |  | **Player chooses.** player: the game passes the address the player typed to ctx.net.open(id, { url }) (wss://; in Play also ws:// to localhost or 127.0.0.1); the addresses above are then only its default. Absent: the declared address is the one. |
 
 <a id="content-saveSchema"></a>
 ## saveSchema — Project saves

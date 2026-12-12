@@ -132,6 +132,10 @@ export interface HarnessConfig {
   /** The network endpoints' addresses by id: `ctx.net`'s sockets open where the simulation runs (the worker, or here). */
   readonly net?: {
     readonly addresses: Readonly<Record<string, string>>;
+    /** The endpoint ids whose address the player chooses. */
+    readonly player?: readonly string[];
+    /** Play's rules for a typed address (absent: an export's). */
+    readonly inPlay?: boolean;
     /** Single mode: the link (absent: the socket, or the recorded transport for a replay). */
     readonly transport?: NetTransport;
     /** Single mode: the network clock (ms; absent: the host's). */
@@ -285,7 +289,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       physics = cfg.wrapPhysics !== undefined ? cfg.wrapPhysics(made.port) : made.port;
     }
     const behaviorModules = await linkBehaviorModules(rows, pins, (path) => import(/* @vite-ignore */ urls[path]!));
-    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net.addresses, cfg.net.transport ?? (recorded !== null ? recordedTransport() : linkTransport(socketTransport(), cfg.net.link)), cfg.net.clock) } : {}) });
+    const host = createGameHost({ ...baseConfig, behaviorModules, ...(physics !== undefined ? { physics } : {}), ...(cfg.net !== undefined ? { net: new NetHost(cfg.net, cfg.net.transport ?? (recorded !== null ? recordedTransport() : linkTransport(socketTransport(), cfg.net.link)), cfg.net.clock) } : {}) });
     const mounted = host.mount();
     if (!mounted.ok) throw new Error(JSON.stringify(mounted.error));
     await settleSaves(host);
@@ -326,7 +330,7 @@ export async function startHarness(mode: Mode, cfg: HarnessConfig): Promise<Harn
       modules,
       ...(cfg.variables !== undefined ? { variables: cfg.variables } : {}),
       ...(cfg.startMode !== undefined ? { startMode: cfg.startMode } : {}),
-      ...(cfg.net !== undefined ? { net: { addresses: cfg.net.addresses, ...(cfg.net.link !== undefined ? { link: cfg.net.link } : {}) } } : {}),
+      ...(cfg.net !== undefined ? { net: { addresses: cfg.net.addresses, ...(cfg.net.player !== undefined ? { player: cfg.net.player } : {}), ...(cfg.net.inPlay !== undefined ? { inPlay: cfg.net.inPlay } : {}), ...(cfg.net.link !== undefined ? { link: cfg.net.link } : {}) } } : {}),
     },
     input: recorded !== null ? null : liveInput,
     ...(cfg.loadScene !== undefined ? { loadScene: cfg.loadScene } : {}),

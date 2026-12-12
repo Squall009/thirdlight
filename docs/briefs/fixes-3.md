@@ -45,5 +45,10 @@ lead follows):
 - U4: the owner wants any server a player types ("people that can host their own at any url"), as the revived game
   does today. Default design above; the reviewer checks the policy (a `wss:` scheme source vs a typed list), what the
   export does, and the refusals, before a line is built. No allowlist the owner keeps.
+- U4 (built, as the reviewer's verdict): a typed url on a fixed endpoint that reaches the host (the runtime refuses it
+  first) is refused with rule `fixed`; `network.json` without a `"player"` list reads its endpoints and says so in one
+  line; `NetHost` adds no failure event under a replay's recorded transport (its `recorded` flag), any failure, not only
+  a refusal. The backend and the editor read the model's rules through a new `project-model/net-endpoints` subpath
+  (boundary commit). The editor's "Player chooses" off with no address leaves the backend's refusal on show.
 - W5 is a measure first; nothing changes until the number is known.
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.

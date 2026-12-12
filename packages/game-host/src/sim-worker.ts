@@ -244,7 +244,7 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         ...(m.projectSettings !== undefined ? { projectSettings: m.projectSettings } : {}),
         // The scripts' connections: their sockets live here, beside the simulation (the page never relays them);
         // a replay's carry no socket (its frames hold what arrived).
-        ...(m.net !== undefined ? { net: new NetHost(m.net.addresses, deps.netTransport !== undefined ? linkTransport(deps.netTransport, m.net.link, deps.linkClock) : m.replay !== undefined ? recordedTransport() : linkTransport(socketTransport(), m.net.link), workerNetClock(deps.clock)) } : {}),
+        ...(m.net !== undefined ? { net: new NetHost(m.net, deps.netTransport !== undefined ? linkTransport(deps.netTransport, m.net.link, deps.linkClock) : m.replay !== undefined ? recordedTransport() : linkTransport(socketTransport(), m.net.link), workerNetClock(deps.clock)) } : {}),
         // The waves read the active scene's wind (its look's as the page read it, else the project's).
         ...(voxels !== null ? { voxels: { ...voxels.ports, sceneWind: (id: string) => (sceneWinds.get(id) ?? m.voxels?.winds?.project ?? null) as ReturnType<NonNullable<VoxelWorldPorts['sceneWind']>> } } : {}),
       });

@@ -24,6 +24,7 @@ function artifact(step: (ctx: Any) => void, behaviorId = 'client'): BehaviorArti
 /** The stand-in link: opens at once, stamps with the test's clock (ms). */
 class Link implements NetPort {
   readonly endpoints = ['game'];
+  readonly playerEndpoints: readonly string[] = [];
   private sink: ((e: NetEventRecord) => void) | null = null;
   constructor(private readonly ms: () => number) {}
   bind(sink: (e: NetEventRecord) => void): void {

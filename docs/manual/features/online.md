@@ -30,6 +30,27 @@ file, an empty list when none are declared); edit that file on
 the server to point a build at another server without exporting again (a
 `ws://` entry there is refused).
 
+**Servers the player chooses.** Tick **Player chooses** on an endpoint
+(`address: "player"`) when players may host their own server at any address.
+The script then opens it with the address the game got at run time, e.g. from
+a text field: `ctx.net.open('realm', { url: typed })`. The endpoint's address
+and Play address become optional and are only its default (opened with no
+`url`). The engine checks a typed address and refuses it as an `error` and a
+`close` (1006) whose reason names the rule: `address refused (scheme)`
+(`wss://` only; in Play also `ws://` to `localhost` or `127.0.0.1`),
+`(credentials)` (a user name or password), `(query)` (a query or fragment),
+`(form)` (its length or characters), `(none)` (no address and no default).
+A `url` on an endpoint with a fixed address is refused at the call
+(`net_endpoint_fixed`), as is another `url` while the endpoint's connection is
+connecting or open (`net_open_invalid`: close it first). Play's page then
+allows any `wss:` address and `ws://` to `localhost` and `127.0.0.1` beside
+the declared ones. A typed `ws://` LAN address does not work in Play:
+declare that server as the endpoint's Play address instead (listed exactly).
+`network.json` lists such endpoints under `"player"` (their default, when
+they have one, under `"endpoints"`). An export sets no content policy of its
+own; a host that serves it under its own policy adds `connect-src wss:` for a
+game whose players type a server.
+
 **Opening.** `ctx.net.open('game')` opens a connection to the endpoint (or
 returns the open one) and never blocks; an id the project does not declare is
 refused (`net_endpoint_unknown`, in the play log). `conn.state` is

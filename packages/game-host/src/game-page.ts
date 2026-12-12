@@ -128,7 +128,7 @@ import { composeOverlay } from './overlay-capture';
 import { statsOverlayModeOf } from './stats-overlay';
 import { pageProfile } from './page-profile';
 import { PageSplineBlobs } from './spline-blobs';
-import { NetHost } from './net-host';
+import { NetHost, type NetHostConfig } from './net-host';
 import { linkTransport } from './net-link';
 import { socketTransport } from './net-socket';
 
@@ -249,9 +249,11 @@ export interface GamePageOptions {
   /**
    * The network endpoints' addresses where the game runs, by id (Play: the project's Play addresses; an export:
    * its deploy file). The simulation's thread opens `ctx.net`'s sockets to them. Absent: no endpoint opens.
+   * `player`: the endpoint ids whose address the player chooses (a script opens them with the address);
+   * `inPlay`: Play's address rules for those (a typed ws:// to localhost or 127.0.0.1), else an export's.
    * `link`: Play's test conditions for those links (delay, jitter, bandwidth, a forced disconnect).
    */
-  readonly net?: { readonly addresses: Readonly<Record<string, string>>; readonly link?: NetLinkConditions };
+  readonly net?: NetHostConfig & { readonly link?: NetLinkConditions };
   /** A test or debug start: host options, script variables, the thread mode. */
   readonly start?: { readonly options?: GameStartOptions; readonly variables?: Record<string, unknown>; readonly threads?: 'worker' | 'single' };
   /** Resolve only after the models settle, and fail the start on a hard failure; else watched in the background. */
@@ -1265,7 +1267,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       modules: moduleIds,
       moduleSpecs: o.moduleSpecs,
       ...(physics !== undefined ? { physics } : {}),
-      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net.addresses, linkTransport(socketTransport(), o.net.link)) } : {}),
+      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}),
       adapter: (runtime) => {
         const a = createSceneAdapter(o.canvas, {
           runtime,

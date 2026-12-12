@@ -1115,10 +1115,14 @@ export interface BehaviorAssets {
 export interface BehaviorNet {
   /**
    * Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's
-   * connection while it is connecting or open. Null for an id the project does not declare (said in the play log).
+   * connection while it is connecting or open. `url`: the address, only for an endpoint whose address the player
+   * chooses (a server the player typed; absent: the endpoint's default). The engine accepts wss:// (in Play also
+   * ws:// to localhost or 127.0.0.1); another address arrives as an `error` and a `close` naming the rule. Null (said
+   * in the play log) for an id the project does not declare, a url for an endpoint with a fixed address, a url that
+   * is not a string, or another url while the endpoint's connection is connecting or open (close it first).
    * @graphNode skip a connection is used from code
    */
-  open(endpoint: string): NetConnection | null;
+  open(endpoint: string, options?: { readonly url?: string }): NetConnection | null;
   /**
    * The endpoint's latest connection (any state), or null when none was opened.
    * @graphNode skip a connection is used from code

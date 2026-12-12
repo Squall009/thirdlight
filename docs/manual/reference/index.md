@@ -29,9 +29,9 @@ What the engine offers, generated from its source: the objects, components and c
 | [Command op arguments (acknowledgeBehaviorTrust to setAnimator)](ops-detail-a-s.md) | 70 sections |
 | [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FogConfig)](types-a-f.md) | 97 sections |
-| [Types (FootprintPolygon to PropertyBounds)](types-f-p.md) | 102 sections |
-| [Types (PropertyDeclaration to UiTheme)](types-p-u.md) | 87 sections |
-| [Types (UiTween to WindOctave)](types-u-w.md) | 35 sections |
+| [Types (FootprintPolygon to ProbeGridRecord)](types-f-p.md) | 101 sections |
+| [Types (PropertyBounds to UiStyleValues)](types-p-u.md) | 87 sections |
+| [Types (UiTheme to WindOctave)](types-u-w.md) | 36 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
 | [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |

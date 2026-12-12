@@ -1,8 +1,22 @@
-# Types (UiTween to WindOctave)
+# Types (UiTheme to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-ui-theme"></a>
+### UiTheme
+
+Declared in `packages/project-model/src/ui-documents.ts`.
+
+```ts
+interface UiTheme {
+  uiThemeId: string;
+  name: string;
+  styles: Record<string, UiStyle>;
+  icons?: Record<string, UiIcon>;
+}
+```
 
 <a id="type-ui-tween"></a>
 ### UiTween

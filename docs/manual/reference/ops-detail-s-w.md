@@ -526,7 +526,7 @@ Arguments (`args`):
 { theme: UiTheme }
 ```
 
-Types: [`UiTheme`](types-p-u.md#type-ui-theme).
+Types: [`UiTheme`](types-u-w.md#type-ui-theme).
 
 <a id="op-setVoxelKit"></a>
 ## setVoxelKit

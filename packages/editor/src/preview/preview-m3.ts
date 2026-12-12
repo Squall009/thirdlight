@@ -95,10 +95,11 @@ export interface M3PreviewConfig {
   /** The play build's root (the worker and physics scripts); absent: the preview origin's root. */
   readonly buildRoot?: string | null;
   /**
-   * The play's network addresses by endpoint id (the page config the backend wrote with the policy that allows
-   * exactly them) and the play's content id, which the worker's script is asked for with, so it runs under that policy.
+   * The play's network addresses by endpoint id and its player-chosen endpoint ids (the page config the backend wrote
+   * with the policy that allows them) and the play's content id, which the worker's script is asked for with, so it
+   * runs under that policy.
    */
-  readonly net?: { readonly addresses: Readonly<Record<string, string>>; readonly contentId: string } | null;
+  readonly net?: { readonly addresses: Readonly<Record<string, string>>; readonly player: readonly string[]; readonly contentId: string } | null;
   /** The verified manifest buildId (from the play handshake). */
   readonly expectedBuildId: string;
   /** The bridge-delivered runtime snapshot (the v3 scene). */
@@ -228,7 +229,8 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     // A streamed audio file plays from its locator URL (same origin: Web Audio hears it).
     assetUrl: (path) => new URL(urlOf(path), location.href).href,
     workerUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_SIM_WORKER_FILE}${cfg.net != null ? `?content=${encodeURIComponent(cfg.net.contentId)}` : ''}`, location.href).href,
-    ...(cfg.net != null ? { net: { addresses: cfg.net.addresses, ...(startBlock?.link !== undefined ? { link: startBlock.link } : {}) } } : {}),
+    // Play's rules for a typed address (ws:// to this machine too, as its policy allows).
+    ...(cfg.net != null ? { net: { addresses: cfg.net.addresses, player: cfg.net.player, inPlay: true, ...(startBlock?.link !== undefined ? { link: startBlock.link } : {}) } } : {}),
     meshWorkerUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_MESH_WORKER_FILE}`, location.href).href,
     physics3dUrl: new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_PHYSICS_3D_FILE}`, location.href).href,
     decoderBase: PREVIEW_DECODER_BASE,
@@ -388,7 +390,7 @@ export function bootstrapPreviewM3(): void {
       cacheRoot,
       buildRoot,
       // The play's network addresses (only when its project declares endpoints).
-      net: ((a) => (a !== undefined && typeof cfg.contentId === 'string' ? { addresses: a, contentId: cfg.contentId } : null))((window as { __thirdlightNet?: Record<string, string> }).__thirdlightNet),
+      net: ((n) => (n !== undefined && typeof cfg.contentId === 'string' ? { addresses: n.addresses, player: n.player, contentId: cfg.contentId } : null))((window as { __thirdlightNet?: { addresses: Record<string, string>; player: string[] } }).__thirdlightNet),
       expectedBuildId,
       snapshot,
       canvas,

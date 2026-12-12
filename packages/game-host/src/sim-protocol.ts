@@ -87,8 +87,8 @@ export interface SimInitMessage {
   readonly startMode?: string;
   /** The stored project settings document. */
   readonly projectSettings?: Readonly<Record<string, unknown>>;
-  /** The network endpoints' addresses where the game runs, by id: the worker opens `ctx.net`'s sockets itself. */
-  readonly net?: { readonly addresses: Readonly<Record<string, string>>; readonly link?: import('@thirdlight/runtime').NetLinkConditions };
+  /** The network endpoints' addresses where the game runs, by id, and the player-chosen ones: the worker opens `ctx.net`'s sockets itself. */
+  readonly net?: import('./net-host').NetHostConfig & { readonly link?: import('@thirdlight/runtime').NetLinkConditions };
   /**
    * Where the play's voxel worlds are read from (the worker entry's voxel
    * ports open them there) and, in an export, the worlds its build ships;

@@ -1,8 +1,20 @@
-# Types (PropertyDeclaration to UiTheme)
+# Types (PropertyBounds to UiStyleValues)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-property-bounds"></a>
+### PropertyBounds
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+interface PropertyBounds {
+  min: Vec3;
+  max: Vec3;
+}
+```
 
 <a id="type-property-declaration"></a>
 ### PropertyDeclaration
@@ -1552,19 +1564,5 @@ interface UiStyleValues {
   textShadow?: UiColor;
   /** A box shadow colour (4 px down, 12 px blur). */
   shadow?: UiColor;
-}
-```
-
-<a id="type-ui-theme"></a>
-### UiTheme
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-interface UiTheme {
-  uiThemeId: string;
-  name: string;
-  styles: Record<string, UiStyle>;
-  icons?: Record<string, UiIcon>;
 }
 ```
