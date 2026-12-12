@@ -27,7 +27,7 @@ Voxel use section; in a fresh project the world editor's Fill panel offers
   0.5 when left out: two metres of it hide about two thirds of what is
   behind).
 
-Through the API it is a [`setMaterial`](../../reference/ops-detail-a-s.md#op-setMaterial):
+Through the API it is a [`setMaterial`](../../reference/ops-detail-s-w.md#op-setMaterial):
 
 ```json
 {"op": "setMaterial", "args": {"material": {"materialId": "mist", "name": "Mist",

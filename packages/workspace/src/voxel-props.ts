@@ -175,6 +175,94 @@ export async function propPlacements(r: PropRecords, world: string, plants = tru
   return out;
 }
 
+/** What {@link propChangePlan} wrote, with the plants it placed (resolved to their cells' boxes): its work. */
+export interface PropChangePlan extends PropWritePlan {
+  readonly plantsPlaced: number;
+}
+
+/** Model metres a stamp's cells reach from its model's origin at most (any turn). */
+function stampReachM(s: PropStamp): number {
+  let r = 0;
+  for (const x of [s.lo[0], s.lo[0] + s.size[0]]) for (const y of [s.lo[1], s.lo[1] + s.size[1]]) for (const z of [s.lo[2], s.lo[2] + s.size[2]]) r = Math.max(r, Math.hypot(x, y, z));
+  return r * PROP_STAMP_CELL_M;
+}
+
+const plantKey = (p: PropPlant): string => JSON.stringify([p.assetId, p.piece ?? null, p.at, p.yaw, p.scale]);
+const modelKey = (r: PropRecords, assetId: string): string => {
+  const m = r.models.get(assetId);
+  return m === undefined ? '' : JSON.stringify([m.digest, m.voxelStamp ?? null]);
+};
+
+/**
+ * The chunks a step that took a world's records from `was` to `now` writes, as {@link propChunkWrites} over every
+ * placement gives them, with only the large plants that can reach them placed: the hand-placed objects all, the plants
+ * whose records changed (made, moved, turned, sized, gone), and the unchanged plants whose stamp, turned and sized
+ * any way about their place, reaches a dirty chunk. A world's plants are many (a forest), and a step changes a few
+ * tiles of them: the rest are not resampled nor placed. Where the step changed what places every plant (a structure
+ * grid's place, a plant model's file or materials), or a plant stands in a structure grid's lattice, every placement
+ * is made, as before.
+ */
+export async function propChangePlan(grid: ChunkGrid, was: PropRecords, now: PropRecords, world: string): Promise<PropChangePlan> {
+  const plantsWas = was.plants?.(world) ?? [];
+  const plantsNow = now.plants?.(world) ?? [];
+  const whole = async (): Promise<PropChangePlan> => ({ ...propChunkWrites(grid, await propPlacements(was, world), await propPlacements(now, world)), plantsPlaced: plantsWas.length + plantsNow.length });
+  const gridsKey = (r: PropRecords): string => JSON.stringify([...r.grids(world)].map(([id, g]) => [id, g.place, g.box]));
+  const assets = new Set([...plantsWas, ...plantsNow].map((p) => p.assetId));
+  if (gridsKey(was) !== gridsKey(now) || [...assets].some((a) => modelKey(was, a) !== modelKey(now, a))) return whole();
+  const before = await propPlacements(was, world, false);
+  const after = await propPlacements(now, world, false);
+  const wasById = new Map(plantsWas.map((p) => [p.id, p]));
+  const nowById = new Map(plantsNow.map((p) => [p.id, p]));
+  let placed = 0;
+  const gridsWas = was.grids(world);
+  const gridsNow = now.grids(world);
+  const place = async (r: PropRecords, p: PropPlant, grids: ReadonlyMap<number, PropGrid>): Promise<PropPlacement | null> => {
+    placed++;
+    return placementOf(r, { entityId: plantPlacementId(p.id), assetId: p.assetId, ...(p.piece !== undefined ? { piece: p.piece } : {}), matrix: plantMatrix(p) }, grids);
+  };
+  const changed = new Set<string>();
+  for (const id of new Set([...wasById.keys(), ...nowById.keys()])) {
+    const a = wasById.get(id);
+    const b = nowById.get(id);
+    if (a !== undefined && b !== undefined && plantKey(a) === plantKey(b)) continue;
+    changed.add(id);
+    const pa = a === undefined ? null : await place(was, a, gridsWas);
+    const pb = b === undefined ? null : await place(now, b, gridsNow);
+    if (pa !== null) before.set(pa.entityId, pa);
+    if (pb !== null) after.set(pb.entityId, pb);
+  }
+  // The dirty chunks: what a changed placement left or reaches (as propChunkWrites finds them).
+  const dirty = propChunkWrites(grid, before, after);
+  if (dirty.writes.length === 0) return { ...dirty, plantsPlaced: placed };
+  if (dirty.writes.some((c) => c.grid !== 0) || [...before.values(), ...after.values()].some((p) => p.entityId.startsWith('plant:') && p.lattice !== 0)) return whole();
+  // Each unchanged plant whose reach meets a dirty chunk (metres, any turn): placed into both sides alike.
+  const e = grid.edge * VOXEL_SIZE_M;
+  const boxes = dirty.writes.map((c) => [c.cx * e, c.cy * e, c.cz * e, (c.cx + 1) * e, (c.cy + 1) * e, (c.cz + 1) * e] as const);
+  const round = boxes.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3]), Math.max(a[4], b[4]), Math.max(a[5], b[5])] as const);
+  const reachOf = new Map<string, number>();
+  for (const p of plantsNow) {
+    if (changed.has(p.id)) continue;
+    const key = `${p.assetId}\u0000${p.piece ?? ''}`;
+    let r0 = reachOf.get(key);
+    if (r0 === undefined) {
+      const model = now.models.get(p.assetId);
+      const stamp = model === undefined ? null : await now.stamp(p.assetId, model, p.piece);
+      reachOf.set(key, (r0 = stamp === null ? -1 : stampReachM(stamp)));
+    }
+    if (r0 < 0) continue;
+    // A cell's width more than the stamp's reach: a cell the stamp only touches is the resampler's to decide.
+    const r = r0 * Math.abs(p.scale) + VOXEL_SIZE_M;
+    const [x, y, z] = p.at;
+    const near = (b: readonly number[]): boolean => x + r >= b[0]! && x - r <= b[3]! && y + r >= b[1]! && y - r <= b[4]! && z + r >= b[2]! && z - r <= b[5]!;
+    if (!near(round) || !boxes.some(near)) continue;
+    const pl = await place(now, p, gridsNow);
+    if (pl === null) continue;
+    before.set(pl.entityId, pl);
+    after.set(pl.entityId, pl);
+  }
+  return { ...propChunkWrites(grid, before, after), plantsPlaced: placed };
+}
+
 /** The worlds any stamped object of the scenes stands in. */
 export function stampedWorlds(scenes: readonly unknown[]): Set<string> {
   return new Set(stampedObjects(scenes).map((o) => o.world));

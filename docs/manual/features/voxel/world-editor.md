@@ -44,6 +44,18 @@ on the ground ([Scatter](scatter.md)).
 - **Soft rim / Hard rim** (Sculpt): soft lets the stroke fade over the
   brush's rim, so ground joins smoothly; hard writes whole cells.
 
+## Layers
+
+A world built as a [stack of layers](layers.md) takes each stroke into a
+layer, never into its compiled voxels. Sculpt, Paint, Fill and Select show the
+**Layers** panel: the stack top first, a row selected as the brush's target
+(the selected manual layer of the tool's kind, else the **Hand edits**),
+layers added, renamed, dragged, switched and deleted, a height or paint
+layer's mask painted, and the compile's progress. Each is one undo step. The
+status line says when a stroke lands under a layer that writes over it. A
+world with no layers yet is edited as before; its first added layer makes it a
+stack.
+
 ## Sculpt
 
 | Tool | Key | What a stroke does |

@@ -1182,7 +1182,13 @@ there changes every cell that is not air; each refuses the field as an unknown o
 
 - Refused (`invalid_args`): on any other mode, an empty or longer list, an id out of range, and on any version before 7.
 
-### 3.4 Undo record v2 (`undo-store.ts`; magic `TLVU`) and budget
+#### Stroke command v8: a stroke's layer (L8, owner 2026-12-11 with plan 56 §4; `edit-command.ts`)
+
+Version 8 adds to version 7 and changes nothing of it: an optional `layer`, the u32 id of the world's layer the stroke
+lands on (absent: the world's edit layer; §3.12). A structure grid's stroke naming one is refused (`/layer`); a
+version 2–7 command naming one is refused as an unknown field. Versions 2–7 are read as before and stay what they are.
+
+### 3.4 Undo record v3 (`undo-store.ts`; magic `TLVU`) and budget
 
 An undo record holds, for every chunk the command changed, what that chunk was before. It holds whichever of two
 forms is smaller:
@@ -1201,13 +1207,19 @@ value the format does not hold (§2.2).
 | Offset | Bytes | Field |
 |---|---|---|
 | 0 | 4 | magic `TLVU` |
-| 4 | 1 | version = 2 |
+| 4 | 1 | version = 3 (2 read as before) |
 | 5 | 1 | chunk edge |
 | 6 | 1 | chunk codec version |
 | 7 | 1 | record value form of its deltas (§2.2; 2) |
 | 8 | 4 | chunk count |
-| 12 | … | per chunk: u32 grid, i16 cx, i16 cy, i16 cz, u8 kind (0 delta, 1 image, 2 absent), u32 length, payload |
+| 12 | … | per entry: u32 grid, i16 cx, i16 cy, i16 cz, u8 kind (0 delta, 1 image, 2 absent, 3 column tile), u32 length, payload |
 | end − 4 | 4 | CRC-32 of everything before it |
+
+**Kind 3, a column tile (v3, L9):** a layer's column tile as it was before a column stroke: `grid` holds the layer id,
+`cx` and `cz` the tile's chunk column, `cy` the layer's grid (0 its channels, 1 its mask), the payload the tile on its
+own (`encodeColumnTile`: u8 form 1 uniform or 2 samples, u8 channel count, four type bytes, u8 samples a side, u8 0,
+then the values or the samples as `TLVC` stores them; none: the tile was absent). A column stroke's undo is these
+tiles, counted by bytes against the budget like any record, with no chunk cap of its own.
 
 - **Budget.** `UNDO_MEMORY_BUDGET_BYTES` = 64 MiB **per open world** (the backend keeps one undo store for each
   world it has open, so a process with several open worlds holds up to 64 MiB for each), a memory budget with no
@@ -2149,9 +2161,12 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 |---|---|---|---|---|
 | Chunk codec | `VC` | 2 | a newer one refused | `CHUNK_CODEC_UPGRADES`, add-only, keyed by the version lifted from (v2 has none) |
 | Region file | `TLVR` | 2 (+ codec version byte) | a newer one refused | `REGION_UPGRADES` (header and table; chunks by the codec's steps), add-only (v2 has none) |
-| World manifest | `world.json` `format` | 3 | a newer one refused | step 1 → 2 lists the region files found; 2 → 3 adds `grids: []` (§3.2); `props` added within 3, absent where a lattice has no overlay (P3) |
-| Edit command | `v` | 7 (2 to 6 read as written) | refused | none needed: v3 to v7 are add-only and nothing stores a command (§3.3, *Stroke command v3* to *v7*) |
-| Undo record | `TLVU` | 2 | refused | not needed (session data) |
+| World manifest | `world.json` `format` | 3 | a newer one refused | step 1 → 2 lists the region files found; 2 → 3 adds `grids: []` (§3.2); `props` added within 3, absent where a lattice has no overlay (P3); `layers` and `nextLayer` added within 3, absent for a base-only world (§3.12 L1) |
+| Edit command | `v` | 8 (2 to 7 read as written) | refused | none needed: v3 to v8 are add-only and nothing stores a command (§3.3, *Stroke command v3* to *v8*) |
+| Undo record | `TLVU` | 3 (2 read as written) | refused | not needed (session data); v3 adds kind 3, a column tile (§3.12 L9) |
+| Column grid | `TLVC` | 1 | refused | none yet (§3.12 L4) |
+| Compiled keys, a cache's keys | `compiled.json` / `keys.json` `format` | 1 | refused (a cache's: a miss, rebuilt) | none yet (§3.12 L6, L7) |
+| Column stroke | `editLayer` `v` | 1 | refused | none needed: nothing stores a command (§3.12 L8) |
 | Save | `TLVS` | 2 | a newer one refused | `SAVE_UPGRADES`, append-only (v2 has none) |
 | Structure overrides | `TLVO` | 2 | a newer one refused | `OVERRIDE_UPGRADES`, append-only (v2 has none) |
 | Record value form | byte in `TLVR`, `TLVU`, `TLVS`, `TLVO` | 2 | any other refused | new fields take reserved bits (§2.2) |
@@ -2295,6 +2310,81 @@ fog volume's `color` and `density` written by a script) are engine settings and 
   the cache is (the catalog row's `far.files` lists `G<level>/` files beside `L`, `B`, `Q` and `sea.bin`).
   `encodeFarGasChannel`, `decodeFarGasChannel`, `FarGasTops`, `farGasParent`, `farGasLevels`, `farGasBoxes`;
   workspace `writeFarGasChannels`, `FarCacheReader.gasChannel`, `rebuildFarGas`.
+
+### 3.12 The layer stack: L1–L9 (owner, approved 2026-12-11 with plan 56 §4 and its delegate's review, `docs/briefs/review-plan-56.md`)
+
+A world grid's voxels are, in the editor, the compiled result of an ordered stack of layers; the compiled result stays
+the world grid's region files in `grid-0/`, which every reader keeps reading, and an export ships them and no layer
+file. All add-only: no region file, chunk codec or record value form version moves. Built 56.1 (`@thirdlight/voxel`
+`layers/layer-format.ts`, `layers/column-grid.ts`, `layers/sculpt-stores.ts`, `layers/layer-key.ts`,
+`layers/edit-layer.ts`; workspace `voxel-world-layers.ts`, `voxel-layer-files.ts`).
+
+- **L1, the stack in `world.json`** (inside format 3, as `props`): `layers`, bottom to top, each
+  `{ id, kind, name, on, files, mask?, settings }` in that field order, and `nextLayer` (the next id given; ids are u32,
+  never reused in a world). Written after `props`, before `grids`; both absent or both present; absent, the world is a
+  base-only stack and its manifest is written byte for byte as before. Kinds: `base`, `sculpt`, `height`, `paint`,
+  `stamp`, `spline`, `props`, `heightmap`, `biome` (unknown kinds refused). The base is id 0, first and only first;
+  the props row at most once and last; at most one spline layer; ids each once and below `nextLayer`. `name` 1–64
+  characters, not blank. `files`: the layer's files in `layers/<id>/`, sorted, each once, by kind: region file names
+  (`r.*`) for `base`, `r.*` and `d.*` for `sculpt`, `c.<x>.<z>.vxc` for `height`, `paint` and `biome`,
+  `stamps.json` for `stamp`, none for `spline`, `props` and `heightmap`. `mask` (2D kinds only: `height`, `paint`,
+  `heightmap`, `biome`): `{ on, files }`, its `m.<x>.<z>.vxc` grids. `settings` by kind, exactly these fields:
+  `paint` `{ depthM }` (> 0); `heightmap` the import's spec (`image`, `metresPerPixel`, `origin`, `heights`,
+  `noData?`, `material`, `size?`, as `importHeightmap` reads it) with `digest` (the image's, 64 hex) and `bottom`
+  (metres); `biome` `{ blend: { widthM ≥ 0, jitterM > 0, seed u32 }, biomes: [{ id, biome }], nextBiome }` (ids u16,
+  1 … `nextBiome` − 1, sorted, each once, 0 = none and never listed; `biome` a resource id; `nextBiome` keeps an id
+  from being given twice, as `nextLayer` does); `{}` for the rest. Hand edits land only on manual kinds (`sculpt`,
+  `height`, `paint`, `stamp`; the kind table's `manual` column, `isManualLayerKind`).
+- **L2, a layer's folder** `layers/<id>/` beside `grid-0/`: the files its entry lists. A listed file missing or
+  unreadable is damage, never empty; a region column with no file is one where the layer passes.
+- **L3, a sculpt layer's two stores.** `r.*.vxr`: the cells it writes as something (region file v2, form 2, world
+  grid cells, header grid id 0: any non-air cell is a written cell). `d.*.vxr`: the cells it writes as air (region
+  file v2 whose cells are air or the one value `LAYER_DUG_VALUE`, a whole terrain cell of material 4,095; any other
+  value refused on write and on read, `checkDugStore`, as `checkPropOverlayStore` does). No cell is set in both,
+  refused on write and on read (`checkSculptStores`). A region file's name takes its first letter from the store
+  (`regionFileName(…, prefix)`, `r` or `d`); a dug-out chunk is a 12-byte uniform entry. Store, staged write,
+  canonical bytes, range reads and undo images are the region file's own.
+- **L4, column grid `TLVC` v1** (`COLUMN_GRID_VERSION`): a 2D layer's source (or mask) over one region column,
+  tiled like a region file. 80-byte header: magic, version, chunk edge (a tile's side in cells), cells a sample
+  covers (1, 2, 4), compressor (0 none, 1 zstd), tiles a side, channel count n (1–4), n channel types (u8, u16, i16,
+  i32), the world id, layer id, rx, rz, the n channel defaults (i32; what an absent tile holds, where the layer
+  passes), the count of channel 0's distinct values over the region (≤ 64 listed, absent tiles as their default;
+  255: more), entry count, data bytes, a CRC of the list and table and a CRC of the header. Then the distinct
+  values (i32, ascending) and the table: 20 bytes an entry sorted by tile (tz · side + tx): u16 tile, u8 kind
+  (1 uniform with its n values, 2 stored with length and CRC, 3 stored raw), u8 0. Stored tiles follow in table
+  order, each its own frame of the channels one after another, side × side samples, x fastest; raw only when
+  compressing does not make it smaller. Canonical: a tile of one value is a uniform entry, a tile of the defaults is
+  absent, a file with no entry is not written (no file: the layer passes); equal content gives equal bytes in any
+  order. The reader refuses another world, layer, region, edge, sample size, channel layout or default, damage, and
+  a non-canonical table, naming the field; a stored tile whose CRC fails throws, never reads as the defaults. The
+  tile is the evaluator's unit, the undo's column tile and the dirty box's unit. A uniform region is a file with a
+  table and no data, listed like any other.
+- **L5, channels by kind** (`HEIGHT_GRID`, `PAINT_GRID`, `BIOME_GRID`, `MASK_GRID`): `height` delta i16, target
+  i32 (both in height steps: the surface fields' unit, `LAYER_HEIGHT_STEPS` = `SHAPE_FULL` steps a cell), weight u8,
+  at 0.5 m; `paint` material u16, weight u8, at 0.5 m; `biome` u16 (an id of L1's table) at 1 m; mask weight u8 at
+  0.5 m whose default is 255 (an absent mask tile is the whole weight, so a mask switched on changes nothing until
+  painted); every other default 0.
+- **L6, `compiled.json`** beside `world.json` (committed): `{ "format": 1, "regions": { name: key } }`, names
+  sorted, two-space JSON; each compiled region file's content key. Absent: the compiled result equals the base.
+  Written after the region files, at a region's completion and at settle. **A content key** (`layerContentKey`) is
+  the SHA-256 of a canonical text of the evaluator's version (`LAYER_EVALUATOR_VERSION`), each layer's entry under
+  the region in stack order (id, kind, on, mask on, settings), the digests of the source files read (sorted; null for
+  an absent one), the resources and images read and the media records in reach; never a revision counter.
+- **L7, a cache below a layer**: region file v2 bytes and `keys.json` (L6's form) in the project's
+  `cache/voxel-layers/<world>/<id>/` (derived, git-ignored); a key that differs or does not read is a miss, rebuilt.
+  `LAYER_CACHE_BUDGET_BYTES` = 1 GiB a world.
+- **L8, commands.** Stroke command v8: optional `layer` (a u32 id; absent: the world's edit layer), refused on a
+  structure grid's stroke (see *Stroke command v8* in §3.3). `editLayer` v1 (`canonicalEditLayer`): `{ v: 1, world,
+  layer, op, dabs, radius, rim, strength?, material?, biome?, target? }`; ops `raise`, `lower` (`strength`: height
+  steps, 1 … 32,767, required), `smooth`, `flatten` (`target` in height steps, required), `paint` (`material`),
+  `erase`, `maskPaint`, `maskErase` (`strength` 0 … 1, absent 1, a whole one left out), `biome` (`biome` ≥ 1);
+  `dabs` x z pairs in cells inside the world, `radius` > 0, `rim` 0 … radius; unknown fields refused per op.
+  `EDIT_LAYER_OP_TARGET` names the kinds each op edits.
+- **L9, undo record v3**: chunk kind 3, a column tile (§3.4).
+- **Refusals of a voxel stroke naming a layer** (the command layer, `strokeLayerRefusal`): a generated layer
+  (`base`, `heightmap`, `biome`, `spline`, `props`; id 0 on a world with no stack) `layer_not_manual`; a `height`,
+  `paint` or `stamp` layer `layer_wrong_kind`; an unknown id `layer_not_found`. In a layered world only the compile
+  writes `grid-0/`: a stroke there is refused `layer_not_built` until sculpt layers take strokes.
 
 ---
 

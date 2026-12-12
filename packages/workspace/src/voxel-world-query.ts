@@ -113,7 +113,7 @@ export interface VoxelWorldSummary {
   readonly bakeLevel: number;
   /** Whether the far cache is current with the world's revision (else why not: "not built" or what is stale). */
   readonly far: { readonly current: boolean; readonly why?: string };
-  readonly residency: ReturnType<VoxelWorlds['residency']>;
+  readonly residency: ReturnType<VoxelWorlds['worlds']['residency']>;
 }
 
 /** A cell as the points read answers it. */
@@ -512,7 +512,7 @@ export class VoxelQueries {
             overlay: m.props?.regions.length ?? 0,
             bakeLevel: voxelWorldBakeLevel(scenes, name),
             far: stale === null ? { current: true } : { current: false, why: stale },
-            residency: this.deps.worlds.residency(projectId, name),
+            residency: this.deps.worlds.worlds.residency(projectId, name),
           };
         }),
       );

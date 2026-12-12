@@ -209,11 +209,11 @@ describe('a voxel world served on demand', () => {
     const oracle = groundStore();
     const info = await worlds.info('p', 'w');
     expect(info.ok && info.files.length).toBe(4);
-    expect(worlds.residency('p', 'w')).toMatchObject({ residentBytes: 0, loaded: 0, listed: 4, loads: 0 });
+    expect(worlds.worlds.residency('p', 'w')).toMatchObject({ residentBytes: 0, loaded: 0, listed: 4, loads: 0 });
     expect(await send('editVoxels', ACROSS)).toMatchObject({ ok: true, revision: 1 });
     applyEdit({ store: () => oracle }, canonicalEditCommand(ACROSS));
     // The dig spans two of the four files: only those were read, and both went again once written.
-    expect(worlds.residency('p', 'w')).toMatchObject({ residentBytes: 0, loaded: 0, loads: 2, drops: 2 });
+    expect(worlds.worlds.residency('p', 'w')).toMatchObject({ residentBytes: 0, loaded: 0, loads: 2, drops: 2 });
     expect(await send('editVoxels', AWAY)).toMatchObject({ ok: true, revision: 2, undoable: 2 });
     applyEdit({ store: () => oracle }, canonicalEditCommand(AWAY));
     await expectFilesHold(worldDir, oracle);
@@ -221,26 +221,26 @@ describe('a voxel world served on demand', () => {
     expect(await send('undo')).toMatchObject({ ok: true, cells: 1, revision: 3 });
     expect(await send('undo')).toMatchObject({ ok: true, revision: 4, undoable: 0 });
     await expectFilesHold(worldDir, groundStore());
-    expect(worlds.residency('p', 'w')).toMatchObject({ residentBytes: 0, loaded: 0 });
+    expect(worlds.worlds.residency('p', 'w')).toMatchObject({ residentBytes: 0, loaded: 0 });
     // A file an edit creates (a region nothing was in) is counted once written, and dropped as any clean file is.
-    const drops = worlds.residency('p', 'w')!.drops;
+    const drops = worlds.worlds.residency('p', 'w')!.drops;
     expect(await send('editVoxels', { ...AWAY, cells: [700, 3, 0], voxel: { material: 2, role: VOXEL_ROLE.terrain, wetness: 0, shape: 15 } })).toMatchObject({ ok: true, revision: 5 });
-    expect(worlds.residency('p', 'w')).toMatchObject({ residentBytes: 0, loaded: 0, listed: 5, drops: drops + 1 });
+    expect(worlds.worlds.residency('p', 'w')).toMatchObject({ residentBytes: 0, loaded: 0, listed: 5, drops: drops + 1 });
   });
 
   it('keeps the files used last within its budget, and refuses an edit of a file that changed since the world was opened', async () => {
     const { worlds, gridDir, send } = setUp();
     expect(await send('editVoxels', AWAY)).toMatchObject({ ok: true });
-    const kept = worlds.residency('p', 'w')!;
+    const kept = worlds.worlds.residency('p', 'w')!;
     // The default budget keeps the saved file: the next edit there reads nothing again.
     expect(kept.loaded).toBe(1);
     expect(kept.residentBytes).toBeGreaterThan(0);
     // A file an edit creates counts its bytes once written.
     expect(await send('editVoxels', { ...AWAY, cells: [700, 3, 0], voxel: { material: 2, role: VOXEL_ROLE.terrain, wetness: 0, shape: 15 } })).toMatchObject({ ok: true });
-    expect(worlds.residency('p', 'w')!.residentBytes).toBeGreaterThan(kept.residentBytes);
+    expect(worlds.worlds.residency('p', 'w')!.residentBytes).toBeGreaterThan(kept.residentBytes);
     expect(await send('undo')).toMatchObject({ ok: true });
     expect(await send('editVoxels', { ...AWAY, cells: [21, 3, 0] })).toMatchObject({ ok: true });
-    expect(worlds.residency('p', 'w')!.loads).toBe(1);
+    expect(worlds.worlds.residency('p', 'w')!.loads).toBe(1);
     // A file nobody loaded yet replaced on disk: the next command finds the stamp moved and reads the world again first.
     const other = 'r.-1.0.-1.vxr';
     writeFileSync(join(gridDir, other), readFileSync(join(gridDir, other)).subarray(0, 64));

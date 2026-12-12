@@ -11,11 +11,13 @@
  * so a world of kilometres bakes in minutes rather than most of an hour. A
  * world's fine levels bake on threads of this file too (`fine` messages, a
  * region column each), sent by the backend's far cache jobs, and so do the
- * large-plant set's tiles (`plants` messages, a 256 m tile each).
+ * large-plant set's tiles (`plants` messages, a 256 m tile each), and a layered world's fold jobs (`layers`
+ * messages: a chunk column compiled, answered with its changed chunks' bytes; or a region of the cache below the
+ * selected layer, written to the project's cache).
  */
 import { parentPort } from 'node:worker_threads';
 
-import { bakeFarFineColumn, buildFarCacheInto, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarFineResult, type FarFineTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { bakeFarFineColumn, buildFarCacheInto, farSeaKey, FarWorldSource, foldLayerCache, foldLayerColumn, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarFineResult, type FarFineTask, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 import type { FarCacheTask } from './far-cache-runner';
 import { threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
@@ -34,7 +36,19 @@ function answer(id: number, result: FarBakeResult | FarFineResult): void {
   parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarBakeResult | FarFineResult>, transfer);
 }
 
-parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask>) => {
+parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask> | ThreadJob<LayerTask>) => {
+  if (t.kind === 'layers') {
+    const { id, task } = t as ThreadJob<LayerTask>;
+    try {
+      const result = task.kind === 'column' ? foldLayerColumn(task) : foldLayerCache(task);
+      // The chunks' bytes are moved, not copied.
+      const transfer = result.kind === 'column' ? result.chunks.flatMap((c) => (c.bytes === null ? [] : [c.bytes.buffer as ArrayBuffer])) : [];
+      parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<LayerResult>, transfer);
+    } catch (e) {
+      parentPort!.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ThreadAnswer<never>);
+    }
+    return;
+  }
   if (t.kind === 'plants') {
     // A large-plant tile: read from the world's files, answered with its list's bytes (written by the backend).
     const id = (t as ThreadJob<PlantTileTask>).id;

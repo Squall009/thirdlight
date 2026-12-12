@@ -70,6 +70,7 @@ interface MutationFailure {
 | Op | Arguments | Writes |
 |---|---|---|
 | [`acknowledgeBehaviorTrust`](ops-detail-a-s.md#op-acknowledgeBehaviorTrust) | AcknowledgeBehaviorTrustArgs | `behaviorTrust` |
+| [`addVoxelLayer`](ops-detail-a-s.md#op-addVoxelLayer) | { world: string; kind: 'sculpt' \| 'height' \| 'paint'; name?: string; below?: number } |  |
 | [`applyPrefabOverrides`](ops-detail-a-s.md#op-applyPrefabOverrides) | PrefabOverrideTargetArgs | `prefabs` |
 | [`applySurfacePreset`](ops-detail-a-s.md#op-applySurfacePreset) | ApplySurfacePresetArgs |  |
 | [`colliderFromModel`](ops-detail-a-s.md#op-colliderFromModel) | ColliderFromModelArgs |  |
@@ -102,8 +103,10 @@ interface MutationFailure {
 | [`deleteUiDocument`](ops-detail-a-s.md#op-deleteUiDocument) | { uiDocumentId: string } | `uiDocuments` |
 | [`deleteUiTheme`](ops-detail-a-s.md#op-deleteUiTheme) | { uiThemeId: string } | `uiThemes` |
 | [`deleteVoxelKit`](ops-detail-a-s.md#op-deleteVoxelKit) | { voxelKitId: string } | `voxelKits` |
+| [`deleteVoxelLayer`](ops-detail-a-s.md#op-deleteVoxelLayer) | { world: string; layer: number } |  |
 | [`deleteVoxelWorld`](ops-detail-a-s.md#op-deleteVoxelWorld) | { world: string } |  |
 | [`editBlocks`](ops-detail-a-s.md#op-editBlocks) | { entityId: string; edits: unknown[] } |  |
+| [`editLayer`](ops-detail-a-s.md#op-editLayer) | { world: string; command: { v: 1; world: string; layer: number; op: 'raise' \| 'lower' \| 'smooth' \| 'flatten' \| 'paint' \| |  |
 | [`editTerrain`](ops-detail-a-s.md#op-editTerrain) | { entityId: string } |  |
 | [`editVoxels`](ops-detail-a-s.md#op-editVoxels) | { world: string; command: VoxelEditCommand } |  |
 | [`graphEdit`](ops-detail-a-s.md#op-graphEdit) | { owner: { kind: string; id: string }; ops: GraphOp[] } | `effects`, `dialogues`, `graphs` |
@@ -113,6 +116,7 @@ interface MutationFailure {
 | [`instantiatePrefab`](ops-detail-a-s.md#op-instantiatePrefab) | InstantiatePrefabArgs | `prefabs` |
 | [`moveEntities`](ops-detail-a-s.md#op-moveEntities) | MoveEntitiesArgs |  |
 | [`moveResources`](ops-detail-a-s.md#op-moveResources) | MoveResourcesArgs |  |
+| [`moveVoxelLayer`](ops-detail-a-s.md#op-moveVoxelLayer) | { world: string; layer: number; below?: number } |  |
 | [`paintInstances`](ops-detail-a-s.md#op-paintInstances) | PaintInstancesArgs |  |
 | [`paintVertices`](ops-detail-a-s.md#op-paintVertices) | PaintVerticesArgs |  |
 | [`pasteEntities`](ops-detail-a-s.md#op-pasteEntities) | PasteEntitiesArgs |  |
@@ -143,33 +147,34 @@ interface MutationFailure {
 | [`setComponent`](ops-detail-a-s.md#op-setComponent) | SetComponentArgs |  |
 | [`setDialogue`](ops-detail-a-s.md#op-setDialogue) | { dialogue: { dialogueId: string; name: string; graph?: GraphData } } | `dialogues` |
 | [`setDialogueSettings`](ops-detail-a-s.md#op-setDialogueSettings) | { settings: DialogueSettings \| null } | `dialogueSettings` |
-| [`setDressing`](ops-detail-a-s.md#op-setDressing) | { dressing: DressingDef } | `dressings` |
-| [`setEffect`](ops-detail-a-s.md#op-setEffect) | { effect: EffectDef } | `effects` |
-| [`setEnvironment`](ops-detail-a-s.md#op-setEnvironment) | { environment: EnvironmentConfig \| SceneEnvironment; sceneId?: string } | `environment` |
-| [`setEventCues`](ops-detail-a-s.md#op-setEventCues) | { cues: EventCue[] } | `eventCues` |
-| [`setGraph`](ops-detail-a-s.md#op-setGraph) | { graph: GraphDocument } | `graphs` |
-| [`setInput`](ops-detail-a-s.md#op-setInput) | { input: InputConfig \| null } | `input` |
-| [`setKit`](ops-detail-a-s.md#op-setKit) | { kit: RetiredObject } |  |
-| [`setLabels`](ops-detail-a-s.md#op-setLabels) | SetLabelsArgs | `loadable`, `assets` |
-| [`setLighting`](ops-detail-a-s.md#op-setLighting) | { sceneId: string; lighting: LightingBake \| null } | `lighting` |
-| [`setLightLayers`](ops-detail-a-s.md#op-setLightLayers) | { layers: string[] } | `lightLayers` |
-| [`setMaterial`](ops-detail-a-s.md#op-setMaterial) | { material: MaterialDef } | `materials` |
-| [`setMaterialProfile`](ops-detail-a-s.md#op-setMaterialProfile) | { profile: MaterialProfile } | `materialProfiles` |
-| [`setModes`](ops-detail-a-s.md#op-setModes) | { modes: GameMode[] } | `modes` |
-| [`setNetEndpoints`](ops-detail-a-s.md#op-setNetEndpoints) | { endpoints: NetEndpoint[] } | `netEndpoints` |
-| [`setSaveSchema`](ops-detail-a-s.md#op-setSaveSchema) | { schema: SaveSchema \| null } | `saveSchema` |
-| [`setScenePlane`](ops-detail-a-s.md#op-setScenePlane) | { sceneId: string; plane: PlaneLock \| null } |  |
-| [`setScriptLibrary`](ops-detail-a-s.md#op-setScriptLibrary) | ScriptLibraryPatch | `scriptLibraries` |
-| [`setSettings`](ops-detail-a-s.md#op-setSettings) | SetSettingsArgs | `settings` |
-| [`setShell`](ops-detail-a-s.md#op-setShell) | { shell: GameShell \| null } | `shell` |
-| [`setSpeaker`](ops-detail-a-s.md#op-setSpeaker) | { speaker: DialogueSpeaker } | `speakers` |
-| [`setStartScenes`](ops-detail-a-s.md#op-setStartScenes) | SceneIndexArgs | `startScenes` |
+| [`setDressing`](ops-detail-s-w.md#op-setDressing) | { dressing: DressingDef } | `dressings` |
+| [`setEffect`](ops-detail-s-w.md#op-setEffect) | { effect: EffectDef } | `effects` |
+| [`setEnvironment`](ops-detail-s-w.md#op-setEnvironment) | { environment: EnvironmentConfig \| SceneEnvironment; sceneId?: string } | `environment` |
+| [`setEventCues`](ops-detail-s-w.md#op-setEventCues) | { cues: EventCue[] } | `eventCues` |
+| [`setGraph`](ops-detail-s-w.md#op-setGraph) | { graph: GraphDocument } | `graphs` |
+| [`setInput`](ops-detail-s-w.md#op-setInput) | { input: InputConfig \| null } | `input` |
+| [`setKit`](ops-detail-s-w.md#op-setKit) | { kit: RetiredObject } |  |
+| [`setLabels`](ops-detail-s-w.md#op-setLabels) | SetLabelsArgs | `loadable`, `assets` |
+| [`setLighting`](ops-detail-s-w.md#op-setLighting) | { sceneId: string; lighting: LightingBake \| null } | `lighting` |
+| [`setLightLayers`](ops-detail-s-w.md#op-setLightLayers) | { layers: string[] } | `lightLayers` |
+| [`setMaterial`](ops-detail-s-w.md#op-setMaterial) | { material: MaterialDef } | `materials` |
+| [`setMaterialProfile`](ops-detail-s-w.md#op-setMaterialProfile) | { profile: MaterialProfile } | `materialProfiles` |
+| [`setModes`](ops-detail-s-w.md#op-setModes) | { modes: GameMode[] } | `modes` |
+| [`setNetEndpoints`](ops-detail-s-w.md#op-setNetEndpoints) | { endpoints: NetEndpoint[] } | `netEndpoints` |
+| [`setSaveSchema`](ops-detail-s-w.md#op-setSaveSchema) | { schema: SaveSchema \| null } | `saveSchema` |
+| [`setScenePlane`](ops-detail-s-w.md#op-setScenePlane) | { sceneId: string; plane: PlaneLock \| null } |  |
+| [`setScriptLibrary`](ops-detail-s-w.md#op-setScriptLibrary) | ScriptLibraryPatch | `scriptLibraries` |
+| [`setSettings`](ops-detail-s-w.md#op-setSettings) | SetSettingsArgs | `settings` |
+| [`setShell`](ops-detail-s-w.md#op-setShell) | { shell: GameShell \| null } | `shell` |
+| [`setSpeaker`](ops-detail-s-w.md#op-setSpeaker) | { speaker: DialogueSpeaker } | `speakers` |
+| [`setStartScenes`](ops-detail-s-w.md#op-setStartScenes) | SceneIndexArgs | `startScenes` |
 | [`setTags`](ops-detail-s-w.md#op-setTags) | SetTagsArgs | `tags` |
 | [`setTimeline`](ops-detail-s-w.md#op-setTimeline) | { timeline: TimelineAsset } | `timelines` |
 | [`setTransform`](ops-detail-s-w.md#op-setTransform) | SetTransformArgs |  |
 | [`setUiDocument`](ops-detail-s-w.md#op-setUiDocument) | { document: UiDocument } | `uiDocuments` |
 | [`setUiTheme`](ops-detail-s-w.md#op-setUiTheme) | { theme: UiTheme } | `uiThemes` |
 | [`setVoxelKit`](ops-detail-s-w.md#op-setVoxelKit) | { kit: VoxelKit } | `voxelKits` |
+| [`setVoxelLayer`](ops-detail-s-w.md#op-setVoxelLayer) | { world: string; layer: number; on?: boolean; name?: string } |  |
 | [`undo`](ops-detail-s-w.md#op-undo) | EmptyArgs |  |
 | [`unpackPrefab`](ops-detail-s-w.md#op-unpackPrefab) | UnpackPrefabArgs |  |
 | [`updateEntity`](ops-detail-s-w.md#op-updateEntity) | UpdateEntityArgs |  |

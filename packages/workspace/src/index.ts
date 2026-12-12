@@ -121,6 +121,8 @@ export {
   type WorldDirOptions,
 } from './voxel-world-files';
 export { checkPropOverlayStore, listedPropRegions, openPropOverlay, writePropOverlay } from './voxel-world-props';
+export { LAYER_NAME_MAX, LAYERS_FOLDER, layerFolder, layerJson, parseVoxelLayers, strokeLayerTarget, handEditsLayers, HAND_EDITS_NAME, HAND_PAINT_NAME, PAINT_LAYER_DEPTH_M, type BiomeLayerSettings, type HeightmapLayerSettings, type PaintLayerSettings, type VoxelLayer, type VoxelLayerMask } from './voxel-world-layers';
+export { COMPILED_KEYS_FILE, columnGridForm, LAYER_CACHE_KEYS_FILE, LAYER_CACHE_SEGMENTS, layerCacheDir, layerOf, openSculptLayer, readColumnGridFile, readCompiledKeys, readLayerCacheKeys, writeColumnGridFile, writeCompiledKeys, writeLayerCacheKeys, writeSculptLayer, type SculptStores } from './voxel-layer-files';
 export { propChunkWrites, propPlacements, stampMaterialsOf, type PropGrid, type PropModel, type PropPlacement, type PropRecords, type PropWritePlan } from './voxel-props';
 export { PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 export { PropRecordSource, projectRecords, type ProjectRecords } from './prop-commands';
@@ -142,6 +144,7 @@ export {
   VoxelWorlds,
   writeVoxelWorld,
   writeVoxelWorldManifest,
+  manifestBytes,
   type RegionFileAnswer,
   type VoxelCommandApplied,
   type VoxelCommandResult,
@@ -158,6 +161,7 @@ export {
   STRUCTURE_WRITE_OP,
   PROPS_WRITE_OP,
   NO_STROKE,
+  LAYER_COMPILE_OP,
   WATER_WRITE_OP,
   FOG_WRITE_OP,
   type StructureGridReport,
@@ -211,7 +215,12 @@ export {
   type FarCacheFine,
   type FarCacheFineLevel,
 } from './voxel-far-cache';
-export { inProcessFarJobs, rebuildFarWorldCache, type FarCacheJobs } from './voxel-far-jobs';
+export { inProcessFarJobs, rebuildFarWorldCache, runLayerTaskHere, type FarCacheJobs } from './voxel-far-jobs';
+export { foldLayerCache, foldLayerColumn, LayerKindNotBuilt, type LayerCacheResult, type LayerCacheTask, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
+export { LAYER_COMPILE_BATCH_COLUMNS, LAYER_COMPILE_BATCH_MS, LAYER_COMPILE_IN_COMMAND_COLUMNS, LAYER_COMPILE_RING, LayerCompiler, type LayerCompiled, type LayerRunnerHost, type LayerRunnerStats } from './voxel-layer-runner';
+export { compiledLayers, layerDirtyColumns, regionColumnKey, SourceDigests } from './voxel-layer-keys';
+export { adoptWorld, type LayerAdopted, type LayerBaseMisfit, type WorldMedia } from './voxel-layer-adopt';
+export { VoxelWorldLayers, type LayerChange, type LayerCompileAnswer } from './voxel-world-layer-ops';
 export { rebuildFarLiquid, type FarChannelRebuild } from './voxel-far-liquid-build';
 export { rebuildFarGas } from './voxel-far-gas-build';
 export type { FarChannelChunks, FarChannelsOnly } from './voxel-far-follow';

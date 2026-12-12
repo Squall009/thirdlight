@@ -42,23 +42,29 @@
  * them is then painted too). Versions 2–6 are read as before and stay what
  * they are.
  *
+ * Version 8 adds to version 7 and changes nothing of it: a stroke's
+ * `layer`, the id of the world's layer it lands on (absent: the world's
+ * edit layer). Only the world grid's strokes name one (a structure grid is
+ * not a layer). Versions 2–7 are read as before and stay what they are.
+ *
  * Positions are in cells of the command's grid (the world grid, or a
  * structure's own grid), continuous: cell (x, y, z) spans [x, x + 1) on each
  * axis, so its centre is x + 0.5.
  */
 import { cellInWorld } from './coords';
 import { heldWetness, MATERIAL_ID_MAX, SHAPE_FULL, VOXEL_ROLE_COUNT, WETNESS_MAX } from './record';
-import { VOXEL_GRID_ID_MAX } from './region-file';
+import { VOXEL_GRID_ID_MAX, WORLD_GRID_ID } from './region-file';
+import { LAYER_ID_MAX } from './layers/layer-format';
 import { isGasRole, isMediumRole } from './role-traits';
 
 /** The edit command format this build writes. */
-export const VOXEL_EDIT_VERSION = 7;
+export const VOXEL_EDIT_VERSION = 8;
 
 /** The edit command versions this build reads: each is read as it was written. */
-export const VOXEL_EDIT_VERSIONS: readonly number[] = Object.freeze([2, 3, 4, 5, 6, 7]);
+export const VOXEL_EDIT_VERSIONS: readonly number[] = Object.freeze([2, 3, 4, 5, 6, 7, 8]);
 
 /** A version this build reads. */
-export type EditVersion = 2 | 3 | 4 | 5 | 6 | 7;
+export type EditVersion = 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 /**
  * What a stroke does to the cells it covers:
@@ -133,6 +139,8 @@ interface EditBase {
   readonly grid: number;
   /** Version 5, a stroke that opens ground: made with the water table's preview on (absent: off). */
   readonly waterTable?: true;
+  /** Version 8, the world grid only: the id of the layer the stroke lands on (absent: the world's edit layer). */
+  readonly layer?: number;
 }
 
 /** The most materials a paint's `only` names. */
@@ -214,7 +222,7 @@ export interface DigEdit extends EditBase {
  * the media it reaches instead.
  */
 export interface FloodEdit extends EditBase {
-  readonly v: 3 | 4 | 5 | 6 | 7;
+  readonly v: 3 | 4 | 5 | 6 | 7 | 8;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];
@@ -241,7 +249,7 @@ export type CopyTurn = 0 | 1 | 2 | 3;
  * are left out of the canonical form, so one copy has one payload.
  */
 export interface CopyEdit extends EditBase {
-  readonly v: 4 | 5 | 6 | 7;
+  readonly v: 4 | 5 | 6 | 7 | 8;
   readonly kind: 'copy';
   /** The source cells, both corners inclusive. */
   readonly min: readonly [number, number, number];
@@ -410,7 +418,7 @@ function cellList(v: unknown, path: string): number[] {
 }
 
 /** A copy's fields rebuilt (version 4): the source box, where it lands (inside the world), and its options. */
-function copyEdit(o: Json, grid: number, v: 4 | 5 | 6 | 7): CopyEdit {
+function copyEdit(o: Json, grid: number, v: 4 | 5 | 6 | 7 | 8): CopyEdit {
   only(o, '', ['v', 'grid', 'kind', 'min', 'max', 'to', 'turn', 'mirror', 'move', 'skipAir']);
   const min = triple(o.min, '/min', (x, p) => int(x, p, -0x8000, 0x7fff));
   const max = triple(o.max, '/max', (x, p) => int(x, p, -0x8000, 0x7fff));
@@ -465,11 +473,13 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
   const given = obj(input, '');
   if (!VOXEL_EDIT_VERSIONS.includes(given.v as number)) throw new EditCommandError('/v', `unknown edit command version ${String(given.v)}`);
   const v = given.v as EditVersion;
-  // The water table's preview is version 5's and lies beside every kind's own fields: read it, then the rest as before.
-  const { waterTable: preview, ...rest } = given;
-  const o = v >= 5 ? rest : given;
+  // The water table's preview (version 5) and the layer (version 8) lie beside every kind's own fields: read them, then the rest as before.
+  const { waterTable: preview, layer: named, ...rest } = given;
+  const o = v >= 8 ? rest : v >= 5 ? { ...rest, ...(named !== undefined ? { layer: named } : {}) } : given;
   const waterTable = v >= 5 && preview !== undefined ? bool(preview, '/waterTable') : false;
   const grid = int(o.grid, '/grid', 0, VOXEL_GRID_ID_MAX);
+  const layer = v >= 8 && named !== undefined ? int(named, '/layer', 0, LAYER_ID_MAX) : undefined;
+  if (layer !== undefined && grid !== WORLD_GRID_ID) throw new EditCommandError('/layer', "a structure grid's stroke names no layer: only the world grid is a layer stack");
   const kind = oneOf(o.kind, '/kind', v >= 4 ? (['brush', 'fill', 'stamp', 'set', 'dig', 'flood', 'copy'] as const) : v >= 3 ? (['brush', 'fill', 'stamp', 'set', 'dig', 'flood'] as const) : (['brush', 'fill', 'stamp', 'set', 'dig'] as const));
   let cmd: VoxelEditCommand;
   switch (kind) {
@@ -535,17 +545,30 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
         fade = num(o.fade, '/fade');
         if (fade <= 0) throw new EditCommandError('/fade', 'a fade is > 0 (leave it out for full density everywhere)');
       }
-      cmd = { v: (v >= 4 ? v : 3) as 3 | 4 | 5 | 6 | 7, grid, kind, seed, level: num(o.level, '/level'), value, reach, ...(fade !== undefined ? { fade } : {}) };
+      cmd = { v: (v >= 4 ? v : 3) as 3 | 4 | 5 | 6 | 7 | 8, grid, kind, seed, level: num(o.level, '/level'), value, reach, ...(fade !== undefined ? { fade } : {}) };
       break;
     }
     case 'copy':
-      cmd = copyEdit(o, grid, v >= 5 ? (v as 5 | 6 | 7) : 4);
+      cmd = copyEdit(o, grid, v >= 5 ? (v as 5 | 6 | 7 | 8) : 4);
       break;
   }
   if (waterTable) {
     if (cmd.kind === 'set' || cmd.kind === 'flood') throw new EditCommandError('/waterTable', `a ${cmd.kind} opens no ground: only a brush, fill, stamp, dig or copy is made with the water table's preview`);
     cmd = { ...cmd, waterTable: true };
   }
+  if (layer !== undefined) cmd = { ...cmd, layer };
   if ((cmd.kind === 'brush' || cmd.kind === 'stamp') && cmd.smooth && cmd.mode !== 'add' && cmd.mode !== 'dig' && cmd.mode !== 'smooth' && cmd.mode !== 'flatten' && cmd.mode !== 'gas' && cmd.mode !== 'degas') throw new EditCommandError('/smooth', 'only add, dig, gas and degas strokes are smooth');
+  return cmd;
+}
+
+/**
+ * A command as a running game applies it (a script's `ctx.voxels`, an
+ * export's host): canonical, and naming no layer. A game edits the voxels
+ * it was shipped, over the compiled result; the layer stack is the
+ * editor's and never ships, so a stroke naming a layer has nowhere to land.
+ */
+export function runtimeEditCommand(input: unknown): VoxelEditCommand {
+  const cmd = canonicalEditCommand(input);
+  if (cmd.layer !== undefined) throw new EditCommandError('/layer', 'a running game edits the voxels, never a layer: the layer stack is the editor\'s and does not ship');
   return cmd;
 }

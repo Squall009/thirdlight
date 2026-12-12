@@ -112,7 +112,7 @@ State machines for model animation.
 Visual effects: particle systems authored as node graphs.
 
 - In every project: no
-- Written by: [`setEffect`](ops-detail-a-s.md#op-setEffect), [`deleteEffect`](ops-detail-a-s.md#op-deleteEffect), [`renameEffect`](ops-detail-a-s.md#op-renameEffect), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+- Written by: [`setEffect`](ops-detail-s-w.md#op-setEffect), [`deleteEffect`](ops-detail-a-s.md#op-deleteEffect), [`renameEffect`](ops-detail-a-s.md#op-renameEffect), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -148,7 +148,7 @@ Visual effects: particle systems authored as node graphs.
 Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 - In every project: no
-- Written by: [`setScriptLibrary`](ops-detail-a-s.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-s.md#op-deleteScriptLibrary)
+- Written by: [`setScriptLibrary`](ops-detail-s-w.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-s.md#op-deleteScriptLibrary)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -184,7 +184,7 @@ The detail pieces a material type (wood, stone, …) draws a voxel world's edges
 What grows on voxel materials: a scatter (stored as a dressing) is an ordered list of species entries (a model, a class, a density, how its copies are spaced, sized, turned and leaned, a seed and the conditions where it grows). A voxel material names one (voxel.dressing); a material instance names another to vary the density or the plants. The cover class is made near the camera from the voxels and never stored; the large class is placed by the editor, stored by tile and stamped into the world.
 
 - In every project: no
-- Written by: [`setDressing`](ops-detail-a-s.md#op-setDressing), [`deleteDressing`](ops-detail-a-s.md#op-deleteDressing)
+- Written by: [`setDressing`](ops-detail-s-w.md#op-setDressing), [`deleteDressing`](ops-detail-a-s.md#op-deleteDressing)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -220,7 +220,7 @@ What grows on voxel materials: a scatter (stored as a dressing) is an ordered li
 Shared physics (and the game's defaults as game data) materials name instead of repeating them. The engine has Earth, Glass, Lava, Metal, Stone, Water, Wood; a project profile with one of their ids overrides the fields it sets.
 
 - In every project: no
-- Written by: [`setMaterialProfile`](ops-detail-a-s.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-s.md#op-deleteMaterialProfile)
+- Written by: [`setMaterialProfile`](ops-detail-s-w.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-s.md#op-deleteMaterialProfile)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -251,7 +251,7 @@ HUDs, menus and screens drawn by the game over the view (widget trees bound to s
 Named states of the running game: the input maps, camera, UI documents and ticking behavior groups of each, switched in one transition without a scene load (explore and tactical, on foot and driving, build and play…). The first mode is the one a run starts in.
 
 - In every project: no
-- Written by: [`setModes`](ops-detail-a-s.md#op-setModes)
+- Written by: [`setModes`](ops-detail-s-w.md#op-setModes)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -291,7 +291,7 @@ Names an object's behavior can belong to (its Behavior group component); a game 
 The menus around the game and its HUD, drawn with the project's UI documents: a title before play, pause, settings, controls (rebinding) and the save and load screens (project saves), the HUD shown while playing, and the game's scenes in order.
 
 - In every project: no
-- Written by: [`setShell`](ops-detail-a-s.md#op-setShell)
+- Written by: [`setShell`](ops-detail-s-w.md#op-setShell)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -324,7 +324,7 @@ The menus around the game and its HUD, drawn with the project's UI documents: a 
 Sounds the game plays when a signal is sent or an event happens (a trigger entered, something collected, damaged, touched…), by name.
 
 - In every project: no
-- Written by: [`setEventCues`](ops-detail-a-s.md#op-setEventCues)
+- Written by: [`setEventCues`](ops-detail-s-w.md#op-setEventCues)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -367,7 +367,7 @@ Conversations: node graphs of lines (speaker, expression, text, voice clip), cho
 Who speaks in conversations: name, name-plate colour, portraits per expression, voice profile, text blip.
 
 - In every project: no
-- Written by: [`setSpeaker`](ops-detail-a-s.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-s.md#op-deleteSpeaker)
+- Written by: [`setSpeaker`](ops-detail-s-w.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-s.md#op-deleteSpeaker)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -403,7 +403,7 @@ Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals an
 Standalone node graphs, edited in the graph editor.
 
 - In every project: no
-- Written by: [`setGraph`](ops-detail-a-s.md#op-setGraph), [`deleteGraph`](ops-detail-a-s.md#op-deleteGraph), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-s.md#op-deleteGraph), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

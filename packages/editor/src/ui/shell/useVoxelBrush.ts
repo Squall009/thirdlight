@@ -15,6 +15,13 @@
  * The Select rail's gesture sends its one `copy` command a paste the same
  * way; the boxes it holds are kept here for its column.
  *
+ * A layered world's stroke lands on the layer the world mode's Layers panel
+ * targets (`arm.layer`): a sculpt layer named on the voxel stroke, or a
+ * column stroke (`editLayer`) on a height or paint layer or a mask, made
+ * from the brush's stroke (session/voxel-layers.ts). A stroke's answer names
+ * the layers over it that write where it landed; the panel's commands
+ * (add, rename, switch, move, delete) and its reads go the same way.
+ *
  * The editor never writes voxels itself: the view draws a stroke when the
  * change feed brings its chunks.
  *
@@ -31,6 +38,7 @@ import type { VoxelBrushArm, VoxelBrushCallbacks } from '../../viewport/voxel-br
 import type { RulesProbeRead } from '../../viewport/voxel-rules-probe';
 import type { PlantsState } from '../../viewport/voxel-plants-gesture';
 import type { SelectAction, SelectState } from '../../viewport/voxel-select-gesture';
+import { layerStrokeRequest, type BrushLayerTarget, type LayerStackRead } from '../../session/voxel-layers';
 import type { ClientRef, ViewportRef } from './commands';
 
 /** What a mode hears of its fills: the depth a gesture ended at, an object made. */
@@ -65,6 +73,16 @@ export interface VoxelBrushTools {
   readonly refusal: string | null;
   /** What the last stroke should be known for (a world fog stroke in a structure's box; null: nothing). */
   readonly note: string | null;
+  /** The layers the last stroke landed under that write where it landed (null: none), and its world. */
+  readonly over: { readonly world: string; readonly layers: readonly number[] } | null;
+  /** Counts the strokes answered (a panel reading the stack reads it again). */
+  readonly strokes: number;
+  /** A command of the Layers panel (`addVoxelLayer`, `setVoxelLayer`, `moveVoxelLayer`, `deleteVoxelLayer`): applied, or why not. */
+  layerCommand(op: string, args: Record<string, unknown>): Promise<{ ok: true } | { ok: false; message: string }>;
+  /** A world's stack and its compile's progress (null: not read). */
+  layerStack(world: string): Promise<LayerStackRead | null>;
+  /** The layer the brush targets (the backend keeps the composite below it cached). */
+  selectLayer(world: string, layer: number | null): void;
 }
 
 export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: ViewportRef; materials: readonly MaterialDef[]; dressings: readonly DressingDef[] }): VoxelBrushTools {
@@ -81,14 +99,26 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
   }, [deps.materials]);
   const palette = palettes.solid;
   const handlers = useRef<VoxelFillHandlers>({});
+  /** Where the armed brush's strokes land (null: they name no layer). */
+  const target = useRef<BrushLayerTarget | null>(null);
+  const [over, setOver] = useState<VoxelBrushTools['over']>(null);
+  const [strokes, setStrokes] = useState(0);
 
   const callbacks = useMemo<VoxelBrushCallbacks>(() => ({
     stroke: async (world, command) => {
       const c = clientRef.current;
       if (c === null) return;
-      const r = await c.command('editVoxels', { world, command }, c.projection.revision);
+      const req = layerStrokeRequest(world, command, target.current);
+      if (req === null) {
+        setRefusal('This tool writes nothing into the selected layer: select a layer of its kind, or none for the Hand edits.');
+        throw new Error('no layer for the tool');
+      }
+      const r = await c.command(req.op, req.args, c.projection.revision);
+      setStrokes((n) => n + 1);
       if (r.ok) {
         setRefusal(null);
+        const o = r.layers?.over;
+        setOver(o !== undefined && o.length > 0 ? { world, layers: o } : null);
         return;
       }
       const res = r.response as { code?: string; message?: string };
@@ -106,7 +136,11 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
     send: async (op, args) => {
       const c = clientRef.current;
       if (c === null) return { ok: false, code: 'network', message: 'not connected' };
-      const r = await c.command(op, args, c.projection.revision);
+      // A fill's or a paste's voxel stroke on the world's lattice lands on the targeted sculpt layer as a brush stroke does (a building's grid has no layers).
+      const t = target.current;
+      const command = (args as { command?: unknown }).command;
+      const sent = op === 'editVoxels' && t?.kind === 'sculpt' && typeof command === 'object' && command !== null && (command as { grid?: unknown }).grid === 0 ? { ...args, command: { ...command, layer: t.layer } } : args;
+      const r = await c.command(op, sent, c.projection.revision);
       if (r.ok) {
         setRefusal(null);
         return { ok: true, ...(r.createdId !== undefined ? { createdId: r.createdId } : {}) };
@@ -123,6 +157,7 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
 
   const arm = useCallback((a: VoxelBrushArm | null, on: VoxelFillHandlers = {}): void => {
     handlers.current = on;
+    target.current = a?.layer ?? null;
     const v = viewportRef.current;
     if (v === null) return;
     if (a === null) {
@@ -132,6 +167,7 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
       setProbe(null);
       setPlants(null);
       setSelect(null);
+      setOver(null);
     }
     v.voxelWorlds.brushTool(a, a === null ? null : callbacks);
   }, [viewportRef, callbacks]);
@@ -143,5 +179,16 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
   const selectAction = useCallback((act: SelectAction): boolean => viewportRef.current?.voxelWorlds.selectAction(act) ?? false, [viewportRef]);
   const { dressings } = deps;
 
-  return useMemo(() => ({ arm, gasOverlay, palette, palettes, readout, refusal, note, probe, plants, plantAction, select, selectAction, dressings, coverClear }), [arm, gasOverlay, palette, palettes, readout, refusal, note, probe, plants, plantAction, select, selectAction, dressings, coverClear]);
+  const layerCommand = useCallback(async (op: string, args: Record<string, unknown>): Promise<{ ok: true } | { ok: false; message: string }> => {
+    const c = clientRef.current;
+    if (c === null) return { ok: false, message: 'not connected' };
+    const r = await c.command(op, args, c.projection.revision);
+    if (r.ok) return { ok: true };
+    const res = r.response as { code?: string; message?: string };
+    return { ok: false, message: res.message ?? res.code ?? 'refused' };
+  }, [clientRef]);
+  const layerStack = useCallback((world: string): Promise<LayerStackRead | null> => clientRef.current?.voxelLayers(world) ?? Promise.resolve(null), [clientRef]);
+  const selectLayer = useCallback((world: string, layer: number | null): void => void clientRef.current?.selectVoxelLayer(world, layer), [clientRef]);
+
+  return useMemo(() => ({ arm, gasOverlay, palette, palettes, readout, refusal, note, over, strokes, probe, plants, plantAction, select, selectAction, dressings, coverClear, layerCommand, layerStack, selectLayer }), [arm, gasOverlay, palette, palettes, readout, refusal, note, over, strokes, probe, plants, plantAction, select, selectAction, dressings, coverClear, layerCommand, layerStack, selectLayer]);
 }

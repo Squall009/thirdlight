@@ -63,7 +63,7 @@ import { makeStaticRoutes } from './static-routes';
 import { makeAdminRoutes } from './admin-routes';
 import { makeBehaviorSourceRoutes } from './behavior-source-routes';
 import { loadManual, makeDocsRoute, manualSummary } from './docs';
-import { makePlayRoutes } from './play-routes';
+import { layerStartRing, makePlayRoutes } from './play-routes';
 import { NetSourceHost } from './net-sources';
 import { makeLightingBakeRoute } from './lighting-bake-route';
 import { makeEngineInfo } from './engine';
@@ -73,6 +73,7 @@ import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
 import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
 import { openHeightmap } from './heightmap-readers';
+import { LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine } from './spline-problems';
 
 export interface SessionView {
   sessionId: string;
@@ -340,7 +341,7 @@ export function createBackend(
   // ---------- routes ----------
   // The prebuilt play scripts (bundle, worker, physics), read once per build, at digest-keyed URLs.
   const playBuild = createPlayBuildCache(config.previewStaticDir);
-  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots, netSources });
+  const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots, netSources, layerStart: (projectId, worlds, regions) => layerStartRing(voxelWorlds.layers, projectId, worlds, regions) });
   warmPlay = warmPlayBuild;
   const lightingBake = makeLightingBakeRoute({
     sessions,
@@ -374,6 +375,8 @@ export function createBackend(
     content: (projectId) => ((c) => (c.ok ? c.read.content : null))(service.readCapturedV3(projectId)),
     // A sea set again moves its composed cells: the feed names their chunks, as a stroke's are.
     onSeaChanged: (projectId, change) => voxels.applied(projectId, change, null),
+    // A layered world's compile wrote a batch after its command: the feed names its chunks, as a stroke's are.
+    onLayersCompiled: (projectId, change) => voxels.applied(projectId, change, null), onLayerMisfits: (projectId, world, misfits) => recordProblem(projectId, 'workspace', LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine(world, misfits)),
   });
   const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), forget: (projectId) => void undoTimeline.forget(projectId) }, resolveExternal: external.resolve, onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
 
@@ -437,7 +440,7 @@ export function createBackend(
       missingFiles: missingFilesRoute,
       externalResolve: external.resolveRoute,
     },
-    voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake },
+    voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
     play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute },
     admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute },

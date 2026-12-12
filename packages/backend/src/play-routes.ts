@@ -59,6 +59,11 @@ export interface PlayRoutesContext {
   readonly textureSlots?: ClosureTextureSlots;
   /** The test servers of plays whose start names endpoint sources. */
   readonly netSources: NetSourceHost;
+  /**
+   * Waits until each layered world's compile has written the ring round its focus (with its media tail), calling
+   * `regions` first with the regions still compiling; the rest goes on compiling while the game plays.
+   */
+  readonly layerStart?: (projectId: string, worlds: readonly string[], regions: (n: number) => void) => Promise<void>;
 }
 
 /** How long a project must be left alone after a file check before its next Play is built ahead. */
@@ -106,8 +111,22 @@ function playStartedPayload(rec: PlayRecord, startedBy: OriginDoc | null, snapsh
   return makePlayStarted({ playSessionId, startedBy, snapshot: { ref: { path: playSnapshotPath(projectId, playSessionId), bytes } }, playContent });
 }
 
+/** Play's wait for its layered worlds: the regions still compiling named first, then each world's start ring compiled. */
+export async function layerStartRing(
+  layers: { pending(projectId: string, world: string): Promise<{ regions: number } | null>; startRingReady(projectId: string, world: string): Promise<unknown> },
+  projectId: string,
+  worlds: readonly string[],
+  regions: (n: number) => void,
+): Promise<void> {
+  let n = 0;
+  for (const world of worlds) n += (await layers.pending(projectId, world))?.regions ?? 0;
+  if (n === 0) return;
+  regions(n);
+  for (const world of worlds) await layers.startRingReady(projectId, world);
+}
+
 export function makePlayRoutes(ctx: PlayRoutesContext) {
-  const { config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported, textureSlots, netSources } = ctx;
+  const { config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported, textureSlots, netSources, layerStart } = ctx;
 
   const livePlay = (res: ServerResponse, projectId: string, playSessionId: string): PlayRecord | null => findLivePlay({ plays, lostPlays, sendError }, res, projectId, playSessionId);
 
@@ -278,13 +297,7 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
     }
     const active = plays.activeFor(projectId);
     if (active !== undefined) {
-      sendError(
-        res,
-        sessionError('play_already_active', 'conflict', 'a play session is already active for this project', {
-          activePlaySessionId: active.playSessionId,
-        }),
-        409,
-      );
+      sendError(res, sessionError('play_already_active', 'conflict', 'a play session is already active for this project', { activePlaySessionId: active.playSessionId }), 409);
       return;
     }
     // What the import cache should hold (a converted model, a KTX2 encode) is made again if it went missing.
@@ -443,6 +456,8 @@ export function makePlayRoutes(ctx: PlayRoutesContext) {
       for (const c of builtM3.built.checks) recordProblem(projectId, 'play', c.code, c.message);
       if (placeholders.length > 0) recordProblem(projectId, 'play', 'play_placeholders', `Play started with placeholders for ${placeholders.length} missing file${placeholders.length === 1 ? '' : 's'} no start scene draws: ${placeholders.slice(0, 4).map((p) => p.path ?? p.assetId).join(', ')}${placeholders.length > 4 ? ', …' : ''}`);
     }
+    // A layered world's compile pending: Play reads the compiled files, so it waits for those round its start only.
+    await (layerStart?.(projectId, builtCore.voxelWorlds, (n) => void (under.notes.layers = `compiling layers: ${n} region${n === 1 ? '' : 's'}`)) ?? Promise.resolve()).then(() => mark('layers'));
     // Test servers for the endpoints the start names (a recording, a mock script): Play connects to them instead.
     const sourced = await netSources.start(playSessionId, service.projectDir(projectId), parsedReq.request.start?.net ?? {}, Object.keys(builtCore.netAddresses));
     if (!sourced.ok) return void sendError(res, sourced.error, 400);

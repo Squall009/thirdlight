@@ -40,6 +40,7 @@ import {
   type RegionEntry,
   type RegionExpect,
   type RegionFootprint,
+  type RegionFilePrefix,
   type RegionLayout,
   type RegionTile,
   type RepairOutcome,
@@ -94,8 +95,8 @@ export function addressOf(grid: ChunkGrid, layout: RegionLayout, footprint: Regi
   return { layout, footprint, rx: regionOf(grid, footprint, c.cx), ry: layout === 'stacked' ? regionOf(grid, footprint, c.cy) : 0, rz: regionOf(grid, footprint, c.cz) };
 }
 
-export function addressName(a: RegionAddress): string {
-  return regionFileName(a.layout, a.rx, a.ry, a.rz);
+export function addressName(a: RegionAddress, prefix: RegionFilePrefix = 'r'): string {
+  return regionFileName(a.layout, a.rx, a.ry, a.rz, prefix);
 }
 
 /** A chunk's region entry from the store (null when it is air). */
@@ -256,6 +257,8 @@ export interface WorldDirOptions {
   readonly layout: RegionLayout;
   readonly footprint: RegionFootprint;
   readonly gridId?: number;
+  /** Its files' names' first letter (absent: `r`): a sculpt layer's dug store is `d`, beside its cells. */
+  readonly prefix?: RegionFilePrefix;
 }
 
 interface RegionFileState {
@@ -407,7 +410,7 @@ export class RegionWorld {
 
   /** A listed file's bytes and table, checked against the tile its name gives. Throws when it cannot be read. */
   private readFile(name: string): { index: RegionIndex; bytes: Uint8Array } {
-    const at = parseRegionFileName(this.opts.layout, name);
+    const at = parseRegionFileName(this.opts.layout, name, this.opts.prefix);
     if (at === null) throw new Error(`not a ${this.opts.layout} region file name`);
     const expect: RegionExpect = { worldId: this.opts.worldId, gridId: this.gridId, layout: this.opts.layout, grid: this.opts.grid, footprint: this.opts.footprint, ...at };
     const bytes = new Uint8Array(readFileSync(join(this.dir, name)));
@@ -468,7 +471,7 @@ export class RegionWorld {
   async ensure(chunks: Iterable<Readonly<ChunkCoord>>): Promise<void> {
     if (this.budget === null) return;
     const names = new Set<string>();
-    for (const c of chunks) names.add(addressName(addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, c)));
+    for (const c of chunks) names.add(addressName(addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, c), this.opts.prefix));
     const broken: { c: ChunkCoord; file: string; entry: RegionEntry | null }[] = [];
     for (const name of names) {
       const f = this.files.get(name);
@@ -498,7 +501,7 @@ export class RegionWorld {
    * file or the chunk is damaged).
    */
   ensureNow(cx: number, cy: number, cz: number): boolean {
-    const name = addressName(addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, { cx, cy, cz }));
+    const name = addressName(addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, { cx, cy, cz }), this.opts.prefix);
     const f = this.files.get(name);
     if (this.damagedRegions.has(name)) return false;
     if (this.budget !== null && f !== undefined && !f.loaded) {
@@ -548,7 +551,7 @@ export class RegionWorld {
     for (const d of this.tracker.dirty()) {
       if (d.grid !== this.gridId) continue;
       chunkOfKey(grid, d.key, c);
-      dirtyFiles.add(addressName(addressOf(grid, this.opts.layout, this.opts.footprint, c)));
+      dirtyFiles.add(addressName(addressOf(grid, this.opts.layout, this.opts.footprint, c), this.opts.prefix));
     }
     for (const name of [...this.order]) {
       if (total <= this.budget) break;
@@ -588,7 +591,7 @@ export class RegionWorld {
 
   private fileOf(c: ChunkCoord): RegionFileState {
     const address = addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, c);
-    const name = addressName(address);
+    const name = addressName(address, this.opts.prefix);
     let f = this.files.get(name);
     if (f === undefined) this.files.set(name, (f = { address, entries: new Map(), hash: null, loaded: true, residentBytes: 0 }));
     return f;
@@ -610,7 +613,7 @@ export class RegionWorld {
   /** Whether a chunk can be edited (its data is sound and loaded). */
   readonly loaded = (gridId: number, cx: number, cy: number, cz: number): boolean => {
     if (gridId !== this.gridId || this.damaged.has(chunkKey(this.opts.grid, cx, cy, cz))) return false;
-    const name = addressName(addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, { cx, cy, cz }));
+    const name = addressName(addressOf(this.opts.grid, this.opts.layout, this.opts.footprint, { cx, cy, cz }), this.opts.prefix);
     // A file the world lists but has not loaded is not air: its chunks wait for {@link ensure}.
     return !this.damagedRegions.has(name) && this.files.get(name)?.loaded !== false;
   };
@@ -640,7 +643,7 @@ export class RegionWorld {
     for (const d of this.tracker.dirty()) {
       if (d.grid !== this.gridId || this.damaged.has(d.key)) continue;
       chunkOfKey(grid, d.key, c);
-      const name = addressName(addressOf(grid, this.opts.layout, this.opts.footprint, c));
+      const name = addressName(addressOf(grid, this.opts.layout, this.opts.footprint, c), this.opts.prefix);
       let list = byFile.get(name);
       if (list === undefined) byFile.set(name, (list = []));
       list.push(d.key);

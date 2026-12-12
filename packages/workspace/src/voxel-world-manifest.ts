@@ -18,6 +18,7 @@ import {
 import { hexToBytes } from '@thirdlight/shared';
 import { listRegionFiles, REGION_FILE_NAME_RE, RegionWorld, ShippedWorld, type WorldDirOptions } from './voxel-world-files';
 import { writeAtomic } from './write';
+import { layerJson, parseVoxelLayers, type VoxelLayer } from './voxel-world-layers';
 
 /** The project folder holding its voxel worlds, one folder each. */
 export const VOXEL_WORLDS_FOLDER = 'voxels';
@@ -58,6 +59,10 @@ export interface VoxelWorldManifest {
   readonly regions: readonly string[];
   /** The world grid's prop overlay (absent: none). */
   readonly props?: VoxelPropOverlay;
+  /** The world grid's layer stack, bottom to top (absent: base only, the world grid is its own source). */
+  readonly layers?: readonly VoxelLayer[];
+  /** The next layer id given (with `layers` only): ids are never reused in a world. */
+  readonly nextLayer?: number;
   /** The structure grids, sorted by id, each with its region files listed as the world grid's are. */
   readonly grids: readonly VoxelWorldGrid[];
   /** Moves by one with every applied change. */
@@ -88,7 +93,9 @@ export function propsFolder(gridId: number): string {
   return gridId === WORLD_GRID_ID ? 'props' : `${gridFolder(gridId)}/props`;
 }
 
-const MANIFEST_FIELDS = 'edge,footprint,format,grids,layout,regions,revision,worldId';
+const MANIFEST_FIELDS = ['edge', 'footprint', 'format', 'grids', 'layout', 'regions', 'revision', 'worldId'];
+/** Fields added within format 3, each absent where a world has none: the prop overlay, the layer stack. */
+const MANIFEST_OPTIONAL = ['props', 'layers', 'nextLayer'];
 
 /** A prop overlay's listing, refusing anything but `{ regions }` with a sorted list of region file names. */
 function parsePropOverlay(v: unknown, at: string): VoxelPropOverlay {
@@ -98,12 +105,13 @@ function parsePropOverlay(v: unknown, at: string): VoxelPropOverlay {
   return { regions };
 }
 
-/** Reads a manifest of this format, refusing anything but its exact fields (`props`, added within format 3, optional). */
+/** Reads a manifest of this format, refusing anything but its exact fields (`props`, `layers` and `nextLayer`, added within format 3, optional). */
 export function parseVoxelWorldManifest(value: unknown): VoxelWorldManifest {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('a world manifest is an object');
   const o = value as Record<string, unknown>;
-  const keys = Object.keys(o).sort().join(',');
-  if (keys !== MANIFEST_FIELDS && keys !== MANIFEST_FIELDS.replace('layout,', 'layout,props,')) throw new Error(`world manifest fields ${keys}`);
+  const keys = Object.keys(o);
+  if (MANIFEST_FIELDS.some((k) => !keys.includes(k)) || keys.some((k) => !MANIFEST_FIELDS.includes(k) && !MANIFEST_OPTIONAL.includes(k))) throw new Error(`world manifest fields ${keys.sort().join(',')}`);
+  if ((o.layers === undefined) !== (o.nextLayer === undefined)) throw new Error('layers and nextLayer come together');
   if (o.format !== VOXEL_WORLD_FORMAT) throw new Error(`unknown world manifest format ${String(o.format)}`);
   const regions = o.regions;
   if (!regionList(regions)) throw new Error('regions is a sorted list of region file names, each once');
@@ -125,13 +133,15 @@ export function parseVoxelWorldManifest(value: unknown): VoxelWorldManifest {
   if (o.layout !== 'stacked' && o.layout !== 'column') throw new Error(`layout ${String(o.layout)}`);
   if (!isRegionFootprint(o.footprint)) throw new Error(`footprint ${String(o.footprint)} (cells a region side, one of ${REGION_FOOTPRINTS.join(', ')})`);
   if (typeof o.revision !== 'number' || !Number.isSafeInteger(o.revision) || o.revision < 0) throw new Error('revision is a whole number ≥ 0');
-  return { format: VOXEL_WORLD_FORMAT, worldId: o.worldId, edge: o.edge as ChunkEdge, layout: o.layout, footprint: o.footprint as RegionFootprint, regions, ...(props !== undefined ? { props } : {}), grids: out, revision: o.revision };
+  const stack = o.layers === undefined ? undefined : parseVoxelLayers(o.layers, o.nextLayer, o.layout);
+  return { format: VOXEL_WORLD_FORMAT, worldId: o.worldId, edge: o.edge as ChunkEdge, layout: o.layout, footprint: o.footprint as RegionFootprint, regions, ...(props !== undefined ? { props } : {}), ...(stack !== undefined ? stack : {}), grids: out, revision: o.revision };
 }
 
-/** A manifest's bytes; a lattice with no overlay writes no `props`, so a world without props keeps the bytes it had. */
+/** A manifest's bytes; a lattice with no overlay writes no `props`, a world with no stack no `layers`, so a world without them keeps the bytes it had. */
 export function manifestBytes(m: VoxelWorldManifest): Uint8Array {
   const props = (p: VoxelPropOverlay | undefined) => (p !== undefined ? { props: { regions: p.regions } } : {});
-  const ordered = { format: m.format, worldId: m.worldId, edge: m.edge, layout: m.layout, footprint: m.footprint, regions: m.regions, ...props(m.props), grids: m.grids.map((g) => ({ id: g.id, regions: g.regions, ...props(g.props) })), revision: m.revision };
+  const stack = m.layers !== undefined ? { layers: m.layers.map(layerJson), nextLayer: m.nextLayer } : {};
+  const ordered = { format: m.format, worldId: m.worldId, edge: m.edge, layout: m.layout, footprint: m.footprint, regions: m.regions, ...props(m.props), ...stack, grids: m.grids.map((g) => ({ id: g.id, regions: g.regions, ...props(g.props) })), revision: m.revision };
   return new TextEncoder().encode(`${JSON.stringify(ordered, null, 2)}\n`);
 }
 
@@ -140,7 +150,7 @@ export function manifestBytes(m: VoxelWorldManifest): Uint8Array {
  * files, then the manifest at revision 0. Refuses a folder that already
  * holds a world.
  */
-export function writeVoxelWorld(dir: string, m: Omit<VoxelWorldManifest, 'format' | 'revision' | 'regions' | 'grids' | 'props'>, store: PaletteStore): { files: number } {
+export function writeVoxelWorld(dir: string, m: Omit<VoxelWorldManifest, 'format' | 'revision' | 'regions' | 'grids' | 'props' | 'layers' | 'nextLayer'>, store: PaletteStore): { files: number } {
   if (existsSync(join(dir, VOXEL_WORLD_MANIFEST))) throw new Error(`${dir} already holds a voxel world`);
   let manifest = parseVoxelWorldManifest({ format: VOXEL_WORLD_FORMAT, revision: 0, regions: [], grids: [], ...m });
   if (store.grid.edge !== manifest.edge) throw new Error(`the store's chunk edge ${store.grid.edge} is not the world's ${manifest.edge}`);
@@ -160,7 +170,7 @@ export function writeVoxelWorld(dir: string, m: Omit<VoxelWorldManifest, 'format
  * entry's `props`. Refuses a folder that already holds a world, and a listed
  * file that is not there.
  */
-export function writeVoxelWorldManifest(dir: string, m: Omit<VoxelWorldManifest, 'format' | 'revision' | 'regions' | 'grids' | 'props'>, regions: readonly string[], grids: readonly VoxelWorldGrid[] = [], props?: VoxelPropOverlay): void {
+export function writeVoxelWorldManifest(dir: string, m: Omit<VoxelWorldManifest, 'format' | 'revision' | 'regions' | 'grids' | 'props' | 'layers' | 'nextLayer'>, regions: readonly string[], grids: readonly VoxelWorldGrid[] = [], props?: VoxelPropOverlay): void {
   if (existsSync(join(dir, VOXEL_WORLD_MANIFEST))) throw new Error(`${dir} already holds a voxel world`);
   const sorted = (names: readonly string[]): string[] => [...new Set(names)].sort();
   const overlay = (p: VoxelPropOverlay | undefined) => (p !== undefined ? { props: { regions: sorted(p.regions) } } : {});

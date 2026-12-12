@@ -145,7 +145,8 @@ a disk budget per world (`LAYER_CACHE_BUDGET_BYTES`, defined once in `@thirdligh
 dropped). "The nearest cached layer under it" and several kept layers come only if 56.0 (a) shows a deep fold is slow.
 The uncached fold stays the definition: tests compare the cached result to it. A cached region is about the compiled
 region's size (Temporal's 10 km ground: about 113 KB a stacked file), so one cached layer over a whole 10 km world is
-about 1.4 GB; 56.0 sets the budget. Memory holds only the chunk columns in flight (a column and its ring, per worker),
+about 1.4 GB; 56.0 measured 627 KB a region mean on its 10 km world (about 1.0 GB a layer), and the deep fold is not
+slow (11–24 ms a column uncached), so `LAYER_CACHE_BUDGET_BYTES` is 1 GiB a world and only the selected layer is cached. Memory holds only the chunk columns in flight (a column and its ring, per worker),
 never a level or a region list; counted in tests.
 
 ### 3e. Invalidation and the nearest-first compile
@@ -159,12 +160,14 @@ never a level or a region list; counted in tests.
    columns nearest the focus first (the editor's camera, sent by the Scene view as a hint; no revision; the queue is
    re-bucketed by rings of distance when the focus moves a chunk): for each, the cache below the changed layer, then
    each layer above it, then the media tail (§3b). Commands go before compile batches in the queue.
-4. A **batch** (16 chunk columns or 250 ms, whichever first; sizes from 56.0) is one staged write of the touched
+4. A **batch** (from 56.0: the camera ring first, up to 81 chunk columns, then 64 chunk columns or 250 ms, whichever
+   first; in the command at most 16 chunk columns, never the media tail or plants) is one staged write of the touched
    compiled regions, then the existing `voxelsChanged` feed: the Scene view re-reads those chunks as for a stroke. The
    first batch is the chunk columns round the camera.
 5. The **followers**: in 56a they run as they do after a stroke, per compiled box. In 56b (56.10) they run per batch,
    nearest first: plant tiles where materials changed (`plant-commands.ts`'s rule), the overlay write of those
-   plants, the far follow in batches and the page's far re-read through the moving-focus queue. A world-wide change
+   plants, the far follow in its own batches (at least 256 chunk columns or 10 s gathered: one call costs at least
+   4.9 s, 56.0 (c)) and the page's far re-read through the moving-focus queue. A world-wide change
    thus reaches the camera first and the horizon last.
 6. **Keys are content.** A compiled region's key is a digest of: the evaluator's version; each layer's entry (kind,
    settings, order, on); the digests of the source files over the region grown by reach; the biome resources and image
@@ -175,7 +178,10 @@ never a level or a region list; counted in tests.
    untouched base region) is a hard link to it, not a second file: git stores one blob.
 
 **Target** the numbers are judged by: the mesh rings round the camera, out to 64 m (the radius 56.20 tests), show a
-change within 5 s on this host; the far field within minutes, named in the progress.
+change within 5 s on this host; the far field within minutes, named in the progress. **Decided at 56.0 (lead):** the 5 s
+target is the ground; plants and water follow nearest-first after it, aiming at the near ring within about 10 s of the
+ground once 56.9 and 56.10 bound the lake re-fill and the overlay's plant write to the dirty box and take them off the
+backend's main thread (56.0 (d): 11 s and 20 s a step today, world-wide).
 
 ### 3f. What Play, scripts and exports see
 
@@ -345,19 +351,404 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   56.4 misfit case; no chunk cap on `editLayer`; the biome grid's 1 m and the blend width are engine defaults (the
   former owner question 4 dropped). Shore conditions (`waterDepth` from body records) wait (§10).
 
+- 2026-12-12 (56.0 agent): the 10 km bench world is the far-world bench's generated terrain (`far-world --size-km
+  10`), not a heightmap import (same writer cost class, 4 threads, 15 min instead of ~30); it and its far cache were
+  deleted at 56.0's end, not kept for 56.20 (1.5 GB on a shared disk for weeks, and 56.14's far cache format step
+  rebuilds the cache anyway; the world regenerates in 15 min, its far build in 34 min at an 8.6 GB peak). The fold is
+  timed as its steps on real chunks (no evaluator yet); the demo was measured on a copy (3.4 GB, deleted).
 - 2026-12-11 (owner): plan approved; q1 changed: manual edits only ever land on manual layers (`sculpt`, `height`,
   `paint`, `stamp`), never on generated ones; q2–q4 defaults stand. Register row of the same date.
+
+- 2026-12-12 (56.1 agent): L1 entries list their files (`files`, and `mask: { on, files }`), as the world grid's
+  regions are; a biome layer's settings carry `nextBiome` so a deleted biome id is never given again (as `nextLayer`).
+- 2026-12-12 (56.1 agent): a mask tile's default is 255 (stored in the `TLVC` header with every channel's default), so
+  a mask switched on changes nothing until painted; every other channel's default is 0.
+- 2026-12-12 (56.1 agent): `editLayer` heights are in height steps everywhere (`raise`/`lower` `strength` 1 … 32,767,
+  `flatten` `target`); shares (0 … 1) for smooth, flatten, paint, erase and masks.
+- 2026-12-12 (56.1 agent): until 56.5, a voxel stroke into a layered world is refused `layer_not_built` (only the
+  compile writes `grid-0/`); a stroke naming a height, paint or stamp layer `layer_wrong_kind`; at most one spline layer.
+- 2026-12-12 (56.1 agent): `LAYER_DUG_VALUE` is a whole dry terrain cell of material 4,095; a dug store's file names
+  start `d.` (`regionFileName`'s prefix), its header the world grid's id 0.
+- 2026-12-12 (56.2 agent): a height layer's raise gives a cell of another fill role (a wall top) whole when its share is at
+  least half a cell, else none; a paint layer recolours fill-role cells only (a wall top stays as built).
+- 2026-12-12 (56.2 agent): a dither keeps a column where weight × mask > (hash mod 255) × 255, the hash the one column
+  hash of (x, layer id, z, world seed); a paint's depth in cells is ceil(depthM / 0.5 m), at least one.
+- 2026-12-12 (56.2 agent): a biome layer's source reach is its blend width in columns (`widthM` / 0.5 m) until 56.17
+  adds what else it reads; stamp and spline reach `boxes` (their own placed boxes), props none.
+
+- 2026-12-12 (lead, 56.0 decision): budgets as above (in-command 16 columns; batches ring-first 81, then 64 or 250 ms;
+  far follow ≥ 256 columns or 10 s; cache 1 GiB a world, selected layer only); the 5 s target is the ground, plants and
+  water follow within about 10 s once bounded to the dirty box (56.9, 56.10). No owner stop: the ground meets the target.
+- 2026-12-12 (56.3 agent): keys are per region column (L11's shape) and each compiled region file takes its column's
+  key; a region with layer sources but no compiled key recompiles at open. A stack change writes its layer files and
+  manifest in one staged write, then the compile writes `grid-0/` in its own (a cut between them recompiles at open).
+- 2026-12-12 (56.3 agent): the selected layer's cache is made region by region by its own job when no column waits,
+  and a change below a cached region drops it and queues it again; the fold of a column then starts from the cached
+  composite. A region whose only source is the base is a hard link to its base file (tmp link then rename).
+- 2026-12-12 (56.3 agent): a stack with an `on` layer of a kind not yet folded (stamp, spline, heightmap, biome) is
+  refused by the runner (`LayerKindNotBuilt`) rather than compiled without it. Batches publish the `compileLayers` op
+  with the far follow; plant tiles follow commands only until 56.10.
+- 2026-12-12 (56.3 agent): the far recolour keeps its order with 32-cell rings on the shared queue; `VoxelWorlds.residency`
+  moved to `VoxelWorlds.worlds.residency` (the class stays under 80 members); the Scene view's hint is sent per open
+  world after a 16-cell-column move, the backend ignoring it for unlayered worlds.
+- 2026-12-12 (56.5 agent): a stroke naming no layer lands on the world's edit layer, the sculpt layer of the lowest id
+  (Hand edits, made with the stack); the view folds the target layer on even when it is off. A layer op's undo takes
+  the layer out but never un-makes the stack (adoption is one way). An empty layer added or taken out re-keys every
+  region instead of compiling (no compiled cell moves); one taken out holding files compiles its regions.
+- 2026-12-12 (56.6/56.8 agent): `editLayer` args are `{world, command}`, the command's own `world` must match. Paint of the
+  same material keeps the larger weight; another material replaces a column only at a weight at least the old one's;
+  erase scales the weight down and clears the material at 0. Smooth reads the composite at the layer (itself
+  included) over a 5×5 column kernel (`EDIT_LAYER_SMOOTH_COLUMNS` 2). A mask op on a layer without a mask switches
+  one on; its undo takes it away when no mask file is left. A compile after a stroke's stores are saved never
+  throws out of the stroke (`LayerCompiler.follow` requeues), so the stroke always has its undo step; a batch whose
+  grid write fails puts the grid back, counts it, and stops the runner (`stats.stopped`); the reopen recompiles by keys.
+  Splines of a layered world keep no record: a write compiles box(before) ∪ box(after); a spline layer is inserted
+  above the base when missing, and adoption adds one when the scenes' splines write the world. Spline sources key as
+  `spline:<entity id>`; `staleSplines` is empty for a layered world.
+- 2026-12-12 (56.5 agent): until the media tail (56.9) and the spline layer (56.8), a write a layered world's grid would
+  take directly is refused `world_grid_compiled` (cells put back), and a structure grid stroke there follows no body;
+  a heightmap import into a layered world writes the base layer and the reopen compiles it (its step compares the
+  stack, since the compile moves the manifest on).
+- 2026-12-12 (56.12 agent): Play's start ring is the ring round the compile's focus (the Scene view's camera): the
+  backend does not know where the game's player starts before the game runs, and the editor's camera is where the
+  compile began anyway. With no camera it waits for the whole compile. The refusal of `layer` lives in the format
+  package (`runtimeEditCommand`), the one apply a running game has.
+- 2026-12-12 (56.9 agent): the media tail is carried, not re-filled: a column's fold keeps the media its compiled file
+  held where the stack's cell under them did not move (bodies' zones only, so a moved river's liquid is not kept),
+  and only columns moved in more than material are followed, in the batch's own write. A cold body (nothing held
+  after an open) is read whole once by its first follow. A body's write in a layered world goes on the grid as it is,
+  its step folding its columns again; the props row is made with every stack and switched by `setVoxelLayer`.
+- 2026-12-12 (56.4 agent): making a world a stack removes splines first, then water bodies (read with no river cells,
+  since no spline writes the base any more), then the world grid's fog bodies; keys before the manifest (a cut before
+  the manifest leaves an unlayered world and a base folder made again next time). The world's stroke history is
+  dropped (its strokes describe the world before the stack); the base's links are counted by inode, not assumed.
+
+- 2026-12-12 (56.11 agent): with no layer (or a generated one) selected, Paint is cell paint into the Hand edits sculpt
+  layer (wetness, walls and caves as before); the Hand paint layer takes column paint once selected. A height layer's
+  Add / Dig raise / lower a cell (0.5 m, `LAYER_RAISE_STEPS`) at the brush's middle a stroke; a soft rim is half the
+  radius. Mask and Erase are the panel's switches, not new tools (Dig erases a mask). `editLayerOf` moved to
+  `@thirdlight/voxel` (the editor routes by it too).
+- 2026-12-12 (56.11 agent): `moveVoxelLayer {layer, below?}` keeps the base at the bottom and the props row on top and
+  compiles only the moved layer's regions (the one layer a move explains; else every layer whose place changed);
+  `deleteVoxelLayer` takes manual layers only, never the stack's only sculpt layer, its folder aside in
+  `cache/voxel-layer-trash/<process>/` (a later process removes it). A stroke's answer names the layers on above it
+  holding anything where it landed (`layers.over`, at the grain they are stored: chunks, tiles, spline boxes); the
+  panel reads `GET …/voxels/:world/layers` (stack, pending, ring) each second while compiling and posts its selection
+  to `…/layers/select`. The panel shows on Sculpt, Paint, Fill and Select.
+- 2026-12-12 (56.11 agent): 56.7 (stamp layer) moves to 56b, as §5 allows: 56a ran long. A stamp into a sculpt layer
+  works today; only moving a placed stamp later waits. The demo's raster-paint answer points at 56b's image layers.
 
 ## Progress
 
 | Item | State |
 |---|---|
-| 56.0–56.13 (56a) | not started (approved 2026-12-11) |
-| 56.14–56.21 (56b) | not started |
+| 56.0 | done — measured (Results 56.0): fold 11–24 ms a column, batch write ~0.1 s, ground ring in ~1.5–4 s; misses are followers (far ≥ 4.9 s a call, a dressed tile 30–47 s, water re-fill 11 s); G42 peak 8.6 GB; suggests N 16, ring-first batches, cache 1 GiB; bench `layer-costs`, 32bcb460 |
+| 56.1 | done — formats L1–L9: manifest `layers`/`nextLayer`, sculpt cells + dug stores, `TLVC` v1, keys, command v8, `editLayer` v1, undo v3; spec §3.12; 27 unit tests, 3442024a |
+| 56.2 | done — the evaluator in `layers/`: kind table with both reaches, chunk-column fold with its ring, column writer, masks, one column hash; 14 unit tests, 918b09c0 |
+| 56.3 | done — compile runner (`voxel-layer-runner.ts`, fold jobs on the far threads, `FocusQueue` in shared with the far recolour on it, keys, links, cache, focus route + Scene view hint); 11 unit tests, 4b87470a |
+| 56.4 | done — `adoptWorld` / `VoxelWorlds.layers.adopt`: base linked to `grid-0/`, splines, water and fog taken out of it by their removal paths, keys written, records gone, misfits to Problems; 1 unit test over HTTP, 04dcafb5 |
+| 56.5 | done — strokes land on sculpt layers (view under `applyEdit`, cells/dug stores, two undo records, compile after), Hand edits layers with the stack, `addVoxelLayer` (adopts first), base-layer imports, direct grid writes refused `world_grid_compiled`; 3 unit tests, 1e16914e |
+| 56.6 | done — `editLayer` on height and paint layers (raise, lower, smooth, flatten, paint, erase, mask) into TLVC grids, undo kind 3 tiles, compile following; a compile whose write fails keeps the stroke's undo step and requeues; 6 unit tests, 827dc48b |
+| 56.8 | done — spline layer folded over the composite below; layered worlds keep no TLVO record or misfit, compile box(before)∪box(after); adopted spline worlds take strokes; 1 unit test over HTTP + 1 fold test, 827dc48b |
+| 56.9 | done — media tail: folds carry bodies' media, bodies followed round the moved columns in the batch's write, paints skip them; body writes in layered worlds; props row + `setVoxelLayer`; overlay plant write bounded; Problems for floating props not built; 3 unit tests, d0ee662a6 |
+| 56.12 | done — export settles the compile before the far field, ships its compiled regions and no stack file (same bytes as the voxels without layers); Play waits for the ring round the Scene view's camera ("compiling layers: N regions"); a running game refuses a stroke naming a layer; bdb7a5cf1 |
+| 56.11 | done — Layers panel (`world-layers.tsx`, `session/voxel-layers.ts`): list, add, rename, drag/step move, on/off, delete, select as target, mask/erase, progress; `moveVoxelLayer`, `deleteVoxelLayer`, strokes routed, `over` on the status line; 9 unit tests + 1 HTTP; look unverified, 8848ac300 |
+| 56.13 | done — design page §2 bullet + §6 row 9, manual `layers.md` (new) with `edits.md`, `splines.md`, `creating.md`, `world-editor.md`, index; demo answer `docs/requests/demo-2026-12-12.md`; docs check green, 4f06db130 |
+| 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
+| 56.10, 56.14–56.21 (56b) | not started |
 
 ## Results
 
 (56.0 writes its "measured / decision" table here; each item its numbers and what is unverified.)
+
+### 56.0 — measured / decision (2026-12-12)
+
+**Opening.** three.js: pinned 0.187.0, `npm view three` newest 0.187.0: nothing to assess, no update. `df -h /`: 33 G
+free (65 %) before, 33 G free (65 %) after (bench data deleted). Host: 16 threads, load 4–13 during the runs (shared
+box: a baseline). Bench: `node tools/voxel-bench/run.mjs layer-costs fold|batch|project|http` (`layer-costs-cli.ts`,
+`layer-costs.ts`), each run in a capped scope (`systemd-run --scope -p MemoryMax=6G…10G`). No evaluator exists yet:
+the fold is timed as the steps it is made of, on real chunks (head of `layer-costs.ts`). Single thread unless said.
+
+**Worlds.** *Demo*: a copy of `echo-watershed-survey` (the demo repo only read): 774 files, 400 region columns, 120 MB,
+a region column 301 KB mean (max 650 KB), `world.json` 29 KB / 774 names, open (every file hashed) 0.22 s. *10 km*:
+`far-world --size-km 10` (10.24 km, 105 km², generated mountains, seed 97): 4,843 files, 1,600 region columns,
+1,003 MB, a region column 627 KB mean / 1.03 MB max, `world.json` 104 KB / 4,843 names, open 1.6–1.8 s; written in
+904 s on 4 threads. Deleted at the end (see the decision log).
+
+**(a) Fold of one chunk column, no cache** (16 × 16 m, its surface band: 6 chunks median on the demo, 8 on the 10 km
+world, p90 13; 64 columns at the heaviest region; ms median / p90, demo | 10 km):
+
+| Step or kind | demo | 10 km |
+|---|---|---|
+| composite below + ring read into a box (decode) | 4.1 / 5.3 | 6.0 / 11.8 |
+| top-surface table | 1.0 / 1.3 | 1.5 / 2.4 |
+| height write / paint write | 0.1 / 0.4 | 0.1 / 0.1 |
+| sculpt fold (two dense stores, upper bound) | 1.2 / 1.9 | 1.9 / 3.8 |
+| heightmap column write (`fillShapeAt`) | 0.7 / 1.2 | 0.9 / 1.5 |
+| per-point fields with distances, 1,024 columns (`surfaceFieldsOf`) | 2.6 / 4.2 | 1.9 / 4.1 |
+| three rules' `dressingShare` | < 0.5 | < 0.5 |
+| border blend (1 m grid, 12-cell smoothing, value noise) | 0.1 / 0.2 | 0.1 / 0.1 |
+| encode the column's chunks (codec + zstd) | 0.9 / 1.4 | 1.5 / 2.3 |
+| region file first load (a whole stacked file, decoded) | 147 a file | 110 a file |
+| kind `base` / `sculpt` / `height` / `paint` | 4.1 / 5.4 / 5.2 / 5.3 | 6.0 / 8.5 / 7.6 / 7.6 |
+| kind `heightmap` / `biome` | 0.7 / 8.1 | 0.9 / 9.9 |
+| import stack (heightmap + biome + encode) | 5.8 / 8.2 | 6.3 / 8.7 |
+| hand stack (base + sculpt + height + paint + encode) | 7.7 / 10.0 | 11.6 / 20.6 |
+| every kind in one fold | 11.4 / 14.6 | 14.5 / 24.1 |
+
+**(b) One batch's staged write** (top cell of each column given another material; touched region files and
+`world.json` in one staged write with its fsyncs; 10 km, demo in brackets): 1 column: 3 chunks, encode 12 ms,
+commit 12 ms. 16: 39–53 chunks, 1 file (0.6 MB), encode 28–53 ms, commit 8–10 ms [37 chunks, 33, 12]. 64: 154–171
+chunks, 1 file, encode 86–91 ms, commit 8–9 ms [132, 81, 7]. 256: 860–878 chunks, 5 files (1.8 MB), encode 425–573 ms,
+commit 11–23 ms [385, 3 files, 298, 13]. `world.json` alone as a staged write: 3 ms (104 KB; demo 2.8 ms). The batch's
+first region loads (cold): 1.3–2.9 s; 0.3 ms once resident.
+
+**(c) One far-follow batch** (`rebuildFarCache` of the batch's chunks on a hard-linked copy of the 10 km far cache):
+1 column 4.9 s (8 nodes, 20 level files, 64 bricks rebaked in 4.5 s); 16: 5.4 s (12, 20, 78 bricks 5.1 s); 64: 7.9 s
+(25, 23, 133 bricks 7.5 s); 256: 16.0 s (79, 30, 304 bricks 14.5 s). Over HTTP the far route answered 10.4 s after a
+64 m stroke's answer (10 km), 2.0–9.1 s on the demo. Coalescing: one call dedupes the ancestors of all its chunks per
+level and rewrites each touched level and brick file once, so one call a batch coalesces its coarse levels; ~90 % of
+a call is the brick rebake, with a floor of ~4.5 s a call whatever its size. **G42**: the full far build of the 10 km
+world took 2,034 s on 4 threads, scope peak **8,637 MB** (cgroup `memory.peak`, page cache included): ~5.2 GB at the
+end of the column pass, the rest in the brick bake; cache 531 MB.
+
+**(d) Plant tiles and overlay** (demo over HTTP, a real backend: a 64 m square painted with the dressed forest floor
+at (1408, 3712), one 256 m tile, 530,038 plants): the stroke answered in 25.5–35.8 s and its tile landed 32.8–47.2 s
+after the answer; its undo 19.8–36.7 s and 33.7–43.7 s. The same stroke on the 10 km world (no plants, no bodies):
+1.2 s, undo 0.17 s. A CPU profile of the demo backend's thread (stroke + undo, 114 s sampled, 44 s idle): the water
+body re-fill after the stroke 22 s (`waterReports` → `regenerateBody` / `levelFill`), the prop overlay placing the
+tile's plants 19–27 s (`placementOf`, `propPlacements`, `writePropChanges`), the plant lists 6 s. Backend RSS peak
+2.6 GB (demo), 0.47 GB (10 km).
+
+**(e) The page's re-derive** (Node, world rules, every chunk the batch's change reaches through the apron): 16
+columns 96 chunks in 1.0 s (demo 75, 0.9 s); 64 columns 234 chunks in 2.5 s (demo 203, 2.1 s); 256 columns 1,123 chunks
+in 12.8 s; 9–11 ms a chunk. The page derives on up to 4 workers (`defaultVoxelWorkers`): about 0.6 s for 64 columns.
+The page's far re-read is browser-only: unverified.
+
+**Cache bytes a region** (a cache below a layer holds the compiled region's bytes): 301 KB mean on the demo, 627 KB
+mean / 1.03 MB max on the 10 km mountains; one layer cached over the whole 10 km world ≈ 1.0 GB (Temporal's ground,
+1.39 GB over 1,600 region columns, ≈ 0.87 MB).
+
+**56.0 decision input** (the lead decides; §3d–§3e not edited). The 64 m ring is 64–81 chunk columns. Its compile:
+fold at the every-kind p90, 24 ms × 81 ≈ 1.9 s on one thread, ≈ 0.5 s on the four far worker threads; staged write
+≈ 0.1 s; the page's derive ≈ 0.6 s on its four workers; the cold region loads 1.3–2.9 s, the largest item (whole
+stacked files at 110–150 ms each: a compile should read them on the workers, or ranges of them). So **ground meshes
+meet the 5 s target** (≈ 1.5–4 s). **What misses is the followers**: a far rebuild costs ≥ 4.9 s a call, so the far
+follow must not run per compile batch (gather per region or per several seconds; a world-wide change is cheaper as
+the per-column rebuild of 56.14: 1,600 regions × 16 s ≈ 7 h on one thread against 34 min for a whole build on four);
+one dressed tile's plants and overlay take 30–47 s and a lake's re-fill 11 s a step, both on the backend's thread and
+both inside or right after the answer today, so near plants and water show tens of seconds after the ground unless
+56.9 (media tail) and 56.10 (followers) take them off the command and split them. Suggested numbers: **in-command N
+= 16 chunk columns** (fold ≈ 0.4 s at p90 + write 0.06 s + cold loads ≤ 0.6 s; 64 would pass 1.5 s on the command's
+thread), with the media tail and plants never inside the command; **batch = the camera ring first (≤ 81 columns,
+≈ 0.5 s on four threads), then 64 columns or 250 ms** (a batch's fixed write cost is ~13 ms, so size is set by
+latency, not overhead); **far follow its own batch** (≥ 256 columns or ≥ 10 s gathered); **`LAYER_CACHE_BUDGET_BYTES`
+= 1 GiB** a world (the whole 10 km world's one layer). A deep fold is not slow (each kind adds 0.1–4 ms to a 4–6 ms
+read), so "the nearest cached layer under it" and several kept layers are not needed. `world.json`'s listing costs
+3 ms at 4,843 names: no `files.json`.
+
+### 56.1 — formats (2026-12-12)
+
+Built as spec §3.12: `@thirdlight/voxel` `layers/` (`layer-format.ts` kinds, channel forms, `LAYER_DUG_VALUE`,
+`LAYER_HEIGHT_STEPS`, `LAYER_CACHE_BUDGET_BYTES`; `column-grid.ts` `TLVC` v1; `sculpt-stores.ts`; `layer-key.ts`;
+`edit-layer.ts`), stroke command v8, undo record v3; workspace `voxel-world-layers.ts` (L1 parse and bytes, the
+stroke refusals) and `voxel-layer-files.ts` (sculpt stores, column grid files, `compiled.json`, cache keys). Unit
+tests: `layers/layer-formats.test.ts` (18: round trips byte for byte, canonical bytes in any order, a uniform region a
+table with no data, each refusal named, undo v2 read and v3 tiles) and `voxel-world-layers.test.ts` (9, real files and
+a real `VoxelWorlds`: a manifest with a stack byte for byte and one without as before, stack refusals, both sculpt
+stores in any write order, a foreign dug value and a cell in both refused on write and on read, zstd column grids, a
+listed missing file as damage, keys, `layer_not_manual` / `layer_wrong_kind` / `layer_not_found` /
+`layer_not_built` with `grid-0/` unchanged). Nothing visual; nothing unverified.
+
+### 56.2 — the evaluator (2026-12-12)
+
+`@thirdlight/voxel` `layers/`: `kinds.ts` (`LAYER_KIND_TABLE`, a row a kind: form, composite and source reach as
+functions of the settings, brush ops, what it dirties, folded or not; `dirtyReach`), `fold.ts` (`foldLayers` over a
+box, `foldChunkColumn` over a chunk column and its ring, `foldRing`, `columnReader` over `TLVC` tiles),
+`column-writer.ts` (`moveColumnTop`, `paintColumnTop` on the top from `surfaceTopDown`), `height-dabs.ts` (§3b (b)'s
+flatten and raise on a sample), `column-hash.ts` (`layerWorldSeed`, `layerColumnHash`). Unit tests
+`layers/fold.test.ts` (14, built columns, counts and bytes): sculpt written and dug cells; lowering from the old top
+with a cut cell; a target inside a cave leaves the cave floor the top; raising over water and stopping under a prop;
+the overhang (height and paint act on it, the ground below unchanged); flatten/raise combination and a whole flatten
+over two grounds; a half mask; paint depth and roles; two orders two winners (paint/paint and sculpt/paint); two chunk
+columns either side of a border, folded alone in either order, equal one fold over both; two half-weight paints keep
+about a quarter of columns in common (independent hashes); the kind table and dirty reach. Nothing visual; the
+heightmap, biome, stamp and spline kinds have rows but no fold until their items.
+
+### 56.3 — the compile runner (2026-12-12)
+
+`@thirdlight/shared` `focus-queue.ts` (`FocusQueue`: Chebyshev rings around a focus, nearest first, re-bucketed when
+the focus moves a ring); `three-adapter` `FarRecolourQueue` ported onto it (its test unchanged and green). Workspace:
+`voxel-layer-keys.ts` (dirty columns from boxes grown by `dirtyReach`, region column keys from the layers and source
+digests), `voxel-layer-column.ts` (the fold job of one chunk column over range reads of the region files, and the
+cache job of one region), `voxel-layer-runner.ts` (`LayerCompiler`: in-command up to 16 columns, batches ring 4 first
+then 64 columns or 250 ms, one staged write a batch, `compiled.json` once a region has no column outstanding, hard
+links for regions whose only source is the base, recompile at open by key mismatch, the selected layer's cache
+region by region under the 1 GiB budget, least recently used dropped), `voxel-world-layer-ops.ts` (`VoxelWorlds.layers`:
+`change`, `focus`, `select`, `settled`; the `compileLayers` feed op with the far follow). Backend: the fold and cache
+jobs on the far cache worker threads (`LayerThreads`, `FAR_BAKE_THREADS`), `POST …/voxels/:world/layers/focus`, and
+the Scene view posting the camera's column after each chunk column's move. Unit tests: `focus-queue.test.ts` (3: the
+first 81 of 169 items are ring ≤ 4; a moved focus re-orders the rest; no-focus order), `voxel-layer-runner.test.ts`
+(7, real files, a 20 × 4 chunk-column world over two regions: a box dirties exactly its columns; an in-command change
+of one column writes 1 chunk; the first batch's 36 columns all lie within ring 4 of the focus and after a focus move
+the next 20 within ring 4 of the new one, later batches ≤ 64; a compile cut after its first batch finishes at reopen
+(512 columns) and a third open compiles none; every compiled file equals an uncached fold; untouched regions are links
+(same inode); a cache hit evaluates only the layer above (8 evaluations for 8 columns) and equals the uncached fold;
+a change below drops its cached region; the budget drops the least recently used region; columns in flight 1 and
+cells held 32,768 in this thread), `layer-compile-threads.test.ts` (1, real worker threads: the same `grid-0/` bytes
+and `compiled.json` as in this thread, jobs in flight = `FAR_BAKE_THREADS`, the cache made there). Unverified: the
+Scene view's focus post in a browser (typed and built only); the route has no HTTP test. Plant tiles are not remade by
+a batch (56.10's followers); a stack holding an `on` stamp, spline, heightmap or biome layer is refused
+`LayerKindNotBuilt` until their items.
+
+### 56.4 — base layer and existing worlds (2026-12-12)
+
+Workspace `voxel-layer-adopt.ts` (`adoptWorld`), reached as `VoxelWorlds.layers.adopt(projectId, world)` in the
+world's queue (the first layer op will call it): the world grid's files hard-linked into `layers/0/` (a copy where a
+link is refused), the splines' records put back, the water bodies cleared with their banks and the world grid's fog
+bodies cleared, each by its own removal function writing into the base's files only; `compiled.json` keys written for
+every compiled file, then the manifest names the stack `[base, spline]` (the spline layer only when splines wrote);
+the spline records deleted, the world's stroke history dropped; misfits (cells a spline wrote that were changed since)
+answered and recorded in Problems (`layer_base_misfits`, one line a world). Unit test
+`tests/integration/voxel-world/voxel-layer-base.test.ts` (1, real backend over HTTP, a road with a cell painted on it,
+a lake in a pit, a fog body, a field in a region of its own): `grid-0/` byte for byte unchanged; the base equals, cell
+for cell, what deleting the road, lake and fog through their commands gives (11,383 cells taken out); the untouched
+region's base file is a link (same inode), the 4 rewritten ones are not; every compiled file keyed and the open
+compiles 0 columns; the record gone; the painted cell kept in the base and named (1 misfit) in Problems; a second
+call refused `layers_exist`. Unverified / not yet possible: "a road moved afterwards gives the base ground back"
+needs the spline layer's fold (56.8): until then the runner refuses a stack with an `on` spline layer, and a compile
+of a region with a body would leave the body out until the media tail (56.9); no command calls `adopt` yet (56.5,
+56.11). The sea and structure-grid fog are left as they are.
+
+### 56.5 — sculpt layers and the one writer (2026-12-12)
+
+Workspace `voxel-layer-strokes.ts` (`LayerStrokes`, as `VoxelWorlds.layers.strokes`): a stroke into a layered world folds
+the layers up to and with its sculpt layer over the chunks the command can touch (`foldLayerView` in
+`voxel-layer-column.ts`), applies it with the same `applyEdit` (all kinds, the water table's preview read and filled on
+the view, the kit test scene), writes each changed cell into the layer's cells store or dug store (cleared from the
+other), saves the stores with the manifest in one staged write (`VoxelWorlds.save` takes layer stores' saves), then
+`LayerCompiler.change` from the layer up; the step holds two undo records (`HistoryEntry.layer`). `addVoxelLayer`
+(command op, a stroke of the world) adopts an unlayered world first, inserts a manual layer under `below` or the props
+row, writes the stack and re-keys `compiled.json` (`LayerCompiler.rekey`, no compile); its undo and redo set the
+stack back (`HistoryEntry.stack`). `adoptWorld` makes the Hand edits sculpt and paint layers. `importHeightmap` of a
+layered world writes the base layer's files, the compile following at the world's reopen; its steps check the stack,
+not the manifest's hash. Every other `grid-0/` writer of a layered world (`writeWater`, `writeFog`, `writeSplines` /
+`rewriteSplines`, a structure grid stroke's body follows) is refused `world_grid_compiled` with its cells put back;
+structure commands write structure grids only (no world-grid ground writes found). Unit tests:
+`tests/integration/voxel-world/voxel-layer-sculpt.test.ts` (2, real backend over HTTP: a 300-cell dig into Hand edits
+under a 3-cell raise is 300 dug cells and no written ones, the base unchanged, the compiled pit only where the raise
+does not cover (150 cells refilled); `layer_not_manual` / `layer_wrong_kind`; undo and redo give both stores and
+`grid-0/` back byte for byte; a water body in the pit refused `world_grid_compiled` with `grid-0/` unchanged; a
+40-column paint queued and written in batches, the next stroke answered; a water-table shaft seeps into the layer and
+the grid; the kit scene lands in Hand edits; a heightmap import writes the base, the compile follows, its undo gives
+the base and grid back), `voxel-world-layers.test.ts` (+1: `addVoxelLayer` adopts, places, undoes and redoes with ids
+kept and nothing compiled, also after a reopen). Not built: the media tail (56.9), so bodies are not rewritten by a
+layered compile and a body change in a layered world is refused; spline writes wait for 56.8 (a world adopted with
+splines holds an `on` spline layer, so its strokes are refused `layer_not_built` until then); the editor's layer
+target (56.11) and the status line for a hidden stroke. Nothing visual; nothing unverified beyond those.
+
+### 56.6 — height and paint layers, masks, `editLayer` (2026-12-12)
+
+Voxel `layers/column-dabs.ts` (`dabCoverage`, `editLayerForm`, `applyColumnOp`, `EDIT_LAYER_SMOOTH_COLUMNS`): dab
+coverage per column (whole inside radius − rim, falling to 0 at the radius), and each op on a TLVC tile. Workspace
+`voxel-layer-column-strokes.ts` (`LayerColumnStrokes`, as `VoxelWorlds.layers.columns`): `editLayer` (command op,
+one path for browser and MCP) reads the layer's region grids, writes changed tiles, saves the grid files with the
+manifest in one staged write, keeps undo kind 3 tiles (`HistoryEntry.columns`), then the compile follows (in command
+up to 16 columns, else queued). Refusals: `layer_not_manual`, `layer_wrong_kind`, `layer_not_built`, `no_change`.
+The 56.5 gap: `LayerCompiler.follow` replaces `change` after a save (sculpt, column and spline strokes) and never
+throws; a failed batch write rolls the grid back, requeues and stops the runner. Unit tests
+`packages/workspace/src/voxel-layer-columns.test.ts` (6, real files): paint follows a raised hill, flatten holds over
+a dug and a piled base; a half mask keeps 211 of 448 painted columns; swapping two paint layers swaps the winner;
+smooth evens a step, undo/redo byte for byte; a radius-330 stroke (over 341 chunks of columns) is queued, not
+refused, and settles; refusals; a failed compile write keeps the undo step and a fresh open compiles it. Not built:
+the editor's brush target (56.11), so nothing seen in the browser (unverified).
+
+### 56.8 — splines on the stack (2026-12-12)
+
+The spline kind is folded (`foldSpline` in `layers/fold.ts`): each spline's delta is computed over the composite
+below, as `rewriteInWorld` does over a world. Spline definitions enter the column tasks, the stroke view and the
+region keys. Workspace `voxel-layer-splines.ts` (`LayerSplines`): a spline write on a layered world compiles the
+union of the old and new boxes and keeps no TLVO record; its undo and redo recompile those boxes. An unlayered world
+keeps today's path. A world adopted with splines now compiles and takes strokes. Unit tests: `fold.test.ts` (+1, the
+fold equals `rewriteInWorld` for two crossing roads), `voxel-layer-base.test.ts` (+1 over HTTP: moving the road gives
+the old strip back as the base, 0 cells differ; a hand paint over the road survives; no `.tlvo`; undo brings the road
+back). Not built: water and fog bodies along a moved road are not re-filled (media tail, 56.9; a lake's bank beside
+the old road keeps its wet cells).
+
+### 56.9 — props row and the media tail (2026-12-12)
+
+Workspace `voxel-layer-media.ts`: `mediaZonesOf` (each water body's reach square up to its bank's top, each
+world-lattice fog body's box), `carryMedia` (in the column fold, `foldLayerColumn`'s `media`: a compiled cell's body
+liquid or fog gas kept where the stack's cell is air, a bank's wetness where the stack's cell is the same shape and
+role, dry), `followMediaTail` (`WaterBodies.follow` round the moved columns, then `followFog`). `LayerCompiler.write`
+runs the tail after a batch's chunks are decoded and before its staged write, over the columns whose cells moved in
+more than material (`mediaBox`): the tail's chunks go out in the same write and answer (no batch lands a body's
+chunks without its media); a material-only batch writes no body (`tailSkipped`). A compile's answer names the sea's
+rows of the columns it flipped. `WaterBodies.follow` reads a body's bank only beside what the follow moved (it read
+the whole shore before) and counts the columns its fill reads. `writeWater` / `writeFog` in a layered world are
+written over the compiled grid (the 56.5 refusal lifted for them; their entry `media`): queued or in-flight columns
+there are folded again, and a step of one folds all its columns again (`LayerCompiler.mediaWritten`). The props row
+is made with every stack (`propsRowEntry`, last); `setVoxelLayer { layer, on?, name? }` (one undo step; a switched
+layer holding files, or the spline layer, compiles its regions; the base stays on); with the props row off the
+world's `info` lists no overlay, so the editor draws none; the export still ships it flattened (unchanged path).
+Overlay: `propChangePlan` (voxel-props.ts) places the changed plants and only the unchanged plants whose stamp can
+reach a dirty chunk (whole as before when a grid's place or a plant model changed, or a plant stands in a grid), and
+`writePropChanges` reads the world's manifest, not its `info` (which ran each body's fill check). Unit tests:
+`voxel-layer-media.test.ts` (1, real files, a lake in a pit and a fog body, a stack with Hills): a 2-cell raise under
+the west shore leaves no hole, the fill read 883 columns at most (the moved chunk column inside the reach and the
+seed's), under the lake's 1,024, never whole; a channel lowered by the east shore fills under the level; a dig under
+the fog takes its gas inside its box; a world-wide paint in batches writes no body (`tailRuns` unchanged), lake and
+gas unchanged; a world-wide 1-cell raise in batches: every landed batch's files hold the lake's top row (512 cells)
+and no hole, no body written whole; a pond made in the layered world is written, kept through a paint, undone.
+`voxel-props-plan.test.ts` (1: 4,096 plants, 4 changed: the same chunks and cells as the whole comparison, under
+512 plants placed; nothing changed places none). `voxel-world-layers.test.ts` (+ `setVoxelLayer`: props row off,
+rename, base refused, `no_change`, undo). Updated: the sculpt test's pond is now written (was refused). Not built:
+Problems naming hand-placed props left floating or buried by a change below; the overlay and the lake re-fill still
+run on the backend's thread (bounded to the box, not moved to a worker); a structure-grid stroke in a layered world
+still follows no body. Nothing visual verified (the editor's props-row toggle needs its panel, 56.11).
+
+### 56.12 — export and Play (2026-12-12)
+
+`VoxelWorlds.shippedFiles` awaits the world's compile (`layers.settled`; each batch's media tail is in its write)
+before the far gather settles, so an export ships the compiled result with the far field following it; the shipped
+list is the manifest's regions, flattened overlay, grids and far cache as before (no layer file, cache or
+`compiled.json` is listed, and the shipped world names no layers). Play: a stage `layers` between `closure` and
+`publish` (`layerStartRing`, play-routes.ts) names the regions still compiling ("compiling layers: N regions" in the
+start's progress) and waits for `VoxelWorldLayers.startRingReady` per world: `LayerCompiler.ringSettled` resolves
+once no column within the start ring (4 columns each way) of the compile's focus waits or is in flight (woken after
+each batch); with no focus it waits for the whole compile. A running game applies its commands through
+`runtimeEditCommand` (voxel), which refuses a `layer` on any grid (`grid` ≠ 0 with a `layer` was already refused by
+the format). Unit tests: `voxel-layer-export.test.ts` (2, HTTP, two projects): a world-wide paint queued in batches
+(80 columns), the 20 columns of the ring round the camera painted once `startRingReady` answers; Play's locator serves
+a compiled region and refuses `layers/…` and `compiled.json`; a dig in batches pending when the export is asked: the
+export holds every compiled region's bytes and none of the layer files', the compile cache's or the keys', no such
+name in the output; the same cells written plainly into a world without layers ship the same region names, digests
+and lengths. `layer-formats.test.ts` (+1: `runtimeEditCommand`), `play-start.test.ts` (the `layers` stage and its
+words). Not tested: a Play edit reaching no layer file is shown only by the path (the run-time apply writes the game's
+memory; Play's locator serves no layer path), no Play started in a browser; Play's start ring is the Scene view's
+camera, not the player's spawn.
+
+### 56.11 — the Layers panel (2026-12-12)
+
+Workspace: `moveVoxelLayer` and `deleteVoxelLayer` (`LayerStrokes.move` / `remove`, one undo step each through the
+stack step; `toStack` compiles layers that move or come back, moving a deleted layer's folder aside or back with the
+stack written), `layersOver` (`voxel-layer-over.ts`, the answer's `layers.over`), `VoxelWorldLayers.stack`; backend
+`GET …/voxels/:world/layers` and `POST …/layers/select`. Editor: `session/voxel-layers.ts` (rows, each control's
+command, `brushLayerTarget`, `layerStrokeRequest`: a brush stroke as a voxel stroke naming its sculpt layer or as an
+`editLayer` column stroke, the status words), `ui/editmode/world-layers.tsx` (the panel), `useVoxelBrush` (strokes,
+fills and pastes sent to the target; the panel's commands and reads). Unit tests: `voxel-layer-ops.test.ts` (2, real
+files: two painted layers swap their winner on a move and back on undo/redo, a delete shows the lower paint and its
+undo puts the folder back byte for byte, every refusal by code, `over` named and not named, the panel's read),
+`voxel-layers.test.ts` (6: rows, each control's arguments, the routing of every rail and kind, each converted stroke
+read by `canonicalEditLayer` / `canonicalEditCommand`, the words), `voxel-layer-sculpt.test.ts` (+1 over HTTP: the
+route's stack and progress, select, 401 and 400, a move and a delete undone; the dig's answer names Hills over it).
+**Unverified**: the panel in a browser (drag, rename, the status line); nothing looked at.
+
+### 56.13 — docs (2026-12-12)
+
+Design page: the layer stack in §2 and §6 row 9. Manual: `features/voxel/layers.md` (kinds, masks, the panel, `over`,
+progress, the ops, game and export, files), with the stack named in `edits.md`, `splines.md`, `creating.md`,
+`world-editor.md` and the index. The demo's answer: `docs/requests/demo-2026-12-12.md` (paint layers now, raster 56b).
 
 ## 10. Left out, noted for later
 

@@ -64,6 +64,7 @@ import type { FlowArrowsRead } from './voxel-flow-arrows';
 import { plantsAtPointer, VoxelPlantsGesture, type PlantsArm, type PlantsHost, type PlantsState } from './voxel-plants-gesture';
 import { VoxelRulesProbe, type RulesProbeHost, type RulesProbeRead } from './voxel-rules-probe';
 import { VoxelSelectGesture, type SelectAction, type SelectArm, type SelectState } from './voxel-select-gesture';
+import type { BrushLayerTarget } from '../session/voxel-layers';
 
 /** What an edit mode arms the brush with. */
 export interface VoxelBrushArm {
@@ -96,6 +97,8 @@ export interface VoxelBrushArm {
   readonly plants?: PlantsArm;
   /** The select gesture has the tool in place of the brush (the Select rail): boxes, copies and pastes cells. */
   readonly select?: SelectArm;
+  /** The layer a layered world's strokes land on (null or absent: the stroke names none, the world's Hand edits). The sender reads it. */
+  readonly layer?: BrushLayerTarget | null;
 }
 
 export interface VoxelBrushHost {

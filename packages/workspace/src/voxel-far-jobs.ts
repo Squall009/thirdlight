@@ -12,6 +12,8 @@ import { rebuildFarGas } from './voxel-far-gas-build';
 import type { FarChannelChunks } from './voxel-far-follow';
 import { inThreadFarFine, rebakeFarFine, type FarFineResult, type FarFineTask } from './voxel-far-fine';
 import { inThreadPlantTiles, type PlantTileResult, type PlantTileTask } from './voxel-plants';
+import type { LayerResult, LayerTask } from './voxel-layer-column';
+import { foldLayerCache, foldLayerColumn } from './voxel-layer-column';
 
 export interface FarCacheJobs {
   /** A whole cache built into `fresh` ({@link buildFarCacheInto}), structure grids resampled where `grids` place them; the cache in use is left as it is. */
@@ -25,8 +27,17 @@ export interface FarCacheJobs {
   bakeFine(tasks: readonly FarFineTask[]): AsyncIterable<FarFineResult>;
   /** Tile jobs of the large-plant set (voxel-plants.ts), each answered as it is made (nothing is written: the caller writes the lists); absent: run in this thread. */
   plants?(tasks: readonly PlantTileTask[]): AsyncIterable<PlantTileResult>;
+  /** A layered world's fold job (voxel-layer-column.ts), answered when made (a column's chunks; a cache region written); absent: run in this thread. */
+  layers?(task: LayerTask): Promise<LayerResult>;
+  /** Fold jobs it runs at once (its threads; absent: one). */
+  readonly layerThreads?: number;
   /** Stops what it started (its worker threads). */
   close(): void;
+}
+
+/** A layered world's fold job in this thread. */
+export function runLayerTaskHere(task: LayerTask): Promise<LayerResult> {
+  return Promise.resolve(task.kind === 'column' ? foldLayerColumn(task) : foldLayerCache(task));
 }
 
 /**
@@ -60,6 +71,8 @@ export function inProcessFarJobs(): FarCacheJobs {
     rebuild: (worldDir, cacheDir, chunks, grids = [], sea = null, channels = { liquid: [], gas: [] }) => Promise.resolve(rebuildFarWorldCache(worldDir, cacheDir, chunks, grids, sea, channels)),
     bakeFine: (tasks) => inThreadFarFine()(tasks),
     plants: (tasks) => inThreadPlantTiles(tasks),
+    layers: runLayerTaskHere,
+    layerThreads: 1,
     close: () => undefined,
   };
 }

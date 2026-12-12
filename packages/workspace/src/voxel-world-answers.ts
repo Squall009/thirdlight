@@ -30,6 +30,7 @@ import { type FarCacheJobs } from './voxel-far-jobs';
 import { type WaterBodyReport } from './voxel-water';
 import { type HeldRecord, type SplineChangeReport } from './voxel-spline-writes';
 import { type VoxelWorldManifest } from './voxel-world-manifest';
+import type { VoxelLayer } from './voxel-world-layers';
 
 /** Answers kept (per world, per project's line) for request ids sent again: enough for a client's retries in flight, small enough to hold for the process's life. */
 export const ANSWERS_KEPT = 256;
@@ -165,6 +166,59 @@ export type VoxelWorldOpArgs =
       op: 'plantsRestore';
       /** A generated plant's erase or move taken back: it stands as its rules make it (an added plant is erased instead). */
       args: { world: string; plant: string };
+    }
+  | {
+      op: 'addVoxelLayer';
+      /**
+       * A manual layer added to the world's stack (`kind` `sculpt`, `height` or `paint`; `name` its label, default the
+       * kind's; `below` the id of the layer it goes under, default the props row or the top). A world that is no stack
+       * yet becomes one first: its region files its base layer, its splines' cells and its bodies taken out of the
+       * base, and its Hand edits layers (a sculpt and a paint layer) made with it. One undo step on the project's
+       * line: undo takes the added layer out again (a world made a stack stays one), redo adds it again.
+       */
+      args: { world: string; kind: 'sculpt' | 'height' | 'paint'; name?: string; below?: number };
+    }
+  | {
+      op: 'setVoxelLayer';
+      /**
+       * A layer of the world's stack renamed, or switched on or off (`layer` its id). A layer switched that holds
+       * anything compiles its regions again (the spline layer: its splines' boxes); the base is always on. The props
+       * row switched off hides the stamped objects' overlay in the editor only: an export always ships it. One undo
+       * step on the project's line.
+       */
+      args: { world: string; layer: number; on?: boolean; name?: string };
+    }
+  | {
+      op: 'moveVoxelLayer';
+      /**
+       * A layer of the world's stack moved under `below` (a layer's id; absent: under the props row, the top of what
+       * compiles). Order decides who wins where two layers write. The base stays at the bottom and the props row at
+       * the top. The regions the moved layer holds anything in compile again. One undo step on the project's line.
+       */
+      args: { world: string; layer: number; below?: number };
+    }
+  | {
+      op: 'deleteVoxelLayer';
+      /**
+       * A manual layer taken out of the world's stack; its folder is moved aside into the project's cache, so the
+       * undo brings it back as it was. The regions it held anything in compile again. The base, the props row and the
+       * generated layers are refused (`layer_not_manual`), as is the stack's only sculpt layer (strokes naming no layer
+       * land on it). One undo step on the project's line.
+       */
+      args: { world: string; layer: number };
+    }
+  | {
+      op: 'editLayer';
+      /**
+       * A column stroke on a height or paint layer's own grid, or on its mask (`editLayer` v1: one brush drag, sent at
+       * its release). `command.world` is `world`. `raise` / `lower` add `strength` height steps (16 a cell) to the
+       * height layer's delta; `flatten` moves its target toward `target` (height steps) and its weight toward whole by
+       * `strength` (0 … 1); `smooth` adds the delta that evens the ground as it stands at the layer now; `paint` writes
+       * `material` at `strength` of the whole weight, `erase` takes weight away; `maskPaint` / `maskErase` raise or
+       * lower the layer's mask (a mask painted on a layer without one switches it on). Coverage is whole within
+       * `radius − rim` cells of a dab and falls to none at `radius`.
+       */
+      args: { world: string; command: { v: 1; world: string; layer: number; op: 'raise' | 'lower' | 'smooth' | 'flatten' | 'paint' | 'erase' | 'maskPaint' | 'maskErase'; dabs: number[]; radius: number; rim: number; strength?: number; material?: number; target?: number } };
     };
 
 /** Why a world, a file or a command was refused. */
@@ -287,6 +341,12 @@ export const WATER_WRITE_OP = 'writeWater';
  * revision moves on so open views read the sea's chunks again; on no line of strokes (the scene's undo sets it back).
  */
 export const SEA_CHANGE_OP = 'seaChanged';
+/**
+ * A layered world's world grid compiled again from its stack (voxel-layer-runner.ts): a change compiled inside its
+ * command, or a batch the runner wrote after; on no line of strokes (the compile is a function of the stack, which
+ * the steps change).
+ */
+export const LAYER_COMPILE_OP = 'compileLayers';
 /** A command's fog (voxel-fog.ts: bodies made, changed or deleted, and their boxes where the command's other writes met them), its own op on the world's line of strokes. */
 export const FOG_WRITE_OP = 'writeFog';
 /**
@@ -330,7 +390,7 @@ export interface StructureGridReport extends Omit<StructureChangeReport, 'misfit
 export interface VoxelCommandApplied {
   readonly ok: true;
   /** The op applied: a forward op (a structure command's writes: {@link STRUCTURE_WRITE_OP}; its splines: {@link SPLINE_WRITE_OP}; its water: {@link WATER_WRITE_OP}; its fog: {@link FOG_WRITE_OP}), or `undo` / `redo` of one of the world's strokes ({@link VoxelWorlds.step}). */
-  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP | typeof PROPS_WRITE_OP | typeof SEA_CHANGE_OP;
+  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP | typeof PROPS_WRITE_OP | typeof SEA_CHANGE_OP | typeof LAYER_COMPILE_OP;
   readonly requestId: string | null;
   readonly world: string;
   /** The world's revision after the change. */
@@ -425,6 +485,16 @@ export interface VoxelCommandApplied {
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
   /** The prop overlays' writes that followed the step (each its own answer, on the editor's feed too). */
   readonly followed?: readonly VoxelCommandApplied[];
+  /**
+   * A layered world's change: the layer it wrote (a stroke's sculpt layer, the layer a layer op added), and the chunk
+   * columns its compile left queued (written later in batches, each on the editors' feed as `compileLayers`); for a
+   * column stroke, the samples of the layer's grid it changed.
+   */
+  /**
+   * A layered change: the chunk columns left to the compile, the layer it landed on, the samples a column stroke
+   * changed, and the layers that are on above it and hold something where it landed (it may not show under them).
+   */
+  readonly layers?: { readonly queued: number; readonly layer?: number; readonly samples?: number; readonly over?: readonly number[] };
 }
 
 export type VoxelCommandResult = VoxelCommandApplied | { ok: false; error: VoxelWorldError };
@@ -452,10 +522,38 @@ export interface HistoryEntry {
   readonly records?: ReadonlyArray<{ readonly entityId: string; readonly before: Uint8Array | null; readonly after: Uint8Array | null }>;
   /** A structure command's writes: the far field under its grids is the command's to build again (its objects may come or go with it). */
   readonly structural?: true;
+  /** A water or fog body's write into a layered world's grid (the compile's tail): its step has the compile fold its columns again. */
+  readonly media?: true;
   /** The water and fog a stroke wrote after its edit (answered again by its undo and redo). */
   readonly water?: { readonly box: Readonly<CellBox>; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> };
   /** A plant override command's overrides file: its bytes before and after (null: no file). */
   readonly plants?: { readonly before: Uint8Array | null; readonly after: Uint8Array | null };
+  /** A stroke into a sculpt layer: the layer, and the record of its dug store (`id` steps its cells store). */
+  readonly layer?: { readonly id: number; readonly dug: number };
+  /** A layer op: the world's stack before and after it. */
+  readonly stack?: { readonly before: LayerStack; readonly after: LayerStack; readonly aside?: LayerAside };
+  /**
+   * A column stroke (`editLayer`): the layer whose grid tiles its record (`id`) holds, and whether the stroke switched
+   * the layer's mask on (a mask painted on a layer that had none: taken off again when an undo leaves it no file).
+   */
+  readonly columns?: { readonly layer: number; readonly maskMade: boolean };
+  /**
+   * A change of a layer's source held outside the world (the splines, in the scenes): its undo and redo compile its
+   * boxes again from that layer up, reading the source as the project holds it then.
+   */
+  readonly compile?: { readonly layer: number; readonly boxes: ReadonlyArray<Readonly<CellBox>> };
+}
+
+/** A world's stack as its manifest lists it. */
+export interface LayerStack {
+  readonly layers: readonly VoxelLayer[];
+  readonly nextLayer: number;
+}
+
+/** A deleted layer's folder, moved aside for its undo: the layer, and where its folder lies meanwhile. */
+export interface LayerAside {
+  readonly layer: number;
+  readonly path: string;
 }
 
 /** What a world folder holds as this process last read or wrote it. */
@@ -526,6 +624,12 @@ export interface VoxelWorldsOptions {
   scenes?(projectId: string): readonly unknown[];
   /** The project's content as stored: the materials and dressings a large-plant brush add grows from (absent: none, so it is refused). */
   content?(projectId: string): unknown;
+  /** A layered world's compile wrote a batch after its command answered: the change the editor's feed names (the chunks to read again). */
+  onLayersCompiled?(projectId: string, change: VoxelCommandApplied): void;
+  /** A world made a stack kept cells changed by hand over its splines in its base as they were (world cells). */
+  onLayerMisfits?(projectId: string, world: string, misfits: ReadonlyArray<{ readonly entityId: string; readonly x: number; readonly y: number; readonly z: number }>): void;
+  /** Bytes of the selected layer's cache a world keeps (default `LAYER_CACHE_BUDGET_BYTES`). */
+  readonly layerCacheBudgetBytes?: number;
   /** A world's sea set again in its scenes moved its composed cells: the change the editor's feed names (the chunks to read again). */
   onSeaChanged?(projectId: string, change: VoxelCommandApplied): void;
   /** The structures' generator (default the building generator; tests give one of another version). */

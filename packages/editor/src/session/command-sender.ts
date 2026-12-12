@@ -27,6 +27,8 @@ export interface CommandResultOk {
   change?: unknown;
   /** A terrain edit's report: the tiles it changed and added ([x, z]), the samples changed. */
   terrain?: { tiles: [number, number][]; added: [number, number][]; changed: number; clamped?: number; scatter?: [number, number][] };
+  /** A layered voxel world's change: the layer it landed on and the layers above it that write where it landed. */
+  layers?: { queued?: number; layer?: number; over?: number[] };
 }
 export type CommandResult = CommandResultOk | { ok: false; response: MutationResponse };
 
@@ -180,7 +182,8 @@ export class CommandSender {
         // A staged library commit says which scripts it recompiled (once each).
         const libraryStage = (r as { libraryStage?: CommandResultOk['libraryStage'] }).libraryStage;
         const terrain = (r as { terrain?: CommandResultOk['terrain'] }).terrain;
-        return { ok: true, revision: r.revision, change: r.change, ...(typeof createdId === 'string' ? { createdId } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...(r.folderImport !== undefined ? { folderImport: r.folderImport } : {}), ...(terrain !== undefined ? { terrain } : {}) };
+        const layers = (r as { layers?: CommandResultOk['layers'] }).layers;
+        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...(r.folderImport !== undefined ? { folderImport: r.folderImport } : {}), ...(terrain !== undefined ? { terrain } : {}) };
       }
       if (r.code === 'revision_conflict') {
         const current = r.currentRevision ?? -1;

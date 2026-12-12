@@ -59,7 +59,7 @@ switch a game mode, or a dialogue input.
          {"type": "button", "id": "restart", "size": [220, 48], "text": "Restart level",
           "onClick": [{"do": "event", "name": "restart-level"}, {"do": "engine", "action": "resume"}]}]}}}
    ```
-2. [`setShell`](../reference/ops-detail-a-s.md#op-setShell):
+2. [`setShell`](../reference/ops-detail-s-w.md#op-setShell):
    `{"shell": {"screens": {"pause": "pause"}, "hud": ["hud"]}}`.
 3. Play and observe: `ui.shown` lists the shown documents, `ui.focus` the
    focused widget, `ui.values` the script values and `ui.elements` each

@@ -102,7 +102,7 @@ import type { LevelRings } from './lod-select';
 import { geometryParts, SectionDerives, type DeriveView, type SectionEvent } from './stream-sections';
 import { motionDistance2, readOrder, STREAM_PREFETCH_SECONDS, StreamReadPlan } from './stream-reads';
 import { checkRing, chunkDistance2, DEFAULT_LEVEL_RINGS, DEFAULT_STREAM_RING, mipRingsFor, type Focus, type MipRing, type StreamRing } from './stream-ring';
-import { decodeUndoRecord } from './undo-store';
+import { chunkUndos, decodeUndoRecord } from './undo-store';
 import { FarField, type FarFieldOptions } from './far-field';
 import type { FarFineHost } from './far-fine';
 import { StreamReadReach } from './stream-read-reach';
@@ -1253,7 +1253,7 @@ export class VoxelStreamer {
       changed.push({ cx, cy, cz });
     }
     const group = this.afterEdit(changed, editBounds(this.grid, cmd, resolve), this.pieces.feeds(o.output.parts, o.output.materialSwaps));
-    return { status: 'done', cells: o.output.cells, undo: decodeUndoRecord(this.grid, o.output.undo), group };
+    return { status: 'done', cells: o.output.cells, undo: chunkUndos(decodeUndoRecord(this.grid, o.output.undo)), group };
   }
 
   /**

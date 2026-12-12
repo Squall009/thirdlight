@@ -9,14 +9,14 @@
  */
 import { Worker } from 'node:worker_threads';
 
-import { inProcessFarJobs, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarChannelChunks, type FarRebuildReport, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { inProcessFarJobs, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarChannelChunks, type FarRebuildReport, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 /** Where a world's structure grids stand, as the far jobs take them. */
 type GridPlacement = NonNullable<Parameters<FarCacheJobs['build']>[2]>[number];
 /** The world's sea and its mask, as the far jobs take them. */
 type FarSea = Parameters<FarCacheJobs['build']>[3];
 
-import { threadPoolRun } from './far-cache-threads';
+import { FAR_BAKE_THREADS, threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
 
 /** One job for the worker. */
 type FarCacheJob =
@@ -94,11 +94,69 @@ class FarWorker {
   }
 }
 
+/**
+ * Threads kept for a layered world's fold jobs (voxel-layer-column.ts): up to {@link FAR_BAKE_THREADS}, started when
+ * a job comes and stopped once idle; a job goes to the thread with the fewest waiting.
+ */
+class LayerThreads {
+  private readonly threads: Array<{ worker: Worker; waiting: Map<number, { resolve: (r: LayerResult) => void; reject: (e: Error) => void }> }> = [];
+  private serial = 0;
+  private idle: ReturnType<typeof setTimeout> | null = null;
+  constructor(private readonly url: URL) {}
+
+  run(task: LayerTask): Promise<LayerResult> {
+    if (this.idle !== null) clearTimeout(this.idle);
+    this.idle = null;
+    let t = this.threads.reduce<(typeof this.threads)[number] | undefined>((best, x) => (best === undefined || x.waiting.size < best.waiting.size ? x : best), undefined);
+    if (t === undefined || (t.waiting.size > 0 && this.threads.length < FAR_BAKE_THREADS)) t = this.start();
+    const id = ++this.serial;
+    const thread = t;
+    return new Promise<LayerResult>((resolve, reject) => {
+      thread.waiting.set(id, { resolve, reject });
+      thread.worker.postMessage({ kind: 'layers', id, task } satisfies ThreadJob<LayerTask>);
+    }).finally(() => this.sleepWhenIdle());
+  }
+
+  private start(): (typeof this.threads)[number] {
+    const t = { worker: new Worker(this.url), waiting: new Map<number, { resolve: (r: LayerResult) => void; reject: (e: Error) => void }>() };
+    t.worker.on('message', (a: ThreadAnswer<LayerResult>) => {
+      const p = t.waiting.get(a.id);
+      t.waiting.delete(a.id);
+      if (a.ok) p?.resolve(a.result);
+      else p?.reject(new Error(a.error));
+    });
+    const fail = (e: Error): void => {
+      for (const p of t.waiting.values()) p.reject(e);
+      t.waiting.clear();
+      const i = this.threads.indexOf(t);
+      if (i >= 0) this.threads.splice(i, 1);
+    };
+    t.worker.on('error', fail);
+    t.worker.on('exit', (code) => fail(new Error(`layer fold worker stopped (exit ${code})`)));
+    t.worker.unref();
+    this.threads.push(t);
+    return t;
+  }
+
+  private sleepWhenIdle(): void {
+    if (this.threads.some((t) => t.waiting.size > 0)) return;
+    this.idle = setTimeout(() => this.stop(), IDLE_MS);
+    this.idle.unref();
+  }
+
+  stop(): void {
+    if (this.idle !== null) clearTimeout(this.idle);
+    this.idle = null;
+    for (const t of this.threads.splice(0)) void t.worker.terminate();
+  }
+}
+
 /** The far cache jobs on worker threads at `workerUrl` (null: in this thread). */
 export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
   if (workerUrl === null) return inProcessFarJobs();
   const builds = new Set<FarWorker>();
   let edits: FarWorker | null = null;
+  const layerThreads = new LayerThreads(workerUrl);
   let idle: ReturnType<typeof setTimeout> | null = null;
   return {
     async build(worldDir, fresh, grids = [], sea = null) {
@@ -146,7 +204,10 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
     plants(tasks) {
       return threadPoolRun<PlantTileTask, PlantTileResult>(workerUrl, 'plants', tasks);
     },
+    layers: (task) => layerThreads.run(task),
+    layerThreads: FAR_BAKE_THREADS,
     close() {
+      layerThreads.stop();
       if (idle !== null) clearTimeout(idle);
       for (const w of builds) w.stop();
       builds.clear();

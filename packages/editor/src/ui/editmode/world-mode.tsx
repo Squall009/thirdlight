@@ -36,6 +36,10 @@
  *   edit command, the one MCP sends; a cut's paste moves the cells. The
  *   editor holds the box, never its cells.
  *
+ * - **Layers** (on Sculpt, Paint, Fill and Select): the world's layer stack,
+ *   where each tool's stroke lands (the selected manual layer of its kind,
+ *   else the Hand edits), and the stack's commands (world-layers.tsx).
+ *
  * It extends what the editors share and builds no tool of its own: the
  * voxel brush tool on the Scene view (`viewport/voxel-brush-tool.ts`, the
  * one the structure mode's hand edits use), the brush panel and noise mask
@@ -60,6 +64,7 @@ import type { ProjectedEntity } from '../../session/projection';
 import type { VoxelPaletteEntry } from '../../session/voxel-brush';
 import { FILL_LEVEL_STEP_M, floodReachBoundM } from '../../session/voxel-fill';
 import { rulesAt } from '../../session/world-rules';
+import { brushLayerTarget, overNote, type BrushLayerTarget, type LayerRail } from '../../session/voxel-layers';
 import { densityPercent, FILL_TOOLS, FOG_TOOLS, gasOverlayShown, largeSpeciesOptions, FLOW_TOOLS, PAINT_TOOLS, paintsFog, paletteTiles, pickedEntry, PLANTS_TOOLS, RULES_TOOLS, SCULPT_TOOLS, SELECT_TOOLS, SPLINE_TOOLS, STARTER_GROUNDS, SURFACE_BRUSH_USES, WORLD_BRUSH_USES, starterGround, starterGroundsOffered, starterMedium, WORLD_BRUSH_START, worldBrushArming, worldBrushStore, type FillKind, type FogKind, type PlantsKind, type SculptKind, type StarterGround, type WorldBrushState, type WorldRail } from '../../session/world-mode';
 import { SliderField } from '../brush/SliderField';
 import { useBrush } from '../brush/useBrush';
@@ -74,6 +79,7 @@ import { useEditStatus } from './edit-status';
 import { useToolArmed } from './edit-tool';
 import type { SceneEditModeKind, SceneModeView } from './modes';
 import { ToolGrid } from './ToolGrid';
+import { LayersSection, useWorldLayers, type WorldLayers } from './world-layers';
 
 const worldNameOf = (e: ProjectedEntity | undefined): string | null => {
   const w = (e?.components['voxelWorld'] as { world?: unknown } | undefined)?.world;
@@ -118,8 +124,13 @@ const NO_MATERIAL = 'No ground or construction voxel material in the project: gi
 const NO_GAS = 'No gas voxel material in the project (a material whose voxel use is gas).';
 const NO_LIQUID = 'No liquid voxel material in the project (a material whose voxel use is liquid).';
 
-/** The mode's state for a rail: what it remembers, the brush's store, and the brush armed in the Scene view while the column shows. */
-function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrushState; set: (patch: Partial<WorldBrushState>) => void; store: BrushStore; world: string | null; note: string | null } {
+/** The Layers panel's name for what a rail writes through (Paint with a gas picked is the fog brush). */
+function layerRailOf(rail: WorldRail, fog: boolean): LayerRail {
+  return rail === 'sculpt' || rail === 'fill' || rail === 'select' ? rail : rail === 'paint' ? (fog ? 'fog' : 'paint') : 'other';
+}
+
+/** The mode's state for a rail: what it remembers, the brush's store, the world's layers and where a stroke lands, and the brush armed in the Scene view while the column shows. */
+function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrushState; set: (patch: Partial<WorldBrushState>) => void; store: BrushStore; world: string | null; note: string | null; layers: WorldLayers; target: BrushLayerTarget | null; layerRail: LayerRail } {
   const [state, setState] = useState(remembered);
   const [note, setNote] = useState<string | null>(null);
   const set = (patch: Partial<WorldBrushState>): void => {
@@ -132,7 +143,10 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
   const fog = rail === 'paint' && paintsFog(state, palettes);
   const store = useMemo(() => worldBrushStore(rail, fog), [rail, fog]);
   const world = editedWorld(view);
-  const arming = worldBrushArming(rail, state, palettes, view.host.scene?.sceneId ?? null, view.host.voxelBrush.dressings, rail === 'select' ? worldGrids(view.host.entities, world) : {});
+  const layers = useWorldLayers(view.host.voxelBrush, world);
+  const layerRail = layerRailOf(rail, fog);
+  const target = brushLayerTarget(layers.read?.layers ?? null, layers.state, layerRail);
+  const arming = { ...worldBrushArming(rail, state, palettes, view.host.scene?.sceneId ?? null, view.host.voxelBrush.dressings, rail === 'select' ? worldGrids(view.host.entities, world) : {}), layer: target };
   const key = JSON.stringify([world, armed, arming]);
   const handOver = view.host.handOver;
   useEffect(() => {
@@ -156,13 +170,20 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
     gasOverlay(overlay);
     return () => gasOverlay(false);
   }, [gasOverlay, overlay]);
-  return { state, set, store, world, note };
+  return { state, set, store, world, note, layers, target, layerRail };
+}
+
+/** The Layers panel of a rail's column (none while no world is edited). */
+function LayersOf({ view, b }: { view: SceneModeView; b: ReturnType<typeof useWorldBrush> }): JSX.Element | null {
+  return b.world === null ? null : <LayersSection tools={view.host.voxelBrush} world={b.world} layers={b.layers} rail={b.layerRail} target={b.target} />;
 }
 
 /** The status line: a refusal first (what to change), then the stroke's readout, then what the last stroke should be known for (world fog in a structure's box), then the last thing made, then what the tool does. */
-function useWorldStatus(view: SceneModeView, tool: string, hint: string, world: string | null, o: { brush?: boolean; note?: string | null } = {}): void {
+function useWorldStatus(view: SceneModeView, tool: string, hint: string, world: string | null, o: { brush?: boolean; note?: string | null; layers?: WorldLayers } = {}): void {
   const b = view.host.voxelBrush;
-  useEditStatus({ tool, text: world === null ? NO_WORLD : (b.refusal ?? b.readout ?? b.note ?? o.note ?? hint), keys: o.brush === false ? [] : [{ keys: ['[', ']'], label: 'Size' }, { keys: ['F'], label: 'Resize in the view' }] });
+  // A stroke landed under layers that write where it landed: said until the next stroke.
+  const over = b.over !== null && b.over.world === world ? overNote(o.layers?.read?.layers ?? null, b.over.layers) : null;
+  useEditStatus({ tool, text: world === null ? NO_WORLD : (b.refusal ?? b.readout ?? over ?? b.note ?? o.note ?? hint), keys: o.brush === false ? [] : [{ keys: ['[', ']'], label: 'Size' }, { keys: ['F'], label: 'Resize in the view' }] });
 }
 
 function ShapeSection({ state, set, rim }: { state: WorldBrushState; set: (p: Partial<WorldBrushState>) => void; rim: boolean }): JSX.Element {
@@ -306,10 +327,11 @@ function TablePreviewSection({ view, world, state, set }: { view: SceneModeView;
 }
 
 function SculptColumn(view: SceneModeView): JSX.Element {
-  const { state, set, store, world } = useWorldBrush(view, 'sculpt');
+  const wb = useWorldBrush(view, 'sculpt');
+  const { state, set, store, world } = wb;
   const settings = useBrush(store);
   const t = SCULPT_TOOLS.find((x) => x.id === state.sculpt) ?? SCULPT_TOOLS[0];
-  useWorldStatus(view, t.label, t.hint, world);
+  useWorldStatus(view, t.label, t.hint, world, { layers: wb.layers });
   const swaps = state.sculpt === 'add' || state.sculpt === 'dig';
   return (
     <div className="tl-world-mode" aria-label="world sculpt tools">
@@ -320,19 +342,21 @@ function SculptColumn(view: SceneModeView): JSX.Element {
       {state.sculpt === 'add' && <MaterialPalette view={view} palette={view.host.voxelBrush.palettes.solid} picked={pickedEntry(view.host.voxelBrush.palettes.solid, state.material)} onPick={(material) => set({ material })} title="Adds" />}
       {state.sculpt === 'flatten' && <p className="tl-hint">The ground is brought to the height of the surface where the stroke starts.</p>}
       <TablePreviewSection view={view} world={world} state={state} set={set} />
+      <LayersOf view={view} b={wb} />
       <EditPanels panels={brushPanels({ settings, store, uses: swaps ? WORLD_BRUSH_USES.sculpt : SURFACE_BRUSH_USES, ...(swaps ? { invert: state.sculpt === 'add' ? 'Dig' : 'Add' } : {}), title: 'Brush', badge: 'cells of the world' })} />
     </div>
   );
 }
 
 function PaintColumn(view: SceneModeView): JSX.Element {
-  const { state, set, store, world } = useWorldBrush(view, 'paint');
+  const wb = useWorldBrush(view, 'paint');
+  const { state, set, store, world } = wb;
   const settings = useBrush(store);
   const palette = view.host.voxelBrush.palettes.paint;
   const picked = pickedEntry(palette, state.material);
   const fog = picked?.use === 'gas';
   const t = fog ? (FOG_TOOLS.find((x) => x.id === state.fog) ?? FOG_TOOLS[0]) : PAINT_TOOLS[0];
-  useWorldStatus(view, t.label, t.hint, world);
+  useWorldStatus(view, t.label, t.hint, world, { layers: wb.layers });
   return (
     <div className="tl-world-mode" aria-label="world paint tools">
       <Section title="Tool">
@@ -366,6 +390,7 @@ function PaintColumn(view: SceneModeView): JSX.Element {
       {fog && <p className="tl-hint">Fog is written into open cells only and erased from fog only: ground, walls, openings and water under the brush stay as they are.</p>}
       {fog && <FogViewSection state={state} set={set} />}
       <ShapeSection state={state} set={set} rim={fog} />
+      <LayersOf view={view} b={wb} />
       <EditPanels panels={brushPanels(fog ? { settings, store, uses: state.fog === 'fog-smooth' ? ['size', 'spacing'] : ['size', 'spacing', 'invert'], ...(state.fog === 'fog-smooth' ? {} : { invert: state.fog === 'fog' ? 'Erase' : 'Paint' }), title: 'Brush', badge: 'the fog brush' } : { settings, store, uses: ['size', 'spacing', 'mask'], title: 'Brush', badge: 'cells of the world' })} />
     </div>
   );
@@ -376,10 +401,11 @@ let reachBound: number | null = null;
 const fillReachBoundM = (): number => (reachBound ??= floodReachBoundM());
 
 function FillColumn(view: SceneModeView): JSX.Element {
-  const { state, set, world, note } = useWorldBrush(view, 'fill');
+  const wb = useWorldBrush(view, 'fill');
+  const { state, set, world, note } = wb;
   const { gas, liquid } = view.host.voxelBrush.palettes;
   const t = FILL_TOOLS.find((x) => x.id === state.fill) ?? FILL_TOOLS[0];
-  useWorldStatus(view, t.label, t.hint, world, { brush: false, note });
+  useWorldStatus(view, t.label, t.hint, world, { brush: false, note, layers: wb.layers });
   const bound = fillReachBoundM();
   const body = state.fill === 'fogBody';
   const gasPicked = state.fill === 'fog' || body;
@@ -415,6 +441,7 @@ function FillColumn(view: SceneModeView): JSX.Element {
           </p>
         </Section>
       )}
+      <LayersOf view={view} b={wb} />
     </div>
   );
 }
@@ -637,7 +664,8 @@ const SELECT_HINT = SELECT_TOOLS[0].hint;
 
 /** Box, copy, cut, paste: each paste one `copy` command. The editor holds the box, never its cells. */
 function SelectColumn(view: SceneModeView): JSX.Element {
-  const { state, set, world } = useWorldBrush(view, 'select');
+  const wb = useWorldBrush(view, 'select');
+  const { state, set, world } = wb;
   const b = view.host.voxelBrush;
   const sel = b.select;
   const where = (grid: number): string => (grid === 0 ? 'the world' : 'a building\'s grid');
@@ -685,6 +713,7 @@ function SelectColumn(view: SceneModeView): JSX.Element {
         />
       </Section>
       <p className="tl-hint">A copy stays in one grid: a box laid on the world pastes on the world, one laid on a building pastes on that building. Each paste is one step on the undo line; nothing is kept between sessions. Plants and stamped props are not copied: they follow their own rules and objects.</p>
+      <LayersOf view={view} b={wb} />
     </div>
   );
 }

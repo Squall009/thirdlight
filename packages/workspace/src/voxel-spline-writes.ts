@@ -74,6 +74,11 @@ export function readSplineRecord(worldDir: string, grid: ChunkGrid, entityId: st
 export interface SplineChange {
   readonly entityId: string;
   readonly definition: SplineVoxelDefinition | null;
+  /**
+   * What it wrote into this world before the change (null: nothing; absent: not known, as in a rewrite of every
+   * spline): a layered world compiles the box it leaves with the box it takes, holding no record of its own.
+   */
+  readonly before?: SplineVoxelDefinition | null;
 }
 
 /** What one change did (the command's answer names each). */

@@ -45,3 +45,4 @@ export { grownArray, grownCapacity, type GrowableArray } from './grow';
 export { MEMORY_BUDGET_IDS, ResidentBytes, residentBytes, type MemoryBudgetId, type ResidentReader, type ResidentReading } from './resident-bytes';
 export { PathSearch, type SearchGraph, type SearchRequest, type SearchStatus } from './path-search';
 export { hashText64, textDigest } from './text-hash';
+export { FocusQueue } from './focus-queue';

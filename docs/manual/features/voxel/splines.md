@@ -38,6 +38,18 @@ spline section has named pickers and says how many cells it holds.
   longer runs. Water bodies round a spline it writes follow in the same
   step.
 
+## Splines in a layered world
+
+In a world built as a [stack of layers](layers.md) the splines are its
+**Splines** layer: each spline is written over the layers under it, as a
+road is laid over ground, and the layers above it (a hand sculpt, a paint)
+are laid over the road. No `.tlvo` record is kept and there are no misfits:
+moving a point compiles the old and the new course again, so the old course
+gives back what the layers under it hold, and a hand edit in a layer above
+stays where it was. Move the Splines layer in the Layers panel to let a layer
+win over the roads, or the roads over it. `rewriteSplines` has nothing to do
+for such a world (it is never stale).
+
 ## Splines an older writer wrote: `rewriteSplines`
 
 A spline is written again only when it changes, so a river (or road) in a

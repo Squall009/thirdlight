@@ -34,7 +34,7 @@ visual only: the game simulation never reads them back.
 
 ## Through the API
 
-1. The effect ([`setEffect`](../reference/ops-detail-a-s.md#op-setEffect),
+1. The effect ([`setEffect`](../reference/ops-detail-s-w.md#op-setEffect),
    [`EffectDef`](../reference/types-a-g.md#type-effect-def)) — one node of
    each context type, here with the type as its id:
    ```json

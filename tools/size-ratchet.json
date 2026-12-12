@@ -1,6 +1,6 @@
 {
   "entries": [
-    {"file":"packages/backend/src/play-routes.ts","kind":"function","unit":"makePlayRoutes","size":810},
+    {"file":"packages/backend/src/play-routes.ts","kind":"function","unit":"makePlayRoutes","size":806},
     {"file":"packages/commands/src/validate-request.ts","kind":"function","unit":"validateOpArgs","size":420},
     {"file":"packages/editor/src/ui/Hierarchy.tsx","kind":"function","unit":"Hierarchy","size":462},
     {"file":"packages/editor/src/ui/project/ProjectWindow.tsx","kind":"function","unit":"ProjectWindow","size":479},

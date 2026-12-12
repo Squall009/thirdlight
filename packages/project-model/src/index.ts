@@ -100,7 +100,7 @@ export { DEFAULT_COLLISION_LAYER, GROUND_NORMAL_TOLERANCE, MAX_COLLISION_LAYERS,
 export { parseDocumentBytes, type ByteParse } from './parse-bytes';
 export { parseEnvelopeV3, parseManifest, parseSceneV3 } from './parse-api';
 
-export { validateManifest, normalizeManifest, boundedFound, withFound } from './validate';
+export { validateManifest, normalizeManifest, boundedFound, withFound, ID_RE } from './validate';
 export { DIGEST_RE, isDigest } from './content-helpers';
 export { REQUEST_ID_RE } from './request-id';
 export * from './limits';

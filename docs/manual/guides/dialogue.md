@@ -49,7 +49,7 @@ the conditions and effects on dialogue variables.
 
 ## Through the API
 
-1. [`setSpeaker`](../reference/ops-detail-a-s.md#op-setSpeaker):
+1. [`setSpeaker`](../reference/ops-detail-s-w.md#op-setSpeaker):
    `{"speaker": {"speakerId": "guide", "name": "Guide", "color": "#ffd166"}}`.
 2. [`setDialogue`](../reference/ops-detail-a-s.md#op-setDialogue) with the
    graph (node ids are yours; a wire goes from a node's port to another's):

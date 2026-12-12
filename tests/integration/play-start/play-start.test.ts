@@ -14,7 +14,7 @@ import { readKtx2Layout, type MaterialVoxel } from '@thirdlight/project-model';
 import { FakeEditor } from '../../../packages/backend/src/test-editor';
 import { mustCommand } from '../../support/commands';
 import { api, establish, mkRequestId, mkSessionId, playContentOf, startBackend, upgrade, type TestBackend } from '../../../packages/backend/src/test-helpers';
-import { playStartStage, PLAY_START_STAGES } from '../../../packages/backend/src/play-start-progress';
+import { playStartStage, PLAY_START_STAGES, startProgressOf } from '../../../packages/backend/src/play-start-progress';
 import { encodeKtx2 } from '../../../packages/backend/src/texture-encode';
 import { placeholderPng, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
 
@@ -64,7 +64,11 @@ describe('Play start: voxel map files and progress', () => {
     const toClosure = Object.fromEntries(PLAY_START_STAGES.slice(0, PLAY_START_STAGES.indexOf('closure')).map((s) => [s, 1]));
     expect(playStartStage(toClosure, {})).toBe('closure.view');
     expect(playStartStage(toClosure, { view: 3, behaviors: 2 })).toBe('closure.assets');
-    expect(playStartStage({ ...toClosure, closure: 9 }, { view: 3 })).toBe('publish');
+    expect(playStartStage({ ...toClosure, closure: 9 }, { view: 3 })).toBe('layers');
+    expect(playStartStage({ ...toClosure, closure: 9, layers: 2 }, {})).toBe('publish');
+    // A layered world's compile round the start: the words carry the regions still compiling.
+    expect(startProgressOf({ startedAt: 0, done: { ...toClosure, closure: 9 }, closure: {}, notes: { layers: 'compiling layers: 3 regions' } }, 100)).toMatchObject({ stage: 'layers', what: 'compiling layers: 3 regions' });
+    expect(startProgressOf({ startedAt: 0, done: { ...toClosure, closure: 9 }, closure: {} }, 100)).toMatchObject({ stage: 'layers', what: "compiling the layers round the start (the Scene view's camera)" });
     expect(playStartStage(Object.fromEntries(PLAY_START_STAGES.map((s) => [s, 1])), {})).toBe('answer');
   });
 

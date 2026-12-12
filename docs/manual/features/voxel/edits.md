@@ -23,6 +23,17 @@ and MCP (`tl_command`) send alike:
   format version: `"v": 4` for everything on this page (`"v": 3` for all
   but `copy`); `"v": 2` and `"v": 3` commands are read as before.
 - `writeKitTestScene` (below) writes the kit test scene as one stroke.
+- **A layered world** ([Layers](layers.md)): a stroke lands on a layer, never
+  on the compiled world grid. `"v": 8` adds `"layer"`, the id of a sculpt
+  layer (absent: the world's Hand edits layer); a generated layer is refused
+  `layer_not_manual`, a height or paint layer `layer_wrong_kind`. Height and
+  paint layers and their masks take a column stroke,
+  [`editLayer`](../../reference/ops-detail-a-s.md#op-editLayer); the layer ops
+  (`addVoxelLayer`, `setVoxelLayer`, `moveVoxelLayer`, `deleteVoxelLayer`)
+  change the stack. The answer's `layers` names the layer, the chunk columns
+  left to compile after it (`queued`) and the layers over it that write where
+  it landed (`over`). No stroke cap by chunks binds a column stroke (its undo
+  is the column tiles it changed).
 
 An answer gives the world's new `revision`, the `cells` changed, the
 changed `chunks`, the `box` of cells it can have touched, the rewritten
@@ -173,6 +184,10 @@ order.
 - **Memory.** Undo and redo records share the world's undo budget (64 MiB
   in memory per open world, the rest spilled to the project's cache
   folder); no count of steps.
+- **Layers on the line.** A layered world's strokes, column strokes and layer
+  ops are steps of the same line; an undo writes the layer's files back and
+  the compile follows (a deleted layer's folder comes back from the project
+  cache, where it was kept).
 - Edits made this way change the authored world; a running game's changes
   never reach the files.
 

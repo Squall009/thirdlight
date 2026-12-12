@@ -58,6 +58,9 @@ export interface ApiRoutes {
     readonly farInfo: Route<[projectId: string, world: string]>;
     readonly farRegion: Route<[projectId: string, world: string, level: string, file: string]>;
     readonly farBake: Route<[projectId: string, world: string]>;
+    readonly layerFocus: Route<[projectId: string, world: string]>;
+    readonly layerStack: Route<[projectId: string, world: string]>;
+    readonly layerSelect: Route<[projectId: string, world: string]>;
   };
   readonly lighting: {
     readonly bake: Route<[projectId: string]>;
@@ -229,6 +232,18 @@ export function makeApiRouter(r: ApiRoutes) {
     // POST /api/v1/projects/:projectId/voxels/:world/far/bake {run} — pause or resume the world's fine bake
     if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far' && parts[7] === 'bake') {
       return only('POST', () => voxels.farBake(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
+    }
+    // POST /api/v1/projects/:projectId/voxels/:world/layers/focus {at} — where the Scene view looks over a layered world
+    if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'layers' && parts[7] === 'focus') {
+      return only('POST', () => voxels.layerFocus(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
+    }
+    // GET /api/v1/projects/:projectId/voxels/:world/layers — a world's layer stack and its compile's progress (the Layers panel)
+    if (parts.length === 7 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'layers') {
+      return only('GET', () => voxels.layerStack(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
+    }
+    // POST /api/v1/projects/:projectId/voxels/:world/layers/select {layer} — the layer the editor's brush targets (its cache below kept)
+    if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'layers' && parts[7] === 'select') {
+      return only('POST', () => voxels.layerSelect(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
     }
     // GET /api/v1/projects/:projectId/voxels/:world/regions/:file (or props/:file, its prop overlay's) — a region file, whole or one byte range
     if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && (parts[6] === 'regions' || parts[6] === 'props')) {

@@ -705,18 +705,24 @@ export function damagedRegionChunks(bytes: Uint8Array, opts: RegionReadOptions):
  * column, `r.<x>.<y>.<z>.vxr` for a stack. A world keeps its world grid in
  * one folder and each structure grid in a folder named by its grid id.
  */
-export function regionFileName(layout: RegionLayout, rx: number, ry: number, rz: number): string {
-  return layout === 'column' ? `r.${rx}.${rz}.vxr` : `r.${rx}.${ry}.${rz}.vxr`;
+export function regionFileName(layout: RegionLayout, rx: number, ry: number, rz: number, prefix: RegionFilePrefix = 'r'): string {
+  return layout === 'column' ? `${prefix}.${rx}.${rz}.vxr` : `${prefix}.${rx}.${ry}.${rz}.vxr`;
 }
 
+/**
+ * The first letter of a region file's name: `r` for a grid's (or a layer's)
+ * cells, `d` for a sculpt layer's dug store, which lies beside its cells.
+ */
+export type RegionFilePrefix = 'r' | 'd';
+
 /** The region index a file name gives ({@link regionFileName}), or null when it is not one of `layout`'s names. */
-export function parseRegionFileName(layout: RegionLayout, name: string): { rx: number; ry: number; rz: number } | null {
-  const m = (layout === 'column' ? /^r\.(-?\d+)\.(-?\d+)\.vxr$/ : /^r\.(-?\d+)\.(-?\d+)\.(-?\d+)\.vxr$/).exec(name);
-  if (m === null) return null;
-  const n = m.slice(1).map(Number);
+export function parseRegionFileName(layout: RegionLayout, name: string, prefix: RegionFilePrefix = 'r'): { rx: number; ry: number; rz: number } | null {
+  const m = (layout === 'column' ? /^([rd])\.(-?\d+)\.(-?\d+)\.vxr$/ : /^([rd])\.(-?\d+)\.(-?\d+)\.(-?\d+)\.vxr$/).exec(name);
+  if (m === null || m[1] !== prefix) return null;
+  const n = m.slice(2).map(Number);
   if (n.some((v) => !Number.isSafeInteger(v))) return null;
   const a = layout === 'column' ? { rx: n[0]!, ry: 0, rz: n[1]! } : { rx: n[0]!, ry: n[1]!, rz: n[2]! };
-  return regionFileName(layout, a.rx, a.ry, a.rz) === name ? a : null;
+  return regionFileName(layout, a.rx, a.ry, a.rz, prefix) === name ? a : null;
 }
 
 /** A world's cell columns (x and z, inclusive): the box its listed region files cover, and the floor under them. */

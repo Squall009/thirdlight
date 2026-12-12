@@ -53,7 +53,7 @@ import { canonicalVoxelWorldRings, COLLIDER_3D_LIMITS, decodeBase64, encodeBase6
 import {
   heldWetness,
   applyWorldRings,
-  canonicalEditCommand,
+  runtimeEditCommand,
   chunkInWorld,
   chunkKey,
   collisionBodyParts,
@@ -1258,7 +1258,7 @@ export class VoxelWorldHost {
     if (s === null) return this.refuse('not_resident', `voxel world "${this.name}" is not loaded yet`);
     const checked: VoxelEditCommand[] = [];
     try {
-      for (const c of commands) checked.push(canonicalEditCommand(c));
+      for (const c of commands) checked.push(runtimeEditCommand(c));
     } catch (e) {
       if (e instanceof EditCommandError) return this.refuse('invalid', e.message);
       throw e;

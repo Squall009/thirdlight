@@ -167,15 +167,16 @@ export {
   type RegionReadOptions,
   type RegionUpgradeStep,
   type RegionLayout,
+  type RegionFilePrefix,
   type RegionRange,
   type RegionTile,
 } from './region-file';
-export { canonicalEditCommand, BRUSH_MODES, BRUSH_SHAPES, EDIT_MODES, EditCommandError, SURFACE_MODES, VOXEL_EDIT_VERSION, VOXEL_EDIT_VERSIONS, type BrushEdit, type BrushMode, type BrushShape, type CopyEdit, type CopyTurn, type DigEdit, type EditMode, type EditVersion, type EditVoxel, type FillEdit, type FloodEdit, type FloodValue, type SurfaceMode, type SetEdit, type SetVoxel, type StampEdit, type VoxelEditCommand } from './edit-command';
+export { canonicalEditCommand, runtimeEditCommand, BRUSH_MODES, BRUSH_SHAPES, EDIT_MODES, EditCommandError, SURFACE_MODES, VOXEL_EDIT_VERSION, VOXEL_EDIT_VERSIONS, type BrushEdit, type BrushMode, type BrushShape, type CopyEdit, type CopyTurn, type DigEdit, type EditMode, type EditVersion, type EditVoxel, type FillEdit, type FloodEdit, type FloodValue, type SurfaceMode, type SetEdit, type SetVoxel, type StampEdit, type VoxelEditCommand } from './edit-command';
 export { copyBoxes, copySourceOffset, type CopyBoxes } from './edit-copy';
 export { CellDelta, chunkScratch, decodeDenseChunk, DELTA_CELL_BYTES, denseValue, diffDense, encodeDenseChunk, exportOrAir, writeDenseValue } from './cell-delta';
 export { checkStampShape, STAMP_SIDE_MAX, stampShapeHash, type StampResolver, type StampShape } from './stamp-shape';
 export { applyEdit, applyUndo, chunkWorstUndoBytes, editBounds, editBoxes, editChunks, EditRefused, UNDO_CHUNK_HEADER_BYTES, UNDO_IMAGE_CHECK_BYTES, UNDO_MEMORY_BUDGET_BYTES, undoRecordBytes, type ChunkBefore, type ChunkUndo, type EditGrids, type EditOptions, type EditOutcome, type EditRefusal } from './edit-apply';
-export { decodeUndoRecord, encodeUndoRecord, UNDO_RECORD_VERSION, UndoStore, type UndoSpill } from './undo-store';
+export { chunkUndos, decodeUndoRecord, encodeUndoRecord, isTileUndo, undoEntryBytes, UNDO_RECORD_VERSION, UndoStore, type TileUndo, type UndoEntry, type UndoSpill } from './undo-store';
 export {
   applySave,
   applySaveChunk,
@@ -563,3 +564,14 @@ export { boxMeet, FOG_PATCH_SEED, fogBodySpec, fogCellBox, fogCellValue, fogChun
 export { floodBox, floodFill, floodSpec, gasSmoothWrites, SMOOTH_READ_MARGIN_CELLS, surfaceWrites, type EachCovered, type ReadCell } from './edit-surface';
 export { PLANT_TILE_M, PLANT_TILE_MARGIN_M, PlantTileReader, plantTileDistance, plantTileKey, plantTileOf, plantTilesWithin, type PlantTileDraw, type PlantTileSink, type PlantTilesRead } from './plant-tiles';
 export { collisionForms, collisionPassBox, CollisionPasses, PASS_BOX_FLOATS, passBoxCells } from './collision-pass';
+export { BASE_LAYER_ID, BIOME_GRID, checkDugValue, COLUMN_CHANNEL_TYPES, columnGridFileName, editLayerOf, HEIGHT_GRID, isLayerKind, isManualLayerKind, LAYER_CACHE_BUDGET_BYTES, LAYER_DUG_VALUE, LAYER_EVALUATOR_VERSION, LAYER_HEIGHT_STEP_M, LAYER_HEIGHT_STEPS, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_KINDS, LAYER_STAMPS_FILE, MASK_GRID, PAINT_GRID, parseColumnGridFileName, type ColumnChannel, type ColumnChannelType, type ColumnGridForm, type LayerFiles, type LayerKind, type LayerKindForm } from './layers/layer-format';
+export { canonicalColumnTile, channelIndex, checkColumnTileBytes, COLUMN_GRID_DISTINCT_MAX, COLUMN_GRID_ENTRY_BYTES, COLUMN_GRID_HEADER_BYTES, COLUMN_GRID_VERSION, ColumnGrid, ColumnGridError, columnData, columnTileSamples, columnTileSide, decodeColumnTile, encodeColumnGrid, encodeColumnTile, fitsChannel, type ColumnData, type ColumnGridHeader, type ColumnGridTile, type ColumnTile, type PlacedColumnTile } from './layers/column-grid';
+export { checkDugStore, checkSculptStores } from './layers/sculpt-stores';
+export { layerContentKey, layerKeysBytes, LAYER_KEYS_FORMAT, parseLayerKeys, type KeyedInput, type KeyedLayer, type KeyedSource, type LayerKeyInput } from './layers/layer-key';
+export { BIOME_ID_MAX, canonicalEditLayer, EDIT_LAYER_OP_TARGET, EDIT_LAYER_OPS, EDIT_LAYER_STEP_MAX, EDIT_LAYER_VERSION, type EditLayerCommand, type EditLayerOp } from './layers/edit-layer';
+export { layerColumnHash, layerColumnThreshold, layerWorldSeed } from './layers/column-hash';
+export { columnHeight, columnTop, foldBox, moveColumnTop, paintColumnTop, type FoldBox } from './layers/column-writer';
+export { columnReader, foldChunkColumn, foldLayers, foldRing, type ColumnReader, type FoldContext, type FoldCounts, type FoldLayer } from './layers/fold';
+export { flattenSample, raiseSample, sampleHeight, type HeightSample } from './layers/height-dabs';
+export { applyColumnOp, dabCoverage, EDIT_LAYER_SMOOTH_COLUMNS, editLayerForm, type ColumnOpReads, type TileCoverage } from './layers/column-dabs';
+export { dirtyReach, LAYER_KIND_TABLE, type LayerDirties, type LayerKindRow, type LayerReach } from './layers/kinds';

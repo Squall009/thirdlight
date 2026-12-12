@@ -45,7 +45,9 @@ import { join } from 'node:path';
 import { REQUEST_ID_RE } from '@thirdlight/project-model/request-id';
 import { largePlantTable, plantsByTile, sceneFogBodies, sceneStructures, sceneWaterBodies, placedStructureGrids, structureDefinitionOf, structurePlacements, voxelWorldBakeLevel, voxelWorldBakeLevels, voxelWorldSea, voxelWorldWaterTable, type SceneFogBody, type SceneWaterBody } from '@thirdlight/project-model';
 import {
+  editLayerOf,
   canonicalEditCommand,
+  chunkUndos,
   editBounds,
   editBoxes,
   editChunks,
@@ -96,6 +98,7 @@ import { FarFollow, type FarChannelChunks, type FarChannelsOnly, type FarFollowL
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { gridBoxInWorld, WaterBodies, type WaterBodyReport, type WaterChange, type WaterWorld } from './voxel-water';
 import { chunkCellBoxes, followFog, placeFogBodies, rewriteFog, type FogChange, type FogWrites } from './voxel-fog';
+import { followMediaTail, mediaZonesOf } from './voxel-layer-media';
 import type { PropGrid } from './voxel-props';
 import { fillTableDug, tableGround } from './voxel-water-table';
 import { worldSplineChanges } from './spline-commands';
@@ -104,6 +107,9 @@ import { applySplineChanges, listedSplineRecords, readSplineRecord, staleSplines
 import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIFEST, type VoxelPropOverlay, type VoxelWorldManifest } from './voxel-world-manifest';
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 import { listedPropRegions } from './voxel-world-props';
+import { propsRowShown, strokeLayerTarget } from './voxel-world-layers';
+import { VoxelWorldLayers } from './voxel-world-layer-ops';
+import type { LayerStoreSave } from './voxel-layer-strokes';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
@@ -191,6 +197,8 @@ export class VoxelWorlds {
   /** By project: each world's sea as its scenes last set it (a key: level and material; '' none). */
   private readonly seaAsked = new Map<string, Map<string, string>>();
   private readonly farJobs: FarCacheJobs;
+  /** Layered worlds: their stacks' changes and the compile, the one writer of their world grids (voxel-world-layer-ops.ts). */
+  readonly layers: VoxelWorldLayers;
   /** The next stroke id: unique in this process, so a stroke named after its world was read again is never another's. */
   private nextStroke = 1;
   /** The generator structure grids are written with. */
@@ -206,12 +214,30 @@ export class VoxelWorlds {
 
   constructor(private readonly opts: VoxelWorldsOptions) {
     // The seas the scenes set when a world of the project is first read: a sea set by the next command is a change.
-    this.worlds = new OpenWorlds(opts, (projectId) => {
-      if (!this.seaAsked.has(projectId) && opts.scenes !== undefined) this.seaAsked.set(projectId, this.seasOf(projectId, voxelWorldBakeLevels(opts.scenes(projectId)).keys()));
-    });
+    this.worlds = new OpenWorlds(
+      opts,
+      (projectId) => {
+        if (!this.seaAsked.has(projectId) && opts.scenes !== undefined) this.seaAsked.set(projectId, this.seasOf(projectId, voxelWorldBakeLevels(opts.scenes(projectId)).keys()));
+      },
+      // A layered world whose compiled keys do not match its stack compiles those regions again.
+      (w) => void queued(w, () => Promise.resolve(this.layers.compiler.opened(w))),
+    );
     this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
+    this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles, layerParts) => this.save(w, undefined, undefined, undefined, layerFiles, layerParts), nextStroke: () => this.nextStroke++, waterWorld: (w) => this.waterWorld(w), waterTable: (w) => (this.opts.scenes === undefined ? null : voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name)), farAfter: (w, before, chunks) => this.farAfter(w, before, chunks), splines: (w) => (this.opts.scenes === undefined ? [] : worldSplineChanges(this.opts.scenes(w.projectId), w.name).map((c) => ({ entityId: c.entityId, definition: c.definition! }))), media: async (w) => {
+      const lattices = latticeGridsOf(this.opts, w, this.generator);
+      return { water: await this.waterWorld(w), bodies: waterBodiesOf(this.opts, w), lattices, fog: placeFogBodies(fogBodiesOf(this.opts, w), lattices) };
+    }, mediaZones: (w) => {
+      const fog = fogBodiesOf(this.opts, w);
+      return mediaZonesOf(waterBodiesOf(this.opts, w), fog.length === 0 ? [] : placeFogBodies(fog, latticeGridsOf(this.opts, w, this.generator)), w.name);
+    }, tail: async (w, box) => {
+      const bodies = waterBodiesOf(this.opts, w);
+      const fog = fogBodiesOf(this.opts, w);
+      if (bodies.length === 0 && fog.length === 0) return null;
+      const lattices = fog.length === 0 ? new Map<number, PropGrid>() : latticeGridsOf(this.opts, w, this.generator);
+      return followMediaTail(this.water, await this.waterWorld(w), w.name, bodies, lattices, placeFogBodies(fog, lattices), box);
+    }, seaFlips: (w, chunks) => this.seaFlipChunks(w, chunks) });
   }
 
   /**
@@ -252,7 +278,8 @@ export class VoxelWorlds {
         world: name,
         manifest: w.manifest,
         files: tags(w.world),
-        ...(w.props.has(WORLD_GRID_ID) ? { props: tags(w.props.get(WORLD_GRID_ID)!) } : {}),
+        // The props row switched off: the editor draws the world without the overlay (an export bakes it all the same).
+        ...(w.props.has(WORLD_GRID_ID) && propsRowShown(w.manifest.layers) ? { props: tags(w.props.get(WORLD_GRID_ID)!) } : {}),
         grids: w.manifest.grids.map((g) => {
           const report = w.reports.get(g.id);
           const place = places.find((p) => p.gridId === g.id);
@@ -271,15 +298,6 @@ export class VoxelWorlds {
         }),
       };
     });
-  }
-
-  /**
-   * What an open world holds in this process: the store bytes of its loaded
-   * region files, how many of its listed files are loaded, and the loads
-   * and drops since it opened (null: not open).
-   */
-  residency(projectId: string, name: string): { residentBytes: number; loaded: number; listed: number; loads: number; drops: number } | null {
-    return this.worlds.residency(projectId, name);
   }
 
   /**
@@ -680,6 +698,8 @@ export class VoxelWorlds {
     if ('ok' in w) return { ok: false, code: w.error.code, message: w.error.message };
     const wait = this.opts.farExportWaitMs ?? FAR_EXPORT_WAIT_MS;
     const t0 = performance.now();
+    // A layered world ships its compiled result: the compile (its media tail in each batch's write) lands first, then the far field follows it.
+    await this.layers.settled(projectId, name);
     await this.farGather.settle(worldKey(w));
     if (this.farStale(w) !== null) await waitAtMost(this.buildFar(w), wait);
     if (this.wantedBake(w) < FAR_MIN_LEVEL && farCacheStale(w.farDir, w.manifest) === null) await waitAtMost(this.bakeFine(w), Math.max(0, wait - (performance.now() - t0)));
@@ -778,7 +798,7 @@ export class VoxelWorlds {
     const args = envelope.args;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return refuse('invalid_request', 'validation', 'args must be an object', '/args');
     const a = args as Record<string, unknown>;
-    const allowed = op === 'editVoxels' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
+    const allowed = op === 'editVoxels' || op === 'editLayer' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : op === 'setVoxelLayer' ? ['world', 'layer', 'on', 'name'] : op === 'moveVoxelLayer' ? ['world', 'layer', 'below'] : op === 'deleteVoxelLayer' ? ['world', 'layer'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
     const extra = Object.keys(a).find((k) => !allowed.includes(k));
     if (extra !== undefined) return refuse('invalid_request', 'validation', `unknown field ${extra}`, `/args/${extra}`);
     if (typeof a.world !== 'string') return refuse('invalid_request', 'validation', 'args.world names the voxel world', '/args/world');
@@ -804,6 +824,8 @@ export class VoxelWorlds {
     if (changes.length === 0) return [];
     const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return [];
+    // A layered world's splines are its spline layer's, compiled from the scenes as they are: never stale, no record.
+    if (w.manifest.layers !== undefined) return [];
     return queued(w, () => staleSplines({ world: w.world, record: (id) => this.recordOf(w, id) }, changes));
   }
 
@@ -1023,6 +1045,27 @@ export class VoxelWorlds {
     if (expectedRevision !== undefined && expectedRevision !== w.manifest.revision) {
       return { ok: false, error: { code: 'revision_conflict', cls: 'conflict', message: `voxel world ${w.name} is at revision ${w.manifest.revision}, not ${expectedRevision}: read the world again, then send the edit again`, expectedRevision, currentRevision: w.manifest.revision } };
     }
+    const layered = w.manifest.layers !== undefined;
+    // A layered world's hand edits land on its layers, and its layer ops change its stack: the compile writes its grid.
+    if (op === 'addVoxelLayer') return this.layers.strokes.add(w, a, requestId);
+    if (op === 'setVoxelLayer') return this.layers.strokes.set(w, a, requestId);
+    if (op === 'moveVoxelLayer') return this.layers.strokes.move(w, a, requestId);
+    if (op === 'deleteVoxelLayer') return this.layers.strokes.remove(w, a, requestId);
+    if (op === 'editLayer') return this.layers.columns.stroke(w, a, requestId);
+    if (op === SPLINE_WRITE_OP && layered) return this.layers.splines.write(w, a.changes as readonly SplineChange[], requestId);
+    if ((op === 'undo' || op === 'redo') && layered) {
+      const top = (op === 'undo' ? w.history : w.redo).at(-1);
+      const [from, to] = op === 'undo' ? [w.history, w.redo] : [w.redo, w.history];
+      if (top !== undefined && top.stroke === stroke) {
+        if (top.layer !== undefined || top.stack !== undefined) return this.layers.strokes.step(w, op, from, to, requestId);
+        if (top.columns !== undefined) return this.layers.columns.step(w, op, from, to, requestId);
+        if (top.compile !== undefined) return this.layers.splines.step(w, op, from, to, requestId);
+      }
+    }
+    if (op === 'writeKitTestScene' && layered) {
+      const l = editLayerOf(w.manifest.layers!);
+      return l === null ? refuse('layer_not_found', 'not_found', `voxel world ${w.name}'s stack holds no sculpt layer for the scene to land on`) : this.layers.strokes.stroke(w, l, { kit: a }, op, requestId);
+    }
     const t0 = performance.now();
     let record: readonly ChunkUndo[];
     let cells: number;
@@ -1055,6 +1098,9 @@ export class VoxelWorlds {
         const cmd = canonicalEditCommand(a.command);
         const target = cmd.grid === WORLD_GRID_ID ? w.world : w.grids.get(cmd.grid);
         if (target === undefined || (cmd.grid !== WORLD_GRID_ID && !w.manifest.grids.some((g) => g.id === cmd.grid))) return refuse('grid_not_found', 'not_found', `voxel world ${w.name} has no structure grid ${cmd.grid}`, '/args/command/grid');
+        const onto = cmd.grid === WORLD_GRID_ID ? strokeLayerTarget(w.manifest.layers, cmd) : { ok: true as const, layer: null };
+        if (!onto.ok) return onto;
+        if (onto.layer !== null) return this.layers.strokes.stroke(w, onto.layer, { cmd }, op, requestId);
         await target.ensure(editChunks(w.world.opts.grid, cmd));
         // Made with the water table's preview on: the ground it opens under the table is read first, filled after.
         const table = cmd.grid === WORLD_GRID_ID && cmd.waterTable === true && this.opts.scenes !== undefined ? voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name) : null;
@@ -1080,7 +1126,8 @@ export class VoxelWorlds {
           if (captured !== null) flips.set(cmd.grid, { before: host.overrides(cmd.grid).bytes, after: captured.bytes, value: captured.value });
         }
         // The bodies whose reach the stroke meets follow it, in the same stroke: ground (or a building's hand edit) first, then water.
-        const bodies = waterBodiesOf(this.opts, w);
+        // A layered world's bodies are written after its compile, never by a stroke (its world grid is the compile's).
+        const bodies = layered ? [] : waterBodiesOf(this.opts, w);
         const reached = bodies.length === 0 ? [] : cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks);
         const followed = reached.length === 0 ? null : this.water.follow(await this.waterWorld(w), bodies, reached);
         if (followed !== null) {
@@ -1098,7 +1145,7 @@ export class VoxelWorlds {
           water = mediaSide(water, seeped);
         }
         // Then the fog bodies whose boxes the stroke or its water met: last, over what the ground and water left.
-        const fogReached = fogs.length === 0 ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : []), ...(seeped?.box != null ? [seeped.box] : [])];
+        const fogReached = fogs.length === 0 || layered ? [] : [...(cmd.grid === WORLD_GRID_ID ? (boxes ?? [box]) : this.gridEditBoxes(w, cmd.grid, out.chunks)), ...(followed?.box != null ? [followed.box] : []), ...(seeped?.box != null ? [seeped.box] : [])];
         const fogGridEdits = new Map(fogs.length === 0 || cmd.grid === WORLD_GRID_ID ? [] : [[cmd.grid, chunkCellBoxes(out.chunks.map((c) => [c.cx, c.cy, c.cz] as const), w.world.opts.grid.shift)]]);
         const fogged = fogReached.length === 0 && fogGridEdits.size === 0 ? null : followFog(await this.waterWorld(w), w.name, lattices, fogs, { world: fogReached, grids: fogGridEdits });
         if (fogged !== null) {
@@ -1189,7 +1236,7 @@ export class VoxelWorlds {
       if (top === undefined || top.stroke !== stroke) return refuse('history_gone', 'conflict', `voxel world ${w.name} holds no stroke ${stroke} to ${op} (the world was read again since, or the stroke was stepped by another command)`);
       from.pop();
       try {
-        record = await w.undo.take(top.id);
+        record = chunkUndos(await w.undo.take(top.id));
       } catch (e) {
         return refuse('history_gone', 'conflict', `voxel world ${w.name}: the record of stroke ${stroke} is lost (${e instanceof Error ? e.message : String(e)}); it cannot be ${op === 'undo' ? 'undone' : 'redone'}`);
       }
@@ -1209,6 +1256,14 @@ export class VoxelWorlds {
       parts = top.parts;
       // Undoing a change takes each cell back from the material it took to the one it left; a redo makes it again.
       materialSwaps = op === 'undo' ? top.materialSwaps.map((sw) => materialSwap(swapTo(sw), swapFrom(sw))).sort((x, y) => x - y) : top.materialSwaps;
+    }
+    // A body's media are the compile's tail: written over the compiled grid as they stand (the compile carries them on).
+    const bodyWrite = layered && (op === WATER_WRITE_OP || op === FOG_WRITE_OP);
+    if (layered && !bodyWrite && stepped === null && record.some((u) => u.grid === WORLD_GRID_ID)) {
+      // Only the compile writes a layered world's grid: a writer that would write it directly is refused, its cells put back.
+      this.undoInto(w, record);
+      this.water.forget(worldKey(w));
+      return refuse('world_grid_compiled', 'conflict', `voxel world ${w.name} is a layer stack: its world grid is written only by the stack's compile, and ${op} would write it directly`);
     }
     const t1 = performance.now();
     const structural = op === STRUCTURE_WRITE_OP || stepped?.structural === true;
@@ -1243,7 +1298,7 @@ export class VoxelWorlds {
       made = this.nextStroke++;
       const overrides = [...flips].map(([grid, f]) => ({ grid, before: f.before, after: f.after }));
       const records = [...recordFlips].map(([entityId, f]) => ({ entityId, before: f.before, after: f.after }));
-      w.history.push({ stroke: made, id: await w.undo.put(record), cells, box, ...(boxes !== undefined ? { boxes } : {}), parts, materialSwaps, ...(overrides.length > 0 ? { overrides } : {}), ...(records.length > 0 ? { records } : {}), ...(structural ? { structural: true as const } : {}), ...(water !== undefined && op === 'editVoxels' ? { water: { box: water.box, parts: water.parts, chunks: water.chunks } } : {}), ...(plantFlip !== undefined ? { plants: plantFlip } : {}) });
+      w.history.push({ stroke: made, id: await w.undo.put(record), cells, box, ...(boxes !== undefined ? { boxes } : {}), parts, materialSwaps, ...(overrides.length > 0 ? { overrides } : {}), ...(records.length > 0 ? { records } : {}), ...(structural ? { structural: true as const } : {}), ...(bodyWrite ? { media: true as const } : {}), ...(water !== undefined && op === 'editVoxels' ? { water: { box: water.box, parts: water.parts, chunks: water.chunks } } : {}), ...(plantFlip !== undefined ? { plants: plantFlip } : {}) });
       // A new edit ends the redo of what was undone before it.
       for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
       for (const r of structures ?? []) if (r.kind === 'write') w.reports.set(r.grid, r);
@@ -1255,6 +1310,9 @@ export class VoxelWorlds {
     // A scene's record names a chunk once an edit of it: each chunk is answered once.
     const chunksOf = (id: number): Array<readonly [number, number, number]> => [...new Map(record.filter((u) => u.grid === id).map((u) => [`${u.cx},${u.cy},${u.cz}`, [u.cx, u.cy, u.cz] as const])).values()];
     const chunks = chunksOf(WORLD_GRID_ID);
+    // A layered world's compile folds again what it held of these columns from the files before them; a step's, all of
+    // them (its chunks came back as they were when the body was written, which a compile since may have moved).
+    if (bodyWrite || (layered && stepped?.media === true)) this.layers.compiler.mediaWritten(w, chunks, stepped !== null);
     const gridIds = [...new Set(record.map((u) => u.grid).filter((g) => g !== WORLD_GRID_ID))].sort((x, y) => x - y);
     // The far field reads the grids where they stand: a hand edit on a grid builds the world chunks under it again
     // (a structure command does that itself once its objects are where the command leaves them).
@@ -1574,7 +1632,7 @@ export class VoxelWorlds {
    * staged write (every file staged on disk first, the manifest renamed
    * last), then renews the files' stamps; the new tags by region file.
    */
-  private save(w: OpenWorld, flips: ReadonlyMap<number, { readonly after: Uint8Array | null; readonly value?: StructureOverrides }> = new Map(), recordFlips: ReadonlyMap<string, { readonly after: Uint8Array | null; readonly value?: HeldRecord['value'] }> = new Map(), plantFlip?: PlantOverridesFlip): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }> {
+  private save(w: OpenWorld, flips: ReadonlyMap<number, { readonly after: Uint8Array | null; readonly value?: StructureOverrides }> = new Map(), recordFlips: ReadonlyMap<string, { readonly after: Uint8Array | null; readonly value?: HeldRecord['value'] }> = new Map(), plantFlip?: PlantOverridesFlip, layerFiles: readonly StagedFile[] = [], layerParts: readonly LayerStoreSave[] = []): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }> {
     const listedAfter = (rw: RegionWorld, prepared: ReturnType<RegionWorld['prepareSaves']>): string[] => {
       const listed = new Set(rw.listedRegions());
       for (const p of prepared) {
@@ -1604,7 +1662,7 @@ export class VoxelWorlds {
     const next: VoxelWorldManifest = { ...held, regions: listedAfter(w.world, parts[0]!.prepared), ...overlayOf(WORLD_GRID_ID), grids, revision: w.manifest.revision + 1 };
     const bytes = manifestBytes(next);
     const manifestPath = join(w.dir, VOXEL_WORLD_MANIFEST);
-    const extra: StagedFile[] = [];
+    const extra: StagedFile[] = [...layerFiles];
     for (const [grid, f] of flips) {
       if (f.after === null) continue;
       const dir = join(w.dir, gridFolder(grid));
@@ -1618,15 +1676,15 @@ export class VoxelWorlds {
     const plantDir = plantOverridesDir(w.dir);
     if (plantFlip?.after != null) extra.push({ dir: plantDir, name: PLANT_OVERRIDES_FILE, bytes: plantFlip.after, expect: plantOverridesHash(readPlantOverrideBytes(w.dir)) });
     // A new grid's folder (or overlay's, or the world grid's of a world made empty) is made before its files are staged in it.
-    for (const p of [...parts, ...overlays]) if (p.prepared.some((x) => x.bytes !== null)) mkdirSync(p.world.dir, { recursive: true });
+    for (const p of [...parts, ...overlays, ...layerParts]) if (p.prepared.some((x) => x.bytes !== null)) mkdirSync(p.world.dir, { recursive: true });
     for (const f of extra) mkdirSync(f.dir, { recursive: true });
-    const out = commitWorldsStaged([...parts, ...overlays], [{ dir: w.dir, name: VOXEL_WORLD_MANIFEST, bytes, expect: w.manifestHash }], this.opts.writeOps, extra);
+    const out = commitWorldsStaged([...parts, ...overlays, ...layerParts], [{ dir: w.dir, name: VOXEL_WORLD_MANIFEST, bytes, expect: w.manifestHash }], this.opts.writeOps, extra);
     const written = out.ok || out.kind === 'partial' ? out.hashes : new Map<string, string>();
     for (const path of written.keys()) w.stamps.set(path, fileStamp(path));
     if (written.has(manifestPath)) {
       w.manifest = next;
       w.manifestHash = sha256HexNative(bytes);
-      if (out.ok) for (const p of [...parts, ...overlays]) p.world.flushRemovals();
+      if (out.ok) for (const p of [...parts, ...overlays, ...layerParts]) p.world.flushRemovals();
     }
     for (const [grid, f] of flips) {
       const path = join(w.dir, gridFolder(grid), STRUCTURE_OVERRIDES_FILE);
@@ -1685,6 +1743,7 @@ export class VoxelWorlds {
       });
     }
     this.fineBakes.delete(key);
+    this.layers.compiler.stop(key);
     this.worlds.forgetNamed(projectId, name);
     this.water.forget(key);
     this.farFollowing.delete(key);
@@ -1713,6 +1772,7 @@ export class VoxelWorlds {
    * again. A command already running finishes on the world it started on.
    */
   close(projectId?: string): void {
+    this.layers.compiler.stopProject(projectId);
     this.worlds.close(projectId);
     if (projectId === undefined) this.bakeAsked.clear();
     else this.bakeAsked.delete(projectId);
