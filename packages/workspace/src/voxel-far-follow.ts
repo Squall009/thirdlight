@@ -6,12 +6,14 @@
  * answers when its voxels and scene are written, and a drag of moves is
  * one rebuild of where it ends.
  *
- * The rebuild runs in the world's queue like any write of it. Whatever asks
- * for the far cache (its route, an export) runs what is gathered first
- * ({@link FarFollow.settle}), so nothing reads a cache a command has made
- * stale. A change made while a rebuild is under way is not in it, and that
- * rebuild writes the world's revision: it is gathered for a rebuild that
- * runs once the first lands, on the revision it wrote. What the far cache records stays its world's revision: an edit
+ * The rebuild reads the world's files as they stood when it began (linked in
+ * the world's queue) and runs outside the queue, so commands and compile
+ * batches never wait for it. Whatever asks for the far cache (its route, an
+ * export) runs what is gathered first ({@link FarFollow.settle}), so nothing
+ * reads a cache a command has made stale. A change made while a rebuild is
+ * under way is not in it, and that rebuild writes the revision it read: it is
+ * gathered for a rebuild that runs once the first lands, on the revision it
+ * wrote. What the far cache records stays its world's revision: an edit
  * gathered here and lost with the process (a restart before the rebuild)
  * leaves the cache at an older revision than the world's, and the next read
  * builds it again, taking every region column whose content key still
@@ -89,6 +91,12 @@ export interface FarChannelChunks {
   readonly gas: ChunkCoord[];
 }
 
+/** A turn at writing a world's far cache ({@link FarFollow.turn}): `ready` once the turns before it ended; `end` lets the next go. */
+export interface FarTurn {
+  readonly ready: Promise<void>;
+  end(): void;
+}
+
 /** The chunks a gathering names, each once. */
 function waiting<R>(g: Gathered<R>): number {
   return new Set([...g.chunks.keys(), ...g.liquid.keys(), ...g.gas.keys()]).size;
@@ -98,6 +106,8 @@ export class FarFollow<R> {
   private readonly gathered = new Map<string, Gathered<R>>();
   /** Rebuilds under way, by world. */
   private readonly running = new Map<string, Running<R>>();
+  /** By world, the last turn taken at writing its far cache. */
+  private readonly turns = new Map<string, Promise<void>>();
   /** The last rebuild's answer and how many commands it held, by world (diagnostics, the far route). */
   readonly last = new Map<string, { readonly result: FarFollowResult<R>; readonly commands: number; readonly chunks: number; readonly at: number }>();
 
@@ -179,6 +189,35 @@ export class FarFollow<R> {
     if (g !== undefined) return this.start(key, g);
     const run = this.running.get(key);
     return run === undefined ? null : (await run.landed).result;
+  }
+
+  /**
+   * A turn at writing the world's far cache, taken now; `ready` once the turns taken before it ended. A rebuild that
+   * follows commands writes outside the world's queue, so whatever else writes the cache (a whole build landing, a
+   * fine bake's column, a sea change) takes a turn in the queue and waits for it; turns are taken in the queue, so
+   * they go in its order.
+   */
+  turn(key: string): FarTurn {
+    const ready = this.turns.get(key) ?? Promise.resolve();
+    let end!: () => void;
+    const mine = new Promise<void>((ok) => (end = ok));
+    const tail = ready.then(() => mine);
+    this.turns.set(key, tail);
+    void tail.then(() => {
+      if (this.turns.get(key) === tail) this.turns.delete(key);
+    });
+    return { ready, end };
+  }
+
+  /** Runs `fn` in a turn at the world's far cache (called in the world's queue: it waits for a rebuild under way). */
+  async write<T>(key: string, fn: () => Promise<T> | T): Promise<T> {
+    const turn = this.turn(key);
+    try {
+      await turn.ready;
+      return await fn();
+    } finally {
+      turn.end();
+    }
   }
 
   /** Whether changes of the world are gathered or being built. */

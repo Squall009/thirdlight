@@ -147,11 +147,13 @@ describe('the compile runner', () => {
     // The first batch: every column within 4 of (10, 4), and nothing else (9 × 4 here: the world is 4 columns deep).
     expect(batches[0]!.length).toBe(36);
     expect(batches[0]!.every((c) => ring(c, 10, 4) <= 4)).toBe(true);
-    // Then the ring round the new focus: what is left of it, before anything farther.
-    expect(batches[1]!.length).toBe(5 * 4);
-    expect(batches[1]!.every((c) => ring(c, 0, 0) <= 4)).toBe(true);
+    // Then the ring round the new focus, whole, in the first batch begun after the move: the batch folding while the
+    // first was written (the next batch folds during a write) ends with what it took by the old order.
+    const moved = batches.findIndex((b, i) => i > 0 && b.length === 5 * 4 && b.every((c) => ring(c, 0, 0) <= 4));
+    expect(moved === 1 || moved === 2).toBe(true);
+    if (moved === 2) expect(batches[1]!.every((c) => ring(c, 0, 0) > 4)).toBe(true);
     // Then 64 columns a batch at most, nearest first.
-    expect(settled.stats!.batchColumns.slice(2).every((k) => k <= 64)).toBe(true);
+    expect(settled.stats!.batchColumns.slice(moved + 1).every((k) => k <= 64)).toBe(true);
     expect(settled.stats!.batchColumns.reduce((s, k) => s + k, 0)).toBe(COLS_X * COLS_Z);
     expect(settled.pending).toEqual({ columns: 0, regions: 0 });
     expect(differs(worldDir)).toBe(0);

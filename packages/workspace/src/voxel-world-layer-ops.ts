@@ -115,7 +115,7 @@ export class VoxelWorldLayers {
     const why = (out: Exclude<StagedOutcome, { ok: true }>): string => (out.kind === 'external' ? `changed on disk outside this backend: ${out.changed.join(', ')}` : out.why);
     this.compiler = new LayerCompiler(
       {
-        queued: (w, fn) => queued(w, fn),
+        queued: (w, fn, holder) => queued(w, fn, holder),
         save: (w) => {
           const out = host.save(w);
           return out.ok ? out : { ok: false, why: why(out) };

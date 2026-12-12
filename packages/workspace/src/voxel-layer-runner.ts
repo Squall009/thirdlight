@@ -65,8 +65,8 @@ export interface LayerCompiled {
 
 /** What the runner asks of the world's owner. */
 export interface LayerRunnerHost {
-  /** Runs `fn` after the world's queued commands. */
-  queued<T>(w: OpenWorld, fn: () => Promise<T>): Promise<T>;
+  /** Runs `fn` after the world's queued commands (`holder` names it in a queue trace). */
+  queued<T>(w: OpenWorld, fn: () => Promise<T>, holder?: string): Promise<T>;
   /** Writes the world grid's edited chunks and the next manifest as one staged write; the region files' tags. */
   save(w: OpenWorld): { ok: true; tags: Map<string, string | null> } | { ok: false; why: string };
   /** A batch written outside a command: followed as a stroke is and put on the feed. */
@@ -103,8 +103,10 @@ export interface LayerRunnerStats {
   /** Columns folded by the runner and by commands. */
   columns: number;
   inCommand: number;
-  /** Results dropped because their column changed again while they were folded. */
+  /** Results dropped because their column changed again while they were folded or waited for their write. */
   stale: number;
+  /** Columns folded by the runner's threads and kept for a batch's write. */
+  folded: number;
   /** The most jobs in flight at once, and the most cells one job's box held. */
   peakInFlight: number;
   peakHeldCells: number;
@@ -137,6 +139,12 @@ export interface LayerRunnerStats {
   tailRead: ColumnSquare | null;
 }
 
+/** A column's answer and the change count it was folded at (a later change makes it old). */
+interface FoldedColumn {
+  readonly r: LayerColumnResult;
+  readonly gen: number;
+}
+
 interface CacheState {
   readonly layer: number;
   readonly dir: string;
@@ -166,7 +174,7 @@ interface WorldRun {
   readonly digests: SourceDigests;
 }
 
-const emptyStats = (): LayerRunnerStats => ({ batches: 0, columns: 0, inCommand: 0, stale: 0, peakInFlight: 0, peakHeldCells: 0, evaluated: 0, cacheHits: 0, cacheRegions: 0, cacheDropped: 0, links: 0, batchColumns: [], failedWrites: 0, stopped: null, carried: 0, tailRuns: 0, tailSkipped: 0, tailBodies: 0, tailColumns: 0, tailWhole: 0, tailRead: null });
+const emptyStats = (): LayerRunnerStats => ({ batches: 0, columns: 0, inCommand: 0, stale: 0, folded: 0, peakInFlight: 0, peakHeldCells: 0, evaluated: 0, cacheHits: 0, cacheRegions: 0, cacheDropped: 0, links: 0, batchColumns: [], failedWrites: 0, stopped: null, carried: 0, tailRuns: 0, tailSkipped: 0, tailBodies: 0, tailColumns: 0, tailWhole: 0, tailRead: null });
 
 /** A compile's write of the world grid failed: its columns are queued again, the grid in memory as on disk. */
 export class LayerCompileWriteFailed extends Error {
@@ -589,40 +597,74 @@ export class LayerCompiler {
     });
   }
 
-  /** Batches until the queue is empty; then the selected layer's cache, a region at a time while nothing else waits. */
+  /**
+   * Batches until the queue is empty; then the selected layer's cache, a region at a time while nothing else waits.
+   * The next batch is folded while the one before waits for the world's queue and is written, so the threads stay
+   * busy through a write; batches are written one at a time, in the order they were folded.
+   */
   private async loop(s: WorldRun): Promise<void> {
-    while (!s.stopped) {
-      if (s.queue.size > 0) {
-        await this.batch(s);
-        this.wakeAll(s);
-        continue;
+    let writing: Promise<void> | null = null;
+    let failed: { readonly e: unknown } | null = null;
+    const written = async (): Promise<void> => {
+      if (writing !== null) await writing;
+      writing = null;
+      if (failed !== null) throw failed.e;
+    };
+    try {
+      while (!s.stopped) {
+        if (s.queue.size > 0) {
+          const done = await this.fold(s);
+          await written();
+          if (s.stopped) return;
+          // Kept with a handler at once: a write that fails is thrown at the next batch, or when the queue is empty.
+          writing = this.writeBatch(s, done).then(
+            () => this.wakeAll(s),
+            (e: unknown) => void (failed = { e }),
+          );
+          continue;
+        }
+        if (writing !== null) {
+          // The last batch's write may queue columns again (a body's media written beside them): seen before settling.
+          await written();
+          continue;
+        }
+        // Settled: the keys still due (none of whose columns waits any more).
+        if (s.due.size > 0) await this.host.queued(s.w, () => Promise.resolve(this.writeKeys(s)), 'compile-keys');
+        if (s.stopped || s.queue.size > 0) continue;
+        if (s.cache !== null && s.cache.queue.size > 0) {
+          await this.cacheRegion(s);
+          continue;
+        }
+        return;
       }
-      // Settled: the keys still due (none of whose columns waits any more).
-      if (s.due.size > 0) await this.host.queued(s.w, () => Promise.resolve(this.writeKeys(s)));
-      if (s.stopped || s.queue.size > 0) continue;
-      if (s.cache !== null && s.cache.queue.size > 0) {
-        await this.cacheRegion(s);
-        continue;
-      }
-      return;
+    } finally {
+      // A run stopped while a batch was written ends after it.
+      await (writing as Promise<void> | null);
     }
   }
 
-  private async batch(s: WorldRun): Promise<void> {
+  /**
+   * One batch's columns folded on the threads, nearest the focus first: the ring round the camera for a run's first
+   * batch, then {@link LAYER_COMPILE_BATCH_COLUMNS} columns or {@link LAYER_COMPILE_BATCH_MS}, whichever first. Each
+   * answer keeps the column's change count it was folded at.
+   */
+  private async fold(s: WorldRun): Promise<FoldedColumn[]> {
     const w = s.w;
     const first = s.first;
     s.first = false;
     const cap = first ? (2 * LAYER_COMPILE_RING + 1) ** 2 : LAYER_COMPILE_BATCH_COLUMNS;
     const t0 = performance.now();
     const inFlight = new Map<string, Promise<{ col: string; gen: number; r: LayerResult }>>();
-    const done: LayerColumnResult[] = [];
+    const done: FoldedColumn[] = [];
     let taken = 0;
     let splines: LayerColumnTask['splines'];
     let biomes: LayerBiomes | undefined;
     let media: LayerMediaZones | null | undefined;
     for (;;) {
       const timeUp = !first && performance.now() - t0 >= LAYER_COMPILE_BATCH_MS;
-      while (!s.stopped && !timeUp && inFlight.size < this.host.threads && taken < cap && s.queue.size > 0) {
+      // The focus moved since this batch began (`first` set again): the batch ends with what it took, and the next
+      // begins with the ring round the new place.
+      while (!s.stopped && !s.first && !timeUp && inFlight.size < this.host.threads && taken < cap && s.queue.size > 0) {
         if (first && s.queue.focus !== null && (s.queue.nearestRing() ?? 0) > LAYER_COMPILE_RING) break;
         const col = s.queue.take()!;
         const [cx, cz] = keyXZ(col);
@@ -646,23 +688,39 @@ export class LayerCompiler {
         s.stats.stale++;
         continue;
       }
-      done.push(got.r);
+      done.push({ r: got.r, gen: got.gen });
     }
-    if (s.stopped) return;
-    const compiled = await this.host.queued(w, async () => {
-      if (s.stopped) return null;
-      // A column changed by a command while this batch was folded was compiled again by it: its answer here is old.
-      const fresh = done.filter((r) => !s.queue.has(columnKey(r.cx, r.cz)));
-      for (const r of fresh) {
-        const col = columnKey(r.cx, r.cz);
-        const reg = regionKey(...regionOfColumn(w.manifest, r.cx, r.cz));
-        s.outstanding.get(reg)?.delete(col);
-        s.due.add(reg);
-      }
-      s.stats.batches++;
-      s.stats.batchColumns.push(fresh.length);
-      return this.write(s, fresh);
-    });
+    s.stats.folded += done.length;
+    return done;
+  }
+
+  /** A folded batch written in the world's queue, then answered on the feed and followed. */
+  private async writeBatch(s: WorldRun, done: readonly FoldedColumn[]): Promise<void> {
+    const w = s.w;
+    const compiled = await this.host.queued(
+      w,
+      async () => {
+        if (s.stopped) return null;
+        // A column changed since it was folded (compiled by a command, reached by a body's write, or queued again and
+        // perhaps folding in the next batch) is written from its later answer: this one is old.
+        const fresh: LayerColumnResult[] = [];
+        for (const d of done) {
+          const col = columnKey(d.r.cx, d.r.cz);
+          if ((s.gen.get(col) ?? 0) !== d.gen || s.queue.has(col)) {
+            s.stats.stale++;
+            continue;
+          }
+          fresh.push(d.r);
+          const reg = regionKey(...regionOfColumn(w.manifest, d.r.cx, d.r.cz));
+          s.outstanding.get(reg)?.delete(col);
+          s.due.add(reg);
+        }
+        s.stats.batches++;
+        s.stats.batchColumns.push(fresh.length);
+        return this.write(s, fresh);
+      },
+      'compile-batch',
+    );
     if (compiled !== null && compiled.chunks.length > 0) await this.host.landed(w, compiled);
   }
 
@@ -740,6 +798,7 @@ export class LayerCompiler {
       }
       w.world.trim();
       tags = saved.tags;
+      if (tail !== null) this.refoldTaken(s, tail.chunks, results);
       // A compile that joins a basin to the sea (or cuts one off) moves the sea's cells in the columns it flipped: named with it.
       const have = new Set(chunks.map((c) => c.join(',')));
       for (const c of this.host.seaFlips(w, chunks)) if (!have.has(c.join(','))) chunks.push(c);
@@ -748,6 +807,20 @@ export class LayerCompiler {
     if (chunks.length === 0) return null;
     const box: CellBox = { minX: lo[0]!, minY: lo[1]!, minZ: lo[2]!, maxX: hi[0]!, maxY: hi[1]!, maxZ: hi[2]! };
     return { chunks, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), box: chunks.length === 0 ? NO_BOX : box, files: [...tags].map(([name, etag]) => ({ name, etag })) };
+  }
+
+  /**
+   * A media tail wrote into chunk columns outside the write's own: those already taken from the queue (being folded,
+   * or folded and waiting for their batch's write) were folded from the files before it, so they are queued again and
+   * folded from the files as written (their media carried).
+   */
+  private refoldTaken(s: WorldRun, chunks: ReadonlyArray<readonly [number, number, number]>, results: readonly LayerColumnResult[]): void {
+    const own = new Set(results.map((r) => columnKey(r.cx, r.cz)));
+    for (const col of new Set(chunks.map(([cx, , cz]) => columnKey(cx, cz)))) {
+      if (own.has(col) || s.queue.has(col)) continue;
+      const [cx, cz] = keyXZ(col);
+      if (s.outstanding.get(regionKey(...regionOfColumn(s.w.manifest, cx, cz)))?.has(col) ?? false) this.enqueue(s, col);
+    }
   }
 
   /** The keys of the regions due whose columns all landed, written after their files; their unchanged files linked to the base's. */

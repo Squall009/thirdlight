@@ -213,7 +213,11 @@ export class LayerKindNotBuilt extends Error {
   }
 }
 
-/** A region file read by range: its table once, a chunk's bytes when asked. */
+/**
+ * A region file read by range: its table once, a chunk's bytes when asked, through one descriptor held for the job.
+ * A write of the world puts a new file in place by renaming it over this one, so the job keeps reading the file whose
+ * table it read: its offsets never land in another file's bytes while the compile writes batches beside it.
+ */
 class RangeRegion {
   readonly index: RegionIndex;
   /** The chunks each column of the region holds, by column (cx, cz). */
@@ -221,6 +225,7 @@ class RangeRegion {
   constructor(
     readonly path: string,
     index: RegionIndex,
+    private readonly fd: number,
   ) {
     this.index = index;
     const c = { cx: 0, cy: 0, cz: 0 };
@@ -233,15 +238,23 @@ class RangeRegion {
     }
   }
 
-  static open(path: string, expect: Parameters<typeof RegionIndex.parse>[1]['expect']): RangeRegion {
-    const fd = openSync(path, 'r');
+  /** The file opened and its table read (null: `missingIsAir` and no file there). */
+  static open(path: string, expect: Parameters<typeof RegionIndex.parse>[1]['expect'], missingIsAir = false): RangeRegion | null {
+    let fd: number;
+    try {
+      fd = openSync(path, 'r');
+    } catch (e) {
+      if (missingIsAir && (e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    }
     try {
       const head = readAt(fd, 0, REGION_OPEN_PREFETCH);
       const end = regionIndexEnd(head);
       const table = head.length >= end ? head.subarray(0, end) : readAt(fd, 0, end);
-      return new RangeRegion(path, RegionIndex.parse(table, { expect }));
-    } finally {
+      return new RangeRegion(path, RegionIndex.parse(table, { expect }), fd);
+    } catch (e) {
       closeSync(fd);
+      throw e;
     }
   }
 
@@ -250,12 +263,11 @@ class RangeRegion {
     if (i < 0) return { cx, cy, cz, kind: 'air' };
     if (this.index.isUniform(i)) return this.index.read(i, new Uint8Array(0));
     const at = this.index.offsetOf(i);
-    const fd = openSync(this.path, 'r');
-    try {
-      return this.index.read(i, readAt(fd, at, this.index.storedBytes(i)), at);
-    } finally {
-      closeSync(fd);
-    }
+    return this.index.read(i, readAt(this.fd, at, this.index.storedBytes(i)), at);
+  }
+
+  close(): void {
+    closeSync(this.fd);
   }
 }
 
@@ -270,7 +282,11 @@ function readAt(fd: number, at: number, length: number): Uint8Array {
   return out.subarray(0, n);
 }
 
-/** One store of region files (a layer's, the compiled grid's, a cache's) read by range, a column at a time. */
+/**
+ * One store of region files (a layer's, the compiled grid's, a cache's) read by range, a column at a time; closed at
+ * the job's end. `missingIsAir`: a listed file gone is read as air (the compiled grid's: a batch written meanwhile
+ * removed a region it emptied); elsewhere a listed file missing is damage, and the job fails.
+ */
 class RangeStore {
   private readonly regions = new Map<string, RangeRegion | null>();
   constructor(
@@ -279,7 +295,13 @@ class RangeStore {
     private readonly world: LayerWorldInfo,
     private readonly listed: ReadonlySet<string>,
     private readonly prefix: RegionFilePrefix = 'r',
+    private readonly missingIsAir = false,
   ) {}
+
+  close(): void {
+    for (const r of this.regions.values()) r?.close();
+    this.regions.clear();
+  }
 
   /** The region files of region column (rx, rz) this store lists. */
   private filesOf(rx: number, rz: number): RangeRegion[] {
@@ -289,7 +311,7 @@ class RangeStore {
       if (at === null || at.rx !== rx || at.rz !== rz) continue;
       let r = this.regions.get(name);
       if (r === undefined) {
-        r = RangeRegion.open(join(this.dir, name), { worldId: hexToBytes(this.world.worldId), gridId: WORLD_GRID_ID, layout: this.world.layout, grid: this.grid, footprint: this.world.footprint, rx: at.rx, ry: at.ry, rz: at.rz });
+        r = RangeRegion.open(join(this.dir, name), { worldId: hexToBytes(this.world.worldId), gridId: WORLD_GRID_ID, layout: this.world.layout, grid: this.grid, footprint: this.world.footprint, rx: at.rx, ry: at.ry, rz: at.rz }, this.missingIsAir);
         this.regions.set(name, r);
       }
       if (r !== null) out.push(r);
@@ -405,6 +427,8 @@ class StackSources {
   readonly grid: ChunkGrid;
   readonly worldSeed: number;
   private readonly stores = new Map<string, RangeStore>();
+  /** Stores the job opened beside the stack's (the compiled grid's, a cache's): closed with them. */
+  private readonly adopted: RangeStore[] = [];
   private readonly grids = new Map<string, ColumnGrid>();
   constructor(
     readonly worldDir: string,
@@ -416,6 +440,17 @@ class StackSources {
     this.grid = chunkGrid(world.edge);
     this.worldSeed = layerWorldSeed(hexToBytes(world.worldId));
     for (const l of layers) if (l.on && !LAYER_KIND_TABLE[l.kind].folded) throw new LayerKindNotBuilt(l.kind);
+  }
+
+  /** A store the job opened itself, closed with the stack's. */
+  adopt(s: RangeStore): RangeStore {
+    this.adopted.push(s);
+    return s;
+  }
+
+  /** The job's files let go of (each store's descriptors). */
+  close(): void {
+    for (const s of [...this.stores.values(), ...this.adopted]) s.close();
   }
 
   /** A layer's region store (`r.` cells, or a sculpt layer's `d.` dug store). */
@@ -646,97 +681,105 @@ function startOf(src: StackSources, task: LayerColumnTask): { start: RangeStore;
     const at = parseRegionFileName(task.world.layout, n);
     return at !== null && at.rx === rx && at.rz === rz;
   });
-  if (c !== undefined && usable !== undefined && usable.length > 0) return { start: new RangeStore(c.dir, src.grid, task.world, new Set(usable)), layers: task.layers.slice(c.index), cached: true };
+  if (c !== undefined && usable !== undefined && usable.length > 0) return { start: src.adopt(new RangeStore(c.dir, src.grid, task.world, new Set(usable))), layers: task.layers.slice(c.index), cached: true };
   return { start: src.store(task.layers[0]!), layers: task.layers.slice(1), cached: false };
 }
 
 /** A column job: the column folded and compared with the compiled files. */
 export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
   const src = new StackSources(task.worldDir, task.world, task.layers, task.splines, task.biomes);
-  const codec = new ChunkCodec(src.grid);
-  const compiled = new RangeStore(join(task.worldDir, gridFolder(WORLD_GRID_ID)), src.grid, task.world, new Set(task.compiled));
-  const { start, layers, cached } = startOf(src, task);
-  const folded = foldColumn(src, codec, start, layers, task.cx, task.cz);
-  const g = src.grid;
-  const e = g.edge;
-  const was = new Uint32Array(g.cellsPerChunk);
-  const now = new Uint32Array(g.cellsPerChunk);
-  const chunks: LayerChunkBytes[] = [];
-  const swaps = new Set<number>();
-  let cells = 0;
-  let parts = 0;
-  let carried = 0;
-  const rows = new Set(compiled.chunksAt(task.cx, task.cz));
-  if (folded !== null) for (let y = folded.box.oy / e; y < (folded.box.oy + folded.box.sy) / e; y++) rows.add(y);
-  for (const cy of [...rows].sort((a, b) => a - b)) {
-    if (!codec.values(compiled.read(task.cx, cy, task.cz), was)) was.fill(0);
-    const inBox = folded !== null && cy * e >= folded.box.oy && cy * e < folded.box.oy + folded.box.sy;
-    if (inBox) outOfBox(folded.box, g, task.cx, cy, task.cz, now);
-    else now.fill(0);
-    if (task.media !== undefined) carried += carryMedia(g, task.cx, cy, task.cz, was, now, task.media);
-    let changed = 0;
-    for (let i = 0; i < now.length; i++) {
-      const a = was[i]!;
-      const b = now[i]!;
-      if (a === b) continue;
-      changed++;
-      parts |= changeFeeds(a, b);
-      if (valueMaterial(a) !== valueMaterial(b)) swaps.add(materialSwap(valueMaterial(a), valueMaterial(b)));
+  try {
+    const codec = new ChunkCodec(src.grid);
+    const compiled = src.adopt(new RangeStore(join(task.worldDir, gridFolder(WORLD_GRID_ID)), src.grid, task.world, new Set(task.compiled), 'r', true));
+    const { start, layers, cached } = startOf(src, task);
+    const folded = foldColumn(src, codec, start, layers, task.cx, task.cz);
+    const g = src.grid;
+    const e = g.edge;
+    const was = new Uint32Array(g.cellsPerChunk);
+    const now = new Uint32Array(g.cellsPerChunk);
+    const chunks: LayerChunkBytes[] = [];
+    const swaps = new Set<number>();
+    let cells = 0;
+    let parts = 0;
+    let carried = 0;
+    const rows = new Set(compiled.chunksAt(task.cx, task.cz));
+    if (folded !== null) for (let y = folded.box.oy / e; y < (folded.box.oy + folded.box.sy) / e; y++) rows.add(y);
+    for (const cy of [...rows].sort((a, b) => a - b)) {
+      if (!codec.values(compiled.read(task.cx, cy, task.cz), was)) was.fill(0);
+      const inBox = folded !== null && cy * e >= folded.box.oy && cy * e < folded.box.oy + folded.box.sy;
+      if (inBox) outOfBox(folded.box, g, task.cx, cy, task.cz, now);
+      else now.fill(0);
+      if (task.media !== undefined) carried += carryMedia(g, task.cx, cy, task.cz, was, now, task.media);
+      let changed = 0;
+      for (let i = 0; i < now.length; i++) {
+        const a = was[i]!;
+        const b = now[i]!;
+        if (a === b) continue;
+        changed++;
+        parts |= changeFeeds(a, b);
+        if (valueMaterial(a) !== valueMaterial(b)) swaps.add(materialSwap(valueMaterial(a), valueMaterial(b)));
+      }
+      if (changed === 0) continue;
+      cells += changed;
+      chunks.push({ cy, bytes: codec.bytes(task.cx, cy, task.cz, now) });
     }
-    if (changed === 0) continue;
-    cells += changed;
-    chunks.push({ cy, bytes: codec.bytes(task.cx, cy, task.cz, now) });
+    return { kind: 'column', cx: task.cx, cz: task.cz, chunks, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), evaluated: folded?.evaluated ?? 0, cached, heldCells: folded?.held ?? 0, carried };
+  } finally {
+    src.close();
   }
-  return { kind: 'column', cx: task.cx, cz: task.cz, chunks, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), evaluated: folded?.evaluated ?? 0, cached, heldCells: folded?.held ?? 0, carried };
 }
 
 /** A cache job: every column of a region folded below the selected layer, its cache files written. */
 export function foldLayerCache(task: LayerCacheTask): LayerCacheResult {
   const src = new StackSources(task.worldDir, task.world, task.layers, task.splines, task.biomes);
-  const codec = new ChunkCodec(src.grid);
-  const g = src.grid;
-  const e = g.edge;
-  const side = chunksPerRegionSide(g, task.world.footprint);
-  const below = task.layers.slice(1, task.index);
-  const start = src.store(task.layers[0]!);
-  const now = new Uint32Array(g.cellsPerChunk);
-  const byFile = new Map<string, { ry: number; entries: RegionEntry[] }>();
-  let evaluated = 0;
-  let heldCells = 0;
-  for (let cx = task.rx * side; cx < task.rx * side + side; cx++) {
-    for (let cz = task.rz * side; cz < task.rz * side + side; cz++) {
-      const folded = foldColumn(src, codec, start, below, cx, cz);
-      if (folded === null) continue;
-      evaluated += folded.evaluated;
-      heldCells = Math.max(heldCells, folded.held);
-      for (let cy = folded.box.oy / e; cy < (folded.box.oy + folded.box.sy) / e; cy++) {
-        outOfBox(folded.box, g, cx, cy, cz, now);
-        const bytes = codec.bytes(cx, cy, cz, now);
-        if (bytes === null) continue;
-        const ry = task.world.layout === 'stacked' ? Math.floor(cy / side) : 0;
-        const name = regionFileName(task.world.layout, task.rx, ry, task.rz);
-        let f = byFile.get(name);
-        if (f === undefined) byFile.set(name, (f = { ry, entries: [] }));
-        f.entries.push(packRegionChunk(g, cx, cy, cz, bytes, 'zstd', zstdCompress));
+  try {
+    const codec = new ChunkCodec(src.grid);
+    const g = src.grid;
+    const e = g.edge;
+    const side = chunksPerRegionSide(g, task.world.footprint);
+    const below = task.layers.slice(1, task.index);
+    const start = src.store(task.layers[0]!);
+    const now = new Uint32Array(g.cellsPerChunk);
+    const byFile = new Map<string, { ry: number; entries: RegionEntry[] }>();
+    let evaluated = 0;
+    let heldCells = 0;
+    for (let cx = task.rx * side; cx < task.rx * side + side; cx++) {
+      for (let cz = task.rz * side; cz < task.rz * side + side; cz++) {
+        const folded = foldColumn(src, codec, start, below, cx, cz);
+        if (folded === null) continue;
+        evaluated += folded.evaluated;
+        heldCells = Math.max(heldCells, folded.held);
+        for (let cy = folded.box.oy / e; cy < (folded.box.oy + folded.box.sy) / e; cy++) {
+          outOfBox(folded.box, g, cx, cy, cz, now);
+          const bytes = codec.bytes(cx, cy, cz, now);
+          if (bytes === null) continue;
+          const ry = task.world.layout === 'stacked' ? Math.floor(cy / side) : 0;
+          const name = regionFileName(task.world.layout, task.rx, ry, task.rz);
+          let f = byFile.get(name);
+          if (f === undefined) byFile.set(name, (f = { ry, entries: [] }));
+          f.entries.push(packRegionChunk(g, cx, cy, cz, bytes, 'zstd', zstdCompress));
+        }
       }
     }
+    mkdirSync(task.dir, { recursive: true });
+    const files: { name: string; bytes: number }[] = [];
+    for (const [name, f] of [...byFile].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+      const bytes = writeRegion({ worldId: hexToBytes(task.world.worldId), gridId: WORLD_GRID_ID, layout: task.world.layout, grid: g, footprint: task.world.footprint, rx: task.rx, ry: f.ry, rz: task.rz, compressor: 'zstd' }, f.entries);
+      // A cache is this process's own: written beside its name, then renamed over it.
+      const tmp = join(task.dir, `.${name}.tmp-${process.pid}`);
+      writeFileSync(tmp, bytes);
+      renameSync(tmp, join(task.dir, name));
+      files.push({ name, bytes: bytes.length });
+    }
+    // A file of an earlier cache of this region that now holds nothing goes.
+    for (const name of readdirSync(task.dir)) {
+      const at = parseRegionFileName(task.world.layout, name);
+      if (at !== null && at.rx === task.rx && at.rz === task.rz && !byFile.has(name)) rmSync(join(task.dir, name), { force: true });
+    }
+    return { kind: 'cache', rx: task.rx, rz: task.rz, files, evaluated, heldCells };
+  } finally {
+    src.close();
   }
-  mkdirSync(task.dir, { recursive: true });
-  const files: { name: string; bytes: number }[] = [];
-  for (const [name, f] of [...byFile].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-    const bytes = writeRegion({ worldId: hexToBytes(task.world.worldId), gridId: WORLD_GRID_ID, layout: task.world.layout, grid: g, footprint: task.world.footprint, rx: task.rx, ry: f.ry, rz: task.rz, compressor: 'zstd' }, f.entries);
-    // A cache is this process's own: written beside its name, then renamed over it.
-    const tmp = join(task.dir, `.${name}.tmp-${process.pid}`);
-    writeFileSync(tmp, bytes);
-    renameSync(tmp, join(task.dir, name));
-    files.push({ name, bytes: bytes.length });
-  }
-  // A file of an earlier cache of this region that now holds nothing goes.
-  for (const name of readdirSync(task.dir)) {
-    const at = parseRegionFileName(task.world.layout, name);
-    if (at !== null && at.rx === task.rx && at.rz === task.rz && !byFile.has(name)) rmSync(join(task.dir, name), { force: true });
-  }
-  return { kind: 'cache', rx: task.rx, rz: task.rz, files, evaluated, heldCells };
 }
 
 /**
@@ -746,31 +789,35 @@ export function foldLayerCache(task: LayerCacheTask): LayerCacheResult {
  */
 export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, splines: readonly SplineVoxelDefinition[] = [], biomes: LayerBiomes = {}): Map<string, Uint8Array | null> {
   const src = new StackSources(worldDir, world, layers, splines, biomes);
-  const codec = new ChunkCodec(src.grid);
-  const e = src.grid.edge;
-  const byColumn = new Map<string, number[]>();
-  for (const c of chunks) {
-    const k = `${c.cx},${c.cz}`;
-    const list = byColumn.get(k);
-    if (list === undefined) byColumn.set(k, [c.cy]);
-    else list.push(c.cy);
-  }
-  const out = new Map<string, Uint8Array | null>();
-  const now = new Uint32Array(src.grid.cellsPerChunk);
-  for (const [k, rows] of byColumn) {
-    const [cx, cz] = k.split(',').map(Number) as [number, number];
-    const folded = foldColumn(src, codec, src.store(layers[0]!), layers.slice(1), cx, cz);
-    for (const cy of rows) {
-      const inBox = folded !== null && cy * e >= folded.box.oy && cy * e < folded.box.oy + folded.box.sy;
-      if (!inBox) {
-        out.set(`${cx},${cy},${cz}`, null);
-        continue;
-      }
-      outOfBox(folded.box, src.grid, cx, cy, cz, now);
-      out.set(`${cx},${cy},${cz}`, codec.bytes(cx, cy, cz, now));
+  try {
+    const codec = new ChunkCodec(src.grid);
+    const e = src.grid.edge;
+    const byColumn = new Map<string, number[]>();
+    for (const c of chunks) {
+      const k = `${c.cx},${c.cz}`;
+      const list = byColumn.get(k);
+      if (list === undefined) byColumn.set(k, [c.cy]);
+      else list.push(c.cy);
     }
+    const out = new Map<string, Uint8Array | null>();
+    const now = new Uint32Array(src.grid.cellsPerChunk);
+    for (const [k, rows] of byColumn) {
+      const [cx, cz] = k.split(',').map(Number) as [number, number];
+      const folded = foldColumn(src, codec, src.store(layers[0]!), layers.slice(1), cx, cz);
+      for (const cy of rows) {
+        const inBox = folded !== null && cy * e >= folded.box.oy && cy * e < folded.box.oy + folded.box.sy;
+        if (!inBox) {
+          out.set(`${cx},${cy},${cz}`, null);
+          continue;
+        }
+        outOfBox(folded.box, src.grid, cx, cy, cz, now);
+        out.set(`${cx},${cy},${cz}`, codec.bytes(cx, cy, cz, now));
+      }
+    }
+    return out;
+  } finally {
+    src.close();
   }
-  return out;
 }
 
 /**
@@ -780,25 +827,29 @@ export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: r
  */
 export function foldColumnHeights(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], columns: ReadonlyArray<readonly [number, number]>, splines: readonly SplineVoxelDefinition[] = [], biomes: LayerBiomes = {}): Map<string, Float64Array> {
   const src = new StackSources(worldDir, world, layers, splines, biomes);
-  const codec = new ChunkCodec(src.grid);
-  const e = src.grid.edge;
-  const out = new Map<string, Float64Array>();
-  for (const [cx, cz] of columns) {
-    const h = new Float64Array(e * e).fill(Number.NaN);
-    const folded = foldColumn(src, codec, src.store(layers[0]!), layers.slice(1), cx, cz);
-    if (folded !== null) {
-      const b = folded.box;
-      for (let x = 0; x < e; x++) {
-        for (let z = 0; z < e; z++) {
-          const c = x * b.sz + z;
-          const t = columnTop(b, c);
-          if (t !== SURFACE_NO_ROW) h[z * e + x] = columnHeight(b, c, t);
+  try {
+    const codec = new ChunkCodec(src.grid);
+    const e = src.grid.edge;
+    const out = new Map<string, Float64Array>();
+    for (const [cx, cz] of columns) {
+      const h = new Float64Array(e * e).fill(Number.NaN);
+      const folded = foldColumn(src, codec, src.store(layers[0]!), layers.slice(1), cx, cz);
+      if (folded !== null) {
+        const b = folded.box;
+        for (let x = 0; x < e; x++) {
+          for (let z = 0; z < e; z++) {
+            const c = x * b.sz + z;
+            const t = columnTop(b, c);
+            if (t !== SURFACE_NO_ROW) h[z * e + x] = columnHeight(b, c, t);
+          }
         }
       }
+      out.set(`${cx},${cz}`, h);
     }
-    out.set(`${cx},${cz}`, h);
+    return out;
+  } finally {
+    src.close();
   }
-  return out;
 }
 
 /**
@@ -811,33 +862,37 @@ export function probeLayerBiome(task: LayerProbeTask): LayerProbeResult {
   if (l === undefined || l.kind !== 'biome' || at === 0) throw new Error(`layer ${task.layer} is not a biome layer of the stack`);
   const below = task.layers.slice(0, at);
   const src = new StackSources(task.worldDir, task.world, below, task.splines, task.biomes);
-  const codec = new ChunkCodec(src.grid);
-  const e = src.grid.edge;
-  const cx = Math.floor(task.x / e);
-  const cz = Math.floor(task.z / e);
-  const start = src.store(below[0]!);
-  const over = below.slice(1);
-  const rows = columnRows(src, over, start, cx, cz);
-  const biomes = new Map<number, BiomeFoldEntry>();
-  for (const b of l.settings.biomes) {
-    const found = task.biomes !== undefined && Object.hasOwn(task.biomes, b.biome) ? task.biomes[b.biome] : undefined;
-    if (found !== undefined) biomes.set(b.id, found);
-  }
-  let box: FoldBox | null = null;
-  if (rows !== null) {
-    const cells = new Uint32Array(src.grid.cellsPerChunk);
-    const read = (b: FoldBox): void => {
-      for (let x = Math.floor(b.ox / e); x <= Math.floor((b.ox + b.sx - 1) / e); x++) {
-        for (let z = Math.floor(b.oz / e); z <= Math.floor((b.oz + b.sz - 1) / e); z++) {
-          for (let y = rows.lo; y <= rows.hi; y++) if (codec.values(start.read(x, y, z), cells)) intoBox(b, src.grid, x, y, z, cells, b.values);
+  try {
+    const codec = new ChunkCodec(src.grid);
+    const e = src.grid.edge;
+    const cx = Math.floor(task.x / e);
+    const cz = Math.floor(task.z / e);
+    const start = src.store(below[0]!);
+    const over = below.slice(1);
+    const rows = columnRows(src, over, start, cx, cz);
+    const biomes = new Map<number, BiomeFoldEntry>();
+    for (const b of l.settings.biomes) {
+      const found = task.biomes !== undefined && Object.hasOwn(task.biomes, b.biome) ? task.biomes[b.biome] : undefined;
+      if (found !== undefined) biomes.set(b.id, found);
+    }
+    let box: FoldBox | null = null;
+    if (rows !== null) {
+      const cells = new Uint32Array(src.grid.cellsPerChunk);
+      const read = (b: FoldBox): void => {
+        for (let x = Math.floor(b.ox / e); x <= Math.floor((b.ox + b.sx - 1) / e); x++) {
+          for (let z = Math.floor(b.oz / e); z <= Math.floor((b.oz + b.sz - 1) / e); z++) {
+            for (let y = rows.lo; y <= rows.hi; y++) if (codec.values(start.read(x, y, z), cells)) intoBox(b, src.grid, x, y, z, cells, b.values);
+          }
         }
-      }
-    };
-    // The ring of the layers below and the biome layer's own (the surface fields round the column).
-    box = foldChunkColumn(cx, cz, e, rows.lo * e, (rows.hi - rows.lo + 1) * e, stackRing([...over, l]), read, (b) => foldLayersOver(src, over, b, codec), { worldSeed: src.worldSeed }, true);
+      };
+      // The ring of the layers below and the biome layer's own (the surface fields round the column).
+      box = foldChunkColumn(cx, cz, e, rows.lo * e, (rows.hi - rows.lo + 1) * e, stackRing([...over, l]), read, (b) => foldLayersOver(src, over, b, codec), { worldSeed: src.worldSeed }, true);
+    }
+    const probe = biomeProbeAt(box, l.id, src.reader(l, 'c', BIOME_GRID), l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, l.settings.blend, biomes, src.worldSeed, task.x, task.z);
+    return { kind: 'probe', probe };
+  } finally {
+    src.close();
   }
-  const probe = biomeProbeAt(box, l.id, src.reader(l, 'c', BIOME_GRID), l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, l.settings.blend, biomes, src.worldSeed, task.x, task.z);
-  return { kind: 'probe', probe };
 }
 
 /** A fold job of any kind, run in this thread (the worker threads run the same). */

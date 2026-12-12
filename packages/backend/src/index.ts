@@ -28,11 +28,14 @@
  *   THIRDLIGHT_HEADLESS           optional; `off` = never open a headless editor for MCP play
  *   THIRDLIGHT_BROWSER_LIBS       optional; an extracted library tree for Chromium (hosts without browser libraries)
  *   THIRDLIGHT_HEADLESS_IDLE_SECONDS optional; close an idle headless editor after this long (default 300)
+ *   THIRDLIGHT_QUEUE_TRACE        optional; a file a bench reads: who held the voxel worlds' queues (queue-trace.ts)
  */
 import { parseBackendConfig, type BackendTokenEntry } from './config';
 import { createBackend } from './backend';
+import { startQueueTrace } from './queue-trace';
 
 const env = process.env;
+if (env.THIRDLIGHT_QUEUE_TRACE !== undefined && env.THIRDLIGHT_QUEUE_TRACE !== '') startQueueTrace(env.THIRDLIGHT_QUEUE_TRACE);
 
 function fail(message: string): never {
   process.stderr.write(`thirdlight-backend: ${message}\n`);

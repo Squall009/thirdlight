@@ -5,7 +5,7 @@
  *
  * Engine-owned test data for a measurement, not a product feature.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
@@ -73,7 +73,10 @@ export async function layerSpeed(arg: (name: string, fallback: string) => string
   const facts: Record<string, unknown> = { part: 'speed', sizeKm, sideM, mpp, pixels: n, hostBefore: host() };
   const t0 = performance.now();
   const sec = (t: number): number => +((performance.now() - t) / 1000).toFixed(1);
-  const be = await launchBackend({ dataRoot: root, exportRoot: join(root, 'exports'), token: TOKEN, startTimeoutMs: 600_000, killAfterMs: 60_000, tailLog: true });
+  // Who held the world's queue, by holder (the backend's queue trace), read into the report at the end.
+  const tracePath = join(dir, `queue-trace-${sizeKm}km.json`);
+  rmSync(tracePath, { force: true });
+  const be = await launchBackend({ dataRoot: root, exportRoot: join(root, 'exports'), token: TOKEN, startTimeoutMs: 600_000, killAfterMs: 60_000, tailLog: true, env: { THIRDLIGHT_QUEUE_TRACE: tracePath } });
   const call = caller(be.origin);
   const revision = async (): Promise<number> => (await call('commands', { op: 'queryProject', projectId: PROJECT, args: {} })).json['revision'] as number;
   const ok = async (op: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
@@ -199,6 +202,7 @@ export async function layerSpeed(arg: (name: string, fallback: string) => string
     facts['compileSettledS'] = sec(tc);
     facts['pendingSeries'] = series;
     log(`compiled ring ${ringS} s, all ${facts['compileSettledS']} s; plants and far`);
+    facts['ruleChangeAtS'] = +((tc - t0) / 1000).toFixed(1);
     // The plant runs and the far follow go on after the compile settles; their files watched as they land.
     const followed = (async () => {
       const runs = await plantsIdle(f0);
@@ -225,6 +229,10 @@ export async function layerSpeed(arg: (name: string, fallback: string) => string
   } catch (e) {
     facts['failed'] = e instanceof Error ? e.stack ?? e.message : String(e);
   } finally {
+    // The trace's clock starts with the backend, a little after this one: `ruleChangeAtS` places the rule change on it.
+    await sleep(2500);
+    if (existsSync(tracePath)) facts['queueTrace'] = JSON.parse(readFileSync(tracePath, 'utf8')) as unknown;
+    rmSync(tracePath, { force: true });
     await be.halt();
     facts['totalS'] = sec(t0);
     facts['hostAfter'] = host();
