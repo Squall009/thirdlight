@@ -32,6 +32,7 @@ import { SEE_THROUGH_FOCUS_STRIDE, seeThroughCells, seeThroughFocusAt, seeThroug
 import { chunkKey, chunkOfKey, type ChunkGrid } from './coords';
 import type { FarEvent, FarNodeDraw } from './far-field';
 import type { FarSeenWire } from './far-seen';
+import { farSeaWire, type FarSeaSource, type FarSeaWire } from './far-sea';
 import type { MipNode } from './voxel-mips';
 import type { JoinedDraw, JoinTimes } from './chunk-join';
 import type { DerivedData } from './derived-data';
@@ -173,6 +174,8 @@ export interface FarDrawWire {
   readonly seq?: number;
   /** The last far event's fine fade ({@link FarEvent.fineFade}; absent: fine nodes off). */
   readonly fineFade?: readonly [number, number];
+  /** The world's sea past the far nodes changed (far-sea.ts; null: none from now on; absent: as before). */
+  readonly sea?: FarSeaWire | null;
 }
 
 export interface ChunkDrawBatch {
@@ -278,7 +281,7 @@ export interface ChunkDrawFeed {
   /** The kit pieces (`VoxelStreamer.pieces`): the page's GPU bytes of the kit meshes and textures they draw from, counted in the budget. */
   readonly pieces?: { gpuBytes: number };
   /** The far field (`VoxelStreamer.far`; null or absent: none). */
-  readonly far?: { on(listener: (e: FarEvent) => void): void; gpuBytes: number; feedback?(fb: FarSeenWire): void } | null;
+  readonly far?: { on(listener: (e: FarEvent) => void): void; gpuBytes: number; feedback?(fb: FarSeenWire): void; sea?(): FarSeaSource | null } | null;
 }
 
 export interface ChunkDrawBatcherOptions {
@@ -413,6 +416,9 @@ export class ChunkDrawBatcher {
   private farSeq = 0;
   /** The last far event's fine fade (null: fine nodes off). */
   private farFade: readonly [number, number] | null = null;
+  /** The sea source the last wire was made from, and the wire still to send (undefined: none due; null: the sea went). */
+  private seaFrom: FarSeaSource | null = null;
+  private seaDue: FarSeaWire | null | undefined = undefined;
   /** The near field's draws changed since the cover last went (with a far field). */
   private coverDirty = false;
   private coverSent = '';
@@ -468,6 +474,12 @@ export class ChunkDrawBatcher {
     });
     feed.far?.on((e) => {
       if (this.closed) return;
+      // The sea past the far nodes goes with the far change that finds it changed (its mask is read with the index).
+      const sea = feed.far?.sea?.() ?? null;
+      if (sea !== this.seaFrom) {
+        this.seaFrom = sea;
+        this.seaDue = sea === null ? null : farSeaWire(sea);
+      }
       this.farAdded.push(...e.added);
       this.farRemoved.push(...e.removed);
       this.farSeq = e.seq;
@@ -810,7 +822,9 @@ export class ChunkDrawBatcher {
     this.queued = false;
     const cover = this.coverDirty ? this.nearCover() : null;
     this.coverDirty = false;
-    const far = this.farAdded.length > 0 || this.farRemoved.length > 0 ? { added: this.farAdded, removed: this.farRemoved, seq: this.farSeq, ...(this.farFade !== null ? { fineFade: this.farFade } : {}) } : null;
+    const sea = this.seaDue;
+    this.seaDue = undefined;
+    const far = this.farAdded.length > 0 || this.farRemoved.length > 0 || sea !== undefined ? { added: this.farAdded, removed: this.farRemoved, seq: this.farSeq, ...(this.farFade !== null ? { fineFade: this.farFade } : {}), ...(sea !== undefined ? { sea } : {}) } : null;
     let walk: WalkBlockWire[] = [];
     if (this.walkOn > 0 && this.walkFeed?.pending === true && !this.closed) {
       // In the derive's slice, as streaming work of the same kind: what is left goes in a later task.

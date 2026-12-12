@@ -841,7 +841,13 @@ page in the same commit.
   under flat ground round a pond),
   lit with the sky's reflection and fogged (three-adapter `voxel-far-liquid.ts`), hidden where level 0
   draws (its own liquid) and over the coarser rings' ground, which draw none. The sea is in it where the far build
-  composes it, to the world's edge. Not drawn: past the world's edge (the sea's horizon, cut), in fine nodes and the
+  composes it, to the world's edge, and past it to the horizon from the world's sea alone (three-adapter
+  `voxel-far-sea.ts` `FarSeaView`, voxel `far-sea.ts`: four flat quads round the sea mask's box out to the far draws'
+  reach, and the mask's sea columns of region columns no region file covers, merged into rectangles; laid out as far
+  rectangles at the sea's level, deep, and drawn by the far water's one geometry and program, hidden where level 0
+  draws; a far rectangle of the sea's liquid within one height step of the level is drawn at it, so the two meet
+  flush; nothing stored, no region file read, a world with no sea draws none; drawn only: past the mask's box no cell
+  is composed for swimmers or `ctx.water`). Not drawn: in fine nodes and the
   mesh fallback. The far nodes' and the stream mips' liquid cells are read by no draw.
 - **Fog past the density window**: the far cache's **gas channel** (§6 row 3; F2, far cache format 5, `G<level>/`,
   format spec §3.11): per far node, one run of gas a 2 m column (bottom, top, mean density, gas; a coarser level the

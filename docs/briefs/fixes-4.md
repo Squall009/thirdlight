@@ -8,7 +8,7 @@ commit.
 
 | # | Fix | From | State |
 |---|---|---|---|
-| W2 | A world-level sea drawn to the horizon past the region files: the world's sea level and fluid drawn as one far plane beyond the last region (and in gaps no region covers), meeting the far liquid without a seam; it reads no region file | TOP W2 | open |
+| W2 | A world-level sea drawn to the horizon past the region files: the world's sea level and fluid drawn as one far plane beyond the last region (and in gaps no region covers), meeting the far liquid without a seam; it reads no region file | TOP W2 | done — `FarSeaView` lays gap rects + 4 quads to the far reach through `farLiquidGeometry` (one program, deep), sea rects snapped at draw time; via `FarNodeSource.sea` → `FarDrawWire.sea`; look unverified (no browser), COMMIT |
 | W4 | Far water tinted by depth: each far liquid rect keeps a bed height (far cache, add-only, rebuilt once), and far water blends the fluid's shallow to deep colour by it, as near water does | TOP W4; Temporal G51 depth bands | done — liquid channel v2 depth byte (0.25 m, parent mean), rects 8 fields with packed corner depths, shallow→deep blend in the far shader; look unverified (no browser), 9185806ce |
 | U1 | An on-screen keyboard for pads in UI `input` fields: opens on focus from a pad, moves by stick or d-pad, glyphs from the last-used device; a password field keeps N14's guarantees (its keys never in recordings, logs or diagnostics) | TOP U1 | open |
 | G41 | Under a tall far ring, the coarse floor hands over to fine collision without a drop: a body standing on coarse collision stays up while the fine chunk arrives, at 150 m/s too | Temporal G41 | open |
@@ -28,6 +28,11 @@ Internal calls:
   lowest-level column also takes the mean over its cell columns of its liquid; 255 is drawn as 63.75 m (deep); the
   worker test lives in `tests/integration/` (backend may not import voxel), `createFarCacheJobs` exported from
   `@thirdlight/backend/testing`.
+- W2 (builder): the sea reaches the page as `FarDrawWire.sea` (`farSeaWire`: the mask's box and gap rectangles, sent
+  with the far change that finds the far source's `sea()` changed; null when it goes); gaps are region columns inside
+  the mask's box holding no world-grid region file (a structure grid's far nodes over a gap are not subtracted); the
+  four outer quads use the coarsest level whose cell divides the box's corners, out to `FAR_DEPTH_MAX_M` (cut to fit
+  a u16 rect field); the sea's groups are the far water's own (`FarLiquidView.setSea`), not counted as far nodes.
 - U1: the keyboard is the engine's (no game UI needed), styled from the UI theme; a game may turn it off per field.
 
 ## Design notes
