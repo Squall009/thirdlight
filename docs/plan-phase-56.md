@@ -534,7 +534,7 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.18 | done — `createVoxelWorld {start: layers}` (heightmap + biome map in one import), `importBiomeMap` (colour table, tolerance, placement from the heightmap), the colour report; the Import heightmap… form's biome map and colour table (look unverified); 2 HTTP + 1 session tests; 1bff6d37f |
 | 56.19 | done — biome brush (`editLayer` op `biome`, picker in the Layers panel, table entry added first), probe route `GET …/layers/biome` and the Rules rail's Biome here (look unverified); 2 HTTP + 2 session tests; d48c9a5a0 |
 | 56.20 | done — bench `layer-costs speed` on a 1 km one-import world (10 km's first compile ~8.4 h): rule change → ring 42–47 s (target 5 s missed), whole 13–14 min; nearest first; cause: compile batches wait behind far rebuilds in the world's queue (noted); 1 unit test; 2e2aee27e |
-| 56.21 | done — manual `biomes.md` (new), `creating.md` (one import), `streaming.md` (far follow after a layer change, measured), `layers.md` biome row, index; answers `temporal-2026-12-12.md` (G42, layers) and `demo-2026-12-12.md` (raster paint = biome map); docs check green |
+| 56.21 | done — manual `biomes.md` (new), `creating.md` (one import), `streaming.md` (far follow after a layer change, measured), `layers.md` biome row, index; answers `temporal-2026-12-12.md` (G42, layers) and `demo-2026-12-12.md` (raster paint = biome map); docs check green; ff97c3f0d |
 
 ## Results
 
