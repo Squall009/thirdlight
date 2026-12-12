@@ -1,8 +1,19 @@
-# Types (PropertyOverride to UiTheme)
+# Types (PropertyDeclaration to UiTheme)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-property-declaration"></a>
+### PropertyDeclaration
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+interface PropertyDeclaration {
+  properties: DeclaredProperty[];
+}
+```
 
 <a id="type-property-override"></a>
 ### PropertyOverride

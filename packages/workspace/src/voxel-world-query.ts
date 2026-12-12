@@ -85,6 +85,9 @@ import type { VoxelWorlds } from './voxel-worlds';
 /** The most points (or columns) one query asks about. */
 export const QUERY_POINTS_MAX = 1024;
 
+/** The most cells one roles count reads (a box of the world grid, about 16.8 million: a 2 × 2 km square 4 m deep). */
+export const QUERY_COUNT_CELLS_MAX = 1 << 24;
+
 /** The query op (one of the commands' query ops). */
 export const VOXEL_QUERY_OP = 'queryVoxels';
 
@@ -309,6 +312,24 @@ class WorldRead {
     return out;
   }
 
+  /**
+   * The world grid's cells in a box of cells (both corners inclusive), the prop overlay composed, counted by role
+   * name (air left out); `damaged` marks a box that meets a region file listed but unreadable (its cells not counted).
+   */
+  roleCounts(min: readonly [number, number, number], max: readonly [number, number, number]): { counts: Record<string, number>; damaged: boolean } {
+    this.damaged = false;
+    const byRole = new Array<number>(16).fill(0);
+    for (let x = min[0]; x <= max[0]; x++) for (let z = min[2]; z <= max[2]; z++) for (let y = min[1]; y <= max[1]; y++) {
+      const v = this.value(this.world, x, y, z);
+      if (v !== SURFACE_UNKNOWN && v !== 0) byRole[valueRole(v)]!++;
+    }
+    const counts: Record<string, number> = {};
+    byRole.forEach((n, r) => {
+      if (n > 0) counts[roleTraits(r).name ?? `role ${r}`] = n;
+    });
+    return { counts, damaged: this.damaged };
+  }
+
   /** The cell at a world point (metres): a structure's where it is not air, else the world's own. Null: not known. */
   cell(x: number, y: number, z: number): VoxelQueryCell | null {
     for (const l of [...this.gridsAt(x, z), this.world]) {
@@ -401,17 +422,19 @@ export class VoxelQueries {
     }
   }
 
-  /** Answers one `queryVoxels {world?, points?, distances?, heights?, plants?}` (or `{heightmap}`). */
+  /** Answers one `queryVoxels {world?, points?, distances?, heights?, plants?, roles?}` (or `{heightmap}`). */
   async query(projectId: string, args: unknown): Promise<VoxelQueryResult> {
     const a = (typeof args === 'object' && args !== null && !Array.isArray(args) ? args : args === undefined ? {} : null) as Record<string, unknown> | null;
     if (a === null) return refuse('invalid_request', 'validation', 'args is an object', '/args');
     if (a['world'] === undefined && a['heightmap'] !== undefined) return this.heightmap(projectId, a);
-    const known = a['world'] === undefined ? [] : ['world', 'points', 'distances', 'heights', 'plants'];
-    for (const k of Object.keys(a)) if (!known.includes(k)) return refuse('field_unexpected', 'validation', a['world'] === undefined ? `without world the query lists the worlds, or reads a heightmap, and takes nothing else (${k})` : `queryVoxels takes world, points, distances, heights, plants (not ${k})`, `/args/${k}`);
+    const known = a['world'] === undefined ? [] : ['world', 'points', 'distances', 'heights', 'plants', 'roles'];
+    for (const k of Object.keys(a)) if (!known.includes(k)) return refuse('field_unexpected', 'validation', a['world'] === undefined ? `without world the query lists the worlds, or reads a heightmap, and takes nothing else (${k})` : `queryVoxels takes world, points, distances, heights, plants, roles (not ${k})`, `/args/${k}`);
     if (a['world'] === undefined) return this.list(projectId);
     const world = a['world'];
     if (typeof world !== 'string' || !VOXEL_WORLD_NAME_RE.test(world)) return refuse('invalid_request', 'validation', `world is a world name (${VOXEL_WORLD_NAME_RE.source})`, '/args/world');
-    if (a['points'] === undefined && a['heights'] === undefined && a['plants'] === undefined) return refuse('invalid_request', 'validation', 'with world, ask points, heights or plants', '/args');
+    if (a['points'] === undefined && a['heights'] === undefined && a['plants'] === undefined && a['roles'] === undefined) return refuse('invalid_request', 'validation', 'with world, ask points, heights, plants or roles', '/args');
+    const roles = a['roles'] === undefined ? undefined : roleBox(a['roles']);
+    if (roles !== undefined && 'error' in roles) return refuse('invalid_request', 'validation', roles.error, '/args/roles');
     if (a['distances'] !== undefined && typeof a['distances'] !== 'boolean') return refuse('invalid_request', 'validation', 'distances is true or false', '/args/distances');
     const points = a['points'];
     if (points !== undefined && (!Array.isArray(points) || points.length === 0 || points.length > QUERY_POINTS_MAX || !points.every((p) => Array.isArray(p) && (p.length === 2 || p.length === 3) && p.every(finite)))) {
@@ -449,6 +472,10 @@ export class VoxelQueries {
             const s = read.surface(p[0]!, top, p[p.length - 1]!, distances);
             return { ...where, ...(read.damaged ? { damaged: true } : {}), cell, surface: s === 'unknown' ? null : s };
           });
+        }
+        if (roles !== undefined) {
+          const { counts, damaged } = read.roleCounts(roles.min, roles.max);
+          out['roles'] = { min: roles.min, max: roles.max, counts, ...(damaged ? { damaged: true } : {}) };
         }
         if (heights !== undefined) {
           const h: Array<number | null> = [];
@@ -519,6 +546,24 @@ export class VoxelQueries {
     }
     return { ok: true, op: VOXEL_QUERY_OP, worlds };
   }
+}
+
+/**
+ * A roles count asked, `{min: [x, y, z], max: [x, y, z]}` in world metres: the cells it covers (a cell whose middle
+ * lies in [min, max) on each axis), at most {@link QUERY_COUNT_CELLS_MAX}, or why not.
+ */
+function roleBox(v: unknown): { min: [number, number, number]; max: [number, number, number] } | { error: string } {
+  const b = v as { min?: unknown; max?: unknown } | null;
+  const shape = `roles is {min: [x, y, z], max: [x, y, z]} (world metres), at most ${QUERY_COUNT_CELLS_MAX} cells`;
+  const triple = (t: unknown): t is [number, number, number] => Array.isArray(t) && t.length === 3 && t.every(finite);
+  if (typeof b !== 'object' || b === null || Object.keys(b).some((k) => k !== 'min' && k !== 'max') || !triple(b.min) || !triple(b.max)) return { error: shape };
+  const lo = b.min.map((m) => Math.ceil(m / M - 0.5)) as [number, number, number];
+  const hi = b.max.map((m) => Math.ceil(m / M - 0.5) - 1) as [number, number, number];
+  if (hi.some((h, i) => h < lo[i]!)) return { error: `${shape}: the box holds no cell's middle` };
+  if (!cellInWorld(...lo) || !cellInWorld(...hi)) return { error: `${shape}: the box leaves the world` };
+  const cells = (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1);
+  if (cells > QUERY_COUNT_CELLS_MAX) return { error: `${shape}: this one is ${cells}` };
+  return { min: lo, max: hi };
 }
 
 /** A heights grid asked: its first column, step and size (at most the points read's cap), or why not. */

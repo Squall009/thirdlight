@@ -555,6 +555,8 @@ Also future:
   thread at ~60 ms a chunk column (a 1 km world-wide change: ~3.5 min of far after the ground), so spread its brick
   rebake over the far threads; the batch write (decode, tail, staged write) is the main thread's ~0.1 s a batch, the
   next limit past ~100 columns a second; the open compile after the far build landing fix is unmeasured.
+- From W1 (fix batch 3): water and fog under a barrier: a cell holds one value, so the level fill, the sea and fog do
+  not enter a barrier cell today; bounds standing in water need a second field (or a flag) a cell, a format step.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).

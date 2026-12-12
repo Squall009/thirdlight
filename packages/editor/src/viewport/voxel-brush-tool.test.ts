@@ -5,7 +5,7 @@
  * dabs. The cursor, the trail and the readout are drawing; only what is sent, and when, is checked here.
  */
 import * as THREE from 'three';
-import { canonicalEditCommand, recordValue, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, type BrushEdit, type GridPlacement } from '@thirdlight/voxel';
+import { canonicalEditCommand, recordValue, SHAPE_FULL, VOXEL_EDIT_VERSION, VOXEL_ROLE, VOXEL_SIZE_M, type BrushEdit, type GridPlacement } from '@thirdlight/voxel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { brushStore, resetBrushStores, type BrushStore } from '../session/brush';
@@ -125,7 +125,7 @@ describe('the voxel brush tool: a drag is one command of thinned dabs', () => {
     expect(r.sent[0]![0]).toBe('yard');
     const c = r.command();
     // A 4 m brush is 9 cells across: a dab every 2 cells (a quarter of it, in whole cells), on cell centres, over the 24 cells dragged.
-    expect(c).toMatchObject({ v: 8, grid: 0, kind: 'brush', shape: 'sphere', size: [4.5, 4.5, 4.5], mode: 'dig', smooth: true });
+    expect(c).toMatchObject({ v: VOXEL_EDIT_VERSION, grid: 0, kind: 'brush', shape: 'sphere', size: [4.5, 4.5, 4.5], mode: 'dig', smooth: true });
     expect(c.voxel).toBeUndefined();
     const dabs = c.points.length / 3;
     expect(dabs).toBe(13);
@@ -206,7 +206,7 @@ describe('the voxel brush tool: a drag is one command of thinned dabs', () => {
     r.tool.arm(arm({ kind: 'paint', uses: ['size', 'spacing', 'mask'], voxel: { material: 9, role: VOXEL_ROLE.wall, wetness: 5 } }));
     await drag(r, 4.25, 8.25, 8.25, 4);
     const plain = r.command(0);
-    expect(plain).toMatchObject({ v: 8, mode: 'paint', shape: 'sphere', size: [4.5, 4.5, 4.5], voxel: { material: 9, wetness: 5 }, smooth: false });
+    expect(plain).toMatchObject({ v: VOXEL_EDIT_VERSION, mode: 'paint', shape: 'sphere', size: [4.5, 4.5, 4.5], voxel: { material: 9, wetness: 5 }, smooth: false });
     // Whatever role the mode hands it, a Paint keeps each cell's own.
     expect(plain.voxel).not.toHaveProperty('role');
     store.set({ mask: { on: true, scale: 2 } });
@@ -248,7 +248,7 @@ describe('the voxel brush tool: grids, Escape and what is not its press', () => 
       await flush();
     }
     r.tool.pointerUp(r.ev({ x: 245, y: 300 }));
-    expect(r.sent).toEqual([['yard', { v: 8, grid: 7, kind: 'brush', shape: 'box', size: [0.5, 0.5, 0.5], points: [5.5, 3.5, 1.5, 6.5, 3.5, 1.5, 7.5, 3.5, 1.5], mode: 'dig', smooth: false }]]);
+    expect(r.sent).toEqual([['yard', { v: VOXEL_EDIT_VERSION, grid: 7, kind: 'brush', shape: 'box', size: [0.5, 0.5, 0.5], points: [5.5, 3.5, 1.5, 6.5, 3.5, 1.5, 7.5, 3.5, 1.5], mode: 'dig', smooth: false }]]);
     // Add on the same wall: the cell in front of the face.
     r.tool.arm(arm({ kind: 'add', grid: 7, entityId: 'house-1', shape: 'box', soft: false, uses: ['size'], voxel: { material: 3, role: VOXEL_ROLE.pillar, wetness: 0 } }));
     r.tool.pointerMove(r.ev({ x: 205, y: 300 }));

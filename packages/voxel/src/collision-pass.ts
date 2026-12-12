@@ -17,7 +17,7 @@
 import type { Neighbourhood } from './assembly';
 import { FORM_NONE, FORM_PROP_WHOLE } from './case-forms';
 import { valueRole } from './record';
-import { isCoverRole } from './role-traits';
+import { isCoverRole, isFarBodyRole } from './role-traits';
 import type { CellBox } from './stroke';
 
 /** Floats a passing box takes: the rows that map a lattice cell's middle into the box's unit cube (9), its shift (3), then its cell bounds (min x y z, max x y z). */
@@ -96,7 +96,9 @@ export function collisionForms(n: Neighbourhood, forms: Uint8Array, origin: read
   let out: Uint8Array | null = null;
   for (let x = 0; x < e; x++) for (let z = 0; z < e; z++) for (let y = 0; y < e; y++) {
     const i = ((x + p) * s + (z + p)) * s + (y + p);
-    if (forms[i] !== FORM_PROP_WHOLE || !isCoverRole(valueRole(n.values[i]!))) continue;
+    // An object's cells only (drawn far by its model): a barrier inside the box still blocks.
+    const role = valueRole(n.values[i]!);
+    if (forms[i] !== FORM_PROP_WHOLE || !isCoverRole(role) || !isFarBodyRole(role)) continue;
     if (!near.some((b) => inPassBox(boxes, b, origin[0] + x, origin[1] + y, origin[2] + z))) continue;
     out ??= forms.slice();
     out[i] = FORM_NONE;

@@ -186,8 +186,6 @@ export function useEditorModel() {
   const [seeThroughPreview, setSeeThroughPreview] = useState(false);
   // The world map: the Scene view's camera over the whole world (the View menu's Map, M).
   const worldMap = useWorldMap(viewportRef, setNotice);
-  // The Cut-away preview, the previews' pin and the Voxels debug views (the View menu's; P pins).
-  const voxelViews = useVoxelViews(viewportRef, setNotice);
   // The Scene view's wind preview (view only): off, foliage holds still there.
   const [windPreview, setWindPreview] = useState(false);
   const [snapping, setSnapping] = useState(true);
@@ -315,6 +313,8 @@ export function useEditorModel() {
   editModeShownRef.current = editMode.shown;
   // The stage is kept only while the prefab editor is open (leaving it, or opening another editor, closes it).
   const modeKind = editMode.state?.kind;
+  // The Cut-away preview, the previews' pin and the Voxels debug views (the View menu's; P pins); a voxel editor shows the barriers.
+  const voxelViews = useVoxelViews(viewportRef, setNotice, editMode.shown && (modeKind === 'world' || modeKind === 'structure'));
   useEffect(() => {
     if (modeKind !== 'prefab' && prefabStage.stage !== null) closeStage();
   }, [modeKind, prefabStage.stage, closeStage]);

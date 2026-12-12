@@ -4,7 +4,7 @@
  * were, as the reference: every one of the 16 role values goes through
  * every consumer's question, and every cell of the test worlds through the
  * consumers that answer from a whole value. The reference knows the ten
- * roles the consumers compared; a role added since (gas, prop) has its own file.
+ * roles the consumers compared; a role added since (gas, prop, barrier) has its own file.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -98,7 +98,7 @@ const ALL = Array.from({ length: ROLE_SLOTS }, (_, r) => r);
 const ASSIGNED = ALL.filter((r) => r < VOXEL_ROLE_COUNT);
 const UNASSIGNED = ALL.filter((r) => r >= VOXEL_ROLE_COUNT);
 /** The roles the consumers' own checks knew: every assigned role but those added as rows since. */
-const COMPARED = ASSIGNED.filter((r) => r !== R.gas && r !== R.prop);
+const COMPARED = ASSIGNED.filter((r) => r !== R.gas && r !== R.prop && r !== R.barrier);
 
 const OLD_CONSTRUCTION: number[] = [R.wall, R.floor, R.roof, R.foundation, R.stair, R.pillar];
 const OLD_FRAME: number[] = [R.wall, R.floor, R.foundation, R.stair, R.pillar];
@@ -230,14 +230,14 @@ function placeholderClass(role: number): number {
 }
 
 describe('role traits table', () => {
-  it('has a row for each of the 16 role values: the record\'s twelve roles by name, four unassigned', () => {
+  it('has a row for each of the 16 role values: the record\'s thirteen roles by name, three unassigned', () => {
     expect(ROLE_TRAITS).toHaveLength(16);
     for (const [name, id] of Object.entries(VOXEL_ROLE)) expect(ROLE_TRAITS[id]!.name).toBe(name);
     for (const r of UNASSIGNED) expect(ROLE_TRAITS[r]!.name).toBeNull();
-    expect(ASSIGNED).toHaveLength(12);
-    expect(UNASSIGNED).toEqual([12, 13, 14, 15]);
-    expect(ASSIGNED.map((r) => roleShape(r))).toEqual(['none', 'fill', 'level', 'integrity', 'integrity', 'integrity', 'integrity', 'integrity', 'integrity', 'none', 'density', 'cover']);
-    expect(ASSIGNED.map((r) => roleTraits(r).medium)).toEqual(['none', 'none', 'liquid', 'none', 'none', 'none', 'none', 'none', 'none', 'none', 'gas', 'none']);
+    expect(ASSIGNED).toHaveLength(13);
+    expect(UNASSIGNED).toEqual([13, 14, 15]);
+    expect(ASSIGNED.map((r) => roleShape(r))).toEqual(['none', 'fill', 'level', 'integrity', 'integrity', 'integrity', 'integrity', 'integrity', 'integrity', 'none', 'density', 'cover', 'cover']);
+    expect(ASSIGNED.map((r) => roleTraits(r).medium)).toEqual(['none', 'none', 'liquid', 'none', 'none', 'none', 'none', 'none', 'none', 'none', 'gas', 'none', 'none']);
   });
 
   it('answers every consumer\'s question for each assigned role as the consumer\'s own check did', () => {
@@ -335,7 +335,7 @@ describe('role traits table', () => {
       expect(wgsl).toContain(`const ${name}: u32 = ${bits}u;`);
     }
     expect(roleTraitBits('stopsLight')).toBe(ASSIGNED.filter((r) => OLD.construction(r) || r === R.terrain).reduce((m, r) => m | (1 << r), 1 << R.prop));
-    expect(roleTraitBits('cover')).toBe(1 << R.prop);
+    expect(roleTraitBits('cover')).toBe((1 << R.prop) | (1 << R.barrier));
     expect(roleTraitBits('medium')).toBe((1 << R.liquid) | (1 << R.gas));
     expect(roleTraitBits('gas')).toBe(1 << R.gas);
     expect(wgsl).toContain('fn role_has(bits: u32, role: u32) -> bool');

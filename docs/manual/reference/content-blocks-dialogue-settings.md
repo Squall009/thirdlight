@@ -216,7 +216,7 @@ The scenes loaded when the game starts (without a flow).
 Imported models, audio, textures and fonts (their versions are written by the importer).
 
 - In every project: yes
-- Written by: [`publishAsset`](ops-detail-a-s.md#op-publishAsset), [`setAssetOptions`](ops-detail-a-s.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset), [`importAssets`](ops-detail-a-s.md#op-importAssets), [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
+- Written by: [`publishAsset`](ops-detail-a-s.md#op-publishAsset), [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset), [`importAssets`](ops-detail-a-s.md#op-importAssets), [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

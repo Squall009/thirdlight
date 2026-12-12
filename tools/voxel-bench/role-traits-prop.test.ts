@@ -125,7 +125,8 @@ WHOLE.add(key(13, 5, 8));
 
 describe('the prop role, value 11 of the role field', () => {
   it('is the record\'s twelfth role, and every consumer answers from its row', () => {
-    expect([P, VOXEL_ROLE_COUNT]).toEqual([11, 12]);
+    expect(VOXEL_ROLE_COUNT > P).toBe(true);
+    expect(P).toBe(11);
     expect(ROLE_TRAITS[P]).toEqual({ name: 'prop', nearBody: false, farBody: true, stopsLight: true, blocksWalkers: 'whole', collides: 'whole', regions: false, medium: 'none', shape: 'cover', portal: false, frame: false, mip: 'far', mipRank: 10 });
     expect([OPEN_ROLE[P], FAR_OPEN_ROLE[P], FAR_BODY_ROLE[P]]).toEqual([1, 0, 1]);
     expect([roleStopsLight(P), roleBlocksAt(P, true), roleBlocksAt(P, false), roleClosesRegions(P), isCoverRole(P), isFarBodyRole(P)]).toEqual([true, true, false, false, true, true]);

@@ -1068,7 +1068,7 @@ describe('the Scene view\'s rooms, as Play\'s', () => {
     scene.close();
   }, 120_000);
 
-  it('the Regions, Walk graph and Roles views: each built round the focus when on (a house room tinted, standing cells, the ground\'s and the house\'s roles\' faces), and cleared when off', async () => {
+  it('the Regions, Walk graph, Roles and Barriers views: each built round the focus when on (a house room tinted, standing cells, the ground\'s and the house\'s roles\' faces), and cleared when off', async () => {
     const focusM = inRoom(2);
     const scene = await sceneView(ALL, focusM);
     await scene.settle();
@@ -1077,7 +1077,7 @@ describe('the Scene view\'s rooms, as Play\'s', () => {
     const overlays = new SceneOverlays((m) => void (m.t === 'overlay' && sent.push(m)), () => focus);
     const ow = { name: 'a', streamer: scene.world, rooms: scene.rooms, ring: { loadRadius: 40, unloadRadius: 48, loadHeight: 24, unloadHeight: 28 }, grids: () => scene.grids };
     const last = (k: string) => sent.filter((m) => m.kind === k).at(-1);
-    overlays.set({ regions: true, walk: true, roles: true }, [ow]);
+    overlays.set({ regions: true, walk: true, roles: true, barriers: true }, [ow]);
     // The walk graph is made once switched on: built again as it fills.
     const t0 = performance.now();
     while (((last('walk')?.positions.length ?? 0) === 0 || scene.rooms.pending) && performance.now() - t0 < 30_000) {
@@ -1097,15 +1097,18 @@ describe('the Scene view\'s rooms, as Play\'s', () => {
     for (const name of ['terrain', 'wall', 'roof', 'foundation']) expect(roles.counts[name], name).toBeGreaterThan(0);
     // No face of a role the table draws as no body near (the door's opening, air).
     expect(roles.counts['opening']).toBeUndefined();
+    // The town marks no bounds: the Barriers view is built, empty.
+    expect(last('barriers')!.counts).toEqual({});
+    expect(last('barriers')!.positions.length).toBe(0);
     // Off: an empty overlay of each kind goes to the page, and the walk graph is let go.
     const before = sent.length;
-    overlays.set({ regions: false, walk: false, roles: false }, [ow]);
+    overlays.set({ regions: false, walk: false, roles: false, barriers: false }, [ow]);
     const off = sent.slice(before);
-    expect(off.map((m) => m.kind).sort()).toEqual(['regions', 'roles', 'walk']);
+    expect(off.map((m) => m.kind).sort()).toEqual(['barriers', 'regions', 'roles', 'walk']);
     for (const m of off) expect(m.positions.length).toBe(0);
     expect(scene.rooms.walk).toBeNull();
     overlays.poke(ow);
-    expect(sent.length).toBe(before + 3);
+    expect(sent.length).toBe(before + 4);
     scene.close();
   }, 120_000);
 });

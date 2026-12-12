@@ -189,6 +189,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         distances: { type: 'boolean', description: 'target="voxels" with points: the surfaces\' two distances too' },
         heights: { type: 'object', description: 'target="voxels": {min: [x, z], max: [x, z], step} a grid of top heights' },
         plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
+        roles: { type: 'object', description: 'target="voxels": {min: [x, y, z], max: [x, y, z]} the world grid\'s cells in that box (metres) counted by role name (barrier cells among them)' },
         heightmap: { type: 'object', description: 'target="voxels" without world: {image, size?, metresPerPixel?, origin?, heights?, noData?} an image of the game folder (where tl_content_upload writeTo writes) read as a heightmap import reads it (size, format; with the placement the extent and heights it would write)' },
         dir: { type: 'string', description: 'target="projectFiles": a folder relative to the game folder ("" = the game folder)' },
         assetId: { type: 'string' },
@@ -999,7 +1000,7 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
   // Voxel worlds: the project's worlds, or one world's cells and surfaces at points, top heights, large plants by tile.
   if (target === 'voxels') {
     const args: Record<string, unknown> = {};
-    for (const k of ['world', 'points', 'distances', 'heights', 'plants', 'heightmap'] as const) if (a[k] !== undefined) args[k] = a[k];
+    for (const k of ['world', 'points', 'distances', 'heights', 'plants', 'roles', 'heightmap'] as const) if (a[k] !== undefined) args[k] = a[k];
     const res = await ctx.client.command(ctx.projectId, { op: 'queryVoxels', args });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }

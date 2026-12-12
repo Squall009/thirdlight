@@ -59,6 +59,7 @@ import {
   fillLevel,
   gatherSurfaceCells,
   isCoverRole,
+  isFarBodyRole,
   roleBlocksAt,
   SHAPE_FULL,
   SURFACE_DISTANCE_CAP_M,
@@ -235,13 +236,14 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
   };
   /**
    * Whether a stamped object's whole cell stands on the surface (box column c, row): a trunk's foot, a rock. Its
-   * partial cells (a crown) close nothing over the ground, so plants grow under them.
+   * partial cells (a crown) close nothing over the ground, so plants grow under them; nor does a cell drawn nowhere
+   * (a barrier: it blocks walkers only).
    */
   const wholeCoverOver = (c: number, row: number): boolean => {
     if (row + 1 >= sy) return false;
     const v = values[c * sy + row + 1]!;
     const role = valueRole(v);
-    return v !== 0 && isCoverRole(role) && roleBlocksAt(role, valueShape(v) === SHAPE_FULL);
+    return v !== 0 && isCoverRole(role) && isFarBodyRole(role) && roleBlocksAt(role, valueShape(v) === SHAPE_FULL);
   };
   /** The ground of box surface (cx, cz, row) for the point (x, z). */
   const answer = (x: number, z: number, cx: number, cz: number, row: number): ScatterGround => {
@@ -341,7 +343,7 @@ export function voxelPointScatterSurface(src: PointSurfaceSource, species: Voxel
     const v = src.value(cx, row, cz);
     const above = src.value(cx, row + 1, cz);
     const aboveRole = valueRole(above);
-    const whole = above !== 0 && isCoverRole(aboveRole) && roleBlocksAt(aboveRole, valueShape(above) === SHAPE_FULL);
+    const whole = above !== 0 && isCoverRole(aboveRole) && isFarBodyRole(aboveRole) && roleBlocksAt(aboveRole, valueShape(above) === SHAPE_FULL);
     const y = (row + fillLevel(valueRole(v), valueShape(v)) / SHAPE_FULL) * cellM;
     const g: ScatterGround = { x, y, z, slope: 0, wall: false, nx: 0, ny: 1, nz: 0, cavity: () => 0, layer: () => 0 };
     if (!species.grows(valueMaterial(v)) || whole || clearedByProp(species.clear, x, y, z)) return g;

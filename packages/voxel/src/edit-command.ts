@@ -1,5 +1,5 @@
 /**
- * Voxel edit commands, stroke command format v6: one command is one stroke (a brush
+ * Voxel edit commands, stroke command format v9: one command is one stroke (a brush
  * drag, a box fill, a stamp, a flood to a level, a box of cells copied, or a runtime
  * set/dig of a few cells), so undo,
  * MCP, the editor and game sessions edit at a useful granularity and history
@@ -47,6 +47,12 @@
  * edit layer). Only the world grid's strokes name one (a structure grid is
  * not a layer). Versions 2–7 are read as before and stay what they are.
  *
+ * Version 9 adds to version 8 and changes nothing of it: a fill's `mask`
+ * (edit-mask.ts), the columns of its box it writes, as run lengths or a
+ * polygon in metres (a 1-bit raster between the box's two heights). A fill
+ * without one writes its whole box as before. Versions 2–8 are read as
+ * before and stay what they are.
+ *
  * Positions are in cells of the command's grid (the world grid, or a
  * structure's own grid), continuous: cell (x, y, z) spans [x, x + 1) on each
  * axis, so its centre is x + 0.5.
@@ -56,15 +62,16 @@ import { heldWetness, MATERIAL_ID_MAX, SHAPE_FULL, VOXEL_ROLE_COUNT, WETNESS_MAX
 import { VOXEL_GRID_ID_MAX, WORLD_GRID_ID } from './region-file';
 import { LAYER_ID_MAX } from './layers/layer-format';
 import { isGasRole, isMediumRole } from './role-traits';
+import { canonicalFillMask, FillMaskError, maskColumns, type FillMask } from './edit-mask';
 
 /** The edit command format this build writes. */
-export const VOXEL_EDIT_VERSION = 8;
+export const VOXEL_EDIT_VERSION = 9;
 
 /** The edit command versions this build reads: each is read as it was written. */
-export const VOXEL_EDIT_VERSIONS: readonly number[] = Object.freeze([2, 3, 4, 5, 6, 7, 8]);
+export const VOXEL_EDIT_VERSIONS: readonly number[] = Object.freeze([2, 3, 4, 5, 6, 7, 8, 9]);
 
 /** A version this build reads. */
-export type EditVersion = 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type EditVersion = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 /**
  * What a stroke does to the cells it covers:
@@ -182,6 +189,8 @@ export interface FillEdit extends EditBase, PaintOnly {
   readonly max: readonly [number, number, number];
   readonly mode: EditMode;
   readonly voxel?: EditVoxel;
+  /** Version 9: the columns of the box it writes (absent: every column). */
+  readonly mask?: FillMask;
 }
 
 /**
@@ -222,7 +231,7 @@ export interface DigEdit extends EditBase {
  * the media it reaches instead.
  */
 export interface FloodEdit extends EditBase {
-  readonly v: 3 | 4 | 5 | 6 | 7 | 8;
+  readonly v: 3 | 4 | 5 | 6 | 7 | 8 | 9;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];
@@ -249,7 +258,7 @@ export type CopyTurn = 0 | 1 | 2 | 3;
  * are left out of the canonical form, so one copy has one payload.
  */
 export interface CopyEdit extends EditBase {
-  readonly v: 4 | 5 | 6 | 7 | 8;
+  readonly v: 4 | 5 | 6 | 7 | 8 | 9;
   readonly kind: 'copy';
   /** The source cells, both corners inclusive. */
   readonly min: readonly [number, number, number];
@@ -418,7 +427,7 @@ function cellList(v: unknown, path: string): number[] {
 }
 
 /** A copy's fields rebuilt (version 4): the source box, where it lands (inside the world), and its options. */
-function copyEdit(o: Json, grid: number, v: 4 | 5 | 6 | 7 | 8): CopyEdit {
+function copyEdit(o: Json, grid: number, v: 4 | 5 | 6 | 7 | 8 | 9): CopyEdit {
   only(o, '', ['v', 'grid', 'kind', 'min', 'max', 'to', 'turn', 'mirror', 'move', 'skipAir']);
   const min = triple(o.min, '/min', (x, p) => int(x, p, -0x8000, 0x7fff));
   const max = triple(o.max, '/max', (x, p) => int(x, p, -0x8000, 0x7fff));
@@ -450,6 +459,18 @@ function paintOnly(given: unknown, mode: BrushMode, v: EditVersion): { only?: nu
   if (!Array.isArray(given) || given.length === 0 || given.length > PAINT_ONLY_MAX) throw new EditCommandError('/only', `expected 1 … ${PAINT_ONLY_MAX} material ids`);
   const ids = given.map((m, i) => int(m, `/only/${i}`, 1, MATERIAL_ID_MAX));
   return { only: [...new Set(ids)].sort((a, b) => a - b) };
+}
+
+/** A fill's mask (version 9; the field is refused as unknown before): its canonical form, or nothing. */
+function fillMask(given: unknown, min: readonly number[], max: readonly number[]): { mask?: FillMask } {
+  if (given === undefined) return {};
+  const { width, depth } = maskColumns(min, max);
+  try {
+    return { mask: canonicalFillMask(given, width, depth) };
+  } catch (e) {
+    if (e instanceof FillMaskError) throw new EditCommandError(`/mask${e.path}`, e.message);
+    throw e;
+  }
 }
 
 /** A smooth's or a flatten's strength (version 6; read only there): 0 … 1, absent 1. */
@@ -500,13 +521,13 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
       break;
     }
     case 'fill': {
-      only(o, '', ['v', 'grid', 'kind', 'min', 'max', 'mode', 'voxel', 'only']);
+      only(o, '', v >= 9 ? ['v', 'grid', 'kind', 'min', 'max', 'mode', 'voxel', 'only', 'mask'] : ['v', 'grid', 'kind', 'min', 'max', 'mode', 'voxel', 'only']);
       const min = triple(o.min, '/min', (x, p) => int(x, p, -0x8000, 0x7fff));
       const max = triple(o.max, '/max', (x, p) => int(x, p, -0x8000, 0x7fff));
       if (min[0] > max[0] || min[1] > max[1] || min[2] > max[2]) throw new EditCommandError('/max', 'max below min');
       if (!cellInWorld(...min) || !cellInWorld(...max)) throw new EditCommandError('/min', 'box outside the world');
       const mv = modeVoxel(o, '', v);
-      cmd = { v, grid, kind, min, max, ...mv, ...paintOnly(o.only, mv.mode, v) };
+      cmd = { v, grid, kind, min, max, ...mv, ...paintOnly(o.only, mv.mode, v), ...fillMask(o.mask, min, max) };
       break;
     }
     case 'stamp': {
@@ -545,11 +566,11 @@ export function canonicalEditCommand(input: unknown): VoxelEditCommand {
         fade = num(o.fade, '/fade');
         if (fade <= 0) throw new EditCommandError('/fade', 'a fade is > 0 (leave it out for full density everywhere)');
       }
-      cmd = { v: (v >= 4 ? v : 3) as 3 | 4 | 5 | 6 | 7 | 8, grid, kind, seed, level: num(o.level, '/level'), value, reach, ...(fade !== undefined ? { fade } : {}) };
+      cmd = { v: (v >= 4 ? v : 3) as 3 | 4 | 5 | 6 | 7 | 8 | 9, grid, kind, seed, level: num(o.level, '/level'), value, reach, ...(fade !== undefined ? { fade } : {}) };
       break;
     }
     case 'copy':
-      cmd = copyEdit(o, grid, v >= 5 ? (v as 5 | 6 | 7 | 8) : 4);
+      cmd = copyEdit(o, grid, v >= 5 ? (v as 5 | 6 | 7 | 8 | 9) : 4);
       break;
   }
   if (waterTable) {

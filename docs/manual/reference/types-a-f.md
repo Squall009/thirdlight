@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to FootprintPolygon)
+# Types (AcknowledgeBehaviorTrustArgs to FogConfig)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -663,7 +663,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * are left out of the canonical form, so one copy has one payload.
  */
 interface CopyEdit extends EditBase {
-  readonly v: 4 | 5 | 6 | 7 | 8;
+  readonly v: 4 | 5 | 6 | 7 | 8 | 9;
   readonly kind: 'copy';
   /** The source cells, both corners inclusive. */
   readonly min: readonly [number, number, number];
@@ -1164,7 +1164,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A version this build reads. */
-type EditVersion = 2 | 3 | 4 | 5 | 6 | 7 | 8;
+type EditVersion = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 ```
 
 <a id="type-edit-voxel"></a>
@@ -1486,7 +1486,19 @@ interface FillEdit extends EditBase, PaintOnly {
   readonly max: readonly [number, number, number];
   readonly mode: EditMode;
   readonly voxel?: EditVoxel;
+  /** Version 9: the columns of the box it writes (absent: every column). */
+  readonly mask?: FillMask;
 }
+```
+
+<a id="type-fill-mask"></a>
+### FillMask
+
+Declared in `packages/voxel/src/edit-mask.ts`.
+
+```ts
+/** A fill's mask: run lengths over its box's columns, or a polygon in metres. */
+type FillMask = { readonly runs: readonly number[] } | { readonly polygon: readonly number[] };
 ```
 
 <a id="type-flood-edit"></a>
@@ -1502,7 +1514,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * the media it reaches instead.
  */
 interface FloodEdit extends EditBase {
-  readonly v: 3 | 4 | 5 | 6 | 7 | 8;
+  readonly v: 3 | 4 | 5 | 6 | 7 | 8 | 9;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];
@@ -1579,18 +1591,5 @@ interface FogConfig {
   near?: number;
   far?: number;
   density?: number;
-}
-```
-
-<a id="type-footprint-polygon"></a>
-### FootprintPolygon
-
-Declared in `packages/voxel/src/structures/definition.ts`.
-
-```ts
-interface FootprintPolygon {
-  readonly id: string;
-  /** Corners in cells, [x, z]; edges run along x or z, closed back to the first. */
-  readonly points: readonly (readonly [number, number])[];
 }
 ```

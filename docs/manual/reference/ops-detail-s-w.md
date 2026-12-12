@@ -1,8 +1,51 @@
-# Command op arguments (setBehaviorProperties to writeKitTestScene)
+# Command op arguments (setAssetOptions to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setAssetOptions"></a>
+## setAssetOptions
+
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+interface SetAssetOptionsArgs {
+  assetId: string;
+  vertexColors?: 'data' | StoredVertexColors;
+  /** The default material mapping of every placement (null = none). */
+  materials?: Record<string, string> | null;
+  /** An animation-only file whose clips play on this model asset's rig (null = its clips are its own). */
+  clipsFor?: string | null;
+  /** The asset file's path in the game folder (any kind): a file moved there keeps its asset and every reference to it. */
+  sourcePath?: string;
+  /** Audio only: how the game holds the file (null = the default for its length). */
+  loadType?: 'decode-on-load' | 'decode-while-playing' | 'stream' | null;
+  /** Audio only: read with the scene that uses it (true, the default) or only when played. */
+  preload?: boolean;
+  /** Texture only: stream its mips (null = the default: on for a KTX2 texture over 1024 px). */
+  streaming?: boolean | null;
+  /** Model only: its LOD group settings — switch points and cull size (null = the defaults). */
+  lod?: ModelLodSettings | null;
+  /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
+  occluder?: ModelOccluderMode;
+  /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */
+  voxelStamp?: ModelVoxelStamp | null;
+}
+```
+
+<a id="op-setBehaviorGroups"></a>
+## setBehaviorGroups
+
+Writes: [`content.behaviorGroups`](content-blocks-animators.md#content-behaviorGroups).
+
+Arguments (`args`):
+
+```ts
+{ groups: string[] }
+```
 
 <a id="op-setBehaviorProperties"></a>
 ## setBehaviorProperties

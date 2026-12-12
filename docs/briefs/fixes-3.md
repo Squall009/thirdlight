@@ -7,7 +7,7 @@ for now (owner). Order: W1, U4 first (the owner's), then the rows top to bottom.
 
 | # | Fix | From | State |
 |---|---|---|---|
-| W1 | A `barrier` role: a cheap voxel way to mark player bounds. A new row in the role traits table (not drawn near or far, open to light, blocks walkers = collides; what `checkRoleTraits` already allows, shape `cover`); a bulk write of the role from a 1-bit mask between two heights as one undo step (a mask image or a polygon in metres); the editor shows barrier cells as an overlay in the world edit mode (off in Play); `queryVoxels` counts them | TOP W1; owner "a cheap voxel way to mark player bounds" | open |
+| W1 | A `barrier` role: a cheap voxel way to mark player bounds. A new row in the role traits table (not drawn near or far, open to light, blocks walkers = collides; what `checkRoleTraits` already allows, shape `cover`); a bulk write of the role from a 1-bit mask between two heights as one undo step (a mask image or a polygon in metres); the editor shows barrier cells as an overlay in the world edit mode (off in Play); `queryVoxels` counts them | TOP W1; owner "a cheap voxel way to mark player bounds" | done — role `barrier` (12); `editVoxels` v9 fill `mask` (runs, polygon, image); `queryVoxels` `roles` counts; Barriers view forced on in world/structure edit (look unverified in a browser), COMMIT |
 | U4 | A player may type any server: an endpoint can be declared player-chosen (`address: "player"`); `ctx.net.open(id, {url})` takes the URL then; the engine accepts only `wss://` (plain `ws://` only to localhost and private addresses, in Play), refuses userinfo, and names the reason; Play's policy (`static-routes.ts:75`) and the export's allow `wss:` for a project that declares such an endpoint, exact URLs otherwise. Design checked by the independent reviewer before it is built (U4.0) | TOP U4; owner (register 2026-12-12) | design approved-with-changes by the reviewer (`docs/briefs/u4-design.md`); building |
 | W3 | `importAssets {generateLods}` "internal error" on a 2-primitive GLB: in `glb-lods.ts` `levelsOf`, a primitive the simplifier gives no level reads `p[-1]`. Such a primitive keeps its own indices at every level; any other throw becomes a named reason. Test with a two-primitive file where one primitive cannot simplify | TOP W3 | open |
 | W5 | 4096² PNG to UASTC with mips: measure on this host (bench, not a unit test); then fix the manual's "about 40 s" (`assets.md:205`) or the encode (mips in parallel workers) if it is slower than intended. A cost goes to `docs/perf-recommendations.md` | TOP W5 | open |
@@ -34,6 +34,14 @@ lead follows):
   through: it is not a body). It is a role, so the brushes paint it like any role and hand edits land on a manual
   layer. A new role is a row whose traits' values already exist; if the table needs a new trait, stop and ask the
   reviewer.
+- W1 (built): the row is `barrier` (12): `blocksWalkers`/`collides` true (any coverage blocks, not `whole`), `mip` never,
+  dry. The bulk write is `editVoxels`' `fill` with a new `mask` (edit command v9, add-only): `{runs}` over the box's
+  columns, `{polygon}` in metres, or `{image}` (one pixel a column from the box's min corner, set above half its range)
+  read by the backend (undo timeline) into runs. A cell holds one value: water and fog do not enter a barrier cell
+  (noted for after). Plants still grow under it; a stamp's no-collide box leaves a barrier blocking. Derived version
+  not raised (no world before held role 12). `queryVoxels {world, roles: {min, max}}` counts cells by role name (at
+  most 2^24 cells). The editor's View → Voxels → Barriers (magenta faces), on by itself in the world and structure
+  editors; never in Play or exports (they ship the cells, which only block).
 - U4: the owner wants any server a player types ("people that can host their own at any url"), as the revived game
   does today. Default design above; the reviewer checks the policy (a `wss:` scheme source vs a typed list), what the
   export does, and the refusals, before a line is built. No allowlist the owner keeps.

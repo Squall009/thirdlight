@@ -35,7 +35,9 @@ A voxel stores four things (format spec §2.2): a material, a **role**, a shape 
 (owner 2026-11-02) and an eleventh, `gas`, was added (owner 2026-11-26: G1 of plan 47b, add-only; no case, slot or
 rule of this page changes, a gas cell is open as air is), and a twelfth, `prop` (owner 2026-11-29: P1 of plan 47p,
 add-only; no case, slot or rule of this page changes: a prop cell is open to the cases and pieces as air is, and no
-piece stands on it); values 12–15 are refused until a later spec assigns them.
+piece stands on it), and a thirteenth, `barrier` (owner 2026-12-12: W1 of fix batch 3, add-only; no case, slot or rule
+of this page changes: a barrier cell is open to the cases and pieces as air is); values 13–15 are refused until a
+later spec assigns them.
 
 | Role | Value | Kind | Its shape means | What draws it |
 |---|---|---|---|---|
@@ -51,6 +53,7 @@ piece stands on it); values 12–15 are refused until a later spec assigns them.
 | opening | 9 | open | — | nothing: the gap a door or window prop fills (47a); the walls' edges round it are drawn **flush** (§3) |
 | gas | 10 | gas | density (0–15, 15 its material's full density) | its own derived part (47b); open for pieces, as air |
 | prop | 11 | object | coverage (1–14 a part of the cell, 15 whole; 0 written as air) | nothing near (the object's own model is drawn there; whole cells collide, block walkers and stop light); far, a body in its material where its cells cover half or more (format spec §2.2); open for pieces, as air |
+| barrier | 12 | bounds | coverage (any share blocks) | nothing, near or far: walkers and collision stop at it, light, the regions and the coarser levels read it as air; open for pieces, as air |
 
 **Construction differs from terrain and liquid in one way that matters here:** a construction cell is a whole
 0.5 m block or nothing. Its shape field is not a fill but its **integrity** (owner 2026-11-04): 15 is intact, lower

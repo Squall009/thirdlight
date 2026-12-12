@@ -21,7 +21,11 @@ the [voxel chapter](index.md).
     flush with its faces, so nothing stands in the doorway; a dug hole is
     air and its edges are dressed as any other), 10 gas (fog or smoke: open
     like air to everything that collides, walks, stops light or draws a
-    surface; it is drawn as fog: [Fog](fog.md)). Edges, corners and roof edges are not
+    surface; it is drawn as fog: [Fog](fog.md)), 11 prop (a stamped
+    object's cells: [Props and plants](props-and-plants.md)), 12 barrier
+    (player bounds: drawn nowhere, near or far, open to light, but walkers
+    and bodies are stopped by it at any shape; written in bulk from a mask:
+    [Edits](edits.md#player-bounds-a-barrier-from-a-mask)). Edges, corners and roof edges are not
     roles: they follow from how the cells are arranged. Beams and banisters
     are not part of voxel worlds: cells laid as one are plain voxels. What
     collides, blocks walking and lets light through is the cells, never the
@@ -31,8 +35,10 @@ the [voxel chapter](index.md).
     building roles (wall, floor, roof, foundation, stair, pillar) it is the
     cell's **integrity**: 15 intact, lower damaged (see *Damage* under
     [Voxel kits](kits.md#voxel-kits)); a building cell is always a whole block.
-    For a gas it is the **density**: 15 is its material's full density;
-  - **wetness** — 0 (dry) to 7 (a gas holds none: always 0): as it rises the surface darkens, gets
+    For a gas it is the **density**: 15 is its material's full density; for
+    a prop or a barrier the share of the cell it covers (a barrier blocks at
+    any share);
+  - **wetness** — 0 (dry) to 7 (a gas, a prop or a barrier holds none: always 0): as it rises the surface darkens, gets
     smoother and loses its fine relief, and water fills the low parts of its
     texture first (the cracks between stones, then more) until level 7
     stands as water in the low parts.

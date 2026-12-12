@@ -107,6 +107,23 @@ of a 1 m ball at cell (0, 4, 0):
   liquid or a gas named there too: `{"mode": "paint", "only": [193],
   …}` repaints one wall material and nothing beside it. Before `"v": 7`
   a paint changes every cell that is not air, as it always did.
+- **A fill's mask.** From `"v": 9` a `fill` takes `"mask"`: the columns of
+  its box it writes, each from the box's bottom row to its top (a 1-bit
+  raster between two heights). `{"runs": [unset, set, unset, …]}` gives run
+  lengths over the box's columns row by row (x fastest, then along +z; the
+  first run is the unset one, 0 when the first column is set; they add up
+  to the box's columns). `{"polygon": [x, z, x, z, …]}` gives corners in
+  **metres** (at least three): a column whose centre lies inside is written
+  (even-odd, so an outline that crosses back over itself leaves a hole).
+  `{"image": "maps/bounds.png"}` names a file of the game folder (the
+  heightmap readers': PNG of 1, 8 or 16 bits, TIFF, …), one pixel a column
+  from the box's min corner (pixel (i, j) is column (min x + i, min z + j),
+  rows top first along +z): its size must be the box's columns, and a pixel
+  above half its range is set. The backend reads it into runs before the
+  stroke runs; an image it cannot read, or of another size, is refused with
+  `invalid_args` at `/args/command/mask/image`. Any mode masks alike, and
+  a masked stroke lands where any stroke does (a layered world's Hand edits
+  layer), one undo step.
 - **What follows a stroke.** A [water body](water.md) whose reach a stroke
   meets writes its water again in the same step, and a [fog body](fog.md)
   whose box it meets its fog; a [spline](splines.md) that writes voxels
@@ -125,6 +142,31 @@ of a 1 m ball at cell (0, 4, 0):
   `revision_conflict`, `world_not_found`,
   and `invalid_args` naming the bad field. A request id sent again answers
   once and applies nothing.
+
+## Player bounds: a barrier from a mask
+
+The `barrier` role (12) marks where players may not go: nothing draws its
+cells, near or far, and light, the open regions and the coarser levels read
+them as air, but walkers (the walk graph, `ctx.voxels.findPath`, a character
+controller) and bodies stop at them at any shape. Plants still grow on the
+ground under them. A cell holds one value, so water and fog do not enter a
+barrier cell: start a fence above the water, or leave the water's columns
+out of the mask. Write bounds with a fill in `place` mode and a mask, from
+the lowest row they cover to the highest, as one undo step:
+
+```json
+{"op": "editVoxels", "args": {"world": "slice", "command":
+  {"v": 9, "grid": 0, "kind": "fill", "min": [0, 0, 0], "max": [511, 5, 703],
+   "mode": "place", "voxel": {"material": 1, "role": 12, "wetness": 0},
+   "mask": {"image": "maps/blocked.png"}}}}
+```
+
+The material is any material id; it is never drawn. A `dig` with the same
+mask takes them away again (and everything else in those cells). Count them
+back with `queryVoxels {world, roles: {min, max}}`
+([Read a world](agents.md)); the editor shows them in the world editor
+([Barriers](map-and-views.md)), never in Play or an export, which ship
+them as cells that only stop walkers and bodies.
 
 ## Copy and paste: a box of cells
 

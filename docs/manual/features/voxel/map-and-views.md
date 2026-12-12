@@ -47,7 +47,7 @@ light.
   cursor**) pins the subject at the voxel point under the cursor instead,
   measured as a character standing there; **P** again lets it follow the
   selection. A pin on no voxel surface is refused with a notice.
-- **View → Voxels** holds three debug views, each an unlit tint drawn over
+- **View → Voxels** holds four debug views, each an unlit tint drawn over
   the near surfaces, never in Play or an export:
   - **Regions**: each enclosed room in a colour of its own, a region not
     yet known in grey, doors and windows (portals) in cyan; the outdoors is
@@ -59,8 +59,13 @@ light.
     colour (terrain, wall, floor, roof, foundation, stair, pillar; the
     colours come from the role table, so a new role gets one). Round where
     the view looks, structures included.
+  - **Barriers**: the faces of the cells nothing draws but walkers and
+    bodies meet (the `barrier` role: player bounds), in magenta. Round where
+    the view looks, structures included. It is on by itself while the world
+    editor or a structure editor is open (the menu reads *on in the
+    editor*), so the bounds you mark show as you mark them.
 - Nothing is saved; the voxel world page draws the same Regions and Walk
   graph overlays (`?regions=1`, `?walk=1`). The editor page's
-  `?voxelViews=regions,walk,roles` and `?cutaway=1` start with them on.
+  `?voxelViews=regions,walk,roles,barriers` and `?cutaway=1` start with them on.
 
 Next: [Streaming, levels and the far field](streaming.md).

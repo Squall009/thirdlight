@@ -229,7 +229,7 @@ runtime overlay all hold whole values, so reading or writing a voxel is one 32-b
 | Bits | Field | Values | Notes |
 |---|---|---|---|
 | 0–11 | material | 0 = air, 1–4,095 (`MATERIAL_ID_MAX`) | 4,096 ids a world: a format width, not a count cap on anything else (O12, owner). The id refers to the material record (46d) |
-| 12–15 | role | see the role table; 12 assigned (10 until G1, 2026-11-26; 11 until P1, 2026-11-29), 16 at most | Unassigned values are refused by every writer and reader (`VOXEL_ROLE_COUNT`) |
+| 12–15 | role | see the role table; 13 assigned (10 until G1, 2026-11-26; 11 until P1, 2026-11-29; 12 until W1, 2026-12-12), 16 at most | Unassigned values are refused by every writer and reader (`VOXEL_ROLE_COUNT`) |
 | 16–19 | shape | 0 empty … 15 full (`SHAPE_FULL`) | 16 levels, stored for every voxel inside the value: the fill for terrain, the fill level for liquid, the **integrity** for construction roles (wall, floor, roof, foundation, stair, pillar: 15 intact, lower a damage stage, air broken; owner 2026-11-04, no new bits; §3.7 *Kits*), the **density** for gas (0 none, 15 its material's full density; G1), the **coverage** for prop (1–14 the share of the cell an object covers, 15 whole; P1). Derived consumers read it on a 0–255 scale (`shapeDensity` = shape × 17) |
 | 20–22 | wetness | 0 dry … 7 (`WETNESS_MAX`); 0 for a gas (G1) and a prop (P1) | Feeds the shader data only. Authored in base files, set at runtime in the overlay. The shader darkens albedo, lowers roughness and fills in normals as it rises (R111; the 45.10b slice shader only darkens) |
 | 23–31 | reserved | must be 0 | 9 bits. A value with any set is refused everywhere raw values are read. O15 (shoreline / liquid level in a ground cell) is the first candidate |
@@ -295,6 +295,14 @@ before it is voxelized (its command carries yaw and scale, §3.3); everything fi
   rank 10, after terrain (§3.7 *Voxel mips*). What the derive makes of it: §3.7 *Derived data 35 → 36*. Where its
   cells live: the prop overlay (§3.2 *World manifest*). A stroke's voxel may still name it (the format refuses no
   role a command names); nothing but the backend's overlay writer is meant to write it.
+- **Role `barrier`, value 12 (W1, fix batch 3; owner 2026-12-12; add-only).** One more value of the role bits: no bit
+  is added, record value form 2 and every stored version stand; a world written before it holds no value 12, and an
+  older build refuses one that does. `VOXEL_ROLE_COUNT` is 13; values 13–15 are refused. Its row is a cover row
+  drawn nowhere: not near, not far, kept in no coarser level (`mip` never), stopping no light, open to the regions;
+  it blocks walkers and collides at any shape (`blocksWalkers`, `collides` true: a coverage of 1 blocks as 15 does).
+  Its material is any id (never drawn), its wetness 0 (`isDryRole`, as a prop's). A cell holds one value, so the
+  level fill, the sea and fog do not enter it. Written in bulk by a fill's `mask` (edit command v9). The derived
+  version is not raised: no world before it holds the value, so no derived result changes.
 - **Record value form 2** (`RECORD_VALUE_FORM`, `checkValueForm`). Every format that stores raw values outside the
   chunk codec names the form it holds: the region file (header byte 10), the undo record (byte 7), the save (byte 8)
   and the structure overrides (byte 6). Form 2 is the u32 above. Form 1 (the draft 23/4/5 value with the shape beside

@@ -1,8 +1,21 @@
-# Types (FRAME_RATE_CAPS to PropertyDeclaration)
+# Types (FootprintPolygon to PropertyBounds)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-footprint-polygon"></a>
+### FootprintPolygon
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface FootprintPolygon {
+  readonly id: string;
+  /** Corners in cells, [x, z]; edges run along x or z, closed back to the first. */
+  readonly points: readonly (readonly [number, number])[];
+}
+```
 
 <a id="type-frame-rate-caps"></a>
 ### FRAME_RATE_CAPS
@@ -1629,16 +1642,5 @@ Declared in `packages/project-model/src/types-v2.ts`.
 interface PropertyBounds {
   min: Vec3;
   max: Vec3;
-}
-```
-
-<a id="type-property-declaration"></a>
-### PropertyDeclaration
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-interface PropertyDeclaration {
-  properties: DeclaredProperty[];
 }
 ```

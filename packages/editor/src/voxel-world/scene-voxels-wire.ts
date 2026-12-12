@@ -62,8 +62,10 @@ export type SceneVoxelsOut =
   | { readonly t: 'overlay'; readonly world: string; readonly kind: VoxelViewKind; readonly positions: Float32Array; readonly colours: Float32Array; readonly lines?: Float32Array; readonly counts: Readonly<Record<string, number>> };
 
 /** The Scene view's voxel debug views (the View menu's Voxels). */
-export type VoxelViewKind = 'regions' | 'walk' | 'roles';
+export type VoxelViewKind = 'regions' | 'walk' | 'roles' | 'barriers';
 export type VoxelViewsOn = Readonly<Record<VoxelViewKind, boolean>>;
+/** Every view, in the menu's order. */
+export const VOXEL_VIEW_KINDS: readonly VoxelViewKind[] = Object.freeze(['regions', 'walk', 'roles', 'barriers']);
 
 /** What a world's open regions cost the view's worker so far (scene-voxels-rooms.ts), beside its streamer's derive. */
 export interface SceneRoomsState {

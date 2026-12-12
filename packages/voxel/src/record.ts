@@ -4,8 +4,8 @@
  *
  *   bits  0–11  material   (4,096 ids a world; 0 is air)
  *   bits 12–15  role       (what the voxel is for: terrain, wall, roof, …)
- *   bits 16–19  shape      (16 levels: a fill, a liquid's level, a block's integrity, a gas's density, a prop's coverage)
- *   bits 20–22  wetness    (0 dry … 7 soaked; a gas or a prop holds none)
+ *   bits 16–19  shape      (16 levels: a fill, a liquid's level, a block's integrity, a gas's density, a prop's or a barrier's coverage)
+ *   bits 20–22  wetness    (0 dry … 7 soaked; a gas, a prop or a barrier holds none)
  *   bits 23–31  reserved   (0; the next per-voxel field takes them)
  *
  * The value is the unit everywhere: palettes, aprons, cell deltas, region
@@ -55,10 +55,11 @@ export const VOXEL_ROLE = Object.freeze({
   opening: 9,
   gas: 10,
   prop: 11,
+  barrier: 12,
 });
 
 /** Roles assigned so far; a stored role of this value or above is refused. */
-export const VOXEL_ROLE_COUNT = 12;
+export const VOXEL_ROLE_COUNT = 13;
 
 // The traits table's rows are these roles: a name a row, and no row past the assigned ones.
 for (let r = 0; r < ROLE_SLOTS; r++) {
