@@ -486,7 +486,7 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
 | 56.14 | done — bounded far build (`voxel-far-build.ts`): columns written as made under content keys (`columns/`, format 7), levels a file group at a time, bricks as they land; keyed rebuild and resume; pause/cancel on the far bake route; 2 new unit tests; f76e543d6 |
 | 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; 3b4801f6b |
-| 56.15 | done — heightmap layer (image read once into `HEIGHTMAP_GRID` grids, folded as the import writes); `importHeightmap` sets one in a layered world (undo by its kept files); a heightmap start makes a stack keyed current; 2 HTTP tests (cells equal today's import, recompiled under a surviving dig, undo); COMMIT |
+| 56.15 | done — heightmap layer (image read once into `HEIGHTMAP_GRID` grids, folded as the import writes); `importHeightmap` sets one in a layered world (undo by its kept files); a heightmap start makes a stack keyed current; 2 HTTP tests (cells equal today's import, recompiled under a surviving dig, undo); d72eecf3f |
 | 56.16–56.21 (56b) | not started |
 
 ## Results
