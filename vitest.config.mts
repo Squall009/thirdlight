@@ -63,6 +63,12 @@ const ISOLATED_KINDS: readonly { readonly why: string; readonly is: (text: strin
     is: (t) => /physicsMemoryBytes3D\(|process\.memoryUsage\(/.test(t),
   },
   {
+    // A voxel worker pool run by an earlier file records its jobs into the page's recorder (an open frame between
+    // frames keeps them), so a file that reads it saw another file's job time in its own frame.
+    why: 'reads the page profiler every file in the process records into',
+    is: (t) => /\bthreadProfiler\b/.test(t),
+  },
+  {
     why: 'vi.mock does not take on a module the worker already loaded for an earlier file',
     is: (t) => /\bvi\.(mock|doMock)\(/.test(t),
   },
