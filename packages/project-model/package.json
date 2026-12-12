@@ -45,7 +45,8 @@
     "./shape-2d-3d": "./src/shape-2d-3d.ts",
     "./content-helpers": "./src/content-helpers.ts",
     "./request-id": "./src/request-id.ts",
-    "./authoring-rules": "./src/authoring-rules.ts"
+    "./authoring-rules": "./src/authoring-rules.ts",
+    "./net-endpoints": "./src/net-endpoints.ts"
   },
   "dependencies": {
     "@thirdlight/shared": "0.1.0",
