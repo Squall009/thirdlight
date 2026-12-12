@@ -21,7 +21,7 @@ for now (owner). Order: W1, U4 first (the owner's), then the rows top to bottom.
 | E87 | Play's diagnostics trim keeps the voxel world's row (drops other rows first) | Skyforge E87 | done — `runtime.voxelWorlds` is kept through the other lists, log lines and parts (the runtime's own fields too) and cut, oldest first, only before the errors, 9be77e93 |
 | D1 | `ctx.effects.setParams(handle, values)` changes a running effect's exposed parameters | demo | done — `setParams` → `{ok, changed}` or `unknown_handle`/`unknown_param`/`invalid` (snapshot `effectParameters` from the manifest); player merges onto the play (CPU instance, GPU slot row); look in a browser unverified, 815f9f16 |
 | D2 | Residency events (a region or chunk arriving, leaving) in `ctx.voxels.changes` | demo | done — `VoxelChange.kind` `edit`/`loaded`/`unloaded`: at most one entry each way a world a step, each piece (structures' too) once each way, resident when told; real-worker test, a85748fa |
-| D3 | LOD screen sizes per stamped piece and per plant species (fields, absent = today's) | demo | open |
+| D3 | LOD screen sizes per stamped piece and per plant species (fields, absent = today's) | demo | done — optional `lod` {screenSizes, cullSize} on the model component, a scatter rule and a dressing species, over the asset's; templates keyed by it; scatter card rows unverified in a browser, 7baceaeaf |
 | D4 | `interactor.strength` writable from scripts | demo | open |
 | D5 | Wakes from scripted movers (an object moved by script through water makes a wake as a body does) | demo | open |
 | D6 | The interaction field's pass time through MCP (`tl_diagnostics`) | demo | open |
