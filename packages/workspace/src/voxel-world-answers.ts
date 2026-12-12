@@ -660,6 +660,8 @@ export interface FarBuild {
   lost: boolean;
   /** Its world was renamed or deleted while it ran: it lands nowhere, and removes what it wrote. */
   cancelled: boolean;
+  /** Set to stop it at its next column or file (a pause, a cancel, its world let go of); its folder stays unless cancelled. */
+  readonly stop: Int32Array;
   done: Promise<void>;
 }
 

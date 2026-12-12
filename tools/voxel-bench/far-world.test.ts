@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildFarNode, farCellPixels, farNodeDistance, FAR_VIEW_PIXELS_PER_RADIAN, decodeFarBricks, encodeFarBricks, FAR_BAKED_LEVELS, FAR_BRICK_BUILD, farBrickDirty, createDenseChunk, farBricksGpuBytes, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, farAncestors, FarField, FAR_ENTRY_CACHE_BYTES, farVertexLook, farBrickMarchedBox, marchBrickBox, FAR_POSITION_ORIGIN_CELLS, FAR_VERTEX_BYTES, FarSelection, localIndex, mipNodeKey, POSITION_STEPS_PER_CELL, regionFarSource, STREAM_POOL_SETTINGS, valueRole, VOXEL_ROLE, WORLD_RULES, WorkerPool, type FarCells, type FarEvent, type FarNodeDraw, type MipNode } from '@thirdlight/voxel';
-import { buildFarCache, farCacheDir, farCacheFiles, FarCacheReader, farCacheStale, FAR_REBUILT_FOLDER, FarWorldSource, openShippedWorld, readFarCacheManifest, readVoxelWorldManifest, rebuildFarCache, VoxelWorlds } from '@thirdlight/workspace';
+import { buildFarCache, farCacheDir, farCacheFiles, FarCacheReader, farCacheStale, FAR_COLUMNS_FOLDER, FAR_REBUILT_FOLDER, FarWorldSource, openShippedWorld, readFarCacheManifest, readVoxelWorldManifest, rebuildFarCache, VoxelWorlds } from '@thirdlight/workspace';
 import { hexToBytes } from '@thirdlight/shared';
 import { computeFarDrainage, PEAK } from './far-drainage';
 import { farLandscape, farSurfaceHeight, farWorldColumns, farWorldDirs, finishFarWorld, writeFarWorldColumn, FAR_WORLD_GRID } from './far-world';
@@ -39,7 +39,7 @@ function filesOf(dir: string, sub = ''): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of readdirSync(join(dir, sub), { withFileTypes: true })) {
     const rel = sub === '' ? e.name : `${sub}/${e.name}`;
-    if (rel === FAR_REBUILT_FOLDER) continue;
+    if (rel === FAR_REBUILT_FOLDER || rel === FAR_COLUMNS_FOLDER) continue;
     if (e.isDirectory()) Object.assign(out, filesOf(dir, rel));
     else out[rel] = readFileSync(join(dir, rel)).toString('base64');
   }
@@ -300,7 +300,7 @@ describe('the far cache', () => {
     const b = await buildFarCacheInPool(pool, world, cacheDir);
     // A build writes the current format (6: fine levels baked only when a world asks, none here; the liquid and gas
     // channels built with every kept level, as the nodes are).
-    expect(b.manifest.format).toBe(6);
+    expect(b.manifest.format).toBe(7);
     expect(b.manifest.liquid!.levels.map((l) => l.level)).toEqual(b.manifest.levels.map((l) => l.level));
     expect(b.manifest.gas!.levels.map((l) => l.level)).toEqual(b.manifest.levels.map((l) => l.level));
     expect(b.manifest.fine).toBeUndefined();

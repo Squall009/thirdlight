@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { chunkGrid, createWorldStore, encodeSeaMask, seaColumnOf, seaMaskAt, SHAPE_FULL, VOXEL_ROLE, type PaletteStore } from '@thirdlight/voxel';
 import { afterAll, describe, expect, it } from 'vitest';
 import { FAR_REBUILT_FOLDER } from './voxel-far-bake';
-import { buildFarCache, FarWorldSource, readSeaMask } from './voxel-far-cache';
+import { FarWorldSource, readSeaMask } from './voxel-far-cache';
+import { buildFarCache, FAR_COLUMNS_FOLDER } from './voxel-far-build';
 import { rebuildFarWorldCache } from './voxel-far-jobs';
 import { forgetSeaColumns, worldSeaMask, writeWorldSeaMask } from './voxel-sea';
 import { writeVoxelWorld } from './voxel-worlds';
@@ -68,7 +69,7 @@ function filesOf(dir: string, sub = ''): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of readdirSync(join(dir, sub), { withFileTypes: true })) {
     const rel = sub === '' ? e.name : `${sub}/${e.name}`;
-    if (rel === FAR_REBUILT_FOLDER || rel === 'far.json') continue;
+    if (rel === FAR_REBUILT_FOLDER || rel === FAR_COLUMNS_FOLDER || rel === 'far.json') continue;
     if (e.isDirectory()) Object.assign(out, filesOf(dir, rel));
     else out[rel] = readFileSync(join(dir, rel)).toString('base64');
   }

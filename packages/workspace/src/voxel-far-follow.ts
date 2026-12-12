@@ -14,10 +14,12 @@
  * runs once the first lands, on the revision it wrote. What the far cache records stays its world's revision: an edit
  * gathered here and lost with the process (a restart before the rebuild)
  * leaves the cache at an older revision than the world's, and the next read
- * builds it again whole; a structure moved, made or deleted changes no
+ * builds it again, taking every region column whose content key still
+ * matches (voxel-far-build.ts): only the changed columns are built and only
+ * the bricks they reach baked. A structure moved, made or deleted changes no
  * revision, so a rebuild lost with the process leaves its old place in the
- * far field until that area is built again (a cache that proves its
- * placements would need a stored field).
+ * far field until the cache is next built (its columns' keys name the
+ * structures over them).
  */
 import { FAR_FOLLOW_SETTLE_MS, type ChunkCoord } from '@thirdlight/voxel';
 

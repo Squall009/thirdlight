@@ -161,7 +161,8 @@ page in the same commit.
 - **Derived data is never stored**: meshes, collision, navigation, light coverage, occupancy, detail pieces, the
   liquid and gas parts (§3), ground cover's points (§3 *Ground cover*) and open regions (region labels, chunk face connectivity, sky columns) are rebuilt in workers from voxels; the surface
   fields (§6 row 1) are computed from voxels when asked and kept nowhere. The one stored derivative is the **far cache** (levels 2 and up of the mips,
-  and baked bricks down to the world's bake level).
+  and baked bricks down to the world's bake level), built a region column at a time into files keyed by their content
+  (`columns/`, far cache format 7), so a build holds one column's nodes and makes only the columns whose key changed.
 - **The walk graph** (`@thirdlight/voxel` `walk-graph-cells.ts`, `walk-graph.ts`, `walk-graph-queries.ts`), derived
   where the world runs (the simulation's thread in Play and exports, the voxel world page's own), never stored: each
   storage chunk's standable cells (the derived navigation's: free, on a cell that supports) with their clearance

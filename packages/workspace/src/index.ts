@@ -176,7 +176,6 @@ export { HEIGHTMAP_CHUNKS_BELOW, heightmapBox, newWriteCounts, writeHeightmapTil
 export { StructureCommands, type StructureCommandOutcome } from './structure-commands';
 export { STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport } from './voxel-structure-writes';
 export {
-  buildFarCache,
   FAR_CACHE_MANIFEST,
   FAR_CACHE_SEGMENTS,
   farCacheDir,
@@ -199,23 +198,19 @@ export {
   type FarCacheLiquid,
   rebuildFarCache,
   runFarBakeFromCache,
-  type FarBuildOptions,
   type FarCacheBricks,
-  buildFarCacheInto,
   farCacheBuildDir,
   FAR_EXPORT_WAIT_MS,
   swapFarCache,
-  yieldingFarRunner,
-  type FarBuildReport,
   type FarCacheLevel,
   type FarCacheManifest,
   type FarColumnResult,
-  type FarColumnRunner,
   type FarRebuildReport,
   type FarCacheFine,
   type FarCacheFineLevel,
 } from './voxel-far-cache';
-export { inProcessFarJobs, rebuildFarWorldCache, runLayerTaskHere, type FarCacheJobs } from './voxel-far-jobs';
+export { buildFarCache, buildFarCacheInto, decodeFarColumn, encodeFarColumn, FAR_COLUMN_FILE_VERSION, FAR_COLUMNS_FOLDER, farBuildStop, FarBuildStopped, farBuildStopped, farColumnFileKey, farColumnFileName, farColumnKeys, farColumnsWritten, forgetFarColumns, inThreadFarColumns, stopFarBuild, yieldingFarRunner, type FarBuildOptions, type FarBuildReport, type FarColumnFile, type FarColumnRunner } from './voxel-far-build';
+export { farBuildSummary, inProcessFarJobs, rebuildFarWorldCache, runLayerTaskHere, type FarBuildControl, type FarBuildSummary, type FarCacheJobs } from './voxel-far-jobs';
 export { foldLayerCache, foldLayerColumn, LayerKindNotBuilt, type LayerCacheResult, type LayerCacheTask, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
 export { LAYER_COMPILE_BATCH_COLUMNS, LAYER_COMPILE_BATCH_MS, LAYER_COMPILE_IN_COMMAND_COLUMNS, LAYER_COMPILE_RING, LayerCompiler, type LayerCompiled, type LayerRunnerHost, type LayerRunnerStats } from './voxel-layer-runner';
 export { compiledLayers, layerDirtyColumns, regionColumnKey, SourceDigests } from './voxel-layer-keys';

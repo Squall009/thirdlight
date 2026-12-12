@@ -9,7 +9,7 @@
  */
 import { Worker } from 'node:worker_threads';
 
-import { inProcessFarJobs, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarChannelChunks, type FarRebuildReport, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { inProcessFarJobs, type FarBuildSummary, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarChannelChunks, type FarRebuildReport, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 /** Where a world's structure grids stand, as the far jobs take them. */
 type GridPlacement = NonNullable<Parameters<FarCacheJobs['build']>[2]>[number];
@@ -28,6 +28,10 @@ type FarCacheJob =
       readonly grids: readonly GridPlacement[];
       /** The world's sea and its mask (null: none): composed into the cells read. */
       readonly sea: FarSea;
+      /** The cache in use: what did not change is taken from it. */
+      readonly from?: string;
+      /** The build's stop flag (shared memory: set here, read by the worker between columns and files). */
+      readonly stop?: Int32Array;
     }
   | {
       readonly kind: 'rebuild';
@@ -47,7 +51,7 @@ type FarCacheJob =
 /** A job as posted, with the id its answer carries. */
 export type FarCacheTask = FarCacheJob & { readonly id: number };
 
-type Answer = { id: number; ok: true; report?: FarRebuildReport } | { id: number; ok: false; error: string };
+type Answer = { id: number; ok: true; report?: FarRebuildReport; build?: FarBuildSummary } | { id: number; ok: false; error: string };
 
 /** Milliseconds the edits' worker is kept idle before it is stopped. */
 const IDLE_MS = 30_000;
@@ -159,11 +163,11 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
   const layerThreads = new LayerThreads(workerUrl);
   let idle: ReturnType<typeof setTimeout> | null = null;
   return {
-    async build(worldDir, fresh, grids = [], sea = null) {
+    async build(worldDir, fresh, grids = [], sea = null, control = {}) {
       const w: FarWorker = new FarWorker(workerUrl, () => builds.delete(w));
       builds.add(w);
       try {
-        await w.run({ kind: 'build', worldDir, fresh, grids, sea });
+        return (await w.run({ kind: 'build', worldDir, fresh, grids, sea, ...control })).build;
       } finally {
         builds.delete(w);
         w.stop();

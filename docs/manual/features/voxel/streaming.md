@@ -184,8 +184,30 @@ The far cache holds each node's bricks ready made (baked when it is built, and
 built again for the nodes an edit changes), so a game only unpacks and uploads
 them; a far cache from before baking still draws, its bricks made as the game
 runs, and the backend builds it again. A far cache from before the far keep
-rule (format 5 or older) is not read: the backend builds it again once, the
-far field appearing when it lands. A stamped object's cells (a tree, a rock)
+rule (format 5 or older), or from before its region column files (format 6),
+is not read: the backend builds it again once, the far field appearing when it
+lands.
+
+**What a far build costs, and stopping one.** A build writes each region column
+(256 m) to the cache's `columns/` folder as it is made, then the levels and
+bricks from those files, a file at a time: its memory is about one region
+column's nodes and one level file's, whatever the world's size (a 10 km world
+no longer needs gigabytes). Each column file is named with a key of what it was
+built from (the column's region files, the structures over it, the sea over
+it), so a build only makes the columns that changed: a build cut part way (the
+backend stopped) goes on from the columns it wrote, and a far cache left behind
+its world (an edit's far update lost to a restart) is built again for the
+changed columns only, the bricks no changed column reaches kept. The columns run
+on the backend's bake threads (up to four). The far bake route
+(`POST …/voxels/<world>/far/bake`) pauses a whole far build as well as a finer
+bake (`{"run": false}`: its columns stay), resumes it (`{"run": true}`: it goes
+on from them) or cancels it (`{"cancel": true}`: the build stops and its folder
+is removed; it stays paused until resumed). The editor shows these buttons for
+the finer bake only. While a build runs, the far route's answer names how many
+region columns are written and whether it is paused. The column files add
+about a fifth to the cache's size and are never shipped.
+
+A stamped object's cells (a tree, a rock)
 are kept in each coarser cell by how much of it they cover, and drawn where
 they cover about a quarter of it or more, so a sparse crown thins with
 distance and a dense one stays.

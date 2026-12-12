@@ -1,5 +1,5 @@
 /**
- * The far cache's gas channel on real files: a cache built now is format 6 with its gas channel, built from level-0
+ * The far cache's gas channel on real files: a cache built now is format 7 with its gas channel, built from level-0
  * cells (a layer of fog one cell deep over ground, which a 2 m cell would not keep, is in every 2 m column it lies
  * in, at its height and density), its `G<level>/` files listed for every kept level and shipped by an export; channels
  * written beside the nodes read back column for column; a cache without its gas channel is stale (built again once);
@@ -13,7 +13,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chunkGrid, createWorldStore, emptyFarGasChannel, FAR_CACHE_FORMAT, SHAPE_FULL, VOXEL_ROLE } from '@thirdlight/voxel';
 import { afterAll, describe, expect, it } from 'vitest';
-import { buildFarCache, FAR_CACHE_MANIFEST, farCacheDir, farCacheFiles, FarCacheReader, farCacheStale, readFarCacheManifest, writeFarGasChannels } from './voxel-far-cache';
+import { FAR_CACHE_MANIFEST, farCacheDir, farCacheFiles, FarCacheReader, farCacheStale, readFarCacheManifest, writeFarGasChannels } from './voxel-far-cache';
+import { buildFarCache, FAR_COLUMNS_FOLDER } from './voxel-far-build';
 import { FAR_REBUILT_FOLDER } from './voxel-far-bake';
 import { inProcessFarJobs } from './voxel-far-jobs';
 import { readVoxelWorldManifest, VoxelWorlds, writeVoxelWorld } from './voxel-worlds';
@@ -42,7 +43,7 @@ function filesOf(dir: string, sub = ''): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of readdirSync(join(dir, sub), { withFileTypes: true })) {
     const rel = sub === '' ? e.name : `${sub}/${e.name}`;
-    if (rel === FAR_REBUILT_FOLDER) continue;
+    if (rel === FAR_REBUILT_FOLDER || rel === FAR_COLUMNS_FOLDER) continue;
     if (e.isDirectory()) Object.assign(out, filesOf(dir, rel));
     else out[rel] = readFileSync(join(dir, rel)).toString('base64');
   }
@@ -50,13 +51,13 @@ function filesOf(dir: string, sub = ''): Record<string, string> {
 }
 
 describe('the far gas channel on disk', () => {
-  it('a built cache is format 6 with a gas channel from level-0 cells, listed for every kept level and shipped with the cache', async () => {
+  it('a built cache is format 7 with a gas channel from level-0 cells, listed for every kept level and shipped with the cache', async () => {
     const { projectDir, worldDir } = project('built');
     const dir = farCacheDir(projectDir, 'w');
     await buildFarCache(worldDir, dir);
     const m = readFarCacheManifest(dir);
-    expect(FAR_CACHE_FORMAT).toBe(6);
-    expect(m.format).toBe(6);
+    expect(FAR_CACHE_FORMAT).toBe(7);
+    expect(m.format).toBe(7);
     expect(m.gas?.levels.map((l) => l.level)).toEqual(Array.from({ length: m.maxLevel - m.minLevel + 1 }, (_, i) => m.minLevel + i));
     const r = new FarCacheReader(dir);
     // Level 2: 2 m columns, node (0, 0, 0) holds rows 0–127. The fog's 2 m columns are x, z 2–5 (cells 8–23).
@@ -100,14 +101,14 @@ describe('the far gas channel on disk', () => {
     expect(farCacheFiles(dir).some((f) => f.startsWith('G')), 'no gas files ship from a cache without the channel').toBe(false);
   }, 60_000);
 
-  it('a format-5 cache is refused and built again whole at format 6 by the backend; the world\'s region files stay byte for byte', async () => {
+  it('a format-5 cache is refused and built again whole at format 7 by the backend; the world\'s region files stay byte for byte', async () => {
     const { projectDir, worldDir } = project('format-5');
     const dir = farCacheDir(projectDir, 'w');
     await buildFarCache(worldDir, dir);
     const built = filesOf(dir);
     const m = JSON.parse(readFileSync(join(dir, FAR_CACHE_MANIFEST), 'utf8')) as Record<string, unknown>;
     writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format: 5 }));
-    expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 5, expected 6: built again/);
+    expect(() => readFarCacheManifest(dir)).toThrow(/far cache format 5, expected 7: built again/);
     expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toMatch(/^unreadable: far cache format 5/);
     const regions = filesOf(worldDir);
     const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null), farJobs: inProcessFarJobs(), farFollowSettleMs: 600_000 });
@@ -118,7 +119,7 @@ describe('the far gas channel on disk', () => {
       info = await worlds.farInfo('p', 'w');
     }
     expect(info.ok).toBe(true);
-    expect(readFarCacheManifest(dir).format).toBe(6);
+    expect(readFarCacheManifest(dir).format).toBe(7);
     expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toBeNull();
     // Built again whole: the same bytes as the first build (a derived cache), the manifest among them.
     expect(filesOf(dir)).toEqual(built);

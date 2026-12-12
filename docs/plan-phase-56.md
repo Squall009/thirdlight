@@ -438,6 +438,18 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 - 2026-12-12 (56.11 agent): 56.7 (stamp layer) moves to 56b, as §5 allows: 56a ran long. A stamp into a sculpt layer
   works today; only moving a placed stamp later waits. The demo's raster-paint answer points at 56b's image layers.
 
+- 2026-12-12 (56.14 agent): L11's per-column key lives in each column file's header (`columns/c.<rx>.<rz>.far`, `TLFC`
+  v1), not a separate list: the file is the column's build, so the key cannot drift from what it names. The key is a
+  digest of the column's region files' bytes (world grid and prop overlay), the structure grids over it and the sea
+  mask over it, not `compiled.json`'s L6 key: the far cache is built from the compiled files, so their bytes are the
+  content it depends on, and unlayered worlds get keys too. A follow rebuild leaves the column files (its column's
+  key then differs, so the next build makes it again); chunks changed while a build ran drop their columns' files
+  when it lands. Bricks are taken from the cache in use per level file (same level-file bytes, no node reached by a
+  changed column by `farBrickDirty`), nothing taken when over half the columns changed. The columns of a build run on
+  the far threads (`column` jobs, `FAR_BAKE_THREADS`), each read by a `FarWorldSource` of its own. Pause and cancel are
+  the far bake route's (`{run: false}` now also pauses a whole build; `{cancel: true}` removes its folder and stays
+  paused); `fineBakeControl` became `farBakeControl`.
+
 ## Progress
 
 | Item | State |
@@ -455,7 +467,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.11 | done — Layers panel (`world-layers.tsx`, `session/voxel-layers.ts`): list, add, rename, drag/step move, on/off, delete, select as target, mask/erase, progress; `moveVoxelLayer`, `deleteVoxelLayer`, strokes routed, `over` on the status line; 9 unit tests + 1 HTTP; look unverified, 8848ac300 |
 | 56.13 | done — design page §2 bullet + §6 row 9, manual `layers.md` (new) with `edits.md`, `splines.md`, `creating.md`, `world-editor.md`, index; demo answer `docs/requests/demo-2026-12-12.md`; docs check green, 4f06db130 |
 | 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
-| 56.10, 56.14–56.21 (56b) | not started |
+| 56.14 | done — bounded far build (`voxel-far-build.ts`): columns written as made under content keys (`columns/`, format 7), levels a file group at a time, bricks as they land; keyed rebuild and resume; pause/cancel on the far bake route; 2 new unit tests; COMMIT |
+| 56.10, 56.15–56.21 (56b) | not started |
 
 ## Results
 
@@ -749,6 +762,32 @@ route's stack and progress, select, 401 and 400, a move and a delete undone; the
 Design page: the layer stack in §2 and §6 row 9. Manual: `features/voxel/layers.md` (kinds, masks, the panel, `over`,
 progress, the ops, game and export, files), with the stack named in `edits.md`, `splines.md`, `creating.md`,
 `world-editor.md` and the index. The demo's answer: `docs/requests/demo-2026-12-12.md` (paint layers now, raster 56b).
+
+### 56.14 — a bounded far build and keyed rebuilds (2026-12-12)
+
+Workspace `voxel-far-build.ts` (`buildFarCache`, `buildFarCacheInto`, `farColumnKeys`, the `TLFC` column file,
+`farBuildStop` / `stopFarBuild`, `forgetFarColumns`, `inThreadFarColumns`, `yieldingFarRunner`); `voxel-far-cache.ts`
+keeps the readers and the edit rebuild; far cache format 7 (spec §3.13, register). The full build writes each region
+column's nodes and channels to `columns/` as they land (one column held in this thread), the levels up to the column
+level a level-file group at a time from those files, the levels above from the files written, the bricks file by file
+as they land (the old build held every node of every level, then every baked brick of a level). A build into a
+folder a cut build left keeps its column files whose keys match and its bricks files once its levels were written
+from the same columns; a build beside the cache in use takes its matching column files (hard links) and the bricks
+of unchanged level files no changed column reaches. Backend: the columns on the far threads (`column` jobs), the
+build's stop flag in shared memory, `VoxelWorlds.farBakeControl` (pause, resume, cancel) and the route's
+`{cancel: true}`; a far read while building names the columns written and a pause. Bytes: a scratch comparison of a
+world with hills, a lake, gas, a turned structure grid and a sea (5 region columns, a level above the column
+level) gave every level, bricks, liquid and gas file byte for byte as the build before this item (not kept as a
+test). Unit tests `voxel-far-build.test.ts` (2, real files, 12 region columns): the column pass held exactly the
+largest column's nodes and the levels one group's, both under the world's; a build stopped after 3 columns threw
+`FarBuildStopped` with 3 column files written, the next built 9 and kept 3, equal to an unstopped build; one column's
+region file changed: 1 built, 11 taken, bricks taken and fewer baked, equal to a build from nothing (column files
+included); through `VoxelWorlds`: a cancel left no `.building` folder or cache, reads named "0 region columns written;
+paused" until resumed, then 12 built; a dig whose far follow never ran, read by a fresh `VoxelWorlds` (a restart):
+built 1, taken 11, equal to a clean build. Format asserts moved to 7 in the far tests; tests comparing caches skip
+`columns/` as they skip `rebuilt/`. Not done: the editor shows pause/cancel for the fine bake only (route only for a
+whole build, noted in the roadmap); a keyed rebuild still starts a fine bake from nothing (noted); the 10 km
+re-measure (below if run).
 
 ## 10. Left out, noted for later
 

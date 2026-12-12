@@ -536,6 +536,9 @@ Also future:
 - From fix batch 1 (F13, Temporal G51): far water drawn as a slope (the far liquid channel's rectangles are flat, so a
   river past the detail ring still steps at 2 m columns); `waterDepth` bands and lily depths reading the drawn slope
   rather than the cells' fill steps.
+- From 56.14: a far build that takes unchanged region columns still starts a world's fine bake (0.5 m, 1 m) from
+  nothing (its baked columns could be taken by key too); the editor's buttons to pause or cancel a whole far build
+  (the route has them; the Inspector shows them for the fine bake only).
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).

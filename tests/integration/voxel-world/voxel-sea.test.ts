@@ -21,7 +21,7 @@ import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { hexToBytes } from '@thirdlight/shared';
 import { chunkGrid, createWorldStore, decodeSeaMask, FarField, farLiquidRects, mipNodeKey, regionChunkCodecBytes, WORLD_RULES, type FarNodeDraw, SEA_COLUMN_CELLS, seaColumnOf, SeaChunkSource, seaMaskAt, shippedChunkSource, VOXEL_ROLE, type ChunkSource, type RegionChunkRead, type SeaMask, type ShippedVoxelWorld, type VoxelRecord } from '@thirdlight/voxel';
-import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, FarCacheReader, FarWorldSource, readSeaMask, worldSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
+import { buildFarCache, FAR_COLUMNS_FOLDER, FAR_REBUILT_FOLDER, farCacheDir, FarCacheReader, FarWorldSource, readSeaMask, worldSeaMask, writeVoxelWorld, type VoxelWorldManifest, type VoxelWorlds } from '@thirdlight/workspace';
 import { readRuntimeContentSync } from '@thirdlight/project-model';
 import { shippedVoxelPorts } from '@thirdlight/game-host';
 import { WebSocket } from 'ws';
@@ -113,7 +113,7 @@ function filesOf(dir: string, sub = ''): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of readdirSync(join(dir, sub), { withFileTypes: true })) {
     const rel = sub === '' ? e.name : `${sub}/${e.name}`;
-    if (rel === FAR_REBUILT_FOLDER || rel === 'far.json' || rel === 'sea.bin') continue;
+    if (rel === FAR_REBUILT_FOLDER || rel === FAR_COLUMNS_FOLDER || rel === 'far.json' || rel === 'sea.bin') continue;
     if (e.isDirectory()) Object.assign(out, filesOf(dir, rel));
     else out[rel] = readFileSync(join(dir, rel)).toString('base64');
   }

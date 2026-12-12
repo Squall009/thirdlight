@@ -19,8 +19,9 @@
  * A world's far cache (the far field's nodes, rebuilt by the workspace on
  * every change and built whole when missing) is served the same way under
  * `…/layers/focus` tells a layered world's compile where the Scene view looks;
- * `…/far`: its manifest and files, each file by range; `…/far/bake` pauses or
- * resumes the world's fine bake (the bake level is the scene's).
+ * `…/far`: its manifest and files, each file by range; `…/far/bake` pauses,
+ * resumes or cancels the world's far build and fine bake (the bake level is
+ * the scene's).
  *
  * Play reads the same worlds on the preview origin under its play's
  * locator (`reads`, see preview-routes.ts): the locator is the permission
@@ -210,8 +211,10 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
   };
 
   /**
-   * POST …/voxels/:world/far/bake {run} — pauses (false) or resumes (true) the world's fine bake (a background job, not
-   * the project's state: the bake level itself is the scene's, set by its commands); answers the far info with its state.
+   * POST …/voxels/:world/far/bake {run} | {cancel: true} — pauses (false) or resumes (true) the world's far work, its
+   * whole far build and its fine bake, or cancels a whole build under way (its folder removed; paused until resumed).
+   * Background jobs, not the project's state (the bake level itself is the scene's, set by its commands); answers the
+   * far info with its state.
    */
   const farBake = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
     const auth = requireAuth(req, projectId, false);
@@ -219,9 +222,10 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     const body = await readBody(req);
     if (!body.ok) return sendError(res, body.error);
     const strict = parseStrictJsonBytes(body.bytes);
-    const run = strict.ok ? (strict.value as { run?: unknown } | null)?.run : undefined;
-    if (typeof run !== 'boolean') return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"run": true | false}'));
-    const r = await worlds.fineBakeControl(projectId, world, run);
+    const asked = strict.ok ? (strict.value as { run?: unknown; cancel?: unknown } | null) : null;
+    const action = asked?.cancel === true && asked.run === undefined ? 'cancel' : typeof asked?.run === 'boolean' && asked.cancel === undefined ? (asked.run ? 'resume' : 'pause') : null;
+    if (action === null) return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"run": true | false} or {"cancel": true}'));
+    const r = await worlds.farBakeControl(projectId, world, action);
     sendJson(res, r.ok ? 200 : r.error.code === 'far_cache_building' ? 202 : statusFor(r.error.cls), r);
   };
 

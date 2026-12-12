@@ -15,9 +15,10 @@
  * world's.
  *
  * The cache is derived: the same world gives the same bytes, whichever
- * order or process builds it. A full build works one region column at a
- * time (the levels up to a region's size), then the levels above from those
- * nodes; a rebuild after an edit builds exactly the changed chunks'
+ * order or process builds it. A full build (voxel-far-build.ts) writes one
+ * region column at a time (the levels up to a region's size, kept in
+ * `columns/` under the column's content key), then the levels from those
+ * files, so its memory is a column's; a rebuild after an edit builds exactly the changed chunks'
  * ancestors at the kept levels, reading their untouched children from the
  * cache, and rewrites only the files holding them.
  */
@@ -50,11 +51,9 @@ import {
   FAR_GAS_CHANNEL_VERSION,
   decodeFarGasChannel,
   encodeFarGasChannel,
-  farGasLevels,
   FarGasTops,
   type FarGasChannel,
   type FarGasNodeChannel,
-  farLiquidLevels,
   FarLiquidTops,
   type FarLiquidNodeChannel,
   SEA_MASK_FILE,
@@ -75,7 +74,6 @@ import {
   farBrickDirty,
   farAncestors,
   FarNodeIndex,
-  farTopLevel,
   mipNodeKey,
   packRegionChunk,
   parseRegionFileName,
@@ -100,7 +98,7 @@ import { gridFolder, propsFolder, readVoxelWorldManifest, type VoxelWorldManifes
 import { pickStore, zstdCompress, zstdDecompress } from './voxel-world-files';
 import { writeAtomic } from './write';
 import type { FarChannelRebuild } from './voxel-far-liquid-build';
-import { bakedEntry, bakeFarBricks, farBakeStore, farBrickContentKey, farBricksFolder, FarRebuiltStore, inThreadFarBake, runFarBakeTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarBricksRebuild } from './voxel-far-bake';
+import { bakedEntry, bakeFarBricks, farBakeStore, farBrickContentKey, farBricksFolder, FarRebuiltStore, runFarBakeTask, type FarBakeResult, type FarBakeTask, type FarBricksRebuild } from './voxel-far-bake';
 
 /** The far cache's manifest file in its folder. */
 export const FAR_CACHE_MANIFEST = 'far.json';
@@ -201,12 +199,12 @@ export interface FarCacheBricks {
 }
 
 /** The bricks record of a cache baked now. */
-function bricksRecord(levels: readonly FarCacheLevel[]): FarCacheBricks {
+export function bricksRecord(levels: readonly FarCacheLevel[]): FarCacheBricks {
   return { blob: FAR_BRICKS_BLOB_VERSION, scale: FAR_BRICK_BUILD.scale, occlusion: FAR_BRICK_BUILD.occlusion === true, levels };
 }
 
 /** Why a cache's baked bricks are not this build's (null: they are). */
-function bricksStale(b: FarCacheBricks | undefined): string | null {
+export function bricksStale(b: FarCacheBricks | undefined): string | null {
   if (b === undefined) return 'no baked bricks';
   const now = bricksRecord([]);
   return b.blob !== now.blob || b.scale !== now.scale || b.occlusion !== now.occlusion ? 'bricks baked by another build' : null;
@@ -283,7 +281,7 @@ export function readCells(grid: ChunkGrid, store: PaletteStore, r: RegionChunkRe
 }
 
 /** A node's (or chunk's) region entry from its cells (null: air, no entry). */
-function cellsEntry(grid: ChunkGrid, store: PaletteStore, n: { nx: number; ny: number; nz: number }, cells: FarCells): RegionEntry | null {
+export function cellsEntry(grid: ChunkGrid, store: PaletteStore, n: { nx: number; ny: number; nz: number }, cells: FarCells): RegionEntry | null {
   if (cells === null) return null;
   if (typeof cells === 'number') return { cx: n.nx, cy: n.ny, cz: n.nz, uniform: cells };
   store.importChunk(n.nx, n.ny, n.nz, cells);
@@ -781,49 +779,6 @@ export function farColumnNodes(world: FarWorldSource, rx: number, rz: number, mi
   return { rx, rz, levels: [...out.entries()], liquid: tops.channels(minLevel), gas: gas.channels(minLevel) };
 }
 
-/** What a far cache build did. */
-export interface FarBuildReport {
-  readonly manifest: FarCacheManifest;
-  /** Nodes kept per level (index: level). */
-  readonly nodes: number[];
-  /** Bytes of the level files (the nodes). */
-  readonly bytes: number;
-  /** Bytes of the baked bricks' files. */
-  readonly brickBytes: number;
-  readonly ms: number;
-  /** Of {@link ms}: baking the bricks. */
-  readonly bakeMs: number;
-}
-
-/** How a full far cache build runs: its levels' lowest, the region columns' runner, the bake jobs' runner. */
-export interface FarBuildOptions {
-  readonly minLevel?: number;
-  /** Where the world's structure grids stand (not stored with the voxels): resampled into the far levels (the {@link FarWorldSource} note). */
-  readonly grids?: readonly GridPlacement[];
-  /** The world's sea and its mask, composed into every chunk read (the {@link FarWorldSource} note). */
-  readonly sea?: FarSea | null;
-  readonly run?: FarColumnRunner;
-  /** Runs the bake jobs (default: here, one after another, from the fresh cache's level files). */
-  readonly bake?: FarBakeRunner;
-}
-
-/** Runs a full build's region columns (in workers, or here one after another). */
-export type FarColumnRunner = (columns: ReadonlyArray<readonly [number, number]>, minLevel: number) => AsyncIterable<FarColumnResult> | Iterable<FarColumnResult>;
-
-/**
- * Builds a world's far cache from its region files into `cacheDir`
- * (replacing what is there): the region columns through `run` (default: in
- * this thread, one after another), then the levels above the column level
- * from their nodes. Written into a fresh folder beside `cacheDir` and moved
- * into place last, so a cache folder is always whole.
- */
-export async function buildFarCache(worldDir: string, cacheDir: string, opts: FarBuildOptions = {}): Promise<FarBuildReport> {
-  const fresh = farCacheBuildDir(cacheDir);
-  const report = await buildFarCacheInto(worldDir, fresh, opts);
-  swapFarCache(fresh, cacheDir);
-  return report;
-}
-
 /** The folder a full build of `cacheDir` writes into before it is moved into place. */
 export function farCacheBuildDir(cacheDir: string): string {
   return `${cacheDir}.building`;
@@ -840,114 +795,6 @@ export function swapFarCache(fresh: string, cacheDir: string): void {
   if (existsSync(cacheDir)) renameSync(cacheDir, old);
   renameSync(fresh, cacheDir);
   rmSync(old, { recursive: true, force: true });
-}
-
-/**
- * Builds a world's whole far cache into `fresh` (emptied first), leaving
- * the cache in use untouched: what a worker thread runs while the backend
- * serves the old cache and commands go on.
- */
-export async function buildFarCacheInto(worldDir: string, fresh: string, opts: FarBuildOptions = {}): Promise<FarBuildReport> {
-  const t0 = performance.now();
-  const world = new FarWorldSource(worldDir, opts.grids, true, opts.sea ?? null);
-  const minLevel = opts.minLevel ?? FAR_MIN_LEVEL;
-  const columns = world.columns();
-  const columnLevel = world.columnLevel;
-  const side = chunksPerRegionSide(world.grid, world.manifest.footprint);
-  const xs = columns.map((c) => c[0]);
-  const zs = columns.map((c) => c[1]);
-  const span = columns.length === 0 ? 1 : Math.max(Math.max(...xs) - Math.min(...xs) + 1, Math.max(...zs) - Math.min(...zs) + 1) * side;
-  const maxLevel = Math.max(columnLevel, farTopLevel(span, minLevel));
-  const byLevel = new Map<number, Map<string, RegionEntry>>();
-  for (let l = minLevel; l <= maxLevel; l++) byLevel.set(l, new Map());
-  const run = opts.run ?? ((cols, min) => cols.map(([rx, rz]) => farColumnNodes(world, rx, rz, min)));
-  const lowest: FarLiquidNodeChannel[] = [];
-  const lowestGas: FarGasNodeChannel[] = [];
-  for await (const r of run(columns, minLevel)) {
-    for (const [level, entries] of r.levels) for (const e of entries) byLevel.get(level)!.set(mipNodeKey({ level, nx: e.cx, ny: e.cy, nz: e.cz }), e);
-    lowest.push(...r.liquid);
-    lowestGas.push(...r.gas);
-  }
-  // The levels above a region's size, from the column level's nodes.
-  const store = pickStore(world.grid);
-  const memo = new Map<string, FarCells>();
-  const decode = (n: MipNode): FarCells => {
-    const e = byLevel.get(n.level)?.get(mipNodeKey(n));
-    if (e === undefined) return null;
-    return readCells(world.grid, store, 'uniform' in e ? { cx: n.nx, cy: n.ny, cz: n.nz, kind: 'uniform', value: e.uniform } : { cx: n.nx, cy: n.ny, cz: n.nz, kind: 'stored', bytes: e.stored, raw: e.raw });
-  };
-  const upper: FarSource = {
-    grid: world.grid,
-    chunk: () => {
-      throw new Error('the far levels above a region are built from its nodes, never from chunks');
-    },
-    cached: (n) => (n.level === columnLevel ? decode(n) : n.level > columnLevel ? (memo.get(mipNodeKey(n)) ?? null) : undefined),
-  };
-  for (let l = columnLevel + 1; l <= maxLevel; l++) {
-    const parents = new Map<string, MipNode>();
-    for (const e of byLevel.get(l - 1)!.values()) {
-      const p = { level: l, nx: e.cx >> 1, ny: e.cy >> 1, nz: e.cz >> 1 };
-      parents.set(mipNodeKey(p), p);
-    }
-    const list = [...parents.values()].sort((a, b) => a.nx - b.nx || a.ny - b.ny || a.nz - b.nz);
-    for (const p of list) {
-      const cells = buildFarNode({ ...upper, cached: (n) => (n.level === l ? undefined : upper.cached!(n)) }, p);
-      memo.set(mipNodeKey(p), cells);
-      const e = cellsEntry(world.grid, store, p, cells);
-      if (e !== null) byLevel.get(l)!.set(mipNodeKey(p), e);
-    }
-    // Only the level just built is read by the next one.
-    for (const k of [...memo.keys()]) if (!k.startsWith(`${l}:`)) memo.delete(k);
-  }
-  rmSync(fresh, { recursive: true, force: true });
-  mkdirSync(fresh, { recursive: true });
-  const levels: FarCacheLevel[] = [];
-  const id = hexToBytes(world.manifest.worldId);
-  for (let l = minLevel; l <= maxLevel; l++) levels.push(writeLevel(join(fresh, farLevelFolder(l)), world.grid, id, world.manifest.footprint, l, byLevel.get(l)!.values()));
-  const nodesOnly: FarCacheManifest = { format: FAR_CACHE_FORMAT, worldId: world.manifest.worldId, edge: world.manifest.edge, footprint: world.manifest.footprint, minLevel, maxLevel, revision: world.manifest.revision, levels };
-  // The nodes' manifest first: the bake jobs read the fresh cache's level files through it.
-  writeFileSync(join(fresh, FAR_CACHE_MANIFEST), manifestBytes(nodesOnly));
-  const tb = performance.now();
-  const bricks = await bakeLevels(fresh, world.grid, id, world.manifest.footprint, minLevel, maxLevel, byLevel, opts.bake);
-  const bakeMs = performance.now() - tb;
-  writeFileSync(join(fresh, FAR_CACHE_MANIFEST), manifestBytes({ ...nodesOnly, bricks }));
-  const liquid = writeFarLiquidChannels(fresh, farLiquidLevels(lowest, world.grid.edge, minLevel, maxLevel));
-  const gas = writeFarGasChannels(fresh, farGasLevels(lowestGas, world.grid.edge, minLevel, maxLevel));
-  const manifest: FarCacheManifest = { ...nodesOnly, bricks, liquid, gas };
-  const nodes: number[] = [];
-  for (let l = 0; l <= maxLevel; l++) nodes.push(levels.find((x) => x.level === l)?.nodes ?? 0);
-  return { manifest, nodes, bytes: levels.reduce((s, l) => s + l.bytes, 0), brickBytes: bricks.levels.reduce((s, l) => s + l.bytes, 0), ms: performance.now() - t0, bakeMs };
-}
-
-/**
- * Bakes every kept node's bricks into the cache at `dir` (its level files
- * and nodes' manifest written): a job a level file, through `run` (default:
- * here), each job's entries written as the level's bricks file of the same
- * name. The same bytes whichever runner and order.
- */
-async function bakeLevels(dir: string, grid: ChunkGrid, worldId: Uint8Array, footprint: RegionFootprint, minLevel: number, maxLevel: number, byLevel: ReadonlyMap<number, ReadonlyMap<string, RegionEntry>>, run?: FarBakeRunner): Promise<FarCacheBricks> {
-  const side = chunksPerRegionSide(grid, footprint);
-  const tasks: FarBakeTask[] = [];
-  for (let l = minLevel; l <= maxLevel; l++) {
-    const files = new Map<string, Array<readonly [number, number, number]>>();
-    for (const e of byLevel.get(l)!.values()) {
-      const name = regionFileName(FAR_LAYOUT, Math.floor(e.cx / side), Math.floor(e.cy / side), Math.floor(e.cz / side));
-      const list = files.get(name) ?? [];
-      list.push([e.cx, e.cy, e.cz]);
-      files.set(name, list);
-    }
-    for (const [region, nodes] of [...files].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) tasks.push({ cacheDir: dir, level: l, region, nodes });
-  }
-  let runner = run;
-  if (runner === undefined) {
-    const reader = new FarCacheReader(dir);
-    runner = inThreadFarBake(grid.edge, minLevel, (n) => reader.entry(n));
-  }
-  const byFile = new Map<number, RegionEntry[]>();
-  for await (const r of runner(tasks)) byFile.set(r.level, [...(byFile.get(r.level) ?? []), ...r.entries]);
-  const levels: FarCacheLevel[] = [];
-  for (let l = minLevel; l <= maxLevel; l++) levels.push(writeLevel(join(dir, farBricksFolder(l)), grid, worldId, footprint, l, byFile.get(l) ?? []));
-  return bricksRecord(levels);
 }
 
 /**
@@ -999,7 +846,7 @@ export function readSeaMask(cacheDir: string): SeaMask | null {
 }
 
 /** Groups entries into the level's region files and writes them; returns the level's record. */
-function writeLevel(dir: string, grid: ChunkGrid, worldId: Uint8Array, footprint: RegionFootprint, level: number, entries: Iterable<RegionEntry>): FarCacheLevel {
+export function writeLevel(dir: string, grid: ChunkGrid, worldId: Uint8Array, footprint: RegionFootprint, level: number, entries: Iterable<RegionEntry>): FarCacheLevel {
   mkdirSync(dir, { recursive: true });
   const side = chunksPerRegionSide(grid, footprint);
   const files = new Map<string, { rx: number; ry: number; rz: number; entries: RegionEntry[] }>();
@@ -1241,22 +1088,6 @@ export function farCacheStale(cacheDir: string, world: Pick<VoxelWorldManifest, 
   if (m.gas === undefined) return 'no gas channel: built again with it';
   if (m.revision !== world.revision) return `built at revision ${m.revision}, the world is at ${world.revision}`;
   return null;
-}
-
-/**
- * A full build's region columns in this thread, one at a time, giving the
- * event loop back between columns: what a backend that serves other
- * requests meanwhile runs (a column of a mountain world takes about a
- * second).
- */
-export function yieldingFarRunner(worldDir: string, grids: readonly GridPlacement[] = [], sea: FarSea | null = null): FarColumnRunner {
-  return async function* run(columns, minLevel) {
-    const world = new FarWorldSource(worldDir, grids, true, sea);
-    for (const [rx, rz] of columns) {
-      yield farColumnNodes(world, rx, rz, minLevel);
-      await new Promise<void>((ok) => setImmediate(ok));
-    }
-  };
 }
 
 /**

@@ -229,7 +229,7 @@ export function makeApiRouter(r: ApiRoutes) {
     if (parts.length === 9 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far') {
       return only('GET', () => voxels.farRegion(req, res, parts[3]!, decodeURIComponent(parts[5]!), decodeURIComponent(parts[7]!), decodeURIComponent(parts[8]!)));
     }
-    // POST /api/v1/projects/:projectId/voxels/:world/far/bake {run} — pause or resume the world's fine bake
+    // POST /api/v1/projects/:projectId/voxels/:world/far/bake {run} | {cancel} — pause, resume or cancel the world's far build and fine bake
     if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far' && parts[7] === 'bake') {
       return only('POST', () => voxels.farBake(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
     }

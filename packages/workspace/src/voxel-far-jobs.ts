@@ -6,7 +6,8 @@
  * thread.
  */
 import type { GridPlacement } from '@thirdlight/voxel';
-import { buildFarCacheInto, rebuildFarCache, yieldingFarRunner, type FarRebuildReport, type FarSea } from './voxel-far-cache';
+import { rebuildFarCache, type FarRebuildReport, type FarSea } from './voxel-far-cache';
+import { buildFarCacheInto, yieldingFarRunner, type FarBuildReport } from './voxel-far-build';
 import { rebuildFarLiquid } from './voxel-far-liquid-build';
 import { rebuildFarGas } from './voxel-far-gas-build';
 import type { FarChannelChunks } from './voxel-far-follow';
@@ -15,9 +16,27 @@ import { inThreadPlantTiles, type PlantTileResult, type PlantTileTask } from './
 import type { LayerResult, LayerTask } from './voxel-layer-column';
 import { foldLayerCache, foldLayerColumn } from './voxel-layer-column';
 
+/** What a full build is told besides its world: the cache in use it may take from, and its stop flag. */
+export interface FarBuildControl {
+  readonly from?: string;
+  readonly stop?: Int32Array;
+}
+
+/** A full build's counts as a thread answers them. */
+export type FarBuildSummary = Pick<FarBuildReport, 'columns' | 'bricks' | 'held' | 'ms' | 'bakeMs'>;
+
+/** A build's report cut to what crosses a thread. */
+export function farBuildSummary(r: FarBuildReport): FarBuildSummary {
+  return { columns: r.columns, bricks: r.bricks, held: r.held, ms: r.ms, bakeMs: r.bakeMs };
+}
+
 export interface FarCacheJobs {
-  /** A whole cache built into `fresh` ({@link buildFarCacheInto}), structure grids resampled where `grids` place them; the cache in use is left as it is. */
-  build(worldDir: string, fresh: string, grids?: readonly GridPlacement[], sea?: FarSea | null): Promise<void>;
+  /**
+   * A whole cache built into `fresh` ({@link buildFarCacheInto}), structure grids resampled where `grids` place them;
+   * the cache in use (`control.from`) is left as it is and what did not change is taken from it; `control.stop` ends
+   * the build at its next column or file (it throws `FarBuildStopped`, its folder left for a later build to go on).
+   */
+  build(worldDir: string, fresh: string, grids?: readonly GridPlacement[], sea?: FarSea | null, control?: FarBuildControl): Promise<FarBuildSummary | void>;
   /**
    * The kept ancestors of `chunks` and the baked fine nodes over them built again in place ({@link rebuildFarWorldCache}), the grids where `grids`
    * place them; the liquid channel over them and over `channels.liquid` (chunks whose change only moved liquid), the gas channel over `channels.gas` (every chunk whose change moved gas).
@@ -65,9 +84,7 @@ export function rebuildFarWorldCache(worldDir: string, cacheDir: string, chunks:
 /** Far cache work in this thread: a full build and a fine bake give the event loop back between region columns. */
 export function inProcessFarJobs(): FarCacheJobs {
   return {
-    build: async (worldDir, fresh, grids = [], sea = null) => {
-      await buildFarCacheInto(worldDir, fresh, { run: yieldingFarRunner(worldDir, grids, sea), grids, sea });
-    },
+    build: async (worldDir, fresh, grids = [], sea = null, control = {}) => farBuildSummary(await buildFarCacheInto(worldDir, fresh, { run: yieldingFarRunner(worldDir, grids, sea), grids, sea, ...control })),
     rebuild: (worldDir, cacheDir, chunks, grids = [], sea = null, channels = { liquid: [], gas: [] }) => Promise.resolve(rebuildFarWorldCache(worldDir, cacheDir, chunks, grids, sea, channels)),
     bakeFine: (tasks) => inThreadFarFine()(tasks),
     plants: (tasks) => inThreadPlantTiles(tasks),

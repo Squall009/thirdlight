@@ -2174,10 +2174,11 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 39 | refused | rebuilt, never upgraded |
 | Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
 | Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
-| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 6 (reads 6) | refused, built again | 6 (V2, plan 52 §3; D1151): the nodes' coarse prop cells carry the mean coverage of the cells under them (the mip kind `far`, §2), nothing listed added; every older cache is refused and built again once. Before it, add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); 5 adds the nodes' gas channel (`gas`, `G<level>/`, F2; a format-4 cache reads as format 5 without it and is built again once); rebuilt when its world's revision or its bricks' build differs |
+| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 7 (reads 7) | refused, built again | 7 (L11, plan 56 §4; §3.13): the region columns' files in `columns/`, each named with its content key; a format-6 cache has none and is built again once. 6 (V2, plan 52 §3; D1151): the nodes' coarse prop cells carry the mean coverage of the cells under them (the mip kind `far`, §2), nothing listed added; every older cache is refused and built again once. Before it, add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); 5 adds the nodes' gas channel (`gas`, `G<level>/`, F2; a format-4 cache reads as format 5 without it and is built again once); rebuilt when its world's revision or its bricks' build differs |
 | Sea mask (W3; `sea.bin` beside the far cache) | `TLSM`, u16 version | 1 | refused, built again | none needed: derived from the voxels, carries the world revision it was built at (§3.10) |
 | Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 1 (`FAR_LIQUID_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.10) |
 | Far gas channel blob (F2; a node's entry in `G<level>/`) | first byte | 1 (`FAR_GAS_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.11) |
+| Far column file (L11; `columns/c.<rx>.<rz>.far` in the far cache) | `TLFC`, u8 version | 1 (`FAR_COLUMN_FILE_VERSION`) | refused: the column built again | none needed: derived, keyed by content (§3.13) |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 6 | refused | rebuilt from the kits, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift); a withdrawn field (`wallTopFill`, owner 2026-11-27) is read past and never written, so no step |
 
@@ -2385,6 +2386,28 @@ file. All add-only: no region file, chunk codec or record value form version mov
   (`base`, `heightmap`, `biome`, `spline`, `props`; id 0 on a world with no stack) `layer_not_manual`; a `height`,
   `paint` or `stamp` layer `layer_wrong_kind`; an unknown id `layer_not_found`. In a layered world only the compile
   writes `grid-0/`: a stroke there is refused `layer_not_built` until sculpt layers take strokes.
+
+### 3.13 The far cache's region columns: L11 (owner, approved 2026-12-11 with plan 56 §4; built 56.14)
+
+- **What.** Far cache format 7 keeps each region column's build in `columns/c.<rx>.<rz>.far` inside the cache
+  folder (`@thirdlight/workspace` `voxel-far-build.ts`): its kept nodes at every level up to the column level (the
+  region entries as the level files store them) and its lowest nodes' liquid and gas channels (their blobs, §3.10,
+  §3.11). Bytes: `TLFC` (u32 LE), version u8 (`FAR_COLUMN_FILE_VERSION` 1) and three pad bytes, the column's content
+  key (32 bytes, SHA-256), rx and rz (i32 LE); then one zstd frame holding the level count (u8) and per level its
+  number (u8), its entry count (u32) and each entry (cx, cy, cz i32; kind u8 0 uniform with its u32 value, 1 stored
+  raw, 2 stored packed, each with a u32 length and its bytes), then the liquid channels and the gas channels (count
+  u32; per channel the node's level u8, nx, ny, nz i32, the blob's length u32 and the blob).
+- **The key** (`farColumnKeys`): a digest of the build's versions (far cache format, column file, liquid and gas
+  channel blobs, the lowest level, the world's id, edge, footprint and layout, the sea's spec), each of the column's
+  region files of the world grid and its prop overlay (path and the digest of its bytes), what the placed structure
+  grids put over the column (their place and stored entries) and the sea mask's bits over it. Never a revision.
+- **Use.** A build (into `<cache>.building/`) keeps every column file there whose key matches, takes from the cache
+  in use every column file whose key matches (a hard link) and the bricks files of level files whose bytes are
+  unchanged and whose nodes no changed column reaches (`farBrickDirty`), and builds the rest; levels are written from
+  the column files a level file group at a time. The files are never listed in `far.json`, never read by a page and
+  never shipped. A rebuild after an edit leaves them; the changed column's key then differs, so the next build makes
+  it again.
+- **Older caches.** A format-6 cache (no column files) is refused and built again once.
 
 ---
 

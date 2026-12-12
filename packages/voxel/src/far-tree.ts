@@ -45,10 +45,12 @@ import { downsampleMip, isRelaidRole, MIP_ROLE_PRIORITY, mipChildren, mipNodeKey
  * coarse levels hold, not what the cache lists: a coarse cell of a body drawn only far carries the mean coverage of
  * the cells under it, drawn at the far hold share (voxel-mips.ts, far-hold.ts), where formats up to 5 kept it whole
  * by a vote of the level below. No older cache holds those cells, so every one is refused and built again.
+ * Format 7 adds the region columns' files (`columns/`, each named with the content key it was built from), so a build
+ * takes what did not change; a format-6 cache has none and is built again once.
  */
-export const FAR_CACHE_FORMAT = 6;
+export const FAR_CACHE_FORMAT = 7;
 
-/** The far cache formats a reader takes: {@link FAR_CACHE_FORMAT} only (an older cache's coarse cells hold the keep rule before it). */
+/** The far cache formats a reader takes: {@link FAR_CACHE_FORMAT} only (a cache before 6 holds the old keep rule; one of 6 no column files). */
 export const FAR_CACHE_FORMATS_READ: readonly number[] = [FAR_CACHE_FORMAT];
 
 /** The lowest level the far tree keeps (2 m cells, 64 m nodes at the 32-cell edge): the near rings draw what is finer. */
