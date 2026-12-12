@@ -1,8 +1,58 @@
-# Content documents (loadable to lighting)
+# Content documents (dialogueSettings to lighting)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The project's content blocks and their fields. Paths with `[]` are list items and `{}` map values.
+
+<a id="content-dialogueSettings"></a>
+## dialogueSettings — Dialogue settings
+
+Text speed, auto-advance and its delay, the music/SFX duck under a voice, the backlog length, the dialogue UI document and theme.
+
+- In every project: no
+- Written by: [`setDialogueSettings`](ops-detail-s-w.md#op-setDialogueSettings)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-a-g.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
+
+<a id="content-timelines"></a>
+## timelines — Timelines
+
+Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
+
+- In every project: no
+- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-s.md#op-deleteTimeline)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-p-u.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
+
+<a id="content-graphs"></a>
+## graphs — Graphs
+
+Standalone node graphs, edited in the graph editor.
+
+- In every project: no
+- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-s.md#op-deleteGraph), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-g-p.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
+
+<a id="content-tags"></a>
+## tags — Tags
+
+Named tag bits objects carry.
+
+- In every project: no
+- Written by: [`setTags`](ops-detail-s-w.md#op-setTags)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `tags` | list of objects, ≤ 32 items | `[]` |  | **Tags.** Up to 32 tags. |
+| `tags[].bit` | int |  | 0 – 31, step 1 | **Bit.** The bit (0–31). (required) |
+| `tags[].name` | string, identifier, 1–32 chars |  |  | **Name.** A letter, then letters, digits, _ or - (unique ignoring case). (required; format identifier) |
 
 <a id="content-loadable"></a>
 ## loadable — Loadable resources

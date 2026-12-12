@@ -5,7 +5,7 @@
  */
 
 import type { OpFamily } from './op-table-types';
-import type { DressingDef, EffectDef, GraphDocument, GraphOp, RetiredObject, VoxelKit } from '@thirdlight/project-model';
+import type { BiomeDef, DressingDef, EffectDef, GraphDocument, GraphOp, RetiredObject, VoxelKit } from '@thirdlight/project-model';
 import { contentOf } from './content-ops';
 import { historyInvalid } from './errors';
 import { applyDeleteGraph, applyGraphEdit, applySetGraph, editOwnerGraph, withGraphDocument } from './graph-ops';
@@ -13,6 +13,7 @@ import { applyDeleteEffect, applyRenameEffect, applySetEffect, effectsOf, withEf
 import { applyDeleteKit, applySetKit, kitsOf, withKit } from './retired-block-ops';
 import { applyDeleteVoxelKit, applySetVoxelKit, voxelKitsOf, withVoxelKit } from './voxel-kit-ops';
 import { applyDeleteDressing, applySetDressing, dressingsOf, withDressing } from './dressing-ops';
+import { applyDeleteBiome, applySetBiome, biomesOf, withBiome } from './biome-ops';
 import { applyDeleteUi, applySetUiDocument, applySetUiTheme, uiOf, withUi } from './ui-ops';
 import { applyDeleteDialogueValue, applySetDialogue, applySetDialogueSettings, applySetSpeaker, dialogueValueOf, withDialogueValue } from './dialogue-ops';
 import { applyDeleteTimeline, applySetTimeline, timelineOf, withTimeline } from './timeline-ops';
@@ -35,6 +36,8 @@ export const documentFamily = {
     deleteVoxelKit: { apply: (input, args) => applyDeleteVoxelKit(input, args), records: [['setVoxelKit', 'setVoxelKit']] },
     setDressing: { apply: (input, args) => applySetDressing(input, args as { dressing: DressingDef }), records: [['setDressing', 'setDressing']] },
     deleteDressing: { apply: (input, args) => applyDeleteDressing(input, args), records: [['setDressing', 'setDressing']] },
+    setBiome: { apply: (input, args) => applySetBiome(input, args as { biome: BiomeDef }), records: [['setBiome', 'setBiome']] },
+    deleteBiome: { apply: (input, args) => applyDeleteBiome(input, args), records: [['setBiome', 'setBiome']] },
     setUiDocument: { apply: (input, args) => applySetUiDocument(input, args), records: [['setUi', 'setUi']] },
     deleteUiDocument: { apply: (input, args) => applyDeleteUi(input, 'document', String(args.uiDocumentId)), records: [['setUi', 'setUi']] },
     setUiTheme: { apply: (input, args) => applySetUiTheme(input, args), records: [['setUi', 'setUi']] },
@@ -143,6 +146,13 @@ export const documentFamily = {
       const change: ChangeData = { type: 'setDressing', dressingId: inv.dressingId, previous: before === null ? null : deepClone(before), next: inv.restore === null ? null : deepClone(inv.restore) };
       return finish(state, bumped(scene), withDressing(content, inv.dressingId, inv.restore), change, entry.requestId);
     },
+    setBiome: (state, entry, inv) => {
+      const scene = state.scene;
+      const content = contentOf(state.content);
+      const before = biomesOf(content).find((b) => b.biomeId === inv.biomeId) ?? null;
+      const change: ChangeData = { type: 'setBiome', biomeId: inv.biomeId, previous: before === null ? null : deepClone(before), next: inv.restore === null ? null : deepClone(inv.restore) };
+      return finish(state, bumped(scene), withBiome(content, inv.biomeId, inv.restore), change, entry.requestId);
+    },
   },
   redo: {
     graphEdit: (state, entry, f) => {
@@ -229,6 +239,13 @@ export const documentFamily = {
       const before = dressingsOf(content).find((d) => d.dressingId === f.dressingId) ?? null;
       const change: ChangeData = { type: 'setDressing', dressingId: f.dressingId, previous: before === null ? null : deepClone(before), next: f.next === null ? null : deepClone(f.next) };
       return finish(state, bumped(scene), withDressing(content, f.dressingId, f.next), change, entry.requestId);
+    },
+    setBiome: (state, entry, f) => {
+      const scene = state.scene;
+      const content = contentOf(state.content);
+      const before = biomesOf(content).find((b) => b.biomeId === f.biomeId) ?? null;
+      const change: ChangeData = { type: 'setBiome', biomeId: f.biomeId, previous: before === null ? null : deepClone(before), next: f.next === null ? null : deepClone(f.next) };
+      return finish(state, bumped(scene), withBiome(content, f.biomeId, f.next), change, entry.requestId);
     },
   },
 } satisfies OpFamily;

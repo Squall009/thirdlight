@@ -415,6 +415,36 @@ interface AudioRecipe {
 }
 ```
 
+<a id="type-biome-def"></a>
+### BiomeDef
+
+Declared in `packages/project-model/src/biome.ts`.
+
+```ts
+interface BiomeDef {
+  biomeFormat: number;
+  biomeId: string;
+  name: string;
+  colour: string;
+  depthM: number;
+  rules: BiomeRule[];
+  fallback: number;
+}
+```
+
+<a id="type-biome-rule"></a>
+### BiomeRule
+
+Declared in `packages/project-model/src/biome.ts`.
+
+```ts
+/** One rule: a voxel material id, and where it holds (absent: everywhere). */
+interface BiomeRule {
+  material: number;
+  conditions?: DressingConditions;
+}
+```
+
 <a id="type-box-args"></a>
 ### BoxArgs
 

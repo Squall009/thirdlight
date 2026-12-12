@@ -213,7 +213,8 @@ function boundedRange(c: Record<string, unknown>, key: string, path: string, err
   }, keys);
 }
 
-function validateConditions(c: unknown, path: string, errors: ModelErrorV2[]): void {
+/** Validate a conditions record (the scatter's; a biome rule's too). */
+export function validateConditions(c: unknown, path: string, errors: ModelErrorV2[]): void {
   if (!isPlainObject(c)) return err(errors, 'field_type', path, `conditions is {${DRESSING_CONDITIONS.map((k) => `${k}?`).join(', ')}}`, c, 'object');
   for (const k of Object.keys(c)) if (!(DRESSING_CONDITIONS as readonly string[]).includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown condition "${k}"`, k, DRESSING_CONDITIONS.join(', '));
   const L = DRESSING_LIMITS;
@@ -352,7 +353,8 @@ export function validateDressings(value: unknown, path: string, errors: ModelErr
   });
 }
 
-function canonicalConditions(c: DressingConditions): DressingConditions | undefined {
+/** Conditions in canonical form (undefined: none left, every condition any). */
+export function canonicalConditions(c: DressingConditions): DressingConditions | undefined {
   const out: DressingConditions = {};
   // In DRESSING_CONDITIONS order; a set ascending (its order means nothing).
   if (c.material !== undefined) out.material = [...c.material].sort((a, b) => a - b);

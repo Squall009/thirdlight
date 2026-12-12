@@ -75,3 +75,4 @@ foliage	material	-	3506	0f84622e-0250-4145-ab2c-6e587c9863b2	a bunch of green le
 water	material	-	3507	013d1f08-723a-4d35-b9ee-e2a218d46e6d	a glossy translucent blue-green water sphere with ripples and reflections	-
 unlit	material	-	3508	e6c069da-7d65-4026-8769-c0fbd87f527f	a flat-shaded solid orange disc, no lighting	-
 atlas	material	-	3509	ab8f81af-6c91-4024-870a-61e58a8bbdcf	a modular wall corner of repeating atlas panels lined up across the joins	-
+biome	kind	objects/terrain.webp	-	-	-	-

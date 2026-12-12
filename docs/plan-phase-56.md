@@ -467,6 +467,14 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   compile; the test proves the fold gives the same cells. A layered import compiles at the world's reopen, as the
   base import did in 56a.
 
+- 2026-12-12 (56.16 agent): the condition table's new column is `DRESSING_ANSWERED_BELOW_TAIL` (voxel), the refused
+  list derived from it; the model refuses a rule naming one (`biome_condition_refused`, the path names it). `setBiome`
+  refuses a material id no terrain or construction material holds (`reference_missing`; a liquid or gas is no ground)
+  only when the biome newly names it, so a biome left naming a deleted material is still edited; Problems lists it
+  (`biome_material_missing`). `deleteBiome` is never refused: a layer naming a gone biome passes there (56.17). A biome
+  is an editor-side resource (`unaddressed: 'editor'`: no address, never shipped). Depth 0.5–16 m in whole cells,
+  default 1; colour lower-case `#rrggbb`. Its kind icon reuses the retired terrain object's picture (a grass block).
+
 ## Progress
 
 | Item | State |
@@ -487,7 +495,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.14 | done — bounded far build (`voxel-far-build.ts`): columns written as made under content keys (`columns/`, format 7), levels a file group at a time, bricks as they land; keyed rebuild and resume; pause/cancel on the far bake route; 2 new unit tests; f76e543d6 |
 | 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; 3b4801f6b |
 | 56.15 | done — heightmap layer (image read once into `HEIGHTMAP_GRID` grids, folded as the import writes); `importHeightmap` sets one in a layered world (undo by its kept files); a heightmap start makes a stack keyed current; 2 HTTP tests (cells equal today's import, recompiled under a surviving dig, undo); d72eecf3f |
-| 56.16–56.21 (56b) | not started |
+| 56.16 | done — biome resource (format 1, canonical field by field, refused conditions by name, ground-material check, Problems `biome_material_missing`); Biome card with the Scatter card's condition rows (refused ones left out); Create, rename, delete; 3 HTTP + 9 unit tests; COMMIT |
+| 56.17–56.21 (56b) | not started |
 
 ## Results
 
@@ -845,6 +854,21 @@ rock, exactly 4 rows lower, the dig still air; its undo gives the first import's
 a heightmap start opens with 0 columns compiled and each chunk column's fold of its stack differs from its compiled
 files in 0 cells. `voxel-layer-sculpt.test.ts` now imports into a heightmap layer (base unchanged, undo takes the
 layer out). Nothing visual; the editor's import form sends the same command (no layer picker: unverified in a browser).
+
+### 56.16 — the biome resource (2026-12-12)
+
+Voxel: `DRESSING_ANSWERED_BELOW_TAIL` (the condition table's column) and `DRESSING_CONDITIONS_ABOVE_TAIL`.
+Project model: `biome.ts` (`BiomeDef`, `BIOME_FORMAT` 1, `BIOME_LIMITS`, `BIOME_REFUSED_CONDITIONS`, validate and
+canonical forms reusing the scatter's `validateConditions` / `canonicalConditions`, `biomeGroundIds`,
+`biomeMissingMaterials`), `content.biomes` (validated, canonical, a resource file `assets/biomes/<id>.biome.json`), its
+descriptor. Commands: `setBiome` / `deleteBiome` (biome-ops.ts, one undo each, change `setBiome {biomeId, previous,
+next}`). Backend: biome-problems.ts (on load, after biome and material changes). Editor: `ConditionRows` (the
+Scatter card's condition rows, moved out; a leave-out list), `BiomeCard` in the project item's Inspector (colour,
+depth, ordered rules each a ground material and its conditions, fallback), Create → Biome, rename, delete. Tests:
+`tests/integration/voxel-world/biome-resource.test.ts` (3, real backend over HTTP: every field kept in canonical form
+in its own file, undo/redo; wetness, waterDepth and construction refused by name; a material id no ground holds and a
+liquid fallback refused; a deleted material listed in Problems and withdrawn by the undo, the biome still edited),
+`biome.test.ts` (5), `biome-edits.test.ts` (4), the descriptor probe. The card is unverified in a browser.
 
 ## 10. Left out, noted for later
 

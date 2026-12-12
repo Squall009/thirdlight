@@ -53,6 +53,7 @@ export const RESOURCE_KIND_TABLE: readonly ResourceKindDef[] = [
   { kind: 'kit', list: 'kits', idKey: 'kitId', folder: 'kits', unaddressed: 'editor' },
   { kind: 'voxelkit', list: 'voxelKits', idKey: 'voxelKitId', folder: 'voxel-kits', unaddressed: 'block' },
   { kind: 'dressing', list: 'dressings', idKey: 'dressingId', folder: 'dressings', unaddressed: 'block' },
+  { kind: 'biome', list: 'biomes', idKey: 'biomeId', folder: 'biomes', unaddressed: 'editor' },
 ];
 
 const BY_KIND = new Map(RESOURCE_KIND_TABLE.map((k) => [k.kind, k]));

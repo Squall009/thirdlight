@@ -2412,6 +2412,18 @@ file. All add-only: no region file, chunk codec or record value form version mov
   it again.
 - **Older caches.** A format-6 cache (no column files) is refused and built again once.
 
+### 3.14 The biome resource: L10 (owner, approved 2026-12-11 with plan 56 §4; built 56.16)
+
+- **What.** `content.biomes`, each its own resource file `assets/biomes/<id>.biome.json` (`@thirdlight/project-model`
+  `biome.ts`): `{ biomeFormat: 1, biomeId, name, colour ("#rrggbb", lower case), depthM (0.5–16 m, whole cells),
+  rules: [{ material (voxel id), conditions? }], fallback (voxel id) }`. The conditions are the scatter's
+  (`DressingConditions`), canonicalized as a scatter's are; the rules keep their order (the first that holds wins).
+- **Refused.** Any other `biomeFormat` (a newer one `biome_format_unsupported`), unknown fields, and a rule naming a
+  condition not answered below the media tail (`DRESSING_ANSWERED_BELOW_TAIL` false: `wetness`, `waterDepth`,
+  `construction`) by name, `biome_condition_refused`. `setBiome` also refuses a material id the biome newly names that
+  no terrain or construction material holds (`reference_missing`); one it named before stands, listed in Problems.
+- **Use.** Authoring only: never shipped, no address. A biome layer's id table names it (L1); a world ships its voxels.
+
 ---
 
 ## 4. Requirement traceability

@@ -50,7 +50,7 @@ use a material's [scatter](../features/voxel/scatter.md) (see
    none.
 4. Edit single copies: read the list (`tl_instance_buffer {digest}`, or
    `GET …/content/buffers/<digest>`: the raw float32 values), change it, publish it again and store
-   it with [`setComponent`](../reference/ops-detail-a-s.md#op-setComponent)
+   it with [`setComponent`](../reference/ops-detail-s-w.md#op-setComponent)
    `instances {buffer, count}` — one undo step.
 
 ## Which to use

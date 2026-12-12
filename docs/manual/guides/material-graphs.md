@@ -58,7 +58,7 @@ fields: [Material graph nodes](../reference/graph-material.md).
       {"id": "e4", "from": {"node": "fres", "port": "out"}, "to": {"node": "mul", "port": "b"}},
       {"id": "e5", "from": {"node": "mul", "port": "out"}, "to": {"node": "out", "port": "emissive"}}]}}}
    ```
-2. Wear it ([`setComponent`](../reference/ops-detail-a-s.md#op-setComponent),
+2. Wear it ([`setComponent`](../reference/ops-detail-s-w.md#op-setComponent),
    [`materials`](../reference/components-rendering-1.md#component-materials)):
    `{"entityId": "<object>", "component": "materials", "value": {"*": "glow"}}`.
 3. One object's own tint ([`materialParams`](../reference/components-rendering-1.md#component-materialParams)):

@@ -88,6 +88,9 @@ export const V3_MUTATION_OPS = [
   // Dressings
   'setDressing',
   'deleteDressing',
+  // Biomes
+  'setBiome',
+  'deleteBiome',
   // Physical profiles
   'setMaterialProfile',
   'deleteMaterialProfile',

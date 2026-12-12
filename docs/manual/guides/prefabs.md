@@ -97,7 +97,7 @@ edit of the prefab reaches every copy, except what a copy overrides.
 5. Play and look: the observation's `spawned` lists the live copies
    (`{count, ids}`).
 6. Override a copy: any ordinary command on its parts, for example
-   [`setComponent`](../reference/ops-detail-a-s.md#op-setComponent)
+   [`setComponent`](../reference/ops-detail-s-w.md#op-setComponent)
    `{"entityId": "<a copy>", "component": "box", "value": {"material": {"color": "#ff0000"}}}`.
    `queryEntity` on the copy answers `prefabCopy` with its overrides.
 7. Edit the prefab: `tl_content_query`
@@ -144,7 +144,7 @@ always a script's job.
   each with its own camera; override the second copy's `moveAction` and
   `jumpAction` so it reads its own input. A prefab never holds what the
   scene keeps (instance sets, vertex paint, folders, voxel worlds,
-  structures, water and fog bodies). The exact list: [content.prefabs](../reference/content-blocks-loadable.md#content-prefabs).
+  structures, water and fog bodies). The exact list: [content.prefabs](../reference/content-blocks-dialogue-settings.md#content-prefabs).
 - **Spawned copies are the game's, not the project's.** They are gone when
   the run restarts, and a save keeps them only when its schema has the
   `spawned` section. `ctx.destroy` removes spawned copies only.

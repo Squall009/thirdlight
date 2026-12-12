@@ -69,13 +69,17 @@ export function withSpecies(d: DressingDef, index: number, patch: Partial<Dressi
 export function withCondition<K extends DressingConditionName>(d: DressingDef, index: number, name: K, value: DressingConditions[K] | undefined): DressingDef {
   const s = d.species[index];
   if (s === undefined) return d;
+  return withSpecies(d, index, { conditions: conditionsWith(s.conditions, name, value) });
+}
+
+/** Conditions with one set (undefined: left out), kept in the format's order whatever order they were set in; undefined once none is left. */
+export function conditionsWith<K extends DressingConditionName>(c: DressingConditions | undefined, name: K, value: DressingConditions[K] | undefined): DressingConditions | undefined {
   const conditions: DressingConditions = {};
-  // Kept in the format's order, whatever order they were set in.
   for (const k of DRESSING_CONDITIONS) {
-    const v = k === name ? value : s.conditions?.[k];
+    const v = k === name ? value : c?.[k];
     if (v !== undefined) (conditions as Record<string, unknown>)[k] = v;
   }
-  return withSpecies(d, index, { conditions: Object.keys(conditions).length > 0 ? conditions : undefined });
+  return Object.keys(conditions).length > 0 ? conditions : undefined;
 }
 
 /** A range with `patch` over it (an end set to undefined is open); undefined once nothing is left of it. */
@@ -208,7 +212,7 @@ export const CONDITION_RANGE_ROWS: readonly ConditionRangeRow[] = Object.freeze(
 ] as const);
 
 /** How many of the eleven conditions a species carries. */
-export function conditionCount(s: Pick<DressingSpecies, 'conditions'>): number {
+export function conditionCount(s: { readonly conditions?: DressingConditions }): number {
   return s.conditions === undefined ? 0 : DRESSING_CONDITIONS.filter((k) => s.conditions![k] !== undefined).length;
 }
 

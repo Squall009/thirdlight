@@ -85,6 +85,7 @@ interface MutationFailure {
 | [`deleteAnimator`](ops-detail-a-s.md#op-deleteAnimator) | { controllerId: string } | `animators` |
 | [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset) | { assetId: string } | `assets` |
 | [`deleteBehavior`](ops-detail-a-s.md#op-deleteBehavior) | { behaviorId: string } | `behaviors` |
+| [`deleteBiome`](ops-detail-a-s.md#op-deleteBiome) | { biomeId: string } | `biomes` |
 | [`deleteBlockStamp`](ops-detail-a-s.md#op-deleteBlockStamp) | { stampId: string } |  |
 | [`deleteBlockType`](ops-detail-a-s.md#op-deleteBlockType) | { blockId: string } |  |
 | [`deleteDialogue`](ops-detail-a-s.md#op-deleteDialogue) | { dialogueId: string } | `dialogues` |
@@ -140,12 +141,13 @@ interface MutationFailure {
 | [`setAssetOptions`](ops-detail-a-s.md#op-setAssetOptions) | SetAssetOptionsArgs | `assets` |
 | [`setBehaviorGroups`](ops-detail-a-s.md#op-setBehaviorGroups) | { groups: string[] } | `behaviorGroups` |
 | [`setBehaviorProperties`](ops-detail-a-s.md#op-setBehaviorProperties) | SetBehaviorPropertiesArgs |  |
+| [`setBiome`](ops-detail-a-s.md#op-setBiome) | { biome: BiomeDef } | `biomes` |
 | [`setBlockStamp`](ops-detail-a-s.md#op-setBlockStamp) | { stamp: RetiredObject } |  |
 | [`setBlockType`](ops-detail-a-s.md#op-setBlockType) | { block: RetiredObject } |  |
 | [`setCellFields`](ops-detail-a-s.md#op-setCellFields) | { fields: RetiredObject[] } |  |
 | [`setCollisionLayers`](ops-detail-a-s.md#op-setCollisionLayers) | { layers: string[] } | `collisionLayers` |
-| [`setComponent`](ops-detail-a-s.md#op-setComponent) | SetComponentArgs |  |
-| [`setDialogue`](ops-detail-a-s.md#op-setDialogue) | { dialogue: { dialogueId: string; name: string; graph?: GraphData } } | `dialogues` |
+| [`setComponent`](ops-detail-s-w.md#op-setComponent) | SetComponentArgs |  |
+| [`setDialogue`](ops-detail-s-w.md#op-setDialogue) | { dialogue: { dialogueId: string; name: string; graph?: GraphData } } | `dialogues` |
 | [`setDialogueSettings`](ops-detail-s-w.md#op-setDialogueSettings) | { settings: DialogueSettings \| null } | `dialogueSettings` |
 | [`setDressing`](ops-detail-s-w.md#op-setDressing) | { dressing: DressingDef } | `dressings` |
 | [`setEffect`](ops-detail-s-w.md#op-setEffect) | { effect: EffectDef } | `effects` |

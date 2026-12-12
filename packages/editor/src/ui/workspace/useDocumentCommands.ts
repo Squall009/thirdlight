@@ -38,8 +38,8 @@ export function useDocumentCommands(deps: DocumentCommandsDeps) {
     const build = (): { material: MaterialDef } => ({ material: mergeDocumentEdit(base, material, c.getMaterials().find((m) => m.materialId === material.materialId) ?? null) ?? material });
     setMaterialError(refusal(await c.command('setMaterial', build, c.projection.revision)));
   }, [clientRef]);
-  // Dressing commands (one undo step each); resolves with the refusal's words, or null.
-  const dressingCommand = useCallback(async (op: 'setDressing' | 'deleteDressing', args: Record<string, unknown>): Promise<string | null> => {
+  // Dressing and biome commands (one undo step each); resolves with the refusal's words, or null.
+  const dressingCommand = useCallback(async (op: 'setDressing' | 'deleteDressing' | 'setBiome', args: Record<string, unknown>): Promise<string | null> => {
     const c = clientRef.current;
     if (!c) return 'not connected';
     return refusal(await c.command(op, args, c.projection.revision));

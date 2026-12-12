@@ -1,13 +1,55 @@
-# Command op arguments (setDialogueSettings to writeKitTestScene)
+# Command op arguments (setComponent to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
 
+<a id="op-setComponent"></a>
+## setComponent
+
+Arguments (`args`):
+
+```ts
+/** `setComponent` args. */
+interface SetComponentArgs {
+  entityId: string;
+  component: OwnedComponent;
+  /** Non-empty partial object of that component's fields; `null` removes an
+   *  add-capable component (the collider/controller pair and the six v3 ones) and is
+   *  never a removal for `box`/`camera`/`model`. */
+  value: Record<string, unknown> | null;
+  /**
+   * More objects that take the same `value` (each merged into its own
+   * component, as `entityId`'s is), in the same transaction: one revision,
+   * one undo — an edit of a multi-selection. Distinct, without `entityId`.
+   */
+  entityIds?: string[];
+  /**
+   * With `entityIds`: each further object's own partial value, in the same
+   * order (absent: `value` for each) — a field edited on a multi-selection
+   * whose other parts differ per object (one decal's width among sizes).
+   */
+  values?: Record<string, unknown>[];
+}
+```
+
+<a id="op-setDialogue"></a>
+## setDialogue
+
+Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
+
+Arguments (`args`):
+
+```ts
+{ dialogue: { dialogueId: string; name: string; graph?: GraphData } }
+```
+
+Types: [`GraphData`](types-g-p.md#type-graph-data).
+
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
 
-Writes: [`content.dialogueSettings`](content-blocks-animators.md#content-dialogueSettings).
+Writes: [`content.dialogueSettings`](content-blocks-dialogue-settings.md#content-dialogueSettings).
 
 Arguments (`args`):
 
@@ -72,7 +114,7 @@ Types: [`EventCue`](types-a-g.md#type-event-cue).
 <a id="op-setGraph"></a>
 ## setGraph
 
-Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-dialogue-settings.md#content-graphs).
 
 Arguments (`args`):
 
@@ -111,7 +153,7 @@ Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 <a id="op-setLabels"></a>
 ## setLabels
 
-Writes: [`content.loadable`](content-blocks-loadable.md#content-loadable), [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -127,7 +169,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-loadable.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-dialogue-settings.md#content-lighting).
 
 Arguments (`args`):
 
@@ -140,7 +182,7 @@ Types: [`LightingBake`](types-g-p.md#type-lighting-bake).
 <a id="op-setLightLayers"></a>
 ## setLightLayers
 
-Writes: [`content.lightLayers`](content-blocks-loadable.md#content-lightLayers).
+Writes: [`content.lightLayers`](content-blocks-dialogue-settings.md#content-lightLayers).
 
 Arguments (`args`):
 
@@ -190,7 +232,7 @@ Types: [`GameMode`](types-g-p.md#type-game-mode).
 <a id="op-setNetEndpoints"></a>
 ## setNetEndpoints
 
-Writes: [`content.netEndpoints`](content-blocks-loadable.md#content-netEndpoints).
+Writes: [`content.netEndpoints`](content-blocks-dialogue-settings.md#content-netEndpoints).
 
 Arguments (`args`):
 
@@ -203,7 +245,7 @@ Types: [`NetEndpoint`](types-g-p.md#type-net-endpoint).
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
-Writes: [`content.saveSchema`](content-blocks-loadable.md#content-saveSchema).
+Writes: [`content.saveSchema`](content-blocks-dialogue-settings.md#content-saveSchema).
 
 Arguments (`args`):
 
@@ -240,7 +282,7 @@ Types: [`ScriptLibraryPatch`](types-p-u.md#type-script-library-patch).
 <a id="op-setSettings"></a>
 ## setSettings
 
-Writes: [`content.settings`](content-blocks-loadable.md#content-settings).
+Writes: [`content.settings`](content-blocks-dialogue-settings.md#content-settings).
 
 Arguments (`args`):
 
@@ -281,7 +323,7 @@ Types: [`DialogueSpeaker`](types-a-g.md#type-dialogue-speaker).
 <a id="op-setStartScenes"></a>
 ## setStartScenes
 
-Writes: [`content.startScenes`](content-blocks-loadable.md#content-startScenes).
+Writes: [`content.startScenes`](content-blocks-dialogue-settings.md#content-startScenes).
 
 Arguments (`args`):
 
@@ -298,7 +340,7 @@ type SceneIndexArgs =
 <a id="op-setTags"></a>
 ## setTags
 
-Writes: [`content.tags`](content-blocks-animators.md#content-tags).
+Writes: [`content.tags`](content-blocks-dialogue-settings.md#content-tags).
 
 Arguments (`args`):
 
@@ -316,7 +358,7 @@ interface SetTagsArgs {
 <a id="op-setTimeline"></a>
 ## setTimeline
 
-Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-dialogue-settings.md#content-timelines).
 
 Arguments (`args`):
 
@@ -437,7 +479,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 

@@ -336,6 +336,18 @@ export interface SetVoxelKitInverse {
   restore: import('@thirdlight/project-model').VoxelKit | null;
 }
 
+/** `setBiome`/`deleteBiome` change data: one biome before and after (null = none). */
+export interface SetBiomeChange {
+  type: 'setBiome';
+  biomeId: string;
+  previous: import('@thirdlight/project-model').BiomeDef | null;
+  next: import('@thirdlight/project-model').BiomeDef | null;
+}
+export interface SetBiomeInverse {
+  kind: 'setBiome';
+  biomeId: string;
+  restore: import('@thirdlight/project-model').BiomeDef | null;
+}
 /** `setDressing`/`deleteDressing` change data: one dressing before and after (null = none). */
 export interface SetDressingChange {
   type: 'setDressing';
@@ -822,6 +834,7 @@ export type ChangeData =
   | SetKitChange
   | SetVoxelKitChange
   | SetDressingChange
+  | SetBiomeChange
   | SetMaterialProfileChange
   | SetUiChange
   | SetDialogueChange
@@ -882,6 +895,7 @@ export type ForwardChange =
   | SetKitChange
   | SetVoxelKitChange
   | SetDressingChange
+  | SetBiomeChange
   | SetMaterialProfileChange
   | SetUiChange
   | SetDialogueChange
@@ -1097,6 +1111,7 @@ export type InverseSpec =
   | SetKitInverse
   | SetVoxelKitInverse
   | SetDressingInverse
+  | SetBiomeInverse
   | SetMaterialProfileInverse
   | GraphEditInverse
   | SetGraphInverse

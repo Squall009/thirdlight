@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setDialogue)
+# Command op arguments (acknowledgeBehaviorTrust to setCollisionLayers)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-loadable.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-dialogue-settings.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -32,7 +32,7 @@ Arguments (`args`):
 <a id="op-applyPrefabOverrides"></a>
 ## applyPrefabOverrides
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -160,7 +160,7 @@ interface CreateFolderArgs {
 <a id="op-createPrefab"></a>
 ## createPrefab
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -179,7 +179,7 @@ interface CreatePrefabArgs {
 <a id="op-createPrefabVariant"></a>
 ## createPrefabVariant
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -195,7 +195,7 @@ interface CreatePrefabVariantArgs {
 <a id="op-createScene"></a>
 ## createScene
 
-Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-dialogue-settings.md#content-scenes).
 
 Arguments (`args`):
 
@@ -236,7 +236,7 @@ Arguments (`args`):
 <a id="op-deleteAsset"></a>
 ## deleteAsset
 
-Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -247,12 +247,23 @@ Arguments (`args`):
 <a id="op-deleteBehavior"></a>
 ## deleteBehavior
 
-Writes: [`content.behaviors`](content-blocks-loadable.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-dialogue-settings.md#content-behaviors).
 
 Arguments (`args`):
 
 ```ts
 { behaviorId: string }
+```
+
+<a id="op-deleteBiome"></a>
+## deleteBiome
+
+Writes: [`content.biomes`](content-blocks-animators.md#content-biomes).
+
+Arguments (`args`):
+
+```ts
+{ biomeId: string }
 ```
 
 <a id="op-deleteBlockStamp"></a>
@@ -330,7 +341,7 @@ interface DeleteEntityArgs {
 <a id="op-deleteGraph"></a>
 ## deleteGraph
 
-Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-dialogue-settings.md#content-graphs).
 
 Arguments (`args`):
 
@@ -374,7 +385,7 @@ Arguments (`args`):
 <a id="op-deletePrefab"></a>
 ## deletePrefab
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -385,7 +396,7 @@ Arguments (`args`):
 <a id="op-deleteScene"></a>
 ## deleteScene
 
-Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-dialogue-settings.md#content-scenes).
 
 Arguments (`args`):
 
@@ -424,7 +435,7 @@ Arguments (`args`):
 <a id="op-deleteTimeline"></a>
 ## deleteTimeline
 
-Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-dialogue-settings.md#content-timelines).
 
 Arguments (`args`):
 
@@ -536,7 +547,7 @@ Types: [`VoxelEditCommand`](types-u-w.md#type-voxel-edit-command).
 <a id="op-graphEdit"></a>
 ## graphEdit
 
-Writes: [`content.effects`](content-blocks-animators.md#content-effects), [`content.dialogues`](content-blocks-animators.md#content-dialogues), [`content.graphs`](content-blocks-animators.md#content-graphs).
+Writes: [`content.effects`](content-blocks-animators.md#content-effects), [`content.dialogues`](content-blocks-animators.md#content-dialogues), [`content.graphs`](content-blocks-dialogue-settings.md#content-graphs).
 
 Arguments (`args`):
 
@@ -549,7 +560,7 @@ Types: [`GraphOp`](types-g-p.md#type-graph-op).
 <a id="op-importAssets"></a>
 ## importAssets
 
-Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -595,7 +606,7 @@ type ImportResourcesArgs = Record<string, never>;
 <a id="op-instantiatePrefab"></a>
 ## instantiatePrefab
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -752,7 +763,7 @@ Arguments (`args`):
 <a id="op-publishAsset"></a>
 ## publishAsset
 
-Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -802,7 +813,7 @@ interface PublishAssetArgs {
 <a id="op-publishBehavior"></a>
 ## publishBehavior
 
-Writes: [`content.behaviors`](content-blocks-loadable.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-dialogue-settings.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -870,7 +881,7 @@ interface RenameFolderArgs {
 <a id="op-renameScene"></a>
 ## renameScene
 
-Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-dialogue-settings.md#content-scenes).
 
 Arguments (`args`):
 
@@ -921,7 +932,7 @@ interface PrefabOverrideTargetArgs {
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-loadable.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-dialogue-settings.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -943,7 +954,7 @@ Arguments (`args`):
 <a id="op-setAddress"></a>
 ## setAddress
 
-Writes: [`content.loadable`](content-blocks-loadable.md#content-loadable), [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -972,7 +983,7 @@ Types: [`AnimatorController`](types-a-g.md#type-animator-controller).
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
 
-Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -1028,6 +1039,19 @@ interface SetBehaviorPropertiesArgs {
 }
 ```
 
+<a id="op-setBiome"></a>
+## setBiome
+
+Writes: [`content.biomes`](content-blocks-animators.md#content-biomes).
+
+Arguments (`args`):
+
+```ts
+{ biome: BiomeDef }
+```
+
+Types: [`BiomeDef`](types-a-g.md#type-biome-def).
+
 <a id="op-setBlockStamp"></a>
 ## setBlockStamp
 
@@ -1070,52 +1094,10 @@ Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
 
-Writes: [`content.collisionLayers`](content-blocks-loadable.md#content-collisionLayers).
+Writes: [`content.collisionLayers`](content-blocks-dialogue-settings.md#content-collisionLayers).
 
 Arguments (`args`):
 
 ```ts
 { layers: string[] }
 ```
-
-<a id="op-setComponent"></a>
-## setComponent
-
-Arguments (`args`):
-
-```ts
-/** `setComponent` args. */
-interface SetComponentArgs {
-  entityId: string;
-  component: OwnedComponent;
-  /** Non-empty partial object of that component's fields; `null` removes an
-   *  add-capable component (the collider/controller pair and the six v3 ones) and is
-   *  never a removal for `box`/`camera`/`model`. */
-  value: Record<string, unknown> | null;
-  /**
-   * More objects that take the same `value` (each merged into its own
-   * component, as `entityId`'s is), in the same transaction: one revision,
-   * one undo — an edit of a multi-selection. Distinct, without `entityId`.
-   */
-  entityIds?: string[];
-  /**
-   * With `entityIds`: each further object's own partial value, in the same
-   * order (absent: `value` for each) — a field edited on a multi-selection
-   * whose other parts differ per object (one decal's width among sizes).
-   */
-  values?: Record<string, unknown>[];
-}
-```
-
-<a id="op-setDialogue"></a>
-## setDialogue
-
-Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
-
-Arguments (`args`):
-
-```ts
-{ dialogue: { dialogueId: string; name: string; graph?: GraphData } }
-```
-
-Types: [`GraphData`](types-g-p.md#type-graph-data).

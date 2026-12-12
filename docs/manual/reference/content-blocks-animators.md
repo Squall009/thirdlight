@@ -1,4 +1,4 @@
-# Content documents (animators to tags)
+# Content documents (animators to speakers)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -214,6 +214,27 @@ What grows on voxel materials: a scatter (stored as a dressing) is an ordered li
 | `dressings[].species[].coverDistance` | number |  | 1 – 10000, step 1, m | **Cover distance.** Cover only: metres from the camera the cover reaches, thinning out to nothing there (absent: 40). (applies when `class` is `cover`) |
 | `dressings[].species[].bendAway` | number |  | 0 – 4, step 0.1 | **Bend away.** How readily the plants give way to passing subjects, a factor on each one's push (0: never; absent: 1). Only a foliage material bends. |
 
+<a id="content-biomes"></a>
+## biomes — Biomes
+
+Which ground a voxel world's biome layer gives the top of its surface: a biome is an ordered list of rules, each a voxel material and the scatter's conditions where it holds, and a fallback material. At a column the first rule that holds wins (a rule's fade thins it into the next); none: the fallback. Read on the layers below the media tail, so wetness, waterDepth and construction are refused. Authoring only: a world ships its voxels.
+
+- In every project: no
+- Written by: [`setBiome`](ops-detail-a-s.md#op-setBiome), [`deleteBiome`](ops-detail-a-s.md#op-deleteBiome)
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `biomes` | list of objects | `[]` |  | **Biomes.** The project's biomes (each its own file). |
+| `biomes[].biomeFormat` | int | `1` | 1 – 1, step 1 | **Format.** The biome record's format (1); a newer one is refused. (required; written by a tool) |
+| `biomes[].biomeId` | string, id, 1–64 chars |  |  | **Id.** The stable biome id. (required; format id) |
+| `biomes[].name` | string, name, 1–128 chars |  |  | **Name.** Shown in the project window. (required; format name) |
+| `biomes[].colour` | color | `"#7fa35a"` |  | **Colour.** The key colour ("#rrggbb", lower case) its region is drawn in and a colour map names it by. (required) |
+| `biomes[].depthM` | number | `1` | 0.5 – 16, step 0.5, m | **Depth.** Metres of the top surface's fill cells the chosen material paints, in whole cells (0.5-16). (required) |
+| `biomes[].rules` | list of objects | `[]` |  | **Rules.** The rules, in order: the first that holds at a column wins. (required) |
+| `biomes[].rules[].material` | int |  | 1 – 4095, step 1 | **Material.** The voxel material id it gives (a terrain or construction material of the project). (required) |
+| `biomes[].rules[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-g.md#type-dressing-conditions)) |  |  | **Conditions.** Where it holds, the scatter's conditions (see Scatters) read on the layers below: material, role, slope, height, sky, materialEdge, noise and area; wetness, waterDepth and construction are refused (no water, wet bank or structure is there). Absent: everywhere. |
+| `biomes[].fallback` | int |  | 1 – 4095, step 1 | **Fallback.** The voxel material id where no rule holds. (required) |
+
 <a id="content-materialProfiles"></a>
 ## materialProfiles — Physical profiles
 
@@ -355,7 +376,7 @@ Named styles and icons UI documents share.
 Conversations: node graphs of lines (speaker, expression, text, voice clip), choices, conditions and effects, signals and jumps.
 
 - In every project: no
-- Written by: [`setDialogue`](ops-detail-a-s.md#op-setDialogue), [`deleteDialogue`](ops-detail-a-s.md#op-deleteDialogue), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
+- Written by: [`setDialogue`](ops-detail-s-w.md#op-setDialogue), [`deleteDialogue`](ops-detail-a-s.md#op-deleteDialogue), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -372,53 +393,3 @@ Who speaks in conversations: name, name-plate colour, portraits per expression, 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-g.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
-
-<a id="content-dialogueSettings"></a>
-## dialogueSettings — Dialogue settings
-
-Text speed, auto-advance and its delay, the music/SFX duck under a voice, the backlog length, the dialogue UI document and theme.
-
-- In every project: no
-- Written by: [`setDialogueSettings`](ops-detail-s-w.md#op-setDialogueSettings)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-a-g.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
-
-<a id="content-timelines"></a>
-## timelines — Timelines
-
-Sequences of camera cuts, moves, animation, sound, dialogue, effects, signals and fades on a time ruler, played by scripts or signals.
-
-- In every project: no
-- Written by: [`setTimeline`](ops-detail-s-w.md#op-setTimeline), [`deleteTimeline`](ops-detail-a-s.md#op-deleteTimeline)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `timelines` | list of JSON: `TimelineAsset` ([TimelineAsset](types-p-u.md#type-timeline-asset)) | `[]` |  | **Timelines.** The project's timelines (each its own file). |
-
-<a id="content-graphs"></a>
-## graphs — Graphs
-
-Standalone node graphs, edited in the graph editor.
-
-- In every project: no
-- Written by: [`setGraph`](ops-detail-s-w.md#op-setGraph), [`deleteGraph`](ops-detail-a-s.md#op-deleteGraph), [`graphEdit`](ops-detail-a-s.md#op-graphEdit)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-g-p.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
-
-<a id="content-tags"></a>
-## tags — Tags
-
-Named tag bits objects carry.
-
-- In every project: no
-- Written by: [`setTags`](ops-detail-s-w.md#op-setTags)
-
-| Field | Type | Default | Range | Description |
-|---|---|---|---|---|
-| `tags` | list of objects, ≤ 32 items | `[]` |  | **Tags.** Up to 32 tags. |
-| `tags[].bit` | int |  | 0 – 31, step 1 | **Bit.** The bit (0–31). (required) |
-| `tags[].name` | string, identifier, 1–32 chars |  |  | **Name.** A letter, then letters, digits, _ or - (unique ignoring case). (required; format identifier) |

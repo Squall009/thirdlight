@@ -305,6 +305,7 @@ export const NODE_SIDE_ALLOWED = {
         'voxel-materials', // the voxel texture maps a material's set names
         'voxel-set-files', // whether a voxel set's texture is a single-image KTX2 with its chain (refused, flat, named)
         'model-stamp', // which stamped objects' cells do not collide, for the Problems line when they have no collider
+        'biome', // which material ids a biome names that the project has no ground material for (its Problems line)
       ],
     },
   },
@@ -461,6 +462,7 @@ export const NODE_SIDE_ALLOWED = {
         'voxel-fluid', // the Fluid card edits a liquid's block by the fields, ranges and defaults the model checks
         'fluid-presets', // the Fluid card and "Make a water material" make the very blocks the model ships as presets
         'dressing', // the Dressing card edits a dressing inside the bounds, classes and format the model checks
+        'biome', // the Biome card edits a biome inside the format, bounds and refused conditions the model checks
         'model-levels', // the Dressing card lists a model's levels by the reader the dressing check's Problems rows read
         'model-stamp', // the Scene view reads a model row as stamped by the one rule Play's build and worlds read
         'content-helpers', // a content digest's format is defined once, where the model checks it

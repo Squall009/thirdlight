@@ -17,6 +17,7 @@ import { createSplineProblemChecker } from './spline-problems';
 import { createStampPassProblemChecker } from './stamp-pass-problems';
 import { createRetiredSystemsProblemChecker } from './retired-systems-problems';
 import { createHeightAlphaProblems, type HeightAlphaChecks } from './height-alpha';
+import { createBiomeProblemChecker } from './biome-problems';
 import { createHeldImagesChecker } from './held-images';
 import { createMaterialProblemChecker, materialProblemLine, type MaterialRow } from './material-problems';
 import { createMissingFiles } from './missing-files';
@@ -140,6 +141,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
   const retiredSystems = createRetiredSystemsProblemChecker({ service, recordProblem: as('retired-systems'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Voxel sets naming a texture that is not a single-image KTX2 with its whole chain (drawn flat; checked on load and after changes).
   const voxelSets = createVoxelSetProblemChecker({ service, recordProblem: as('import'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
+  // Biomes naming a material the project no longer has as ground (checked on load and after biome and material changes).
+  const biomeProblems = createBiomeProblemChecker({ service, recordProblem: as('workspace'), withdrawProblem: deps.withdrawProblem, logStartup, closed });
   // Vertex paint a reimport left without its mesh (checked on load and after changes that can matter).
   const paintProblems = createPaintProblemChecker({ service, recordProblem: as('workspace'), logStartup, closed });
   // Textures in a layered surface's height slots without height in A (checked on load and after material and texture changes).
@@ -206,6 +209,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       migrated2D.loaded(projectId);
       retiredSystems.loaded(projectId);
       voxelSets.loaded(projectId);
+      biomeProblems.loaded(projectId);
       paintProblems.loaded(projectId);
       heightProblems.loaded(projectId);
       occluderProblems.loaded(projectId);
@@ -245,6 +249,7 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
       migrated2D.changed(projectId);
       retiredSystems.changed(projectId);
       voxelSets.changed(projectId, change);
+      biomeProblems.changed(projectId, change);
       paintProblems.changed(projectId, change);
       heightProblems.changed(projectId, change);
       occluderProblems.changed(projectId, change);

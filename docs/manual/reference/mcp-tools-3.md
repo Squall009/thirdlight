@@ -1,8 +1,13 @@
-# MCP tools (part 3, from tl_command: Game modes and behavior groups)
+# MCP tools (part 3, from tl_command: Dialogue)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 What each tool of the MCP server takes and returns. The descriptions an agent sees in `tools/list` are short summaries pointing here; read a tool with `tl_docs {topic: "tool.<name>"}` and an area of `tl_command` with `tool.tl_command.<area>`. Op argument shapes are on [Command ops](ops.md); component fields on the component pages.
+
+<a id="tool-tl_command-dialogue"></a>
+### `tl_command`: Dialogue
+
+Text widgets may also take content: {bind} (rich text from the view model) and reveal: number|{bind} (a typewriter); an action {do: "dialogue", input: advance|choose|skip|auto|backlog, value?} is a dialogue input. Dialogue: setDialogue {dialogue: {dialogueId, name, graph?}} creates (graph absent: a Start node) or renames a conversation; its graph is owner kind "dialogue" (owner id = dialogueId, graph kind dialogue) edited with graphEdit: nodes start (fixed), entry {name}, line {speaker (speakerId|$binding|""), expression, text (rich text, {var}/{$binding} values, [pause=0.5]), voice (audio asset), auto: default|on|off}, choice (outputs options → option nodes, none), option {text, condition, effects, once}, branch {condition} (outputs true/false), set {effects}, signal {name, value, wait}, wait {seconds}, jump {dialogue, entry}, end; wires port "next". Conditions: variables, $bindings, numbers, "texts", true/false/null, ! not, * / %, + -, \< \<= > >=, == !=, && and, || or, seen("nodeId"); effects: "name = value; count += 1; x -= 2". deleteDialogue {dialogueId}; setSpeaker {speaker: {speakerId, name, color? #rrggbb, portraits? {expression: texture}, defaultExpression?, voiceProfile?, blip? (audio), blipEvery?, blipVolume?}}; deleteSpeaker {speakerId}; setDialogueSettings {settings: {textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay?, duck? (music/SFX level under a voice), backlog?, voiceMaxLateMs? (1000: how late the voice of a line whose file is not ready may still start, else the line plays silent), document? (uiDocumentId; absent: the engine document "tl-dialogue"), theme?} | null}. Scripts: ctx.dialogue.start(id, {entry?, node?, bindings?}), advance, choose, skip, setAuto, resume, stop, current, events, get/set variables, seen, history.
 
 <a id="tool-tl_command-game-modes"></a>
 ### `tl_command`: Game modes and behavior groups
