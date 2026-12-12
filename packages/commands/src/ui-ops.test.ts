@@ -1,7 +1,8 @@
 /**
  * UI documents and themes through the commands — create,
  * replace, delete (refused while flow.screens, a show action or a document's
- * theme names it), validation errors, no_change, and undo/redo.
+ * theme names it), validation errors, no_change, and undo/redo; `{action:name}`
+ * glyph placeholders in texts name the project's input actions.
  */
 import { describe, expect, it } from 'vitest';
 import type { SceneV4, UiDocument, UiTheme } from '@thirdlight/project-model';
@@ -70,5 +71,31 @@ describe('UI documents and themes through the commands', () => {
     expect(e.path).toBe('/args/document/root/onClick/action');
     expect(refused(s, 'setUiDocument', { doc: HUD }).code).toBe('field_unexpected');
     expect(refused(s, 'deleteUiDocument', { uiDocumentId: 3 }).code).toBe('field_type');
+  });
+
+  it('takes {action:name} glyphs of the project\'s input actions in texts; an unknown action is refused by name', () => {
+    let s = fresh();
+    const tip = (text: string): UiDocument => ({ uiDocumentId: 'tip', name: 'Tip', root: { type: 'stack', children: [{ id: 'hint', type: 'text', text }, { id: 'go', type: 'button', text: '{action:submit} Send' }] } });
+    type Refusal = { code: string; message: string; details?: { path: string; message: string }[] };
+    const why = (r: Refusal): string[] => (r.details ?? []).map((d) => `${d.path}: ${d.message}`);
+    // Without input settings the engine's default actions are the project's: jump and submit are, openMap is not.
+    const missing = refused(s, 'setUiDocument', { document: tip('Press {action:openMap}') }) as Refusal;
+    expect(missing.code).toBe('reference_missing');
+    expect(why(missing)).toEqual(['/uiDocuments/0/root/children/0/text: {action:openMap}: no input action "openMap" in this project (its input settings\' actions)']);
+    s = ok(s, 'setUiDocument', { document: tip('Press {action:jump}') }).state;
+    const input = { actions: [{ name: 'submit', type: 'button', map: 'ui', bindings: [{ kind: 'key', code: 'Enter' }] }, { name: 'openMap', type: 'button', map: 'gameplay', bindings: [{ kind: 'key', code: 'KeyM' }] }] };
+    // Input settings that drop an action a text shows are refused, as any reference is.
+    expect(why(refused(s, 'setInput', { input }) as Refusal)).toEqual(['/uiDocuments/0/root/children/0/text: {action:jump}: no input action "jump" in this project (its input settings\' actions)']);
+    s = ok(s, 'setUiDocument', { document: tip('Press {action:submit}') }).state;
+    s = ok(s, 'setInput', { input }).state;
+    s = ok(s, 'setUiDocument', { document: tip('Press {action:openMap}, then {action:submit}; {hud.label} stays a value') }).state;
+    expect((docs(s)[0]!.root as { children: { text: string }[] }).children.map((c) => c.text)).toEqual(['Press {action:openMap}, then {action:submit}; {hud.label} stays a value', '{action:submit} Send']);
+    const unknown = refused(s, 'setUiDocument', { document: tip('Press {action:fly}') }) as Refusal;
+    expect(unknown.code).toBe('reference_missing');
+    expect(why(unknown)[0]).toContain('no input action "fly"');
+    // A malformed glyph name keeps a named refusal of its own.
+    const bad = refused(s, 'setUiDocument', { document: tip('{action:9lives}') });
+    expect(bad.code).toBe('field_value');
+    expect(bad.message).toContain('{action:name}');
   });
 });

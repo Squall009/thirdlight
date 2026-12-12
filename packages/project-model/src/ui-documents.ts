@@ -25,7 +25,8 @@ import { canonicalJsonValue, isPlainObject } from '@thirdlight/shared';
 import { ID_RE } from './validate';
 import { SHELL_SCREENS } from './shell';
 import type { ModelErrorV2 } from './errors';
-import { projectInputMaps } from './input';
+import { DEFAULT_INPUT, DEFAULT_INPUT_3D, projectInputMaps } from './input';
+import { richTextGlyphAction } from './rich-text';
 import { frameRateCapOf } from './frame-rate-cap';
 import { SAVE_LIMITS, SETTINGS_ENGINE_BINDINGS, type SettingsEngineBinding } from './save-schema';
 import { QUALITY_LEVEL_ID_RE } from './quality-levels';
@@ -615,6 +616,7 @@ interface DocRefs {
   fonts: { id: string; path: string }[];
   sounds: { id: string; path: string }[];
   icons: { name: string; path: string }[];
+  actions: { name: string; path: string }[];
   count: number;
 }
 
@@ -655,6 +657,16 @@ function collectStyleAssets(v: unknown, path: string, refs: DocRefs): void {
 
 function textRefs(errors: ModelErrorV2[], text: string, path: string, refs: DocRefs): void {
   for (const ph of uiTextPlaceholders(text)) {
+    // `{action:name}` shows an input action's glyph; the project's actions are checked by `validateUiReferences`.
+    const action = richTextGlyphAction(ph);
+    if (action !== null) {
+      refs.actions.push({ name: action, path });
+      continue;
+    }
+    if (ph.startsWith('action:')) {
+      err(errors, 'field_value', path, `text placeholder {${ph.slice(0, 40)}}: an action glyph is {action:name}, the name a letter or _, then up to 31 letters, digits or _`, ph, '{action:name}');
+      continue;
+    }
     const problem = uiBindPathProblem(ph);
     if (problem !== null) err(errors, 'field_value', path, `text placeholder {${ph.slice(0, 40)}}: ${problem}`, ph, 'a view-model path');
   }
@@ -852,10 +864,12 @@ export interface UiDocumentRefs {
   /** The audio assets the documents' sounds name. */
   readonly sounds?: readonly { id: string; path: string }[];
   readonly icons: readonly { name: string; path: string }[];
+  /** The input actions its texts' `{action:name}` glyphs name. */
+  readonly actions?: readonly { name: string; path: string }[];
 }
 
 function newRefs(): DocRefs {
-  return { ids: new Map(), widgets: [], tweens: [], styles: [], docs: [], modes: [], images: [], fonts: [], sounds: [], icons: [], count: 0 };
+  return { ids: new Map(), widgets: [], tweens: [], styles: [], docs: [], modes: [], images: [], fonts: [], sounds: [], icons: [], actions: [], count: 0 };
 }
 
 function validateName(errors: ModelErrorV2[], v: unknown, path: string, what: string): void {
@@ -927,7 +941,7 @@ export function validateUiDocument(value: unknown, path: string, errors: ModelEr
   const tweens = isPlainObject(value['tweens']) ? value['tweens'] : {};
   for (const t of refs.tweens) if (!Object.prototype.hasOwnProperty.call(tweens, t.name)) err(errors, 'reference_missing', t.path, `no tween "${t.name}" in this document`, t.name, 'a tween name of this document');
   sizeCheck(errors, value, path, 'UI document');
-  return { docs: refs.docs, modes: refs.modes, styles: refs.styles, images: refs.images, fonts: refs.fonts, sounds: refs.sounds, icons: refs.icons };
+  return { docs: refs.docs, modes: refs.modes, styles: refs.styles, images: refs.images, fonts: refs.fonts, sounds: refs.sounds, icons: refs.icons, actions: refs.actions };
 }
 
 export function validateUiDocuments(value: unknown, path: string, errors: ModelErrorV2[], inputMaps?: readonly string[], trusted?: ReadonlySet<unknown>): void {
@@ -979,6 +993,13 @@ export function validateUiThemes(value: unknown, path: string, errors: ModelErro
   });
 }
 
+/** The input actions a project has: its input settings' own, or the engine's defaults (either view's) when it has none. */
+function projectActionNames(input: unknown): ReadonlySet<string> {
+  const own = isPlainObject(input) && Array.isArray(input['actions']) ? (input['actions'] as unknown[]) : null;
+  const list = own ?? [...DEFAULT_INPUT.actions, ...DEFAULT_INPUT_3D.actions];
+  return new Set(list.filter(isPlainObject).map((a) => a['name']).filter((n): n is string => typeof n === 'string'));
+}
+
 /**
  * The project-level references of the UI documents and themes: a document's
  * theme exists; its style names are its own or its theme's; its icons are its
@@ -991,6 +1012,7 @@ export function validateUiReferences(content: Record<string, unknown>, errors: M
   const docIds = new Set(docs.filter(isPlainObject).map((d) => d['uiDocumentId']));
   // The project's input maps (a document may activate one of input.maps) and its game modes.
   const maps = projectInputMaps(content['input']);
+  const actionNames = projectActionNames(content['input']);
   const modeIds = new Set((Array.isArray(content['modes']) ? (content['modes'] as unknown[]) : []).filter(isPlainObject).map((m) => m['modeId']));
   const themeById = new Map(themes.filter(isPlainObject).map((t) => [t['uiThemeId'], t] as const));
   const assetRefs = (r: UiDocumentRefs, at: string): void => {
@@ -1014,6 +1036,7 @@ export function validateUiReferences(content: Record<string, unknown>, errors: M
     const r = validateUiDocument(d, '', scratch, maps);
     if (r === null || scratch.length > 0) return;
     const at = `/uiDocuments/${i}`;
+    for (const a of r.actions ?? []) if (!actionNames.has(a.name)) err(errors, 'reference_missing', `${at}${a.path}`, `{action:${a.name}}: no input action "${a.name}" in this project (its input settings' actions)`, a.name, 'an input action name');
     for (const ref of r.modes ?? []) if (!modeIds.has(ref.id)) err(errors, 'reference_missing', `${at}${ref.path}`, `no game mode "${ref.id}" in this project`, ref.id, 'a modeId');
     let theme: Record<string, unknown> | undefined;
     if (typeof d['theme'] === 'string') {

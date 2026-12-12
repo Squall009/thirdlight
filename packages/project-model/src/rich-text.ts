@@ -27,6 +27,11 @@ const NAME_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,31}$/;
 /** `{action:name}`: the glyph of an input action. */
 const GLYPH_RE = /^action:[A-Za-z_][A-Za-z0-9_]{0,31}$/;
 
+/** The input action a placeholder's inside (`action:jump`) shows the glyph of, or null when it is not a glyph. */
+export function richTextGlyphAction(inner: string): string | null {
+  return GLYPH_RE.test(inner) ? inner.slice(7) : null;
+}
+
 /**
  * Parse a UI text into tokens (placeholders and icons kept as tokens).
  * `values: false` reads `{…}` as plain text (a text that is itself a
@@ -63,10 +68,10 @@ export function parseRichText(src: string, options?: { readonly values?: boolean
       const end = src.indexOf('}', i + 1);
       const inner = end > i + 1 ? src.slice(i + 1, end) : '';
       // An input action's glyph is markup in every text (a dialogue line's too); other braces are placeholders only with values.
-      const glyph = GLYPH_RE.test(inner);
-      if (glyph || (values && inner !== '')) {
+      const glyph = richTextGlyphAction(inner);
+      if (glyph !== null || (values && inner !== '')) {
         flush();
-        out.push(glyph ? { t: 'glyph', action: inner.slice(7), style } : { t: 'value', path: inner, style });
+        out.push(glyph !== null ? { t: 'glyph', action: glyph, style } : { t: 'value', path: inner, style });
         i = end + 1;
         continue;
       }
