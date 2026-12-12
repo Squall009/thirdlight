@@ -201,11 +201,14 @@ needed). Import a `.ktx2` as it is, or let the backend encode a PNG/JPEG on
 import: the project window's **texture import encoding** → *KTX2 colour (ETC1S)* for albedo and
 emissive art, *KTX2 normal map (UASTC)* for normal maps (MCP:
 `tl_content_upload {kind: "texture", ktx2: "color" | "normal"}`, then publish
-with the returned `convertedFrom`). Encoding takes seconds (a 2048² normal map
-about 40 s on the GPU host) in a worker thread; one encode takes up to 12
+with the returned `convertedFrom`). Encoding takes seconds to minutes (a 2048²
+normal map about 40 s on the engine's host) in a worker thread; one encode takes up to 12
 Mpix, and a larger image (up to 32 Mpix, e.g. an authored 4096² tile) is
-encoded in UASTC in stripes and put together, whatever its encoding (about
-40 s a 4096² map, without changing a texel the encoder made); WebP sources
+encoded in UASTC in stripes and put together, whatever its encoding, without
+changing a texel the encoder made. The stripes are separate jobs, so the
+encoder's workers share them: a 4096² normal map took about 2.5 min on one
+worker and about 50 s on four (the backend runs as many as the host's memory
+allows, at most four; a service capped at 8 GB runs one); WebP sources
 and data maps (ORM, masks) stay images (a WebP is decoded with libwebp,
 `@jsquash/webp`, pinned, and encoded like a PNG). The selected asset shows
 `KTX2 · ETC1S · n mip levels` and the original it was encoded from. UI

@@ -51,4 +51,9 @@ lead follows):
   a refusal. The backend and the editor read the model's rules through a new `project-model/net-endpoints` subpath
   (boundary commit). The editor's "Player chooses" off with no address leaves the backend's refusal on show.
 - W5 is a measure first; nothing changes until the number is known.
+- W5 (built): measured 157 s for a 4096² normal map on one worker (38 s a 2048²), about four times the manual's 40 s: the
+  stripes ran one after another in one worker. A large image is now planned in a worker and its stripes (2 Mpix each)
+  and the levels below are separate pool jobs, joined in a worker: 51 s on four workers, the same bytes. Production's
+  8 GB cap sizes the pool to one worker (`KTX2_WORKER_MEMORY_BYTES`), so it stays about 2.5 min there: the manual says
+  so, and the pool's sizing is perf-recommendations row 59, not changed here.
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.
