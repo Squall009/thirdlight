@@ -64,7 +64,7 @@ The engine moves the object from its server: snapshots drawn a little behind the
 | `delay` | number | `0.1` | 0 – 2, step 0.01, s | **Draw delay.** How far behind the server's clock its snapshots are drawn (two snapshots of the server's rate keeps it between two). (scripts read) |
 | `extrapolate` | number | `0.25` | 0 – 2, step 0.01, s | **Extrapolate.** How long past its newest snapshot it carries on at its last velocity before it stops. (scripts read) |
 | `snap` | number | `5` | 0.01 – 10000, step 0.5, m | **Snap distance.** Two snapshots further apart than this are a jump (a teleport): it is not slid across. (scripts read) |
-| `ground` | bool | `true` |  | **Stand on the ground.** A path's points stand on the world's surface under them (a server's flat positions follow the terrain). (scripts read) |
+| `ground` | bool | `true` |  | **Stand on the ground.** It stands on the world's surface under it: a path's points, its snapshots and its predicted moves (a server's flat positions follow the terrain). (scripts read) |
 | `speedParam` | string, ≤ 64 chars | `"speed"` |  | **Speed parameter.** The animator's float parameter that gets its ground speed (m/s) every step, on it and its children (empty: none). (scripts read) |
 | `movingParam` | string, ≤ 64 chars | `"moving"` |  | **Moving parameter.** The animator's bool parameter that says whether it moves (empty: none). (scripts read) |
 | `predict` | bool | `false` |  | **Predict.** The object the local player drives: the game's predicted moves (ctx.net.objects.predict) move it in the step they are given, and its server corrects it. (scripts read) |

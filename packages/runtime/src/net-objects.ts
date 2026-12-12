@@ -25,7 +25,7 @@ import type { EntityV3 } from '@thirdlight/project-model';
 import { NET_TRANSFORM_DEFAULTS, NET_TRANSFORM_LIMITS } from '@thirdlight/project-model';
 
 import type { NetAnimatorFeed } from './animator-system';
-import { netPath, SnapshotBuffer, stepPath, yawRotation, type NetMotionTuning, type NetPath } from './net-motion';
+import { groundAt, netPath, SnapshotBuffer, stepPath, yawRotation, type NetMotionTuning, type NetPath } from './net-motion';
 import { NET_CORRECTION_EVENT_M, NetPrediction, type NetCorrection, type NetPredictMove } from './net-predict';
 import type { NetSpawnBatch, NetSpawns } from './net-spawns';
 import { PATH_POINTS_PER_ADVANCE } from './path-follower';
@@ -43,7 +43,8 @@ export const NET_MOVING_SPEED = 0.05;
  *
  * - `ids` — n network ids (e.g. a `Uint32Array`);
  * - `times` — n server times (ms on the server's clock; a `Float64Array`);
- * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`);
+ * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`; with the transform's
+ *   `ground`, y only seeds where the surface is looked for);
  * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
  * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
  *
@@ -373,6 +374,7 @@ export class NetObjects {
         if (shown) m.snaps.hold();
         const t = timeOf(row.space);
         m.snaps.pose(t === null ? null : t - m.tune.delayMs, m.tune, out);
+        if (m.tune.ground && m.snaps.count > 0) out.position[1] = groundAt(m.snaps, out.position, this.host.surfaceHeight);
       } else if (m.path !== null) this.stepServerPath(row, m.path, timeOf(row.space), m.tune, out);
       // Ground speed: along a server's path its own (corners are not cut); else as drawn, a jump read as standing.
       const moved = Math.hypot(out.position[0] - x0, out.position[2] - z0);

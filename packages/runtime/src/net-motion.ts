@@ -16,8 +16,9 @@
  *   reaches its draw time: a backlog that arrives late is never played out.
  * - **Paths.** Waypoints, a speed and a start time: the distance along the
  *   path is the speed times the server time since the start, walked by the
- *   one waypoint follower (path-follower.ts); with `ground`, each position
- *   stands on the world's surface under it.
+ *   one waypoint follower (path-follower.ts).
+ * - **Ground.** With `ground`, a snapshot object's and a path's position
+ *   stands on the world's surface under it (one read, `groundAt`).
  *
  * No I/O, no three.js.
  */
@@ -90,6 +91,10 @@ export class SnapshotBuffer {
   private n = 0;
   /** Standing at the newest until a snapshot reaches the draw time (after a hidden page). */
   holding = false;
+  /** With `ground`: the surface height last read under it and its column (see `groundAt`). */
+  groundY: number | null = null;
+  groundCol = NaN;
+  groundRow = NaN;
 
   get count(): number {
     return this.n;

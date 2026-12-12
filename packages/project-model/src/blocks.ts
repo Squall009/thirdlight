@@ -674,7 +674,7 @@ export const NET_ID_MAX = 0xffffffff;
  * behind the server (a 20 Hz server's two snapshots), extrapolated at most
  * 0.25 s past the newest (a few lost snapshots, not a long silence), a jump
  * past 5 m (a teleport, never a step at a run's speed between snapshots),
- * a path's points standing on the ground; the animator parameters a player
+ * standing on the ground (paths, snapshots, prediction); the animator parameters a player
  * character's are named like; no prediction, and a predicted object's error
  * corrected over 0.2 s (a fifth of a second reads as a nudge, not a jump)
  * while it is within 2 m (a 200 ms link's disagreement at a run's speed is
@@ -703,7 +703,7 @@ export interface NetTransformComponent {
   extrapolate?: number;
   /** Metres between two snapshots past which it jumps instead of sliding (absent: 5). */
   snap?: number;
-  /** A path's points stand on the world's surface (absent: true). */
+  /** It stands on the world's surface: paths, snapshots and prediction (absent: true). */
   ground?: boolean;
   /** The animator's float parameter that gets its ground speed in m/s (absent: "speed"; "": none). */
   speedParam?: string;

@@ -709,7 +709,8 @@ export type NetConnectionState = 'connecting' | 'open' | 'closing' | 'closed';
  *
  * - `ids` — n network ids (e.g. a `Uint32Array`);
  * - `times` — n server times (ms on the server's clock; a `Float64Array`);
- * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`);
+ * - `positions` — 3n numbers, x, y, z per object (metres; a `Float32Array` or `Float64Array`; with the transform's
+ *   `ground`, y only seeds where the surface is looked for);
  * - `rotations` — optional, 4n numbers, a quaternion x, y, z, w per object;
  * - `yaws` — optional instead of `rotations`, n yaws (radians about +Y, 0 facing +Z).
  *

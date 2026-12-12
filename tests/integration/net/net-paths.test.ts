@@ -14,6 +14,9 @@
  *   script reads them in the next step.
  * - A second object with a set facing angle and `ground` off keeps the path's
  *   height and that yaw.
+ * - Snapshot-interpolated objects stand on the surface the same way: one fed
+ *   flat snapshots (y 0) with `ground` stands at the surface's height under it
+ *   at every step; one with `ground` off keeps the snapshots' height.
  * - Movers, waypoint patrols and networked paths advance through one
  *   follower: the redefinition check finds no other definition of it.
  */
@@ -175,6 +178,74 @@ describe('path following (netTransform)', () => {
       expect(end.position[0]).toBeCloseTo(-10, 4);
       expect(end.position[2]).toBeCloseTo(12, 4);
       expect(end.position[1]).toBe(heightAt(-10, 12));
+    } finally {
+      h.dispose();
+      for (const p of pools) p.close();
+      for (const d of disks) void d.close();
+    }
+  });
+
+  it('stands snapshot-interpolated objects on the surface with ground, keeps their height without', { timeout: 120_000 }, async () => {
+    const pools: WorkerPool[] = [];
+    const disks: DiskRegions[] = [];
+    const ports: VoxelWorldPorts = {
+      open: async (): Promise<VoxelWorldConnection> => {
+        const disk = new DiskRegions(dir);
+        disks.push(disk);
+        const pool = new WorkerPool({ size: 1, create: () => nodePoolWorker(workerFile), timeoutMs: 30_000, maxQueued: 256 });
+        pools.push(pool);
+        return { grid, worldId: TEST_WORLD_ID, source: disk.source(grid, 'stacked', 512), pool };
+      },
+    };
+    // A straight run at 3 m/s from x -15 along z 3, sent as flat snapshots every step.
+    const SPEED = 3;
+    const FLY_Y = 2.5;
+    let start = Infinity;
+    const h = startNet(
+      [
+        { id: 'world', components: { transform: T([0, 0, 0]), voxelWorld: { world: 'hills', ring: { loadRadius: 32, loadHeight: 32 }, collision: { radius: 16, height: 16 } } } },
+        { id: 'runner', components: { transform: T([0, 20, 0]), netObject: { space: 'game', netId: 1 }, netTransform: {} } },
+        { id: 'flyer', components: { transform: T([0, 20, 0]), netObject: { space: 'game', netId: 2 }, netTransform: { ground: false } } },
+      ],
+      OFFSET,
+      (ctx, now) => {
+        // The script's clock is local; the server's runs OFFSET ahead.
+        const t = now + OFFSET;
+        if (t < start) return;
+        const x = Math.min(15, -15 + ((t - start) / 1000) * SPEED);
+        const ids = new Uint32Array([1, 2]);
+        const times = new Float64Array([t, t]);
+        const positions = new Float32Array([x, 0, 3, x, FLY_Y, 3]);
+        expect(ctx.net.objects.snapshots('game', { ids, times, positions })).toBe(2);
+      },
+      ports,
+    );
+    try {
+      const api = h.rt.entities.voxels.api;
+      const along: number[] = [];
+      for (let x = -15; x <= 15; x += 0.5) along.push(x);
+      for (let i = 0; i < 2000 && !along.every((x) => api.surfaceAt(x, heightAt(x, 3) + 0.25, 3) !== null); i++) {
+        h.tick();
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      for (const x of along) expect(api.surfaceAt(x, heightAt(x, 3) + 0.25, 3)?.height).toBe(heightAt(x, 3));
+      start = h.server();
+      let grounded = 0;
+      const heights = new Set<number>();
+      for (let i = 0; i < 120 * 11; i++) {
+        if (h.tick() !== 1) continue;
+        // Drawn `delay` behind: from the second snapshot on, it stands between two.
+        if (h.server() < start + 200) continue;
+        const r = h.transform('runner');
+        expect(r.position[1]).toBe(heightAt(r.position[0]!, r.position[2]!));
+        heights.add(r.position[1]!);
+        grounded += 1;
+        expect(h.transform('flyer').position[1]).toBeCloseTo(FLY_Y, 5);
+      }
+      expect(grounded).toBeGreaterThan(120 * 9);
+      // The run crossed rolling ground: it stood at more than one height.
+      expect(heights.size).toBeGreaterThan(2);
+      expect(h.transform('runner').position[0]).toBeCloseTo(15, 4);
     } finally {
       h.dispose();
       for (const p of pools) p.close();

@@ -1250,7 +1250,7 @@ export const netTransform: ComponentDescriptor = {
     num('delay', 'Draw delay', "How far behind the server's clock its snapshots are drawn (two snapshots of the server's rate keeps it between two).", { ...NTL.delay, step: 0.01, unit: 's', default: NTD.delay }),
     num('extrapolate', 'Extrapolate', 'How long past its newest snapshot it carries on at its last velocity before it stops.', { ...NTL.extrapolate, step: 0.01, unit: 's', default: NTD.extrapolate }),
     num('snap', 'Snap distance', 'Two snapshots further apart than this are a jump (a teleport): it is not slid across.', { ...NTL.snap, step: 0.5, unit: 'm', default: NTD.snap }),
-    bool('ground', 'Stand on the ground', "A path's points stand on the world's surface under them (a server's flat positions follow the terrain).", { default: NTD.ground }),
+    bool('ground', 'Stand on the ground', "It stands on the world's surface under it: a path's points, its snapshots and its predicted moves (a server's flat positions follow the terrain).", { default: NTD.ground }),
     // Named as an animator parameter is; "" feeds none.
     str('speedParam', 'Speed parameter', "The animator's float parameter that gets its ground speed (m/s) every step, on it and its children (empty: none).", { maxLength: 64, default: NTD.speedParam, group: 'Animator' }),
     str('movingParam', 'Moving parameter', "The animator's bool parameter that says whether it moves (empty: none).", { maxLength: 64, default: NTD.movingParam, group: 'Animator' }),

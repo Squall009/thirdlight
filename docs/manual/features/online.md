@@ -116,7 +116,8 @@ prop, a tree or a wall costs nothing.
 rotations? | yaws? })` takes a batch as typed arrays (up to 4,096 objects).
 Each object is drawn `delay` behind the server's clock between the two
 snapshots around that time, carries on at its last velocity for at most
-`extrapolate`, and is put across a jump longer than `snap` at once.
+`extrapolate`, and is put across a jump longer than `snap` at once. With
+`ground` it stands on the voxel world's surface under it, as a path does.
 
 **Paths.** `ctx.net.objects.paths(space, { ids, starts, speeds, counts,
 points, facings? })` gives each object waypoints, a speed and a start time on
