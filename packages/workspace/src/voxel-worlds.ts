@@ -106,6 +106,7 @@ import { gridFolder, manifestBytes, propsFolder, worldOptions, VOXEL_WORLD_MANIF
 import { applyPropWrites, chunksBox, flattenedFiles, PROP_WRITE_PARTS, type PropChunkWrite } from './voxel-props-store';
 import { listedPropRegions } from './voxel-world-props';
 import { strokeLayerRefusal } from './voxel-world-layers';
+import { VoxelWorldLayers } from './voxel-world-layer-ops';
 import { ANSWERS_KEPT, fileStamp, isFarLevel, NO_CELLS, refuse, splineReportAt, strokeRecords, waitAtMost, worldKey, type FarBuild, type FarRebuilt, type FineBake, type HistoryEntry, type OpenWorld, type RegionFileAnswer, type ShippedWorldFiles, type StructureGridReport, type VoxelCommandApplied, type VoxelCommandResult, type VoxelFarInfo, type VoxelFineBake, type VoxelStepDirection, type VoxelWaterAnswer, type VoxelWorldError, type VoxelWorldInfo, type VoxelWorldsOptions, FOG_WRITE_OP, NO_STROKE, PROPS_WRITE_OP, SEA_CHANGE_OP, SPLINE_WRITE_OP, STRUCTURE_WRITE_OP, WATER_WRITE_OP } from './voxel-world-answers';
 import { changedRefusal, fileName, fileTag, FLAT_CACHE_SEGMENTS, OpenWorlds, queued, regionNamed } from './voxel-world-open';
 import { writeKitTestScene } from './voxel-kit-scene-write';
@@ -193,6 +194,8 @@ export class VoxelWorlds {
   /** By project: each world's sea as its scenes last set it (a key: level and material; '' none). */
   private readonly seaAsked = new Map<string, Map<string, string>>();
   private readonly farJobs: FarCacheJobs;
+  /** Layered worlds: their stacks' changes and the compile, the one writer of their world grids (voxel-world-layer-ops.ts). */
+  readonly layers: VoxelWorldLayers;
   /** The next stroke id: unique in this process, so a stroke named after its world was read again is never another's. */
   private nextStroke = 1;
   /** The generator structure grids are written with. */
@@ -208,12 +211,18 @@ export class VoxelWorlds {
 
   constructor(private readonly opts: VoxelWorldsOptions) {
     // The seas the scenes set when a world of the project is first read: a sea set by the next command is a change.
-    this.worlds = new OpenWorlds(opts, (projectId) => {
-      if (!this.seaAsked.has(projectId) && opts.scenes !== undefined) this.seaAsked.set(projectId, this.seasOf(projectId, voxelWorldBakeLevels(opts.scenes(projectId)).keys()));
-    });
+    this.worlds = new OpenWorlds(
+      opts,
+      (projectId) => {
+        if (!this.seaAsked.has(projectId) && opts.scenes !== undefined) this.seaAsked.set(projectId, this.seasOf(projectId, voxelWorldBakeLevels(opts.scenes(projectId)).keys()));
+      },
+      // A layered world whose compiled keys do not match its stack compiles those regions again.
+      (w) => void queued(w, () => Promise.resolve(this.layers.compiler.opened(w))),
+    );
     this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
+    this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles) => this.save(w, undefined, undefined, undefined, layerFiles), farAfter: (w, before, chunks) => this.farAfter(w, before, chunks) });
   }
 
   /**
@@ -273,15 +282,6 @@ export class VoxelWorlds {
         }),
       };
     });
-  }
-
-  /**
-   * What an open world holds in this process: the store bytes of its loaded
-   * region files, how many of its listed files are loaded, and the loads
-   * and drops since it opened (null: not open).
-   */
-  residency(projectId: string, name: string): { residentBytes: number; loaded: number; listed: number; loads: number; drops: number } | null {
-    return this.worlds.residency(projectId, name);
   }
 
   /**
@@ -1578,7 +1578,7 @@ export class VoxelWorlds {
    * staged write (every file staged on disk first, the manifest renamed
    * last), then renews the files' stamps; the new tags by region file.
    */
-  private save(w: OpenWorld, flips: ReadonlyMap<number, { readonly after: Uint8Array | null; readonly value?: StructureOverrides }> = new Map(), recordFlips: ReadonlyMap<string, { readonly after: Uint8Array | null; readonly value?: HeldRecord['value'] }> = new Map(), plantFlip?: PlantOverridesFlip): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }> {
+  private save(w: OpenWorld, flips: ReadonlyMap<number, { readonly after: Uint8Array | null; readonly value?: StructureOverrides }> = new Map(), recordFlips: ReadonlyMap<string, { readonly after: Uint8Array | null; readonly value?: HeldRecord['value'] }> = new Map(), plantFlip?: PlantOverridesFlip, layerFiles: readonly StagedFile[] = []): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }> {
     const listedAfter = (rw: RegionWorld, prepared: ReturnType<RegionWorld['prepareSaves']>): string[] => {
       const listed = new Set(rw.listedRegions());
       for (const p of prepared) {
@@ -1608,7 +1608,7 @@ export class VoxelWorlds {
     const next: VoxelWorldManifest = { ...held, regions: listedAfter(w.world, parts[0]!.prepared), ...overlayOf(WORLD_GRID_ID), grids, revision: w.manifest.revision + 1 };
     const bytes = manifestBytes(next);
     const manifestPath = join(w.dir, VOXEL_WORLD_MANIFEST);
-    const extra: StagedFile[] = [];
+    const extra: StagedFile[] = [...layerFiles];
     for (const [grid, f] of flips) {
       if (f.after === null) continue;
       const dir = join(w.dir, gridFolder(grid));
@@ -1689,6 +1689,7 @@ export class VoxelWorlds {
       });
     }
     this.fineBakes.delete(key);
+    this.layers.compiler.stop(key);
     this.worlds.forgetNamed(projectId, name);
     this.water.forget(key);
     this.farFollowing.delete(key);
@@ -1717,6 +1718,7 @@ export class VoxelWorlds {
    * again. A command already running finishes on the world it started on.
    */
   close(projectId?: string): void {
+    this.layers.compiler.stopProject(projectId);
     this.worlds.close(projectId);
     if (projectId === undefined) this.bakeAsked.clear();
     else this.bakeAsked.delete(projectId);

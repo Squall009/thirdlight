@@ -33,9 +33,11 @@ export class OpenWorlds {
   private readonly projectDirs = new Map<string, string>();
 
   /** `opening`: told a project's world is about to be read for the first time in this process (before any command on it applies). */
+  /** `opened`: told a world was read from its folder (once a time it is opened). */
   constructor(
     private readonly opts: Pick<VoxelWorldsOptions, 'projectDir' | 'residentBytes'>,
     private readonly opening?: (projectId: string) => void,
+    private readonly opened?: (w: OpenWorld) => void,
   ) {}
 
   load(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }> {
@@ -48,7 +50,9 @@ export class OpenWorlds {
       this.open.set(key, p);
       const opened = p;
       void opened.then((w) => {
-        if (!('ok' in w)) this.known.set(opened, w);
+        if ('ok' in w) return;
+        this.known.set(opened, w);
+        this.opened?.(w);
       });
       // A world that could not be opened is tried again next time (it may be written meanwhile).
       void p.then((w) => {

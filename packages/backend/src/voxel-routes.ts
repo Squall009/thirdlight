@@ -18,6 +18,7 @@
  *
  * A world's far cache (the far field's nodes, rebuilt by the workspace on
  * every change and built whole when missing) is served the same way under
+ * `…/layers/focus` tells a layered world's compile where the Scene view looks;
  * `…/far`: its manifest and files, each file by range; `…/far/bake` pauses or
  * resumes the world's fine bake (the bake level is the scene's).
  *
@@ -234,6 +235,23 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, r.ok ? 200 : statusFor(r.error.cls), r);
   };
 
+  /**
+   * POST …/voxels/:world/layers/focus {at: [x, z] | null} — where the Scene view looks over a layered world (world
+   * cells; null: nowhere): its compile works the chunk columns nearest it first. A hint, not the project's state.
+   */
+  const layerFocus = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) return sendError(res, auth);
+    const body = await readBody(req);
+    if (!body.ok) return sendError(res, body.error);
+    const strict = parseStrictJsonBytes(body.bytes);
+    const at = strict.ok ? (strict.value as { at?: unknown } | null)?.at : undefined;
+    const ok = at === null || (Array.isArray(at) && at.length === 2 && at.every((v) => typeof v === 'number' && Number.isFinite(v)));
+    if (!ok) return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"at": [x, z] | null} (world cells)'));
+    await worlds.layers.focus(projectId, world, at as [number, number] | null);
+    sendJson(res, 200, { ok: true });
+  };
+
   /** A voxel world command from the command route (envelope already parsed as strict JSON); the voxel query is answered beside them. */
   const command = async (res: ServerResponse, projectId: string, envelope: Record<string, unknown>): Promise<void> => {
     if (envelope.op === VOXEL_QUERY_OP) return query(res, projectId, envelope);
@@ -248,5 +266,5 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, statusFor(r.error.cls), r);
   };
 
-  return { info, region, plants, heldIds, farInfo, farRegion, farBake, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
+  return { info, region, plants, heldIds, farInfo, farRegion, farBake, layerFocus, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
 }

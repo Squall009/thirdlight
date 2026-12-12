@@ -4,11 +4,16 @@
  * resident far node (a town's materials arriving) is many frames' work in one task; stepped, it moves on by the arbiter's
  * `farRecolour` slice a frame, and the far colours catch up over the frames after it. A node gone or replaced since
  * the list was taken is skipped by the visit (a node added after it is baked from the new palette when it arrives).
- * The nodes are visited nearest the eye first, so what the player looks at past the near field catches up first.
+ * The nodes are visited nearest the eye first (the shared moving-focus queue's rings, a chunk wide), so what the player
+ * looks at past the near field catches up first.
  */
+import { FocusQueue } from '@thirdlight/shared';
+
+/** The width of the recolour's rings of distance round the eye, in world cells: a chunk. */
+const FAR_RECOLOUR_RING_CELLS = 32;
+
 export class FarRecolourQueue<K> {
-  private keys: K[] = [];
-  private next = 0;
+  private queue: FocusQueue<K> | null = null;
   /** Steps taken and nodes visited since made. */
   steps = 0;
   visited = 0;
@@ -23,39 +28,35 @@ export class FarRecolourQueue<K> {
 
   /** A new change's nodes replace whatever an earlier change left; by their `centre`s the nearest the eye first (no eye: as given). */
   start(keys: Iterable<K>, centre?: (key: K) => readonly number[]): void {
-    this.keys = [...keys];
-    const eye = this.eye;
-    if (centre !== undefined && eye !== null) {
-      const d = new Map(this.keys.map((k) => [k, centre(k).reduce((s, c, a) => s + (c - eye[a]!) ** 2, 0)] as const));
-      this.keys.sort((a, b) => d.get(a)! - d.get(b)!);
-    }
-    this.next = 0;
+    const q = new FocusQueue<K>(centre ?? (() => []), FAR_RECOLOUR_RING_CELLS);
+    if (centre !== undefined && this.eye !== null) q.setFocus(this.eye);
+    for (const k of keys) q.add(k);
+    this.queue = q;
   }
 
   /** Nodes still to visit. */
   get pending(): number {
-    return this.keys.length - this.next;
+    return this.queue?.size ?? 0;
   }
 
   /** Visits the next node, then more while `more()` is true; true once none is left. */
   step(more: () => boolean, visit: (key: K) => void): boolean {
-    if (this.pending === 0) return true;
+    const q = this.queue;
+    if (q === null || q.size === 0) return true;
     this.steps++;
-    while (this.next < this.keys.length) {
-      visit(this.keys[this.next++]!);
+    while (q.size > 0) {
+      visit(q.take()!);
       this.visited++;
       if (!more()) break;
     }
-    if (this.pending > 0) return false;
-    this.keys = [];
-    this.next = 0;
+    if (q.size > 0) return false;
+    this.queue = null;
     return true;
   }
 
   /** Drops what is left (the view let go of its palette). */
   clear(): void {
-    this.keys = [];
-    this.next = 0;
+    this.queue = null;
   }
 }
 

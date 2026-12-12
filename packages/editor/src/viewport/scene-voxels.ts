@@ -60,7 +60,7 @@ import { flowFieldOf } from '@thirdlight/project-model/fluid-flow';
 import { resolveVoxelWorld, type VoxelWorldComponent } from '@thirdlight/project-model/voxel-world';
 import { structureGridBox } from '@thirdlight/project-model/voxel-structure';
 import type { VoxelTextureMap } from '@thirdlight/project-model/voxel-materials';
-import { flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
+import { CHUNK_EDGES, flowFieldKey, GridFrame, type CoverClearBoxes, gridDrawName, gridPlacementProblem, VOXEL_SIZE_M, worldReliefRing, type GridPlacement, type PlacedGrid, type ReliefRingSettings } from '@thirdlight/voxel';
 import type { VoxelsChangedPayload } from '@thirdlight/protocol';
 import { CoverTintsHeld, createTextureStreamer, VoxelKitMeshes, VoxelWorldDraws, drawnLevelsOf, type VoxelDrawnLevels, MAP_FILE_UNLISTED, wholeFileSource, type SceneAdapter, type StreamSource, type VoxelMapFile, type TextureStreamer, type VoxelGridRenderer, type VoxelKitSet, type VoxelLookRecord } from '@thirdlight/three-adapter';
 import { textureBudgetBytesOf } from '@thirdlight/project-model/limits';
@@ -139,6 +139,22 @@ const CLEAR_RETRY_FRAMES = 30;
 const WORKER_SCRIPT = 'voxel-view-worker.js';
 const DERIVE_SCRIPT = 'voxel-worker.js';
 
+/** Where the backend's layer compile was last told the camera stands (world metres, x and z; null: never). */
+interface LayerFocusSent { at: [number, number] | null }
+
+/** Tell the backend where the camera stands, so a layered world compiles the columns around it first; sent again only after a chunk column's move. */
+function postLayerFocus(source: SceneVoxelsSource, worlds: Iterable<string>, sent: LayerFocusSent, x: number, z: number): void {
+  const l = sent.at;
+  const column = Math.min(...CHUNK_EDGES) * VOXEL_SIZE_M;
+  if (l !== null && Math.abs(l[0] - x) < column && Math.abs(l[1] - z) < column) return;
+  sent.at = [x, z];
+  const body = JSON.stringify({ at: [Math.floor(x / VOXEL_SIZE_M), Math.floor(z / VOXEL_SIZE_M)] });
+  for (const name of worlds) {
+    // A hint only: a world that is not layered answers without work, and a lost hint costs order, never content.
+    void fetch(`${source.url(name)}/layers/focus`, { method: 'POST', headers: { ...source.headers, 'content-type': 'application/json' }, body }).catch(() => undefined);
+  }
+}
+
 export class SceneVoxels {
   private worker: Worker | null = null;
   private draws: VoxelWorldDraws;
@@ -146,8 +162,8 @@ export class SceneVoxels {
   private readonly open = new Map<string, string>();
   private readonly states = new Map<string, WorldState>();
   private readonly problems = new Map<string, string>();
-  /** The focus last sent (cells' worth of metres apart before another is sent). */
-  private focusSent: [number, number, number] | null = null;
+  /** The focus last sent to the worker (cells' worth of metres apart before another is sent), and where the backend's layer compile was last told the camera stands. */
+  private readonly sent: { focus: [number, number, number] | null; layer: LayerFocusSent } = { focus: null, layer: { at: null } };
   private stampMark = '';
   /** The project's kits once read (null until the first world opens), and their meshes. */
   private kits: Promise<ProjectVoxelKits> | null = null;
@@ -536,7 +552,7 @@ export class SceneVoxels {
         const relief = this.reliefOf(c);
         this.reliefLevel = this.host.adapter().qualityLevelSettings?.()?.id ?? null;
         this.post({ t: 'open', world: name, url: source.url(name), headers: source.headers, workerUrl: new URL(DERIVE_SCRIPT, document.baseURI).href, ring: s.ring, levels: { ...s.levels, relief: relief.radius * VOXEL_SIZE_M }, collision: s.collision, sectionEdge: s.sectionEdge, reliefSteps: relief.n, kits: kits.kits, pieceSeed: kits.seed });
-        if (this.focusSent !== null) this.post({ t: 'focus', x: this.focusSent[0], y: this.focusSent[1], z: this.focusSent[2] });
+        if (this.sent.focus !== null) this.post({ t: 'focus', x: this.sent.focus[0], y: this.sent.focus[1], z: this.sent.focus[2] });
         this.plants?.opened(name);
         this.gridsSent.delete(name);
         this.postGrids();
@@ -729,12 +745,13 @@ export class SceneVoxels {
         if (c !== undefined) this.post({ t: 'relief', world: name, ring: this.reliefOf(c) });
       }
     }
-    const f = this.focusSent;
+    const f = this.sent.focus;
     // A move within a cell changes nothing the streamer plans with.
     if (f !== null && Math.abs(f[0] - at.x) < 0.5 && Math.abs(f[1] - at.y) < 0.5 && Math.abs(f[2] - at.z) < 0.5) return;
-    this.focusSent = [at.x, at.y, at.z];
+    this.sent.focus = [at.x, at.y, at.z];
     this.post({ t: 'focus', x: at.x, y: at.y, z: at.z });
     this.plants?.focus(at.x, at.z);
+    if (this.host.source !== null) postLayerFocus(this.host.source, this.open.keys(), this.sent.layer, at.x, at.z);
   }
 
   /** A voxel world change from the editor feed (its listeners hear of it too). */
@@ -774,7 +791,8 @@ export class SceneVoxels {
     this.posted.clear();
     this.components.clear();
     this.states.clear();
-    this.focusSent = null;
+    this.sent.focus = null;
+    this.sent.layer.at = null;
   }
 
   /** What is drawn (`data-voxels` on the view: tests read it); absent with no world. */

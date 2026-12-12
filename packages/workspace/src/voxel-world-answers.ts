@@ -287,6 +287,12 @@ export const WATER_WRITE_OP = 'writeWater';
  * revision moves on so open views read the sea's chunks again; on no line of strokes (the scene's undo sets it back).
  */
 export const SEA_CHANGE_OP = 'seaChanged';
+/**
+ * A layered world's world grid compiled again from its stack (voxel-layer-runner.ts): a change compiled inside its
+ * command, or a batch the runner wrote after; on no line of strokes (the compile is a function of the stack, which
+ * the steps change).
+ */
+export const LAYER_COMPILE_OP = 'compileLayers';
 /** A command's fog (voxel-fog.ts: bodies made, changed or deleted, and their boxes where the command's other writes met them), its own op on the world's line of strokes. */
 export const FOG_WRITE_OP = 'writeFog';
 /**
@@ -330,7 +336,7 @@ export interface StructureGridReport extends Omit<StructureChangeReport, 'misfit
 export interface VoxelCommandApplied {
   readonly ok: true;
   /** The op applied: a forward op (a structure command's writes: {@link STRUCTURE_WRITE_OP}; its splines: {@link SPLINE_WRITE_OP}; its water: {@link WATER_WRITE_OP}; its fog: {@link FOG_WRITE_OP}), or `undo` / `redo` of one of the world's strokes ({@link VoxelWorlds.step}). */
-  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP | typeof PROPS_WRITE_OP | typeof SEA_CHANGE_OP;
+  readonly op: VoxelWorldOp | VoxelStepDirection | typeof STRUCTURE_WRITE_OP | typeof SPLINE_WRITE_OP | typeof WATER_WRITE_OP | typeof FOG_WRITE_OP | typeof PROPS_WRITE_OP | typeof SEA_CHANGE_OP | typeof LAYER_COMPILE_OP;
   readonly requestId: string | null;
   readonly world: string;
   /** The world's revision after the change. */
@@ -526,6 +532,10 @@ export interface VoxelWorldsOptions {
   scenes?(projectId: string): readonly unknown[];
   /** The project's content as stored: the materials and dressings a large-plant brush add grows from (absent: none, so it is refused). */
   content?(projectId: string): unknown;
+  /** A layered world's compile wrote a batch after its command answered: the change the editor's feed names (the chunks to read again). */
+  onLayersCompiled?(projectId: string, change: VoxelCommandApplied): void;
+  /** Bytes of the selected layer's cache a world keeps (default `LAYER_CACHE_BUDGET_BYTES`). */
+  readonly layerCacheBudgetBytes?: number;
   /** A world's sea set again in its scenes moved its composed cells: the change the editor's feed names (the chunks to read again). */
   onSeaChanged?(projectId: string, change: VoxelCommandApplied): void;
   /** The structures' generator (default the building generator; tests give one of another version). */

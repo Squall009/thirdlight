@@ -1,0 +1,604 @@
+/**
+ * The compile runner of layered worlds: a change of a layer names boxes of
+ * cells; the chunk columns they meet, grown by the layers' reach, are folded
+ * again (voxel-layer-column.ts) and written into the world grid, the one
+ * writer of `grid-0/` in a layered world, through the world's staged write.
+ *
+ * - A change of at most {@link LAYER_COMPILE_IN_COMMAND_COLUMNS} chunk
+ *   columns compiles inside its command, in this thread, in one staged
+ *   write. A larger one is queued: the runner folds its columns on the far
+ *   cache worker threads, nearest the editor's camera first (a moving-focus
+ *   queue of chunk columns, re-ordered when the focus moves a column), and
+ *   writes them in batches through the world's queue, so commands go
+ *   between batches: first the ring round the camera
+ *   ({@link LAYER_COMPILE_RING} columns each way, at most 81 columns), then
+ *   {@link LAYER_COMPILE_BATCH_COLUMNS} columns or
+ *   {@link LAYER_COMPILE_BATCH_MS}, whichever comes first. Each batch is
+ *   answered on the editors' feed and followed as a stroke is (the far
+ *   follow).
+ * - A compiled region column's content key goes into `compiled.json` once
+ *   none of its columns waits any more (after its region files are written),
+ *   and a compiled region file whose bytes equal the base layer's file is a
+ *   hard link to it. A world opened with a region whose key does not match
+ *   its stack queues that region again: a compile cut short finishes itself.
+ * - The selected layer's cache (the composite under it, a region at a time,
+ *   in the project's cache folder) lets a change at or above it fold only
+ *   the layers from it up. It is made region by region nearest the camera
+ *   while no column waits, kept under `LAYER_CACHE_BUDGET_BYTES` a world
+ *   (least recently used regions dropped), and dropped where a change below
+ *   the layer reaches.
+ *
+ * What the runner holds at once is the columns in flight (one a thread, each
+ * a column and its ring) and one batch's answers: counted in its stats.
+ */
+import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { FocusQueue } from '@thirdlight/shared';
+import { gridFolder, type VoxelWorldManifest } from './voxel-world-manifest';
+import { chunkGrid, chunksPerRegionSide, LAYER_CACHE_BUDGET_BYTES, parseRegionFileName, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
+import { compiledLayers, columnKey, keyXZ, layerDirtyColumns, regionColumnFiles, regionColumnKey, regionColumns, regionKey, regionOfColumn, SourceDigests, stackRegions } from './voxel-layer-keys';
+import { foldLayerColumn, type LayerColumnResult, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
+import { COMPILED_KEYS_FILE, LAYER_CACHE_SEGMENTS, layerCacheDir, readCompiledKeys, readLayerCacheKeys, writeCompiledKeys, writeLayerCacheKeys } from './voxel-layer-files';
+import { layerFolder, type VoxelLayer } from './voxel-world-layers';
+import { fileStamp, worldKey, type OpenWorld } from './voxel-world-answers';
+
+/** Chunk columns a change compiles inside its command; a larger change goes to the runner. */
+export const LAYER_COMPILE_IN_COMMAND_COLUMNS = 16;
+/** Rings of chunk columns round the camera the first batch of a run holds (4: a 9 × 9 square, 64 m each way). */
+export const LAYER_COMPILE_RING = 4;
+/** Chunk columns a later batch holds at most. */
+export const LAYER_COMPILE_BATCH_COLUMNS = 64;
+/** Milliseconds a later batch gathers at most before it is written. */
+export const LAYER_COMPILE_BATCH_MS = 250;
+
+/** What a written batch (or an in-command compile) changed in the world grid. */
+export interface LayerCompiled {
+  readonly chunks: Array<readonly [number, number, number]>;
+  readonly cells: number;
+  readonly parts: number;
+  readonly materialSwaps: readonly number[];
+  readonly box: CellBox;
+  /** Compiled region files written, with their tags. */
+  readonly files: ReadonlyArray<{ readonly name: string; readonly etag: string | null }>;
+}
+
+/** What the runner asks of the world's owner. */
+export interface LayerRunnerHost {
+  /** Runs `fn` after the world's queued commands. */
+  queued<T>(w: OpenWorld, fn: () => Promise<T>): Promise<T>;
+  /** Writes the world grid's edited chunks and the next manifest as one staged write; the region files' tags. */
+  save(w: OpenWorld): { ok: true; tags: Map<string, string | null> } | { ok: false; why: string };
+  /** A batch written outside a command: followed as a stroke is and put on the feed. */
+  landed(w: OpenWorld, compiled: LayerCompiled): Promise<void>;
+  /** Runs a fold job (on a worker thread where there are some). */
+  run(task: LayerTask): Promise<LayerResult>;
+  /** Jobs the runner keeps in flight at once (the threads it may use). */
+  readonly threads: number;
+  /** The project's folder (its cache folder is under it). */
+  projectDir(projectId: string): string | null;
+}
+
+export interface LayerRunnerOptions {
+  /** Bytes of the selected layer's cache a world keeps (default {@link LAYER_CACHE_BUDGET_BYTES}). */
+  readonly cacheBudgetBytes?: number;
+}
+
+/** Counts of a world's compile since it opened (never timings). */
+export interface LayerRunnerStats {
+  batches: number;
+  /** Columns folded by the runner and by commands. */
+  columns: number;
+  inCommand: number;
+  /** Results dropped because their column changed again while they were folded. */
+  stale: number;
+  /** The most jobs in flight at once, and the most cells one job's box held. */
+  peakInFlight: number;
+  peakHeldCells: number;
+  /** Layers folded over all columns, and the columns started from the cache. */
+  evaluated: number;
+  cacheHits: number;
+  cacheRegions: number;
+  cacheDropped: number;
+  /** Compiled region files made hard links to the base layer's. */
+  links: number;
+  /** Columns each batch wrote, in order. */
+  batchColumns: number[];
+}
+
+interface CacheState {
+  readonly layer: number;
+  readonly dir: string;
+  /** Each cached region's files and bytes, least recently used first. */
+  readonly regions: Map<string, { files: string[]; bytes: number; key: string }>;
+  readonly queue: FocusQueue<string>;
+}
+
+interface WorldRun {
+  readonly w: OpenWorld;
+  readonly queue: FocusQueue<string>;
+  /** Each column's change count: a result folded before a later change is dropped. */
+  readonly gen: Map<string, number>;
+  /** Columns queued or in flight, by region column: a region's key is written once none is left. */
+  readonly outstanding: Map<string, Set<string>>;
+  /** Regions whose columns were written since their key was: their key is due. */
+  readonly due: Set<string>;
+  keys: Map<string, string>;
+  keysHash: string | null;
+  cache: CacheState | null;
+  first: boolean;
+  running: Promise<void> | null;
+  stopped: boolean;
+  readonly stats: LayerRunnerStats;
+  readonly digests: SourceDigests;
+}
+
+const emptyStats = (): LayerRunnerStats => ({ batches: 0, columns: 0, inCommand: 0, stale: 0, peakInFlight: 0, peakHeldCells: 0, evaluated: 0, cacheHits: 0, cacheRegions: 0, cacheDropped: 0, links: 0, batchColumns: [] });
+
+/** A box of no cells (an answer that names its chunks). */
+const NO_BOX: CellBox = { minX: 0, minY: 0, minZ: 0, maxX: -1, maxY: -1, maxZ: -1 };
+
+export class LayerCompiler {
+  private readonly runs = new Map<string, WorldRun>();
+  private readonly budget: number;
+
+  constructor(
+    private readonly host: LayerRunnerHost,
+    opts: LayerRunnerOptions = {},
+  ) {
+    this.budget = opts.cacheBudgetBytes ?? LAYER_CACHE_BUDGET_BYTES;
+  }
+
+  private stateOf(w: OpenWorld): WorldRun {
+    const key = worldKey(w);
+    let s = this.runs.get(key);
+    if (s === undefined || s.w !== w) {
+      if (s !== undefined) s.stopped = true;
+      const keys = readCompiledKeys(w.dir);
+      s = { w, queue: new FocusQueue(keyXZ, 1), gen: new Map(), outstanding: new Map(), due: new Set(), keys: keys ?? new Map(), keysHash: keys === null ? null : fileHash(join(w.dir, COMPILED_KEYS_FILE)), cache: null, first: true, running: null, stopped: false, stats: emptyStats(), digests: new SourceDigests() };
+      this.runs.set(key, s);
+    }
+    return s;
+  }
+
+  /** What a job reads of the world. */
+  private info(m: VoxelWorldManifest): LayerWorldInfo {
+    return { worldId: m.worldId, edge: m.edge, layout: m.layout, footprint: m.footprint };
+  }
+
+  /** The compiled stack (no props row). */
+  private layersOf(w: OpenWorld): VoxelLayer[] {
+    return compiledLayers(w.manifest.layers ?? []);
+  }
+
+  private enqueue(s: WorldRun, col: string): void {
+    s.gen.set(col, (s.gen.get(col) ?? 0) + 1);
+    s.queue.add(col);
+    const [cx, cz] = keyXZ(col);
+    const r = regionKey(...regionOfColumn(s.w.manifest, cx, cz));
+    let set = s.outstanding.get(r);
+    if (set === undefined) s.outstanding.set(r, (set = new Set()));
+    set.add(col);
+  }
+
+  /**
+   * A change of the layer at stack place `from` over `boxes` (cells): its dirty columns, its caches dropped
+   * where it reaches below the selected layer, then compiled here (at most
+   * {@link LAYER_COMPILE_IN_COMMAND_COLUMNS} columns) or queued. Call it inside the world's queue, after the
+   * layer's files and the manifest naming them are written.
+   */
+  async change(w: OpenWorld, from: number, boxes: readonly CellBox[]): Promise<{ compiled: LayerCompiled | null; queued: number }> {
+    const s = this.stateOf(w);
+    const layers = this.layersOf(w);
+    const cols = layerDirtyColumns(layers, from, boxes, w.manifest.edge);
+    if (s.cache !== null && from < this.cacheIndex(s, layers)) this.dropCache(s, cols);
+    if (cols.size <= LAYER_COMPILE_IN_COMMAND_COLUMNS) {
+      for (const c of cols) {
+        s.queue.delete(c);
+        s.gen.set(c, (s.gen.get(c) ?? 0) + 1);
+      }
+      const results = [...cols].map((c) => {
+        const [cx, cz] = keyXZ(c);
+        const r = foldLayerColumn({ kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz) });
+        this.count(s, r);
+        return r;
+      });
+      s.stats.inCommand += results.length;
+      for (const c of cols) {
+        const [cx, cz] = keyXZ(c);
+        const r = regionKey(...regionOfColumn(w.manifest, cx, cz));
+        s.outstanding.get(r)?.delete(c);
+        s.due.add(r);
+      }
+      const compiled = await this.write(s, results);
+      this.kick(s);
+      return { compiled, queued: 0 };
+    }
+    for (const c of cols) this.enqueue(s, c);
+    this.kick(s);
+    return { compiled: null, queued: cols.size };
+  }
+
+  /** The camera the Scene view shows (world cells; null: none): the queue works nearest it first. */
+  focus(w: OpenWorld, at: readonly [number, number] | null): void {
+    if (w.manifest.layers === undefined) return;
+    const s = this.stateOf(w);
+    const e = w.manifest.edge;
+    const f = at === null ? null : [Math.floor(at[0] / e), Math.floor(at[1] / e)];
+    // The ring round the new place goes first again.
+    if (s.queue.setFocus(f)) s.first = true;
+    if (s.cache !== null) s.cache.queue.setFocus(regionFocus(w.manifest, f));
+  }
+
+  /**
+   * A world opened: each region column whose compiled key does not match its stack now is queued again (a compile
+   * cut short by a restart, or files changed by someone else). A world without layers has nothing to compile.
+   */
+  opened(w: OpenWorld): number {
+    if (w.manifest.layers === undefined) return 0;
+    const s = this.stateOf(w);
+    const layers = this.layersOf(w);
+    let n = 0;
+    for (const r of stackRegions(w.manifest, layers)) {
+      const [rx, rz] = keyXZ(r);
+      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests);
+      const files = regionColumnFiles(w.manifest.layout, w.manifest.regions, rx, rz);
+      if (files.length > 0 && files.every((f) => s.keys.get(f) === key)) continue;
+      for (const c of regionColumns(w.manifest, rx, rz)) this.enqueue(s, c);
+      n++;
+    }
+    this.kick(s);
+    return n;
+  }
+
+  /**
+   * The layer whose cache below it the world keeps (null: none): every other layer's cache of the world goes, and
+   * the regions of the world are queued to be cached, nearest the camera first, while no column waits.
+   */
+  select(w: OpenWorld, layerId: number | null): void {
+    const s = this.stateOf(w);
+    const projectDir = this.host.projectDir(w.projectId);
+    if (projectDir === null) return;
+    const root = join(projectDir, ...LAYER_CACHE_SEGMENTS, w.name);
+    const layers = this.layersOf(w);
+    const index = layerId === null ? -1 : layers.findIndex((l) => l.id === layerId);
+    if (existsSync(root)) for (const d of readdirSync(root)) if (index <= 0 || d !== String(layerId)) rmSync(join(root, d), { recursive: true, force: true });
+    if (index <= 0) {
+      s.cache = null;
+      return;
+    }
+    const dir = layerCacheDir(projectDir, w.name, layerId!);
+    const cache: CacheState = { layer: layerId!, dir, regions: new Map(), queue: new FocusQueue(keyXZ, 1) };
+    // What an earlier run cached stays where its key still holds.
+    const kept = readLayerCacheKeys(projectDir, w.name, layerId!) ?? new Map<string, string>();
+    const below = layers.slice(0, index);
+    const byRegion = new Map<string, string[]>();
+    for (const name of kept.keys()) {
+      const at = parseRegionFileName(w.manifest.layout, name);
+      if (at === null) continue;
+      const r = regionKey(at.rx, at.rz);
+      byRegion.set(r, [...(byRegion.get(r) ?? []), name]);
+    }
+    for (const [r, files] of byRegion) {
+      const [rx, rz] = keyXZ(r);
+      const key = regionColumnKey(w.dir, w.manifest, below, rx, rz, s.digests);
+      if (files.every((f) => kept.get(f) === key && existsSync(join(dir, f)))) cache.regions.set(r, { files, bytes: files.reduce((n, f) => n + statSync(join(dir, f)).size, 0), key });
+    }
+    cache.queue.setFocus(regionFocus(w.manifest, s.queue.focus));
+    for (const r of stackRegions(w.manifest, below)) if (!cache.regions.has(r)) cache.queue.add(r);
+    s.cache = cache;
+    this.saveCacheKeys(s);
+    this.kick(s);
+  }
+
+  /** Resolves once the world's queue is empty and every batch written (its keys too). */
+  async settled(w: OpenWorld): Promise<void> {
+    const s = this.runs.get(worldKey(w));
+    while (s !== undefined && s.running !== null) await s.running;
+  }
+
+  /** Columns waiting or in flight, and regions whose key is not written yet. */
+  pending(w: OpenWorld): { columns: number; regions: number } {
+    const s = this.runs.get(worldKey(w));
+    if (s === undefined) return { columns: 0, regions: 0 };
+    let columns = 0;
+    let regions = 0;
+    for (const set of s.outstanding.values()) {
+      columns += set.size;
+      if (set.size > 0) regions++;
+    }
+    return { columns, regions };
+  }
+
+  /** A copy of a world's counts since its runner started (null: none yet). */
+  stats(w: OpenWorld): LayerRunnerStats | null {
+    const s = this.runs.get(worldKey(w))?.stats;
+    return s === undefined ? null : { ...s, batchColumns: [...s.batchColumns] };
+  }
+
+  /** Stops a world's runner (its world closed): nothing more is folded or written for it. */
+  stop(key: string): void {
+    const s = this.runs.get(key);
+    if (s === undefined) return;
+    s.stopped = true;
+    this.runs.delete(key);
+  }
+
+  /** Stops the runners of a project's worlds (or of every world): its worlds were closed. */
+  stopProject(projectId?: string): void {
+    for (const [key, s] of [...this.runs]) {
+      if (projectId !== undefined && s.w.projectId !== projectId) continue;
+      s.stopped = true;
+      this.runs.delete(key);
+    }
+  }
+
+  private cacheIndex(s: WorldRun, layers: readonly VoxelLayer[]): number {
+    return s.cache === null ? -1 : layers.findIndex((l) => l.id === s.cache!.layer);
+  }
+
+  /** The cache a column job may start from: the selected layer's, where it holds the column's region. */
+  private cacheUse(s: WorldRun, layers: readonly VoxelLayer[], cx: number, cz: number): { cache?: { dir: string; index: number; files: string[] } } {
+    const c = s.cache;
+    if (c === null) return {};
+    const index = this.cacheIndex(s, layers);
+    const r = regionKey(...regionOfColumn(s.w.manifest, cx, cz));
+    const held = c.regions.get(r);
+    if (index <= 0 || held === undefined) return {};
+    // Used: the region is the most recently used.
+    c.regions.delete(r);
+    c.regions.set(r, held);
+    return { cache: { dir: c.dir, index, files: held.files } };
+  }
+
+  /** The cache's regions a change below the selected layer reaches go (and are made again later). */
+  private dropCache(s: WorldRun, cols: ReadonlySet<string>): void {
+    const c = s.cache!;
+    const regions = new Set([...cols].map((k) => regionKey(...regionOfColumn(s.w.manifest, ...keyXZ(k)))));
+    for (const r of regions) {
+      const held = c.regions.get(r);
+      if (held !== undefined) {
+        for (const f of held.files) rmSync(join(c.dir, f), { force: true });
+        c.regions.delete(r);
+        s.stats.cacheDropped++;
+      }
+      c.queue.add(r);
+    }
+    this.saveCacheKeys(s);
+  }
+
+  private saveCacheKeys(s: WorldRun): void {
+    const c = s.cache;
+    const projectDir = this.host.projectDir(s.w.projectId);
+    if (c === null || projectDir === null) return;
+    const keys = new Map<string, string>();
+    for (const held of c.regions.values()) for (const f of held.files) keys.set(f, held.key);
+    writeLayerCacheKeys(projectDir, s.w.name, c.layer, keys);
+  }
+
+  private compiledFilesOf(w: OpenWorld, cx: number, cz: number): string[] {
+    const [rx, rz] = regionOfColumn(w.manifest, cx, cz);
+    return regionColumnFiles(w.manifest.layout, w.manifest.regions, rx, rz);
+  }
+
+  private count(s: WorldRun, r: LayerColumnResult): void {
+    s.stats.columns++;
+    s.stats.evaluated += r.evaluated;
+    if (r.cached) s.stats.cacheHits++;
+    s.stats.peakHeldCells = Math.max(s.stats.peakHeldCells, r.heldCells);
+  }
+
+  private kick(s: WorldRun): void {
+    if (s.running !== null || s.stopped) return;
+    if (s.queue.size === 0 && (s.cache?.queue.size ?? 0) === 0 && s.due.size === 0) return;
+    s.running = this.loop(s).finally(() => {
+      s.running = null;
+      // A change queued while the last batch was written starts the next run.
+      if (!s.stopped && (s.queue.size > 0 || (s.cache?.queue.size ?? 0) > 0)) this.kick(s);
+    });
+  }
+
+  /** Batches until the queue is empty; then the selected layer's cache, a region at a time while nothing else waits. */
+  private async loop(s: WorldRun): Promise<void> {
+    while (!s.stopped) {
+      if (s.queue.size > 0) {
+        await this.batch(s);
+        continue;
+      }
+      // Settled: the keys still due (none of whose columns waits any more).
+      if (s.due.size > 0) await this.host.queued(s.w, () => Promise.resolve(this.writeKeys(s)));
+      if (s.stopped || s.queue.size > 0) continue;
+      if (s.cache !== null && s.cache.queue.size > 0) {
+        await this.cacheRegion(s);
+        continue;
+      }
+      return;
+    }
+  }
+
+  private async batch(s: WorldRun): Promise<void> {
+    const w = s.w;
+    const first = s.first;
+    s.first = false;
+    const cap = first ? (2 * LAYER_COMPILE_RING + 1) ** 2 : LAYER_COMPILE_BATCH_COLUMNS;
+    const t0 = performance.now();
+    const inFlight = new Map<string, Promise<{ col: string; gen: number; r: LayerResult }>>();
+    const done: LayerColumnResult[] = [];
+    let taken = 0;
+    for (;;) {
+      const timeUp = !first && performance.now() - t0 >= LAYER_COMPILE_BATCH_MS;
+      while (!s.stopped && !timeUp && inFlight.size < this.host.threads && taken < cap && s.queue.size > 0) {
+        if (first && s.queue.focus !== null && (s.queue.nearestRing() ?? 0) > LAYER_COMPILE_RING) break;
+        const col = s.queue.take()!;
+        const [cx, cz] = keyXZ(col);
+        const layers = this.layersOf(w);
+        const gen = s.gen.get(col) ?? 0;
+        const task: LayerTask = { kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz) };
+        inFlight.set(col, this.host.run(task).then((r) => ({ col, gen, r })));
+        taken++;
+        s.stats.peakInFlight = Math.max(s.stats.peakInFlight, inFlight.size);
+      }
+      if (inFlight.size === 0) break;
+      const got = await Promise.race(inFlight.values());
+      inFlight.delete(got.col);
+      if (got.r.kind !== 'column') continue;
+      this.count(s, got.r);
+      // Changed again while it was folded: the column is queued again and this answer is old.
+      if ((s.gen.get(got.col) ?? 0) !== got.gen || s.queue.has(got.col)) {
+        s.stats.stale++;
+        continue;
+      }
+      done.push(got.r);
+    }
+    if (s.stopped) return;
+    const compiled = await this.host.queued(w, async () => {
+      if (s.stopped) return null;
+      // A column changed by a command while this batch was folded was compiled again by it: its answer here is old.
+      const fresh = done.filter((r) => !s.queue.has(columnKey(r.cx, r.cz)));
+      for (const r of fresh) {
+        const col = columnKey(r.cx, r.cz);
+        const reg = regionKey(...regionOfColumn(w.manifest, r.cx, r.cz));
+        s.outstanding.get(reg)?.delete(col);
+        s.due.add(reg);
+      }
+      s.stats.batches++;
+      s.stats.batchColumns.push(fresh.length);
+      return this.write(s, fresh);
+    });
+    if (compiled !== null && compiled.chunks.length > 0) await this.host.landed(w, compiled);
+  }
+
+  /**
+   * Imports folded columns into the world grid and writes them as one staged write, then the keys of the regions
+   * none of whose columns wait any more (after their region files), and their links. Runs in the world's queue.
+   */
+  private async write(s: WorldRun, results: readonly LayerColumnResult[]): Promise<LayerCompiled | null> {
+    const w = s.w;
+    const chunks: Array<readonly [number, number, number]> = [];
+    for (const r of results) for (const c of r.chunks) chunks.push([r.cx, c.cy, r.cz]);
+    await w.world.ensure(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
+    let cells = 0;
+    let parts = 0;
+    const swaps = new Set<number>();
+    const e = w.manifest.edge;
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const r of results) {
+      cells += r.cells;
+      parts |= r.parts;
+      for (const sw of r.materialSwaps) swaps.add(sw);
+      for (const c of r.chunks) {
+        if (c.bytes === null) w.world.store.dropChunk(r.cx, c.cy, r.cz);
+        else w.world.store.decodeChunk(r.cx, c.cy, r.cz, c.bytes);
+        const at = [r.cx, c.cy, r.cz];
+        for (let a = 0; a < 3; a++) {
+          lo[a] = Math.min(lo[a]!, at[a]! * e);
+          hi[a] = Math.max(hi[a]!, at[a]! * e + e - 1);
+        }
+      }
+    }
+    w.world.markEdited(chunks.map(([cx, cy, cz]) => ({ cx, cy, cz })));
+    let tags = new Map<string, string | null>();
+    if (chunks.length > 0) {
+      const saved = this.host.save(w);
+      w.world.trim();
+      if (!saved.ok) throw new Error(`voxel world ${w.name}: the compile's write failed: ${saved.why}`);
+      tags = saved.tags;
+    }
+    this.writeKeys(s);
+    if (chunks.length === 0) return null;
+    const box: CellBox = { minX: lo[0]!, minY: lo[1]!, minZ: lo[2]!, maxX: hi[0]!, maxY: hi[1]!, maxZ: hi[2]! };
+    return { chunks, cells, parts, materialSwaps: [...swaps].sort((a, b) => a - b), box: chunks.length === 0 ? NO_BOX : box, files: [...tags].map(([name, etag]) => ({ name, etag })) };
+  }
+
+  /** The keys of the regions due whose columns all landed, written after their files; their unchanged files linked to the base's. */
+  private writeKeys(s: WorldRun): void {
+    const w = s.w;
+    const layers = this.layersOf(w);
+    let changed = false;
+    for (const r of [...s.due]) {
+      if ((s.outstanding.get(r)?.size ?? 0) > 0) continue;
+      s.due.delete(r);
+      s.outstanding.delete(r);
+      const [rx, rz] = keyXZ(r);
+      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests);
+      const files = regionColumnFiles(w.manifest.layout, w.manifest.regions, rx, rz);
+      for (const [name] of [...s.keys].filter(([n]) => {
+        const at = parseRegionFileName(w.manifest.layout, n);
+        return at !== null && at.rx === rx && at.rz === rz && !files.includes(n);
+      }))
+        s.keys.delete(name);
+      for (const f of files) {
+        if (s.keys.get(f) !== key) changed = true;
+        s.keys.set(f, key);
+        if (this.link(s, f)) s.stats.links++;
+      }
+    }
+    if (changed) s.keysHash = writeCompiledKeys(w.dir, s.keys, s.keysHash);
+  }
+
+  /** A compiled region file whose bytes equal the base layer's file of that name becomes a link to it (one blob in git). */
+  private link(s: WorldRun, name: string): boolean {
+    const w = s.w;
+    const base = w.manifest.layers?.[0];
+    if (base === undefined || !base.files.includes(name)) return false;
+    const compiledPath = join(w.dir, gridFolder(WORLD_GRID_ID), name);
+    const basePath = join(w.dir, layerFolder(base.id), name);
+    const own = w.world.files.get(name)?.hash;
+    if (own == null || s.digests.digest(basePath) !== own) return false;
+    if (statSync(compiledPath).ino === statSync(basePath).ino) return false;
+    const tmp = join(w.dir, gridFolder(WORLD_GRID_ID), `.${name}.link-${process.pid}`);
+    rmSync(tmp, { force: true });
+    linkSync(basePath, tmp);
+    renameSync(tmp, compiledPath);
+    w.stamps.set(compiledPath, fileStamp(compiledPath));
+    return true;
+  }
+
+  /** The nearest uncached region folded below the selected layer and kept, within the budget. */
+  private async cacheRegion(s: WorldRun): Promise<void> {
+    const c = s.cache!;
+    const r = c.queue.take()!;
+    if (c.regions.has(r)) return;
+    let total = 0;
+    for (const held of c.regions.values()) total += held.bytes;
+    // Full: what is cached stays (a region farther from the camera than every cached one is not worth a nearer one).
+    if (total >= this.budget) {
+      c.queue.clear();
+      return;
+    }
+    const w = s.w;
+    const layers = this.layersOf(w);
+    const index = this.cacheIndex(s, layers);
+    if (index <= 0) return;
+    const [rx, rz] = keyXZ(r);
+    const key = regionColumnKey(w.dir, w.manifest, layers.slice(0, index), rx, rz, s.digests);
+    mkdirSync(c.dir, { recursive: true });
+    const made = await this.host.run({ kind: 'cache', worldDir: w.dir, world: this.info(w.manifest), layers, rx, rz, dir: c.dir, index });
+    if (made.kind !== 'cache' || s.cache !== c || s.stopped) return;
+    s.stats.cacheRegions++;
+    s.stats.peakHeldCells = Math.max(s.stats.peakHeldCells, made.heldCells);
+    s.stats.evaluated += made.evaluated;
+    c.regions.set(r, { files: made.files.map((f) => f.name), bytes: made.files.reduce((n, f) => n + f.bytes, 0), key });
+    // Over the budget: the least recently used regions go.
+    total += made.files.reduce((n, f) => n + f.bytes, 0);
+    for (const [k, held] of c.regions) {
+      if (total <= this.budget || k === r) break;
+      for (const f of held.files) rmSync(join(c.dir, f), { force: true });
+      c.regions.delete(k);
+      total -= held.bytes;
+      s.stats.cacheDropped++;
+    }
+    this.saveCacheKeys(s);
+  }
+}
+
+/** A focus in chunk columns as region columns (the cache's queue works by region). */
+function regionFocus(m: VoxelWorldManifest, f: readonly number[] | null): number[] | null {
+  const side = chunksPerRegionSide(chunkGrid(m.edge), m.footprint);
+  return f === null ? null : [Math.floor(f[0]! / side), Math.floor(f[1]! / side)];
+}
+
+/** A file's digest as its keys' `expect` (null: absent). */
+function fileHash(path: string): string | null {
+  return existsSync(path) ? new SourceDigests().digest(path) : null;
+}

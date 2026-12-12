@@ -1,0 +1,137 @@
+/**
+ * A project's layered worlds as the backend serves them: a change of a
+ * world's stack (its layer files and the stack's entries written in one
+ * staged write, then compiled from the changed layer up), the Scene view's
+ * camera the compile works nearest, the selected layer whose cache is kept,
+ * and a settle that waits for the compile. The compile itself is the runner
+ * (voxel-layer-runner.ts), the one writer of a layered world's grid.
+ */
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { CellBox } from '@thirdlight/voxel';
+import { sha256HexNative } from './digest';
+import { LayerCompiler, type LayerCompiled, type LayerRunnerStats } from './voxel-layer-runner';
+import { runLayerTaskHere, type FarCacheJobs } from './voxel-far-jobs';
+import { layerFolder, type VoxelLayer } from './voxel-world-layers';
+import { changedRefusal, queued } from './voxel-world-open';
+import type { StagedFile, StagedOutcome } from './voxel-world-files';
+import { LAYER_COMPILE_OP, NO_CELLS, NO_STROKE, refuse, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWorldError, type VoxelWorldsOptions } from './voxel-world-answers';
+
+/** What the layers ask of the voxel worlds that own the open worlds. */
+export interface LayerWorldsHost {
+  readonly opts: VoxelWorldsOptions;
+  readonly farJobs: FarCacheJobs;
+  load(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }>;
+  /** The files someone else changed since this process read them (empty: none), or why the world cannot be read. */
+  refresh(w: OpenWorld): Promise<string[] | { ok: false; error: VoxelWorldError }>;
+  /** The world's staged write: its grids' edited chunks, `layerFiles` and the next manifest. */
+  save(w: OpenWorld, layerFiles?: readonly StagedFile[]): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }>;
+  /** The far follow of changed world chunks, as after a stroke. */
+  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
+}
+
+/** A change of a world's stack: its layer files (null: the file goes), the stack's entries (absent: as they are), and the boxes it changed from layer `from` (its place in the stack) up. */
+export interface LayerChange {
+  readonly layers?: readonly VoxelLayer[];
+  readonly nextLayer?: number;
+  readonly files?: ReadonlyArray<{ readonly layer: number; readonly name: string; readonly bytes: Uint8Array | null }>;
+  readonly from: number;
+  readonly boxes: readonly CellBox[];
+}
+
+/** A compile's answer: what it wrote now, and the columns left queued for the runner. */
+export type LayerCompileAnswer = VoxelCommandApplied & { readonly layers: { readonly queued: number } };
+
+export class VoxelWorldLayers {
+  /** The compile of layered worlds: the one writer of their world grids. */
+  readonly compiler: LayerCompiler;
+
+  constructor(private readonly host: LayerWorldsHost) {
+    const why = (out: Exclude<StagedOutcome, { ok: true }>): string => (out.kind === 'external' ? `changed on disk outside this backend: ${out.changed.join(', ')}` : out.why);
+    this.compiler = new LayerCompiler(
+      {
+        queued: (w, fn) => queued(w, fn),
+        save: (w) => {
+          const out = host.save(w);
+          return out.ok ? out : { ok: false, why: why(out) };
+        },
+        landed: async (w, c) => host.opts.onLayersCompiled?.(w.projectId, await this.answer(w, c, 0)),
+        run: (task) => (host.farJobs.layers ?? runLayerTaskHere)(task),
+        threads: host.farJobs.layerThreads ?? 1,
+        projectDir: (projectId) => host.opts.projectDir(projectId),
+      },
+      { ...(host.opts.layerCacheBudgetBytes !== undefined ? { cacheBudgetBytes: host.opts.layerCacheBudgetBytes } : {}) },
+    );
+  }
+
+  /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow). */
+  private async answer(w: OpenWorld, c: LayerCompiled | null, queuedColumns: number): Promise<LayerCompileAnswer> {
+    const chunks = c?.chunks ?? [];
+    const far = chunks.length === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks);
+    return { ok: true, op: LAYER_COMPILE_OP, requestId: null, world: w.name, revision: w.manifest.revision, far, cells: c?.cells ?? 0, chunks, box: c?.box ?? NO_CELLS, parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: 0 }, layers: { queued: queuedColumns } };
+  }
+
+  /**
+   * A change of a layered world's stack, in its queue: the layer files given written with the stack's entries in one
+   * staged write (the world's next revision), then the change's boxes compiled: inside this call when small, else
+   * queued (the answer's `layers.queued`). A crash between the two leaves the compiled keys behind the stack: the
+   * next open compiles those regions again.
+   */
+  async change(projectId: string, world: string, change: LayerChange): Promise<VoxelCommandResult> {
+    const w = await this.host.load(projectId, world);
+    if ('ok' in w) return w;
+    return queued(w, async () => {
+      const fresh = await this.host.refresh(w);
+      if (!Array.isArray(fresh)) return fresh;
+      if (fresh.length > 0) return changedRefusal(w, fresh);
+      if (w.manifest.layers === undefined && change.layers === undefined) return refuse('layer_not_found', 'conflict', `voxel world ${w.name} is not a layer stack`);
+      const files = change.files ?? [];
+      if (files.length > 0 || change.layers !== undefined) {
+        const was = w.manifest;
+        if (change.layers !== undefined) w.manifest = { ...w.manifest, layers: change.layers, nextLayer: change.nextLayer ?? w.manifest.nextLayer ?? 1 };
+        const staged = files.flatMap((f) => {
+          if (f.bytes === null) return [];
+          const dir = join(w.dir, layerFolder(f.layer));
+          mkdirSync(dir, { recursive: true });
+          let expect: string | null = null;
+          try {
+            expect = sha256HexNative(readFileSync(join(dir, f.name)));
+          } catch {
+            expect = null;
+          }
+          return [{ dir, name: f.name, bytes: f.bytes, expect }];
+        });
+        const saved = this.host.save(w, staged);
+        if (!saved.ok) {
+          // The manifest not written: the stack is as it was.
+          if (w.manifest.revision === was.revision) w.manifest = was;
+          return refuse('write_failed', 'internal', `voxel world ${w.name}: ${saved.kind === 'external' ? `changed on disk: ${saved.changed.join(', ')}` : saved.why}`);
+        }
+        for (const f of files) if (f.bytes === null) rmSync(join(w.dir, layerFolder(f.layer), f.name), { force: true });
+      }
+      const out = await this.compiler.change(w, change.from, change.boxes);
+      return this.answer(w, out.compiled, out.queued);
+    });
+  }
+
+  /** The Scene view's camera over a world (world cells [x, z]; null: none): its layers compile nearest it first. */
+  async focus(projectId: string, world: string, at: readonly [number, number] | null): Promise<void> {
+    const w = await this.host.load(projectId, world);
+    if (!('ok' in w)) this.compiler.focus(w, at);
+  }
+
+  /** The layer selected in a world (its cache below kept; null: none). */
+  async select(projectId: string, world: string, layer: number | null): Promise<void> {
+    const w = await this.host.load(projectId, world);
+    if (!('ok' in w)) await queued(w, () => Promise.resolve(this.compiler.select(w, layer)));
+  }
+
+  /** Resolves once a world's compile has written every queued column and its keys; its counts (null: no such world). */
+  async settled(projectId: string, world: string): Promise<{ stats: LayerRunnerStats | null; pending: { columns: number; regions: number } } | null> {
+    const w = await this.host.load(projectId, world);
+    if ('ok' in w) return null;
+    await queued(w, () => Promise.resolve());
+    await this.compiler.settled(w);
+    return { stats: this.compiler.stats(w), pending: this.compiler.pending(w) };
+  }
+}

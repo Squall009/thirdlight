@@ -379,6 +379,18 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 - 2026-12-12 (lead, 56.0 decision): budgets as above (in-command 16 columns; batches ring-first 81, then 64 or 250 ms;
   far follow ≥ 256 columns or 10 s; cache 1 GiB a world, selected layer only); the 5 s target is the ground, plants and
   water follow within about 10 s once bounded to the dirty box (56.9, 56.10). No owner stop: the ground meets the target.
+- 2026-12-12 (56.3 agent): keys are per region column (L11's shape) and each compiled region file takes its column's
+  key; a region with layer sources but no compiled key recompiles at open. A stack change writes its layer files and
+  manifest in one staged write, then the compile writes `grid-0/` in its own (a cut between them recompiles at open).
+- 2026-12-12 (56.3 agent): the selected layer's cache is made region by region by its own job when no column waits,
+  and a change below a cached region drops it and queues it again; the fold of a column then starts from the cached
+  composite. A region whose only source is the base is a hard link to its base file (tmp link then rename).
+- 2026-12-12 (56.3 agent): a stack with an `on` layer of a kind not yet folded (stamp, spline, heightmap, biome) is
+  refused by the runner (`LayerKindNotBuilt`) rather than compiled without it. Batches publish the `compileLayers` op
+  with the far follow; plant tiles follow commands only until 56.10.
+- 2026-12-12 (56.3 agent): the far recolour keeps its order with 32-cell rings on the shared queue; `VoxelWorlds.residency`
+  moved to `VoxelWorlds.worlds.residency` (the class stays under 80 members); the Scene view's hint is sent per open
+  world after a 16-cell-column move, the backend ignoring it for unlayered worlds.
 
 ## Progress
 
@@ -387,7 +399,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.0 | done — measured (Results 56.0): fold 11–24 ms a column, batch write ~0.1 s, ground ring in ~1.5–4 s; misses are followers (far ≥ 4.9 s a call, a dressed tile 30–47 s, water re-fill 11 s); G42 peak 8.6 GB; suggests N 16, ring-first batches, cache 1 GiB; bench `layer-costs`, 32bcb460 |
 | 56.1 | done — formats L1–L9: manifest `layers`/`nextLayer`, sculpt cells + dug stores, `TLVC` v1, keys, command v8, `editLayer` v1, undo v3; spec §3.12; 27 unit tests, 3442024a |
 | 56.2 | done — the evaluator in `layers/`: kind table with both reaches, chunk-column fold with its ring, column writer, masks, one column hash; 14 unit tests, 918b09c0 |
-| 56.3–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.3 | done — compile runner (`voxel-layer-runner.ts`, fold jobs on the far threads, `FocusQueue` in shared with the far recolour on it, keys, links, cache, focus route + Scene view hint); 11 unit tests, COMMIT |
+| 56.4–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -507,6 +520,32 @@ over two grounds; a half mask; paint depth and roles; two orders two winners (pa
 columns either side of a border, folded alone in either order, equal one fold over both; two half-weight paints keep
 about a quarter of columns in common (independent hashes); the kind table and dirty reach. Nothing visual; the
 heightmap, biome, stamp and spline kinds have rows but no fold until their items.
+
+### 56.3 — the compile runner (2026-12-12)
+
+`@thirdlight/shared` `focus-queue.ts` (`FocusQueue`: Chebyshev rings around a focus, nearest first, re-bucketed when
+the focus moves a ring); `three-adapter` `FarRecolourQueue` ported onto it (its test unchanged and green). Workspace:
+`voxel-layer-keys.ts` (dirty columns from boxes grown by `dirtyReach`, region column keys from the layers and source
+digests), `voxel-layer-column.ts` (the fold job of one chunk column over range reads of the region files, and the
+cache job of one region), `voxel-layer-runner.ts` (`LayerCompiler`: in-command up to 16 columns, batches ring 4 first
+then 64 columns or 250 ms, one staged write a batch, `compiled.json` once a region has no column outstanding, hard
+links for regions whose only source is the base, recompile at open by key mismatch, the selected layer's cache
+region by region under the 1 GiB budget, least recently used dropped), `voxel-world-layer-ops.ts` (`VoxelWorlds.layers`:
+`change`, `focus`, `select`, `settled`; the `compileLayers` feed op with the far follow). Backend: the fold and cache
+jobs on the far cache worker threads (`LayerThreads`, `FAR_BAKE_THREADS`), `POST …/voxels/:world/layers/focus`, and
+the Scene view posting the camera's column after each chunk column's move. Unit tests: `focus-queue.test.ts` (3: the
+first 81 of 169 items are ring ≤ 4; a moved focus re-orders the rest; no-focus order), `voxel-layer-runner.test.ts`
+(7, real files, a 20 × 4 chunk-column world over two regions: a box dirties exactly its columns; an in-command change
+of one column writes 1 chunk; the first batch's 36 columns all lie within ring 4 of the focus and after a focus move
+the next 20 within ring 4 of the new one, later batches ≤ 64; a compile cut after its first batch finishes at reopen
+(512 columns) and a third open compiles none; every compiled file equals an uncached fold; untouched regions are links
+(same inode); a cache hit evaluates only the layer above (8 evaluations for 8 columns) and equals the uncached fold;
+a change below drops its cached region; the budget drops the least recently used region; columns in flight 1 and
+cells held 32,768 in this thread), `layer-compile-threads.test.ts` (1, real worker threads: the same `grid-0/` bytes
+and `compiled.json` as in this thread, jobs in flight = `FAR_BAKE_THREADS`, the cache made there). Unverified: the
+Scene view's focus post in a browser (typed and built only); the route has no HTTP test. Plant tiles are not remade by
+a batch (56.10's followers); a stack holding an `on` stamp, spline, heightmap or biome layer is refused
+`LayerKindNotBuilt` until their items.
 
 ## 10. Left out, noted for later
 

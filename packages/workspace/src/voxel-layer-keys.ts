@@ -1,0 +1,152 @@
+/**
+ * What a layered world's compile reads, by region column: the dirty chunk
+ * columns of a change grown by the layers' reach, and the content keys of a
+ * compiled region column (or of the cache below a layer there), made from
+ * the stack's entries and the digests of the source files in reach. A key
+ * is content only, never a revision: two stacks that read the same bytes
+ * have the same key.
+ */
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { chunkGrid, chunksPerRegionSide, dirtyReach, LAYER_KIND_FORMS, LAYER_KIND_TABLE, layerContentKey, parseColumnGridFileName, parseRegionFileName, type CellBox, type KeyedLayer, type KeyedSource, type RegionLayout } from '@thirdlight/voxel';
+import { sha256HexNative } from './digest';
+import { layerFolder, type VoxelLayer } from './voxel-world-layers';
+import type { VoxelWorldManifest } from './voxel-world-manifest';
+
+/** A chunk column's key in the runner's sets: `cx,cz`. */
+export const columnKey = (cx: number, cz: number): string => `${cx},${cz}`;
+/** A region column's key: `rx,rz`. */
+export const regionKey = (rx: number, rz: number): string => `${rx},${rz}`;
+
+/** The two numbers of a `x,z` key. */
+export function keyXZ(k: string): [number, number] {
+  const i = k.indexOf(',');
+  return [Number(k.slice(0, i)), Number(k.slice(i + 1))];
+}
+
+/**
+ * The chunk columns a change dirties: each box (cells) grown by the reach of
+ * the changed layer's source and of every layer above it
+ * (`dirtyReach`, kinds.ts), then every chunk column the grown box meets.
+ * `from` is the changed layer's place in the stack.
+ */
+export function layerDirtyColumns(layers: readonly VoxelLayer[], from: number, boxes: readonly CellBox[], edge: number): Set<string> {
+  const reach = dirtyReach(layers, from);
+  const out = new Set<string>();
+  for (const b of boxes) {
+    const x0 = Math.floor((b.minX - reach) / edge);
+    const x1 = Math.floor((b.maxX + reach) / edge);
+    const z0 = Math.floor((b.minZ - reach) / edge);
+    const z1 = Math.floor((b.maxZ + reach) / edge);
+    for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) out.add(columnKey(cx, cz));
+  }
+  return out;
+}
+
+/** The region column a layer file lies in (null: not one of its files). */
+export function layerFileRegion(layout: RegionLayout, l: VoxelLayer, name: string): [number, number] | null {
+  if (LAYER_KIND_FORMS[l.kind].files === 'regions') {
+    const at = parseRegionFileName(layout, name) ?? (l.kind === 'sculpt' ? parseRegionFileName(layout, name, 'd') : null);
+    return at === null ? null : [at.rx, at.rz];
+  }
+  const at = parseColumnGridFileName(name);
+  return at === null ? null : [at.rx, at.rz];
+}
+
+/** The files a layer reads: its own, and its mask's while the mask is on. */
+export function layerSourceFiles(l: VoxelLayer): string[] {
+  return [...l.files, ...(l.mask?.on === true ? l.mask.files : [])];
+}
+
+/** The layers a compile folds: the stack without the props row (composed at read, never compiled). */
+export function compiledLayers(layers: readonly VoxelLayer[]): VoxelLayer[] {
+  return layers.filter((l) => l.kind !== 'props');
+}
+
+/** How far round a region column a compile reads, in region columns: every reach of the layers that are on, summed. */
+function reachRegions(m: VoxelWorldManifest, layers: readonly VoxelLayer[]): number {
+  let cells = 0;
+  for (const l of layers) {
+    if (!l.on) continue;
+    const row = LAYER_KIND_TABLE[l.kind];
+    const a = row.compositeReach(l.settings);
+    const b = row.sourceReach(l.settings);
+    cells += Math.max(typeof a === 'number' ? a : 0, typeof b === 'number' ? b : 0);
+  }
+  return Math.ceil(cells / m.footprint);
+}
+
+/** Digests of source files by path, kept while the file's stamp holds (a file is read once a change). */
+export class SourceDigests {
+  private readonly held = new Map<string, { stamp: string; digest: string }>();
+  /** Files read and hashed (counted). */
+  reads = 0;
+
+  digest(path: string): string {
+    const s = statSync(path, { bigint: true });
+    const stamp = `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
+    const h = this.held.get(path);
+    if (h !== undefined && h.stamp === stamp) return h.digest;
+    this.reads++;
+    const digest = sha256HexNative(readFileSync(path));
+    this.held.set(path, { stamp, digest });
+    return digest;
+  }
+}
+
+/**
+ * The content key of region column (rx, rz) of a stack's fold over `layers`
+ * (the whole compiled stack, or the layers under a cached one): the
+ * evaluator's version, each layer's entry in order, and the digests of the
+ * source files in reach.
+ */
+export function regionColumnKey(worldDir: string, m: VoxelWorldManifest, layers: readonly VoxelLayer[], rx: number, rz: number, digests: SourceDigests): string {
+  const reach = reachRegions(m, layers);
+  const keyed: KeyedLayer[] = layers.map((l) => ({ id: l.id, kind: l.kind, on: l.on, mask: l.mask?.on === true, settings: l.settings }));
+  const sources: KeyedSource[] = [];
+  for (const l of layers) {
+    if (!l.on) continue;
+    for (const name of layerSourceFiles(l)) {
+      const at = layerFileRegion(m.layout, l, name);
+      if (at === null || Math.abs(at[0] - rx) > reach || Math.abs(at[1] - rz) > reach) continue;
+      sources.push({ layer: l.id, file: name, digest: digests.digest(join(worldDir, layerFolder(l.id), name)) });
+    }
+  }
+  return layerContentKey({ layers: keyed, sources });
+}
+
+/** Every region column a stack's sources or the compiled files cover. */
+export function stackRegions(m: VoxelWorldManifest, layers: readonly VoxelLayer[]): Set<string> {
+  const out = new Set<string>();
+  for (const l of layers) for (const name of layerSourceFiles(l)) {
+    const at = layerFileRegion(m.layout, l, name);
+    if (at !== null) out.add(regionKey(at[0], at[1]));
+  }
+  for (const name of m.regions) {
+    const at = parseRegionFileName(m.layout, name);
+    if (at !== null) out.add(regionKey(at.rx, at.rz));
+  }
+  return out;
+}
+
+/** The chunk columns of a region column. */
+export function regionColumns(m: VoxelWorldManifest, rx: number, rz: number): string[] {
+  const side = chunksPerRegionSide(chunkGrid(m.edge), m.footprint);
+  const out: string[] = [];
+  for (let x = 0; x < side; x++) for (let z = 0; z < side; z++) out.push(columnKey(rx * side + x, rz * side + z));
+  return out;
+}
+
+/** The region column of a chunk column. */
+export function regionOfColumn(m: VoxelWorldManifest, cx: number, cz: number): [number, number] {
+  const side = chunksPerRegionSide(chunkGrid(m.edge), m.footprint);
+  return [Math.floor(cx / side), Math.floor(cz / side)];
+}
+
+/** The region files of a listing in region column (rx, rz). */
+export function regionColumnFiles(layout: RegionLayout, names: readonly string[], rx: number, rz: number): string[] {
+  return names.filter((n) => {
+    const at = parseRegionFileName(layout, n);
+    return at !== null && at.rx === rx && at.rz === rz;
+  });
+}

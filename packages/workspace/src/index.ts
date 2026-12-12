@@ -144,6 +144,7 @@ export {
   VoxelWorlds,
   writeVoxelWorld,
   writeVoxelWorldManifest,
+  manifestBytes,
   type RegionFileAnswer,
   type VoxelCommandApplied,
   type VoxelCommandResult,
@@ -160,6 +161,7 @@ export {
   STRUCTURE_WRITE_OP,
   PROPS_WRITE_OP,
   NO_STROKE,
+  LAYER_COMPILE_OP,
   WATER_WRITE_OP,
   FOG_WRITE_OP,
   type StructureGridReport,
@@ -213,7 +215,10 @@ export {
   type FarCacheFine,
   type FarCacheFineLevel,
 } from './voxel-far-cache';
-export { inProcessFarJobs, rebuildFarWorldCache, type FarCacheJobs } from './voxel-far-jobs';
+export { inProcessFarJobs, rebuildFarWorldCache, runLayerTaskHere, type FarCacheJobs } from './voxel-far-jobs';
+export { foldLayerCache, foldLayerColumn, LayerKindNotBuilt, type LayerCacheResult, type LayerCacheTask, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
+export { LAYER_COMPILE_BATCH_COLUMNS, LAYER_COMPILE_BATCH_MS, LAYER_COMPILE_IN_COMMAND_COLUMNS, LAYER_COMPILE_RING, LayerCompiler, type LayerCompiled, type LayerRunnerHost, type LayerRunnerStats } from './voxel-layer-runner';
+export { compiledLayers, layerDirtyColumns, regionColumnKey, SourceDigests } from './voxel-layer-keys';
 export { rebuildFarLiquid, type FarChannelRebuild } from './voxel-far-liquid-build';
 export { rebuildFarGas } from './voxel-far-gas-build';
 export type { FarChannelChunks, FarChannelsOnly } from './voxel-far-follow';
