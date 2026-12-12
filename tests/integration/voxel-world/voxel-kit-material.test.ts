@@ -21,6 +21,10 @@ import { readRuntimeContentSync, type VoxelKit } from '@thirdlight/project-model
 import { glbBytes } from '@thirdlight/shared';
 import { writeVoxelWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { BackendClient } from '../../../packages/mcp-adapter/src/backend-client';
+import { createMcpServer } from '../../../packages/mcp-adapter/src/server';
 import { mustCommand, type CommandRoute } from '../../support/commands';
 import { flatGround } from '../../../tools/voxel-bench/scenes';
 import { placeholderPng, placeholderSet } from '../../../tools/voxel-bench/texture-sets';
@@ -168,4 +172,36 @@ describe('a voxel kit textured by a project material', () => {
     await apply('deleteMaterial', { materialId: 'lab-sheet' });
     expect((await linesAfter(before, /\(lab\) error/))[0]).toMatch(/No project material lab-sheet/);
   }, 120_000);
+
+  it('answers the whole kit check over HTTP and MCP: every row with ok and info, each slot mesh\'s triangles and textures, the totals', async () => {
+    type KitReport = { voxelKitId: string; name: string; state: string; rows: Array<{ id: string; state: string; title: string }>; pieces: Array<{ caseId: string; mesh: number; triangles: number | null; textures: { count: number } }>; totals: { pieces: number; triangles: number } };
+    const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/content/voxel-kits?voxelKitId=lab`, { headers: auth });
+    const body = (await r.json()) as { ok: boolean; total: number; voxelKits: KitReport[] };
+    expect(r.status, JSON.stringify(body).slice(0, 400)).toBe(200);
+    expect(body.total).toBe(1);
+    const kit = body.voxelKits[0]!;
+    // The material is gone (the test before): an error row, beside rows Problems never shows (ok and info).
+    expect(kit.state).toBe('err');
+    expect(kit.rows.find((x) => x.id === 'material')?.state).toBe('err');
+    expect(kit.rows.some((x) => x.state === 'ok')).toBe(true);
+    expect(kit.rows.find((x) => x.id === 'budget')).toMatchObject({ state: 'info', title: '2 slot meshes: 2 triangles' });
+    expect(kit.pieces.map((p) => [p.caseId, p.mesh, p.triangles, p.textures.count])).toEqual([['edge-out-top', 0, 1, 0], ['seam-horizontal-someday', 0, 1, 0]]);
+    expect(kit.totals).toMatchObject({ pieces: 2, triangles: 2 });
+    // No such kit: none listed.
+    const none = (await (await fetch(`${base()}/api/v1/projects/${PROJECT}/content/voxel-kits?voxelKitId=nope`, { headers: auth })).json()) as { total: number };
+    expect(none.total).toBe(0);
+    // MCP: the same report through tl_content_query.
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const server = createMcpServer({ client: new BackendClient({ authoringOrigin: base(), token: TOKEN }), projectId: PROJECT, clientId: 'kit-check-test' });
+    await server.connect(st);
+    const client = new Client({ name: 'kit-check-test', version: '1' });
+    await client.connect(ct);
+    try {
+      const answer = JSON.parse(((await client.callTool({ name: 'tl_content_query', arguments: { target: 'voxelKits' } })) as { content: Array<{ text: string }> }).content[0]!.text) as { ok: boolean; voxelKits: KitReport[] };
+      expect(answer.ok).toBe(true);
+      expect(answer.voxelKits).toEqual(body.voxelKits);
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
 });

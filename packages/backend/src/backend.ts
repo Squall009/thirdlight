@@ -452,6 +452,7 @@ export function createBackend(
       libraryCheck: library.libraryCheckRoute,
       table: (req, res, method, parts, query) => contentRoutes.handle(req, res, method, parts, query),
       materials: project.materialsRoute,
+      voxelKits: project.voxelKitsRoute,
     },
     sessions: { establish: establishSession, list: listSessions, log: sessionLog, command: commandRoute },
     catalog: { engine: project.engineRoute, docs: docsRoute, projects: project.listProjectsRoute, resolve: project.resolveRoute, templates: project.templatesRoute, packs: project.packsRoute },

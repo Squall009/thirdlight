@@ -165,7 +165,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'materials', 'index', 'voxels'] },
+        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'materials', 'voxelKits', 'index', 'voxels'] },
         kind: { type: 'string', description: 'target="index": one kind (an asset kind, a resource kind such as prefab or material, or scene)' },
         id: { type: 'string', description: 'target="index": one id' },
         label: { type: 'string', description: 'target="index": only entries with this label' },
@@ -181,6 +181,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         sort: { type: 'string', enum: ['name', 'kind', 'path'], description: 'target="index": the order (default kind:id)' },
         descending: { type: 'boolean', description: 'target="index": the other way' },
         materialId: { type: 'string', description: 'target="materials": one material' },
+        voxelKitId: { type: 'string', description: 'target="voxelKits": one voxel kit' },
         check: { type: 'boolean', description: 'target="integrity": check the game folder first (moved files, changed files imported again)' },
         problems: { type: 'boolean', description: 'target="integrity": only the entries that are not ok (limit and offset page them; total counts them)' },
         withProblems: { type: 'boolean', description: 'target="materials": only materials whose graph has problems' },
@@ -925,6 +926,14 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
     if (a.materialId !== undefined && typeof a.materialId !== 'string') return toolError('materialId must be a string');
     if (a.withProblems !== undefined && typeof a.withProblems !== 'boolean') return toolError('withProblems must be a boolean');
     const res = await ctx.client.contentMaterials(ctx.projectId, { ...(paged.args as { limit?: number; offset?: number }), ...(typeof a.materialId === 'string' ? { materialId: a.materialId } : {}), ...(a.withProblems === true ? { withProblems: true } : {}) });
+    return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
+  }
+  if (target === 'voxelKits') {
+    // Each kit's whole check: the rows (with ok and info), every slot mesh's triangles and textures, the totals.
+    const paged = pageArgs(a);
+    if (!paged.ok) return paged.error;
+    if (a.voxelKitId !== undefined && typeof a.voxelKitId !== 'string') return toolError('voxelKitId must be a string');
+    const res = await ctx.client.contentVoxelKits(ctx.projectId, { ...(paged.args as { limit?: number; offset?: number }), ...(typeof a.voxelKitId === 'string' ? { voxelKitId: a.voxelKitId } : {}) });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
   if (target === 'integrity') {

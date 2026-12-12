@@ -27,6 +27,7 @@ export interface ApiRoutes {
     /** The content route table; false when no route matched. */
     readonly table: (req: IncomingMessage, res: ServerResponse, method: string, parts: string[], query: Query) => Promise<boolean>;
     readonly materials: Route<[projectId: string, query: Query]>;
+    readonly voxelKits: Route<[projectId: string, query: Query]>;
   };
   readonly sessions: {
     readonly establish: Route<[]>;
@@ -151,6 +152,11 @@ export function makeApiRouter(r: ApiRoutes) {
     // GET /api/v1/projects/:projectId/content/materials — the materials and their graph problems (paged)
     if (parts.length === 6 && projectContent && parts[5] === 'materials') {
       await content.materials(req, res, parts[3]!, query);
+      return true;
+    }
+    // GET /api/v1/projects/:projectId/content/voxel-kits — each voxel kit's whole check report (paged)
+    if (parts.length === 6 && projectContent && parts[5] === 'voxel-kits') {
+      await content.voxelKits(req, res, parts[3]!, query);
       return true;
     }
     // GET /api/v1/projects — every project directory in the data root

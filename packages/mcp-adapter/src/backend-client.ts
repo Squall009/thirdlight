@@ -169,6 +169,16 @@ export class BackendClient {
     return this.request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/content/materials${t.length > 0 ? `?${t}` : ''}`);
   }
 
+  /** GET each voxel kit's whole check report (one kit with `voxelKitId`). */
+  contentVoxelKits(projectId: string, q: { limit?: number; offset?: number; voxelKitId?: string }): Promise<BackendResponse> {
+    const qs = new URLSearchParams();
+    if (q.limit !== undefined) qs.set('limit', String(q.limit));
+    if (q.offset !== undefined) qs.set('offset', String(q.offset));
+    if (q.voxelKitId !== undefined) qs.set('voxelKitId', q.voxelKitId);
+    const t = qs.toString();
+    return this.request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/content/voxel-kits${t.length > 0 ? `?${t}` : ''}`);
+  }
+
   /** GET the projects (a folder project's `folder`). */
   listProjects(): Promise<BackendResponse> {
     return this.request('GET', '/api/v1/projects');

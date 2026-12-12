@@ -25,6 +25,7 @@ import { createOccluderProblemChecker } from './occluder-problems';
 import { createPaintProblemChecker } from './paint-problems';
 import { createScriptNameChecker } from './script-name-problems';
 import { createDressingModelProblemChecker } from './dressing-model-problems';
+import type { VoxelKitCheckReport } from '@thirdlight/project-model/voxel-kit-check';
 import { createVoxelKitProblemChecker } from './voxel-kit-problems';
 import { createVoxelSetProblemChecker } from './voxel-set-problems';
 import { createVoxelSeamProblemChecker, type SeamVoxelEdit } from './voxel-seam-problems';
@@ -195,6 +196,8 @@ export function createProjectChecks(deps: ProjectChecksDeps) {
     missingFiles,
     heightProblems,
     /** The project's material rows: the last check, else a check now (the load). */
+    /** Every voxel kit's whole check report now (each rule's row, every slot mesh's triangles and textures); null: the project cannot be read. */
+    voxelKitReports: (projectId: string): VoxelKitCheckReport[] | null => voxelKitProblems.check(projectId),
     materialRows: (projectId: string): MaterialRow[] | null => (materialCheckTimers.has(projectId) ? null : materialChecker.last(projectId)) ?? checkMaterials(projectId),
     /** The project was read for an editor or the Problems query: the checks that run on load run (each once). */
     loaded(projectId: string): void {
