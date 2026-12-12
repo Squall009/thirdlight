@@ -32,6 +32,9 @@ Shows an imported 3D model (a whole file or one named piece of it).
 | `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-p-u.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel). (written by a tool; scripts read) |
 | `affectsLighting` | bool | `false` |  | **Affects lighting.** Blocks light in a voxel world: its shape is stamped into the world's lighting occupancy (never its voxels). On for large static props (boulders, trees); off for small ones, which only receive light. (stored only when not the default; scripts read) |
 | `stamp` | bool | `true` |  | **Stamped.** Off: a Static object never stamps its model's cells into a voxel world's prop overlay (on, the default: a Static object whose model has a stamp does). (stored only when not the default; scripts read) |
+| `lod` | object |  |  | **Levels of detail.** This object's own switch points in place of its model's (absent: the model's Levels of detail): a piece that shares a file with larger pieces switches at its own sizes. (scripts read) |
+| `lod.screenSizes` | list of number, 1–8 items |  |  | **Switch sizes.** Below each screen size (the share of the view's height the piece covers) the next level takes over; decreasing, each in (0, 1], 1-8. |
+| `lod.cullSize` | number |  | > 0, < 1, step 0.001 | **Cull size.** Below this screen size the object is not drawn (absent: always drawn; less than 1). |
 
 <a id="component-box"></a>
 ## box — Box

@@ -43,7 +43,9 @@
  *
  * - how its plants are drawn, each absent meaning the path's own default
  *   (what every dressing drew before they existed): `bendAway` (how readily
- *   they give way to passing subjects, both classes); `coverDistance` (how
+ *   they give way to passing subjects, both classes); `lod` (the plants' own
+ *   LOD switch points and cull size in place of their model's, both
+ *   classes); `coverDistance` (how
  *   far a cover species reaches from the camera); and for a large species
  *   `castShadow` with `shadowDistance` (the key light's shadow, near the
  *   camera only when the distance is set), `blobShadow` (a soft disc under
@@ -81,6 +83,7 @@ import { HANG_AXES, SCATTER_LIMITS, type HangAxis, type ScatterRule } from './sc
 import { canonicalRuleRange, SURFACE_RULE_LIMITS, validateRuleRange, type RuleRange } from './surface-rules';
 import { ID_RE, isValidName } from './validate';
 import { validateModelPiece } from './components';
+import { canonicalModelLod, modelLodProblems, type ModelLodSettings } from './model-lod';
 import { voxelDressingIds, type BindableMaterial } from './voxel-materials';
 
 export type { DressingAreaBox, DressingConditions, DressingNoise } from '@thirdlight/voxel';
@@ -135,6 +138,8 @@ export interface DressingSpecies {
   coverDistance?: number;
   /** How readily the plants give way to passing subjects, a factor on each one's push (0: never; absent: 1). */
   bendAway?: number;
+  /** The plants' own LOD switch points and cull size, in place of their model's (a shrub sharing a tree's file; absent: the model's). */
+  lod?: ModelLodSettings;
 }
 
 /** The drawing fields only a large species takes (a cover species is refused them). */
@@ -144,7 +149,7 @@ export const DRESSING_COVER_FIELDS = Object.freeze(['coverDistance'] as const);
 /** The placement fields only a cover species takes (a large plant stands upright on its ground: refused them). */
 export const DRESSING_COVER_PLACEMENT_FIELDS = Object.freeze(['hang', 'float'] as const);
 /** The fields that change only how a species' plants are drawn, never where they stand. */
-export const DRESSING_DRAWING_FIELDS = Object.freeze([...DRESSING_LARGE_FIELDS, ...DRESSING_COVER_FIELDS, 'bendAway'] as const);
+export const DRESSING_DRAWING_FIELDS = Object.freeze([...DRESSING_LARGE_FIELDS, ...DRESSING_COVER_FIELDS, 'bendAway', 'lod'] as const);
 
 /** A dressing asset. */
 export interface DressingDef {
@@ -196,7 +201,7 @@ export const DRESSING_LIMITS = Object.freeze({
 export const DRESSING_LAST_LEVEL_TRIANGLES_ADVISED: Readonly<Record<DressingClass, number>> = Object.freeze({ cover: 12, large: 300 });
 
 const DRESSING_FIELDS = ['dressingFormat', 'dressingId', 'name', 'species'];
-const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'clearOthers', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway'];
+const SPECIES_FIELDS = ['model', 'piece', 'class', 'density', 'spacing', 'clearOthers', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'coverDistance', 'bendAway', 'lod'];
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -263,7 +268,7 @@ function validateArea(area: unknown, path: string, errors: ModelErrorV2[]): void
 }
 
 function validateSpecies(s: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, clearOthers?, scale?, yaw?, align?, hang?, float?, sink?, seed?, conditions?, castShadow?, shadowDistance?, blobShadow?, impostorSize?, coverDistance?, bendAway?}', s, 'object');
+  if (!isPlainObject(s)) return err(errors, 'field_type', path, 'a species entry is {model, piece?, class, density, spacing?, clearOthers?, scale?, yaw?, align?, hang?, float?, sink?, seed?, conditions?, castShadow?, shadowDistance?, blobShadow?, impostorSize?, coverDistance?, bendAway?, lod?}', s, 'object');
   for (const k of Object.keys(s)) if (!SPECIES_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown species field "${k}"`, k, SPECIES_FIELDS.join(', '));
   const L = DRESSING_LIMITS;
   if (typeof s['model'] !== 'string' || !ID_RE.test(s['model'])) err(errors, 'id_invalid', `${path}/model`, 'model names a model asset id', s['model']);
@@ -305,6 +310,7 @@ function validateDrawing(s: Record<string, unknown>, cls: unknown, path: string,
   num('impostorSize', S.impostorSize.min, S.impostorSize.max, 'the screen size below which a plant is an impostor');
   num('coverDistance', S.coverDistance.min, S.coverDistance.max, 'metres the cover reaches from the camera');
   num('bendAway', INTERACTOR_LIMITS.ruleBend.min, INTERACTOR_LIMITS.ruleBend.max, 'a factor on how far subjects bend the plants');
+  if (s['lod'] !== undefined) errors.push(...modelLodProblems(s['lod'], `${path}/lod`));
   if (s['castShadow'] !== undefined && typeof s['castShadow'] !== 'boolean') err(errors, 'field_type', `${path}/castShadow`, 'castShadow is true or false', s['castShadow']);
   // Each path draws its own class's fields: one the other class's path never reads is refused, never kept unread.
   const why: Record<string, string> = {
@@ -405,6 +411,8 @@ function canonicalSpecies(s: DressingSpecies): DressingSpecies {
   if (s.impostorSize !== undefined) out.impostorSize = s.impostorSize;
   if (s.coverDistance !== undefined) out.coverDistance = s.coverDistance;
   if (s.bendAway !== undefined && s.bendAway !== INTERACTOR_DEFAULTS.ruleBend) out.bendAway = s.bendAway;
+  const lod = canonicalModelLod(s.lod);
+  if (lod !== undefined) out.lod = lod;
   return out;
 }
 
@@ -450,6 +458,7 @@ export function dressingSpeciesRule(s: DressingSpecies, index: number): ScatterR
     ...(s.class === 'cover' ? { cover: true } : {}),
     ...(s.coverDistance !== undefined ? { coverDistance: s.coverDistance } : {}),
     ...(s.bendAway !== undefined ? { bendAway: s.bendAway } : {}),
+    ...(s.lod !== undefined ? { lod: s.lod } : {}),
   };
 }
 

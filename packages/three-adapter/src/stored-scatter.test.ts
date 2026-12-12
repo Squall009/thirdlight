@@ -104,6 +104,29 @@ describe('stored scatter', () => {
     expect(view.ids()).toEqual([]);
   });
 
+  it('a rule with switch points of its own asks for a template of its own; a rule without asks for the model\'s', () => {
+    const SHRUBS: ScatterRule = { ...RULE, id: 'shrubs', lod: { screenSizes: [0.5, 0.2] } };
+    const asked: { rule: string; lod: unknown }[] = [];
+    const made = new Map<string, ModelInstance>();
+    const view = new StoredScatter({
+      template: (assetId, piece, _ready, lod) => {
+        const key = JSON.stringify(lod ?? null);
+        asked.push({ rule: lod === undefined ? 'model' : 'own', lod: lod ?? null });
+        if (!made.has(key)) made.set(key, template());
+        return made.get(key)!;
+      },
+      place: () => {},
+    });
+    const cell = bakeScatterCell([RULE, SHRUBS], FLAT, null, [0, 0, 16, 16], null, [0, 0, 0]).cell;
+    view.setCells('layer', [RULE, SHRUBS], 16, [['0,0', cell]]);
+    expect(view.update()).toBe(true);
+    expect(view.diagnostics().sets).toBe(2);
+    // Each rule asked with its own switch points (or none): two templates, one a rule.
+    expect(new Set(asked.map((a) => JSON.stringify(a)))).toEqual(new Set([JSON.stringify({ rule: 'model', lod: null }), JSON.stringify({ rule: 'own', lod: { screenSizes: [0.5, 0.2] } })]));
+    expect(made.size).toBe(2);
+    view.remove('layer');
+  });
+
   it('its figures by rule add up to the whole, a rule\'s blob discs apart, with each level\'s triangles', () => {
     const { view, listed } = host();
     const chunks: (readonly [string, ScatterCell | null])[] = [];

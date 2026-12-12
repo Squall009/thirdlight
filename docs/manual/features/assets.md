@@ -377,6 +377,12 @@ does not move it) and scaled with the object's (or copy's) size.
   (absent: never). A model without levels and a cull size is culled as one;
   a model with levels culls its other parts (meshes outside its `_LOD`
   groups) where its first group is culled, as an instance set's copies are.
+- **Per placement**: the same `lod: {screenSizes?, cullSize?}` on a `model`
+  component (Inspector → Model → Levels of detail), on a scatter rule and on a
+  dressing species replaces the model's for that object, those copies or
+  those plants only (absent: the model's). A piece that shares a file with
+  larger pieces (a shrub, a stump or deadwood beside a tree) then switches
+  at its own sizes.
 - **Project** (Project Settings → Quality → Rendering): **LOD bias** (`lod_bias`,
   0.25–4, default 1) divides every switch point and cull size — 2 keeps every
   level twice as far, 0.5 halves the distances (cheaper); **LOD hysteresis**

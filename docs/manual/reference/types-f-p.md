@@ -1,8 +1,23 @@
-# Types (FootprintPolygon to ProbeGridRecord)
+# Types (FogConfig to ProbeGridBox)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-fog-config"></a>
+### FogConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+interface FogConfig {
+  mode: 'none' | 'linear' | 'exp2';
+  color: string;
+  near?: number;
+  far?: number;
+  density?: number;
+}
+```
 
 <a id="type-footprint-polygon"></a>
 ### FootprintPolygon
@@ -1620,17 +1635,5 @@ interface ProbeGridBox {
   min: Vec3;
   max: Vec3;
   resolution: Vec3;
-}
-```
-
-<a id="type-probe-grid-record"></a>
-### ProbeGridRecord
-
-Declared in `packages/project-model/src/probe-grids.ts`.
-
-```ts
-interface ProbeGridRecord extends ProbeGridBox {
-  /** The texture asset holding this tile's probes. */
-  asset: string;
 }
 ```

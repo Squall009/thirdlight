@@ -258,6 +258,8 @@ export interface ModelsRealizationContext {
   readonly vertexPaint?: boolean;
   /** `model` entities that show one piece of their file: `entityId` → piece name. */
   readonly modelPieces?: ReadonlyMap<string, string>;
+  /** `model` entities with LOD switch points of their own (their component's `lod`, over the model's). */
+  readonly modelLods?: ReadonlyMap<string, ModelLodSettings>;
   /** Project materials, and an entity's own material mapping. */
   readonly materialLibrary?: MaterialLibrary | null;
   readonly entityMaterials?: (entityId: string) => Readonly<Record<string, string>> | null;
@@ -303,6 +305,7 @@ export interface ModelsRealization {
   addEntities(entities: {
     readonly models: ReadonlyMap<string, string>;
     readonly pieces?: ReadonlyMap<string, string>;
+    readonly lods?: ReadonlyMap<string, ModelLodSettings>;
     readonly animations: ReadonlyMap<string, { readonly assetId: string; readonly version: number }>;
     readonly instances: ReadonlyMap<string, InstanceSetRef>;
     readonly paints?: ReadonlyMap<string, readonly VertexPaintMesh[]>;
@@ -340,7 +343,7 @@ export interface ModelsRealization {
    * piece, kept while the realization exists) — null while the asset loads
    * (`onReady` runs once when it is ready) or when it is not a model row.
    */
-  blockInstance?(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
+  blockInstance?(assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings): ModelInstance | null;
   /**
    * The clips of `clipAssetId` for a model of `rigAssetId`: its
    * own clips, or an animation-only asset's marked "clips for" that rig
@@ -381,6 +384,12 @@ export interface InstanceSetRef {
 }
 
 
+
+/** The instance options for a model row: its piece, vertex-colour mode, occluder, and LOD switch points (`lod`: a placement's own, over the model's). */
+function instanceOptionsOf(row: SceneAdapterModelAsset | undefined, piece: string | undefined, lod: ModelLodSettings | undefined): CreateInstanceOptions {
+  const levels = lod ?? row?.lod;
+  return { ...(piece !== undefined ? { piece } : {}), vertexColors: row?.vertexColors ?? 'data', ...(levels !== undefined ? { lod: levels } : {}), ...(row?.occluder !== undefined ? { occluder: row.occluder } : {}) };
+}
 
 // ---- block validation (fail-fast) ------------------
 
@@ -579,6 +588,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const modelAnimationEntities = new Map(ctx.modelAnimationEntities);
   const instanceEntities = new Map(ctx.instanceEntities ?? []);
   const modelPieces = new Map(ctx.modelPieces ?? []);
+  const modelLods = new Map(ctx.modelLods ?? []);
   const paintOn = ctx.vertexPaint !== false;
   const modelPaint = new Map(paintOn ? (ctx.modelPaint ?? []) : []);
   /** An instance set's paint as drawn (none with paint off). */
@@ -596,7 +606,6 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const repaintWaiting = new Set<string>();
   /** Brush previews drawn on attached models and sets (vertex-paint-preview.ts). */
   const previews = new Map<string, PaintPreviewRec>();
-  /** The instance options for an entity: its piece and the asset's vertex-colour mode. */
   /** An entity's material mapping (the asset's default under its own). */
   const mappingFor = (entityId: string, assetId: string): Record<string, string> | null => {
     const base = rowsByAsset.get(assetId)?.materials;
@@ -609,12 +618,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     const mapping = mappingFor(entityId, assetId);
     return lib !== undefined && lib !== null && mapping !== null ? lib.apply(root, mapping, ctx.entityMaterialParams?.(entityId) ?? null) : null;
   };
-  const instanceOptions = (assetId: string, piece: string | undefined): CreateInstanceOptions => ({
-    ...(piece !== undefined ? { piece } : {}),
-    vertexColors: rowsByAsset.get(assetId)?.vertexColors ?? 'data',
-    ...(rowsByAsset.get(assetId)?.lod !== undefined ? { lod: rowsByAsset.get(assetId)!.lod! } : {}),
-    ...(rowsByAsset.get(assetId)?.occluder !== undefined ? { occluder: rowsByAsset.get(assetId)!.occluder! } : {}),
-  });
+  const instanceOptions = (assetId: string, piece: string | undefined, lod?: ModelLodSettings): CreateInstanceOptions => instanceOptionsOf(rowsByAsset.get(assetId), piece, lod);
   const attached = new Map<string, AttachedModel>(); // entityId → attached model
   const attachedSets = new Map<string, AttachedInstanceSet>(); // entityId → instanced meshes
   const liveControllers = new Set<AnimationRoleController>();
@@ -884,7 +888,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (paintPending(entityId)) continue;
       const holder = ctx.holderFor(entityId);
       if (holder === null) continue; // defensive: no holder — skip (bounded)
-      const created = resource.createInstance(instanceOptions(assetId, modelPieces.get(entityId)));
+      const created = resource.createInstance(instanceOptions(assetId, modelPieces.get(entityId), modelLods.get(entityId)));
       if (created.ok === false) {
         // Defensive residual (the loader already validated the hierarchy):
         // count as a hard failure of this entity's realization, keep going.
@@ -1244,7 +1248,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   initial = false;
 
   const realization: ModelsRealization = {
-    blockInstance(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null {
+    blockInstance(assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings): ModelInstance | null {
       if (disposed) return null;
       if (!rowsByAsset.has(assetId)) {
         // A model no row read so far names: found, then the look is asked for again.
@@ -1263,7 +1267,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         }
         return null;
       }
-      const key = `${assetId}|${piece ?? ''}`;
+      // A rule's own switch points make a template of their own (the levels' distances are the template's).
+      const key = `${assetId}|${piece ?? ''}|${lod !== undefined ? JSON.stringify(lod) : ''}`;
       const hit = blockInstances.get(key);
       if (hit !== undefined) return hit;
       const resource = readyResource(assetId);
@@ -1275,7 +1280,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         return null;
       }
       holdAsset(assetId, blocksHolder, () => true);
-      const made = resource.createInstance(instanceOptions(assetId, piece));
+      const made = resource.createInstance(instanceOptions(assetId, piece, lod));
       if (!made.ok) return null;
       blockInstances.set(key, made.instance);
       return made.instance;
@@ -1395,6 +1400,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (disposed) return;
       for (const [id, assetId] of entities.models) modelEntities.set(id, assetId);
       for (const [id, piece] of entities.pieces ?? []) modelPieces.set(id, piece);
+      for (const [id, lod] of entities.lods ?? []) modelLods.set(id, lod);
       for (const [id, anim] of entities.animations) modelAnimationEntities.set(id, anim);
       for (const [id, ref] of entities.instances) instanceEntities.set(id, ref);
       if (paintOn) for (const [id, records] of entities.paints ?? []) modelPaint.set(id, records);
@@ -1417,6 +1423,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         modelAnimationEntities.delete(id);
         instanceEntities.delete(id);
         modelPieces.delete(id);
+        modelLods.delete(id);
         modelPaint.delete(id);
         // Its file (and an animation-only file its animator played) is let go; freed once no one holds it.
         const holder = entityHolder(id);

@@ -70,4 +70,8 @@ lead follows):
 - D2 (built): on the streamer's own `loaded`/`unloaded` events and the world's change list (`VoxelChanges`), no new
   channel. A piece is a chunk (16 m), named by its box; a restore's swap re-landing a resident piece is not news. `kind`
   is a new field on every entry (`edit` for the changes there before), `edit` 0 on residency entries.
+- D3 (built): on the model LOD rule (`ModelLodSettings`, `canonicalModelLod`) and the culled-instance table's template
+  port (`blockInstance`), no new LOD path: the model component and a scatter rule (a species' `lod` passes into its rule)
+  take an optional `lod` that overrides the asset's for that placement; a template is keyed by it. The scatter card's two
+  LOD rows were not looked at in a browser (unverified).
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.

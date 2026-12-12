@@ -8,7 +8,7 @@
  */
 import type * as THREE from 'three';
 import { type ResourceManager } from '@thirdlight/runtime';
-import { memoryBudgetBytes, type QualityLevelConfig } from '@thirdlight/project-model';
+import { memoryBudgetBytes, type ModelLodSettings, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import type { AutoBatcher } from './batching';
@@ -88,7 +88,7 @@ export interface AdapterLevel {
 export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   const { opts, scene, graph, materialLibrary, staticShadows, batcher, lights } = d;
   const assetMaterials = (assetId: string): Mapping | undefined => (opts.models?.assets.find((a) => a.assetId === assetId) ?? opts.models?.rowOf?.(assetId))?.materials;
-  const template = (assetId: string, piece: string | undefined, onReady: () => void) => d.realization()?.blockInstance?.(assetId, piece, onReady) ?? null;
+  const template = (assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings) => d.realization()?.blockInstance?.(assetId, piece, onReady, lod) ?? null;
   const read = opts.resolveBuffer ?? opts.models?.resolveBuffer ?? null;
   const dress = (root: THREE.Object3D, assetId: string) => {
     const mapping = assetMaterials(assetId);

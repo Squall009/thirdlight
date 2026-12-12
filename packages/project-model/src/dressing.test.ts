@@ -11,7 +11,7 @@ import { DRESSING_CONDITIONS, SURFACE_DISTANCE_CAP_M } from '@thirdlight/voxel';
 
 import { collectAssetRefsV3 } from './capture';
 import { validateContentV4 } from './content';
-import { canonicalDressing, DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, type DressingDef, type DressingSpecies } from './dressing';
+import { canonicalDressing, DRESSING_CLASSES, DRESSING_DRAWING_FIELDS, DRESSING_FORMAT, DRESSING_LIMITS, dressingModels, dressingSpeciesRule, namedDressings, validateDressing, type DressingDef, type DressingSpecies } from './dressing';
 import { RESOURCE_KIND_TABLE } from './loadable';
 import { resolveMaterial, type MaterialDef } from './materials';
 import { projectWideRoots } from './missing-files';
@@ -62,6 +62,7 @@ const FULL: DressingSpecies = {
   },
   coverDistance: 25,
   bendAway: 0.4,
+  lod: { screenSizes: [0.6, 0.35, 0.18], cullSize: 0.01 },
 };
 const TREE: DressingSpecies = { model: 'oak-tree', class: 'large', density: 0.01, spacing: 9, scale: [0.9, 1.4], conditions: { slope: { max: 25 }, sky: true } };
 /** A large species with every drawing field a large species takes, in canonical order. */
@@ -106,7 +107,7 @@ describe('the dressing asset (format 1)', () => {
     expect(JSON.stringify(meadow)).toBe(JSON.stringify(ALL));
     expect(Object.keys(meadow!)).toEqual(['dressingFormat', 'dressingId', 'name', 'species']);
     // Every field the format has is in the record that came back: the list a field added later must join.
-    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'clearOthers', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway']);
+    expect(Object.keys(meadow!.species[0]!)).toEqual(['model', 'piece', 'class', 'density', 'spacing', 'clearOthers', 'scale', 'yaw', 'align', 'hang', 'float', 'sink', 'seed', 'conditions', 'coverDistance', 'bendAway', 'lod']);
     // A large species' drawing fields (a cover species is refused them), each kept: with the cover's, every field of the format.
     expect(Object.keys(meadow!.species[2]!)).toEqual(['model', 'class', 'density', 'sink', 'castShadow', 'shadowDistance', 'blobShadow', 'impostorSize', 'bendAway']);
     expect(meadow!.species[2]).toEqual(TREE_DRAWN);
@@ -244,7 +245,7 @@ describe('the dressing asset (format 1)', () => {
 
   it('gives the scatter core each species as a ground cover rule it takes: its placement fields are the rule\'s own', () => {
     const rule = dressingSpeciesRule(FULL, 3);
-    expect(rule).toEqual({ id: 's3', asset: { assetId: 'reed', piece: 'reed_tall' }, density: 6, spacing: 0.25, scale: [0.8, 1.3], yaw: 180, align: 0.5, hang: '-z', sink: 0.05, seed: 7, cover: true, coverDistance: 25, bendAway: 0.4 });
+    expect(rule).toEqual({ id: 's3', asset: { assetId: 'reed', piece: 'reed_tall' }, density: 6, spacing: 0.25, scale: [0.8, 1.3], yaw: 180, align: 0.5, hang: '-z', sink: 0.05, seed: 7, cover: true, coverDistance: 25, bendAway: 0.4, lod: { screenSizes: [0.6, 0.35, 0.18], cullSize: 0.01 } });
     // A large species is a stored rule carrying its drawing fields as the stored path reads them.
     const tree = dressingSpeciesRule(TREE_DRAWN, 1);
     expect(tree).toEqual({ id: 's1', asset: { assetId: 'oak-tree' }, density: 0.005, sink: 0.3, castShadow: true, shadowDistance: 40, blobShadow: 1.5, impostorSize: 0.02, bendAway: 0 });
@@ -256,6 +257,23 @@ describe('the dressing asset (format 1)', () => {
     // Absent fields stay absent: a species without them is the rule it was.
     expect(dressingSpeciesRule(TREE, 0)).toEqual({ id: 's0', asset: { assetId: 'oak-tree' }, density: 0.01, spacing: 9, scale: [0.9, 1.4] });
     expect(dressingModels(MEADOW)).toEqual(['oak-tree', 'reed']);
+  });
+
+  it('a species\' own switch points: kept field by field, refused out of form, a drawing field (no tile placed again)', () => {
+    const own = (lod: unknown): unknown[] => {
+      const errors: unknown[] = [];
+      validateDressing({ ...SPARE, species: [{ ...TREE, lod }] }, '', errors as never);
+      return errors.map((e) => (e as { path: string }).path);
+    };
+    expect(own({ screenSizes: [0.5, 0.2] })).toEqual([]);
+    expect(own({ cullSize: 0.02 })).toEqual([]);
+    expect(own({ screenSizes: [0.2, 0.5] })).toEqual(['/species/0/lod/screenSizes/1']);
+    expect(own({ screenSizes: [0.5], far: 1 })).toEqual(['/species/0/lod/far']);
+    expect(own({})).toEqual(['/species/0/lod']);
+    // A large species takes it as a cover species does; canonical keeps only what is set.
+    const c = canonicalDressing({ ...SPARE, species: [{ ...TREE, lod: { screenSizes: [0.5, 0.2] } }, { ...SPARSE.species[0]!, lod: { cullSize: 0.02 } }] });
+    expect(c.species.map((s) => s.lod)).toEqual([{ screenSizes: [0.5, 0.2] }, { cullSize: 0.02 }]);
+    expect(DRESSING_DRAWING_FIELDS).toContain('lod');
   });
 });
 

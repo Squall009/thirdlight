@@ -37,7 +37,7 @@
 import type { ModelErrorV2 } from './errors';
 import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { brushHash, copyRotation } from './instance-brush';
-import { INSTANCE_DENSITY_SIZE_MIN, MAX_INSTANCE_CHUNK_SIZE } from './model-lod';
+import { canonicalModelLod, INSTANCE_DENSITY_SIZE_MIN, MAX_INSTANCE_CHUNK_SIZE, modelLodProblems, type ModelLodSettings } from './model-lod';
 import { canonicalRuleRange, ruleConditionsAt, ruleRangeAt, validateRuleConditions, validateRuleRange, SURFACE_RULE_BLOCK_LAYERS, SURFACE_RULE_CAVITY_RADIUS, type RuleConditions, type RuleRange, type SurfacePoint } from './surface-rules';
 import { MATERIAL_LAYER_MAX } from './material-layers';
 import { INSTANCE_FLOATS } from './types-v3';
@@ -130,13 +130,18 @@ export interface ScatterRule extends RuleConditions {
    * Only a foliage material bends.
    */
   bendAway?: number;
+  /**
+   * Drawing: the copies' own LOD switch points and cull size, in place of their model's (`setAssetOptions` `lod`):
+   * pieces that share a file with larger ones (a shrub beside a tree) switch at their own sizes (absent: the model's).
+   */
+  lod?: ModelLodSettings;
 }
 
 /** The rule fields in canonical order. */
 export const SCATTER_RULE_FIELDS: readonly string[] = Object.freeze([
   'id', 'asset', 'density', 'spacing', 'scale', 'yaw', 'align', 'sink', 'seed',
   'height', 'slope', 'cavity', 'noise', 'layers', 'blocks', 'meta', 'exclude',
-  'castShadow', 'shadowDistance', 'blobShadow', 'chunkSize', 'densityStart', 'densityEnd', 'densityMin', 'lodPerCopy', 'impostorSize', 'collide', 'cover', 'coverDistance', 'seeThrough', 'bendAway',
+  'castShadow', 'shadowDistance', 'blobShadow', 'chunkSize', 'densityStart', 'densityEnd', 'densityMin', 'lodPerCopy', 'impostorSize', 'collide', 'cover', 'coverDistance', 'seeThrough', 'bendAway', 'lod',
 ]);
 
 /** Bounds of a rule's values (dimensions of a value, not counts). */
@@ -240,6 +245,7 @@ export function validateScatterRules(value: unknown, path: string, errors: Model
     num('blobShadow', L.blobShadow.min, L.blobShadow.max, 'metres of the disc under each copy');
     num('bendAway', INTERACTOR_LIMITS.ruleBend.min, INTERACTOR_LIMITS.ruleBend.max, 'a factor on how far subjects bend the copies');
     num('impostorSize', L.impostorSize.min, L.impostorSize.max, 'the screen size below which a copy is an impostor');
+    if (r['lod'] !== undefined) errors.push(...modelLodProblems(r['lod'], `${p}/lod`));
     if (r['impostorSize'] !== undefined && r['cover'] === true) err(errors, 'field_unexpected', `${p}/impostorSize`, 'ground cover never draws far enough for impostors (it thins out near the camera)', r['impostorSize']);
     if (r['shadowDistance'] !== undefined && r['castShadow'] !== true) err(errors, 'field_unexpected', `${p}/shadowDistance`, 'shadowDistance belongs to a rule whose copies cast (castShadow: true)', r['shadowDistance']);
     if (r['cover'] === true && r['collide'] === true) err(errors, 'field_value', `${p}/collide`, 'ground cover carries no colliders (it is made near the camera, never stored)', true);
@@ -304,6 +310,8 @@ export function canonicalScatterRules(rules: readonly ScatterRule[]): ScatterRul
     if (r.coverDistance !== undefined) out.coverDistance = r.coverDistance;
     if (r.seeThrough === false) out.seeThrough = false;
     if (r.bendAway !== undefined && r.bendAway !== INTERACTOR_DEFAULTS.ruleBend) out.bendAway = r.bendAway;
+    const lod = canonicalModelLod(r.lod);
+    if (lod !== undefined) out.lod = lod;
     return out;
   });
 }

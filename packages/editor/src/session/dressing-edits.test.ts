@@ -10,7 +10,7 @@ import { validateMaterialVoxel } from '@thirdlight/project-model/voxel-materials
 import { DRESSING_CONDITIONS } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
-import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines } from './dressing-edits';
+import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines, withSpeciesLod, screenSizesFromText } from './dressing-edits';
 
 /** The dressing as `setDressing` stores it; fails on anything the validator refuses. */
 function stored(d: DressingDef | null): DressingDef {
@@ -264,5 +264,20 @@ describe('the Dressing card: a species\' model\'s levels', () => {
     expect(one.switches).toBeNull();
     expect(one.advice).toBe('One level only (no _LOD<n> nodes): every copy draws all 1,288 triangles out to the reach. Problems lists it.');
     expect(speciesLevelLines({ triangles: [], distances: [] }, 'cover')).toBeNull();
+  });
+});
+
+describe('a species\' own LOD switch points (the card\'s two rows)', () => {
+  it('typed sizes and a cull size are the species\' lod as stored; clearing both is the model\'s again', () => {
+    expect(screenSizesFromText('0.6, 0.35 0.18')).toEqual([0.6, 0.35, 0.18]);
+    expect(screenSizesFromText('  ')).toEqual([]);
+    expect(screenSizesFromText('0.6, big')).toBeNull();
+    const sized = stored(withSpeciesLod(MEADOW, 1, { screenSizes: [0.6, 0.35, 0.18] }));
+    expect(sized.species[1]!.lod).toEqual({ screenSizes: [0.6, 0.35, 0.18] });
+    const culled = stored(withSpeciesLod(sized, 1, { cullSize: 0.01 }));
+    expect(culled.species[1]!.lod).toEqual({ screenSizes: [0.6, 0.35, 0.18], cullSize: 0.01 });
+    expect(culled.species[0]!.lod).toBeUndefined();
+    const bare = stored(withSpeciesLod(withSpeciesLod(culled, 1, { screenSizes: [] }), 1, { cullSize: undefined }));
+    expect('lod' in bare.species[1]!).toBe(false);
   });
 });

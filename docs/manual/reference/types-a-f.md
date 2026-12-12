@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to FogConfig)
+# Types (AcknowledgeBehaviorTrustArgs to FluidGroup)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1117,6 +1117,8 @@ interface DressingSpecies {
   coverDistance?: number;
   /** How readily the plants give way to passing subjects, a factor on each one's push (0: never; absent: 1). */
   bendAway?: number;
+  /** The plants' own LOD switch points and cull size, in place of their model's (a shrub sharing a tree's file; absent: the model's). */
+  lod?: ModelLodSettings;
 }
 ```
 
@@ -1577,19 +1579,4 @@ Declared in `packages/project-model/src/voxel-fluid.ts`.
 
 ```ts
 type FluidGroup = keyof typeof FLUID_FIELDS;
-```
-
-<a id="type-fog-config"></a>
-### FogConfig
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-interface FogConfig {
-  mode: 'none' | 'linear' | 'exp2';
-  color: string;
-  near?: number;
-  far?: number;
-  density?: number;
-}
 ```

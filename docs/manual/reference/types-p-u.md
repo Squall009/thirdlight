@@ -1,8 +1,20 @@
-# Types (PropertyBounds to UiStyleValues)
+# Types (ProbeGridRecord to UiStyle)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-probe-grid-record"></a>
+### ProbeGridRecord
+
+Declared in `packages/project-model/src/probe-grids.ts`.
+
+```ts
+interface ProbeGridRecord extends ProbeGridBox {
+  /** The texture asset holding this tile's probes. */
+  asset: string;
+}
+```
 
 <a id="type-property-bounds"></a>
 ### PropertyBounds
@@ -457,6 +469,11 @@ interface ScatterRule extends RuleConditions {
    * Only a foliage material bends.
    */
   bendAway?: number;
+  /**
+   * Drawing: the copies' own LOD switch points and cull size, in place of their model's (`setAssetOptions` `lod`):
+   * pieces that share a file with larger ones (a shrub beside a tree) switch at their own sizes (absent: the model's).
+   */
+  lod?: ModelLodSettings;
 }
 ```
 
@@ -1529,40 +1546,5 @@ interface UiStyle extends UiStyleValues {
   focus?: UiStyleValues;
   pressed?: UiStyleValues;
   disabled?: UiStyleValues;
-}
-```
-
-<a id="type-ui-style-values"></a>
-### UiStyleValues
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-/** The closed set of style properties (never raw CSS). */
-interface UiStyleValues {
-  color?: UiColor;
-  background?: UiColor;
-  /** A texture asset drawn behind the widget (stretched, or 9-sliced with `slice`). */
-  backgroundImage?: string;
-  /** 9-slice insets of `backgroundImage` in image pixels: [top, right, bottom, left]. */
-  slice?: [number, number, number, number];
-  opacity?: number;
-  /** A font asset of the project, or a generic family: sans, serif, mono, rounded. */
-  font?: string;
-  fontSize?: number;
-  bold?: boolean;
-  italic?: boolean;
-  align?: 'left' | 'center' | 'right';
-  lineHeight?: number;
-  letterSpacing?: number;
-  /** One number (all sides) or [top, right, bottom, left], px. */
-  padding?: number | [number, number, number, number];
-  radius?: number;
-  borderWidth?: number;
-  borderColor?: UiColor;
-  /** A text shadow colour (1 px down, 2 px blur). */
-  textShadow?: UiColor;
-  /** A box shadow colour (4 px down, 12 px blur). */
-  shadow?: UiColor;
 }
 ```

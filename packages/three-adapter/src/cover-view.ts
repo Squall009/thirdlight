@@ -13,7 +13,7 @@
  */
 import type * as THREE from 'three';
 
-import { MESH_COVER_CHUNK_METRES, coverScatterRules, meshCoverChunks, type CoverPointSet, type ScatterRule } from '@thirdlight/project-model';
+import { MESH_COVER_CHUNK_METRES, coverScatterRules, meshCoverChunks, type CoverPointSet, type ModelLodSettings, type ScatterRule } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
 import { CoverGpu, type CoverGpuDiagnostics } from './cover-gpu';
@@ -26,8 +26,8 @@ import type { ModelInstance } from './visual';
 import { VoxelCover, type VoxelCoverStats } from './voxel-cover';
 
 export interface CoverViewDeps {
-  /** A model instance to draw a rule's copies with (null while it loads; `onReady` then). */
-  template(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
+  /** A model instance to draw a rule's copies with (null while it loads; `onReady` then; `lod`: a rule's own switch points, a template of their own). */
+  template(assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings): ModelInstance | null;
   /** Dress a built set with the asset's materials; returns what takes them off. */
   dress?(root: THREE.Object3D, assetId: string): (() => void) | null;
   /** A draw enters or leaves the scene. */

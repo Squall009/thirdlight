@@ -4,7 +4,7 @@
  */
 
 import { DEFAULT_PROBE_SPACING, PROBE_SPACING_MAX, PROBE_SPACING_MIN } from './probe-grids';
-import { INSTANCE_DENSITY_END_DEFAULT, INSTANCE_DENSITY_MIN_NEW, INSTANCE_DENSITY_SIZE_MIN, INSTANCE_DENSITY_START_DEFAULT } from './model-lod';
+import { INSTANCE_DENSITY_END_DEFAULT, INSTANCE_DENSITY_MIN_NEW, INSTANCE_DENSITY_SIZE_MIN, INSTANCE_DENSITY_START_DEFAULT, LOD_SCREEN_SIZES_MAX } from './model-lod';
 import { LOOK_AT_LIMITS, MAX_ANIMATOR_PARAMETERS } from './animator';
 import { BLOCK_DEFAULTS, BLOCK_TUNING_LIMITS, HITBOX_SHAPES, GRAVITY_SCALE, NET_ID_MAX, NET_TRANSFORM_DEFAULTS, NET_TRANSFORM_LIMITS, MOVER_EASINGS, MOVER_MODES, PATROL_MODES, PRIMITIVE_DEFAULTS, PRIMITIVE_LIMITS, SWITCH_MODES, SWITCH_DEFAULT_ACTION, FACE_MOVEMENT_MODES, MAX_TRANSITION_FADE, MAX_TRANSITION_UNLOADS, TRIGGER_HEIGHT, TRIGGER_MODES, TRIGGER_RADIUS, TRIGGER_SHAPES } from './blocks';
 import {
@@ -89,6 +89,10 @@ export const model: ComponentDescriptor = {
     json('scatter', 'Ground cover', 'Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel).', { readOnly: true, shape: 'ScatterRule[]' }),
     bool('affectsLighting', 'Affects lighting', "Blocks light in a voxel world: its shape is stamped into the world's lighting occupancy (never its voxels). On for large static props (boulders, trees); off for small ones, which only receive light.", { default: false, omitDefault: true }),
     bool('stamp', 'Stamped', "Off: a Static object never stamps its model's cells into a voxel world's prop overlay (on, the default: a Static object whose model has a stamp does).", { default: true, omitDefault: true }),
+    obj('lod', 'Levels of detail', "This object's own switch points in place of its model's (absent: the model's Levels of detail): a piece that shares a file with larger pieces switches at its own sizes.", [
+      list('screenSizes', 'Switch sizes', `Below each screen size (the share of the view's height the piece covers) the next level takes over; decreasing, each in (0, 1], 1-${LOD_SCREEN_SIZES_MAX}.`, num('*', 'Size', 'A screen size.', { min: 0, minExclusive: true, max: 1, step: 0.001 }), { minItems: 1, maxItems: LOD_SCREEN_SIZES_MAX }),
+      num('cullSize', 'Cull size', 'Below this screen size the object is not drawn (absent: always drawn; less than 1).', { min: 0, minExclusive: true, max: 1, maxExclusive: true, step: 0.001 }),
+    ]),
   ]),
   add: { kind: 'pick', value: { asset: {} }, pick: ['asset/assetId'] },
   handles: [],

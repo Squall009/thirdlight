@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
-import { COVER_POINT_STEPS, coverReachOf, HANG_AXIS_ANGLE, HANG_MIN_ACROSS, INTERACTOR_DEFAULTS, scatterRuleSeed, type CoverPointSet, type RuleRange, type ScatterRule } from '@thirdlight/project-model';
+import { COVER_POINT_STEPS, coverReachOf, HANG_AXIS_ANGLE, HANG_MIN_ACROSS, INTERACTOR_DEFAULTS, scatterRuleSeed, type CoverPointSet, type RuleRange, type ScatterRule, type ModelLodSettings } from '@thirdlight/project-model';
 
 import { COVER_FADE_START, COVER_LANES, COVER_MIN_NORMAL_Y, coverMaskSide, listCoverPatches, planCover, type CoverPatch, type CoverPlan, type CoverRing, type CoverTileRef } from './cover-placement';
 import { COVER_POINT_BLOCK, COVER_POINT_ROW, CoverPointAtlas, listCoverPointBlocks } from './cover-points-gpu';
@@ -249,7 +249,8 @@ interface PointSource extends SourceBase {
 type Source = PointSource;
 
 export interface CoverGpuDeps {
-  template(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
+  /** A model's template to copy (`lod`: a rule's own switch points, a template of their own). */
+  template(assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings): ModelInstance | null;
   dress?(root: THREE.Object3D, assetId: string): (() => void) | null;
   place(root: THREE.Object3D, shown: boolean): void;
   tuning?: LodTuning;
@@ -636,7 +637,7 @@ export class CoverGpu {
   private plan(src: Source, tile: number, cap: number | null): boolean {
     const out: RuleDraws[] = [];
     for (const rule of src.rules) {
-      const template = this.deps.template(rule.asset.assetId, rule.asset.piece, () => this.deps.changed?.());
+      const template = this.deps.template(rule.asset.assetId, rule.asset.piece, () => this.deps.changed?.(), rule.lod);
       if (template === null) return false;
       const model = instanceSetPlan(template);
       const g = model.groups[0];

@@ -26,7 +26,7 @@ import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS, SCATTER_COVER_DISTANCE_DEFAULT,
 import type { DressingDef, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
 import { DRESSING_CLASSES, DRESSING_LIMITS, HANG_AXES } from '@thirdlight/project-model/dressing';
 
-import { conditionCount, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, scaleWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines, type SpeciesLevels } from '../../session/dressing-edits';
+import { conditionCount, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, scaleWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesLod, screenSizesFromText, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines, type SpeciesLevels } from '../../session/dressing-edits';
 import { ConditionRows } from './ConditionRows';
 import { MODEL_KINDS, RefPicker, useEntryName } from '../catalog/RefPicker';
 import { NumberField } from './NumberField';
@@ -118,7 +118,7 @@ function LevelRows(p: { aria: string; species: DressingSpecies }): JSX.Element |
 }
 
 /** How a species' plants are drawn: each field empty is the path's default (what a dressing drew before the field). */
-function DrawingRows(p: { aria: string; species: DressingSpecies; set: (patch: Partial<DressingSpecies>) => void; castShadow: (on: boolean) => void }): JSX.Element {
+function DrawingRows(p: { aria: string; species: DressingSpecies; set: (patch: Partial<DressingSpecies>) => void; setLod: (patch: { screenSizes?: number[]; cullSize?: number | undefined }) => void; castShadow: (on: boolean) => void }): JSX.Element {
   const { aria, species: s, set } = p;
   const S = SCATTER_LIMITS;
   return (
@@ -131,6 +131,24 @@ function DrawingRows(p: { aria: string; species: DressingSpecies; set: (patch: P
       <label className="tl-field" title="How readily the plants give way to a passing subject: a factor on its push (0: never). Only a foliage material bends.">
         <span className="tl-field__label">bend away</span>
         <NumberField aria={`${aria} bendAway`} value={s.bendAway} placeholder={String(INTERACTOR_DEFAULTS.ruleBend)} min={INTERACTOR_LIMITS.ruleBend.min} max={INTERACTOR_LIMITS.ruleBend.max} step={0.1} onCommit={(v) => set({ bendAway: v })} />
+      </label>
+      <label className="tl-field" title="Where the plants' LOD1, LOD2, … take over: screen sizes, largest first, each in (0, 1] (empty: the model's own Levels of detail). A shrub sharing a tree's file switches at its own sizes.">
+        <span className="tl-field__label">LOD switch sizes</span>
+        <input
+          key={(s.lod?.screenSizes ?? []).join(',')}
+          type="text"
+          aria-label={`${aria} lodScreenSizes`}
+          defaultValue={(s.lod?.screenSizes ?? []).join(', ')}
+          placeholder="the model's"
+          onBlur={(e) => {
+            const sizes = screenSizesFromText(e.target.value);
+            if (sizes !== null && sizes.join(',') !== (s.lod?.screenSizes ?? []).join(',')) p.setLod({ screenSizes: sizes });
+          }}
+        />
+      </label>
+      <label className="tl-field" title="Below this screen size the plants are not drawn (empty: the model's cull size).">
+        <span className="tl-field__label">LOD cull size</span>
+        <NumberField aria={`${aria} lodCullSize`} value={s.lod?.cullSize} placeholder="the model's" min={S.impostorSize.min} max={1} step={0.005} onCommit={(v) => p.setLod({ cullSize: v })} />
       </label>
       {s.class === 'cover' ? (
         <>
@@ -266,7 +284,7 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
             <span className="tl-field__label">seed</span>
             <NumberField aria={`${aria} seed`} value={s.seed} placeholder="0" min={0} max={2 ** 31 - 1} step={1} onCommit={(v) => set({ seed: v === undefined ? undefined : Math.round(v) })} />
           </label>
-          <DrawingRows aria={aria} species={s} set={set} castShadow={(on) => p.send(withCastShadow(d, i, on))} />
+          <DrawingRows aria={aria} species={s} set={set} setLod={(patch) => p.send(withSpeciesLod(d, i, patch))} castShadow={(on) => p.send(withCastShadow(d, i, on))} />
           <div className="tl-subhead">Where it grows</div>
           <p className="tl-hint">It grows on the materials that name this scatter, where every condition below holds. Empty fields are open: no condition.</p>
           <ConditionRows aria={aria} conditions={s.conditions} voxelMaterials={p.voxelMaterials} materialHint="Only on these voxel materials (none ticked: on every material that names the scatter)." onChange={(name, v) => p.send(withCondition(d, i, name, v))} />

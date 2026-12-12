@@ -5,6 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { validateModelComponent } from './components';
+import { canonicalScatterRules, validateScatterRules, type ScatterRule } from './scatter';
 import { canonicalModelLod, INSTANCE_DENSITY_MIN_NEW, instanceDensityOf, LOD_SCREEN_SIZES_DEFAULT, lodCullSizeOf, lodScreenSizesFor, lodTuningOf, modelLodProblems } from './model-lod';
 
 describe('model LOD settings', () => {
@@ -38,5 +40,31 @@ describe('model LOD settings', () => {
     expect(instanceDensityOf(undefined)).toEqual({ start: 0.02, end: 0.005, min: 1 });
     expect(instanceDensityOf({ densityMin: INSTANCE_DENSITY_MIN_NEW })).toEqual({ start: 0.02, end: 0.005, min: 0.25 });
     expect(instanceDensityOf({ densityMin: 1, densityEnd: 0.5 })).toEqual({ start: 0.02, end: 0.02, min: 1 });
+  });
+});
+
+describe('switch points of a placement and of a rule, in place of the model\'s', () => {
+  const paths = (run: (errors: never[]) => void): string[] => {
+    const errors: never[] = [];
+    run(errors);
+    return errors.map((e) => (e as { path: string }).path);
+  };
+
+  it('a model component\'s own lod: validated as the asset\'s, absent when not set', () => {
+    const model = (lod?: unknown) => ({ asset: { assetId: 'rocks' }, piece: 'stump', ...(lod !== undefined ? { lod } : {}) });
+    expect(paths((e) => validateModelComponent(model(), '/model', e))).toEqual([]);
+    expect(paths((e) => validateModelComponent(model({ screenSizes: [0.6, 0.35, 0.18] }), '/model', e))).toEqual([]);
+    expect(paths((e) => validateModelComponent(model({ screenSizes: [0.6, 0.7] }), '/model', e))).toEqual(['/model/lod/screenSizes/1']);
+    expect(paths((e) => validateModelComponent(model({ cullSize: 1 }), '/model', e))).toEqual(['/model/lod/cullSize']);
+  });
+
+  it('a scatter rule\'s own lod: validated, kept field by field in canonical form, left out when empty', () => {
+    const rule: ScatterRule = { id: 'shrub', asset: { assetId: 'forest', piece: 'shrub' }, density: 0.5 };
+    expect(paths((e) => validateScatterRules([{ ...rule, lod: { screenSizes: [0.4], cullSize: 0.01 } }], '/r', e, false))).toEqual([]);
+    expect(paths((e) => validateScatterRules([{ ...rule, lod: { screenSizes: [] } }], '/r', e, false))).toEqual(['/r/0/lod/screenSizes']);
+    const [kept, plain] = canonicalScatterRules([{ ...rule, lod: { cullSize: 0.01, screenSizes: [0.4] } }, { ...rule, lod: {} }]);
+    expect(kept!.lod).toEqual({ screenSizes: [0.4], cullSize: 0.01 });
+    expect(Object.keys(kept!.lod!)).toEqual(['screenSizes', 'cullSize']);
+    expect('lod' in plain!).toBe(false);
   });
 });
