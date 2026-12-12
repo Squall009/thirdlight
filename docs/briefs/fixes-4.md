@@ -94,3 +94,34 @@ ready), runtime `voxel-world-host.ts` (`chunkCollides`: a chunk whose sections a
 nor suspended; diagnostics name the chunk a floor waits for.
 Questions for the reviewer: none on format (derived only); is setting the body down at hand-over (a snap of up to 2 m)
 acceptable, or should the floor be built lower (a mean of the column's tops, not its highest corner)?
+
+## Reviewer's verdict (independent Fable reviewer, 2026-12-12; binding, the builder follows it)
+
+All four rows approve-with-changes.
+
+- **W2.** No new stored field (sea level, fluid, `sea.bin`; gap columns already carry sea bits via `markSeaOpenAir`).
+  Past the mask's box: drawn only, no cells for swimmers or `ctx.water` (A1 says so; bound play with the barrier
+  role). (1) No second material or draw path: `FarSeaView` only supplies rects through `farLiquidGeometry` and the one
+  far-liquid look, W4 depth "deep". (2) Hidden where level 0 draws, as `FarLiquidView`; test a gap column next to the
+  camera. (3) Seam snap only on rects of the sea's material within one height step of the level, at draw time only.
+- **W4.** (1) A depth byte per column in fixed 0.25 m steps: 0–254 (254 = 63.5 m or deeper), 255 = no bed in reach;
+  constant once in `far-liquid.ts`; a parent takes the mean depth of its child columns holding its liquid, ignoring
+  255 unless all are. (2) Step the liquid channel version alone (`FAR_CACHE_FORMAT` stays 7); `farCacheStale` checks
+  `m.liquid.version` before the revision check. No v1 reader (a v1 cache is stale and rebuilt; the decoder throws on
+  other versions); no "v1 read" test. (3) Merge on log2-metre bands (≤8) but draw interpolated: each rect carries four
+  corner depths (`FAR_LIQUID_RECT_FIELDS` = 8); a corner is the mean of the same-liquid columns touching it within the
+  node; bank strips 0 at outer corners.
+- **U1.** (1) `keyboard?: 'auto' | 'off'` (absent = auto) in validation, `TYPE_KEYS.input`, the canonicalizer. (2)
+  Hold the opening pad (buttons, sticks, triggers) out of input frames while the keyboard is open on any input; other
+  pads neither drive it nor are held; after close each button stays released until let go (as `withoutConfirm`);
+  ui-nav's confirm/cancel mapping, not raw indices; cancel on an empty field closes without submitting; typing
+  through the field's normal DOM `input` path respecting `maxLength`; keyboard keys never in `elements()`/`observe()`,
+  no focus events; tests search recordings for the value and the stick/button sequence.
+- **G41.** First write the 16 m ring test and see it red; if not red, stop and report. (1) A stranded chunk does not
+  count as colliding. (2) Rows asked = the floor's band (lowest corner less a chunk to highest plus the body's reach)
+  plus each body's own rows (y less a chunk to y plus reach); `collisionReadyAt(x, z, y)` the same. (3) Corners take
+  the mean of their four tops when they span ≤ 2 m, else the highest; at hand-over, in the same step, a body the floor
+  held (within `FLOOR_UNDER_M`, not airborne) is set on the fine top by the ray, down bounded by `FLOOR_LIFT_M`, up
+  stays `riseAt`; no gravity fall. No floor built from fine cells (a second derive). (4) Tests: 150 m/s over 8
+  columns, held at every step; the height change at each hand-over asserted against a bound, the largest reported.
+  `voxel-floor.ts` header and the design page updated in the same commit.
