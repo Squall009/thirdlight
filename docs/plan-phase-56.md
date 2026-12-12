@@ -431,7 +431,7 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.5 | done — strokes land on sculpt layers (view under `applyEdit`, cells/dug stores, two undo records, compile after), Hand edits layers with the stack, `addVoxelLayer` (adopts first), base-layer imports, direct grid writes refused `world_grid_compiled`; 3 unit tests, 1e16914e |
 | 56.6 | done — `editLayer` on height and paint layers (raise, lower, smooth, flatten, paint, erase, mask) into TLVC grids, undo kind 3 tiles, compile following; a compile whose write fails keeps the stroke's undo step and requeues; 6 unit tests, 827dc48b |
 | 56.8 | done — spline layer folded over the composite below; layered worlds keep no TLVO record or misfit, compile box(before)∪box(after); adopted spline worlds take strokes; 1 unit test over HTTP + 1 fold test, 827dc48b |
-| 56.9 | done — media tail: folds carry bodies' media, bodies followed round the moved columns in the batch's write, paints skip them; body writes in layered worlds; props row + `setVoxelLayer`; overlay plant write bounded; Problems for floating props not built; 3 unit tests, COMMIT |
+| 56.9 | done — media tail: folds carry bodies' media, bodies followed round the moved columns in the batch's write, paints skip them; body writes in layered worlds; props row + `setVoxelLayer`; overlay plant write bounded; Problems for floating props not built; 3 unit tests, d0ee662a6 |
 | 56.7, 56.10–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
