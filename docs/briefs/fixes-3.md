@@ -25,7 +25,7 @@ for now (owner). Order: W1, U4 first (the owner's), then the rows top to bottom.
 | D4 | `interactor.strength` writable from scripts | demo | done — `set('interactor', {strength})` checked, saved, restored, cleared by a new run; the field presses with it the frame after (page and worker); bend not seen in a picture, d6d6adb86 |
 | D5 | Wakes from scripted movers (an object moved by script through water makes a wake as a body does) | demo | done — an `interactor` object without a body is followed by its origin: fluid events, splash and wake from the one source, velocity between checks; real-world bench test; puffs not seen in a picture, 2f8350a35 |
 | D6 | The interaction field's pass time through MCP (`tl_diagnostics`) | demo | done — `renderer.interaction.pageTime` {frames, meanMs, maxMs}: the profiler's measured page time of the field's stage (not GPU time); tested for presence and shape; not read on a live page, d11a6d230 |
-| N12 | Recording a Play for tools: start and stop a recording of a Play's inputs and net events over MCP, the file kept in the session folder, replayable by `tl_playtest` | TOP N12 | open |
+| N12 | Recording a Play for tools: start and stop a recording of a Play's inputs and net events over MCP, the file kept in the session folder, replayable by `tl_playtest` | TOP N12 | done — `tl_game_control` `recordStart` (restarts) / `recordStop` → `.thirdlight/recordings/<play>-<n>.json`; `tl_playtest {recording}` + net `recording` source replay it; worker/page recorder replays to the same digests (Node); the page/editor path unverified in a browser, f6bb6c3a |
 | A1 | Answers in `docs/requests/top-reborn-client-<date>.md` (W1, W3, W5–W8, N12, N15, U2–U4), `temporal-<date>.md` (G47), `skyforge-<date>.md` (E87), `demo-<date>.md` (D1–D6) | — | open |
 
 Internal calls (the lead's defaults; format and security detail goes to the independent reviewer, whose verdict the
@@ -87,3 +87,12 @@ lead follows):
   measured (the stage: gather, pass submit, ripples, fog presence); the GPU's share stays in the GPU measurement with the
   particles. Not read from a live `tl_diagnostics` call on a page here (unverified).
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.
+- N12 (built): on the runtime's recording hook (`ActionSource.record`) and the one recording format (`recordingText`), no
+  second format: a `PlayRecorder` on the relay input source (page thread and worker), reached through `SimAccess.recording`;
+  `recordStart` restarts the game and keeps the frames after the restart's own; at most 216,000 steps (`truncated`).
+  The page's text rides beside the control result to the editor (bridge bound: a recording source's 64 MiB), which files it
+  over HTTP (`PUT play/:id/recording`) before it answers. The "session folder" is the project's `.thirdlight/recordings/`
+  (the folder the `recording` net source reads from). `tl_playtest {recording}` takes the actions and pointer as relay
+  frames (`GET play-recording?file=`, steady runs merged); UI events, debug commands and dialogue inputs are counted, not
+  sent. A restart keeps open connections, so a recording source times a connection open before the recording from its
+  first step. The exact replay in a Play stays noted.
