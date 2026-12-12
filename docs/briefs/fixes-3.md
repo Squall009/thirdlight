@@ -1,0 +1,41 @@
+# Fix batch 3: player bounds, any-host servers, import fixes, small asks (owner, 2026-12-12)
+
+From `docs/briefs/gap-triage-2026-12-12.md` (its ids and code reads). Lean run (`docs/briefs/lean-agent-brief.md`):
+each fix with its unit tests (counts, never timings), no per-item checks, one `tools/gate.sh check` before the merge,
+merge, deploy. Scope fixed; anything new is one line under the roadmap's "noted for after". Cursed Night is ignored
+for now (owner). Order: W1, U4 first (the owner's), then the rows top to bottom. Each row: state, one line, commit.
+
+| # | Fix | From | State |
+|---|---|---|---|
+| W1 | A `barrier` role: a cheap voxel way to mark player bounds. A new row in the role traits table (not drawn near or far, open to light, blocks walkers = collides; what `checkRoleTraits` already allows, shape `cover`); a bulk write of the role from a 1-bit mask between two heights as one undo step (a mask image or a polygon in metres); the editor shows barrier cells as an overlay in the world edit mode (off in Play); `queryVoxels` counts them | TOP W1; owner "a cheap voxel way to mark player bounds" | open |
+| U4 | A player may type any server: an endpoint can be declared player-chosen (`address: "player"`); `ctx.net.open(id, {url})` takes the URL then; the engine accepts only `wss://` (plain `ws://` only to localhost and private addresses, in Play), refuses userinfo, and names the reason; Play's policy (`static-routes.ts:75`) and the export's allow `wss:` for a project that declares such an endpoint, exact URLs otherwise. Design checked by the independent reviewer before it is built (U4.0) | TOP U4; owner (register 2026-12-12) | open |
+| W3 | `importAssets {generateLods}` "internal error" on a 2-primitive GLB: in `glb-lods.ts` `levelsOf`, a primitive the simplifier gives no level reads `p[-1]`. Such a primitive keeps its own indices at every level; any other throw becomes a named reason. Test with a two-primitive file where one primitive cannot simplify | TOP W3 | open |
+| W5 | 4096² PNG to UASTC with mips: measure on this host (bench, not a unit test); then fix the manual's "about 40 s" (`assets.md:205`) or the encode (mips in parallel workers) if it is slower than intended. A cost goes to `docs/perf-recommendations.md` | TOP W5 | open |
+| W6 | Re-importing a folder re-imports a known path whose file changed (digest against `sourceDigest`), skips it only when unchanged (`folder-import.ts`) | TOP W6 | open |
+| W7 | The full kit-check report (each T-row, triangles per slot, texture sizes) through a route and an MCP query (`tl_content_query`), not only its warn/err lines in Problems | TOP W7 | open |
+| W8 | T9 checks a kit's texture sizes and aspect against its `sheetLayout` through the texture set it names (`material`); the T9 text updated | TOP W8 | open |
+| N15 | `netTransform.ground` also stands snapshot-interpolated objects on the surface (as paths and the predicted object already do) | TOP N15 | open |
+| U2 | `setUiDocument` accepts `{action:<id>}` placeholders in text for known action ids (`ui-documents.ts:656` `textRefs`); unknown ids keep their named refusal | TOP U2 | open |
+| U3 | A virtual pad's frames (`tl_input_exercise`, playtests) set `anyPressed`, the last-used device and the glyphs, as a real pad does | TOP U3 | open |
+| G47 | An encoded PNG keeps only its KTX2 in the game folder (the source PNG not copied in beside it); existing pairs untouched | Temporal G47 | open |
+| E87 | Play's diagnostics trim keeps the voxel world's row (drops other rows first) | Skyforge E87 | open |
+| D1 | `ctx.effects.setParams(handle, values)` changes a running effect's exposed parameters | demo | open |
+| D2 | Residency events (a region or chunk arriving, leaving) in `ctx.voxels.changes` | demo | open |
+| D3 | LOD screen sizes per stamped piece and per plant species (fields, absent = today's) | demo | open |
+| D4 | `interactor.strength` writable from scripts | demo | open |
+| D5 | Wakes from scripted movers (an object moved by script through water makes a wake as a body does) | demo | open |
+| D6 | The interaction field's pass time through MCP (`tl_diagnostics`) | demo | open |
+| N12 | Recording a Play for tools: start and stop a recording of a Play's inputs and net events over MCP, the file kept in the session folder, replayable by `tl_playtest` | TOP N12 | open |
+| A1 | Answers in `docs/requests/top-reborn-client-<date>.md` (W1, W3, W5–W8, N12, N15, U2–U4), `temporal-<date>.md` (G47), `skyforge-<date>.md` (E87), `demo-<date>.md` (D1–D6) | — | open |
+
+Internal calls (the lead's defaults; format and security detail goes to the independent reviewer, whose verdict the
+lead follows):
+- W1: the barrier is invisible in Play and in exports; light, fog, water and plants pass through it (water may flow
+  through: it is not a body). It is a role, so the brushes paint it like any role and hand edits land on a manual
+  layer. A new role is a row whose traits' values already exist; if the table needs a new trait, stop and ask the
+  reviewer.
+- U4: the owner wants any server a player types ("people that can host their own at any url"), as the revived game
+  does today. Default design above; the reviewer checks the policy (a `wss:` scheme source vs a typed list), what the
+  export does, and the refusals, before a line is built. No allowlist the owner keeps.
+- W5 is a measure first; nothing changes until the number is known.
+- N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.

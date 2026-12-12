@@ -175,9 +175,16 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     (`netObject`, `netTransform`: interpolation, paths, prediction, bulk spawn); 54c diagnostics and playtests
     against a recorded or mock server. From the TOP Reborn client's requests N1–N14
     (`docs/requests/top-reborn-client-2026-12-08.md`). DONE + merged 2026-12-11.
-15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, APPROVED 2026-12-11): one layer stack per world compiled to voxels, biomes on it. Before 55. DONE 2026-12-12 on `phase-56` (56a merged; 56b to merge after its check); 56.7 (stamp layer) moved to noted for after.
-16. **55 Worlds and content on demand** (the same requests' N9; no plan yet): a world fetched on first entry and
-    kept in the browser's storage by version, with load progress.
+15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, APPROVED 2026-12-11): one layer stack per world compiled to voxels, biomes on it. Before 55. DONE + merged 2026-12-12 (56a e00aa0ed, 56b 52efb456); 56.7 (stamp layer) moved to noted for after.
+16. **Fix batch 3** (owner, 2026-12-12; `docs/briefs/fixes-3.md`): the barrier role for player bounds (W1), servers a
+    player types (U4), import fixes and the small asks from TOP Reborn, Temporal, Skyforge and the demo.
+17. **Fix batch 4** (owner, 2026-12-12; `docs/briefs/fixes-4.md`): the sea to the horizon, far water by depth, a pad
+    keyboard, the coarse-to-fine collision hand-over.
+18. **57 Swappable character parts** (owner, 2026-12-12; TOP Reborn C1; plan `docs/plan-phase-57.md`, PROPOSED): skinned
+    parts from separate files on one rig, swapped by script. Then stop for the owner.
+- **Held by the owner 2026-12-12** (large, maybe not needed): 55 Worlds and content on demand (the same requests'
+  N9; no plan yet: a world fetched on first entry and kept in the browser's storage by version, with load progress),
+  and G33 curved/tapered construction. Cursed Night's requests are set aside for now.
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
