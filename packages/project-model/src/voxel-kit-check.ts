@@ -271,6 +271,8 @@ function damageRow(kit: VoxelKit): VoxelKitCheckRow {
 export interface VoxelKitCheckMaterial {
   readonly textures: Readonly<Record<string, string>>;
   readonly graph?: unknown;
+  /** Each texture slot's image size in pixels, read by the caller (null: not read); absent: sizes not read at all. */
+  readonly sizes?: Readonly<Record<string, readonly [number, number] | null>>;
 }
 
 /** The project's materials as the check reads them, by id: instances resolved against their parents, as they draw. */
@@ -486,7 +488,7 @@ function trimFacts(f: VoxelKitMeshFacts, layout: TrimLayout, run: number): TrimF
   return out;
 }
 
-function trimRows(kit: VoxelKit, pieces: readonly Piece[]): VoxelKitCheckRow[] {
+function trimRows(kit: VoxelKit, pieces: readonly Piece[], material: VoxelKitCheckMaterial | null): VoxelKitCheckRow[] {
   if (kit.trimLayout === undefined && kit.sheetLayout === undefined) return [];
   const layout = kitTrimLayout(kit);
   // A named layout is the engine's draft; a declared one is the kit's own (its numbers are the kit's to choose).
@@ -518,11 +520,37 @@ function trimRows(kit: VoxelKit, pieces: readonly Piece[]): VoxelKitCheckRow[] {
   for (const [p, t] of per) if (t !== null) bySlot.set(p.caseId, [...(bySlot.get(p.caseId) ?? []), new Set(t.regions.keys())]);
   const t7 = [...bySlot].filter(([, sets]) => sets.some((s) => [...s].sort().join() !== [...sets[0]!].sort().join())).map(([k, sets]) => `${k}: ${sets.map((s) => [...s].sort().join('+') || 'none').join(' | ')}`);
   rule('T7', t7, 'warn', 'the meshes of a slot use the same regions', 'the meshes of a slot use different regions');
-  rows.push(d('T9', 'info', 'the texture set is not checked', 'The kit format names no texture set for its layout yet: size, maps, gutters and normal convention are checked when it does.'));
+  rows.push(textureSizeRow(kit, layout, material, d));
   const used = new Map<string, { pieces: number; area: number }>();
   for (const t of per.values()) if (t !== null) for (const [id, a] of t.regions) used.set(id, { pieces: (used.get(id)?.pieces ?? 0) + 1, area: (used.get(id)?.area ?? 0) + a });
   rows.push(d('T10', 'info', `${used.size} regions used`, [...used].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([id, u]) => `${id}: ${u.pieces} meshes, ${u.area.toFixed(3)} m² of sheet`).join('; ') || 'No UVs read.'));
   return rows;
+}
+
+/**
+ * T9: the maps of the material the kit names against its layout's sheet: square (the layout's UVs are of a square
+ * sheet: another aspect stretches every texel), at the layout's side (another side keeps the regions but not the
+ * density the layout promises). A kit without a material draws its pieces' own images: not checked here.
+ */
+function textureSizeRow(kit: VoxelKit, layout: TrimLayout, material: VoxelKitCheckMaterial | null, d: (id: string, state: KitCheckState, title: string, detail: string) => VoxelKitCheckRow): VoxelKitCheckRow {
+  if (kit.material === undefined) return d('T9', 'info', 'the texture set is not checked', 'The kit names no material: its pieces draw their own images, which are not checked against the layout.');
+  if (material === null) return d('T9', 'info', 'the texture set is not checked', `No project material ${kit.material}.`);
+  const slots = KIT_MATERIAL_TEXTURE_SLOTS.filter((k) => material.textures[k] !== undefined);
+  if (slots.length === 0) return d('T9', 'info', 'the texture set is not checked', `Material ${kit.material} sets none of ${KIT_MATERIAL_TEXTURE_SLOTS.join(', ')}.`);
+  const side = layout.size;
+  const sizeOf = (k: string): readonly [number, number] | null => material.sizes?.[k] ?? null;
+  const px = (k: string): string => `${k} (${material.textures[k]}) ${sizeOf(k)![0]}×${sizeOf(k)![1]}`;
+  const unread = slots.filter((k) => sizeOf(k) === null);
+  const stretched = slots.filter((k) => sizeOf(k) !== null && sizeOf(k)![0] !== sizeOf(k)![1]);
+  const resized = slots.filter((k) => sizeOf(k) !== null && sizeOf(k)![0] === sizeOf(k)![1] && sizeOf(k)![0] !== side);
+  const parts: string[] = [];
+  if (stretched.length > 0) parts.push(`${stretched.map(px).join(', ')}: not square, so every texel of the ${side}² layout is stretched`);
+  const densities = [...new Set(resized.map((k) => sizeOf(k)![0]))].map((w) => `${Math.round((layout.pxPerMetre * w) / side)} px/m at ${w} px`);
+  if (resized.length > 0) parts.push(`${resized.map(px).join(', ')}: the layout is ${side}² at ${layout.pxPerMetre} px/m, so its regions draw at ${densities.join(', ')} (UVs still land in their regions)`);
+  if (unread.length > 0) parts.push(`${unread.map((k) => `${k} (${material.textures[k]})`).join(', ')}: size not read`);
+  if (parts.length === 0) return d('T9', 'ok', `material ${kit.material}'s maps are the ${side}² sheet`, `${slots.map(px).join(', ')}.`);
+  const state: KitCheckState = stretched.length > 0 ? 'err' : 'warn';
+  return d('T9', state, stretched.length > 0 ? `material ${kit.material}'s maps are not square` : `material ${kit.material}'s maps are not the ${side}² sheet`, `${parts.join('; ')}.`);
 }
 
 /**
@@ -556,7 +584,7 @@ export function voxelKitCheck(kit: VoxelKit, catalogue: CaseCatalogueDef, assets
     title: `${totals.pieces} slot meshes: ${totals.triangles} triangles`,
     detail: `A mesh: ${tris.length > 0 ? `min ${tris[0]}, median ${tris[tris.length >> 1]}, max ${tris[tris.length - 1]}` : 'none read'}. Textures: ${totals.textures} (${totals.textureBytes} bytes${sizes.length > 0 ? `; ${sizes.join(', ')}` : ''}). Reported, never capped.`,
   });
-  rows.push(...trimRows(kit, pieces));
+  rows.push(...trimRows(kit, pieces, kit.material !== undefined ? (materials.get(kit.material) ?? null) : null));
   return { voxelKitId: kit.voxelKitId, name: kit.name, rows, pieces: reports, totals };
 }
 

@@ -233,6 +233,32 @@ describe('the voxel kit check', () => {
       expect(fired(ownRows(good))).toContain('err trim:T2');
     });
 
+    it("T9 checks the maps of the kit's material against its layout's sheet: square and at its side", () => {
+      const sheetLayout = { pxPerMetre: 512, size: 1024, regions: [{ kind: 'field' as const, id: 'wall', metres: 1, y: [192, 704] as [number, number] }] };
+      const textures = { map: 'lab-albedo', normalMap: 'lab-normal', ormMap: 'lab-orm' };
+      const t9 = (sizes: Record<string, readonly [number, number] | null> | undefined, material: string | null = 'sheet', tex: Record<string, string> = textures): VoxelKitCheckRow => {
+        const materials = new Map([['sheet', { textures: tex, ...(sizes !== undefined ? { sizes } : {}) }]]);
+        const kit: VoxelKit = { ...trimKit(), trimLayout: undefined, sheetLayout, ...(material !== null ? { material } : {}) };
+        return voxelKitCheck(kit, CATALOGUE, assetsOf(kit), () => good, new Set(), materials).rows.find((r) => r.id === 'trim:T9')!;
+      };
+      const all = (w: number, h: number) => ({ map: [w, h] as const, normalMap: [w, h] as const, ormMap: [w, h] as const });
+      expect(t9(all(1024, 1024))).toMatchObject({ state: 'ok', detail: 'map (lab-albedo) 1024×1024, normalMap (lab-normal) 1024×1024, ormMap (lab-orm) 1024×1024.' });
+      // Half the side: the regions still hold the UVs, at half the density.
+      const half = t9({ ...all(1024, 1024), normalMap: [512, 512] });
+      expect(half.state).toBe('warn');
+      expect(half.detail).toBe('normalMap (lab-normal) 512×512: the layout is 1024² at 512 px/m, so its regions draw at 256 px/m at 512 px (UVs still land in their regions).');
+      // Not square: every texel stretched (an error), named beside a size not read.
+      const wide = t9({ map: [2048, 1024], normalMap: null, ormMap: [1024, 1024] });
+      expect(wide.state).toBe('err');
+      expect(wide.detail).toBe('map (lab-albedo) 2048×1024: not square, so every texel of the 1024² layout is stretched; normalMap (lab-normal): size not read.');
+      // Sizes not read at all: a warning, never a pass.
+      expect(t9(undefined).state).toBe('warn');
+      // No material, a missing one, a material without maps: reported, not checked.
+      expect(t9(all(1024, 1024), null)).toMatchObject({ state: 'info', detail: expect.stringMatching(/names no material/) });
+      expect(t9(all(1024, 1024), 'gone')).toMatchObject({ state: 'info', detail: 'No project material gone.' });
+      expect(t9({}, 'sheet', {}).state).toBe('info');
+    });
+
     it('fires T1–T7 each on its own fault', () => {
       const t = (over: Record<string, VoxelKitMeshFacts>): string[] => fired(runTrim(over));
       // T1: a face straddling the field and the 0.5 m strip.

@@ -217,10 +217,13 @@ MCP's `tl_diagnostics`) as `voxel_kit_check` lines, one a rule:
 - **error** — something draws wrong or not at all: a `material` the project
   lacks, a mesh whose model is missing, unreadable or has no such
   node, a piece whose pivot is off its cell (turned by its slot rotation),
-  pieces using more than one texture set, trim rules T1, T2 and T4;
+  pieces using more than one texture set, trim rules T1, T2 and T4, and
+  T9 for a material map that is not square;
 - **warning** — a slot this engine does not know (kept, never drawn), a
   `material` with none of the three maps or a graph material, a mesh past
-  half a cell round its cell, a mesh made from a
+  half a cell round its cell, a material map not at the trim layout's
+  side (T9: its regions still hold, at another density) or whose size
+  cannot be read, a mesh made from a
   model version the project no longer has; never an empty slot (every slot
   is optional);
 - how many slots are filled, triangle counts and texture sizes are

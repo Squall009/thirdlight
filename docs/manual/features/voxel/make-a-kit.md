@@ -327,7 +327,8 @@ space neutral (height 0.5 in the albedo's alpha, flat normal).
   and sculpted pieces: each piece repeats its own pattern).
 
 The kit check's trim rows (T1–T7, T9, T10) test all of this against the
-kit's own layout. The pieces draw with the kit's sheet (§5); to check the
+kit's own layout; T9 checks the maps of the kit's `material` are square and
+the layout's `size` a side. The pieces draw with the kit's sheet (§5); to check the
 UVs, open the voxel world page with `?trimDebug=1`: the pieces then draw
 the layout's **debug set** (each region its own colour and id, a 3 cm
 checker, a tick every 0.125 m along U), so a face in the wrong region or a

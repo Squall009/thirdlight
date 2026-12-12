@@ -13,9 +13,11 @@
  * node for as long as a kit names it.
  */
 import { imageDimensions } from '@thirdlight/asset-pipeline';
-import type { MaterialDef, VoxelKit, VoxelKitMesh } from '@thirdlight/project-model';
+import { KIT_MATERIAL_TEXTURE_SLOTS, type MaterialDef, type VoxelKit, type VoxelKitMesh } from '@thirdlight/project-model';
 import { kitCheckMaterials, namedVoxelIds, voxelKitMeshFacts, voxelKitMeshKey, worldVoxelKitCheck, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts } from '@thirdlight/project-model/voxel-kit-check';
 import type { WorkspaceService } from '@thirdlight/workspace';
+
+import { sourceFormat } from './image-decode';
 
 /** The change types that can change a voxel kit's answer. */
 const RELEVANT = new Set(['setVoxelKit', 'deleteVoxelKit', 'publishAsset', 'removeAsset', 'importAssets', 'importResources', 'setAssetOptions', 'setMaterial', 'deleteMaterial']);
@@ -28,6 +30,12 @@ type CapturedAsset = { assetId: string; kind?: string; currentVersion: number; v
 const currentDigest = (a: CapturedAsset): { current?: string } => {
   const d = a.versions.find((v) => v.version === a.currentVersion)?.sourceDigest;
   return d === undefined ? {} : { current: d };
+};
+
+/** A texture file's size in pixels from its header (PNG, JPEG, WebP or KTX2), null when it is none of them. */
+const textureFileSize = (bytes: Uint8Array): [number, number] | null => {
+  const format = sourceFormat(bytes);
+  return format === null ? null : imageSize(bytes, `image/${format}`);
 };
 
 const imageSize = (bytes: Uint8Array, mime: string): [number, number] | null => {
@@ -66,6 +74,8 @@ export function createVoxelKitProblemChecker(deps: {
 }): VoxelKitProblemChecker {
   const last = new Map<string, Set<string>>();
   const facts = new Map<string, Map<string, VoxelKitMeshFacts | null>>();
+  // A texture asset's size by asset and version, for as long as a kit's material names it.
+  const sizes = new Map<string, Map<string, [number, number] | null>>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const check = (projectId: string): VoxelKitCheckReport[] | null => {
@@ -93,9 +103,27 @@ export function createVoxelKitProblemChecker(deps: {
     };
     const named = namedVoxelIds(content.materials ?? []);
     // A kit's material as it draws (an instance resolved against its parents).
-    const materials = kitCheckMaterials((content.materials ?? []) as MaterialDef[]);
+    const drawn = kitCheckMaterials((content.materials ?? []) as MaterialDef[]);
+    // The maps of the materials kits name, sized for T9 (read from each texture's stored file).
+    const keptSizes = sizes.get(projectId) ?? new Map<string, [number, number] | null>();
+    const usedSizes = new Map<string, [number, number] | null>();
+    const sizeOf = (assetId: string): [number, number] | null => {
+      const a = assets.get(assetId);
+      if (a === undefined || a.kind !== 'texture') return null;
+      const key = `${assetId}|${a.currentVersion}`;
+      let size = usedSizes.get(key) ?? keptSizes.get(key);
+      if (size === undefined) {
+        const read = deps.service.readBlob(projectId, { assetId, version: a.currentVersion });
+        size = read.ok ? textureFileSize(read.bytes) : null;
+      }
+      usedSizes.set(key, size);
+      return size;
+    };
+    const kitMaterials = new Set((content.voxelKits ?? []).flatMap((k) => (k.material !== undefined ? [k.material] : [])));
+    const materials = new Map([...drawn].map(([id, m]) => [id, kitMaterials.has(id) ? { ...m, sizes: Object.fromEntries(KIT_MATERIAL_TEXTURE_SLOTS.filter((k) => m.textures[k] !== undefined).map((k) => [k, sizeOf(m.textures[k]!)])) } : m]));
     const reports = (content.voxelKits ?? []).map((k) => worldVoxelKitCheck(k, view, factsOf, named, materials));
     facts.set(projectId, used);
+    sizes.set(projectId, usedSizes);
     const before = last.get(projectId);
     const now = new Set<string>();
     for (const r of reports) {

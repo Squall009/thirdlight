@@ -204,4 +204,27 @@ describe('a voxel kit textured by a project material', () => {
       await client.close();
     }
   }, 60_000);
+
+  it("checks the kit material's maps against the kit's sheet layout (T9): their real files' sizes", async () => {
+    const assets = ((await query('queryAssets', { limit: 100 })) as { assets: Array<{ assetId: string; sourcePath?: string }> }).assets;
+    const id = (file: string): string => assets.find((a) => a.sourcePath === `assets/kit/${file}`)!.assetId;
+    const textures = { map: id('lab-albedo.png'), normalMap: id('lab-normal.png'), ormMap: id('lab-orm.png') };
+    await apply('setMaterial', { material: { materialId: 'lab-sheet', name: 'Lab sheet', shader: 'standard', params: { roughness: 0.7 }, textures } });
+    const kitNow = ((await query('queryGameConfig'))['voxelKits'] as VoxelKit[]).find((k) => k.voxelKitId === 'lab')!;
+    const t9 = async (size: number): Promise<{ state: string; detail: string }> => {
+      const sheetLayout = { size, pxPerMetre: size / 2, regions: [{ id: 'wall', kind: 'field' as const, metres: 1, y: [0, size / 2] as [number, number] }] };
+      await apply('setVoxelKit', { kit: { ...kitNow, sheetLayout } });
+      const body = (await (await fetch(`${base()}/api/v1/projects/${PROJECT}/content/voxel-kits?voxelKitId=lab`, { headers: auth })).json()) as { voxelKits: Array<{ rows: Array<{ id: string; state: string; detail: string }> }> };
+      return body.voxelKits[0]!.rows.find((r) => r.id === 'trim:T9')!;
+    };
+    // The three 64 px maps on a 64 px sheet: ok.
+    expect(await t9(64)).toMatchObject({ state: 'ok', detail: `map (${textures.map}) 64×64, normalMap (${textures.normalMap}) 64×64, ormMap (${textures.ormMap}) 64×64.` });
+    // The same maps under a 1024 px sheet: a warning naming each and the density they draw at.
+    const mark = (await kitProblems()).length;
+    const small = await t9(1024);
+    expect(small.state).toBe('warn');
+    expect(small.detail).toMatch(/: the layout is 1024² at 512 px\/m, so its regions draw at 32 px\/m at 64 px/);
+    // The warning reaches Problems as a line of its rule.
+    expect((await linesAfter(mark, /T9/))[0]).toMatch(/^Voxel kit "Lab" \(lab\) warning: T9 \(the kit's layout\): material lab-sheet's maps are not the 1024² sheet/);
+  }, 60_000);
 });
