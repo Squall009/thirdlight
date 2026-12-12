@@ -19,6 +19,10 @@
  *   layer. A 2D layer's mask is painted by either brush while the panel's
  *   Mask is on. Anything else (a generated layer, a layer of another kind,
  *   nothing) leaves the stroke naming no layer: the world's Hand edits.
+ * - **Biomes**: a selected biome layer takes the Paint rail's stroke as a
+ *   biome paint (its own map, never the voxels) of the biome picked in the
+ *   panel; a biome not yet in the layer's table is added to it first
+ *   (`setVoxelLayer {biomes}`), its own step.
  * - **Over**: a stroke's answer names the layers above it that write where it
  *   landed; the status line says so.
  *
@@ -34,6 +38,8 @@ export interface StackLayer {
   readonly on: boolean;
   readonly files: readonly string[];
   readonly mask?: { readonly on: boolean; readonly files: readonly string[] };
+  /** The layer's settings as stored (the panel reads a biome layer's table: which biome each id of its map names). */
+  readonly settings?: { readonly biomes?: readonly { readonly id: number; readonly biome: string }[] };
 }
 
 /** The panel's read of a world: its stack (null: no stack yet, its voxels its only layer) and its compile's progress. */
@@ -67,7 +73,7 @@ export interface LayerRow {
   readonly deletable: boolean;
   /** Its on/off switch works (the base is always on). */
   readonly switchable: boolean;
-  /** A 2D manual layer: its mask can be painted. */
+  /** A 2D manual layer or a biome layer: its mask can be painted. */
   readonly masked: boolean;
 }
 
@@ -77,7 +83,7 @@ export function layerRows(layers: readonly StackLayer[]): LayerRow[] {
   return [...layers].reverse().map((l) => {
     const manual = isManualLayerKind(l.kind);
     const fixed = l.kind === 'base' || l.kind === 'props';
-    return { layer: l, manual, movable: !fixed, deletable: manual && !(l.kind === 'sculpt' && sculpts <= 1), switchable: l.kind !== 'base', masked: manual && LAYER_KIND_FORMS[l.kind].shape === '2d' };
+    return { layer: l, manual, movable: !fixed, deletable: manual && !(l.kind === 'sculpt' && sculpts <= 1), switchable: l.kind !== 'base', masked: (manual || l.kind === 'biome') && LAYER_KIND_FORMS[l.kind].shape === '2d' };
   });
 }
 
@@ -136,17 +142,25 @@ export function stepArgs(world: string, layers: readonly StackLayer[], id: numbe
   return { world, layer: id, below: prev.id };
 }
 
-/** The panel's brush settings: the layer selected (null: none), and whether the brush paints its mask or erases. */
+/** The panel's brush settings: the layer selected (null: none), whether the brush paints its mask or erases, the biome a biome layer's brush paints (a biome resource id; null: none picked). */
 export interface LayerBrushState {
   readonly selected: number | null;
   readonly mask: boolean;
   readonly erase: boolean;
+  readonly biome: string | null;
 }
 
-export const LAYER_BRUSH_START: LayerBrushState = Object.freeze({ selected: null, mask: false, erase: false });
+export const LAYER_BRUSH_START: LayerBrushState = Object.freeze({ selected: null, mask: false, erase: false, biome: null });
 
-/** Where a stroke lands: a sculpt layer named on the voxel stroke, or a column stroke on a height or paint layer or a mask. */
-export type BrushLayerTarget = { readonly kind: 'sculpt'; readonly layer: number } | { readonly kind: 'height'; readonly layer: number } | { readonly kind: 'paint' | 'mask'; readonly layer: number; readonly erase: boolean };
+/**
+ * Where a stroke lands: a sculpt layer named on the voxel stroke, a column stroke on a height or paint layer or a
+ * mask, or a biome paint on a biome layer (`id`: the biome's id in the layer's table; null: not in it yet).
+ */
+export type BrushLayerTarget =
+  | { readonly kind: 'sculpt'; readonly layer: number }
+  | { readonly kind: 'height'; readonly layer: number }
+  | { readonly kind: 'paint' | 'mask'; readonly layer: number; readonly erase: boolean }
+  | { readonly kind: 'biome'; readonly layer: number; readonly biome: string; readonly id: number | null };
 
 /** The world mode's rails that write through a brush or a voxel command (the others write none). */
 export type LayerRail = 'sculpt' | 'paint' | 'fog' | 'fill' | 'select' | 'other';
@@ -155,13 +169,33 @@ export type LayerRail = 'sculpt' | 'paint' | 'fog' | 'fill' | 'select' | 'other'
 export function brushLayerTarget(layers: readonly StackLayer[] | null, s: LayerBrushState, rail: LayerRail): BrushLayerTarget | null {
   if (layers === null || s.selected === null) return null;
   const l = layers.find((x) => x.id === s.selected);
-  if (l === undefined || !isManualLayerKind(l.kind)) return null;
+  if (l === undefined) return null;
+  if (l.kind === 'biome') {
+    if (rail !== 'paint') return null;
+    if (s.mask) return { kind: 'mask', layer: l.id, erase: s.erase };
+    if (s.biome === null) return null;
+    return { kind: 'biome', layer: l.id, biome: s.biome, id: biomeIdOf(l, s.biome) };
+  }
+  if (!isManualLayerKind(l.kind)) return null;
   const twoD = LAYER_KIND_FORMS[l.kind].shape === '2d';
   if (s.mask && twoD && (rail === 'sculpt' || rail === 'paint')) return { kind: 'mask', layer: l.id, erase: s.erase };
   if (l.kind === 'sculpt' && rail !== 'other') return { kind: 'sculpt', layer: l.id };
   if (l.kind === 'height' && rail === 'sculpt') return { kind: 'height', layer: l.id };
   if (l.kind === 'paint' && rail === 'paint') return { kind: 'paint', layer: l.id, erase: s.erase };
   return null;
+}
+
+/** A biome's id in a biome layer's table (null: the table lacks it). */
+export function biomeIdOf(l: StackLayer, biome: string): number | null {
+  return l.settings?.biomes?.find((b) => b.biome === biome)?.id ?? null;
+}
+
+/** The command that adds a biome brush's biome to its layer's table before the stroke (null: it is there already). */
+export function biomeTableArgs(world: string, layers: readonly StackLayer[], target: BrushLayerTarget | null): Args | null {
+  if (target?.kind !== 'biome' || target.id !== null) return null;
+  const l = layers.find((x) => x.id === target.layer);
+  const held = (l?.settings?.biomes ?? []).map((b) => b.biome);
+  return { world, layer: target.layer, biomes: [...held, target.biome] };
 }
 
 /** What the panel says the brush writes into (a stack's rail). */
@@ -175,6 +209,7 @@ export function targetLine(layers: readonly StackLayer[] | null, target: BrushLa
   }
   if (target.kind === 'mask') return `Strokes ${target.erase ? 'erase' : 'paint'} the mask of ${name(target.layer)}.`;
   if (target.kind === 'paint' && target.erase) return `Strokes erase ${name(target.layer)}'s paint.`;
+  if (target.kind === 'biome') return `Strokes paint ${target.biome} into ${name(target.layer)}'s map${target.id === null ? ' (the first stroke adds it to the layer\'s biomes)' : ''}.`;
   return `Strokes land on ${name(target.layer)}.`;
 }
 
@@ -207,6 +242,10 @@ export function layerStrokeRequest(world: string, command: Record<string, unknow
   const base = { v: EDIT_LAYER_VERSION, world, layer: target.layer, dabs, radius, rim };
   let fields: Args;
   if (target.kind === 'mask') fields = { op: target.erase !== (mode === 'dig') ? 'maskErase' : 'maskPaint' };
+  else if (target.kind === 'biome') {
+    if (mode !== 'paint' || target.id === null) return null;
+    fields = { op: 'biome', biome: target.id };
+  }
   else if (target.kind === 'paint') {
     if (mode !== 'paint') return null;
     const material = (command['voxel'] as { material?: number } | undefined)?.material;

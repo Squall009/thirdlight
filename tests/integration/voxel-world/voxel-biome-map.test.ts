@@ -6,6 +6,11 @@
  * own material (counts of columns). The colour report counts each colour's pixels, those taken within the tolerance and
  * the unmatched ones. `importBiomeMap` into a heightmap start's world adds a biome layer placed as the heightmap is,
  * with the same ground; its undo takes the layer out again.
+ *
+ * The biome brush (`editLayer` op `biome` on the biome layer) changes only the columns within its radius, a sample and
+ * the blend's width of its dab (every column of the world counted before and after); its undo gives the ground back.
+ * The Rules rail's probe (`GET …/layers/biome`, a fold job) names the biome at a column, the rule that won and why the
+ * earlier one did not, and gives the material the compile wrote there.
  */
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import type { BiomeDef } from '@thirdlight/project-model';
-import { chunkGrid, valueMaterial, valueOf, type VoxelRecord } from '@thirdlight/voxel';
+import { chunkGrid, LAYER_KIND_TABLE, valueMaterial, valueOf, type VoxelRecord } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { readVoxelWorldManifest, RegionWorld } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -212,4 +217,94 @@ describe('one import makes a world', () => {
     // The heightmap's own ground again: no biome paints the slope.
     expect(only(tally(await topMaterials('dale'), 52, 114, 14, 50), LOAM)).toBe(true);
   }, 120_000);
+});
+
+/** Every column's top material of a world, `x · 2N + z` (cells). */
+async function allTops(world: string): Promise<Uint16Array> {
+  const top = await topMaterials(world);
+  const out = new Uint16Array(4 * N * N);
+  for (let x = 0; x < 2 * N; x++) for (let z = 0; z < 2 * N; z++) out[x * 2 * N + z] = top(x, z);
+  return out;
+}
+
+const probeAt = async (world: string, x: number, z: number): Promise<{ status: number; json: Record<string, unknown> }> => {
+  const r = await fetch(`${base()}/api/v1/projects/${PROJECT}/voxels/${world}/layers/biome?x=${x}&z=${z}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+  return { status: r.status, json: (await r.json()) as Record<string, unknown> };
+};
+
+describe('the biome brush and the Rules rail\'s probe', () => {
+  it('names the biome at a column, the rule that won and why the earlier did not; the compile wrote its material', async () => {
+    expect((await voxel('createVoxelWorld', { world: 'moor', start: { kind: 'layers', heightmap: HEIGHTMAP, biomes: MAP } })).status).toBe(200);
+    await backend._test.voxelWorlds.layers.settled(PROJECT, 'moor');
+    const top = await topMaterials('moor');
+    type Probe = { layer: number; own: string | null; biome: string | null; probe: { won: number | null; material: number; rules: Array<{ index: number; material: number; why: string | null }> } };
+    // The meadow's slope (80 m, 30 m): the rock rule won.
+    const slope = await probeAt('moor', 160, 60);
+    expect(slope.status, JSON.stringify(slope.json).slice(0, 300)).toBe(200);
+    const s = slope.json as unknown as Probe;
+    expect([s.layer, s.own, s.biome, s.probe.won, s.probe.material]).toEqual([2, 'meadow', 'meadow', 0, ROCK]);
+    expect(s.probe.rules).toEqual([expect.objectContaining({ index: 0, material: ROCK, why: null })]);
+    expect(top(160, 60)).toBe(ROCK);
+    // The meadow's flat (30 m, 45 m): the rock rule fails on its slope, the fallback gives turf.
+    const flat = (await probeAt('moor', 60, 90)).json as unknown as Probe;
+    expect([flat.biome, flat.probe.won, flat.probe.material]).toEqual(['meadow', -1, TURF]);
+    expect(flat.probe.rules.map((r) => r.why)).toEqual(['slope']);
+    expect(top(60, 90)).toBe(TURF);
+    // The unlisted block (10 m, 10 m): no biome, the layer passes.
+    const none = (await probeAt('moor', 20, 20)).json as unknown as Probe;
+    expect([none.own, none.biome, none.probe.won, none.probe.material]).toEqual([null, null, null, 0]);
+    expect(top(20, 20)).toBe(LOAM);
+    expect((await probeAt('moor', 20, 20.5)).status).toBe(400);
+  }, 120_000);
+
+  it('paints a biome into the layer\'s map: only the columns within its radius and the blend\'s width change; undo gives them back', async () => {
+    const before = await allTops('moor');
+    const biomeLayer = readVoxelWorldManifest(worldDir('moor')).layers!.find((l) => l.kind === 'biome')!;
+    const layer = biomeLayer.id;
+    // 20 m: its middle lies past the blend's width (12 m) from the meadow round it, all desert.
+    const RADIUS = 40;
+    const stroke = (biome: number) => ({ world: 'moor', command: { v: 1, world: 'moor', layer, op: 'biome', biome, dabs: [70, 100], radius: RADIUS, rim: 0 } });
+    // An id the layer's table lacks is refused; the table takes a biome by setVoxelLayer (one it holds: no change).
+    expect(((await voxel('editLayer', stroke(5))).json['error'] as { code: string }).code).toBe('biome_not_found');
+    expect(((await voxel('setVoxelLayer', { world: 'moor', layer, biomes: ['desert'] })).json['error'] as { code: string }).code).toBe('no_change');
+
+    const painted = await voxel('editLayer', stroke(2));
+    expect(painted.status, JSON.stringify(painted.json).slice(0, 300)).toBe(200);
+    await backend._test.voxelWorlds.layers.settled(PROJECT, 'moor');
+    const after = await allTops('moor');
+    // A sample (2 cells) changes where the dab covers half of it; a column takes another biome within the blend's width of a changed sample.
+    const bound = RADIUS + 2 * Math.SQRT2 + LAYER_KIND_TABLE.biome.sourceReach(biomeLayer.settings);
+    let changed = 0;
+    let outside = 0;
+    for (let x = 0; x < 2 * N; x++) {
+      for (let z = 0; z < 2 * N; z++) {
+        if (before[x * 2 * N + z] === after[x * 2 * N + z]) continue;
+        changed++;
+        if (Math.hypot(x + 0.5 - 70, z + 0.5 - 100) > bound) outside++;
+      }
+    }
+    // The disc's middle, flat meadow, all desert's sand: the columns within the radius less the blend's width.
+    const core = RADIUS - LAYER_KIND_TABLE.biome.sourceReach(biomeLayer.settings) - 2;
+    let sand = 0;
+    let coreColumns = 0;
+    for (let x = 70 - core; x <= 70 + core; x++) {
+      for (let z = 100 - core; z <= 100 + core; z++) {
+        if (Math.hypot(x + 0.5 - 70, z + 0.5 - 100) > core) continue;
+        coreColumns++;
+        if (after[x * 2 * N + z] === SAND) sand++;
+      }
+    }
+    expect(sand).toBe(coreColumns);
+    expect(changed).toBeGreaterThanOrEqual(coreColumns);
+    expect(outside).toBe(0);
+    expect(after[70 * 2 * N + 100]).toBe(SAND);
+    const probe = (await probeAt('moor', 70, 100)).json as { biome: string; probe: { material: number } };
+    expect([probe.biome, probe.probe.material]).toEqual(['desert', SAND]);
+
+    const undone = await lineStep('undo');
+    expect(undone.status, JSON.stringify(undone.json).slice(0, 300)).toBe(200);
+    await backend._test.voxelWorlds.layers.settled(PROJECT, 'moor');
+    const back = await allTops('moor');
+    expect(back.every((v, i) => v === before[i])).toBe(true);
+  }, 180_000);
 });

@@ -74,13 +74,18 @@ and an on/off switch.
     height layer (Add raises the ground half a metre at the brush's middle a
     stroke, Dig lowers it, Smooth and Flatten as named);
   - Paint: a paint layer (its material; **Erase** takes paint away), or a
-    sculpt layer (cell paint, for caves and walls; it keeps the wetness);
+    sculpt layer (cell paint, for caves and walls; it keeps the wetness),
+    or a biome layer (the **biome** picked under the list goes into the
+    layer's map where the brush covers half a 1 m sample; a biome the
+    layer has not named yet is added to it on the first stroke, its own
+    undo step). A patch narrower than about twice the blend width mixes
+    with the biome round it and shows only in part;
   - fog painting, fills and pastes: a sculpt layer.
 
   With nothing selected, a generated layer, or a layer of another kind, the
   stroke goes to the world's **Hand edits** layer. The line under the list
   says where the next stroke lands.
-- **Mask** (a height or paint layer selected): the Sculpt or Paint brush
+- **Mask** (a height, paint or biome layer selected): the Sculpt or Paint brush
   paints the layer's mask instead; Erase (or Sculpt's Dig) takes it away.
 - **+ Sculpt, + Height, + Paint** add an empty layer over the selected one
   (or under the props row).

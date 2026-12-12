@@ -494,6 +494,12 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   writer but no keys: the world opened compiles the biomes' ground (nearest first). `importBiomeMap` is a step of the
   project's line like `importHeightmap` (its grids kept aside), not a world stroke. `addVoxelLayer` takes an empty
   biome layer and `setVoxelLayer {biomes}` adds table entries, so a brush can paint a biome no map named.
+- 2026-12-12 (56.19 agent): the biome brush writes a 1 m sample where the dab covers at least half of its cells (no
+  ids below 1: it paints, never clears; clearing is the layer's mask). A patch narrower than about twice the blend
+  width (12 m) mixes with the biome round it and shows in part (a 3 m dab left its middle turf): the blend, not the
+  brush. The Rules rail reads the biome for a held point only (each read folds a chunk column on the backend), from
+  `GET …/voxels/<world>/layers/biome?x&z[&layer]` (world cells); the editor adds a missing biome by `setVoxelLayer`
+  before the stroke (two undo steps).
 
 ## Progress
 
@@ -518,7 +524,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.16 | done — biome resource (format 1, canonical field by field, refused conditions by name, ground-material check, Problems `biome_material_missing`); Biome card with the Scatter card's condition rows (refused ones left out); Create, rename, delete; 3 HTTP + 9 unit tests; 7c5d6fccd |
 | 56.17 | done — biome layer folded (`biome-fold.ts`: blend within the source reach, rule choice on the composite below, depth, mask); workspace jobs read `content.biomes`; keys list the biomes grid headers hold, a `setBiome` requeues only those regions; 7 voxel + 1 workspace tests; de1daf7a9 |
 | 56.18 | done — `createVoxelWorld {start: layers}` (heightmap + biome map in one import), `importBiomeMap` (colour table, tolerance, placement from the heightmap), the colour report; the Import heightmap… form's biome map and colour table (look unverified); 2 HTTP + 1 session tests; 1bff6d37f |
-| 56.19–56.21 (56b) | not started |
+| 56.19 | done — biome brush (`editLayer` op `biome`, picker in the Layers panel, table entry added first), probe route `GET …/layers/biome` and the Rules rail's Biome here (look unverified); 2 HTTP + 2 session tests; COMMIT |
+| 56.20–56.21 (56b) | not started |
 
 ## Results
 
@@ -926,6 +933,18 @@ biomes' key colours) and tolerance; a new world sends one `createVoxelWorld`, th
 12 m off borders), report counts exact (red pixels, 5 near within tolerance 16, 900 unmatched green, samples 15,484), a map into a
 heightmap start's world gives the same ground and its undo leaves the slope loam; `heightmap-import.test.ts` (+1). The
 form is unverified in a browser.
+
+### 56.19 — biome brush and the Rules rail (2026-12-12)
+
+Voxel: `applyColumnOp` on `BIOME_GRID` (`BIOME_PAINT_COVER` 0.5), `biomeProbeAt` (the fold's own mask, blend, threshold
+and winning rule read back; earlier rules' `dressingWhyNot` or `thinned`). Workspace: probe job (`LayerProbeTask`,
+`runLayerTask` on the far threads or in process), `VoxelWorldLayers.probe`, `biome_not_found` on a stroke naming an id
+off the table. Backend: the probe route. Editor: `biomeRulesText` / `biomeProbeColumn` (session/biome-rules.ts), the
+biome target in session/voxel-layers.ts (`biomeTableArgs`, `biomeIdOf`), the Layers panel's biome picker and Mask on a
+biome layer, the Rules rail's Biome here (ui/editmode/world-biome.tsx). Tests: `voxel-biome-map.test.ts` +2 over HTTP
+(probe: meadow slope rock rule won, flat fallback with the rule's `slope` why, the unlisted block passes, each equal to
+the compiled top; brush r 20 m: 0 of 65,536 columns changed past radius + sample + blend width, every core column
+sand, undo restores all), `biome-rules.test.ts` (4), `voxel-layers.test.ts` +2. Editor visuals unverified.
 
 ## 10. Left out, noted for later
 

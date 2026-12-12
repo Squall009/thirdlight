@@ -28,7 +28,8 @@
  * Browser-only (React).
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { DressingDef, MaterialDef } from '@thirdlight/project-model';
+import type { BiomeDef, DressingDef, MaterialDef } from '@thirdlight/project-model';
+import type { BiomeProbeRead } from '../../session/biome-rules';
 import type { FloodLeakPlace } from '../../session/envelope';
 import { resolvedVoxelParts } from '@thirdlight/project-model/voxel-materials';
 
@@ -38,7 +39,7 @@ import type { VoxelBrushArm, VoxelBrushCallbacks } from '../../viewport/voxel-br
 import type { RulesProbeRead } from '../../viewport/voxel-rules-probe';
 import type { PlantsState } from '../../viewport/voxel-plants-gesture';
 import type { SelectAction, SelectState } from '../../viewport/voxel-select-gesture';
-import { layerStrokeRequest, type BrushLayerTarget, type LayerStackRead } from '../../session/voxel-layers';
+import { biomeIdOf, biomeTableArgs, layerStrokeRequest, type BrushLayerTarget, type LayerStackRead } from '../../session/voxel-layers';
 import type { ClientRef, ViewportRef } from './commands';
 
 /** What a mode hears of its fills: the depth a gesture ended at, an object made. */
@@ -81,11 +82,15 @@ export interface VoxelBrushTools {
   layerCommand(op: string, args: Record<string, unknown>): Promise<{ ok: true } | { ok: false; message: string }>;
   /** A world's stack and its compile's progress (null: not read). */
   layerStack(world: string): Promise<LayerStackRead | null>;
+  /** The project's biomes (a biome layer's brush paints one; the Rules rail names them). */
+  readonly biomes: readonly BiomeDef[];
+  /** What a world's biome layer does at world column (x, z) and why (null: not read). */
+  biomeProbe(world: string, x: number, z: number): Promise<BiomeProbeRead | null>;
   /** The layer the brush targets (the backend keeps the composite below it cached). */
   selectLayer(world: string, layer: number | null): void;
 }
 
-export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: ViewportRef; materials: readonly MaterialDef[]; dressings: readonly DressingDef[] }): VoxelBrushTools {
+export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: ViewportRef; materials: readonly MaterialDef[]; dressings: readonly DressingDef[]; biomes: readonly BiomeDef[] }): VoxelBrushTools {
   const { clientRef, viewportRef } = deps;
   const [readout, setReadout] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -108,6 +113,23 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
     stroke: async (world, command) => {
       const c = clientRef.current;
       if (c === null) return;
+      // A biome brush's biome missing from its layer's table goes into it first (its own step), then the stroke names its id.
+      const t = target.current;
+      if (t?.kind === 'biome' && t.id === null) {
+        const read = await c.voxelLayers(world);
+        const add = read?.layers == null ? null : biomeTableArgs(world, read.layers, t);
+        if (add !== null) {
+          const a = await c.command('setVoxelLayer', add, c.projection.revision);
+          if (!a.ok) {
+            const res = a.response as { code?: string; message?: string };
+            setRefusal(`Biome: ${res.message ?? res.code ?? 'refused'}`);
+            throw new Error(res.message ?? res.code ?? 'refused');
+          }
+        }
+        const after = await c.voxelLayers(world);
+        const l = after?.layers?.find((x) => x.id === t.layer);
+        if (target.current === t) target.current = { ...t, id: l === undefined ? null : biomeIdOf(l, t.biome) };
+      }
       const req = layerStrokeRequest(world, command, target.current);
       if (req === null) {
         setRefusal('This tool writes nothing into the selected layer: select a layer of its kind, or none for the Hand edits.');
@@ -188,7 +210,9 @@ export function useVoxelBrush(deps: { clientRef: ClientRef; viewportRef: Viewpor
     return { ok: false, message: res.message ?? res.code ?? 'refused' };
   }, [clientRef]);
   const layerStack = useCallback((world: string): Promise<LayerStackRead | null> => clientRef.current?.voxelLayers(world) ?? Promise.resolve(null), [clientRef]);
+  const biomeProbe = useCallback((world: string, x: number, z: number): Promise<BiomeProbeRead | null> => clientRef.current?.voxelBiomeProbe(world, x, z) ?? Promise.resolve(null), [clientRef]);
+  const { biomes } = deps;
   const selectLayer = useCallback((world: string, layer: number | null): void => void clientRef.current?.selectVoxelLayer(world, layer), [clientRef]);
 
-  return useMemo(() => ({ arm, gasOverlay, palette, palettes, readout, refusal, note, over, strokes, probe, plants, plantAction, select, selectAction, dressings, coverClear, layerCommand, layerStack, selectLayer }), [arm, gasOverlay, palette, palettes, readout, refusal, note, over, strokes, probe, plants, plantAction, select, selectAction, dressings, coverClear, layerCommand, layerStack, selectLayer]);
+  return useMemo(() => ({ arm, gasOverlay, palette, palettes, readout, refusal, note, over, strokes, probe, plants, plantAction, select, selectAction, dressings, biomes, biomeProbe, coverClear, layerCommand, layerStack, selectLayer }), [arm, gasOverlay, palette, palettes, readout, refusal, note, over, strokes, probe, plants, plantAction, select, selectAction, dressings, biomes, biomeProbe, coverClear, layerCommand, layerStack, selectLayer]);
 }

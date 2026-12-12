@@ -7,6 +7,7 @@
  * stepped with its arrows) to move it, switched, deleted. Add makes a manual
  * layer over the selected one. A 2D layer's mask is painted by the brush
  * while Mask is on; Erase makes a paint layer's or a mask's stroke take away.
+ * A biome layer takes the Paint rail's stroke as the biome picked here.
  * The compile's progress is read while it runs.
  *
  * Every control is one command of the world (session/voxel-layers.ts), the
@@ -20,6 +21,7 @@ import { useCallback, useEffect, useState, type DragEvent, type JSX } from 'reac
 import type { VoxelBrushTools } from '../shell/useVoxelBrush';
 import { addLayerArgs, ADDABLE_LAYER_KINDS, deleteArgs, dropArgs, LAYER_BRUSH_START, LAYER_KIND_INFO, layerRows, progressLine, renameArgs, stepArgs, switchArgs, targetLine, type BrushLayerTarget, type LayerBrushState, type LayerRail, type LayerStackRead } from '../../session/voxel-layers';
 import { Section, Segmented } from './controls';
+import { BiomePicker } from './world-biome';
 import { Glyph } from './glyphs';
 
 /** How often the panel reads the stack again while its compile runs (ms). */
@@ -166,6 +168,7 @@ export function LayersSection({ tools, world, layers, rail, target }: { tools: V
           onChange={(v) => set({ mask: v === 'mask' })}
         />
       )}
+      {selected?.kind === 'biome' && !state.mask && <BiomePicker biomes={tools.biomes} value={state.biome} onChange={(biome) => set({ biome })} />}
       {(selected?.kind === 'paint' || (selectedRow?.masked === true && state.mask)) && (
         <Segmented aria="layer brush erase" small options={[{ id: 'paint', label: 'Paint', hint: 'A stroke adds' }, { id: 'erase', label: 'Erase', hint: 'A stroke takes away' }]} value={state.erase ? 'erase' : 'paint'} onChange={(v) => set({ erase: v === 'erase' })} />
       )}
