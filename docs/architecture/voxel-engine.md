@@ -271,8 +271,10 @@ page in the same commit.
   cells written as something, cells dug to air), `height` (per 0.5 m column a delta, a target and a weight: the top
   surface moved to lerp(h, target, weight) + delta), `paint` (a material and a weight per column: the top surface's
   fill-role cells to the layer's depth), `spline` (the splines' writer over the composite below), `props` (the stamped
-  objects' overlay, composed at read, always the top row); `stamp`, `heightmap` and `biome` have rows the compile does
-  not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
+  objects' overlay, composed at read, always the top row), `heightmap` (an imported image's surface), `biome` (a
+  biome id per 1 m column, blended across its border with noise, each biome's first rule that holds on the composite
+  below giving the material of the top surface to its depth; a biome's rule change recompiles the regions whose grid
+  headers list it); `stamp` has a row the compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
   column's top surface only (an overhang's top, never the ground under it), every dither by one column hash. **Hand
   edits land only on manual layers** (`sculpt`, `height`, `paint`, `stamp`): `editVoxels` v8 names a sculpt `layer`
   (absent: the world's edit layer, the Hand edits sculpt layer made with the stack), `editLayer` v1 is a column stroke

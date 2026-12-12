@@ -182,6 +182,16 @@ export class OpenWorlds {
     const p = this.open.get(`${projectId}\u0000${world}`);
     return p === undefined ? null : (this.known.get(p) ?? null);
   }
+  /** The project's worlds this process has open now. */
+  openOf(projectId: string): OpenWorld[] {
+    const out: OpenWorld[] = [];
+    for (const [key, p] of this.open) {
+      const w = key.startsWith(`${projectId}\u0000`) ? this.known.get(p) : undefined;
+      if (w !== undefined) out.push(w);
+    }
+    return out;
+  }
+
   /**
    * What an open world holds in this process: the store bytes of its loaded
    * region files, how many of its listed files are loaded, and the loads

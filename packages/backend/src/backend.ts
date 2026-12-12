@@ -72,6 +72,7 @@ import { makeHeightAlphaRoute } from './height-alpha';
 import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf8Len, type OriginDoc } from './util';
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
 import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
+import { followVoxelContent } from './voxel-content-follow';
 import { openHeightmap } from './heightmap-readers';
 import { LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine } from './spline-problems';
 
@@ -327,8 +328,7 @@ export function createBackend(
     void structureCommands?.assetChanged(projectId, change).then((written) => {
       for (const v of written) voxels.applied(projectId, v, origin);
     }, (e: unknown) => logStartup(`prop overlays after a re-import: ${e instanceof Error ? e.message : String(e)}`));
-    // A scene's voxel world asking another bake level starts (or stops) its fine bake now, not at its next far read.
-    if (JSON.stringify(change ?? null).includes('voxelWorld')) voxelWorlds.scenesChanged(projectId);
+    followVoxelContent(voxelWorlds, projectId, change, logStartup);
     channel.sendMutationApplied(projectId, requestId, revision, origin, change, sceneId);
   };
 

@@ -42,11 +42,16 @@ works in absolute height: lowering clears cells from the old top down to the
 new height and leaves what is below (a target inside a cave leaves the cave's
 floor as the top); raising fills air, water and fog with the top cell's
 material, and stops under a built cell. A paint layer recolours ground (fill
-role) cells; a wall top keeps its material. Stamp and biome layers are
-specified and come later (phase 56b).
+role) cells; a wall top keeps its material. A biome layer gives each 1 m
+column a biome: near a border of two biomes the columns mix in patches over
+the layer's blend width (12 m by default, patches about 3 m), and each
+biome's first rule that holds on the ground below the layer (its slope,
+height, material, ...) picks the material of the top surface to the
+biome's depth. Changing a biome's rules recompiles only the parts of the
+world whose biome grids hold it. Stamp layers come later.
 
 **Hand edits land only on manual layers** (sculpt, height, paint, stamp). A
-generated layer (the base, a heightmap, the splines, the props row, later a
+generated layer (the base, a heightmap, the splines, the props row, a
 biome layer) changes only through its own sources: a stroke naming one is
 refused with `layer_not_manual`.
 

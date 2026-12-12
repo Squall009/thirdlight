@@ -22,7 +22,7 @@ import { LayerSplines } from './voxel-layer-splines';
 import type { WaterWorld } from './voxel-water';
 import type { LayerMediaZones, MediaTailWrites } from './voxel-layer-media';
 import type { WaterTableSpec } from './voxel-water-table';
-import { layerFolder, type VoxelLayer } from './voxel-world-layers';
+import { layerBiomesOf, layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { changedRefusal, queued } from './voxel-world-open';
 import type { StagedFile, StagedOutcome } from './voxel-world-files';
 import { LAYER_COMPILE_OP, NO_CELLS, NO_STROKE, refuse, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWorldError, type VoxelWorldsOptions, worldKey } from './voxel-world-answers';
@@ -50,6 +50,8 @@ export interface LayerWorldsHost {
   farFlush(w: OpenWorld): void;
   /** The splines the project's scenes write into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
+  /** The project's worlds this process has open now. */
+  openOf(projectId: string): OpenWorld[];
   /** Where the world's bodies keep their media through a compile (null: none). */
   mediaZones(w: OpenWorld): LayerMediaZones | null;
   /** The media tail over the columns a compile moved, written into the world grid in memory (null: no body met). */
@@ -114,6 +116,7 @@ export class VoxelWorldLayers {
         threads: host.farJobs.layerThreads ?? 1,
         projectDir: (projectId) => host.opts.projectDir(projectId),
         splines: (w) => host.splines(w),
+        biomes: (w) => layerBiomesOf(host.opts.content?.(w.projectId)),
         mediaZones: (w) => host.mediaZones(w),
         tail: (w, box) => host.tail(w, box),
         seaFlips: (w, chunks) => host.seaFlips(w, chunks),
@@ -133,9 +136,10 @@ export class VoxelWorldLayers {
         return out.ok ? null : out;
       },
       splines: (w) => host.splines(w),
+      biomes: (w) => layerBiomesOf(host.opts.content?.(w.projectId)),
       aside: (w, layer) => this.asidePath(w, layer),
     });
-    this.columns = new LayerColumnStrokes({ compiler: this.compiler, strokes: this.strokes, save: (w, files) => host.save(w, files), nextStroke: () => host.nextStroke(), splines: (w) => host.splines(w) });
+    this.columns = new LayerColumnStrokes({ compiler: this.compiler, strokes: this.strokes, save: (w, files) => host.save(w, files), nextStroke: () => host.nextStroke(), splines: (w) => host.splines(w), biomes: (w) => layerBiomesOf(host.opts.content?.(w.projectId)) });
     this.splines = new LayerSplines({ compiler: this.compiler, strokes: this.strokes, nextStroke: () => host.nextStroke() });
   }
 
@@ -227,6 +231,17 @@ export class VoxelWorldLayers {
     this.compiler.opened(w);
     if (out.misfits.length > 0) this.host.opts.onLayerMisfits?.(w.projectId, w.name, out.misfits);
     return out;
+  }
+
+  /**
+   * Biome resources of a project changed (made, edited, deleted, or a step of one): in its open layered worlds the
+   * region columns that read one of them (found from their biome grids' headers) are queued, inside each world's
+   * queue. Returns the region columns queued.
+   */
+  async biomesChanged(projectId: string, biomeIds: readonly string[]): Promise<number> {
+    let n = 0;
+    for (const w of this.host.openOf(projectId)) n += await queued(w, () => Promise.resolve(this.compiler.biomesChanged(w, biomeIds)));
+    return n;
   }
 
   /** The Scene view's camera over a world (world cells [x, z]; null: none): its layers compile nearest it first. */

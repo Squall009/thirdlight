@@ -8,9 +8,10 @@
  */
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { chunkGrid, chunksPerRegionSide, dirtyReach, LAYER_KIND_FORMS, LAYER_KIND_TABLE, layerContentKey, parseColumnGridFileName, parseRegionFileName, SPLINE_WRITER, SPLINE_WRITER_VERSION, type CellBox, type KeyedLayer, type KeyedSource, type RegionLayout, type SplineVoxelDefinition } from '@thirdlight/voxel';
+import { chunkGrid, chunksPerRegionSide, columnGridDistinct, dirtyReach, LAYER_KIND_FORMS, LAYER_KIND_TABLE, layerContentKey, parseColumnGridFileName, parseRegionFileName, SPLINE_WRITER, SPLINE_WRITER_VERSION, type CellBox, type KeyedInput, type KeyedLayer, type KeyedSource, type RegionLayout, type SplineVoxelDefinition } from '@thirdlight/voxel';
 import { sha256HexOfText } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
+import type { LayerBiomes } from './voxel-layer-column';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import type { VoxelWorldManifest } from './voxel-world-manifest';
 
@@ -101,20 +102,41 @@ function splineRegions(m: VoxelWorldManifest, d: SplineVoxelDefinition): { x0: n
 
 /** Digests of source files by path, kept while the file's stamp holds (a file is read once a change). */
 export class SourceDigests {
-  private readonly held = new Map<string, { stamp: string; digest: string }>();
+  private readonly held = new Map<string, { stamp: string; digest: string; distinct?: readonly number[] | null }>();
   /** Files read and hashed (counted). */
   reads = 0;
 
-  digest(path: string): string {
+  private entry(path: string): { stamp: string; digest: string; distinct?: readonly number[] | null; bytes?: Uint8Array } {
     const s = statSync(path, { bigint: true });
     const stamp = `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;
     const h = this.held.get(path);
-    if (h !== undefined && h.stamp === stamp) return h.digest;
+    if (h !== undefined && h.stamp === stamp) return h;
     this.reads++;
-    const digest = sha256HexNative(readFileSync(path));
-    this.held.set(path, { stamp, digest });
-    return digest;
+    const bytes = new Uint8Array(readFileSync(path));
+    const e = { stamp, digest: sha256HexNative(bytes) };
+    this.held.set(path, e);
+    return { ...e, bytes };
   }
+
+  digest(path: string): string {
+    return this.entry(path).digest;
+  }
+
+  /** Channel 0's distinct values a column grid file's header lists (null: many), read with its digest. */
+  distinct(path: string): readonly number[] | null {
+    const e = this.entry(path);
+    const held = this.held.get(path)!;
+    if (held.distinct === undefined) held.distinct = columnGridDistinct(e.bytes ?? new Uint8Array(readFileSync(path)));
+    return held.distinct;
+  }
+}
+
+/** A biome's name among a key's resources. */
+const biomeResource = (biome: string): string => `biome:${biome}`;
+
+/** What a biome's fold reads of it, as a key's source digest (none: the project lacks it, and the layer passes there). */
+function biomeDigest(biomes: LayerBiomes, id: string): string {
+  return Object.hasOwn(biomes, id) ? sha256HexOfText(JSON.stringify(biomes[id])) : 'none';
 }
 
 /**
@@ -123,16 +145,30 @@ export class SourceDigests {
  * evaluator's version, each layer's entry in order, and the digests of the
  * source files in reach.
  */
-export function regionColumnKey(worldDir: string, m: VoxelWorldManifest, layers: readonly VoxelLayer[], rx: number, rz: number, digests: SourceDigests, splines: StackSplines = []): string {
+export function regionColumnKey(worldDir: string, m: VoxelWorldManifest, layers: readonly VoxelLayer[], rx: number, rz: number, digests: SourceDigests, splines: StackSplines = [], biomes: LayerBiomes = {}): string {
   const reach = reachRegions(m, layers);
   const keyed: KeyedLayer[] = layers.map((l) => ({ id: l.id, kind: l.kind, on: l.on, mask: l.mask?.on === true, settings: l.settings }));
   const sources: KeyedSource[] = [];
+  const resources = new Map<string, KeyedInput>();
   for (const l of layers) {
     if (!l.on) continue;
     for (const name of layerSourceFiles(l)) {
       const at = layerFileRegion(m.layout, l, name);
       if (at === null || Math.abs(at[0] - rx) > reach || Math.abs(at[1] - rz) > reach) continue;
       sources.push({ layer: l.id, file: name, digest: digests.digest(join(worldDir, layerFolder(l.id), name)) });
+    }
+    // A biome layer's sources past its grid: each biome its grid files in reach hold (their headers' lists), by what
+    // the fold reads of it. A biome's rule change so changes the keys of only the regions that read it.
+    if (l.kind === 'biome') {
+      const held = new Set<number>();
+      for (const name of l.files) {
+        const at = layerFileRegion(m.layout, l, name);
+        if (at === null || Math.abs(at[0] - rx) > reach || Math.abs(at[1] - rz) > reach) continue;
+        const d = digests.distinct(join(worldDir, layerFolder(l.id), name));
+        if (d === null) for (const e of l.settings.biomes) held.add(e.id);
+        else for (const v of d) held.add(v);
+      }
+      for (const e of l.settings.biomes) if (held.has(e.id)) resources.set(e.biome, { id: biomeResource(e.biome), digest: biomeDigest(biomes, e.biome) });
     }
     // The spline layer's source: each spline whose course box meets the region, by what its writer writes.
     if (l.kind !== 'spline') continue;
@@ -142,7 +178,7 @@ export function regionColumnKey(worldDir: string, m: VoxelWorldManifest, layers:
       sources.push({ layer: l.id, file: splineSource(s.entityId), digest: splineDigest(s.definition) });
     }
   }
-  return layerContentKey({ layers: keyed, sources });
+  return layerContentKey({ layers: keyed, sources, ...(resources.size > 0 ? { resources: [...resources.values()] } : {}) });
 }
 
 /** Every region column a stack's sources (its splines' course boxes with them) or the compiled files cover. */

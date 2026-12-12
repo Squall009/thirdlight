@@ -265,7 +265,7 @@ describe('the kind table', () => {
     expect(LAYER_KIND_TABLE.spline.compositeReach({})).toBe('boxes');
     expect(LAYER_KIND_TABLE.props.compositeReach({})).toBeNull();
     expect(LAYER_KIND_TABLE.height.brush).toEqual(['raise', 'lower', 'smooth', 'flatten', 'maskPaint', 'maskErase']);
-    expect(LAYER_KINDS.filter((k) => LAYER_KIND_TABLE[k].folded)).toEqual(['base', 'sculpt', 'height', 'paint', 'spline', 'props', 'heightmap']);
+    expect(LAYER_KINDS.filter((k) => LAYER_KIND_TABLE[k].folded)).toEqual(['base', 'sculpt', 'height', 'paint', 'spline', 'props', 'heightmap', 'biome']);
     // A paint change under a biome layer grows by the biome's composite reach; a biome map change by its blend.
     const layers = [
       { kind: 'base' as const, settings: {} },

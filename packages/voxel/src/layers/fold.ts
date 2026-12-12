@@ -24,6 +24,9 @@
  *   layer's bottom row up to the sampled surface in its material, air above
  *   (as an import writes it); a mask lerps the surface from the composite's
  *   top towards the image's;
+ * - `biome`: per column the biome after the border blend, its first rule
+ *   that holds on the composite below giving the top surface's fill cells
+ *   their material to its depth (biome-fold.ts);
  * - `props`: composed at read over the compiled cells, never folded in.
  */
 import { CellDelta } from '../cell-delta';
@@ -36,6 +39,7 @@ import { layerColumnThreshold } from './column-hash';
 import { columnHeight, columnTop, groundColumn, moveColumnTop, paintColumnTop, type FoldBox } from './column-writer';
 import { heightmapLevelCells, LAYER_DUG_VALUE, LAYER_HEIGHT_STEPS, type ColumnGridForm } from './layer-format';
 import { sampleHeight } from './height-dabs';
+import { foldBiome, type BiomeBlend, type BiomeFoldEntry } from './biome-fold';
 import { LAYER_KIND_TABLE } from './kinds';
 
 /** A 2D layer's channels read by world column (an absent tile reads as its channels' defaults). */
@@ -91,6 +95,15 @@ export type FoldLayer = { readonly id: number; readonly on?: boolean } & (
       /** The world row its ground starts at. */
       readonly bottom: number;
       readonly material: number;
+    }
+  | {
+      readonly kind: 'biome';
+      /** Its biome ids (BIOME_GRID) by world column. */
+      readonly grid: ColumnReader;
+      readonly mask: ColumnReader | null;
+      readonly blend: BiomeBlend;
+      /** The biome each grid id names (an id left out passes). */
+      readonly biomes: ReadonlyMap<number, BiomeFoldEntry>;
     }
   | { readonly kind: 'props' }
 );
@@ -295,6 +308,9 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
         break;
       case 'heightmap':
         n = foldHeightmap(box, l.levels, l.mask, l.bottom, l.material);
+        break;
+      case 'biome':
+        n = foldBiome(box, l.id, l.grid, l.mask, l.blend, l.biomes, ctx.worldSeed);
         break;
     }
     counts.set(l.id, n);

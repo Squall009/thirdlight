@@ -37,7 +37,7 @@ import { FocusQueue } from '@thirdlight/shared';
 import { gridFolder, type VoxelWorldManifest } from './voxel-world-manifest';
 import { chunkGrid, chunksPerRegionSide, DERIVED_PART, LAYER_CACHE_BUDGET_BYTES, parseRegionFileName, WORLD_GRID_ID, type CellBox, type ChunkUndo } from '@thirdlight/voxel';
 import { compiledLayers, columnKey, keyXZ, layerDirtyColumns, regionColumnFiles, regionColumnKey, regionColumns, regionKey, regionOfColumn, SourceDigests, stackRegions, type StackSplines } from './voxel-layer-keys';
-import { foldLayerColumn, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
+import { foldLayerColumn, type LayerBiomes, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
 import { COMPILED_KEYS_FILE, LAYER_CACHE_SEGMENTS, layerCacheDir, readCompiledKeys, readLayerCacheKeys, writeCompiledKeys, writeLayerCacheKeys } from './voxel-layer-files';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import type { ColumnSquare, LayerMediaZones, MediaTailWrites } from './voxel-layer-media';
@@ -79,6 +79,8 @@ export interface LayerRunnerHost {
   projectDir(projectId: string): string | null;
   /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
+  /** The project's biomes as a biome layer's fold reads them, by resource id (the biome layers' source). */
+  biomes(w: OpenWorld): LayerBiomes;
   /** Where the world's bodies keep their media through a compile (null: it has no body). */
   mediaZones(w: OpenWorld): LayerMediaZones | null;
   /**
@@ -212,6 +214,11 @@ export class LayerCompiler {
     return (w.manifest.layers ?? []).some((l) => l.kind === 'spline' && l.on) ? this.host.splines(w) : [];
   }
 
+  /** The biomes a fold reads now: none unless the stack holds a biome layer that is on. */
+  private biomesOf(w: OpenWorld): LayerBiomes {
+    return (w.manifest.layers ?? []).some((l) => l.kind === 'biome' && l.on) ? this.host.biomes(w) : {};
+  }
+
   private enqueue(s: WorldRun, col: string): void {
     s.gen.set(col, (s.gen.get(col) ?? 0) + 1);
     s.queue.add(col);
@@ -239,10 +246,11 @@ export class LayerCompiler {
         s.gen.set(c, (s.gen.get(c) ?? 0) + 1);
       }
       const splines = this.splinesOf(w).map((x) => x.definition);
+      const biomes = this.biomesOf(w);
       const media = this.host.mediaZones(w);
       const results = [...cols].map((c) => {
         const [cx, cz] = keyXZ(c);
-        const r = foldLayerColumn({ kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines, ...(media !== null ? { media } : {}) });
+        const r = foldLayerColumn({ kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines, biomes, ...(media !== null ? { media } : {}) });
         this.count(s, r);
         return r;
       });
@@ -339,14 +347,50 @@ export class LayerCompiler {
     const s = this.stateOf(w);
     const layers = this.layersOf(w);
     const splines = this.splinesOf(w);
+    const biomes = this.biomesOf(w);
     let n = 0;
     for (const r of stackRegions(w.manifest, layers, splines)) {
       const [rx, rz] = keyXZ(r);
-      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests, splines);
+      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests, splines, biomes);
       const files = regionColumnFiles(w.manifest.layout, w.manifest.regions, rx, rz);
       if (files.length > 0 && files.every((f) => s.keys.get(f) === key)) continue;
       for (const c of regionColumns(w.manifest, rx, rz)) this.enqueue(s, c);
       n++;
+    }
+    this.kick(s);
+    return n;
+  }
+
+  /**
+   * Biome resources of the project changed (made, their rules or depth changed, or deleted): each region column whose
+   * key moved (it reads one of them: its biome grid files in reach list it in their headers) is queued, and the
+   * selected layer's cache goes there; no other region is touched. Returns the region columns queued. A world whose
+   * biome layers name none of `biomeIds` is left alone.
+   */
+  biomesChanged(w: OpenWorld, biomeIds: readonly string[]): number {
+    const stack = w.manifest.layers;
+    if (stack === undefined || !stack.some((l) => l.kind === 'biome' && l.on && l.settings.biomes.some((e) => biomeIds.includes(e.biome)))) return 0;
+    const s = this.stateOf(w);
+    const layers = this.layersOf(w);
+    const splines = this.splinesOf(w);
+    const biomes = this.biomesOf(w);
+    let n = 0;
+    for (const r of stackRegions(w.manifest, layers, splines)) {
+      const [rx, rz] = keyXZ(r);
+      const files = regionColumnFiles(w.manifest.layout, w.manifest.regions, rx, rz);
+      // A region with no compiled file holds no ground a biome could paint.
+      if (files.length === 0) continue;
+      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests, splines, biomes);
+      if (files.every((f) => s.keys.get(f) === key)) continue;
+      for (const c of regionColumns(w.manifest, rx, rz)) this.enqueue(s, c);
+      n++;
+    }
+    const c = s.cache;
+    if (c !== null) {
+      const below = layers.slice(0, this.cacheIndex(s, layers));
+      const stale = new Set<string>();
+      for (const [r, held] of c.regions) if (held.key !== regionColumnKey(w.dir, w.manifest, below, ...keyXZ(r), s.digests, splines, biomes)) stale.add(r);
+      if (stale.size > 0) this.dropCache(s, new Set([...stale].map((r) => regionColumns(w.manifest, ...keyXZ(r))[0]!)));
     }
     this.kick(s);
     return n;
@@ -374,6 +418,7 @@ export class LayerCompiler {
     const kept = readLayerCacheKeys(projectDir, w.name, layerId!) ?? new Map<string, string>();
     const below = layers.slice(0, index);
     const splines = this.splinesOf(w);
+    const biomes = this.biomesOf(w);
     const byRegion = new Map<string, string[]>();
     for (const name of kept.keys()) {
       const at = parseRegionFileName(w.manifest.layout, name);
@@ -383,7 +428,7 @@ export class LayerCompiler {
     }
     for (const [r, files] of byRegion) {
       const [rx, rz] = keyXZ(r);
-      const key = regionColumnKey(w.dir, w.manifest, below, rx, rz, s.digests, splines);
+      const key = regionColumnKey(w.dir, w.manifest, below, rx, rz, s.digests, splines, biomes);
       if (files.every((f) => kept.get(f) === key && existsSync(join(dir, f)))) cache.regions.set(r, { files, bytes: files.reduce((n, f) => n + statSync(join(dir, f)).size, 0), key });
     }
     cache.queue.setFocus(regionFocus(w.manifest, s.queue.focus));
@@ -573,6 +618,7 @@ export class LayerCompiler {
     const done: LayerColumnResult[] = [];
     let taken = 0;
     let splines: LayerColumnTask['splines'];
+    let biomes: LayerBiomes | undefined;
     let media: LayerMediaZones | null | undefined;
     for (;;) {
       const timeUp = !first && performance.now() - t0 >= LAYER_COMPILE_BATCH_MS;
@@ -583,8 +629,9 @@ export class LayerCompiler {
         const layers = this.layersOf(w);
         const gen = s.gen.get(col) ?? 0;
         splines ??= this.splinesOf(w).map((x) => x.definition);
+        biomes ??= this.biomesOf(w);
         if (media === undefined) media = this.host.mediaZones(w);
-        const task: LayerTask = { kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines, ...(media !== null ? { media } : {}) };
+        const task: LayerTask = { kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines, biomes, ...(media !== null ? { media } : {}) };
         inFlight.set(col, this.host.run(task).then((r) => ({ col, gen, r })));
         taken++;
         s.stats.peakInFlight = Math.max(s.stats.peakInFlight, inFlight.size);
@@ -708,6 +755,7 @@ export class LayerCompiler {
     const w = s.w;
     const layers = this.layersOf(w);
     let splines: StackSplines | undefined;
+    let biomes: LayerBiomes | undefined;
     let changed = false;
     for (const r of [...s.due]) {
       if ((s.outstanding.get(r)?.size ?? 0) > 0) continue;
@@ -715,7 +763,8 @@ export class LayerCompiler {
       s.outstanding.delete(r);
       const [rx, rz] = keyXZ(r);
       splines ??= this.splinesOf(w);
-      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests, splines);
+      biomes ??= this.biomesOf(w);
+      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests, splines, biomes);
       const files = regionColumnFiles(w.manifest.layout, w.manifest.regions, rx, rz);
       for (const [name] of [...s.keys].filter(([n]) => {
         const at = parseRegionFileName(w.manifest.layout, n);
@@ -767,9 +816,10 @@ export class LayerCompiler {
     if (index <= 0) return;
     const [rx, rz] = keyXZ(r);
     const splines = this.splinesOf(w);
-    const key = regionColumnKey(w.dir, w.manifest, layers.slice(0, index), rx, rz, s.digests, splines);
+    const biomes = this.biomesOf(w);
+    const key = regionColumnKey(w.dir, w.manifest, layers.slice(0, index), rx, rz, s.digests, splines, biomes);
     mkdirSync(c.dir, { recursive: true });
-    const made = await this.host.run({ kind: 'cache', worldDir: w.dir, world: this.info(w.manifest), layers, rx, rz, dir: c.dir, index, splines: splines.map((x) => x.definition) });
+    const made = await this.host.run({ kind: 'cache', worldDir: w.dir, world: this.info(w.manifest), layers, rx, rz, dir: c.dir, index, splines: splines.map((x) => x.definition), biomes });
     if (made.kind !== 'cache' || s.cache !== c || s.stopped) return;
     s.stats.cacheRegions++;
     s.stats.peakHeldCells = Math.max(s.stats.peakHeldCells, made.heldCells);

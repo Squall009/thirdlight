@@ -475,6 +475,18 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   is an editor-side resource (`unaddressed: 'editor'`: no address, never shipped). Depth 0.5–16 m in whole cells,
   default 1; colour lower-case `#rrggbb`. Its kind icon reuses the retired terrain object's picture (a grass block).
 
+- 2026-12-12 (56.17 agent): the blend's distance is per 1 m sample to the nearest sample of another biome, minus half
+  a sample (the border between their centres), with no further smoothing; the search stops where a sample's cells
+  would lie past the kind's source reach (`blendColumns`, 24 columns at 12 m), so a biome paint moves no column
+  farther than the dirty reach (tested). A column takes the other biome where `valueNoise01` at `jitterM` scale is
+  under `0.5 · (1 − d / widthM)`. The mask's dither reads the column hash's high bits, the rules' threshold its low
+  ones. Every column's choice is made before any paint lands, so a `materialEdge` rule reads the ground below only.
+  The fold reads the biomes as the project holds them (`content.biomes`, by id); an id whose biome is gone passes.
+  Keys: each biome a region's grid files in reach list in their headers (`columnGridDistinct`, header only; "many":
+  the whole table) is a keyed resource by the digest of what the fold reads of it, so a `setBiome` (edit, delete,
+  undo) queues exactly the open worlds' regions whose keys moved (`LayerCompiler.biomesChanged`, from the backend's
+  change hook) and drops the selected layer's cache there; it never compiles inside the command.
+
 ## Progress
 
 | Item | State |
@@ -496,7 +508,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; 3b4801f6b |
 | 56.15 | done — heightmap layer (image read once into `HEIGHTMAP_GRID` grids, folded as the import writes); `importHeightmap` sets one in a layered world (undo by its kept files); a heightmap start makes a stack keyed current; 2 HTTP tests (cells equal today's import, recompiled under a surviving dig, undo); d72eecf3f |
 | 56.16 | done — biome resource (format 1, canonical field by field, refused conditions by name, ground-material check, Problems `biome_material_missing`); Biome card with the Scatter card's condition rows (refused ones left out); Create, rename, delete; 3 HTTP + 9 unit tests; 7c5d6fccd |
-| 56.17–56.21 (56b) | not started |
+| 56.17 | done — biome layer folded (`biome-fold.ts`: blend within the source reach, rule choice on the composite below, depth, mask); workspace jobs read `content.biomes`; keys list the biomes grid headers hold, a `setBiome` requeues only those regions; 7 voxel + 1 workspace tests; COMMIT |
+| 56.18–56.21 (56b) | not started |
 
 ## Results
 
@@ -869,6 +882,23 @@ depth, ordered rules each a ground material and its conditions, fallback), Creat
 in its own file, undo/redo; wetness, waterDepth and construction refused by name; a material id no ground holds and a
 liquid fallback refused; a deleted material listed in Problems and withdrawn by the undo, the biome still edited),
 `biome.test.ts` (5), `biome-edits.test.ts` (4), the descriptor probe. The card is unverified in a browser.
+
+### 56.17 — the biome layer (2026-12-12)
+
+Voxel: `layers/biome-fold.ts` (`blendedBiomeIds`, `foldBiome`, `BIOME_BLEND_DEFAULTS` {widthM 12, jitterM 3, seed
+0}, `BiomeFoldEntry`), a `biome` row in the fold (kind table: folded), `columnGridDistinct` (a column grid header's
+distinct list, header only), `blendColumns` exported. Workspace: column and cache jobs carry `biomes` (by resource
+id, from the project's content), the stroke views and smooth reads fold them too; `regionColumnKey` keys each biome
+a region's grid files in reach hold; `LayerCompiler.biomesChanged` / `VoxelWorldLayers.biomesChanged(projectId,
+ids)`; the backend follows `setBiome` changes (`voxel-content-follow.ts`). Tests: `biome-fold.test.ts` (6: across the
+12 m band the share of the other biome falls bin by bin from about half at the border to none past 12 m, counts over
+96 × 512 columns; a one-sample paint moves columns only within 24 columns over four seeds; deterministic and seeded;
+a box in parts equals the whole; first rule / fallback / depth; ids left out pass; a uniform tile equals the same ids
+written column by column), the header read in `layer-formats.test.ts`, `voxel-layer-biome.test.ts` (real files, four
+region columns: the compile equals the fold with the biomes; a change of no read field and an unnamed biome queue
+nothing; a dunes rule change queues 2 regions (its own and the one whose reach meets it), the other two regions'
+files unchanged; reopened all keys current; a deleted biome passes and its region compiles back to the base's
+bytes). No picture: nothing in the editor paints a biome grid yet (56.18 import, 56.19 brush): unverified by eye.
 
 ## 10. Left out, noted for later
 

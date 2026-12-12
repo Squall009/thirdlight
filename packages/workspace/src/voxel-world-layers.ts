@@ -22,11 +22,12 @@
  *   biome }], nextBiome }` (its grid's u16 ids mapped to biome resources, 0
  *   none and never listed, never reused); `{}` for the others.
  */
-import { ID_RE } from '@thirdlight/project-model';
+import { ID_RE, type BiomeDef } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
 import { BASE_LAYER_ID, BIOME_ID_MAX, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout, type VoxelEditCommand } from '@thirdlight/voxel';
 import { parseHeightmapSpec, type HeightmapSpec } from './heightmap-source';
 import { refuse, type VoxelWorldError } from './voxel-world-answers';
+import type { LayerBiomes } from './voxel-layer-column';
 
 /** The folder of the world's layers inside its folder, one folder a layer. */
 export const LAYERS_FOLDER = 'layers';
@@ -259,4 +260,12 @@ export function strokeLayerTarget(layers: readonly VoxelLayer[] | undefined, cmd
   if (!isManualLayerKind(named.kind)) return refuse('layer_not_manual', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer, which changes only through its own sources and settings: hand edits land on a manual layer (sculpt, height, paint, stamp)`, '/args/command/layer');
   if (named.kind !== 'sculpt' || !('id' in named)) return refuse('layer_wrong_kind', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer: a voxel stroke lands on a sculpt layer (a column stroke, editLayer, edits height and paint layers)`, '/args/command/layer');
   return { ok: true, layer: named };
+}
+
+/** The project's biomes (its content as stored; absent: none) as a biome layer's fold reads them, by resource id. */
+export function layerBiomesOf(content: unknown): LayerBiomes {
+  const list = isPlainObject(content) && Array.isArray(content.biomes) ? (content.biomes as readonly BiomeDef[]) : [];
+  const out: Record<string, LayerBiomes[string]> = {};
+  for (const b of list) out[b.biomeId] = { depthM: b.depthM, rules: b.rules.map((r) => ({ material: r.material, ...(r.conditions !== undefined ? { conditions: r.conditions } : {}) })), fallback: b.fallback };
+  return out;
 }

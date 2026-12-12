@@ -25,7 +25,7 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CellSet, SPLINE_WRITER, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, editLayerOf, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
 import { compiledLayers, layerFileRegion, type StackSplines } from './voxel-layer-keys';
-import { ChunkCodec, foldLayerView, LayerKindNotBuilt } from './voxel-layer-column';
+import { ChunkCodec, foldLayerView, LayerKindNotBuilt, type LayerBiomes } from './voxel-layer-column';
 import type { LayerCompiler, LayerCompiled } from './voxel-layer-runner';
 import { fillTableDug, tableGround, type WaterTableSpec } from './voxel-water-table';
 import type { WaterWorld } from './voxel-water';
@@ -61,6 +61,8 @@ export interface LayerStrokeHost {
   adopt(w: OpenWorld): Promise<{ ok: false; error: VoxelWorldError } | null>;
   /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
+  /** The project's biomes as a biome layer's fold reads them. */
+  biomes(w: OpenWorld): LayerBiomes;
   /** A new place for a deleted layer's folder while its delete can be undone (null: the project has no folder). */
   aside(w: OpenWorld, layer: number): string | null;
 }
@@ -132,10 +134,11 @@ export class LayerStrokes {
     const view = RegionWorld.scan(join(w.dir, layerFolder(l.id), '.view'), worldOptions(w.manifest, WORLD_GRID_ID), []);
     const was = new Map<string, Uint8Array | null>();
     const splines = below.some((x) => x.kind === 'spline' && x.on) ? this.host.splines(w).map((x) => x.definition) : [];
+    const biomes = below.some((x) => x.kind === 'biome' && x.on) ? this.host.biomes(w) : {};
     const load = async (chunks: readonly ChunkCoord[]): Promise<void> => {
       const missing = chunks.filter((c) => !was.has(chunkKeyOf(c)));
       if (missing.length === 0) return;
-      for (const [k, bytes] of foldLayerView(w.dir, info, below, missing, splines)) {
+      for (const [k, bytes] of foldLayerView(w.dir, info, below, missing, splines, biomes)) {
         was.set(k, bytes);
         const [cx, cy, cz] = k.split(',').map(Number) as [number, number, number];
         if (bytes !== null) view.store.decodeChunk(cx, cy, cz, bytes);

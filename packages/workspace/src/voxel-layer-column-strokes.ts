@@ -48,7 +48,7 @@ import {
 import { hexToBytes } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
 import { compiledLayers, type StackSplines } from './voxel-layer-keys';
-import { foldColumnHeights } from './voxel-layer-column';
+import { foldColumnHeights, type LayerBiomes } from './voxel-layer-column';
 import { columnGridForm, readColumnGridFile } from './voxel-layer-files';
 import type { LayerCompiler } from './voxel-layer-runner';
 import type { LayerStrokes } from './voxel-layer-strokes';
@@ -67,6 +67,8 @@ export interface ColumnStrokeHost {
   nextStroke(): number;
   /** The splines writing into the world now (a smooth reads the ground they make). */
   splines(w: OpenWorld): StackSplines;
+  /** The project's biomes as a biome layer's fold reads them. */
+  biomes(w: OpenWorld): LayerBiomes;
 }
 
 /** A refusal while a stroke is worked out (nothing written yet). */
@@ -183,7 +185,8 @@ export class LayerColumnStrokes {
     const cols = new Map<string, readonly [number, number]>();
     for (const [cx, cz] of tiles) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) cols.set(`${cx + dx},${cz + dz}`, [cx + dx, cz + dz]);
     const splines = upTo.some((x) => x.kind === 'spline' && x.on) ? this.host.splines(w).map((x) => x.definition) : [];
-    const heights = foldColumnHeights(w.dir, { worldId: w.manifest.worldId, edge: w.manifest.edge, layout: w.manifest.layout, footprint: w.manifest.footprint }, upTo, [...cols.values()], splines);
+    const biomes = upTo.some((x) => x.kind === 'biome' && x.on) ? this.host.biomes(w) : {};
+    const heights = foldColumnHeights(w.dir, { worldId: w.manifest.worldId, edge: w.manifest.edge, layout: w.manifest.layout, footprint: w.manifest.footprint }, upTo, [...cols.values()], splines, biomes);
     const e = w.manifest.edge;
     const at = (x: number, z: number): number => {
       const cx = Math.floor(x / e);

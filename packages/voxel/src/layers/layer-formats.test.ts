@@ -13,7 +13,7 @@ import { canonicalEditCommand, EditCommandError, runtimeEditCommand, VOXEL_EDIT_
 import { createWorldStore } from '../palette-store';
 import { readValue, recordValue, SHAPE_FULL, VOXEL_ROLE, type VoxelRecord } from '../record';
 import { chunkUndos, decodeUndoRecord, encodeUndoRecord, isTileUndo, UNDO_RECORD_VERSION, type UndoEntry } from '../undo-store';
-import { checkColumnTileBytes, ColumnGrid, ColumnGridError, columnTileSamples, columnTileSide, decodeColumnTile, encodeColumnGrid, encodeColumnTile, type ColumnGridTile, type ColumnTile, type PlacedColumnTile } from './column-grid';
+import { checkColumnTileBytes, ColumnGrid, columnGridDistinct, ColumnGridError, columnTileSamples, columnTileSide, decodeColumnTile, encodeColumnGrid, encodeColumnTile, type ColumnGridTile, type ColumnTile, type PlacedColumnTile } from './column-grid';
 import { canonicalEditLayer } from './edit-layer';
 import { BIOME_GRID, checkDugValue, HEIGHT_GRID, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KINDS, MASK_GRID, PAINT_GRID, parseColumnGridFileName } from './layer-format';
 import { layerContentKey, layerKeysBytes, parseLayerKeys } from './layer-key';
@@ -105,10 +105,18 @@ describe('column grid TLVC v1', () => {
   });
 
   it("lists channel 0's distinct values (absent tiles as their default), or says many", () => {
-    const g = ColumnGrid.parse(encodeColumnGrid(place(BIOME_GRID), [{ tx: 2, tz: 0, tile: { kind: 'uniform', values: [9] } }, { tx: 0, tz: 4, tile: { kind: 'uniform', values: [3] } }])!, place(BIOME_GRID));
+    const bytes = encodeColumnGrid(place(BIOME_GRID), [{ tx: 2, tz: 0, tile: { kind: 'uniform', values: [9] } }, { tx: 0, tz: 4, tile: { kind: 'uniform', values: [3] } }])!;
+    const g = ColumnGrid.parse(bytes, place(BIOME_GRID));
     expect(g.header.distinct).toEqual([0, 3, 9]);
-    const many = ColumnGrid.parse(encodeColumnGrid(place(), [{ tx: 0, tz: 0, tile: heightTile(2) }])!, place());
+    // The header alone answers the same, and refuses a damaged header.
+    expect(columnGridDistinct(bytes)).toEqual([0, 3, 9]);
+    const damaged = bytes.slice();
+    damaged[60] = 2;
+    expect(() => columnGridDistinct(damaged)).toThrow(ColumnGridError);
+    const manyBytes = encodeColumnGrid(place(), [{ tx: 0, tz: 0, tile: heightTile(2) }])!;
+    const many = ColumnGrid.parse(manyBytes, place());
     expect(many.header.distinct).toBeNull();
+    expect(columnGridDistinct(manyBytes)).toBeNull();
   });
 
   it('refuses a file of another layer, region, world or layout, and damage, by name', () => {

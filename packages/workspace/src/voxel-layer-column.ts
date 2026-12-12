@@ -61,6 +61,8 @@ import {
   VOXEL_SIZE_M,
   writeRegion,
   WORLD_GRID_ID,
+  BIOME_GRID,
+  type BiomeFoldEntry,
   type ChunkEdge,
   type ChunkGrid,
   type ColumnGridForm,
@@ -116,7 +118,12 @@ export interface LayerColumnTask {
   readonly splines?: readonly SplineVoxelDefinition[];
   /** Where the media the compiled files hold are carried through (voxel-layer-media.ts; absent: the world has no body). */
   readonly media?: LayerMediaZones;
+  /** The project's biomes as the fold reads them, by resource id: the biome layers' source. */
+  readonly biomes?: LayerBiomes;
 }
+
+/** The project's biomes as a biome layer's fold reads them, by resource id (a biome the project lacks is left out). */
+export type LayerBiomes = Readonly<Record<string, BiomeFoldEntry>>;
 
 /** A cache job: a whole region folded below the selected layer, its cache files written. */
 export interface LayerCacheTask {
@@ -130,6 +137,7 @@ export interface LayerCacheTask {
   readonly dir: string;
   readonly index: number;
   readonly splines?: readonly SplineVoxelDefinition[];
+  readonly biomes?: LayerBiomes;
 }
 
 export type LayerTask = LayerColumnTask | LayerCacheTask;
@@ -380,6 +388,7 @@ class StackSources {
     readonly world: LayerWorldInfo,
     readonly layers: readonly VoxelLayer[],
     readonly splines: readonly SplineVoxelDefinition[] = [],
+    readonly biomes: LayerBiomes = {},
   ) {
     this.grid = chunkGrid(world.edge);
     this.worldSeed = layerWorldSeed(hexToBytes(world.worldId));
@@ -526,6 +535,15 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
       case 'heightmap':
         out.push({ id: l.id, kind: 'heightmap', levels: src.reader(l, 'c', HEIGHTMAP_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, bottom: heightmapBottomRow(l), material: l.settings.material });
         break;
+      case 'biome': {
+        const biomes = new Map<number, BiomeFoldEntry>();
+        for (const e of l.settings.biomes) {
+          const b = Object.hasOwn(src.biomes, e.biome) ? src.biomes[e.biome] : undefined;
+          if (b !== undefined) biomes.set(e.id, b);
+        }
+        out.push({ id: l.id, kind: 'biome', grid: src.reader(l, 'c', BIOME_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, blend: l.settings.blend, biomes });
+        break;
+      }
       case 'props':
         out.push({ id: l.id, kind: 'props' });
         break;
@@ -611,7 +629,7 @@ function startOf(src: StackSources, task: LayerColumnTask): { start: RangeStore;
 
 /** A column job: the column folded and compared with the compiled files. */
 export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
-  const src = new StackSources(task.worldDir, task.world, task.layers, task.splines);
+  const src = new StackSources(task.worldDir, task.world, task.layers, task.splines, task.biomes);
   const codec = new ChunkCodec(src.grid);
   const compiled = new RangeStore(join(task.worldDir, gridFolder(WORLD_GRID_ID)), src.grid, task.world, new Set(task.compiled));
   const { start, layers, cached } = startOf(src, task);
@@ -651,7 +669,7 @@ export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
 
 /** A cache job: every column of a region folded below the selected layer, its cache files written. */
 export function foldLayerCache(task: LayerCacheTask): LayerCacheResult {
-  const src = new StackSources(task.worldDir, task.world, task.layers, task.splines);
+  const src = new StackSources(task.worldDir, task.world, task.layers, task.splines, task.biomes);
   const codec = new ChunkCodec(src.grid);
   const g = src.grid;
   const e = g.edge;
@@ -703,8 +721,8 @@ export function foldLayerCache(task: LayerCacheTask): LayerCacheResult {
  * view a stroke edits), as codec bytes a chunk (null: air), folded a chunk column at a time as a compile folds it.
  * Chunks outside a column's folded rows are air: nothing of these layers reaches there.
  */
-export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, splines: readonly SplineVoxelDefinition[] = []): Map<string, Uint8Array | null> {
-  const src = new StackSources(worldDir, world, layers, splines);
+export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, splines: readonly SplineVoxelDefinition[] = [], biomes: LayerBiomes = {}): Map<string, Uint8Array | null> {
+  const src = new StackSources(worldDir, world, layers, splines, biomes);
   const codec = new ChunkCodec(src.grid);
   const e = src.grid.edge;
   const byColumn = new Map<string, number[]>();
@@ -737,8 +755,8 @@ export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: r
  * (`layers`: the base first, up to and with the layer a column stroke reads at), over chunk columns, folded as a
  * compile folds them. By chunk column (`cx,cz`): its columns, x fastest.
  */
-export function foldColumnHeights(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], columns: ReadonlyArray<readonly [number, number]>, splines: readonly SplineVoxelDefinition[] = []): Map<string, Float64Array> {
-  const src = new StackSources(worldDir, world, layers, splines);
+export function foldColumnHeights(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], columns: ReadonlyArray<readonly [number, number]>, splines: readonly SplineVoxelDefinition[] = [], biomes: LayerBiomes = {}): Map<string, Float64Array> {
+  const src = new StackSources(worldDir, world, layers, splines, biomes);
   const codec = new ChunkCodec(src.grid);
   const e = src.grid.edge;
   const out = new Map<string, Float64Array>();
