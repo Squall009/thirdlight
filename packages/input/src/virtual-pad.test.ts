@@ -48,4 +48,19 @@ describe('virtual gamepad', () => {
     start[9] = 1;
     expect(pad.step({ buttons: start }).ui).toEqual(['pause']);
   });
+
+  it('names the button that went down (lowest first) and whether the pad is in use', () => {
+    const pad = createVirtualPad(CONFIG, 1000 / 60);
+    expect(pad.step(null)).toMatchObject({ press: null, used: false });
+    const both = [];
+    both[3] = 1;
+    both[7] = 1;
+    expect(pad.step({ buttons: both })).toMatchObject({ press: { device: 'gamepad', code: 'button3' }, used: true });
+    // Held: in use, no new press; one more goes down: it is the press.
+    expect(pad.step({ buttons: both })).toMatchObject({ press: null, used: true });
+    expect(pad.step({ buttons: [1, 0, 0, 1, 0, 0, 0, 1] })).toMatchObject({ press: { device: 'gamepad', code: 'button0' } });
+    // A stick past the in-use deflection is use without a press; a small one is not.
+    expect(pad.step({ axes: [0, 0, -0.8, 0] })).toMatchObject({ press: null, used: true });
+    expect(pad.step({ axes: [0.3, 0] })).toMatchObject({ press: null, used: false });
+  });
 });

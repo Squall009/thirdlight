@@ -111,6 +111,7 @@ import {
   type ManifestBufferRow,
   type ManifestContentFileRowLike,
   type ManifestSceneRow,
+  type RelayEffect,
   type RelayUiEdgeName,
   type RemoteSimulation,
   type SimPipelineStats,
@@ -791,6 +792,15 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
   };
 }
 
+/** Where the input exercise's effects go on the page: clicks and UI edges to the next host frames, a virtual pad's use to the input owner. */
+function relayEffectSink(clicks: string[], edges: RelayUiEdgeName[], browserInput: BrowserInput): (e: RelayEffect) => void {
+  return (e) => {
+    if (e.kind === 'click') clicks.push(e.key);
+    else if (e.kind === 'virtualPad') browserInput.useVirtualPad();
+    else for (const edge of e.edges) if (edges.length < 64) edges.push(edge);
+  };
+}
+
 /**
  * The page's GPU occupancy walk for measuring runs and tests (`__tlVoxelPlay.walk`): its blocks, a check of the GPU's
  * hits against the CPU walk over the same blocks (rays of the bench's kinds round an eye, `@thirdlight/voxel`
@@ -1449,10 +1459,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       // The input exercise's page side: the UI hit targets and where its UI edges and clicks go.
       access.setRelayPage({
         targets: () => host.uiHitTargets?.() ?? [],
-        effect: (e) => {
-          if (e.kind === 'click') relayClicks.push(e.key);
-          else for (const edge of e.edges) if (relayEdges.length < 64) relayEdges.push(edge);
-        },
+        effect: relayEffectSink(relayClicks, relayEdges, browserInput),
       });
     }
     return {

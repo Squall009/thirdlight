@@ -38,7 +38,7 @@ export {
 } from './menu';
 export type { MenuConfirmDevice, MenuController, MenuSample } from './menu';
 // A virtual standard gamepad read through the project's bindings (the input exercise relay).
-export { createVirtualPad, VIRTUAL_PAD_AXES, VIRTUAL_PAD_BUTTON_DOWN, VIRTUAL_PAD_BUTTONS, type VirtualPadInput, type VirtualPadStep, type VirtualPadUiEdge } from './virtual-pad';
+export { createVirtualPad, PAD_IN_USE_AXIS, VIRTUAL_PAD_AXES, VIRTUAL_PAD_BUTTON_DOWN, VIRTUAL_PAD_BUTTONS, type VirtualPadInput, type VirtualPadStep, type VirtualPadUiEdge } from './virtual-pad';
 export { GAMEPAD_DEAD_ZONE } from './types';
 export type { InputBindingOptions } from './types';
 // Named input actions.

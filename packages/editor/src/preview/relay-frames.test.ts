@@ -2,7 +2,8 @@
  * The page resolves a relay's virtual gamepad through the
  * bindings, step by step: each step of a pad frame becomes its own frame (the
  * frame's own actions win), the pad is at rest in gaps and in frames without
- * one, frames without a pad pass through unchanged.
+ * one, frames without a pad pass through unchanged; a pad step carries the
+ * button that went down and whether the pad was in use.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -40,5 +41,14 @@ describe('relay frames with a virtual gamepad', () => {
     expect(out[3]!.actions).toEqual({ jump: { v: 1, p: 'pressed' } });
     expect(out[3]!.ui).toEqual(['cancel', 'submit']);
     expect(out[4]).toEqual({ stepOffset: 6, steps: 10, actions: { fire: { v: 1, p: 'held' } } });
+  });
+
+  it('a pad step carries its fresh button (anyPressed) and its use (the device in use)', () => {
+    const frames = resolveRelayFrames([{ stepOffset: 0, steps: 2, gamepad: { buttons: [1] } }, { stepOffset: 3, gamepad: { axes: [0.9, 0] } }], CONFIG, 120);
+    expect(frames.map((f) => [f.stepOffset, f.press?.code ?? null, f.pad === true])).toEqual([
+      [0, 'button0', true],
+      [1, null, true],
+      [3, null, true],
+    ]);
   });
 });

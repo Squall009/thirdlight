@@ -558,7 +558,7 @@ export const TOOL_DETAILS = {
     'over a project UI element (a button, an input, a modal backdrop, the engine pause panel - tl_game_observe ui.elements lists their rectangles) ' +
     'the game reads ctx.input.pointer().overUi true and does not see that press; a left press and release on one button clicks it (its UI event rides the next frame). ' +
     'gamepad: a virtual standard gamepad {buttons: [0-1 by standard index: 0 A, 1 B, 9 start, 12-15 D-pad up/down/left/right; down at 0.5], axes: [left x, left y, right x, right y] -1..1} ' +
-    'read through the project\'s input bindings like a real pad (its move/jump and every action bound to pad buttons or axes; its D-pad, A, B and start also drive menus); ' +
+    'read through the project\'s input bindings like a real pad (its move/jump and every action bound to pad buttons or axes; its D-pad, A, B and start also drive menus; a button going down is ctx.input.anyPressed, and its use makes a pad the device in use and its glyphs the shown ones); ' +
     `a frame without one: the pad at rest; explicit actions win over the pad's. ui: 1-${RELAY_MAX_UI_EDGES} of ${RELAY_UI_EDGES.join('|')} - ` +
     'menu edges on the frame\'s first step, as the keys: they move the focused UI document\'s focus, submit/cancel it, and pause (a game shell or a game mode). ' +
     'restart: true restarts the game first (the replay: start scenes, every object as authored) and the frames begin at the new run\'s first step - ' +

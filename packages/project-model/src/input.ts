@@ -16,6 +16,8 @@ import { isPlainObject, utf8Length } from '@thirdlight/shared';
 export type InputActionType = 'button' | 'axis1d' | 'axis2d';
 export const INPUT_ACTION_TYPES = ['button', 'axis1d', 'axis2d'] as const;
 export const INPUT_MAPS = ['gameplay', 'ui'] as const;
+/** The device id of an input exercise's virtual pad (a generic standard pad: its glyphs are the generic family's). */
+export const VIRTUAL_PAD_ID = 'Thirdlight virtual pad (STANDARD GAMEPAD)';
 
 /** The step a move axis is quantized to in an action frame and a committed move intent. */
 export const MOVE_QUANTUM = 1e-4;

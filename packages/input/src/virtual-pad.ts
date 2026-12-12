@@ -3,9 +3,11 @@
  * `gamepad` frames read through the project's input bindings (the action
  * evaluator a real pad feeds), plus the menu edges a real pad gives (D-pad or
  * left stick past 0.6: up/down/left/right, A: submit, B: cancel, start:
- * pause). Pure: one call per simulation step, in step order.
+ * pause), the button that went down for `anyPressed`, and whether it was in
+ * use (the last-used device a real pad makes itself). Pure: one call per
+ * simulation step, in step order.
  */
-import type { ActionValue } from '@thirdlight/runtime';
+import type { ActionValue, InputPress } from '@thirdlight/runtime';
 import { createActionEvaluator, type InputConfigLike } from './actions';
 
 /** The standard layout's button and axis counts. */
@@ -15,6 +17,8 @@ export const VIRTUAL_PAD_AXES = 4;
 export const VIRTUAL_PAD_BUTTON_DOWN = 0.5;
 /** The stick deflection that is a menu direction (as a real pad's). */
 const UI_STICK = 0.6;
+/** A stick past this (either way) makes a pad the device in use, as a button down does. */
+export const PAD_IN_USE_AXIS = 0.5;
 
 /** One step's pad: button values 0–1 by standard index, axes −1..1 (missing: at rest). */
 export interface VirtualPadInput {
@@ -29,6 +33,10 @@ export interface VirtualPadStep {
   readonly actions: Readonly<Record<string, ActionValue>>;
   /** The menu edges the pad gives this step (a fresh press). */
   readonly ui: readonly VirtualPadUiEdge[];
+  /** The first button (lowest index) that went down this step (`ctx.input.anyPressed`), or null. */
+  readonly press: InputPress | null;
+  /** A button is down or a stick is past {@link PAD_IN_USE_AXIS}: the pad is the device in use. */
+  readonly used: boolean;
 }
 
 /**
@@ -39,6 +47,7 @@ export function createVirtualPad(config: InputConfigLike, stepMs: number): { ste
   const evaluator = createActionEvaluator(config);
   let n = 0;
   let prevUi: boolean[] = [];
+  let prevButtons: boolean[] = [];
   return {
     step(pad: VirtualPadInput | null): VirtualPadStep {
       const buttons = Array.from({ length: VIRTUAL_PAD_BUTTONS }, (_, i) => (pad?.buttons?.[i] ?? 0) >= VIRTUAL_PAD_BUTTON_DOWN);
@@ -51,7 +60,11 @@ export function createVirtualPad(config: InputConfigLike, stepMs: number): { ste
       const names: VirtualPadUiEdge[] = ['up', 'down', 'left', 'right', 'submit', 'cancel', 'pause'];
       const ui = names.filter((_, i) => cur[i] === true && prevUi[i] !== true);
       prevUi = cur;
-      return { actions, ui };
+      const hit = buttons.findIndex((d, i) => d && prevButtons[i] !== true);
+      prevButtons = buttons;
+      const press: InputPress | null = hit >= 0 ? { device: 'gamepad', code: `button${hit}` } : null;
+      const used = hit >= 0 || buttons.some((d) => d) || axes.some((v) => Math.abs(v) > PAD_IN_USE_AXIS);
+      return { actions, ui, press, used };
     },
   };
 }

@@ -6,7 +6,9 @@
  * with a pad becomes its own frame carrying the actions the pad drives (the
  * frame's own actions win by name) and the menu edges it gives. The pad
  * starts at rest and is at rest in every step whose frame has none (gaps
- * stay neutral). Frames without a pad pass through unchanged.
+ * stay neutral). Each pad step carries the button that went down
+ * (`anyPressed`) and whether the pad was in use (the last-used device). Frames
+ * without a pad pass through unchanged.
  */
 import { continueFrame, type RelayTestFrame, type RelayUiEdgeName } from '@thirdlight/game-host';
 import { createVirtualPad, type InputConfigLike, type VirtualPadInput } from '@thirdlight/input';
@@ -55,6 +57,8 @@ export function resolveRelayFrames(frames: readonly IncomingRelayFrame[], config
         ...(Object.keys(actions).length > 0 ? { actions } : {}),
         ...(own.pointer !== undefined ? { pointer: own.pointer } : {}),
         ...(ui.length > 0 ? { ui } : {}),
+        ...(r.press !== null ? { press: r.press } : {}),
+        ...(r.used ? { pad: true } : {}),
       });
     }
   }
