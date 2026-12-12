@@ -13,8 +13,8 @@
  * node for as long as a kit names it.
  */
 import { imageDimensions } from '@thirdlight/asset-pipeline';
-import { KIT_MATERIAL_TEXTURE_SLOTS, type MaterialDef, type VoxelKit, type VoxelKitMesh } from '@thirdlight/project-model';
-import { kitCheckMaterials, namedVoxelIds, voxelKitMeshFacts, voxelKitMeshKey, worldVoxelKitCheck, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts } from '@thirdlight/project-model/voxel-kit-check';
+import type { MaterialDef, VoxelKit, VoxelKitMesh } from '@thirdlight/project-model';
+import { KIT_MATERIAL_TEXTURE_SLOTS, kitCheckMaterials, namedVoxelIds, voxelKitMeshFacts, voxelKitMeshKey, worldVoxelKitCheck, type VoxelKitCheckReport, type VoxelKitCheckRow, type VoxelKitMeshFacts } from '@thirdlight/project-model/voxel-kit-check';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
 import { sourceFormat } from './image-decode';

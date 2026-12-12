@@ -55,6 +55,7 @@ export type KitCheckState = 'ok' | 'warn' | 'err' | 'info';
 
 // The ids material records bind (the backend's kit check reads them through this module).
 export { namedVoxelIds } from './voxel-materials';
+export { KIT_MATERIAL_TEXTURE_SLOTS };
 
 export interface VoxelKitCheckRow {
   /** Stable per rule (`required:wall-top`, `fit`, `trim:T4`, …). */
