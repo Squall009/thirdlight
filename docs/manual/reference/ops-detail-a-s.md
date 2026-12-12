@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setBehaviorGroups)
+# Command op arguments (acknowledgeBehaviorTrust to setAnimator)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -534,7 +534,7 @@ Arguments (`args`):
 <a id="op-editVoxels"></a>
 ## editVoxels
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A stroke that changes no voxel is refused with `no_change`. In a layered world it lands on a sculpt layer (`command.layer`, or the Hand edits layer when it names none), never on the world grid: the stack's compile writes the grid after it (inside the command when small, the answer's `layers.queued` columns later in batches). A stroke naming a generated layer is refused with `layer_not_manual`, a height or paint layer with `layer_wrong_kind`; a stack holding a layer the compile does not evaluate yet with `layer_not_built`. Any other write a layered world's grid would take directly (a water or fog body) is refused with `world_grid_compiled`; a spline writes there through the stack's spline layer (the boxes it leaves and takes compiled again, no record kept).
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A stroke that changes no voxel is refused with `no_change`. In a layered world it lands on a sculpt layer (`command.layer`, or the Hand edits layer when it names none), never on the world grid: the stack's compile writes the grid after it (inside the command when small, the answer's `layers.queued` columns later in batches). A stroke naming a generated layer is refused with `layer_not_manual`, a height or paint layer with `layer_wrong_kind`; a stack holding a layer the compile does not evaluate yet with `layer_not_built`. Any other write a layered world's grid would take directly (a water or fog body) is refused with `world_grid_compiled`; a spline writes there through the stack's spline layer (the boxes it leaves and takes compiled again, no record kept). From `v: 9` a `fill` takes a `mask`, the columns of its box it writes between its two heights: `{runs}` (run lengths over the box's columns, x fastest, then +z, the first run unset), `{polygon}` (x z corners in metres; a column whose centre is inside), or `{image}` (a file of the game folder, one pixel a column from the box's min corner, its size the box's columns; a pixel above half its range is set), read by the backend into runs before the stroke runs (an image the readers cannot read, or of another size, is refused with `invalid_args` at `/args/command/mask/image`). Player bounds are such a fill of the `barrier` role (12): drawn nowhere, it blocks walkers and collides; `queryVoxels {world, roles}` counts them.
 
 Arguments (`args`):
 
@@ -992,46 +992,3 @@ Arguments (`args`):
 ```
 
 Types: [`AnimatorController`](types-a-f.md#type-animator-controller).
-
-<a id="op-setAssetOptions"></a>
-## setAssetOptions
-
-Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
-
-Arguments (`args`):
-
-```ts
-interface SetAssetOptionsArgs {
-  assetId: string;
-  vertexColors?: 'data' | StoredVertexColors;
-  /** The default material mapping of every placement (null = none). */
-  materials?: Record<string, string> | null;
-  /** An animation-only file whose clips play on this model asset's rig (null = its clips are its own). */
-  clipsFor?: string | null;
-  /** The asset file's path in the game folder (any kind): a file moved there keeps its asset and every reference to it. */
-  sourcePath?: string;
-  /** Audio only: how the game holds the file (null = the default for its length). */
-  loadType?: 'decode-on-load' | 'decode-while-playing' | 'stream' | null;
-  /** Audio only: read with the scene that uses it (true, the default) or only when played. */
-  preload?: boolean;
-  /** Texture only: stream its mips (null = the default: on for a KTX2 texture over 1024 px). */
-  streaming?: boolean | null;
-  /** Model only: its LOD group settings — switch points and cull size (null = the defaults). */
-  lod?: ModelLodSettings | null;
-  /** Model only: what of it counts as an occluder — auto (its `_OCC` nodes, else its opaque surfaces; stored as absence), occ or none. */
-  occluder?: ModelOccluderMode;
-  /** Model only: the voxel materials its stamped cells carry, its solid and its cover cells' (null = none chosen: its next stamp makes them). */
-  voxelStamp?: ModelVoxelStamp | null;
-}
-```
-
-<a id="op-setBehaviorGroups"></a>
-## setBehaviorGroups
-
-Writes: [`content.behaviorGroups`](content-blocks-animators.md#content-behaviorGroups).
-
-Arguments (`args`):
-
-```ts
-{ groups: string[] }
-```

@@ -489,6 +489,13 @@ export class GpuEffectExecutor {
     return this.planner.diagnostics;
   }
 
+  /** Change public parameters (the planner's, and the slot's constants the passes read at the next dispatch). */
+  setParameters(values: Readonly<Record<string, number | readonly number[] | string>>): number {
+    const n = this.planner.setParameters(values);
+    if (n > 0) writeSlotConstants(this.batch.table, this.slot, (key) => this.planner.parameter(key), this.planner.windConfig());
+    return n;
+  }
+
   /** Clears every particle and starts over (the next step clears the slot first). */
   restart(): void {
     this.planner.restart();

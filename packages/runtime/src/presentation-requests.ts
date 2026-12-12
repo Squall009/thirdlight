@@ -15,9 +15,34 @@
  * request carries the component, its box scaled, and where it goes. A run
  * restart clears the decals the run left.
  */
-import { type DecalComponent, type PrefabDefinition, type Vec3 } from '@thirdlight/project-model';
+import { effectParameterValueError, type DecalComponent, type EffectParameter, type PrefabDefinition, type Vec3 } from '@thirdlight/project-model';
 
-import type { BehaviorDecals, BehaviorEffects, DecalRequest, EffectRequest } from './types-behavior';
+import type { BehaviorDecals, BehaviorEffects, DecalRequest, EffectParamsResult, EffectRequest } from './types-behavior';
+
+/** One parameter a script may change on a running play (an effect's public one). */
+export type RuntimeEffectParameter = Readonly<Pick<EffectParameter, 'key' | 'type' | 'min' | 'max'>>;
+/** The public parameters of every effect the game ships, by effect id (`ctx.effects.setParams` checks names and values against them). */
+export type RuntimeEffectParameters = Readonly<Record<string, readonly RuntimeEffectParameter[]>>;
+
+/** The table from the manifest's effects (undefined: the game ships none). */
+export function effectParametersOf(effects: readonly { readonly effectId: string; readonly parameters?: readonly EffectParameter[] }[] | undefined): RuntimeEffectParameters | undefined {
+  if (effects === undefined || effects.length === 0) return undefined;
+  const out: Record<string, RuntimeEffectParameter[]> = {};
+  for (const e of effects) {
+    out[e.effectId] = (e.parameters ?? []).filter((p) => p.visibility !== 'private').map((p) => ({ key: p.key, type: p.type, ...(p.min !== undefined ? { min: p.min } : {}), ...(p.max !== undefined ? { max: p.max } : {}) }));
+  }
+  return out;
+}
+
+/** Why a snapshot's `effectParameters` is malformed (null: it is fine). */
+export function effectParametersProblem(v: unknown): string | null {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return 'effectParameters must be an object of effect ids';
+  for (const [id, list] of Object.entries(v as Record<string, unknown>)) {
+    if (!EFFECT_ID_RE.test(id)) return `effectParameters names a bad effect id "${id.slice(0, 64)}"`;
+    if (!Array.isArray(list) || !list.every((p) => typeof p === 'object' && p !== null && typeof (p as { key?: unknown }).key === 'string' && typeof (p as { type?: unknown }).type === 'string')) return `effectParameters["${id}"] must be a list of { key, type, min?, max? }`;
+  }
+  return null;
+}
 
 /** Requests kept for a renderer that does not take them (headless): the newest this many of each kind. */
 export const EFFECT_MAX_QUEUED_REQUESTS = 256;
@@ -27,6 +52,10 @@ export const PRESENTATION_MAX_REQUESTS_PER_STEP = 32;
 export const DECAL_SPAWN_LIMITS = { scaleMin: 0.01, scaleMax: 100, lifetimeMax: 3600 } as const;
 
 const EFFECT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** Script plays a run remembers for `setParams` (the newest; older handles are then refused as unknown): plays that end by themselves are never told to the simulation. */
+export const EFFECT_LIVE_HANDLES = 1024;
+/** Parameter values one call may carry (an effect has at most this many anyway). */
+const MAX_PARAMS_PER_CALL = 32;
 /** The problem a script's refused plays and spawns report. */
 export const PRESENTATION_REFUSED = 'presentation_requests_refused';
 
@@ -76,8 +105,53 @@ export class PresentationRequests {
   private countedStep = -1;
   private plays = 0;
   private spawns = 0;
+  private sets = 0;
+  /** This run's script plays not stopped by a script: handle -> its effect and object. */
+  private readonly live = new Map<number, { readonly effectId: string; readonly entityId: string | null }>();
+  /** The effects' public parameters (undefined: not known to this run, names and values then unchecked here). */
+  private effectParameters: RuntimeEffectParameters | undefined;
 
   constructor(private readonly host: { readonly stepIndex: () => number; readonly prefab: (id: string) => PrefabDefinition | undefined; readonly problem?: (code: string, message: string) => void }) {}
+
+  /** The table `setParams` checks against (the snapshot's). */
+  setEffectParameters(table: RuntimeEffectParameters | undefined): void {
+    this.effectParameters = table;
+  }
+
+  /** A script's parameter values as a play carries them (numbers, 3 numbers, short strings; others dropped). */
+  private static paramValues(values: unknown): Record<string, number | readonly number[] | string> | null {
+    if (values === undefined || values === null || typeof values !== 'object') return null;
+    const params: Record<string, number | readonly number[] | string> = {};
+    for (const [k, v] of Object.entries(values).slice(0, MAX_PARAMS_PER_CALL)) {
+      if (typeof v === 'number' && Number.isFinite(v)) params[k] = v;
+      else if (typeof v === 'string' && v.length <= 16) params[k] = v;
+      else if (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x))) params[k] = Object.freeze([...v]);
+    }
+    return Object.freeze(params);
+  }
+
+  private setParams(handle: number, values: unknown): EffectParamsResult {
+    const refuse = (reason: 'unknown_handle' | 'unknown_param' | 'invalid', message: string): EffectParamsResult => Object.freeze({ ok: false, reason, message });
+    const play = typeof handle === 'number' ? this.live.get(handle) : undefined;
+    if (play === undefined) return refuse('unknown_handle', `no running play has handle ${String(handle).slice(0, 32)} in this run (a handle comes from ctx.effects.play; a stopped one is gone)`);
+    if (values === null || typeof values !== 'object' || Array.isArray(values)) return refuse('invalid', 'values is an object of parameter values');
+    const entries = Object.entries(values as Record<string, unknown>);
+    if (entries.length === 0 || entries.length > MAX_PARAMS_PER_CALL) return refuse('invalid', `values names 1 to ${MAX_PARAMS_PER_CALL} parameters`);
+    const known = this.effectParameters?.[play.effectId];
+    if (this.effectParameters !== undefined) {
+      for (const [k, v] of entries) {
+        const p = known?.find((x) => x.key === k);
+        if (p === undefined) return refuse('unknown_param', `effect "${play.effectId}" exposes no parameter "${k.slice(0, 64)}" to scripts (absent or private)`);
+        const bad = effectParameterValueError(p, v);
+        if (bad !== null) return refuse('invalid', `${k} must be ${bad}`);
+      }
+    }
+    const params = PresentationRequests.paramValues(values);
+    if (params === null || Object.keys(params).length !== entries.length) return refuse('invalid', 'a parameter value is a number, 3 numbers or a colour "#rrggbb"');
+    if (!this.allow('sets')) return refuse('invalid', `more than ${PRESENTATION_MAX_REQUESTS_PER_STEP} ctx.effects.setParams calls in one step`);
+    this.pushEffect({ op: 'set', effectId: play.effectId, handle, entityId: play.entityId, position: [0, 0, 0], params, source: 'script' });
+    return Object.freeze({ ok: true, changed: entries.length });
+  }
 
   /** Keep the newest of a queue nobody takes; a run's first request (what clears the last run's) stays first. */
   private static trim<T extends { readonly op: string; readonly handle: number; readonly entityId: string | null }>(q: T[], isReset: (r: T) => boolean): void {
@@ -106,16 +180,17 @@ export class PresentationRequests {
   }
 
   /** Whether one more request of a kind fits this step (and counts it). */
-  private allow(kind: 'plays' | 'spawns'): boolean {
+  private allow(kind: 'plays' | 'spawns' | 'sets'): boolean {
     const step = this.host.stepIndex();
     if (this.countedStep !== step) {
       this.countedStep = step;
       this.plays = 0;
       this.spawns = 0;
+      this.sets = 0;
     }
     if (this[kind] >= PRESENTATION_MAX_REQUESTS_PER_STEP) {
       // Once a Play (the host keeps one line per code): a loop asking for more than a step allows is told, not ignored.
-      if (this[kind] === PRESENTATION_MAX_REQUESTS_PER_STEP) this.host.problem?.(PRESENTATION_REFUSED, `more than ${PRESENTATION_MAX_REQUESTS_PER_STEP} ${kind === 'plays' ? 'ctx.effects.play' : 'ctx.decals.spawn'} calls in one step (step ${step}): the rest returned 0 and were not shown`);
+      if (this[kind] === PRESENTATION_MAX_REQUESTS_PER_STEP) this.host.problem?.(PRESENTATION_REFUSED, `more than ${PRESENTATION_MAX_REQUESTS_PER_STEP} ${kind === 'plays' ? 'ctx.effects.play' : kind === 'sets' ? 'ctx.effects.setParams' : 'ctx.decals.spawn'} calls in one step (step ${step}): the rest returned 0 and were not shown`);
       this[kind] += 1;
       return false;
     }
@@ -130,22 +205,22 @@ export class PresentationRequests {
       if (!this.allow('plays')) return 0;
       const position = finite3(options?.position, [0, 0, 0]);
       const entityId = typeof options?.entityId === 'string' && options.entityId !== '' ? options.entityId : null;
-      let params: Record<string, number | readonly number[] | string> | null = null;
-      if (options?.params !== undefined && options.params !== null && typeof options.params === 'object') {
-        params = {};
-        for (const [k, v] of Object.entries(options.params).slice(0, 32)) {
-          if (typeof v === 'number' && Number.isFinite(v)) params[k] = v;
-          else if (typeof v === 'string' && v.length <= 16) params[k] = v;
-          else if (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x))) params[k] = Object.freeze([...v]);
-        }
-        params = Object.freeze(params);
-      }
-      return this.pushEffect({ op: 'play', effectId, entityId, position, params, source: 'script' });
+      const params = PresentationRequests.paramValues(options?.params);
+      const handle = this.pushEffect({ op: 'play', effectId, entityId, position, params, source: 'script' });
+      this.live.set(handle, { effectId, entityId });
+      if (this.live.size > EFFECT_LIVE_HANDLES) this.live.delete(this.live.keys().next().value!);
+      return handle;
     },
     stop: (target: number | string): void => {
-      if (typeof target === 'number' && Number.isInteger(target) && target > 0) this.pushEffect({ op: 'stop', effectId: '', handle: target, entityId: null, position: [0, 0, 0], params: null, source: 'script' });
-      else if (typeof target === 'string' && target !== '') this.pushEffect({ op: 'stop', effectId: '', handle: 0, entityId: target, position: [0, 0, 0], params: null, source: 'script' });
+      if (typeof target === 'number' && Number.isInteger(target) && target > 0) {
+        this.live.delete(target);
+        this.pushEffect({ op: 'stop', effectId: '', handle: target, entityId: null, position: [0, 0, 0], params: null, source: 'script' });
+      } else if (typeof target === 'string' && target !== '') {
+        for (const [h, p] of this.live) if (p.entityId === target) this.live.delete(h);
+        this.pushEffect({ op: 'stop', effectId: '', handle: 0, entityId: target, position: [0, 0, 0], params: null, source: 'script' });
+      }
     },
+    setParams: (handle: number, values: Readonly<Record<string, number | readonly number[] | string>>): EffectParamsResult => this.setParams(handle, values),
   });
 
   /** `ctx.decals`. */
@@ -189,6 +264,7 @@ export class PresentationRequests {
     this.effectQueue = [];
     this.decalHandle = 0;
     this.effectHandle = 0;
+    this.live.clear();
     this.pushDecal({ op: 'clear', handle: 0, prefabId: '', entityId: null, decal: null, position: [0, 0, 0], rotation: [0, 0, 0, 1], lifetime: 0 });
     this.pushEffect({ op: 'stop', effectId: '', handle: 0, entityId: null, position: [0, 0, 0], params: null, source: 'script' });
   }

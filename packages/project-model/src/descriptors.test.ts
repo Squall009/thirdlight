@@ -186,7 +186,8 @@ const ADJUST: Record<string, (o: Obj, v: number) => void> = {
 };
 
 /** List count probes that cannot run in a minimal base (their items must resolve against other data). */
-const SKIP_COUNT = new Set(['startScenes:']);
+// LOD switch sizes must strictly decrease, so a list of copies of one item is refused whatever its length.
+const SKIP_COUNT = new Set(['startScenes:', 'model:lod.screenSizes']);
 /** Optional fields of an exactly-one-of pair (removing the present one leaves none). */
 // Fields that come in pairs or one of a set, or that another field needs (a parent part needs its copy): removing one alone is refused.
 const ONE_OF_REMOVAL = new Set(['entity:parentId', 'uiWidget:worldAnchor.point', 'uiWidget:image', 'uiWidget:saveSlot']);
@@ -500,7 +501,7 @@ const COMPONENT_BASES_PLACED: Record<string, J> = {
 /** Every component's variant bases (each fills every field that applies). */
 const COMPONENT_BASES: Record<string, J[]> = {
   transform: [{ position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 2, 1] }],
-  model: [{ asset: { assetId: 'model-a' }, piece: 'Tree', castShadow: false, receiveShadow: true, lightLayers: 2, localLights: 'pixel', decalLayers: 5, occluder: false, seeThrough: false, affectsLighting: true, stamp: false, stampNoCollide: true }],
+  model: [{ asset: { assetId: 'model-a' }, piece: 'Tree', castShadow: false, receiveShadow: true, lightLayers: 2, localLights: 'pixel', decalLayers: 5, occluder: false, seeThrough: false, affectsLighting: true, stamp: false, stampNoCollide: true, lod: { screenSizes: [0.5], cullSize: 0.01 } }],
   box: [{ size: [1, 2, 3], material: { color: '#aabbcc' }, castShadow: true, receiveShadow: false, lightLayers: 3, localLights: 'none', decalLayers: 0, occluder: true, seeThrough: true }],
   materials: [{ '*': 'mat-a', Bark: 'mat-b' }],
   materialParams: [{ 'mat-a': { tint: '#aabbcc', speed: 2, offset: [1, 2] } }],
@@ -980,7 +981,7 @@ function runAllProbes(): void {
   // The named collision layers.
   probe('materialProfiles', contentErrors, contentDoc({ materialProfiles: [{ profileId: 'oak', name: 'Oak', density: 700, friction: 0.6, restitution: 0.2, flowRate: 0, gameData: { footstep: 'wood' } }] }), '/materialProfiles', block('materialProfiles'), 'materialProfiles:');
   probe('lightLayers', contentErrors, contentDoc({ lightLayers: ['world', '', 'characters'] }), '/lightLayers', block('lightLayers'), 'lightLayers:');
-  probe('netEndpoints', contentErrors, contentDoc({ netEndpoints: [{ id: 'game', url: 'wss://game.example.com/socket', playUrl: 'ws://localhost:9001/game' }] }), '/netEndpoints', block('netEndpoints'), 'netEndpoints:');
+  probe('netEndpoints', contentErrors, contentDoc({ netEndpoints: [{ id: 'game', url: 'wss://game.example.com/socket', playUrl: 'ws://localhost:9001/game', address: 'player' }] }), '/netEndpoints', block('netEndpoints'), 'netEndpoints:');
   probe('collisionLayers', contentErrors, contentDoc({ collisionLayers: ['props', 'units'] }), '/collisionLayers', block('collisionLayers'), 'collisionLayers:');
   // The project save schema.
   probe('saveSchema', contentErrors, contentDoc({ saveSchema: { version: 3, slots: 5, migrations: [{ from: 1, name: 'v1to2' }], sections: ['grid', 'storage'], legacyWorld: false, thumbnail: { width: 160, height: 90, format: 'webp', quality: 0.8 }, settings: [{ key: 'hints', type: 'bool', default: true }] } }), '/saveSchema', block('saveSchema'), 'saveSchema:');

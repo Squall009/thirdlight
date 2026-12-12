@@ -45,6 +45,32 @@ describe('Play diagnostics within the relay bound', () => {
     expect(validateBridgePreviewToEditor(msg(fit)).ok).toBe(true);
   });
 
+  it('keeps the voxel world\'s row: other lists, log lines and parts go first; its rows only before the errors', () => {
+    // A world's row as the runtime reports it (its streaming state, a few kilobytes).
+    const world = (id: string) => ({ entity: id, world: 'thistledown', state: 'streaming', regions: Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, state: 'ready' })) });
+    const voxelWorlds = [world('world-a')];
+    const reads = Array.from({ length: 2000 }, (_, i) => ({ assetId: `asset-${i}`, bytes: i }));
+    const lines = Array.from({ length: 12 }, (_, i) => entry(i));
+    const d = { runtime: { state: 'running', errors: lines, errorCount: 12, voxelWorlds, effects: Array.from({ length: 300 }, (_, i) => ({ id: `fx-${i}`, kind: 'fire-building', at: [i, 0, 0] })), splines: { note: 'y'.repeat(6000) } }, assetReads: reads, renderer: { note: 'x'.repeat(9000) }, buildId: 'b' };
+    expect(bytes(d)).toBeGreaterThan(PLAY_DIAGNOSTICS_MAX_BYTES);
+    type Fit = { runtime: { voxelWorlds?: unknown[]; errors: unknown[]; effects?: unknown[]; splines?: unknown }; trimmed: { lists: Record<string, number>; omitted: string[]; logEntries: number; errorEntries: number } };
+    const fit = fitPlayDiagnostics(d) as Fit;
+    expect(bytes(fit)).toBeLessThanOrEqual(PLAY_DIAGNOSTICS_MAX_BYTES);
+    // Every other list lost rows, parts were left out, and the world's row is whole.
+    expect(fit.runtime.voxelWorlds).toEqual(voxelWorlds);
+    expect(fit.trimmed.lists['runtime.voxelWorlds']).toBeUndefined();
+    expect(fit.trimmed.lists['assetReads']).toBeGreaterThan(0);
+    expect(fit.trimmed.omitted.length).toBeGreaterThan(0);
+    // Its rows go only when nothing else is left, before the errors.
+    const errs = Array.from({ length: 3 }, (_, i) => ({ ...entry(i), code: 'behavior_error', reason: 'error' }));
+    const tight = fitPlayDiagnostics({ runtime: { state: 'running', errors: errs, errorCount: 3, voxelWorlds: [world('a'), world('b'), world('c'), world('d')] }, renderer: { note: 'x'.repeat(9000) } }, 4096) as Fit;
+    expect(bytes(tight)).toBeLessThanOrEqual(4096);
+    expect(tight.trimmed.omitted).toEqual(['renderer']);
+    expect(tight.trimmed.lists['runtime.voxelWorlds']).toBeGreaterThan(0);
+    expect(tight.trimmed.errorEntries).toBe(0);
+    expect(tight.runtime.errors).toHaveLength(3);
+  });
+
   it('cuts the other lists before the play log, oldest first, and leaves whole parts out after them', () => {
     const reads = Array.from({ length: 2000 }, (_, i) => ({ assetId: `asset-${i}`, bytes: i }));
     const fit = fitPlayDiagnostics({ runtime: { errors: [entry(1)] }, assetReads: reads, buildId: 'b' }) as { assetReads: { assetId: string }[]; runtime: { errors: unknown[] }; trimmed: { logEntries: number; lists: Record<string, number> } };

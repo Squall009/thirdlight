@@ -138,7 +138,7 @@ describe('a connection across scenes and runs', () => {
     };
     let restartAt = -1;
     const sample = (stepIndex: number): ActionFrame => (stepIndex === restartAt ? ({ stepIndex, ui: [{ kind: 'restart', doc: '', widget: '', name: '' }] } as ActionFrame) : { stepIndex });
-    const net = new NetHost({ game: url }, socketTransport());
+    const net = new NetHost({ addresses: { game: url } }, socketTransport());
     const now = { t: 0 };
     const res = instantiateRuntime({ snapshot, registry, modules: [spec.id], actions: { sample }, settings: SETTINGS, clock: () => now.t, driver: { kind: 'manual' }, voxels: ports, net } as never);
     if (!res.ok) throw new Error(`instantiate failed: ${JSON.stringify(res.error)}`);

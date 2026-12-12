@@ -32,6 +32,9 @@ Shows an imported 3D model (a whole file or one named piece of it).
 | `scatter` | JSON: `ScatterRule[]` ([ScatterRule](types-p-u.md#type-scatter-rule)) |  |  | **Ground cover.** Cover rules ({cover: true, …}, the scatter rule format) on its faces that look up, made near the camera (the Ground cover panel). (written by a tool; scripts read) |
 | `affectsLighting` | bool | `false` |  | **Affects lighting.** Blocks light in a voxel world: its shape is stamped into the world's lighting occupancy (never its voxels). On for large static props (boulders, trees); off for small ones, which only receive light. (stored only when not the default; scripts read) |
 | `stamp` | bool | `true` |  | **Stamped.** Off: a Static object never stamps its model's cells into a voxel world's prop overlay (on, the default: a Static object whose model has a stamp does). (stored only when not the default; scripts read) |
+| `lod` | object |  |  | **Levels of detail.** This object's own switch points in place of its model's (absent: the model's Levels of detail): a piece that shares a file with larger pieces switches at its own sizes. (scripts read) |
+| `lod.screenSizes` | list of number, 1–8 items |  |  | **Switch sizes.** Below each screen size (the share of the view's height the piece covers) the next level takes over; decreasing, each in (0, 1], 1-8. |
+| `lod.cullSize` | number |  | > 0, < 1, step 0.001 | **Cull size.** Below this screen size the object is not drawn (absent: always drawn; less than 1). |
 
 <a id="component-box"></a>
 ## box — Box
@@ -316,7 +319,7 @@ Presses into what this object moves through: foliage bends away round it and sta
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `radius` | number |  | 0.05 – 50, step 0.05, m | **Radius.** Metres round the body it presses within (absent: the body's radius plus 0.3 m). (scripts read) |
-| `strength` | number | `1` | 0 – 4, step 0.05 | **Strength.** How far foliage lies down at the body: 1 bends a plant's tip by its own height; 0 presses nothing. (scripts read) |
+| `strength` | number | `1` | 0 – 4, step 0.05 | **Strength.** How far foliage lies down at the body: 1 bends a plant's tip by its own height; 0 presses nothing. (scripts read and write) |
 | `recovery` | number | `1` | 0 – 30, step 0.1, s | **Recovery.** Seconds what it pressed takes to stand up again behind the object. (scripts read) |
 
 <a id="component-spline"></a>

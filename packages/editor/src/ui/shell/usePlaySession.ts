@@ -34,6 +34,22 @@ export interface PlayInfo {
 /** A relay request's list of names (sections, UI view model keys), as the backend checked it; absent when not sent. */
 const stringList = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
 
+/** A relay's answer as the preview gave it: ok and the named keys, or its error. */
+function outcome(r: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = { ok: r.ok };
+  if (r.ok === true) for (const k of keys) if (r[k] !== undefined) out[k] = r[k];
+  if (r.ok !== true) out.error = r.error;
+  return out;
+}
+
+/** File a stopped recording's text in the game folder, then answer the control with the file (or why it was not filed). */
+async function fileRecording(client: SessionClient, playSessionId: string, r: Record<string, unknown>, text: string, ack: (frame: Record<string, unknown>) => void): Promise<void> {
+  const result = r.result as Record<string, unknown>;
+  const filed = await client.playRecording(playSessionId, text);
+  const recording = { ...(result.recording as Record<string, unknown>), ...(filed.ok ? { file: filed.file, bytes: filed.bytes } : { error: filed.message.slice(0, 512) }) };
+  ack({ type: 'game.control.ack', relayId: r.relayId, ok: true, result: { ...result, recording } });
+}
+
 export function usePlaySession(
   cfg: MutableRefObject<ReturnType<typeof readEditorConfig>>,
   clientRef: MutableRefObject<SessionClient | null>,
@@ -290,12 +306,6 @@ export function usePlaySession(
     });
     // Relay results: the preview's exact answer goes back to the backend.
     const ack = (frame: Record<string, unknown>): void => clientRef.current?.sendRelayAck(frame);
-    const outcome = (r: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> => {
-      const out: Record<string, unknown> = { ok: r.ok };
-      if (r.ok === true) for (const k of keys) if (r[k] !== undefined) out[k] = r[k];
-      if (r.ok !== true) out.error = r.error;
-      return out;
-    };
     bridge.on('tl.screenshot.result', (m) => {
       const r = m as Record<string, unknown>;
       ack({ type: 'screenshot.ack', relayId: r.relayId, ...outcome(r, ['dataUrl', 'width', 'height', 'stale']) });
@@ -322,6 +332,8 @@ export function usePlaySession(
         setPlaySaveNote(r.ok === true ? 'The Play save was cleared (restart Play to start without it).' : 'Clearing the Play save failed.');
         return;
       }
+      // A stopped recording: its text is filed in the game folder first, and the answer names the file (or why not).
+      if (r.ok === true && typeof r.recording === 'string' && clientRef.current !== null) return void fileRecording(clientRef.current, playInfo.playSessionId, r, r.recording, ack);
       ack({ type: 'game.control.ack', relayId: r.relayId, ...outcome(r, ['result']) });
     });
     bridge.on('tl.game.observe.result', (m) => {

@@ -286,6 +286,11 @@ read the same field.
   presses nothing) and `recovery` (seconds, default 1). A subject without
   it uses these defaults. Projects that used the older `foliageBend`
   component open with it renamed (same fields).
+- A script changes how hard an object presses while the game runs
+  (`ctx.entity(id).set('interactor', { strength: 0.2 })`: a creature
+  crouching, a vehicle's engine off); the field presses with it the frame
+  after, a save keeps it and a new run puts the authored value back. Its
+  `radius` and `recovery` stay as authored.
 - A scatter or cover rule's `bendAway` (0–4, default 1; the rule card's
   *Gives way* slider) scales how readily its copies give way (0 for trees
   or rocks drawn with a foliage material).
@@ -295,9 +300,14 @@ read the same field.
   strength and recovery), with the same falloff, lean and recovery behind a
   moving subject; other objects with the component do not press there.
 - `tl_diagnostics` `renderer.interaction` lists the objects pressing now
-  (each with its ease in) and the field's state (stamps, passes, centre,
-  bytes). The frame profiler shows its page time as *interaction field*
-  and its state in *Counters*.
+  (each with its ease in), the field's state (stamps, passes, centre,
+  bytes) and `pageTime`: the field's stage on the page's thread as the
+  frame profiler measured it over its last frames (gathering what presses,
+  submitting the pass, and the ripples and fog presence that read it):
+  `frames` it ran in, `meanMs` and `maxMs`. It is page time, not the
+  GPU's; the GPU's share is measured with the particles' (*particles and
+  the interaction field* in the GPU measurement). The frame profiler shows
+  the same span as *interaction field* and the state in *Counters*.
 - Cost: nothing until something presses (no texture on the GPU, no pass);
   then about 2 MiB of GPU memory, one compute pass a frame while anything in
   it still moves or stands up again (none while everything pressing stands

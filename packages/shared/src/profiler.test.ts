@@ -28,6 +28,24 @@ describe('the span recorder', () => {
     expect(f!.spans.find((s) => s.name === 'cull')!.depth).toBe(1);
   });
 
+  it("reads a span's time over the frames it ran in: each frame's runs summed, their mean and largest; a job lane's runs left out", () => {
+    const r = new SpanRecorder('page', 4, 8);
+    const pass = r.span('field pass', 'effects');
+    const other = r.span('draw', 'render');
+    expect(r.spanTime(pass)).toEqual({ frames: 0, meanMs: 0, maxMs: 0 });
+    // Five frames (the ring keeps four): the pass twice in the second, not at all in the third.
+    const runs = [[1], [2, 4], [], [3], [5]];
+    runs.forEach((ms, f) => {
+      r.beginFrame(f * 100);
+      for (const m of ms) r.add(pass, f * 100 + 1, m);
+      r.add(other, f * 100 + 50, 9);
+      r.job(pass, 0, f * 100 + 60, 7);
+      r.endFrame(f * 100 + 90);
+    });
+    expect(r.spanTime(pass)).toEqual({ frames: 3, meanMs: (6 + 3 + 5) / 3, maxMs: 6 });
+    expect(r.spanTime(pass, 2)).toEqual({ frames: 2, meanMs: 4, maxMs: 5 });
+  });
+
   it('keeps the last frames of the ring, oldest first, and counts spans past a frame\'s room', () => {
     const r = new SpanRecorder('sim', 3, 2);
     const id = r.span('step', 'scripts');

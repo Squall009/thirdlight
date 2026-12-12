@@ -81,6 +81,8 @@ export interface RuntimeSnapshot {
    * values against them; built from the manifest by `materialCatalogOf`).
    */
   materialCatalog?: import('./material-params').RuntimeMaterialCatalog;
+  /** Optional: each shipped effect's public parameters (`ctx.effects.setParams` checks names and values against them; built by `effectParametersOf`). */
+  effectParameters?: import('./presentation-requests').RuntimeEffectParameters;
   /** Optional: every project material the game ships (a material swap may name only these). */
   materialIds?: readonly string[];
   /** Optional: the project save schema (`content.saveSchema`; `ctx.saves`). */

@@ -297,6 +297,32 @@ export class SpanRecorder {
     return out;
   }
 
+  /**
+   * The time a span took in the kept closed frames it ran in (of the last `last`): how many frames, its mean and its
+   * largest ms a frame (every run of it in a frame summed, its nested spans included). Reads without making spans.
+   */
+  spanTime(id: SpanId, last: number = this.frames): { readonly frames: number; readonly meanMs: number; readonly maxMs: number } {
+    let frames = 0;
+    let sum = 0;
+    let max = 0;
+    for (const s of this.keptSlots(this.closed - last)) {
+      let ms = 0;
+      let ran = false;
+      const n = this.fCount[s]!;
+      for (let k = 0; k < n; k++) {
+        const i = s * this.spansPerFrame + k;
+        if (this.sName[i] !== id || this.sLane[i] !== NO_LANE) continue;
+        ms += this.sMs[i]!;
+        ran = true;
+      }
+      if (!ran) continue;
+      frames += 1;
+      sum += ms;
+      if (ms > max) max = ms;
+    }
+    return { frames, meanMs: frames === 0 ? 0 : sum / frames, maxMs: max };
+  }
+
   /** Frames closed so far. */
   get frameCount(): number {
     return this.closed;

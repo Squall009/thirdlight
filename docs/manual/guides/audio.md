@@ -51,7 +51,7 @@ Settings… → Audio**.
    `{"folder": "assets/audio", "labels": ["sfx"]}`. Each file becomes an
    asset named after it (`hum`, `blip`). Over MCP, `tl_content_upload
    {dataBase64, writeTo: "assets/audio/hum.wav"}` writes a file there first.
-2. Load type and preload ([`setAssetOptions`](../reference/ops-detail-a-s.md#op-setAssetOptions)):
+2. Load type and preload ([`setAssetOptions`](../reference/ops-detail-s-w.md#op-setAssetOptions)):
    `{"assetId": "hum", "loadType": "decode-on-load", "preload": true}` when
    the defaults do not fit (`loadType` also `decode-while-playing` or
    `stream`; `null` goes back to the default).

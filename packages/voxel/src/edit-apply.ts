@@ -26,8 +26,9 @@
  */
 import { chunkKey, chunkOfKey, cellInWorld, type ChunkCoord, type ChunkGrid } from './coords';
 import { CellDelta, chunkScratch, DELTA_CELL_BYTES, encodeDenseChunk, exportOrAir } from './cell-delta';
-import { type BrushEdit, type CopyEdit, type EditMode, type EditVoxel, type GasMode, type FloodEdit, type StampEdit, type VoxelEditCommand } from './edit-command';
+import { type BrushEdit, type CopyEdit, type EditMode, type FillEdit, type EditVoxel, type GasMode, type FloodEdit, type StampEdit, type VoxelEditCommand } from './edit-command';
 import { copyBoxes, copyValues } from './edit-copy';
+import { maskRows, rowHolds } from './edit-mask';
 import { floodBox, floodFill, floodSpec, gasSmoothWrites, SMOOTH_READ_MARGIN_CELLS, surfaceWrites, type EachCovered, type ReadCell } from './edit-surface';
 import { scratchImage, uniformImage } from './palette-chunk';
 import { encodePaletteImage } from './palette-codec';
@@ -359,7 +360,7 @@ function strokePlan(grid: ChunkGrid, cmd: VoxelEditCommand, stamps: StampResolve
     case 'fill': {
       const [x0, y0, z0] = cmd.min;
       const [x1, y1, z1] = cmd.max;
-      return { box: { minX: x0, minY: y0, minZ: z0, maxX: x1, maxY: y1, maxZ: z1 }, mode: cmd.mode, smooth: false, ...(cmd.voxel !== undefined ? { voxel: cmd.voxel } : {}), cover: () => () => 1 };
+      return { box: { minX: x0, minY: y0, minZ: z0, maxX: x1, maxY: y1, maxZ: z1 }, mode: cmd.mode, smooth: false, ...(cmd.voxel !== undefined ? { voxel: cmd.voxel } : {}), cover: fillCover(cmd) };
     }
     case 'stamp': {
       const found = stamps?.(cmd.stamp.id);
@@ -374,6 +375,29 @@ function strokePlan(grid: ChunkGrid, cmd: VoxelEditCommand, stamps: StampResolve
     case 'copy':
       return copyPlan(cmd);
   }
+}
+
+/**
+ * A fill's coverage: 1 in every cell of its box, or with a mask only in the columns it sets (their rows read once);
+ * a chunk none of whose columns the mask sets is left as it is.
+ */
+function fillCover(cmd: FillEdit): Plan['cover'] {
+  const mask = cmd.mask;
+  if (mask === undefined) return () => () => 1;
+  const rows = maskRows(mask, cmd.min, cmd.max);
+  const [x0, , z0] = cmd.min;
+  const sets = (row: readonly number[] | undefined, lo: number, hi: number): boolean => {
+    if (row === undefined) return false;
+    for (let k = 0; k < row.length; k += 2) if (row[k]! <= hi && row[k + 1]! > lo) return true;
+    return false;
+  };
+  const cover: Cover = (x, _y, z) => (rowHolds(rows[z - z0]!, x - x0) ? 1 : 0);
+  return (grid, cx, _cy, cz) => {
+    const lo = cx * grid.edge - x0;
+    const hi = lo + grid.edge - 1;
+    for (let z = cz * grid.edge - z0, end = z + grid.edge; z < end; z++) if (sets(rows[z], lo, hi)) return cover;
+    return null;
+  };
 }
 
 /** A copy: the cells it can change are its destination's (and with `move` its source's), the chunks it touches both boxes'. */

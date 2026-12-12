@@ -363,6 +363,7 @@ export const BEHAVIOR_API_SKIPPED: readonly { path: string; reason: string }[] =
   {"path":"random.stream().pick","reason":"a list's random item is Seeded random integer with the list's Get item"},
   {"path":"random.pick","reason":"a list's random item is Seeded random integer with the list's Get item"},
   {"path":"audio.events","reason":"a list of records; the Sound finished node checks one handle"},
+  {"path":"effects.setParams","reason":"the values are named parameters of an effect, which a graph input cannot take yet"},
   {"path":"debug.command","reason":"a debug command is declared in code (typed arguments, an optional handler)"},
   {"path":"voxels.world","reason":"a world handle; the voxel nodes act on the first world loaded"},
   {"path":"voxels.raycast","reason":"a ray's origin and direction are points, which a graph input cannot take yet"},

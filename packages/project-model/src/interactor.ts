@@ -29,6 +29,9 @@ export interface InteractorComponent {
   recovery?: number;
 }
 
+/** The interactor values a running game's scripts wrote over the authored ones (`ctx.entity(id).set('interactor', …)`). */
+export type InteractorOverride = Readonly<Pick<InteractorComponent, 'strength'>>;
+
 export const INTERACTOR_FIELDS: readonly string[] = Object.freeze(['radius', 'strength', 'recovery']);
 
 export const INTERACTOR_DEFAULTS = Object.freeze({

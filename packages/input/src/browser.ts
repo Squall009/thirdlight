@@ -35,6 +35,8 @@ import { createPointerChannel } from './browser-pointer';
 import { createRebind, type CaptureInputOptions, type CapturedInput } from './browser-rebind';
 import { createInputStatus } from './browser-status';
 import { createUiChannel, uiKeys, type UiKeys, type UiSample } from './browser-ui';
+import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
+import { PAD_IN_USE_AXIS } from './virtual-pad';
 import type { InputBindingOptions } from './types';
 
 export type { CaptureInputOptions, CapturedInput } from './browser-rebind';
@@ -124,6 +126,8 @@ export interface BrowserInputSource extends ActionSource {
    * name the pad family from it.
    */
   activeDeviceInfo(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null };
+  /** A virtual pad (an input exercise's) was used: it becomes the last-used device, as a real pad does. */
+  useVirtualPad(): void;
   /**
    * Listen for the next input for a rebind — a key (not
    * auto-repeat), a mouse button or wheel notch over the view, a fresh pad
@@ -428,7 +432,7 @@ export function attachBrowserInput(
         lastPads = Array.from(list, (gp) => (gp && gp.connected !== false && gp.mapping === 'standard' ? { buttons: padButtons(gp), axes: padAxes(gp) } : null));
         if (active !== null) {
           activeSlot = Array.prototype.indexOf.call(list, active) as number;
-          if (active.buttons.some((b) => b?.pressed === true) || active.axes.some((v) => Math.abs(v ?? 0) > 0.5)) usePad(clipDeviceId(active.id));
+          if (active.buttons.some((b) => b?.pressed === true) || active.axes.some((v) => Math.abs(v ?? 0) > PAD_IN_USE_AXIS)) usePad(clipDeviceId(active.id));
         }
       } catch (error) {
         markUnavailable('gamepad', `getGamepads failed: ${messageOf(error)}; keyboard-only`);
@@ -483,6 +487,10 @@ export function attachBrowserInput(
     },
     activeDeviceInfo(): { device: 'keyboard' | 'gamepad'; gamepadId: string | null } {
       return { device: lastDevice, gamepadId: lastPadId };
+    },
+    /** A virtual pad (an input exercise's) was used: it is the last-used device until a key, the mouse or a real pad. */
+    useVirtualPad(): void {
+      if (!detached) usePad(VIRTUAL_PAD_ID);
     },
     captureInput: rebind.captureInput,
     setFrameInput(source: (() => InputStatusEntry | undefined) | null): void {

@@ -11,6 +11,9 @@
  * - **Roles**: each face of a cell whose role is drawn as a body near (the role traits table's `nearBody`) against a
  *   cell whose role is not, tinted by its cell's role ({@link roleTints}, one colour a row of the table). An unlit
  *   debug tint: nothing of a game draws it.
+ * - **Barriers**: the same faces round the cells a game never draws but its walkers and bodies meet (a row drawn
+ *   neither near nor far that blocks walkers: the barrier), in one tint ({@link BARRIER_TINT}). The world editor shows
+ *   it while it is open, so a designer sees the bounds they mark.
  *
  * Positions are metres less `origin` (cells; a page's floating origin, or none), three floats a vertex, six vertices a
  * square; colours three floats a vertex.
@@ -88,6 +91,17 @@ function pieceColour(key: number, piece: number, out: number[]): number[] {
  */
 export function roleTints(table: readonly RoleTraits[] = ROLE_TRAITS): readonly (readonly [number, number, number] | null)[] {
   return table.map((t, i) => (t.name !== null && t.nearBody ? (hslColour((i * 0.618034) % 1, 0.75, 0.55) as [number, number, number]) : null));
+}
+
+/** The Barriers view's tint: a magenta no surface of the world is likely to carry. */
+export const BARRIER_TINT: readonly [number, number, number] = Object.freeze([0.95, 0.2, 0.85]) as readonly [number, number, number];
+
+/**
+ * The Barriers view's tint of each row of a role traits table: {@link BARRIER_TINT} for a row drawn nowhere (not near,
+ * not far) whose cells block walkers, null for every other row.
+ */
+export function barrierTints(table: readonly RoleTraits[] = ROLE_TRAITS): readonly (readonly [number, number, number] | null)[] {
+  return table.map((t) => (t.name !== null && !t.nearBody && !t.farBody && t.blocksWalkers !== false ? BARRIER_TINT : null));
 }
 
 /** The roles the Roles view tints, by name, with their colours (the view's legend). */
@@ -194,7 +208,19 @@ export interface RoleCellSource {
  * world; absent: the grid is the world's). Counts the faces by role name. The tints are `table`'s ({@link roleTints}).
  */
 export function roleOverlayGeometry(src: RoleCellSource, min: readonly [number, number, number], max: readonly [number, number, number], origin: OverlayCells, table: readonly RoleTraits[] = ROLE_TRAITS, place?: (p: number[]) => void): OverlayGeometry & { readonly counts: Readonly<Record<string, number>> } {
-  const tints = roleTints(table);
+  return tintedOverlayGeometry(src, min, max, origin, table, roleTints(table), place);
+}
+
+/**
+ * The Barriers overlay over chunks `min`–`max` of a grid: as {@link roleOverlayGeometry}, the faces of the cells
+ * {@link barrierTints} tints against every other cell, counted by role name.
+ */
+export function barrierOverlayGeometry(src: RoleCellSource, min: readonly [number, number, number], max: readonly [number, number, number], origin: OverlayCells, table: readonly RoleTraits[] = ROLE_TRAITS, place?: (p: number[]) => void): OverlayGeometry & { readonly counts: Readonly<Record<string, number>> } {
+  return tintedOverlayGeometry(src, min, max, origin, table, barrierTints(table), place);
+}
+
+/** Each face of a cell whose role has a tint against a cell whose role has none, in its cell's tint (both views' builder). */
+function tintedOverlayGeometry(src: RoleCellSource, min: readonly [number, number, number], max: readonly [number, number, number], origin: OverlayCells, table: readonly RoleTraits[], tints: readonly (readonly [number, number, number] | null)[], place?: (p: number[]) => void): OverlayGeometry & { readonly counts: Readonly<Record<string, number>> } {
   const g = src.grid;
   const E = g.edge;
   const nx = max[0] - min[0] + 1;

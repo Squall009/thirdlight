@@ -96,7 +96,7 @@ export const UNASSIGNED_ROLE: RoleTraits = Object.freeze<RoleTraits>({ name: nul
  * first by rank: whole-cell bodies before ground, so a wall standing in a
  * node of ground keeps its block and the ground's surface closes round it;
  * walls and their footings before floors, so a wall meeting a slab keeps
- * its height; terrain, then a prop (only where no other body holds). Where no body holds: a liquid, then an opening,
+ * its height; terrain, then a prop (only where no other body holds); a barrier is never kept. Where no body holds: a liquid, then an opening,
  * then a gas, so a gas takes a coarser cell only where the world without it
  * has air there (a doorway full of mist is still the doorway the levels
  * above measure and close).
@@ -117,7 +117,10 @@ export const ROLE_TRAITS: readonly RoleTraits[] = Object.freeze([
   // collide, block walkers and stop light, partly covered ones let light through by the share they leave; open to the
   // regions; held in a coarser cell after every other body, so a crown stays where a trunk is too thin to hold.
   /* 11 */ Object.freeze<RoleTraits>({ name: 'prop', nearBody: false, farBody: true, stopsLight: true, blocksWalkers: 'whole', collides: 'whole', regions: false, medium: 'none', shape: 'cover', portal: false, frame: false, mip: 'far', mipRank: 10 }),
-  /* 12 */ UNASSIGNED_ROLE,
+  // A barrier (the bounds a designer marks): drawn nowhere, near or far, and kept in no coarser level; a cell of it
+  // blocks walkers and collides at any coverage, and is open to light, the regions and everything that reads what is
+  // drawn. A cell holds one value, so a liquid or a gas does not enter it (as with a prop's cells).
+  /* 12 */ Object.freeze<RoleTraits>({ name: 'barrier', ...OPEN, blocksWalkers: true, collides: true, medium: 'none', shape: 'cover', mip: 'never', mipRank: -1 }),
   /* 13 */ UNASSIGNED_ROLE,
   /* 14 */ UNASSIGNED_ROLE,
   /* 15 */ UNASSIGNED_ROLE,

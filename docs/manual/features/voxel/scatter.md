@@ -82,6 +82,7 @@ species:
 | `blobShadow` | large only: a soft dark disc of this radius (metres) on the ground under each plant near the camera (none when left out) |
 | `impostorSize` | large only: a plant smaller on screen than this share of the view's height draws as an impostor, a flat picture of the model (left out: its model all the way) |
 | `bendAway` | how readily the plants give way to a passing interactor, a factor on its push (0: never; 1 when left out) |
+| `lod` | the plants' own `{screenSizes?, cullSize?}` in place of their model's (as `setAssetOptions` takes them; left out: the model's): a shrub sharing a tree's file switches at its own sizes |
 
 **What an impostor costs, and what you see.** An impostor is opt-in: a species
 without `impostorSize` draws its model's levels as far as plants are drawn (its

@@ -51,7 +51,7 @@ import { AMBIENT_OCCLUSION_KINDS, OCCLUSION_CULLING_MODES, RENDER_SCALE_MAX, REN
 import { LIGHT_TYPES, MAX_TAGS } from './types-v3';
 import { WIND_DEFAULTS, WIND_LIMITS } from './wind';
 import { asset, bool, color, enm, entity, ID, int, json, list, map, NAME, num, obj, ref, scene, str, vec2, vec3, when } from './descriptor-builders';
-import { NET_URL_MAX_LENGTH } from './net-endpoints';
+import { NET_ADDRESS_PLAYER, NET_URL_MAX_LENGTH } from './net-endpoints';
 import { ASSET_KINDS, type ContentBlockDescriptor, type DescriptorJson, type DescriptorUnit, type FieldDescriptor, type ListFieldDescriptor, type ObjectFieldDescriptor } from './descriptor-types';
 import { MODE_ITEM } from './descriptor-components';
 
@@ -714,8 +714,9 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
     required: false,
     value: list('netEndpoints', 'Network endpoints', 'One entry per server, unique ids.', obj('*', 'Endpoint', 'A server a script connects to by its id.', [
       str('id', 'Id', 'What a script opens it by: a lower-case letter, then lower-case letters, digits, _ or -.', { required: true, minLength: 1, maxLength: 32 }),
-      str('url', 'Address', `The wss:// address an exported game connects to (up to ${NET_URL_MAX_LENGTH} characters; no user name, password, query or fragment).`, { required: true, minLength: 1 }),
+      str('url', 'Address', `The wss:// address an exported game connects to (up to ${NET_URL_MAX_LENGTH} characters; no user name, password, query or fragment). Required unless the player chooses the address; then the default.`, { minLength: 1 }),
       str('playUrl', 'Play address', `The address Play connects to instead (wss://, or ws:// for localhost and private addresses; up to ${NET_URL_MAX_LENGTH} characters).`, { minLength: 1 }),
+      enm('address', 'Player chooses', 'player: the game passes the address the player typed to ctx.net.open(id, { url }) (wss://; in Play also ws:// to localhost or 127.0.0.1); the addresses above are then only its default. Absent: the declared address is the one.', [NET_ADDRESS_PLAYER]),
     ]), { default: [] }),
     ops: ['setNetEndpoints'],
   },

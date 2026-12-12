@@ -6,8 +6,11 @@
  * `NetHost` is that port wherever the simulation runs: in the simulation
  * worker (the default), in the page (single-thread mode), in Node (tests).
  * It looks each endpoint id up in the addresses the place it runs gives it
- * (Play: the project's Play addresses; an export: its deploy file) and opens
- * the link through a transport:
+ * (Play: the project's Play addresses; an export: its deploy file), or, for
+ * an endpoint whose address the player chooses, takes the address the open
+ * carries once the project model's address rules accept it (the last check
+ * before a socket: the runtime passes the script's string through). It
+ * opens the link through a transport:
  *
  * - the socket transport (`net-socket.ts`): binary WebSocket messages, the
  *   constructor of the thread it runs in;
@@ -20,6 +23,7 @@
  * thread with no transport, a link refused or dropped, a received message
  * over the size limit, a send the link's buffer has no room for.
  */
+import { netPlayerUrlProblem } from '@thirdlight/project-model';
 import { NET_MESSAGE_MAX_BYTES, NET_REASON_MAX_LENGTH, NET_SEND_BUFFER_BYTES, type NetEventRecord, type NetPort, type NetRequest } from '@thirdlight/runtime';
 
 /** What a link reports (each callback may come at any time between steps). */
@@ -39,6 +43,18 @@ export interface NetLink {
 /** Opens links to addresses (one implementation per kind of link). */
 export interface NetTransport {
   connect(url: string, events: NetLinkEvents): NetLink;
+  /** A replay's transport: the recording's frames carry every event, a refusal included, so the host adds none. */
+  readonly recorded?: true;
+}
+
+/** Where a play's endpoints lead (see `NetHost`). */
+export interface NetHostConfig {
+  /** The addresses by endpoint id (a player-chosen endpoint's default, when it has one). */
+  readonly addresses: Readonly<Record<string, string>>;
+  /** The endpoint ids whose address the player chooses. */
+  readonly player?: readonly string[];
+  /** Play (a typed `ws://` may lead to localhost or 127.0.0.1); absent or false: an export (`wss://` only). */
+  readonly inPlay?: boolean;
 }
 
 /** What a replay's recorded transport was asked to send. */
@@ -56,6 +72,7 @@ export function recordedTransport(): NetTransport & { readonly counts: RecordedT
   const counts = { links: 0, messages: 0, bytes: 0 };
   return {
     counts,
+    recorded: true,
     connect(): NetLink {
       counts.links += 1;
       return {
@@ -79,21 +96,32 @@ const CLOSE_TOO_BIG = 1009;
 /** The close code the host uses when the play ends. */
 const CLOSE_NORMAL = 1000;
 
+/** The refusal of an address (`rule`: the address rule, `fixed`, or `none` for a missing one), within a close reason's length. */
+const refusal = (rule: string, text: string): string => `address refused (${rule}): ${text}`;
+
 const clip = (text: string): string => (text.length > NET_REASON_MAX_LENGTH ? text.slice(0, NET_REASON_MAX_LENGTH) : text);
 
 /** The network port of one play (see the module comment). */
 export class NetHost implements NetPort {
   readonly endpoints: readonly string[];
+  readonly playerEndpoints: readonly string[];
+  private readonly addresses: Readonly<Record<string, string>>;
+  private readonly player: ReadonlySet<string>;
+  private readonly inPlay: boolean;
   private sink: ((event: NetEventRecord) => void) | null = null;
   private readonly links = new Map<number, NetLink>();
   private disposed = false;
 
   constructor(
-    private readonly addresses: Readonly<Record<string, string>>,
+    config: NetHostConfig,
     private readonly transport: NetTransport | null,
     private readonly clock: () => number = () => performance.now(),
   ) {
-    this.endpoints = Object.freeze(Object.keys(addresses).sort());
+    this.addresses = config.addresses;
+    this.player = new Set(config.player ?? []);
+    this.inPlay = config.inPlay === true;
+    this.endpoints = Object.freeze(Object.keys(config.addresses).sort());
+    this.playerEndpoints = Object.freeze([...this.player].sort());
   }
 
   now(): number {
@@ -111,7 +139,7 @@ export class NetHost implements NetPort {
 
   request(r: NetRequest): void {
     if (this.disposed) return;
-    if (r.op === 'open') this.connect(r.conn, r.endpoint);
+    if (r.op === 'open') this.connect(r.conn, r.endpoint, r.url);
     else if (r.op === 'send') {
       const link = this.links.get(r.conn);
       // A connection closed meanwhile: its close event is on its way, the send goes nowhere.
@@ -133,13 +161,29 @@ export class NetHost implements NetPort {
   }
 
   private fail(conn: number, message: string): void {
+    // A replay's frames already hold this failure's events as they arrived when it was recorded.
+    if (this.transport?.recorded === true) return;
     this.emit({ c: conn, k: 'error', reason: clip(message) });
     this.emit({ c: conn, k: 'close', code: CLOSE_ABNORMAL, reason: '' });
   }
 
-  private connect(conn: number, endpoint: string): void {
-    const url = this.addresses[endpoint];
-    if (url === undefined) return this.fail(conn, `no address for the endpoint "${endpoint}" where the game runs`);
+  /** The address an open leads to, or the refusal's reason. */
+  private addressOf(endpoint: string, typed: string | undefined): { url: string } | { refused: string } {
+    const declared = this.addresses[endpoint];
+    if (!this.player.has(endpoint)) {
+      if (typed !== undefined) return { refused: refusal('fixed', `endpoint "${endpoint}" has a fixed address`) };
+      return declared === undefined ? { refused: `no address for the endpoint "${endpoint}" where the game runs` } : { url: declared };
+    }
+    if (typed === undefined) return declared === undefined ? { refused: refusal('none', `endpoint "${endpoint}" has no default address; open it with a url`) } : { url: declared };
+    const problem = netPlayerUrlProblem(typed, this.inPlay);
+    // The parsed form goes to the socket, never the raw string.
+    return problem !== null ? { refused: refusal(problem.rule, problem.text) } : { url: new URL(typed).href };
+  }
+
+  private connect(conn: number, endpoint: string, typed: string | undefined): void {
+    const address = this.addressOf(endpoint, typed);
+    if ('refused' in address) return this.fail(conn, address.refused);
+    const url = address.url;
     if (this.transport === null) return this.fail(conn, 'this thread cannot open network connections');
     let closed = false;
     const events: NetLinkEvents = {

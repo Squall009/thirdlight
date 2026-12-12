@@ -47,7 +47,7 @@ import { brightnessHeight } from './height-pixels';
 import { decodeImage, sourceFormat, type DecodedImage } from './image-decode';
 import { makeImageThumbnail } from './image-thumbnail';
 import { joinUastcLayers, KTX2_TRANSFER_LINEAR, KTX2_TRANSFER_SRGB, readKtx2 } from './ktx2-container';
-import { encodeUastcStriped, type UastcEncode } from './ktx2-striped';
+import { assembleUastcStripes, encodeUastcStriped, planUastcStripes, type UastcEncode, type UastcStripeJob, type UastcStripePlan } from './ktx2-striped';
 
 export type Ktx2Mode = 'color' | 'normal' | 'data';
 export const KTX2_MODES: readonly Ktx2Mode[] = ['color', 'normal', 'data'];
@@ -67,6 +67,12 @@ export const KTX2_SOURCE_PIXELS_MAX = 12 * 1024 * 1024;
  * three times 128 MiB, beside the encoder's own memory at a full stripe.
  */
 export const KTX2_IMAGE_PIXELS_MAX = 2 * 4096 * 4096;
+/**
+ * The stripe size the worker pool encodes a large image in: a 4096² top level in eight stripes, so the pool's
+ * workers share it beside the one encode of the levels below (2048² with its mips, the longest job). On one
+ * thread a 4096² normal map took 155 s, about four times a 2048² one; the blocks are the same at any stripe size.
+ */
+export const KTX2_STRIPE_PIXELS = 2 * 1024 * 1024;
 
 export type Ktx2EncodeResult =
   | { ok: true; ktx2: Uint8Array; source: { format: 'png' | 'jpeg' | 'webp'; width: number; height: number } }
@@ -127,8 +133,8 @@ export async function decodeTextureRgba(bytes: Uint8Array, maxPixels: number): P
   }
 }
 
-/** Encode one PNG, JPEG or WebP to KTX2 in this thread (the worker runs this too). */
-export async function encodeKtx2(bytes: Uint8Array, mode: Ktx2Mode): Promise<Ktx2EncodeResult> {
+/** A source decoded and checked for encoding, or why it cannot be. */
+async function readKtx2Source(bytes: Uint8Array): Promise<{ ok: true; format: 'png' | 'jpeg' | 'webp'; img: DecodedImage } | Extract<Ktx2EncodeResult, { ok: false }>> {
   const format = sourceFormat(bytes);
   if (format === 'ktx2') return { ok: false, code: 'texture_encode_unsupported', message: 'the texture is already KTX2 (import it without ktx2 encoding)' };
   if (format === null) return { ok: false, code: 'texture_encode_unsupported', message: 'not a PNG, JPEG or WebP image' };
@@ -141,11 +147,41 @@ export async function encodeKtx2(bytes: Uint8Array, mode: Ktx2Mode): Promise<Ktx
   if (img.width * img.height > KTX2_IMAGE_PIXELS_MAX) {
     return { ok: false, code: 'texture_encode_unsupported', message: `KTX2 encoding takes at most ${KTX2_IMAGE_PIXELS_MAX} pixels (${img.width}×${img.height} is larger; 4096×8192 fits)` };
   }
+  return { ok: true, format, img };
+}
+
+/** A striped image's encodes, for a caller that runs them on several threads (`assembleUastcStripes` joins them). */
+export interface Ktx2StripedPlan {
+  planned: UastcStripePlan & { source: { format: 'png' | 'jpeg' | 'webp'; width: number; height: number } };
+}
+
+/**
+ * Encode one PNG, JPEG or WebP to KTX2 in this thread, or, for an image past `pixelsMax` (UASTC in stripes), its
+ * plan: the encodes it takes, each its own pixels, with stripes of at most `stripePixels`.
+ */
+export async function planKtx2(bytes: Uint8Array, mode: Ktx2Mode, pixelsMax = KTX2_SOURCE_PIXELS_MAX, stripePixels = KTX2_STRIPE_PIXELS): Promise<Ktx2EncodeResult | Ktx2StripedPlan> {
+  const read = await readKtx2Source(bytes);
+  if (!read.ok) return read;
+  const { format, img } = read;
+  if (img.width * img.height <= pixelsMax) return encodeWhole(bytes, mode, format, img);
+  return { planned: { ...planUastcStripes(img.data, img.width, img.height, mode, pixelsMax, stripePixels), source: { format, width: img.width, height: img.height } } };
+}
+
+/** Encode one PNG, JPEG or WebP to KTX2 in this thread (the worker runs this too). */
+export async function encodeKtx2(bytes: Uint8Array, mode: Ktx2Mode): Promise<Ktx2EncodeResult> {
+  const read = await readKtx2Source(bytes);
+  if (!read.ok) return read;
+  const { format, img } = read;
   // Past one encode: UASTC in stripes (the mode's colour space and normal preset), assembled.
   if (img.width * img.height > KTX2_SOURCE_PIXELS_MAX) {
     const striped = await encodeStriped(img.data, img.width, img.height, mode);
     return striped.ok ? { ok: true, ktx2: striped.ktx2, source: { format, width: img.width, height: img.height } } : striped;
   }
+  return encodeWhole(bytes, mode, format, img);
+}
+
+/** One encode of a whole image with its mip chain (the mode's format: ETC1S colour, UASTC normal and data). */
+async function encodeWhole(bytes: Uint8Array, mode: Ktx2Mode, format: 'png' | 'jpeg' | 'webp', img: DecodedImage): Promise<Ktx2EncodeResult> {
   try {
     const colour = mode === 'color';
     const ktx2 = await ktx2Encoder.encodeToKTX2(bytes, {
@@ -434,6 +470,18 @@ export function uastcEncodeOf(mode: Ktx2Mode, effort?: EncodeEffort): UastcEncod
   };
 }
 
+/** One stripe job of a plan, encoded in this thread (the worker's `stripe` message). */
+export async function encodeStripeJob(job: UastcStripeJob, mode: Ktx2Mode): Promise<{ ok: true; ktx2: Uint8Array } | { ok: false; code: 'texture_encode_failed'; message: string }> {
+  const r = await uastcEncodeOf(mode)(job.rgba, job.width, job.height, job.mips);
+  return r.ok ? r : { ok: false, code: 'texture_encode_failed', message: r.message };
+}
+
+/** A plan's encodes joined in this thread (the worker's `assemble` message: the top levels are compressed here). */
+export function assembleStripeJobs(plan: Pick<UastcStripePlan, 'width' | 'height' | 'topStripes'>, ktx2s: readonly Uint8Array[]): { ok: true; ktx2: Uint8Array } | { ok: false; code: 'texture_encode_failed'; message: string } {
+  const r = assembleUastcStripes(plan, ktx2s);
+  return r.ok ? { ok: true, ktx2: r.ktx2 } : { ok: false, code: 'texture_encode_failed', message: r.message };
+}
+
 /**
  * One image past the encoder's limit as a UASTC KTX2 with its full mip
  * chain (`encodeUastcStriped`): each stripe and the lower levels encoded
@@ -633,7 +681,7 @@ export function ktx2EncoderThreads(cores = availableParallelism(), memory = memo
   return Math.max(1, Math.min(KTX2_ENCODER_THREADS_MAX, cores - KTX2_ENCODER_CORES_SPARE, byMemory));
 }
 
-type WorkerAnswer = Ktx2EncodeResult | Ktx2PackResult | Ktx2ComposeResult | TextureDecodeResult | { thumbnail: Uint8Array | null };
+type WorkerAnswer = Ktx2EncodeResult | Ktx2StripedPlan | Ktx2PackResult | Ktx2ComposeResult | TextureDecodeResult | { thumbnail: Uint8Array | null };
 interface WorkerJob {
   readonly id: number;
   readonly message: unknown;
@@ -654,11 +702,14 @@ interface PoolWorker {
  * independent jobs (a decal atlas's pages, an array's layers, two arrays)
  * run side by side. A worker is started when a job finds none free and
  * ended once idle; a crashed worker fails its job, and the next job starts
- * a fresh one.
+ * a fresh one. An image past the encoder's limit is planned in a worker
+ * and its stripes encoded as separate jobs, so the pool shares one large
+ * texture too (`stripes`: the limit and stripe size; tests make them small).
  */
-export function createWorkerTextureEncoder(workerUrl: URL, options: { idleMs?: number; threads?: number } = {}): TextureEncoder & { readonly workerRunning: boolean; readonly workersRunning: number } {
+export function createWorkerTextureEncoder(workerUrl: URL, options: { idleMs?: number; threads?: number; stripes?: { pixelsMax: number; stripePixels: number } } = {}): TextureEncoder & { readonly workerRunning: boolean; readonly workersRunning: number } {
   const idleMs = options.idleMs ?? KTX2_WORKER_IDLE_MS;
   const threads = Math.max(1, Math.min(KTX2_ENCODER_THREADS_MAX, Math.floor(options.threads ?? ktx2EncoderThreads())));
+  const stripes = options.stripes ?? { pixelsMax: KTX2_SOURCE_PIXELS_MAX, stripePixels: KTX2_STRIPE_PIXELS };
   const pool: PoolWorker[] = [];
   const queue: WorkerJob[] = [];
   let next = 1;
@@ -745,7 +796,26 @@ export function createWorkerTextureEncoder(workerUrl: URL, options: { idleMs?: n
     },
     async encode(bytes, mode) {
       const { copies, moved } = copied([bytes]);
-      return (await run({ bytes: copies[0], mode }, moved)) as Ktx2EncodeResult;
+      const first = (await run({ plan: { bytes: copies[0], pixelsMax: stripes.pixelsMax, stripePixels: stripes.stripePixels }, mode }, moved)) as Ktx2EncodeResult | Ktx2StripedPlan;
+      if (!('planned' in first)) return first;
+      const { planned } = first;
+      const fail = (message: string): Ktx2EncodeResult => ({ ok: false, code: 'texture_encode_failed', message: `KTX2 encoding in stripes failed: ${message}` });
+      // The last job (the levels below, with their mips) is the longest: it is queued first.
+      const last = planned.jobs.length - 1;
+      const order = [last, ...planned.jobs.keys()].slice(0, planned.jobs.length);
+      const answers = new Array<Ktx2EncodeResult>(planned.jobs.length);
+      await Promise.all(order.map(async (i) => {
+        const job = planned.jobs[i]!;
+        answers[i] = (await run({ stripe: job, mode }, [job.rgba.buffer as ArrayBuffer])) as Ktx2EncodeResult;
+      }));
+      const ktx2s: Uint8Array[] = [];
+      for (const [i, a] of answers.entries()) {
+        if (!a.ok) return fail(planned.jobs[i]!.mips ? a.message : `a ${planned.jobs[i]!.width}×${planned.jobs[i]!.height} stripe: ${a.message}`);
+        ktx2s.push(a.ktx2);
+      }
+      const plan = { width: planned.width, height: planned.height, topStripes: planned.topStripes };
+      const joined = (await run({ assemble: { plan, ktx2s }, mode }, ktx2s.map((k) => k.buffer as ArrayBuffer))) as Ktx2EncodeResult;
+      return joined.ok ? { ok: true, ktx2: joined.ktx2, source: planned.source } : fail(joined.message);
     },
     async pack(sources, layers, mode, lossless = [], effort, uastc) {
       const s = copied(sources);

@@ -353,7 +353,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     report.reimported.push({ assetId: e.assetId, file: e.file!, version: next?.currentVersion ?? e.version + 1, reason: 'converted_again', oldDigest: e.digest, newDigest: c.convertedFrom.sourceDigest as string });
   };
 
-  async function runCheck(projectId: string, options: { reimport: boolean; relocate: boolean }): Promise<{ ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string }> {
+  async function runCheck(projectId: string, options: { reimport: boolean; relocate: boolean; assetIds?: readonly string[] }): Promise<{ ok: true; report: AssetFileCheckReport } | { ok: false; code: string; message: string }> {
     const report: AssetFileCheckReport = { relocated: [], reimported: [], rebuilt: [], failed: [], sidecarProblems: [], resources: null, checked: null };
     // Resource and scene files first (a material a new file brings may name an asset the check re-imports next).
     if (options.relocate) {
@@ -376,7 +376,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     // Only the files the folder watch saw change are looked at, as Unity's refresh with directory monitoring
     // (every file when the watch cannot be relied on: the first check after an open, a lost event, no watch).
     // A moved file shows as changed at its old path, so moves are still followed.
-    let files = await service.assetFilesYielding(projectId, { changedOnly: true });
+    let files = await service.assetFilesYielding(projectId, options.assetIds !== undefined ? { assetIds: options.assetIds } : { changedOnly: true });
     if (!files.ok) return { ok: false, code: files.error.code, message: files.error.message ?? files.error.code };
     const missing = files.entries.filter((e) => e.status === 'missing');
     if (options.relocate && missing.length > 0) {
@@ -407,7 +407,7 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
     return { ok: true, report };
   }
 
-  const serialized = (projectId: string, options: { reimport: boolean; relocate: boolean }): ReturnType<typeof runCheck> => {
+  const serialized = (projectId: string, options: { reimport: boolean; relocate: boolean; assetIds?: readonly string[] }): ReturnType<typeof runCheck> => {
     const before = running.get(projectId) ?? Promise.resolve(null);
     const next = before.then(() => runCheck(projectId, options), () => runCheck(projectId, options));
     running.set(projectId, next);
@@ -454,6 +454,12 @@ export function createAssetFileCheck(deps: AssetFileCheckDeps) {
       });
       return done;
     },
+    /**
+     * These assets' files hashed against their versions, each changed one
+     * imported again as the check does (a folder import's files already
+     * imported), after any check running. Moves are left to the whole check.
+     */
+    reimportChanged: (projectId: string, assetIds: readonly string[]): ReturnType<typeof runCheck> => serialized(projectId, { reimport: true, relocate: false, assetIds }),
     /**
      * Before Play and export (Unity refreshes its asset database before
      * entering Play mode): a file changed on disk is imported again, and the

@@ -231,7 +231,7 @@ describe('layer kinds', () => {
 describe('stroke command v8: layer', () => {
   const brush = { grid: 0, kind: 'brush', shape: 'sphere', size: [2, 2, 2], points: [0, 0, 0], mode: 'dig', smooth: false };
   it('names the layer a stroke lands on, and a version 7 stroke reads as before', () => {
-    expect(VOXEL_EDIT_VERSION).toBe(8);
+    expect(VOXEL_EDIT_VERSION).toBeGreaterThanOrEqual(8);
     expect(canonicalEditCommand({ v: 8, ...brush, layer: 3 }).layer).toBe(3);
     expect('layer' in canonicalEditCommand({ v: 8, ...brush })).toBe(false);
     expect(canonicalEditCommand({ v: 7, ...brush })).toEqual({ v: 7, ...brush, size: [2, 2, 2] });

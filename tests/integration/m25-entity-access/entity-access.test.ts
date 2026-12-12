@@ -290,7 +290,7 @@ async function run(mode: Mode): Promise<Outcome> {
       hidden: [...(rt.hiddenEntities?.() ?? [])].sort(),
       inactive: [...(rt.inactiveEntities?.() ?? [])].sort(),
       lights: [...(rt.lightOverrides?.() ?? new Map())],
-      fogVolumes: [...(rt.fogVolumeOverrides?.() ?? new Map())],
+      fogVolumes: [...(rt.writtenVisuals?.().fogVolumes ?? new Map())],
       writes: d.ok ? d.diagnostics.entityWrites : null,
       errors: d.ok ? d.diagnostics.errors : [],
     };

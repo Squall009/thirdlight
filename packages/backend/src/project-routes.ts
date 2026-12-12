@@ -17,6 +17,7 @@ import { listPacks, type createPackInstaller } from './packs';
 import type { ProblemLog, ProjectChecks } from './problems';
 import type { SessionRegistry } from './sessions';
 import { listTemplates } from './templates';
+import { voxelKitCheckState } from '@thirdlight/project-model/voxel-kit-check';
 
 type Query = Map<string, string>;
 
@@ -174,6 +175,25 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
   };
 
   /**
+   * GET /api/v1/projects/:projectId/content/voxel-kits[?voxelKitId=] — each voxel kit's whole check (paged): every
+   * rule's row with its state, each slot mesh's triangles and textures, the totals; the same check whose warnings
+   * and errors reach Problems.
+   */
+  const voxelKitsRoute = (req: IncomingMessage, res: ServerResponse, projectId: string, query: Query): void => {
+    if (!projectCall(req, res, projectId, 'GET')) return;
+    const reports = checks.voxelKitReports(projectId);
+    if (reports === null) {
+      sendError(res, sessionError('project_not_found', 'not_found', `project ${projectId} cannot be read`), 404);
+      return;
+    }
+    const limit = Math.min(128, Math.max(1, Number.parseInt(query.get('limit') ?? '50', 10) || 50));
+    const offset = Math.max(0, Number.parseInt(query.get('offset') ?? '0', 10) || 0);
+    const only = query.get('voxelKitId') ?? null;
+    const picked = reports.filter((r) => only === null || only === '' || r.voxelKitId === only);
+    sendJson(res, 200, { ok: true, projectId, total: picked.length, voxelKits: picked.slice(offset, offset + limit).map((r) => ({ ...r, state: voxelKitCheckState(r) })) });
+  };
+
+  /**
    * POST /api/v1/projects/:projectId/history/group {requestIds, origin} — commands one user action ran made one
    * undo step. Only the caller's own: every entry must carry the origin the caller sends (as it sent it on those
    * commands), so a client cannot fold an agent's or another tab's commands into its step. Not a mutation (no
@@ -272,5 +292,5 @@ export function makeProjectRoutes(deps: ProjectRoutesDeps) {
     sendJson(res, 200, { ok: true, projectId, total: list.length, problems: list.slice(-50), ...(rows !== null ? { materialProblems: rows.filter((r) => r.problems.length > 0).slice(0, 64) } : {}), ...(missing !== null ? { missingFiles: missing } : {}) });
   };
 
-  return { engineRoute, listProjectsRoute, resolveRoute, templatesRoute, packsRoute, materialsRoute, historyGroupRoute, addPackRoute, exportsRoute, problemsRoute };
+  return { engineRoute, listProjectsRoute, resolveRoute, templatesRoute, packsRoute, materialsRoute, voxelKitsRoute, historyGroupRoute, addPackRoute, exportsRoute, problemsRoute };
 }

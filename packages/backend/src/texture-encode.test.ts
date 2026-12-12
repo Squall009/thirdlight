@@ -12,7 +12,8 @@ import { describe, expect, it } from 'vitest';
 import { ktx2Info } from '@thirdlight/asset-pipeline';
 import { decodePngRgba } from '@thirdlight/project-model/png';
 
-import { createWorkerTextureEncoder, encodeKtx2, KTX2_ENCODER, KTX2_ENCODER_THREADS_MAX, KTX2_WORKER_MEMORY_BYTES, ktx2EncoderThreads, packKtx2 } from './texture-encode';
+import { encodeUastcStriped } from './ktx2-striped';
+import { createWorkerTextureEncoder, encodeKtx2, uastcEncodeOf, KTX2_ENCODER, KTX2_ENCODER_THREADS_MAX, KTX2_WORKER_MEMORY_BYTES, ktx2EncoderThreads, packKtx2 } from './texture-encode';
 import { webp } from './test-helpers';
 
 /** A PNG from raw scanlines (each row: filter byte 0 + the packed samples). */
@@ -236,6 +237,30 @@ describe('the encoder worker', () => {
     }
     expect(enc.workerRunning).toBe(false);
   }, 60_000);
+
+  it('shares an image past the encoder\'s limit across its workers: the same KTX2 as one thread\'s stripes', async () => {
+    // Small limits stand in for the encoder's 12 Mpix: a 256² image striped, its 128² levels one encode.
+    const side = 256;
+    const rgba = new Uint8Array(side * side * 4);
+    for (let i = 0; i < side * side; i++) rgba.set([(i * 37) & 255, (i * 11 + (i >> 8)) & 255, 200 + (i & 31), 255], i * 4);
+    const source = rgbaPng(side, side, (x, y) => [...rgba.subarray((y * side + x) * 4, (y * side + x) * 4 + 4)] as [number, number, number, number]);
+    const enc = createWorkerTextureEncoder(workerUrl, { idleMs: 5_000, threads: 3, stripes: { pixelsMax: 128 * 128, stripePixels: side * 16 } });
+    try {
+      const pooled = await enc.encode(source, 'normal');
+      expect(pooled.ok, JSON.stringify(pooled).slice(0, 200)).toBe(true);
+      // Seventeen jobs (sixteen stripes and the rest) kept every worker busy.
+      expect(enc.workersRunning).toBe(3);
+      const alone = await encodeUastcStriped(rgba, side, side, 'normal', 128 * 128, uastcEncodeOf('normal'));
+      expect(alone.ok).toBe(true);
+      if (!pooled.ok || !alone.ok) return;
+      expect(alone.encodes).toBe(5);
+      expect(pooled.source).toEqual({ format: 'png', width: side, height: side });
+      expect(Buffer.from(pooled.ktx2).equals(Buffer.from(alone.ktx2))).toBe(true);
+      expect(ktx2Info(pooled.ktx2)).toMatchObject({ width: side, height: side, levels: 9 });
+    } finally {
+      enc.dispose?.();
+    }
+  }, 120_000);
 
   it('the pool is small: the spare cores, a quarter of memory at a worker\'s peak, at most its cap', () => {
     const GiB = 1024 ** 3;

@@ -6,7 +6,10 @@
  * command. The command itself is the only write of project state; the files
  * stay where the user put them.
  *
- * What the import skipped (files already imported), what no importer takes
+ * After the command, a file already imported is imported again when it
+ * changed (its digest against its version's, as the file check does) and
+ * skipped when not.
+ * What the import skipped, what no importer takes
  * and what an importer refused is reported next to the command's result,
  * never a reason to refuse the rest.
  */
@@ -22,8 +25,10 @@ export interface FolderImportReport {
   folder: string;
   /** Files prepared for the command (the command's change lists the assets). */
   prepared: number;
-  /** Files the catalog already imports (not imported again). */
+  /** Files the catalog already imports, unchanged (not imported again). */
   skipped: { path: string; assetId: string }[];
+  /** Files the catalog already imports that changed: imported again (their assets' new versions), each its own undo step. */
+  reimported?: { path: string; assetId: string; version: number }[];
   /** Files no importer takes. */
   unsupported: { path: string; reason: string }[];
   /** Supported files an importer refused (why). */
@@ -90,6 +95,30 @@ export function createFolderImport(deps: FolderImportDeps) {
   }
 
   /**
+   * After the `importAssets` command (its own revision, as sent): the folder's files already imported, each changed
+   * one imported again by the file check's re-import (its own command and undo step), the rest left in `skipped`.
+   */
+  async function reimportKnown(projectId: string, report: FolderImportReport): Promise<void> {
+    const known = report.skipped;
+    if (known.length === 0) return;
+    const checked = await deps.assetFiles.reimportChanged(projectId, known.map((k) => k.assetId));
+    if (!checked.ok) {
+      report.rejected.push({ path: report.folder, code: checked.code, message: `the files already imported could not be checked: ${checked.message}` });
+      return;
+    }
+    const done = new Set<string>();
+    for (const r of checked.report.reimported) {
+      (report.reimported ??= []).push({ path: r.file, assetId: r.assetId, version: r.version });
+      done.add(r.assetId);
+    }
+    for (const f of checked.report.failed) {
+      report.rejected.push({ path: f.file ?? report.folder, code: f.code, message: f.message });
+      done.add(f.assetId);
+    }
+    report.skipped = known.filter((k) => !done.has(k.assetId));
+  }
+
+  /**
    * A new model file converted: its images extracted (its texture files,
    * written into `<model>_textures/` inside the folder, and the model itself
    * go into the same `importAssets`; the model names its textures by file,
@@ -132,7 +161,7 @@ export function createFolderImport(deps: FolderImportDeps) {
     return true;
   }
 
-  return { prepare };
+  return { prepare, reimportKnown };
 }
 
 export type FolderImport = ReturnType<typeof createFolderImport>;

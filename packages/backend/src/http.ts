@@ -34,7 +34,8 @@ export const bearerToken = (req: IncomingMessage): string | null => {
   return m?.[1] ?? null;
 };
 
-export const readBody = (req: IncomingMessage): Promise<BodyRead> =>
+/** The request's body, at most `max` bytes (the general 1 MiB bound by default; a route with larger bodies names its own). */
+export const readBody = (req: IncomingMessage, max: number = MAX_HTTP_BODY): Promise<BodyRead> =>
   new Promise((resolve) => {
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -42,9 +43,9 @@ export const readBody = (req: IncomingMessage): Promise<BodyRead> =>
     req.on('data', (chunk: Uint8Array) => {
       if (done) return;
       size += chunk.length;
-      if (size > MAX_HTTP_BODY) {
+      if (size > max) {
         done = true;
-        resolve({ ok: false, error: sessionError('invalid_request', 'validation', 'request body exceeds the 1 MiB bound') });
+        resolve({ ok: false, error: sessionError('invalid_request', 'validation', max === MAX_HTTP_BODY ? 'request body exceeds the 1 MiB bound' : `request body exceeds the ${max}-byte bound`) });
         return;
       }
       chunks.push(chunk);

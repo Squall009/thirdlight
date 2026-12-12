@@ -1,16 +1,16 @@
 /**
  * The Scene view's voxel debug views as its worker makes them (the View menu's Voxels: Regions, Walk graph,
- * Roles): each view on is built for each open world round where the view looks by the voxel world page's own
+ * Roles, Barriers): each view on is built for each open world round where the view looks by the voxel world page's own
  * builders (debug-overlay-geometry.ts) and sent to the page as arrays, again when what it reads changed, the focus
  * moved to another chunk or the view was switched on, at most twice a second. Regions cover the world's near ring
- * (its load radius and height); the walk graph and the roles cover the page's reach round the focus, as the voxel
+ * (its load radius and height); the walk graph, the roles and the barriers cover the page's reach round the focus, as the voxel
  * world page draws them (each standing cell or each surface face over the whole ring would be millions of faces).
- * A structure grid's roles are its own cells, placed where its object stands. Nothing is stored or lit.
+ * A structure grid's roles and barriers are its own cells, placed where its object stands. Nothing is stored or lit.
  */
 import { VOXEL_SIZE_M, type ChunkBox, type GridFrame, type VoxelStreamer, type WorldRingMetres } from '@thirdlight/voxel';
-import { OVERLAY_REBUILD_MS, PAGE_OVERLAY_REACH, regionOverlayGeometry, roleOverlayGeometry, walkOverlayGeometry, type OverlayCells, type OverlayReach } from './debug-overlay-geometry';
+import { barrierOverlayGeometry, OVERLAY_REBUILD_MS, PAGE_OVERLAY_REACH, regionOverlayGeometry, roleOverlayGeometry, walkOverlayGeometry, type OverlayCells, type OverlayReach } from './debug-overlay-geometry';
 import type { SceneRooms } from './scene-voxels-rooms';
-import type { SceneVoxelsOut, VoxelViewKind, VoxelViewsOn } from './scene-voxels-wire';
+import { VOXEL_VIEW_KINDS, type SceneVoxelsOut, type VoxelViewKind, type VoxelViewsOn } from './scene-voxels-wire';
 
 /** What a view reads of a world the worker streams. */
 export interface OverlayWorld {
@@ -23,7 +23,6 @@ export interface OverlayWorld {
 }
 
 const NO_ORIGIN: OverlayCells = Object.freeze({ x: 0, y: 0, z: 0 });
-const KINDS: readonly VoxelViewKind[] = ['regions', 'walk', 'roles'];
 
 /** The near ring's reach in chunks: the load radius across, the load height up and down. */
 export function ringReach(ring: WorldRingMetres, chunkEdge: number): OverlayReach {
@@ -38,7 +37,7 @@ interface Built {
 }
 
 export class SceneOverlays {
-  private on: VoxelViewsOn = { regions: false, walk: false, roles: false };
+  private on: VoxelViewsOn = { regions: false, walk: false, roles: false, barriers: false };
   /** Per world and view, what was last sent. */
   private readonly built = new Map<string, Map<VoxelViewKind, Built>>();
   /** Per world, chunks arrived, changed or left (what the roles read). */
@@ -61,7 +60,7 @@ export class SceneOverlays {
     this.on = { ...views };
     for (const w of worlds) {
       w.rooms.setWalk(views.walk);
-      for (const k of KINDS) {
+      for (const k of VOXEL_VIEW_KINDS) {
         if (was[k] && !views[k]) {
           this.built.get(w.name)?.delete(k);
           this.post({ t: 'overlay', world: w.name, kind: k, positions: new Float32Array(0), colours: new Float32Array(0), counts: {} }, []);
@@ -79,12 +78,12 @@ export class SceneOverlays {
   /** Builds what is due for `w` round where the view looks now, or once the rebuild interval has passed. */
   poke(w: OverlayWorld): void {
     const focus = this.focus();
-    if (focus === null || !KINDS.some((k) => this.on[k])) return;
+    if (focus === null || !VOXEL_VIEW_KINDS.some((k) => this.on[k])) return;
     const now = performance.now();
     const built = this.built.get(w.name) ?? new Map<VoxelViewKind, Built>();
     this.built.set(w.name, built);
     let wait = Infinity;
-    for (const k of KINDS) {
+    for (const k of VOXEL_VIEW_KINDS) {
       if (!this.on[k]) continue;
       const key = this.keyOf(w, k, focus);
       const b = built.get(k);
@@ -134,9 +133,10 @@ export class SceneOverlays {
       const r = PAGE_OVERLAY_REACH;
       const c = [focus.x >> s, focus.y >> s, focus.z >> s] as const;
       const read = (st: VoxelStreamer) => ({ grid: st.grid, chunk: (cx: number, cy: number, cz: number, out: Parameters<VoxelStreamer['overlay']['exportChunk']>[3]) => st.isResident(cx, cy, cz) && st.overlay.exportChunk(cx, cy, cz, out) });
-      const parts = [roleOverlayGeometry(read(w.streamer), [c[0] - r.across, c[1] - r.up, c[2] - r.across], [c[0] + r.across, c[1] + r.up, c[2] + r.across], NO_ORIGIN)];
+      const build = k === 'roles' ? roleOverlayGeometry : barrierOverlayGeometry;
+      const parts = [build(read(w.streamer), [c[0] - r.across, c[1] - r.up, c[2] - r.across], [c[0] + r.across, c[1] + r.up, c[2] + r.across], NO_ORIGIN)];
       // A grid's own cells, each vertex placed into the world where its object stands.
-      for (const g of w.grids()) parts.push(roleOverlayGeometry(read(g.streamer), g.extent.min, g.extent.max, NO_ORIGIN, undefined, (p) => p.splice(0, 3, ...g.frame.toWorld(p[0]!, p[1]!, p[2]!))));
+      for (const g of w.grids()) parts.push(build(read(g.streamer), g.extent.min, g.extent.max, NO_ORIGIN, undefined, (p) => p.splice(0, 3, ...g.frame.toWorld(p[0]!, p[1]!, p[2]!))));
       const counts: Record<string, number> = {};
       for (const p of parts) for (const [name, n] of Object.entries(p.counts)) counts[name] = (counts[name] ?? 0) + n;
       this.send(w.name, k, joined(parts.map((p) => p.positions)), joined(parts.map((p) => p.colours)), undefined, counts);

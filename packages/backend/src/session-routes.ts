@@ -292,9 +292,8 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         if (prep !== null && !prep.ok) {
           recordProblem(projectId, 'import', prep.code, `publishAsset: ${prep.message}`);
           // The textures' own command's refusal as it is (a stale revision is the publish's too).
-          const error: CommandError | null = refused;
-          if (error !== null) sendJson(res, statusFor((error as CommandError).cls), { ok: false, error: { ...(error as CommandError), message: prep.message } });
-          else sendJson(res, 400, { ok: false, error: { code: prep.code, cls: 'validation', message: prep.message } });
+          const error = refused as CommandError | null;
+          sendJson(res, error !== null ? statusFor(error.cls) : 400, { ok: false, error: error !== null ? { ...error, message: prep.message } : { code: prep.code, cls: 'validation', message: prep.message } });
           return;
         }
         if (prep !== null) extraction = prep.report;
@@ -310,6 +309,8 @@ export function makeSessionRoutes(ctx: SessionRoutesContext) {
         return;
       }
       const result = service.runCommand(env);
+      // A folder's files already imported that changed come in again after it (also when nothing in it was new).
+      if (folderReport !== null && folderImport !== undefined && (result.ok ? result.duplicated === false : result.error.code === 'no_change')) await folderImport.reimportKnown(projectId, folderReport);
       // What was prepared for it is used once (a refused or replayed publish leaves nothing behind).
       if (envelope.op === 'publishAsset' && typeof env['requestId'] === 'string') service.preparePublish(projectId, env['requestId'], null);
       if (result.ok && extraction !== null && result.duplicated === false) {

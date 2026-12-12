@@ -94,7 +94,8 @@ export function stampClassOfValue(v: number): number {
  */
 export function stampCellOfValue(v: number): number {
   const role = valueRole(v);
-  if (isCoverRole(role) && valueMaterial(v) !== MATERIAL_AIR) {
+  // A cover row that stops no light (a barrier) is open to the stamp, as to light everywhere.
+  if (isCoverRole(role) && roleStopsLight(role) && valueMaterial(v) !== MATERIAL_AIR) {
     const c = valueShape(v);
     return c === 0 ? STAMP_CLASS.open : STAMP_COVER_BASE + c;
   }

@@ -47,7 +47,7 @@ import {
   WAKE_INTERVAL_S,
   WAKE_MIN_SPEED_MS,
 } from '@thirdlight/runtime';
-import { FLUID_EFFECT_IDS } from '@thirdlight/project-model';
+import { FLUID_EFFECT_IDS, fixedStepHzOf } from '@thirdlight/project-model';
 import { chunkGrid, createWorldStore, FALL_SEARCH_CELLS, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WorkerPool, type PaletteStore } from '@thirdlight/voxel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RegionSet } from './regions';
@@ -135,6 +135,8 @@ interface Game {
   readonly owned: FluidEventRecord[];
   /** Runs `fn` with the script's ctx in its next step. */
   inStep<R>(fn: (ctx: Any) => R): Promise<R>;
+  /** Runs `fn` with the script's ctx in every step from now (null: none). */
+  each: { fn: ((ctx: Any) => void) | null };
   steps(n: number): Promise<void>;
   /** Steps until the player's column is loaded and it stands (or swims) still. */
   ready(): Promise<void>;
@@ -173,6 +175,7 @@ async function game(start: readonly number[], controller: Record<string, unknown
   let seenWater: unknown = null;
   let seenOwned: unknown = null;
   let job: ((ctx: Any) => void) | null = null;
+  const each: Game['each'] = { fn: null };
   const spec = createBehaviorModuleSpec({
     declaration: { properties: [] } as never,
     artifact: artifact('probe', (ctx) => {
@@ -190,6 +193,7 @@ async function game(start: readonly number[], controller: Record<string, unknown
       const j = job;
       job = null;
       j?.(ctx);
+      each.fn?.(ctx);
     }),
   });
   const registry = createSimulationRegistry();
@@ -234,6 +238,7 @@ async function game(start: readonly number[], controller: Record<string, unknown
     water,
     owned,
     wind,
+    each,
     inStep: async (fn) => {
       let out: { r: unknown } | null = null;
       job = (ctx) => void (out = { r: fn(ctx) });
@@ -415,6 +420,44 @@ describe("the fluids' effects", () => {
         expect(Math.abs(w.position[1] + 0.5)).toBeLessThan(0.01);
       }
       // A quarter second apart (15 ticks of the test's 60 a second), counted in the simulation's steps.
+      const gaps = wakes.slice(1).map((w, i) => w.taken - wakes[i]!.taken);
+      expect(gaps.filter((d) => d === WAKE_INTERVAL_S * 60).length).toBeGreaterThan(gaps.length / 2);
+    } finally {
+      g.dispose();
+    }
+  });
+
+  it('an object a script moves through the lake (an interactor, no body) goes in once and leaves a wake at its rate; a still one leaves none', { timeout: 180_000 }, async () => {
+    // Origins half a metre under the still level (-0.5 m): the wader walked across at 0.63 m/s, the post never moved.
+    const wader = { id: 'wader', components: { transform: T([2, -1, -4]), interactor: {} } };
+    const post = { id: 'post', components: { transform: T([9, -1, 4]), interactor: {} } };
+    const g = await game([-2, STAND_Y, 0], {}, () => ({ x: 0, y: 0 }), [wader, post]);
+    try {
+      await g.ready();
+      const from = g.fx.length;
+      // Four seconds of script moves, one a step (each lands at its step's end).
+      const perStep = 0.63 / fixedStepHzOf(SETTINGS as { fixed_step_hz?: number });
+      let x = 2;
+      g.each.fn = (ctx) => {
+        x += perStep;
+        ctx.entity('wader').set('transform', { position: [x, -1, -4] });
+      };
+      await g.steps(240);
+      g.each.fn = null;
+      const enters = g.water.filter((e) => e.type === 'fluidEnter').map((e) => e.entity);
+      expect(enters.filter((id) => id === 'wader')).toEqual(['wader']);
+      expect(enters.filter((id) => id === 'post')).toEqual(['post']);
+      const wakes = g.fx.slice(from).filter((r) => r.source === 'fluid' && r.op === 'play' && r.fluid?.kind === 'wake');
+      // One each quarter second of moving: about 16 over the four seconds, all on the wader's line behind it, none at the post.
+      expect(wakes.length).toBeGreaterThanOrEqual(14);
+      expect(wakes.length).toBeLessThanOrEqual(17);
+      for (const w of wakes) {
+        expect(w.effectId).toBe(FLUID_EFFECT_IDS.wake);
+        expect(Math.abs(w.position[2] + 4)).toBeLessThan(0.01);
+        expect(w.position[0]).toBeGreaterThan(1.5);
+        expect(w.position[0]).toBeLessThan(x);
+        expect(Math.abs(w.position[1] + 0.5)).toBeLessThan(0.01);
+      }
       const gaps = wakes.slice(1).map((w, i) => w.taken - wakes[i]!.taken);
       expect(gaps.filter((d) => d === WAKE_INTERVAL_S * 60).length).toBeGreaterThan(gaps.length / 2);
     } finally {

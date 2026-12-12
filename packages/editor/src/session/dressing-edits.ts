@@ -65,6 +65,27 @@ export function withSpecies(d: DressingDef, index: number, patch: Partial<Dressi
   }));
 }
 
+/** Entry `index` with its own LOD switch points patched (a field undefined is taken off; none left: the model's again). */
+export function withSpeciesLod(d: DressingDef, index: number, patch: { readonly screenSizes?: number[] | undefined; readonly cullSize?: number | undefined }): DressingDef {
+  const lod: { screenSizes?: number[]; cullSize?: number } = { ...(d.species[index]?.lod ?? {}) };
+  if ('screenSizes' in patch) {
+    if (patch.screenSizes === undefined || patch.screenSizes.length === 0) delete lod.screenSizes;
+    else lod.screenSizes = [...patch.screenSizes];
+  }
+  if ('cullSize' in patch) {
+    if (patch.cullSize === undefined) delete lod.cullSize;
+    else lod.cullSize = patch.cullSize;
+  }
+  return withSpecies(d, index, { lod: Object.keys(lod).length > 0 ? lod : undefined });
+}
+
+/** Screen sizes typed as a list ("0.6, 0.35 0.18"): the numbers, [] for nothing typed, null when a part is no number. */
+export function screenSizesFromText(text: string): number[] | null {
+  const parts = text.split(/[\s,;]+/).filter((x) => x !== '');
+  const out = parts.map(Number);
+  return out.every((v) => Number.isFinite(v)) ? out : null;
+}
+
 /** Entry `index` with condition `name` set (undefined: the condition is taken off; with none left the entry has no conditions). */
 export function withCondition<K extends DressingConditionName>(d: DressingDef, index: number, name: K, value: DressingConditions[K] | undefined): DressingDef {
   const s = d.species[index];

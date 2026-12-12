@@ -63,6 +63,8 @@ export const GAME_HOST_MESSAGES: readonly string[] = Object.freeze([
  * `attachBrowserInput` return value satisfies it; the edge is types-only). */
 export interface HostInputOwner {
   sample(stepIndex: number): ActionFrame;
+  /** The frame each step ran on, as applied (the runtime's recording hook; a tool's recording reads it). */
+  record?(frame: ActionFrame): void;
   sampleMenu(): MenuSample;
   markConfirmConsumed(): void;
   dispose(): void;

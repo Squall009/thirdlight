@@ -58,6 +58,14 @@ export class EffectStartBudget<P, Params> {
     this.built = 0;
   }
 
+  /** Waiting starts that `match` names start with other parameters (`change` of their own): a play changed before it began. */
+  retune(match: (w: WaitingStart<P, Params>) => boolean, change: (params: Params) => Params): void {
+    for (let i = 0; i < this.waiting.length; i++) {
+      const w = this.waiting[i]!;
+      if (match(w)) this.waiting[i] = { ...w, params: change(w.params) };
+    }
+  }
+
   /** Waiting starts that `gone` names are dropped (stopped, their entity gone). */
   drop(gone: (w: WaitingStart<P, Params>) => boolean): void {
     for (let i = this.waiting.length - 1; i >= 0; i--) if (gone(this.waiting[i]!)) this.waiting.splice(i, 1);

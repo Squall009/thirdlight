@@ -217,14 +217,23 @@ MCP's `tl_diagnostics`) as `voxel_kit_check` lines, one a rule:
 - **error** — something draws wrong or not at all: a `material` the project
   lacks, a mesh whose model is missing, unreadable or has no such
   node, a piece whose pivot is off its cell (turned by its slot rotation),
-  pieces using more than one texture set, trim rules T1, T2 and T4;
+  pieces using more than one texture set, trim rules T1, T2 and T4, and
+  T9 for a material map that is not square;
 - **warning** — a slot this engine does not know (kept, never drawn), a
   `material` with none of the three maps or a graph material, a mesh past
-  half a cell round its cell, a mesh made from a
+  half a cell round its cell, a material map not at the trim layout's
+  side (T9: its regions still hold, at another density) or whose size
+  cannot be read, a mesh made from a
   model version the project no longer has; never an empty slot (every slot
   is optional);
 - how many slots are filled, triangle counts and texture sizes are
   reported, never capped.
+
+The whole report, ok and info rows too (each rule's row, every slot mesh's
+triangles and embedded textures, the totals), is read with
+`GET /api/v1/projects/<project>/content/voxel-kits[?voxelKitId=]` or MCP
+`tl_content_query {target: "voxelKits", voxelKitId?}`: the same check, run
+when asked.
 
 A kit passes when it has no error. Trim rules (T1–T7, T9, T10) run only for
 kits with a trim layout: one naming the example layout `detail-trim` (marked

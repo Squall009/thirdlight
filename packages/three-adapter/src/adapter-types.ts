@@ -438,7 +438,17 @@ export interface SceneAdapterDiagnostics {
   /** See-through: whether it is on and armed, its subjects and their fades; ABSENT while it was never on. */
   seeThrough?: import('./see-through').SeeThroughDiagnostics;
   /** What presses into the interaction field now (each object with its ease in, 0–1) and the field's state; absent: nothing. */
-  interaction?: { objects: { id: string; ease: number }[]; field?: ReturnType<import('./interaction-field').InteractionField['state']>; fogPresence?: ReturnType<import('./fog-presence').FogPresence['state']> };
+  interaction?: {
+    objects: { id: string; ease: number }[];
+    field?: ReturnType<import('./interaction-field').InteractionField['state']>;
+    fogPresence?: ReturnType<import('./fog-presence').FogPresence['state']>;
+    /**
+     * The field's stage on the page's thread as the frame profiler measured it over its last frames (gathering what
+     * presses, submitting the pass, the ripples and fog presence that read it): frames it ran in, mean and largest ms.
+     * Page time, not the GPU's; absent before a frame ran it.
+     */
+    pageTime?: { readonly frames: number; readonly meanMs: number; readonly maxMs: number };
+  };
   /**
    * The precompiles (`renderer.compileAsync` before the first
    * present and after each scene attach): settled, failed (the frame then

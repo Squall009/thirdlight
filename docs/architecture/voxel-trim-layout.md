@@ -143,8 +143,9 @@ every triangle inside one region (err), **T2** no UV in gutters or reserved spac
 the layout's density (warn), **T4** U at the layout's rate from 0 along the run (its px a metre over its size: 0.25 a
 metre for `detail-trim`), read along the mesh axis its slot rotation turns onto the slot's run (the same axis the
 renderer uses; err), **T5** profiled strips on faces of their height (warn), **T6** end faces in a cap of the right
-size (warn), **T7** the meshes of one slot on the same regions (warn), **T9** the texture set's maps not checked yet
-(info), **T10** regions used (info). Grid features at 0.5 m (§2) are not checked (a recommendation).
+size (warn), **T7** the meshes of one slot on the same regions (warn), **T9** the maps of the material the kit names
+(`material`) against the layout's sheet: square (err) and at its side (warn: the regions hold, the density does not); no
+material named: info, **T10** regions used (info). Grid features at 0.5 m (§2) are not checked (a recommendation).
 
 ## 6. Worked examples: the two placeholder kits
 

@@ -8,8 +8,9 @@ import { describe, expect, it } from 'vitest';
 import type { EntityV3 } from '@thirdlight/project-model';
 
 import { GameplayBlocks, type BlocksEffectRequest, type BlocksHost } from './blocks';
-import { makeM2Runtime, probeSpec } from './m2-helpers';
-import type { EffectRequest, StepContext, TransformState } from './types';
+import { makeM2Runtime, probeSpec, v2Snapshot } from './m2-helpers';
+import { EFFECT_LIVE_HANDLES } from './presentation-requests';
+import type { EffectParamsResult, EffectRequest, StepContext, TransformState } from './types';
 
 const HZ = 120;
 const T = (x: number, y: number) => ({ position: [x, y, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
@@ -123,5 +124,93 @@ describe('ctx.effects (scripts)', () => {
     expect(state(taken)).toEqual(state(plain));
     // Without a taker the queue keeps only the newest 256.
     expect((plain.rt as unknown as { takeEffectRequests(): EffectRequest[] }).takeEffectRequests().length).toBeLessThanOrEqual(256);
+  });
+});
+
+describe('ctx.effects.setParams', () => {
+  const TABLE = { rain: [{ key: 'intensity', type: 'float', min: 0, max: 1 }, { key: 'tint', type: 'color' }], spark: [] };
+  /** A script: plays rain (1) and a spark (2) at step 2, changes them at step 3, stops rain at step 4 and changes it again. */
+  function run(table: unknown): { answers: EffectParamsResult[]; requests: EffectRequest[] } {
+    const answers: EffectParamsResult[] = [];
+    let rain = 0;
+    let spark = 0;
+    const h = makeM2Runtime({
+      snapshot: { ...(v2Snapshot() as object), ...(table !== undefined ? { effectParameters: table } : {}) },
+      modules: ['thirdlight.test-fx:probe'],
+      specs: [
+        probeSpec({
+          id: 'thirdlight.test-fx:probe',
+          phases: ['intent'],
+          step: (_phase, ctx: StepContext) => {
+            const fx = ctx.effects!;
+            if (ctx.stepIndex === 2) {
+              rain = fx.play('rain', { params: { intensity: 0.2 } });
+              spark = fx.play('spark');
+            }
+            if (ctx.stepIndex === 3) {
+              answers.push(fx.setParams(rain, { intensity: 0.8, tint: '#336699' }));
+              answers.push(fx.setParams(rain, { wetness: 1 }));
+              answers.push(fx.setParams(rain, { intensity: 4 }));
+              answers.push(fx.setParams(rain, { intensity: 'lots' as unknown as number }));
+              answers.push(fx.setParams(spark, { intensity: 1 }));
+              answers.push(fx.setParams(99, { intensity: 1 }));
+              answers.push(fx.setParams(rain, {}));
+            }
+            if (ctx.stepIndex === 4) {
+              fx.stop(rain);
+              answers.push(fx.setParams(rain, { intensity: 0.5 }));
+            }
+          },
+        }),
+      ],
+    });
+    h.boot();
+    for (let k = 1; k <= 10; k++) h.tick(k / 60);
+    return { answers, requests: (h.rt as unknown as { takeEffectRequests(): EffectRequest[] }).takeEffectRequests() };
+  }
+
+  it('changes a running play by its handle, refusing by name: unknown handle, unknown or private parameter, a bad value', () => {
+    const { answers, requests } = run(TABLE);
+    expect(answers.map((a) => (a.ok ? `ok ${a.changed}` : a.reason))).toEqual(['ok 2', 'unknown_param', 'invalid', 'invalid', 'unknown_param', 'unknown_handle', 'invalid', 'unknown_handle']);
+    expect(answers[1]!.ok === false && answers[1]!.message).toContain('"wetness"');
+    // Only the accepted change reaches the renderer, as a set of handle 1 carrying the values.
+    const sets = requests.filter((r) => r.op === 'set');
+    expect(sets.map((r) => ({ handle: r.handle, effectId: r.effectId, params: r.params }))).toEqual([{ handle: 1, effectId: 'rain', params: { intensity: 0.8, tint: '#336699' } }]);
+  });
+
+  it('without the effects\' table (a run not told them) only handles and value shapes are checked', () => {
+    const { answers } = run(undefined);
+    expect(answers.map((a) => (a.ok ? `ok ${a.changed}` : a.reason))).toEqual(['ok 2', 'ok 1', 'ok 1', 'ok 1', 'ok 1', 'unknown_handle', 'invalid', 'unknown_handle']);
+  });
+
+  it('remembers the newest plays only: a handle older than that many plays is refused as unknown', () => {
+    let first: EffectParamsResult | null = null;
+    let last: EffectParamsResult | null = null;
+    const h = makeM2Runtime({
+      modules: ['thirdlight.test-fx:probe'],
+      specs: [
+        probeSpec({
+          id: 'thirdlight.test-fx:probe',
+          phases: ['intent'],
+          step: (_phase, ctx: StepContext) => {
+            const fx = ctx.effects!;
+            // 32 plays a step (the per-step cap) until past the remembered count.
+            if (ctx.stepIndex <= Math.ceil(EFFECT_LIVE_HANDLES / 32) + 1) for (let i = 0; i < 32; i++) fx.play('spark');
+            else if (first === null) {
+              first = fx.setParams(1, { size: 1 });
+              last = fx.setParams(32 * (ctx.stepIndex - 1), { size: 1 });
+            }
+          },
+        }),
+      ],
+    });
+    h.boot();
+    for (let k = 1; k <= 60; k++) h.tick(k / 60);
+    expect(first).toMatchObject({ ok: false, reason: 'unknown_handle' });
+    expect(last).toMatchObject({ ok: true, changed: 1 });
+  });
+
+  it('a malformed effects table is a named snapshot error', () => {
+    expect(() => makeM2Runtime({ snapshot: { ...(v2Snapshot() as object), effectParameters: { 'Bad Id': [] } }, modules: [], specs: [] })).toThrow(/effectParameters/);
   });
 });

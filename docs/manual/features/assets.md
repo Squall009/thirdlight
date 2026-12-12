@@ -35,9 +35,12 @@ no count limit on either.
   the upload folder): every supported file in it and its subfolders becomes
   an asset named after its file (`assets/audio/voice/line-001.ogg` → an asset
   `line-001`; the id is the name made id-safe, `-2`, … when taken), with the
-  labels you type put on every one, in one command and one undo. Files
-  already imported are skipped, so importing a folder again brings only its
-  new files; files no importer takes or that an importer refuses are listed,
+  labels you type put on every one, in one command and one undo. Importing
+  a folder again brings its new files; a file already imported whose bytes
+  changed (its digest against its asset's version) is imported again as the
+  file check does it (a new version, its own undo step; `folderImport.reimported`),
+  even when nothing in the folder is new, and only unchanged files are
+  skipped; files no importer takes or that an importer refuses are listed,
   never fatal. MCP: `tl_command importAssets {folder, labels?, ktx2?}`; a
   folder from another machine is sent file by file with
   `tl_content_upload {dataBase64, writeTo}` first.
@@ -201,14 +204,22 @@ needed). Import a `.ktx2` as it is, or let the backend encode a PNG/JPEG on
 import: the project window's **texture import encoding** → *KTX2 colour (ETC1S)* for albedo and
 emissive art, *KTX2 normal map (UASTC)* for normal maps (MCP:
 `tl_content_upload {kind: "texture", ktx2: "color" | "normal"}`, then publish
-with the returned `convertedFrom`). Encoding takes seconds (a 2048² normal map
-about 40 s on the GPU host) in a worker thread; one encode takes up to 12
+with the returned `convertedFrom`). An uploaded image keeps only its KTX2: the
+publish files the encoded `.ktx2` into the game folder as the asset's own file
+(no PNG beside it, no encode setting; re-encoding means uploading the image
+again). An image already in the game folder imported with an encoding stays
+the asset's source (its KTX2 in the import cache, made again when missing), as
+do textures imported that way before. Encoding takes seconds to minutes (a 2048²
+normal map about 40 s on the engine's host) in a worker thread; one encode takes up to 12
 Mpix, and a larger image (up to 32 Mpix, e.g. an authored 4096² tile) is
-encoded in UASTC in stripes and put together, whatever its encoding (about
-40 s a 4096² map, without changing a texel the encoder made); WebP sources
+encoded in UASTC in stripes and put together, whatever its encoding, without
+changing a texel the encoder made. The stripes are separate jobs, so the
+encoder's workers share them: a 4096² normal map took about 2.5 min on one
+worker and about 50 s on four (the backend runs as many as the host's memory
+allows, at most four; a service capped at 8 GB runs one); WebP sources
 and data maps (ORM, masks) stay images (a WebP is decoded with libwebp,
 `@jsquash/webp`, pinned, and encoded like a PNG). The selected asset shows
-`KTX2 · ETC1S · n mip levels` and the original it was encoded from. UI
+`KTX2 · ETC1S · n mip levels` and, for an image in the game folder, the original it was encoded from. UI
 images, portraits and input glyphs are drawn by the page and need a PNG,
 JPEG or WebP. The encoder is the pinned `ktx2-encoder` package.
 *KTX2 data (UASTC, linear)* is for masks, heights and packed
@@ -366,6 +377,12 @@ does not move it) and scaled with the object's (or copy's) size.
   (absent: never). A model without levels and a cull size is culled as one;
   a model with levels culls its other parts (meshes outside its `_LOD`
   groups) where its first group is culled, as an instance set's copies are.
+- **Per placement**: the same `lod: {screenSizes?, cullSize?}` on a `model`
+  component (Inspector → Model → Levels of detail), on a scatter rule and on a
+  dressing species replaces the model's for that object, those copies or
+  those plants only (absent: the model's). A piece that shares a file with
+  larger pieces (a shrub, a stump or deadwood beside a tree) then switches
+  at its own sizes.
 - **Project** (Project Settings → Quality → Rendering): **LOD bias** (`lod_bias`,
   0.25–4, default 1) divides every switch point and cull size — 2 keeps every
   level twice as far, 0.5 halves the distances (cheaper); **LOD hysteresis**

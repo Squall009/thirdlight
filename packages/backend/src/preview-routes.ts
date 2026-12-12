@@ -9,6 +9,7 @@ import { BlobChangedError, type OpenBlobResult } from '@thirdlight/workspace';
 import { etagMatches, parsePlayBuildPath, type PlayBuildCache } from './play-build';
 
 import { hex } from './util';
+import { playConnectSources, type PlayNetConfig } from './static-routes';
 
 export interface PreviewRoutesContext {
   readonly config: BackendConfig;
@@ -20,7 +21,7 @@ export interface PreviewRoutesContext {
   readonly previewCsp: (nonce?: string, allowEval?: boolean, connect?: readonly string[]) => string;
   readonly locatorBaseHeaders: (res: ServerResponse) => void;
   readonly previewTemplate: () => string;
-  readonly previewShellHtml: (playSessionId: string, contentId: string, nonce: string, roots?: { cacheRoot: string; buildRoot: string | null }, net?: Readonly<Record<string, string>>) => string;
+  readonly previewShellHtml: (playSessionId: string, contentId: string, nonce: string, roots?: { cacheRoot: string; buildRoot: string | null }, net?: PlayNetConfig) => string;
   /** The prebuilt play scripts at digest-keyed URLs. */
   readonly playBuild: PlayBuildCache;
   /** COOP + COEP when the deployment asks for cross-origin isolation (`embeddable`: the play page itself). */
@@ -279,11 +280,11 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
         }
         const nonce = hex(16);
         res.setHeader('content-type', 'text/html; charset=utf-8');
-        res.setHeader('content-security-policy', previewCsp(nonce, needsBasis(set), Object.values(set.netAddresses)));
+        res.setHeader('content-security-policy', previewCsp(nonce, needsBasis(set), playConnectSources(set.netPlayer, set.netAddresses)));
         res.setHeader('referrer-policy', 'no-referrer');
         res.setHeader('cache-control', 'no-store');
         isolationHeaders(res, true);
-        res.end(previewShellHtml(psid, contentId, nonce, rootsOf(set), set.netAddresses));
+        res.end(previewShellHtml(psid, contentId, nonce, rootsOf(set), { addresses: set.netAddresses, player: set.netPlayer }));
         return;
       }
       // The prebuilt play scripts, by the play build's digest.
@@ -297,7 +298,7 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
         // A play with network endpoints asks for its scripts with `?content=` (its simulation worker connects under that policy).
         const netContent = query.get('content');
         const netSet = isContentId(netContent) ? playContent.get(netContent) : undefined;
-        sendImmutable(req, res, file, IMMUTABLE_MAX_AGE, netSet !== undefined ? Object.values(netSet.netAddresses) : []);
+        sendImmutable(req, res, file, IMMUTABLE_MAX_AGE, netSet !== undefined ? playConnectSources(netSet.netPlayer, netSet.netAddresses) : []);
         return;
       }
       // A play's voxel worlds, read under its locator (the locator is the permission).
@@ -343,11 +344,11 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
           }
           const nonce = hex(16);
           res.setHeader('content-type', 'text/html; charset=utf-8');
-          res.setHeader('content-security-policy', previewCsp(nonce, needsBasis(set), Object.values(set.netAddresses)));
+          res.setHeader('content-security-policy', previewCsp(nonce, needsBasis(set), playConnectSources(set.netPlayer, set.netAddresses)));
           res.setHeader('referrer-policy', 'no-referrer');
           res.setHeader('cache-control', 'no-store');
           isolationHeaders(res, true);
-          res.end(previewShellHtml(set.playSessionId, set.contentId, nonce, rootsOf(set), set.netAddresses));
+          res.end(previewShellHtml(set.playSessionId, set.contentId, nonce, rootsOf(set), { addresses: set.netAddresses, player: set.netPlayer }));
           return;
         }
         const verdict = locatorStatus(set);

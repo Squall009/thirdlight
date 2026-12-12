@@ -165,7 +165,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'materials', 'index', 'voxels'] },
+        target: { type: 'string', enum: ['assets', 'asset', 'prefabs', 'behaviors', 'integrity', 'game', 'projectFiles', 'materials', 'voxelKits', 'index', 'voxels'] },
         kind: { type: 'string', description: 'target="index": one kind (an asset kind, a resource kind such as prefab or material, or scene)' },
         id: { type: 'string', description: 'target="index": one id' },
         label: { type: 'string', description: 'target="index": only entries with this label' },
@@ -181,6 +181,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         sort: { type: 'string', enum: ['name', 'kind', 'path'], description: 'target="index": the order (default kind:id)' },
         descending: { type: 'boolean', description: 'target="index": the other way' },
         materialId: { type: 'string', description: 'target="materials": one material' },
+        voxelKitId: { type: 'string', description: 'target="voxelKits": one voxel kit' },
         check: { type: 'boolean', description: 'target="integrity": check the game folder first (moved files, changed files imported again)' },
         problems: { type: 'boolean', description: 'target="integrity": only the entries that are not ok (limit and offset page them; total counts them)' },
         withProblems: { type: 'boolean', description: 'target="materials": only materials whose graph has problems' },
@@ -189,6 +190,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         distances: { type: 'boolean', description: 'target="voxels" with points: the surfaces\' two distances too' },
         heights: { type: 'object', description: 'target="voxels": {min: [x, z], max: [x, z], step} a grid of top heights' },
         plants: { type: 'object', description: 'target="voxels": {tiles: [[tx, tz], …]} the large plants of those 256 m tiles' },
+        roles: { type: 'object', description: 'target="voxels": {min: [x, y, z], max: [x, y, z]} the world grid\'s cells in that box (metres) counted by role name (barrier cells among them)' },
         heightmap: { type: 'object', description: 'target="voxels" without world: {image, size?, metresPerPixel?, origin?, heights?, noData?} an image of the game folder (where tl_content_upload writeTo writes) read as a heightmap import reads it (size, format; with the placement the extent and heights it would write)' },
         dir: { type: 'string', description: 'target="projectFiles": a folder relative to the game folder ("" = the game folder)' },
         assetId: { type: 'string' },
@@ -459,6 +461,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         net: NET_SOURCES_SCHEMA,
         netLog: { type: 'boolean', description: 'each run also reports the newest network messages at its end (the observation\'s netMessages)' },
         frames: { type: 'array', minItems: 1, maxItems: 20000, items: { type: 'object' } },
+        recording: { type: 'string', description: 'instead of frames: a play\'s recording in the game folder (tl_game_control recordStop\'s recording.file) as the input script; its server side is net {endpointId: {source: "recording", file}}' },
         driver: { type: 'string', description: 'not taken here: a driver (the project\'s own Node module) runs from node tools/playtest.mjs <game folder> --driver <file>' },
         observe: {
           type: 'object',
@@ -926,6 +929,14 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
     const res = await ctx.client.contentMaterials(ctx.projectId, { ...(paged.args as { limit?: number; offset?: number }), ...(typeof a.materialId === 'string' ? { materialId: a.materialId } : {}), ...(a.withProblems === true ? { withProblems: true } : {}) });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
+  if (target === 'voxelKits') {
+    // Each kit's whole check: the rows (with ok and info), every slot mesh's triangles and textures, the totals.
+    const paged = pageArgs(a);
+    if (!paged.ok) return paged.error;
+    if (a.voxelKitId !== undefined && typeof a.voxelKitId !== 'string') return toolError('voxelKitId must be a string');
+    const res = await ctx.client.contentVoxelKits(ctx.projectId, { ...(paged.args as { limit?: number; offset?: number }), ...(typeof a.voxelKitId === 'string' ? { voxelKitId: a.voxelKitId } : {}) });
+    return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
+  }
   if (target === 'integrity') {
     if (a.check !== undefined && typeof a.check !== 'boolean') return toolError('check must be a boolean');
     if (a.problems !== undefined && typeof a.problems !== 'boolean') return toolError('problems must be a boolean');
@@ -999,7 +1010,7 @@ async function contentQuery(ctx: McpContext, a: Record<string, unknown>): Promis
   // Voxel worlds: the project's worlds, or one world's cells and surfaces at points, top heights, large plants by tile.
   if (target === 'voxels') {
     const args: Record<string, unknown> = {};
-    for (const k of ['world', 'points', 'distances', 'heights', 'plants', 'heightmap'] as const) if (a[k] !== undefined) args[k] = a[k];
+    for (const k of ['world', 'points', 'distances', 'heights', 'plants', 'roles', 'heightmap'] as const) if (a[k] !== undefined) args[k] = a[k];
     const res = await ctx.client.command(ctx.projectId, { op: 'queryVoxels', args });
     return isPlainObject(res.body) && res.body.ok === true ? toolOk(res.body) : surfaceBackendError(res);
   }
@@ -1332,6 +1343,7 @@ async function playtest(ctx: McpContext, a: Record<string, unknown>): Promise<Ca
   if (a.net !== undefined) spec.net = a.net as PlaytestSpec['net'];
   if (a.netLog !== undefined) spec.netLog = a.netLog as boolean;
   if (a.frames !== undefined) spec.frames = a.frames as PlaytestSpec['frames'];
+  if (a.recording !== undefined) spec.recording = a.recording as string;
   if (a.observe !== undefined) spec.observe = a.observe as PlaytestSpec['observe'];
   if (a.timeoutMs !== undefined) spec.timeoutMs = a.timeoutMs as number;
   const result = await runPlaytest(playtestBackend(ctx.client, ctx.projectId), ctx.projectId, spec);

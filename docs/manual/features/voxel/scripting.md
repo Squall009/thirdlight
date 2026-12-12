@@ -6,7 +6,7 @@ ground to load, reacts to changes, and keeps the player's changes in the
 game's save. The calls:
 [`ctx.voxels`](../../reference/script-api.md#ctx-voxels) and its types
 [`BehaviorVoxels`](../../reference/script-types-trigger-event-record.md#script-type-behavior-voxels),
-[`BehaviorVoxelWorld`](../../reference/script-types-behavior-random-stream.md#script-type-behavior-voxel-world).
+[`BehaviorVoxelWorld`](../../reference/script-types-input-rebind-options.md#script-type-behavior-voxel-world).
 
 `ctx.voxels` reaches the worlds of the loaded scenes (a scene names a world
 with a `voxelWorld` component). Its own calls act on the **first world
@@ -75,9 +75,14 @@ not loaded: nothing was written), `invalid` or `no_world`. A change is
 **read at once** in the same step; its meshes, colliders and shading follow
 together a little later, in one swap, so no frame shows half a change.
 Then it is reported once in `ctx.voxels.changes` at the next step's start:
-`{world, edit, chunks, shaderOnly}` (`edit` is the id the call answered,
-`chunks` the boxes rebuilt in metres, `shaderOnly` true for a paint).
-Loading and unloading as the camera moves is not reported.
+`{world, kind: 'edit', edit, chunks, shaderOnly}` (`edit` is the id the call
+answered, `chunks` the boxes rebuilt in metres, `shaderOnly` true for a paint).
+Pieces of the world arriving and leaving as the rings move are in the same
+list: at most one `{kind: 'loaded', edit: 0, chunks}` and one
+`{kind: 'unloaded', ...}` a world each step, each piece (a structure's too, as a
+world box) told once each way. A `loaded` piece reads and takes changes from
+that step (`isResident` is true there), so a game repaints or retries what it
+was refused `not_resident` for when the piece comes back.
 
 A game's changes are its own: they are kept over the world's files while
 the game runs and never written to them. A restart, or reloading the scene
@@ -265,7 +270,7 @@ for (const a of ctx.voxels.paths) if (a.path === state.asked) {
 ## Surfaces: `surfaceAt`
 
 `surfaceAt(x, y, z)` answers what the surface under a point is, from the
-voxels alone: a [`VoxelSurface`](../../reference/script-types-behavior-dialogue-history-entry.md#script-type-voxel-surface),
+voxels alone: a [`VoxelSurface`](../../reference/script-types-behavior-stats-lighting.md#script-type-voxel-surface),
 or `null` where there is no surface there or the world is not loaded there.
 The surface is the one the point is on, in, or up to 2 m over; water and gas
 are passed whatever their depth, so a swimmer's position reads the lake's

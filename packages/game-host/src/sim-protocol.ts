@@ -87,8 +87,8 @@ export interface SimInitMessage {
   readonly startMode?: string;
   /** The stored project settings document. */
   readonly projectSettings?: Readonly<Record<string, unknown>>;
-  /** The network endpoints' addresses where the game runs, by id: the worker opens `ctx.net`'s sockets itself. */
-  readonly net?: { readonly addresses: Readonly<Record<string, string>>; readonly link?: import('@thirdlight/runtime').NetLinkConditions };
+  /** The network endpoints' addresses where the game runs, by id, and the player-chosen ones: the worker opens `ctx.net`'s sockets itself. */
+  readonly net?: import('./net-host').NetHostConfig & { readonly link?: import('@thirdlight/runtime').NetLinkConditions };
   /**
    * Where the play's voxel worlds are read from (the worker entry's voxel
    * ports open them there) and, in an export, the worlds its build ships;
@@ -164,6 +164,8 @@ export type SimQuery =
   | { readonly op: 'debug.observation' }
   | { readonly op: 'voxels.observe' }
   | { readonly op: 'net.messages'; readonly limit?: number }
+  /** A tool's recording of the steps' frames (see play-recording.ts). */
+  | { readonly op: 'recording'; readonly command: 'start' | 'stop'; readonly atRestart?: boolean }
   /** The run digest now and after the last exercise. */
   | { readonly op: 'runDigests' }
   /** Which run the simulation is in, and its step. */
@@ -243,6 +245,8 @@ export interface FrameState {
   readonly lights?: readonly (readonly [string, import('@thirdlight/runtime').LightOverride])[];
   /** The fog volume values scripts wrote when they changed (the whole list; [] when cleared). */
   readonly fogVolumes?: readonly (readonly [string, import('@thirdlight/runtime').FogVolumeOverride])[];
+  /** The interactor values scripts wrote when they changed (the whole list; [] when cleared). */
+  readonly interactors?: readonly (readonly [string, import('@thirdlight/runtime').InteractorOverride])[];
   /** The objects' material swaps when they changed (the whole list). */
   readonly swaps?: { readonly entities: readonly (readonly [string, Readonly<Record<string, string>>])[] };
   /** The look overrides when they changed (the whole list; [] when the last one was cleared). */

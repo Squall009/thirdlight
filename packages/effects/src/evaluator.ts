@@ -293,6 +293,21 @@ export class EffectInstance {
     }
   }
 
+  /**
+   * Change public parameters of a running instance (values as `params` takes them): the graphs read them from the next
+   * step on. A private or undeclared key is left as it is. Returns how many parameters changed.
+   */
+  setParameters(values: Readonly<Record<string, number | readonly number[] | string>>): number {
+    let n = 0;
+    for (const p of this.effect.parameters ?? []) {
+      const v = values[p.key];
+      if (v === undefined || p.visibility === 'private') continue;
+      this.params.set(p.key, p.type === 'color' ? hexToLinear(String(v)) : Array.isArray(v) ? [...(v as number[])] : [Number(v)]);
+      n += 1;
+    }
+    return n;
+  }
+
   get diagnostics(): readonly EffectDiagnostic[] {
     return this.program.diagnostics;
   }

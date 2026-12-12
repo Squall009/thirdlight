@@ -122,7 +122,10 @@ the browser granted it.
   `input`: the action, optional `device`, `index`, `part`, `policy`),
   `cancelRebind` or `resetBindings`; `{action:jump}` in a text shows the
   action's glyph for the device in use, in a dialogue line too (one
-  character of its typewriter reveal); `$flow.input.actions` lists every
+  character of its typewriter reveal). A document's text may name only the
+  project's actions (the engine's defaults while it has no input settings):
+  `setUiDocument` refuses another by name, and input settings that drop an
+  action a text names are refused the same way; `$flow.input.actions` lists every
   action's key and pad labels for a settings document.
 - Limits: no count of actions, maps or glyphs; the input settings are one
   command, at most 64 KiB (`INPUT_SETTINGS_MAX_BYTES`); 8 binding requests per

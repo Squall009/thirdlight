@@ -61,6 +61,7 @@ import { CREATE_WORLD_OP, WorldCreations, type CreatedWorld } from './voxel-worl
 import { DELETE_WORLD_OP, RENAME_WORLD_OP, WorldNames, type DeletedWorld, type RenamedWorld } from './voxel-world-names';
 import { HeightmapImports, IMPORT_BIOME_MAP_OP, IMPORT_HEIGHTMAP_OP, type ImportedHeightmap } from './heightmap-import';
 import type { HeightmapOpen } from './heightmap-source';
+import { withMaskImage } from './voxel-mask-image';
 
 /** A voxel stroke made with a project entry (one step with it). */
 export interface AttachedStroke {
@@ -132,7 +133,7 @@ export class UndoTimeline {
     /** The Play session reading a world (a delete or rename of it is refused meanwhile). */
     playing?: (projectId: string, world: string) => string | null,
     /** The heightmap readers (the backend's decoders; absent: a heightmap start or import is refused). */
-    open?: HeightmapOpen,
+    private readonly open?: HeightmapOpen,
   ) {
     this.names = new WorldNames({ service, worlds, ...(playing !== undefined ? { playing } : {}) });
     const materials = (projectId: string): readonly MaterialDef[] => {
@@ -208,7 +209,10 @@ export class UndoTimeline {
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'rename', world: made.to, made });
         return result;
       }
-      const r = await this.worlds.command(projectId, envelope);
+      // A fill's mask held in an image is read into the stroke's runs here, where the game folder and its readers are.
+      const read = await withMaskImage(envelope, this.service.gameDir(projectId), this.open);
+      if (!read.ok) return read;
+      const r = await this.worlds.command(projectId, read.envelope);
       // A partial write applied the stroke too (the refusal says which files hold it): it is undoable all the same.
       const world = (envelope.args as { world?: unknown } | undefined)?.world;
       if (r.ok && !r.duplicated) this.recordStroke(projectId, l, r.world, r.stroke);

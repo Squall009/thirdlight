@@ -645,9 +645,9 @@ async function writeOutput(
     outputDigest,
   };
   staging.write(META_NAME, canonicalDocument(meta));
-  // The network endpoints' deploy file: the addresses by endpoint id, beside index.html. Outside the output
+  // The network endpoints' deploy file: the addresses by endpoint id and the player-chosen ids, beside index.html. Outside the output
   // digest and the manifest, so the server's copy can be edited without exporting again. Every export has
-  // one (no endpoints: an empty map), so the page always reads it and a missing file is a deploy mistake.
+  // one (no endpoints: an empty map and list), so the page always reads it and a missing file is a deploy mistake.
   const endpoints = (parts.captured.content as { netEndpoints?: NetEndpoint[] } | null)?.netEndpoints ?? [];
   staging.write(NET_DEPLOY_FILE, new TextEncoder().encode(netDeployFileText(endpoints)));
   return { ok: true, outputDigest };

@@ -143,7 +143,7 @@ export { createScenePreloader, pageScenePreparation, SCENES_READ_AHEAD, SCENE_PR
 // The simulation worker (runs the deterministic simulation off the page) and its page-side mirror.
 export { runSimWorker, type SimWorkerDeps } from './sim-worker';
 export { conditionedTransport, linkTransport, threadLinkClock, type LinkClock } from './net-link';
-export { NetHost, recordedTransport, type NetLink, type NetLinkEvents, type NetTransport, type RecordedTransportCounts } from './net-host';
+export { NetHost, recordedTransport, type NetLink, type NetHostConfig, type NetLinkEvents, type NetTransport, type RecordedTransportCounts } from './net-host';
 export { socketTransport } from './net-socket';
 export { gridPlacementsFromUrl, voxelDetailHeldFromUrl, gridPlacementsOf, gridStampFromUrl, presentVoxelWorlds, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelPresentation, type VoxelStreamsReport } from './voxel-play';
 export { shippedVoxelPorts, type ShippedVoxelPortsOptions } from './voxel-shipped';
@@ -164,6 +164,7 @@ export { createStartTimings, FRAME_WATCH_MS, SLOW_FRAME_MS, type FrameWatch, typ
 export { createDebugConsole, consoleWords, parseConsoleLine, DEBUG_CONSOLE_KEY, type DebugConsole, type DebugConsoleDeps } from './debug-console';
 export { PlayDebugger, sampleValue, type DebugRequest, type DebugResult, type DebugRuntime } from './play-debug';
 export { RelayActionSource, type RelayEffect, type RelayTestFrame, type RelayUiEdgeName } from './relay-input';
+export { PLAY_RECORDING_MAX_STEPS, PlayRecorder, type PlayRecording, type PlayRecordingAnswer } from './play-recording';
 // The pointer's UI hit test and the observation's element rectangles.
 export { hitUiTargets, type UiHitTarget } from './ui-hit';
 export type { UiElementObservation } from './ui-layer';

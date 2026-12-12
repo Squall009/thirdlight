@@ -208,7 +208,11 @@ ground floor, the rock's middle, the pond, the hilltop and the road.
 
 `heights` reads the top surface on a grid of columns (at most 1,024 points);
 `plants` the trees of the 256 m tiles asked, each with the key the plant
-commands take (`plantsErase`, `plantsMove`).
+commands take (`plantsErase`, `plantsMove`); `roles` (`{"min": [x, y, z],
+"max": [x, y, z]}`, metres) counts the world grid's cells in a box by role
+name (`{"min", "max"` in cells, `"counts": {"barrier": …, "terrain": …}}`,
+air left out, at most 16,777,216 cells): how a build checks the player
+bounds it wrote ([Edits](edits.md#player-bounds-a-barrier-from-a-mask)).
 
 ```json tl_content_query read-heights
 {"target": "voxels", "world": "vale", "heights": {"min": [-60, -60], "max": [60, 60], "step": 8}}

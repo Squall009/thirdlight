@@ -300,7 +300,7 @@ Named states of the running game: the input maps, camera, UI documents and ticki
 Names an object's behavior can belong to (its Behavior group component); a game mode lists the groups that tick while it is active.
 
 - In every project: no
-- Written by: [`setBehaviorGroups`](ops-detail-a-s.md#op-setBehaviorGroups)
+- Written by: [`setBehaviorGroups`](ops-detail-s-w.md#op-setBehaviorGroups)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -368,7 +368,7 @@ Named styles and icons UI documents share.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-p-u.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
+| `uiThemes` | list of JSON: `UiTheme` ([UiTheme](types-u-w.md#type-ui-theme)) | `[]` |  | **UI themes.** The project's themes (each its own file). |
 
 <a id="content-dialogues"></a>
 ## dialogues — Dialogues

@@ -50,6 +50,7 @@ import {
   uiDocumentsForRuntime,
   withDialogueUiDocument,
   materialCatalogOf,
+  effectParametersOf,
   modelBoundsFromAssetRows,
   physics3DConfigOf,
   resolveSnapshotHierarchy,
@@ -111,6 +112,7 @@ import {
   type ManifestBufferRow,
   type ManifestContentFileRowLike,
   type ManifestSceneRow,
+  type RelayEffect,
   type RelayUiEdgeName,
   type RemoteSimulation,
   type SimPipelineStats,
@@ -128,7 +130,7 @@ import { composeOverlay } from './overlay-capture';
 import { statsOverlayModeOf } from './stats-overlay';
 import { pageProfile } from './page-profile';
 import { PageSplineBlobs } from './spline-blobs';
-import { NetHost } from './net-host';
+import { NetHost, type NetHostConfig } from './net-host';
 import { linkTransport } from './net-link';
 import { socketTransport } from './net-socket';
 
@@ -249,9 +251,11 @@ export interface GamePageOptions {
   /**
    * The network endpoints' addresses where the game runs, by id (Play: the project's Play addresses; an export:
    * its deploy file). The simulation's thread opens `ctx.net`'s sockets to them. Absent: no endpoint opens.
+   * `player`: the endpoint ids whose address the player chooses (a script opens them with the address);
+   * `inPlay`: Play's address rules for those (a typed ws:// to localhost or 127.0.0.1), else an export's.
    * `link`: Play's test conditions for those links (delay, jitter, bandwidth, a forced disconnect).
    */
-  readonly net?: { readonly addresses: Readonly<Record<string, string>>; readonly link?: NetLinkConditions };
+  readonly net?: NetHostConfig & { readonly link?: NetLinkConditions };
   /** A test or debug start: host options, script variables, the thread mode. */
   readonly start?: { readonly options?: GameStartOptions; readonly variables?: Record<string, unknown>; readonly threads?: 'worker' | 'single' };
   /** Resolve only after the models settle, and fail the start on a hard failure; else watched in the background. */
@@ -724,6 +728,8 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
     ...(manifest.modelColliders !== undefined ? { modelColliders: manifest.modelColliders } : {}),
     // The graph materials' parameters scripts set per object (ctx.materials).
     ...(materialCatalog !== undefined ? { materialCatalog } : {}),
+    // The effects' public parameters scripts change on a running play (ctx.effects.setParams).
+    ...(manifest.effects !== undefined && manifest.effects.length > 0 ? { effectParameters: effectParametersOf(manifest.effects as Parameters<typeof effectParametersOf>[0]) } : {}),
     // The materials a swap may name (every material the game ships).
     ...(manifest.materials !== undefined ? { materialIds: manifest.materials.map((m) => m.materialId) } : {}),
     ...(manifest.saveSchema !== undefined ? { saveSchema: manifest.saveSchema } : {}),
@@ -759,6 +765,7 @@ const NO_EDGES = { up: false, down: false, left: false, right: false, submit: fa
 function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: { readonly clicks: string[]; readonly edges: RelayUiEdgeName[]; readonly host: { current: GameHost | null }; readonly access: { current: SimAccess | null }; configured(c: InputConfigLike): void }): GameHostConfig['input'] {
   return {
     sample: (stepIndex: number) => relay.sample(stepIndex),
+    record: (frame) => relay.record(frame),
     sampleMenu: () => {
       for (const key of r.clicks.splice(0)) r.host.current?.clickUi?.(key);
       // A frame of a paused game takes one step's place in a running exercise (its menu can be driven and resumed).
@@ -786,6 +793,15 @@ function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: {
     activeDevice: () => browserInput.activeDevice(),
     activeDeviceInfo: () => browserInput.activeDeviceInfo(),
     setFrameInput: (f: Parameters<BrowserInput['setFrameInput']>[0]) => browserInput.setFrameInput(f),
+  };
+}
+
+/** Where the input exercise's effects go on the page: clicks and UI edges to the next host frames, a virtual pad's use to the input owner. */
+function relayEffectSink(clicks: string[], edges: RelayUiEdgeName[], browserInput: BrowserInput): (e: RelayEffect) => void {
+  return (e) => {
+    if (e.kind === 'click') clicks.push(e.key);
+    else if (e.kind === 'virtualPad') browserInput.useVirtualPad();
+    else for (const edge of e.edges) if (edges.length < 64) edges.push(edge);
   };
 }
 
@@ -1265,7 +1281,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       modules: moduleIds,
       moduleSpecs: o.moduleSpecs,
       ...(physics !== undefined ? { physics } : {}),
-      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net.addresses, linkTransport(socketTransport(), o.net.link)) } : {}),
+      ...(remote !== null ? { runtimeFactory: remote.runtimeFactory } : voxels !== null ? { voxels: voxels.single() } : {}), ...(remote === null && o.net !== undefined ? { net: new NetHost(o.net, linkTransport(socketTransport(), o.net.link)) } : {}),
       adapter: (runtime) => {
         const a = createSceneAdapter(o.canvas, {
           runtime,
@@ -1447,10 +1463,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       // The input exercise's page side: the UI hit targets and where its UI edges and clicks go.
       access.setRelayPage({
         targets: () => host.uiHitTargets?.() ?? [],
-        effect: (e) => {
-          if (e.kind === 'click') relayClicks.push(e.key);
-          else for (const edge of e.edges) if (relayEdges.length < 64) relayEdges.push(edge);
-        },
+        effect: relayEffectSink(relayClicks, relayEdges, browserInput),
       });
     }
     return {

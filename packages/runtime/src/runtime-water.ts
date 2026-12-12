@@ -8,7 +8,8 @@
  * and the enter and leave events read it too.
  *
  * The events follow the objects the engine moves (the player characters
- * and the gravity bodies) by their lowest point, after the step's physics:
+ * and the gravity bodies) by their lowest point, and the other objects with
+ * an `interactor` (what scripts move) by their origin, after the step's physics:
  * in once it is {@link FLUID_EVENT_BAND_M} under the cells' level, out once
  * it is that far over it. The level without waves, so a body bobbing at the
  * surface in a swell does not go in and out. Nothing is saved: after a load

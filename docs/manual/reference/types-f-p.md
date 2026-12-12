@@ -1,8 +1,36 @@
-# Types (FRAME_RATE_CAPS to PropertyDeclaration)
+# Types (FogConfig to ProbeGridBox)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-fog-config"></a>
+### FogConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+interface FogConfig {
+  mode: 'none' | 'linear' | 'exp2';
+  color: string;
+  near?: number;
+  far?: number;
+  density?: number;
+}
+```
+
+<a id="type-footprint-polygon"></a>
+### FootprintPolygon
+
+Declared in `packages/voxel/src/structures/definition.ts`.
+
+```ts
+interface FootprintPolygon {
+  readonly id: string;
+  /** Corners in cells, [x, z]; edges run along x or z, closed back to the first. */
+  readonly points: readonly (readonly [number, number])[];
+}
+```
 
 <a id="type-frame-rate-caps"></a>
 ### FRAME_RATE_CAPS
@@ -1185,10 +1213,12 @@ Declared in `packages/project-model/src/net-endpoints.ts`.
 interface NetEndpoint {
   /** What a script opens it by. */
   id: string;
-  /** The address an exported game connects to (`wss://`). */
-  url: string;
+  /** The address an exported game connects to (`wss://`); for a player-chosen endpoint the default (optional). */
+  url?: string;
   /** The address Play connects to instead (absent: `url`). */
   playUrl?: string;
+  /** `'player'`: the game passes the address at run time (absent: the declared address is the one). */
+  address?: 'player';
 }
 ```
 
@@ -1605,40 +1635,5 @@ interface ProbeGridBox {
   min: Vec3;
   max: Vec3;
   resolution: Vec3;
-}
-```
-
-<a id="type-probe-grid-record"></a>
-### ProbeGridRecord
-
-Declared in `packages/project-model/src/probe-grids.ts`.
-
-```ts
-interface ProbeGridRecord extends ProbeGridBox {
-  /** The texture asset holding this tile's probes. */
-  asset: string;
-}
-```
-
-<a id="type-property-bounds"></a>
-### PropertyBounds
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-interface PropertyBounds {
-  min: Vec3;
-  max: Vec3;
-}
-```
-
-<a id="type-property-declaration"></a>
-### PropertyDeclaration
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-interface PropertyDeclaration {
-  properties: DeclaredProperty[];
 }
 ```

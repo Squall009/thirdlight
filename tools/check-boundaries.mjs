@@ -241,8 +241,10 @@ export const NODE_SIDE_ALLOWED = {
   // the injected world ports so each world's chunk draws leave the simulation
   // as one batch a swap (posted from the worker to the page); voxel is pure
   // (no three.js, no Node built-ins), and runtime already links it.
+  // + project-model — the network host checks an address a player typed with
+  // the model's own endpoint address rules (pure code the runtime already links).
   'game-host': {
-    packages: ['runtime', 'input', 'voxel'],
+    packages: ['runtime', 'input', 'voxel', 'project-model'],
     external: [],
     node: [],
     typesOnly: { input: true },
@@ -290,6 +292,7 @@ export const NODE_SIDE_ALLOWED = {
     valueSubpaths: {
       'project-model': [
         'png', // the one PNG decoder: texture sources for KTX2 encoding and packing
+        'net-endpoints', // a play's player-chosen endpoints are read by the model's own rule
         'limits', // request and import bounds are the model's limits
         'trim-sheet', // a sheet image's padding is checked against its row table
         'texture-slots', // an empty slot's constant layer; a layered material draws only the layers it uses
@@ -442,6 +445,7 @@ export const NODE_SIDE_ALLOWED = {
     valueSubpaths: {
       'project-model': [
         'limits', // the editor checks the same bounds before it sends a command
+        'net-endpoints', // the endpoint panel marks a player-chosen endpoint by the model's own value
         'texture-slots', // the views draw a material's slots as Play does
         'trim-sheet', // the trim table editor checks and splits rows as the model does
         'material-reads', // painting editors warn of a material that would draw nothing

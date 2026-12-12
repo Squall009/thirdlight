@@ -26,18 +26,18 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setBehaviorGroups)](ops-detail-a-s.md) | 72 sections |
-| [Command op arguments (setBehaviorProperties to writeKitTestScene)](ops-detail-s-w.md) | 42 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to FootprintPolygon)](types-a-f.md) | 97 sections |
-| [Types (FRAME_RATE_CAPS to PropertyDeclaration)](types-f-p.md) | 102 sections |
-| [Types (PropertyOverride to UiTheme)](types-p-u.md) | 86 sections |
-| [Types (UiTween to WindOctave)](types-u-w.md) | 35 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to setAnimator)](ops-detail-a-s.md) | 70 sections |
+| [Command op arguments (setAssetOptions to writeKitTestScene)](ops-detail-s-w.md) | 44 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FluidGroup)](types-a-f.md) | 96 sections |
+| [Types (FogConfig to ProbeGridBox)](types-f-p.md) | 101 sections |
+| [Types (ProbeGridRecord to UiStyle)](types-p-u.md) | 87 sections |
+| [Types (UiStyleValues to WindOctave)](types-u-w.md) | 37 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
-| [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
-| [Script API types (from `BehaviorUi`)](script-types-behavior-ui.md) | 54 sections |
-| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 51 sections |
-| [Script API types (from `BehaviorDialogueHistoryEntry`)](script-types-behavior-dialogue-history-entry.md) | 76 sections |
+| [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 28 sections |
+| [Script API types (from `BehaviorNet`)](script-types-behavior-net.md) | 50 sections |
+| [Script API types (from `InputRebindOptions`)](script-types-input-rebind-options.md) | 51 sections |
+| [Script API types (from `BehaviorStatsLighting`)](script-types-behavior-stats-lighting.md) | 84 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |
@@ -61,7 +61,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults](limits.md) | By package |
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
-| [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
+| [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
 | [Limits and defaults: project-model (part 2, from `manifest.ts`)](limits-project-model-2.md) | 29 sections |
 | [Limits and defaults: project-model (part 3, from `surface-rules.ts`)](limits-project-model-3.md) | 16 sections |

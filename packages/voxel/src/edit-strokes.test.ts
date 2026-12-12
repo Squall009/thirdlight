@@ -107,8 +107,8 @@ function count(store: PaletteStore, box: Box, pick: (v: number) => boolean): num
 }
 
 describe('command version 3: what it reads', () => {
-  it('reads version 2 as it was, and versions 3 to 8 (the build writes 8: a stroke names its layer, layer-formats.test.ts)', () => {
-    expect(VOXEL_EDIT_VERSION).toBe(8);
+  it('reads version 2 as it was, and versions 3 to 9 (the build writes 9: a fill names its mask, edit-mask.test.ts)', () => {
+    expect(VOXEL_EDIT_VERSION).toBe(9);
     const v2 = { v: 2, grid: 0, kind: 'brush', shape: 'sphere', size: [2, 9, 9], points: [1, 2, 3], mode: 'add', voxel: { material: 3, role: 1, wetness: 0 }, smooth: true };
     expect(canonicalEditCommand(v2)).toEqual({ ...v2, size: [2, 2, 2] });
     expect(canonicalEditCommand({ v: 2, grid: 0, kind: 'dig', cells: [3, 0, 0, 1, 0, 0] })).toEqual({ v: 2, grid: 0, kind: 'dig', cells: [1, 0, 0, 3, 0, 0] });
@@ -119,7 +119,8 @@ describe('command version 3: what it reads', () => {
     expect(canonicalEditCommand({ ...v2, v: 6 })).toEqual({ ...v2, v: 6, size: [2, 2, 2] });
     expect(canonicalEditCommand({ ...v2, v: 7 })).toEqual({ ...v2, v: 7, size: [2, 2, 2] });
     expect(canonicalEditCommand({ ...v2, v: 8 })).toEqual({ ...v2, v: 8, size: [2, 2, 2] });
-    expect(() => canonicalEditCommand({ ...v2, v: 9 })).toThrow(EditCommandError);
+    expect(canonicalEditCommand({ ...v2, v: 9 })).toEqual({ ...v2, v: 9, size: [2, 2, 2] });
+    expect(() => canonicalEditCommand({ ...v2, v: 10 })).toThrow(EditCommandError);
     expect(() => canonicalEditCommand({ ...v2, v: 1 })).toThrow(EditCommandError);
   });
 
@@ -658,7 +659,7 @@ describe('a version 7 paint leaves liquid and gas cells, and paints only what it
     expect(() => canonicalEditCommand({ ...fill, v: 6, only: [5] })).toThrow(EditCommandError);
     expect(() => canonicalEditCommand({ ...fill, mode: 'place', voxel: { material: 12, role: VOXEL_ROLE.wall, wetness: 0 }, only: [5] })).toThrow(/only a paint/);
     expect(() => canonicalEditCommand({ ...fill, only: [] })).toThrow(EditCommandError);
-    expect(VOXEL_EDIT_VERSION).toBe(8);
+    expect(VOXEL_EDIT_VERSION).toBe(9);
   });
 });
 

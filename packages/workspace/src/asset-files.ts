@@ -876,6 +876,17 @@ export function findSidecars(ctx: ContentContext, wanted?: ReadonlySet<string>):
 
 // ---- filing uploaded bytes into the game folder -------------------------------
 
+/** A PNG, JPEG or WebP encoded to KTX2 on import (its `encoding` names how). */
+function isEncodedImage(c: ConvertedLike): boolean {
+  return c.encoding !== undefined && (c.format === 'png' || c.format === 'jpeg' || c.format === 'webp');
+}
+
+function withoutKey(args: Record<string, unknown>, key: string): Record<string, unknown> {
+  const out = { ...args };
+  delete out[key];
+  return out;
+}
+
 /** Where a publish's bytes go and how to take them back if the command fails after they were written. */
 export interface Placement {
   /** The command's args with the path the workspace chose. */
@@ -892,29 +903,33 @@ export interface Placement {
  * `<folder>/<name>.<ext>` (the folder the user dropped them in, `assets` when
  * none is named; `checkAssetFolder` vets it first), or over the asset's own
  * file when a re-import names no folder and has the same kind of file. The chosen path goes into the command's args, so
- * the change, the history and the retry record all carry it. A converted
- * version (FBX, or a PNG/JPEG encoded to KTX2) files its original; a packed
+ * the change, the history and the retry record all carry it. An FBX converted
+ * to GLB files its original; an uploaded image encoded to KTX2 files only its
+ * KTX2 (from the import cache), and the version is that KTX2 file as if it
+ * were imported as it is: a game keeps no PNG beside its KTX2; a packed
  * texture files its KTX2. Null: nothing to file (a file already in the game
  * folder, or args the command itself refuses).
  */
 export function planPlacement(core: Core, ctx: ContentContext, args: Record<string, unknown>, content: ContentCatalogV4 | null, readLegacyBlob: (digest: string) => Uint8Array | null, folder?: string): Placement | null {
-  const conv = isPlainObject(args['convertedFrom']) ? (args['convertedFrom'] as unknown as ConvertedLike) : undefined;
-  if (conv !== undefined ? conv.sourcePath !== undefined : args['sourcePath'] !== undefined) return null;
+  const conv0 = isPlainObject(args['convertedFrom']) ? (args['convertedFrom'] as unknown as ConvertedLike) : undefined;
+  if (conv0 !== undefined ? conv0.sourcePath !== undefined : args['sourcePath'] !== undefined) return null;
+  const encoded = conv0 !== undefined && isEncodedImage(conv0) && isDigest(args['sourceDigest']) ? conv0 : null;
+  const conv = encoded !== null ? undefined : conv0;
   const fileDigest = conv !== undefined ? conv.sourceDigest : args['sourceDigest'];
   if (!isDigest(fileDigest) || typeof args['assetId'] !== 'string') return null;
-  const bytes = readHeld(ctx, fileDigest) ?? readLegacyBlob(fileDigest);
+  const bytes = encoded !== null ? readImported(ctx, importKeyOfConverted(encoded), fileDigest) : (readHeld(ctx, fileDigest) ?? readLegacyBlob(fileDigest));
   if (bytes === null) return null;
   const assetId = args['assetId'];
   const existing = assetRecordOf((content?.assets ?? []) as unknown as RecordLike[], assetId) ?? null;
   const kind = typeof args['kind'] === 'string' ? args['kind'] : (existing?.kind ?? 'model');
-  const ext = extensionFor(kind, args['metrics'], conv?.format);
+  const ext = encoded !== null ? 'ktx2' : extensionFor(kind, args['metrics'], conv?.format);
   const existingFile = existing !== null ? fileOfRecord(existing) : null;
   const name = typeof args['displayName'] === 'string' ? args['displayName'] : (existing?.displayName ?? assetId);
   const rel =
     folder === undefined && args['mode'] === 'reimport' && existingFile !== null && existingFile.toLowerCase().endsWith(`.${ext}`)
       ? existingFile
       : allocateAssetPath(ctx, takenPaths(content), folder ?? DEFAULT_ASSET_FOLDER, fileStem(name, assetId), ext);
-  const placed = conv !== undefined ? { ...args, convertedFrom: { ...conv, sourcePath: rel } } : { ...args, sourcePath: rel };
+  const placed = conv !== undefined ? { ...args, convertedFrom: { ...conv, sourcePath: rel } } : { ...withoutKey(args, 'convertedFrom'), sourcePath: rel };
   let previous: Uint8Array | null = null;
   let wrote = false;
   return {

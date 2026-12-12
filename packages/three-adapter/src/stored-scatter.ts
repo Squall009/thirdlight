@@ -25,7 +25,7 @@
 import * as THREE from 'three';
 
 import { frameSliceMs, threadProfiler } from '@thirdlight/shared';
-import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, scatterCellBytes, type ScatterCell, type ScatterCopies, type ScatterRule } from '@thirdlight/project-model';
+import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, instanceDensityOf, scatterCellBytes, type ScatterCell, type ScatterCopies, type ScatterRule, type ModelLodSettings } from '@thirdlight/project-model';
 
 import type { MeshWorkerPort } from './worker-port';
 import { COVER_FADE_START } from './cover-placement';
@@ -67,8 +67,8 @@ export type BandCopies = ScatterCopies & { readonly presence?: Float32Array };
 
 /** What the view needs from its host. */
 export interface ScatterViewDeps {
-  /** A model instance to draw a rule's copies with (one per asset and piece, kept by the host); null while it loads (`onReady` then). */
-  template(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
+  /** A model instance to draw a rule's copies with (one per asset, piece and own switch points `lod`, kept by the host); null while it loads (`onReady` then). */
+  template(assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings): ModelInstance | null;
   /** Dress a built set's meshes with the asset's materials; returns what takes them off again (before the set is dropped). */
   dress?(root: THREE.Object3D, assetId: string): (() => void) | null;
   /** A drawn group enters or leaves the scene (the render graph lists what it draws). */
@@ -541,7 +541,7 @@ export class StoredScatter {
 
   /** Whether a source's groups can be prepared: every rule's model ready. */
   private groupReady(src: Source): boolean {
-    for (const r of src.rules) if (this.deps.template(r.asset.assetId, r.asset.piece, () => this.modelReady(src)) === null) return false;
+    for (const r of src.rules) if (this.deps.template(r.asset.assetId, r.asset.piece, () => this.modelReady(src), r.lod) === null) return false;
     return true;
   }
 
@@ -570,7 +570,7 @@ export class StoredScatter {
 
   /** Gather a rule's copies in a group (hidden ones shrunk to nothing, removed ones left out) and send them to be prepared. */
   private prepare(src: Source, g: Group, rule: ScatterRule): void {
-    const template = this.deps.template(rule.asset.assetId, rule.asset.piece, () => this.modelReady(src));
+    const template = this.deps.template(rule.asset.assetId, rule.asset.piece, () => this.modelReady(src), rule.lod);
     if (template === null) {
       g.dirty.add(rule.id);
       return;
@@ -683,7 +683,7 @@ export class StoredScatter {
     const b = g.builds.get(rule);
     if (b === undefined || b.gen !== gen || this.sources.get(src.id) !== src || src.groups.get(g.key) !== g) return null;
     // The model changed while it was prepared (reloaded): prepared again.
-    if (b.count > 0 && this.deps.template(b.rule.asset.assetId, b.rule.asset.piece, () => this.modelReady(src)) !== b.template) {
+    if (b.count > 0 && this.deps.template(b.rule.asset.assetId, b.rule.asset.piece, () => this.modelReady(src), b.rule.lod) !== b.template) {
       this.markDirty(g, rule);
       return null;
     }

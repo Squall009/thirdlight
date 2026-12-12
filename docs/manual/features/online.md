@@ -5,9 +5,9 @@ endpoint's id, messages that arrive as input to the fixed step, objects the
 engine moves from what the server says, and tools to test all of it without
 the server. The server, its protocol, its login and what every message means
 are the game's: the engine carries bytes and keeps time. The script calls:
-[`ctx.net`](../reference/script-types-trigger-event-record.md#script-type-behavior-net),
-[`ctx.net.time`](../reference/script-types-behavior-random-stream.md#script-type-behavior-net-time) and
-[`ctx.net.objects`](../reference/script-types-behavior-random-stream.md#script-type-behavior-net-objects)
+[`ctx.net`](../reference/script-types-behavior-net.md#script-type-behavior-net),
+[`ctx.net.time`](../reference/script-types-input-rebind-options.md#script-type-behavior-net-time) and
+[`ctx.net.objects`](../reference/script-types-input-rebind-options.md#script-type-behavior-net-objects)
 (generated from the build).
 
 The engine does not host games: there is no engine server, no replication of
@@ -29,6 +29,27 @@ export writes them to `network.json` beside `index.html` (every export has the
 file, an empty list when none are declared); edit that file on
 the server to point a build at another server without exporting again (a
 `ws://` entry there is refused).
+
+**Servers the player chooses.** Tick **Player chooses** on an endpoint
+(`address: "player"`) when players may host their own server at any address.
+The script then opens it with the address the game got at run time, e.g. from
+a text field: `ctx.net.open('realm', { url: typed })`. The endpoint's address
+and Play address become optional and are only its default (opened with no
+`url`). The engine checks a typed address and refuses it as an `error` and a
+`close` (1006) whose reason names the rule: `address refused (scheme)`
+(`wss://` only; in Play also `ws://` to `localhost` or `127.0.0.1`),
+`(credentials)` (a user name or password), `(query)` (a query or fragment),
+`(form)` (its length or characters), `(none)` (no address and no default).
+A `url` on an endpoint with a fixed address is refused at the call
+(`net_endpoint_fixed`), as is another `url` while the endpoint's connection is
+connecting or open (`net_open_invalid`: close it first). Play's page then
+allows any `wss:` address and `ws://` to `localhost` and `127.0.0.1` beside
+the declared ones. A typed `ws://` LAN address does not work in Play:
+declare that server as the endpoint's Play address instead (listed exactly).
+`network.json` lists such endpoints under `"player"` (their default, when
+they have one, under `"endpoints"`). An export sets no content policy of its
+own; a host that serves it under its own policy adds `connect-src wss:` for a
+game whose players type a server.
 
 **Opening.** `ctx.net.open('game')` opens a connection to the endpoint (or
 returns the open one) and never blocks; an id the project does not declare is
@@ -95,7 +116,8 @@ prop, a tree or a wall costs nothing.
 rotations? | yaws? })` takes a batch as typed arrays (up to 4,096 objects).
 Each object is drawn `delay` behind the server's clock between the two
 snapshots around that time, carries on at its last velocity for at most
-`extrapolate`, and is put across a jump longer than `snap` at once.
+`extrapolate`, and is put across a jump longer than `snap` at once. With
+`ground` it stands on the voxel world's surface under it, as a path does.
 
 **Paths.** `ctx.net.objects.paths(space, { ids, starts, speeds, counts,
 points, facings? })` gives each object waypoints, a speed and a start time on
@@ -151,6 +173,30 @@ recording or a mock on this machine for as long as the play lasts. The
 command line: `node tools/playtest.mjs <game folder> --input script.json
 --net game=mock:net/mock-server.mjs` (or `game=recording:FILE[#N]`).
 
+**Recording a Play.** `tl_game_control {command: "recordStart"}` restarts the
+game and records every step's input frame from the new run's first step: the
+actions and pointer, UI events, debug commands, the network events that
+arrived and the messages sent (a secret by its length), with their steps;
+nothing drawn. `{command: "recordStop"}` ends it and files it in the game
+folder as `.thirdlight/recordings/<playSessionId>-<n>.json`; the answer's
+`recording` is `{file, frames, bytes, fromStep, toStep, truncated?}` (at most
+216,000 steps are kept). The file replays as a playtest with no server:
+
+```json
+{ "recording": ".thirdlight/recordings/play-…-1.json",
+  "net": { "game": { "source": "recording", "file": ".thirdlight/recordings/play-…-1.json" } } }
+```
+
+`tl_playtest`'s `recording` takes the recording's actions and pointer as
+its input script, at their run steps, for as many steps as the recording
+spans; the result's `recording.notReplayed` counts the UI events, debug
+commands and dialogue inputs a script does not send. The `net` source plays
+the server's side of the recording's first connection (a restart keeps the
+game's open connections: one already open when the recording began is timed
+from the recording's first step). The recording format
+is also what the engine replays exactly (the same state every step, no
+server); a Play does not yet start from a recording as its whole input.
+
 **Naming messages.** `ctx.net.decoder('game', (bytes, direction) => name)`
 names the game's messages for tools; a secret send is never shown to it.
 The newest 256 messages both ways (time, endpoint, direction, length, the
@@ -171,7 +217,7 @@ for the networked objects (how many, corrections a second, the spawn queue).
 
 ## What is not built
 
-A Play's own recording cannot yet be fetched by a tool to replay it as a
-`recording` source; worlds and content loaded on demand are the next phase's;
+A Play cannot yet start from a recording as its whole input (UI events and
+debug commands included, step for step); worlds and content loaded on demand are the next phase's;
 engine-hosted multiplayer (local co-op, replication, a headless server) is
 later work.

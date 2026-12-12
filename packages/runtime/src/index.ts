@@ -176,7 +176,7 @@ export {
 } from './registry';
 export { interpolateTransformInto } from './interp';
 export { cameraBlendOf, interpolateCameraPose, type CameraPoseLike } from './camera-brain';
-export { DECAL_SPAWN_LIMITS, PRESENTATION_MAX_REQUESTS_PER_STEP, prefabDecal } from './presentation-requests';
+export { DECAL_SPAWN_LIMITS, EFFECT_LIVE_HANDLES, PRESENTATION_MAX_REQUESTS_PER_STEP, effectParametersOf, effectParametersProblem, prefabDecal, type RuntimeEffectParameter, type RuntimeEffectParameters } from './presentation-requests';
 export { catchUpSteps, DROP_THROUGH_STEPS, EFFECT_MAX_QUEUED_REQUESTS, MAX_CATCHUP_SECONDS, SETTLE_PREROLL_STEPS, engineTimingSteps } from './runtime';
 export { instantiateRuntime } from './runtime-instantiate';
 // The per-step budget of 3D script queries; the pointer state the runtime keeps.
@@ -280,7 +280,7 @@ export { BodySuspension, type SuspensionDiagnostics } from './body-suspension';
 export { WIND_DEFAULTS, WIND_LIMITS } from '@thirdlight/project-model';
 export { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from '@thirdlight/project-model';
 export { FOLIAGE_NEAR_METRES, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS, storedScatterRules, type ScatterCell, type ScatterRule } from '@thirdlight/project-model';
-export type { BehaviorVoxels, BehaviorVoxelWorld, VoxelBox, VoxelChange, VoxelEditResult, VoxelField, VoxelMaterialInfo, VoxelMismatch, VoxelMismatchChoice, VoxelPaint, VoxelRayHit, VoxelRayOptions, VoxelRefusal, VoxelRefused, VoxelRegion, VoxelPortalInfo, VoxelRegionInfo, VoxelRegionKind, VoxelRestoreResult, VoxelRingChange, VoxelRings, VoxelRingsResult, VoxelSaveAnswer, VoxelValue, VoxelSurface, VoxelSurfaceGas, VoxelSurfaceOptions, VoxelSurfaceWater, VoxelWaitAnswer, VoxelWrite } from './voxel-api';
+export type { BehaviorVoxels, BehaviorVoxelWorld, VoxelBox, VoxelChange, VoxelChangeKind, VoxelEditResult, VoxelField, VoxelMaterialInfo, VoxelMismatch, VoxelMismatchChoice, VoxelPaint, VoxelRayHit, VoxelRayOptions, VoxelRefusal, VoxelRefused, VoxelRegion, VoxelPortalInfo, VoxelRegionInfo, VoxelRegionKind, VoxelRestoreResult, VoxelRingChange, VoxelRings, VoxelRingsResult, VoxelSaveAnswer, VoxelValue, VoxelSurface, VoxelSurfaceGas, VoxelSurfaceOptions, VoxelSurfaceWater, VoxelWaitAnswer, VoxelWrite } from './voxel-api';
 export { OBSERVE_PATH_POINTS_MAX, OBSERVE_PATHS_MAX, OBSERVE_ROOMS_MAX, type ObservedPath, type VoxelWorldObservation } from './voxel-observe';
 export type { BehaviorWater, FluidEventRecord, WaterAt, WaterHit } from './water-api';
 export { FLUID_EVENT_BAND_M, RuntimeWater, WATER_FOOT_LIFT_M, WATER_RAY_MAX_M } from './runtime-water';
@@ -316,7 +316,7 @@ export type { BehaviorCollectible, BehaviorHealth, BehaviorHitbox, BehaviorPatro
 export { DEFAULT_RANDOM_SEED, MAX_RANDOM_STREAMS, randomSeedOf } from './random';
 export type { BehaviorRandom, BehaviorRandomStream } from './types';
 export { MAX_MESSAGES_PER_STEP } from './blocks';
-export type { AnimatorEventRecord, AudioFinishedEvent, AudioMusicOptions, AudioMusicState, AudioPlayOptions, AudioStingerOptions, BehaviorAnimatorControl, BehaviorAnimatorHandle, BehaviorAudio, BehaviorDecals, BehaviorEffects, BehaviorSave, DecalRequest, EffectRequest } from './types';
+export type { AnimatorEventRecord, AudioFinishedEvent, AudioMusicOptions, AudioMusicState, AudioPlayOptions, AudioStingerOptions, BehaviorAnimatorControl, BehaviorAnimatorHandle, BehaviorAudio, BehaviorDecals, BehaviorEffects, BehaviorSave, EffectParamsRefusal, EffectParamsResult, DecalRequest, EffectRequest } from './types';
 // The 3D kinematic character controller module.
 export { CHARACTER_3D_MODULE_ID, RUN_ACTION, character3DSpec, createCharacter3DModule, type Character3DStatus } from './character3d';
 export { character3DPhysicsOf } from './scene-set';
@@ -469,8 +469,8 @@ export type { DialogueDocument, DialogueSettings, DialogueSpeaker, RuntimeDialog
 // Game modes (ctx.modes), the run lifecycle (ctx.lifecycle) and the mode view the host reads.
 export type { BehaviorLifecycle, BehaviorModeEvent, BehaviorModes, BehaviorModeTransition } from './types';
 // Generic component access (ctx.entity) and the shell's scene list (ctx.shell).
-export { MAX_ENTITY_WRITES_PER_STEP, type BehaviorEntityControl, type BehaviorEntityHandle, type EntityFieldsSave, type EntityWriteCode, type EntityWriteResult, type LightOverride } from './entity-access';
-export type { FogVolumeOverride } from '@thirdlight/project-model';
+export { MAX_ENTITY_WRITES_PER_STEP, type BehaviorEntityControl, type BehaviorEntityHandle, type EntityFieldsSave, type EntityWriteCode, type EntityWriteResult, type LightOverride, type WrittenVisuals } from './entity-access';
+export type { FogVolumeOverride, InteractorOverride } from '@thirdlight/project-model';
 export type { BehaviorShell } from './types';
 // Where the character may climb (read by the character controller modules).
 export type { ClimbQuery } from './types';

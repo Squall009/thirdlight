@@ -17,8 +17,12 @@
  * says why in the play log; a failure of the link (refused, dropped, the
  * host's send buffer full) is an `error` or `close` event.
  *
+ * An endpoint whose address the player chooses is opened with the address
+ * (`ctx.net.open(id, { url })`, a string the game got at run time); the host
+ * checks it and refuses it as an `error` and `close`, never here.
+ *
  * One live connection per endpoint: opening an endpoint whose connection is
- * still connecting or open returns that connection. Connections belong to
+ * still connecting or open returns that connection (with the same address). Connections belong to
  * the play, not to a scene or a run.
  *
  * No I/O, no three.js.
@@ -93,7 +97,7 @@ export interface NetSentRecord {
 
 /** What the simulation asks of the host, in the order scripts asked. */
 export type NetRequest =
-  | { readonly op: 'open'; readonly conn: number; readonly endpoint: string }
+  | { readonly op: 'open'; readonly conn: number; readonly endpoint: string; readonly url?: string }
   | { readonly op: 'send'; readonly conn: number; readonly data: Uint8Array; readonly secret: boolean }
   | { readonly op: 'close'; readonly conn: number; readonly code?: number; readonly reason?: string };
 
@@ -105,6 +109,8 @@ export type NetRequest =
 export interface NetPort {
   /** The endpoint ids scripts may open (the project's). */
   readonly endpoints: readonly string[];
+  /** The endpoint ids whose address the player chooses (an open may give one): each is also openable. */
+  readonly playerEndpoints: readonly string[];
   /** Where the events go (the runtime binds it once, at its start). */
   bind(sink: (event: NetEventRecord) => void): void;
   /** One request, at the end of the step that made it. */
@@ -174,10 +180,14 @@ export interface BehaviorNetTime {
 export interface BehaviorNet {
   /**
    * Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's
-   * connection while it is connecting or open. Null for an id the project does not declare (said in the play log).
+   * connection while it is connecting or open. `url`: the address, only for an endpoint whose address the player
+   * chooses (a server the player typed; absent: the endpoint's default). The engine accepts wss:// (in Play also
+   * ws:// to localhost or 127.0.0.1); another address arrives as an `error` and a `close` naming the rule. Null (said
+   * in the play log) for an id the project does not declare, a url for an endpoint with a fixed address, a url that
+   * is not a string, or another url while the endpoint's connection is connecting or open (close it first).
    * @graphNode skip a connection is used from code
    */
-  open(endpoint: string): NetConnection | null;
+  open(endpoint: string, options?: { readonly url?: string }): NetConnection | null;
   /**
    * The endpoint's latest connection (any state), or null when none was opened.
    * @graphNode skip a connection is used from code
@@ -215,6 +225,8 @@ export interface BehaviorNet {
 interface Conn {
   readonly id: number;
   readonly endpoint: string;
+  /** The address the script gave (absent: the declared one). */
+  readonly url: string | undefined;
   state: NetConnectionState;
   /** Bytes this step's sends queued. */
   queued: number;
@@ -291,6 +303,8 @@ export class RuntimeNet {
   private statsNow: readonly NetLinkStats[] | null = null;
   private merged: { base: BehaviorStats; net: readonly NetLinkStats[]; out: BehaviorStats } | null = null;
   private readonly declared: ReadonlySet<string>;
+  /** The endpoints whose address the player chooses. */
+  private readonly player: ReadonlySet<string>;
   /** The last messages each way, for tools. */
   private readonly messageLog: NetMessageLog;
 
@@ -307,7 +321,8 @@ export class RuntimeNet {
     private readonly stepsPerSecond = 120,
     objects?: Pick<NetObjectsHost, 'transform' | 'surfaceHeight'>,
   ) {
-    this.declared = new Set(port?.endpoints ?? []);
+    this.player = new Set(port?.playerEndpoints ?? []);
+    this.declared = new Set([...(port?.endpoints ?? []), ...this.player]);
     this.messageLog = new NetMessageLog(log);
     this.objects = new NetObjects({
       transform: (id) => objects?.transform(id),
@@ -487,18 +502,32 @@ export class RuntimeNet {
 
   private buildApi(): BehaviorNet {
     return Object.freeze({
-      open: (endpoint: string): NetConnection | null => {
+      open: (endpoint: string, options?: { readonly url?: string }): NetConnection | null => {
+        const name = String(endpoint).slice(0, 40);
         if (typeof endpoint !== 'string' || !this.declared.has(endpoint)) {
-          this.problem('net_endpoint_unknown', `ctx.net.open("${String(endpoint).slice(0, 40)}"): the project declares no network endpoint with that id (Project Settings → Network)`);
+          this.problem('net_endpoint_unknown', `ctx.net.open("${name}"): the project declares no network endpoint with that id (Project Settings → Network)`);
+          return null;
+        }
+        const url: unknown = isPlainObject(options) ? options['url'] : undefined;
+        if ((options !== undefined && !isPlainObject(options)) || (url !== undefined && typeof url !== 'string')) {
+          this.problem('net_open_invalid', `ctx.net.open("${name}", options): options is { url?: a string }`);
+          return null;
+        }
+        if (url !== undefined && !this.player.has(endpoint)) {
+          this.problem('net_endpoint_fixed', `ctx.net.open("${name}", { url }): endpoint '${name}' has a fixed address (Project Settings → Network: player chooses)`);
           return null;
         }
         const live = this.latest.get(endpoint);
-        if (live !== undefined && (live.state === 'connecting' || live.state === 'open')) return this.viewOf(live);
+        if (live !== undefined && (live.state === 'connecting' || live.state === 'open')) {
+          if (live.url === url) return this.viewOf(live);
+          this.problem('net_open_invalid', `ctx.net.open("${name}", { url }): the endpoint's connection to another address is ${live.state}; close it first`);
+          return null;
+        }
         this.serial += 1;
-        const c: Conn = { id: this.serial, endpoint, state: 'connecting', queued: 0, view: null, counters: new NetCounters() };
+        const c: Conn = { id: this.serial, endpoint, url, state: 'connecting', queued: 0, view: null, counters: new NetCounters() };
         this.conns.set(c.id, c);
         this.latest.set(endpoint, c);
-        this.out.push(Object.freeze({ op: 'open' as const, conn: c.id, endpoint }));
+        this.out.push(Object.freeze({ op: 'open' as const, conn: c.id, endpoint, ...(url !== undefined ? { url } : {}) }));
         return this.viewOf(c);
       },
       connection: (endpoint: string): NetConnection | null => {

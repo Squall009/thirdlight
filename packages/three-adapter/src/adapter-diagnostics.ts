@@ -6,7 +6,8 @@
  */
 import type * as THREE from 'three';
 
-import type { AdapterFrame } from './adapter-frame';
+import { threadProfiler } from '@thirdlight/shared';
+import { INTERACTION_SPAN, type AdapterFrame } from './adapter-frame';
 import type { AdapterParts } from './adapter-parts';
 import type { SceneAdapterDiagnostics } from './adapter-types';
 import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
@@ -75,16 +76,24 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   const painted = disposed ? null : vertexPaintDiagnostics(p.scene);
   if (painted !== null) d.vertexPaint = painted;
   if (p.level.seeThrough.diagnostics().armed) d.seeThrough = p.level.seeThrough.diagnostics();
-  const pressing = p.level.interactors.objects();
-  const field = p.materials.library?.interaction.state();
-  const fog = p.materials.library?.fluid.fogMarch.presence?.state();
-  if (pressing.length > 0 || field?.live === true) d.interaction = { objects: pressing, ...(field !== undefined ? { field } : {}), ...(fog !== undefined && fog.passes > 0 ? { fogPresence: fog } : {}) };
+  const interaction = interactionDiagnostics(p.level.interactors.objects(), p.materials.library?.interaction.state(), p.materials.library?.fluid.fogMarch.presence?.state());
+  if (interaction !== undefined) d.interaction = interaction;
   if (liveRenderer !== null && frame.drawn) d.frame = { drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles };
   if (!disposed) d.sceneGraph = p.graph.counts();
   const stamped = p.entities.stampCut.counts;
   if (!disposed && stamped.drawn + stamped.cut > 0) d.stampedModels = { ...stamped };
   return d;
 }
+
+/** What presses into the interaction field, the field's state and its stage's page time (undefined: nothing presses). */
+export function interactionDiagnostics(pressing: { id: string; ease: number }[], field: InteractionDiagnostics['field'], fog: InteractionDiagnostics['fogPresence']): InteractionDiagnostics | undefined {
+  if (pressing.length === 0 && field?.live !== true) return undefined;
+  // As the frame profiler measured it: the GPU's share is in the page's GPU measurement, with the particles.
+  const pass = threadProfiler.spanTime(INTERACTION_SPAN);
+  return { objects: pressing, ...(field !== undefined ? { field } : {}), ...(fog !== undefined && fog.passes > 0 ? { fogPresence: fog } : {}), ...(pass.frames > 0 ? { pageTime: pass } : {}) };
+}
+
+type InteractionDiagnostics = NonNullable<SceneAdapterDiagnostics['interaction']>;
 
 /** What a drawn frame tells: instanced and batched programs, the view cull, LOD switches. */
 function drawnDiagnostics(p: AdapterParts, d: SceneAdapterDiagnostics, liveRenderer: unknown): void {

@@ -184,7 +184,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     opts, scene, resources, canvas, graph, materialLibrary, effectiveMaterials: materials.effective, components: (id) => entityDocs.get(id)?.components,
     realization: () => models.realization, lightmaps: () => state.lightmaps, staticShadows, batcher, viewCull, renderer: () => renderer.current(), lights,
     qualityLevel: () => qualityControl.level(),
-    precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(),
+    precompile: () => precompile, startModelsIn: () => models.startIn, interactors: () => entities.interactorsNow(), interactorWrites: () => entities.interactorOverrides,
   });
   effects.registerGpuHide(level.interactors);
   const entities = new AdapterEntities(entityDocs, {

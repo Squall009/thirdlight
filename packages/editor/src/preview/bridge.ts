@@ -234,7 +234,7 @@ export class Bridge {
     kind: 'control' | 'observe',
     playSessionId: string,
     relayId: string,
-    body: { ok: true; result: unknown } | { ok: false; error: { code: string; message?: string } },
+    body: { ok: true; result: unknown; recording?: string } | { ok: false; error: { code: string; message?: string } },
   ): void {
     if (this.direction !== 'preview') throw new Error('sendGameResult is preview-side only');
     this.postLocal({ v: 2, type: kind === 'control' ? 'tl.game.control.result' : 'tl.game.observe.result', playSessionId, relayId, ...body });

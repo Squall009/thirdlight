@@ -139,8 +139,8 @@ interface MutationFailure {
 | [`rewriteSplines`](ops-detail-a-s.md#op-rewriteSplines) | { world: string } |  |
 | [`setAddress`](ops-detail-a-s.md#op-setAddress) | SetAddressArgs | `loadable`, `assets` |
 | [`setAnimator`](ops-detail-a-s.md#op-setAnimator) | { controller: AnimatorController } | `animators` |
-| [`setAssetOptions`](ops-detail-a-s.md#op-setAssetOptions) | SetAssetOptionsArgs | `assets` |
-| [`setBehaviorGroups`](ops-detail-a-s.md#op-setBehaviorGroups) | { groups: string[] } | `behaviorGroups` |
+| [`setAssetOptions`](ops-detail-s-w.md#op-setAssetOptions) | SetAssetOptionsArgs | `assets` |
+| [`setBehaviorGroups`](ops-detail-s-w.md#op-setBehaviorGroups) | { groups: string[] } | `behaviorGroups` |
 | [`setBehaviorProperties`](ops-detail-s-w.md#op-setBehaviorProperties) | SetBehaviorPropertiesArgs |  |
 | [`setBiome`](ops-detail-s-w.md#op-setBiome) | { biome: BiomeDef } | `biomes` |
 | [`setBlockStamp`](ops-detail-s-w.md#op-setBlockStamp) | { stamp: RetiredObject } |  |

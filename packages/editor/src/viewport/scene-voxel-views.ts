@@ -1,6 +1,7 @@
 /**
  * The Scene view's voxel debug views as the page draws them (the View menu's Voxels): Regions (rooms, portals;
- * outdoors not tinted), Walk graph, Roles (each near surface by its cell's role). The view's worker builds each with
+ * outdoors not tinted), Walk graph, Roles (each near surface by its cell's role), Barriers (the cells walkers meet
+ * but nothing draws; on by itself while the world or structure editor is open). The view's worker builds each with
  * the voxel world page's own builders and sends the arrays (scene-voxels-overlays.ts); here they are drawn by the
  * page's own overlay meshes (debug-overlay-mesh.ts) in the view's overlay group: unlit, never in Play or an export,
  * nothing saved. A view switched off is gone at once; a world closed takes its overlays with it.
@@ -14,19 +15,19 @@ import type * as THREE from 'three';
 import { VoxelFocusRooms } from '@thirdlight/three-adapter';
 import { roleTintLegend } from '../voxel-world/debug-overlay-geometry';
 import { DebugOverlayMesh, REGION_LOOK, ROLE_LOOK, WALK_LOOK, type OverlayLook } from '../voxel-world/debug-overlay-mesh';
-import type { SceneVoxelsIn, SceneVoxelsOut, VoxelViewKind, VoxelViewsOn } from '../voxel-world/scene-voxels-wire';
+import { VOXEL_VIEW_KINDS, type SceneVoxelsIn, type SceneVoxelsOut, type VoxelViewKind, type VoxelViewsOn } from '../voxel-world/scene-voxels-wire';
 
-export const VOXEL_VIEWS_OFF: VoxelViewsOn = Object.freeze({ regions: false, walk: false, roles: false });
+export const VOXEL_VIEWS_OFF: VoxelViewsOn = Object.freeze({ regions: false, walk: false, roles: false, barriers: false });
 
-const LOOKS: Readonly<Record<VoxelViewKind, OverlayLook>> = { regions: REGION_LOOK, walk: WALK_LOOK, roles: ROLE_LOOK };
+const LOOKS: Readonly<Record<VoxelViewKind, OverlayLook>> = { regions: REGION_LOOK, walk: WALK_LOOK, roles: ROLE_LOOK, barriers: ROLE_LOOK };
 
-/** The page query naming the voxel views on from the start (`?voxelViews=regions,walk,roles`: a bench's or a link's). */
+/** The page query naming the voxel views on from the start (`?voxelViews=regions,walk,roles,barriers`: a bench's or a link's). */
 export const VOXEL_VIEWS_URL_PARAM = 'voxelViews';
 
 /** The views a page query turns on (none when absent). */
 export function voxelViewsFromUrl(search: string): VoxelViewsOn {
   const named = new Set((new URLSearchParams(search).get(VOXEL_VIEWS_URL_PARAM) ?? '').split(',').map((s) => s.trim()));
-  return { regions: named.has('regions'), walk: named.has('walk'), roles: named.has('roles') };
+  return { regions: named.has('regions'), walk: named.has('walk'), roles: named.has('roles'), barriers: named.has('barriers') };
 }
 
 /** What each view drew, by world (`data-voxel-views` on the view: tests and benches read it). */
@@ -55,7 +56,7 @@ export class SceneVoxelViews {
 
   /** The views on from now on (each the worker builds round where the view looks). True when it changed. */
   set(views: VoxelViewsOn): boolean {
-    if (views.regions === this.on.regions && views.walk === this.on.walk && views.roles === this.on.roles) return false;
+    if (VOXEL_VIEW_KINDS.every((k) => views[k] === this.on[k])) return false;
     this.on = { ...views };
     for (const byKind of this.meshes.values()) for (const [k, m] of byKind) m.mesh.show(this.on[k]);
     this.post({ t: 'views', views: this.on });
@@ -85,7 +86,7 @@ export class SceneVoxelViews {
 
   /** The worker (re)started: it is told the views on and where the subjects stand. */
   started(post: (m: SceneVoxelsIn) => void): void {
-    if (this.on.regions || this.on.walk || this.on.roles) post({ t: 'views', views: this.on });
+    if (VOXEL_VIEW_KINDS.some((k) => this.on[k])) post({ t: 'views', views: this.on });
     if (this.roomFocus !== null) post({ t: 'roomFocus', n: this.roomFocus.n, cells: this.roomFocus.cells });
   }
 
@@ -107,7 +108,7 @@ export class SceneVoxelViews {
 
   /** `data-voxel-views` on the view's root when it changed. */
   stamp(root: HTMLElement): void {
-    const any = this.on.regions || this.on.walk || this.on.roles;
+    const any = VOXEL_VIEW_KINDS.some((k) => this.on[k]);
     const mark = any ? JSON.stringify(this.drawn()) : '';
     if (mark === this.stamped) return;
     this.stamped = mark;

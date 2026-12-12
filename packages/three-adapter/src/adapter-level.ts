@@ -8,7 +8,7 @@
  */
 import type * as THREE from 'three';
 import { type ResourceManager } from '@thirdlight/runtime';
-import { memoryBudgetBytes, type QualityLevelConfig } from '@thirdlight/project-model';
+import { memoryBudgetBytes, type InteractorOverride, type ModelLodSettings, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import type { SceneAdapterOptions } from './adapter-types';
 import type { AutoBatcher } from './batching';
@@ -63,6 +63,8 @@ export interface AdapterLevelDeps {
   startModelsIn(): boolean;
   /** The objects with an `interactor` component shown now. */
   interactors(): Iterable<string>;
+  /** The interactor values a running game's scripts wrote, by object. */
+  interactorWrites(): ReadonlyMap<string, InteractorOverride>;
 }
 
 export interface AdapterLevel {
@@ -88,7 +90,7 @@ export interface AdapterLevel {
 export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   const { opts, scene, graph, materialLibrary, staticShadows, batcher, lights } = d;
   const assetMaterials = (assetId: string): Mapping | undefined => (opts.models?.assets.find((a) => a.assetId === assetId) ?? opts.models?.rowOf?.(assetId))?.materials;
-  const template = (assetId: string, piece: string | undefined, onReady: () => void) => d.realization()?.blockInstance?.(assetId, piece, onReady) ?? null;
+  const template = (assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings) => d.realization()?.blockInstance?.(assetId, piece, onReady, lod) ?? null;
   const read = opts.resolveBuffer ?? opts.models?.resolveBuffer ?? null;
   const dress = (root: THREE.Object3D, assetId: string) => {
     const mapping = assetMaterials(assetId);
@@ -145,7 +147,7 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   const st = opts.seeThrough;
   const seeThrough = new SeeThroughView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, scripted: () => viewOf()?.seeThrough ?? null, cameraOcclusion: () => viewOf()?.occlusion ?? null, cameraLoaded: () => viewOf()?.seeThroughLoaded === true, ...(st?.pinned !== undefined ? { pinned: st.pinned } : {}), ...(st?.pinnedCut !== undefined ? { pinnedCut: st.pinnedCut } : {}), ...(st?.rooms !== undefined ? { rooms: () => st.rooms ?? null } : {}), ...(st?.prebuild === true ? { prebuild: true } : {}), requestPrecompile: () => d.precompile().want(), onChange: changed, regroup: (o) => batcher?.touch(o), ...(st?.onProblem !== undefined ? { onProblem: st.onProblem } : {}) }, st?.settings);
   // Every object with an interactor presses into the interaction field, and so do the same subjects, see-through on or off.
-  const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, named: () => seeThrough.subjects(), interactors: () => d.interactors(), onChange: changed }, materialLibrary?.interaction ?? null);
+  const interactors = new InteractorView({ ...seeThroughEntitiesOf(graph), components: (id) => d.components(id), cameraTarget: () => viewOf()?.target ?? null, named: () => seeThrough.subjects(), interactors: () => d.interactors(), written: (id) => d.interactorWrites().get(id), onChange: changed }, materialLibrary?.interaction ?? null);
   return {
     scatter, splines, movers, clipped, clipWorkers, voxelDecals, seeThrough, interactors, warmer, assetMaterials,
     diagnostics(out) {

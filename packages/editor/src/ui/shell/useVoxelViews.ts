@@ -1,10 +1,12 @@
 /**
  * The Scene view's voxel views as the editor's shell holds them: the View menu's Cut-away preview, the previews'
- * pin (P: the subject at the voxel point under the cursor) and the Voxels debug views (Regions, Walk graph, Roles),
- * told to the view whenever they change or the view is a new one. `?voxelViews=regions,walk,roles` and `?cutaway=1`
- * on the editor page turn them on from the start (a bench's, a link's). Nothing is saved.
+ * pin (P: the subject at the voxel point under the cursor) and the Voxels debug views (Regions, Walk graph, Roles,
+ * Barriers), told to the view whenever they change or the view is a new one. `?voxelViews=regions,walk,roles,barriers`
+ * and `?cutaway=1` on the editor page turn them on from the start (a bench's, a link's). While the world or structure
+ * editor is open the Barriers view is on whatever the menu says: a designer marking bounds sees them. Nothing is
+ * saved.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { pageSearch } from '@thirdlight/three-adapter';
 import type { Viewport } from '../../viewport/viewport';
 import { voxelViewsFromUrl } from '../../viewport/scene-voxel-views';
@@ -15,6 +17,8 @@ export const CUT_AWAY_URL_PARAM = 'cutaway';
 
 export interface VoxelViewsModel {
   readonly views: VoxelViewsOn;
+  /** The Barriers view is on because a voxel editor is open (the menu's own switch is kept beside it). */
+  readonly barriersByEditor: boolean;
   toggleView(kind: VoxelViewKind): void;
   readonly cutAway: boolean;
   toggleCutAway(): void;
@@ -23,8 +27,9 @@ export interface VoxelViewsModel {
   togglePin(): void;
 }
 
-export function useVoxelViews(viewportRef: { readonly current: Viewport | null }, setNotice: (text: string | null) => void): VoxelViewsModel {
-  const [views, setViews] = useState<VoxelViewsOn>(() => voxelViewsFromUrl(pageSearch()));
+export function useVoxelViews(viewportRef: { readonly current: Viewport | null }, setNotice: (text: string | null) => void, voxelEditing: boolean): VoxelViewsModel {
+  const [chosen, setViews] = useState<VoxelViewsOn>(() => voxelViewsFromUrl(pageSearch()));
+  const views = useMemo<VoxelViewsOn>(() => (voxelEditing && !chosen.barriers ? { ...chosen, barriers: true } : chosen), [chosen, voxelEditing]);
   const [cutAway, setCutAway] = useState(() => new URLSearchParams(pageSearch()).get(CUT_AWAY_URL_PARAM) === '1');
   const [pinned, setPinned] = useState<readonly [number, number, number] | null>(null);
   const bound = useRef<{ viewport: Viewport; off: () => void } | null>(null);
@@ -42,7 +47,8 @@ export function useVoxelViews(viewportRef: { readonly current: Viewport | null }
   useEffect(() => viewportRef.current?.views.setCutAway(cutAway), [viewportRef, cutAway]);
   useEffect(() => viewportRef.current?.views.setVoxelViews(views), [viewportRef, views]);
   return {
-    views,
+    views: chosen,
+    barriersByEditor: voxelEditing && !chosen.barriers,
     toggleView: (kind) => setViews((v) => ({ ...v, [kind]: !v[kind] })),
     cutAway,
     toggleCutAway: () => setCutAway((c) => !c),

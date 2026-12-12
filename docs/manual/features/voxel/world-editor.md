@@ -24,6 +24,10 @@ on the ground ([Scatter](scatter.md)).
   the world's own ground only: over a structure the cursor goes away and a
   drag orbits. A structure's own cells are edited in its **Structure editor**
   (Hand edits), with the same brush.
+- **Player bounds** (cells of the `barrier` role, which nothing draws) show
+  as magenta faces while the editor is open, round where the view looks
+  (View → Voxels → Barriers; never in Play or an export). Write them with a
+  masked fill ([Player bounds](edits.md#player-bounds-a-barrier-from-a-mask)).
 - The editor opens with no tool in hand (**Navigate**: a drag orbits). Pick a
   tool or press its letter; Esc drops the tool, Esc again leaves; Space takes
   the last tool again. **Done** leaves.

@@ -616,6 +616,7 @@ export class VoxelWorldHost {
       host.streamer.on((e) => {
         if (this.disposed) return;
         if (e.type === 'chunk') this.changes.chunk(id, e.cx, e.cy, e.cz, e.shaderOnly);
+        else if (e.type === 'loaded' || e.type === 'unloaded') this.changes.residency(id, e.type === 'loaded', e.cx, e.cy, e.cz, (cx, cy, cz) => gridChunkBox(host, cx, cy, cz));
         else if (e.type === 'swap') {
           host.walk.editSwapped(e.report.groups);
           this.changes.swap(id, e.report, (cx, cy, cz) => gridChunkBox(host, cx, cy, cz));
@@ -694,6 +695,7 @@ export class VoxelWorldHost {
     if (this.disposed) return;
     // The stamp channel, the open regions and the walk graph, as the editor's Scene view follows them too.
     const touched = followStream(e, this.props.channel, this.regions, this.walk);
+    if (e.type === 'loaded' || e.type === 'unloaded') this.changes.residency(0, e.type === 'loaded', e.cx, e.cy, e.cz, (cx, cy, cz) => chunkBoxOf(this.conn!.grid, cx, cy, cz));
     if (e.type === 'loaded') this.settler?.settle.resident(e.cx, e.cy, e.cz);
     else if (e.type === 'unloaded') {
       this.derived.delete(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
@@ -716,6 +718,8 @@ export class VoxelWorldHost {
   step(foci: VoxelFoci): void {
     const s = this.streamer;
     if (s === null || this.disposed) return;
+    // The pieces that arrived and left since the last step, in this step's `changes`.
+    this.changes.reportResidency();
     const f = toCells(foci.stream);
     s.setFocus(f.x, f.y, f.z);
     if (this.grids.length > 0) {
@@ -871,7 +875,7 @@ export class VoxelWorldHost {
     this.conn?.pool.close();
     this.conn?.close?.();
     for (const w of this.waits.splice(0)) this.events.answered(w.id, false);
-    this.changes.clear();
+    this.changes.clear(true);
     this.streamer = null;
     this.settler = null;
     for (const u of this.unregister.splice(0)) u();

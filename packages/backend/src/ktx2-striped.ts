@@ -118,71 +118,92 @@ export function halveRgba(src: Uint8Array, width: number, height: number, mode: 
   return { data: out, width: w, height: h };
 }
 
-/** A container's UASTC level 0 decompressed (16 bytes a 4×4 block, row by row). */
-function topBlocks(c: Ktx2Container): Uint8Array {
-  return ktx2LevelData(c, 0);
+/** One encode of a striped image: RGBA pixels, with the encoder's own mip chain when `mips` (only the last one). */
+export interface UastcStripeJob {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+  mips: boolean;
 }
 
 /**
- * The image's top level, encoded in stripes of its whole width (no mips), as decompressed UASTC blocks; the
- * stripes' containers too (their DFDs say whether a stripe held alpha).
+ * The encodes a striped image is made of, in order: each top level's stripes, the largest level first, then the
+ * rest as one encode with its mip chain (the last job). `topStripes` is how many jobs each top level took.
  */
-async function stripedTop(rgba: Uint8Array, width: number, height: number, pixelsMax: number, encode: UastcEncode): Promise<{ ok: true; blocks: Uint8Array; heads: Ktx2Container[] } | { ok: false; message: string }> {
-  const rows = stripeRows(width, pixelsMax);
-  const parts: Uint8Array[] = [];
-  const heads: Ktx2Container[] = [];
-  for (let y0 = 0; y0 < height; y0 += rows) {
-    const h = Math.min(rows, height - y0);
-    const enc = await encode(rgba.subarray(y0 * width * 4, (y0 + h) * width * 4), width, h, false);
-    if (!enc.ok) return { ok: false, message: `stripe at row ${y0}: ${enc.message}` };
-    const head = readKtx2(enc.ktx2);
-    if (head === null) return { ok: false, message: `stripe at row ${y0}: the encoder wrote no readable KTX2` };
-    parts.push(topBlocks(head));
-    heads.push(head);
-  }
-  const total = parts.reduce((n, p) => n + p.length, 0);
-  const expected = Math.ceil(width / 4) * Math.ceil(height / 4) * 16;
-  if (total !== expected) return { ok: false, message: `the stripes hold ${total} bytes of blocks, not the ${expected} of ${width}×${height}` };
-  const blocks = new Uint8Array(total);
-  let at = 0;
-  for (const p of parts) {
-    blocks.set(p, at);
-    at += p.length;
-  }
-  return { ok: true, blocks, heads };
+export interface UastcStripePlan {
+  width: number;
+  height: number;
+  jobs: UastcStripeJob[];
+  topStripes: number[];
 }
 
 /**
- * A UASTC KTX2 with a full mip chain of an image of any size: one encode when it fits `pixelsMax`, else its top
- * levels striped and the rest one encode (above). Every encode is `encode`'s (the caller's settings: colour space,
- * normal preset, effort, Zstandard); `mode` only decides how the levels halved here are filtered.
+ * The encodes of an image past `pixelsMax` (none needed: one job, the whole image with mips). Stripes hold at most
+ * `stripePixels` (at most `pixelsMax`): smaller stripes let several encoders share a level; the blocks are the same.
+ * Each job's pixels are its own copy, so a job can be moved to another thread.
  */
-export async function encodeUastcStriped(rgba: Uint8Array, width: number, height: number, mode: HalveMode, pixelsMax: number, encode: UastcEncode): Promise<{ ok: true; ktx2: Uint8Array; encodes: number } | { ok: false; message: string }> {
-  if (width * height <= pixelsMax) {
-    const one = await encode(rgba, width, height, true);
-    return one.ok ? { ...one, encodes: 1 } : one;
-  }
-  // Top levels striped, from the largest down, until the rest fits one encode.
-  const tops: { blocks: Uint8Array; heads: Ktx2Container[] }[] = [];
+export function planUastcStripes(rgba: Uint8Array, width: number, height: number, mode: HalveMode, pixelsMax: number, stripePixels = pixelsMax): UastcStripePlan {
+  if (width * height <= pixelsMax) return { width, height, jobs: [{ rgba, width, height, mips: true }], topStripes: [] };
+  const jobs: UastcStripeJob[] = [];
+  const topStripes: number[] = [];
   let img = { data: rgba, width, height };
-  let encodes = 0;
   while (img.width * img.height > pixelsMax) {
-    const top = await stripedTop(img.data, img.width, img.height, pixelsMax, encode);
-    if (!top.ok) return top;
-    encodes += top.heads.length;
-    tops.push(top);
+    const rows = stripeRows(img.width, Math.min(stripePixels, pixelsMax));
+    let n = 0;
+    for (let y0 = 0; y0 < img.height; y0 += rows) {
+      const h = Math.min(rows, img.height - y0);
+      jobs.push({ rgba: img.data.slice(y0 * img.width * 4, (y0 + h) * img.width * 4), width: img.width, height: h, mips: false });
+      n++;
+    }
+    topStripes.push(n);
     img = halveRgba(img.data, img.width, img.height, mode);
   }
-  const rest = await encode(img.data, img.width, img.height, true);
-  if (!rest.ok) return rest;
-  encodes++;
-  const tail = readKtx2(rest.ktx2);
+  jobs.push({ rgba: img.data, width: img.width, height: img.height, mips: true });
+  return { width, height, jobs, topStripes };
+}
+
+/**
+ * The KTX2 of a plan from its jobs' encodes (`ktx2s`, in the plan's order): the stripes' blocks laid one after
+ * another per top level, the last encode's container and levels below them.
+ */
+export function assembleUastcStripes(plan: Pick<UastcStripePlan, 'width' | 'height' | 'topStripes'>, ktx2s: readonly Uint8Array[]): { ok: true; ktx2: Uint8Array; encodes: number } | { ok: false; message: string } {
+  const { width, height } = plan;
+  const expectedJobs = plan.topStripes.reduce((a, b) => a + b, 0) + 1;
+  if (ktx2s.length !== expectedJobs) return { ok: false, message: `${ktx2s.length} encodes for a plan of ${expectedJobs}` };
+  if (plan.topStripes.length === 0) return { ok: true, ktx2: ktx2s[0]!, encodes: 1 };
+  const tops: { blocks: Uint8Array; heads: Ktx2Container[] }[] = [];
+  let at = 0;
+  let w = width;
+  let h = height;
+  for (const n of plan.topStripes) {
+    const parts: Uint8Array[] = [];
+    const heads: Ktx2Container[] = [];
+    for (let i = 0; i < n; i++, at++) {
+      const head = readKtx2(ktx2s[at]!);
+      if (head === null) return { ok: false, message: `stripe ${i} of the ${w}×${h} level: the encoder wrote no readable KTX2` };
+      parts.push(ktx2LevelData(head, 0));
+      heads.push(head);
+    }
+    const total = parts.reduce((t, p) => t + p.length, 0);
+    const expected = Math.ceil(w / 4) * Math.ceil(h / 4) * 16;
+    if (total !== expected) return { ok: false, message: `the stripes hold ${total} bytes of blocks, not the ${expected} of ${w}×${h}` };
+    const blocks = new Uint8Array(total);
+    let o = 0;
+    for (const p of parts) {
+      blocks.set(p, o);
+      o += p.length;
+    }
+    tops.push({ blocks, heads });
+    w = Math.max(1, w >> 1);
+    h = Math.max(1, h >> 1);
+  }
+  const tail = readKtx2(ktx2s[at]!);
   if (tail === null) return { ok: false, message: 'the encoder wrote no readable KTX2 for the lower levels' };
-  if (tops.some((t) => t.heads.some((h) => h.supercompression !== tail.supercompression))) return { ok: false, message: 'the encodes stored their levels with different supercompression' };
+  if (tops.some((t) => t.heads.some((hd) => hd.supercompression !== tail.supercompression))) return { ok: false, message: 'the encodes stored their levels with different supercompression' };
   const full = Math.floor(Math.log2(Math.max(width, height))) + 1;
   if (tops.length + tail.levels.length !== full) return { ok: false, message: `the encodes made ${tops.length + tail.levels.length} mip levels, not the ${full} of ${width}×${height}` };
   // Any part holding alpha makes the whole RGBA (an opaque part's blocks decode alpha 255 either way).
-  const alpha = tops.some((t) => t.heads.some((h) => h.channelId === UASTC_CHANNEL_RGBA));
+  const alpha = tops.some((t) => t.heads.some((hd) => hd.channelId === UASTC_CHANNEL_RGBA));
   let dfd = tail.dfd;
   if (alpha && tail.channelId !== UASTC_CHANNEL_RGBA) {
     dfd = new Uint8Array(tail.dfd);
@@ -194,5 +215,22 @@ export async function encodeUastcStriped(rgba: Uint8Array, width: number, height
     ...tops.map((t) => ({ data: zstd ? new Uint8Array(zstdCompressSync(t.blocks, { params: { [zlibConstants.ZSTD_c_compressionLevel]: KTX2_ZSTD_LEVEL } })) : t.blocks, uncompressed: t.blocks.length })),
     ...tail.levels.map((l) => ({ data: l.stored, uncompressed: l.uncompressedByteLength })),
   ];
-  return { ok: true, ktx2: writeKtx2({ ...tail, dfd, width, height }, levels), encodes };
+  return { ok: true, ktx2: writeKtx2({ ...tail, dfd, width, height }, levels), encodes: expectedJobs };
+}
+
+/**
+ * A UASTC KTX2 with a full mip chain of an image of any size: one encode when it fits `pixelsMax`, else its top
+ * levels striped and the rest one encode (above), one encode after another. Every encode is `encode`'s (the
+ * caller's settings: colour space, normal preset, effort, Zstandard); `mode` only decides how the levels halved here
+ * are filtered.
+ */
+export async function encodeUastcStriped(rgba: Uint8Array, width: number, height: number, mode: HalveMode, pixelsMax: number, encode: UastcEncode): Promise<{ ok: true; ktx2: Uint8Array; encodes: number } | { ok: false; message: string }> {
+  const plan = planUastcStripes(rgba, width, height, mode, pixelsMax);
+  const ktx2s: Uint8Array[] = [];
+  for (const job of plan.jobs) {
+    const enc = await encode(job.rgba, job.width, job.height, job.mips);
+    if (!enc.ok) return { ok: false, message: job.mips ? enc.message : `a ${job.width}×${job.height} stripe: ${enc.message}` };
+    ktx2s.push(enc.ktx2);
+  }
+  return assembleUastcStripes(plan, ktx2s);
 }

@@ -8,7 +8,8 @@
  *
  * - A recording: every connection the game opens receives what the chosen
  *   connection of the recorded run received, at the same times after it
- *   opened, then the run's close. What the game sends is counted.
+ *   opened (after the recording began, for a connection already open then),
+ *   then the run's close. What the game sends is counted.
  * - A mock: the script is a Node module whose default export handles the
  *   links — `{ open?(link), message?(link, bytes), close?(link, code,
  *   reason) }`, `link` being `{ id, send(bytes), close(code?, reason?) }`.
@@ -55,14 +56,19 @@ const bad = (id: string, message: string): SessionError => sessionError('field_v
 export function recordedServerEvents(frames: unknown, connection?: number): { ok: true; events: RecordedEvent[]; connection: number } | { ok: false; message: string } {
   if (!Array.isArray(frames)) return { ok: false, message: 'a recording is a list of input frames' };
   const all: { c: number; k: string; t: number; d?: Uint8Array; code?: number; reason?: string }[] = [];
+  // The recording's first step time on the network clock (a recording begun with a connection already open).
+  let began: number | undefined;
   for (const f of frames) {
-    if (!isPlainObject(f) || !Array.isArray(f['net'])) continue;
+    if (!isPlainObject(f)) continue;
+    if (began === undefined && typeof f['netTime'] === 'number') began = f['netTime'];
+    if (!Array.isArray(f['net'])) continue;
     for (const e of f['net'] as unknown[]) if (isPlainObject(e) && Number.isSafeInteger(e['c']) && typeof e['k'] === 'string' && typeof e['t'] === 'number') all.push(e as never);
   }
   const c = connection ?? all.reduce((m, e) => Math.min(m, e.c), Number.POSITIVE_INFINITY);
   const mine = all.filter((e) => e.c === c);
-  const open = mine.find((e) => e.k === 'open');
-  if (open === undefined) return { ok: false, message: connection === undefined ? 'the recording holds no network connection that opened' : `connection ${connection} never opened in the recording` };
+  // Times count from the connection's open; one open before the recording began counts from the recording's start.
+  const open = mine.find((e) => e.k === 'open') ?? (began !== undefined && mine.length > 0 ? { t: began } : undefined);
+  if (open === undefined) return { ok: false, message: connection === undefined ? 'the recording holds no network connection' : `connection ${connection} is not in the recording` };
   const events: RecordedEvent[] = [];
   for (const e of mine) {
     if (e.k === 'message' && e.d instanceof Uint8Array) events.push({ at: Math.max(0, e.t - open.t), k: 'message', d: e.d });

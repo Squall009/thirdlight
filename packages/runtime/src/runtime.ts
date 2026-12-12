@@ -30,7 +30,7 @@ import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } 
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort, type WorldSave } from './project-saves';
-import { HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject, type FogVolumeOverride } from '@thirdlight/project-model';
+import { HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
 import {
@@ -84,7 +84,7 @@ import { blocksCharacterOf, GameplayBlocks } from './blocks';
 import { createGameControl } from './game-control';
 import { createShellControl } from './scene-list';
 import { loadOp } from './scene-control';
-import { EntityAccess, type LightOverride } from './entity-access';
+import { EntityAccess, type LightOverride, type WrittenVisuals } from './entity-access';
 import { StepReads, type DrawnSteps } from './step-reads';
 import { arbiterFollows, STEP_SPAN as S } from './step-spans';
 import { PlayerControllers } from './player-controllers';
@@ -352,6 +352,7 @@ export class RuntimeInstance implements Runtime {
     // The start set's graph materials (the values scripts set per object).
     this.materials = new RuntimeMaterials(args.materialCatalog);
     this.materialIds = args.materialIds !== undefined ? new Set(args.materialIds) : null;
+    this.presentation.setEffectParameters(args.effectParameters);
     // `ctx.entity`: what the generic component access reads and writes in this runtime.
     this.entityAccess = new EntityAccess({
       doc: (id) => rt.scenes.entityDocument(id),
@@ -806,9 +807,9 @@ export class RuntimeInstance implements Runtime {
     return this.entityAccess.lightOverrides();
   }
 
-  /** The fog volume values scripts wrote (`ctx.entity(id).set('fogVolume', …)`), by object; the renderer draws them. */
-  fogVolumeOverrides(): ReadonlyMap<string, FogVolumeOverride> {
-    return this.entityAccess.fogVolumeOverrides();
+  /** The fog volume and interactor values scripts wrote (`ctx.entity(id).set('fogVolume' | 'interactor', …)`), by object; only the renderer reads them. */
+  writtenVisuals(): WrittenVisuals {
+    return this.entityAccess.visuals;
   }
 
   /** The fields scripts wrote, as digest text (null while none: every other digest is unchanged). */

@@ -86,7 +86,8 @@ import { makeStaticRoutes } from './static-routes';
 import { makeAdminRoutes } from './admin-routes';
 import { makeBehaviorSourceRoutes } from './behavior-source-routes';
 import { loadManual, makeDocsRoute, manualSummary } from './docs';
-import { layerStartRing, makePlayRoutes } from './play-routes';
+import { findLivePlay, layerStartRing, makePlayRoutes } from './play-routes';
+import { makePlayRecordingRoutes } from './play-recordings';
 import { NetSourceHost } from './net-sources';
 import { makeLightingBakeRoute } from './lighting-bake-route';
 import { makeEngineInfo } from './engine';
@@ -365,7 +366,7 @@ export function createBackend(
   // The prebuilt play scripts (bundle, worker, physics), read once per build, at digest-keyed URLs.
   const playBuild = createPlayBuildCache(config.previewStaticDir);
   const { playStartRoute, playProgressRoute, playStopRoute, playSnapshotRoute, relayRoute, inputRelayRoute, gameControlRoute, gameObserveRoute, warmPlay: warmPlayBuild } = makePlayRoutes({ config, nowMs, logStartup, lostPlays, behaviorCompiler, service, sessions, playContent, plays, relayTimeoutMs, sendJson, sendError, bearerToken, tokenScope, badOriginError, requireAuth, readBody, fullState, workspaceError, connectedOwner, unavailableError, recordProblem, headless, playBuild, ensureImported: assetFiles.ensureImported, textureSlots, netSources, layerStart: (projectId, worlds, regions) => layerStartRing(voxelWorlds.layers, projectId, worlds, regions) });
-  warmPlay = warmPlayBuild;
+  warmPlay = warmPlayBuild; const playRecordings = makePlayRecordingRoutes({ sendJson, sendError, requireAuth, projectDir: (projectId) => service.projectDir(projectId), livePlay: (res, projectId, id) => findLivePlay({ plays, lostPlays, sendError }, res, projectId, id) });
   const lightingBake = makeLightingBakeRoute({
     sessions,
     headless,
@@ -452,6 +453,7 @@ export function createBackend(
       libraryCheck: library.libraryCheckRoute,
       table: (req, res, method, parts, query) => contentRoutes.handle(req, res, method, parts, query),
       materials: project.materialsRoute,
+      voxelKits: project.voxelKitsRoute,
     },
     sessions: { establish: establishSession, list: listSessions, log: sessionLog, command: commandRoute },
     catalog: { engine: project.engineRoute, docs: docsRoute, projects: project.listProjectsRoute, resolve: project.resolveRoute, templates: project.templatesRoute, packs: project.packsRoute },
@@ -465,7 +467,7 @@ export function createBackend(
     },
     voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect, layerBiome: voxels.layerBiome },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
-    play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute },
+    play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute, recording: playRecordings.fileRoute, recordingScript: playRecordings.scriptRoute },
     admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute },
     // Everything else is the editor's static bundle. The page gets its (non-secret) config injected here;
     // access tokens are never part of any served page. Cross-origin isolated when configured (Play may then

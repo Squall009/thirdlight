@@ -18,7 +18,7 @@ import { type SceneLoadingView, type SceneLoadOptions, type SceneLoadRequest, ty
 export type { RuntimeSnapshotEntity, RuntimeScene, RuntimeSnapshot, RuntimeEventCue, ModelBounds, RuntimeSceneRow, ListedScene, SceneStatus, SceneLoadOptions, SceneActivateOptions, SceneTransitionView, SceneLoadingView, BehaviorSceneControl, BehaviorWorldView, WorldTransformOptions, BehaviorRandomStream, BehaviorRandom, LoadedSceneBatch, SceneSetView, SceneLoadRequest, GameplaySettings } from './types-scene';
 export { SIMULATION_PHASE_ORDER } from './types-simulation';
 export type { InstantiateConfig, TransformState, SimEntityData, SimState, ModuleConfig, ScriptStop, Character3DQueries, SimulationModule, SimulationPhase, PlayerCapsule, ModuleResetContext, SimulationPhaseModule, StepContext, ClimbQuery, BehaviorShell, SimulationModuleSpec, SimulationRegistry } from './types-simulation';
-export type { BehaviorMessage, BehaviorMessages, BehaviorMessageControl, TriggerEventRecord, HealthEventRecord, ContactEventRecord, PatrolEventRecord, CollectEventRecord, PrimitiveEventRecord, BehaviorTimers, BehaviorSpawnControl, BehaviorSave, DebugCommandArgType, DebugCommandArgSpec, DebugCommandOptions, DebugCommandSpec, DebugCommandArgs, DebugCommandState, BehaviorDebug, AudioFinishedEvent, AudioPlayOptions, AudioStingerOptions, AudioMusicOptions, AudioMusicState, BehaviorAudio, EffectRequest, BehaviorEffects, DecalRequest, BehaviorDecals } from './types-behavior';
+export type { BehaviorMessage, BehaviorMessages, BehaviorMessageControl, TriggerEventRecord, HealthEventRecord, ContactEventRecord, PatrolEventRecord, CollectEventRecord, PrimitiveEventRecord, BehaviorTimers, BehaviorSpawnControl, BehaviorSave, DebugCommandArgType, DebugCommandArgSpec, DebugCommandOptions, DebugCommandSpec, DebugCommandArgs, DebugCommandState, BehaviorDebug, AudioFinishedEvent, AudioPlayOptions, AudioStingerOptions, AudioMusicOptions, AudioMusicState, BehaviorAudio, EffectRequest, BehaviorEffects, EffectParamsRefusal, EffectParamsResult, DecalRequest, BehaviorDecals } from './types-behavior';
 export type { CameraBlendOptions, BehaviorCameraState, BehaviorUiEvent, BehaviorUiView, BehaviorStats, BehaviorStatsAudio, BehaviorStatsOcclusion, BehaviorStatsTime, BehaviorStatsLighting, BehaviorLighting, BehaviorDisplay, EnvironmentChangeOptions, BehaviorEnvironment, WindChange, BehaviorUi, DialogueVariableValue, BehaviorDialogueEvent, BehaviorDialogueState, BehaviorDialogueHistoryEntry, BehaviorDialogue, BehaviorModeEvent, BehaviorModeTransition, BehaviorModes, BehaviorLifecycle, BehaviorTimelineEvent, BehaviorTimeline, BehaviorCamera, BehaviorSockets, BehaviorSignals, BehaviorGameState, BehaviorHealth, BehaviorPatrol, BehaviorHitbox, BehaviorCollectible, BehaviorCharacter, CharacterWalkOptions, BehaviorLookValue, BehaviorLook, BehaviorAnimatorHandle, BehaviorAnimatorControl, AnimatorEventRecord, BehaviorTagQuery } from './types-behavior-world';
 export { registryBrand as SIM_REGISTRY_BRAND };
 
@@ -70,8 +70,8 @@ export interface Runtime {
   inactiveEntities?(): ReadonlySet<string>;
   /** The light values scripts wrote (`ctx.entity(id).set('light', …)`); the renderer applies them. */
   lightOverrides?(): ReadonlyMap<string, import('./entity-access').LightOverride>;
-  /** The fog volume values scripts wrote (`ctx.entity(id).set('fogVolume', …)`); the renderer draws them. */
-  fogVolumeOverrides?(): ReadonlyMap<string, import('@thirdlight/project-model').FogVolumeOverride>;
+  /** The fog volume and interactor values scripts wrote (`ctx.entity(id).set('fogVolume' | 'interactor', …)`), which only the renderer reads. */
+  writtenVisuals?(): import('./entity-access').WrittenVisuals;
   /** The material swaps made (slot → material over each object's authored mapping); the renderer puts them on once loaded. */
   materialSwaps?(): ReadonlyMap<string, Readonly<Record<string, string>>>;
   /** The fields scripts wrote as digest text (null while none). */

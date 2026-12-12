@@ -18,7 +18,7 @@
  * (`subject-bend.ts`); objects that only carry the component do not.
  */
 import * as THREE from 'three';
-import { interactorOf } from '@thirdlight/project-model';
+import { interactorOf, type InteractorOverride } from '@thirdlight/project-model';
 
 import { STAMP_FLOATS, type InteractionField, type InteractionStamps } from './interaction-field';
 import { subjectExtent, type SeeThroughEntities, type SubjectExtent } from './see-through';
@@ -36,6 +36,8 @@ export interface InteractorDeps extends SeeThroughEntities {
   named(): readonly string[] | null;
   /** Every object with an `interactor` component now. */
   interactors(): Iterable<string>;
+  /** The values a running game's scripts wrote over an object's component (undefined: none). */
+  written?(id: string): InteractorOverride | undefined;
   /** The field still changes: a host drawing on demand draws again. */
   onChange?(): void;
 }
@@ -128,7 +130,9 @@ export class InteractorView {
     }
     p.frame = this.frame;
     subjectExtent(_m, this.d.drawn(id), comps, p.ext);
-    const v = interactorOf((comps as { interactor?: unknown } | undefined)?.interactor, p.ext.radius);
+    const authored = (comps as { interactor?: object } | undefined)?.interactor;
+    const written = this.d.written?.(id);
+    const v = interactorOf(written === undefined ? authored : { ...authored, ...written }, p.ext.radius);
     p.ease = v.recovery > 0 ? Math.min(1, p.ease + dt / v.recovery) : 1;
     const x = p.ext.centre.x;
     const z = p.ext.centre.z;

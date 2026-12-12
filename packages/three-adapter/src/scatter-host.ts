@@ -17,10 +17,12 @@ import { propCellsFromUrl } from './stamped-draw-cut';
 import { gpuPassHides } from './gpu-pass-hides';
 import { pageSearch } from './renderer-factory';
 import type { CullView } from './view-cull';
+import type { ModelLodSettings } from '@thirdlight/project-model';
 import type { ModelInstance } from './visual';
 
 export interface ScatterHostDeps {
-  template(assetId: string, piece: string | undefined, onReady: () => void): ModelInstance | null;
+  /** A model's template to copy (`lod`: a rule's own switch points, a template of their own). */
+  template(assetId: string, piece: string | undefined, onReady: () => void, lod?: ModelLodSettings): ModelInstance | null;
   dress(root: THREE.Object3D, assetId: string): (() => void) | null;
   place(root: THREE.Object3D, shown: boolean): void;
   shapeChanged(): void;

@@ -10,7 +10,7 @@
  * discriminators the caller supplies (origin/source checks are the transport's
  * job — they cannot be verified from the message body). Pure: no I/O.
  */
-import { ID_RE, QUALITY_LEVEL_ID_RE } from '@thirdlight/project-model/limits';
+import { ID_RE, NET_SOURCE_RECORDING_MAX_BYTES, QUALITY_LEVEL_ID_RE } from '@thirdlight/project-model/limits';
 import { isContentId, isNonce, isPlaySessionId, isRelayId, isRequestId } from './ids';
 import {
   BRIDGE_LOAD_PROGRESS_MAX_BYTES,
@@ -362,8 +362,13 @@ export function validateBridgePreviewToEditor(value: unknown): Verdict {
   // A screenshot answer that is not ok carries no image, so the general bound
   // holds for it as for every other message.
   // A profile answer has its own bound likewise (its frames' spans).
+  // A recording's stop carries the recording's text beside its result, under the bound of a recording a play reads.
+  const recording = type === 'tl.game.control.result' && m['ok'] === true ? m['recording'] : undefined;
+  if (recording !== undefined && (typeof recording !== 'string' || recording.length > NET_SOURCE_RECORDING_MAX_BYTES || !isPlainObject(m['result']) || m['result']['command'] !== 'recordStop')) {
+    return { ok: false, reason: `recording is the text of a recordStop's recording, at most ${NET_SOURCE_RECORDING_MAX_BYTES} characters`, path: '/recording' };
+  }
   if ((type !== 'tl.screenshot.result' && type !== 'tl.profile.result') || m['ok'] !== true) {
-    const general = tooLarge(m, BRIDGE_MESSAGE_MAX_BYTES);
+    const general = tooLarge(recording === undefined ? m : { ...m, recording: '' }, BRIDGE_MESSAGE_MAX_BYTES);
     if (general !== null) return { ok: false, reason: general.reason };
   }
   switch (type) {
@@ -471,7 +476,7 @@ export function validateBridgePreviewToEditor(value: unknown): Verdict {
     }
     case 'tl.game.control.result':
     case 'tl.game.observe.result': {
-      const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'relayId', 'ok', 'result', 'error']);
+      const bad = rejectUnknown(m, ['v', 'type', 'playSessionId', 'relayId', 'ok', 'result', 'error', ...(type === 'tl.game.control.result' ? ['recording'] : [])]);
       if (bad) return { ok: false, reason: bad.reason, path: bad.path };
       if (!isPlaySessionId(m['playSessionId'])) return { ok: false, reason: 'playSessionId must be play- + 32 hex', path: '/playSessionId' };
       if (!isRelayId(m['relayId'])) return { ok: false, reason: 'relayId must be relay- + 32 hex', path: '/relayId' };

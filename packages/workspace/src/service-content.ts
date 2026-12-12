@@ -407,9 +407,10 @@ export function contentOps(core: Core) {
    * `changedOnly` (the backend's file checks): only the assets whose files
    * the folder watch saw change since the last full walk, when it can be
    * relied on; otherwise every asset (that walk makes the watch reliable
-   * again).
+   * again). `assetIds`: only these assets, each file hashed against its
+   * version (a folder import's files already imported).
    */
-  async function assetFilesYielding(projectId: string, options: { changedOnly?: boolean } = {}): Promise<AssetFilesResult> {
+  async function assetFilesYielding(projectId: string, options: { changedOnly?: boolean; assetIds?: readonly string[] } = {}): Promise<AssetFilesResult> {
     const session = (): ProjectSession | { ok: false; error: CommandError } => withOpenSession<ProjectSession | { ok: false; error: CommandError }>(projectId, (s) => s, (error) => ({ ok: false, error }));
     const s = session();
     if ('ok' in s) return s as AssetFilesResult;
@@ -421,9 +422,9 @@ export function contentOps(core: Core) {
     // The project opened again meanwhile: start over with its new session.
     const again = session();
     if (again !== s) return 'ok' in again ? (again as AssetFilesResult) : assetFilesYielding(projectId, options);
-    let only: ReadonlySet<string> | undefined;
+    let only: ReadonlySet<string> | undefined = options.assetIds !== undefined ? new Set(options.assetIds) : undefined;
     let reason: string | undefined;
-    if (options.changedOnly === true) {
+    if (only === undefined && options.changedOnly === true) {
       const list = ((s.content as ContentCatalogV4 | null)?.assets ?? []) as unknown as RecordLike[];
       const pending = watched?.pending(list, (r) => {
         const rec = r as RecordLike;

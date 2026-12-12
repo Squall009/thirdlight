@@ -47,6 +47,28 @@ describe('FrameMirror request queues', () => {
   });
 });
 
+describe('FrameEncoder → FrameMirror: what scripts wrote', () => {
+  it('hands the page the interactor values scripts wrote when they change, and their clearing', () => {
+    const presses = new Map<string, { strength?: number }>();
+    const rt = { getDiagnostics: () => ({ ok: false }), interpolationAlpha: 0, forEachInterpolated: () => true, writtenVisuals: () => ({ fogVolumes: new Map(), interactors: presses }) };
+    const enc = new FrameEncoder({ shared: false });
+    const m = new FrameMirror();
+    expect(enc.encode(rt as never, 1, {}).state.interactors).toBeUndefined();
+    presses.set('presser', { strength: 0.25 });
+    const first = enc.encode(rt as never, 2, {}).state;
+    expect(first.interactors).toEqual([['presser', { strength: 0.25 }]]);
+    m.apply(first);
+    expect(m.interactors.get('presser')).toEqual({ strength: 0.25 });
+    // Unchanged: not sent again.
+    expect(enc.encode(rt as never, 3, {}).state.interactors).toBeUndefined();
+    presses.clear();
+    const cleared = enc.encode(rt as never, 4, {}).state;
+    expect(cleared.interactors).toEqual([]);
+    m.apply(cleared);
+    expect(m.interactors.size).toBe(0);
+  });
+});
+
 describe('FrameEncoder → FrameMirror: what moved', () => {
   /** A runtime of `n` entities at x = their index; `moving` ones are pushed along x by `t`. */
   const runtime = (n: number) => {

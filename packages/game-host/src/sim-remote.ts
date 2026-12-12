@@ -54,6 +54,7 @@ import { CAMERA_POSE_FLOATS, type FrameState, type MainToWorker, type SceneEntit
 import type { RelayPage, SimAccess } from './sim-access';
 import type { UiHitTarget } from './ui-hit';
 import type { RunDigests, RunNow } from './run-probe';
+import type { PlayRecordingAnswer } from './play-recording';
 import { pageProfile } from './page-profile';
 import { watchPageVisibility } from './sim-hidden';
 
@@ -516,7 +517,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     // The switched-off objects, and the light and fog volume values, swaps and looks (ctx.look) scripts wrote.
     inactiveEntities: () => mirror.inactive,
     lightOverrides: () => mirror.lights,
-    fogVolumeOverrides: () => mirror.fogVolumes,
+    writtenVisuals: () => mirror.writtenVisuals(),
     materialSwaps: () => mirror.swapEntities,
     entityLooks: () => mirror.looks,
     animatorPoses: (): ReadonlyMap<string, AnimatorPose> => mirror.poses,
@@ -789,7 +790,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     debugRequest: (request) => ask({ op: 'debug.request', request }),
     debugControl: (command2) => ask({ op: 'debug.control', command: command2 }).then(() => undefined),
     debugObservation: () => ask({ op: 'debug.observation' }),
-    voxelObservation: () => ask({ op: 'voxels.observe' }) as Promise<readonly VoxelWorldObservation[] | null>, netMessages: (limit) => ask({ op: 'net.messages', ...(limit !== undefined ? { limit } : {}) }) as Promise<NetMessageLogView | null>,
+    voxelObservation: () => ask({ op: 'voxels.observe' }) as Promise<readonly VoxelWorldObservation[] | null>, netMessages: (limit) => ask({ op: 'net.messages', ...(limit !== undefined ? { limit } : {}) }) as Promise<NetMessageLogView | null>, recording: async (command2, atRestart) => ((await ask({ op: 'recording', command: command2, ...(atRestart === true ? { atRestart } : {}) })) as PlayRecordingAnswer | null) ?? { ok: false, reason: 'no_input' },
     diagnostics: async () => ((await ask({ op: 'diagnostics' })) as ReturnType<Runtime['getDiagnostics']> | null) ?? { ok: true, diagnostics: diagnostics() },
     beginInputTest: (frames, onComplete, options) => {
       if (relayActive || disposed) return false;

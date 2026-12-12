@@ -32,7 +32,9 @@ page in the same commit.
   fields, a colour and a full density per metre (`voxel.gas`); a construction or terrain material may name a
   **dressing** (`voxel.dressing`), the asset that says what grows on its surfaces (§6 row 6).
 - **What a role does is one row of the role traits table** (`@thirdlight/voxel` `role-rows.ts`, a row for each of
-  the 16 values of the role bits; the four unassigned read as plain open space; `role-traits.ts` makes the predicates
+  the 16 values of the role bits; the three unassigned read as plain open space; the `barrier` row is a cover cell
+  drawn nowhere that blocks walkers and collides at any shape and stops no light, kept in no coarser level: player
+  bounds, written by a masked fill, shown by the editor's Barriers view; `role-traits.ts` makes the predicates
   and lookups from the rows): drawn as a body **near** (`nearBody`: the near mesher, the rule sets, the kit cases, the
   surface fields) and **far** (`farBody`: the mips, the mesh rings, the far faces and bricks), stops light, blocks
   walkers and collides (each yes, no, or `whole`: only where the cell's shape is whole), closes the **regions** (open
@@ -603,7 +605,8 @@ page in the same commit.
   ripple field), a wake puff every 0.25 s of moving through a fluid faster than 0.5 m/s against its flow, and a
   looping mist at the feet of the nearest six falls of 1 m or more within 24 m of the camera. Every fluid plays them:
   the fluid block has no field to turn one off or name another (an owner question). The velocity an event reads is
-  the step's own.
+  the step's own; an object with an `interactor` and no body (what scripts move) is followed by its origin, and its
+  velocity is its move between two steps' fluid checks (a script's write lands after the check: `fluid-movers.ts`).
   **No buoyancy for bodies**: the engine has no dynamic bodies (only kinematic characters, movers and the runtime's
   gravity bodies, which sink to the bed and fire the fluid events); floating bodies wait for a later physics body
   pass (owner, 2026-12-01).

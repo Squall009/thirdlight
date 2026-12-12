@@ -6,6 +6,31 @@ import { type BackendConfig } from './config';
 
 import { MIME } from './util';
 
+/**
+ * What a play whose project lets players type a server adds to its policy: any `wss://` host (the engine checks the
+ * address; an allow list would be one the owner keeps) and `ws://` to this machine by the two names the engine
+ * accepts for a typed address in Play. Never `ws:` itself: a LAN server is declared as a Play address, listed exactly.
+ */
+export const PLAYER_CONNECT_SOURCES: readonly string[] = Object.freeze(['wss:', 'ws://localhost:*', 'ws://127.0.0.1:*']);
+
+/**
+ * The network sources of a play's policy (`connect-src` beside `'self' blob:`): every address it was given, exactly
+ * (Play addresses, a player endpoint's default, a test server), plus `PLAYER_CONNECT_SOURCES` when any endpoint's
+ * address is the player's. The one list the play shell and its simulation worker's script share.
+ */
+export function playConnectSources(playerEndpoints: readonly string[], netAddresses: Readonly<Record<string, string>>): string[] {
+  const exact = [...new Set(Object.values(netAddresses))];
+  return playerEndpoints.length > 0 ? [...exact, ...PLAYER_CONNECT_SOURCES] : exact;
+}
+
+/** A play's network config as its page reads it (`window.__thirdlightNet`). */
+export interface PlayNetConfig {
+  /** The addresses by endpoint id (a player endpoint's only when it has a default). */
+  readonly addresses: Readonly<Record<string, string>>;
+  /** The endpoint ids whose address the player chooses. */
+  readonly player: readonly string[];
+}
+
 export interface StaticRoutesContext {
   readonly config: BackendConfig;
   readonly sendJson: (res: ServerResponse, status: number, body: unknown) => void;
@@ -67,8 +92,8 @@ export function makeStaticRoutes(ctx: StaticRoutesContext) {
     // same-origin artifact URL (read as it plays, heard through Web Audio).
     // 'unsafe-eval' only for a play whose models carry KTX2/Basis textures:
     // three's Basis transcoder (Emscripten embind) builds functions at run
-    // time, and its worker inherits this policy. `connect`: the play's declared network
-    // addresses (its project's endpoints), each exactly, and no other.
+    // time, and its worker inherits this policy. `connect`: the play's network sources
+    // (`playConnectSources`), and no other.
     "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'" +
     (allowEval ? " 'unsafe-eval'" : '') +
     (nonce !== undefined ? ` 'nonce-${nonce}'` : '') +
@@ -107,15 +132,15 @@ export function makeStaticRoutes(ctx: StaticRoutesContext) {
    * injects the page config (no tokens, no API URLs) and loads the
    * pinned play bundle from the artifact root.
    */
-  const previewShellHtml = (playSessionId: string, contentId: string, nonce: string, roots?: { cacheRoot: string; buildRoot: string | null }, net?: Readonly<Record<string, string>>): string => {
+  const previewShellHtml = (playSessionId: string, contentId: string, nonce: string, roots?: { cacheRoot: string; buildRoot: string | null }, net?: PlayNetConfig): string => {
     const origin = config.authoringOrigin.replace(/"/g, '\\"');
     const root = `/play-content/${contentId}/`;
     // The project's cache root (declared artifacts by digest) and the play build (the bundle,
     // the worker and physics scripts) — URLs that stay the same from Play to Play, so the browser's caches hit.
     const cacheRoot = roots?.cacheRoot ?? null;
     const buildRoot = roots?.buildRoot ?? null;
-    // The play's network addresses by endpoint id (checked addresses; `<` escaped so the JSON cannot end the script).
-    const netJson = net !== undefined && Object.keys(net).length > 0 ? JSON.stringify(net).replace(/</g, '\\u003c') : null;
+    // The play's network addresses by endpoint id and its player-chosen ids (checked addresses and ids; `<` escaped so the JSON cannot end the script).
+    const netJson = net !== undefined && (Object.keys(net.addresses).length > 0 || net.player.length > 0) ? JSON.stringify({ addresses: net.addresses, player: net.player }).replace(/</g, '\\u003c') : null;
     const extra = `${cacheRoot !== null ? `window.__thirdlightCacheRoot = "${cacheRoot}";` : ''}${buildRoot !== null ? `window.__thirdlightBuildRoot = "${buildRoot}";` : ''}${netJson !== null ? `window.__thirdlightNet = ${netJson};` : ''}`;
     return (
       '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8" />\n    <title>Thirdlight Play Preview</title>\n  </head>\n  <body>\n' +

@@ -6,7 +6,9 @@
  * fit and says what it left out. What a test needs first from a run is its
  * errors, so those go last: copies of one row are folded first, then the
  * other lists lose their oldest rows, then the play log its oldest log
- * lines, then whole parts are left out, and only then the oldest errors.
+ * lines, then whole parts are left out, then the rows kept longest (the
+ * voxel worlds': where a run's world stands, read beside its errors), and
+ * only then the oldest errors.
  */
 import { isErrorRow, mergeRepeatedRows } from '@thirdlight/project-model/repeated-rows';
 import { GAME_OBSERVATION_MAX_BYTES } from './m3';
@@ -42,6 +44,8 @@ interface FitPlan {
   readonly keep: readonly string[];
   /** The play log: its part and list (e.g. runtime.errors), cut last. */
   readonly log?: { readonly part: string; readonly list: string; readonly keep: readonly string[] };
+  /** Lists (paths) whose rows are cut only after every other list and part, just before the play log's errors. */
+  readonly lastLists?: readonly string[];
 }
 
 /** Every list of rows in the value (to a small depth), with its path. A list of numbers is a value (a position, a size), not rows. */
@@ -77,7 +81,7 @@ function fitWithin(source: Record<string, unknown>, budget: number, plan: FitPla
   }
   // The other lists, longest (in bytes) first, lose their oldest rows: half of what is left at a time.
   if (over()) {
-    const others = found.filter((f) => f.list !== log && f.list.length > 0).sort((a, b) => bytesOf(b.list) - bytesOf(a.list));
+    const others = found.filter((f) => f.list !== log && f.list.length > 0 && !(plan.lastLists ?? []).includes(f.path)).sort((a, b) => bytesOf(b.list) - bytesOf(a.list));
     for (const f of others) {
       while (f.list.length > 0 && over()) {
         const n = Math.max(1, Math.floor(f.list.length / 2));
@@ -114,6 +118,13 @@ function fitWithin(source: Record<string, unknown>, budget: number, plan: FitPla
       if (!over()) break;
       delete logPart[k];
       omitted.push(`${plan.log!.part}.${k}`);
+    }
+  }
+  // The rows kept longest, oldest first.
+  for (const f of found.filter((x) => (plan.lastLists ?? []).includes(x.path))) {
+    while (f.list.length > 0 && over()) {
+      f.list.splice(0, 1);
+      lists[f.path] = (lists[f.path] ?? 0) + 1;
     }
   }
   // Last, the oldest errors.
@@ -153,10 +164,11 @@ function fitAnswer(answer: Record<string, unknown>, maxBytes: number, plan: FitP
  * The diagnostics as they are when they fit `maxBytes`; else a copy that
  * fits, with a `trimmed` note: copies folded, the other lists' oldest rows,
  * the play log's (`runtime.errors`) oldest log lines, whole parts largest
- * first, and the play log's oldest errors last.
+ * first, the voxel worlds' rows (`runtime.voxelWorlds`), and the play log's
+ * oldest errors last.
  */
 export function fitPlayDiagnostics(diagnostics: Record<string, unknown>, maxBytes: number = PLAY_DIAGNOSTICS_MAX_BYTES): Record<string, unknown> {
-  return fitAnswer(diagnostics, maxBytes, { keep: [], log: { part: 'runtime', list: 'errors', keep: ['errorCount', 'state', 'failed'] } });
+  return fitAnswer(diagnostics, maxBytes, { keep: [], log: { part: 'runtime', list: 'errors', keep: ['errorCount', 'state', 'failed', 'voxelWorlds'] }, lastLists: ['runtime.voxelWorlds'] });
 }
 
 /**

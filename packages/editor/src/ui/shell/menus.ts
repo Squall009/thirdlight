@@ -247,8 +247,9 @@ export function editorMenus(input: EditorMenuInput): Menu[] {
               ['regions', 'Regions'],
               ['walk', 'Walk graph'],
               ['roles', 'Roles'],
+              ['barriers', 'Barriers'],
             ] as const
-          ).map<MenuEntry>(([key, label]) => ({ label: `${label}: ${input.voxelViews.views[key] ? 'on' : 'off'}`, onSelect: () => input.voxelViews.toggleView(key) })),
+          ).map<MenuEntry>(([key, label]) => ({ label: `${label}: ${input.voxelViews.views[key] ? 'on' : key === 'barriers' && input.voxelViews.barriersByEditor ? 'on in the editor' : 'off'}`, onSelect: () => input.voxelViews.toggleView(key) })),
         },
         'separator',
         // As Play culls (the project's setting, the renderer's path); off draws everything in view.

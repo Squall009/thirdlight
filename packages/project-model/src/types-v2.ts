@@ -64,6 +64,11 @@ export interface ModelComponent {
    * own `collider` is what bodies meet (`stampCellsPass`; absent or false: its cells collide).
    */
   stampNoCollide?: boolean;
+  /**
+   * This object's own LOD switch points and cull size, in place of its model's (`setAssetOptions` `lod`): one piece
+   * of a file shared with larger pieces switches at its own sizes (absent: the model's).
+   */
+  lod?: import('./model-lod').ModelLodSettings;
 }
 
 /** Seven-type property value vocabulary. */

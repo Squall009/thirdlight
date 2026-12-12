@@ -46,7 +46,10 @@ frame's `ui` edges (`up`, `down`, `left`, `right`, `submit`, `cancel`,
 `pointer` goes through the UI hit test: a press and release on a UI button
 clicks it, and scripts read `ctx.input.pointer().overUi` (the real mouse
 too). A `gamepad` `{buttons, axes}` is a virtual standard pad read through the
-project's bindings. `tl_game_observe` lists the shown widgets' rectangles in
+project's bindings, and it acts as a real pad: a button going down is
+`ctx.input.anyPressed()` (`button0`…), and its use makes a pad the device in
+use (`ctx.input.device()`, the glyphs of texts and `glyphLabel`) until a key or
+the mouse is used. `tl_game_observe` lists the shown widgets' rectangles in
 `ui.elements`. With `restart: true` the exercise restarts the
 game and applies its frames from the new run's first step;
 `tl_game_observe`'s `run.lastInput.digest` is the world's digest right after
@@ -142,7 +145,9 @@ for observations inside the run) and whether the runs agreed. `--runs N`
 plays it N times, `--threads both` in the simulation worker and on a single
 thread; every run begins with a restart and the script is sent as exercises
 that hold the game in between, so the runs of a deterministic game give the
-same digests. A restart starts the run as the first one started: the
+same digests. `tl_playtest {recording}` takes a Play's recording (`tl_game_control`
+`recordStart` / `recordStop`) as the script instead ([Online](online.md), "Recording a Play").
+A restart starts the run as the first one started: the
 physics world rebuilt round the players' start places, scripts, timers,
 random numbers, counters, conversations, timelines, sounds and the save play
 time from the start, a streamed world's rings round the start (a streamed
