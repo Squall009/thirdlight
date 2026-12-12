@@ -32,7 +32,7 @@ shows wire values on hover and stops at breakpoints (**F9** on a node).
 ## Through the API
 
 1. Create the script with its graph ([`publishBehavior`](../reference/ops-detail-a-s.md#op-publishBehavior),
-   [`GraphData`](../reference/types-g-p.md#type-graph-data)):
+   [`GraphData`](../reference/types-f-p.md#type-graph-data)):
    ```json
    {"behaviorId": "jumpcount", "displayName": "Jump counter", "mode": "declaration-create",
     "declaration": {"properties": []},
@@ -56,7 +56,7 @@ shows wire values on hover and stops at breakpoints (**F9** on a node).
 3. Acknowledge that digest ([`acknowledgeBehaviorTrust`](../reference/ops-detail-a-s.md#op-acknowledgeBehaviorTrust)),
    then publish: `tl_script_publish` `{"behaviorId", "graph": true, "displayName", "expectedRevision"}`
    (over HTTP the same route with `{"graph": true, "behaviorId", "displayName", "expectedRevision", "requestId"}`).
-4. Attach it ([`setBehaviorProperties`](../reference/ops-detail-a-s.md#op-setBehaviorProperties)):
+4. Attach it ([`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties)):
    `{"entityId": "<player>", "behaviorId": "jumpcount", "values": {"per_jump": 2}}`.
 5. Play; two jumps give `counters.jumps` = 4 in the observation.
 

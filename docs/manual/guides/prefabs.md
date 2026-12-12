@@ -69,7 +69,7 @@ edit of the prefab reaches every copy, except what a copy overrides.
 4. A spawner script ([`ctx.spawn`](../reference/script-api.md#ctx-spawn),
    [`ctx.destroy`](../reference/script-api.md#ctx-destroy)), published as in
    [the script guide](scripts.md#through-the-api) and put on an empty object
-   with [`setBehaviorProperties`](../reference/ops-detail-a-s.md#op-setBehaviorProperties):
+   with [`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties):
    ```ts
    import type { BehaviorContext } from '@thirdlight/runtime';
 

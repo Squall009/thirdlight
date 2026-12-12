@@ -102,7 +102,11 @@ Over MCP, one command:
 
 It makes the stack `[base (empty), heightmap, biomes, Hand edits, Hand
 paint, props]`. The heights are written at once; the biomes' ground is
-compiled when the world opens, nearest the camera first. An existing world
+compiled when the world opens, nearest the camera first.
+
+### A map into an existing world: `importBiomeMap`
+
+An existing world
 takes a map with `importBiomeMap {world, layer?, image, colours, tolerance?,
 metresPerPixel?, origin?}` ([op](../../reference/ops-detail-a-s.md#op-importBiomeMap)):
 into the biome layer `layer` names, else the lowest, else a new one above

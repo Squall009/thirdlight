@@ -711,7 +711,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
     'expectedRevision to send next (stepRevision past commands the step ran after yours), warnings what was not kept as written. Read-only questions ' +
     'go to tl_inspect / tl_content_query. Each op\'s argument shape: tl_docs topic "op.<op>" (e.g. op.editVoxels, op.setComponent); a ' +
     'component\'s fields: "component.<name>"; how ops behave by area (scenes, voxel worlds, materials, UI, timelines …): "tool.tl_command" and its sections. ' +
-    'Script source is published with tl_script_publish, not here. Voxel worlds: createVoxelWorld {world, start?}, importHeightmap {world, image, metresPerPixel, heights, …}, importBiomeMap {world, image, colours, …}, renameVoxelWorld {world, to}, deleteVoxelWorld {world} (no expectedRevision), editVoxels / writeKitTestScene {world, …} (expectedRevision optional: the world\'s); undo / redo step the newest edit, scene or voxel.',
+    'Script source is published with tl_script_publish, not here. Voxel worlds: createVoxelWorld {world, start?}, importHeightmap {world, image, metresPerPixel, heights, …}, importBiomeMap {world, image, colours}, renameVoxelWorld {world, to}, deleteVoxelWorld {world} (no expectedRevision), editVoxels / writeKitTestScene {world, …} (expectedRevision optional: the world\'s); undo / redo step the newest edit, scene or voxel.',
   tl_content_query:
     'Bounded, read-only content queries: target="assets" | "asset" | "prefabs" | "behaviors" | "integrity" (check=true syncs the catalog with the game folder) | ' +
     '"game" (the content.game block; includeDescriptors adds every field\'s type, range and default, ~120 KB — tl_docs "component.<name>" is smaller) | ' +
