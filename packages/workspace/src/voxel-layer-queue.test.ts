@@ -81,6 +81,14 @@ function paintAll(layers: readonly VoxelLayer[], colsX: number, material: number
   };
 }
 
+/** After {@link paintAll} with sand: chunk column (0, 0) painted mud instead, a change of that column alone (compiled inside its command). */
+function mudAtCorner(): Parameters<VoxelWorlds['layers']['change']>[2] {
+  const tiles = Array.from({ length: REGION_COLS * COLS_Z }, (_, i) => ({ tx: i % REGION_COLS, tz: Math.floor(i / REGION_COLS), tile: { kind: 'uniform' as const, values: [i === 0 ? MUD : SAND, 255] } }));
+  const bytes = encodeColumnGrid({ worldId: hexToBytes(WORLD_ID), layerId: 1, rx: 0, rz: 0, edge: 32, footprint: 512, form: PAINT_GRID }, tiles, zstdCompress)!;
+  const one: CellBox = { minX: 0, minY: 0, minZ: 0, maxX: 31, maxY: 7, maxZ: 31 };
+  return { files: [{ layer: 1, name: 'c.0.0.vxc', bytes }], from: 1, boxes: [one] };
+}
+
 /** Every chunk column folded from scratch and compared with the compiled files: the cells that differ. */
 function differs(worldDir: string, colsX: number): number {
   const m = readVoxelWorldManifest(worldDir);
@@ -146,9 +154,7 @@ describe("a layered world's compile and its followers", () => {
     expect(settled.pending).toEqual({ columns: 0, regions: 0 });
     expect(settled.stats!.batches - before).toBeGreaterThan(0);
     // A command (a layer change compiled inside it, one chunk column) is answered while the rebuild is held.
-    const one: CellBox = { minX: 0, minY: 0, minZ: 0, maxX: 31, maxY: 7, maxZ: 31 };
-    const tile = encodeColumnGrid({ worldId: hexToBytes(WORLD_ID), layerId: 1, rx: 0, rz: 0, edge: 32, footprint: 512, form: PAINT_GRID }, [{ tx: 0, tz: 0, tile: { kind: 'uniform' as const, values: [MUD, 255] } }, ...Array.from({ length: REGION_COLS * COLS_Z - 1 }, (_, i) => ({ tx: (i + 1) % REGION_COLS, tz: Math.floor((i + 1) / REGION_COLS), tile: { kind: 'uniform' as const, values: [SAND, 255] } }))], zstdCompress)!;
-    const command = await worlds.layers.change('p', 'w', { files: [{ layer: 1, name: 'c.0.0.vxc', bytes: tile }], from: 1, boxes: [one] });
+    const command = await worlds.layers.change('p', 'w', mudAtCorner());
     expect(command.ok ? null : command.error).toBeNull();
     expect((command as unknown as { layers: { queued: number } }).layers.queued).toBe(0);
     expect(released).toBe(false);
@@ -161,6 +167,54 @@ describe("a layered world's compile and its followers", () => {
     expect(rebuilt.size).toBe(COLS_X * COLS_Z);
     expect(farCacheStale(farCacheDir(projectDir, 'w'), readVoxelWorldManifest(worldDir))).toBeNull();
     expect(existsSync(farSnapshotDir(farCacheDir(projectDir, 'w')))).toBe(false);
+    expect(differs(worldDir, COLS_X)).toBe(0);
+    worlds.close();
+  }, 120_000);
+
+  it('hands what changed during a whole far build to the far follow when it lands: a command is answered while that rebuild is held', async () => {
+    const COLS_X = 20;
+    const { projectDir, worldDir, layers } = layeredWorld('landing', COLS_X);
+    const real = inProcessFarJobs();
+    let releaseBuild!: () => void;
+    const buildGate = new Promise<void>((ok) => (releaseBuild = ok));
+    let building!: () => void;
+    const inBuild = new Promise<void>((ok) => (building = ok));
+    let releaseRebuild!: () => void;
+    const rebuildGate = new Promise<void>((ok) => (releaseRebuild = ok));
+    let rebuilding!: () => void;
+    const inRebuild = new Promise<void>((ok) => (rebuilding = ok));
+    const read: string[] = [];
+    const jobs: FarCacheJobs = {
+      ...real,
+      build: async (...a) => {
+        building();
+        await buildGate;
+        return real.build(...a);
+      },
+      rebuild: async (...a) => {
+        read.push(a[0]);
+        rebuilding();
+        await rebuildGate;
+        return real.rebuild(...a);
+      },
+    };
+    const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null), farJobs: jobs });
+    // The whole build begins (held), then the world is painted all over while it runs.
+    expect((await worlds.farInfo('p', 'w')).ok).toBe(false);
+    await inBuild;
+    const a = await worlds.layers.change('p', 'w', paintAll(layers, COLS_X, SAND));
+    expect(a.ok).toBe(true);
+    await worlds.layers.settled('p', 'w');
+    releaseBuild();
+    // It lands; its catch-up is the follow's rebuild, on the files linked as they stood, outside the queue.
+    await inRebuild;
+    expect(read).toEqual([farSnapshotDir(farCacheDir(projectDir, 'w'))]);
+    const command = await worlds.layers.change('p', 'w', mudAtCorner());
+    expect(command.ok ? null : command.error).toBeNull();
+    expect(read).toHaveLength(1);
+    releaseRebuild();
+    await worlds.farSettled('p', 'w');
+    expect(farCacheStale(farCacheDir(projectDir, 'w'), readVoxelWorldManifest(worldDir))).toBeNull();
     expect(differs(worldDir, COLS_X)).toBe(0);
     worlds.close();
   }, 120_000);

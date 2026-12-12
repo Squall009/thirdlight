@@ -533,7 +533,7 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.17 | done — biome layer folded (`biome-fold.ts`: blend within the source reach, rule choice on the composite below, depth, mask); workspace jobs read `content.biomes`; keys list the biomes grid headers hold, a `setBiome` requeues only those regions; 7 voxel + 1 workspace tests; de1daf7a9 |
 | 56.18 | done — `createVoxelWorld {start: layers}` (heightmap + biome map in one import), `importBiomeMap` (colour table, tolerance, placement from the heightmap), the colour report; the Import heightmap… form's biome map and colour table (look unverified); 2 HTTP + 1 session tests; 1bff6d37f |
 | 56.19 | done — biome brush (`editLayer` op `biome`, picker in the Layers panel, table entry added first), probe route `GET …/layers/biome` and the Rules rail's Biome here (look unverified); 2 HTTP + 2 session tests; d48c9a5a0 |
-| 56.20 | done — bench `layer-costs speed` on a 1 km one-import world (10 km's first compile ~8.4 h): rule change → ring 42–47 s (target 5 s missed), whole 13–14 min; nearest first; cause: compile batches wait behind far rebuilds in the world's queue (noted); 1 unit test; 2e2aee27e |
+| 56.20 | done — bench `layer-costs speed`, 1 km; fixed: far rebuild off the world's queue on linked files, folds pipelined; rule change → ring 4.0 s (was 42–47, target 5 s met), ground 37 s (was 13–14 min), far ~4 min; far build landing's catch-up moved to the follow after the run (unmeasured); 3 tests; 2e2aee27e, 5768a452f |
 | 56.21 | done — manual `biomes.md` (new), `creating.md` (one import), `streaming.md` (far follow after a layer change, measured), `layers.md` biome row, index; answers `temporal-2026-12-12.md` (G42, layers) and `demo-2026-12-12.md` (raster paint = biome map); docs check green; ff97c3f0d |
 
 ## Results
@@ -1003,6 +1003,53 @@ runs hold the queue then (not traced further). The fix (rebuild off the world's 
 they stand, or compile batches given the queue before follower work) is noted for after in the roadmap; not done
 here (this item measures). Unit test: `voxel-layer-biome.test.ts` +1 (a dunes rule change with the camera over its
 region: the first batch is exactly the 9 × 2 columns within 64 m of it, no later batch holds any of them).
+
+**The fix (2026-12-12, after the bench above).** The far follow's rebuild (`farFollowRun`) takes only a snapshot in
+the world's queue: the manifest and every region file it lists hard-linked beside the far cache
+(`voxel-far-snapshot.ts`; a staged write renames new files over old ones, so a link keeps the bytes of one revision),
+the sea's mask over the chunks and a turn at the far cache (`FarFollow.turn`/`write`: whatever else writes the far
+cache, a whole build landing, a fine bake's column, a sea change, takes a turn in the queue and waits for a rebuild
+under way). It rebuilds outside the queue and records the revision it read; what landed meanwhile is gathered for the
+next rebuild as before. The runner folds the next batch while one waits for the queue and is written (two batches'
+answers held at most; a column changed since it was folded is written from its later answer; columns a media tail
+wrote into while they were folded are folded again); a fold job reads each region file through one descriptor, so a
+batch renamed over it never moves its offsets, and a compiled file a batch removed reads as air. A whole far build
+landing hands what changed during it to the far follow instead of rebuilding it in the queue (found by the run below:
+it held the queue 44.6 s during the open compile; built after the run, unmeasured). The backend traces who holds a
+world's queue when a bench asks (`THIRDLIGHT_QUEUE_TRACE`, `queued(w, fn, holder)`); the bench writes it into its report.
+Unit tests `voxel-layer-queue.test.ts` (3, real files): a far rebuild held open by the far jobs' hook stops neither the
+compile (every batch written, 80 columns) nor a command (a one-column layer change answered) and the rebuild read the
+snapshot; released, the far field followed every column to the world's revision and the compiled files equal an
+uncached fold; a whole build landing with changes made during it gives its catch-up to the follow (read from the
+snapshot; a command answered while it is held); with the world's queue held before the first write, folds in flight
+reached the 4 threads, the ring (36) and a second batch were folded and no more (no batch written), then all 160
+columns written equal to an uncached fold. All three fail on the code before the fix (a timeout; 36 folds).
+`voxel-layer-runner.test.ts`: a focus moved while a batch folds ends that batch (the next is the new ring).
+
+**Bench again** (once, the same 1 km world, commit 5768a452f, before the landing change; capped unit 12 G; host load
+2.9–7.6; `df -h /` 31 G free before and after, the data root deleted):
+
+| What | before the fix | after |
+|---|---|---|
+| open compile, whole world | 297 s [304] (13.5 columns a second) | 101.9 s (40 a second; 44.6 s of it the far build landing's hold, fixed since) |
+| whole far build after it | 6.9 s [16.6] | 125.6 s (the far follow's rebuilds of what the compile wrote after the build landed) |
+| `setBiome` answer | 2.5 s [2.9] | 2.4 s |
+| **ring round the camera (81 columns) compiled** | **42.2 s [47.0]** | **4.0 s** (target 5 s: met) |
+| the camera's 256 m regions' files: first / all | 42.0 / 85.9 s [40.6 / 79.7] | 3.4 / 6.7 s; ring 1 12.2–35.1 s |
+| plant tiles round the camera: first / all | 42.0 / 100.1 s [40.6 / 102.6] | 4.5 / 7.8 s; ring 1 13.2–20.7 s |
+| whole compile settled | 807 s [851] (4.8 columns a second) | 37.1 s (104 a second) |
+| plant tiles settled | 812 s [855] (154–155 runs) | 38.1 s (84 runs) |
+| far settled | 813 s [856] | 243.2 s (first follow landed 12.2 s) |
+| backend peak RSS / the unit's peak | 2.35 / 2.47 GB [2.82 / 3.07] | 2.33 / 2.52 GB |
+
+**Who held the queue** (the trace, whole run): compile batches 314 holds, 30.3 s in all, the longest 0.97 s; the far
+follow's snapshots 47 holds, 59 ms in all (3 ms the longest); plant overlay writes 39 holds, 1.5 s in all, the longest
+0.68 s; the far build landing 1 hold of 44.6 s, during the open compile, which every batch and command then waited
+behind (the longest wait 44.4 s). **Plant runs** hold the queue only for their overlay write (the tiles are made on
+threads outside it): not a cause. **What remains** past the target: the far field takes ~3.5 min after the ground on
+1 km, its rebuilds on one thread at about 60 ms a chunk column (231 s for 3,840 columns); the batch write on the backend's
+thread (~0.1 s a batch, up to 1 s) bounds the ground near 100 columns a second, so a 10 km world-wide change would take
+roughly an hour past the camera's ring (unmeasured: noted for after). 10 km not run.
 
 ### 56.21 — docs (2026-12-12)
 

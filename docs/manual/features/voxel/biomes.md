@@ -136,10 +136,10 @@ the blend's reach; nothing else is touched. The compile goes nearest the
 Scene view's camera first: the ground round the camera, then outward to the
 world's edge, the plant tiles following the ground in the same order, and
 the far field after them in batches. The Layers panel's progress names the
-regions left. It is not quick on a large world yet: on a 1 km world (all of
-it holding the biome) the ground round the camera changed after about 45 s
-and the whole world settled in about 14 minutes on the engine's shared test
-host; a world of kilometres takes proportionally longer
+regions left. On a 1 km world (all of it holding the biome) the ground round
+the camera changed after about 4 s, the ground and plants of the whole world
+in under 40 s and the far field in about 4 minutes, on the engine's shared
+test host; a world of kilometres takes proportionally longer
 ([streaming](streaming.md#the-far-field)).
 
 ## Not built

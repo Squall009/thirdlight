@@ -395,9 +395,10 @@ export class VoxelWorlds {
    * world's queue, so commands, reads and other worlds go on while it runs.
    * It goes on from what a cut build left in that folder and takes from the
    * cache in use what did not change (voxel-far-build.ts). It lands in the
-   * queue: swapped in whole, then the chunks commands changed meanwhile built
-   * again on it (their columns' files dropped, made again by the next build),
-   * so it is current when the queue moves on.
+   * queue: swapped in whole, and the chunks commands changed meanwhile (their
+   * columns' files dropped, made again by the next build) handed to the far
+   * follow, which builds them on it outside the queue: a compile writing the
+   * world while a build ran goes on when it lands, not after its catch-up.
    */
   private buildFar(w: OpenWorld): Promise<void> {
     const key = worldKey(w);
@@ -428,10 +429,18 @@ export class VoxelWorlds {
         w.farTags.clear();
         forgetFarColumns(w.farDir, w.world.store.grid, w.manifest.footprint, job.changed.values());
         this.writeSea(w, sea);
-        // Which of them moved gas is not kept: the gas channel over all of them too.
-        if (!job.lost && job.changed.size > 0) await this.farRebuild(w, [...job.changed.values()], { liquid: [], gas: [...job.changed.values()] });
+        if (job.lost || job.changed.size === 0) return;
+        const changed = [...job.changed.values()];
+        // Which of them moved gas is not kept: the gas channel over all of them too. Changes gathered before the build
+        // began wait in the follow on an older base than this cache: then they are built here, in the queue.
+        if (this.farGather.pending(key)) await this.farRebuild(w, changed, { liquid: [], gas: changed });
+        else {
+          this.farFollowing.set(key, w);
+          this.farGather.add(key, readFarCacheManifest(w.farDir).revision, changed);
+        }
       }), 'far-build-land');
-      if (!job.cancelled && this.wantedBake(w) < FAR_MIN_LEVEL) void this.bakeFine(w);
+      // The fine bake reads a current cache: after the follow has built what changed during the build.
+      if (!job.cancelled && this.wantedBake(w) < FAR_MIN_LEVEL) void this.farGather.settle(key).then(() => this.bakeFine(w));
     })()
       // A paused build's folder stays for the next to go on from; a failed one's, or one let go of, goes.
       .catch(() => (farBuildStopped(job.stop) && !job.cancelled ? undefined : rmSync(fresh, { recursive: true, force: true })))
@@ -567,6 +576,7 @@ export class VoxelWorlds {
     if (level >= FAR_MIN_LEVEL || this.farPaused.has(key)) return;
     await this.farGather.settle(key);
     if (this.farStale(w) !== null) await this.buildFar(w);
+    await this.farGather.settle(key);
     await this.bakeFine(w);
   }
 
@@ -771,7 +781,7 @@ export class VoxelWorlds {
     // A layered world ships its compiled result: the compile (its media tail in each batch's write) lands first, then the far field follows it.
     await this.layers.settled(projectId, name);
     await this.farGather.settle(worldKey(w));
-    if (this.farStale(w) !== null) await waitAtMost(this.buildFar(w), wait);
+    if (this.farStale(w) !== null) await waitAtMost(this.buildFar(w).then(() => this.farGather.settle(worldKey(w))), wait);
     if (this.wantedBake(w) < FAR_MIN_LEVEL && farCacheStale(w.farDir, w.manifest) === null) await waitAtMost(this.bakeFine(w), Math.max(0, wait - (performance.now() - t0)));
     return queued(w, async (): Promise<ShippedWorldFiles> => {
       const fresh = await this.refresh(w);

@@ -544,10 +544,10 @@ Also future:
 - From 56.7 (moved, 56 ran long): the stamp layer: stamped shapes kept as placement records (shape, cell, quarter
   turn, mirror, add or dig) folded as `editVoxels`' `stamp` kind writes them, so a placed stamp can be moved, turned
   or deleted later; a stamp into a sculpt layer works today, frozen where it landed.
-- From 56.20: a layer compile lands one batch per far rebuild, because the far follow's rebuild (5–9 s) holds the
-  world's queue (`farFollowRun` → `queued`) that each batch's write waits for; a biome rule change on a 1 km world showed
-  round the camera after 42–47 s (target 5 s) and settled in 13–14 min. Run the rebuild off the queue (or give compile
-  batches the queue first), then measure again on 10 km; the open compile's 13.5 columns a second (plant runs) too.
+- From 56.20's fix (ring 4 s, ground 37 s on 1 km): measure the rule change on 10 km; the far follow's rebuild is one
+  thread at ~60 ms a chunk column (a 1 km world-wide change: ~3.5 min of far after the ground), so spread its brick
+  rebake over the far threads; the batch write (decode, tail, staged write) is the main thread's ~0.1 s a batch, the
+  next limit past ~100 columns a second; the open compile after the far build landing fix is unmeasured.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).
