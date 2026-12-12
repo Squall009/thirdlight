@@ -90,6 +90,41 @@ function primitiveGeometry(json: Json, bin: Uint8Array, prim: unknown): { positi
   return { positions: new Float32Array(pos.data), indices: new Uint32Array(idx.data) };
 }
 
+/** A mesh's levels 1…: per level, one index list per primitive (null: the primitive draws its own indices there). */
+interface MeshLevels {
+  levels: (Uint32Array | null)[][];
+  /** The mesh's triangles at LOD0. */
+  base: number;
+  /** Each primitive's triangles at LOD0. */
+  primTris: number[];
+}
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** One mesh's levels, or why it gets none. A primitive the simplifier cannot make simpler keeps its own indices at every level. */
+function meshLevels(json: Json, bin: Uint8Array, mesh: unknown, simplifier: MeshSimplifier, ratios: readonly number[], report: GlbLodReport): MeshLevels | string {
+  if (!isPlainObject(mesh)) return 'its mesh is missing';
+  const per: SimplifiedMesh[][] = [];
+  const primTris: number[] = [];
+  for (const p of list(mesh['primitives'])) {
+    const g = primitiveGeometry(json, bin, p);
+    if (typeof g === 'string') return g;
+    primTris.push((g.indices?.length ?? g.positions.length / 3) / 3);
+    try {
+      per.push(simplifier.levels(g, ratios));
+    } catch (e) {
+      return `the simplifier failed on a primitive: ${messageOf(e)}`;
+    }
+  }
+  const count = Math.max(0, ...per.map((l) => l.length));
+  if (count === 0) return 'it cannot get simpler within the error bound';
+  // A primitive that stopped earlier draws its last level at the coarser ones; one with no level keeps its own indices.
+  const levels: (Uint32Array | null)[][] = [];
+  for (let l = 0; l < count; l++) levels.push(per.map((p) => (p.length === 0 ? null : p[Math.min(l, p.length - 1)]!.indices)));
+  for (const p of per) for (const s of p) report.maxError = Math.max(report.maxError, s.error);
+  return { levels, base: primTris.reduce((a, b) => a + b, 0), primTris };
+}
+
 /**
  * The GLB with generated levels (`glb: null`: none could be made, the model
  * has authored ones, or the file cannot be read; the report says which).
@@ -97,6 +132,15 @@ function primitiveGeometry(json: Json, bin: Uint8Array, prim: unknown): { positi
  * {@link MESH_LOD_RATIOS_DEFAULT}).
  */
 export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[] = MESH_LOD_RATIOS_DEFAULT): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
+  // A file this cannot handle gets a reason the importer can show, never an internal error.
+  try {
+    return generate(glb, simplifier, ratios);
+  } catch (e) {
+    return { glb: null, report: { error: `levels of detail could not be made: ${messageOf(e)}` } };
+  }
+}
+
+function generate(glb: Uint8Array, simplifier: MeshSimplifier, ratios: readonly number[]): { glb: Uint8Array | null; report: GlbLodReport | { error: string } } {
   const parts = readGlb(glb);
   if (typeof parts === 'string') return { glb: null, report: { error: parts } };
   const json = structuredClone(parts.json);
@@ -114,39 +158,12 @@ export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, rat
   nodes.forEach((n, i) => {
     if (isPlainObject(n)) for (const c of list(n['children'])) if (typeof c === 'number') parentOf.set(c, i);
   });
-  // Per mesh: its levels (each a list of index arrays, one per primitive), made once however many nodes draw it.
-  const made = new Map<number, { levels: Uint32Array[][]; base: number } | string>();
-  const levelsOf = (meshIndex: number): { levels: Uint32Array[][]; base: number } | string => {
+  // Per mesh: its levels (each a list of index arrays, one per primitive; null: the primitive keeps its own indices), made once however many nodes draw it.
+  const made = new Map<number, MeshLevels | string>();
+  const levelsOf = (meshIndex: number): MeshLevels | string => {
     const cached = made.get(meshIndex);
     if (cached !== undefined) return cached;
-    const mesh = meshes[meshIndex];
-    let out: { levels: Uint32Array[][]; base: number } | string;
-    if (!isPlainObject(mesh)) out = 'its mesh is missing';
-    else {
-      const prims = list(mesh['primitives']);
-      const per: SimplifiedMesh[][] = [];
-      let base = 0;
-      let why: string | null = null;
-      for (const p of prims) {
-        const g = primitiveGeometry(json, bin, p);
-        if (typeof g === 'string') {
-          why = g;
-          break;
-        }
-        base += (g.indices?.length ?? g.positions.length / 3) / 3;
-        per.push(simplifier.levels(g, ratios));
-      }
-      const count = why === null ? Math.max(0, ...per.map((l) => l.length)) : 0;
-      if (why !== null) out = why;
-      else if (count === 0) out = 'it cannot get simpler within the error bound';
-      else {
-        // A primitive that stopped earlier draws its last level at the coarser ones.
-        const levels: Uint32Array[][] = [];
-        for (let l = 0; l < count; l++) levels.push(per.map((p) => (p[Math.min(l, p.length - 1)] as SimplifiedMesh).indices));
-        for (const p of per) for (const s of p) report.maxError = Math.max(report.maxError, s.error);
-        out = { levels, base };
-      }
-    }
+    const out = meshLevels(json, bin, meshes[meshIndex], simplifier, ratios, report);
     made.set(meshIndex, out);
     return out;
   };
@@ -219,11 +236,14 @@ export function generateGlbLods(glb: Uint8Array, simplifier: MeshSimplifier, rat
       if (m === undefined) {
         const mesh = meshes[meshIndex] as Json;
         const prims = list(mesh['primitives']) as Json[];
-        meshes.push({ ...(typeof mesh['name'] === 'string' ? { name: `${mesh['name']}_LOD${l + 1}` } : {}), primitives: prims.map((p, k) => ({ ...p, indices: indexAccessor(level[k]!, vertexCountOf(p)) })) });
+        meshes.push({ ...(typeof mesh['name'] === 'string' ? { name: `${mesh['name']}_LOD${l + 1}` } : {}), primitives: prims.map((p, k) => {
+          const own = level[k];
+          return own === null || own === undefined ? { ...p } : { ...p, indices: indexAccessor(own, vertexCountOf(p)) };
+        }) });
         m = meshes.length - 1;
         levelMeshes.set(key, m);
       }
-      tris.push(level.reduce((n, x) => n + x.length / 3, 0));
+      tris.push(level.reduce<number>((n, x, k) => n + (x === null ? lv.primTris[k]! : x.length / 3), 0));
       const copy: Json = { name: `${name}_LOD${l + 1}`, mesh: m };
       for (const k of ['matrix', 'translation', 'rotation', 'scale', 'extras']) if (node[k] !== undefined) copy[k] = structuredClone(node[k]);
       // Instancing goes with every level; a light on the node stays on LOD0 alone (one light, not one per level).

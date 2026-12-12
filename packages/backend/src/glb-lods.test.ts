@@ -134,6 +134,57 @@ describe('generated levels in a GLB', () => {
 
 type AssetRow = { assetId: string; extractTextures?: true; versions: { version: number; sourceDigest: string; sourceByteLength: number; convertedFrom?: { format: string; lods?: number[]; sourcePath?: string } }[] };
 
+describe('a mesh of several primitives', () => {
+  /** One node drawing one mesh of two primitives: a ball that can get simpler and a quad that cannot. */
+  const twoPrimitives = (): Uint8Array => {
+    const parts = readGlb(meshGlb([{ name: 'ball', mesh: sphere(32, 16) }, { name: 'quad', mesh: QUAD }], 'd')) as { json: Json; bin: Uint8Array };
+    const j = parts.json;
+    j['meshes'] = [{ name: 'prop', primitives: [j['meshes'][0].primitives[0], j['meshes'][1].primitives[0]] }];
+    j['nodes'] = [{ name: 'prop', mesh: 0 }];
+    j['scenes'] = [{ nodes: [0] }];
+    return glbBytes(JSON.stringify(j), parts.bin);
+  };
+
+  it('a primitive the simplifier gives no level keeps its own indices at every level', async () => {
+    const s = await loadMeshSimplifier();
+    const glb = twoPrimitives();
+    const made = generateGlbLods(glb, s);
+    expect(made.glb).not.toBeNull();
+    const report = made.report as GlbLodReport;
+    expect(report.nodes).toBe(1);
+    expect(report.skipped).toEqual([]);
+    const ballTris = sphere(32, 16).indices.length / 3;
+    expect(report.triangles[0]).toBe(ballTris + 2);
+    const json = jsonOf(made.glb!);
+    const levels = json['nodes'].slice(1);
+    expect(levels.length).toBeGreaterThan(0);
+    expect(levels.length).toBe(report.triangles.length - 1);
+    levels.forEach((n: Json, i: number) => {
+      const prims = json['meshes'][n.mesh].primitives;
+      expect(prims).toHaveLength(2);
+      // The quad draws the accessor it always drew; the ball a new, smaller one.
+      expect(prims[1].indices).toBe(json['meshes'][0].primitives[1].indices);
+      expect(prims[0].indices).not.toBe(json['meshes'][0].primitives[0].indices);
+      expect(json['accessors'][prims[0].indices].count / 3 + 2).toBe(report.triangles[i + 1]);
+    });
+    expect(inspect(made.glb!).status).toBe('ok');
+  });
+
+  it('a simplifier that throws gives a named reason, not an internal error', async () => {
+    const real = await loadMeshSimplifier();
+    const broken = { ...real, levels: () => { throw new Error('out of memory'); } };
+    const made = generateGlbLods(twoPrimitives(), broken);
+    expect(made.glb).toBeNull();
+    expect((made.report as GlbLodReport).skipped).toEqual([{ node: 'prop', reason: 'the simplifier failed on a primitive: out of memory' }]);
+    // A level whose index list cannot be read fails after the simplifier: the whole file gets a reason.
+    const unreadable = Object.defineProperty({}, 'length', { get: () => { throw new Error('bad level'); } });
+    const worse = { ...real, levels: () => [{ indices: unreadable, error: 0 }] } as never;
+    const crashed = generateGlbLods(twoPrimitives(), worse);
+    expect(crashed.glb).toBeNull();
+    expect((crashed.report as { error: string }).error).toBe('levels of detail could not be made: bad level');
+  });
+});
+
 describe('generate LODs over HTTP (a project in the data root)', () => {
   let tb: TestBackend;
   const dir = (): string => join(tb.root, 'data', 'projects', PID);
