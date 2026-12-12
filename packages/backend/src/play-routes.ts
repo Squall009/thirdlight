@@ -99,7 +99,7 @@ const utcSecond = (ms: number): string => new Date(ms).toISOString().replace(/\.
  * no such play; one the backend's last run held live is `play_ended` with
  * reason `backend_restart`.
  */
-function findLivePlay(d: Pick<PlayRoutesContext, 'plays' | 'lostPlays' | 'sendError'>, res: ServerResponse, projectId: string, playSessionId: string): PlayRecord | null {
+export function findLivePlay(d: Pick<PlayRoutesContext, 'plays' | 'lostPlays' | 'sendError'>, res: ServerResponse, projectId: string, playSessionId: string): PlayRecord | null {
   const rec = d.plays.get(playSessionId);
   if (rec !== undefined && rec.projectId === projectId && (rec.state === 'active' || rec.state === 'presented')) return rec;
   const ended = rec !== undefined && rec.projectId === projectId ? d.plays.describeEnd(rec) : null;

@@ -61,7 +61,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults](limits.md) | By package |
 | [Limits and defaults: asset-pipeline](limits-asset-pipeline.md) | `inspect-font.ts`, `limits.ts`, `simplify.ts` |
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
-| [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
+| [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `play-recording.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
 | [Limits and defaults: project-model (part 2, from `manifest.ts`)](limits-project-model-2.md) | 29 sections |
 | [Limits and defaults: project-model (part 3, from `surface-rules.ts`)](limits-project-model-3.md) | 16 sections |

@@ -164,6 +164,8 @@ export type SimQuery =
   | { readonly op: 'debug.observation' }
   | { readonly op: 'voxels.observe' }
   | { readonly op: 'net.messages'; readonly limit?: number }
+  /** A tool's recording of the steps' frames (see play-recording.ts). */
+  | { readonly op: 'recording'; readonly command: 'start' | 'stop'; readonly atRestart?: boolean }
   /** The run digest now and after the last exercise. */
   | { readonly op: 'runDigests' }
   /** Which run the simulation is in, and its step. */

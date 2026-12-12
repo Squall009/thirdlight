@@ -453,8 +453,10 @@ export type { ChangeData, ContentCounts, GameConfigQueryResult, AuthoringEnvelop
  * The control commands (closed set). `loadScene` / `unloadScene` (with
  * `sceneId`) are the same request a script's `ctx.scenes` makes;
  * `debugPause` / `debugResume` / `debugStep` drive the visual-script debugger (Play only).
+ * `recordStart` restarts the game and records the steps' frames from the new run's first step; `recordStop` ends the
+ * recording, which the editor files in the game folder (`result.recording.file`, the play's recording format).
  */
-export const GAME_CONTROL_COMMANDS = ['replay', 'mute', 'unmute', 'loadScene', 'unloadScene', 'clearSave', 'debugPause', 'debugResume', 'debugStep', 'debugCommand', 'setQuality'] as const;
+export const GAME_CONTROL_COMMANDS = ['replay', 'mute', 'unmute', 'loadScene', 'unloadScene', 'clearSave', 'debugPause', 'debugResume', 'debugStep', 'debugCommand', 'setQuality', 'recordStart', 'recordStop'] as const;
 
 /**
  * A project debug command call (`debugCommand`): its name and

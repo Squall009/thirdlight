@@ -8,6 +8,7 @@
  */
 import type { ActionFrame, OverlapShape3D, PhysicsPort3D, PhysicsVec3, Runtime, VoxelWorldObservation, NetMessageLogView } from '@thirdlight/runtime';
 import { PlayDebugger, type DebugRequest } from './play-debug';
+import type { PlayRecordingAnswer } from './play-recording';
 import type { RelayActionSource, RelayEffect, RelayTestFrame } from './relay-input';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { RunProbe, runNowOf, type RunDigests, type RunNow } from './run-probe';
@@ -36,6 +37,8 @@ export interface SimAccess {
   /** The newest network messages each way (null: the runtime has none). */
   netMessages(limit?: number): Promise<NetMessageLogView | null>;
   diagnostics(): Promise<ReturnType<Runtime['getDiagnostics']>>;
+  /** A tool's recording of the steps' frames: `start` (from the next step, or after the next restart with `atRestart`) or `stop` (its frames). */
+  recording(command: 'start' | 'stop', atRestart?: boolean): Promise<PlayRecordingAnswer>;
   /** Start an exclusive input exercise (per-step frames from the next step); false while one runs. */
   /** Frames carry named actions and the pointer (version 2: no fixed move/jump channels). */
   /** `hold` holds the game right after the last step (until the next exercise); an exercise on a game held so starts at exactly the next step. */
@@ -87,6 +90,7 @@ export function createLocalSimAccess(opts: { runtime: Runtime; relay?: RelayActi
     voxelObservation: () => Promise.resolve(rt.voxelObservation?.() ?? null),
     netMessages: (limit) => Promise.resolve(rt.net?.messages(limit) ?? null),
     diagnostics: () => Promise.resolve(rt.getDiagnostics()),
+    recording: (command, atRestart) => Promise.resolve(opts.relay?.recorder.command(command, atRestart === true) ?? { ok: false, reason: 'no_input' }),
     beginInputTest: (frames, onComplete, options) => {
       if (opts.relay === undefined) return false;
       if (opts.relay.testActive) return false;

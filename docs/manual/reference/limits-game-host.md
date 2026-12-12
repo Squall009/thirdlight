@@ -12,6 +12,13 @@ The limits and defaults `@thirdlight/game-host` defines, by source file. Values 
 | <a id="limit-audio-max-diagnostics"></a>`AUDIO_MAX_DIAGNOSTICS` | `64` | The bounded diagnostic ring size (drop-oldest). |
 | <a id="limit-audio-max-voices"></a>`AUDIO_MAX_VOICES` | `8` | Rule 3 — the concurrent voice cap: the default of the project's `audio_voices` setting (`maxVoices`), which may go up to `AUDIO_VOICE_LIMIT`. |
 
+<a id="limits-game-host--play-recording"></a>
+## `play-recording.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-play-recording-max-steps"></a>`PLAY_RECORDING_MAX_STEPS` | `216000` | The most steps one recording keeps (30 minutes at 120 steps a second); later steps are not kept and the recording says so. |
+
 <a id="limits-game-host--rebind"></a>
 ## `rebind.ts`
 

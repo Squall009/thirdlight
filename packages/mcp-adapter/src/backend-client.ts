@@ -252,6 +252,11 @@ export class BackendClient {
     return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/play/${encodeURIComponent(playSessionId)}/observe`, body);
   }
 
+  /** A play's recording in the game folder as a playtest input script (its actions and pointer by run step). */
+  playRecordingScript(projectId: string, file: string): Promise<BackendResponse> {
+    return this.request('GET', `/api/v1/projects/${encodeURIComponent(projectId)}/play-recording?file=${encodeURIComponent(file)}`);
+  }
+
   // ---- content services (the same /api/v1 surface) -----------------------
 
   /** POST create a bounded upload stage (the stage id is server-allocated). */

@@ -173,6 +173,30 @@ recording or a mock on this machine for as long as the play lasts. The
 command line: `node tools/playtest.mjs <game folder> --input script.json
 --net game=mock:net/mock-server.mjs` (or `game=recording:FILE[#N]`).
 
+**Recording a Play.** `tl_game_control {command: "recordStart"}` restarts the
+game and records every step's input frame from the new run's first step: the
+actions and pointer, UI events, debug commands, the network events that
+arrived and the messages sent (a secret by its length), with their steps;
+nothing drawn. `{command: "recordStop"}` ends it and files it in the game
+folder as `.thirdlight/recordings/<playSessionId>-<n>.json`; the answer's
+`recording` is `{file, frames, bytes, fromStep, toStep, truncated?}` (at most
+216,000 steps are kept). The file replays as a playtest with no server:
+
+```json
+{ "recording": ".thirdlight/recordings/play-…-1.json",
+  "net": { "game": { "source": "recording", "file": ".thirdlight/recordings/play-…-1.json" } } }
+```
+
+`tl_playtest`'s `recording` takes the recording's actions and pointer as
+its input script, at their run steps, for as many steps as the recording
+spans; the result's `recording.notReplayed` counts the UI events, debug
+commands and dialogue inputs a script does not send. The `net` source plays
+the server's side of the recording's first connection (a restart keeps the
+game's open connections: one already open when the recording began is timed
+from the recording's first step). The recording format
+is also what the engine replays exactly (the same state every step, no
+server); a Play does not yet start from a recording as its whole input.
+
 **Naming messages.** `ctx.net.decoder('game', (bytes, direction) => name)`
 names the game's messages for tools; a secret send is never shown to it.
 The newest 256 messages both ways (time, endpoint, direction, length, the
@@ -193,7 +217,7 @@ for the networked objects (how many, corrections a second, the spawn queue).
 
 ## What is not built
 
-A Play's own recording cannot yet be fetched by a tool to replay it as a
-`recording` source; worlds and content loaded on demand are the next phase's;
+A Play cannot yet start from a recording as its whole input (UI events and
+debug commands included, step for step); worlds and content loaded on demand are the next phase's;
 engine-hosted multiplayer (local co-op, replication, a headless server) is
 later work.

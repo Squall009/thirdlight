@@ -197,6 +197,36 @@ describe('runPlaytest over a backend', () => {
     ]);
   });
 
+  it('a recording is the input script: its frames from the backend, run for as many steps as it spans; one input only', async () => {
+    const { backend, calls } = fakeBackend();
+    const asked: string[] = [];
+    const withRecording: PlaytestBackend = {
+      ...backend,
+      recordingScript: async (file) => {
+        asked.push(file);
+        return { status: 200, body: { ok: true, file, frames: [{ stepOffset: 5, steps: 20, actions: { move: { v: 1, p: 'held' } } }], steps: 90, notReplayed: { ui: 1, commands: 0, dialogue: 0 } } };
+      },
+    };
+    const r = await runPlaytest(withRecording, 'p', { recording: '.thirdlight/recordings/a.json', threads: 'worker', runs: 2, observe: { fields: ['player.x'] } });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    if (!r.ok) return;
+    expect(asked).toEqual(['.thirdlight/recordings/a.json']);
+    expect(r.input).toEqual({ kind: 'frames', frames: 2, steps: 90, exercises: 1 });
+    expect(r.recording).toEqual({ file: '.thirdlight/recordings/a.json', notReplayed: { ui: 1, commands: 0, dialogue: 0 } });
+    expect(r.runs.map((x) => x.observations.at(-1))).toEqual([
+      { runStep: 90, digest: 'x20', fields: { 'player.x': 20 } },
+      { runStep: 90, digest: 'x20', fields: { 'player.x': 20 } },
+    ]);
+    expect(calls.filter((c) => c.startsWith('exercise'))).toEqual(['exercise 2 frames restart hold', 'exercise 2 frames restart hold']);
+    // A recording with frames too, or a backend that cannot read one, is refused before any play starts.
+    const both = await runPlaytest(withRecording, 'p', { recording: 'a.json', frames: [walk(0, 1)] });
+    expect(both).toMatchObject({ ok: false, error: { code: 'playtest_invalid' } });
+    const unread = await runPlaytest({ ...backend }, 'p', { recording: 'a.json' });
+    expect(unread).toMatchObject({ ok: false, error: { code: 'playtest_invalid' } });
+    const missing = await runPlaytest({ ...backend, recordingScript: async () => ({ status: 400, body: { ok: false, error: { code: 'field_value', message: 'no file a.json in the game folder' } } }) }, 'p', { recording: 'a.json' });
+    expect(missing).toMatchObject({ ok: false, error: { code: 'field_value' } });
+  });
+
   it('runs that disagree are reported', async () => {
     const { backend } = fakeBackend((play, run) => (play === 2 && run === 2 ? 1 : 0));
     const r = await runPlaytest(backend, 'p', { frames: [walk(0, 10)], threads: 'both', runs: 2 });

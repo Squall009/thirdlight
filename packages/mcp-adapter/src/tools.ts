@@ -461,6 +461,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         net: NET_SOURCES_SCHEMA,
         netLog: { type: 'boolean', description: 'each run also reports the newest network messages at its end (the observation\'s netMessages)' },
         frames: { type: 'array', minItems: 1, maxItems: 20000, items: { type: 'object' } },
+        recording: { type: 'string', description: 'instead of frames: a play\'s recording in the game folder (tl_game_control recordStop\'s recording.file) as the input script; its server side is net {endpointId: {source: "recording", file}}' },
         driver: { type: 'string', description: 'not taken here: a driver (the project\'s own Node module) runs from node tools/playtest.mjs <game folder> --driver <file>' },
         observe: {
           type: 'object',
@@ -1342,6 +1343,7 @@ async function playtest(ctx: McpContext, a: Record<string, unknown>): Promise<Ca
   if (a.net !== undefined) spec.net = a.net as PlaytestSpec['net'];
   if (a.netLog !== undefined) spec.netLog = a.netLog as boolean;
   if (a.frames !== undefined) spec.frames = a.frames as PlaytestSpec['frames'];
+  if (a.recording !== undefined) spec.recording = a.recording as string;
   if (a.observe !== undefined) spec.observe = a.observe as PlaytestSpec['observe'];
   if (a.timeoutMs !== undefined) spec.timeoutMs = a.timeoutMs as number;
   const result = await runPlaytest(playtestBackend(ctx.client, ctx.projectId), ctx.projectId, spec);

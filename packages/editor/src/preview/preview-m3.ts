@@ -25,12 +25,13 @@
  */
 import { sha256HexAsync } from '@thirdlight/shared';
 import { PREVIEW_MODULE_SPECS } from './module-specs';
-import type { NetLinkConditions, NetLinkStats, NetObjectsSummary, RuntimeSnapshot } from '@thirdlight/runtime';
+import { recordingText, type NetLinkConditions, type NetLinkStats, type NetObjectsSummary, type RuntimeSnapshot } from '@thirdlight/runtime';
 import {
   openRuntimeContent,
   type GameHost,
   type GameStartOptions,
   type HostDomNode,
+  type PlayRecording,
   type PlayState,
   type PlayVoxelChange,
   type SimAccess,
@@ -46,7 +47,7 @@ import { Bridge } from './bridge';
 import { PlayVoxelFeed, playVoxelPlantTiles, playVoxelPorts } from './voxel-ports';
 import { answerScreenshotRequest } from './screenshot-answer';
 import { profileAnswer } from './profile-answer';
-import { awaitRestart } from './replay-answer';
+import { awaitRestart, type RestartOutcome } from './replay-answer';
 import { resolveRelayFrames, type IncomingRelayFrame } from './relay-frames';
 import { fitGameObservation, fitGameObservationUiValues, fitPlayDiagnostics, GAME_OBSERVATION_HEADER, pickPlaySections, type GameControlCommand } from '@thirdlight/protocol';
 import { DIGEST_RE } from '@thirdlight/project-model/content-helpers';
@@ -661,6 +662,7 @@ export function bootstrapPreviewM3(): void {
     const before = body.command === 'replay' ? await handle.access.runNow() : null;
     // A scene request goes to the runtime like a script's ctx.scenes.
     let r: ReturnType<GameHost['control']>;
+    let recorded: PlayRecording | undefined;
     if (body.command === 'debugCommand') {
       // A project debug command, queued into the next step's input (recorded with it).
       r = handle.host.debugCommand?.(String(body.name ?? ''), body.args ?? {}) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this game has no debug commands' } };
@@ -671,6 +673,10 @@ export function bootstrapPreviewM3(): void {
     } else if (body.command === 'loadScene' || body.command === 'unloadScene') {
       const s = handle.host.scene(body.command === 'loadScene' ? 'load' : 'unload', String(body.sceneId ?? ''));
       r = s.ok ? acceptedNow() : s;
+    } else if (body.command === 'recordStart' || body.command === 'recordStop') {
+      const answer = await recordControl(handle, body.command);
+      if (answer.ok) recorded = answer.recording;
+      r = answer.ok ? acceptedNow() : answer;
     } else if (body.command === 'setQuality') {
       // The level drawn for the rest of this play (presentation: not the simulation's input).
       r = handle.host.setQuality?.(String(body.level ?? '')) ?? { ok: false, error: { code: 'game_command_invalid', message: 'this play cannot change its quality level' } };
@@ -684,23 +690,7 @@ export function bootstrapPreviewM3(): void {
     // A replay answers once the new run began (or as pending, with the run it will be); the others with the run now.
     const restart = body.command === 'replay' && before !== null ? await awaitRestart({ runNow: () => handle.access.runNow(), shownStep: () => shownStepOf(handle) }, before.run, body.answerWithinMs ?? 0, () => handle === current()) : null;
     const run = restart?.run ?? (await handle.access.runNow())?.run ?? 0;
-    const snap = handle.identity.snapshotId;
-    bridge.sendGameResult('control', playId, body.relayId, {
-      ok: true,
-      result: {
-        ok: true,
-        playSessionId: playId,
-        snapshotId: snap,
-        buildId: handle.identity.buildId,
-        runId: `${snap}#${run}`,
-        command: body.command,
-        // The state now (a restart waited for may have changed it).
-        state: restart === null ? r.state : (playStateOf(handle) ?? r.state),
-        acceptedAtStep: r.acceptedAtStep,
-        inputMode: handle.access.inputTestActive ? 'test' : 'physical',
-        ...(restart !== null ? { restart: restart.state === 'applied' ? { state: 'applied', atStep: restart.atStep } : { state: 'pending' } } : {}),
-      },
-    });
+    bridge.sendGameResult('control', playId, body.relayId, acceptedControl(handle, playId, body.command, r, run, restart, recorded));
   };
 
   let stopping: Promise<void> | null = null; // `tl.stopped` once the simulation worker is gone: the editor removes this page then
@@ -781,6 +771,49 @@ function modeDiagnostics(h: M3PreviewHandle): { mode?: { current: string; name: 
 function playStateOf(h: M3PreviewHandle): PlayState | null {
   const o = h.host.observe();
   return o.ok ? o.observation.state : null;
+}
+
+/**
+ * An accepted control's answer: the identity tuple, the state now (a restart waited for may have changed it), the
+ * restart's outcome, and a stopped recording's steps (its text rides beside the result, for the editor to file).
+ */
+function acceptedControl(h: M3PreviewHandle, playId: string, command: GameControlCommand, accepted: { state: PlayState; acceptedAtStep: number }, run: number, restart: RestartOutcome | null, recorded: PlayRecording | undefined): { ok: true; result: Record<string, unknown>; recording?: string } {
+  const snap = h.identity.snapshotId;
+  return {
+    ok: true,
+    result: {
+      ok: true,
+      playSessionId: playId,
+      snapshotId: snap,
+      buildId: h.identity.buildId,
+      runId: `${snap}#${run}`,
+      command,
+      state: restart === null ? accepted.state : (playStateOf(h) ?? accepted.state),
+      acceptedAtStep: accepted.acceptedAtStep,
+      inputMode: h.access.inputTestActive ? 'test' : 'physical',
+      ...(restart !== null ? { restart: restart.state === 'applied' ? { state: 'applied', atStep: restart.atStep } : { state: 'pending' } } : {}),
+      ...(recorded !== undefined ? { recording: { frames: recorded.frames.length, fromStep: recorded.fromStep, toStep: recorded.toStep, ...(recorded.truncated ? { truncated: true } : {}) } } : {}),
+    },
+    ...(recorded !== undefined ? { recording: recordingText(recorded.frames) } : {}),
+  };
+}
+
+/**
+ * A tool's recording of the play: `recordStart` restarts the game and records from the new run's first step (so the
+ * game's connections open inside it and a replay begins where a run begins); `recordStop` hands over its frames.
+ */
+async function recordControl(h: M3PreviewHandle, command: 'recordStart' | 'recordStop'): Promise<{ ok: true; recording?: PlayRecording } | { ok: false; error: { code: string; message: string } }> {
+  const refused = (message: string) => ({ ok: false as const, error: { code: 'game_command_invalid', message } });
+  if (command === 'recordStop') {
+    const stopped = await h.access.recording('stop');
+    return stopped.ok && stopped.recording !== undefined ? { ok: true, recording: stopped.recording } : refused('no recording runs (recordStart begins one)');
+  }
+  const started = await h.access.recording('start', true);
+  if (!started.ok) return refused(started.reason === 'recording' ? 'a recording already runs (recordStop ends it)' : 'this play cannot record');
+  const restarted = h.host.control('replay');
+  if (restarted.ok) return { ok: true };
+  await h.access.recording('stop');
+  return { ok: false, error: { code: restarted.error.code, message: restarted.error.message } };
 }
 
 /** The last step the page applied (the worker's frames arrive on the page's next animation frame); -1: it cannot say. */

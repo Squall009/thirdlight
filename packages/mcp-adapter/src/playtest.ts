@@ -103,8 +103,14 @@ export interface PlaytestSpec {
   readonly net?: Readonly<Record<string, unknown>>;
   /** Each run also reports the newest network messages at its end (the observation's `netMessages`). */
   readonly netLog?: boolean;
-  /** The input script (or a driver). */
+  /** The input script (or a driver, or a recording). */
   readonly frames?: readonly PlaytestFrame[];
+  /**
+   * A play's recording in the game folder (`tl_game_control` recordStop's file) as the input script: its named
+   * actions and pointer at their run steps, for as many steps as it spans. Its server's side is the `net` source
+   * `{source: "recording", file}`.
+   */
+  readonly recording?: string;
   readonly driver?: PlaytestDriver;
   /** A name for the driver in the result (its path). */
   readonly driverName?: string;
@@ -149,6 +155,8 @@ export interface PlaytestResult {
   readonly projectId: string;
   readonly start: { sceneId?: string; mode?: string; variables?: Readonly<Record<string, unknown>> };
   readonly input: { kind: 'frames'; frames: number; steps: number; exercises: number } | { kind: 'driver'; name: string };
+  /** The recording the input script came from, and its entries a script does not send (UI events, debug commands, dialogue inputs). */
+  readonly recording?: { readonly file: string; readonly notReplayed: Readonly<Record<string, number>> };
   readonly runs: PlaytestRun[];
   /** Every run agrees: the same digest at every observed run step (and, for drivers, at every step call). */
   readonly deterministic: boolean;
@@ -170,6 +178,8 @@ export interface PlaytestBackend {
   inputRelay(playSessionId: string, body: Record<string, unknown>, timeoutMs: number): Promise<BackendResponse>;
   gameObserve(playSessionId: string, body: Record<string, unknown>): Promise<BackendResponse>;
   diagnostics(playSessionId: string): Promise<BackendResponse>;
+  /** A recording in the game folder as an input script (`{frames, steps, notReplayed}`). */
+  recordingScript?(file: string): Promise<BackendResponse>;
 }
 
 /** The runner's backend over a `BackendClient` (each relay waits as long as the backend may: 10 s + its span at 30 steps a second). */
@@ -180,7 +190,28 @@ export function playtestBackend(client: BackendClient, projectId: string): Playt
     inputRelay: (id, body, timeoutMs) => client.withTimeout(timeoutMs).inputRelay(projectId, id, body),
     gameObserve: (id, body) => client.gameObserve(projectId, id, body),
     diagnostics: (id) => client.diagnostics(projectId, id),
+    recordingScript: (file) => client.playRecordingScript(projectId, file),
   };
+}
+
+/** A spec whose input is a recording, with the recording's input script as its frames (covering the steps it spans). */
+async function withRecordingScript(backend: PlaytestBackend, spec: PlaytestSpec): Promise<{ ok: true; spec: PlaytestSpec; recording: NonNullable<PlaytestResult['recording']> } | PlaytestFailure> {
+  const invalid = (message: string): PlaytestFailure => ({ ok: false, error: { code: 'playtest_invalid', message } });
+  if (spec.frames !== undefined || spec.driver !== undefined) return invalid('give an input script (frames), a driver or a recording, one of them');
+  if (typeof spec.recording !== 'string' || spec.recording.length === 0) return invalid('recording must be a recording\'s path in the game folder');
+  if (backend.recordingScript === undefined) return invalid('this backend reads no recordings');
+  const res = await backend.recordingScript(spec.recording);
+  const body = isPlainObject(res.body) ? res.body : {};
+  if (body['ok'] !== true || !Array.isArray(body['frames']) || typeof body['steps'] !== 'number') {
+    const e = backendError('recording', res);
+    return { ok: false, error: { code: e.code, message: e.message } };
+  }
+  const frames = body['frames'] as PlaytestFrame[];
+  const steps = Math.max(1, body['steps']);
+  const end = frames.reduce((n, f) => Math.max(n, f.stepOffset + (f.steps ?? 1)), 0);
+  // The run lasts as long as the recording: a neutral last step where its input ended before.
+  const script = end < steps ? [...frames, { stepOffset: steps - 1 }] : frames;
+  return { ok: true, spec: { ...spec, frames: script }, recording: { file: spec.recording, notReplayed: isPlainObject(body['notReplayed']) ? (body['notReplayed'] as Record<string, number>) : {} } };
 }
 
 // ---- limits -------------------------------------------------------------------
@@ -439,7 +470,10 @@ interface RunBlock {
 }
 
 /** Run a play-test. Never throws: a failure is `{ ok: false, error }` (with the runs finished before it). */
-export async function runPlaytest(backend: PlaytestBackend, projectId: string, spec: PlaytestSpec): Promise<PlaytestResult | PlaytestFailure> {
+export async function runPlaytest(backend: PlaytestBackend, projectId: string, asked: PlaytestSpec): Promise<PlaytestResult | PlaytestFailure> {
+  const fromRecording = asked.recording !== undefined ? await withRecordingScript(backend, asked) : null;
+  if (fromRecording !== null && !fromRecording.ok) return fromRecording;
+  const spec = fromRecording?.spec ?? asked;
   const checked = checkPlaytestSpec(spec);
   if (!checked.ok) return { ok: false, error: { code: 'playtest_invalid', message: checked.message } };
   const { threads, runs, frames, atSteps, fields, timeoutMs } = checked.value;
@@ -694,6 +728,7 @@ export async function runPlaytest(backend: PlaytestBackend, projectId: string, s
     projectId,
     start: { ...(spec.sceneId !== undefined ? { sceneId: spec.sceneId } : {}), ...(spec.mode !== undefined ? { mode: spec.mode } : {}), ...(spec.variables !== undefined ? { variables: spec.variables } : {}) },
     input,
+    ...(fromRecording !== null ? { recording: fromRecording.recording } : {}),
     runs: done,
     deterministic: mismatches.length === 0,
     mismatches,

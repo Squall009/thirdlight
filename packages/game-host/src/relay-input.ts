@@ -21,6 +21,7 @@ import { VIRTUAL_PAD_ID } from '@thirdlight/project-model/input';
 import { neutralFrame, type ActionFrame, type ActionSource, type InputDeviceStatus, type InputPress, type PointerSample } from '@thirdlight/runtime';
 import { gamepadFamily } from './glyphs';
 import { continueFrame } from './tick-input';
+import { PlayRecorder } from './play-recording';
 
 /** The device a virtual pad's use makes the last-used one. */
 const VIRTUAL_PAD_DEVICE: InputDeviceStatus = Object.freeze({ kind: 'gamepad', id: VIRTUAL_PAD_ID, family: gamepadFamily(VIRTUAL_PAD_ID) });
@@ -73,9 +74,18 @@ export class RelayActionSource implements ActionSource {
     this.browser = browser;
   }
 
+  /** A tool's recording of the frames the steps ran on (see play-recording.ts). */
+  readonly recorder = new PlayRecorder();
+
   /** A recorded input stays recorded through the relay (its frames carry the host's answers). */
   get recorded(): boolean {
     return this.browser.recorded === true;
+  }
+
+  /** The frame a step ran on (the runtime's recording hook): to the tool's recording, and to the source's own. */
+  record(frame: ActionFrame): void {
+    this.recorder.take(frame);
+    this.browser.record?.(frame);
   }
 
   /** The UI hit test (the key of the topmost UI target under x, y; null: the game view). */

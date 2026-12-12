@@ -164,6 +164,7 @@ export { createStartTimings, FRAME_WATCH_MS, SLOW_FRAME_MS, type FrameWatch, typ
 export { createDebugConsole, consoleWords, parseConsoleLine, DEBUG_CONSOLE_KEY, type DebugConsole, type DebugConsoleDeps } from './debug-console';
 export { PlayDebugger, sampleValue, type DebugRequest, type DebugResult, type DebugRuntime } from './play-debug';
 export { RelayActionSource, type RelayEffect, type RelayTestFrame, type RelayUiEdgeName } from './relay-input';
+export { PLAY_RECORDING_MAX_STEPS, PlayRecorder, type PlayRecording, type PlayRecordingAnswer } from './play-recording';
 // The pointer's UI hit test and the observation's element rectangles.
 export { hitUiTargets, type UiHitTarget } from './ui-hit';
 export type { UiElementObservation } from './ui-layer';

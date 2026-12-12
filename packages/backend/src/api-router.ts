@@ -77,6 +77,10 @@ export interface ApiRoutes {
     readonly input: Route<[projectId: string, playSessionId: string]>;
     readonly control: Route<[projectId: string, playSessionId: string]>;
     readonly observe: Route<[projectId: string, playSessionId: string]>;
+    /** A play's recording filed in the game folder (PUT …/play/:playSessionId/recording). */
+    readonly recording: Route<[projectId: string, playSessionId: string]>;
+    /** A filed recording as a playtest input script (GET …/play-recording?file=). */
+    readonly recordingScript: Route<[projectId: string, query: Query]>;
   };
   readonly admin: {
     readonly createProject: Route<[]>;
@@ -275,6 +279,10 @@ export function makeApiRouter(r: ApiRoutes) {
     if (parts.length === 5 && parts[2] === 'projects' && parts[4] === 'play') {
       return only('POST', () => play.start(req, res, parts[3]!));
     }
+    // GET /api/v1/projects/:projectId/play-recording?file= — a filed recording as a playtest input script
+    if (parts.length === 5 && parts[2] === 'projects' && parts[4] === 'play-recording') {
+      return only('GET', () => play.recordingScript(req, res, parts[3]!, query));
+    }
     // GET /api/v1/projects/:projectId/play/progress — where the project's Play start is while its answer is awaited
     if (parts.length === 6 && parts[2] === 'projects' && parts[4] === 'play' && parts[5] === 'progress') {
       return only('GET', () => play.progress(req, res, parts[3]!));
@@ -286,6 +294,7 @@ export function makeApiRouter(r: ApiRoutes) {
       const psid = parts[5]!;
       const action = parts[6]!;
       if (action === 'snapshot') return only('GET', () => play.snapshot(req, res, projectId, psid));
+      if (action === 'recording') return only('PUT', () => play.recording(req, res, projectId, psid));
       if (method !== 'POST') methodNotAllowed(res, 'POST');
       else if (action === 'stop') await play.stop(req, res, projectId, psid);
       else if (action === 'screenshot' || action === 'diagnostics') await play.relay(req, res, projectId, psid, action);

@@ -796,6 +796,17 @@ export class SessionClientCore extends SessionProjectState {
     return this.api<PlayStartProgress>('/projects/' + this.cfg.projectId + '/play/progress');
   }
 
+  /** File a play's recording (its text, as the play page made it) in the game folder: the file's path, or why not. */
+  async playRecording(playSessionId: string, text: string): Promise<{ ok: true; file: string; bytes: number } | { ok: false; message: string }> {
+    try {
+      const r = await this.request<{ file: string; bytes: number }>(`/projects/${this.cfg.projectId}/play/${playSessionId}/recording`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: text });
+      return { ok: true, file: r.file, bytes: r.bytes };
+    } catch (e) {
+      const body = (e as { body?: { error?: { message?: unknown } } }).body;
+      return { ok: false, message: typeof body?.error?.message === 'string' ? body.error.message : 'the recording was not filed' };
+    }
+  }
+
   /** Stop the active play. */
   async playStop(playSessionId: string): Promise<void> {
     await this.api(`/projects/${this.cfg.projectId}/play/${playSessionId}/stop`, {});

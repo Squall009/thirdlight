@@ -765,6 +765,7 @@ const NO_EDGES = { up: false, down: false, left: false, right: false, submit: fa
 function relayedInput(relay: RelayActionSource, browserInput: BrowserInput, r: { readonly clicks: string[]; readonly edges: RelayUiEdgeName[]; readonly host: { current: GameHost | null }; readonly access: { current: SimAccess | null }; configured(c: InputConfigLike): void }): GameHostConfig['input'] {
   return {
     sample: (stepIndex: number) => relay.sample(stepIndex),
+    record: (frame) => relay.record(frame),
     sampleMenu: () => {
       for (const key of r.clicks.splice(0)) r.host.current?.clickUi?.(key);
       // A frame of a paused game takes one step's place in a running exercise (its menu can be driven and resumed).

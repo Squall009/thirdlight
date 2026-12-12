@@ -309,6 +309,8 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return rt.voxelObservation?.() ?? null;
       case 'net.messages':
         return rt.net?.messages(q.limit) ?? null;
+      case 'recording':
+        return relay?.recorder.command(q.command, q.atRestart === true) ?? { ok: false, reason: 'no_input' };
       case 'runDigests':
         return probe?.read() ?? null;
       case 'runNow':
