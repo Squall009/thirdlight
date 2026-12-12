@@ -3319,7 +3319,7 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "name": "events",
       "kind": "method",
       "detail": "(): readonly FluidEventRecord[]",
-      "doc": "Every object's fluid enter and leave events of the previous step, in order (characters and gravity bodies)."
+      "doc": "Every object's fluid enter and leave events of the previous step, in order (characters, gravity bodies and other objects with an interactor)."
     }
   ],
   "BehaviorWorldView": [

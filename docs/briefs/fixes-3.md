@@ -78,4 +78,8 @@ lead follows):
   gather, as `fogVolume`: one more writable field; the renderer reads the written values beside the fog volumes'
   (`writtenVisuals()`, one read for both, mirrored from the worker). Radius and recovery stay authored. The bend itself was
   not looked at in a picture (unverified); D3's model `lod` re-pinned the script-access digest with it.
+- D5 (built): on the fluid events' follow list (`RuntimeWater.track`) and the one wake source (`fluid-effects.ts`), no
+  second path: an object with an `interactor` and no body is followed by its origin, so it splashes, wakes and fires
+  `fluidEnter`/`fluidLeave` as a body does; its velocity is its move between two checks (`fluid-movers.ts`), as a
+  script's write lands after the check. The puffs were not looked at in a picture (unverified).
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.

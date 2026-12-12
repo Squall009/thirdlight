@@ -53,8 +53,10 @@ no voxel world is loaded):
   `material`, and `fromBelow` when the ray came up out of the fluid.
 - `ctx.water.events()`: the previous step's `fluidEnter` and `fluidLeave`
   events, in order: the object, the fluid's material, where it crossed and
-  its vertical speed. Player characters (by their feet) and gravity bodies
-  (by their underside) are followed; an event fires 0.1 m under the level
+  its vertical speed. Player characters (by their feet), gravity bodies
+  (by their underside) and every other object with an `interactor` (by its
+  origin: what a script moves, such as a wading animal or a boat) are
+  followed; an event fires 0.1 m under the level
   going in and 0.1 m over it coming out, so waves do not make it chatter.
   The same events reach the owning scripts' `ctx.events`. They are not
   saved: after a load an object in a fluid is reported going in at the
@@ -118,7 +120,8 @@ The engine plays three effects of the Basic Kit (add it with `addPack
 - a **splash** when something falls in faster than 3 m/s (it also rings
   the ripples on the surface);
 - a **wake** behind something moving through a fluid faster than 0.5 m/s
-  against its flow;
+  against its flow (an object a script moves needs an `interactor` to be
+  followed; its speed is its move from one step to the next);
 - **mist** at the foot of the nearest falls of a metre or more round the
   camera.
 

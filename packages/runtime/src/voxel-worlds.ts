@@ -46,6 +46,7 @@ import type { PortalProp } from './voxel-portals';
 import type { WorldTransform } from './world-transform';
 import type { TurnedBox } from './prop-light-shape';
 import { WaveWind } from './wave-wind';
+import { FluidMovers } from './fluid-movers';
 import { FluidEffects } from './fluid-effects';
 import { FluidAmbience, type FluidAmbienceSink } from './fluid-ambience';
 import { RuntimeWater } from './runtime-water';
@@ -209,6 +210,8 @@ export class RuntimeVoxels {
   /** The transforms at the start of the step whose physics just ran (null outside {@link VoxelWorlds.afterPhysics}). */
   private stepStart: ReadonlyMap<string, { readonly position: readonly number[] }> | null = null;
   private stepHz = 60;
+  /** The followed objects scripts move (an `interactor` without a body): their velocity is read between checks. */
+  private readonly scripted = new FluidMovers();
   /** Each liquid's waves by voxel id (the build's materials). */
   private readonly fluidWaves: ReadonlyMap<number, FluidWaves>;
   /** The scene whose wind the waves read (undefined: not looked at yet). */
@@ -226,6 +229,8 @@ export class RuntimeVoxels {
     this.settleRates = fluidSettleRates((ports?.materials ?? []) as Parameters<typeof fluidSettleRates>[0]);
     this.waves = new WaveWind({ windBlend: () => view.windBlend?.() ?? null, worldTransform: (id) => view.worldTransform(id) });
     this.fluidWaves = fluidWavesById((ports?.materials ?? []) as Parameters<typeof fluidWavesById>[0]);
+    // A followed object's velocity: a body's over the step just run, a scripted one's since the last check.
+    const fluidVelocity = (id: string): readonly number[] | undefined => (this.scripted.has(id) ? this.scripted.velocity(id, view.positionOf(id), this.stepHz) : this.stepVelocity(id));
     this.water = new RuntimeWater({
       liquidAt: (x, y, z) => {
         for (const held of this.worlds.values()) {
@@ -238,13 +243,13 @@ export class RuntimeVoxels {
       densityOf: (id) => this.materials.get(id)?.physical.density ?? PHYSICAL_DEFAULTS.density,
       wavesAt: (w, x, z, out) => this.wavesAt(w, x, z, out),
       positionOf: (id) => view.positionOf(id),
-      velocityOf: (id) => this.stepVelocity(id),
+      velocityOf: fluidVelocity,
     });
     this.fluidEffects = new FluidEffects({
       events: () => this.water.events(),
       inside: () => this.water.insideNow(),
       positionOf: (id) => view.positionOf(id),
-      velocityOf: (id) => this.stepVelocity(id),
+      velocityOf: fluidVelocity,
       at: (x, y, z) => this.water.at(x, y, z),
       camera: () => view.camera() ?? (view.characters().length > 0 ? (view.positionOf(view.characters()[0]!) ?? null) : null),
       fallsIn: (box) => this.fallsIn(box),
@@ -400,16 +405,23 @@ export class RuntimeVoxels {
     }
   }
 
-  /** The objects whose going into and out of a fluid is an event: player characters by their capsule's feet, gravity bodies by their underside. */
+  /**
+   * The objects whose going into and out of a fluid is an event: player characters by their capsule's feet, gravity
+   * bodies by their underside, and the other objects with an `interactor` (what scripts move: wading animals, boats)
+   * by their origin.
+   */
   private trackFluids(entities: readonly EntityV3[]): void {
     for (const e of entities) {
-      const c = e.components as { controller?: unknown; gravity?: { size?: readonly number[] } };
+      const c = e.components as { controller?: unknown; gravity?: { size?: readonly number[] }; interactor?: unknown };
       if (c.controller !== undefined) {
         const cap = controllerCapsuleOf(c.controller);
         this.water.track(e.id, cap.height / 2 - cap.offset[1]);
       } else if (c.gravity !== undefined) {
         const s = c.gravity.size ?? PRIMITIVE_DEFAULTS.patrolSize;
         this.water.track(e.id, (s[1] ?? s[0] ?? 1) / 2);
+      } else if (c.interactor !== undefined) {
+        this.water.track(e.id, 0);
+        this.scripted.track(e.id);
       }
     }
   }
@@ -425,6 +437,7 @@ export class RuntimeVoxels {
   remove(ids: ReadonlySet<string>): void {
     this.waves.remove(ids);
     this.water.untrack(ids);
+    this.scripted.remove(ids);
     const gone: (readonly [string, null])[] = [];
     for (const id of ids) if (this.props.delete(id)) gone.push([id, null]);
     for (const id of ids) if (this.clears.delete(id)) this.clearsDirty = true;
@@ -774,12 +787,14 @@ export class RuntimeVoxels {
   afterPhysics(stepIndex: number, start: ReadonlyMap<string, { readonly position: readonly number[] }>, hz: number, push: Parameters<FluidEffects['step']>[1], sounds?: FluidAmbienceSink): void {
     this.stepStart = start;
     this.stepHz = hz;
+    this.scripted.begin(stepIndex);
     try {
       this.water.step(stepIndex);
       this.fluidEffects.step(hz, push);
       if (sounds !== undefined) this.ambience.step(sounds);
     } finally {
       this.stepStart = null;
+      this.scripted.end((id) => this.view.positionOf(id));
     }
   }
 
@@ -820,6 +835,7 @@ export class RuntimeVoxels {
     this.water.reset();
     this.fluidEffects.reset();
     this.ambience.reset();
+    this.scripted.reset();
     this.seconds = 0;
     this.pending = [];
     this.stepChanges = Object.freeze([]);

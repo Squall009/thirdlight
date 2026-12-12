@@ -40,7 +40,7 @@ export interface WaterHit {
 /**
  * A body or character went into a fluid or came out of it (seen in the step after it happened, in `ctx.events` of
  * the scripts owning the object and in `ctx.water.events()`). Its lowest point is what crosses: a character's feet,
- * a gravity body's underside; it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
+ * a gravity body's underside, the origin of another object with an `interactor` (what scripts move); it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
  * body bobbing at the surface does not go in and out.
  */
 export interface FluidEventRecord {
@@ -75,7 +75,7 @@ export interface BehaviorWater {
    */
   raycast(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number): WaterHit | null;
   /**
-   * Every object's fluid enter and leave events of the previous step, in order (characters and gravity bodies).
+   * Every object's fluid enter and leave events of the previous step, in order (characters, gravity bodies and other objects with an interactor).
    * @graphNode skip events are a list, which a graph output cannot take yet
    */
   events(): readonly FluidEventRecord[];

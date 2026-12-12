@@ -605,7 +605,8 @@ page in the same commit.
   ripple field), a wake puff every 0.25 s of moving through a fluid faster than 0.5 m/s against its flow, and a
   looping mist at the feet of the nearest six falls of 1 m or more within 24 m of the camera. Every fluid plays them:
   the fluid block has no field to turn one off or name another (an owner question). The velocity an event reads is
-  the step's own.
+  the step's own; an object with an `interactor` and no body (what scripts move) is followed by its origin, and its
+  velocity is its move between two steps' fluid checks (a script's write lands after the check: `fluid-movers.ts`).
   **No buoyancy for bodies**: the engine has no dynamic bodies (only kinematic characters, movers and the runtime's
   gravity bodies, which sink to the bed and fire the fluid events); floating bodies wait for a later physics body
   pass (owner, 2026-12-01).

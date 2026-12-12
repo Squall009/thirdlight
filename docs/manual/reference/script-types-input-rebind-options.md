@@ -83,7 +83,7 @@ export interface CollectEventRecord {
 /**
  * A body or character went into a fluid or came out of it (seen in the step after it happened, in `ctx.events` of
  * the scripts owning the object and in `ctx.water.events()`). Its lowest point is what crosses: a character's feet,
- * a gravity body's underside; it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
+ * a gravity body's underside, the origin of another object with an `interactor` (what scripts move); it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
  * body bobbing at the surface does not go in and out.
  */
 export interface FluidEventRecord {

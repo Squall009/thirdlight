@@ -713,7 +713,7 @@ export interface BehaviorWater {
    */
   raycast(origin: readonly [number, number, number], direction: readonly [number, number, number], maxDistance: number): WaterHit | null;
   /**
-   * Every object's fluid enter and leave events of the previous step, in order (characters and gravity bodies).
+   * Every object's fluid enter and leave events of the previous step, in order (characters, gravity bodies and other objects with an interactor).
    * @graphNode skip events are a list, which a graph output cannot take yet
    */
   events(): readonly FluidEventRecord[];
