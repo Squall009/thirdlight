@@ -206,7 +206,7 @@ What grows on voxel materials: a scatter (stored as a dressing) is an ordered li
 | `dressings[].species[].float` | bool | `false` |  | **Float.** Cover only: each plant stands on the surface of the liquid over its ground, level (lily pads, duckweed, floating leaves and litter), where its conditions hold (waterDepth picks the depths); on dry ground it stands on the ground. Absent: on the ground, under any liquid. Refused on a large species. (applies when `class` is `cover`) |
 | `dressings[].species[].sink` | number |  | -100 – 100, step 0.05, m | **Sink.** Metres each plant is lowered into its ground (absent: 0; a large plant's foot is placed lowered). |
 | `dressings[].species[].seed` | int |  | step 1 | **Seed.** Picks the entry's jitter, sizes and turns, with its place in the list (absent: 0). |
-| `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-g.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}, area?: [{grow: inside \| outside, min: [x, y, z], max: [x, y, z]}] boxes in world metres (it grows only in its inside boxes, when it lists any, and never in an outside box)}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
+| `dressings[].species[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-f.md#type-dressing-conditions)) |  |  | **Conditions.** Where it grows, each left out meaning any: {material?: [voxel ids], role?: [terrain \| wall \| floor \| roof \| foundation \| stair \| pillar], slope?: range in degrees (0-90), height?: range in metres, sky?: true (open sky only) \| false (under cover only), wetness?: range 0-7, waterDepth?: range in metres of liquid standing on the surface (0: dry), materialEdge?: range in metres to the nearest surface of another material, construction?: range in metres to the nearest built cell (both distances 0-8: 8 also means none nearer), noise?: range 0-1 over value noise with {scale (metres, 0.01-100000), seed?}, area?: [{grow: inside \| outside, min: [x, y, z], max: [x, y, z]}] boxes in world metres (it grows only in its inside boxes, when it lists any, and never in an outside box)}. A range is {min?, max?, fade?}: 1 inside, fading to 0 over fade past an end; a species grows at the product of its conditions as a share of its density. |
 | `dressings[].species[].castShadow` | bool | `false` |  | **Casts shadow.** Large only: the plants cast the key light's shadow (absent: false). Ground cover never casts; the field on a cover species is refused. (applies when `class` is `large`) |
 | `dressings[].species[].shadowDistance` | number |  | 1 – 10000, step 1, m | **Shadow distance.** Large only, with castShadow: only plants within this many metres of the camera cast (absent: every drawn plant; the Scatter card writes 40 m when it turns shadows on). (applies when `class` is `large` and `castShadow` is `true`) |
 | `dressings[].species[].blobShadow` | number |  | 0.05 – 100, step 0.05, m | **Blob shadow.** Large only: a soft dark disc of this radius (metres at the plant's scale) on the ground under each plant near the camera, a contact shadow without a shadow map (absent: none). (applies when `class` is `large`) |
@@ -220,7 +220,7 @@ What grows on voxel materials: a scatter (stored as a dressing) is an ordered li
 Which ground a voxel world's biome layer gives the top of its surface: a biome is an ordered list of rules, each a voxel material and the scatter's conditions where it holds, and a fallback material. At a column the first rule that holds wins (a rule's fade thins it into the next); none: the fallback. Read on the layers below the media tail, so wetness, waterDepth and construction are refused. Authoring only: a world ships its voxels.
 
 - In every project: no
-- Written by: [`setBiome`](ops-detail-a-s.md#op-setBiome), [`deleteBiome`](ops-detail-a-s.md#op-deleteBiome)
+- Written by: [`setBiome`](ops-detail-s-w.md#op-setBiome), [`deleteBiome`](ops-detail-a-s.md#op-deleteBiome)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -232,7 +232,7 @@ Which ground a voxel world's biome layer gives the top of its surface: a biome i
 | `biomes[].depthM` | number | `1` | 0.5 – 16, step 0.5, m | **Depth.** Metres of the top surface's fill cells the chosen material paints, in whole cells (0.5-16). (required) |
 | `biomes[].rules` | list of objects | `[]` |  | **Rules.** The rules, in order: the first that holds at a column wins. (required) |
 | `biomes[].rules[].material` | int |  | 1 – 4095, step 1 | **Material.** The voxel material id it gives (a terrain or construction material of the project). (required) |
-| `biomes[].rules[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-g.md#type-dressing-conditions)) |  |  | **Conditions.** Where it holds, the scatter's conditions (see Scatters) read on the layers below: material, role, slope, height, sky, materialEdge, noise and area; wetness, waterDepth and construction are refused (no water, wet bank or structure is there). Absent: everywhere. |
+| `biomes[].rules[].conditions` | JSON: `DressingConditions` ([DressingConditions](types-a-f.md#type-dressing-conditions)) |  |  | **Conditions.** Where it holds, the scatter's conditions (see Scatters) read on the layers below: material, role, slope, height, sky, materialEdge, noise and area; wetness, waterDepth and construction are refused (no water, wet bank or structure is there). Absent: everywhere. |
 | `biomes[].fallback` | int |  | 1 – 4095, step 1 | **Fallback.** The voxel material id where no rule holds. (required) |
 
 <a id="content-materialProfiles"></a>
@@ -380,7 +380,7 @@ Conversations: node graphs of lines (speaker, expression, text, voice clip), cho
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-a-g.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
+| `dialogues` | list of JSON: `DialogueDocument` ([DialogueDocument](types-a-f.md#type-dialogue-document)) | `[]` |  | **Dialogues.** The project's conversations (each its own file). |
 
 <a id="content-speakers"></a>
 ## speakers — Speakers
@@ -392,4 +392,4 @@ Who speaks in conversations: name, name-plate colour, portraits per expression, 
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-g.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |
+| `speakers` | list of JSON: `DialogueSpeaker` ([DialogueSpeaker](types-a-f.md#type-dialogue-speaker)) | `[]` |  | **Speakers.** The project's speakers. |

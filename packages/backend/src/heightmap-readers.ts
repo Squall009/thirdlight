@@ -18,6 +18,11 @@
  * A sample is the pixel's first channel as stored (grey; red of a colour
  * image). Its range: 0 … 2^bits − 1 for an integer format (255 for 8-bit
  * formats, a PGM's own maximum), 1 for a float one.
+ *
+ * A colour map (a biome map: `colour` asked) is read as colours instead:
+ * each sample is the pixel's 8-bit red, green and blue packed as
+ * 0xRRGGBB. Its formats are those that hold colour as 8-bit channels (PNG,
+ * JPEG, WebP, 24- or 32-bit BMP), read whole under the same cap.
  */
 import { promises as fsp } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -148,6 +153,7 @@ export const openHeightmap: HeightmapOpen = async (gameDir, spec) => {
     // The first bytes: every format's signature, and a PGM's or PFM's whole header.
     const head = new Uint8Array(Math.min(1024, size));
     await fh.read(head, 0, head.length, 0);
+    if (spec.colour === true) return await colourSource(path, spec.image, head);
     const lower = spec.image.toLowerCase();
     const raw = lower.endsWith('.r16') || lower.endsWith('.raw');
     if (spec.size !== undefined && !raw) refused('size is only for a raw image (.r16 or .raw): this image says its own size');
@@ -394,4 +400,58 @@ async function bmpSource(fh: FileHandle, head: Uint8Array, size: number): Promis
       else out[at + i] = (view.getUint32(i * 4, true) & mask) >>> shift;
     }
   });
+}
+
+/** The formats a colour map is read from, as an answer names them. */
+export const COLOUR_MAP_FORMATS = 'PNG, JPEG, WebP or 24/32-bit BMP';
+
+/** A colour map read whole: each pixel's red, green and blue packed as 0xRRGGBB. */
+async function colourSource(path: string, image: string, head: Uint8Array): Promise<HeightSource> {
+  const packed = (format: string, width: number, height: number, rgba: Uint8Array): HeightSource => {
+    const s = new Uint32Array(width * height);
+    for (let i = 0; i < s.length; i++) s[i] = (rgba[i * 4]! << 16) | (rgba[i * 4 + 1]! << 8) | rgba[i * 4 + 2]!;
+    return wholeSource(format, width, height, 0xffffff, s);
+  };
+  const whole = async (): Promise<Uint8Array> => new Uint8Array(await readFile(path));
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+    const dims = imageDimensions(head, 'image/png');
+    if (dims === null) return refused('the PNG header could not be read');
+    capWhole('png', dims.width, dims.height);
+    const png = decodePngRgba(await whole(), { maxPixels: HEIGHTMAP_WHOLE_PIXELS_MAX, inflate: (d, maxOut) => inflateSync(d, { maxOutputLength: maxOut }) });
+    if (!png.ok) return refused(`the PNG could not be read: ${png.message}`);
+    return packed('png', png.png.width, png.png.height, png.png.rgba);
+  }
+  const decoded = async (format: 'jpeg' | 'webp'): Promise<HeightSource> => {
+    const img = await decodeImage(await whole(), format, HEIGHTMAP_WHOLE_PIXELS_MAX).catch((e: unknown) => refused(`the ${format === 'jpeg' ? 'JPEG' : 'WebP'} could not be read: ${e instanceof Error ? e.message : String(e)}`));
+    return packed(format, img.width, img.height, img.data);
+  };
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return decoded('jpeg');
+  if (String.fromCharCode(...head.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...head.subarray(8, 12)) === 'WEBP') return decoded('webp');
+  if (head[0] === 0x42 && head[1] === 0x4d) {
+    const b = await whole();
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const dataAt = v.getUint32(10, true);
+    const width = v.getInt32(18, true);
+    const rawHeight = v.getInt32(22, true);
+    const bpp = v.getUint16(28, true);
+    const compression = v.getUint32(30, true);
+    if ((bpp !== 24 && bpp !== 32) || (compression !== 0 && compression !== 3)) refused(`the BMP is ${bpp} bits a pixel${compression !== 0 ? `, compressed (method ${compression})` : ''}: a colour map is an uncompressed 24- or 32-bit BMP`);
+    const height = Math.abs(rawHeight);
+    capWhole('bmp', width, height);
+    const rowBytes = Math.ceil((width * bpp) / 32) * 4;
+    if (dataAt + rowBytes * height > b.length) refused('the BMP file is shorter than its pixels');
+    const rgba = new Uint8Array(width * height * 4);
+    const step = bpp / 8;
+    for (let y = 0; y < height; y++) {
+      const row = dataAt + (rawHeight < 0 ? y : height - 1 - y) * rowBytes;
+      for (let i = 0; i < width; i++) {
+        // Stored blue, green, red.
+        rgba[(y * width + i) * 4] = b[row + i * step + 2]!;
+        rgba[(y * width + i) * 4 + 1] = b[row + i * step + 1]!;
+        rgba[(y * width + i) * 4 + 2] = b[row + i * step]!;
+      }
+    }
+    return packed('bmp', width, height, rgba);
+  }
+  return refused(`${image} is not a colour image the readers read: a colour map is ${COLOUR_MAP_FORMATS}`);
 }

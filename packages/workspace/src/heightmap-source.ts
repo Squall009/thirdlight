@@ -64,9 +64,11 @@ export interface HeightSource {
  * Opens an image of a project for reading, `image` relative to the game
  * folder (where every asset path points and where an upload writes; a
  * project in the data root is its own game folder); throws
- * {@link HeightmapUnreadable} with why it cannot.
+ * {@link HeightmapUnreadable} with why it cannot. With `colour`, the image
+ * is a colour map: each sample is the pixel's 8-bit red, green and blue
+ * packed as 0xRRGGBB (`unitMax` 0xFFFFFF).
  */
-export type HeightmapOpen = (gameDir: string, spec: Pick<HeightmapSpec, 'image' | 'size'>) => Promise<HeightSource>;
+export type HeightmapOpen = (gameDir: string, spec: Pick<HeightmapSpec, 'image' | 'size'> & { readonly colour?: boolean }) => Promise<HeightSource>;
 
 /** An image the readers cannot read (its format named), or a raw image without its size. */
 export class HeightmapUnreadable extends Error {}
@@ -88,7 +90,7 @@ const pair = (v: unknown): v is [number, number] => Array.isArray(v) && v.length
 export const HEIGHTMAP_FIELDS = ['image', 'metresPerPixel', 'heights', 'origin', 'noData', 'material', 'size'] as const;
 
 /** A path inside the project's folder: relative, `/` between plain names, no `..`, no hidden name. */
-const projectPath = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !v.startsWith('/') && !v.includes('\\') && v.split('/').every((n) => n.length > 0 && n !== '..' && n !== '.' && !n.startsWith('.'));
+export const projectPath = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !v.startsWith('/') && !v.includes('\\') && v.split('/').every((n) => n.length > 0 && n !== '..' && n !== '.' && !n.startsWith('.'));
 
 /** A heightmap's fields read and checked (`at`: where they sit in the arguments, for the refusal's path); `extra` fields are the command's own. */
 export function parseHeightmapSpec(o: Record<string, unknown>, at: string, extra: readonly string[]): { ok: true; spec: HeightmapSpec } | { ok: false; error: VoxelWorldError } {

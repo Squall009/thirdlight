@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CellBox } from '@thirdlight/voxel';
+import type { BiomeProbe, CellBox } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
 import { adoptWorld, type LayerAdopted, type WorldMedia } from './voxel-layer-adopt';
 import { LayerCompiler, type LayerCompiled, type LayerRunnerStats } from './voxel-layer-runner';
@@ -77,6 +77,20 @@ export interface LayerStackView {
   readonly layers: readonly VoxelLayer[] | null;
   /** Chunk columns waiting or in flight, the regions they lie in, and those within the ring round the camera. */
   readonly pending: { readonly columns: number; readonly regions: number; readonly ring: number };
+}
+
+/** What a world's biome layer does at one column (the Rules rail's probe): the biome resources its ids name, and the fold's choice read back. */
+export interface BiomeProbeView {
+  readonly ok: true;
+  readonly world: string;
+  /** The biome layer read (null: the world has no biome layer on). */
+  readonly layer: number | null;
+  readonly x: number;
+  readonly z: number;
+  /** The biome resource the column's own sample names, and the one the border blend gave the column (null: none). */
+  readonly own: string | null;
+  readonly biome: string | null;
+  readonly probe: BiomeProbe | null;
 }
 
 /** A compile's answer: what it wrote now, and the columns left queued for the runner. */
@@ -242,6 +256,32 @@ export class VoxelWorldLayers {
     let n = 0;
     for (const w of this.host.openOf(projectId)) n += await queued(w, () => Promise.resolve(this.compiler.biomesChanged(w, biomeIds)));
     return n;
+  }
+
+  /**
+   * What a world's biome layer (`layer`, else its topmost one switched on) does at world column (x, z): the biome the
+   * column takes, the rule that won and why the earlier ones did not, read on the composite below the layer by a fold
+   * job (on the far threads when the backend has them). Reads only.
+   */
+  async probe(projectId: string, world: string, x: number, z: number, layer?: number): Promise<BiomeProbeView | { ok: false; error: VoxelWorldError }> {
+    const w = await this.host.load(projectId, world);
+    if ('ok' in w) return w;
+    return queued(w, async (): Promise<BiomeProbeView | { ok: false; error: VoxelWorldError }> => {
+      const fresh = await this.host.refresh(w);
+      if (!Array.isArray(fresh)) return fresh;
+      const layers = w.manifest.layers ?? [];
+      const l = layer !== undefined ? layers.find((x2) => x2.id === layer) : [...layers].reverse().find((x2) => x2.kind === 'biome' && x2.on);
+      if (layer !== undefined && l === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${layer}`, '/layer');
+      if (l === undefined) return { ok: true, world: w.name, layer: null, x, z, own: null, biome: null, probe: null };
+      if (l.kind !== 'biome') return refuse('layer_wrong_kind', 'validation', `layer ${l.id} (${l.name}) is a ${l.kind} layer: the probe reads a biome layer`, '/layer');
+      const biomes = layerBiomesOf(this.host.opts.content?.(w.projectId));
+      const splines = layers.some((x2) => x2.kind === 'spline' && x2.on) ? this.host.splines(w).map((s) => s.definition) : [];
+      const m = w.manifest;
+      const r = await (this.host.farJobs.layers ?? runLayerTaskHere)({ kind: 'probe', worldDir: w.dir, world: { worldId: m.worldId, edge: m.edge, layout: m.layout, footprint: m.footprint }, layers, layer: l.id, x, z, splines, biomes });
+      if (r.kind !== 'probe') throw new Error('a probe job answered another kind');
+      const named = (id: number): string | null => l.settings.biomes.find((b) => b.id === id)?.biome ?? null;
+      return { ok: true, world: w.name, layer: l.id, x, z, own: named(r.probe.own), biome: named(r.probe.id), probe: r.probe };
+    });
   }
 
   /** The Scene view's camera over a world (world cells [x, z]; null: none): its layers compile nearest it first. */

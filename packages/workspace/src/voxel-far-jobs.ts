@@ -14,7 +14,7 @@ import type { FarChannelChunks } from './voxel-far-follow';
 import { inThreadFarFine, rebakeFarFine, type FarFineResult, type FarFineTask } from './voxel-far-fine';
 import { inThreadPlantTiles, type PlantTileResult, type PlantTileTask } from './voxel-plants';
 import type { LayerResult, LayerTask } from './voxel-layer-column';
-import { foldLayerCache, foldLayerColumn } from './voxel-layer-column';
+import { runLayerTask } from './voxel-layer-column';
 
 /** What a full build is told besides its world: the cache in use it may take from, and its stop flag. */
 export interface FarBuildControl {
@@ -56,7 +56,7 @@ export interface FarCacheJobs {
 
 /** A layered world's fold job in this thread. */
 export function runLayerTaskHere(task: LayerTask): Promise<LayerResult> {
-  return Promise.resolve(task.kind === 'column' ? foldLayerColumn(task) : foldLayerCache(task));
+  return Promise.resolve(runLayerTask(task));
 }
 
 /**

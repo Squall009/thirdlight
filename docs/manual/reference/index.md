@@ -26,12 +26,12 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setCollisionLayers)](ops-detail-a-s.md) | 77 sections |
-| [Command op arguments (setComponent to writeKitTestScene)](ops-detail-s-w.md) | 36 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to GameDataJson)](types-a-g.md) | 99 sections |
-| [Types (GameMode to PropertyVisibility)](types-g-p.md) | 103 sections |
-| [Types (PublishAssetAnimation to UiTweenKind)](types-p-u.md) | 84 sections |
-| [Types (UiWidget to WindOctave)](types-u-w.md) | 33 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to setBehaviorGroups)](ops-detail-a-s.md) | 72 sections |
+| [Command op arguments (setBehaviorProperties to writeKitTestScene)](ops-detail-s-w.md) | 42 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FootprintPolygon)](types-a-f.md) | 97 sections |
+| [Types (FRAME_RATE_CAPS to PropertyDeclaration)](types-f-p.md) | 102 sections |
+| [Types (PropertyOverride to UiTheme)](types-p-u.md) | 86 sections |
+| [Types (UiTween to WindOctave)](types-u-w.md) | 35 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
 | [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |

@@ -12,6 +12,7 @@ import type { CommandError } from '@thirdlight/commands';
 import { RESOURCE_CREATING_OPS } from '@thirdlight/protocol';
 import { makeEnvelope, makeRequestId, refusalResponse, type CommandOutcome, type MutationResponse, type Origin } from './envelope';
 import type { FolderImportView } from './folder-upload';
+import type { BiomeMapView } from './heightmap-import';
 import { CHANGE_FEED_CATCH_UP_MS, CHANGE_FEED_POLL_MS, OwnCommands, WHOLE_DOCUMENT_OPS, WORLD_REVISION_OPS } from './own-commands';
 import type { Projection } from './projection';
 
@@ -29,6 +30,8 @@ export interface CommandResultOk {
   terrain?: { tiles: [number, number][]; added: [number, number][]; changed: number; clamped?: number; scatter?: [number, number][] };
   /** A layered voxel world's change: the layer it landed on and the layers above it that write where it landed. */
   layers?: { queued?: number; layer?: number; over?: number[] };
+  /** A biome map's import: its colour report. */
+  biomeMap?: BiomeMapView;
 }
 export type CommandResult = CommandResultOk | { ok: false; response: MutationResponse };
 
@@ -183,7 +186,8 @@ export class CommandSender {
         const libraryStage = (r as { libraryStage?: CommandResultOk['libraryStage'] }).libraryStage;
         const terrain = (r as { terrain?: CommandResultOk['terrain'] }).terrain;
         const layers = (r as { layers?: CommandResultOk['layers'] }).layers;
-        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...(r.folderImport !== undefined ? { folderImport: r.folderImport } : {}), ...(terrain !== undefined ? { terrain } : {}) };
+        const biomeMap = (r as { biomeMap?: BiomeMapView }).biomeMap;
+        return { ok: true, revision: r.revision, change: r.change, ...(layers !== undefined ? { layers } : {}), ...(biomeMap !== undefined ? { biomeMap } : {}), ...(typeof createdId === 'string' ? { createdId } : {}), ...(libraryStage !== undefined ? { libraryStage } : {}), ...(r.folderImport !== undefined ? { folderImport: r.folderImport } : {}), ...(terrain !== undefined ? { terrain } : {}) };
       }
       if (r.code === 'revision_conflict') {
         const current = r.currentRevision ?? -1;

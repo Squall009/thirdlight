@@ -23,11 +23,14 @@
  * - `erase`: the weight times (1 − s · c); none left, no material;
  * - `maskPaint` / `maskErase`: the mask's weight moved toward whole (none)
  *   by s · c.
+ * - `biome`: a biome grid's sample (1 m, four columns) takes the stroke's
+ *   biome where its columns' mean coverage is at least half: a sample is
+ *   one biome or another, never a share.
  */
 import { channelIndex, columnData, columnTileSamples, type ColumnData, type ColumnTile } from './column-grid';
 import { flattenSample, raiseSample } from './height-dabs';
 import type { EditLayerCommand } from './edit-layer';
-import { HEIGHT_GRID, MASK_GRID, PAINT_GRID, type ColumnGridForm } from './layer-format';
+import { BIOME_GRID, HEIGHT_GRID, MASK_GRID, PAINT_GRID, type ColumnGridForm } from './layer-format';
 
 /** Columns a smooth reads round a column it smooths, each way (a 5 × 5 square, 2.5 m). */
 export const EDIT_LAYER_SMOOTH_COLUMNS = 2;
@@ -85,6 +88,7 @@ const clampI16 = (v: number): number => Math.min(0x7fff, Math.max(-0x8000, Math.
  * new tile (not yet canonical) and how many samples changed.
  */
 export function applyColumnOp(form: ColumnGridForm, edge: number, tile: ColumnTile | null, cov: TileCoverage, cmd: EditLayerCommand, reads: ColumnOpReads = {}): { tile: ColumnTile; changed: number } {
+  if (form === BIOME_GRID) return biomeOp(edge, tile, cov, cmd);
   if (form.sampleCells !== 1) throw new RangeError('a column stroke writes grids of one cell a sample');
   const ch: ColumnData[] = columnTileSamples(form, edge, tile).map((d, c) => {
     const copy = columnData(form.channels[c]!.type, d.length);
@@ -146,4 +150,28 @@ export function applyColumnOp(form: ColumnGridForm, edge: number, tile: ColumnTi
     } else throw new RangeError(`${cmd.op} does not write a paint layer`);
   }
   return { tile: { kind: 'samples', channels: ch }, changed };
+}
+
+/** The share of a biome sample's columns a stroke must cover (their mean coverage) for the sample to take its biome. */
+export const BIOME_PAINT_COVER = 0.5;
+
+/** A biome stroke over one tile of a biome grid (its samples `sampleCells` columns a side). */
+function biomeOp(edge: number, tile: ColumnTile | null, cov: TileCoverage, cmd: EditLayerCommand): { tile: ColumnTile; changed: number } {
+  if (cmd.op !== 'biome') throw new RangeError(`${cmd.op} does not write a biome grid`);
+  const S = BIOME_GRID.sampleCells;
+  const side = edge / S;
+  const ids = columnData('u16', side * side);
+  ids.set(columnTileSamples(BIOME_GRID, side, tile)[0]! as Uint16Array);
+  let changed = 0;
+  for (let sz = 0; sz < side; sz++) {
+    for (let sx = 0; sx < side; sx++) {
+      let sum = 0;
+      for (let dz = 0; dz < S; dz++) for (let dx = 0; dx < S; dx++) sum += cov.cover[(sz * S + dz) * edge + sx * S + dx]!;
+      const i = sz * side + sx;
+      if (sum / (S * S) < BIOME_PAINT_COVER || ids[i] === cmd.biome) continue;
+      ids[i] = cmd.biome!;
+      changed++;
+    }
+  }
+  return { tile: { kind: 'samples', channels: [ids] }, changed };
 }

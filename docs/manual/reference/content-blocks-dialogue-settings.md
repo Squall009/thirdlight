@@ -14,7 +14,7 @@ Text speed, auto-advance and its delay, the music/SFX duck under a voice, the ba
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-a-g.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
+| `value` | JSON: `DialogueSettings` ([DialogueSettings](types-a-f.md#type-dialogue-settings)) |  |  | **Dialogue settings.** { textSpeed? (chars/s, 0 instant), autoAdvance?, autoDelay? (s), duck? (0–1), backlog? (1–100), document? (uiDocumentId), theme? (uiThemeId), voiceMaxLateMs? (ms a voice whose file is not loaded may still start late; 1000) }. (written by a tool) |
 
 <a id="content-timelines"></a>
 ## timelines — Timelines
@@ -38,7 +38,7 @@ Standalone node graphs, edited in the graph editor.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-g-p.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
+| `graphs` | list of JSON: `GraphDocument` ([GraphDocument](types-f-p.md#type-graph-document)) | `[]` |  | **Graphs.** The project's graphs (each its own file). |
 
 <a id="content-tags"></a>
 ## tags — Tags
@@ -76,7 +76,7 @@ The resources (prefabs, materials, dialogue, …) a script may load by address o
 Named collision layers colliders are in and script queries filter by (3D; "default" is implicit).
 
 - In every project: no
-- Written by: [`setCollisionLayers`](ops-detail-a-s.md#op-setCollisionLayers)
+- Written by: [`setCollisionLayers`](ops-detail-s-w.md#op-setCollisionLayers)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -317,4 +317,4 @@ Each scene's saved lighting (written by the lighting bake).
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `lighting` | map scene id → JSON: `LightingBake` ([LightingBake](types-g-p.md#type-lighting-bake)) |  |  | **Baked lighting.** Scene → its bake. (written by a tool) |
+| `lighting` | map scene id → JSON: `LightingBake` ([LightingBake](types-f-p.md#type-lighting-bake)) |  |  | **Baked lighting.** Scene → its bake. (written by a tool) |

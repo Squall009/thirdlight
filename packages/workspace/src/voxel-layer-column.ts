@@ -62,7 +62,9 @@ import {
   writeRegion,
   WORLD_GRID_ID,
   BIOME_GRID,
+  biomeProbeAt,
   type BiomeFoldEntry,
+  type BiomeProbe,
   type ChunkEdge,
   type ChunkGrid,
   type ColumnGridForm,
@@ -140,7 +142,23 @@ export interface LayerCacheTask {
   readonly biomes?: LayerBiomes;
 }
 
-export type LayerTask = LayerColumnTask | LayerCacheTask;
+/** A probe job: what a biome layer does at one world column, read on the composite below it (the Rules rail's read). */
+export interface LayerProbeTask {
+  readonly kind: 'probe';
+  readonly worldDir: string;
+  readonly world: LayerWorldInfo;
+  /** The stack, bottom to top. */
+  readonly layers: readonly VoxelLayer[];
+  /** The biome layer read. */
+  readonly layer: number;
+  /** The world column (cells). */
+  readonly x: number;
+  readonly z: number;
+  readonly splines?: readonly SplineVoxelDefinition[];
+  readonly biomes?: LayerBiomes;
+}
+
+export type LayerTask = LayerColumnTask | LayerCacheTask | LayerProbeTask;
 
 /** A changed chunk of a column: its codec bytes (null: air). */
 export interface LayerChunkBytes {
@@ -180,7 +198,12 @@ export interface LayerCacheResult {
   readonly heldCells: number;
 }
 
-export type LayerResult = LayerColumnResult | LayerCacheResult;
+export interface LayerProbeResult {
+  readonly kind: 'probe';
+  readonly probe: BiomeProbe;
+}
+
+export type LayerResult = LayerColumnResult | LayerCacheResult | LayerProbeResult;
 
 /** A stack holding a kind the fold does not evaluate yet: refused by name, never folded as if it were not there. */
 export class LayerKindNotBuilt extends Error {
@@ -776,4 +799,48 @@ export function foldColumnHeights(worldDir: string, world: LayerWorldInfo, layer
     out.set(`${cx},${cz}`, h);
   }
   return out;
+}
+
+/**
+ * A probe job: the composite below a biome layer folded over the column's chunk column with the ring the layer reads
+ * round it, and the layer's choice at the column read back (`biomeProbeAt`: the fold's own arithmetic).
+ */
+export function probeLayerBiome(task: LayerProbeTask): LayerProbeResult {
+  const at = task.layers.findIndex((l) => l.id === task.layer);
+  const l = task.layers[at];
+  if (l === undefined || l.kind !== 'biome' || at === 0) throw new Error(`layer ${task.layer} is not a biome layer of the stack`);
+  const below = task.layers.slice(0, at);
+  const src = new StackSources(task.worldDir, task.world, below, task.splines, task.biomes);
+  const codec = new ChunkCodec(src.grid);
+  const e = src.grid.edge;
+  const cx = Math.floor(task.x / e);
+  const cz = Math.floor(task.z / e);
+  const start = src.store(below[0]!);
+  const over = below.slice(1);
+  const rows = columnRows(src, over, start, cx, cz);
+  const biomes = new Map<number, BiomeFoldEntry>();
+  for (const b of l.settings.biomes) {
+    const found = task.biomes !== undefined && Object.hasOwn(task.biomes, b.biome) ? task.biomes[b.biome] : undefined;
+    if (found !== undefined) biomes.set(b.id, found);
+  }
+  let box: FoldBox | null = null;
+  if (rows !== null) {
+    const cells = new Uint32Array(src.grid.cellsPerChunk);
+    const read = (b: FoldBox): void => {
+      for (let x = Math.floor(b.ox / e); x <= Math.floor((b.ox + b.sx - 1) / e); x++) {
+        for (let z = Math.floor(b.oz / e); z <= Math.floor((b.oz + b.sz - 1) / e); z++) {
+          for (let y = rows.lo; y <= rows.hi; y++) if (codec.values(start.read(x, y, z), cells)) intoBox(b, src.grid, x, y, z, cells, b.values);
+        }
+      }
+    };
+    // The ring of the layers below and the biome layer's own (the surface fields round the column).
+    box = foldChunkColumn(cx, cz, e, rows.lo * e, (rows.hi - rows.lo + 1) * e, stackRing([...over, l]), read, (b) => foldLayersOver(src, over, b, codec), { worldSeed: src.worldSeed }, true);
+  }
+  const probe = biomeProbeAt(box, l.id, src.reader(l, 'c', BIOME_GRID), l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, l.settings.blend, biomes, src.worldSeed, task.x, task.z);
+  return { kind: 'probe', probe };
+}
+
+/** A fold job of any kind, run in this thread (the worker threads run the same). */
+export function runLayerTask(task: LayerTask): LayerResult {
+  return task.kind === 'column' ? foldLayerColumn(task) : task.kind === 'cache' ? foldLayerCache(task) : probeLayerBiome(task);
 }

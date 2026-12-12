@@ -23,9 +23,9 @@
  */
 import { valueNoise01 } from '@thirdlight/shared';
 import { VOXEL_SIZE_M } from '../coords';
-import { dressingRule, dressingShare, type DressingConditions, type DressingRule } from '../dressing-rules';
+import { dressingRule, dressingShare, dressingWhyNot, type DressingConditions, type DressingRule, type DressingWhyNot } from '../dressing-rules';
 import { MATERIAL_ID_MAX } from '../record';
-import { SURFACE_NO_ROW, surfaceFieldsOf, surfacePointOut, surfaceTable, surfaceTop } from '../surface-fields';
+import { SURFACE_NO_ROW, surfaceFieldsOf, surfacePointOut, surfaceTable, surfaceTop, type SurfacePoint } from '../surface-fields';
 import { layerColumnHash } from './column-hash';
 import { paintColumnTop, type FoldBox } from './column-writer';
 import { blendColumns } from './kinds';
@@ -146,6 +146,21 @@ export function blendedBiomeIds(grid: GridReader, box: Pick<FoldBox, 'ox' | 'oz'
 /** A mask's weight at a column (255: whole, also with no mask). */
 const maskAt = (mask: GridReader | null, x: number, z: number): number => (mask === null ? 255 : mask.value(0, x, z));
 
+/** Whether the mask keeps the layer at a column: a dither of its weight, on bits of the hash the rules' threshold does not read. */
+function maskKeeps(mask: GridReader | null, x: number, z: number, hash: number): boolean {
+  const m = maskAt(mask, x, z);
+  return !(m === 0 || (m < 255 && m <= (hash >>> 16) % 255));
+}
+
+/** The share (times 255) a rule must beat at a column to win there. */
+const ruleThreshold = (hash: number): number => hash % 255;
+
+/** The first rule whose share beats the threshold at surface `p` (metres xm, zm), or −1: the fallback. */
+function winningRule(b: ReadyBiome, p: SurfacePoint, threshold: number, xm: number, zm: number): number {
+  for (let i = 0; i < b.rules.length; i++) if (dressingShare(b.rules[i]!.rule, p, xm, zm) * 255 > threshold) return i;
+  return -1;
+}
+
 /**
  * The biome layer `layerId` folded over the box, in place: `biomes` maps the layer's grid ids to their biomes (an id
  * it leaves out passes). Returns the cells it changed.
@@ -172,21 +187,12 @@ export function foldBiome(box: FoldBox, layerId: number, grid: GridReader, mask:
       const z = box.oz + iz;
       const hash = layerColumnHash(worldSeed, layerId, x, z);
       // A mask keeps a dither of its weight, on bits of the hash the rules' threshold does not read.
-      const m = maskAt(mask, x, z);
-      if (m === 0 || (m < 255 && m <= (hash >>> 16) % 255)) continue;
+      if (!maskKeeps(mask, x, z, hash)) continue;
       const top = surfaceTop(surfaces, ix, iz);
       if (top === SURFACE_NO_ROW) continue;
       surfaceFieldsOf(surfaces, ix, iz, top, b.distances, p);
-      const threshold = hash % 255;
-      const xm = (x + 0.5) * VOXEL_SIZE_M;
-      const zm = (z + 0.5) * VOXEL_SIZE_M;
-      let material = b.fallback;
-      for (const r of b.rules) {
-        if (dressingShare(r.rule, p, xm, zm) * 255 > threshold) {
-          material = r.material;
-          break;
-        }
-      }
+      const won = winningRule(b, p, ruleThreshold(hash), (x + 0.5) * VOXEL_SIZE_M, (z + 0.5) * VOXEL_SIZE_M);
+      const material = won < 0 ? b.fallback : b.rules[won]!.material;
       if (material === 0 || material > MATERIAL_ID_MAX) continue;
       pick[c] = material;
       depth[c] = Math.min(255, b.depthCells);
@@ -195,4 +201,69 @@ export function foldBiome(box: FoldBox, layerId: number, grid: GridReader, mask:
   let changed = 0;
   for (let c = 0; c < pick.length; c++) if (pick[c] !== 0) changed += paintColumnTop(box, c, pick[c]!, depth[c]!);
   return changed;
+}
+
+/** Why a rule did not win at a column: its first failing condition, or `thinned` (it holds, but its share there did not beat the column's hash: a fade). */
+export type BiomeRuleWhyNot = DressingWhyNot | 'thinned';
+
+/** One rule as the probe read it, up to the one that won. */
+export interface BiomeRuleProbe {
+  readonly index: number;
+  readonly material: number;
+  /** Its share at the surface, 0 … 1. */
+  readonly share: number;
+  /** Null for the rule that won. */
+  readonly why: BiomeRuleWhyNot | null;
+}
+
+/** What a biome layer does at one column, and why: the fold's own choices read back. */
+export interface BiomeProbe {
+  /** The grid's id at the column's sample, and the id the border blend gave the column. */
+  readonly own: number;
+  readonly id: number;
+  /** The layer's mask keeps it off here. */
+  readonly masked: boolean;
+  /** The surface below the layer the rules read (null: no top surface there). */
+  readonly point: SurfacePoint | null;
+  /** The share a rule had to beat here (0 … 1: the column's hash). */
+  readonly threshold: number;
+  /** The rules read in order, up to and with the one that won. */
+  readonly rules: readonly BiomeRuleProbe[];
+  /** The rule that won (−1: none, the fallback gave the material); null: the layer passes here (no biome, masked or no surface). */
+  readonly won: number | null;
+  /** The material it gives the top surface (0: it passes). */
+  readonly material: number;
+}
+
+/**
+ * The biome layer at world column (x, z), read as {@link foldBiome} reads it: `box` holds the composite below the
+ * layer round the column (its ring at least the kind's composite reach; null: nothing below there).
+ */
+export function biomeProbeAt(box: FoldBox | null, layerId: number, grid: GridReader, mask: GridReader | null, blend: BiomeBlend, biomes: ReadonlyMap<number, BiomeFoldEntry>, worldSeed: number, x: number, z: number): BiomeProbe {
+  const S = BIOME_GRID.sampleCells;
+  const own = grid.value(0, Math.floor(x / S) * S, Math.floor(z / S) * S);
+  const id = blendedBiomeIds(grid, { ox: x, oz: z, sx: 1, sz: 1 }, blend)[0]!;
+  const hash = layerColumnHash(worldSeed, layerId, x, z);
+  const threshold = ruleThreshold(hash);
+  const masked = !maskKeeps(mask, x, z, hash);
+  const entry = biomes.get(id);
+  const none: BiomeProbe = { own, id, masked, point: null, threshold: threshold / 255, rules: [], won: null, material: 0 };
+  if (id === 0 || entry === undefined || masked || box === null) return none;
+  const b = ready(entry);
+  const surfaces = surfaceTable({ sx: box.sx, sy: box.sy, sz: box.sz, ox: box.ox, oy: box.oy, oz: box.oz, cellM: VOXEL_SIZE_M, values: box.values });
+  const ix = x - box.ox;
+  const iz = z - box.oz;
+  const top = surfaceTop(surfaces, ix, iz);
+  if (top === SURFACE_NO_ROW) return none;
+  const p = surfaceFieldsOf(surfaces, ix, iz, top, true, surfacePointOut());
+  const xm = (x + 0.5) * VOXEL_SIZE_M;
+  const zm = (z + 0.5) * VOXEL_SIZE_M;
+  const won = winningRule(b, p, threshold, xm, zm);
+  const read = won < 0 ? b.rules : b.rules.slice(0, won + 1);
+  const rules = read.map((r, index): BiomeRuleProbe => {
+    const share = dressingShare(r.rule, p, xm, zm);
+    return { index, material: r.material, share, why: index === won ? null : (dressingWhyNot(r.rule, p, xm, zm) ?? 'thinned') };
+  });
+  const material = won < 0 ? b.fallback : b.rules[won]!.material;
+  return { own, id, masked, point: { ...p }, threshold: threshold / 255, rules, won, material: material > MATERIAL_ID_MAX ? 0 : material };
 }

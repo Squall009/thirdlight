@@ -6,9 +6,9 @@
  * cannot be sent sends nothing; the preview's read and its lines.
  */
 import { describe, expect, it } from 'vitest';
-import { heightmapCommand, heightmapForm, previewArgs, previewLines, sendHeightmap, type HeightmapForm, type HeightmapHost } from './heightmap-import';
+import { addColourRow, biomeReportLines, heightmapCommand, heightmapForm, previewArgs, previewLines, sendHeightmap, type BiomeMapView, type HeightmapForm, type HeightmapHost } from './heightmap-import';
 
-function fakeHost(answers: Record<string, { ok: true } | { ok: false; code?: string; message?: string }> = {}): HeightmapHost & { sent: Array<{ op: string; args: Record<string, unknown> }> } {
+function fakeHost(answers: Record<string, { ok: true; biomeMap?: BiomeMapView } | { ok: false; code?: string; message?: string }> = {}): HeightmapHost & { sent: Array<{ op: string; args: Record<string, unknown> }> } {
   const sent: Array<{ op: string; args: Record<string, unknown> }> = [];
   return {
     sent,
@@ -63,5 +63,33 @@ describe('Import heightmap… in the voxel world section', () => {
     expect(previewArgs(form({ image: 'maps/land.r16' }))).toBeNull();
     expect(previewArgs(form({ metresPerPixel: 2, originX: -10 }))).toEqual({ image: 'maps/vale.png', metresPerPixel: 2, heights: { black: 0, white: 100 }, origin: [-10, 0] });
     expect(previewLines({ format: 'tiff', width: 512, height: 256, extent: { min: [-10, 0], max: [1014, 512] }, heights: { min: -5, max: 60.25 } })).toEqual(['512 × 256 pixels (tiff)', 'covers 1024 × 512 m: x -10 … 1014, z 0 … 512', 'heights -5 … 60.25 m']);
+  });
+
+  it('a biome map makes a new world a stack in one createVoxelWorld; into this world it is importBiomeMap after the heightmap; its report goes to the form', async () => {
+    const biomes = [
+      { biomeId: 'meadow', name: 'Meadow', colour: '#FF0000' },
+      { biomeId: 'desert', name: 'Desert', colour: '#0000ff' },
+    ];
+    const rows = addColourRow(addColourRow([], biomes)!, biomes)!;
+    expect(rows).toEqual([{ colour: '#ff0000', biome: 'meadow' }, { colour: '#0000ff', biome: 'desert' }]);
+    expect(addColourRow(rows, biomes)).toBeNull();
+    const report: BiomeMapView = { colours: [{ colour: '#ff0000', biome: 'meadow', pixels: 8000, near: 5 }, { colour: '#0000ff', biome: 'desert', pixels: 0, near: 0 }], unmatched: { pixels: 900, colours: [{ colour: '#00ff00', pixels: 900 }] }, samples: 8005 };
+    const host = fakeHost({ createVoxelWorld: { ok: true, biomeMap: report }, importBiomeMap: { ok: true, biomeMap: report } });
+    const seen: BiomeMapView[] = [];
+    expect(await sendHeightmap(host, 'ent-1', COMPONENT, 'old', form({ name: 'vale', biomeImage: 'maps/biomes.png', biomeColours: rows, tolerance: 16 }), (r) => seen.push(r))).toBeNull();
+    expect(host.sent[0]).toEqual({ op: 'createVoxelWorld', args: { world: 'vale', start: { kind: 'layers', heightmap: { image: 'maps/vale.png', metresPerPixel: 1, heights: { black: 0, white: 100 }, origin: [0, 0], material: 4 }, biomes: { image: 'maps/biomes.png', colours: rows, tolerance: 16 } } } });
+    expect(host.sent[1]!.op).toBe('setComponent');
+    expect(seen).toEqual([report]);
+
+    const into = fakeHost({ importBiomeMap: { ok: true, biomeMap: report } });
+    expect(await sendHeightmap(into, 'ent-1', COMPONENT, 'old', form({ target: 'this', biomeImage: 'maps/biomes.png', biomeColours: rows }), (r) => seen.push(r))).toBeNull();
+    expect(into.sent.map((x) => x.op)).toEqual(['importHeightmap', 'importBiomeMap']);
+    expect(into.sent[1]!.args).toEqual({ world: 'old', image: 'maps/biomes.png', colours: rows, tolerance: 32 });
+    expect(biomeReportLines(report, (id) => biomes.find((b) => b.biomeId === id)!.name)).toEqual(['#ff0000 → Meadow: 8,000 pixels, 5 more within the tolerance', '#0000ff → Desert: 0 pixels (the map holds none)', '900 pixels matched no row (no biome there): #00ff00 (900)']);
+
+    // A map with no table, a colour twice or no biome picked sends nothing.
+    const none = fakeHost();
+    for (const bad of [form({ biomeImage: 'maps/b.png' }), form({ biomeImage: 'maps/b.png', biomeColours: [rows[0]!, { ...rows[1]!, colour: '#FF0000' }] }), form({ biomeImage: 'maps/b.png', biomeColours: [{ colour: '#123456', biome: '' }] })]) expect(await sendHeightmap(none, 'ent-1', COMPONENT, 'old', bad)).not.toBeNull();
+    expect(none.sent).toEqual([]);
   });
 });

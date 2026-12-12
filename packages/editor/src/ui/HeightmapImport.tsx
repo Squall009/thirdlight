@@ -5,13 +5,17 @@
  * offset), where it lies, a no-data value and the terrain material; a new
  * world made from it (the object pointed at it) or the object's world written
  * over. The preview is the backend's read of the image: its size, the extent
- * it covers and its heights (session/heightmap-import.ts).
+ * it covers and its heights (session/heightmap-import.ts). An optional biome
+ * map (a colour image placed as the heightmap is, a colour table naming a
+ * project biome a colour, a tolerance) makes it one import of a whole world;
+ * its colour report is shown after the import.
  *
  * Browser-only (React).
  */
 import { useEffect, useState, type JSX } from 'react';
 
-import { heightmapCommand, heightmapForm, isRawImage, previewArgs, previewLines, sendHeightmap, type HeightmapForm, type HeightmapHost } from '../session/heightmap-import';
+import type { BiomeDef } from '@thirdlight/project-model';
+import { addColourRow, biomeReportLines, heightmapCommand, heightmapForm, isRawImage, previewArgs, previewLines, sendHeightmap, type BiomeColourRow, type HeightmapForm, type HeightmapHost } from '../session/heightmap-import';
 import type { ProjectFileListing } from '../session/client';
 import { ProjectFilePicker } from './ProjectFilePicker';
 
@@ -22,6 +26,8 @@ export interface HeightmapImportProps {
   readonly world: string;
   /** The project's voxel materials whose use is terrain. */
   readonly terrain: readonly { readonly id: number; readonly name: string }[];
+  /** The project's biomes (a biome map's colour table names them). */
+  readonly biomes: readonly BiomeDef[];
   readonly host: HeightmapHost;
   /** The game folder's listing (the picker); absent: the path is typed. */
   readonly files?: (dir: string) => Promise<{ ok: true; listing: ProjectFileListing } | { ok: false; error: { code: string; message: string } }>;
@@ -29,11 +35,13 @@ export interface HeightmapImportProps {
 
 const num = (v: string): number => (v.trim() === '' ? NaN : Number(v));
 
-export function HeightmapImport({ entityId, component, world, terrain, host, files }: HeightmapImportProps): JSX.Element {
+export function HeightmapImport({ entityId, component, world, terrain, biomes, host, files }: HeightmapImportProps): JSX.Element {
   const [form, setForm] = useState<HeightmapForm | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<'heightmap' | 'biomes' | null>(null);
+  const [report, setReport] = useState<string[] | null>(null);
+  const biomeName = (id: string): string => biomes.find((b) => b.biomeId === id)?.name ?? id;
   const [preview, setPreview] = useState<string[] | null>(null);
   const readKey = form === null ? null : JSON.stringify(previewArgs(form));
   useEffect(() => {
@@ -54,11 +62,28 @@ export function HeightmapImport({ entityId, component, world, terrain, host, fil
   }, [readKey, host]);
   if (form === null) {
     return (
-      <div className="tl-inspector__modes">
-        <button className="tl-btn tl-btn--small" title="Make a world from a heightmap image, or write one over this world" onClick={() => setForm(heightmapForm(terrain, [world]))}>
-          Import heightmap…
-        </button>
-      </div>
+      <>
+        <div className="tl-inspector__modes">
+          <button
+            className="tl-btn tl-btn--small"
+            title="Make a world from a heightmap image (and a biome map), or write one over this world"
+            onClick={() => {
+              setReport(null);
+              setForm(heightmapForm(terrain, [world]));
+            }}
+          >
+            Import heightmap…
+          </button>
+        </div>
+        {report !== null && (
+          <div className="tl-inspector__hint" aria-label="biome map report">
+            <p>Biome map:</p>
+            {report.map((l) => (
+              <p key={l}>{l}</p>
+            ))}
+          </div>
+        )}
+      </>
     );
   }
   const edit = (patch: Partial<HeightmapForm>): void => {
@@ -68,7 +93,7 @@ export function HeightmapImport({ entityId, component, world, terrain, host, fil
   const ready = heightmapCommand(form, world);
   const send = (): void => {
     setBusy(true);
-    void sendHeightmap(host, entityId, component, world, form).then((why) => {
+    void sendHeightmap(host, entityId, component, world, form, (r) => setReport(biomeReportLines(r, biomeName))).then((why) => {
       setBusy(false);
       setProblem(why);
       if (why === null) setForm(null);
@@ -101,7 +126,7 @@ export function HeightmapImport({ entityId, component, world, terrain, host, fil
       </label>
       {files !== undefined && (
         <div className="tl-inspector__modes">
-          <button className="tl-btn tl-btn--small" onClick={() => setPicking(true)} title="Pick a PNG, JPEG or WebP of the game folder (type the path of any other format)">
+          <button className="tl-btn tl-btn--small" onClick={() => setPicking('heightmap')} title="Pick a PNG, JPEG or WebP of the game folder (type the path of any other format)">
             Pick…
           </button>
         </div>
@@ -148,6 +173,7 @@ export function HeightmapImport({ entityId, component, world, terrain, host, fil
           ))}
         </select>
       </label>
+      <BiomeMapFields form={form} edit={edit} biomes={biomes} pick={files !== undefined ? () => setPicking('biomes') : null} />
       {preview !== null && (
         <div className="tl-inspector__hint" aria-label="heightmap preview">
           {preview.map((l) => (
@@ -168,17 +194,68 @@ export function HeightmapImport({ entityId, component, world, terrain, host, fil
           {problem ?? (ready.ok ? null : ready.why)}
         </p>
       )}
-      {picking && files !== undefined && (
+      {picking !== null && files !== undefined && (
         <ProjectFilePicker
-          title="Heightmap image"
+          title={picking === 'heightmap' ? 'Heightmap image' : 'Biome map image'}
           startDir=""
           load={files}
           onPick={(e) => {
-            setPicking(false);
-            edit({ image: e.path });
+            setPicking(null);
+            edit(picking === 'heightmap' ? { image: e.path } : { biomeImage: e.path });
           }}
-          onClose={() => setPicking(false)}
+          onClose={() => setPicking(null)}
         />
+      )}
+    </div>
+  );
+}
+
+/** The biome map's rows: its image, the colour table (a colour and the biome it is), the tolerance. */
+function BiomeMapFields({ form, edit, biomes, pick }: { form: HeightmapForm; edit: (patch: Partial<HeightmapForm>) => void; biomes: readonly BiomeDef[]; pick: (() => void) | null }): JSX.Element {
+  const rows = form.biomeColours;
+  const setRow = (i: number, patch: Partial<BiomeColourRow>): void => edit({ biomeColours: rows.map((r, k) => (k === i ? { ...r, ...patch } : r)) });
+  const more = addColourRow(rows, biomes);
+  return (
+    <div aria-label="biome map">
+      <label className="tl-field" title="A colour image of the game folder (PNG, JPEG, WebP, 24/32-bit BMP) placed as the heightmap is: each colour names a biome, whose rules give the ground its materials. Leave it empty for heights only.">
+        <span className="tl-field__label">Biome map</span>
+        <input className="tl-input" aria-label="biome map image" placeholder="optional: maps/biomes.png" value={form.biomeImage} onChange={(e) => edit({ biomeImage: e.target.value })} />
+      </label>
+      {pick !== null && (
+        <div className="tl-inspector__modes">
+          <button className="tl-btn tl-btn--small" onClick={pick} title="Pick the biome map from the game folder">
+            Pick biome map…
+          </button>
+        </div>
+      )}
+      {form.biomeImage.trim() !== '' && (
+        <>
+          {biomes.length === 0 && <p className="tl-hint">The project has no biome yet: make one first (Create → Biome).</p>}
+          {rows.map((r, i) => (
+            <div className="tl-field" key={i} aria-label="biome map colour">
+              <input type="color" aria-label="biome map colour value" value={r.colour} onChange={(e) => setRow(i, { colour: e.target.value })} />
+              <select className="tl-input" aria-label="biome map colour biome" value={r.biome} onChange={(e) => setRow(i, { biome: e.target.value })}>
+                {biomes.map((b) => (
+                  <option key={b.biomeId} value={b.biomeId}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <button className="tl-btn tl-btn--small" aria-label="remove biome map colour" title="Take this colour out of the table" onClick={() => edit({ biomeColours: rows.filter((_, k) => k !== i) })}>
+                ×
+              </button>
+            </div>
+          ))}
+          <div className="tl-inspector__modes">
+            <button className="tl-btn tl-btn--small" disabled={more === null} title="Add a row: the next biome in its key colour" onClick={() => more !== null && edit({ biomeColours: more })}>
+              Add colour
+            </button>
+          </div>
+          <label className="tl-field" title="How far (a colour distance: red, green and blue 0–255 each) a pixel may lie from a row's colour and still take its biome; farther colours get no biome and are listed after the import.">
+            <span className="tl-field__label">Tolerance</span>
+            <input className="tl-input" aria-label="biome map tolerance" type="number" step={1} min={0} value={Number.isFinite(form.tolerance) ? form.tolerance : ''} onChange={(e) => edit({ tolerance: e.target.value.trim() === '' ? NaN : Number(e.target.value) })} />
+          </label>
+        </>
       )}
     </div>
   );

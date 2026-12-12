@@ -322,13 +322,14 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
  * The chunk column (cx, cz) folded: `read(box)` fills a box with the base
  * cells over the column and its ring (rows `oy` … `oy + sy − 1`), and each
  * layer's source is read over it by `layersOver(box)`. Returns the column's
- * cells (edge × sy × edge, the box's index), the ring dropped.
+ * cells (edge × sy × edge, the box's index), the ring dropped unless
+ * `keepRing` (a probe reads the fields round a column).
  */
-export function foldChunkColumn(cx: number, cz: number, edge: number, oy: number, sy: number, ring: number, read: (box: FoldBox) => void, layersOver: (box: FoldBox) => readonly FoldLayer[], ctx: FoldContext): FoldBox {
+export function foldChunkColumn(cx: number, cz: number, edge: number, oy: number, sy: number, ring: number, read: (box: FoldBox) => void, layersOver: (box: FoldBox) => readonly FoldLayer[], ctx: FoldContext, keepRing = false): FoldBox {
   const box: FoldBox = { ox: cx * edge - ring, oy, oz: cz * edge - ring, sx: edge + 2 * ring, sy, sz: edge + 2 * ring, values: new Uint32Array((edge + 2 * ring) ** 2 * sy) };
   read(box);
   foldLayers(box, layersOver(box), ctx);
-  if (ring === 0) return box;
+  if (ring === 0 || keepRing) return box;
   const out: FoldBox = { ox: cx * edge, oy, oz: cz * edge, sx: edge, sy, sz: edge, values: new Uint32Array(edge * edge * sy) };
   for (let x = 0; x < edge; x++) for (let z = 0; z < edge; z++) out.values.set(box.values.subarray(((x + ring) * box.sz + z + ring) * sy, ((x + ring) * box.sz + z + ring + 1) * sy), (x * edge + z) * sy);
   return out;

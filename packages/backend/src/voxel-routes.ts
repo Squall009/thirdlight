@@ -280,6 +280,25 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, 200, { ok: true });
   };
 
+  /**
+   * GET …/voxels/:world/layers/biome?x&z[&layer] — what the world's biome layer (`layer`, else its topmost one on)
+   * does at world column (x, z) (cells): the biome there, the rule that won and why the earlier ones did not. A read.
+   */
+  const layerBiome = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, query: ReadonlyMap<string, string>): Promise<void> => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) return sendError(res, auth);
+    const int = (k: string): number | null => {
+      const v = query.get(k);
+      return v !== undefined && /^-?\d{1,9}$/.test(v) ? Number(v) : null;
+    };
+    const x = int('x');
+    const z = int('z');
+    const layer = query.has('layer') ? int('layer') : undefined;
+    if (x === null || z === null || layer === null || (layer !== undefined && layer < 0)) return sendError(res, sessionError('invalid_request', 'validation', 'the query is x and z (world cells, integers) and an optional layer id'));
+    const r = await worlds.layers.probe(projectId, world, x, z, layer);
+    sendJson(res, r.ok ? 200 : statusFor(r.error.cls), r);
+  };
+
   /** A voxel world command from the command route (envelope already parsed as strict JSON); the voxel query is answered beside them. */
   const command = async (res: ServerResponse, projectId: string, envelope: Record<string, unknown>): Promise<void> => {
     if (envelope.op === VOXEL_QUERY_OP) return query(res, projectId, envelope);
@@ -294,5 +313,5 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, statusFor(r.error.cls), r);
   };
 
-  return { info, region, plants, heldIds, farInfo, farRegion, farBake, layerFocus, layerStack, layerSelect, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
+  return { info, region, plants, heldIds, farInfo, farRegion, farBake, layerFocus, layerStack, layerSelect, layerBiome, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
 }

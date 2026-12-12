@@ -1,6 +1,8 @@
 /**
  * Column strokes of a layered world (`editLayer` v1): a brush drag over a
- * height or paint layer's own grid, or its mask, never over voxels. The
+ * height or paint layer's own grid, a biome layer's map (which biome where:
+ * the layer's own source, as a spline's points are a spline's), or a 2D
+ * layer's mask, never over voxels. The
  * stroke's dabs cover columns (`dabCoverage`); each covered column's sample
  * changes as its op says (`applyColumnOp`, column-dabs.ts in the voxel
  * package); the tiles it changed are written into the layer's column grid
@@ -26,6 +28,7 @@ import {
   chunkGrid,
   chunksPerRegionSide,
   columnGridFileName,
+  columnTileSide,
   dabCoverage,
   decodeColumnTile,
   EDIT_LAYER_OP_TARGET,
@@ -82,6 +85,8 @@ class GridEdit {
   readonly before: TileUndo[] = [];
   private readonly seen = new Set<string>();
   readonly form: ColumnGridForm;
+  /** Samples a tile has on a side (a biome grid's are 1 m, two columns). */
+  private readonly tileSide: number;
 
   constructor(
     private readonly w: OpenWorld,
@@ -90,6 +95,7 @@ class GridEdit {
   ) {
     this.side = chunksPerRegionSide(chunkGrid(w.manifest.edge), w.manifest.footprint);
     this.form = columnGridForm(l, file);
+    this.tileSide = columnTileSide(w.manifest.edge, this.form);
   }
 
   private region(cx: number, cz: number): { rx: number; rz: number; tiles: Map<number, ColumnTile>; expect: string | null; touched: boolean } {
@@ -121,9 +127,9 @@ class GridEdit {
     const key = `${cx},${cz}`;
     if (!this.seen.has(key)) {
       this.seen.add(key);
-      this.before.push({ layer: this.l.id, file: this.file, tx: cx, tz: cz, before: encodeColumnTile(this.form, this.w.manifest.edge, r.tiles.get(i) ?? null) });
+      this.before.push({ layer: this.l.id, file: this.file, tx: cx, tz: cz, before: encodeColumnTile(this.form, this.tileSide, r.tiles.get(i) ?? null) });
     }
-    const t = canonicalColumnTile(this.form, this.w.manifest.edge, tile);
+    const t = canonicalColumnTile(this.form, this.tileSide, tile);
     if (t === null) r.tiles.delete(i);
     else r.tiles.set(i, t);
     r.touched = true;
@@ -246,6 +252,7 @@ export class LayerColumnStrokes {
     const t = this.target(w, cmd);
     if ('ok' in t) return t;
     const { layer: l, index } = t;
+    if (cmd.op === 'biome' && l.kind === 'biome' && !l.settings.biomes.some((b) => b.id === cmd.biome)) return refuse('biome_not_found', 'not_found', `layer ${l.id} (${l.name})'s table names no biome ${String(cmd.biome)}: add the biome to the layer first (setVoxelLayer {biomes})`, '/args/command/biome');
     const mask = EDIT_LAYER_OP_TARGET[cmd.op].mask;
     const file = mask ? 'm' : 'c';
     const e = w.manifest.edge;

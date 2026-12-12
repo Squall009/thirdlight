@@ -1,8 +1,40 @@
-# Types (GameMode to PropertyVisibility)
+# Types (FRAME_RATE_CAPS to PropertyDeclaration)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-frame-rate-caps"></a>
+### FRAME_RATE_CAPS
+
+Declared in `packages/project-model/src/frame-rate-cap.ts`.
+
+```ts
+/**
+ * The caps a game may set (frames per second). 30 and 60 divide the common
+ * 60, 120 and 240 Hz displays evenly; 120 keeps a 240 Hz display at half its
+ * rate. None (null) is the display's own rate.
+ */
+const FRAME_RATE_CAPS: readonly [30, 60, 120];
+```
+
+<a id="type-frame-rate-cap"></a>
+### FrameRateCap
+
+Declared in `packages/project-model/src/frame-rate-cap.ts`.
+
+```ts
+type FrameRateCap = (typeof FRAME_RATE_CAPS)[number];
+```
+
+<a id="type-game-data-json"></a>
+### GameDataJson
+
+Declared in `packages/project-model/src/game-data.ts`.
+
+```ts
+type GameDataJson = null | boolean | number | string | GameDataJson[] | { [key: string]: GameDataJson };
+```
 
 <a id="type-game-mode"></a>
 ### GameMode
@@ -1609,59 +1641,4 @@ Declared in `packages/project-model/src/types-v2.ts`.
 interface PropertyDeclaration {
   properties: DeclaredProperty[];
 }
-```
-
-<a id="type-property-override"></a>
-### PropertyOverride
-
-Declared in `packages/commands/src/types.ts`.
-
-```ts
-/** One declared-property override at instantiation. */
-interface PropertyOverride {
-  localId: string;
-  key: string;
-  value: PropertyValue;
-}
-```
-
-<a id="type-property-type"></a>
-### PropertyType
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-type PropertyType =
-  | 'number'
-  | 'boolean'
-  | 'string'
-  | 'enum'
-  | 'vec3'
-  | 'entityRef'
-  | 'assetRef';
-```
-
-<a id="type-property-value"></a>
-### PropertyValue
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-/** Seven-type property value vocabulary. */
-type PropertyValue =
-  | number
-  | boolean
-  | string
-  | [number, number, number]
-  | null;
-```
-
-<a id="type-property-visibility"></a>
-### PropertyVisibility
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-/** Declared-property visibility (Unity-like public/private). */
-type PropertyVisibility = 'public' | 'private';
 ```

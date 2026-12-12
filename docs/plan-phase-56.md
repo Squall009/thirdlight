@@ -487,6 +487,14 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   undo) queues exactly the open worlds' regions whose keys moved (`LayerCompiler.biomesChanged`, from the backend's
   change hook) and drops the selected layer's cache there; it never compiles inside the command.
 
+- 2026-12-12 (56.18 agent): a biome map's sample takes the pixel under its centre (nearest, no mix: a mix of two
+  colours names no biome); a colour off the table takes the nearest row within `tolerance` (RGB distance, default 32),
+  else no biome. No biome blends at borders as a biome does, so the map's edge and an unmatched block break into
+  patches over the blend's width. A layers start with a biome map writes its compiled files with the heightmap's
+  writer but no keys: the world opened compiles the biomes' ground (nearest first). `importBiomeMap` is a step of the
+  project's line like `importHeightmap` (its grids kept aside), not a world stroke. `addVoxelLayer` takes an empty
+  biome layer and `setVoxelLayer {biomes}` adds table entries, so a brush can paint a biome no map named.
+
 ## Progress
 
 | Item | State |
@@ -509,7 +517,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.15 | done — heightmap layer (image read once into `HEIGHTMAP_GRID` grids, folded as the import writes); `importHeightmap` sets one in a layered world (undo by its kept files); a heightmap start makes a stack keyed current; 2 HTTP tests (cells equal today's import, recompiled under a surviving dig, undo); d72eecf3f |
 | 56.16 | done — biome resource (format 1, canonical field by field, refused conditions by name, ground-material check, Problems `biome_material_missing`); Biome card with the Scatter card's condition rows (refused ones left out); Create, rename, delete; 3 HTTP + 9 unit tests; 7c5d6fccd |
 | 56.17 | done — biome layer folded (`biome-fold.ts`: blend within the source reach, rule choice on the composite below, depth, mask); workspace jobs read `content.biomes`; keys list the biomes grid headers hold, a `setBiome` requeues only those regions; 7 voxel + 1 workspace tests; de1daf7a9 |
-| 56.18–56.21 (56b) | not started |
+| 56.18 | done — `createVoxelWorld {start: layers}` (heightmap + biome map in one import), `importBiomeMap` (colour table, tolerance, placement from the heightmap), the colour report; the Import heightmap… form's biome map and colour table (look unverified); 2 HTTP + 1 session tests; COMMIT |
+| 56.19–56.21 (56b) | not started |
 
 ## Results
 
@@ -899,6 +908,24 @@ region columns: the compile equals the fold with the biomes; a change of no read
 nothing; a dunes rule change queues 2 regions (its own and the one whose reach meets it), the other two regions'
 files unchanged; reopened all keys current; a deleted biome passes and its region compiles back to the base's
 bytes). No picture: nothing in the editor paints a biome grid yet (56.18 import, 56.19 brush): unverified by eye.
+
+### 56.18 — colour-map import and one-import worlds (2026-12-12)
+
+Backend: `openHeightmap` reads a colour map (`colour: true`: PNG, JPEG, WebP, 24/32-bit BMP, whole under the same cap;
+samples packed 0xRRGGBB). Workspace: `biome-map.ts` (`parseBiomeMapSpec`, `writeBiomeMapGrids`: the image's colours
+counted in one strip pass, each classified once against the table, then a region tile row's rows at a time into
+`BIOME_GRID` tiles; `BIOME_MAP_TOLERANCE_DEFAULT` 32, `BIOME_MAP_REPORT_COLOURS` 16), `importBiomeMap` on the project's
+line (`HeightmapImports.importBiomes`: adopts an unlayered world, layer named / lowest / new above the highest
+heightmap layer, table by `withBiomes`, grids kept aside for its step as an import's), `createVoxelWorld {start: {kind:
+'layers', heightmap, biomes?}}` (`[base, heightmap, biome, Hand edits, Hand paint, props]`), `addVoxelLayer {kind:
+'biome'}`, `setVoxelLayer {biomes}`. Editor: the Import heightmap… form's biome map, colour table (rows default to the
+biomes' key colours) and tolerance; a new world sends one `createVoxelWorld`, this world `importHeightmap` then
+`importBiomeMap`; the report's lines under the button. Tests: `voxel-biome-map.test.ts` (2, real backend over HTTP,
+128 px heightmap with a 56° slope and a BMP map): every column of each checked box takes its expected top material
+(meadow flat turf, both slopes rock, desert flat sand, the unlisted block the heightmap's loam; boxes kept
+12 m off borders), report counts exact (red pixels, 5 near within tolerance 16, 900 unmatched green, samples 15,484), a map into a
+heightmap start's world gives the same ground and its undo leaves the slope loam; `heightmap-import.test.ts` (+1). The
+form is unverified in a browser.
 
 ## 10. Left out, noted for later
 

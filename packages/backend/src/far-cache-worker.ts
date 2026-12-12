@@ -18,7 +18,7 @@
  */
 import { parentPort } from 'node:worker_threads';
 
-import { bakeFarFineColumn, buildFarCacheInto, farBuildSummary, farColumnNodes, farSeaKey, FarWorldSource, foldLayerCache, foldLayerColumn, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarColumnResult, type FarColumnRunner, type FarFineResult, type FarFineTask, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { bakeFarFineColumn, buildFarCacheInto, farBuildSummary, farColumnNodes, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, runLayerTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarColumnResult, type FarColumnRunner, type FarFineResult, type FarFineTask, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 import type { FarCacheTask } from './far-cache-runner';
 import { threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
@@ -56,7 +56,7 @@ parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarColumnTask> | ThreadJo
   if (t.kind === 'layers') {
     const { id, task } = t as ThreadJob<LayerTask>;
     try {
-      const result = task.kind === 'column' ? foldLayerColumn(task) : foldLayerCache(task);
+      const result = runLayerTask(task);
       // The chunks' bytes are moved, not copied.
       const transfer = result.kind === 'column' ? result.chunks.flatMap((c) => (c.bytes === null ? [] : [c.bytes.buffer as ArrayBuffer])) : [];
       parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<LayerResult>, transfer);
