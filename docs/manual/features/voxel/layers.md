@@ -99,7 +99,11 @@ on it.
 changed: a small one inside the command (up to 16 chunk columns of 16 m), a
 larger one in batches after it, the ground round the camera first. While it
 runs the panel's heading says how many regions are still compiling, and its
-foot whether the ground round the camera is done.
+foot whether the ground round the camera is done. What follows the ground
+goes in the same order: the large plants of the tiles each batch reaches,
+then the far field (a few seconds' rebuild about every 256 chunk columns or
+10 s, and once the compile is done), so a change over the whole world
+reaches the plants and distance round the camera before the horizon.
 
 ## Over MCP
 

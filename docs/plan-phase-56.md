@@ -449,6 +449,14 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   the far threads (`column` jobs, `FAR_BAKE_THREADS`), each read by a `FarWorldSource` of its own. Pause and cancel are
   the far bake route's (`{run: false}` now also pauses a whole build; `{cancel: true}` removes its folder and stays
   paused); `fineBakeControl` became `farBakeControl`.
+- 2026-12-12 (56.10 agent): a layered world's change whose columns are all queued wrote its revision with no chunk,
+  so every batch after it found the far cache stale ("built at revision N") and no far follow ran in 56a; such a change
+  now tells the far follow (no chunk gathered) so the batches build on the cache. The far batch rule is the far
+  follow's own (`addBatch`, ≥ 256 chunk columns or 10 s, flushed when the compile settles); a command's 250 ms settle
+  still stands beside it. Plant runs take every command's step and compile batches in order up to 256 chunk columns
+  (a 256 m tile's area), a batch never stopping a run; a command compiled only in part makes the tiles of what it
+  wrote now (in 56a it made the whole box's from the ground not yet compiled). The page re-reads an edit's far nodes
+  64 at a time nearest the eye.
 
 ## Progress
 
@@ -468,7 +476,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.13 | done — design page §2 bullet + §6 row 9, manual `layers.md` (new) with `edits.md`, `splines.md`, `creating.md`, `world-editor.md`, index; demo answer `docs/requests/demo-2026-12-12.md`; docs check green, 4f06db130 |
 | 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
 | 56.14 | done — bounded far build (`voxel-far-build.ts`): columns written as made under content keys (`columns/`, format 7), levels a file group at a time, bricks as they land; keyed rebuild and resume; pause/cancel on the far bake route; 2 new unit tests; f76e543d6 |
-| 56.10, 56.15–56.21 (56b) | not started |
+| 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; COMMIT |
+| 56.15–56.21 (56b) | not started |
 
 ## Results
 
@@ -786,8 +795,27 @@ included); through `VoxelWorlds`: a cancel left no `.building` folder or cache, 
 paused" until resumed, then 12 built; a dig whose far follow never ran, read by a fresh `VoxelWorlds` (a restart):
 built 1, taken 11, equal to a clean build. Format asserts moved to 7 in the far tests; tests comparing caches skip
 `columns/` as they skip `rebuilt/`. Not done: the editor shows pause/cancel for the fine bake only (route only for a
-whole build, noted in the roadmap); a keyed rebuild still starts a fine bake from nothing (noted); the 10 km
-re-measure (below if run).
+whole build, noted in the roadmap); a keyed rebuild still starts a fine bake from nothing (noted); the optional 10 km
+re-measure was not run (the new peak on a 10 km world is unmeasured).
+
+### 56.10 — followers in batches (2026-12-12)
+
+Workspace: `FarFollow.addBatch` / `flush` (`voxel-far-follow.ts`; `FAR_FOLLOW_BATCH_COLUMNS` 256, `FAR_FOLLOW_BATCH_MS`
+10 s in `@thirdlight/voxel`), the compile's batches gathered by it and flushed when no column waits; a layer change
+or stroke whose columns are all queued tells the far follow (it found the cache stale in 56a, so compiled batches
+never reached the far field until the next whole build). Plants: `StructureCommands.compiled` (backend
+`onLayersCompiled`) makes each batch a plant step; `PlantFollowUps` runs take command steps and batches up to
+`PLANT_RUN_BATCH_COLUMNS` (256) of their columns and start the next run themselves; `PlantFollow.regenerate` writes
+tiles in the order their steps came; the state names the last 256 tile files written and the most batch columns a run
+took. Page: `FarField` re-reads an edit's ancestors through `FocusQueue` at the eye, `FAR_REREAD_SLICE` (64) a read.
+Tests: `voxel-layer-followers.test.ts` (80 columns, far cache built, camera at the +x end, rule 40 columns): the
+first rebuild held the camera's ring, every later one no nearer, every column once, the last started at settle with no
+one asking; `tests/integration/voxel-world/layer-plant-batches.test.ts` (backend over HTTP, 48 × 8 columns, three
+plant tiles, grass painted world-wide): 5 runs, written tile 2, 2, 1, 0 (camera's first), the most batch columns a run
+took 238 of 384; `far-fine.test.ts` (one more): a 64 × 64 column edit's 320 coarse nodes read 64 a call, no slice
+nearer than the one before, the eye's node in the first. Not met as written: the proof ran on small worlds, not the
+demo-sized bench (unmeasured there); each plant run still reads the project's whole plant set once (noted); the
+page's slices are drawn as frames reach them, unverified in a browser.
 
 ## 10. Left out, noted for later
 

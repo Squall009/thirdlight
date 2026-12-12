@@ -539,6 +539,8 @@ Also future:
 - From 56.14: a far build that takes unchanged region columns still starts a world's fine bake (0.5 m, 1 m) from
   nothing (its baked columns could be taken by key too); the editor's buttons to pause or cancel a whole far build
   (the route has them; the Inspector shows them for the fine bake only).
+- From 56.10: each plant run reads the project's whole plant set (every tile's list) to diff the overlay, so a
+  world-wide change's runs each read it once; a per-tile read would bound it to the run's tiles.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).

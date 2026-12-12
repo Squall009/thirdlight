@@ -284,7 +284,12 @@ page in the same commit.
   fold jobs on the far cache's worker threads, nearest the Scene view's camera first on the moving-focus queue, the
   ring round the camera first, then 64 columns or 250 ms a batch, one staged write and the `voxelsChanged` feed a
   batch). The media tail follows inside each batch's write: bodies' liquid and fog are carried through the fold and
-  followed round the columns that moved in more than material, so no batch lands a lake without its water. Region
+  followed round the columns that moved in more than material, so no batch lands a lake without its water. The
+  followers go by batch in the same order: the plant tiles a batch's columns meet (a run takes at most
+  `PLANT_RUN_BATCH_COLUMNS`, 256, of the batches' columns, then the overlay write), the far follow in its own batches
+  (`FarFollow.addBatch`: `FAR_FOLLOW_BATCH_COLUMNS` 256 chunk columns or `FAR_FOLLOW_BATCH_MS` 10 s gathered, or the
+  compile settled; one rebuild coalesces its coarse levels), and the page's far re-read (`FAR_REREAD_SLICE` nodes at
+  a time nearest the eye, on the moving-focus queue). Region
   keys are content (`compiled.json`: the evaluator's version, the stack's entries, the source digests in reach), never
   a revision; a region whose key does not match is compiled at open; a region only the base writes is a hard link to
   it. The selected layer's composite below is cached in the project cache (`LAYER_CACHE_BUDGET_BYTES`, 1 GiB a world).
