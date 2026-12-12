@@ -3,7 +3,8 @@
  * build makes of real cells) draws one quad a rectangle at the channel's surface in the liquid's look as the near
  * fluid shader reads it (its record's deep colour and roughness), a node of water and air only draws its surface and
  * no node draw, a removed node takes its water away, a record's change makes the water again in its new colour; the
- * program compiles (WebGPU), reading the near cover's level-0 chunks and lit without the light volume.
+ * program compiles (WebGPU), reading the near cover's level-0 chunks and lit without the light volume; each vertex
+ * carries its corner's depth and the fluid's shallow colour and absorption, blended in the program by depth.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -67,6 +68,13 @@ describe('the far water', () => {
     const look = mesh.geometry.getAttribute('farLiquidLook');
     const want = new THREE.Color('#2a5fc0');
     expect([look.getX(0), look.getY(0), look.getZ(0), look.getW(0)].map((n) => +n.toFixed(4))).toEqual([want.r, want.g, want.b, 0.2].map((n) => +n.toFixed(4)));
+    // Ground to row 3 under water to row 5: every corner 1 m deep, in the record's shallow colour and absorption.
+    const depth = mesh.geometry.getAttribute('farLiquidDepth');
+    expect(Array.from({ length: depth.count }, (_, i) => depth.getX(i))).toEqual([1, 1, 1, 1]);
+    const shallow = mesh.geometry.getAttribute('farLiquidShallow');
+    const fluid = looks.farLook(WATER);
+    expect([shallow.getX(0), shallow.getY(0), shallow.getZ(0), shallow.getW(0)].map((n) => +n.toFixed(4))).toEqual([fluid.shallow.r, fluid.shallow.g, fluid.shallow.b, fluid.absorption].map((n) => +n.toFixed(4)));
+    expect(fluid.absorption).toBeGreaterThan(0);
     expect((mesh.material as THREE.Material).userData[VOLUME_READ_KEY]).toBe(false);
     // The record's colour changes: the water is made again in it.
     looks.setRecords([{ materialId: 'water', shader: 'standard', params: { color: '#ff0000', roughness: 0.2 }, voxel: { id: WATER, use: 'liquid' } } as never]);
@@ -89,6 +97,8 @@ describe('the far water', () => {
     scene.add(v.root);
     const wgsl = wgslOf(wgslRenderer(), scene, mesh);
     expect(wgsl).toContain('farLiquidLook');
+    expect(wgsl, 'the shallow-to-deep blend by depth').toContain('farLiquidDepth');
+    expect(wgsl).toContain('exp(');
     expect(wgsl).toContain('texture_3d');
     expect(wgsl).toContain('discard');
     v.dispose();

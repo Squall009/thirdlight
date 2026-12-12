@@ -43,6 +43,7 @@ import type { FluidLibrary } from './material-library';
 import { VOLUME_READ_KIND_KEY } from './voxel-light-volume-layout';
 import { geometryBytes } from './voxel-medium-geometry';
 import type { VoxelLookRecord } from './voxel-material-looks';
+import type { FarLiquidLook } from './voxel-far-liquid';
 
 const TSL: N = TSLTyped;
 const { attribute, float, modelWorldMatrix, uniform, vec4 } = TSL;
@@ -266,13 +267,13 @@ export class VoxelFluidLooks {
     return () => void this.recordsChanged.delete(listener);
   }
 
-  /** How liquid `id` looks from far: its deep colour, its roughness and its glow (× the deep colour, as near; black: none). */
-  farLook(id: number): { readonly colour: THREE.Color; readonly roughness: number; readonly glow: THREE.Color } {
+  /** How liquid `id` looks from far: its deep and shallow colours, its absorption, its roughness and its glow (× the deep colour, as near; black: none). */
+  farLook(id: number): FarLiquidLook {
     const r = this.recordOf(id);
     const colour = new THREE.Color(r.fluid.look.deepColor);
     const glow = r.glow !== null && r.fluid.look.glow ? colour.clone().multiply(new THREE.Color(r.glow[0], r.glow[1], r.glow[2])) : new THREE.Color(0, 0, 0);
     // A resolved block holds every field (its defaults filled in).
-    return { colour, roughness: r.fluid.look.roughness!, glow };
+    return { colour, shallow: new THREE.Color(r.fluid.look.shallowColor), absorption: r.fluid.look.absorption!, roughness: r.fluid.look.roughness!, glow };
   }
 
   /** The records the looks are made from (instances resolved here). True when a look changed. */

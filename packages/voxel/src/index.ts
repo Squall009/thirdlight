@@ -492,10 +492,10 @@ export {
   type FarSource,
   type FarView,
 } from './far-tree';
-export { decodeFarLiquidChannel, decodeSeaMask, encodeFarLiquidChannel, encodeSeaMask, FAR_LIQUID_CHANNEL_VERSION, FAR_LIQUID_HEIGHT_STEPS, SEA_MASK_COLUMN_M, SEA_MASK_FILE, SEA_MASK_VERSION, seaMaskAt, type FarLiquidChannel, type SeaMask } from './far-liquid';
+export { decodeFarLiquidChannel, decodeSeaMask, encodeFarLiquidChannel, encodeSeaMask, FAR_LIQUID_CHANNEL_VERSION, FAR_LIQUID_DEPTH_MAX, FAR_LIQUID_DEPTH_NONE, FAR_LIQUID_DEPTH_STEP_M, FAR_LIQUID_HEIGHT_STEPS, farLiquidDepthByte, farLiquidDepthMean, SEA_MASK_COLUMN_M, SEA_MASK_FILE, SEA_MASK_VERSION, seaMaskAt, type FarLiquidChannel, type SeaMask } from './far-liquid';
 export { decodeFarGasChannel, emptyFarGasChannel, encodeFarGasChannel, FAR_GAS_CHANNEL_VERSION, FAR_GAS_COLUMN_BYTES, FAR_GAS_HEIGHT_STEPS, type FarGasChannel } from './far-gas';
 export { FAR_GAS_BOX_FIELDS, farGasBoxes, farGasLevels, farGasParent, FarGasTops, type FarGasNodeChannel } from './far-gas-build';
-export { FAR_LIQUID_RECT_FIELDS, farLiquidBankRects, farLiquidLevels, farLiquidParent, farLiquidRects, FarLiquidTops, type FarLiquidNodeChannel } from './far-liquid-build';
+export { FAR_LIQUID_DEPTH_BANDS, FAR_LIQUID_RECT_FIELDS, farLiquidBankRects, farLiquidCornerDepth, farLiquidDepthBand, farLiquidLevels, farLiquidParent, farLiquidRectDepths, farLiquidRects, FarLiquidTops, type FarLiquidNodeChannel } from './far-liquid-build';
 export { FAR_POSITION_ORIGIN_CELLS, FAR_SKIRT_CELLS, FAR_VERTEX_BYTES, farMeshBytes, farMeshOf, farNeighbourIndex, farVertexLook, meshFarNode, withFarNeighbourhood, type FarMesh, type FarMeshInput } from './far-mesh';
 export { FAR_BRICK_BLOCK_BYTES, FAR_BRICK_BOUNDS_BYTES, FAR_BRICK_BUILD, FAR_DEEP_CELLS, FAR_FINE_DEEP_CELLS, FAR_INSIDE_LOOK_M, FAR_BRICK_LIP_CELLS, FAR_BRICK_SKIRT_SLOPE, FAR_BRICK_STEPS, farBrickCount, farBrickField, farBrickSample, farBricksBytes, farBricksInside, farBricksTransfer, marchBrickBox, squaredDistances, type FarBrickBuild, type FarBricks, type FarMarchStart } from './far-bricks';
 export { bakedFarBricks, decodeFarBricks, encodeFarBricks, FAR_BRICKS_BLOB_MAGIC, FAR_BRICKS_BLOB_VERSION, farBrickDirty, farBrickJobCells, farFineOf } from './far-bricks-baked';

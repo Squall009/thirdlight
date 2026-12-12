@@ -1210,14 +1210,16 @@ tops from the chunks the nodes read, `@thirdlight/voxel` `far-liquid-build.ts`),
 same folder and ships with the cache.
 
 **The far fluid draw (49b.3)**: the far field reads a brick node's channel entry with its node (a read past
-`FAR_LIQUID_LEVELS`), the far brick job decodes it into rectangles of one height and liquid (`farLiquidRects`: runs
-along x merged down z) beside its bricks, and the node's draw carries them; a node of water and air only (its bricks
+`FAR_LIQUID_LEVELS`), the far brick job decodes it into rectangles of one height, liquid and depth band (`farLiquidRects`:
+runs along x merged down z; a band a doubling of metres, eight in all; each rectangle carries its four corners' depths,
+the mean of the same liquid's columns touching each, a bank strip's outer corners 0) beside its bricks, and the node's draw carries them; a node of water and air only (its bricks
 empty: bricks skip media) draws its surface alone. The page draws them (three-adapter `voxel-far-liquid.ts`,
 `FarLiquidView`, owned by the far view) as flat quads at the surface, grouped by 8 × 8 node columns of a level (one
 draw a group), opaque, in the main scene beside the far shade and sorted against it by depth: the far draws' depth
 (`farClipPosition`, never pushed behind the near field), the scene's lights and environment at the liquid's roughness
-(the sky reflected; no light volume read), its deep colour and its glow × the deep colour (the near fluid's block,
-`VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
+(the sky reflected; no light volume read), its colour by depth, mix(shallow, deep, 1 − e^(−absorption × depth)) with
+the corners' depths interpolated (the near shader's falloff over the vertical depth), and its glow × the deep colour
+(the near fluid's block, `VoxelFluidLooks.farLook`), the scene's fog, the surface's own up normal (no waves, ripples or refraction). It is
 hidden in the chunks the near field draws at level 0 (the near cover's level mask at level 0, where the fluid shader draws the
 liquid itself) and drawn everywhere else a far node is, over the coarser near rings' ground too (they draw no
 liquid). Each rectangle is carried one column of its level further on a side, in strips of the columns beside it,

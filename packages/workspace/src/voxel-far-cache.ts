@@ -1071,7 +1071,8 @@ export function farCacheFiles(cacheDir: string): string[] {
 
 /**
  * Whether a far cache is current for a world (its manifest of this format,
- * the world's id, edge and footprint, and the world's revision): null when
+ * the world's id, edge and footprint, its side channels' versions, and the
+ * world's revision): null when
  * it is, else why not (it is then built again).
  */
 export function farCacheStale(cacheDir: string, world: Pick<VoxelWorldManifest, 'worldId' | 'edge' | 'footprint' | 'revision'>): string | null {
@@ -1085,6 +1086,7 @@ export function farCacheStale(cacheDir: string, world: Pick<VoxelWorldManifest, 
   const b = bricksStale(m.bricks);
   if (b !== null) return b;
   if (m.liquid === undefined) return 'no liquid channel: built again with it';
+  if (m.liquid.version !== FAR_LIQUID_CHANNEL_VERSION) return `liquid channel version ${m.liquid.version}, now ${FAR_LIQUID_CHANNEL_VERSION}: built again`;
   if (m.gas === undefined) return 'no gas channel: built again with it';
   if (m.revision !== world.revision) return `built at revision ${m.revision}, the world is at ${world.revision}`;
   return null;

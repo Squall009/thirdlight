@@ -66,3 +66,5 @@ export async function createTestBackend(
   };
 }
 export { bmpOf, exrOf, jpegOf, neutralField, pfmOf, pgmOf, png16Units, pngOf, r16Of, tiffOf, tiffValues, webpOf, type HeightField } from './heightmap-fixtures';
+// The far cache's worker threads, for tests that build a world's far cache as the deployment does.
+export { createFarCacheJobs } from './far-cache-runner';

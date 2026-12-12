@@ -9,7 +9,7 @@ commit.
 | # | Fix | From | State |
 |---|---|---|---|
 | W2 | A world-level sea drawn to the horizon past the region files: the world's sea level and fluid drawn as one far plane beyond the last region (and in gaps no region covers), meeting the far liquid without a seam; it reads no region file | TOP W2 | open |
-| W4 | Far water tinted by depth: each far liquid rect keeps a bed height (far cache, add-only, rebuilt once), and far water blends the fluid's shallow to deep colour by it, as near water does | TOP W4; Temporal G51 depth bands | open |
+| W4 | Far water tinted by depth: each far liquid rect keeps a bed height (far cache, add-only, rebuilt once), and far water blends the fluid's shallow to deep colour by it, as near water does | TOP W4; Temporal G51 depth bands | done — liquid channel v2 depth byte (0.25 m, parent mean), rects 8 fields with packed corner depths, shallow→deep blend in the far shader; look unverified (no browser), COMMIT |
 | U1 | An on-screen keyboard for pads in UI `input` fields: opens on focus from a pad, moves by stick or d-pad, glyphs from the last-used device; a password field keeps N14's guarantees (its keys never in recordings, logs or diagnostics) | TOP U1 | open |
 | G41 | Under a tall far ring, the coarse floor hands over to fine collision without a drop: a body standing on coarse collision stays up while the fine chunk arrives, at 150 m/s too | Temporal G41 | open |
 | A1 | Answers in `docs/requests/top-reborn-client-<date>.md` (W2, W4, U1) and `temporal-<date>.md` (G41, G51's depth part) | — | open |
@@ -23,6 +23,11 @@ Internal calls:
   draws today), fogged by the far fog; a world with no sea level draws nothing new.
 - W4: the depth is the far rect's liquid top minus its bed, taken when the far cache is built; one far cache
   rebuild on the first open, as format steps do.
+- W4 (builder): `FAR_LIQUID_RECT_FIELDS` = 8 packs the four corner depth bytes two to a u16 (`farLiquidRectDepths`
+  reads them); the bed is the highest far-body cell seen under a liquid top, so chunks may come in any order; the
+  lowest-level column also takes the mean over its cell columns of its liquid; 255 is drawn as 63.75 m (deep); the
+  worker test lives in `tests/integration/` (backend may not import voxel), `createFarCacheJobs` exported from
+  `@thirdlight/backend/testing`.
 - U1: the keyboard is the engine's (no game UI needed), styled from the UI theme; a game may turn it off per field.
 
 ## Design notes

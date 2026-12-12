@@ -11,13 +11,13 @@ import { describe, expect, it } from 'vitest';
 import { chunkGrid } from './coords';
 import { createDenseChunk } from './dense-chunk';
 import { decodeFarLiquidChannel, encodeFarLiquidChannel, type FarLiquidChannel } from './far-liquid';
-import { FAR_LIQUID_RECT_FIELDS, farLiquidBankRects, farLiquidLevels, farLiquidParent, farLiquidRects, FarLiquidTops } from './far-liquid-build';
+import { FAR_LIQUID_RECT_FIELDS, farLiquidBankRects, farLiquidDepthBand, farLiquidLevels, farLiquidParent, farLiquidRectDepths, farLiquidRects, FarLiquidTops } from './far-liquid-build';
 import { localIndex } from './coords';
 import { farBricksInside } from './far-bricks';
 import { farBricksFromFaces } from './far-bricks-faces';
-import { FAR_LIQUID_HEIGHT_STEPS } from './far-liquid';
+import { FAR_LIQUID_DEPTH_MAX, FAR_LIQUID_DEPTH_NONE, FAR_LIQUID_HEIGHT_STEPS } from './far-liquid';
 import { createWorldStore } from './palette-store';
-import { SHAPE_FULL, VOXEL_ROLE } from './record';
+import { ROLE_SHIFT, SHAPE_FULL, SHAPE_SHIFT, VOXEL_ROLE } from './record';
 import { streamJobHandlers } from './stream-handlers';
 
 const grid = chunkGrid(32);
@@ -57,9 +57,10 @@ describe('the far liquid channel from cells', () => {
       if (x >= 20 && x <= 23 && y >= 10 && y <= 12) return [VOXEL_ROLE.terrain, SHAPE_FULL, ROCK];
       return null;
     }));
-    expect(tops.surfaceAt(0, 0)).toEqual({ height: 6, material: WATER });
-    expect(tops.surfaceAt(1, 0)).toEqual({ height: 5 + 7 / SHAPE_FULL, material: WATER });
-    expect(tops.surfaceAt(2, 0), 'mist over water').toEqual({ height: 6, material: WATER });
+    // Ground to row 3: the bed's top face is row 4, the water 2 rows (1 m, 4 steps) deep.
+    expect(tops.surfaceAt(0, 0)).toEqual({ height: 6, material: WATER, depth: 4 });
+    expect(tops.surfaceAt(1, 0)).toEqual({ height: 5 + 7 / SHAPE_FULL, material: WATER, depth: Math.round(((1 + 7 / SHAPE_FULL) * 0.5) / 0.25) });
+    expect(tops.surfaceAt(2, 0), 'mist over water').toEqual({ height: 6, material: WATER, depth: 4 });
     expect(tops.surfaceAt(8, 0), 'under a roof').toBeNull();
     expect(tops.surfaceAt(20, 0), "a cave's pool").toBeNull();
     const [c] = tops.channels(2);
@@ -89,8 +90,68 @@ describe('the far liquid channel from cells', () => {
     expect(levels[2]!.channel.height[0]).toBe(64);
   });
 
+  it('reads on down to the bed in any chunk order: a 2 m shelf and a 20 m basin, the parent their mean', () => {
+    // Water to row 59 (surface 60). Over x < 16 a shelf: ground to row 55 (bed face 56, 4 rows: 2 m). Over x >= 16 a
+    // basin: ground to row 19 (bed face 20, 40 rows: 20 m). Chunk row -1 is all rock (a uniform chunk).
+    const ground = (x: number): number => (x < 16 ? 55 : 19);
+    const rows = (cy: number) =>
+      chunk((x, y) => {
+        const wy = cy * 32 + y;
+        if (wy <= ground(x)) return [VOXEL_ROLE.terrain, SHAPE_FULL, ROCK];
+        return wy <= 59 ? [VOXEL_ROLE.liquid, SHAPE_FULL, WATER] : null;
+      });
+    const rock = ((ROCK | (VOXEL_ROLE.terrain << ROLE_SHIFT) | (SHAPE_FULL << SHAPE_SHIFT)) >>> 0) as never;
+    const orders = [[1, 0, -1], [-1, 0, 1], [0, -1, 1]];
+    const results = orders.map((order) => {
+      const tops = new FarLiquidTops(grid, 0, 0, 32);
+      for (const cy of order) {
+        tops.add(0, cy, 0, cy === -1 ? rock : rows(cy));
+        if (cy === 1 && order[0] === 1) expect(tops.complete(), 'the basin has no bed yet').toBe(false);
+      }
+      expect(tops.complete()).toBe(true);
+      expect(tops.surfaceAt(3, 3)).toEqual({ height: 60, material: WATER, depth: 8 });
+      expect(tops.surfaceAt(20, 3)).toEqual({ height: 60, material: WATER, depth: 80 });
+      return tops.channels(0)[0]!.channel;
+    });
+    expect(results[1]).toEqual(results[0]);
+    expect(results[2]).toEqual(results[0]);
+    const ch = results[0]!;
+    expect([ch.depth[0], ch.depth[20]]).toEqual([8, 80]);
+    // One level up: column 7 holds child columns 14, 15 (shelf, 8) and nothing else of row 0's half; column 8 the
+    // basin's 16, 17. A column over the shelf's edge (child columns 15 and 16 do not share a parent) stays exact.
+    const parent = farLiquidParent({ level: 1, nx: 0, ny: 0, nz: 0 }, 32, (n) => (n.nx === 0 && n.ny === 1 && n.nz === 0 ? ch : null));
+    expect([parent!.depth[7], parent!.depth[8]]).toEqual([8, 80]);
+    // A parent column over a shelf and a basin column takes their mean; one with no bed is left out unless all are.
+    const mixed: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024).fill(16), material: new Uint16Array(1024), depth: new Uint8Array(1024).fill(FAR_LIQUID_DEPTH_NONE) };
+    mixed.material.fill(WATER, 0, 6);
+    mixed.depth.set([8, 80, 8, FAR_LIQUID_DEPTH_NONE, FAR_LIQUID_DEPTH_NONE, FAR_LIQUID_DEPTH_NONE]);
+    mixed.material[32] = 6;
+    mixed.depth[32] = 200;
+    const up = farLiquidParent({ level: 1, nx: 0, ny: 0, nz: 0 }, 32, (n) => (n.nx === 0 && n.ny === 0 && n.nz === 0 ? mixed : null))!;
+    expect([up.material[0], up.depth[0]], 'another liquid under it left out').toEqual([WATER, 44]);
+    expect(up.depth[1], 'no bed left out').toBe(8);
+    expect(up.depth[2], 'none has a bed').toBe(FAR_LIQUID_DEPTH_NONE);
+    expect(FAR_LIQUID_DEPTH_MAX).toBe(254);
+  });
+
+  it('rectangles merge within a depth band and carry their corners, interpolated across a sloping bed', () => {
+    // A row of 8 water columns: depths 4 … 7 steps (1 … 1.75 m, band 1), then 16 … 19 (4 … 4.75 m, band 3).
+    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024).fill(20), material: new Uint16Array(1024), depth: new Uint8Array(1024).fill(FAR_LIQUID_DEPTH_NONE) };
+    for (let z = 0; z < 2; z++) for (let x = 0; x < 8; x++) {
+      ch.material[z * 32 + x] = WATER;
+      ch.depth[z * 32 + x] = x < 4 ? 4 + x : 12 + x;
+    }
+    expect([farLiquidDepthBand(3), farLiquidDepthBand(4), farLiquidDepthBand(7), farLiquidDepthBand(8), farLiquidDepthBand(254), farLiquidDepthBand(FAR_LIQUID_DEPTH_NONE)]).toEqual([0, 1, 1, 2, 6, 7]);
+    const r = farLiquidRects(ch);
+    expect(r.length / FAR_LIQUID_RECT_FIELDS, 'one rectangle a band').toBe(2);
+    expect(Array.from(r.subarray(0, 4))).toEqual([0, 0, 4, 2]);
+    // Corner (0, 0) touches column 0 (4); corner (4, 0) columns 3 and 4 (7 and 16: 11.5, rounded 12); likewise at z 2.
+    expect(farLiquidRectDepths(r, 0)).toEqual([4, 12, 4, 12]);
+    expect(farLiquidRectDepths(r, FAR_LIQUID_RECT_FIELDS)).toEqual([12, 19, 12, 19]);
+  });
+
   it('rectangles cover each liquid column once, by height and liquid', () => {
-    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024) };
+    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024), depth: new Uint8Array(1024).fill(FAR_LIQUID_DEPTH_NONE) };
     for (let z = 2; z < 9; z++) for (let x = 3; x < 20; x++) {
       ch.material[z * 32 + x] = x < 10 ? WATER : 6;
       ch.height[z * 32 + x] = z < 5 ? 40 : 41;
@@ -108,13 +169,13 @@ describe('the far liquid channel from cells', () => {
   });
 
   it("a far brick job hands back its node's rectangles from the stored channel", async () => {
-    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024).fill(9), material: new Uint16Array(1024).fill(WATER) };
+    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024).fill(9), material: new Uint16Array(1024).fill(WATER), depth: new Uint8Array(1024).fill(12) };
     const stored = encodeFarLiquidChannel(ch);
     const handlers = streamJobHandlers({ decompress: (b) => b });
     const out = await handlers['far-bricks']!({ edge: 32, level: 2, node: [0, 0, 0], cells: [], rules: null, baked: null, liquid: { stored, raw: true } } as never);
     const liquid = (out.output as { liquid?: Uint16Array }).liquid;
     expect(liquid).toEqual(farLiquidRects(decodeFarLiquidChannel(stored, 32)));
-    expect(Array.from(liquid!)).toEqual([0, 0, 32, 32, 9, WATER]);
+    expect(Array.from(liquid!), 'one rectangle, its four corners 3 m deep').toEqual([0, 0, 32, 32, 9, WATER, 12 | (12 << 8), 12 | (12 << 8)]);
     expect(out.transfer).toContain(liquid!.buffer);
   });
 
@@ -131,13 +192,13 @@ describe('the far liquid channel from cells', () => {
       if (x < 8) return SURFACE - 0.6 + (8 - x);
       return 6;
     };
-    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024) };
+    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024), depth: new Uint8Array(1024).fill(FAR_LIQUID_DEPTH_NONE) };
     for (let x = 8; x < 16; x++) for (let z = 8; z < 16; z++) {
       ch.height[z * 32 + x] = SURFACE * FAR_LIQUID_HEIGHT_STEPS;
       ch.material[z * 32 + x] = WATER;
     }
     const plain = farLiquidRects(ch);
-    const banked = farLiquidBankRects(plain, 32, (x, y, z) => y < heightAt(x, z));
+    const banked = farLiquidBankRects(plain, ch, (x, y, z) => y < heightAt(x, z));
     expect(Array.from(banked.subarray(0, plain.length)), 'the channel rectangles first, unchanged').toEqual(Array.from(plain));
     const strips: number[][] = [];
     for (let i = plain.length; i < banked.length; i += FAR_LIQUID_RECT_FIELDS) strips.push(Array.from(banked.subarray(i, i + 4)));
@@ -146,16 +207,16 @@ describe('the far liquid channel from cells', () => {
     // south's or east's ground.
     expect(strips).toEqual([[7, 8, 8, 16]]);
     // A rectangle on the node's box face is not carried past it (the node holds no ground there).
-    const edgeCh: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024) };
+    const edgeCh: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024), depth: new Uint8Array(1024).fill(FAR_LIQUID_DEPTH_NONE) };
     for (let z = 0; z < 32; z++) {
       edgeCh.height[(z * 32) + 31] = SURFACE * FAR_LIQUID_HEIGHT_STEPS;
       edgeCh.material[(z * 32) + 31] = WATER;
     }
     const edgeRects = farLiquidRects(edgeCh);
     const slopeWest = (x: number): number => SURFACE - 0.6 + (31 - x);
-    const edgeBanked = farLiquidBankRects(edgeRects, 32, (x, y) => y < slopeWest(x));
+    const edgeBanked = farLiquidBankRects(edgeRects, edgeCh, (x, y) => y < slopeWest(x));
     for (let i = 0; i < edgeBanked.length; i += FAR_LIQUID_RECT_FIELDS) for (let f = 0; f < 4; f++) expect(edgeBanked[i + f]!).toBeLessThanOrEqual(32);
-    expect(Array.from(edgeBanked.subarray(edgeRects.length)), 'a strip west of the column, inside the node, none east of it').toEqual([30, 0, 31, 32, SURFACE * FAR_LIQUID_HEIGHT_STEPS, WATER]);
+    expect(Array.from(edgeBanked.subarray(edgeRects.length)), 'a strip west of the column, inside the node, none east of it').toEqual([30, 0, 31, 32, SURFACE * FAR_LIQUID_HEIGHT_STEPS, WATER, 0 | (FAR_LIQUID_DEPTH_NONE << 8), 0 | (FAR_LIQUID_DEPTH_NONE << 8)]);
   });
 
   it("carries no strip beside a pool walled by the node's own bricks: their ground stands over the surface at the column's middle", () => {
@@ -165,12 +226,12 @@ describe('the far liquid channel from cells', () => {
     const s = createWorldStore(grid);
     for (let x = 0; x < 32; x++) for (let z = 0; z < 32; z++) for (let y = 0; y < topOf(x, z); y++) s.setVoxel(x, y, z, { material: ROCK, role: VOXEL_ROLE.terrain, shape: SHAPE_FULL, wetness: 0 });
     const bricks = farBricksFromFaces(grid, s, [0, 0, 0], 1);
-    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024) };
+    const ch: FarLiquidChannel = { edge: 32, height: new Uint8Array(1024), material: new Uint16Array(1024), depth: new Uint8Array(1024).fill(FAR_LIQUID_DEPTH_NONE) };
     for (let x = 8; x < 16; x++) for (let z = 8; z < 16; z++) {
       ch.height[z * 32 + x] = SURFACE * FAR_LIQUID_HEIGHT_STEPS;
       ch.material[z * 32 + x] = WATER;
     }
     const plain = farLiquidRects(ch);
-    expect(Array.from(farLiquidBankRects(plain, 32, (x, y, z) => farBricksInside(bricks, [x, y, z])))).toEqual(Array.from(plain));
+    expect(Array.from(farLiquidBankRects(plain, ch, (x, y, z) => farBricksInside(bricks, [x, y, z])))).toEqual(Array.from(plain));
   });
 });
