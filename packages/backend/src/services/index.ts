@@ -8,6 +8,7 @@
  * process entry) — no package imports it.
  */
 export {
+  BACKEND_KEEP_ALIVE_MS,
   createBackend,
   MAX_DIAGNOSTICS,
   MAX_HTTP_BODY,

@@ -16,7 +16,7 @@
  * adapter imports); the default subpath is the executable
  * bootstrap (the owner-deployment entry point).
  */
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
@@ -48,6 +48,29 @@ const FAR_CACHE_WORKER: URL | null = (() => {
   const url = new URL('./far-cache-worker.mjs', import.meta.url);
   return url.protocol === 'file:' && existsSync(decodeURIComponent(url.pathname)) ? url : null;
 })();
+/**
+ * How long the backend keeps an idle keep-alive connection open (ms). At Node's default (5 s), against a fetch client
+ * that keeps an idle socket 4 s, a request sent as the backend's event loop came back from a busy stretch (a long
+ * import, compile or far build on the main thread) went out on a socket whose server timer had come due but not yet
+ * run; the timer then closed it under the unread request, which ended in ECONNRESET. A minute above the client's hold,
+ * only a busy stretch of about a minute could do that.
+ */
+export const BACKEND_KEEP_ALIVE_MS = 65_000;
+
+/** An HTTP server that keeps idle connections {@link BACKEND_KEEP_ALIVE_MS}. */
+function httpServer(): Server {
+  const s = createServer();
+  s.keepAliveTimeout = BACKEND_KEEP_ALIVE_MS;
+  // Above the keep-alive time, as Node asks, so the headers timer never cuts a kept connection's next request.
+  s.headersTimeout = BACKEND_KEEP_ALIVE_MS + 1_000;
+  // A Connection header of our own keeps Node from sending its `Keep-Alive: timeout=` hint: a fetch client follows the
+  // hint less a second, which would put its own drop just under the backend's again whatever the time is; left to its
+  // default it drops an idle socket a minute before the backend does.
+  s.prependListener('request', (_req, res: ServerResponse) => {
+    if (res.shouldKeepAlive) res.setHeader('connection', 'keep-alive');
+  });
+  return s;
+}
 import { createAuth } from './auth';
 import { badOriginError, bearerToken, parseQuery, readBody, sendError, sendJson, workspaceError } from './http';
 import { PlayContentStore } from './play-content';
@@ -235,8 +258,8 @@ export function createBackend(
     now: nowMs,
   });
 
-  const authoringServer = createServer();
-  const previewServer = createServer();
+  const authoringServer = httpServer();
+  const previewServer = httpServer();
   let closed = false;
 
   const auth = createAuth(config);
