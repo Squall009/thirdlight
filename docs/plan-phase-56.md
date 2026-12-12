@@ -345,6 +345,11 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   56.4 misfit case; no chunk cap on `editLayer`; the biome grid's 1 m and the blend width are engine defaults (the
   former owner question 4 dropped). Shore conditions (`waterDepth` from body records) wait (§10).
 
+- 2026-12-12 (56.0 agent): the 10 km bench world is the far-world bench's generated terrain (`far-world --size-km
+  10`), not a heightmap import (same writer cost class, 4 threads, 15 min instead of ~30); it and its far cache were
+  deleted at 56.0's end, not kept for 56.20 (1.5 GB on a shared disk for weeks, and 56.14's far cache format step
+  rebuilds the cache anyway; the world regenerates in 15 min, its far build in 34 min at an 8.6 GB peak). The fold is
+  timed as its steps on real chunks (no evaluator yet); the demo was measured on a copy (3.4 GB, deleted).
 - 2026-12-11 (owner): plan approved; q1 changed: manual edits only ever land on manual layers (`sculpt`, `height`,
   `paint`, `stamp`), never on generated ones; q2–q4 defaults stand. Register row of the same date.
 
@@ -352,12 +357,99 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 
 | Item | State |
 |---|---|
-| 56.0–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.0 | done — measured (Results 56.0): fold 11–24 ms a column, batch write ~0.1 s, ground ring in ~1.5–4 s; misses are followers (far ≥ 4.9 s a call, a dressed tile 30–47 s, water re-fill 11 s); G42 peak 8.6 GB; suggests N 16, ring-first batches, cache 1 GiB; bench `layer-costs` |
+| 56.1–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
 
 (56.0 writes its "measured / decision" table here; each item its numbers and what is unverified.)
+
+### 56.0 — measured / decision (2026-12-12)
+
+**Opening.** three.js: pinned 0.187.0, `npm view three` newest 0.187.0: nothing to assess, no update. `df -h /`: 33 G
+free (65 %) before, 33 G free (65 %) after (bench data deleted). Host: 16 threads, load 4–13 during the runs (shared
+box: a baseline). Bench: `node tools/voxel-bench/run.mjs layer-costs fold|batch|project|http` (`layer-costs-cli.ts`,
+`layer-costs.ts`), each run in a capped scope (`systemd-run --scope -p MemoryMax=6G…10G`). No evaluator exists yet:
+the fold is timed as the steps it is made of, on real chunks (head of `layer-costs.ts`). Single thread unless said.
+
+**Worlds.** *Demo*: a copy of `echo-watershed-survey` (the demo repo only read): 774 files, 400 region columns, 120 MB,
+a region column 301 KB mean (max 650 KB), `world.json` 29 KB / 774 names, open (every file hashed) 0.22 s. *10 km*:
+`far-world --size-km 10` (10.24 km, 105 km², generated mountains, seed 97): 4,843 files, 1,600 region columns,
+1,003 MB, a region column 627 KB mean / 1.03 MB max, `world.json` 104 KB / 4,843 names, open 1.6–1.8 s; written in
+904 s on 4 threads. Deleted at the end (see the decision log).
+
+**(a) Fold of one chunk column, no cache** (16 × 16 m, its surface band: 6 chunks median on the demo, 8 on the 10 km
+world, p90 13; 64 columns at the heaviest region; ms median / p90, demo | 10 km):
+
+| Step or kind | demo | 10 km |
+|---|---|---|
+| composite below + ring read into a box (decode) | 4.1 / 5.3 | 6.0 / 11.8 |
+| top-surface table | 1.0 / 1.3 | 1.5 / 2.4 |
+| height write / paint write | 0.1 / 0.4 | 0.1 / 0.1 |
+| sculpt fold (two dense stores, upper bound) | 1.2 / 1.9 | 1.9 / 3.8 |
+| heightmap column write (`fillShapeAt`) | 0.7 / 1.2 | 0.9 / 1.5 |
+| per-point fields with distances, 1,024 columns (`surfaceFieldsOf`) | 2.6 / 4.2 | 1.9 / 4.1 |
+| three rules' `dressingShare` | < 0.5 | < 0.5 |
+| border blend (1 m grid, 12-cell smoothing, value noise) | 0.1 / 0.2 | 0.1 / 0.1 |
+| encode the column's chunks (codec + zstd) | 0.9 / 1.4 | 1.5 / 2.3 |
+| region file first load (a whole stacked file, decoded) | 147 a file | 110 a file |
+| kind `base` / `sculpt` / `height` / `paint` | 4.1 / 5.4 / 5.2 / 5.3 | 6.0 / 8.5 / 7.6 / 7.6 |
+| kind `heightmap` / `biome` | 0.7 / 8.1 | 0.9 / 9.9 |
+| import stack (heightmap + biome + encode) | 5.8 / 8.2 | 6.3 / 8.7 |
+| hand stack (base + sculpt + height + paint + encode) | 7.7 / 10.0 | 11.6 / 20.6 |
+| every kind in one fold | 11.4 / 14.6 | 14.5 / 24.1 |
+
+**(b) One batch's staged write** (top cell of each column given another material; touched region files and
+`world.json` in one staged write with its fsyncs; 10 km, demo in brackets): 1 column: 3 chunks, encode 12 ms,
+commit 12 ms. 16: 39–53 chunks, 1 file (0.6 MB), encode 28–53 ms, commit 8–10 ms [37 chunks, 33, 12]. 64: 154–171
+chunks, 1 file, encode 86–91 ms, commit 8–9 ms [132, 81, 7]. 256: 860–878 chunks, 5 files (1.8 MB), encode 425–573 ms,
+commit 11–23 ms [385, 3 files, 298, 13]. `world.json` alone as a staged write: 3 ms (104 KB; demo 2.8 ms). The batch's
+first region loads (cold): 1.3–2.9 s; 0.3 ms once resident.
+
+**(c) One far-follow batch** (`rebuildFarCache` of the batch's chunks on a hard-linked copy of the 10 km far cache):
+1 column 4.9 s (8 nodes, 20 level files, 64 bricks rebaked in 4.5 s); 16: 5.4 s (12, 20, 78 bricks 5.1 s); 64: 7.9 s
+(25, 23, 133 bricks 7.5 s); 256: 16.0 s (79, 30, 304 bricks 14.5 s). Over HTTP the far route answered 10.4 s after a
+64 m stroke's answer (10 km), 2.0–9.1 s on the demo. Coalescing: one call dedupes the ancestors of all its chunks per
+level and rewrites each touched level and brick file once, so one call a batch coalesces its coarse levels; ~90 % of
+a call is the brick rebake, with a floor of ~4.5 s a call whatever its size. **G42**: the full far build of the 10 km
+world took 2,034 s on 4 threads, scope peak **8,637 MB** (cgroup `memory.peak`, page cache included): ~5.2 GB at the
+end of the column pass, the rest in the brick bake; cache 531 MB.
+
+**(d) Plant tiles and overlay** (demo over HTTP, a real backend: a 64 m square painted with the dressed forest floor
+at (1408, 3712), one 256 m tile, 530,038 plants): the stroke answered in 25.5–35.8 s and its tile landed 32.8–47.2 s
+after the answer; its undo 19.8–36.7 s and 33.7–43.7 s. The same stroke on the 10 km world (no plants, no bodies):
+1.2 s, undo 0.17 s. A CPU profile of the demo backend's thread (stroke + undo, 114 s sampled, 44 s idle): the water
+body re-fill after the stroke 22 s (`waterReports` → `regenerateBody` / `levelFill`), the prop overlay placing the
+tile's plants 19–27 s (`placementOf`, `propPlacements`, `writePropChanges`), the plant lists 6 s. Backend RSS peak
+2.6 GB (demo), 0.47 GB (10 km).
+
+**(e) The page's re-derive** (Node, world rules, every chunk the batch's change reaches through the apron): 16
+columns 96 chunks in 1.0 s (demo 75, 0.9 s); 64 columns 234 chunks in 2.5 s (demo 203, 2.1 s); 256 columns 1,123 chunks
+in 12.8 s; 9–11 ms a chunk. The page derives on up to 4 workers (`defaultVoxelWorkers`): about 0.6 s for 64 columns.
+The page's far re-read is browser-only: unverified.
+
+**Cache bytes a region** (a cache below a layer holds the compiled region's bytes): 301 KB mean on the demo, 627 KB
+mean / 1.03 MB max on the 10 km mountains; one layer cached over the whole 10 km world ≈ 1.0 GB (Temporal's ground,
+1.39 GB over 1,600 region columns, ≈ 0.87 MB).
+
+**56.0 decision input** (the lead decides; §3d–§3e not edited). The 64 m ring is 64–81 chunk columns. Its compile:
+fold at the every-kind p90, 24 ms × 81 ≈ 1.9 s on one thread, ≈ 0.5 s on the four far worker threads; staged write
+≈ 0.1 s; the page's derive ≈ 0.6 s on its four workers; the cold region loads 1.3–2.9 s, the largest item (whole
+stacked files at 110–150 ms each: a compile should read them on the workers, or ranges of them). So **ground meshes
+meet the 5 s target** (≈ 1.5–4 s). **What misses is the followers**: a far rebuild costs ≥ 4.9 s a call, so the far
+follow must not run per compile batch (gather per region or per several seconds; a world-wide change is cheaper as
+the per-column rebuild of 56.14: 1,600 regions × 16 s ≈ 7 h on one thread against 34 min for a whole build on four);
+one dressed tile's plants and overlay take 30–47 s and a lake's re-fill 11 s a step, both on the backend's thread and
+both inside or right after the answer today, so near plants and water show tens of seconds after the ground unless
+56.9 (media tail) and 56.10 (followers) take them off the command and split them. Suggested numbers: **in-command N
+= 16 chunk columns** (fold ≈ 0.4 s at p90 + write 0.06 s + cold loads ≤ 0.6 s; 64 would pass 1.5 s on the command's
+thread), with the media tail and plants never inside the command; **batch = the camera ring first (≤ 81 columns,
+≈ 0.5 s on four threads), then 64 columns or 250 ms** (a batch's fixed write cost is ~13 ms, so size is set by
+latency, not overhead); **far follow its own batch** (≥ 256 columns or ≥ 10 s gathered); **`LAYER_CACHE_BUDGET_BYTES`
+= 1 GiB** a world (the whole 10 km world's one layer). A deep fold is not slow (each kind adds 0.1–4 ms to a 4–6 ms
+read), so "the nearest cached layer under it" and several kept layers are not needed. `world.json`'s listing costs
+3 ms at 4,843 names: no `files.json`.
 
 ## 10. Left out, noted for later
 
