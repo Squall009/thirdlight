@@ -13,6 +13,9 @@ import { sha256HexNative } from './digest';
 import { adoptWorld, type LayerAdopted, type WorldMedia } from './voxel-layer-adopt';
 import { LayerCompiler, type LayerCompiled, type LayerRunnerStats } from './voxel-layer-runner';
 import { runLayerTaskHere, type FarCacheJobs } from './voxel-far-jobs';
+import { LayerStrokes, type LayerStoreSave } from './voxel-layer-strokes';
+import type { WaterWorld } from './voxel-water';
+import type { WaterTableSpec } from './voxel-water-table';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { changedRefusal, queued } from './voxel-world-open';
 import type { StagedFile, StagedOutcome } from './voxel-world-files';
@@ -25,8 +28,14 @@ export interface LayerWorldsHost {
   load(projectId: string, name: string): Promise<OpenWorld | { ok: false; error: VoxelWorldError }>;
   /** The files someone else changed since this process read them (empty: none), or why the world cannot be read. */
   refresh(w: OpenWorld): Promise<string[] | { ok: false; error: VoxelWorldError }>;
-  /** The world's staged write: its grids' edited chunks, `layerFiles` and the next manifest. */
-  save(w: OpenWorld, layerFiles?: readonly StagedFile[]): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }>;
+  /** The world's staged write: its grids' edited chunks, `layerFiles`, the layer stores' saves and the next manifest. */
+  save(w: OpenWorld, layerFiles?: readonly StagedFile[], layerParts?: readonly LayerStoreSave[]): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }>;
+  /** The next stroke id of this process. */
+  nextStroke(): number;
+  /** The world as its water reads it (its placed structure grids). */
+  waterWorld(w: OpenWorld): Promise<WaterWorld>;
+  /** The world's water table as its scenes set it (null: none). */
+  waterTable(w: OpenWorld): WaterTableSpec | null;
   /** The world's water and fog bodies as its scenes hold them now, and the world as the water reads it. */
   media(w: OpenWorld): Promise<WorldMedia>;
   /** The far follow of changed world chunks, as after a stroke. */
@@ -48,6 +57,8 @@ export type LayerCompileAnswer = VoxelCommandApplied & { readonly layers: { read
 export class VoxelWorldLayers {
   /** The compile of layered worlds: the one writer of their world grids. */
   readonly compiler: LayerCompiler;
+  /** Strokes into sculpt layers and layer ops (voxel-layer-strokes.ts). */
+  readonly strokes: LayerStrokes;
 
   constructor(private readonly host: LayerWorldsHost) {
     const why = (out: Exclude<StagedOutcome, { ok: true }>): string => (out.kind === 'external' ? `changed on disk outside this backend: ${out.changed.join(', ')}` : out.why);
@@ -65,6 +76,19 @@ export class VoxelWorldLayers {
       },
       { ...(host.opts.layerCacheBudgetBytes !== undefined ? { cacheBudgetBytes: host.opts.layerCacheBudgetBytes } : {}) },
     );
+    this.strokes = new LayerStrokes({
+      compiler: this.compiler,
+      ...(host.opts.residentBytes !== undefined ? { residentBytes: host.opts.residentBytes } : {}),
+      save: (w, files, parts) => host.save(w, files, parts),
+      nextStroke: () => host.nextStroke(),
+      waterWorld: (w) => host.waterWorld(w),
+      waterTable: (w) => host.waterTable(w),
+      farAfter: (w, before, chunks) => host.farAfter(w, before, chunks),
+      adopt: async (w) => {
+        const out = await this.adoptHere(w);
+        return out.ok ? null : out;
+      },
+    });
   }
 
   /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow). */
@@ -129,13 +153,18 @@ export class VoxelWorldLayers {
       const fresh = await this.host.refresh(w);
       if (!Array.isArray(fresh)) return fresh;
       if (fresh.length > 0) return changedRefusal(w, fresh);
-      const out = await adoptWorld(w, { media: (x) => this.host.media(x), save: (x) => this.host.save(x) });
-      if (!out.ok) return out;
-      this.compiler.stop(worldKey(w));
-      this.compiler.opened(w);
-      if (out.misfits.length > 0) this.host.opts.onLayerMisfits?.(projectId, world, out.misfits);
-      return out;
+      return this.adoptHere(w);
     });
+  }
+
+  /** {@link adopt} inside the world's queue, after its checks. */
+  private async adoptHere(w: OpenWorld): Promise<LayerAdopted | { ok: false; error: VoxelWorldError }> {
+    const out = await adoptWorld(w, { media: (x) => this.host.media(x), save: (x) => this.host.save(x) });
+    if (!out.ok) return out;
+    this.compiler.stop(worldKey(w));
+    this.compiler.opened(w);
+    if (out.misfits.length > 0) this.host.opts.onLayerMisfits?.(w.projectId, w.name, out.misfits);
+    return out;
   }
 
   /** The Scene view's camera over a world (world cells [x, z]; null: none): its layers compile nearest it first. */

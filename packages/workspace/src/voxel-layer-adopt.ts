@@ -27,7 +27,7 @@ import type { PropGrid } from './voxel-props';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER } from './voxel-spline-writes';
 import { WaterBodies, type WaterWorld } from './voxel-water';
 import { RegionWorld, type StagedFile, type StagedOutcome } from './voxel-world-files';
-import { layerFolder, type VoxelLayer } from './voxel-world-layers';
+import { handEditsLayers, layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { gridFolder } from './voxel-world-manifest';
 import { fileStamp, refuse, type OpenWorld, type VoxelWorldError } from './voxel-world-answers';
 
@@ -75,8 +75,8 @@ export interface LayerAdopted {
 const splineLayer = (id: number): VoxelLayer => ({ id, kind: 'spline', name: 'Splines', on: true, files: [], settings: {} }) as VoxelLayer;
 
 /**
- * Makes a world without layers a stack of its base (and a spline layer when splines wrote into it), inside the
- * world's queue. Refused when the world already is a stack.
+ * Makes a world without layers a stack of its base (and a spline layer when splines wrote into it) and its Hand edits
+ * layers, inside the world's queue. Refused when the world already is a stack.
  */
 export async function adoptWorld(w: OpenWorld, host: LayerAdoptHost): Promise<LayerAdopted | { ok: false; error: VoxelWorldError }> {
   if (w.manifest.layers !== undefined) return refuse('layers_exist', 'conflict', `voxel world ${w.name} already is a layer stack`);
@@ -112,6 +112,8 @@ export async function adoptWorld(w: OpenWorld, host: LayerAdoptHost): Promise<La
   const files = base.listedRegions();
   const layers: VoxelLayer[] = [{ id: BASE_LAYER_ID, kind: 'base', name: 'Base', on: true, files, settings: {} } as VoxelLayer];
   if (splineIds.length > 0) layers.push(splineLayer(BASE_LAYER_ID + 1));
+  // Where hand edits land from now on: they hold nothing yet, so the compile is still the world grid as it is.
+  layers.push(...handEditsLayers(layers.length));
   const next = { ...w.manifest, layers, nextLayer: layers.length };
   // The world grid is the stack's compile as it stands: its keys are written before the manifest names the stack.
   const digests = new SourceDigests();

@@ -218,6 +218,18 @@ export class LayerCompiler {
     return { compiled: null, queued: cols.size };
   }
 
+  /**
+   * The keys of every region none of whose columns waits, computed again over the stack as it is now: after a stack
+   * change that changes no compiled cell (a layer with no source added, or taken out again), so the next open finds
+   * them current instead of compiling the world again. Call it inside the world's queue, after the manifest is written.
+   */
+  rekey(w: OpenWorld): void {
+    if (w.manifest.layers === undefined) return;
+    const s = this.stateOf(w);
+    for (const r of stackRegions(w.manifest, this.layersOf(w))) if ((s.outstanding.get(r)?.size ?? 0) === 0) s.due.add(r);
+    this.writeKeys(s);
+  }
+
   /** The camera the Scene view shows (world cells; null: none): the queue works nearest it first. */
   focus(w: OpenWorld, at: readonly [number, number] | null): void {
     if (w.manifest.layers === undefined) return;

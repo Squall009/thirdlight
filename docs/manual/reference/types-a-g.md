@@ -612,7 +612,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * are left out of the canonical form, so one copy has one payload.
  */
 interface CopyEdit extends EditBase {
-  readonly v: 4 | 5 | 6 | 7;
+  readonly v: 4 | 5 | 6 | 7 | 8;
   readonly kind: 'copy';
   /** The source cells, both corners inclusive. */
   readonly min: readonly [number, number, number];
@@ -1081,6 +1081,8 @@ interface EditBase {
   readonly grid: number;
   /** Version 5, a stroke that opens ground: made with the water table's preview on (absent: off). */
   readonly waterTable?: true;
+  /** Version 8, the world grid only: the id of the layer the stroke lands on (absent: the world's edit layer). */
+  readonly layer?: number;
 }
 ```
 
@@ -1111,7 +1113,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 /** A version this build reads. */
-type EditVersion = 2 | 3 | 4 | 5 | 6 | 7;
+type EditVersion = 2 | 3 | 4 | 5 | 6 | 7 | 8;
 ```
 
 <a id="type-edit-voxel"></a>
@@ -1449,7 +1451,7 @@ Declared in `packages/voxel/src/edit-command.ts`.
  * the media it reaches instead.
  */
 interface FloodEdit extends EditBase {
-  readonly v: 3 | 4 | 5 | 6 | 7;
+  readonly v: 3 | 4 | 5 | 6 | 7 | 8;
   readonly kind: 'flood';
   /** The cell the fill starts from (above the level: from the level's row in its column). */
   readonly seed: readonly [number, number, number];

@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setStartScenes)
+# Command op arguments (acknowledgeBehaviorTrust to setNetEndpoints)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -16,6 +16,17 @@ Arguments (`args`):
 interface AcknowledgeBehaviorTrustArgs {
   sourceDigest: string;
 }
+```
+
+<a id="op-addVoxelLayer"></a>
+## addVoxelLayer
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A manual layer (`sculpt`, `height` or `paint`) added to the world's layer stack, under `below` (a layer's id) or under the props row; it holds nothing, so no compiled cell changes. A world that is no stack yet becomes one first: its region files its base layer, what its splines and bodies wrote taken out of the base, its Hand edits layers (a sculpt and a paint layer, where strokes naming no layer land) made with it. A generated kind is refused with `layer_not_manual`, a stamp layer with `layer_not_built`, an unknown `below` with `layer_not_found`. One undo step: undo takes the layer out again (the world stays a stack), redo adds it again. The answer's `layers.layer` is the new layer's id.
+
+Arguments (`args`):
+
+```ts
+{ world: string; kind: 'sculpt' | 'height' | 'paint'; name?: string; below?: number }
 ```
 
 <a id="op-applyPrefabOverrides"></a>
@@ -490,7 +501,7 @@ Arguments (`args`):
 <a id="op-editVoxels"></a>
 ## editVoxels
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A stroke that changes no voxel is refused with `no_change`.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A stroke that changes no voxel is refused with `no_change`. In a layered world it lands on a sculpt layer (`command.layer`, or the Hand edits layer when it names none), never on the world grid: the stack's compile writes the grid after it (inside the command when small, the answer's `layers.queued` columns later in batches). A stroke naming a generated layer is refused with `layer_not_manual`, a height or paint layer with `layer_wrong_kind`; a stack holding a layer the compile does not evaluate yet with `layer_not_built`. Any other write a layered world's grid would take directly (a water or fog body, a spline) is refused with `world_grid_compiled`.
 
 Arguments (`args`):
 
@@ -1271,98 +1282,3 @@ Arguments (`args`):
 ```
 
 Types: [`NetEndpoint`](types-g-p.md#type-net-endpoint).
-
-<a id="op-setSaveSchema"></a>
-## setSaveSchema
-
-Writes: [`content.saveSchema`](content-blocks-loadable.md#content-saveSchema).
-
-Arguments (`args`):
-
-```ts
-{ schema: SaveSchema | null }
-```
-
-Types: [`SaveSchema`](types-p-u.md#type-save-schema).
-
-<a id="op-setScenePlane"></a>
-## setScenePlane
-
-Arguments (`args`):
-
-```ts
-{ sceneId: string; plane: PlaneLock | null }
-```
-
-Types: [`PlaneLock`](types-g-p.md#type-plane-lock).
-
-<a id="op-setScriptLibrary"></a>
-## setScriptLibrary
-
-Writes: [`content.scriptLibraries`](content-blocks-animators.md#content-scriptLibraries).
-
-Arguments (`args`):
-
-```ts
-ScriptLibraryPatch
-```
-
-Types: [`ScriptLibraryPatch`](types-p-u.md#type-script-library-patch).
-
-<a id="op-setSettings"></a>
-## setSettings
-
-Writes: [`content.settings`](content-blocks-loadable.md#content-settings).
-
-Arguments (`args`):
-
-```ts
-/** `setSettings` args. */
-interface SetSettingsArgs {
-  /** Non-empty partial map over the declared keys. */
-  settings: SettingsMap;
-}
-```
-
-<a id="op-setShell"></a>
-## setShell
-
-Writes: [`content.shell`](content-blocks-animators.md#content-shell).
-
-Arguments (`args`):
-
-```ts
-{ shell: GameShell | null }
-```
-
-Types: [`GameShell`](types-g-p.md#type-game-shell).
-
-<a id="op-setSpeaker"></a>
-## setSpeaker
-
-Writes: [`content.speakers`](content-blocks-animators.md#content-speakers).
-
-Arguments (`args`):
-
-```ts
-{ speaker: DialogueSpeaker }
-```
-
-Types: [`DialogueSpeaker`](types-a-g.md#type-dialogue-speaker).
-
-<a id="op-setStartScenes"></a>
-## setStartScenes
-
-Writes: [`content.startScenes`](content-blocks-loadable.md#content-startScenes).
-
-Arguments (`args`):
-
-```ts
-/** The args of the four scene-index ops, tagged with the op. */
-type SceneIndexArgs =
-  /** `environmentFrom`: a scene whose look the new scene copies (absent: the engine defaults). */
-  | { op: 'createScene'; sceneId?: string; name: string; environmentFrom?: string }
-  | { op: 'renameScene'; sceneId: string; name: string }
-  | { op: 'deleteScene'; sceneId: string }
-  | { op: 'setStartScenes'; sceneIds: string[] };
-```

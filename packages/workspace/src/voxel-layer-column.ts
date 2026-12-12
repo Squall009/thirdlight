@@ -270,10 +270,10 @@ class RangeStore {
 }
 
 /** Decodes chunk reads into record values and encodes them back: one scratch store per job. */
-class ChunkCodec {
+export class ChunkCodec {
   private readonly store: PaletteStore;
   private readonly dense;
-  constructor(private readonly grid: ChunkGrid) {
+  constructor(readonly grid: ChunkGrid) {
     this.store = pickStore(grid);
     this.dense = createDenseChunk(grid);
   }
@@ -294,6 +294,43 @@ class ChunkCodec {
     const d = this.dense;
     for (let i = 0; i < out.length; i++) out[i] = d.material[i] === 0 ? 0 : recordValue(d.material[i]!, d.role[i]!, d.shape[i]!, d.wetness[i]!);
     return true;
+  }
+
+  /** A store's chunk as record values into `out` (all 0 where it is absent). */
+  fromStore(store: PaletteStore, cx: number, cy: number, cz: number, out: Uint32Array): void {
+    const d = this.dense;
+    if (!store.exportChunk(cx, cy, cz, d)) {
+      out.fill(0);
+      return;
+    }
+    for (let i = 0; i < out.length; i++) out[i] = d.material[i] === 0 ? 0 : recordValue(d.material[i]!, d.role[i]!, d.shape[i]!, d.wetness[i]!);
+  }
+
+  /** Codec bytes (null: air) as record values into `out`. */
+  fromBytes(cx: number, cy: number, cz: number, bytes: Uint8Array | null, out: Uint32Array): void {
+    if (bytes === null) {
+      out.fill(0);
+      return;
+    }
+    this.store.decodeChunk(cx, cy, cz, bytes);
+    this.fromStore(this.store, cx, cy, cz, out);
+    this.store.dropChunk(cx, cy, cz);
+  }
+
+  /** Record values written as a store's chunk (an all-air chunk is dropped). */
+  intoStore(store: PaletteStore, cx: number, cy: number, cz: number, values: Uint32Array): void {
+    const d = this.dense;
+    let any = false;
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i]!;
+      if (v !== 0) any = true;
+      d.material[i] = valueMaterial(v);
+      d.role[i] = valueRole(v);
+      d.shape[i] = valueShape(v);
+      d.wetness[i] = valueWetness(v);
+    }
+    if (any) store.importChunk(cx, cy, cz, d);
+    else store.dropChunk(cx, cy, cz);
   }
 
   /** A chunk's cells as codec bytes (null: air). */
@@ -592,4 +629,38 @@ export function foldLayerCache(task: LayerCacheTask): LayerCacheResult {
     if (at !== null && at.rx === task.rx && at.rz === task.rz && !byFile.has(name)) rmSync(join(task.dir, name), { force: true });
   }
   return { kind: 'cache', rx: task.rx, rz: task.rz, files, evaluated, heldCells };
+}
+
+/**
+ * The composite of a stack's bottom layers over chunks (`layers`: the base first, up to and with the layer whose
+ * view a stroke edits), as codec bytes a chunk (null: air), folded a chunk column at a time as a compile folds it.
+ * Chunks outside a column's folded rows are air: nothing of these layers reaches there.
+ */
+export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>): Map<string, Uint8Array | null> {
+  const src = new StackSources(worldDir, world, layers);
+  const codec = new ChunkCodec(src.grid);
+  const e = src.grid.edge;
+  const byColumn = new Map<string, number[]>();
+  for (const c of chunks) {
+    const k = `${c.cx},${c.cz}`;
+    const list = byColumn.get(k);
+    if (list === undefined) byColumn.set(k, [c.cy]);
+    else list.push(c.cy);
+  }
+  const out = new Map<string, Uint8Array | null>();
+  const now = new Uint32Array(src.grid.cellsPerChunk);
+  for (const [k, rows] of byColumn) {
+    const [cx, cz] = k.split(',').map(Number) as [number, number];
+    const folded = foldColumn(src, codec, src.store(layers[0]!), layers.slice(1), cx, cz);
+    for (const cy of rows) {
+      const inBox = folded !== null && cy * e >= folded.box.oy && cy * e < folded.box.oy + folded.box.sy;
+      if (!inBox) {
+        out.set(`${cx},${cy},${cz}`, null);
+        continue;
+      }
+      outOfBox(folded.box, src.grid, cx, cy, cz, now);
+      out.set(`${cx},${cy},${cz}`, codec.bytes(cx, cy, cz, now));
+    }
+  }
+  return out;
 }

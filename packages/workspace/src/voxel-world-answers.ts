@@ -30,6 +30,7 @@ import { type FarCacheJobs } from './voxel-far-jobs';
 import { type WaterBodyReport } from './voxel-water';
 import { type HeldRecord, type SplineChangeReport } from './voxel-spline-writes';
 import { type VoxelWorldManifest } from './voxel-world-manifest';
+import type { VoxelLayer } from './voxel-world-layers';
 
 /** Answers kept (per world, per project's line) for request ids sent again: enough for a client's retries in flight, small enough to hold for the process's life. */
 export const ANSWERS_KEPT = 256;
@@ -165,6 +166,17 @@ export type VoxelWorldOpArgs =
       op: 'plantsRestore';
       /** A generated plant's erase or move taken back: it stands as its rules make it (an added plant is erased instead). */
       args: { world: string; plant: string };
+    }
+  | {
+      op: 'addVoxelLayer';
+      /**
+       * A manual layer added to the world's stack (`kind` `sculpt`, `height` or `paint`; `name` its label, default the
+       * kind's; `below` the id of the layer it goes under, default the props row or the top). A world that is no stack
+       * yet becomes one first: its region files its base layer, its splines' cells and its bodies taken out of the
+       * base, and its Hand edits layers (a sculpt and a paint layer) made with it. One undo step on the project's
+       * line: undo takes the added layer out again (a world made a stack stays one), redo adds it again.
+       */
+      args: { world: string; kind: 'sculpt' | 'height' | 'paint'; name?: string; below?: number };
     };
 
 /** Why a world, a file or a command was refused. */
@@ -431,6 +443,11 @@ export interface VoxelCommandApplied {
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
   /** The prop overlays' writes that followed the step (each its own answer, on the editor's feed too). */
   readonly followed?: readonly VoxelCommandApplied[];
+  /**
+   * A layered world's change: the layer it wrote (a stroke's sculpt layer, the layer a layer op added), and the chunk
+   * columns its compile left queued (written later in batches, each on the editors' feed as `compileLayers`).
+   */
+  readonly layers?: { readonly queued: number; readonly layer?: number };
 }
 
 export type VoxelCommandResult = VoxelCommandApplied | { ok: false; error: VoxelWorldError };
@@ -462,6 +479,16 @@ export interface HistoryEntry {
   readonly water?: { readonly box: Readonly<CellBox>; readonly parts: number; readonly chunks: ReadonlyArray<readonly [number, number, number]> };
   /** A plant override command's overrides file: its bytes before and after (null: no file). */
   readonly plants?: { readonly before: Uint8Array | null; readonly after: Uint8Array | null };
+  /** A stroke into a sculpt layer: the layer, and the record of its dug store (`id` steps its cells store). */
+  readonly layer?: { readonly id: number; readonly dug: number };
+  /** A layer op: the world's stack before and after it. */
+  readonly stack?: { readonly before: LayerStack; readonly after: LayerStack };
+}
+
+/** A world's stack as its manifest lists it. */
+export interface LayerStack {
+  readonly layers: readonly VoxelLayer[];
+  readonly nextLayer: number;
 }
 
 /** What a world folder holds as this process last read or wrote it. */

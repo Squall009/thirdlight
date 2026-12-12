@@ -65,7 +65,7 @@ The servers the game may connect to. A script opens a connection by the id (ctx.
 The project save document (its version and migrations), the slot count, the engine state every save includes, the slot picture and the settings document the game writes.
 
 - In every project: no
-- Written by: [`setSaveSchema`](ops-detail-a-s.md#op-setSaveSchema)
+- Written by: [`setSaveSchema`](ops-detail-s-w.md#op-setSaveSchema)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -90,7 +90,7 @@ The project save document (its version and migrations), the slot count, the engi
 Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voices, music fade, animation blend).
 
 - In every project: yes
-- Written by: [`setSettings`](ops-detail-a-s.md#op-setSettings)
+- Written by: [`setSettings`](ops-detail-s-w.md#op-setSettings)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -154,7 +154,7 @@ The project's scenes.
 The scenes loaded when the game starts (without a flow).
 
 - In every project: yes
-- Written by: [`setStartScenes`](ops-detail-a-s.md#op-setStartScenes)
+- Written by: [`setStartScenes`](ops-detail-s-w.md#op-setStartScenes)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

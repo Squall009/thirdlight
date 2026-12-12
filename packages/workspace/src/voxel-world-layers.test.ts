@@ -228,3 +228,40 @@ describe('a voxel stroke naming a layer (command v8)', () => {
     expect(readFileSync(join(worldDir, 'grid-0', 'r.0.0.0.vxr'))).toEqual(before);
   });
 });
+
+describe('a layer added (addVoxelLayer)', () => {
+  it('makes a world a stack with its Hand edits layers, undoes to it without the layer, redoes; nothing compiles', async () => {
+    const { projectDir, worldDir } = newWorld();
+    const grid0 = readFileSync(join(worldDir, 'grid-0', 'r.0.0.0.vxr'));
+    const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null) });
+    const add = (args: Record<string, unknown>) => worlds.command('p', { op: 'addVoxelLayer', projectId: 'p', args: { world: 'w', ...args } });
+    expect((await add({ kind: 'heightmap' })).ok ? null : 'refused').toBe('refused');
+    const out = await add({ kind: 'paint', name: 'Paths' });
+    expect(out.ok, JSON.stringify(out)).toBe(true);
+    const kinds = (): string[] => readVoxelWorldManifest(worldDir).layers!.map((l) => `${l.kind}:${l.name}`);
+    expect(kinds()).toEqual(['base:Base', 'sculpt:Hand edits', 'paint:Hand paint', 'paint:Paths']);
+    expect(readVoxelWorldManifest(worldDir).nextLayer).toBe(4);
+    // Under a named layer; under the base refused.
+    const under = await add({ kind: 'sculpt', name: 'Caves', below: 1 });
+    expect(under.ok, JSON.stringify(under)).toBe(true);
+    expect(kinds()).toEqual(['base:Base', 'sculpt:Caves', 'sculpt:Hand edits', 'paint:Hand paint', 'paint:Paths']);
+    const below0 = await add({ kind: 'sculpt', below: 0 });
+    expect(below0.ok ? null : below0.error.code).toBe('invalid_args');
+    // Undo takes the layers out again, newest first; the world stays a stack. Redo adds them back, ids kept.
+    const stroke = (o: typeof out): number => (o.ok ? o.stroke : -1);
+    expect((await worlds.step('p', 'w', 'undo', stroke(under), null)).ok).toBe(true);
+    expect((await worlds.step('p', 'w', 'undo', stroke(out), null)).ok).toBe(true);
+    expect(kinds()).toEqual(['base:Base', 'sculpt:Hand edits', 'paint:Hand paint']);
+    expect(readVoxelWorldManifest(worldDir).nextLayer).toBe(5);
+    expect((await worlds.step('p', 'w', 'redo', stroke(out), null)).ok).toBe(true);
+    expect(readVoxelWorldManifest(worldDir).layers!.map((l) => l.id)).toEqual([0, 1, 2, 3]);
+    // No compiled cell moved: the grid's bytes as they were, every key current, nothing queued.
+    expect(readFileSync(join(worldDir, 'grid-0', 'r.0.0.0.vxr'))).toEqual(grid0);
+    const settled = await worlds.layers.settled('p', 'w');
+    expect(settled!.pending).toEqual({ columns: 0, regions: 0 });
+    expect(settled!.stats?.columns ?? 0).toBe(0);
+    const reopened = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null) });
+    const again = await reopened.layers.settled('p', 'w');
+    expect(again!.stats?.columns ?? 0).toBe(0);
+  });
+});

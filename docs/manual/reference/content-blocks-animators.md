@@ -148,7 +148,7 @@ Visual effects: particle systems authored as node graphs.
 Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 - In every project: no
-- Written by: [`setScriptLibrary`](ops-detail-a-s.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-s.md#op-deleteScriptLibrary)
+- Written by: [`setScriptLibrary`](ops-detail-s-w.md#op-setScriptLibrary), [`deleteScriptLibrary`](ops-detail-a-s.md#op-deleteScriptLibrary)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -291,7 +291,7 @@ Names an object's behavior can belong to (its Behavior group component); a game 
 The menus around the game and its HUD, drawn with the project's UI documents: a title before play, pause, settings, controls (rebinding) and the save and load screens (project saves), the HUD shown while playing, and the game's scenes in order.
 
 - In every project: no
-- Written by: [`setShell`](ops-detail-a-s.md#op-setShell)
+- Written by: [`setShell`](ops-detail-s-w.md#op-setShell)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -367,7 +367,7 @@ Conversations: node graphs of lines (speaker, expression, text, voice clip), cho
 Who speaks in conversations: name, name-plate colour, portraits per expression, voice profile, text blip.
 
 - In every project: no
-- Written by: [`setSpeaker`](ops-detail-a-s.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-s.md#op-deleteSpeaker)
+- Written by: [`setSpeaker`](ops-detail-s-w.md#op-setSpeaker), [`deleteSpeaker`](ops-detail-a-s.md#op-deleteSpeaker)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

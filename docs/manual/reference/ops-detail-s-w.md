@@ -1,8 +1,103 @@
-# Command op arguments (setTags to writeKitTestScene)
+# Command op arguments (setSaveSchema to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setSaveSchema"></a>
+## setSaveSchema
+
+Writes: [`content.saveSchema`](content-blocks-loadable.md#content-saveSchema).
+
+Arguments (`args`):
+
+```ts
+{ schema: SaveSchema | null }
+```
+
+Types: [`SaveSchema`](types-p-u.md#type-save-schema).
+
+<a id="op-setScenePlane"></a>
+## setScenePlane
+
+Arguments (`args`):
+
+```ts
+{ sceneId: string; plane: PlaneLock | null }
+```
+
+Types: [`PlaneLock`](types-g-p.md#type-plane-lock).
+
+<a id="op-setScriptLibrary"></a>
+## setScriptLibrary
+
+Writes: [`content.scriptLibraries`](content-blocks-animators.md#content-scriptLibraries).
+
+Arguments (`args`):
+
+```ts
+ScriptLibraryPatch
+```
+
+Types: [`ScriptLibraryPatch`](types-p-u.md#type-script-library-patch).
+
+<a id="op-setSettings"></a>
+## setSettings
+
+Writes: [`content.settings`](content-blocks-loadable.md#content-settings).
+
+Arguments (`args`):
+
+```ts
+/** `setSettings` args. */
+interface SetSettingsArgs {
+  /** Non-empty partial map over the declared keys. */
+  settings: SettingsMap;
+}
+```
+
+<a id="op-setShell"></a>
+## setShell
+
+Writes: [`content.shell`](content-blocks-animators.md#content-shell).
+
+Arguments (`args`):
+
+```ts
+{ shell: GameShell | null }
+```
+
+Types: [`GameShell`](types-g-p.md#type-game-shell).
+
+<a id="op-setSpeaker"></a>
+## setSpeaker
+
+Writes: [`content.speakers`](content-blocks-animators.md#content-speakers).
+
+Arguments (`args`):
+
+```ts
+{ speaker: DialogueSpeaker }
+```
+
+Types: [`DialogueSpeaker`](types-a-g.md#type-dialogue-speaker).
+
+<a id="op-setStartScenes"></a>
+## setStartScenes
+
+Writes: [`content.startScenes`](content-blocks-loadable.md#content-startScenes).
+
+Arguments (`args`):
+
+```ts
+/** The args of the four scene-index ops, tagged with the op. */
+type SceneIndexArgs =
+  /** `environmentFrom`: a scene whose look the new scene copies (absent: the engine defaults). */
+  | { op: 'createScene'; sceneId?: string; name: string; environmentFrom?: string }
+  | { op: 'renameScene'; sceneId: string; name: string }
+  | { op: 'deleteScene'; sceneId: string }
+  | { op: 'setStartScenes'; sceneIds: string[] };
+```
 
 <a id="op-setTags"></a>
 ## setTags

@@ -19,9 +19,10 @@ import type { RegionWorld } from './voxel-world-files';
  * each edit's, newest first, so writing it back takes them back in turn.
  * Cells counts the cells of the box that end different from before, so a
  * scene written over itself changes nothing and is refused as any such
- * edit is. Nothing stays applied when a step is refused.
+ * edit is. Nothing stays applied when a step is refused. `ensure` loads
+ * the chunks the scene's box covers (a layer's view folds them).
  */
-export async function writeKitTestScene(world: RegionWorld, a: Record<string, unknown>): Promise<{ ok: true; record: ChunkUndo[]; cells: number; box: CellBox; parts: number; materialSwaps: number[]; scene: NonNullable<VoxelCommandApplied['scene']> } | { ok: false; error: VoxelWorldError }> {
+export async function writeKitTestScene(world: RegionWorld, a: Record<string, unknown>, ensure: (chunks: readonly ChunkCoord[]) => Promise<void> = (c) => world.ensure(c)): Promise<{ ok: true; record: ChunkUndo[]; cells: number; box: CellBox; parts: number; materialSwaps: number[]; scene: NonNullable<VoxelCommandApplied['scene']> } | { ok: false; error: VoxelWorldError }> {
   const origin = a.origin;
   if (!Array.isArray(origin) || origin.length !== 3 || !origin.every((v) => Number.isSafeInteger(v))) return refuse('invalid_args', 'validation', 'origin is [x, y, z], whole world cells', '/args/origin');
   const material = a.material;
@@ -33,7 +34,7 @@ export async function writeKitTestScene(world: RegionWorld, a: Record<string, un
   const s = world.opts.grid.shift;
   const chunks: ChunkCoord[] = [];
   for (let cx = x0 >> s; cx <= x1 >> s; cx++) for (let cy = y0 >> s; cy <= y1 >> s; cy++) for (let cz = z0 >> s; cz <= z1 >> s; cz++) chunks.push({ cx, cy, cz });
-  await world.ensure(chunks);
+  await ensure(chunks);
   const store = world.store;
   const before: number[] = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) before.push(valueOf(store.voxelAt(x, y, z, v)));

@@ -391,6 +391,14 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 - 2026-12-12 (56.3 agent): the far recolour keeps its order with 32-cell rings on the shared queue; `VoxelWorlds.residency`
   moved to `VoxelWorlds.worlds.residency` (the class stays under 80 members); the Scene view's hint is sent per open
   world after a 16-cell-column move, the backend ignoring it for unlayered worlds.
+- 2026-12-12 (56.5 agent): a stroke naming no layer lands on the world's edit layer, the sculpt layer of the lowest id
+  (Hand edits, made with the stack); the view folds the target layer on even when it is off. A layer op's undo takes
+  the layer out but never un-makes the stack (adoption is one way). An empty layer added or taken out re-keys every
+  region instead of compiling (no compiled cell moves); one taken out holding files compiles its regions.
+- 2026-12-12 (56.5 agent): until the media tail (56.9) and the spline layer (56.8), a write a layered world's grid would
+  take directly is refused `world_grid_compiled` (cells put back), and a structure grid stroke there follows no body;
+  a heightmap import into a layered world writes the base layer and the reopen compiles it (its step compares the
+  stack, since the compile moves the manifest on).
 - 2026-12-12 (56.4 agent): making a world a stack removes splines first, then water bodies (read with no river cells,
   since no spline writes the base any more), then the world grid's fog bodies; keys before the manifest (a cut before
   the manifest leaves an unlayered world and a base folder made again next time). The world's stroke history is
@@ -405,7 +413,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.2 | done — the evaluator in `layers/`: kind table with both reaches, chunk-column fold with its ring, column writer, masks, one column hash; 14 unit tests, 918b09c0 |
 | 56.3 | done — compile runner (`voxel-layer-runner.ts`, fold jobs on the far threads, `FocusQueue` in shared with the far recolour on it, keys, links, cache, focus route + Scene view hint); 11 unit tests, 4b87470a |
 | 56.4 | done — `adoptWorld` / `VoxelWorlds.layers.adopt`: base linked to `grid-0/`, splines, water and fog taken out of it by their removal paths, keys written, records gone, misfits to Problems; 1 unit test over HTTP, 04dcafb5 |
-| 56.5–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.5 | done — strokes land on sculpt layers (view under `applyEdit`, cells/dug stores, two undo records, compile after), Hand edits layers with the stack, `addVoxelLayer` (adopts first), base-layer imports, direct grid writes refused `world_grid_compiled`; 3 unit tests, COMMIT |
+| 56.6–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -570,6 +579,33 @@ call refused `layers_exist`. Unverified / not yet possible: "a road moved afterw
 needs the spline layer's fold (56.8): until then the runner refuses a stack with an `on` spline layer, and a compile
 of a region with a body would leave the body out until the media tail (56.9); no command calls `adopt` yet (56.5,
 56.11). The sea and structure-grid fog are left as they are.
+
+### 56.5 — sculpt layers and the one writer (2026-12-12)
+
+Workspace `voxel-layer-strokes.ts` (`LayerStrokes`, as `VoxelWorlds.layers.strokes`): a stroke into a layered world folds
+the layers up to and with its sculpt layer over the chunks the command can touch (`foldLayerView` in
+`voxel-layer-column.ts`), applies it with the same `applyEdit` (all kinds, the water table's preview read and filled on
+the view, the kit test scene), writes each changed cell into the layer's cells store or dug store (cleared from the
+other), saves the stores with the manifest in one staged write (`VoxelWorlds.save` takes layer stores' saves), then
+`LayerCompiler.change` from the layer up; the step holds two undo records (`HistoryEntry.layer`). `addVoxelLayer`
+(command op, a stroke of the world) adopts an unlayered world first, inserts a manual layer under `below` or the props
+row, writes the stack and re-keys `compiled.json` (`LayerCompiler.rekey`, no compile); its undo and redo set the
+stack back (`HistoryEntry.stack`). `adoptWorld` makes the Hand edits sculpt and paint layers. `importHeightmap` of a
+layered world writes the base layer's files, the compile following at the world's reopen; its steps check the stack,
+not the manifest's hash. Every other `grid-0/` writer of a layered world (`writeWater`, `writeFog`, `writeSplines` /
+`rewriteSplines`, a structure grid stroke's body follows) is refused `world_grid_compiled` with its cells put back;
+structure commands write structure grids only (no world-grid ground writes found). Unit tests:
+`tests/integration/voxel-world/voxel-layer-sculpt.test.ts` (2, real backend over HTTP: a 300-cell dig into Hand edits
+under a 3-cell raise is 300 dug cells and no written ones, the base unchanged, the compiled pit only where the raise
+does not cover (150 cells refilled); `layer_not_manual` / `layer_wrong_kind`; undo and redo give both stores and
+`grid-0/` back byte for byte; a water body in the pit refused `world_grid_compiled` with `grid-0/` unchanged; a
+40-column paint queued and written in batches, the next stroke answered; a water-table shaft seeps into the layer and
+the grid; the kit scene lands in Hand edits; a heightmap import writes the base, the compile follows, its undo gives
+the base and grid back), `voxel-world-layers.test.ts` (+1: `addVoxelLayer` adopts, places, undoes and redoes with ids
+kept and nothing compiled, also after a reopen). Not built: the media tail (56.9), so bodies are not rewritten by a
+layered compile and a body change in a layered world is refused; spline writes wait for 56.8 (a world adopted with
+splines holds an `on` spline layer, so its strokes are refused `layer_not_built` until then); the editor's layer
+target (56.11) and the status line for a hidden stroke. Nothing visual; nothing unverified beyond those.
 
 ## 10. Left out, noted for later
 

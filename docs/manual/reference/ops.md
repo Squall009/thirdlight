@@ -70,6 +70,7 @@ interface MutationFailure {
 | Op | Arguments | Writes |
 |---|---|---|
 | [`acknowledgeBehaviorTrust`](ops-detail-a-s.md#op-acknowledgeBehaviorTrust) | AcknowledgeBehaviorTrustArgs | `behaviorTrust` |
+| [`addVoxelLayer`](ops-detail-a-s.md#op-addVoxelLayer) | { world: string; kind: 'sculpt' \| 'height' \| 'paint'; name?: string; below?: number } |  |
 | [`applyPrefabOverrides`](ops-detail-a-s.md#op-applyPrefabOverrides) | PrefabOverrideTargetArgs | `prefabs` |
 | [`applySurfacePreset`](ops-detail-a-s.md#op-applySurfacePreset) | ApplySurfacePresetArgs |  |
 | [`colliderFromModel`](ops-detail-a-s.md#op-colliderFromModel) | ColliderFromModelArgs |  |
@@ -157,13 +158,13 @@ interface MutationFailure {
 | [`setMaterialProfile`](ops-detail-a-s.md#op-setMaterialProfile) | { profile: MaterialProfile } | `materialProfiles` |
 | [`setModes`](ops-detail-a-s.md#op-setModes) | { modes: GameMode[] } | `modes` |
 | [`setNetEndpoints`](ops-detail-a-s.md#op-setNetEndpoints) | { endpoints: NetEndpoint[] } | `netEndpoints` |
-| [`setSaveSchema`](ops-detail-a-s.md#op-setSaveSchema) | { schema: SaveSchema \| null } | `saveSchema` |
-| [`setScenePlane`](ops-detail-a-s.md#op-setScenePlane) | { sceneId: string; plane: PlaneLock \| null } |  |
-| [`setScriptLibrary`](ops-detail-a-s.md#op-setScriptLibrary) | ScriptLibraryPatch | `scriptLibraries` |
-| [`setSettings`](ops-detail-a-s.md#op-setSettings) | SetSettingsArgs | `settings` |
-| [`setShell`](ops-detail-a-s.md#op-setShell) | { shell: GameShell \| null } | `shell` |
-| [`setSpeaker`](ops-detail-a-s.md#op-setSpeaker) | { speaker: DialogueSpeaker } | `speakers` |
-| [`setStartScenes`](ops-detail-a-s.md#op-setStartScenes) | SceneIndexArgs | `startScenes` |
+| [`setSaveSchema`](ops-detail-s-w.md#op-setSaveSchema) | { schema: SaveSchema \| null } | `saveSchema` |
+| [`setScenePlane`](ops-detail-s-w.md#op-setScenePlane) | { sceneId: string; plane: PlaneLock \| null } |  |
+| [`setScriptLibrary`](ops-detail-s-w.md#op-setScriptLibrary) | ScriptLibraryPatch | `scriptLibraries` |
+| [`setSettings`](ops-detail-s-w.md#op-setSettings) | SetSettingsArgs | `settings` |
+| [`setShell`](ops-detail-s-w.md#op-setShell) | { shell: GameShell \| null } | `shell` |
+| [`setSpeaker`](ops-detail-s-w.md#op-setSpeaker) | { speaker: DialogueSpeaker } | `speakers` |
+| [`setStartScenes`](ops-detail-s-w.md#op-setStartScenes) | SceneIndexArgs | `startScenes` |
 | [`setTags`](ops-detail-s-w.md#op-setTags) | SetTagsArgs | `tags` |
 | [`setTimeline`](ops-detail-s-w.md#op-setTimeline) | { timeline: TimelineAsset } | `timelines` |
 | [`setTransform`](ops-detail-s-w.md#op-setTransform) | SetTransformArgs |  |

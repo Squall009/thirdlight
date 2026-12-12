@@ -214,21 +214,48 @@ export function layerJson(l: VoxelLayer): Json {
   return { id: l.id, kind: l.kind, name: l.name, on: l.on, files: [...l.files], ...(l.mask !== undefined ? { mask: { on: l.mask.on, files: [...l.mask.files] } } : {}), settings };
 }
 
+/** The Hand edits layers' names: the sculpt and paint layers a stack is made with, where strokes land when no layer is named. */
+export const HAND_EDITS_NAME = 'Hand edits';
+export const HAND_PAINT_NAME = 'Hand paint';
+/** A paint layer's depth when it is made without one (metres under the top surface). */
+export const PAINT_LAYER_DEPTH_M = 1;
+
+/** The Hand edits layers a stack is made with: a sculpt layer and a paint layer, ids from `first`. */
+export function handEditsLayers(first: number): VoxelLayer[] {
+  return [{ id: first, kind: 'sculpt', name: HAND_EDITS_NAME, on: true, files: [], settings: {} } as VoxelLayer, { id: first + 1, kind: 'paint', name: HAND_PAINT_NAME, on: true, files: [], settings: { depthM: PAINT_LAYER_DEPTH_M } } as VoxelLayer];
+}
+
 /**
- * Why a voxel stroke may not land where it names (null: it may, on the
- * world grid as before). Hand edits land only on manual layers: a stroke
- * naming a generated layer (the base, a heightmap, a biome, the splines, the
- * props row) is refused `layer_not_manual`; one naming a height or paint
- * layer `layer_wrong_kind` (a column stroke edits those); an unknown id
- * `layer_not_found`. A stroke into a layered world's sculpt layers is
- * refused `layer_not_built` until the compile writes the world grid: only
- * the compile may write it in a layered world.
+ * The world's edit layer: where a voxel stroke naming no layer lands. The
+ * Hand edits sculpt layer is made with the stack, so it is the sculpt layer
+ * of the lowest id; a later sculpt layer (a higher id) is a stroke's only
+ * when it is named. Null: the stack holds no sculpt layer.
  */
-export function strokeLayerRefusal(layers: readonly VoxelLayer[] | undefined, cmd: VoxelEditCommand): { ok: false; error: VoxelWorldError } | null {
-  if (cmd.layer === undefined) return layers === undefined ? null : refuse('layer_not_built', 'conflict', 'this world is a layer stack: its world grid is written by the stack’s compile, and strokes into its sculpt layers are not built yet');
+export function editLayerOf(layers: readonly VoxelLayer[]): VoxelLayer | null {
+  let best: VoxelLayer | null = null;
+  for (const l of layers) if (l.kind === 'sculpt' && (best === null || l.id < best.id)) best = l;
+  return best;
+}
+
+/**
+ * Where a voxel stroke lands: null for a world without layers (its world
+ * grid, as before), else the sculpt layer it names or the world's edit layer
+ * (`editLayerOf`). Hand edits land only on manual layers: a stroke naming a
+ * generated layer (the base, a heightmap, a biome, the splines, the props
+ * row) is refused `layer_not_manual`; one naming a height or paint layer
+ * `layer_wrong_kind` (a column stroke edits those); an unknown id
+ * `layer_not_found`, as is a stack with no sculpt layer to take a stroke
+ * naming none.
+ */
+export function strokeLayerTarget(layers: readonly VoxelLayer[] | undefined, cmd: VoxelEditCommand): { ok: true; layer: VoxelLayer | null } | { ok: false; error: VoxelWorldError } {
+  if (cmd.layer === undefined) {
+    if (layers === undefined) return { ok: true, layer: null };
+    const edit = editLayerOf(layers);
+    return edit === null ? refuse('layer_not_found', 'not_found', 'the world\'s stack holds no sculpt layer for a stroke to land on: add one, or name the layer') : { ok: true, layer: edit };
+  }
   const named = layers?.find((l) => l.id === cmd.layer) ?? (cmd.layer === BASE_LAYER_ID ? { kind: 'base' as const, name: 'Base' } : undefined);
   if (named === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${cmd.layer}`, '/args/command/layer');
   if (!isManualLayerKind(named.kind)) return refuse('layer_not_manual', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer, which changes only through its own sources and settings: hand edits land on a manual layer (sculpt, height, paint, stamp)`, '/args/command/layer');
-  if (named.kind !== 'sculpt') return refuse('layer_wrong_kind', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer: a voxel stroke lands on a sculpt layer (a column stroke, editLayer, edits height and paint layers)`, '/args/command/layer');
-  return refuse('layer_not_built', 'conflict', `layer ${cmd.layer} (${named.name}) is a sculpt layer: strokes into sculpt layers are not built yet`, '/args/command/layer');
+  if (named.kind !== 'sculpt' || !('id' in named)) return refuse('layer_wrong_kind', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer: a voxel stroke lands on a sculpt layer (a column stroke, editLayer, edits height and paint layers)`, '/args/command/layer');
+  return { ok: true, layer: named };
 }
