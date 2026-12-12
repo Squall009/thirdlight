@@ -177,7 +177,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     (`docs/requests/top-reborn-client-2026-12-08.md`). DONE + merged 2026-12-11.
 15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, APPROVED 2026-12-11): one layer stack per world compiled to voxels, biomes on it. Before 55. DONE + merged 2026-12-12 (56a e00aa0ed, 56b 52efb456); 56.7 (stamp layer) moved to noted for after.
 16. **Fix batch 3** (owner, 2026-12-12; `docs/briefs/fixes-3.md`): the barrier role for player bounds (W1), servers a
-    player types (U4), import fixes and the small asks from TOP Reborn, Temporal, Skyforge and the demo.
+    player types (U4), import fixes and the small asks from TOP Reborn, Temporal, Skyforge and the demo. DONE + merged 2026-12-12 (ed82ff62).
 17. **Fix batch 4** (owner, 2026-12-12; `docs/briefs/fixes-4.md`): the sea to the horizon, far water by depth, a pad
     keyboard, the coarse-to-fine collision hand-over.
 18. **57 Swappable character parts** (owner, 2026-12-12; TOP Reborn C1; plan `docs/plan-phase-57.md`, PROPOSED): skinned
