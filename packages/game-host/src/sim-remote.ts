@@ -812,9 +812,8 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     },
     runDigests: async () => ((await ask({ op: 'runDigests' })) as RunDigests | null) ?? null,
     runNow: async () => ((await ask({ op: 'runNow' })) as RunNow | null) ?? null,
-    relayIdle: () => {
-      if (relayActive) post({ t: 'relay.idle' });
-    },
+    relayIdle: () => (relayActive ? post({ t: 'relay.idle' }) : undefined),
+    relayHoldPad: (on) => post({ t: 'relay.hold', on }),
     setRelayPage: (page) => {
       relayPage = page;
       sentTargets = '';

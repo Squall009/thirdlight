@@ -49,7 +49,7 @@ export const INPUT_RELAY_MAX_BODY_BYTES = 16_384;
  */
 export const INPUT_RELAY_MAX_STEPS = 7_200;
 /** The UI edges a relay frame may carry (the keys and pad buttons that drive menus). */
-export const RELAY_UI_EDGES = ['up', 'down', 'left', 'right', 'submit', 'cancel', 'pause'] as const;
+export const RELAY_UI_EDGES = ['up', 'down', 'left', 'right', 'submit', 'cancel', 'pause', 'west', 'north'] as const;
 export type RelayUiEdge = (typeof RELAY_UI_EDGES)[number];
 /** UI edges in one frame. */
 export const RELAY_MAX_UI_EDGES = 8;

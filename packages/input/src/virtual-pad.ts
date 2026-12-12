@@ -3,7 +3,7 @@
  * `gamepad` frames read through the project's input bindings (the action
  * evaluator a real pad feeds), plus the menu edges a real pad gives (D-pad or
  * left stick past 0.6: up/down/left/right, A: submit, B: cancel, start:
- * pause), the button that went down for `anyPressed`, and whether it was in
+ * pause, X: west, Y: north), the button that went down for `anyPressed`, and whether it was in
  * use (the last-used device a real pad makes itself). Pure: one call per
  * simulation step, in step order.
  */
@@ -26,7 +26,7 @@ export interface VirtualPadInput {
   readonly axes?: readonly number[];
 }
 
-export type VirtualPadUiEdge = 'up' | 'down' | 'left' | 'right' | 'submit' | 'cancel' | 'pause';
+export type VirtualPadUiEdge = 'up' | 'down' | 'left' | 'right' | 'submit' | 'cancel' | 'pause' | 'west' | 'north';
 
 export interface VirtualPadStep {
   /** Every action the pad drives this step (only the ones with a value or an edge). */
@@ -56,8 +56,8 @@ export function createVirtualPad(config: InputConfigLike, stepMs: number): { ste
       n += 1;
       const actions: Record<string, ActionValue> = {};
       for (const [name, a] of Object.entries(all)) if (a.v !== 0 || (a.x ?? 0) !== 0 || (a.y ?? 0) !== 0 || a.p !== 'none') actions[name] = a;
-      const cur = [buttons[12] === true || axes[1]! < -UI_STICK, buttons[13] === true || axes[1]! > UI_STICK, buttons[14] === true || axes[0]! < -UI_STICK, buttons[15] === true || axes[0]! > UI_STICK, buttons[0] === true, buttons[1] === true, buttons[9] === true];
-      const names: VirtualPadUiEdge[] = ['up', 'down', 'left', 'right', 'submit', 'cancel', 'pause'];
+      const cur = [buttons[12] === true || axes[1]! < -UI_STICK, buttons[13] === true || axes[1]! > UI_STICK, buttons[14] === true || axes[0]! < -UI_STICK, buttons[15] === true || axes[0]! > UI_STICK, buttons[0] === true, buttons[1] === true, buttons[9] === true, buttons[2] === true, buttons[3] === true];
+      const names: VirtualPadUiEdge[] = ['up', 'down', 'left', 'right', 'submit', 'cancel', 'pause', 'west', 'north'];
       const ui = names.filter((_, i) => cur[i] === true && prevUi[i] !== true);
       prevUi = cur;
       const hit = buttons.findIndex((d, i) => d && prevButtons[i] !== true);

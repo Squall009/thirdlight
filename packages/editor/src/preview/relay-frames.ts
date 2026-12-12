@@ -3,8 +3,9 @@
  * frame's virtual gamepad needs the project's input bindings, which only the
  * page has, so it is read here, step by step in step order, before the frames
  * go to the simulation (the page's or the worker's): each step of a frame
- * with a pad becomes its own frame carrying the actions the pad drives (the
- * frame's own actions win by name) and the menu edges it gives. The pad
+ * with a pad becomes its own frame carrying the actions the pad drives (apart
+ * from the frame's own, which win by name: a pad keyboard holds the pad's out)
+ * and the menu edges it gives. The pad
  * starts at rest and is at rest in every step whose frame has none (gaps
  * stay neutral). Each pad step carries the button that went down
  * (`anyPressed`) and whether the pad was in use (the last-used device). Frames
@@ -50,11 +51,11 @@ export function resolveRelayFrames(frames: readonly IncomingRelayFrame[], config
     for (let k = 0; k < steps; k += 1, step += 1) {
       const own = k === 0 ? first : rest;
       const r = pad.step(f.gamepad);
-      const actions = { ...r.actions, ...(own.actions ?? {}) };
       const ui = [...(k === 0 ? (f.ui ?? []) : []), ...r.ui] as RelayUiEdgeName[];
       out.push({
         stepOffset: step,
-        ...(Object.keys(actions).length > 0 ? { actions } : {}),
+        ...(own.actions !== undefined && Object.keys(own.actions).length > 0 ? { actions: own.actions } : {}),
+        ...(Object.keys(r.actions).length > 0 ? { padActions: r.actions } : {}),
         ...(own.pointer !== undefined ? { pointer: own.pointer } : {}),
         ...(ui.length > 0 ? { ui } : {}),
         ...(r.press !== null ? { press: r.press } : {}),

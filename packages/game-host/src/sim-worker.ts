@@ -411,6 +411,9 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       case 'relay.idle':
         relay?.idle();
         return;
+      case 'relay.hold':
+        relay?.holdPad(m.on);
+        return;
       case 'query':
         post({ t: 'query.result', id: m.id, result: query(m.query) });
         return;

@@ -29,6 +29,9 @@ export interface UiEdges {
   readonly submit: boolean;
   readonly cancel: boolean;
   readonly pause: boolean;
+  /** The pad's left and top face buttons (X and Y on an Xbox pad): the pad keyboard's shift and space. */
+  readonly west?: boolean;
+  readonly north?: boolean;
 }
 
 /** The earlier name of `UiEdges` (the public subpaths keep it for their consumers). */

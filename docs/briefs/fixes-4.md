@@ -34,6 +34,11 @@ Internal calls:
   four outer quads use the coarsest level whose cell divides the box's corners, out to `FAR_DEPTH_MAX_M` (cut to fit
   a u16 rect field); the sea's groups are the far water's own (`FarLiquidView.setSea`), not counted as far nodes.
 - U1: the keyboard is the engine's (no game UI needed), styled from the UI theme; a game may turn it off per field.
+- U1 (builder): grid 1–0 / qwerty / asdf…- / zxcv…,._ plus Shift, Space, Delete, Done; shift toggles; opens on confirm
+  over a focused input when the last device is a pad; drawn in the field's document root, styled by styles named
+  `keyboard`/`keyboardKey`, hints use the generic pad glyphs (not project glyph images); X/Y are new optional menu
+  edges `west`/`north` (`UiSample`, `UiEdges`, virtual pad, `RELAY_UI_EDGES`); the virtual pad's actions ride apart as
+  `RelayTestFrame.padActions` so the relay can hold them (`relay.hold` message in worker mode: up to a frame late).
 
 ## Design notes
 

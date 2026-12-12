@@ -30,6 +30,7 @@ import { base64Of } from './overlay-capture';
 import { orderPick, spatialPick, type NavDirection, type NavRect } from './ui-nav';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
 import type { UiHitTarget } from './ui-hit';
+import { PadKeyboard } from './ui-osk';
 
 /** The DOM surface the layer uses (real elements have it; optional members degrade in a headless page). */
 interface UiNode extends HostDomNode {
@@ -78,6 +79,12 @@ export interface UiLayerDeps {
    */
   readonly glyph?: (action: string) => { readonly label: string; readonly icon: string; readonly url: string } | null;
   readonly glyphKey?: () => string;
+  /** A gamepad is the device used last: a text input used now opens the pad keyboard (absent: never). */
+  readonly padInUse?: () => boolean;
+  /** The pad keyboard opened (true) or closed (false): the input holds the typing pad out of the game's frames. */
+  readonly holdPad?: (on: boolean) => void;
+  /** A pad button's glyph (standard mapping) for the pad used last: the pad keyboard's hints. */
+  readonly padGlyph?: (button: number) => { readonly label: string; readonly url: string } | null;
   /** The view size in CSS px (default: the window's). */
   readonly viewport?: () => { width: number; height: number };
   /**
@@ -107,6 +114,8 @@ export interface UiLayerObservation {
   readonly focus: { readonly doc: string; readonly widget: string; readonly index?: number } | null;
   /** The input action map made active by the focused document (null: every map). */
   readonly actionMap: string | null;
+  /** The pad keyboard is open over this input (never its keys or the field's text). */
+  readonly keyboard?: { readonly doc: string; readonly widget: string };
 }
 
 /**
@@ -425,10 +434,7 @@ class DocView {
         const key = (e as { key?: string } | undefined)?.key;
         if (key === 'Enter') {
           (e as { preventDefault?: () => void }).preventDefault?.();
-          this.layer.sound(this, rec, 'click');
-          this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', String(el.value ?? '').slice(0, w.maxLength ?? 256), w.password === true);
-          // A password is given once: the field forgets it on submit.
-          if (w.password === true) el.value = '';
+          this.submitInput(rec);
           el.blur?.();
         } else if (key === 'Escape') el.blur?.();
       });
@@ -448,6 +454,20 @@ class DocView {
       }
     }
     return rec;
+  }
+
+  /** An input's submit (Enter, or the pad keyboard's done): its onSubmit with the field's text. */
+  submitInput(rec: Rec): void {
+    const w = rec.w;
+    this.layer.sound(this, rec, 'click');
+    this.layer.runActions(this, rec, actionsOf(w.onSubmit), 'submit', String(rec.el.value ?? '').slice(0, w.maxLength ?? 256), w.password === true);
+    // A password is given once: the field forgets it on submit.
+    if (w.password === true) rec.el.value = '';
+  }
+
+  /** The class of a style of the document or its theme (null: it has none of that name). */
+  namedClass(name: string): string | null {
+    return this.styleNamed(name) !== undefined ? this.styleClass(name) : null;
   }
 
   private wirePointer(rec: Rec): void {
@@ -516,7 +536,7 @@ class DocView {
     }
   }
 
-  private alive(rec: Rec): boolean {
+  alive(rec: Rec): boolean {
     let found = false;
     this.walk((r) => {
       if (r === rec) found = true;
@@ -1297,6 +1317,8 @@ class LayerImpl implements UiLayer {
     const vp = this.viewport();
     for (const v of this.views()) v.layout(vp.width, vp.height);
     if (this.dirty) this.refreshAll();
+    if (this.osk !== null && !this.keyboardLive()) this.closeKeyboard();
+    this.osk?.kb.frame();
   }
 
   private refreshAll(): void {
@@ -1357,7 +1379,9 @@ class LayerImpl implements UiLayer {
     // Every use clicks, whatever the action does (an event, an engine action, a dialogue input).
     this.sound(v, rec, 'click');
     if (rec.w.type === 'input') {
-      rec.el.focus?.();
+      // From a pad the engine's keyboard types into the field (unless the field leaves pad typing to the game).
+      if (rec.w.keyboard !== 'off' && this.deps.padInUse?.() === true) this.openKeyboard(v, rec);
+      else rec.el.focus?.();
       return;
     }
     this.runActions(v, rec, actionsOf(rec.w.onClick), 'click');
@@ -1403,7 +1427,57 @@ class LayerImpl implements UiLayer {
     }
   }
 
+  /** The pad keyboard open over an input (null: none). */
+  private osk: { readonly v: DocView; readonly rec: Rec; readonly kb: PadKeyboard } | null = null;
+
+  private openKeyboard(v: DocView, rec: Rec): void {
+    this.closeKeyboard();
+    const cls = (name: string): string[] => {
+      const c = v.namedClass(name);
+      return c === null ? [] : [c];
+    };
+    const kb = new PadKeyboard({
+      dom: this.dom,
+      parent: v.root,
+      field: rec.el,
+      maxLength: rec.w.maxLength ?? 256,
+      panelClasses: cls('keyboard'),
+      keyClasses: cls('keyboardKey'),
+      glyph: (button) => this.deps.padGlyph?.(button) ?? null,
+      submit: () => {
+        v.submitInput(rec);
+        this.closeKeyboard();
+      },
+      close: () => this.closeKeyboard(),
+    });
+    this.osk = { v, rec, kb };
+    toggleClass(rec.el, 'is-editing', true);
+    kb.frame();
+    this.deps.holdPad?.(true);
+  }
+
+  private closeKeyboard(): void {
+    const o = this.osk;
+    if (o === null) return;
+    this.osk = null;
+    o.kb.dispose();
+    toggleClass(o.rec.el, 'is-editing', false);
+    this.deps.holdPad?.(false);
+  }
+
+  /** The keyboard's field is still there to type into (its document shown and focused, the field usable). */
+  private keyboardLive(): boolean {
+    const o = this.osk;
+    return o !== null && !o.v.leaving && this.focusView() === o.v && o.rec.visible && o.rec.enabled && o.v.alive(o.rec);
+  }
+
   handleEdges(edges: UiEdges): UiEdges {
+    if (this.osk !== null && !this.keyboardLive()) this.closeKeyboard();
+    if (this.osk !== null) {
+      // Every edge is the keyboard's while it is open (Start is its done, not a pause).
+      this.osk.kb.handle(edges);
+      return { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
+    }
     const v = this.focusView();
     if (v === null) return edges;
     if (this.dirty) this.refreshAll();
@@ -1652,11 +1726,13 @@ class LayerImpl implements UiLayer {
       ...(this.hud.length > 0 ? { hud: this.hud.filter((x) => !x.leaving).map((x) => x.doc.uiDocumentId) } : {}),
       focus: v !== null && f !== null ? { doc: v.doc.uiDocumentId, widget: f.w.id ?? '', ...(f.scope.index !== undefined ? { index: f.scope.index } : {}) } : null,
       actionMap: this.activeMap ?? null,
+      ...(this.osk !== null ? { keyboard: { doc: this.osk.v.doc.uiDocumentId, widget: this.osk.rec.w.id ?? '' } } : {}),
     };
   }
 
   dispose(): void {
     if (this.disposed) return;
+    this.closeKeyboard();
     this.disposed = true;
     for (const v of this.views()) v.dispose();
     this.sim = [];

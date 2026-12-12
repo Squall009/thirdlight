@@ -78,12 +78,13 @@ import { FrameWatchdog } from './frame-watchdog';
 import { profileCapture } from './profile-host';
 import { threadProfiler as P } from '@thirdlight/shared';
 import { createStatsOverlay, overlayNetOf, statsOverlayModeOf, type StatsOverlay } from './stats-overlay';
-import { createUiLayer, pageUiView, type UiLayer } from './ui-layer';
+import { createUiLayer, pageUiView, type UiLayer, type UiLayerDeps } from './ui-layer';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
 import { createPausePanel, type PausePanel } from './pause-panel';
 import { createShellController, type ShellController } from './shell';
 import { createReadAhead } from './scene-read-ahead';
 import { isPlainObject } from '@thirdlight/shared';
+import { gamepadFamily, glyphDataUrl, padButtonGlyph } from './glyphs';
 import type {
   DialogueObservation,
   GameControlAction,
@@ -97,6 +98,7 @@ import type {
   GameHostSound,
   GameStartOptions,
   GameStartOutcome,
+  HostInputOwner,
   HostRenderAdapter,
   PlayFailure,
   PlayState,
@@ -396,6 +398,18 @@ function environmentObservation(rt: Runtime): { environment?: GameHostEnvironmen
 function cameraObservation(rt: Runtime): { camera?: CameraViewInfo } {
   const c = rt.cameraView?.() ?? null;
   return c === null ? {} : { camera: c };
+}
+
+/** The pad keyboard's link to the input: whether a pad is the device used last, the typing pad's hold, its glyphs. */
+function padKeyboardInput(input: HostInputOwner): Pick<UiLayerDeps, 'padInUse' | 'holdPad' | 'padGlyph'> {
+  return {
+    padInUse: () => input.activeDevice?.() === 'gamepad',
+    holdPad: (on) => input.holdPad?.(on),
+    padGlyph: (button) => {
+      const g = padButtonGlyph(button, gamepadFamily(input.activeDeviceInfo?.().gamepadId ?? null));
+      return { label: g.label, url: glyphDataUrl(g.icon, g.label) };
+    },
+  };
 }
 
 function countersAndHealth(rt: Runtime): Pick<GameHostObservation, 'counters' | 'health'> {
@@ -845,9 +859,8 @@ export function createGameHost(config: GameHostConfig): GameHost {
     debugConsole?.frame();
     serviceBindings(runtime);
     serviceUi(runtime);
-    // (1) The menu/control channel — serviced BETWEEN frames, never on a
-    // tick. What it asks for (a restart, a UI event) rides on the next
-    // step's input frame.
+    // (1) The menu/control channel — serviced BETWEEN frames, never on a tick. What it asks for (a restart, a UI
+    // event) rides on the next step's input frame.
     const menu: MenuSample = config.input.sampleMenu();
     // A focused project UI document takes the ui edges it uses (navigation, submit, its cancel) first.
     const uiFocus = uiLayer !== null && uiLayer.hasFocus();
@@ -1101,6 +1114,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
         ...(config.lookupAsset !== undefined ? { lookupPath: (assetId: string) => config.lookupAsset!(assetId).then((r) => r?.path) } : {}),
         readArtifact: config.readArtifact,
         resources: assets.resources,
+        ...padKeyboardInput(config.input),
         queueEvent: (event) => {
           const r = rt.queueUiEvent?.(event);
           if (r !== undefined && r.ok === false) console.warn('[game-host] UI event refused:', r.error.message);

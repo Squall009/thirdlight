@@ -505,3 +505,124 @@ describe('a password input', () => {
     expect(events.at(-1)).toEqual({ kind: 'submit', doc: 'login', widget: 'user', name: 'user', value: 'ann' });
   });
 });
+
+describe('the pad keyboard', () => {
+  const FORM: UiDocument = {
+    uiDocumentId: 'login',
+    name: 'Login',
+    modal: true,
+    root: {
+      type: 'stack',
+      children: [
+        { id: 'pass', type: 'input', password: true, maxLength: 4, onSubmit: { do: 'event', name: 'login' } },
+        { id: 'name', type: 'input', keyboard: 'off', onSubmit: { do: 'event', name: 'name' } },
+        { id: 'go', type: 'button', text: 'Go', onClick: { do: 'event', name: 'go' } },
+      ],
+    },
+  };
+  const NONE = { up: false, down: false, left: false, right: false, submit: false, cancel: false, pause: false };
+  function setup(pad = true) {
+    const container = new El('div');
+    const events: UiEventRecord[] = [];
+    const holds: boolean[] = [];
+    const glyphs: number[] = [];
+    let family = 'xbox';
+    const l = createUiLayer({
+      dom: fakeDom as never,
+      container: container as never,
+      documents: [FORM],
+      readArtifact: async () => new ArrayBuffer(0),
+      queueEvent: (e) => events.push(e),
+      engineAction: () => undefined,
+      viewport: () => ({ width: 1000, height: 500 }),
+      padInUse: () => pad,
+      holdPad: (on) => holds.push(on),
+      padGlyph: (b) => {
+        glyphs.push(b);
+        return { label: `${family}-${b}`, url: `data:${family}-${b}` };
+      },
+    });
+    l.applyOutput({ set: [], commands: [], shown: [{ doc: 'login', layer: 0, modal: true }] });
+    l.frame();
+    const edge = (k: keyof typeof NONE | 'west' | 'north'): void => void l.handleEdges({ ...NONE, [k]: true });
+    const keys = (): El[] => find(container, (e) => (e.attrs['class'] ?? '').includes('tl-ui-osk__key'));
+    const focusedKey = (): string => keys().find((e) => (e.attrs['class'] ?? '').includes('is-focused'))?.textContent ?? '';
+    return { l, container, events, holds, glyphs, edge, keys, focusedKey, setFamily: (f: string) => void (family = f) };
+  }
+
+  it('opens from a pad on the field, types by stick and buttons, keeps to maxLength, submits a password as a secret once', () => {
+    const t = setup();
+    const pass = widget(t.container, 'pass');
+    expect(t.l.observe().focus).toEqual({ doc: 'login', widget: 'pass' });
+    t.edge('submit');
+    expect(t.holds).toEqual([true]);
+    expect(t.keys().length).toBe(44);
+    expect(t.l.observe().keyboard).toEqual({ doc: 'login', widget: 'pass' });
+    // Starts on q; right to w, A types it; X shifts, A types W; Y a space; down-down-left to "a"... then over maxLength.
+    expect(t.focusedKey()).toBe('q');
+    t.edge('right');
+    t.edge('submit');
+    t.edge('west');
+    t.edge('submit');
+    t.edge('north');
+    expect(pass.value).toBe('wW ');
+    t.edge('cancel');
+    t.edge('west');
+    t.edge('up');
+    t.edge('submit');
+    t.edge('submit');
+    t.edge('submit');
+    expect(pass.value).toBe('wW22');
+    // Moving over keys sent no focus event; no event at all while typing.
+    expect(t.events).toEqual([]);
+    // Neither the keys nor the text are in the observation or the elements.
+    const seen = JSON.stringify([t.l.observe(), t.l.elements()]);
+    expect(seen.includes('wW22')).toBe(false);
+    expect(seen.includes('osk')).toBe(false);
+    // Start is done: the field's submit, the text a secret, the field forgets it; the keyboard closes and lets the pad go.
+    const shell = t.l.handleEdges({ ...NONE, pause: true });
+    expect(shell.pause).toBe(false);
+    expect(t.events).toEqual([{ kind: 'submit', doc: 'login', widget: 'pass', name: 'login', value: 'wW22', secret: true }]);
+    expect(pass.value).toBe('');
+    expect(t.holds).toEqual([true, false]);
+    expect(t.keys().length).toBe(0);
+    expect(t.l.observe().keyboard).toBeUndefined();
+  });
+
+  it('cancel on an empty field closes without submitting; a hidden document closes it', () => {
+    const t = setup();
+    t.edge('submit');
+    t.edge('submit');
+    t.edge('cancel');
+    expect(widget(t.container, 'pass').value).toBe('');
+    expect(t.keys().length).toBe(44);
+    t.edge('cancel');
+    expect(t.keys().length).toBe(0);
+    expect(t.events).toEqual([]);
+    expect(t.holds).toEqual([true, false]);
+    t.edge('submit');
+    t.l.applyOutput({ set: [], commands: [], shown: [] });
+    t.l.frame();
+    expect(t.holds).toEqual([true, false, true, false]);
+    expect(t.l.observe().keyboard).toBeUndefined();
+  });
+
+  it('opens on no field with keyboard off and not from the keyboard device; the hints follow the pad used last', () => {
+    const t = setup();
+    t.edge('down');
+    expect(t.l.observe().focus?.widget).toBe('name');
+    t.edge('submit');
+    expect(t.holds).toEqual([]);
+    const k = setup(false);
+    k.edge('submit');
+    expect(k.holds).toEqual([]);
+    expect(k.keys().length).toBe(0);
+    t.edge('up');
+    t.edge('submit');
+    const hintSrc = (): string[] => find(t.container, (e) => e.tag === 'img' && e.attrs['src']?.startsWith('data:') === true).map((e) => e.attrs['src']!);
+    expect(hintSrc().slice(-5)).toEqual(['data:xbox-0', 'data:xbox-1', 'data:xbox-2', 'data:xbox-3', 'data:xbox-9']);
+    t.setFamily('playstation');
+    t.l.frame();
+    expect(hintSrc().slice(-5)).toEqual(['data:playstation-0', 'data:playstation-1', 'data:playstation-2', 'data:playstation-3', 'data:playstation-9']);
+  });
+});

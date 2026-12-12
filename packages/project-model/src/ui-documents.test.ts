@@ -49,6 +49,12 @@ describe('UI documents: shape and limits', () => {
   it('accepts a document with every widget kind, bindings, actions, tweens and a world anchor', () => {
     expect(errs(doc())).toEqual([]);
     expect(errs(doc({ root: { type: 'input', password: true, maxLength: 64, onSubmit: { do: 'event', name: 'login' } } }))).toEqual([]);
+    // The pad keyboard per field: auto (as absent) or off, kept by the canonical form.
+    for (const keyboard of ['auto', 'off'] as const) {
+      const d = doc({ root: { type: 'input', keyboard } });
+      expect(errs(d)).toEqual([]);
+      expect(canonicalUiDocument(d).root.keyboard).toBe(keyboard);
+    }
   });
 
   it('refuses unknown fields, bad values, bad bindings and broken local references', () => {
@@ -60,6 +66,8 @@ describe('UI documents: shape and limits', () => {
       ['bad binding', doc({ root: { type: 'bar', value: { bind: 'a b' } } })],
       ['bad placeholder', doc({ root: { type: 'text', text: '{a..b}' } })],
       ['password not a boolean', doc({ root: { type: 'input', password: 'yes' } as never })],
+      ['keyboard not auto or off', doc({ root: { type: 'input', keyboard: 'on' } as never })],
+      ['keyboard on a button', doc({ root: { type: 'button', keyboard: 'off' } as never })],
       ['a password binding a value', doc({ root: { type: 'input', password: true, value: { bind: 'login.pass' } } })],
       ['nav to nothing', doc({ root: { type: 'button', id: 'x', nav: { up: 'ghost' } } })],
       ['tween missing', doc({ showTween: 'nope' })],
