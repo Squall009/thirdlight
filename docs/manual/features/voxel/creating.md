@@ -64,6 +64,13 @@ next undo, as after a rename; its undo puts every region file back as it
 was. Water and fog bodies are not written
 again by an import: an edit near them, or setting them again, does.
 
+**A world built as a stack** ([Layers](layers.md)): an import writes its base
+layer, never the compiled grid, and the stack compiles over it (the ground
+round the camera first), so the sculpting, paint and roads in the layers
+above stay on the new ground. Its undo puts the base back and compiles again.
+Heightmap layers of their own (several images, replaced later without losing
+the layers above) come with phase 56b.
+
 Over MCP: `{"op": "createVoxelWorld", "args": {"world": "valley", "start":
 {"kind": "heightmap", "image": "maps/valley.tif", "metresPerPixel": 1,
 "heights": {"metresPerUnit": 1}, "origin": [-2048, -2048], "material": 1}}}`,

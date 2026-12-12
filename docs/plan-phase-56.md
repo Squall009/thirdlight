@@ -435,6 +435,8 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   holding anything where it landed (`layers.over`, at the grain they are stored: chunks, tiles, spline boxes); the
   panel reads `GET …/voxels/:world/layers` (stack, pending, ring) each second while compiling and posts its selection
   to `…/layers/select`. The panel shows on Sculpt, Paint, Fill and Select.
+- 2026-12-12 (56.11 agent): 56.7 (stamp layer) moves to 56b, as §5 allows: 56a ran long. A stamp into a sculpt layer
+  works today; only moving a placed stamp later waits. The demo's raster-paint answer points at 56b's image layers.
 
 ## Progress
 
@@ -451,8 +453,9 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.9 | done — media tail: folds carry bodies' media, bodies followed round the moved columns in the batch's write, paints skip them; body writes in layered worlds; props row + `setVoxelLayer`; overlay plant write bounded; Problems for floating props not built; 3 unit tests, d0ee662a6 |
 | 56.12 | done — export settles the compile before the far field, ships its compiled regions and no stack file (same bytes as the voxels without layers); Play waits for the ring round the Scene view's camera ("compiling layers: N regions"); a running game refuses a stroke naming a layer; bdb7a5cf1 |
 | 56.11 | done — Layers panel (`world-layers.tsx`, `session/voxel-layers.ts`): list, add, rename, drag/step move, on/off, delete, select as target, mask/erase, progress; `moveVoxelLayer`, `deleteVoxelLayer`, strokes routed, `over` on the status line; 9 unit tests + 1 HTTP; look unverified, 8848ac300 |
-| 56.7, 56.10, 56.13 (56a) | not started (approved 2026-12-11) |
-| 56.14–56.21 (56b) | not started |
+| 56.13 | done — design page §2 bullet + §6 row 9, manual `layers.md` (new) with `edits.md`, `splines.md`, `creating.md`, `world-editor.md`, index; demo answer `docs/requests/demo-2026-12-12.md`; docs check green |
+| 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
+| 56.10, 56.14–56.21 (56b) | not started |
 
 ## Results
 
@@ -740,6 +743,12 @@ undo puts the folder back byte for byte, every refusal by code, `over` named and
 read by `canonicalEditLayer` / `canonicalEditCommand`, the words), `voxel-layer-sculpt.test.ts` (+1 over HTTP: the
 route's stack and progress, select, 401 and 400, a move and a delete undone; the dig's answer names Hills over it).
 **Unverified**: the panel in a browser (drag, rename, the status line); nothing looked at.
+
+### 56.13 — docs (2026-12-12)
+
+Design page: the layer stack in §2 and §6 row 9. Manual: `features/voxel/layers.md` (kinds, masks, the panel, `over`,
+progress, the ops, game and export, files), with the stack named in `edits.md`, `splines.md`, `creating.md`,
+`world-editor.md` and the index. The demo's answer: `docs/requests/demo-2026-12-12.md` (paint layers now, raster 56b).
 
 ## 10. Left out, noted for later
 
