@@ -569,3 +569,8 @@ export { canonicalColumnTile, channelIndex, checkColumnTileBytes, COLUMN_GRID_DI
 export { checkDugStore, checkSculptStores } from './layers/sculpt-stores';
 export { layerContentKey, layerKeysBytes, LAYER_KEYS_FORMAT, parseLayerKeys, type KeyedInput, type KeyedLayer, type KeyedSource, type LayerKeyInput } from './layers/layer-key';
 export { BIOME_ID_MAX, canonicalEditLayer, EDIT_LAYER_OP_TARGET, EDIT_LAYER_OPS, EDIT_LAYER_STEP_MAX, EDIT_LAYER_VERSION, type EditLayerCommand, type EditLayerOp } from './layers/edit-layer';
+export { layerColumnHash, layerColumnThreshold, layerWorldSeed } from './layers/column-hash';
+export { columnHeight, columnTop, foldBox, moveColumnTop, paintColumnTop, type FoldBox } from './layers/column-writer';
+export { columnReader, foldChunkColumn, foldLayers, foldRing, type ColumnReader, type FoldContext, type FoldCounts, type FoldLayer } from './layers/fold';
+export { flattenSample, raiseSample, sampleHeight, type HeightSample } from './layers/height-dabs';
+export { dirtyReach, LAYER_KIND_TABLE, type LayerDirties, type LayerKindRow, type LayerReach } from './layers/kinds';

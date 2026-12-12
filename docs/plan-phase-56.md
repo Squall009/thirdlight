@@ -369,6 +369,12 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   compile writes `grid-0/`); a stroke naming a height, paint or stamp layer `layer_wrong_kind`; at most one spline layer.
 - 2026-12-12 (56.1 agent): `LAYER_DUG_VALUE` is a whole dry terrain cell of material 4,095; a dug store's file names
   start `d.` (`regionFileName`'s prefix), its header the world grid's id 0.
+- 2026-12-12 (56.2 agent): a height layer's raise gives a cell of another fill role (a wall top) whole when its share is at
+  least half a cell, else none; a paint layer recolours fill-role cells only (a wall top stays as built).
+- 2026-12-12 (56.2 agent): a dither keeps a column where weight × mask > (hash mod 255) × 255, the hash the one column
+  hash of (x, layer id, z, world seed); a paint's depth in cells is ceil(depthM / 0.5 m), at least one.
+- 2026-12-12 (56.2 agent): a biome layer's source reach is its blend width in columns (`widthM` / 0.5 m) until 56.17
+  adds what else it reads; stamp and spline reach `boxes` (their own placed boxes), props none.
 
 - 2026-12-12 (lead, 56.0 decision): budgets as above (in-command 16 columns; batches ring-first 81, then 64 or 250 ms;
   far follow ≥ 256 columns or 10 s; cache 1 GiB a world, selected layer only); the 5 s target is the ground, plants and
@@ -379,8 +385,9 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | Item | State |
 |---|---|
 | 56.0 | done — measured (Results 56.0): fold 11–24 ms a column, batch write ~0.1 s, ground ring in ~1.5–4 s; misses are followers (far ≥ 4.9 s a call, a dressed tile 30–47 s, water re-fill 11 s); G42 peak 8.6 GB; suggests N 16, ring-first batches, cache 1 GiB; bench `layer-costs`, 32bcb460 |
-| 56.1 | done — formats L1–L9: manifest `layers`/`nextLayer`, sculpt cells + dug stores, `TLVC` v1, keys, command v8, `editLayer` v1, undo v3; spec §3.12; 27 unit tests, (commit below) |
-| 56.2–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.1 | done — formats L1–L9: manifest `layers`/`nextLayer`, sculpt cells + dug stores, `TLVC` v1, keys, command v8, `editLayer` v1, undo v3; spec §3.12; 27 unit tests, 3442024a |
+| 56.2 | done — the evaluator in `layers/`: kind table with both reaches, chunk-column fold with its ring, column writer, masks, one column hash; 14 unit tests, COMMIT |
+| 56.3–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -485,6 +492,21 @@ a real `VoxelWorlds`: a manifest with a stack byte for byte and one without as b
 stores in any write order, a foreign dug value and a cell in both refused on write and on read, zstd column grids, a
 listed missing file as damage, keys, `layer_not_manual` / `layer_wrong_kind` / `layer_not_found` /
 `layer_not_built` with `grid-0/` unchanged). Nothing visual; nothing unverified.
+
+### 56.2 — the evaluator (2026-12-12)
+
+`@thirdlight/voxel` `layers/`: `kinds.ts` (`LAYER_KIND_TABLE`, a row a kind: form, composite and source reach as
+functions of the settings, brush ops, what it dirties, folded or not; `dirtyReach`), `fold.ts` (`foldLayers` over a
+box, `foldChunkColumn` over a chunk column and its ring, `foldRing`, `columnReader` over `TLVC` tiles),
+`column-writer.ts` (`moveColumnTop`, `paintColumnTop` on the top from `surfaceTopDown`), `height-dabs.ts` (§3b (b)'s
+flatten and raise on a sample), `column-hash.ts` (`layerWorldSeed`, `layerColumnHash`). Unit tests
+`layers/fold.test.ts` (14, built columns, counts and bytes): sculpt written and dug cells; lowering from the old top
+with a cut cell; a target inside a cave leaves the cave floor the top; raising over water and stopping under a prop;
+the overhang (height and paint act on it, the ground below unchanged); flatten/raise combination and a whole flatten
+over two grounds; a half mask; paint depth and roles; two orders two winners (paint/paint and sculpt/paint); two chunk
+columns either side of a border, folded alone in either order, equal one fold over both; two half-weight paints keep
+about a quarter of columns in common (independent hashes); the kind table and dirty reach. Nothing visual; the
+heightmap, biome, stamp and spline kinds have rows but no fold until their items.
 
 ## 10. Left out, noted for later
 
