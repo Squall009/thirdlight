@@ -646,7 +646,7 @@ export const TOOL_DETAILS = {
     'a Play whose missing files no start scene draws starts with placeholders (magenta box, checker texture, silence) listed in its result\'s placeholders. With playSessionId: bounded ' +
     `runtime diagnostics (≤ 16 KiB) from that play's connected preview; sections [names] returns only those parts (${PLAY_DIAGNOSTICS_SECTIONS.join(', ')}; ` +
     'runtime holds the errors and logs; an unknown name is refused with the valid ones). A longer report is trimmed, never refused, and keeps the errors longest: copies of one row (the same error on 16 objects, the same effect row) become one row with count, firstStep and entityIds; ' +
-    'then the other lists lose their oldest rows (longest first); then runtime.errors its oldest log lines; then whole parts are left out, largest first; the oldest errors go only when the errors alone outgrow the bound. ' +
+    'then the other lists lose their oldest rows (longest first); then runtime.errors its oldest log lines; then whole parts are left out, largest first; then the voxel worlds\' rows (runtime.voxelWorlds, kept until then); the oldest errors go only when the errors alone outgrow the bound. ' +
     'trimmed {logEntries, errorEntries, lists, omitted, merged} names what went, by path, with counts. Its renderer block names the backend ' +
     'that draws (renderer.backend legacy|webgpu|webgl2, renderer.state) and why (renderer.reason); renderer.effects is the ' +
     'visual-effect player: executor webgpu|cpu with its caps, what plays, refused plays, unknown effect ids, per-effect executor and why an effect runs on the CPU on WebGPU. ' +
@@ -742,7 +742,7 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
   tl_play_stop: TOOL_DETAILS.tl_play_stop,
   tl_diagnostics:
     'Without playSessionId: the project\'s recent problems (failed commands, imports, compiles, Play and export failures, material graph problems, missing files). ' +
-    'With playSessionId: the play\'s bounded runtime diagnostics (≤ 16 KiB): script errors and logs with source lines, renderer, physics, streaming, memory; sections picks parts (["runtime"] for the errors and logs). A long report is trimmed with errors kept longest.',
+    'With playSessionId: the play\'s bounded runtime diagnostics (≤ 16 KiB): script errors and logs with source lines, renderer, physics, streaming, memory; sections picks parts (["runtime"] for the errors and logs). A long report is trimmed with errors kept longest, the voxel worlds\' rows next.',
   tl_playtest:
     'A headless play-test: play the game from its start with an input script (tl_input_exercise frames), several runs per threading mode, and report ' +
     'observations, run digests, script errors and whether the runs agree (deterministic).',
