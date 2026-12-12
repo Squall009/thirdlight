@@ -56,7 +56,7 @@ export const LAYER_KIND_TABLE: Readonly<Record<LayerKind, LayerKindRow>> = Objec
   height: { ...LAYER_KIND_FORMS.height, compositeReach: none, sourceReach: none, brush: opsOf('height'), dirties: 'tiles', folded: true },
   paint: { ...LAYER_KIND_FORMS.paint, compositeReach: none, sourceReach: none, brush: opsOf('paint'), dirties: 'tiles', folded: true },
   stamp: { ...LAYER_KIND_FORMS.stamp, compositeReach: boxes, sourceReach: boxes, brush: 'voxels', dirties: 'boxes', folded: false },
-  spline: { ...LAYER_KIND_FORMS.spline, compositeReach: boxes, sourceReach: boxes, brush: null, dirties: 'boxes', folded: false },
+  spline: { ...LAYER_KIND_FORMS.spline, compositeReach: boxes, sourceReach: boxes, brush: null, dirties: 'boxes', folded: true },
   props: { ...LAYER_KIND_FORMS.props, compositeReach: () => null, sourceReach: () => null, brush: null, dirties: 'nothing', folded: true },
   // A heightmap's surface cell reads the image a column beside it (the import's mix).
   heightmap: { ...LAYER_KIND_FORMS.heightmap, compositeReach: () => 1, sourceReach: none, brush: opsOf('heightmap'), dirties: 'image', folded: false },

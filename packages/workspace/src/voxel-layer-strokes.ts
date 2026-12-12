@@ -24,7 +24,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { CellSet, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
-import { compiledLayers, layerFileRegion } from './voxel-layer-keys';
+import { compiledLayers, layerFileRegion, type StackSplines } from './voxel-layer-keys';
 import { ChunkCodec, foldLayerView, LayerKindNotBuilt } from './voxel-layer-column';
 import type { LayerCompiler, LayerCompiled } from './voxel-layer-runner';
 import { fillTableDug, tableGround, type WaterTableSpec } from './voxel-water-table';
@@ -58,6 +58,8 @@ export interface LayerStrokeHost {
   farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
   /** Makes a world without layers a stack, inside its queue (the refusal, or nothing). */
   adopt(w: OpenWorld): Promise<{ ok: false; error: VoxelWorldError } | null>;
+  /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
+  splines(w: OpenWorld): StackSplines;
 }
 
 /** A sculpt layer's two stores as this process holds them, with the listing they were opened from. */
@@ -126,10 +128,11 @@ export class LayerStrokes {
     const info = { worldId: w.manifest.worldId, edge: w.manifest.edge, layout: w.manifest.layout, footprint: w.manifest.footprint };
     const view = RegionWorld.scan(join(w.dir, layerFolder(l.id), '.view'), worldOptions(w.manifest, WORLD_GRID_ID), []);
     const was = new Map<string, Uint8Array | null>();
+    const splines = below.some((x) => x.kind === 'spline' && x.on) ? this.host.splines(w).map((x) => x.definition) : [];
     const load = async (chunks: readonly ChunkCoord[]): Promise<void> => {
       const missing = chunks.filter((c) => !was.has(chunkKeyOf(c)));
       if (missing.length === 0) return;
-      for (const [k, bytes] of foldLayerView(w.dir, info, below, missing)) {
+      for (const [k, bytes] of foldLayerView(w.dir, info, below, missing, splines)) {
         was.set(k, bytes);
         const [cx, cy, cz] = k.split(',').map(Number) as [number, number, number];
         if (bytes !== null) view.store.decodeChunk(cx, cy, cz, bytes);
@@ -157,7 +160,7 @@ export class LayerStrokes {
     const id = await w.undo.put(into.cells);
     const dugId = await w.undo.put(into.dug);
     const t1 = performance.now();
-    const compiled = await this.host.compiler.change(w, index, made.boxes);
+    const compiled = await this.host.compiler.follow(w, index, made.boxes);
     const box = boxRound(made.boxes);
     const parts = compiled.compiled?.parts ?? 0;
     const materialSwaps = compiled.compiled?.materialSwaps ?? [];
@@ -322,7 +325,7 @@ export class LayerStrokes {
     to.push({ ...top, id: await w.undo.put(cellsBack), layer: { id: l.id, dug: await w.undo.put(dugBack) } });
     const t1 = performance.now();
     const boxes = top.boxes ?? [top.box];
-    const compiled = await this.host.compiler.change(w, stack.findIndex((x) => x.id === l.id), boxes);
+    const compiled = await this.host.compiler.follow(w, stack.findIndex((x) => x.id === l.id), boxes);
     const answer = await this.answer(w, op, requestId, top.stroke, top.cells, top.box, boxes, compiled, l.id, t0, t1);
     return this.remember(w, requestId, answer);
   }
@@ -366,7 +369,7 @@ export class LayerStrokes {
   }
 
   /** The stack written as given (the layers' files as the world holds them now): a refusal, or null once written. */
-  private writeStack(w: OpenWorld, s: LayerStack): { ok: false; error: VoxelWorldError } | null {
+  writeStack(w: OpenWorld, s: LayerStack): { ok: false; error: VoxelWorldError } | null {
     const now = new Map((w.manifest.layers ?? []).map((l) => [l.id, l]));
     const layers = s.layers.map((l) => {
       const held = now.get(l.id);
@@ -401,7 +404,7 @@ export class LayerStrokes {
     }
     to.push(top);
     const boxes = holding.flatMap((l) => this.filesBoxes(w, l));
-    const compiled = boxes.length === 0 ? null : await this.host.compiler.change(w, Math.max(0, goneAt - 1), boxes);
+    const compiled = boxes.length === 0 ? null : await this.host.compiler.follow(w, Math.max(0, goneAt - 1), boxes);
     if (compiled === null) this.host.compiler.rekey(w);
     const answer = await this.answer(w, op, requestId, top.stroke, 0, boxRound(boxes), boxes, compiled ?? { compiled: null, queued: 0 }, undefined, t0, performance.now());
     return this.remember(w, requestId, answer);
@@ -421,14 +424,14 @@ export class LayerStrokes {
   }
 
   /** A layered change's answer: the compiled chunks it wrote now (followed by the far field), the columns left queued. */
-  private async answer(w: OpenWorld, op: VoxelCommandApplied['op'], requestId: string | null, stroke: number, cells: number, box: CellBox, boxes: readonly CellBox[], compiled: { compiled: LayerCompiled | null; queued: number }, layer: number | undefined, t0: number, t1: number): Promise<VoxelCommandApplied> {
+  async answer(w: OpenWorld, op: VoxelCommandApplied['op'], requestId: string | null, stroke: number, cells: number, box: CellBox, boxes: readonly CellBox[], compiled: { compiled: LayerCompiled | null; queued: number }, layer: number | undefined, t0: number, t1: number): Promise<VoxelCommandApplied> {
     const c = compiled.compiled;
     const chunks = c?.chunks ?? [];
     const far = chunks.length === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks);
     return { ok: true, op, requestId, world: w.name, revision: w.manifest.revision, far, cells, chunks, box, ...(boxes.length > 1 ? { boxes } : {}), parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke, duplicated: false, ms: { apply: t1 - t0, save: performance.now() - t1 }, layers: { queued: compiled.queued, ...(layer !== undefined ? { layer } : {}) } };
   }
 
-  private remember(w: OpenWorld, requestId: string | null, answer: VoxelCommandApplied): VoxelCommandApplied {
+  remember(w: OpenWorld, requestId: string | null, answer: VoxelCommandApplied): VoxelCommandApplied {
     if (requestId !== null) {
       w.answers.set(requestId, answer);
       if (w.answers.size > ANSWERS_KEPT) w.answers.delete(w.answers.keys().next().value!);

@@ -8,7 +8,8 @@
  */
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { chunkGrid, chunksPerRegionSide, dirtyReach, LAYER_KIND_FORMS, LAYER_KIND_TABLE, layerContentKey, parseColumnGridFileName, parseRegionFileName, type CellBox, type KeyedLayer, type KeyedSource, type RegionLayout } from '@thirdlight/voxel';
+import { chunkGrid, chunksPerRegionSide, dirtyReach, LAYER_KIND_FORMS, LAYER_KIND_TABLE, layerContentKey, parseColumnGridFileName, parseRegionFileName, SPLINE_WRITER, SPLINE_WRITER_VERSION, type CellBox, type KeyedLayer, type KeyedSource, type RegionLayout, type SplineVoxelDefinition } from '@thirdlight/voxel';
+import { sha256HexOfText } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import type { VoxelWorldManifest } from './voxel-world-manifest';
@@ -76,6 +77,28 @@ function reachRegions(m: VoxelWorldManifest, layers: readonly VoxelLayer[]): num
   return Math.ceil(cells / m.footprint);
 }
 
+/** The splines writing into a world, in their objects' id order: the spline layer's source. */
+export type StackSplines = ReadonlyArray<{ readonly entityId: string; readonly definition: SplineVoxelDefinition }>;
+
+/** What a spline's writer writes, as a key's source digest (kept by definition: a course is hashed once). */
+const splineDigests = new WeakMap<SplineVoxelDefinition, string>();
+function splineDigest(d: SplineVoxelDefinition): string {
+  let h = splineDigests.get(d);
+  if (h === undefined) splineDigests.set(d, (h = sha256HexOfText(`${SPLINE_WRITER_VERSION}\u0000${JSON.stringify(d)}`)));
+  return h;
+}
+
+/** A spline's name among a key's sources. */
+const splineSource = (entityId: string): string => `spline:${entityId}`;
+
+/** The region columns a spline's course box meets (none: it writes nothing). */
+function splineRegions(m: VoxelWorldManifest, d: SplineVoxelDefinition): { x0: number; x1: number; z0: number; z1: number } | null {
+  const b = SPLINE_WRITER.box(d);
+  if (b === null) return null;
+  const f = m.footprint;
+  return { x0: Math.floor(b.minX / f), x1: Math.floor(b.maxX / f), z0: Math.floor(b.minZ / f), z1: Math.floor(b.maxZ / f) };
+}
+
 /** Digests of source files by path, kept while the file's stamp holds (a file is read once a change). */
 export class SourceDigests {
   private readonly held = new Map<string, { stamp: string; digest: string }>();
@@ -100,7 +123,7 @@ export class SourceDigests {
  * evaluator's version, each layer's entry in order, and the digests of the
  * source files in reach.
  */
-export function regionColumnKey(worldDir: string, m: VoxelWorldManifest, layers: readonly VoxelLayer[], rx: number, rz: number, digests: SourceDigests): string {
+export function regionColumnKey(worldDir: string, m: VoxelWorldManifest, layers: readonly VoxelLayer[], rx: number, rz: number, digests: SourceDigests, splines: StackSplines = []): string {
   const reach = reachRegions(m, layers);
   const keyed: KeyedLayer[] = layers.map((l) => ({ id: l.id, kind: l.kind, on: l.on, mask: l.mask?.on === true, settings: l.settings }));
   const sources: KeyedSource[] = [];
@@ -111,16 +134,30 @@ export function regionColumnKey(worldDir: string, m: VoxelWorldManifest, layers:
       if (at === null || Math.abs(at[0] - rx) > reach || Math.abs(at[1] - rz) > reach) continue;
       sources.push({ layer: l.id, file: name, digest: digests.digest(join(worldDir, layerFolder(l.id), name)) });
     }
+    // The spline layer's source: each spline whose course box meets the region, by what its writer writes.
+    if (l.kind !== 'spline') continue;
+    for (const s of splines) {
+      const at = splineRegions(m, s.definition);
+      if (at === null || rx < at.x0 - reach || rx > at.x1 + reach || rz < at.z0 - reach || rz > at.z1 + reach) continue;
+      sources.push({ layer: l.id, file: splineSource(s.entityId), digest: splineDigest(s.definition) });
+    }
   }
   return layerContentKey({ layers: keyed, sources });
 }
 
-/** Every region column a stack's sources or the compiled files cover. */
-export function stackRegions(m: VoxelWorldManifest, layers: readonly VoxelLayer[]): Set<string> {
+/** Every region column a stack's sources (its splines' course boxes with them) or the compiled files cover. */
+export function stackRegions(m: VoxelWorldManifest, layers: readonly VoxelLayer[], splines: StackSplines = []): Set<string> {
   const out = new Set<string>();
-  for (const l of layers) for (const name of layerSourceFiles(l)) {
-    const at = layerFileRegion(m.layout, l, name);
-    if (at !== null) out.add(regionKey(at[0], at[1]));
+  for (const l of layers) {
+    for (const name of layerSourceFiles(l)) {
+      const at = layerFileRegion(m.layout, l, name);
+      if (at !== null) out.add(regionKey(at[0], at[1]));
+    }
+    if (l.kind !== 'spline' || !l.on) continue;
+    for (const s of splines) {
+      const at = splineRegions(m, s.definition);
+      if (at !== null) for (let rx = at.x0; rx <= at.x1; rx++) for (let rz = at.z0; rz <= at.z1; rz++) out.add(regionKey(rx, rz));
+    }
   }
   for (const name of m.regions) {
     const at = parseRegionFileName(m.layout, name);

@@ -4,7 +4,8 @@
  * (nothing to compile: the open finds every key current), the base layer holds what deleting the road, the lake and
  * the fog through their commands gives (the ground back under the road, the pit dry, the air clear), the files the
  * removals did not touch are links to the world grid's, the road's record is gone, and the painted cell is a misfit
- * in Problems.
+ * in Problems. Then the road is the spline layer's: moved, it gives the ground back where it was (no record kept), a
+ * cell painted by hand over it in the Hand edits layer stays as painted, and the move's undo brings the road back.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -158,5 +159,49 @@ describe('an existing world made a layer stack', () => {
     // A second time is refused.
     const again = await backend._test.voxelWorlds.layers.adopt(PROJECT, WORLD);
     expect(again.ok ? null : again.error.code).toBe('layers_exist');
+  }, 120_000);
+
+  it('moves the road on the spline layer: the ground comes back where it was, a hand edit over it stays', async () => {
+    const grid = async (): Promise<VoxelStoreCandidate> => storeOf('grid-0', readVoxelWorldManifest(worldDir).regions);
+    const baseStore = await storeOf('layers/0', readVoxelWorldManifest(worldDir).layers![0]!.files);
+    /** Cells where the compiled grid differs from the base over the strip the road leaves (z [16, 30], clear of the lake's bank and the fog). */
+    const leftStrip = (g: VoxelStoreCandidate): number => {
+      let n = 0;
+      for (let x = -30; x < 90; x++) for (let z = 16; z <= 30; z++) for (let y = -16; y < 16; y++) if (at(g, x, y, z) !== at(baseStore, x, y, z)) n++;
+      return n;
+    };
+    expect(leftStrip(await grid())).toBeGreaterThan(0);
+    // A cell of the road painted by hand: it lands in the Hand edits layer, over the spline layer.
+    const hand = readVoxelWorldManifest(worldDir).layers!.find((l) => l.name === 'Hand edits')!.id;
+    const painted = await post({ op: 'editVoxels', projectId: PROJECT, requestId: `req-${randomBytes(16).toString('hex')}`, args: { world: WORLD, command: { v: 8, grid: 0, kind: 'fill', min: [24, -1, 0], max: [24, -1, 0], mode: 'paint', voxel: { material: PAINT, role: VOXEL_ROLE.terrain, wetness: 0 } } } });
+    expect(painted.status, JSON.stringify(painted.json)).toBe(200);
+    expect((painted.json['layers'] as { layer: number }).layer).toBe(hand);
+    expect(valueMaterial(at(await grid(), 24, -1, 0))).toBe(PAINT);
+    expect(valueMaterial(at(await grid(), 0, -1, -10))).toBe(ROAD);
+
+    // The road moved 8 m toward −z: one command; the spline layer compiles the boxes it leaves and takes.
+    const moved = await cmd('setComponent', { entityId: road, component: 'spline', value: { points: [{ at: [-10, 0, -18] }, { at: [12, 0, -8] }, { at: [34, 0, 2] }], width: 6, voxels: ROAD_VOXELS } });
+    expect(moved.status, JSON.stringify(moved.json)).toBe(200);
+    await backend._test.voxelWorlds.layers.settled(PROJECT, WORLD);
+    let g = await grid();
+    // The ground is back where the road was: the compiled grid equals the base over the strip it left.
+    expect(leftStrip(g)).toBe(0);
+    expect(at(g, 0, -1, -10)).toBe(at(baseStore, 0, -1, -10));
+    expect(valueMaterial(at(g, 24, -1, -16))).toBe(ROAD);
+    // The hand edit stays as painted where the road left; the misfit kept in the base shows as the base holds it.
+    expect(valueMaterial(at(g, 24, -1, 0))).toBe(PAINT);
+    expect(at(g, -14, -1, -20)).toBe(at(baseStore, -14, -1, -20));
+    // No record of what the road replaced is kept.
+    expect(existsSync(join(worldDir, 'structures', `${road}.tlvo`))).toBe(false);
+
+    // The move undone (the project's one undo): the road back over its old course.
+    const undo = await post(commandEnvelope('undo', PROJECT, await revision(), {}, null));
+    expect(undo.status, JSON.stringify(undo.json)).toBe(200);
+    await backend._test.voxelWorlds.layers.settled(PROJECT, WORLD);
+    g = await grid();
+    expect(valueMaterial(at(g, 0, -1, -10))).toBe(ROAD);
+    expect(leftStrip(g)).toBeGreaterThan(0);
+    expect(at(g, 24, -1, -16)).toBe(at(baseStore, 24, -1, -16));
+    expect(valueMaterial(at(g, 24, -1, 0))).toBe(PAINT);
   }, 120_000);
 });

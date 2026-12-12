@@ -395,6 +395,16 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
   (Hand edits, made with the stack); the view folds the target layer on even when it is off. A layer op's undo takes
   the layer out but never un-makes the stack (adoption is one way). An empty layer added or taken out re-keys every
   region instead of compiling (no compiled cell moves); one taken out holding files compiles its regions.
+- 2026-12-12 (56.6/56.8 agent): `editLayer` args are `{world, command}`, the command's own `world` must match. Paint of the
+  same material keeps the larger weight; another material replaces a column only at a weight at least the old one's;
+  erase scales the weight down and clears the material at 0. Smooth reads the composite at the layer (itself
+  included) over a 5×5 column kernel (`EDIT_LAYER_SMOOTH_COLUMNS` 2). A mask op on a layer without a mask switches
+  one on; its undo takes it away when no mask file is left. A compile after a stroke's stores are saved never
+  throws out of the stroke (`LayerCompiler.follow` requeues), so the stroke always has its undo step; a batch whose
+  grid write fails puts the grid back, counts it, and stops the runner (`stats.stopped`); the reopen recompiles by keys.
+  Splines of a layered world keep no record: a write compiles box(before) ∪ box(after); a spline layer is inserted
+  above the base when missing, and adoption adds one when the scenes' splines write the world. Spline sources key as
+  `spline:<entity id>`; `staleSplines` is empty for a layered world.
 - 2026-12-12 (56.5 agent): until the media tail (56.9) and the spline layer (56.8), a write a layered world's grid would
   take directly is refused `world_grid_compiled` (cells put back), and a structure grid stroke there follows no body;
   a heightmap import into a layered world writes the base layer and the reopen compiles it (its step compares the
@@ -414,7 +424,9 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.3 | done — compile runner (`voxel-layer-runner.ts`, fold jobs on the far threads, `FocusQueue` in shared with the far recolour on it, keys, links, cache, focus route + Scene view hint); 11 unit tests, 4b87470a |
 | 56.4 | done — `adoptWorld` / `VoxelWorlds.layers.adopt`: base linked to `grid-0/`, splines, water and fog taken out of it by their removal paths, keys written, records gone, misfits to Problems; 1 unit test over HTTP, 04dcafb5 |
 | 56.5 | done — strokes land on sculpt layers (view under `applyEdit`, cells/dug stores, two undo records, compile after), Hand edits layers with the stack, `addVoxelLayer` (adopts first), base-layer imports, direct grid writes refused `world_grid_compiled`; 3 unit tests, 1e16914e |
-| 56.6–56.13 (56a) | not started (approved 2026-12-11) |
+| 56.6 | done — `editLayer` on height and paint layers (raise, lower, smooth, flatten, paint, erase, mask) into TLVC grids, undo kind 3 tiles, compile following; a compile whose write fails keeps the stroke's undo step and requeues; 6 unit tests, COMMIT |
+| 56.8 | done — spline layer folded over the composite below; layered worlds keep no TLVO record or misfit, compile box(before)∪box(after); adopted spline worlds take strokes; 1 unit test over HTTP + 1 fold test, COMMIT |
+| 56.7, 56.9–56.13 (56a) | not started (approved 2026-12-11) |
 | 56.14–56.21 (56b) | not started |
 
 ## Results
@@ -606,6 +618,34 @@ kept and nothing compiled, also after a reopen). Not built: the media tail (56.9
 layered compile and a body change in a layered world is refused; spline writes wait for 56.8 (a world adopted with
 splines holds an `on` spline layer, so its strokes are refused `layer_not_built` until then); the editor's layer
 target (56.11) and the status line for a hidden stroke. Nothing visual; nothing unverified beyond those.
+
+### 56.6 — height and paint layers, masks, `editLayer` (2026-12-12)
+
+Voxel `layers/column-dabs.ts` (`dabCoverage`, `editLayerForm`, `applyColumnOp`, `EDIT_LAYER_SMOOTH_COLUMNS`): dab
+coverage per column (whole inside radius − rim, falling to 0 at the radius), and each op on a TLVC tile. Workspace
+`voxel-layer-column-strokes.ts` (`LayerColumnStrokes`, as `VoxelWorlds.layers.columns`): `editLayer` (command op,
+one path for browser and MCP) reads the layer's region grids, writes changed tiles, saves the grid files with the
+manifest in one staged write, keeps undo kind 3 tiles (`HistoryEntry.columns`), then the compile follows (in command
+up to 16 columns, else queued). Refusals: `layer_not_manual`, `layer_wrong_kind`, `layer_not_built`, `no_change`.
+The 56.5 gap: `LayerCompiler.follow` replaces `change` after a save (sculpt, column and spline strokes) and never
+throws; a failed batch write rolls the grid back, requeues and stops the runner. Unit tests
+`packages/workspace/src/voxel-layer-columns.test.ts` (6, real files): paint follows a raised hill, flatten holds over
+a dug and a piled base; a half mask keeps 211 of 448 painted columns; swapping two paint layers swaps the winner;
+smooth evens a step, undo/redo byte for byte; a radius-330 stroke (over 341 chunks of columns) is queued, not
+refused, and settles; refusals; a failed compile write keeps the undo step and a fresh open compiles it. Not built:
+the editor's brush target (56.11), so nothing seen in the browser (unverified).
+
+### 56.8 — splines on the stack (2026-12-12)
+
+The spline kind is folded (`foldSpline` in `layers/fold.ts`): each spline's delta is computed over the composite
+below, as `rewriteInWorld` does over a world. Spline definitions enter the column tasks, the stroke view and the
+region keys. Workspace `voxel-layer-splines.ts` (`LayerSplines`): a spline write on a layered world compiles the
+union of the old and new boxes and keeps no TLVO record; its undo and redo recompile those boxes. An unlayered world
+keeps today's path. A world adopted with splines now compiles and takes strokes. Unit tests: `fold.test.ts` (+1, the
+fold equals `rewriteInWorld` for two crossing roads), `voxel-layer-base.test.ts` (+1 over HTTP: moving the road gives
+the old strip back as the base, 0 cells differ; a hand paint over the road survives; no `.tlvo`; undo brings the road
+back). Not built: water and fog bodies along a moved road are not re-filled (media tail, 56.9; a lake's bank beside
+the old road keeps its wet cells).
 
 ## 10. Left out, noted for later
 

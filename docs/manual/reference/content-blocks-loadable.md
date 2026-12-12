@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 The resources (prefabs, materials, dialogue, …) a script may load by address or label; Play and export ship them even when no scene uses them.
 
 - In every project: no
-- Written by: [`setLabels`](ops-detail-a-s.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
+- Written by: [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ Named collision layers colliders are in and script queries filter by (3D; "defau
 Names of the light layers by number (editor labels: objects, lights and scripts use the layer masks).
 
 - In every project: no
-- Written by: [`setLightLayers`](ops-detail-a-s.md#op-setLightLayers)
+- Written by: [`setLightLayers`](ops-detail-s-w.md#op-setLightLayers)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -50,7 +50,7 @@ Names of the light layers by number (editor labels: objects, lights and scripts 
 The servers the game may connect to. A script opens a connection by the id (ctx.net.open); Play connects to the Play address when there is one; an export writes the addresses to network.json beside index.html (editable on the server without exporting again).
 
 - In every project: no
-- Written by: [`setNetEndpoints`](ops-detail-a-s.md#op-setNetEndpoints)
+- Written by: [`setNetEndpoints`](ops-detail-s-w.md#op-setNetEndpoints)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -166,7 +166,7 @@ The scenes loaded when the game starts (without a flow).
 Imported models, audio, textures and fonts (their versions are written by the importer).
 
 - In every project: yes
-- Written by: [`publishAsset`](ops-detail-a-s.md#op-publishAsset), [`setAssetOptions`](ops-detail-a-s.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset), [`importAssets`](ops-detail-a-s.md#op-importAssets), [`setLabels`](ops-detail-a-s.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
+- Written by: [`publishAsset`](ops-detail-a-s.md#op-publishAsset), [`setAssetOptions`](ops-detail-a-s.md#op-setAssetOptions), [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset), [`importAssets`](ops-detail-a-s.md#op-importAssets), [`setLabels`](ops-detail-s-w.md#op-setLabels), [`setAddress`](ops-detail-a-s.md#op-setAddress)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -263,7 +263,7 @@ Which script sources the owner acknowledged.
 Each scene's saved lighting (written by the lighting bake).
 
 - In every project: no
-- Written by: [`setLighting`](ops-detail-a-s.md#op-setLighting)
+- Written by: [`setLighting`](ops-detail-s-w.md#op-setLighting)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

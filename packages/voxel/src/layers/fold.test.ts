@@ -7,7 +7,11 @@
  * layers keeping different columns. Counts and bytes, never time.
  */
 import { describe, expect, it } from 'vitest';
-import { recordValue, SHAPE_FULL, valueMaterial, valueRole, valueShape, VOXEL_ROLE } from '../record';
+import { chunkGrid } from '../coords';
+import { createWorldStore } from '../palette-store';
+import { readValue, recordValue, SHAPE_FULL, valueMaterial, valueOf, valueRole, valueShape, VOXEL_ROLE, type VoxelRecord } from '../record';
+import { SPLINE_WRITER, type SplineVoxelDefinition } from '../structures/spline-writer';
+import { emptyWorldRecord, rewriteInWorld } from '../structures/world-writer';
 import { columnTileSide, type ColumnTile } from './column-grid';
 import { layerWorldSeed } from './column-hash';
 import { columnHeight, columnTop, foldBox, type FoldBox } from './column-writer';
@@ -261,7 +265,7 @@ describe('the kind table', () => {
     expect(LAYER_KIND_TABLE.spline.compositeReach({})).toBe('boxes');
     expect(LAYER_KIND_TABLE.props.compositeReach({})).toBeNull();
     expect(LAYER_KIND_TABLE.height.brush).toEqual(['raise', 'lower', 'smooth', 'flatten', 'maskPaint', 'maskErase']);
-    expect(LAYER_KINDS.filter((k) => LAYER_KIND_TABLE[k].folded)).toEqual(['base', 'sculpt', 'height', 'paint', 'props']);
+    expect(LAYER_KINDS.filter((k) => LAYER_KIND_TABLE[k].folded)).toEqual(['base', 'sculpt', 'height', 'paint', 'spline', 'props']);
     // A paint change under a biome layer grows by the biome's composite reach; a biome map change by its blend.
     const layers = [
       { kind: 'base' as const, settings: {} },
@@ -272,5 +276,50 @@ describe('the kind table', () => {
     expect(dirtyReach(layers, 1)).toBe(16 + 1);
     expect(dirtyReach(layers, 2)).toBe(24 + 1);
     expect(dirtyReach([...layers.slice(0, 2), { ...layers[2]!, on: false }, layers[3]!], 1)).toBe(1);
+  });
+});
+
+describe('a spline layer', () => {
+  it('writes each spline as its writer writes it into a world, chunk column by chunk column in any order', () => {
+    const g = chunkGrid(16);
+    const height = (x: number, z: number): number => 4 + Math.round(2 * Math.sin(x / 7) + Math.cos(z / 5));
+    const cellAt = (x: number, y: number, z: number): number => (y >= -8 && y < height(x, z) ? recordValue(y === height(x, z) - 1 ? 3 : 2, VOXEL_ROLE.terrain, SHAPE_FULL, 0) : 0);
+    // Two roads crossing, the second written over the first, over ground in a world store: what a world writes.
+    const course = (pts: number[][]): number[] => {
+      const out: number[] = [];
+      for (let k = 0; k + 1 < pts.length; k++) {
+        const [a, b] = [pts[k]!, pts[k + 1]!];
+        const steps = Math.ceil(Math.hypot(b[0]! - a[0]!, b[2]! - a[2]!) / 0.25);
+        for (let i = 0; i < steps; i++) out.push(...a.map((v, j) => v + ((b[j]! - v) * i) / steps));
+      }
+      return [...out, ...pts[pts.length - 1]!];
+    };
+    const road = (pts: number[][], material: number): SplineVoxelDefinition => ({ generator: 1, kind: 'road', material, bed: { material: 9, depth: 1 }, depth: 1, shoulder: { width: 1, slope: 1 }, clear: 1, samples: course(pts), closed: false, bodies: [] });
+    const defs = [road([[-6, 2, -3, 3], [10, 3, 4, 3]], 20), road([[0, 2, -8, 2], [2, 2, 9, 2]], 21)];
+    const store = createWorldStore(g);
+    const r: VoxelRecord = { material: 0, role: 0, shape: 0, wetness: 0 };
+    for (let x = -16; x < 32; x++) for (let z = -16; z < 32; z++) for (let y = -8; y < 16; y++) if (cellAt(x, y, z) !== 0) store.setVoxel(x, y, z, readValue(cellAt(x, y, z), r));
+    for (const d of defs) rewriteInWorld(SPLINE_WRITER, store, emptyWorldRecord(g), d);
+    const want = (x: number, y: number, z: number): number => valueOf(store.voxelAt(x, y, z, r));
+    // The fold over each chunk column (rows −8 … 23), in two orders: every cell as the world holds it.
+    const layers: FoldLayer[] = [BASE, { id: 1, kind: 'spline', edge: 16, definitions: defs }];
+    const cols: Array<[number, number]> = [];
+    for (let cx = -1; cx < 2; cx++) for (let cz = -1; cz < 2; cz++) cols.push([cx, cz]);
+    let written = 0;
+    for (const order of [cols, [...cols].reverse()]) {
+      for (const [cx, cz] of order) {
+        const b = foldChunkColumn(cx, cz, 16, -8, 32, 0, (box) => box.values.forEach((_, i) => (box.values[i] = cellAt(box.ox + Math.floor(i / (box.sz * box.sy)), box.oy + (i % box.sy), box.oz + (Math.floor(i / box.sy) % box.sz)))), () => layers, ctx);
+        for (let x = 0; x < 16; x++) {
+          for (let z = 0; z < 16; z++) {
+            for (let y = 0; y < 32; y++) {
+              const v = b.values[(x * 16 + z) * 32 + y]!;
+              expect(v, `${b.ox + x},${y - 8},${b.oz + z}`).toBe(want(b.ox + x, y - 8, b.oz + z));
+              if (v !== cellAt(b.ox + x, y - 8, b.oz + z)) written++;
+            }
+          }
+        }
+      }
+    }
+    expect(written).toBeGreaterThan(200);
   });
 });

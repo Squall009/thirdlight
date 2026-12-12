@@ -223,7 +223,7 @@ export class VoxelWorlds {
     this.farGather = new FarFollow((key, before, chunks, channels) => this.farFollowRun(key, before, chunks, channels), opts.farFollowSettleMs);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
-    this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles, layerParts) => this.save(w, undefined, undefined, undefined, layerFiles, layerParts), nextStroke: () => this.nextStroke++, waterWorld: (w) => this.waterWorld(w), waterTable: (w) => (this.opts.scenes === undefined ? null : voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name)), farAfter: (w, before, chunks) => this.farAfter(w, before, chunks), media: async (w) => {
+    this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), refresh: (w) => this.refresh(w), save: (w, layerFiles, layerParts) => this.save(w, undefined, undefined, undefined, layerFiles, layerParts), nextStroke: () => this.nextStroke++, waterWorld: (w) => this.waterWorld(w), waterTable: (w) => (this.opts.scenes === undefined ? null : voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name)), farAfter: (w, before, chunks) => this.farAfter(w, before, chunks), splines: (w) => (this.opts.scenes === undefined ? [] : worldSplineChanges(this.opts.scenes(w.projectId), w.name).map((c) => ({ entityId: c.entityId, definition: c.definition! }))), media: async (w) => {
       const lattices = latticeGridsOf(this.opts, w, this.generator);
       return { water: await this.waterWorld(w), bodies: waterBodiesOf(this.opts, w), lattices, fog: placeFogBodies(fogBodiesOf(this.opts, w), lattices) };
     } });
@@ -784,7 +784,7 @@ export class VoxelWorlds {
     const args = envelope.args;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return refuse('invalid_request', 'validation', 'args must be an object', '/args');
     const a = args as Record<string, unknown>;
-    const allowed = op === 'editVoxels' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
+    const allowed = op === 'editVoxels' || op === 'editLayer' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
     const extra = Object.keys(a).find((k) => !allowed.includes(k));
     if (extra !== undefined) return refuse('invalid_request', 'validation', `unknown field ${extra}`, `/args/${extra}`);
     if (typeof a.world !== 'string') return refuse('invalid_request', 'validation', 'args.world names the voxel world', '/args/world');
@@ -810,6 +810,8 @@ export class VoxelWorlds {
     if (changes.length === 0) return [];
     const w = await this.worlds.load(projectId, world);
     if ('ok' in w) return [];
+    // A layered world's splines are its spline layer's, compiled from the scenes as they are: never stale, no record.
+    if (w.manifest.layers !== undefined) return [];
     return queued(w, () => staleSplines({ world: w.world, record: (id) => this.recordOf(w, id) }, changes));
   }
 
@@ -1032,9 +1034,16 @@ export class VoxelWorlds {
     const layered = w.manifest.layers !== undefined;
     // A layered world's hand edits land on its layers, and its layer ops change its stack: the compile writes its grid.
     if (op === 'addVoxelLayer') return this.layers.strokes.add(w, a, requestId);
+    if (op === 'editLayer') return this.layers.columns.stroke(w, a, requestId);
+    if (op === SPLINE_WRITE_OP && layered) return this.layers.splines.write(w, a.changes as readonly SplineChange[], requestId);
     if ((op === 'undo' || op === 'redo') && layered) {
       const top = (op === 'undo' ? w.history : w.redo).at(-1);
-      if (top !== undefined && top.stroke === stroke && (top.layer !== undefined || top.stack !== undefined)) return this.layers.strokes.step(w, op, op === 'undo' ? w.history : w.redo, op === 'undo' ? w.redo : w.history, requestId);
+      const [from, to] = op === 'undo' ? [w.history, w.redo] : [w.redo, w.history];
+      if (top !== undefined && top.stroke === stroke) {
+        if (top.layer !== undefined || top.stack !== undefined) return this.layers.strokes.step(w, op, from, to, requestId);
+        if (top.columns !== undefined) return this.layers.columns.step(w, op, from, to, requestId);
+        if (top.compile !== undefined) return this.layers.splines.step(w, op, from, to, requestId);
+      }
     }
     if (op === 'writeKitTestScene' && layered) {
       const l = editLayerOf(w.manifest.layers!);
@@ -1235,7 +1244,7 @@ export class VoxelWorlds {
       // Only the compile writes a layered world's grid: a writer that would write it directly is refused, its cells put back.
       this.undoInto(w, record);
       this.water.forget(worldKey(w));
-      return refuse('world_grid_compiled', 'conflict', `voxel world ${w.name} is a layer stack: its world grid is written only by the stack's compile, and ${op} would write it directly (water and fog bodies follow the compile with the media tail, splines with the spline layer: not built yet)`);
+      return refuse('world_grid_compiled', 'conflict', `voxel world ${w.name} is a layer stack: its world grid is written only by the stack's compile, and ${op} would write it directly (water and fog bodies follow the compile with the media tail: not built yet)`);
     }
     const t1 = performance.now();
     const structural = op === STRUCTURE_WRITE_OP || stepped?.structural === true;

@@ -71,8 +71,8 @@ export async function writeSplineChanges(worlds: VoxelWorlds, projectId: string,
     const b = now.get(id);
     if (a !== undefined && b !== undefined && a.world === b.world && a.key === b.key) continue;
     if (b !== undefined && b.world === null) return { ok: false, error: { code: 'reference_missing', cls: 'validation', message: b.why!, path: '/components/spline/voxels' } };
-    if (a?.world != null && a.world !== b?.world) add(a.world, { entityId: id, definition: null });
-    if (b?.world != null) add(b.world, { entityId: id, definition: b.definition });
+    if (a?.world != null && a.world !== b?.world) add(a.world, { entityId: id, definition: null, before: a.definition });
+    if (b?.world != null) add(b.world, { entityId: id, definition: b.definition, before: a?.world === b.world ? a.definition : null });
   }
   const voxels: VoxelCommandApplied[] = [];
   const boxes = new Map<string, CellBox[]>();

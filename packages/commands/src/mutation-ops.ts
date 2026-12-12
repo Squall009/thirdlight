@@ -152,14 +152,14 @@ export const MUTATION_OPS: readonly MutationOp[] = [...M1_MUTATION_OPS, ...CONTE
 
 /**
  * The voxel world ops: a new world made, one stroke edit, the engine's kit test scene
- * written into a box, or a layer added to a world's stack. They ride the command route and envelope like every op (so the
+ * written into a box, a layer added to a world's stack, or a column stroke on a layer's grid. They ride the command route and envelope like every op (so the
  * editor and MCP send them the same way), but a voxel world keeps its own
  * revision and undo records beside its files, so the workspace's voxel worlds
  * apply them, not the project pipeline: they are not in MUTATION_OPS. They
  * are taken back and applied again by the project's one `undo` / `redo`,
  * which follows every edit, scene or voxel, in the order it was made.
  */
-export const VOXEL_WORLD_OPS = ['createVoxelWorld', 'deleteVoxelWorld', 'renameVoxelWorld', 'importHeightmap', 'editVoxels', 'rewriteSplines', 'writeKitTestScene', 'plantsErase', 'plantsMove', 'plantsAdd', 'plantsRestore', 'addVoxelLayer'] as const;
+export const VOXEL_WORLD_OPS = ['createVoxelWorld', 'deleteVoxelWorld', 'renameVoxelWorld', 'importHeightmap', 'editVoxels', 'rewriteSplines', 'writeKitTestScene', 'plantsErase', 'plantsMove', 'plantsAdd', 'plantsRestore', 'addVoxelLayer', 'editLayer'] as const;
 export type VoxelWorldOp = (typeof VOXEL_WORLD_OPS)[number];
 
 export function isVoxelWorldOp(op: unknown): op is VoxelWorldOp {

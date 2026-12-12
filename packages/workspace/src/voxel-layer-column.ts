@@ -34,6 +34,8 @@ import {
   foldRing,
   HEIGHT_GRID,
   LAYER_HEIGHT_STEPS,
+  columnHeight,
+  columnTop,
   LAYER_KIND_TABLE,
   layerWorldSeed,
   localIndex,
@@ -48,6 +50,8 @@ import {
   RegionIndex,
   REGION_OPEN_PREFETCH,
   regionIndexEnd,
+  SPLINE_WRITER,
+  SURFACE_NO_ROW,
   valueMaterial,
   valueRole,
   valueShape,
@@ -66,6 +70,7 @@ import {
   type RegionFilePrefix,
   type RegionFootprint,
   type RegionLayout,
+  type SplineVoxelDefinition,
 } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { pickStore, zstdCompress, zstdDecompress } from './voxel-world-files';
@@ -103,6 +108,8 @@ export interface LayerColumnTask {
   readonly cz: number;
   /** Start from the cache below the selected layer where it holds the column's region (absent: fold from the base). */
   readonly cache?: LayerCacheUse;
+  /** The splines writing into the world, in their objects' id order: the spline layer's source. */
+  readonly splines?: readonly SplineVoxelDefinition[];
 }
 
 /** A cache job: a whole region folded below the selected layer, its cache files written. */
@@ -116,6 +123,7 @@ export interface LayerCacheTask {
   /** The cache's folder and the selected layer's place in the stack. */
   readonly dir: string;
   readonly index: number;
+  readonly splines?: readonly SplineVoxelDefinition[];
 }
 
 export type LayerTask = LayerColumnTask | LayerCacheTask;
@@ -363,6 +371,7 @@ class StackSources {
     readonly worldDir: string,
     readonly world: LayerWorldInfo,
     readonly layers: readonly VoxelLayer[],
+    readonly splines: readonly SplineVoxelDefinition[] = [],
   ) {
     this.grid = chunkGrid(world.edge);
     this.worldSeed = layerWorldSeed(hexToBytes(world.worldId));
@@ -477,6 +486,14 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
       case 'paint':
         out.push({ id: l.id, kind: 'paint', depthM: l.settings.depthM, grid: src.reader(l, 'c', PAINT_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null });
         break;
+      case 'spline': {
+        const meets = src.splines.filter((d) => {
+          const b = SPLINE_WRITER.box(d);
+          return b !== null && b.minX < box.ox + box.sx && b.maxX >= box.ox && b.minZ < box.oz + box.sz && b.maxZ >= box.oz;
+        });
+        out.push({ id: l.id, kind: 'spline', edge: src.world.edge, definitions: meets });
+        break;
+      }
       case 'props':
         out.push({ id: l.id, kind: 'props' });
         break;
@@ -487,12 +504,24 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
   return out;
 }
 
-/** The chunk rows a column is folded over: every row a 3D store holds there, then as high as a height layer can lift its top. */
+/**
+ * The chunk rows a column is folded over: every row a 3D store holds there, the rows of each spline's course box that
+ * meets the column, then as high as a height layer can lift its top.
+ */
 function columnRows(src: StackSources, layers: readonly VoxelLayer[], start: RangeStore, cx: number, cz: number): { lo: number; hi: number } | null {
   const rows: number[] = [...start.chunksAt(cx, cz)];
-  for (const l of layers) if (l.on && l.kind === 'sculpt') rows.push(...src.store(l, 'r').chunksAt(cx, cz), ...src.store(l, 'd').chunksAt(cx, cz));
-  if (rows.length === 0) return null;
   const e = src.grid.edge;
+  for (const l of layers) {
+    if (!l.on) continue;
+    if (l.kind === 'sculpt') rows.push(...src.store(l, 'r').chunksAt(cx, cz), ...src.store(l, 'd').chunksAt(cx, cz));
+    if (l.kind !== 'spline') continue;
+    for (const d of src.splines) {
+      const b = SPLINE_WRITER.box(d);
+      if (b === null || b.maxX < cx * e || b.minX >= cx * e + e || b.maxZ < cz * e || b.minZ >= cz * e + e) continue;
+      rows.push(Math.floor(b.minY / e), Math.floor(b.maxY / e));
+    }
+  }
+  if (rows.length === 0) return null;
   const lo = Math.min(...rows);
   let hi = Math.max(...rows);
   for (const l of layers) if (l.on && l.kind === 'height') hi = Math.max(hi, Math.floor(src.heightReach(l, cx, cz, (hi + 1) * e - 1) / e));
@@ -546,7 +575,7 @@ function startOf(src: StackSources, task: LayerColumnTask): { start: RangeStore;
 
 /** A column job: the column folded and compared with the compiled files. */
 export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
-  const src = new StackSources(task.worldDir, task.world, task.layers);
+  const src = new StackSources(task.worldDir, task.world, task.layers, task.splines);
   const codec = new ChunkCodec(src.grid);
   const compiled = new RangeStore(join(task.worldDir, gridFolder(WORLD_GRID_ID)), src.grid, task.world, new Set(task.compiled));
   const { start, layers, cached } = startOf(src, task);
@@ -584,7 +613,7 @@ export function foldLayerColumn(task: LayerColumnTask): LayerColumnResult {
 
 /** A cache job: every column of a region folded below the selected layer, its cache files written. */
 export function foldLayerCache(task: LayerCacheTask): LayerCacheResult {
-  const src = new StackSources(task.worldDir, task.world, task.layers);
+  const src = new StackSources(task.worldDir, task.world, task.layers, task.splines);
   const codec = new ChunkCodec(src.grid);
   const g = src.grid;
   const e = g.edge;
@@ -636,8 +665,8 @@ export function foldLayerCache(task: LayerCacheTask): LayerCacheResult {
  * view a stroke edits), as codec bytes a chunk (null: air), folded a chunk column at a time as a compile folds it.
  * Chunks outside a column's folded rows are air: nothing of these layers reaches there.
  */
-export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>): Map<string, Uint8Array | null> {
-  const src = new StackSources(worldDir, world, layers);
+export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], chunks: ReadonlyArray<{ readonly cx: number; readonly cy: number; readonly cz: number }>, splines: readonly SplineVoxelDefinition[] = []): Map<string, Uint8Array | null> {
+  const src = new StackSources(worldDir, world, layers, splines);
   const codec = new ChunkCodec(src.grid);
   const e = src.grid.edge;
   const byColumn = new Map<string, number[]>();
@@ -661,6 +690,34 @@ export function foldLayerView(worldDir: string, world: LayerWorldInfo, layers: r
       outOfBox(folded.box, src.grid, cx, cy, cz, now);
       out.set(`${cx},${cy},${cz}`, codec.bytes(cx, cy, cz, now));
     }
+  }
+  return out;
+}
+
+/**
+ * The height of each column's top surface (height steps; NaN: no top) of the composite of a stack's bottom layers
+ * (`layers`: the base first, up to and with the layer a column stroke reads at), over chunk columns, folded as a
+ * compile folds them. By chunk column (`cx,cz`): its columns, x fastest.
+ */
+export function foldColumnHeights(worldDir: string, world: LayerWorldInfo, layers: readonly VoxelLayer[], columns: ReadonlyArray<readonly [number, number]>, splines: readonly SplineVoxelDefinition[] = []): Map<string, Float64Array> {
+  const src = new StackSources(worldDir, world, layers, splines);
+  const codec = new ChunkCodec(src.grid);
+  const e = src.grid.edge;
+  const out = new Map<string, Float64Array>();
+  for (const [cx, cz] of columns) {
+    const h = new Float64Array(e * e).fill(Number.NaN);
+    const folded = foldColumn(src, codec, src.store(layers[0]!), layers.slice(1), cx, cz);
+    if (folded !== null) {
+      const b = folded.box;
+      for (let x = 0; x < e; x++) {
+        for (let z = 0; z < e; z++) {
+          const c = x * b.sz + z;
+          const t = columnTop(b, c);
+          if (t !== SURFACE_NO_ROW) h[z * e + x] = columnHeight(b, c, t);
+        }
+      }
+    }
+    out.set(`${cx},${cz}`, h);
   }
   return out;
 }

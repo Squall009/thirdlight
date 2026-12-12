@@ -35,9 +35,9 @@ import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, statS
 import { join } from 'node:path';
 import { FocusQueue } from '@thirdlight/shared';
 import { gridFolder, type VoxelWorldManifest } from './voxel-world-manifest';
-import { chunkGrid, chunksPerRegionSide, LAYER_CACHE_BUDGET_BYTES, parseRegionFileName, WORLD_GRID_ID, type CellBox } from '@thirdlight/voxel';
-import { compiledLayers, columnKey, keyXZ, layerDirtyColumns, regionColumnFiles, regionColumnKey, regionColumns, regionKey, regionOfColumn, SourceDigests, stackRegions } from './voxel-layer-keys';
-import { foldLayerColumn, type LayerColumnResult, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
+import { chunkGrid, chunksPerRegionSide, LAYER_CACHE_BUDGET_BYTES, parseRegionFileName, WORLD_GRID_ID, type CellBox, type ChunkUndo } from '@thirdlight/voxel';
+import { compiledLayers, columnKey, keyXZ, layerDirtyColumns, regionColumnFiles, regionColumnKey, regionColumns, regionKey, regionOfColumn, SourceDigests, stackRegions, type StackSplines } from './voxel-layer-keys';
+import { foldLayerColumn, type LayerColumnResult, type LayerColumnTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
 import { COMPILED_KEYS_FILE, LAYER_CACHE_SEGMENTS, layerCacheDir, readCompiledKeys, readLayerCacheKeys, writeCompiledKeys, writeLayerCacheKeys } from './voxel-layer-files';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { fileStamp, worldKey, type OpenWorld } from './voxel-world-answers';
@@ -76,6 +76,8 @@ export interface LayerRunnerHost {
   readonly threads: number;
   /** The project's folder (its cache folder is under it). */
   projectDir(projectId: string): string | null;
+  /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
+  splines(w: OpenWorld): StackSplines;
 }
 
 export interface LayerRunnerOptions {
@@ -103,6 +105,13 @@ export interface LayerRunnerStats {
   links: number;
   /** Columns each batch wrote, in order. */
   batchColumns: number[];
+  /**
+   * Writes of compiled columns that failed (the columns queued again), and why the last run stopped (null: none
+   * did): a world whose run stopped compiles no more in this process, and its regions' keys stay behind, so the next
+   * open compiles them.
+   */
+  failedWrites: number;
+  stopped: string | null;
 }
 
 interface CacheState {
@@ -132,7 +141,12 @@ interface WorldRun {
   readonly digests: SourceDigests;
 }
 
-const emptyStats = (): LayerRunnerStats => ({ batches: 0, columns: 0, inCommand: 0, stale: 0, peakInFlight: 0, peakHeldCells: 0, evaluated: 0, cacheHits: 0, cacheRegions: 0, cacheDropped: 0, links: 0, batchColumns: [] });
+const emptyStats = (): LayerRunnerStats => ({ batches: 0, columns: 0, inCommand: 0, stale: 0, peakInFlight: 0, peakHeldCells: 0, evaluated: 0, cacheHits: 0, cacheRegions: 0, cacheDropped: 0, links: 0, batchColumns: [], failedWrites: 0, stopped: null });
+
+/** A compile's write of the world grid failed: its columns are queued again, the grid in memory as on disk. */
+export class LayerCompileWriteFailed extends Error {
+  override readonly name = 'LayerCompileWriteFailed';
+}
 
 /** A box of no cells (an answer that names its chunks). */
 const NO_BOX: CellBox = { minX: 0, minY: 0, minZ: 0, maxX: -1, maxY: -1, maxZ: -1 };
@@ -170,6 +184,11 @@ export class LayerCompiler {
     return compiledLayers(w.manifest.layers ?? []);
   }
 
+  /** The splines a fold reads now: none unless the stack holds a spline layer that is on. */
+  private splinesOf(w: OpenWorld): StackSplines {
+    return (w.manifest.layers ?? []).some((l) => l.kind === 'spline' && l.on) ? this.host.splines(w) : [];
+  }
+
   private enqueue(s: WorldRun, col: string): void {
     s.gen.set(col, (s.gen.get(col) ?? 0) + 1);
     s.queue.add(col);
@@ -196,9 +215,10 @@ export class LayerCompiler {
         s.queue.delete(c);
         s.gen.set(c, (s.gen.get(c) ?? 0) + 1);
       }
+      const splines = this.splinesOf(w).map((x) => x.definition);
       const results = [...cols].map((c) => {
         const [cx, cz] = keyXZ(c);
-        const r = foldLayerColumn({ kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz) });
+        const r = foldLayerColumn({ kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines });
         this.count(s, r);
         return r;
       });
@@ -209,13 +229,39 @@ export class LayerCompiler {
         s.outstanding.get(r)?.delete(c);
         s.due.add(r);
       }
-      const compiled = await this.write(s, results);
+      let compiled: LayerCompiled | null;
+      try {
+        compiled = await this.write(s, results);
+      } catch (e) {
+        if (!(e instanceof LayerCompileWriteFailed)) throw e;
+        // The columns wait in the queue again: the runner writes them in its next batch.
+        this.kick(s);
+        return { compiled: null, queued: cols.size };
+      }
       this.kick(s);
       return { compiled, queued: 0 };
     }
     for (const c of cols) this.enqueue(s, c);
     this.kick(s);
     return { compiled: null, queued: cols.size };
+  }
+
+  /**
+   * {@link change} after a layer's files are written, which never throws: a change whose compile in its command fails
+   * (a fold that cannot read a file, a write refused) is queued for the runner instead, so the layer edit already on
+   * disk keeps its undo step and the grid follows it in a batch (or, once the runner stops, at the next open, by its
+   * keys).
+   */
+  async follow(w: OpenWorld, from: number, boxes: readonly CellBox[]): Promise<{ compiled: LayerCompiled | null; queued: number }> {
+    try {
+      return await this.change(w, from, boxes);
+    } catch {
+      const s = this.stateOf(w);
+      const cols = layerDirtyColumns(this.layersOf(w), from, boxes, w.manifest.edge);
+      for (const c of cols) this.enqueue(s, c);
+      this.kick(s);
+      return { compiled: null, queued: cols.size };
+    }
   }
 
   /**
@@ -226,7 +272,7 @@ export class LayerCompiler {
   rekey(w: OpenWorld): void {
     if (w.manifest.layers === undefined) return;
     const s = this.stateOf(w);
-    for (const r of stackRegions(w.manifest, this.layersOf(w))) if ((s.outstanding.get(r)?.size ?? 0) === 0) s.due.add(r);
+    for (const r of stackRegions(w.manifest, this.layersOf(w), this.splinesOf(w))) if ((s.outstanding.get(r)?.size ?? 0) === 0) s.due.add(r);
     this.writeKeys(s);
   }
 
@@ -249,10 +295,11 @@ export class LayerCompiler {
     if (w.manifest.layers === undefined) return 0;
     const s = this.stateOf(w);
     const layers = this.layersOf(w);
+    const splines = this.splinesOf(w);
     let n = 0;
-    for (const r of stackRegions(w.manifest, layers)) {
+    for (const r of stackRegions(w.manifest, layers, splines)) {
       const [rx, rz] = keyXZ(r);
-      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests);
+      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests, splines);
       const files = regionColumnFiles(w.manifest.layout, w.manifest.regions, rx, rz);
       if (files.length > 0 && files.every((f) => s.keys.get(f) === key)) continue;
       for (const c of regionColumns(w.manifest, rx, rz)) this.enqueue(s, c);
@@ -283,6 +330,7 @@ export class LayerCompiler {
     // What an earlier run cached stays where its key still holds.
     const kept = readLayerCacheKeys(projectDir, w.name, layerId!) ?? new Map<string, string>();
     const below = layers.slice(0, index);
+    const splines = this.splinesOf(w);
     const byRegion = new Map<string, string[]>();
     for (const name of kept.keys()) {
       const at = parseRegionFileName(w.manifest.layout, name);
@@ -292,11 +340,11 @@ export class LayerCompiler {
     }
     for (const [r, files] of byRegion) {
       const [rx, rz] = keyXZ(r);
-      const key = regionColumnKey(w.dir, w.manifest, below, rx, rz, s.digests);
+      const key = regionColumnKey(w.dir, w.manifest, below, rx, rz, s.digests, splines);
       if (files.every((f) => kept.get(f) === key && existsSync(join(dir, f)))) cache.regions.set(r, { files, bytes: files.reduce((n, f) => n + statSync(join(dir, f)).size, 0), key });
     }
     cache.queue.setFocus(regionFocus(w.manifest, s.queue.focus));
-    for (const r of stackRegions(w.manifest, below)) if (!cache.regions.has(r)) cache.queue.add(r);
+    for (const r of stackRegions(w.manifest, below, splines)) if (!cache.regions.has(r)) cache.queue.add(r);
     s.cache = cache;
     this.saveCacheKeys(s);
     this.kick(s);
@@ -400,9 +448,13 @@ export class LayerCompiler {
   }
 
   private kick(s: WorldRun): void {
-    if (s.running !== null || s.stopped) return;
+    if (s.running !== null || s.stopped || s.stats.stopped !== null) return;
     if (s.queue.size === 0 && (s.cache?.queue.size ?? 0) === 0 && s.due.size === 0) return;
-    s.running = this.loop(s).finally(() => {
+    // A run that cannot write stops here: its columns stay outstanding and their regions' keys behind (the next open compiles them).
+    const run = this.loop(s).catch((e: unknown) => {
+      s.stats.stopped = e instanceof Error ? e.message : String(e);
+    });
+    s.running = run.finally(() => {
       s.running = null;
       // A change queued while the last batch was written starts the next run.
       if (!s.stopped && (s.queue.size > 0 || (s.cache?.queue.size ?? 0) > 0)) this.kick(s);
@@ -436,6 +488,7 @@ export class LayerCompiler {
     const inFlight = new Map<string, Promise<{ col: string; gen: number; r: LayerResult }>>();
     const done: LayerColumnResult[] = [];
     let taken = 0;
+    let splines: LayerColumnTask['splines'];
     for (;;) {
       const timeUp = !first && performance.now() - t0 >= LAYER_COMPILE_BATCH_MS;
       while (!s.stopped && !timeUp && inFlight.size < this.host.threads && taken < cap && s.queue.size > 0) {
@@ -444,7 +497,8 @@ export class LayerCompiler {
         const [cx, cz] = keyXZ(col);
         const layers = this.layersOf(w);
         const gen = s.gen.get(col) ?? 0;
-        const task: LayerTask = { kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz) };
+        splines ??= this.splinesOf(w).map((x) => x.definition);
+        const task: LayerTask = { kind: 'column', worldDir: w.dir, world: this.info(w.manifest), layers, compiled: this.compiledFilesOf(w, cx, cz), cx, cz, ...this.cacheUse(s, layers, cx, cz), splines };
         inFlight.set(col, this.host.run(task).then((r) => ({ col, gen, r })));
         taken++;
         s.stats.peakInFlight = Math.max(s.stats.peakInFlight, inFlight.size);
@@ -492,6 +546,8 @@ export class LayerCompiler {
     let parts = 0;
     const swaps = new Set<number>();
     const e = w.manifest.edge;
+    // The chunks as memory holds them before: put back if the write fails.
+    const before: ChunkUndo[] = chunks.map(([cx, cy, cz]) => ({ grid: WORLD_GRID_ID, cx, cy, cz, before: { kind: 'image', bytes: w.world.store.encodeChunk(cx, cy, cz) } }));
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
     for (const r of results) {
@@ -512,8 +568,15 @@ export class LayerCompiler {
     let tags = new Map<string, string | null>();
     if (chunks.length > 0) {
       const saved = this.host.save(w);
+      if (!saved.ok) {
+        // The grid in memory goes back to what its files hold, and the columns wait again: a later batch writes them.
+        w.world.undo(before);
+        s.stats.failedWrites++;
+        for (const r of results) this.enqueue(s, columnKey(r.cx, r.cz));
+        w.world.trim();
+        throw new LayerCompileWriteFailed(`voxel world ${w.name}: the compile's write failed: ${saved.why}`);
+      }
       w.world.trim();
-      if (!saved.ok) throw new Error(`voxel world ${w.name}: the compile's write failed: ${saved.why}`);
       tags = saved.tags;
     }
     this.writeKeys(s);
@@ -526,13 +589,15 @@ export class LayerCompiler {
   private writeKeys(s: WorldRun): void {
     const w = s.w;
     const layers = this.layersOf(w);
+    let splines: StackSplines | undefined;
     let changed = false;
     for (const r of [...s.due]) {
       if ((s.outstanding.get(r)?.size ?? 0) > 0) continue;
       s.due.delete(r);
       s.outstanding.delete(r);
       const [rx, rz] = keyXZ(r);
-      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests);
+      splines ??= this.splinesOf(w);
+      const key = regionColumnKey(w.dir, w.manifest, layers, rx, rz, s.digests, splines);
       const files = regionColumnFiles(w.manifest.layout, w.manifest.regions, rx, rz);
       for (const [name] of [...s.keys].filter(([n]) => {
         const at = parseRegionFileName(w.manifest.layout, n);
@@ -583,9 +648,10 @@ export class LayerCompiler {
     const index = this.cacheIndex(s, layers);
     if (index <= 0) return;
     const [rx, rz] = keyXZ(r);
-    const key = regionColumnKey(w.dir, w.manifest, layers.slice(0, index), rx, rz, s.digests);
+    const splines = this.splinesOf(w);
+    const key = regionColumnKey(w.dir, w.manifest, layers.slice(0, index), rx, rz, s.digests, splines);
     mkdirSync(c.dir, { recursive: true });
-    const made = await this.host.run({ kind: 'cache', worldDir: w.dir, world: this.info(w.manifest), layers, rx, rz, dir: c.dir, index });
+    const made = await this.host.run({ kind: 'cache', worldDir: w.dir, world: this.info(w.manifest), layers, rx, rz, dir: c.dir, index, splines: splines.map((x) => x.definition) });
     if (made.kind !== 'cache' || s.cache !== c || s.stopped) return;
     s.stats.cacheRegions++;
     s.stats.peakHeldCells = Math.max(s.stats.peakHeldCells, made.heldCells);

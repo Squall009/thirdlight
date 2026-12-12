@@ -14,6 +14,9 @@ import { adoptWorld, type LayerAdopted, type WorldMedia } from './voxel-layer-ad
 import { LayerCompiler, type LayerCompiled, type LayerRunnerStats } from './voxel-layer-runner';
 import { runLayerTaskHere, type FarCacheJobs } from './voxel-far-jobs';
 import { LayerStrokes, type LayerStoreSave } from './voxel-layer-strokes';
+import { LayerColumnStrokes } from './voxel-layer-column-strokes';
+import type { StackSplines } from './voxel-layer-keys';
+import { LayerSplines } from './voxel-layer-splines';
 import type { WaterWorld } from './voxel-water';
 import type { WaterTableSpec } from './voxel-water-table';
 import { layerFolder, type VoxelLayer } from './voxel-world-layers';
@@ -40,6 +43,8 @@ export interface LayerWorldsHost {
   media(w: OpenWorld): Promise<WorldMedia>;
   /** The far follow of changed world chunks, as after a stroke. */
   farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
+  /** The splines the project's scenes write into the world now, in their objects' id order (the spline layer's source). */
+  splines(w: OpenWorld): StackSplines;
 }
 
 /** A change of a world's stack: its layer files (null: the file goes), the stack's entries (absent: as they are), and the boxes it changed from layer `from` (its place in the stack) up. */
@@ -59,6 +64,10 @@ export class VoxelWorldLayers {
   readonly compiler: LayerCompiler;
   /** Strokes into sculpt layers and layer ops (voxel-layer-strokes.ts). */
   readonly strokes: LayerStrokes;
+  /** Column strokes into height and paint layers and their masks (voxel-layer-column-strokes.ts). */
+  readonly columns: LayerColumnStrokes;
+  /** The splines' changes of layered worlds (voxel-layer-splines.ts). */
+  readonly splines: LayerSplines;
 
   constructor(private readonly host: LayerWorldsHost) {
     const why = (out: Exclude<StagedOutcome, { ok: true }>): string => (out.kind === 'external' ? `changed on disk outside this backend: ${out.changed.join(', ')}` : out.why);
@@ -73,6 +82,7 @@ export class VoxelWorldLayers {
         run: (task) => (host.farJobs.layers ?? runLayerTaskHere)(task),
         threads: host.farJobs.layerThreads ?? 1,
         projectDir: (projectId) => host.opts.projectDir(projectId),
+        splines: (w) => host.splines(w),
       },
       { ...(host.opts.layerCacheBudgetBytes !== undefined ? { cacheBudgetBytes: host.opts.layerCacheBudgetBytes } : {}) },
     );
@@ -88,7 +98,10 @@ export class VoxelWorldLayers {
         const out = await this.adoptHere(w);
         return out.ok ? null : out;
       },
+      splines: (w) => host.splines(w),
     });
+    this.columns = new LayerColumnStrokes({ compiler: this.compiler, strokes: this.strokes, save: (w, files) => host.save(w, files), nextStroke: () => host.nextStroke(), splines: (w) => host.splines(w) });
+    this.splines = new LayerSplines({ compiler: this.compiler, strokes: this.strokes, nextStroke: () => host.nextStroke() });
   }
 
   /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow). */
@@ -159,7 +172,7 @@ export class VoxelWorldLayers {
 
   /** {@link adopt} inside the world's queue, after its checks. */
   private async adoptHere(w: OpenWorld): Promise<LayerAdopted | { ok: false; error: VoxelWorldError }> {
-    const out = await adoptWorld(w, { media: (x) => this.host.media(x), save: (x) => this.host.save(x) });
+    const out = await adoptWorld(w, { media: (x) => this.host.media(x), save: (x) => this.host.save(x), splines: (x) => this.host.splines(x) });
     if (!out.ok) return out;
     this.compiler.stop(worldKey(w));
     this.compiler.opened(w);

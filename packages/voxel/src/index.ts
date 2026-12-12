@@ -573,4 +573,5 @@ export { layerColumnHash, layerColumnThreshold, layerWorldSeed } from './layers/
 export { columnHeight, columnTop, foldBox, moveColumnTop, paintColumnTop, type FoldBox } from './layers/column-writer';
 export { columnReader, foldChunkColumn, foldLayers, foldRing, type ColumnReader, type FoldContext, type FoldCounts, type FoldLayer } from './layers/fold';
 export { flattenSample, raiseSample, sampleHeight, type HeightSample } from './layers/height-dabs';
+export { applyColumnOp, dabCoverage, EDIT_LAYER_SMOOTH_COLUMNS, editLayerForm, type ColumnOpReads, type TileCoverage } from './layers/column-dabs';
 export { dirtyReach, LAYER_KIND_TABLE, type LayerDirties, type LayerKindRow, type LayerReach } from './layers/kinds';

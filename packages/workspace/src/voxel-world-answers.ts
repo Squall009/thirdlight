@@ -177,6 +177,19 @@ export type VoxelWorldOpArgs =
        * line: undo takes the added layer out again (a world made a stack stays one), redo adds it again.
        */
       args: { world: string; kind: 'sculpt' | 'height' | 'paint'; name?: string; below?: number };
+    }
+  | {
+      op: 'editLayer';
+      /**
+       * A column stroke on a height or paint layer's own grid, or on its mask (`editLayer` v1: one brush drag, sent at
+       * its release). `command.world` is `world`. `raise` / `lower` add `strength` height steps (16 a cell) to the
+       * height layer's delta; `flatten` moves its target toward `target` (height steps) and its weight toward whole by
+       * `strength` (0 … 1); `smooth` adds the delta that evens the ground as it stands at the layer now; `paint` writes
+       * `material` at `strength` of the whole weight, `erase` takes weight away; `maskPaint` / `maskErase` raise or
+       * lower the layer's mask (a mask painted on a layer without one switches it on). Coverage is whole within
+       * `radius − rim` cells of a dab and falls to none at `radius`.
+       */
+      args: { world: string; command: { v: 1; world: string; layer: number; op: 'raise' | 'lower' | 'smooth' | 'flatten' | 'paint' | 'erase' | 'maskPaint' | 'maskErase'; dabs: number[]; radius: number; rim: number; strength?: number; material?: number; target?: number } };
     };
 
 /** Why a world, a file or a command was refused. */
@@ -445,9 +458,10 @@ export interface VoxelCommandApplied {
   readonly followed?: readonly VoxelCommandApplied[];
   /**
    * A layered world's change: the layer it wrote (a stroke's sculpt layer, the layer a layer op added), and the chunk
-   * columns its compile left queued (written later in batches, each on the editors' feed as `compileLayers`).
+   * columns its compile left queued (written later in batches, each on the editors' feed as `compileLayers`); for a
+   * column stroke, the samples of the layer's grid it changed.
    */
-  readonly layers?: { readonly queued: number; readonly layer?: number };
+  readonly layers?: { readonly queued: number; readonly layer?: number; readonly samples?: number };
 }
 
 export type VoxelCommandResult = VoxelCommandApplied | { ok: false; error: VoxelWorldError };
@@ -483,6 +497,16 @@ export interface HistoryEntry {
   readonly layer?: { readonly id: number; readonly dug: number };
   /** A layer op: the world's stack before and after it. */
   readonly stack?: { readonly before: LayerStack; readonly after: LayerStack };
+  /**
+   * A column stroke (`editLayer`): the layer whose grid tiles its record (`id`) holds, and whether the stroke switched
+   * the layer's mask on (a mask painted on a layer that had none: taken off again when an undo leaves it no file).
+   */
+  readonly columns?: { readonly layer: number; readonly maskMade: boolean };
+  /**
+   * A change of a layer's source held outside the world (the splines, in the scenes): its undo and redo compile its
+   * boxes again from that layer up, reading the source as the project holds it then.
+   */
+  readonly compile?: { readonly layer: number; readonly boxes: ReadonlyArray<Readonly<CellBox>> };
 }
 
 /** A world's stack as its manifest lists it. */

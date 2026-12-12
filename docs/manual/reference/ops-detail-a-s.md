@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setNetEndpoints)
+# Command op arguments (acknowledgeBehaviorTrust to setKit)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -487,6 +487,17 @@ Arguments (`args`):
 { entityId: string; edits: unknown[] }
 ```
 
+<a id="op-editLayer"></a>
+## editLayer
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A column stroke on a layered world's height or paint layer (`command.layer`), or on its mask: the layer's grid files change, never a voxel, and the stack's compile writes the world grid after it (inside the command when small, the answer's `layers.queued` columns later in batches); the answer's `layers.samples` counts the samples it changed. No chunk or column cap: a stroke's undo is the grid tiles it changed. A generated layer is refused with `layer_not_manual`, a layer of another kind with `layer_wrong_kind` (a voxel stroke, `editVoxels`, edits a sculpt layer), a world that is no stack or an unknown layer with `layer_not_found`, a heightmap or biome layer (or a stack holding one) with `layer_not_built`, a stroke that changes no sample with `no_change`. One undo step: undo writes the tiles back and compiles again (a mask the stroke switched on goes when no file of it is left), redo writes them again.
+
+Arguments (`args`):
+
+```ts
+{ world: string; command: { v: 1; world: string; layer: number; op: 'raise' | 'lower' | 'smooth' | 'flatten' | 'paint' | 'erase' | 'maskPaint' | 'maskErase'; dabs: number[]; radius: number; rim: number; strength?: number; material?: number; target?: number } }
+```
+
 <a id="op-editTerrain"></a>
 ## editTerrain
 
@@ -501,7 +512,7 @@ Arguments (`args`):
 <a id="op-editVoxels"></a>
 ## editVoxels
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A stroke that changes no voxel is refused with `no_change`. In a layered world it lands on a sculpt layer (`command.layer`, or the Hand edits layer when it names none), never on the world grid: the stack's compile writes the grid after it (inside the command when small, the answer's `layers.queued` columns later in batches). A stroke naming a generated layer is refused with `layer_not_manual`, a height or paint layer with `layer_wrong_kind`; a stack holding a layer the compile does not evaluate yet with `layer_not_built`. Any other write a layered world's grid would take directly (a water or fog body, a spline) is refused with `world_grid_compiled`.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A stroke that changes no voxel is refused with `no_change`. In a layered world it lands on a sculpt layer (`command.layer`, or the Hand edits layer when it names none), never on the world grid: the stack's compile writes the grid after it (inside the command when small, the answer's `layers.queued` columns later in batches). A stroke naming a generated layer is refused with `layer_not_manual`, a height or paint layer with `layer_wrong_kind`; a stack holding a layer the compile does not evaluate yet with `layer_not_built`. Any other write a layered world's grid would take directly (a water or fog body) is refused with `world_grid_compiled`; a spline writes there through the stack's spline layer (the boxes it leaves and takes compiled again, no record kept).
 
 Arguments (`args`):
 
@@ -1190,95 +1201,3 @@ Arguments (`args`):
 ```
 
 Types: [`RetiredObject`](types-p-u.md#type-retired-object).
-
-<a id="op-setLabels"></a>
-## setLabels
-
-Writes: [`content.loadable`](content-blocks-loadable.md#content-loadable), [`content.assets`](content-blocks-loadable.md#content-assets).
-
-Arguments (`args`):
-
-```ts
-/** `setLabels` args: labels added to and removed from every item named. */
-interface SetLabelsArgs {
-  items: LoadableItemRef[];
-  add?: string[];
-  remove?: string[];
-}
-```
-
-<a id="op-setLighting"></a>
-## setLighting
-
-Writes: [`content.lighting`](content-blocks-loadable.md#content-lighting).
-
-Arguments (`args`):
-
-```ts
-{ sceneId: string; lighting: LightingBake | null }
-```
-
-Types: [`LightingBake`](types-g-p.md#type-lighting-bake).
-
-<a id="op-setLightLayers"></a>
-## setLightLayers
-
-Writes: [`content.lightLayers`](content-blocks-loadable.md#content-lightLayers).
-
-Arguments (`args`):
-
-```ts
-{ layers: string[] }
-```
-
-<a id="op-setMaterial"></a>
-## setMaterial
-
-Writes: [`content.materials`](content-blocks-materials.md#content-materials).
-
-Arguments (`args`):
-
-```ts
-{ material: MaterialDef }
-```
-
-Types: [`MaterialDef`](types-g-p.md#type-material-def).
-
-<a id="op-setMaterialProfile"></a>
-## setMaterialProfile
-
-Writes: [`content.materialProfiles`](content-blocks-animators.md#content-materialProfiles).
-
-Arguments (`args`):
-
-```ts
-{ profile: MaterialProfile }
-```
-
-Types: [`MaterialProfile`](types-g-p.md#type-material-profile).
-
-<a id="op-setModes"></a>
-## setModes
-
-Writes: [`content.modes`](content-blocks-animators.md#content-modes).
-
-Arguments (`args`):
-
-```ts
-{ modes: GameMode[] }
-```
-
-Types: [`GameMode`](types-g-p.md#type-game-mode).
-
-<a id="op-setNetEndpoints"></a>
-## setNetEndpoints
-
-Writes: [`content.netEndpoints`](content-blocks-loadable.md#content-netEndpoints).
-
-Arguments (`args`):
-
-```ts
-{ endpoints: NetEndpoint[] }
-```
-
-Types: [`NetEndpoint`](types-g-p.md#type-net-endpoint).

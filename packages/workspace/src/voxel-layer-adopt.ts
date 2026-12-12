@@ -10,7 +10,9 @@
  * record put back, a water body cleared with its bank, a fog body's gas
  * cleared), each a write to the base's own files only, so the stack writes
  * them back over the base and a later move gives the ground back. The
- * splines' records go: the spline layer owns what they wrote from now on.
+ * splines' records go: the spline layer owns what they wrote from now on
+ * (its fold writes the scenes' splines over the base, and the compiled
+ * keys name them, so the world opens current).
  * Cells changed by hand since a spline wrote them stay in the base as they
  * are (the record's removal leaves them alone) and are answered as misfits,
  * for Problems.
@@ -21,7 +23,8 @@ import type { SceneWaterBody } from '@thirdlight/project-model';
 import { BASE_LAYER_ID, CellSet, emptyWorldRecord } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
 import { rewriteFog, type FogPlaced } from './voxel-fog';
-import { compiledLayers, keyXZ, regionColumnFiles, regionColumnKey, SourceDigests, stackRegions } from './voxel-layer-keys';
+import { compiledLayers, keyXZ, regionColumnFiles, regionColumnKey, SourceDigests, stackRegions, type StackSplines } from './voxel-layer-keys';
+import { splineLayerEntry } from './voxel-layer-splines';
 import { COMPILED_KEYS_FILE, writeCompiledKeys } from './voxel-layer-files';
 import type { PropGrid } from './voxel-props';
 import { applySplineChanges, listedSplineRecords, readSplineRecord, splineRecordFile, SPLINE_RECORDS_FOLDER } from './voxel-spline-writes';
@@ -45,6 +48,8 @@ export interface LayerAdoptHost {
   media(w: OpenWorld): Promise<WorldMedia>;
   /** The world's staged write: its next manifest (and any edited chunks: none here). */
   save(w: OpenWorld, layerFiles?: readonly StagedFile[]): { ok: true; tags: Map<string, string | null> } | Exclude<StagedOutcome, { ok: true }>;
+  /** The splines the project's scenes write into the world now, in their objects' id order. */
+  splines(w: OpenWorld): StackSplines;
 }
 
 /** A cell a spline wrote that was changed by hand since: it stays in the base as it is (world cells). */
@@ -71,8 +76,6 @@ export interface LayerAdopted {
   readonly misfits: readonly LayerBaseMisfit[];
 }
 
-/** The spline layer's entry: what the world's splines write, over everything below. */
-const splineLayer = (id: number): VoxelLayer => ({ id, kind: 'spline', name: 'Splines', on: true, files: [], settings: {} }) as VoxelLayer;
 
 /**
  * Makes a world without layers a stack of its base (and a spline layer when splines wrote into it) and its Hand edits
@@ -111,16 +114,18 @@ export async function adoptWorld(w: OpenWorld, host: LayerAdoptHost): Promise<La
   base.save();
   const files = base.listedRegions();
   const layers: VoxelLayer[] = [{ id: BASE_LAYER_ID, kind: 'base', name: 'Base', on: true, files, settings: {} } as VoxelLayer];
-  if (splineIds.length > 0) layers.push(splineLayer(BASE_LAYER_ID + 1));
+  // The spline layer writes the splines back over the base: those that wrote here, and those the scenes write here now.
+  const splines = host.splines(w);
+  if (splineIds.length > 0 || splines.length > 0) layers.push(splineLayerEntry(BASE_LAYER_ID + 1));
   // Where hand edits land from now on: they hold nothing yet, so the compile is still the world grid as it is.
   layers.push(...handEditsLayers(layers.length));
   const next = { ...w.manifest, layers, nextLayer: layers.length };
   // The world grid is the stack's compile as it stands: its keys are written before the manifest names the stack.
   const digests = new SourceDigests();
   const keys = new Map<string, string>();
-  for (const r of stackRegions(next, compiledLayers(layers))) {
+  for (const r of stackRegions(next, compiledLayers(layers), splines)) {
     const [rx, rz] = keyXZ(r);
-    const key = regionColumnKey(w.dir, next, compiledLayers(layers), rx, rz, digests);
+    const key = regionColumnKey(w.dir, next, compiledLayers(layers), rx, rz, digests, splines);
     for (const f of regionColumnFiles(next.layout, next.regions, rx, rz)) keys.set(f, key);
   }
   const keysPath = join(w.dir, COMPILED_KEYS_FILE);

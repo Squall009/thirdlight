@@ -16,9 +16,15 @@
  * - `paint`: the top surface's fill-role cells down to the layer's depth
  *   take its material where its weight times the mask beats the column's
  *   hash (column-hash.ts);
+ * - `spline`: each spline's writer (structures/spline-writer.ts) over the
+ *   composite below as its ground, in the order given, a spline reading
+ *   what the ones before it wrote (the writer reads and writes its own
+ *   columns only, so its reach is its box);
  * - `props`: composed at read over the compiled cells, never folded in.
  */
-import { VOXEL_SIZE_M } from '../coords';
+import { CellDelta } from '../cell-delta';
+import { chunkGrid, VOXEL_SIZE_M, type ChunkEdge } from '../coords';
+import { SPLINE_WRITER, type SplineVoxelDefinition } from '../structures/spline-writer';
 import { MATERIAL_ID_MAX } from '../record';
 import { SURFACE_NO_ROW } from '../surface-fields';
 import { columnTileSamples, columnTileSide, type ColumnData, type ColumnTile } from './column-grid';
@@ -66,6 +72,13 @@ export type FoldLayer = { readonly id: number; readonly on?: boolean } & (
     }
   | { readonly kind: 'height'; readonly grid: ColumnReader; readonly mask: ColumnReader | null }
   | { readonly kind: 'paint'; readonly depthM: number; readonly grid: ColumnReader; readonly mask: ColumnReader | null }
+  | {
+      readonly kind: 'spline';
+      /** The world's chunk edge (the writer works a chunk at a time). */
+      readonly edge: ChunkEdge;
+      /** The splines writing into the world, in their order (their object ids'). */
+      readonly definitions: readonly SplineVoxelDefinition[];
+    }
   | { readonly kind: 'props' }
 );
 
@@ -155,6 +168,66 @@ function foldPaint(box: FoldBox, layerId: number, depthM: number, grid: ColumnRe
 }
 
 /**
+ * Each spline written over the box as its writer writes it into a world: what it writes is worked out over the
+ * composite as it is before that spline (the ground it reads, cells outside the box read as air), then written. The
+ * box must hold the rows of its course box where it meets a column.
+ */
+function foldSpline(box: FoldBox, edge: ChunkEdge, defs: readonly SplineVoxelDefinition[]): number {
+  const grid = chunkGrid(edge);
+  const s = grid.shift;
+  const ground = {
+    value: (x: number, y: number, z: number): number => {
+      const bx = x - box.ox;
+      const by = y - box.oy;
+      const bz = z - box.oz;
+      if (bx < 0 || by < 0 || bz < 0 || bx >= box.sx || by >= box.sy || bz >= box.sz) return 0;
+      return box.values[(bx * box.sz + bz) * box.sy + by]!;
+    },
+  };
+  let changed = 0;
+  const delta = new CellDelta();
+  const at: number[] = [];
+  const to: number[] = [];
+  for (const def of defs) {
+    const b = SPLINE_WRITER.box(def);
+    if (b === null) continue;
+    const x0 = Math.max(b.minX, box.ox);
+    const x1 = Math.min(b.maxX, box.ox + box.sx - 1);
+    const y0 = Math.max(b.minY, box.oy);
+    const y1 = Math.min(b.maxY, box.oy + box.sy - 1);
+    const z0 = Math.max(b.minZ, box.oz);
+    const z1 = Math.min(b.maxZ, box.oz + box.sz - 1);
+    if (x0 > x1 || y0 > y1 || z0 > z1) continue;
+    at.length = 0;
+    to.length = 0;
+    for (let cx = x0 >> s; cx <= x1 >> s; cx++) {
+      for (let cz = z0 >> s; cz <= z1 >> s; cz++) {
+        for (let cy = y0 >> s; cy <= y1 >> s; cy++) {
+          delta.count = 0;
+          SPLINE_WRITER.chunk(def, grid, cx, cy, cz, ground, delta);
+          for (let k = 0; k < delta.count; k++) {
+            const i = delta.cells[k]!;
+            const bx = (cx << s) + (i >>> (s << 1)) - box.ox;
+            const by = (cy << s) + (i & grid.mask) - box.oy;
+            const bz = (cz << s) + ((i >>> s) & grid.mask) - box.oz;
+            if (bx < 0 || by < 0 || bz < 0 || bx >= box.sx || by >= box.sy || bz >= box.sz) continue;
+            at.push((bx * box.sz + bz) * box.sy + by);
+            to.push(delta.values[k]!);
+          }
+        }
+      }
+    }
+    // Written after the whole course is worked out: a spline reads the ground as it was before it, never its own cells.
+    for (let k = 0; k < at.length; k++) {
+      if (box.values[at[k]!] === to[k]) continue;
+      box.values[at[k]!] = to[k]!;
+      changed++;
+    }
+  }
+  return changed;
+}
+
+/**
  * Folds the stack over a box, in place: `box` holds the base cells when
  * called and the composite of every layer that is on when it returns. The
  * first layer is the base; {@link FoldLayer} holds only the kinds the fold
@@ -180,6 +253,9 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
         break;
       case 'paint':
         n = foldPaint(box, l.id, l.depthM, l.grid, l.mask, ctx);
+        break;
+      case 'spline':
+        n = foldSpline(box, l.edge, l.definitions);
         break;
     }
     counts.set(l.id, n);

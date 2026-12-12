@@ -220,7 +220,7 @@ What grows on voxel materials: a scatter (stored as a dressing) is an ordered li
 Shared physics (and the game's defaults as game data) materials name instead of repeating them. The engine has Earth, Glass, Lava, Metal, Stone, Water, Wood; a project profile with one of their ids overrides the fields it sets.
 
 - In every project: no
-- Written by: [`setMaterialProfile`](ops-detail-a-s.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-s.md#op-deleteMaterialProfile)
+- Written by: [`setMaterialProfile`](ops-detail-s-w.md#op-setMaterialProfile), [`deleteMaterialProfile`](ops-detail-a-s.md#op-deleteMaterialProfile)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -251,7 +251,7 @@ HUDs, menus and screens drawn by the game over the view (widget trees bound to s
 Named states of the running game: the input maps, camera, UI documents and ticking behavior groups of each, switched in one transition without a scene load (explore and tactical, on foot and driving, build and play…). The first mode is the one a run starts in.
 
 - In every project: no
-- Written by: [`setModes`](ops-detail-a-s.md#op-setModes)
+- Written by: [`setModes`](ops-detail-s-w.md#op-setModes)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

@@ -105,6 +105,7 @@ interface MutationFailure {
 | [`deleteVoxelKit`](ops-detail-a-s.md#op-deleteVoxelKit) | { voxelKitId: string } | `voxelKits` |
 | [`deleteVoxelWorld`](ops-detail-a-s.md#op-deleteVoxelWorld) | { world: string } |  |
 | [`editBlocks`](ops-detail-a-s.md#op-editBlocks) | { entityId: string; edits: unknown[] } |  |
+| [`editLayer`](ops-detail-a-s.md#op-editLayer) | { world: string; command: { v: 1; world: string; layer: number; op: 'raise' \| 'lower' \| 'smooth' \| 'flatten' \| 'paint' \| |  |
 | [`editTerrain`](ops-detail-a-s.md#op-editTerrain) | { entityId: string } |  |
 | [`editVoxels`](ops-detail-a-s.md#op-editVoxels) | { world: string; command: VoxelEditCommand } |  |
 | [`graphEdit`](ops-detail-a-s.md#op-graphEdit) | { owner: { kind: string; id: string }; ops: GraphOp[] } | `effects`, `dialogues`, `graphs` |
@@ -151,13 +152,13 @@ interface MutationFailure {
 | [`setGraph`](ops-detail-a-s.md#op-setGraph) | { graph: GraphDocument } | `graphs` |
 | [`setInput`](ops-detail-a-s.md#op-setInput) | { input: InputConfig \| null } | `input` |
 | [`setKit`](ops-detail-a-s.md#op-setKit) | { kit: RetiredObject } |  |
-| [`setLabels`](ops-detail-a-s.md#op-setLabels) | SetLabelsArgs | `loadable`, `assets` |
-| [`setLighting`](ops-detail-a-s.md#op-setLighting) | { sceneId: string; lighting: LightingBake \| null } | `lighting` |
-| [`setLightLayers`](ops-detail-a-s.md#op-setLightLayers) | { layers: string[] } | `lightLayers` |
-| [`setMaterial`](ops-detail-a-s.md#op-setMaterial) | { material: MaterialDef } | `materials` |
-| [`setMaterialProfile`](ops-detail-a-s.md#op-setMaterialProfile) | { profile: MaterialProfile } | `materialProfiles` |
-| [`setModes`](ops-detail-a-s.md#op-setModes) | { modes: GameMode[] } | `modes` |
-| [`setNetEndpoints`](ops-detail-a-s.md#op-setNetEndpoints) | { endpoints: NetEndpoint[] } | `netEndpoints` |
+| [`setLabels`](ops-detail-s-w.md#op-setLabels) | SetLabelsArgs | `loadable`, `assets` |
+| [`setLighting`](ops-detail-s-w.md#op-setLighting) | { sceneId: string; lighting: LightingBake \| null } | `lighting` |
+| [`setLightLayers`](ops-detail-s-w.md#op-setLightLayers) | { layers: string[] } | `lightLayers` |
+| [`setMaterial`](ops-detail-s-w.md#op-setMaterial) | { material: MaterialDef } | `materials` |
+| [`setMaterialProfile`](ops-detail-s-w.md#op-setMaterialProfile) | { profile: MaterialProfile } | `materialProfiles` |
+| [`setModes`](ops-detail-s-w.md#op-setModes) | { modes: GameMode[] } | `modes` |
+| [`setNetEndpoints`](ops-detail-s-w.md#op-setNetEndpoints) | { endpoints: NetEndpoint[] } | `netEndpoints` |
 | [`setSaveSchema`](ops-detail-s-w.md#op-setSaveSchema) | { schema: SaveSchema \| null } | `saveSchema` |
 | [`setScenePlane`](ops-detail-s-w.md#op-setScenePlane) | { sceneId: string; plane: PlaneLock \| null } |  |
 | [`setScriptLibrary`](ops-detail-s-w.md#op-setScriptLibrary) | ScriptLibraryPatch | `scriptLibraries` |

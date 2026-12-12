@@ -1,8 +1,100 @@
-# Command op arguments (setSaveSchema to writeKitTestScene)
+# Command op arguments (setLabels to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setLabels"></a>
+## setLabels
+
+Writes: [`content.loadable`](content-blocks-loadable.md#content-loadable), [`content.assets`](content-blocks-loadable.md#content-assets).
+
+Arguments (`args`):
+
+```ts
+/** `setLabels` args: labels added to and removed from every item named. */
+interface SetLabelsArgs {
+  items: LoadableItemRef[];
+  add?: string[];
+  remove?: string[];
+}
+```
+
+<a id="op-setLighting"></a>
+## setLighting
+
+Writes: [`content.lighting`](content-blocks-loadable.md#content-lighting).
+
+Arguments (`args`):
+
+```ts
+{ sceneId: string; lighting: LightingBake | null }
+```
+
+Types: [`LightingBake`](types-g-p.md#type-lighting-bake).
+
+<a id="op-setLightLayers"></a>
+## setLightLayers
+
+Writes: [`content.lightLayers`](content-blocks-loadable.md#content-lightLayers).
+
+Arguments (`args`):
+
+```ts
+{ layers: string[] }
+```
+
+<a id="op-setMaterial"></a>
+## setMaterial
+
+Writes: [`content.materials`](content-blocks-materials.md#content-materials).
+
+Arguments (`args`):
+
+```ts
+{ material: MaterialDef }
+```
+
+Types: [`MaterialDef`](types-g-p.md#type-material-def).
+
+<a id="op-setMaterialProfile"></a>
+## setMaterialProfile
+
+Writes: [`content.materialProfiles`](content-blocks-animators.md#content-materialProfiles).
+
+Arguments (`args`):
+
+```ts
+{ profile: MaterialProfile }
+```
+
+Types: [`MaterialProfile`](types-g-p.md#type-material-profile).
+
+<a id="op-setModes"></a>
+## setModes
+
+Writes: [`content.modes`](content-blocks-animators.md#content-modes).
+
+Arguments (`args`):
+
+```ts
+{ modes: GameMode[] }
+```
+
+Types: [`GameMode`](types-g-p.md#type-game-mode).
+
+<a id="op-setNetEndpoints"></a>
+## setNetEndpoints
+
+Writes: [`content.netEndpoints`](content-blocks-loadable.md#content-netEndpoints).
+
+Arguments (`args`):
+
+```ts
+{ endpoints: NetEndpoint[] }
+```
+
+Types: [`NetEndpoint`](types-g-p.md#type-net-endpoint).
 
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
