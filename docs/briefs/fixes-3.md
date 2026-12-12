@@ -17,7 +17,7 @@ for now (owner). Order: W1, U4 first (the owner's), then the rows top to bottom.
 | N15 | `netTransform.ground` also stands snapshot-interpolated objects on the surface (as paths and the predicted object already do) | TOP N15 | done — snapshot objects with `ground` stand on the surface through the paths' `groundAt` (cache on the snapshot buffer); flat y only seeds the read, df2d9ce3 |
 | U2 | `setUiDocument` accepts `{action:<id>}` placeholders in text for known action ids (`ui-documents.ts:656` `textRefs`); unknown ids keep their named refusal | TOP U2 | done — `{action:name}` in a text names one of the project's input actions (the defaults without settings), checked as a reference (an unknown one, or settings dropping a named one, refused by name); the host already draws its glyph, 81e4c76f |
 | U3 | A virtual pad's frames (`tl_input_exercise`, playtests) set `anyPressed`, the last-used device and the glyphs, as a real pad does | TOP U3 | done — a pad step carries its fresh button (`press`, `button<i>`) and its use: the game's frame gets the pad as device once per exercise, the page's input owner `useVirtualPad()` (bindings, UI glyphs, observe) until a key; on a real Play page unverified (browser), 9d4ee0c9 |
-| G47 | An encoded PNG keeps only its KTX2 in the game folder (the source PNG not copied in beside it); existing pairs untouched | Temporal G47 | open |
+| G47 | An encoded PNG keeps only its KTX2 in the game folder (the source PNG not copied in beside it); existing pairs untouched | Temporal G47 | done — an upload's encoded publish files the cache's KTX2 as `<name>.ktx2`, a plain KTX2 version (no `convertedFrom`, no PNG held or filed); integrity, file check (cache cleared) and re-import work on it; a PNG already in the folder stays its source, 4c87f20e |
 | E87 | Play's diagnostics trim keeps the voxel world's row (drops other rows first) | Skyforge E87 | open |
 | D1 | `ctx.effects.setParams(handle, values)` changes a running effect's exposed parameters | demo | open |
 | D2 | Residency events (a region or chunk arriving, leaving) in `ctx.voxels.changes` | demo | open |
@@ -60,4 +60,7 @@ lead follows):
   and the levels below are separate pool jobs, joined in a worker: 51 s on four workers, the same bytes. Production's
   8 GB cap sizes the pool to one worker (`KTX2_WORKER_MEMORY_BYTES`), so it stays about 2.5 min there: the manual says
   so, and the pool's sizing is perf-recommendations row 59, not changed here.
+- G47 (built): only uploads change (the PNG is not the user's file there); a PNG already in the game folder imported with an
+  encoding stays its source (deleting a user's file is not the import's call), and pairs made before stay pairs. A
+  KTX2-only texture is re-encoded by uploading the image again; packing reads the KTX2 transcoded (reported re-encoded).
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.
