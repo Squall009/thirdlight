@@ -35,9 +35,12 @@ no count limit on either.
   the upload folder): every supported file in it and its subfolders becomes
   an asset named after its file (`assets/audio/voice/line-001.ogg` → an asset
   `line-001`; the id is the name made id-safe, `-2`, … when taken), with the
-  labels you type put on every one, in one command and one undo. Files
-  already imported are skipped, so importing a folder again brings only its
-  new files; files no importer takes or that an importer refuses are listed,
+  labels you type put on every one, in one command and one undo. Importing
+  a folder again brings its new files; a file already imported whose bytes
+  changed (its digest against its asset's version) is imported again as the
+  file check does it (a new version, its own undo step; `folderImport.reimported`),
+  even when nothing in the folder is new, and only unchanged files are
+  skipped; files no importer takes or that an importer refuses are listed,
   never fatal. MCP: `tl_command importAssets {folder, labels?, ktx2?}`; a
   folder from another machine is sent file by file with
   `tl_content_upload {dataBase64, writeTo}` first.

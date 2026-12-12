@@ -60,7 +60,7 @@ function longWav(seconds: number): Uint8Array {
   return new Uint8Array(b);
 }
 
-type Record_ = { assetId: string; kind: string; displayName: string; labels?: string[]; versions: { sourcePath?: string }[] };
+type Record_ = { assetId: string; kind: string; displayName: string; labels?: string[]; versions: { sourcePath?: string; sourceDigest?: string }[] };
 
 describe('folder import and upload folders over HTTP (a project in the data root)', () => {
   let tb: TestBackend;
@@ -327,5 +327,36 @@ describe('folder import and upload folders over HTTP (a project in the data root
     // The labels stay with the assets.
     expect(sidecar('assets/sound/voice/act2/line-001.ogg')).toMatchObject({ id: 'line-001-2', labels: ['act-1', 'voice'] });
   });
+
+  it('imports a folder\'s changed files again when the folder is imported again, and skips only the unchanged ones', async () => {
+    put('assets/again/a.wav', WAV);
+    put('assets/again/b.wav', WAV);
+    put('assets/again/prop.glb', GLB);
+    const first = await command('importAssets', { folder: 'assets/again' });
+    expect(first.status, JSON.stringify(first.json)).toBe(200);
+    const record = (path: string): Record_ => assets().find((a) => a.versions.some((v) => v.sourcePath === path))!;
+    const digest = (path: string): string => createHash('sha256').update(readFileSync(join(dir(), ...path.split('/')))).digest('hex');
+    const wavBefore = record('assets/again/b.wav');
+    // Two files change on disk (no file check runs between); one stays as it was.
+    put('assets/again/b.wav', longWav(1));
+    put('assets/again/prop.glb', GLB2);
+    const again = await command('importAssets', { folder: 'assets/again' });
+    // Nothing in the folder is new: the command adds nothing, the changed files still come in again.
+    expect(again.status).toBe(400);
+    const report = (again.json as { folderImport: { skipped: { path: string }[]; reimported?: { path: string; assetId: string; version: number }[]; rejected: unknown[] } }).folderImport;
+    expect(report.rejected).toEqual([]);
+    expect(report.skipped.map((k) => k.path)).toEqual(['assets/again/a.wav']);
+    expect(report.reimported?.map((r) => r.path).sort()).toEqual(['assets/again/b.wav', 'assets/again/prop.glb']);
+    for (const r of report.reimported!) expect(r.version).toBe(2);
+    const wavAfter = record('assets/again/b.wav');
+    expect(wavAfter.assetId).toBe(wavBefore.assetId);
+    expect(wavAfter.versions.at(-1)!.sourceDigest).toBe(digest('assets/again/b.wav'));
+    expect(wavAfter.versions.at(-1)!.sourceDigest).not.toBe(wavBefore.versions.at(-1)!.sourceDigest);
+    // Unchanged now: all three skipped, nothing imported again.
+    const third = await command('importAssets', { folder: 'assets/again' });
+    const thirdReport = (third.json as { folderImport: { skipped: unknown[]; reimported?: unknown[] } }).folderImport;
+    expect(thirdReport.skipped).toHaveLength(3);
+    expect(thirdReport.reimported).toBeUndefined();
+  }, 60_000);
 });
 
