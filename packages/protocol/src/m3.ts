@@ -120,6 +120,8 @@ export const CHANGE_TYPES = [
   'setVoxelKit',
   // Dressings.
   'setDressing',
+  // Biomes.
+  'setBiome',
   // Physical profiles.
   'setMaterialProfile',
   'setUi',

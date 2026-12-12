@@ -1,6 +1,6 @@
 # Plan — phase 56: the layer stack (56a) and world generators on it (56b)
 
-**Status: APPROVED 2026-12-11** by the owner, with one change (§7 q1: hand edits only ever land on manual layers); the other defaults stand. The formats (§4) were reviewed by a Fable reviewer,
+**Status: DONE 2026-12-12** (56a merged; 56b built on `phase-56`, 56.7 moved to the roadmap's noted for after). **APPROVED 2026-12-11** by the owner, with one change (§7 q1: hand edits only ever land on manual layers); the other defaults stand. The formats (§4) were reviewed by a Fable reviewer,
 the owner's delegate (`docs/briefs/review-plan-56.md`: approve with changes, all applied). Written from a read of main
 `f003fedb` (fix batch 2 merged). Lean run rules apply when it is built (owner 2026-12-10): no close reviews, acceptance
 pages or phase run; one `tools/gate.sh check` before each merge.
@@ -438,6 +438,77 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 - 2026-12-12 (56.11 agent): 56.7 (stamp layer) moves to 56b, as §5 allows: 56a ran long. A stamp into a sculpt layer
   works today; only moving a placed stamp later waits. The demo's raster-paint answer points at 56b's image layers.
 
+- 2026-12-12 (56.14 agent): L11's per-column key lives in each column file's header (`columns/c.<rx>.<rz>.far`, `TLFC`
+  v1), not a separate list: the file is the column's build, so the key cannot drift from what it names. The key is a
+  digest of the column's region files' bytes (world grid and prop overlay), the structure grids over it and the sea
+  mask over it, not `compiled.json`'s L6 key: the far cache is built from the compiled files, so their bytes are the
+  content it depends on, and unlayered worlds get keys too. A follow rebuild leaves the column files (its column's
+  key then differs, so the next build makes it again); chunks changed while a build ran drop their columns' files
+  when it lands. Bricks are taken from the cache in use per level file (same level-file bytes, no node reached by a
+  changed column by `farBrickDirty`), nothing taken when over half the columns changed. The columns of a build run on
+  the far threads (`column` jobs, `FAR_BAKE_THREADS`), each read by a `FarWorldSource` of its own. Pause and cancel are
+  the far bake route's (`{run: false}` now also pauses a whole build; `{cancel: true}` removes its folder and stays
+  paused); `fineBakeControl` became `farBakeControl`.
+- 2026-12-12 (56.10 agent): a layered world's change whose columns are all queued wrote its revision with no chunk,
+  so every batch after it found the far cache stale ("built at revision N") and no far follow ran in 56a; such a change
+  now tells the far follow (no chunk gathered) so the batches build on the cache. The far batch rule is the far
+  follow's own (`addBatch`, ≥ 256 chunk columns or 10 s, flushed when the compile settles); a command's 250 ms settle
+  still stands beside it. Plant runs take every command's step and compile batches in order up to 256 chunk columns
+  (a 256 m tile's area), a batch never stopping a run; a command compiled only in part makes the tiles of what it
+  wrote now (in 56a it made the whole box's from the ground not yet compiled). The page re-reads an edit's far nodes
+  64 at a time nearest the eye.
+
+- 2026-12-12 (56.15 agent): a heightmap layer keeps the image read at the world's columns in its own grids
+  (`c.<x>.<z>.vxc`, i32 in 1/4096 m, committed with the layer), not files 'none': the fold runs on worker threads
+  that have no image readers, a clone compiles without them, and the grids key the compile as any 2D layer's do. The
+  image stays the source: its digest is in the settings and setting the layer again reads it again. A heightmap reads
+  no composite round a column (reach 0, was 1: the image's mix is in its grid). A heightmap start writes its compiled
+  files with the import's writer (bounded, a tile column at a time) and keys them, rather than queuing a whole-world
+  compile; the test proves the fold gives the same cells. A layered import compiles at the world's reopen, as the
+  base import did in 56a.
+
+- 2026-12-12 (56.16 agent): the condition table's new column is `DRESSING_ANSWERED_BELOW_TAIL` (voxel), the refused
+  list derived from it; the model refuses a rule naming one (`biome_condition_refused`, the path names it). `setBiome`
+  refuses a material id no terrain or construction material holds (`reference_missing`; a liquid or gas is no ground)
+  only when the biome newly names it, so a biome left naming a deleted material is still edited; Problems lists it
+  (`biome_material_missing`). `deleteBiome` is never refused: a layer naming a gone biome passes there (56.17). A biome
+  is an editor-side resource (`unaddressed: 'editor'`: no address, never shipped). Depth 0.5–16 m in whole cells,
+  default 1; colour lower-case `#rrggbb`. Its kind icon reuses the retired terrain object's picture (a grass block).
+
+- 2026-12-12 (56.17 agent): the blend's distance is per 1 m sample to the nearest sample of another biome, minus half
+  a sample (the border between their centres), with no further smoothing; the search stops where a sample's cells
+  would lie past the kind's source reach (`blendColumns`, 24 columns at 12 m), so a biome paint moves no column
+  farther than the dirty reach (tested). A column takes the other biome where `valueNoise01` at `jitterM` scale is
+  under `0.5 · (1 − d / widthM)`. The mask's dither reads the column hash's high bits, the rules' threshold its low
+  ones. Every column's choice is made before any paint lands, so a `materialEdge` rule reads the ground below only.
+  The fold reads the biomes as the project holds them (`content.biomes`, by id); an id whose biome is gone passes.
+  Keys: each biome a region's grid files in reach list in their headers (`columnGridDistinct`, header only; "many":
+  the whole table) is a keyed resource by the digest of what the fold reads of it, so a `setBiome` (edit, delete,
+  undo) queues exactly the open worlds' regions whose keys moved (`LayerCompiler.biomesChanged`, from the backend's
+  change hook) and drops the selected layer's cache there; it never compiles inside the command.
+
+- 2026-12-12 (56.18 agent): a biome map's sample takes the pixel under its centre (nearest, no mix: a mix of two
+  colours names no biome); a colour off the table takes the nearest row within `tolerance` (RGB distance, default 32),
+  else no biome. No biome blends at borders as a biome does, so the map's edge and an unmatched block break into
+  patches over the blend's width. A layers start with a biome map writes its compiled files with the heightmap's
+  writer but no keys: the world opened compiles the biomes' ground (nearest first). `importBiomeMap` is a step of the
+  project's line like `importHeightmap` (its grids kept aside), not a world stroke. `addVoxelLayer` takes an empty
+  biome layer and `setVoxelLayer {biomes}` adds table entries, so a brush can paint a biome no map named.
+- 2026-12-12 (56.19 agent): the biome brush writes a 1 m sample where the dab covers at least half of its cells (no
+  ids below 1: it paints, never clears; clearing is the layer's mask). A patch narrower than about twice the blend
+  width (12 m) mixes with the biome round it and shows in part (a 3 m dab left its middle turf): the blend, not the
+  brush. The Rules rail reads the biome for a held point only (each read folds a chunk column on the backend), from
+  `GET …/voxels/<world>/layers/biome?x&z[&layer]` (world cells); the editor adds a missing biome by `setVoxelLayer`
+  before the stroke (two undo steps).
+
+- 2026-12-12 (56.20 agent): the speed bench ran on a 1 km world, not 10 km: the open compile ran at 13.5 columns a
+  second, so a 10 km world's first compile alone was ~8.4 h. The target is missed (ring 42–47 s); the cause, batches
+  waiting behind the far follow's rebuild in the world's queue, is noted for after rather than fixed in a bench item.
+
+- 2026-12-12 (56.20 agent): 56.7 (stamp layer) moved to the roadmap's noted for after rather than started: its
+  placements need stamp shapes on the fold threads, new ops with undo and keys and an editor gesture, well over the
+  two hours left for it; a stamp into a sculpt layer works and stays where it landed.
+
 ## Progress
 
 | Item | State |
@@ -454,8 +525,16 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.12 | done — export settles the compile before the far field, ships its compiled regions and no stack file (same bytes as the voxels without layers); Play waits for the ring round the Scene view's camera ("compiling layers: N regions"); a running game refuses a stroke naming a layer; bdb7a5cf1 |
 | 56.11 | done — Layers panel (`world-layers.tsx`, `session/voxel-layers.ts`): list, add, rename, drag/step move, on/off, delete, select as target, mask/erase, progress; `moveVoxelLayer`, `deleteVoxelLayer`, strokes routed, `over` on the status line; 9 unit tests + 1 HTTP; look unverified, 8848ac300 |
 | 56.13 | done — design page §2 bullet + §6 row 9, manual `layers.md` (new) with `edits.md`, `splines.md`, `creating.md`, `world-editor.md`, index; demo answer `docs/requests/demo-2026-12-12.md`; docs check green, 4f06db130 |
-| 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
-| 56.10, 56.14–56.21 (56b) | not started |
+| 56.7 | moved to noted for after (roadmap): scoped at more than 2 h (placement records, a stamp fold with shapes on the fold threads, ops, undo, keys, editor); a stamp into a sculpt layer works, moving it later waits |
+| 56.14 | done — bounded far build (`voxel-far-build.ts`): columns written as made under content keys (`columns/`, format 7), levels a file group at a time, bricks as they land; keyed rebuild and resume; pause/cancel on the far bake route; 2 new unit tests; f76e543d6 |
+| 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; 3b4801f6b |
+| 56.15 | done — heightmap layer (image read once into `HEIGHTMAP_GRID` grids, folded as the import writes); `importHeightmap` sets one in a layered world (undo by its kept files); a heightmap start makes a stack keyed current; 2 HTTP tests (cells equal today's import, recompiled under a surviving dig, undo); d72eecf3f |
+| 56.16 | done — biome resource (format 1, canonical field by field, refused conditions by name, ground-material check, Problems `biome_material_missing`); Biome card with the Scatter card's condition rows (refused ones left out); Create, rename, delete; 3 HTTP + 9 unit tests; 7c5d6fccd |
+| 56.17 | done — biome layer folded (`biome-fold.ts`: blend within the source reach, rule choice on the composite below, depth, mask); workspace jobs read `content.biomes`; keys list the biomes grid headers hold, a `setBiome` requeues only those regions; 7 voxel + 1 workspace tests; de1daf7a9 |
+| 56.18 | done — `createVoxelWorld {start: layers}` (heightmap + biome map in one import), `importBiomeMap` (colour table, tolerance, placement from the heightmap), the colour report; the Import heightmap… form's biome map and colour table (look unverified); 2 HTTP + 1 session tests; 1bff6d37f |
+| 56.19 | done — biome brush (`editLayer` op `biome`, picker in the Layers panel, table entry added first), probe route `GET …/layers/biome` and the Rules rail's Biome here (look unverified); 2 HTTP + 2 session tests; d48c9a5a0 |
+| 56.20 | done — bench `layer-costs speed`, 1 km; fixed: far rebuild off the world's queue on linked files, folds pipelined; rule change → ring 4.0 s (was 42–47, target 5 s met), ground 37 s (was 13–14 min), far ~4 min; far build landing's catch-up moved to the follow after the run (unmeasured); 3 tests; 2e2aee27e, 5768a452f, e7ed5e501 |
+| 56.21 | done — manual `biomes.md` (new), `creating.md` (one import), `streaming.md` (far follow after a layer change, measured), `layers.md` biome row, index; answers `temporal-2026-12-12.md` (G42, layers) and `demo-2026-12-12.md` (raster paint = biome map); docs check green; ff97c3f0d |
 
 ## Results
 
@@ -749,6 +828,239 @@ route's stack and progress, select, 401 and 400, a move and a delete undone; the
 Design page: the layer stack in §2 and §6 row 9. Manual: `features/voxel/layers.md` (kinds, masks, the panel, `over`,
 progress, the ops, game and export, files), with the stack named in `edits.md`, `splines.md`, `creating.md`,
 `world-editor.md` and the index. The demo's answer: `docs/requests/demo-2026-12-12.md` (paint layers now, raster 56b).
+
+### 56.14 — a bounded far build and keyed rebuilds (2026-12-12)
+
+Workspace `voxel-far-build.ts` (`buildFarCache`, `buildFarCacheInto`, `farColumnKeys`, the `TLFC` column file,
+`farBuildStop` / `stopFarBuild`, `forgetFarColumns`, `inThreadFarColumns`, `yieldingFarRunner`); `voxel-far-cache.ts`
+keeps the readers and the edit rebuild; far cache format 7 (spec §3.13, register). The full build writes each region
+column's nodes and channels to `columns/` as they land (one column held in this thread), the levels up to the column
+level a level-file group at a time from those files, the levels above from the files written, the bricks file by file
+as they land (the old build held every node of every level, then every baked brick of a level). A build into a
+folder a cut build left keeps its column files whose keys match and its bricks files once its levels were written
+from the same columns; a build beside the cache in use takes its matching column files (hard links) and the bricks
+of unchanged level files no changed column reaches. Backend: the columns on the far threads (`column` jobs), the
+build's stop flag in shared memory, `VoxelWorlds.farBakeControl` (pause, resume, cancel) and the route's
+`{cancel: true}`; a far read while building names the columns written and a pause. Bytes: a scratch comparison of a
+world with hills, a lake, gas, a turned structure grid and a sea (5 region columns, a level above the column
+level) gave every level, bricks, liquid and gas file byte for byte as the build before this item (not kept as a
+test). Unit tests `voxel-far-build.test.ts` (2, real files, 12 region columns): the column pass held exactly the
+largest column's nodes and the levels one group's, both under the world's; a build stopped after 3 columns threw
+`FarBuildStopped` with 3 column files written, the next built 9 and kept 3, equal to an unstopped build; one column's
+region file changed: 1 built, 11 taken, bricks taken and fewer baked, equal to a build from nothing (column files
+included); through `VoxelWorlds`: a cancel left no `.building` folder or cache, reads named "0 region columns written;
+paused" until resumed, then 12 built; a dig whose far follow never ran, read by a fresh `VoxelWorlds` (a restart):
+built 1, taken 11, equal to a clean build. Format asserts moved to 7 in the far tests; tests comparing caches skip
+`columns/` as they skip `rebuilt/`. Not done: the editor shows pause/cancel for the fine bake only (route only for a
+whole build, noted in the roadmap); a keyed rebuild still starts a fine bake from nothing (noted); the optional 10 km
+re-measure was not run (the new peak on a 10 km world is unmeasured).
+
+### 56.10 — followers in batches (2026-12-12)
+
+Workspace: `FarFollow.addBatch` / `flush` (`voxel-far-follow.ts`; `FAR_FOLLOW_BATCH_COLUMNS` 256, `FAR_FOLLOW_BATCH_MS`
+10 s in `@thirdlight/voxel`), the compile's batches gathered by it and flushed when no column waits; a layer change
+or stroke whose columns are all queued tells the far follow (it found the cache stale in 56a, so compiled batches
+never reached the far field until the next whole build). Plants: `StructureCommands.compiled` (backend
+`onLayersCompiled`) makes each batch a plant step; `PlantFollowUps` runs take command steps and batches up to
+`PLANT_RUN_BATCH_COLUMNS` (256) of their columns and start the next run themselves; `PlantFollow.regenerate` writes
+tiles in the order their steps came; the state names the last 256 tile files written and the most batch columns a run
+took. Page: `FarField` re-reads an edit's ancestors through `FocusQueue` at the eye, `FAR_REREAD_SLICE` (64) a read.
+Tests: `voxel-layer-followers.test.ts` (80 columns, far cache built, camera at the +x end, rule 40 columns): the
+first rebuild held the camera's ring, every later one no nearer, every column once, the last started at settle with no
+one asking; `tests/integration/voxel-world/layer-plant-batches.test.ts` (backend over HTTP, 48 × 8 columns, three
+plant tiles, grass painted world-wide): 5 runs, written tile 2, 2, 1, 0 (camera's first), the most batch columns a run
+took 238 of 384; `far-fine.test.ts` (one more): a 64 × 64 column edit's 320 coarse nodes read 64 a call, no slice
+nearer than the one before, the eye's node in the first. Not met as written: the proof ran on small worlds, not the
+demo-sized bench (unmeasured there); each plant run still reads the project's whole plant set once (noted); the
+page's slices are drawn as frames reach them, unverified in a browser.
+
+### 56.15 — the heightmap layer (2026-12-12)
+
+Voxel: `HEIGHTMAP_GRID` (level i32 in `HEIGHTMAP_STEP_M`, default `HEIGHTMAP_NO_LEVEL`), `heightmapLevelCells`, the
+kind's form now keeps column grids, its row folded (composite reach 0: it reads only its own column),
+`groundColumn` (column-writer.ts) and the fold's `heightmap` kind (mask: the surface lerped from the composite's top).
+Workspace: `heightmap-layer.ts` (`writeHeightmapLevels`: the image a region tile row at a time through `RowWindow`,
+the import's own `heightAt`; `heightmapSettings`, `heightmapLayerEntry`, `fileSha256`), the column job reading the
+layer's grids and rows (bottom up to its highest surface in the chunk column), `importHeightmap` into a layered world
+setting a heightmap layer (`layer`, else the lowest, else a new one above the base; `layer_wrong_kind`), its grids kept
+aside for the undo as the region files are, and `createVoxelWorld {start: heightmap}` making `[base (empty),
+heightmap, Hand edits, Hand paint, props]` with its compiled files written by the import's writer and keyed. Unit test
+`tests/integration/voxel-world/voxel-heightmap-layer.test.ts` (2, real backend over HTTP, a 48 px raw image with a
+no-data hole): the same image imported into a world without layers and into a layered one gives 0 differing cells
+over the whole box (1.2 M cells); a dig into Hand edits, then the layer set again with an image 2 m lower in rock:
+rock, exactly 4 rows lower, the dig still air; its undo gives the first import's cells back (bar the dig);
+a heightmap start opens with 0 columns compiled and each chunk column's fold of its stack differs from its compiled
+files in 0 cells. `voxel-layer-sculpt.test.ts` now imports into a heightmap layer (base unchanged, undo takes the
+layer out). Nothing visual; the editor's import form sends the same command (no layer picker: unverified in a browser).
+
+### 56.16 — the biome resource (2026-12-12)
+
+Voxel: `DRESSING_ANSWERED_BELOW_TAIL` (the condition table's column) and `DRESSING_CONDITIONS_ABOVE_TAIL`.
+Project model: `biome.ts` (`BiomeDef`, `BIOME_FORMAT` 1, `BIOME_LIMITS`, `BIOME_REFUSED_CONDITIONS`, validate and
+canonical forms reusing the scatter's `validateConditions` / `canonicalConditions`, `biomeGroundIds`,
+`biomeMissingMaterials`), `content.biomes` (validated, canonical, a resource file `assets/biomes/<id>.biome.json`), its
+descriptor. Commands: `setBiome` / `deleteBiome` (biome-ops.ts, one undo each, change `setBiome {biomeId, previous,
+next}`). Backend: biome-problems.ts (on load, after biome and material changes). Editor: `ConditionRows` (the
+Scatter card's condition rows, moved out; a leave-out list), `BiomeCard` in the project item's Inspector (colour,
+depth, ordered rules each a ground material and its conditions, fallback), Create → Biome, rename, delete. Tests:
+`tests/integration/voxel-world/biome-resource.test.ts` (3, real backend over HTTP: every field kept in canonical form
+in its own file, undo/redo; wetness, waterDepth and construction refused by name; a material id no ground holds and a
+liquid fallback refused; a deleted material listed in Problems and withdrawn by the undo, the biome still edited),
+`biome.test.ts` (5), `biome-edits.test.ts` (4), the descriptor probe. The card is unverified in a browser.
+
+### 56.17 — the biome layer (2026-12-12)
+
+Voxel: `layers/biome-fold.ts` (`blendedBiomeIds`, `foldBiome`, `BIOME_BLEND_DEFAULTS` {widthM 12, jitterM 3, seed
+0}, `BiomeFoldEntry`), a `biome` row in the fold (kind table: folded), `columnGridDistinct` (a column grid header's
+distinct list, header only), `blendColumns` exported. Workspace: column and cache jobs carry `biomes` (by resource
+id, from the project's content), the stroke views and smooth reads fold them too; `regionColumnKey` keys each biome
+a region's grid files in reach hold; `LayerCompiler.biomesChanged` / `VoxelWorldLayers.biomesChanged(projectId,
+ids)`; the backend follows `setBiome` changes (`voxel-content-follow.ts`). Tests: `biome-fold.test.ts` (6: across the
+12 m band the share of the other biome falls bin by bin from about half at the border to none past 12 m, counts over
+96 × 512 columns; a one-sample paint moves columns only within 24 columns over four seeds; deterministic and seeded;
+a box in parts equals the whole; first rule / fallback / depth; ids left out pass; a uniform tile equals the same ids
+written column by column), the header read in `layer-formats.test.ts`, `voxel-layer-biome.test.ts` (real files, four
+region columns: the compile equals the fold with the biomes; a change of no read field and an unnamed biome queue
+nothing; a dunes rule change queues 2 regions (its own and the one whose reach meets it), the other two regions'
+files unchanged; reopened all keys current; a deleted biome passes and its region compiles back to the base's
+bytes). No picture: nothing in the editor paints a biome grid yet (56.18 import, 56.19 brush): unverified by eye.
+
+### 56.18 — colour-map import and one-import worlds (2026-12-12)
+
+Backend: `openHeightmap` reads a colour map (`colour: true`: PNG, JPEG, WebP, 24/32-bit BMP, whole under the same cap;
+samples packed 0xRRGGBB). Workspace: `biome-map.ts` (`parseBiomeMapSpec`, `writeBiomeMapGrids`: the image's colours
+counted in one strip pass, each classified once against the table, then a region tile row's rows at a time into
+`BIOME_GRID` tiles; `BIOME_MAP_TOLERANCE_DEFAULT` 32, `BIOME_MAP_REPORT_COLOURS` 16), `importBiomeMap` on the project's
+line (`HeightmapImports.importBiomes`: adopts an unlayered world, layer named / lowest / new above the highest
+heightmap layer, table by `withBiomes`, grids kept aside for its step as an import's), `createVoxelWorld {start: {kind:
+'layers', heightmap, biomes?}}` (`[base, heightmap, biome, Hand edits, Hand paint, props]`), `addVoxelLayer {kind:
+'biome'}`, `setVoxelLayer {biomes}`. Editor: the Import heightmap… form's biome map, colour table (rows default to the
+biomes' key colours) and tolerance; a new world sends one `createVoxelWorld`, this world `importHeightmap` then
+`importBiomeMap`; the report's lines under the button. Tests: `voxel-biome-map.test.ts` (2, real backend over HTTP,
+128 px heightmap with a 56° slope and a BMP map): every column of each checked box takes its expected top material
+(meadow flat turf, both slopes rock, desert flat sand, the unlisted block the heightmap's loam; boxes kept
+12 m off borders), report counts exact (red pixels, 5 near within tolerance 16, 900 unmatched green, samples 15,484), a map into a
+heightmap start's world gives the same ground and its undo leaves the slope loam; `heightmap-import.test.ts` (+1). The
+form is unverified in a browser.
+
+### 56.19 — biome brush and the Rules rail (2026-12-12)
+
+Voxel: `applyColumnOp` on `BIOME_GRID` (`BIOME_PAINT_COVER` 0.5), `biomeProbeAt` (the fold's own mask, blend, threshold
+and winning rule read back; earlier rules' `dressingWhyNot` or `thinned`). Workspace: probe job (`LayerProbeTask`,
+`runLayerTask` on the far threads or in process), `VoxelWorldLayers.probe`, `biome_not_found` on a stroke naming an id
+off the table. Backend: the probe route. Editor: `biomeRulesText` / `biomeProbeColumn` (session/biome-rules.ts), the
+biome target in session/voxel-layers.ts (`biomeTableArgs`, `biomeIdOf`), the Layers panel's biome picker and Mask on a
+biome layer, the Rules rail's Biome here (ui/editmode/world-biome.tsx). Tests: `voxel-biome-map.test.ts` +2 over HTTP
+(probe: meadow slope rock rule won, flat fallback with the rule's `slope` why, the unlisted block passes, each equal to
+the compiled top; brush r 20 m: 0 of 65,536 columns changed past radius + sample + blend width, every core column
+sand, undo restores all), `biome-rules.test.ts` (4), `voxel-layers.test.ts` +2. Editor visuals unverified.
+
+### 56.20 — speed on a one-import world (2026-12-12)
+
+**Bench**: `node tools/voxel-bench/run.mjs layer-costs speed [--size-km K] [--mpp M] [--keep]` (`layer-speed.ts`,
+`layer-speed-run.ts`), in a capped unit (`systemd-run -p MemoryMax=12G`). A real backend (dist/) over HTTP: a generated
+heightmap (hills, ridges and gullies, slopes 0° to about 60°, 2 m a pixel) and a three-biome BMP colour map (three wavy
+sectors meeting in the middle: meadow turf with rock over 40°, highland loam / rock over 35°, desert sand / rock over
+45°; turf grows sparse large trees) made into one world by `createVoxelWorld {start: layers}`; the camera's focus put
+in the middle; the open compile, its plant tiles and the whole far build let finish; then `setBiome` lowers meadow's
+rock rule to 25°. Recorded from the Layers panel's read (pending columns and the camera's ring, polled every 250 ms)
+and from the files on disk (each compiled region file's, plant tile's and finest far file's first change, statted
+every second, so nothing asked of the backend reorders it); never asserted. `df -h /` 31 G free before and after; the
+data root, profiles and copies deleted.
+
+**Not 10 km: 1 km.** The 1 km world's first compile ran at 13.5 chunk columns a second; a 10 km world's 409,600
+columns would take about 8.4 h before the rule change could even start, past the hour this item had. Two runs of the
+same 1 km world (the second with CPU profiles; numbers second in brackets). Host load 3.4–4.8 (shared box: a baseline).
+
+| What | 1 km world (1,000 m, 4,096 chunk columns, 16 regions) |
+|---|---|
+| `createVoxelWorld {start: layers}` (heights written, biome grids) | 8.7 s [8.8] |
+| open compile of the biomes' ground, whole world | 297 s [304] (13.5 columns a second) |
+| whole far build after it | 6.9 s [16.6] |
+| `setBiome` answer | 2.5 s [2.9] |
+| queued by the rule change | 3,840 columns, 16 regions (every region holds meadow or its blend reach) |
+| **ring round the camera (64 m, 81 columns) compiled** | **42.2 s [47.0]** (target: 5 s) |
+| the camera's 256 m regions' files: first / all written | 42.0 / 85.9 s [40.6 / 79.7] |
+| plant tiles round the camera: first / all written | 42.0 / 100.1 s [40.6 / 102.6] |
+| far field: first follow landed / the finest far files over the camera | 37.4 s [39.6] / 93.2 s [87.2] |
+| whole compile settled | 807 s [851] (4.8 columns a second) |
+| plant tiles settled (154–155 runs) / far settled | 812 s / 813 s [855 / 856] |
+| backend peak RSS / the unit's peak (page cache included) | 2.35 GB / 2.47 GB [2.82 / 3.07] |
+
+**Order** (second run): nearest first throughout. Compiled region files: ring 0 (within 256 m of the camera) first written at 40.6
+s, all by 79.7 s; ring 1 from 191 s (median 218 s, last 805 s). Plant tiles: the camera's three tiles 40.6–102.6 s, the
+next ring's six 200–370 s. Far: the follow rebuilt 97 times (a rebuild every ~8.8 s, on its 10 s timer, each with the
+40–80 columns compiled since); the finest far files (L2, 1 km) over the camera landed with the first batches.
+
+**Against §3e's target: missed.** Ground round the camera 42–47 s, not 5 s; plants and far near the camera within
+about a minute of it, not 10 s; the whole 1 km world in 13–14 min. **Why** (profiled): the backend's main thread was idle
+96 % of the run (1,139 of 1,187 s), and a fold costs about 27 ms a column (timed alone on the compiled world), so
+neither the thread nor the evaluator is the limit. Every batch's write waits for the world's queue, and the far
+follow's rebuild runs inside that queue (`farFollowRun` → `queued(w, …)` awaiting its worker), 5–9 s each: the compile
+lands one batch a rebuild, and the first batch waited 37 s behind the rebuild of what the open compile had gathered.
+The open compile (no far cache yet) was slow too, at 13.5 columns a second against about 150 the folds allow; plant
+runs hold the queue then (not traced further). The fix (rebuild off the world's queue, reading compiled files as
+they stand, or compile batches given the queue before follower work) is noted for after in the roadmap; not done
+here (this item measures). Unit test: `voxel-layer-biome.test.ts` +1 (a dunes rule change with the camera over its
+region: the first batch is exactly the 9 × 2 columns within 64 m of it, no later batch holds any of them).
+
+**The fix (2026-12-12, after the bench above).** The far follow's rebuild (`farFollowRun`) takes only a snapshot in
+the world's queue: the manifest and every region file it lists hard-linked beside the far cache
+(`voxel-far-snapshot.ts`; a staged write renames new files over old ones, so a link keeps the bytes of one revision),
+the sea's mask over the chunks and a turn at the far cache (`FarFollow.turn`/`write`: whatever else writes the far
+cache, a whole build landing, a fine bake's column, a sea change, takes a turn in the queue and waits for a rebuild
+under way). It rebuilds outside the queue and records the revision it read; what landed meanwhile is gathered for the
+next rebuild as before. The runner folds the next batch while one waits for the queue and is written (two batches'
+answers held at most; a column changed since it was folded is written from its later answer; columns a media tail
+wrote into while they were folded are folded again); a fold job reads each region file through one descriptor, so a
+batch renamed over it never moves its offsets, and a compiled file a batch removed reads as air. A whole far build
+landing hands what changed during it to the far follow instead of rebuilding it in the queue (found by the run below:
+it held the queue 44.6 s during the open compile; built after the run, unmeasured). The backend traces who holds a
+world's queue when a bench asks (`THIRDLIGHT_QUEUE_TRACE`, `queued(w, fn, holder)`); the bench writes it into its report.
+Unit tests `voxel-layer-queue.test.ts` (3, real files): a far rebuild held open by the far jobs' hook stops neither the
+compile (every batch written, 80 columns) nor a command (a one-column layer change answered) and the rebuild read the
+snapshot; released, the far field followed every column to the world's revision and the compiled files equal an
+uncached fold; a whole build landing with changes made during it gives its catch-up to the follow (read from the
+snapshot; a command answered while it is held); with the world's queue held before the first write, folds in flight
+reached the 4 threads, the ring (36) and a second batch were folded and no more (no batch written), then all 160
+columns written equal to an uncached fold. All three fail on the code before the fix (a timeout; 36 folds).
+`voxel-layer-runner.test.ts`: a focus moved while a batch folds ends that batch (the next is the new ring).
+
+**Bench again** (once, the same 1 km world, commit 5768a452f, before the landing change; capped unit 12 G; host load
+2.9–7.6; `df -h /` 31 G free before and after, the data root deleted):
+
+| What | before the fix | after |
+|---|---|---|
+| open compile, whole world | 297 s [304] (13.5 columns a second) | 101.9 s (40 a second; 44.6 s of it the far build landing's hold, fixed since) |
+| whole far build after it | 6.9 s [16.6] | 125.6 s (the far follow's rebuilds of what the compile wrote after the build landed) |
+| `setBiome` answer | 2.5 s [2.9] | 2.4 s |
+| **ring round the camera (81 columns) compiled** | **42.2 s [47.0]** | **4.0 s** (target 5 s: met) |
+| the camera's 256 m regions' files: first / all | 42.0 / 85.9 s [40.6 / 79.7] | 3.4 / 6.7 s; ring 1 12.2–35.1 s |
+| plant tiles round the camera: first / all | 42.0 / 100.1 s [40.6 / 102.6] | 4.5 / 7.8 s; ring 1 13.2–20.7 s |
+| whole compile settled | 807 s [851] (4.8 columns a second) | 37.1 s (104 a second) |
+| plant tiles settled | 812 s [855] (154–155 runs) | 38.1 s (84 runs) |
+| far settled | 813 s [856] | 243.2 s (first follow landed 12.2 s) |
+| backend peak RSS / the unit's peak | 2.35 / 2.47 GB [2.82 / 3.07] | 2.33 / 2.52 GB |
+
+**Who held the queue** (the trace, whole run): compile batches 314 holds, 30.3 s in all, the longest 0.97 s; the far
+follow's snapshots 47 holds, 59 ms in all (3 ms the longest); plant overlay writes 39 holds, 1.5 s in all, the longest
+0.68 s; the far build landing 1 hold of 44.6 s, during the open compile, which every batch and command then waited
+behind (the longest wait 44.4 s). **Plant runs** hold the queue only for their overlay write (the tiles are made on
+threads outside it): not a cause. **What remains** past the target: the far field takes ~3.5 min after the ground on
+1 km, its rebuilds on one thread at about 60 ms a chunk column (231 s for 3,840 columns); the batch write on the backend's
+thread (~0.1 s a batch, up to 1 s) bounds the ground near 100 columns a second, so a 10 km world-wide change would take
+roughly an hour past the camera's ring (unmeasured: noted for after). 10 km not run.
+
+### 56.21 — docs (2026-12-12)
+
+Manual: `features/voxel/biomes.md` (new: a biome and what its rules can read, the biome layer and its blend, one
+import, the brush and Biome here, a rule change and what it costs, not built), `creating.md` (one import makes a
+world; the `layers` start), `streaming.md` (the far field after a layer change, with 56.20's numbers; far build memory
+and pause/cancel were written by 56.14), `layers.md` (a Biome row), the chapter index. Answers:
+`docs/requests/temporal-2026-12-12.md` (G42 bounded far build, restarts, pause/cancel; heightmap and biome layers;
+hand edits on manual layers only; 56.20's numbers) and `docs/requests/demo-2026-12-12.md` (raster/class-map paint is
+the biome map). `tools/check-docs.mjs` green. Also fixed a red found on the way: `docs.test.ts` read a reference page
+by its old split name (`types-a-g`, now `types-a-f` since the biome types).
 
 ## 10. Left out, noted for later
 

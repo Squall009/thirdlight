@@ -301,6 +301,24 @@ interface GridEntry {
 }
 
 /** A column grid's header and table, checked against the tile its reader expects. */
+/**
+ * Channel 0's distinct values a column grid's header lists (null: more than {@link COLUMN_GRID_DISTINCT_MAX}), read
+ * from the header alone: which regions hold a value, without decoding a tile. The header is checked as
+ * {@link ColumnGrid.parse} checks it (magic, version, checksums); the place is not.
+ */
+export function columnGridDistinct(bytes: Uint8Array): readonly number[] | null {
+  if (bytes.length < COLUMN_GRID_HEADER_BYTES || !MAGIC.every((b, i) => bytes[i] === b)) throw new ColumnGridError('column grid: bad magic');
+  if (bytes[4] !== COLUMN_GRID_VERSION) throw new ColumnGridError(`column grid: unknown version ${bytes[4]}`);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (crc32(bytes.subarray(0, 76)) !== view.getUint32(76, true)) throw new ColumnGridError('column grid: header checksum mismatch');
+  const listed = bytes[60]!;
+  if (listed === MANY) return null;
+  if (listed > COLUMN_GRID_DISTINCT_MAX || bytes.length < COLUMN_GRID_HEADER_BYTES + listed * 4) throw new ColumnGridError(`column grid: ${listed} distinct values`);
+  const out: number[] = [];
+  for (let k = 0; k < listed; k++) out.push(view.getInt32(COLUMN_GRID_HEADER_BYTES + k * 4, true));
+  return out;
+}
+
 export class ColumnGrid {
   private constructor(
     readonly header: ColumnGridHeader,

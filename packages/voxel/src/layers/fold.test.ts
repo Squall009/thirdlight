@@ -261,11 +261,11 @@ describe('the kind table', () => {
     expect(Object.keys(LAYER_KIND_TABLE).sort()).toEqual([...LAYER_KINDS].sort());
     expect(LAYER_KIND_TABLE.biome.compositeReach({})).toBe(16);
     expect(LAYER_KIND_TABLE.biome.sourceReach({ blend: { widthM: 12, jitterM: 3, seed: 1 } })).toBe(24);
-    expect(LAYER_KIND_TABLE.heightmap.compositeReach({})).toBe(1);
+    expect(LAYER_KIND_TABLE.heightmap.compositeReach({})).toBe(0);
     expect(LAYER_KIND_TABLE.spline.compositeReach({})).toBe('boxes');
     expect(LAYER_KIND_TABLE.props.compositeReach({})).toBeNull();
     expect(LAYER_KIND_TABLE.height.brush).toEqual(['raise', 'lower', 'smooth', 'flatten', 'maskPaint', 'maskErase']);
-    expect(LAYER_KINDS.filter((k) => LAYER_KIND_TABLE[k].folded)).toEqual(['base', 'sculpt', 'height', 'paint', 'spline', 'props']);
+    expect(LAYER_KINDS.filter((k) => LAYER_KIND_TABLE[k].folded)).toEqual(['base', 'sculpt', 'height', 'paint', 'spline', 'props', 'heightmap', 'biome']);
     // A paint change under a biome layer grows by the biome's composite reach; a biome map change by its blend.
     const layers = [
       { kind: 'base' as const, settings: {} },
@@ -273,9 +273,9 @@ describe('the kind table', () => {
       { kind: 'biome' as const, settings: { blend: { widthM: 12, jitterM: 3, seed: 1 } } },
       { kind: 'heightmap' as const, settings: {} },
     ];
-    expect(dirtyReach(layers, 1)).toBe(16 + 1);
-    expect(dirtyReach(layers, 2)).toBe(24 + 1);
-    expect(dirtyReach([...layers.slice(0, 2), { ...layers[2]!, on: false }, layers[3]!], 1)).toBe(1);
+    expect(dirtyReach(layers, 1)).toBe(16);
+    expect(dirtyReach(layers, 2)).toBe(24);
+    expect(dirtyReach([...layers.slice(0, 2), { ...layers[2]!, on: false }, layers[3]!], 1)).toBe(0);
   });
 });
 

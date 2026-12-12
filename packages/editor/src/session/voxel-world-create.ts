@@ -8,6 +8,7 @@
  * Pure but for the host it is given.
  */
 import { VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
+import type { BiomeMapView } from './heightmap-import';
 
 /** What the form holds. */
 export interface NewWorldForm {
@@ -42,7 +43,8 @@ export function newWorldArgs(f: NewWorldForm): { ok: true; args: { world: string
 
 /** What sending takes: one command at a time (the editor's client), its refusal's code and message when refused. */
 export interface NewWorldHost {
-  command(op: string, args: Record<string, unknown>): Promise<{ ok: true } | { ok: false; code?: string; message?: string }>;
+  /** A command sent; a biome map's import answers its colour report. */
+  command(op: string, args: Record<string, unknown>): Promise<{ ok: true; biomeMap?: BiomeMapView } | { ok: false; code?: string; message?: string }>;
 }
 
 /**

@@ -20,7 +20,7 @@ server through its script.
 servers scripts may open, each with an id, the `wss://` address an export
 connects to and an optional Play address (a server on your own machine:
 `ws://` is allowed there for localhost and private addresses only). Fields:
-[Network endpoints](../reference/content-blocks-loadable.md#content-netEndpoints);
+[Network endpoints](../reference/content-blocks-dialogue-settings.md#content-netEndpoints);
 MCP: `setNetEndpoints`. An address carries no credentials, query or fragment: a token goes in the game's own
 messages.
 

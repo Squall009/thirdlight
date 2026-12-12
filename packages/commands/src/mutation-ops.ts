@@ -88,6 +88,9 @@ export const V3_MUTATION_OPS = [
   // Dressings
   'setDressing',
   'deleteDressing',
+  // Biomes
+  'setBiome',
+  'deleteBiome',
   // Physical profiles
   'setMaterialProfile',
   'deleteMaterialProfile',
@@ -159,7 +162,7 @@ export const MUTATION_OPS: readonly MutationOp[] = [...M1_MUTATION_OPS, ...CONTE
  * are taken back and applied again by the project's one `undo` / `redo`,
  * which follows every edit, scene or voxel, in the order it was made.
  */
-export const VOXEL_WORLD_OPS = ['createVoxelWorld', 'deleteVoxelWorld', 'renameVoxelWorld', 'importHeightmap', 'editVoxels', 'rewriteSplines', 'writeKitTestScene', 'plantsErase', 'plantsMove', 'plantsAdd', 'plantsRestore', 'addVoxelLayer', 'setVoxelLayer', 'moveVoxelLayer', 'deleteVoxelLayer', 'editLayer'] as const;
+export const VOXEL_WORLD_OPS = ['createVoxelWorld', 'deleteVoxelWorld', 'renameVoxelWorld', 'importHeightmap', 'importBiomeMap', 'editVoxels', 'rewriteSplines', 'writeKitTestScene', 'plantsErase', 'plantsMove', 'plantsAdd', 'plantsRestore', 'addVoxelLayer', 'setVoxelLayer', 'moveVoxelLayer', 'deleteVoxelLayer', 'editLayer'] as const;
 export type VoxelWorldOp = (typeof VOXEL_WORLD_OPS)[number];
 
 export function isVoxelWorldOp(op: unknown): op is VoxelWorldOp {

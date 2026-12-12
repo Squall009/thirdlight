@@ -107,7 +107,7 @@ a shadow, disc or impostor size on a cover species). Changing only how a
 large species is drawn (all of these but `sink`) makes no plant tile again.
 
 Every field of the record:
-[`DressingDef`](../../reference/types-a-g.md#type-dressing-def).
+[`DressingDef`](../../reference/types-a-f.md#type-dressing-def).
 
 **A species grows only on materials that name its scatter.** A species
 with no `material` condition grows on all of them; that is how the kit's

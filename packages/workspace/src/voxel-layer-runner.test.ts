@@ -103,8 +103,8 @@ describe('dirty columns', () => {
     const box = (x0: number, x1: number): CellBox[] => [{ minX: x0, minY: 0, minZ: 0, maxX: x1, maxY: 3, maxZ: 31 }];
     expect([...layerDirtyColumns(layers, 2, box(32, 63), 32)]).toEqual(['1,0']);
     expect(layerDirtyColumns(layers, 2, box(10, 70), 32).size).toBe(3);
-    // A layer above that reads a column round each cell (a heightmap) grows the box by one cell each way.
-    const above = [...layers, { id: 9, kind: 'heightmap', name: 'Import', on: true, files: [], settings: {} } as unknown as VoxelLayer];
+    // A layer above that reads the composite round each cell (a biome's rules, 16 columns) grows the box by that each way.
+    const above = [...layers, { id: 9, kind: 'biome', name: 'Biomes', on: true, files: [], settings: { blend: { widthM: 12, jitterM: 3, seed: 1 }, biomes: [], nextBiome: 1 } } as unknown as VoxelLayer];
     expect([...layerDirtyColumns(above, 2, box(32, 63), 32)].sort()).toEqual(['0,-1', '0,0', '0,1', '1,-1', '1,0', '1,1', '2,-1', '2,0', '2,1']);
     // Off, it reads nothing.
     expect(layerDirtyColumns(above.map((l) => (l.id === 9 ? { ...l, on: false } : l)), 2, box(32, 63), 32).size).toBe(1);
@@ -147,11 +147,13 @@ describe('the compile runner', () => {
     // The first batch: every column within 4 of (10, 4), and nothing else (9 × 4 here: the world is 4 columns deep).
     expect(batches[0]!.length).toBe(36);
     expect(batches[0]!.every((c) => ring(c, 10, 4) <= 4)).toBe(true);
-    // Then the ring round the new focus: what is left of it, before anything farther.
-    expect(batches[1]!.length).toBe(5 * 4);
-    expect(batches[1]!.every((c) => ring(c, 0, 0) <= 4)).toBe(true);
+    // Then the ring round the new focus, whole, in the first batch begun after the move: the batch folding while the
+    // first was written (the next batch folds during a write) ends with what it took by the old order.
+    const moved = batches.findIndex((b, i) => i > 0 && b.length === 5 * 4 && b.every((c) => ring(c, 0, 0) <= 4));
+    expect(moved === 1 || moved === 2).toBe(true);
+    if (moved === 2) expect(batches[1]!.every((c) => ring(c, 0, 0) > 4)).toBe(true);
     // Then 64 columns a batch at most, nearest first.
-    expect(settled.stats!.batchColumns.slice(2).every((k) => k <= 64)).toBe(true);
+    expect(settled.stats!.batchColumns.slice(moved + 1).every((k) => k <= 64)).toBe(true);
     expect(settled.stats!.batchColumns.reduce((s, k) => s + k, 0)).toBe(COLS_X * COLS_Z);
     expect(settled.pending).toEqual({ columns: 0, regions: 0 });
     expect(differs(worldDir)).toBe(0);

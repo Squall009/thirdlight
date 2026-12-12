@@ -1,4 +1,5 @@
 /** What the voxel worlds answer (info, files, far cache, commands and their reports) and the state the backend keeps a world open with. */
+import type { FarFollowBatch } from './voxel-far-follow';
 import type { FarChannelRebuild } from './voxel-far-liquid-build';
 import { statSync } from 'node:fs';
 import {
@@ -31,6 +32,7 @@ import { type WaterBodyReport } from './voxel-water';
 import { type HeldRecord, type SplineChangeReport } from './voxel-spline-writes';
 import { type VoxelWorldManifest } from './voxel-world-manifest';
 import type { VoxelLayer } from './voxel-world-layers';
+import type { BiomeMapReport } from './biome-map';
 
 /** Answers kept (per world, per project's line) for request ids sent again: enough for a client's retries in flight, small enough to hold for the process's life. */
 export const ANSWERS_KEPT = 256;
@@ -54,6 +56,20 @@ export interface HeightmapArgs {
 }
 
 /**
+ * A biome map's fields (`importBiomeMap`'s and a layers start's `biomes`): `image` a colour image of the game folder
+ * (PNG, JPEG, WebP or 24/32-bit BMP); `colours` its table, `{colour: '#rrggbb', biome}` each naming a project biome;
+ * `tolerance` the colour distance a pixel may lie from a row's colour and still take its biome (default 32);
+ * `metresPerPixel` and `origin` its placement as a heightmap's (default: the heightmap's).
+ */
+export interface BiomeMapArgs {
+  image: string;
+  colours: Array<{ colour: string; biome: string }>;
+  tolerance?: number;
+  metresPerPixel?: number;
+  origin?: [number, number];
+}
+
+/**
  * The voxel world ops' arguments, as {@link VoxelWorlds.command} reads them
  * (unknown fields refused). `world` names the folder `voxels/<world>/`.
  */
@@ -70,7 +86,18 @@ export type VoxelWorldOpArgs =
        * removes the folder (refused `world_in_use` while the world holds a later edit, which then comes first), redo
        * writes the same bytes. The far cache is built after it, as after any change.
        */
-      args: { world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } | ({ kind: 'heightmap' } & HeightmapArgs) };
+      args: { world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } | ({ kind: 'heightmap' } & HeightmapArgs) | { kind: 'layers'; heightmap: HeightmapArgs; biomes?: BiomeMapArgs } };
+    }
+  | {
+      op: 'importBiomeMap';
+      /**
+       * A colour map read into the world's biome layer (`layer`, else its lowest, else a new one above its highest
+       * heightmap layer; a world that is no stack becomes one first): each 1 m sample takes the biome its pixel's
+       * colour names in `colours` (`#rrggbb` → a project biome; another colour the nearest row within `tolerance`, else
+       * none). Placed by `metresPerPixel` and `origin`, the lowest heightmap layer's when left out. One undo step on
+       * the project's line; the answer's `biomeMap` is the colour report.
+       */
+      args: { world: string; layer?: number } & BiomeMapArgs;
     }
   | {
       op: 'importHeightmap';
@@ -79,9 +106,11 @@ export type VoxelWorldOpArgs =
        * `image`, `metresPerPixel`, `heights`, `origin`, `noData`, `material`, `size`): in every column the image covers
        * with data, the ground from under its lowest surface up to the surface (the surface's cell filled to its share),
        * the cells above it cleared. One undo step on the project's line: undo puts the world's region files back as they
-       * were, redo writes the import's again.
+       * were, redo writes the import's again. A layered world takes the image as a heightmap layer instead: `layer`
+       * names it (a heightmap layer), else the stack's lowest, else a new one above the base; its settings and grids
+       * are set and the compile follows.
        */
-      args: { world: string } & HeightmapArgs;
+      args: { world: string; layer?: number } & HeightmapArgs;
     }
   | {
       op: 'deleteVoxelWorld';
@@ -170,13 +199,14 @@ export type VoxelWorldOpArgs =
   | {
       op: 'addVoxelLayer';
       /**
-       * A manual layer added to the world's stack (`kind` `sculpt`, `height` or `paint`; `name` its label, default the
-       * kind's; `below` the id of the layer it goes under, default the props row or the top). A world that is no stack
+       * A manual layer added to the world's stack (`kind` `sculpt`, `height` or `paint`, or an empty `biome` layer;
+       * `name` its label, default the kind's; `below` the id of the layer it goes under, default the props row or the
+       * top, a biome layer's just above the highest heightmap layer). A world that is no stack
        * yet becomes one first: its region files its base layer, its splines' cells and its bodies taken out of the
        * base, and its Hand edits layers (a sculpt and a paint layer) made with it. One undo step on the project's
        * line: undo takes the added layer out again (a world made a stack stays one), redo adds it again.
        */
-      args: { world: string; kind: 'sculpt' | 'height' | 'paint'; name?: string; below?: number };
+      args: { world: string; kind: 'sculpt' | 'height' | 'paint' | 'biome'; name?: string; below?: number };
     }
   | {
       op: 'setVoxelLayer';
@@ -184,9 +214,10 @@ export type VoxelWorldOpArgs =
        * A layer of the world's stack renamed, or switched on or off (`layer` its id). A layer switched that holds
        * anything compiles its regions again (the spline layer: its splines' boxes); the base is always on. The props
        * row switched off hides the stamped objects' overlay in the editor only: an export always ships it. One undo
-       * step on the project's line.
+       * step on the project's line. `biomes` (a biome layer's): project biome ids its table gains (the next ids), so
+       * the biome brush can paint them.
        */
-      args: { world: string; layer: number; on?: boolean; name?: string };
+      args: { world: string; layer: number; on?: boolean; name?: string; biomes?: string[] };
     }
   | {
       op: 'moveVoxelLayer';
@@ -215,7 +246,8 @@ export type VoxelWorldOpArgs =
        * height layer's delta; `flatten` moves its target toward `target` (height steps) and its weight toward whole by
        * `strength` (0 … 1); `smooth` adds the delta that evens the ground as it stands at the layer now; `paint` writes
        * `material` at `strength` of the whole weight, `erase` takes weight away; `maskPaint` / `maskErase` raise or
-       * lower the layer's mask (a mask painted on a layer without one switches it on). Coverage is whole within
+       * lower the layer's mask (a mask painted on a layer without one switches it on); `biome` paints a biome layer's
+       * map (`biome` an id of its table) where the stroke covers at least half a 1 m sample. Coverage is whole within
        * `radius − rim` cells of a dab and falls to none at `radius`.
        */
       args: { world: string; command: { v: 1; world: string; layer: number; op: 'raise' | 'lower' | 'smooth' | 'flatten' | 'paint' | 'erase' | 'maskPaint' | 'maskErase'; dabs: number[]; radius: number; rim: number; strength?: number; material?: number; target?: number } };
@@ -481,6 +513,8 @@ export interface VoxelCommandApplied {
    * cell by cell and chunks written as one value. The import's memory bound is counted in these, never timed.
    */
   readonly heightmap?: { readonly format: string; readonly rows: number; readonly regions: number; readonly tiles: number; readonly built: number; readonly uniform: number };
+  /** `importBiomeMap` (and a layers start with a biome map): the map's colour report (biome-map.ts). */
+  readonly biomeMap?: BiomeMapReport;
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
   /** The prop overlays' writes that followed the step (each its own answer, on the editor's feed too). */
@@ -617,6 +651,8 @@ export interface VoxelWorldsOptions {
   readonly farExportWaitMs?: number;
   /** How long a command's far changes wait for more before they are built (default `FAR_FOLLOW_SETTLE_MS`). */
   readonly farFollowSettleMs?: number;
+  /** When a layer compile's gathered far changes are built (default `FAR_FOLLOW_BATCH_COLUMNS` chunk columns or `FAR_FOLLOW_BATCH_MS`). */
+  readonly farFollowBatch?: FarFollowBatch;
   /**
    * The project's scenes as stored: their voxel world components name each world's bake level (the finest any of them
    * sets; absent: the default, 2 m, no fine level baked).
@@ -660,6 +696,8 @@ export interface FarBuild {
   lost: boolean;
   /** Its world was renamed or deleted while it ran: it lands nowhere, and removes what it wrote. */
   cancelled: boolean;
+  /** Set to stop it at its next column or file (a pause, a cancel, its world let go of); its folder stays unless cancelled. */
+  readonly stop: Int32Array;
   done: Promise<void>;
 }
 

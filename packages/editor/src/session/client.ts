@@ -58,6 +58,7 @@ import { type CommandResult, type ProjectFileListing, type IntegrityEntryView, t
 import { FetchGate } from './fetch-gate';
 import type { HeightmapRead } from './heightmap-import';
 import type { LayerStackRead } from './voxel-layers';
+import type { BiomeProbeRead } from './biome-rules';
 
 /**
  * Texture-array requests in flight at once. The backend assembles arrays one at a time, so two keep it busy (one
@@ -1008,6 +1009,17 @@ export class SessionClient extends SessionClientCore {
     try {
       const r = await this.request<{ ok: true } & LayerStackRead>(`/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/layers`, { method: 'GET' });
       return { layers: r.layers, pending: r.pending };
+    } catch {
+      return null;
+    }
+  }
+
+  /** What a world's biome layer (`layer`, else its topmost switched on) does at world column (x, z), and why; null on a failure. */
+  async voxelBiomeProbe(world: string, x: number, z: number, layer?: number): Promise<BiomeProbeRead | null> {
+    try {
+      const q = `x=${x}&z=${z}${layer !== undefined ? `&layer=${layer}` : ''}`;
+      const r = await this.request<{ ok: true } & BiomeProbeRead>(`/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/layers/biome?${q}`, { method: 'GET' });
+      return { world: r.world, layer: r.layer, x: r.x, z: r.z, own: r.own, biome: r.biome, probe: r.probe };
     } catch {
       return null;
     }

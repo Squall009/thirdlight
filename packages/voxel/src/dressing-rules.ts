@@ -47,6 +47,20 @@ import type { SurfacePoint } from './surface-fields';
 export const DRESSING_CONDITIONS = Object.freeze(['material', 'role', 'slope', 'height', 'sky', 'wetness', 'waterDepth', 'materialEdge', 'construction', 'noise', 'area'] as const);
 export type DressingConditionName = (typeof DRESSING_CONDITIONS)[number];
 
+/**
+ * Whether each condition is answered on a world's layers below the media
+ * tail, where a biome's rules are read. Under the tail there is no water (the
+ * bodies fill after the layers), no wet bank and no structure, so `wetness`,
+ * `waterDepth` and `construction` would never hold there; `material` and
+ * `materialEdge` read the composite of the layers below.
+ */
+export const DRESSING_ANSWERED_BELOW_TAIL: Readonly<Record<DressingConditionName, boolean>> = Object.freeze({
+  material: true, role: true, slope: true, height: true, sky: true, wetness: false, waterDepth: false, materialEdge: true, construction: false, noise: true, area: true,
+});
+
+/** The conditions not answered below the media tail, in {@link DRESSING_CONDITIONS} order: a biome rule naming one is refused. */
+export const DRESSING_CONDITIONS_ABOVE_TAIL: readonly DressingConditionName[] = Object.freeze(DRESSING_CONDITIONS.filter((n) => !DRESSING_ANSWERED_BELOW_TAIL[n]));
+
 /** Why a species does not grow at a point: the condition that failed, or a prop standing there. */
 export type DressingWhyNot = DressingConditionName | 'prop';
 

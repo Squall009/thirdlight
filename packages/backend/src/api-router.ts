@@ -61,6 +61,7 @@ export interface ApiRoutes {
     readonly layerFocus: Route<[projectId: string, world: string]>;
     readonly layerStack: Route<[projectId: string, world: string]>;
     readonly layerSelect: Route<[projectId: string, world: string]>;
+    readonly layerBiome: Route<[projectId: string, world: string, query: Query]>;
   };
   readonly lighting: {
     readonly bake: Route<[projectId: string]>;
@@ -229,7 +230,7 @@ export function makeApiRouter(r: ApiRoutes) {
     if (parts.length === 9 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far') {
       return only('GET', () => voxels.farRegion(req, res, parts[3]!, decodeURIComponent(parts[5]!), decodeURIComponent(parts[7]!), decodeURIComponent(parts[8]!)));
     }
-    // POST /api/v1/projects/:projectId/voxels/:world/far/bake {run} — pause or resume the world's fine bake
+    // POST /api/v1/projects/:projectId/voxels/:world/far/bake {run} | {cancel} — pause, resume or cancel the world's far build and fine bake
     if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far' && parts[7] === 'bake') {
       return only('POST', () => voxels.farBake(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
     }
@@ -240,6 +241,10 @@ export function makeApiRouter(r: ApiRoutes) {
     // GET /api/v1/projects/:projectId/voxels/:world/layers — a world's layer stack and its compile's progress (the Layers panel)
     if (parts.length === 7 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'layers') {
       return only('GET', () => voxels.layerStack(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
+    }
+    // GET /api/v1/projects/:projectId/voxels/:world/layers/biome?x&z[&layer] — what a biome layer does at a world column and why (the Rules rail)
+    if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'layers' && parts[7] === 'biome') {
+      return only('GET', () => voxels.layerBiome(req, res, parts[3]!, decodeURIComponent(parts[5]!), query));
     }
     // POST /api/v1/projects/:projectId/voxels/:world/layers/select {layer} — the layer the editor's brush targets (its cache below kept)
     if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'layers' && parts[7] === 'select') {

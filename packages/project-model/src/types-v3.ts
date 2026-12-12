@@ -529,6 +529,8 @@ export interface ContentCatalogV4 extends Omit<ContentCatalogV3, 'game'> {
   voxelKits?: import('./voxel-kit').VoxelKit[];
   /** Dressings: what grows on the voxel materials that name them, as ordered species entries (shipped with the materials that name them; absent = none). */
   dressings?: import('./dressing').DressingDef[];
+  /** Biomes: the ground materials a voxel world's biome layer gives, by rules (authoring only, never shipped; absent = none). */
+  biomes?: import('./biome').BiomeDef[];
   /** The project's physical profiles (by id; one with an engine profile's id overrides it; absent = the engine's only). */
   materialProfiles?: import('./material-profiles').MaterialProfile[];
   /** Project UI documents drawn by the game host (absent = none). */

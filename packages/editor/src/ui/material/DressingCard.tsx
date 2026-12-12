@@ -23,12 +23,11 @@
  */
 import { createContext, useContext, useEffect, useState, type JSX } from 'react';
 import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from '@thirdlight/runtime';
-import type { FadeRange } from '@thirdlight/shared';
-import type { DressingAreaBox, DressingDef, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
+import type { DressingDef, DressingSpecies, MaterialDef } from '@thirdlight/project-model';
 import { DRESSING_CLASSES, DRESSING_LIMITS, HANG_AXES } from '@thirdlight/project-model/dressing';
-import { DRESSING_ROLE_NAMES } from '@thirdlight/voxel';
 
-import { areaWith, CONDITION_RANGE_ROWS, conditionCount, newAreaBox, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, noiseWith, NOISE_SCALE_START, rangeWith, scaleWith, setWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines, type ConditionRangeRow, type SpeciesLevels } from '../../session/dressing-edits';
+import { conditionCount, withCastShadow, withPiece, dressingUsers, materialWithDressing, newDressing, scaleWith, withCondition, withName, withSpecies, withSpeciesAdded, withSpeciesMoved, withSpeciesRemoved, speciesLevelLines, type SpeciesLevels } from '../../session/dressing-edits';
+import { ConditionRows } from './ConditionRows';
 import { MODEL_KINDS, RefPicker, useEntryName } from '../catalog/RefPicker';
 import { NumberField } from './NumberField';
 
@@ -48,44 +47,6 @@ export const DressingHostContext = createContext<DressingHost | null>(null);
 
 const DRESSING_KINDS: readonly string[] = ['dressing'];
 const L = DRESSING_LIMITS;
-
-/** One range condition: least, most and the fade past an end; empty fields are open ends. */
-function RangeRow(p: { row: ConditionRangeRow; value: FadeRange | undefined; aria: string; onChange: (r: FadeRange | undefined) => void; children?: JSX.Element }): JSX.Element {
-  const { row, value } = p;
-  const span = row.max - row.min;
-  return (
-    <div className="tl-field" title={row.hint}>
-      <span className="tl-field__label">
-        {row.label}
-        {row.unit !== '' ? ` ${row.unit}` : ''}
-      </span>
-      <span className="tl-dressing__range">
-        <NumberField aria={`${p.aria} min`} value={value?.min} placeholder="min" min={row.min} max={row.max} step={row.step} onCommit={(min) => p.onChange(rangeWith(value, { min }))} />
-        <NumberField aria={`${p.aria} max`} value={value?.max} placeholder="max" min={row.min} max={row.max} step={row.step} onCommit={(max) => p.onChange(rangeWith(value, { max }))} />
-        <NumberField aria={`${p.aria} fade`} value={value?.fade} placeholder="fade" min={0} max={span} step={row.step} onCommit={(fade) => p.onChange(rangeWith(value, { fade }))} />
-        {p.children}
-      </span>
-    </div>
-  );
-}
-
-/** A set condition as ticks (none ticked: any). */
-function TickSet<T extends string | number>(p: { label: string; aria: string; options: readonly { id: T; label: string }[]; value: readonly T[] | undefined; hint: string; onChange: (v: T[] | undefined) => void }): JSX.Element {
-  return (
-    <div className="tl-field" title={p.hint}>
-      <span className="tl-field__label">{p.label}</span>
-      <span className="tl-dressing__ticks" role="group" aria-label={p.aria}>
-        {p.options.map((o) => (
-          <label key={String(o.id)} className="tl-dressing__tick">
-            <input type="checkbox" aria-label={`${p.aria} ${o.label}`} checked={p.value?.includes(o.id) === true} onChange={(e) => p.onChange(setWith(p.value, o.id, e.target.checked))} />
-            {o.label}
-          </label>
-        ))}
-        {p.value === undefined && <span className="tl-hint">any</span>}
-      </span>
-    </div>
-  );
-}
 
 /** The piece of the species' model it places: shown when the file holds several pieces, or the species names one. */
 function PiecePicker(p: { aria: string; species: DressingSpecies; onPick: (piece: string | undefined) => void }): JSX.Element | null {
@@ -156,42 +117,6 @@ function LevelRows(p: { aria: string; species: DressingSpecies }): JSX.Element |
   );
 }
 
-/** The area condition: boxes in world metres, each kept out of or grown only in. */
-function AreaRows(p: { aria: string; area: readonly DressingAreaBox[] | undefined; onChange: (area: DressingAreaBox[] | undefined) => void }): JSX.Element {
-  const boxes = p.area ?? [];
-  const corner = (b: DressingAreaBox, i: number, end: 'min' | 'max'): JSX.Element => (
-    <span className="tl-dressing__range">
-      {[0, 1, 2].map((a) => (
-        <NumberField key={a} aria={`${p.aria} area ${i + 1} ${end} ${'xyz'[a]}`} value={b[end][a]} placeholder={`${end} ${'xyz'[a]}`} min={-1e6} max={1e6} step={1} onCommit={(v) => v !== undefined && p.onChange(areaWith(boxes, i, { ...b, [end]: b[end].map((x, k) => (k === a ? v : x)) as [number, number, number] }))} />
-      ))}
-    </span>
-  );
-  return (
-    <div className="tl-field" title="Boxes in world metres: it grows only in its inside boxes (when it lists any) and never in an outside box.">
-      <span className="tl-field__label">Area</span>
-      <span>
-        {boxes.map((b, i) => (
-          <span key={i} className="tl-dressing__area" aria-label={`${p.aria} area ${i + 1}`}>
-            <select className="tl-input" aria-label={`${p.aria} area ${i + 1} grow`} value={b.grow} onChange={(e) => p.onChange(areaWith(boxes, i, { ...b, grow: e.target.value as DressingAreaBox['grow'] }))}>
-              <option value="outside">kept out of</option>
-              <option value="inside">grows only in</option>
-            </select>
-            {corner(b, i, 'min')}
-            {corner(b, i, 'max')}
-            <button type="button" className="tl-btn tl-btn--small" aria-label={`${p.aria} area ${i + 1} remove`} onClick={() => p.onChange(areaWith(boxes, i, null))}>
-              remove
-            </button>
-          </span>
-        ))}
-        <button type="button" className="tl-btn tl-btn--small" aria-label={`${p.aria} area add`} title="Add a box (16 m square round the world's origin: type its corners)" onClick={() => p.onChange(areaWith(boxes, boxes.length, newAreaBox(0, 0, 0)))}>
-          add box
-        </button>
-        {boxes.length === 0 && <span className="tl-hint">anywhere</span>}
-      </span>
-    </div>
-  );
-}
-
 /** How a species' plants are drawn: each field empty is the path's default (what a dressing drew before the field). */
 function DrawingRows(p: { aria: string; species: DressingSpecies; set: (patch: Partial<DressingSpecies>) => void; castShadow: (on: boolean) => void }): JSX.Element {
   const { aria, species: s, set } = p;
@@ -246,7 +171,6 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
   const [open, setOpen] = useState(false);
   const aria = `species ${i + 1}`;
   const set = (patch: Partial<DressingSpecies>): void => p.send(withSpecies(d, i, patch));
-  const c = s.conditions ?? {};
   const spacingMax = s.class === 'cover' ? L.coverSpacingMax : L.spacingMax;
   return (
     <div className="tl-dressing__species" aria-label={aria} data-species={i}>
@@ -345,29 +269,7 @@ function SpeciesEntry(p: { dressing: DressingDef; index: number; species: Dressi
           <DrawingRows aria={aria} species={s} set={set} castShadow={(on) => p.send(withCastShadow(d, i, on))} />
           <div className="tl-subhead">Where it grows</div>
           <p className="tl-hint">It grows on the materials that name this scatter, where every condition below holds. Empty fields are open: no condition.</p>
-          <TickSet label="Material" aria={`${aria} material`} options={p.voxelMaterials} value={c.material} hint="Only on these voxel materials (none ticked: on every material that names the scatter)." onChange={(v) => p.send(withCondition(d, i, 'material', v))} />
-          <TickSet label="Role" aria={`${aria} role`} options={DRESSING_ROLE_NAMES.map((r) => ({ id: r, label: r }))} value={c.role} hint="Only on surfaces of these kinds (none ticked: any): terrain is ground, the rest are built." onChange={(v) => p.send(withCondition(d, i, 'role', v))} />
-          <label className="tl-field" title="Open sky: nothing closed over the surface. Under cover: a cave's floor, a room, under a roof.">
-            <span className="tl-field__label">Sky</span>
-            <select className="tl-input" aria-label={`${aria} sky`} value={c.sky === undefined ? '' : c.sky ? 'open' : 'cover'} onChange={(e) => p.send(withCondition(d, i, 'sky', e.target.value === '' ? undefined : e.target.value === 'open'))}>
-              <option value="">any</option>
-              <option value="open">under open sky only</option>
-              <option value="cover">under cover only</option>
-            </select>
-          </label>
-          {CONDITION_RANGE_ROWS.map((row) =>
-            row.name === 'noise' ? (
-              <RangeRow key={row.name} row={row} aria={`${aria} noise`} value={c.noise} onChange={(r) => p.send(withCondition(d, i, 'noise', r === undefined ? undefined : noiseWith(c.noise, { min: r.min, max: r.max, fade: r.fade })))}>
-                <>
-                  <NumberField aria={`${aria} noise scale`} value={c.noise?.scale} placeholder={`scale ${NOISE_SCALE_START} m`} min={L.noiseScaleMin} max={L.noiseScaleMax} step={1} onCommit={(scale) => c.noise !== undefined && scale !== undefined && p.send(withCondition(d, i, 'noise', noiseWith(c.noise, { scale })))} />
-                  <NumberField aria={`${aria} noise seed`} value={c.noise?.seed} placeholder="seed" min={0} max={2 ** 31 - 1} step={1} onCommit={(seed) => c.noise !== undefined && p.send(withCondition(d, i, 'noise', noiseWith(c.noise, { seed: seed === undefined ? undefined : Math.round(seed) })))} />
-                </>
-              </RangeRow>
-            ) : (
-              <RangeRow key={row.name} row={row} aria={`${aria} ${row.name}`} value={c[row.name]} onChange={(r) => p.send(withCondition(d, i, row.name, r))} />
-            ),
-          )}
-          <AreaRows aria={aria} area={c.area} onChange={(area) => p.send(withCondition(d, i, 'area', area))} />
+          <ConditionRows aria={aria} conditions={s.conditions} voxelMaterials={p.voxelMaterials} materialHint="Only on these voxel materials (none ticked: on every material that names the scatter)." onChange={(name, v) => p.send(withCondition(d, i, name, v))} />
         </>
       )}
     </div>

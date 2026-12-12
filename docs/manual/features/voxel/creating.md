@@ -64,12 +64,28 @@ next undo, as after a rename; its undo puts every region file back as it
 was. Water and fog bodies are not written
 again by an import: an edit near them, or setting them again, does.
 
-**A world built as a stack** ([Layers](layers.md)): an import writes its base
-layer, never the compiled grid, and the stack compiles over it (the ground
-round the camera first), so the sculpting, paint and roads in the layers
-above stay on the new ground. Its undo puts the base back and compiles again.
-Heightmap layers of their own (several images, replaced later without losing
-the layers above) come with phase 56b.
+**A world made from a heightmap is a stack** ([Layers](layers.md)): an empty
+base, a heightmap layer holding the image, the Hand edits layers and the props
+row. Importing into a stack sets its heightmap layer (the one `layer` names,
+else the lowest, else a new one above the base), never the compiled grid, and
+the stack compiles over it (the ground round the camera first), so the
+sculpting, paint and roads in the layers above stay on the new ground; import
+again to change the image, placement, heights or material. Its undo sets the
+layer back and compiles again. A world without layers takes the import into
+its region files, as before.
+
+**One import makes a whole world.** Give the form a **Biome map** too (a
+colour image placed as the heightmap is, a colour table naming a
+[biome](biomes.md) a colour, a tolerance) and the one import makes the
+heights, the biomes and, through the biomes' rules, the ground's materials;
+each material then grows its scatter. The new world's stack is `[base,
+heightmap, biomes, Hand edits, Hand paint, props]`: the heights are written
+at once, the biomes' ground is compiled when the world opens, round the
+camera first. The answer reports the map's colours (each row's pixels, those
+taken within the tolerance, the colours no row took). Into an existing world
+the form sends `importHeightmap`, then `importBiomeMap`. Over MCP:
+`createVoxelWorld {world, start: {kind: "layers", heightmap: {…}, biomes:
+{image, colours, tolerance?}}}` ([Biomes](biomes.md#one-import-makes-a-world)).
 
 Over MCP: `{"op": "createVoxelWorld", "args": {"world": "valley", "start":
 {"kind": "heightmap", "image": "maps/valley.tif", "metresPerPixel": 1,
@@ -103,7 +119,8 @@ Over MCP: `{"op": "createVoxelWorld", "args": {"world": "vale", "start":
   `_`. A name already taken is refused (`world_exists`).
 - **The start**: none, or `{"kind": "empty"}`, makes a world with no cells;
   `{"kind": "flat", …}` lays the ground; `{"kind": "heightmap", …}` makes it
-  from an image ([above](#make-a-world-from-a-heightmap)). Its `height`, `min` and `max` are
+  from an image ([above](#make-a-world-from-a-heightmap)); `{"kind":
+  "layers", "heightmap": {…}, "biomes": {…}}` from an image and a biome map. Its `height`, `min` and `max` are
   metres in whole 0.5 m cells, the rectangle from `min` up to (not
   including) `max`; its `material` must be a voxel material whose use is
   terrain (`material_not_terrain`; an unknown id `material_not_found`).

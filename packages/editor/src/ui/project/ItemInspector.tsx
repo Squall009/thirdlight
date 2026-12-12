@@ -10,7 +10,7 @@
  * Browser-only (React).
  */
 import { useEffect, useState, type JSX } from 'react';
-import type { MaterialDef } from '@thirdlight/project-model';
+import type { BiomeDef, MaterialDef } from '@thirdlight/project-model';
 import { RESOURCE_KIND_TABLE } from '@thirdlight/project-model/limits';
 
 import type { IndexEntryView } from '../../session/catalog';
@@ -19,6 +19,7 @@ import { documentOfItem, isAssetKind, type ProjectItem } from '../../session/pro
 import { AssetInspector, type AssetInspectorProps } from '../assets/AssetInspector';
 import { useCatalog } from '../catalog/catalog-context';
 import { LoadableFields } from '../LoadableFields';
+import { BiomeCard } from '../material/BiomeCard';
 import { MaterialItemInspector } from '../material/MaterialInspector';
 import type { TrimCheck } from '../material/TrimSheetTable';
 import { PrefabInspector, type PrefabInspectorProps } from '../PrefabInspector';
@@ -37,6 +38,8 @@ export interface ItemInspectorProps {
   loading?: LoadingNameActions;
   asset: Omit<AssetInspectorProps, 'assetId' | 'loading' | 'onDelete' | 'deleteError'>;
   materials: { list: readonly MaterialDef[]; save: (material: MaterialDef, base: MaterialDef | null) => void; error: string | null; checkTrim?: TrimCheck };
+  /** The project's biomes and the command the Biome card sends (absent: no card). */
+  biomes?: { list: readonly BiomeDef[]; command: (op: 'setBiome', args: Record<string, unknown>) => Promise<string | null> };
   prefab: Omit<PrefabInspectorProps, 'prefabId' | 'definition' | 'onDelete' | 'deleteError'> & { definitions: readonly PrefabSummaryView[] };
 }
 
@@ -154,6 +157,10 @@ function ResourceInspector(p: ItemInspectorProps & { deleteError: string | null 
           {p.materials.error}
         </div>
       )}
+      {e.kind === 'biome' && p.biomes !== undefined && (() => {
+        const b = p.biomes.list.find((x) => x.biomeId === e.id);
+        return b === undefined ? null : <BiomeCard biome={b} materials={p.materials.list} command={p.biomes.command} />;
+      })()}
       {e.kind === 'prefab' && (
         <div className="tl-assets__row">
           <button className="tl-btn tl-btn--small" onClick={() => p.open(item)} title="Edit the prefab on its own; every copy follows (or double-click it in the project window)">

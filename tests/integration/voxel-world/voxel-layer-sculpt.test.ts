@@ -4,8 +4,8 @@
  * Hand edits layer under a height raise lands in the layer's dug store, never in the world grid, and shows in the
  * compiled grid only where the raise does not fill it back; undo and redo give the layer's and the grid's bytes back;
  * a generated layer is refused; a body is written over the compiled grid; a stroke the compile writes in
- * batches leaves the next command free of `world_changed`. A heightmap imported writes the base layer, and the compile
- * follows it into the grid; its undo gives both back.
+ * batches leaves the next command free of `world_changed`. A heightmap imported makes a heightmap layer above the base,
+ * and the compile follows it into the grid; its undo gives both back.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -215,7 +215,7 @@ describe('strokes into a layered world', () => {
     expect([...readCompiledKeys(worldDir)!.keys()].sort()).toEqual([...readVoxelWorldManifest(worldDir).regions].sort());
   }, 240_000);
 
-  it('imports a heightmap into the base layer, the compile following; its undo puts the base back', async () => {
+  it('imports a heightmap into a heightmap layer above the base, the compile following; its undo takes it out', async () => {
     const mat = await cmd('setMaterial', { material: { materialId: 'turf', name: 'turf', shader: 'standard', params: {}, textures: {}, voxel: { id: GROUND, use: 'terrain' } } });
     expect(mat.status, JSON.stringify(mat.json)).toBe(200);
     // A 16 m square at 1 m a pixel, 2 … 4 m high, over x [80, 112) z [-40, -8) cells.
@@ -229,16 +229,18 @@ describe('strokes into a layered world', () => {
     const base0 = folderBytes('layers/0');
     const imported = await voxel('importHeightmap', { image: 'maps/knoll.r16', size: [n, n], metresPerPixel: 1, heights: { black: 0, white: 4 }, origin: [40, -20], material: GROUND });
     expect(imported.status, JSON.stringify(imported.json).slice(0, 400)).toBe(200);
-    // The base layer took the ground, the world grid only what its compile wrote after.
-    const base = await storeOf('layers/0', layerOf(0).files);
-    expect(valueMaterial(at(base, 90, 3, -30))).toBe(GROUND);
-    expect(folderBytes('layers/0')).not.toEqual(base0);
+    // A heightmap layer took the image, above the base (unchanged); the world grid only what its compile wrote after.
+    const stack = readVoxelWorldManifest(worldDir).layers!;
+    expect(stack.map((l) => l.kind)).toEqual(['base', 'heightmap', 'sculpt', 'paint', 'height', 'props']);
+    expect(stack[1]!.files.length).toBeGreaterThan(0);
+    expect(folderBytes('layers/0')).toEqual(base0);
     let settled = await backend._test.voxelWorlds.layers.settled(PROJECT, WORLD);
     expect(settled!.pending).toEqual({ columns: 0, regions: 0 });
     expect(valueMaterial(at(await compiled(), 90, 3, -30))).toBe(GROUND);
     expect(folderBytes('grid-0')).not.toEqual(grid0);
     const undone = await post(commandEnvelope('undo', PROJECT, await revision(), {}, null));
     expect(undone.status, JSON.stringify(undone.json).slice(0, 400)).toBe(200);
+    expect(readVoxelWorldManifest(worldDir).layers!.map((l) => l.kind)).toEqual(['base', 'sculpt', 'paint', 'height', 'props']);
     expect(folderBytes('layers/0')).toEqual(base0);
     settled = await backend._test.voxelWorlds.layers.settled(PROJECT, WORLD);
     expect(settled!.pending).toEqual({ columns: 0, regions: 0 });

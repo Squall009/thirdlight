@@ -1,8 +1,142 @@
-# Command op arguments (setDressing to writeKitTestScene)
+# Command op arguments (setBehaviorProperties to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-setBehaviorProperties"></a>
+## setBehaviorProperties
+
+Arguments (`args`):
+
+```ts
+/** `setBehaviorProperties` args. */
+interface SetBehaviorPropertiesArgs {
+  entityId: string;
+  /** `null` removes the component. */
+  behaviorId: string | null;
+  /** Partial map of declared keys; omitted keys take their declaration default. */
+  values?: Record<string, PropertyValue>;
+}
+```
+
+<a id="op-setBiome"></a>
+## setBiome
+
+Writes: [`content.biomes`](content-blocks-animators.md#content-biomes).
+
+Arguments (`args`):
+
+```ts
+{ biome: BiomeDef }
+```
+
+Types: [`BiomeDef`](types-a-f.md#type-biome-def).
+
+<a id="op-setBlockStamp"></a>
+## setBlockStamp
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
+Arguments (`args`):
+
+```ts
+{ stamp: RetiredObject }
+```
+
+Types: [`RetiredObject`](types-p-u.md#type-retired-object).
+
+<a id="op-setBlockType"></a>
+## setBlockType
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
+Arguments (`args`):
+
+```ts
+{ block: RetiredObject }
+```
+
+Types: [`RetiredObject`](types-p-u.md#type-retired-object).
+
+<a id="op-setCellFields"></a>
+## setCellFields
+
+A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
+
+Arguments (`args`):
+
+```ts
+{ fields: RetiredObject[] }
+```
+
+Types: [`RetiredObject`](types-p-u.md#type-retired-object).
+
+<a id="op-setCollisionLayers"></a>
+## setCollisionLayers
+
+Writes: [`content.collisionLayers`](content-blocks-dialogue-settings.md#content-collisionLayers).
+
+Arguments (`args`):
+
+```ts
+{ layers: string[] }
+```
+
+<a id="op-setComponent"></a>
+## setComponent
+
+Arguments (`args`):
+
+```ts
+/** `setComponent` args. */
+interface SetComponentArgs {
+  entityId: string;
+  component: OwnedComponent;
+  /** Non-empty partial object of that component's fields; `null` removes an
+   *  add-capable component (the collider/controller pair and the six v3 ones) and is
+   *  never a removal for `box`/`camera`/`model`. */
+  value: Record<string, unknown> | null;
+  /**
+   * More objects that take the same `value` (each merged into its own
+   * component, as `entityId`'s is), in the same transaction: one revision,
+   * one undo — an edit of a multi-selection. Distinct, without `entityId`.
+   */
+  entityIds?: string[];
+  /**
+   * With `entityIds`: each further object's own partial value, in the same
+   * order (absent: `value` for each) — a field edited on a multi-selection
+   * whose other parts differ per object (one decal's width among sizes).
+   */
+  values?: Record<string, unknown>[];
+}
+```
+
+<a id="op-setDialogue"></a>
+## setDialogue
+
+Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
+
+Arguments (`args`):
+
+```ts
+{ dialogue: { dialogueId: string; name: string; graph?: GraphData } }
+```
+
+Types: [`GraphData`](types-f-p.md#type-graph-data).
+
+<a id="op-setDialogueSettings"></a>
+## setDialogueSettings
+
+Writes: [`content.dialogueSettings`](content-blocks-dialogue-settings.md#content-dialogueSettings).
+
+Arguments (`args`):
+
+```ts
+{ settings: DialogueSettings | null }
+```
+
+Types: [`DialogueSettings`](types-a-f.md#type-dialogue-settings).
 
 <a id="op-setDressing"></a>
 ## setDressing
@@ -15,7 +149,7 @@ Arguments (`args`):
 { dressing: DressingDef }
 ```
 
-Types: [`DressingDef`](types-a-g.md#type-dressing-def).
+Types: [`DressingDef`](types-a-f.md#type-dressing-def).
 
 <a id="op-setEffect"></a>
 ## setEffect
@@ -28,7 +162,7 @@ Arguments (`args`):
 { effect: EffectDef }
 ```
 
-Types: [`EffectDef`](types-a-g.md#type-effect-def).
+Types: [`EffectDef`](types-a-f.md#type-effect-def).
 
 <a id="op-setEnvironment"></a>
 ## setEnvironment
@@ -41,7 +175,7 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-a-g.md#type-environment-config), [`SceneEnvironment`](types-p-u.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-a-f.md#type-environment-config), [`SceneEnvironment`](types-p-u.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
@@ -54,12 +188,12 @@ Arguments (`args`):
 { cues: EventCue[] }
 ```
 
-Types: [`EventCue`](types-a-g.md#type-event-cue).
+Types: [`EventCue`](types-a-f.md#type-event-cue).
 
 <a id="op-setGraph"></a>
 ## setGraph
 
-Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-dialogue-settings.md#content-graphs).
 
 Arguments (`args`):
 
@@ -67,7 +201,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-g-p.md#type-graph-document).
+Types: [`GraphDocument`](types-f-p.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -80,7 +214,7 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-g-p.md#type-input-config).
+Types: [`InputConfig`](types-f-p.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
@@ -98,7 +232,7 @@ Types: [`RetiredObject`](types-p-u.md#type-retired-object).
 <a id="op-setLabels"></a>
 ## setLabels
 
-Writes: [`content.loadable`](content-blocks-loadable.md#content-loadable), [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -114,7 +248,7 @@ interface SetLabelsArgs {
 <a id="op-setLighting"></a>
 ## setLighting
 
-Writes: [`content.lighting`](content-blocks-loadable.md#content-lighting).
+Writes: [`content.lighting`](content-blocks-dialogue-settings.md#content-lighting).
 
 Arguments (`args`):
 
@@ -122,12 +256,12 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-g-p.md#type-lighting-bake).
+Types: [`LightingBake`](types-f-p.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
 
-Writes: [`content.lightLayers`](content-blocks-loadable.md#content-lightLayers).
+Writes: [`content.lightLayers`](content-blocks-dialogue-settings.md#content-lightLayers).
 
 Arguments (`args`):
 
@@ -146,7 +280,7 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-g-p.md#type-material-def).
+Types: [`MaterialDef`](types-f-p.md#type-material-def).
 
 <a id="op-setMaterialProfile"></a>
 ## setMaterialProfile
@@ -159,7 +293,7 @@ Arguments (`args`):
 { profile: MaterialProfile }
 ```
 
-Types: [`MaterialProfile`](types-g-p.md#type-material-profile).
+Types: [`MaterialProfile`](types-f-p.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
@@ -172,12 +306,12 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-g-p.md#type-game-mode).
+Types: [`GameMode`](types-f-p.md#type-game-mode).
 
 <a id="op-setNetEndpoints"></a>
 ## setNetEndpoints
 
-Writes: [`content.netEndpoints`](content-blocks-loadable.md#content-netEndpoints).
+Writes: [`content.netEndpoints`](content-blocks-dialogue-settings.md#content-netEndpoints).
 
 Arguments (`args`):
 
@@ -185,12 +319,12 @@ Arguments (`args`):
 { endpoints: NetEndpoint[] }
 ```
 
-Types: [`NetEndpoint`](types-g-p.md#type-net-endpoint).
+Types: [`NetEndpoint`](types-f-p.md#type-net-endpoint).
 
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
 
-Writes: [`content.saveSchema`](content-blocks-loadable.md#content-saveSchema).
+Writes: [`content.saveSchema`](content-blocks-dialogue-settings.md#content-saveSchema).
 
 Arguments (`args`):
 
@@ -209,7 +343,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-g-p.md#type-plane-lock).
+Types: [`PlaneLock`](types-f-p.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
@@ -227,7 +361,7 @@ Types: [`ScriptLibraryPatch`](types-p-u.md#type-script-library-patch).
 <a id="op-setSettings"></a>
 ## setSettings
 
-Writes: [`content.settings`](content-blocks-loadable.md#content-settings).
+Writes: [`content.settings`](content-blocks-dialogue-settings.md#content-settings).
 
 Arguments (`args`):
 
@@ -250,7 +384,7 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-g-p.md#type-game-shell).
+Types: [`GameShell`](types-f-p.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker
@@ -263,12 +397,12 @@ Arguments (`args`):
 { speaker: DialogueSpeaker }
 ```
 
-Types: [`DialogueSpeaker`](types-a-g.md#type-dialogue-speaker).
+Types: [`DialogueSpeaker`](types-a-f.md#type-dialogue-speaker).
 
 <a id="op-setStartScenes"></a>
 ## setStartScenes
 
-Writes: [`content.startScenes`](content-blocks-loadable.md#content-startScenes).
+Writes: [`content.startScenes`](content-blocks-dialogue-settings.md#content-startScenes).
 
 Arguments (`args`):
 
@@ -285,7 +419,7 @@ type SceneIndexArgs =
 <a id="op-setTags"></a>
 ## setTags
 
-Writes: [`content.tags`](content-blocks-animators.md#content-tags).
+Writes: [`content.tags`](content-blocks-dialogue-settings.md#content-tags).
 
 Arguments (`args`):
 
@@ -303,7 +437,7 @@ interface SetTagsArgs {
 <a id="op-setTimeline"></a>
 ## setTimeline
 
-Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-dialogue-settings.md#content-timelines).
 
 Arguments (`args`):
 
@@ -367,12 +501,12 @@ Types: [`VoxelKit`](types-u-w.md#type-voxel-kit).
 <a id="op-setVoxelLayer"></a>
 ## setVoxelLayer
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A layer of the world's stack renamed, or switched on or off (`layer` its id). A layer switched that holds anything (or the spline layer, over its splines' boxes) compiles its regions again; a name changes no cell. The props row (the stamped objects' overlay, the stack's top row) switched off hides the overlay in the editor only: an export always ships it. The base layer is always on (`invalid_args`); an unknown layer is refused with `layer_not_found`, a switch that changes nothing with `no_change`. One undo step on the project's line.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A layer of the world's stack renamed, or switched on or off (`layer` its id); a biome layer's table given `biomes` (project biome ids: those it lacks get the next ids, so the biome brush can paint them; refused `biome_not_found` for a biome the project lacks, `layer_wrong_kind` on another kind; no compiled cell changes). A layer switched that holds anything (or the spline layer, over its splines' boxes) compiles its regions again; a name changes no cell. The props row (the stamped objects' overlay, the stack's top row) switched off hides the overlay in the editor only: an export always ships it. The base layer is always on (`invalid_args`); an unknown layer is refused with `layer_not_found`, a switch that changes nothing with `no_change`. One undo step on the project's line.
 
 Arguments (`args`):
 
 ```ts
-{ world: string; layer: number; on?: boolean; name?: string }
+{ world: string; layer: number; on?: boolean; name?: string; biomes?: string[] }
 ```
 
 <a id="op-undo"></a>
@@ -424,7 +558,7 @@ interface UpdateEntityArgs {
 <a id="op-updatePrefab"></a>
 ## updatePrefab
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 

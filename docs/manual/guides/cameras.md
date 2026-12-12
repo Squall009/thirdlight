@@ -56,7 +56,7 @@ what is on screen to the new one (**Blend in**: cut, linear or eased over
    `{"sceneId": "scene-main", "kind": "group", "name": "Follow camera", "components": {"virtualCamera": {"rig": "follow", "target": "<player>", "targetOffset": [0, 1, 0], "distance": 9, "pitch": 10, "damping": 0.2, "priority": 10}}}`.
 2. The overview: `{"sceneId": "scene-main", "kind": "group", "name": "Overview camera", "transform": {"position": [8, 9, 22]}, "components": {"virtualCamera": {"rig": "fixed", "target": "<landmark>", "priority": 0, "blend": "eased", "blendTime": 1}}}`.
 3. Publish the script above ([the script guide](scripts.md#through-the-api))
-   and attach it with [`setBehaviorProperties`](../reference/ops-detail-a-s.md#op-setBehaviorProperties)
+   and attach it with [`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties)
    `{"entityId": "<follow camera>", "behaviorId": "camswitch", "values": {"overview": "<overview camera>"}}`.
 4. Play and observe: `camera.live` names the follow camera. Send one
    `interact` press as test input; after the blend `camera.live` names the

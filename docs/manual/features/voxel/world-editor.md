@@ -211,6 +211,12 @@ why not" for the plants a material's [scatter](scatter.md) grows.
     failing condition and the number read. Whether a plant stands at this
     very point is the Plants rail's to show.
   A material that names no scatter says so.
+- **Biome here** (a held read only): the biome the world's biome layer
+  gives the column ([Layers](layers.md)), whether the border blend changed
+  it, the rule that won and the material it gives, and why each earlier
+  rule did not win: its first failing condition with the number read, or
+  "fading here" where its share did not beat the column's draw. No biome,
+  the layer's mask, or a biome the project lacks is said as such.
 - **The ground here**: the numbers the conditions are checked against at
   that point: material, role, slope, height, open sky or under cover,
   wetness, water depth, the distance to another material and the distance

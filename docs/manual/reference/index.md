@@ -21,17 +21,17 @@ What the engine offers, generated from its source: the objects, components and c
 | [Content documents](content.md) | Content blocks |
 | [Content documents (environment to input)](content-blocks-environment.md) | environment — Environment, input — Input |
 | [Content documents (materials to materials)](content-blocks-materials.md) | materials — Materials |
-| [Content documents (animators to tags)](content-blocks-animators.md) | 18 sections |
-| [Content documents (loadable to lighting)](content-blocks-loadable.md) | 13 sections |
+| [Content documents (animators to speakers)](content-blocks-animators.md) | 15 sections |
+| [Content documents (dialogueSettings to lighting)](content-blocks-dialogue-settings.md) | 17 sections |
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to setDialogueSettings)](ops-detail-a-s.md) | 78 sections |
-| [Command op arguments (setDressing to writeKitTestScene)](ops-detail-s-w.md) | 33 sections |
-| [Types (AcknowledgeBehaviorTrustArgs to GameDataJson)](types-a-g.md) | 97 sections |
-| [Types (GameMode to PropertyVisibility)](types-g-p.md) | 103 sections |
-| [Types (PublishAssetAnimation to UiTweenKind)](types-p-u.md) | 84 sections |
-| [Types (UiWidget to WindOctave)](types-u-w.md) | 33 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to setBehaviorGroups)](ops-detail-a-s.md) | 72 sections |
+| [Command op arguments (setBehaviorProperties to writeKitTestScene)](ops-detail-s-w.md) | 42 sections |
+| [Types (AcknowledgeBehaviorTrustArgs to FootprintPolygon)](types-a-f.md) | 97 sections |
+| [Types (FRAME_RATE_CAPS to PropertyDeclaration)](types-f-p.md) | 102 sections |
+| [Types (PropertyOverride to UiTheme)](types-p-u.md) | 86 sections |
+| [Types (UiTween to WindOctave)](types-u-w.md) | 35 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
 | [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
@@ -63,13 +63,13 @@ What the engine offers, generated from its source: the objects, components and c
 | [Limits and defaults: behavior-build](limits-behavior-build.md) | `limits.ts` |
 | [Limits and defaults: game-host](limits-game-host.md) | `audio.ts`, `rebind.ts`, `storage.ts` |
 | [Limits and defaults: project-model (part 1, from `animator.ts`)](limits-project-model-1.md) | 31 sections |
-| [Limits and defaults: project-model (part 2, from `material-alpha.ts`)](limits-project-model-2.md) | 29 sections |
-| [Limits and defaults: project-model (part 3, from `texture-streaming.ts`)](limits-project-model-3.md) | 15 sections |
+| [Limits and defaults: project-model (part 2, from `manifest.ts`)](limits-project-model-2.md) | 29 sections |
+| [Limits and defaults: project-model (part 3, from `surface-rules.ts`)](limits-project-model-3.md) | 16 sections |
 | [Limits and defaults: protocol](limits-protocol.md) | `bridge-voxels.ts`, `bridge.ts`, `content.ts`, `delivery.ts`, `diagnostics-bound.ts`, `http.ts`, `job-export.ts`, `m3.ts`, `play-problems.ts`, `play-sections.ts`, `wire-change.ts`, `ws-events.ts` |
 | [Limits and defaults: runtime](limits-runtime.md) | 32 sections |
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
-| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 20 sections |
-| [MCP tools (part 3, from tl_command: Game modes and behavior groups)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
+| [MCP tools (part 2, from tl_command: Materials, instances, graph materials and material functions)](mcp-tools-2.md) | 19 sections |
+| [MCP tools (part 3, from tl_command: Dialogue)](mcp-tools-3.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
 | [MCP tools (part 4, from tl_game_observe)](mcp-tools-4.md) | `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions` |
 
 The topic kinds: `component`, `components`, `content`, `ctx`, `entity`, `graph`, `graphs`, `handles`, `limit`, `limits`, `node`, `op`, `ops`, `scene-environment`, `script-type`, `script`, `tool`, `type`, `ui`.

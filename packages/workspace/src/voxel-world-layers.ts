@@ -22,11 +22,12 @@
  *   biome }], nextBiome }` (its grid's u16 ids mapped to biome resources, 0
  *   none and never listed, never reused); `{}` for the others.
  */
-import { ID_RE } from '@thirdlight/project-model';
+import { ID_RE, type BiomeDef } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
-import { BASE_LAYER_ID, BIOME_ID_MAX, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout, type VoxelEditCommand } from '@thirdlight/voxel';
+import { BASE_LAYER_ID, BIOME_BLEND_DEFAULTS, BIOME_ID_MAX, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout, type VoxelEditCommand } from '@thirdlight/voxel';
 import { parseHeightmapSpec, type HeightmapSpec } from './heightmap-source';
 import { refuse, type VoxelWorldError } from './voxel-world-answers';
+import type { LayerBiomes } from './voxel-layer-column';
 
 /** The folder of the world's layers inside its folder, one folder a layer. */
 export const LAYERS_FOLDER = 'layers';
@@ -225,6 +226,44 @@ export function handEditsLayers(first: number): VoxelLayer[] {
   return [{ id: first, kind: 'sculpt', name: HAND_EDITS_NAME, on: true, files: [], settings: {} } as VoxelLayer, { id: first + 1, kind: 'paint', name: HAND_PAINT_NAME, on: true, files: [], settings: { depthM: PAINT_LAYER_DEPTH_M } } as VoxelLayer];
 }
 
+/** A biome layer's name when an import or addVoxelLayer makes it. */
+export const BIOME_LAYER_NAME = 'Biomes';
+
+/** A new biome layer's settings: the engine's blend, an empty table. */
+export function emptyBiomeSettings(): BiomeLayerSettings {
+  return { blend: { ...BIOME_BLEND_DEFAULTS }, biomes: [], nextBiome: 1 };
+}
+
+/** A biome layer's settings with every biome resource of `biomes` in its table (the ones it lacks given the next ids, in order); the same object when none is new. */
+export function withBiomes(s: BiomeLayerSettings, biomes: readonly string[]): BiomeLayerSettings {
+  const held = new Set(s.biomes.map((b) => b.biome));
+  const added: { id: number; biome: string }[] = [];
+  let next = s.nextBiome;
+  for (const b of biomes) {
+    if (held.has(b)) continue;
+    held.add(b);
+    added.push({ id: next++, biome: b });
+  }
+  return added.length === 0 ? s : { ...s, biomes: [...s.biomes, ...added], nextBiome: next };
+}
+
+/** The grid id a biome layer's table gives a biome resource (absent: none). */
+export function biomeTableId(s: BiomeLayerSettings, biome: string): number | undefined {
+  return s.biomes.find((b) => b.biome === biome)?.id;
+}
+
+/**
+ * Where a new biome layer goes in a stack (the index it is inserted at): above the highest heightmap layer, else just
+ * above the base, so its rules read the imported ground and every manual layer stays over it.
+ */
+export function biomeLayerPlace(layers: readonly VoxelLayer[]): number {
+  let at = 1;
+  layers.forEach((l, i) => {
+    if (l.kind === 'heightmap') at = i + 1;
+  });
+  return at;
+}
+
 /** The props row's name: the stamped objects' overlay as the stack's top row. */
 export const PROPS_ROW_NAME = 'Props';
 
@@ -259,4 +298,12 @@ export function strokeLayerTarget(layers: readonly VoxelLayer[] | undefined, cmd
   if (!isManualLayerKind(named.kind)) return refuse('layer_not_manual', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer, which changes only through its own sources and settings: hand edits land on a manual layer (sculpt, height, paint, stamp)`, '/args/command/layer');
   if (named.kind !== 'sculpt' || !('id' in named)) return refuse('layer_wrong_kind', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer: a voxel stroke lands on a sculpt layer (a column stroke, editLayer, edits height and paint layers)`, '/args/command/layer');
   return { ok: true, layer: named };
+}
+
+/** The project's biomes (its content as stored; absent: none) as a biome layer's fold reads them, by resource id. */
+export function layerBiomesOf(content: unknown): LayerBiomes {
+  const list = isPlainObject(content) && Array.isArray(content.biomes) ? (content.biomes as readonly BiomeDef[]) : [];
+  const out: Record<string, LayerBiomes[string]> = {};
+  for (const b of list) out[b.biomeId] = { depthM: b.depthM, rules: b.rules.map((r) => ({ material: r.material, ...(r.conditions !== undefined ? { conditions: r.conditions } : {}) })), fallback: b.fallback };
+  return out;
 }

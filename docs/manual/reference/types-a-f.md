@@ -1,4 +1,4 @@
-# Types (AcknowledgeBehaviorTrustArgs to GameDataJson)
+# Types (AcknowledgeBehaviorTrustArgs to FootprintPolygon)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -412,6 +412,57 @@ interface AudioRecipe {
   profile: 'audio';
   recipeVersion: 1;
   toolchain: Record<string, string>;
+}
+```
+
+<a id="type-biome-def"></a>
+### BiomeDef
+
+Declared in `packages/project-model/src/biome.ts`.
+
+```ts
+interface BiomeDef {
+  biomeFormat: number;
+  biomeId: string;
+  name: string;
+  colour: string;
+  depthM: number;
+  rules: BiomeRule[];
+  fallback: number;
+}
+```
+
+<a id="type-biome-map-args"></a>
+### BiomeMapArgs
+
+Declared in `packages/workspace/src/voxel-world-answers.ts`.
+
+```ts
+/**
+ * A biome map's fields (`importBiomeMap`'s and a layers start's `biomes`): `image` a colour image of the game folder
+ * (PNG, JPEG, WebP or 24/32-bit BMP); `colours` its table, `{colour: '#rrggbb', biome}` each naming a project biome;
+ * `tolerance` the colour distance a pixel may lie from a row's colour and still take its biome (default 32);
+ * `metresPerPixel` and `origin` its placement as a heightmap's (default: the heightmap's).
+ */
+interface BiomeMapArgs {
+  image: string;
+  colours: Array<{ colour: string; biome: string }>;
+  tolerance?: number;
+  metresPerPixel?: number;
+  origin?: [number, number];
+}
+```
+
+<a id="type-biome-rule"></a>
+### BiomeRule
+
+Declared in `packages/project-model/src/biome.ts`.
+
+```ts
+/** One rule: a voxel material id, and where it holds (absent: everywhere). */
+interface BiomeRule {
+  material: number;
+  conditions?: DressingConditions;
 }
 ```
 
@@ -1542,36 +1593,4 @@ interface FootprintPolygon {
   /** Corners in cells, [x, z]; edges run along x or z, closed back to the first. */
   readonly points: readonly (readonly [number, number])[];
 }
-```
-
-<a id="type-frame-rate-caps"></a>
-### FRAME_RATE_CAPS
-
-Declared in `packages/project-model/src/frame-rate-cap.ts`.
-
-```ts
-/**
- * The caps a game may set (frames per second). 30 and 60 divide the common
- * 60, 120 and 240 Hz displays evenly; 120 keeps a 240 Hz display at half its
- * rate. None (null) is the display's own rate.
- */
-const FRAME_RATE_CAPS: readonly [30, 60, 120];
-```
-
-<a id="type-frame-rate-cap"></a>
-### FrameRateCap
-
-Declared in `packages/project-model/src/frame-rate-cap.ts`.
-
-```ts
-type FrameRateCap = (typeof FRAME_RATE_CAPS)[number];
-```
-
-<a id="type-game-data-json"></a>
-### GameDataJson
-
-Declared in `packages/project-model/src/game-data.ts`.
-
-```ts
-type GameDataJson = null | boolean | number | string | GameDataJson[] | { [key: string]: GameDataJson };
 ```

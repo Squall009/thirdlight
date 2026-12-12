@@ -34,6 +34,7 @@ import { TIMELINE_LIMITS } from './timelines';
 import { SCRIPT_LIBRARY_LIMITS } from './script-libraries';
 import { VOXEL_KIT_FORMAT, VOXEL_KIT_LIMITS } from './voxel-kit';
 import { DRESSING_CLASSES, DRESSING_FORMAT, DRESSING_LIMITS } from './dressing';
+import { BIOME_FORMAT, BIOME_LIMITS } from './biome';
 import { FOLIAGE_NEAR_METRES, HANG_AXES, SCATTER_COVER_DISTANCE_DEFAULT, SCATTER_LIMITS } from './scatter';
 import { INTERACTOR_DEFAULTS, INTERACTOR_LIMITS } from './interactor';
 import { ENGINE_MATERIAL_PROFILES, PHYSICAL_DEFAULTS, PHYSICAL_LIMITS } from './material-profiles';
@@ -594,6 +595,25 @@ export const CONTENT: readonly ContentBlockDescriptor[] = [
       ]), { required: true, default: [] }),
     ]), { default: [] }),
     ops: ['setDressing', 'deleteDressing'],
+  },
+  {
+    key: 'biomes',
+    label: 'Biomes',
+    tooltip: 'Which ground a voxel world\'s biome layer gives the top of its surface: a biome is an ordered list of rules, each a voxel material and the scatter\'s conditions where it holds, and a fallback material. At a column the first rule that holds wins (a rule\'s fade thins it into the next); none: the fallback. Read on the layers below the media tail, so wetness, waterDepth and construction are refused. Authoring only: a world ships its voxels.',
+    required: false,
+    value: list('biomes', 'Biomes', 'The project\'s biomes (each its own file).', obj('*', 'Biome', 'A biome.', [
+      int('biomeFormat', 'Format', `The biome record's format (${BIOME_FORMAT}); a newer one is refused.`, { required: true, min: BIOME_FORMAT, max: BIOME_FORMAT, default: BIOME_FORMAT, readOnly: true }),
+      str('biomeId', 'Id', 'The stable biome id.', { ...ID, required: true }),
+      str('name', 'Name', 'Shown in the project window.', { ...NAME, required: true }),
+      color('colour', 'Colour', 'The key colour ("#rrggbb", lower case) its region is drawn in and a colour map names it by.', { required: true, default: '#7fa35a' }),
+      num('depthM', 'Depth', `Metres of the top surface's fill cells the chosen material paints, in whole cells (${BIOME_LIMITS.depthMin}-${BIOME_LIMITS.depthMax}).`, { required: true, min: BIOME_LIMITS.depthMin, max: BIOME_LIMITS.depthMax, step: BIOME_LIMITS.depthMin, default: BIOME_LIMITS.depthDefault, unit: 'm' }),
+      list('rules', 'Rules', 'The rules, in order: the first that holds at a column wins.', obj('*', 'Rule', 'One rule.', [
+        int('material', 'Material', 'The voxel material id it gives (a terrain or construction material of the project).', { required: true, min: 1, max: VOXEL_KIT_LIMITS.materialIdMax }),
+        json('conditions', 'Conditions', 'Where it holds, the scatter\'s conditions (see Scatters) read on the layers below: material, role, slope, height, sky, materialEdge, noise and area; wetness, waterDepth and construction are refused (no water, wet bank or structure is there). Absent: everywhere.', { shape: 'DressingConditions' }),
+      ]), { required: true, default: [] }),
+      int('fallback', 'Fallback', 'The voxel material id where no rule holds.', { required: true, min: 1, max: VOXEL_KIT_LIMITS.materialIdMax }),
+    ]), { default: [] }),
+    ops: ['setBiome', 'deleteBiome'],
   },
   {
     key: 'materialProfiles',

@@ -17,6 +17,7 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`scriptLibraries`](content-blocks-animators.md#content-scriptLibraries) | Script libraries | `setScriptLibrary`, `deleteScriptLibrary` |
 | [`voxelKits`](content-blocks-animators.md#content-voxelKits) | Voxel kits | `setVoxelKit`, `deleteVoxelKit` |
 | [`dressings`](content-blocks-animators.md#content-dressings) | Scatters | `setDressing`, `deleteDressing` |
+| [`biomes`](content-blocks-animators.md#content-biomes) | Biomes | `setBiome`, `deleteBiome` |
 | [`materialProfiles`](content-blocks-animators.md#content-materialProfiles) | Physical profiles | `setMaterialProfile`, `deleteMaterialProfile` |
 | [`uiDocuments`](content-blocks-animators.md#content-uiDocuments) | UI documents | `setUiDocument`, `deleteUiDocument` |
 | [`modes`](content-blocks-animators.md#content-modes) | Game modes | `setModes` |
@@ -26,20 +27,20 @@ The project's content: one block per kind of document. Each block lists the ops 
 | [`uiThemes`](content-blocks-animators.md#content-uiThemes) | UI themes | `setUiTheme`, `deleteUiTheme` |
 | [`dialogues`](content-blocks-animators.md#content-dialogues) | Dialogues | `setDialogue`, `deleteDialogue`, `graphEdit` |
 | [`speakers`](content-blocks-animators.md#content-speakers) | Speakers | `setSpeaker`, `deleteSpeaker` |
-| [`dialogueSettings`](content-blocks-animators.md#content-dialogueSettings) | Dialogue settings | `setDialogueSettings` |
-| [`timelines`](content-blocks-animators.md#content-timelines) | Timelines | `setTimeline`, `deleteTimeline` |
-| [`graphs`](content-blocks-animators.md#content-graphs) | Graphs | `setGraph`, `deleteGraph`, `graphEdit` |
-| [`tags`](content-blocks-animators.md#content-tags) | Tags | `setTags` |
-| [`loadable`](content-blocks-loadable.md#content-loadable) | Loadable resources | `setLabels`, `setAddress` |
-| [`collisionLayers`](content-blocks-loadable.md#content-collisionLayers) | Collision layers | `setCollisionLayers` |
-| [`lightLayers`](content-blocks-loadable.md#content-lightLayers) | Light layers | `setLightLayers` |
-| [`netEndpoints`](content-blocks-loadable.md#content-netEndpoints) | Network endpoints | `setNetEndpoints` |
-| [`saveSchema`](content-blocks-loadable.md#content-saveSchema) | Project saves | `setSaveSchema` |
-| [`settings`](content-blocks-loadable.md#content-settings) | Gameplay settings | `setSettings` |
-| [`scenes`](content-blocks-loadable.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |
-| [`startScenes`](content-blocks-loadable.md#content-startScenes) | Start scenes | `setStartScenes` |
-| [`assets`](content-blocks-loadable.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `importAssets`, `setLabels`, `setAddress` |
-| [`prefabs`](content-blocks-loadable.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
-| [`behaviors`](content-blocks-loadable.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
-| [`behaviorTrust`](content-blocks-loadable.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
-| [`lighting`](content-blocks-loadable.md#content-lighting) | Baked lighting | `setLighting` |
+| [`dialogueSettings`](content-blocks-dialogue-settings.md#content-dialogueSettings) | Dialogue settings | `setDialogueSettings` |
+| [`timelines`](content-blocks-dialogue-settings.md#content-timelines) | Timelines | `setTimeline`, `deleteTimeline` |
+| [`graphs`](content-blocks-dialogue-settings.md#content-graphs) | Graphs | `setGraph`, `deleteGraph`, `graphEdit` |
+| [`tags`](content-blocks-dialogue-settings.md#content-tags) | Tags | `setTags` |
+| [`loadable`](content-blocks-dialogue-settings.md#content-loadable) | Loadable resources | `setLabels`, `setAddress` |
+| [`collisionLayers`](content-blocks-dialogue-settings.md#content-collisionLayers) | Collision layers | `setCollisionLayers` |
+| [`lightLayers`](content-blocks-dialogue-settings.md#content-lightLayers) | Light layers | `setLightLayers` |
+| [`netEndpoints`](content-blocks-dialogue-settings.md#content-netEndpoints) | Network endpoints | `setNetEndpoints` |
+| [`saveSchema`](content-blocks-dialogue-settings.md#content-saveSchema) | Project saves | `setSaveSchema` |
+| [`settings`](content-blocks-dialogue-settings.md#content-settings) | Gameplay settings | `setSettings` |
+| [`scenes`](content-blocks-dialogue-settings.md#content-scenes) | Scenes | `createScene`, `renameScene`, `deleteScene` |
+| [`startScenes`](content-blocks-dialogue-settings.md#content-startScenes) | Start scenes | `setStartScenes` |
+| [`assets`](content-blocks-dialogue-settings.md#content-assets) | Assets | `publishAsset`, `setAssetOptions`, `deleteAsset`, `importAssets`, `setLabels`, `setAddress` |
+| [`prefabs`](content-blocks-dialogue-settings.md#content-prefabs) | Prefabs | `createPrefab`, `updatePrefab`, `instantiatePrefab`, `deletePrefab`, `createPrefabVariant`, `applyPrefabOverrides` |
+| [`behaviors`](content-blocks-dialogue-settings.md#content-behaviors) | Behaviors | `publishBehavior`, `deleteBehavior` |
+| [`behaviorTrust`](content-blocks-dialogue-settings.md#content-behaviorTrust) | Script trust | `acknowledgeBehaviorTrust`, `revokeBehaviorTrust` |
+| [`lighting`](content-blocks-dialogue-settings.md#content-lighting) | Baked lighting | `setLighting` |

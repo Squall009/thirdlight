@@ -70,7 +70,7 @@ interface MutationFailure {
 | Op | Arguments | Writes |
 |---|---|---|
 | [`acknowledgeBehaviorTrust`](ops-detail-a-s.md#op-acknowledgeBehaviorTrust) | AcknowledgeBehaviorTrustArgs | `behaviorTrust` |
-| [`addVoxelLayer`](ops-detail-a-s.md#op-addVoxelLayer) | { world: string; kind: 'sculpt' \| 'height' \| 'paint'; name?: string; below?: number } |  |
+| [`addVoxelLayer`](ops-detail-a-s.md#op-addVoxelLayer) | { world: string; kind: 'sculpt' \| 'height' \| 'paint' \| 'biome'; name?: string; below?: number } |  |
 | [`applyPrefabOverrides`](ops-detail-a-s.md#op-applyPrefabOverrides) | PrefabOverrideTargetArgs | `prefabs` |
 | [`applySurfacePreset`](ops-detail-a-s.md#op-applySurfacePreset) | ApplySurfacePresetArgs |  |
 | [`colliderFromModel`](ops-detail-a-s.md#op-colliderFromModel) | ColliderFromModelArgs |  |
@@ -85,6 +85,7 @@ interface MutationFailure {
 | [`deleteAnimator`](ops-detail-a-s.md#op-deleteAnimator) | { controllerId: string } | `animators` |
 | [`deleteAsset`](ops-detail-a-s.md#op-deleteAsset) | { assetId: string } | `assets` |
 | [`deleteBehavior`](ops-detail-a-s.md#op-deleteBehavior) | { behaviorId: string } | `behaviors` |
+| [`deleteBiome`](ops-detail-a-s.md#op-deleteBiome) | { biomeId: string } | `biomes` |
 | [`deleteBlockStamp`](ops-detail-a-s.md#op-deleteBlockStamp) | { stampId: string } |  |
 | [`deleteBlockType`](ops-detail-a-s.md#op-deleteBlockType) | { blockId: string } |  |
 | [`deleteDialogue`](ops-detail-a-s.md#op-deleteDialogue) | { dialogueId: string } | `dialogues` |
@@ -111,7 +112,8 @@ interface MutationFailure {
 | [`editVoxels`](ops-detail-a-s.md#op-editVoxels) | { world: string; command: VoxelEditCommand } |  |
 | [`graphEdit`](ops-detail-a-s.md#op-graphEdit) | { owner: { kind: string; id: string }; ops: GraphOp[] } | `effects`, `dialogues`, `graphs` |
 | [`importAssets`](ops-detail-a-s.md#op-importAssets) | ImportAssetsArgs | `assets` |
-| [`importHeightmap`](ops-detail-a-s.md#op-importHeightmap) | { world: string } & HeightmapArgs |  |
+| [`importBiomeMap`](ops-detail-a-s.md#op-importBiomeMap) | { world: string; layer?: number } & BiomeMapArgs |  |
+| [`importHeightmap`](ops-detail-a-s.md#op-importHeightmap) | { world: string; layer?: number } & HeightmapArgs |  |
 | [`importResources`](ops-detail-a-s.md#op-importResources) | ImportResourcesArgs |  |
 | [`instantiatePrefab`](ops-detail-a-s.md#op-instantiatePrefab) | InstantiatePrefabArgs | `prefabs` |
 | [`moveEntities`](ops-detail-a-s.md#op-moveEntities) | MoveEntitiesArgs |  |
@@ -139,14 +141,15 @@ interface MutationFailure {
 | [`setAnimator`](ops-detail-a-s.md#op-setAnimator) | { controller: AnimatorController } | `animators` |
 | [`setAssetOptions`](ops-detail-a-s.md#op-setAssetOptions) | SetAssetOptionsArgs | `assets` |
 | [`setBehaviorGroups`](ops-detail-a-s.md#op-setBehaviorGroups) | { groups: string[] } | `behaviorGroups` |
-| [`setBehaviorProperties`](ops-detail-a-s.md#op-setBehaviorProperties) | SetBehaviorPropertiesArgs |  |
-| [`setBlockStamp`](ops-detail-a-s.md#op-setBlockStamp) | { stamp: RetiredObject } |  |
-| [`setBlockType`](ops-detail-a-s.md#op-setBlockType) | { block: RetiredObject } |  |
-| [`setCellFields`](ops-detail-a-s.md#op-setCellFields) | { fields: RetiredObject[] } |  |
-| [`setCollisionLayers`](ops-detail-a-s.md#op-setCollisionLayers) | { layers: string[] } | `collisionLayers` |
-| [`setComponent`](ops-detail-a-s.md#op-setComponent) | SetComponentArgs |  |
-| [`setDialogue`](ops-detail-a-s.md#op-setDialogue) | { dialogue: { dialogueId: string; name: string; graph?: GraphData } } | `dialogues` |
-| [`setDialogueSettings`](ops-detail-a-s.md#op-setDialogueSettings) | { settings: DialogueSettings \| null } | `dialogueSettings` |
+| [`setBehaviorProperties`](ops-detail-s-w.md#op-setBehaviorProperties) | SetBehaviorPropertiesArgs |  |
+| [`setBiome`](ops-detail-s-w.md#op-setBiome) | { biome: BiomeDef } | `biomes` |
+| [`setBlockStamp`](ops-detail-s-w.md#op-setBlockStamp) | { stamp: RetiredObject } |  |
+| [`setBlockType`](ops-detail-s-w.md#op-setBlockType) | { block: RetiredObject } |  |
+| [`setCellFields`](ops-detail-s-w.md#op-setCellFields) | { fields: RetiredObject[] } |  |
+| [`setCollisionLayers`](ops-detail-s-w.md#op-setCollisionLayers) | { layers: string[] } | `collisionLayers` |
+| [`setComponent`](ops-detail-s-w.md#op-setComponent) | SetComponentArgs |  |
+| [`setDialogue`](ops-detail-s-w.md#op-setDialogue) | { dialogue: { dialogueId: string; name: string; graph?: GraphData } } | `dialogues` |
+| [`setDialogueSettings`](ops-detail-s-w.md#op-setDialogueSettings) | { settings: DialogueSettings \| null } | `dialogueSettings` |
 | [`setDressing`](ops-detail-s-w.md#op-setDressing) | { dressing: DressingDef } | `dressings` |
 | [`setEffect`](ops-detail-s-w.md#op-setEffect) | { effect: EffectDef } | `effects` |
 | [`setEnvironment`](ops-detail-s-w.md#op-setEnvironment) | { environment: EnvironmentConfig \| SceneEnvironment; sceneId?: string } | `environment` |
@@ -174,7 +177,7 @@ interface MutationFailure {
 | [`setUiDocument`](ops-detail-s-w.md#op-setUiDocument) | { document: UiDocument } | `uiDocuments` |
 | [`setUiTheme`](ops-detail-s-w.md#op-setUiTheme) | { theme: UiTheme } | `uiThemes` |
 | [`setVoxelKit`](ops-detail-s-w.md#op-setVoxelKit) | { kit: VoxelKit } | `voxelKits` |
-| [`setVoxelLayer`](ops-detail-s-w.md#op-setVoxelLayer) | { world: string; layer: number; on?: boolean; name?: string } |  |
+| [`setVoxelLayer`](ops-detail-s-w.md#op-setVoxelLayer) | { world: string; layer: number; on?: boolean; name?: string; biomes?: string[] } |  |
 | [`undo`](ops-detail-s-w.md#op-undo) | EmptyArgs |  |
 | [`unpackPrefab`](ops-detail-s-w.md#op-unpackPrefab) | UnpackPrefabArgs |  |
 | [`updateEntity`](ops-detail-s-w.md#op-updateEntity) | UpdateEntityArgs |  |

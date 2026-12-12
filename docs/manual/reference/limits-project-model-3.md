@@ -1,8 +1,15 @@
-# Limits and defaults: project-model (part 3, from `texture-streaming.ts`)
+# Limits and defaults: project-model (part 3, from `surface-rules.ts`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The limits and defaults `@thirdlight/project-model` defines, by source file. Values are the running build's.
+
+<a id="limits-project-model--surface-rules"></a>
+## `surface-rules.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-surface-rule-limits"></a>`SURFACE_RULE_LIMITS` | `{"value":100000,"cavityRadiusMax":64,"noiseScaleMin":0.01,"noiseScaleMax":100000,"nameLength":64}` | Bounds of the values a rule holds (dimensions of a value, not counts). |
 
 <a id="limits-project-model--texture-streaming"></a>
 ## `texture-streaming.ts`

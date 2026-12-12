@@ -1,8 +1,63 @@
-# Types (PublishAssetAnimation to UiTweenKind)
+# Types (PropertyOverride to UiTheme)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-property-override"></a>
+### PropertyOverride
+
+Declared in `packages/commands/src/types.ts`.
+
+```ts
+/** One declared-property override at instantiation. */
+interface PropertyOverride {
+  localId: string;
+  key: string;
+  value: PropertyValue;
+}
+```
+
+<a id="type-property-type"></a>
+### PropertyType
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+type PropertyType =
+  | 'number'
+  | 'boolean'
+  | 'string'
+  | 'enum'
+  | 'vec3'
+  | 'entityRef'
+  | 'assetRef';
+```
+
+<a id="type-property-value"></a>
+### PropertyValue
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+/** Seven-type property value vocabulary. */
+type PropertyValue =
+  | number
+  | boolean
+  | string
+  | [number, number, number]
+  | null;
+```
+
+<a id="type-property-visibility"></a>
+### PropertyVisibility
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+/** Declared-property visibility (Unity-like public/private). */
+type PropertyVisibility = 'public' | 'private';
+```
 
 <a id="type-publish-asset-animation"></a>
 ### PublishAssetAnimation
@@ -1501,35 +1556,4 @@ interface UiTheme {
   styles: Record<string, UiStyle>;
   icons?: Record<string, UiIcon>;
 }
-```
-
-<a id="type-ui-tween"></a>
-### UiTween
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-interface UiTween {
-  kind: UiTweenKind;
-  /** Seconds. */
-  duration: number;
-  delay?: number;
-  easing?: UiEasing;
-  /** fade: opacity; scale/stamp: scale; slide: progress (1 = `distance` away, 0 = in place). */
-  from?: number;
-  to?: number;
-  /** slide: where it comes from. */
-  direction?: 'left' | 'right' | 'up' | 'down';
-  /** slide: px. */
-  distance?: number;
-}
-```
-
-<a id="type-ui-tween-kind"></a>
-### UiTweenKind
-
-Declared in `packages/project-model/src/ui-documents.ts`.
-
-```ts
-type UiTweenKind = 'fade' | 'slide' | 'scale' | 'stamp';
 ```

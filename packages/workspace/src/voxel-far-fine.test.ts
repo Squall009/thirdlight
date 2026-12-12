@@ -37,7 +37,8 @@ import {
 } from '@thirdlight/voxel';
 import { afterAll, describe, expect, it } from 'vitest';
 import { FAR_REBUILT_FOLDER } from './voxel-far-bake';
-import { buildFarCache, FAR_CACHE_MANIFEST, farCacheDir, farCacheFiles, farCacheStale, readFarCacheManifest } from './voxel-far-cache';
+import { FAR_CACHE_MANIFEST, farCacheDir, farCacheFiles, farCacheStale, readFarCacheManifest } from './voxel-far-cache';
+import { buildFarCache, FAR_COLUMNS_FOLDER } from './voxel-far-build';
 import { farFineColumns, farFineStored, rebakeFarFine } from './voxel-far-fine';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { FarWorldSource } from './voxel-far-cache';
@@ -94,7 +95,7 @@ function filesOf(dir: string, sub = ''): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of readdirSync(join(dir, sub), { withFileTypes: true })) {
     const rel = sub === '' ? e.name : `${sub}/${e.name}`;
-    if (rel === FAR_REBUILT_FOLDER) continue;
+    if (rel === FAR_REBUILT_FOLDER || rel === FAR_COLUMNS_FOLDER) continue;
     if (e.isDirectory()) Object.assign(out, filesOf(dir, rel));
     else out[rel] = readFileSync(join(dir, rel)).toString('base64');
   }
@@ -158,7 +159,7 @@ describe('fine far levels baked by a world', () => {
       await baked(worlds);
       const dir = farCacheDir(projectDir, 'w');
       const m = readFarCacheManifest(dir);
-      expect(m.format).toBe(6);
+      expect(m.format).toBe(7);
       expect(m.fine?.bakeLevel).toBe(levels.at(-1));
       expect(m.fine?.levels.map((l) => l.level)).toEqual(levels);
       for (const level of [0, 1]) {
@@ -252,7 +253,7 @@ describe('fine far levels baked by a world', () => {
     expect(sent).toBe(1);
     // Room again, resumed: it goes on from the column it wrote and ends baked, the failure gone.
     full = false;
-    const resumed = await worlds.fineBakeControl('p', 'w', true);
+    const resumed = await worlds.farBakeControl('p', 'w', 'resume');
     expect(resumed.ok && resumed.fine?.failed).toBeUndefined();
     await baked(worlds);
     const done = await worlds.farInfo('p', 'w');
@@ -357,7 +358,7 @@ describe('fine far levels baked by a world', () => {
     expect(readFarCacheManifest(dir).liquid).toBeUndefined();
     // Its coarse levels are current, but it has no liquid channel: the far field would draw no water.
     expect(farCacheStale(dir, readVoxelWorldManifest(worldDir))).toBe('no liquid channel: built again with it');
-    for (const format of [2, 5, 7]) {
+    for (const format of [2, 6, 8]) {
       writeFileSync(join(dir, FAR_CACHE_MANIFEST), JSON.stringify({ ...m, format }));
       expect(() => readFarCacheManifest(dir)).toThrow(new RegExp(`far cache format ${format}`));
     }

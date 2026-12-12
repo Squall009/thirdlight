@@ -13,7 +13,7 @@ import { chunkGrid, VOXEL_SIZE_M, type ChunkCoord } from './coords';
 import { DISTANCE_BRICK_BAND_VOXELS, DISTANCE_BRICK_CELLS, DISTANCE_BRICK_OUTSIDE, DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, sampleOfDistance } from './distance-brick-format';
 import { farBricksFromBlock, farBricksFromFaces, gatherFarCells, type ChunkCells, type FarCellBlock } from './far-bricks-faces';
 import { farRoofDistance } from './far-bricks-roofs';
-import { FAR_BAKED_LEVELS, FAR_VIEW_PIXELS_PER_RADIAN, FarField, type FarEvent, type FarNodeDraw, type FarNodeSource } from './far-field';
+import { FAR_BAKED_LEVELS, FAR_REREAD_SLICE, FAR_VIEW_PIXELS_PER_RADIAN, FarField, type FarEvent, type FarNodeDraw, type FarNodeSource } from './far-field';
 import { bakeFarFineNode } from './far-fine-bake';
 import { encodeFarBricks } from './far-bricks-baked';
 import { farBrickCount } from './far-bricks';
@@ -649,6 +649,49 @@ describe('fine far bricks: baked levels read', () => {
     const byError = await level0At(undefined, [-20, 76, -20]);
     const held = await level0At(80, [-20, 76, -20]);
     expect(held).toBeGreaterThan(byError);
+    far.close();
+  });
+
+  it('reads a wide edit\'s nodes again nearest the eye first, a slice at a time', async () => {
+    const store = testWorld();
+    const source = bakedSource(store, { fine: 0 });
+    // The coarse nodes each read call asked for, in order.
+    const calls: MipNode[][] = [];
+    const recording: FarNodeSource = {
+      ...source,
+      read: (level, nodes) => {
+        if (level < FAR_BAKED_LEVELS) calls.push(nodes.map((c) => ({ level, nx: c.cx, ny: c.cy, nz: c.cz })));
+        return source.read(level, nodes);
+      },
+    };
+    const host: FarFineHost = { resident: () => false, holds: () => false, cells: () => false, nearDrawn: () => false };
+    const far = new FarField({ source: recording, errorPixels: 8, pixelsPerRadian: 300, draw: 'bricks' }, { grid, pool: handlerPool(), rules: WORLD_RULES, fine: host });
+    const eye: [number, number, number] = [40 * 32, 40, 8 * 32];
+    far.setEye(...eye);
+    far.update();
+    await far.settle();
+    calls.length = 0;
+    // An edit over 64 × 64 chunk columns (a world-wide paint): its 320 coarse ancestors read again.
+    const chunks: ChunkCoord[] = [];
+    for (let cx = 0; cx < 64; cx++) for (let cz = 0; cz < 64; cz++) chunks.push({ cx, cy: 1, cz });
+    far.refresh(chunks);
+    await new Promise((ok) => setTimeout(ok, 0));
+    far.update();
+    await far.settle();
+    const read = calls.flat();
+    expect(read.length).toBe(16 * 16 + 8 * 8);
+    // A slice at a time (both levels in a slice are two calls), the nearest ring first: no slice nearer than the one before.
+    const ring = (n: MipNode): number => {
+      const s = grid.edge << n.level;
+      return Math.floor(Math.max(Math.abs((n.nx + 0.5) * s - eye[0]), Math.abs((n.ny + 0.5) * s - eye[1]), Math.abs((n.nz + 0.5) * s - eye[2])) / grid.edge);
+    };
+    const slices: MipNode[][] = [];
+    for (let i = 0; i < read.length; i += FAR_REREAD_SLICE) slices.push(read.slice(i, i + FAR_REREAD_SLICE));
+    expect(slices.length).toBe(Math.ceil(read.length / FAR_REREAD_SLICE));
+    for (const c of calls) expect(c.length).toBeLessThanOrEqual(FAR_REREAD_SLICE);
+    for (let i = 1; i < slices.length; i++) expect(Math.min(...slices[i]!.map(ring)), `slice ${i}`).toBeGreaterThanOrEqual(Math.max(...slices[i - 1]!.map(ring)));
+    // The first slice holds the node over the eye.
+    expect(slices[0]!.some((n) => n.level === 2 && n.nx === 10 && n.nz === 2)).toBe(true);
     far.close();
   });
 });

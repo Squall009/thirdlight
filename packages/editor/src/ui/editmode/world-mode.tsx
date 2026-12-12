@@ -79,6 +79,7 @@ import { useEditStatus } from './edit-status';
 import { useToolArmed } from './edit-tool';
 import type { SceneEditModeKind, SceneModeView } from './modes';
 import { ToolGrid } from './ToolGrid';
+import { BiomeHereSection } from './world-biome';
 import { LayersSection, useWorldLayers, type WorldLayers } from './world-layers';
 
 const worldNameOf = (e: ProjectedEntity | undefined): string | null => {
@@ -539,6 +540,7 @@ function RulesColumn(view: SceneModeView): JSX.Element {
         {read?.state === 'none' && <p className="tl-hint">No surface here (inside a building's own cells, or open air).</p>}
       </Section>
       <MakeGroundSection view={view} />
+      <BiomeHereSection tools={b} world={world} at={probe?.at ?? null} held={probe?.pinned === true} materials={materials} />
       {answer !== null && (
         <>
           <Section title="What grows here" aside={<span className="tl-sec__note">{answer.dressing === null ? answer.material.name : `${answer.material.name} · ${answer.dressing.name}`}</span>}>

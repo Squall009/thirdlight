@@ -18,6 +18,12 @@
  *         16 chunk columns) as a stroke of dabs at the ground's height, its plant tiles and their overlay write
  *         (the far route read at once after the answer: it runs the gathered far follow first; then the tiles waited
  *         for, both timed from the answer), the same for its undo; the backend's peak memory. `--folder`: a game folder registered and taken over first, released and unregistered after.
+ *   speed [--size-km K (default 10)] [--mpp M (default 2)] [--keep]   one import makes a K km world (layer-speed.ts:
+ *         a generated heightmap and a three-biome colour map), the camera in its middle; its first compile, plant tiles
+ *         and far build let finish, then one biome's slope rule changed: the times until the ring round the camera
+ *         (64 m) and the whole world are compiled, until the plant tiles and far field land, their order by ring of
+ *         distance, the backend's and the scope's peak memory. Its data root (~/.cache/thirdlight-voxel-bench/
+ *         layer-speed) is deleted after unless `--keep`.
  *
  * Engine-owned test data for a measurement, not a product feature.
  */
@@ -30,6 +36,7 @@ import { launchBackend } from '../../tests/support/backend-process';
 import { commandEnvelope } from '../../tests/support/commands';
 import { benchApi } from './flight-camera';
 import { heaviestRegion, linkCopyWorld, measureBatch, measureFold, openBenchWorld, regionBytes, regionCentre } from './layer-costs';
+import { layerSpeed } from './layer-speed-run';
 
 const TOKEN = 'layer-costs-bench-token-0123456789';
 
@@ -224,9 +231,9 @@ async function http(): Promise<void> {
 }
 
 const part = process.argv[2];
-const parts: Record<string, () => Promise<void>> = { fold, batch, project, http };
-if (part === undefined || parts[part] === undefined || (part !== 'project' && part !== 'http' && !existsSync(join(resolve(arg('world', '.')), 'world.json')))) {
-  console.error('layer-costs: fold|batch --world DIR, project --root DIR, http --root DIR --project ID (see the head of layer-costs-cli.ts)');
+const parts: Record<string, () => Promise<void>> = { fold, batch, project, http, speed: () => layerSpeed(arg, flag, print) };
+if (part === undefined || parts[part] === undefined || (part !== 'project' && part !== 'http' && part !== 'speed' && !existsSync(join(resolve(arg('world', '.')), 'world.json')))) {
+  console.error('layer-costs: fold|batch --world DIR, project --root DIR, http --root DIR --project ID, speed [--size-km K] (see the head of layer-costs-cli.ts)');
   process.exit(2);
 }
 await parts[part]!();

@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path';
 import { createTestBackend, testTempBase } from '@thirdlight/backend/testing';
 import type { Backend } from '@thirdlight/backend/services';
 import { chunkGrid, createWorldStore } from '@thirdlight/voxel';
-import { buildFarCache, FAR_REBUILT_FOLDER, farCacheDir, FarWorldSource, readSeaMask, worldSeaMask, writeVoxelWorld, type VoxelWorlds } from '@thirdlight/workspace';
+import { buildFarCache, FAR_COLUMNS_FOLDER, FAR_REBUILT_FOLDER, farCacheDir, FarWorldSource, readSeaMask, worldSeaMask, writeVoxelWorld, type VoxelWorlds } from '@thirdlight/workspace';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { flatGround } from '../../../tools/voxel-bench/scenes';
 import { commandEnvelope } from '../../support/commands';
@@ -63,7 +63,7 @@ function cacheFiles(dir: string, sub = ''): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of readdirSync(join(dir, sub), { withFileTypes: true })) {
     const rel = sub === '' ? e.name : `${sub}/${e.name}`;
-    if (rel === FAR_REBUILT_FOLDER || rel === 'far.json' || rel === 'sea.bin') continue;
+    if (rel === FAR_REBUILT_FOLDER || rel === FAR_COLUMNS_FOLDER || rel === 'far.json' || rel === 'sea.bin') continue;
     if (e.isDirectory()) Object.assign(out, cacheFiles(dir, rel));
     else out[rel] = readFileSync(join(dir, rel)).toString('base64');
   }

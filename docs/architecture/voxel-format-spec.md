@@ -2174,10 +2174,11 @@ culling, rays and the far field skip whole empty or solid subtrees without readi
 | Derived data | `DERIVED_FORMAT_VERSION` + rules ref | 39 | refused | rebuilt, never upgraded |
 | Prop stamp (P2; import cache only) | `TLPS`, u16 version | 1 | refused, made again from the model file | none needed: an import product keyed by its version, made again when another is asked |
 | Large-plant files (P6; `plants/`) | `plantsFormat` | 1 | refused: a tile's list made again by its next generation; the overrides refused by the plant commands (`plants_unreadable`) and read as none by the writer | none yet |
-| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 6 (reads 6) | refused, built again | 6 (V2, plan 52 §3; D1151): the nodes' coarse prop cells carry the mean coverage of the cells under them (the mip kind `far`, §2), nothing listed added; every older cache is refused and built again once. Before it, add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); 5 adds the nodes' gas channel (`gas`, `G<level>/`, F2; a format-4 cache reads as format 5 without it and is built again once); rebuilt when its world's revision or its bricks' build differs |
+| Far cache ([render spec §4](voxel-render-spec.md#4-far-field-data)) | `far.json` `format` | 7 (reads 7) | refused, built again | 7 (L11, plan 56 §4; §3.13): the region columns' files in `columns/`, each named with its content key; a format-6 cache has none and is built again once. 6 (V2, plan 52 §3; D1151): the nodes' coarse prop cells carry the mean coverage of the cells under them (the mip kind `far`, §2), nothing listed added; every older cache is refused and built again once. Before it, add-only steps: 2 adds the nodes' baked bricks (`bricks`, `B<level>/`; a format-1 cache reads as one without them, the backend builds it again); 3 adds the fine levels a world bakes (`fine`, `B0/`, `B1/`; a format-2 cache is current for a world baked to 2 m); 4 adds the nodes' liquid channel (`liquid`, `Q<level>/`, W7; a cache without it, format 3 included, is built again); 5 adds the nodes' gas channel (`gas`, `G<level>/`, F2; a format-4 cache reads as format 5 without it and is built again once); rebuilt when its world's revision or its bricks' build differs |
 | Sea mask (W3; `sea.bin` beside the far cache) | `TLSM`, u16 version | 1 | refused, built again | none needed: derived from the voxels, carries the world revision it was built at (§3.10) |
 | Far liquid channel blob (W7; a node's entry in `Q<level>/`) | first byte | 1 (`FAR_LIQUID_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.10) |
 | Far gas channel blob (F2; a node's entry in `G<level>/`) | first byte | 1 (`FAR_GAS_CHANNEL_VERSION`) | refused | none needed: derived, built again (§3.11) |
+| Far column file (L11; `columns/c.<rx>.<rz>.far` in the far cache) | `TLFC`, u8 version | 1 (`FAR_COLUMN_FILE_VERSION`) | refused: the column built again | none needed: derived, keyed by content (§3.13) |
 | Kit piece table | `PIECE_TABLE_FORMAT` (u16, first in its bytes) | 6 | refused | rebuilt from the kits, never stored |
 | Voxel kit record ([kit page](voxel-kit-format.md) §3.9, final) | `kitFormat` | 1 | any other refused whole | add-only fields (v1 has none to lift); a withdrawn field (`wallTopFill`, owner 2026-11-27) is read past and never written, so no step |
 
@@ -2326,8 +2327,8 @@ file. All add-only: no region file, chunk codec or record value form version mov
   `stamp`, `spline`, `props`, `heightmap`, `biome` (unknown kinds refused). The base is id 0, first and only first;
   the props row at most once and last; at most one spline layer; ids each once and below `nextLayer`. `name` 1–64
   characters, not blank. `files`: the layer's files in `layers/<id>/`, sorted, each once, by kind: region file names
-  (`r.*`) for `base`, `r.*` and `d.*` for `sculpt`, `c.<x>.<z>.vxc` for `height`, `paint` and `biome`,
-  `stamps.json` for `stamp`, none for `spline`, `props` and `heightmap`. `mask` (2D kinds only: `height`, `paint`,
+  (`r.*`) for `base`, `r.*` and `d.*` for `sculpt`, `c.<x>.<z>.vxc` for `height`, `paint`, `heightmap` and
+  `biome`, `stamps.json` for `stamp`, none for `spline` and `props`. `mask` (2D kinds only: `height`, `paint`,
   `heightmap`, `biome`): `{ on, files }`, its `m.<x>.<z>.vxc` grids. `settings` by kind, exactly these fields:
   `paint` `{ depthM }` (> 0); `heightmap` the import's spec (`image`, `metresPerPixel`, `origin`, `heights`,
   `noData?`, `material`, `size?`, as `importHeightmap` reads it) with `digest` (the image's, 64 hex) and `bottom`
@@ -2359,11 +2360,14 @@ file. All add-only: no region file, chunk codec or record value form version mov
   a non-canonical table, naming the field; a stored tile whose CRC fails throws, never reads as the defaults. The
   tile is the evaluator's unit, the undo's column tile and the dirty box's unit. A uniform region is a file with a
   table and no data, listed like any other.
-- **L5, channels by kind** (`HEIGHT_GRID`, `PAINT_GRID`, `BIOME_GRID`, `MASK_GRID`): `height` delta i16, target
-  i32 (both in height steps: the surface fields' unit, `LAYER_HEIGHT_STEPS` = `SHAPE_FULL` steps a cell), weight u8,
-  at 0.5 m; `paint` material u16, weight u8, at 0.5 m; `biome` u16 (an id of L1's table) at 1 m; mask weight u8 at
-  0.5 m whose default is 255 (an absent mask tile is the whole weight, so a mask switched on changes nothing until
-  painted); every other default 0.
+- **L5, channels by kind** (`HEIGHT_GRID`, `PAINT_GRID`, `HEIGHTMAP_GRID`, `BIOME_GRID`, `MASK_GRID`): `height`
+  delta i16, target i32 (both in height steps: the surface fields' unit, `LAYER_HEIGHT_STEPS` = `SHAPE_FULL` steps a
+  cell), weight u8, at 0.5 m; `paint` material u16, weight u8, at 0.5 m; `heightmap` level i32 at 0.5 m: the image's
+  surface sampled under the column as an import samples it (bilinear over the samples with data, snapped), in
+  `HEIGHTMAP_STEP_M` (1/4096 m) from 0 m, default −2³¹ (no data, or outside the image: the layer passes there): the
+  image read once at the world's columns, written when the layer is set, so a fold reads files only; `biome` u16 (an
+  id of L1's table) at 1 m; mask weight u8 at 0.5 m whose default is 255 (an absent mask tile is the whole weight, so
+  a mask switched on changes nothing until painted); every other default 0.
 - **L6, `compiled.json`** beside `world.json` (committed): `{ "format": 1, "regions": { name: key } }`, names
   sorted, two-space JSON; each compiled region file's content key. Absent: the compiled result equals the base.
   Written after the region files, at a region's completion and at settle. **A content key** (`layerContentKey`) is
@@ -2385,6 +2389,40 @@ file. All add-only: no region file, chunk codec or record value form version mov
   (`base`, `heightmap`, `biome`, `spline`, `props`; id 0 on a world with no stack) `layer_not_manual`; a `height`,
   `paint` or `stamp` layer `layer_wrong_kind`; an unknown id `layer_not_found`. In a layered world only the compile
   writes `grid-0/`: a stroke there is refused `layer_not_built` until sculpt layers take strokes.
+
+### 3.13 The far cache's region columns: L11 (owner, approved 2026-12-11 with plan 56 §4; built 56.14)
+
+- **What.** Far cache format 7 keeps each region column's build in `columns/c.<rx>.<rz>.far` inside the cache
+  folder (`@thirdlight/workspace` `voxel-far-build.ts`): its kept nodes at every level up to the column level (the
+  region entries as the level files store them) and its lowest nodes' liquid and gas channels (their blobs, §3.10,
+  §3.11). Bytes: `TLFC` (u32 LE), version u8 (`FAR_COLUMN_FILE_VERSION` 1) and three pad bytes, the column's content
+  key (32 bytes, SHA-256), rx and rz (i32 LE); then one zstd frame holding the level count (u8) and per level its
+  number (u8), its entry count (u32) and each entry (cx, cy, cz i32; kind u8 0 uniform with its u32 value, 1 stored
+  raw, 2 stored packed, each with a u32 length and its bytes), then the liquid channels and the gas channels (count
+  u32; per channel the node's level u8, nx, ny, nz i32, the blob's length u32 and the blob).
+- **The key** (`farColumnKeys`): a digest of the build's versions (far cache format, column file, liquid and gas
+  channel blobs, the lowest level, the world's id, edge, footprint and layout, the sea's spec), each of the column's
+  region files of the world grid and its prop overlay (path and the digest of its bytes), what the placed structure
+  grids put over the column (their place and stored entries) and the sea mask's bits over it. Never a revision.
+- **Use.** A build (into `<cache>.building/`) keeps every column file there whose key matches, takes from the cache
+  in use every column file whose key matches (a hard link) and the bricks files of level files whose bytes are
+  unchanged and whose nodes no changed column reaches (`farBrickDirty`), and builds the rest; levels are written from
+  the column files a level file group at a time. The files are never listed in `far.json`, never read by a page and
+  never shipped. A rebuild after an edit leaves them; the changed column's key then differs, so the next build makes
+  it again.
+- **Older caches.** A format-6 cache (no column files) is refused and built again once.
+
+### 3.14 The biome resource: L10 (owner, approved 2026-12-11 with plan 56 §4; built 56.16)
+
+- **What.** `content.biomes`, each its own resource file `assets/biomes/<id>.biome.json` (`@thirdlight/project-model`
+  `biome.ts`): `{ biomeFormat: 1, biomeId, name, colour ("#rrggbb", lower case), depthM (0.5–16 m, whole cells),
+  rules: [{ material (voxel id), conditions? }], fallback (voxel id) }`. The conditions are the scatter's
+  (`DressingConditions`), canonicalized as a scatter's are; the rules keep their order (the first that holds wins).
+- **Refused.** Any other `biomeFormat` (a newer one `biome_format_unsupported`), unknown fields, and a rule naming a
+  condition not answered below the media tail (`DRESSING_ANSWERED_BELOW_TAIL` false: `wetness`, `waterDepth`,
+  `construction`) by name, `biome_condition_refused`. `setBiome` also refuses a material id the biome newly names that
+  no terrain or construction material holds (`reference_missing`); one it named before stands, listed in Problems.
+- **Use.** Authoring only: never shipped, no address. A biome layer's id table names it (L1); a world ships its voxels.
 
 ---
 

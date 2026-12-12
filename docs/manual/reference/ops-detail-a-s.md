@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to setDialogueSettings)
+# Command op arguments (acknowledgeBehaviorTrust to setBehaviorGroups)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -7,7 +7,7 @@ Each op's arguments as the validator types them. The full validation rules for a
 <a id="op-acknowledgeBehaviorTrust"></a>
 ## acknowledgeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-loadable.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-dialogue-settings.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -21,18 +21,18 @@ interface AcknowledgeBehaviorTrustArgs {
 <a id="op-addVoxelLayer"></a>
 ## addVoxelLayer
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A manual layer (`sculpt`, `height` or `paint`) added to the world's layer stack, under `below` (a layer's id) or under the props row; it holds nothing, so no compiled cell changes. A world that is no stack yet becomes one first: its region files its base layer, what its splines and bodies wrote taken out of the base, its Hand edits layers (a sculpt and a paint layer, where strokes naming no layer land) made with it. A generated kind is refused with `layer_not_manual`, a stamp layer with `layer_not_built`, an unknown `below` with `layer_not_found`. One undo step: undo takes the layer out again (the world stays a stack), redo adds it again. The answer's `layers.layer` is the new layer's id.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A manual layer (`sculpt`, `height` or `paint`) added to the world's layer stack, under `below` (a layer's id) or under the props row; it holds nothing, so no compiled cell changes. A world that is no stack yet becomes one first: its region files its base layer, what its splines and bodies wrote taken out of the base, its Hand edits layers (a sculpt and a paint layer, where strokes naming no layer land) made with it. A `biome` layer may be added too, empty (its map painted by the biome brush or filled by `importBiomeMap`), above the stack's highest heightmap layer when no `below` is given. Another generated kind is refused with `layer_not_manual`, a stamp layer with `layer_not_built`, an unknown `below` with `layer_not_found`. One undo step: undo takes the layer out again (the world stays a stack), redo adds it again. The answer's `layers.layer` is the new layer's id.
 
 Arguments (`args`):
 
 ```ts
-{ world: string; kind: 'sculpt' | 'height' | 'paint'; name?: string; below?: number }
+{ world: string; kind: 'sculpt' | 'height' | 'paint' | 'biome'; name?: string; below?: number }
 ```
 
 <a id="op-applyPrefabOverrides"></a>
 ## applyPrefabOverrides
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -100,7 +100,7 @@ Arguments (`args`):
 
 Also `sceneId?: string` (read before validation): The scene every new object goes into. Required unless the items' `parentId`s name objects (all of one scene, which must match a named scene). Missing both: refused with `field_missing` at `/args/sceneId`.
 
-Types: [`CreateEntityArgs`](types-a-g.md#type-create-entity-args).
+Types: [`CreateEntityArgs`](types-a-f.md#type-create-entity-args).
 
 <a id="op-createEntity"></a>
 ## createEntity
@@ -160,7 +160,7 @@ interface CreateFolderArgs {
 <a id="op-createPrefab"></a>
 ## createPrefab
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -179,7 +179,7 @@ interface CreatePrefabArgs {
 <a id="op-createPrefabVariant"></a>
 ## createPrefabVariant
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -195,7 +195,7 @@ interface CreatePrefabVariantArgs {
 <a id="op-createScene"></a>
 ## createScene
 
-Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-dialogue-settings.md#content-scenes).
 
 Arguments (`args`):
 
@@ -212,15 +212,15 @@ type SceneIndexArgs =
 <a id="op-createVoxelWorld"></a>
 ## createVoxelWorld
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A name whose folder is there already (a world or any folder) is refused with `world_exists`; a heightmap start whose image the readers cannot read with `heightmap_unreadable` (its format named); a flat or heightmap start whose material is not a terrain voxel material with `material_not_terrain` (`material_not_found` when no material has that id); a name, height or rectangle out of bounds with `invalid_request`. It takes no `expectedRevision` (a new world starts at revision 0). Its undo removes the folder it wrote and is refused with `world_in_use` while the world holds an edit made after it; its redo writes the same bytes. The editor sends it from a voxel world object's **New world…** in the Inspector.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A name whose folder is there already (a world or any folder) is refused with `world_exists`; a heightmap start whose image the readers cannot read with `heightmap_unreadable` (its format named); a flat or heightmap start whose material is not a terrain voxel material with `material_not_terrain` (`material_not_found` when no material has that id); a name, height or rectangle out of bounds with `invalid_request`. A `layers` start (`{kind: 'layers', heightmap, biomes?}`) makes a whole stack from one import: an empty base, the heightmap's layer, a biome layer from the colour map `biomes` (placed as the heightmap is unless it gives its own `metresPerPixel` and `origin`; see `importBiomeMap`), the Hand edits layers and the props row; the world opened compiles its biomes' ground. A colour naming a biome the project lacks is refused with `biome_not_found`; the answer's `biomeMap` is the colour report. It takes no `expectedRevision` (a new world starts at revision 0). Its undo removes the folder it wrote and is refused with `world_in_use` while the world holds an edit made after it; its redo writes the same bytes. The editor sends it from a voxel world object's **New world…** in the Inspector.
 
 Arguments (`args`):
 
 ```ts
-{ world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } | ({ kind: 'heightmap' } & HeightmapArgs) }
+{ world: string; start?: { kind: 'empty' } | { kind: 'flat'; height: number; material: number; min: [number, number]; max: [number, number] } | ({ kind: 'heightmap' } & HeightmapArgs) | { kind: 'layers'; heightmap: HeightmapArgs; biomes?: BiomeMapArgs } }
 ```
 
-Types: [`HeightmapArgs`](types-g-p.md#type-heightmap-args).
+Types: [`BiomeMapArgs`](types-a-f.md#type-biome-map-args), [`HeightmapArgs`](types-f-p.md#type-heightmap-args).
 
 <a id="op-deleteAnimator"></a>
 ## deleteAnimator
@@ -236,7 +236,7 @@ Arguments (`args`):
 <a id="op-deleteAsset"></a>
 ## deleteAsset
 
-Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -247,12 +247,23 @@ Arguments (`args`):
 <a id="op-deleteBehavior"></a>
 ## deleteBehavior
 
-Writes: [`content.behaviors`](content-blocks-loadable.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-dialogue-settings.md#content-behaviors).
 
 Arguments (`args`):
 
 ```ts
 { behaviorId: string }
+```
+
+<a id="op-deleteBiome"></a>
+## deleteBiome
+
+Writes: [`content.biomes`](content-blocks-animators.md#content-biomes).
+
+Arguments (`args`):
+
+```ts
+{ biomeId: string }
 ```
 
 <a id="op-deleteBlockStamp"></a>
@@ -330,7 +341,7 @@ interface DeleteEntityArgs {
 <a id="op-deleteGraph"></a>
 ## deleteGraph
 
-Writes: [`content.graphs`](content-blocks-animators.md#content-graphs).
+Writes: [`content.graphs`](content-blocks-dialogue-settings.md#content-graphs).
 
 Arguments (`args`):
 
@@ -374,7 +385,7 @@ Arguments (`args`):
 <a id="op-deletePrefab"></a>
 ## deletePrefab
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -385,7 +396,7 @@ Arguments (`args`):
 <a id="op-deleteScene"></a>
 ## deleteScene
 
-Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-dialogue-settings.md#content-scenes).
 
 Arguments (`args`):
 
@@ -424,7 +435,7 @@ Arguments (`args`):
 <a id="op-deleteTimeline"></a>
 ## deleteTimeline
 
-Writes: [`content.timelines`](content-blocks-animators.md#content-timelines).
+Writes: [`content.timelines`](content-blocks-dialogue-settings.md#content-timelines).
 
 Arguments (`args`):
 
@@ -501,7 +512,7 @@ Arguments (`args`):
 <a id="op-editLayer"></a>
 ## editLayer
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A column stroke on a layered world's height or paint layer (`command.layer`), or on its mask: the layer's grid files change, never a voxel, and the stack's compile writes the world grid after it (inside the command when small, the answer's `layers.queued` columns later in batches); the answer's `layers.samples` counts the samples it changed. No chunk or column cap: a stroke's undo is the grid tiles it changed. A generated layer is refused with `layer_not_manual`, a layer of another kind with `layer_wrong_kind` (a voxel stroke, `editVoxels`, edits a sculpt layer), a world that is no stack or an unknown layer with `layer_not_found`, a heightmap or biome layer (or a stack holding one) with `layer_not_built`, a stroke that changes no sample with `no_change`. One undo step: undo writes the tiles back and compiles again (a mask the stroke switched on goes when no file of it is left), redo writes them again.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A column stroke on a layered world's height or paint layer (`command.layer`), a biome layer's map (`op: 'biome'`, `biome` an id of the layer's table, refused `biome_not_found` otherwise: a 1 m sample takes it where the stroke covers at least half its columns), or a 2D layer's mask: the layer's grid files change, never a voxel, and the stack's compile writes the world grid after it (inside the command when small, the answer's `layers.queued` columns later in batches); the answer's `layers.samples` counts the samples it changed. No chunk or column cap: a stroke's undo is the grid tiles it changed. A generated layer is refused with `layer_not_manual`, a layer of another kind with `layer_wrong_kind` (a voxel stroke, `editVoxels`, edits a sculpt layer), a world that is no stack or an unknown layer with `layer_not_found`, a stack holding a layer the compile does not evaluate yet with `layer_not_built`, a stroke that changes no sample with `no_change`. One undo step: undo writes the tiles back and compiles again (a mask the stroke switched on goes when no file of it is left), redo writes them again.
 
 Arguments (`args`):
 
@@ -536,7 +547,7 @@ Types: [`VoxelEditCommand`](types-u-w.md#type-voxel-edit-command).
 <a id="op-graphEdit"></a>
 ## graphEdit
 
-Writes: [`content.effects`](content-blocks-animators.md#content-effects), [`content.dialogues`](content-blocks-animators.md#content-dialogues), [`content.graphs`](content-blocks-animators.md#content-graphs).
+Writes: [`content.effects`](content-blocks-animators.md#content-effects), [`content.dialogues`](content-blocks-animators.md#content-dialogues), [`content.graphs`](content-blocks-dialogue-settings.md#content-graphs).
 
 Arguments (`args`):
 
@@ -544,12 +555,12 @@ Arguments (`args`):
 { owner: { kind: string; id: string }; ops: GraphOp[] }
 ```
 
-Types: [`GraphOp`](types-g-p.md#type-graph-op).
+Types: [`GraphOp`](types-f-p.md#type-graph-op).
 
 <a id="op-importAssets"></a>
 ## importAssets
 
-Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -569,18 +580,31 @@ interface ImportAssetsArgs {
 }
 ```
 
-<a id="op-importHeightmap"></a>
-## importHeightmap
+<a id="op-importBiomeMap"></a>
+## importBiomeMap
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A heightmap written into an existing world over the image's extent (the same fields as a heightmap start). An image the readers cannot read is refused with `heightmap_unreadable`, its format named; a material not a terrain voxel material with `material_not_terrain`; a world no folder holds with `world_not_found`; an image whose every sample is the no-data value with `no_change`; one past the world's cells with `invalid_request`; while a Play reads the world with `world_in_play`. Its optional `expectedRevision` is the world's. The answer's `heightmap` counts what the write held at most (image rows, region files) and wrote (tiles, chunks). One undo step: undo puts the world's region files back byte for byte (kept aside in the project's cache), redo puts the import's back; the world's strokes made before are skipped (named) at the next step, as after a rename. The editor sends it from a voxel world object's **Import heightmap…** in the Inspector.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A colour map (`image`: PNG, JPEG, WebP or 24/32-bit BMP of the game folder) read into a world's biome layer: the one `layer` names (refused `layer_wrong_kind` unless a biome layer), else the stack's lowest, else a new one above its highest heightmap layer (a world that is no stack yet becomes one first). Each 1 m sample takes the pixel under its centre; `colours` maps `#rrggbb` to a project biome, a colour no row lists takes the nearest row within `tolerance` (a colour distance, default 32), else no biome (the layer passes there). Placed by `metresPerPixel` and `origin`, the stack's lowest heightmap layer's when left out. The layer's table gains the biomes the rows name; the grids the map no longer reaches go; the world opened again compiles what changed. The answer's `biomeMap` reports each row's pixels (exact, and `near`: taken within the tolerance), the pixels and commonest colours no row matched, and the samples given a biome. A biome the project lacks is refused with `biome_not_found`, an image the readers cannot read with `heightmap_unreadable`, a colour listed twice with `invalid_request`, while a Play reads the world with `world_in_play`. One undo step on the project's line: undo puts the layer's grids and the stack back, redo the import's.
 
 Arguments (`args`):
 
 ```ts
-{ world: string } & HeightmapArgs
+{ world: string; layer?: number } & BiomeMapArgs
 ```
 
-Types: [`HeightmapArgs`](types-g-p.md#type-heightmap-args).
+Types: [`BiomeMapArgs`](types-a-f.md#type-biome-map-args).
+
+<a id="op-importHeightmap"></a>
+## importHeightmap
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A heightmap written into an existing world over the image's extent (the same fields as a heightmap start). Into a layered world it sets a heightmap layer instead: the one `layer` names (refused `layer_wrong_kind` unless a heightmap layer), else the stack's lowest, else a new one above the base; the compile follows, and its undo sets the stack and the layer's grids back. An image the readers cannot read is refused with `heightmap_unreadable`, its format named; a material not a terrain voxel material with `material_not_terrain`; a world no folder holds with `world_not_found`; an image whose every sample is the no-data value with `no_change`; one past the world's cells with `invalid_request`; while a Play reads the world with `world_in_play`. Its optional `expectedRevision` is the world's. The answer's `heightmap` counts what the write held at most (image rows, region files) and wrote (tiles, chunks). One undo step: undo puts the world's region files back byte for byte (kept aside in the project's cache), redo puts the import's back; the world's strokes made before are skipped (named) at the next step, as after a rename. The editor sends it from a voxel world object's **Import heightmap…** in the Inspector.
+
+Arguments (`args`):
+
+```ts
+{ world: string; layer?: number } & HeightmapArgs
+```
+
+Types: [`HeightmapArgs`](types-f-p.md#type-heightmap-args).
 
 <a id="op-importResources"></a>
 ## importResources
@@ -595,7 +619,7 @@ type ImportResourcesArgs = Record<string, never>;
 <a id="op-instantiatePrefab"></a>
 ## instantiatePrefab
 
-Writes: [`content.prefabs`](content-blocks-loadable.md#content-prefabs).
+Writes: [`content.prefabs`](content-blocks-dialogue-settings.md#content-prefabs).
 
 Arguments (`args`):
 
@@ -752,7 +776,7 @@ Arguments (`args`):
 <a id="op-publishAsset"></a>
 ## publishAsset
 
-Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -802,7 +826,7 @@ interface PublishAssetArgs {
 <a id="op-publishBehavior"></a>
 ## publishBehavior
 
-Writes: [`content.behaviors`](content-blocks-loadable.md#content-behaviors).
+Writes: [`content.behaviors`](content-blocks-dialogue-settings.md#content-behaviors).
 
 Arguments (`args`):
 
@@ -870,7 +894,7 @@ interface RenameFolderArgs {
 <a id="op-renameScene"></a>
 ## renameScene
 
-Writes: [`content.scenes`](content-blocks-loadable.md#content-scenes).
+Writes: [`content.scenes`](content-blocks-dialogue-settings.md#content-scenes).
 
 Arguments (`args`):
 
@@ -921,7 +945,7 @@ interface PrefabOverrideTargetArgs {
 <a id="op-revokeBehaviorTrust"></a>
 ## revokeBehaviorTrust
 
-Writes: [`content.behaviorTrust`](content-blocks-loadable.md#content-behaviorTrust).
+Writes: [`content.behaviorTrust`](content-blocks-dialogue-settings.md#content-behaviorTrust).
 
 Arguments (`args`):
 
@@ -943,7 +967,7 @@ Arguments (`args`):
 <a id="op-setAddress"></a>
 ## setAddress
 
-Writes: [`content.loadable`](content-blocks-loadable.md#content-loadable), [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.loadable`](content-blocks-dialogue-settings.md#content-loadable), [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -967,12 +991,12 @@ Arguments (`args`):
 { controller: AnimatorController }
 ```
 
-Types: [`AnimatorController`](types-a-g.md#type-animator-controller).
+Types: [`AnimatorController`](types-a-f.md#type-animator-controller).
 
 <a id="op-setAssetOptions"></a>
 ## setAssetOptions
 
-Writes: [`content.assets`](content-blocks-loadable.md#content-assets).
+Writes: [`content.assets`](content-blocks-dialogue-settings.md#content-assets).
 
 Arguments (`args`):
 
@@ -1011,124 +1035,3 @@ Arguments (`args`):
 ```ts
 { groups: string[] }
 ```
-
-<a id="op-setBehaviorProperties"></a>
-## setBehaviorProperties
-
-Arguments (`args`):
-
-```ts
-/** `setBehaviorProperties` args. */
-interface SetBehaviorPropertiesArgs {
-  entityId: string;
-  /** `null` removes the component. */
-  behaviorId: string | null;
-  /** Partial map of declared keys; omitted keys take their declaration default. */
-  values?: Record<string, PropertyValue>;
-}
-```
-
-<a id="op-setBlockStamp"></a>
-## setBlockStamp
-
-A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
-
-Arguments (`args`):
-
-```ts
-{ stamp: RetiredObject }
-```
-
-Types: [`RetiredObject`](types-p-u.md#type-retired-object).
-
-<a id="op-setBlockType"></a>
-## setBlockType
-
-A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
-
-Arguments (`args`):
-
-```ts
-{ block: RetiredObject }
-```
-
-Types: [`RetiredObject`](types-p-u.md#type-retired-object).
-
-<a id="op-setCellFields"></a>
-## setCellFields
-
-A retired system's op: block layers, heightfield terrain, generated architecture and level kits were removed, and a project that holds their data keeps it as stored ([Retired level systems](../features/migration.md#retired-level-systems)). It would create or change that data, so it is always refused with `retired_format`.
-
-Arguments (`args`):
-
-```ts
-{ fields: RetiredObject[] }
-```
-
-Types: [`RetiredObject`](types-p-u.md#type-retired-object).
-
-<a id="op-setCollisionLayers"></a>
-## setCollisionLayers
-
-Writes: [`content.collisionLayers`](content-blocks-loadable.md#content-collisionLayers).
-
-Arguments (`args`):
-
-```ts
-{ layers: string[] }
-```
-
-<a id="op-setComponent"></a>
-## setComponent
-
-Arguments (`args`):
-
-```ts
-/** `setComponent` args. */
-interface SetComponentArgs {
-  entityId: string;
-  component: OwnedComponent;
-  /** Non-empty partial object of that component's fields; `null` removes an
-   *  add-capable component (the collider/controller pair and the six v3 ones) and is
-   *  never a removal for `box`/`camera`/`model`. */
-  value: Record<string, unknown> | null;
-  /**
-   * More objects that take the same `value` (each merged into its own
-   * component, as `entityId`'s is), in the same transaction: one revision,
-   * one undo — an edit of a multi-selection. Distinct, without `entityId`.
-   */
-  entityIds?: string[];
-  /**
-   * With `entityIds`: each further object's own partial value, in the same
-   * order (absent: `value` for each) — a field edited on a multi-selection
-   * whose other parts differ per object (one decal's width among sizes).
-   */
-  values?: Record<string, unknown>[];
-}
-```
-
-<a id="op-setDialogue"></a>
-## setDialogue
-
-Writes: [`content.dialogues`](content-blocks-animators.md#content-dialogues).
-
-Arguments (`args`):
-
-```ts
-{ dialogue: { dialogueId: string; name: string; graph?: GraphData } }
-```
-
-Types: [`GraphData`](types-g-p.md#type-graph-data).
-
-<a id="op-setDialogueSettings"></a>
-## setDialogueSettings
-
-Writes: [`content.dialogueSettings`](content-blocks-animators.md#content-dialogueSettings).
-
-Arguments (`args`):
-
-```ts
-{ settings: DialogueSettings | null }
-```
-
-Types: [`DialogueSettings`](types-a-g.md#type-dialogue-settings).

@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chunkGrid, createWorldStore, VOXEL_ROLE } from '@thirdlight/voxel';
 import { afterAll, describe, expect, it } from 'vitest';
-import { buildFarCache, farCacheDir, swapFarCache } from './voxel-far-cache';
+import { farCacheDir, swapFarCache } from './voxel-far-cache';
+import { buildFarCache, FAR_COLUMNS_FOLDER } from './voxel-far-build';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
 import { FAR_REBUILT_FOLDER } from './voxel-far-bake';
 import { VoxelWorlds, writeVoxelWorld } from './voxel-worlds';
@@ -27,7 +28,7 @@ function filesOf(dir: string, sub = ''): Record<string, string> {
   for (const e of readdirSync(join(dir, sub), { withFileTypes: true })) {
     const rel = sub === '' ? e.name : `${sub}/${e.name}`;
     // The rebuilt store remembers edits' bricks by content; it is not part of the cache a build makes.
-    if (rel === FAR_REBUILT_FOLDER) continue;
+    if (rel === FAR_REBUILT_FOLDER || rel === FAR_COLUMNS_FOLDER) continue;
     if (e.isDirectory()) Object.assign(out, filesOf(dir, rel));
     else out[rel] = readFileSync(join(dir, rel)).toString('base64');
   }

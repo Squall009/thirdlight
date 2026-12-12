@@ -1,6 +1,8 @@
 /**
  * Column strokes of a layered world (`editLayer` v1): a brush drag over a
- * height or paint layer's own grid, or its mask, never over voxels. The
+ * height or paint layer's own grid, a biome layer's map (which biome where:
+ * the layer's own source, as a spline's points are a spline's), or a 2D
+ * layer's mask, never over voxels. The
  * stroke's dabs cover columns (`dabCoverage`); each covered column's sample
  * changes as its op says (`applyColumnOp`, column-dabs.ts in the voxel
  * package); the tiles it changed are written into the layer's column grid
@@ -26,6 +28,7 @@ import {
   chunkGrid,
   chunksPerRegionSide,
   columnGridFileName,
+  columnTileSide,
   dabCoverage,
   decodeColumnTile,
   EDIT_LAYER_OP_TARGET,
@@ -48,7 +51,7 @@ import {
 import { hexToBytes } from '@thirdlight/shared';
 import { sha256HexNative } from './digest';
 import { compiledLayers, type StackSplines } from './voxel-layer-keys';
-import { foldColumnHeights } from './voxel-layer-column';
+import { foldColumnHeights, type LayerBiomes } from './voxel-layer-column';
 import { columnGridForm, readColumnGridFile } from './voxel-layer-files';
 import type { LayerCompiler } from './voxel-layer-runner';
 import type { LayerStrokes } from './voxel-layer-strokes';
@@ -67,6 +70,8 @@ export interface ColumnStrokeHost {
   nextStroke(): number;
   /** The splines writing into the world now (a smooth reads the ground they make). */
   splines(w: OpenWorld): StackSplines;
+  /** The project's biomes as a biome layer's fold reads them. */
+  biomes(w: OpenWorld): LayerBiomes;
 }
 
 /** A refusal while a stroke is worked out (nothing written yet). */
@@ -80,6 +85,8 @@ class GridEdit {
   readonly before: TileUndo[] = [];
   private readonly seen = new Set<string>();
   readonly form: ColumnGridForm;
+  /** Samples a tile has on a side (a biome grid's are 1 m, two columns). */
+  private readonly tileSide: number;
 
   constructor(
     private readonly w: OpenWorld,
@@ -88,6 +95,7 @@ class GridEdit {
   ) {
     this.side = chunksPerRegionSide(chunkGrid(w.manifest.edge), w.manifest.footprint);
     this.form = columnGridForm(l, file);
+    this.tileSide = columnTileSide(w.manifest.edge, this.form);
   }
 
   private region(cx: number, cz: number): { rx: number; rz: number; tiles: Map<number, ColumnTile>; expect: string | null; touched: boolean } {
@@ -119,9 +127,9 @@ class GridEdit {
     const key = `${cx},${cz}`;
     if (!this.seen.has(key)) {
       this.seen.add(key);
-      this.before.push({ layer: this.l.id, file: this.file, tx: cx, tz: cz, before: encodeColumnTile(this.form, this.w.manifest.edge, r.tiles.get(i) ?? null) });
+      this.before.push({ layer: this.l.id, file: this.file, tx: cx, tz: cz, before: encodeColumnTile(this.form, this.tileSide, r.tiles.get(i) ?? null) });
     }
-    const t = canonicalColumnTile(this.form, this.w.manifest.edge, tile);
+    const t = canonicalColumnTile(this.form, this.tileSide, tile);
     if (t === null) r.tiles.delete(i);
     else r.tiles.set(i, t);
     r.touched = true;
@@ -183,7 +191,8 @@ export class LayerColumnStrokes {
     const cols = new Map<string, readonly [number, number]>();
     for (const [cx, cz] of tiles) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) cols.set(`${cx + dx},${cz + dz}`, [cx + dx, cz + dz]);
     const splines = upTo.some((x) => x.kind === 'spline' && x.on) ? this.host.splines(w).map((x) => x.definition) : [];
-    const heights = foldColumnHeights(w.dir, { worldId: w.manifest.worldId, edge: w.manifest.edge, layout: w.manifest.layout, footprint: w.manifest.footprint }, upTo, [...cols.values()], splines);
+    const biomes = upTo.some((x) => x.kind === 'biome' && x.on) ? this.host.biomes(w) : {};
+    const heights = foldColumnHeights(w.dir, { worldId: w.manifest.worldId, edge: w.manifest.edge, layout: w.manifest.layout, footprint: w.manifest.footprint }, upTo, [...cols.values()], splines, biomes);
     const e = w.manifest.edge;
     const at = (x: number, z: number): number => {
       const cx = Math.floor(x / e);
@@ -243,6 +252,7 @@ export class LayerColumnStrokes {
     const t = this.target(w, cmd);
     if ('ok' in t) return t;
     const { layer: l, index } = t;
+    if (cmd.op === 'biome' && l.kind === 'biome' && !l.settings.biomes.some((b) => b.id === cmd.biome)) return refuse('biome_not_found', 'not_found', `layer ${l.id} (${l.name})'s table names no biome ${String(cmd.biome)}: add the biome to the layer first (setVoxelLayer {biomes})`, '/args/command/biome');
     const mask = EDIT_LAYER_OP_TARGET[cmd.op].mask;
     const file = mask ? 'm' : 'c';
     const e = w.manifest.edge;

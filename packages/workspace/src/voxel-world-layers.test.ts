@@ -208,7 +208,9 @@ describe('a voxel stroke naming a layer (command v8)', () => {
 
   it("on a layered world: generated layers refused layer_not_manual, a height layer layer_wrong_kind, the world grid never written by a stroke", async () => {
     const { projectDir, worldDir } = newWorld();
-    const m = parseVoxelWorldManifest(withStack(readVoxelWorldManifest(worldDir), STACK));
+    // A stamp layer (a kind the compile does not fold yet) under the props row: a stroke reading through it is refused.
+    const stamp = { id: 9, kind: 'stamp', name: 'Stamps', on: true, files: [], settings: {} };
+    const m = parseVoxelWorldManifest(withStack(readVoxelWorldManifest(worldDir), [...STACK.slice(0, -1), stamp, STACK.at(-1)], 10));
     writeFileSync(join(worldDir, VOXEL_WORLD_MANIFEST), manifestBytes(m));
     const before = readFileSync(join(worldDir, 'grid-0', 'r.0.0.0.vxr'));
     const worlds = new VoxelWorlds({ projectDir: (id) => (id === 'p' ? projectDir : null) });

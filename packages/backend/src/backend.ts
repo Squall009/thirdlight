@@ -16,7 +16,7 @@
  * adapter imports); the default subpath is the executable
  * bootstrap (the owner-deployment entry point).
  */
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseStrictJsonBytes, sessionError, statusFor, type SessionError } from '@thirdlight/protocol';
@@ -48,6 +48,29 @@ const FAR_CACHE_WORKER: URL | null = (() => {
   const url = new URL('./far-cache-worker.mjs', import.meta.url);
   return url.protocol === 'file:' && existsSync(decodeURIComponent(url.pathname)) ? url : null;
 })();
+/**
+ * How long the backend keeps an idle keep-alive connection open (ms). At Node's default (5 s), against a fetch client
+ * that keeps an idle socket 4 s, a request sent as the backend's event loop came back from a busy stretch (a long
+ * import, compile or far build on the main thread) went out on a socket whose server timer had come due but not yet
+ * run; the timer then closed it under the unread request, which ended in ECONNRESET. A minute above the client's hold,
+ * only a busy stretch of about a minute could do that.
+ */
+export const BACKEND_KEEP_ALIVE_MS = 65_000;
+
+/** An HTTP server that keeps idle connections {@link BACKEND_KEEP_ALIVE_MS}. */
+function httpServer(): Server {
+  const s = createServer();
+  s.keepAliveTimeout = BACKEND_KEEP_ALIVE_MS;
+  // Above the keep-alive time, as Node asks, so the headers timer never cuts a kept connection's next request.
+  s.headersTimeout = BACKEND_KEEP_ALIVE_MS + 1_000;
+  // A Connection header of our own keeps Node from sending its `Keep-Alive: timeout=` hint: a fetch client follows the
+  // hint less a second, which would put its own drop just under the backend's again whatever the time is; left to its
+  // default it drops an idle socket a minute before the backend does.
+  s.prependListener('request', (_req, res: ServerResponse) => {
+    if (res.shouldKeepAlive) res.setHeader('connection', 'keep-alive');
+  });
+  return s;
+}
 import { createAuth } from './auth';
 import { badOriginError, bearerToken, parseQuery, readBody, sendError, sendJson, workspaceError } from './http';
 import { PlayContentStore } from './play-content';
@@ -72,6 +95,7 @@ import { makeHeightAlphaRoute } from './height-alpha';
 import { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING, utf8Len, type OriginDoc } from './util';
 export { MAX_DIAGNOSTICS, MAX_HTTP_BODY, SESSION_LIST_MAX, STARTUP_LOG_RING };
 import { createModelBrickImports, stampImageDecode, type ModelBrickImports } from './model-bricks';
+import { followVoxelContent } from './voxel-content-follow';
 import { openHeightmap } from './heightmap-readers';
 import { LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine } from './spline-problems';
 
@@ -234,8 +258,8 @@ export function createBackend(
     now: nowMs,
   });
 
-  const authoringServer = createServer();
-  const previewServer = createServer();
+  const authoringServer = httpServer();
+  const previewServer = httpServer();
   let closed = false;
 
   const auth = createAuth(config);
@@ -327,8 +351,7 @@ export function createBackend(
     void structureCommands?.assetChanged(projectId, change).then((written) => {
       for (const v of written) voxels.applied(projectId, v, origin);
     }, (e: unknown) => logStartup(`prop overlays after a re-import: ${e instanceof Error ? e.message : String(e)}`));
-    // A scene's voxel world asking another bake level starts (or stops) its fine bake now, not at its next far read.
-    if (JSON.stringify(change ?? null).includes('voxelWorld')) voxelWorlds.scenesChanged(projectId);
+    followVoxelContent(voxelWorlds, projectId, change, logStartup);
     channel.sendMutationApplied(projectId, requestId, revision, origin, change, sceneId);
   };
 
@@ -375,8 +398,8 @@ export function createBackend(
     content: (projectId) => ((c) => (c.ok ? c.read.content : null))(service.readCapturedV3(projectId)),
     // A sea set again moves its composed cells: the feed names their chunks, as a stroke's are.
     onSeaChanged: (projectId, change) => voxels.applied(projectId, change, null),
-    // A layered world's compile wrote a batch after its command: the feed names its chunks, as a stroke's are.
-    onLayersCompiled: (projectId, change) => voxels.applied(projectId, change, null), onLayerMisfits: (projectId, world, misfits) => recordProblem(projectId, 'workspace', LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine(world, misfits)),
+    // A layered world's compile wrote a batch after its command: the feed names its chunks, as a stroke's are; its plant tiles follow by batch.
+    onLayersCompiled: (projectId, change) => { voxels.applied(projectId, change, null); structureCommands?.compiled(projectId, change); }, onLayerMisfits: (projectId, world, misfits) => recordProblem(projectId, 'workspace', LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine(world, misfits)),
   });
   const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), forget: (projectId) => void undoTimeline.forget(projectId) }, resolveExternal: external.resolve, onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
 
@@ -440,7 +463,7 @@ export function createBackend(
       missingFiles: missingFilesRoute,
       externalResolve: external.resolveRoute,
     },
-    voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect },
+    voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect, layerBiome: voxels.layerBiome },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
     play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute },
     admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute },

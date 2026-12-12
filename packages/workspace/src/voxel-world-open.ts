@@ -182,6 +182,16 @@ export class OpenWorlds {
     const p = this.open.get(`${projectId}\u0000${world}`);
     return p === undefined ? null : (this.known.get(p) ?? null);
   }
+  /** The project's worlds this process has open now. */
+  openOf(projectId: string): OpenWorld[] {
+    const out: OpenWorld[] = [];
+    for (const [key, p] of this.open) {
+      const w = key.startsWith(`${projectId}\u0000`) ? this.known.get(p) : undefined;
+      if (w !== undefined) out.push(w);
+    }
+    return out;
+  }
+
   /**
    * What an open world holds in this process: the store bytes of its loaded
    * region files, how many of its listed files are loaded, and the loads
@@ -213,9 +223,31 @@ export class OpenWorlds {
   }
 }
 
-/** Runs `fn` after the world's queued commands (reads see no half-applied command). */
-export function queued<T>(w: OpenWorld, fn: () => Promise<T>): Promise<T> {
-  const run = w.queue.then(fn);
+/** Who held a world's queue, how long they waited for it and how long they held it (a bench's trace; never asserted). */
+export type VoxelQueueTrace = (world: string, holder: string, waitedMs: number, heldMs: number) => void;
+let queueTrace: VoxelQueueTrace | null = null;
+
+/** Traces every world queue's holders from now on (null: stops). The backend sets it only when a bench asks. */
+export function traceVoxelQueues(trace: VoxelQueueTrace | null): void {
+  queueTrace = trace;
+}
+
+/** Runs `fn` after the world's queued commands (reads see no half-applied command); `holder` names it in a trace. */
+export function queued<T>(w: OpenWorld, fn: () => Promise<T>, holder = 'command'): Promise<T> {
+  const trace = queueTrace;
+  const asked = trace === null ? 0 : performance.now();
+  const run = w.queue.then(
+    trace === null
+      ? fn
+      : async () => {
+          const t0 = performance.now();
+          try {
+            return await fn();
+          } finally {
+            trace(w.name, holder, t0 - asked, performance.now() - t0);
+          }
+        },
+  );
   w.queue = run.catch(() => undefined);
   return run;
 }

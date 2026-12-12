@@ -31,7 +31,7 @@
  *   are read again and they and their neighbours (whose meshes read them)
  *   are meshed again and replaced each alone.
  */
-import { frameSliceMs, threadProfiler } from '@thirdlight/shared';
+import { FocusQueue, frameSliceMs, threadProfiler } from '@thirdlight/shared';
 
 import { rulesRef, type AssemblyRuleSet } from './assembly';
 import { DISTANCE_BRICK_SAMPLES } from './distance-brick-format';
@@ -174,6 +174,23 @@ export const FAR_GAS_LEVELS = 192;
  * landed, and reads the changed nodes again then.
  */
 export const FAR_FOLLOW_SETTLE_MS = 250;
+
+/**
+ * A layer compile's far follow gathers its batches until this many chunk columns wait, or
+ * {@link FAR_FOLLOW_BATCH_MS} passed since the first, or the compile settles: one rebuild costs seconds whatever it
+ * holds (it reads and rewrites each touched level file once), so a world-wide change is a few rebuilds nearest the
+ * camera first, not one a compile batch.
+ */
+export const FAR_FOLLOW_BATCH_COLUMNS = 256;
+/** How long a layer compile's far follow gathers at most before it rebuilds (ms). */
+export const FAR_FOLLOW_BATCH_MS = 10_000;
+
+/**
+ * Far nodes a re-read after an edit reads at once, nearest the eye first (the shared moving-focus queue's rings, a
+ * chunk wide): a world-wide change's nodes are read and meshed again round the camera before the horizon, each slice
+ * drawn while the next is read.
+ */
+export const FAR_REREAD_SLICE = 64;
 
 /** Where a far field reads the far cache's nodes. */
 export interface FarNodeSource {
@@ -1286,6 +1303,25 @@ export class FarField {
       const key = mipNodeKey(a);
       this.read.drop(key);
     }
+    const grid = this.host.grid;
+    const queue = new FocusQueue<MipNode>((n) => {
+      const b = farNodeBox(grid, n);
+      return [0, 1, 2].map((a) => (b.min[a]! + b.max[a]!) / 2);
+    }, grid.edge);
+    queue.setFocus(this.look.eye);
+    for (const a of ancestors) queue.add(a);
+    while (queue.size > 0 && this.index !== null && !this.closed) {
+      // The eye where it is now: a camera that moved while the last slice was read is followed.
+      queue.setFocus(this.look.eye);
+      const slice: MipNode[] = [];
+      while (slice.length < FAR_REREAD_SLICE && queue.size > 0) slice.push(queue.take()!);
+      await this.rereadSlice(slice);
+    }
+  }
+
+  /** A slice of a re-read's nodes read again, and the drawn or wanted nodes whose mesh reads one made again. */
+  private async rereadSlice(ancestors: readonly MipNode[]): Promise<void> {
+    if (this.index === null) return;
     const byLevel = new Map<number, MipNode[]>();
     for (const a of ancestors) byLevel.set(a.level, [...(byLevel.get(a.level) ?? []), a]);
     for (const [level, nodes] of byLevel) {

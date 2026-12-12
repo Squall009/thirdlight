@@ -9,6 +9,13 @@
  * read of the image (`queryVoxels {heightmap}`): its size and format, and the
  * extent and heights the form would write.
  *
+ * An optional biome map (a colour image placed as the heightmap is, a colour
+ * table naming a biome a colour, a tolerance) makes it one import of a whole
+ * world: a new world starts as a stack (`{kind: 'layers', heightmap,
+ * biomes}`), this world takes `importBiomeMap` after its heightmap. The
+ * import's colour report (which colour took which biome, counts, the colours
+ * no row matched) is put into lines for the form.
+ *
  * Pure but for the host it is given.
  */
 import { VOXEL_WORLD_NAME_RE } from '@thirdlight/voxel';
@@ -36,6 +43,32 @@ export interface HeightmapForm {
   /** A raw image's size in pixels (a raw file says neither). */
   readonly rawWidth: number;
   readonly rawHeight: number;
+  /** The biome map: a colour image's path in the game folder ('' none), its colour table and tolerance. */
+  readonly biomeImage: string;
+  readonly biomeColours: readonly BiomeColourRow[];
+  readonly tolerance: number;
+}
+
+/** A row of the biome map's colour table: a colour (`#rrggbb`) and the biome it names (a biome resource id). */
+export interface BiomeColourRow {
+  readonly colour: string;
+  readonly biome: string;
+}
+
+/** The colour distance a pixel may lie from a row's colour and still take its biome, as the form opens (the engine's default). */
+export const BIOME_MAP_TOLERANCE_FORM = 32;
+
+/** A biome as the form offers it: its id, name and key colour. */
+export interface BiomeChoice {
+  readonly biomeId: string;
+  readonly name: string;
+  readonly colour: string;
+}
+
+/** The table with one more row: the first biome it does not list yet, in its key colour (null: every biome is listed). */
+export function addColourRow(rows: readonly BiomeColourRow[], biomes: readonly BiomeChoice[]): readonly BiomeColourRow[] | null {
+  const next = biomes.find((b) => !rows.some((r) => r.biome === b.biomeId));
+  return next === undefined ? null : [...rows, { colour: next.colour.toLowerCase(), biome: next.biomeId }];
 }
 
 /** Whether a path names a raw image (`.r16`, `.raw`): its size is the form's to give. */
@@ -49,7 +82,7 @@ export function heightmapForm(terrain: readonly { readonly id: number }[], taken
   let n = 1;
   while (taken.includes(`world-${n}`)) n++;
   const first = [...terrain].sort((a, b) => a.id - b.id)[0];
-  return { target: 'new', name: `world-${n}`, image: '', metresPerPixel: 1, mapping: 'range', black: 0, white: 100, metresPerUnit: 1, offset: 0, originX: 0, originZ: 0, noData: '', material: first?.id ?? null, rawWidth: 0, rawHeight: 0 };
+  return { target: 'new', name: `world-${n}`, image: '', metresPerPixel: 1, mapping: 'range', black: 0, white: 100, metresPerUnit: 1, offset: 0, originX: 0, originZ: 0, noData: '', material: first?.id ?? null, rawWidth: 0, rawHeight: 0, biomeImage: '', biomeColours: [], tolerance: BIOME_MAP_TOLERANCE_FORM };
 }
 
 /** The heightmap's fields of the command (a start's or an import's), or why the form cannot be sent. */
@@ -84,12 +117,58 @@ export function heightmapFields(f: HeightmapForm): { ok: true; fields: Record<st
   };
 }
 
-/** The command the form sends: a new world from the heightmap, or an import into `world` (the object's). */
-export function heightmapCommand(f: HeightmapForm, world: string): { ok: true; op: 'createVoxelWorld' | 'importHeightmap'; args: Record<string, unknown> } | { ok: false; why: string } {
+/** The biome map's fields (placed as the heightmap is, so no placement of its own), null when the form names no map, or why it cannot be sent. */
+export function biomeMapFields(f: HeightmapForm): { ok: true; fields: Record<string, unknown> | null } | { ok: false; why: string } {
+  if (f.biomeImage.trim() === '') return { ok: true, fields: null };
+  if (f.biomeColours.length === 0) return { ok: false, why: 'The biome map needs a colour table: add a row naming the biome each colour is.' };
+  const seen = new Set<string>();
+  for (const r of f.biomeColours) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(r.colour)) return { ok: false, why: `${r.colour} is no colour (#rrggbb).` };
+    if (seen.has(r.colour.toLowerCase())) return { ok: false, why: `${r.colour.toLowerCase()} is listed twice in the colour table.` };
+    seen.add(r.colour.toLowerCase());
+    if (r.biome === '') return { ok: false, why: `Pick the biome ${r.colour.toLowerCase()} is.` };
+  }
+  if (!(Number.isFinite(f.tolerance) && f.tolerance >= 0)) return { ok: false, why: 'The tolerance is a colour distance, 0 or more.' };
+  return { ok: true, fields: { image: f.biomeImage.trim(), colours: f.biomeColours.map((r) => ({ colour: r.colour.toLowerCase(), biome: r.biome })), tolerance: f.tolerance } };
+}
+
+/** A command the form sends. */
+export interface HeightmapStep {
+  readonly op: 'createVoxelWorld' | 'importHeightmap' | 'importBiomeMap';
+  readonly args: Record<string, unknown>;
+}
+
+/**
+ * The command the form sends: a new world from the heightmap (a stack with its biome map when it names one), or an
+ * import into `world` (the object's), its biome map's import after it (`then`).
+ */
+export function heightmapCommand(f: HeightmapForm, world: string): ({ ok: true; then?: HeightmapStep } & HeightmapStep) | { ok: false; why: string } {
   if (f.target === 'new' && !VOXEL_WORLD_NAME_RE.test(f.name)) return { ok: false, why: 'A world name is lower-case letters, digits, - and _ (up to 64), starting with a letter or digit.' };
   const h = heightmapFields(f);
   if (!h.ok) return h;
-  return f.target === 'new' ? { ok: true, op: 'createVoxelWorld', args: { world: f.name, start: { kind: 'heightmap', ...h.fields } } } : { ok: true, op: 'importHeightmap', args: { world, ...h.fields } };
+  const b = biomeMapFields(f);
+  if (!b.ok) return b;
+  if (f.target === 'new') return { ok: true, op: 'createVoxelWorld', args: { world: f.name, start: b.fields === null ? { kind: 'heightmap', ...h.fields } : { kind: 'layers', heightmap: h.fields, biomes: b.fields } } };
+  return { ok: true, op: 'importHeightmap', args: { world, ...h.fields }, ...(b.fields === null ? {} : { then: { op: 'importBiomeMap', args: { world, ...b.fields } } }) };
+}
+
+/** A biome map's colour report as the import answers it (`biomeMap`). */
+export interface BiomeMapView {
+  readonly colours: ReadonlyArray<{ readonly colour: string; readonly biome: string; readonly pixels: number; readonly near: number }>;
+  readonly unmatched: { readonly pixels: number; readonly colours: ReadonlyArray<{ readonly colour: string; readonly pixels: number }> };
+  readonly samples: number;
+}
+
+/** The colour report's lines: each row's pixels (and those taken within the tolerance), then the colours no row matched. */
+export function biomeReportLines(r: BiomeMapView, biomeName: (id: string) => string = (id) => id): string[] {
+  const n = (v: number): string => v.toLocaleString('en');
+  const lines = r.colours.map((c) => `${c.colour} → ${biomeName(c.biome)}: ${n(c.pixels)} pixels${c.near > 0 ? `, ${n(c.near)} more within the tolerance` : ''}${c.pixels + c.near === 0 ? ' (the map holds none)' : ''}`);
+  if (r.unmatched.pixels === 0) lines.push('every pixel matched a row');
+  else {
+    const shown = r.unmatched.colours.map((c) => `${c.colour} (${n(c.pixels)})`).join(', ');
+    lines.push(`${n(r.unmatched.pixels)} pixels matched no row (no biome there): ${shown}${r.unmatched.colours.reduce((t, c) => t + c.pixels, 0) < r.unmatched.pixels ? ', …' : ''}`);
+  }
+  return lines;
 }
 
 /** The backend's read of the image (`queryVoxels {heightmap}`). */
@@ -124,19 +203,26 @@ export function previewLines(r: HeightmapRead): string[] {
 
 /** What sending takes: one command at a time, and the image's read. */
 export interface HeightmapHost {
-  command(op: string, args: Record<string, unknown>): Promise<{ ok: true } | { ok: false; code?: string; message?: string }>;
+  command(op: string, args: Record<string, unknown>): Promise<{ ok: true; biomeMap?: BiomeMapView } | { ok: false; code?: string; message?: string }>;
   read(args: Record<string, unknown>): Promise<{ ok: true; read: HeightmapRead } | { ok: false; message: string }>;
 }
 
 /**
  * Sends the form: a new world made from the heightmap and the object's `voxelWorld.world` set to it (its other
- * settings kept), or the heightmap imported into the object's world (`world`). Answers why not (null: applied).
+ * settings kept), or the heightmap imported into the object's world (`world`), then its biome map. Answers why not
+ * (null: applied); a biome map's colour report goes to `report`.
  */
-export async function sendHeightmap(host: HeightmapHost, entityId: string, component: Readonly<Record<string, unknown>>, world: string, form: HeightmapForm): Promise<string | null> {
+export async function sendHeightmap(host: HeightmapHost, entityId: string, component: Readonly<Record<string, unknown>>, world: string, form: HeightmapForm, report?: (r: BiomeMapView) => void): Promise<string | null> {
   const c = heightmapCommand(form, world);
   if (!c.ok) return c.why;
   const done = await host.command(c.op, c.args);
   if (!done.ok) return done.code === 'world_exists' ? `A world named ${form.name} is there already: choose another name.` : `Heightmap: ${done.message ?? done.code ?? 'refused'}`;
+  if (done.biomeMap !== undefined) report?.(done.biomeMap);
+  if (c.then !== undefined) {
+    const map = await host.command(c.then.op, c.then.args);
+    if (!map.ok) return `Heightmap imported, but not the biome map: ${map.message ?? map.code ?? 'refused'}`;
+    if (map.biomeMap !== undefined) report?.(map.biomeMap);
+  }
   if (form.target === 'this') return null;
   const set = await host.command('setComponent', { entityId, component: 'voxelWorld', value: { ...component, world: form.name } });
   return set.ok ? null : `World ${form.name} made, but the object was not pointed at it: ${set.message ?? set.code ?? 'refused'}`;

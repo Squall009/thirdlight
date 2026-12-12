@@ -20,6 +20,13 @@
  *   composite below as its ground, in the order given, a spline reading
  *   what the ones before it wrote (the writer reads and writes its own
  *   columns only, so its reach is its box);
+ * - `heightmap`: in each column its image covers, the ground from the
+ *   layer's bottom row up to the sampled surface in its material, air above
+ *   (as an import writes it); a mask lerps the surface from the composite's
+ *   top towards the image's;
+ * - `biome`: per column the biome after the border blend, its first rule
+ *   that holds on the composite below giving the top surface's fill cells
+ *   their material to its depth (biome-fold.ts);
  * - `props`: composed at read over the compiled cells, never folded in.
  */
 import { CellDelta } from '../cell-delta';
@@ -29,9 +36,10 @@ import { MATERIAL_ID_MAX } from '../record';
 import { SURFACE_NO_ROW } from '../surface-fields';
 import { columnTileSamples, columnTileSide, type ColumnData, type ColumnTile } from './column-grid';
 import { layerColumnThreshold } from './column-hash';
-import { columnHeight, columnTop, moveColumnTop, paintColumnTop, type FoldBox } from './column-writer';
-import { LAYER_DUG_VALUE, type ColumnGridForm } from './layer-format';
+import { columnHeight, columnTop, groundColumn, moveColumnTop, paintColumnTop, type FoldBox } from './column-writer';
+import { heightmapLevelCells, LAYER_DUG_VALUE, LAYER_HEIGHT_STEPS, type ColumnGridForm } from './layer-format';
 import { sampleHeight } from './height-dabs';
+import { foldBiome, type BiomeBlend, type BiomeFoldEntry } from './biome-fold';
 import { LAYER_KIND_TABLE } from './kinds';
 
 /** A 2D layer's channels read by world column (an absent tile reads as its channels' defaults). */
@@ -78,6 +86,24 @@ export type FoldLayer = { readonly id: number; readonly on?: boolean } & (
       readonly edge: ChunkEdge;
       /** The splines writing into the world, in their order (their object ids'). */
       readonly definitions: readonly SplineVoxelDefinition[];
+    }
+  | {
+      readonly kind: 'heightmap';
+      /** Its sampled surface (HEIGHTMAP_GRID) by world column. */
+      readonly levels: ColumnReader;
+      readonly mask: ColumnReader | null;
+      /** The world row its ground starts at. */
+      readonly bottom: number;
+      readonly material: number;
+    }
+  | {
+      readonly kind: 'biome';
+      /** Its biome ids (BIOME_GRID) by world column. */
+      readonly grid: ColumnReader;
+      readonly mask: ColumnReader | null;
+      readonly blend: BiomeBlend;
+      /** The biome each grid id names (an id left out passes). */
+      readonly biomes: ReadonlyMap<number, BiomeFoldEntry>;
     }
   | { readonly kind: 'props' }
 );
@@ -162,6 +188,29 @@ function foldPaint(box: FoldBox, layerId: number, depthM: number, grid: ColumnRe
       // Kept where weight × mask beats the column's hash: a dither of the weight, the same columns on every read.
       if (weight * maskAt(mask, x, z) <= layerColumnThreshold(ctx.worldSeed, layerId, x, z) * 255) continue;
       changed += paintColumnTop(box, ix * box.sz + iz, material, depthCells);
+    }
+  }
+  return changed;
+}
+
+function foldHeightmap(box: FoldBox, levels: ColumnReader, mask: ColumnReader | null, bottom: number, material: number): number {
+  let changed = 0;
+  for (let ix = 0; ix < box.sx; ix++) {
+    for (let iz = 0; iz < box.sz; iz++) {
+      const x = box.ox + ix;
+      const z = box.oz + iz;
+      let level = heightmapLevelCells(levels.value(0, x, z));
+      if (Number.isNaN(level)) continue;
+      const m = maskAt(mask, x, z);
+      if (m === 0) continue;
+      const c = ix * box.sz + iz;
+      if (m < 255) {
+        // Part of the way from the composite's top (or the ground's bottom where it has none) to the image's surface.
+        const t = columnTop(box, c);
+        const from = t === SURFACE_NO_ROW ? bottom : columnHeight(box, c, t) / LAYER_HEIGHT_STEPS;
+        level = from + ((level - from) * m) / 255;
+      }
+      changed += groundColumn(box, c, level, bottom, material);
     }
   }
   return changed;
@@ -257,6 +306,12 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
       case 'spline':
         n = foldSpline(box, l.edge, l.definitions);
         break;
+      case 'heightmap':
+        n = foldHeightmap(box, l.levels, l.mask, l.bottom, l.material);
+        break;
+      case 'biome':
+        n = foldBiome(box, l.id, l.grid, l.mask, l.blend, l.biomes, ctx.worldSeed);
+        break;
     }
     counts.set(l.id, n);
   }
@@ -267,13 +322,14 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
  * The chunk column (cx, cz) folded: `read(box)` fills a box with the base
  * cells over the column and its ring (rows `oy` … `oy + sy − 1`), and each
  * layer's source is read over it by `layersOver(box)`. Returns the column's
- * cells (edge × sy × edge, the box's index), the ring dropped.
+ * cells (edge × sy × edge, the box's index), the ring dropped unless
+ * `keepRing` (a probe reads the fields round a column).
  */
-export function foldChunkColumn(cx: number, cz: number, edge: number, oy: number, sy: number, ring: number, read: (box: FoldBox) => void, layersOver: (box: FoldBox) => readonly FoldLayer[], ctx: FoldContext): FoldBox {
+export function foldChunkColumn(cx: number, cz: number, edge: number, oy: number, sy: number, ring: number, read: (box: FoldBox) => void, layersOver: (box: FoldBox) => readonly FoldLayer[], ctx: FoldContext, keepRing = false): FoldBox {
   const box: FoldBox = { ox: cx * edge - ring, oy, oz: cz * edge - ring, sx: edge + 2 * ring, sy, sz: edge + 2 * ring, values: new Uint32Array((edge + 2 * ring) ** 2 * sy) };
   read(box);
   foldLayers(box, layersOver(box), ctx);
-  if (ring === 0) return box;
+  if (ring === 0 || keepRing) return box;
   const out: FoldBox = { ox: cx * edge, oy, oz: cz * edge, sx: edge, sy, sz: edge, values: new Uint32Array(edge * edge * sy) };
   for (let x = 0; x < edge; x++) for (let z = 0; z < edge; z++) out.values.set(box.values.subarray(((x + ring) * box.sz + z + ring) * sy, ((x + ring) * box.sz + z + ring + 1) * sy), (x * edge + z) * sy);
   return out;

@@ -28,10 +28,12 @@ can no longer be undone (they described the world before the stack).
 
 | Kind | What it holds | What it does | Edited by |
 |---|---|---|---|
-| Base | the world's first region files | the bottom of the stack | its import (`importHeightmap` writes the base) |
+| Base | the world's first region files | the bottom of the stack | nothing: it is the world as it was when it became a stack |
 | Sculpt | cells written, and cells dug to air | a written cell replaces what is under it, a dug cell makes it air | the Sculpt, Paint (cell paint), fog, Fill and Select tools |
 | Height | per 0.5 m column: a raise or lower, and a flatten's target and weight | moves the ground's top surface up or down | the Sculpt tools with a height layer selected |
 | Paint | per 0.5 m column: a material and a weight | gives the top surface's ground cells (to the layer's depth, 1 m by default) the material | the Paint tool with a paint layer selected |
+| Heightmap | an image of the project, its placement, heights, material and bottom; the image's surface per 0.5 m column | in each column the image covers with data: ground of its material from its bottom up to the surface (the surface cell filled to its share, a soft slope), air above, as an import writes it | `importHeightmap` (a new image, placement, heights or material sets it again) |
+| Biome | per 1 m column a biome of the project (a [biome](biomes.md) map) | gives the top surface's ground the material of its biome's first rule that holds, blended in patches at borders | `importBiomeMap`, the biome brush (`editLayer` `biome`), the biomes' own rules |
 | Splines | nothing of its own | writes the scenes' roads, paths and rivers over the layers under it | the splines themselves (their points and Inspector) |
 | Props | the stamped objects' overlay | composed over everything, always on top | the objects; off hides them in the editor only |
 
@@ -41,16 +43,23 @@ works in absolute height: lowering clears cells from the old top down to the
 new height and leaves what is below (a target inside a cave leaves the cave's
 floor as the top); raising fills air, water and fog with the top cell's
 material, and stops under a built cell. A paint layer recolours ground (fill
-role) cells; a wall top keeps its material. Stamp, heightmap and biome layers
-are specified and come later (phase 56b).
+role) cells; a wall top keeps its material. A biome layer gives each 1 m
+column a biome: near a border of two biomes the columns mix in patches over
+the layer's blend width (12 m by default, patches about 3 m), and each
+biome's first rule that holds on the ground below the layer (its slope,
+height, material, ...) picks the material of the top surface to the
+biome's depth. Changing a biome's rules recompiles only the parts of the
+world whose biome grids hold it ([Biomes](biomes.md)).
 
 **Hand edits land only on manual layers** (sculpt, height, paint, stamp). A
-generated layer (the base, the splines, the props row, later a heightmap or a
+generated layer (the base, a heightmap, the splines, the props row, a
 biome layer) changes only through its own sources: a stroke naming one is
 refused with `layer_not_manual`.
 
-**Masks.** A height or paint layer may carry a mask: a weight per 0.5 m
-column, painted with the brush. A height result is blended by it; a paint is
+**Masks.** A height, paint or heightmap layer may carry a mask: a weight per
+0.5 m column, painted with the brush. A height result is blended by it (a
+heightmap's surface goes that share of the way from the ground under it to the
+image's); a paint is
 kept where its weight wins a fixed per-column draw (a dither the shader's
 material blend softens), so a half mask keeps about half the columns.
 
@@ -66,13 +75,18 @@ and an on/off switch.
     height layer (Add raises the ground half a metre at the brush's middle a
     stroke, Dig lowers it, Smooth and Flatten as named);
   - Paint: a paint layer (its material; **Erase** takes paint away), or a
-    sculpt layer (cell paint, for caves and walls; it keeps the wetness);
+    sculpt layer (cell paint, for caves and walls; it keeps the wetness),
+    or a biome layer (the **biome** picked under the list goes into the
+    layer's map where the brush covers half a 1 m sample; a biome the
+    layer has not named yet is added to it on the first stroke, its own
+    undo step). A patch narrower than about twice the blend width mixes
+    with the biome round it and shows only in part;
   - fog painting, fills and pastes: a sculpt layer.
 
   With nothing selected, a generated layer, or a layer of another kind, the
   stroke goes to the world's **Hand edits** layer. The line under the list
   says where the next stroke lands.
-- **Mask** (a height or paint layer selected): the Sculpt or Paint brush
+- **Mask** (a height, paint or biome layer selected): the Sculpt or Paint brush
   paints the layer's mask instead; Erase (or Sculpt's Dig) takes it away.
 - **+ Sculpt, + Height, + Paint** add an empty layer over the selected one
   (or under the props row).
@@ -99,7 +113,11 @@ on it.
 changed: a small one inside the command (up to 16 chunk columns of 16 m), a
 larger one in batches after it, the ground round the camera first. While it
 runs the panel's heading says how many regions are still compiling, and its
-foot whether the ground round the camera is done.
+foot whether the ground round the camera is done. What follows the ground
+goes in the same order: the large plants of the tiles each batch reaches,
+then the far field (a few seconds' rebuild about every 256 chunk columns or
+10 s, and once the compile is done), so a change over the whole world
+reaches the plants and distance round the camera before the horizon.
 
 ## Over MCP
 
@@ -117,8 +135,20 @@ left to compile in batches (`queued`), and `over`, the layers above it that
 write where it landed. The stack is read with `GET
 /api/v1/projects/<project>/voxels/<world>/layers` (the layers bottom to top,
 and `pending`: the chunk columns and regions still compiling, `ring` those
-round the camera). A heightmap of a layered world (`importHeightmap`) writes
-its base layer; the compile follows.
+round the camera).
+
+**Heightmaps.** `importHeightmap` into a layered world sets a heightmap layer:
+the one `layer` names, else the stack's lowest heightmap layer, else a new one
+just above the base. The image is read once into the layer's grids (its
+surface per 0.5 m column, the same heights an import writes) and its digest
+kept in the layer's settings; importing again (another image, placement,
+heights or material) replaces them, and the compile writes the change under
+every layer above it, so a dig in Hand edits stays a dig. One undo step takes
+it back. A world made with `createVoxelWorld {start: {kind: 'heightmap', …}}`
+is a stack from the start: an empty base, the heightmap layer, the Hand edits
+layers and the props row, its compiled ground written at once by the import's
+writer (the same cells the heightmap layer folds to). A world without layers
+keeps today's import, written into its region files.
 
 ## What a game and an export see
 

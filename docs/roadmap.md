@@ -175,7 +175,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     (`netObject`, `netTransform`: interpolation, paths, prediction, bulk spawn); 54c diagnostics and playtests
     against a recorded or mock server. From the TOP Reborn client's requests N1–N14
     (`docs/requests/top-reborn-client-2026-12-08.md`). DONE + merged 2026-12-11.
-15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, APPROVED 2026-12-11): one layer stack per world compiled to voxels, biomes on it. Before 55.
+15. **56 Layers and biomes** (owner, 2026-12-11; plan `docs/plan-phase-56.md`, APPROVED 2026-12-11): one layer stack per world compiled to voxels, biomes on it. Before 55. DONE 2026-12-12 on `phase-56` (56a merged; 56b to merge after its check); 56.7 (stamp layer) moved to noted for after.
 16. **55 Worlds and content on demand** (the same requests' N9; no plan yet): a world fetched on first entry and
     kept in the browser's storage by version, with load progress.
 
@@ -536,6 +536,18 @@ Also future:
 - From fix batch 1 (F13, Temporal G51): far water drawn as a slope (the far liquid channel's rectangles are flat, so a
   river past the detail ring still steps at 2 m columns); `waterDepth` bands and lily depths reading the drawn slope
   rather than the cells' fill steps.
+- From 56.14: a far build that takes unchanged region columns still starts a world's fine bake (0.5 m, 1 m) from
+  nothing (its baked columns could be taken by key too); the editor's buttons to pause or cancel a whole far build
+  (the route has them; the Inspector shows them for the fine bake only).
+- From 56.10: each plant run reads the project's whole plant set (every tile's list) to diff the overlay, so a
+  world-wide change's runs each read it once; a per-tile read would bound it to the run's tiles.
+- From 56.7 (moved, 56 ran long): the stamp layer: stamped shapes kept as placement records (shape, cell, quarter
+  turn, mirror, add or dig) folded as `editVoxels`' `stamp` kind writes them, so a placed stamp can be moved, turned
+  or deleted later; a stamp into a sculpt layer works today, frozen where it landed.
+- From 56.20's fix (ring 4 s, ground 37 s on 1 km): measure the rule change on 10 km; the far follow's rebuild is one
+  thread at ~60 ms a chunk column (a 1 km world-wide change: ~3.5 min of far after the ground), so spread its brick
+  rebake over the far threads; the batch write (decode, tail, staged write) is the main thread's ~0.1 s a batch, the
+  next limit past ~100 columns a second; the open compile after the far build landing fix is unmeasured.
 
 Phase 13 (material node graph) moved to phase 18, after the renderer phase,
 because the graph compiles to TSL (owner decision, 2026-09-24).

@@ -11,7 +11,7 @@
  */
 
 import { applyGraphOpsLocal } from '../graph/model';
-import type { DressingDef, NetEndpoint, PlaneLock, SaveSchema } from '@thirdlight/project-model';
+import type { BiomeDef, DressingDef, NetEndpoint, PlaneLock, SaveSchema } from '@thirdlight/project-model';
 import type { DialogueDocument, DialogueSettings, DialogueSpeaker } from '@thirdlight/project-model';
 import type { AnimatorController, DescriptorRegistry, GraphDocument, GraphKindDef, EnvironmentConfig, SceneEnvironment, InputConfig, LightingBake, MaterialDef, EffectDef, ScriptLibrary, UiDocument, UiTheme, TimelineAsset, GameMode, EventCue, GameShell, LoadableEntry } from '@thirdlight/project-model';
 import type { ChangeData } from '@thirdlight/commands';
@@ -55,6 +55,8 @@ export class SessionProjectState {
   private scriptLibraries: ScriptLibrary[] = [];
   /** The dressings: what grows on voxel materials (from queryGameConfig, then setDressing changes). */
   private dressings: DressingDef[] = [];
+  /** The biomes: a world's biome layer's ground rules (from queryGameConfig, then setBiome changes). */
+  private biomes: BiomeDef[] = [];
   /** The project UI documents and themes (from queryGameConfig, then setUi changes). */
   private uiDocuments: UiDocument[] = [];
   private uiThemes: UiTheme[] = [];
@@ -147,6 +149,8 @@ export class SessionProjectState {
     this.scriptLibraries = Array.isArray(libraries) ? structuredClone(libraries) : [];
     const dressings = (g as { dressings?: DressingDef[] }).dressings;
     this.dressings = Array.isArray(dressings) ? structuredClone(dressings) : [];
+    const biomes = (g as { biomes?: BiomeDef[] }).biomes;
+    this.biomes = Array.isArray(biomes) ? structuredClone(biomes) : [];
     const uiDocs = (g as { uiDocuments?: UiDocument[] }).uiDocuments;
     this.uiDocuments = Array.isArray(uiDocs) ? structuredClone(uiDocs) : [];
     const uiThemes = (g as { uiThemes?: UiTheme[] }).uiThemes;
@@ -251,6 +255,8 @@ export class SessionProjectState {
     } else if (change.type === 'setDressing') {
       // One dressing before/after (null = none).
       this.dressings = replaced(this.dressings, (d) => d.dressingId, change.dressingId, change.next);
+    } else if (change.type === 'setBiome') {
+      this.biomes = replaced(this.biomes, (b) => b.biomeId, change.biomeId, change.next);
     } else if (change.type === 'setEffect') {
       // One effect before/after (null = none).
       this.effects = replaced(this.effects, (e) => e.effectId, change.effectId, change.next);
@@ -410,6 +416,11 @@ export class SessionProjectState {
   /** The dressings (the editor treats them as read-only values). */
   getDressings(): readonly DressingDef[] {
     return this.dressings;
+  }
+
+  /** The biomes (read-only values). */
+  getBiomes(): readonly BiomeDef[] {
+    return this.biomes;
   }
 
   /** The visual effects (the editor treats them as read-only values). */

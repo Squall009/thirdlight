@@ -23,15 +23,15 @@
  */
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { CellSet, SPLINE_WRITER, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, editLayerOf, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
+import { BIOME_ID_MAX, CellSet, SPLINE_WRITER, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, editLayerOf, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
 import { compiledLayers, layerFileRegion, type StackSplines } from './voxel-layer-keys';
-import { ChunkCodec, foldLayerView, LayerKindNotBuilt } from './voxel-layer-column';
+import { ChunkCodec, foldLayerView, LayerKindNotBuilt, type LayerBiomes } from './voxel-layer-column';
 import type { LayerCompiler, LayerCompiled } from './voxel-layer-runner';
 import { fillTableDug, tableGround, type WaterTableSpec } from './voxel-water-table';
 import type { WaterWorld } from './voxel-water';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 import { RegionWorld, type PreparedSave, type StagedFile, type StagedOutcome } from './voxel-world-files';
-import { LAYER_NAME_MAX, layerFolder, PAINT_LAYER_DEPTH_M, type VoxelLayer } from './voxel-world-layers';
+import { BIOME_LAYER_NAME, biomeLayerPlace, emptyBiomeSettings, LAYER_NAME_MAX, layerFolder, PAINT_LAYER_DEPTH_M, withBiomes, type VoxelLayer } from './voxel-world-layers';
 import { layersOver } from './voxel-layer-over';
 import { worldOptions } from './voxel-world-manifest';
 import { changedRefusal } from './voxel-world-open';
@@ -56,11 +56,13 @@ export interface LayerStrokeHost {
   /** The world's water table (null: none). */
   waterTable(w: OpenWorld): WaterTableSpec | null;
   /** The far follow of compiled chunks, as after a stroke. */
-  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
+  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, batch?: boolean): Promise<VoxelCommandApplied['far']>;
   /** Makes a world without layers a stack, inside its queue (the refusal, or nothing). */
   adopt(w: OpenWorld): Promise<{ ok: false; error: VoxelWorldError } | null>;
   /** The splines writing into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
+  /** The project's biomes as a biome layer's fold reads them. */
+  biomes(w: OpenWorld): LayerBiomes;
   /** A new place for a deleted layer's folder while its delete can be undone (null: the project has no folder). */
   aside(w: OpenWorld, layer: number): string | null;
 }
@@ -132,10 +134,11 @@ export class LayerStrokes {
     const view = RegionWorld.scan(join(w.dir, layerFolder(l.id), '.view'), worldOptions(w.manifest, WORLD_GRID_ID), []);
     const was = new Map<string, Uint8Array | null>();
     const splines = below.some((x) => x.kind === 'spline' && x.on) ? this.host.splines(w).map((x) => x.definition) : [];
+    const biomes = below.some((x) => x.kind === 'biome' && x.on) ? this.host.biomes(w) : {};
     const load = async (chunks: readonly ChunkCoord[]): Promise<void> => {
       const missing = chunks.filter((c) => !was.has(chunkKeyOf(c)));
       if (missing.length === 0) return;
-      for (const [k, bytes] of foldLayerView(w.dir, info, below, missing, splines)) {
+      for (const [k, bytes] of foldLayerView(w.dir, info, below, missing, splines, biomes)) {
         was.set(k, bytes);
         const [cx, cy, cz] = k.split(',').map(Number) as [number, number, number];
         if (bytes !== null) view.store.decodeChunk(cx, cy, cz, bytes);
@@ -342,9 +345,10 @@ export class LayerStrokes {
     const t0 = performance.now();
     const kind = a.kind;
     if (!isLayerKind(kind)) return refuse('invalid_args', 'validation', 'kind is a layer kind (sculpt, height or paint)', '/args/kind');
-    if (!isManualLayerKind(kind)) return refuse('layer_not_manual', 'validation', `a ${kind} layer is made by its own command, from its sources; addVoxelLayer adds a manual layer (sculpt, height, paint)`, '/args/kind');
+    // A biome layer starts empty too: its map is painted by its own brush or filled by importBiomeMap.
+    if (!isManualLayerKind(kind) && kind !== 'biome') return refuse('layer_not_manual', 'validation', `a ${kind} layer is made by its own command, from its sources; addVoxelLayer adds a manual layer (sculpt, height, paint) or an empty biome layer`, '/args/kind');
     if (!LAYER_KIND_TABLE[kind].folded) return refuse('layer_not_built', 'conflict', `a ${kind} layer is not built yet`, '/args/kind');
-    const name = a.name ?? (kind === 'sculpt' ? 'Sculpt' : kind === 'height' ? 'Height' : 'Paint');
+    const name = a.name ?? (kind === 'sculpt' ? 'Sculpt' : kind === 'height' ? 'Height' : kind === 'biome' ? BIOME_LAYER_NAME : 'Paint');
     if (typeof name !== 'string' || name.trim().length === 0 || name.length > LAYER_NAME_MAX || /\p{Cc}/u.test(name)) return refuse('invalid_args', 'validation', `name is 1 … ${LAYER_NAME_MAX} characters, not blank`, '/args/name');
     const below = a.below;
     if (below !== undefined && (typeof below !== 'number' || !Number.isInteger(below) || below < 0)) return refuse('invalid_args', 'validation', 'below is the id of the layer the new one goes under', '/args/below');
@@ -356,8 +360,8 @@ export class LayerStrokes {
     }
     const layers = w.manifest.layers!;
     const id = w.manifest.nextLayer ?? layers.length;
-    const at = below !== undefined ? layers.findIndex((l) => l.id === below) : layers.findIndex((l) => l.kind === 'props');
-    const entry = { id, kind, name, on: true, files: [], settings: kind === 'paint' ? { depthM: PAINT_LAYER_DEPTH_M } : {} } as VoxelLayer;
+    const at = below !== undefined ? layers.findIndex((l) => l.id === below) : kind === 'biome' ? biomeLayerPlace(layers) : layers.findIndex((l) => l.kind === 'props');
+    const entry = { id, kind, name, on: true, files: [], settings: kind === 'paint' ? { depthM: PAINT_LAYER_DEPTH_M } : kind === 'biome' ? emptyBiomeSettings() : {} } as VoxelLayer;
     const next = at < 0 ? [...layers, entry] : [...layers.slice(0, at), entry, ...layers.slice(at)];
     const before: LayerStack = { layers, nextLayer: id };
     const after: LayerStack = { layers: next, nextLayer: id + 1 };
@@ -390,11 +394,21 @@ export class LayerStrokes {
     if (a.on === false && l.kind === 'base') return refuse('invalid_args', 'validation', 'the base layer is always on: the stack starts from it', '/args/on');
     const on = (a.on as boolean | undefined) ?? l.on;
     const name = (a.name as string | undefined) ?? l.name;
-    if (on === l.on && name === l.name) return refuse('no_change', 'validation', `layer ${id} already is ${on ? 'on' : 'off'} and named ${name}`);
+    let settings = l.settings;
+    if (a.biomes !== undefined) {
+      if (l.kind !== 'biome') return refuse('layer_wrong_kind', 'validation', `layer ${id} (${l.name}) is a ${l.kind} layer: biomes are listed in a biome layer`, '/args/biomes');
+      if (!Array.isArray(a.biomes) || a.biomes.some((b) => typeof b !== 'string')) return refuse('invalid_args', 'validation', 'biomes is a list of biome resource ids', '/args/biomes');
+      const known = this.host.biomes(w);
+      const missing = (a.biomes as string[]).find((b) => !Object.hasOwn(known, b));
+      if (missing !== undefined) return refuse('biome_not_found', 'not_found', `the project has no biome ${missing}`, '/args/biomes');
+      settings = withBiomes(l.settings, a.biomes as string[]);
+      if (settings.nextBiome > BIOME_ID_MAX + 1) return refuse('invalid_args', 'validation', `a biome layer names at most ${BIOME_ID_MAX} biomes over its life`, '/args/biomes');
+    }
+    if (on === l.on && name === l.name && settings === l.settings) return refuse('no_change', 'validation', `layer ${id} already is ${on ? 'on' : 'off'} and named ${name}${a.biomes !== undefined ? ', its table naming those biomes' : ''}`);
     if (on !== l.on && LAYER_KIND_TABLE[l.kind].folded === false && l.kind !== 'props') return refuse('layer_not_built', 'conflict', `a ${l.kind} layer is not built yet`, '/args/on');
     const nextLayer = w.manifest.nextLayer ?? layers.length;
     const before: LayerStack = { layers, nextLayer };
-    const after: LayerStack = { layers: layers.map((x) => (x.id === id ? ({ ...x, on, name } as VoxelLayer) : x)), nextLayer };
+    const after: LayerStack = { layers: layers.map((x) => (x.id === id ? ({ ...x, on, name, settings } as VoxelLayer) : x)), nextLayer };
     const stroke = this.host.nextStroke();
     w.history.push({ stroke, id: await w.undo.put([]), cells: 0, box: { ...NO_CELLS }, parts: 0, materialSwaps: [], stack: { before, after } });
     for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
@@ -567,7 +581,9 @@ export class LayerStrokes {
   async answer(w: OpenWorld, op: VoxelCommandApplied['op'], requestId: string | null, stroke: number, cells: number, box: CellBox, boxes: readonly CellBox[], compiled: { compiled: LayerCompiled | null; queued: number }, layer: number | undefined, t0: number, t1: number): Promise<VoxelCommandApplied> {
     const c = compiled.compiled;
     const chunks = c?.chunks ?? [];
-    const far = chunks.length === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks);
+    // A change whose columns are all queued wrote the world's revision with no chunk: the far follow is told (none
+    // gathered), so the compile's batches build on the cache as it was, not find it stale.
+    const far = chunks.length === 0 && compiled.queued === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks, chunks.length === 0);
     // A hand edit under a layer that writes where it landed may not show: the answer names those layers.
     const over = layer !== undefined && STROKE_OPS.has(op) ? layersOver(w.dir, w.manifest, layer, boxes.length > 0 ? boxes : [box], this.host.splines(w)) : [];
     return { ok: true, op, requestId, world: w.name, revision: w.manifest.revision, far, cells, chunks, box, ...(boxes.length > 1 ? { boxes } : {}), parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke, duplicated: false, ms: { apply: t1 - t0, save: performance.now() - t1 }, layers: { queued: compiled.queued, ...(layer !== undefined ? { layer } : {}), ...(over.length > 0 ? { over } : {}) } };

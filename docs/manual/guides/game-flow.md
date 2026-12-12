@@ -144,7 +144,7 @@ and `ctx.shell.nextScene()` are deprecated (one Problems line per Play); see the
    and the pause screen ([`setShell`](../reference/ops-detail-s-w.md#op-setShell)):
    `{"shell": {"screens": {"pause": "pause"}}}`.
 5. Publish the script ([the script guide](scripts.md#through-the-api)) and
-   attach it with [`setBehaviorProperties`](../reference/ops-detail-a-s.md#op-setBehaviorProperties)
+   attach it with [`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties)
    `{"entityId": "<director>", "behaviorId": "director", "values": {}}`.
 6. Play and check each step with `tl_input_exercise` and `tl_game_observe`:
    a frame `{"stepOffset": 0, "ui": ["submit"]}` presses the focused

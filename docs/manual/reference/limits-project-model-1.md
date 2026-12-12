@@ -30,6 +30,13 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-behavior-graph-limits"></a>`BEHAVIOR_GRAPH_LIMITS` | `{"nodes":256,"functions":32,"loopIterationsPerStep":10000,"listItems":1024,"mapEntries":256,"switchCases":32}` |  |
 | <a id="limit-data-type-default"></a>`DATA_TYPE_DEFAULT` | `{"number":0,"boolean":false,"string":"","vector":[0,0,0]}` | The default value of each data type (an unwired collection is empty). |
 
+<a id="limits-project-model--biome"></a>
+## `biome.ts`
+
+| Constant | Value | What it is |
+|---|---|---|
+| <a id="limit-biome-limits"></a>`BIOME_LIMITS` | `{"depthMin":0.5,"depthMax":16,"depthDefault":1}` | A biome's bounds: its paint depth (metres, whole cells), its default for a new biome. |
+
 <a id="limits-project-model--blocks"></a>
 ## `blocks.ts`
 
@@ -317,11 +324,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-lightmap-atlases"></a>`MAX_LIGHTMAP_ATLASES` | `16` | One scene bake's atlases, entries and baked lights: the bake format's own bounds (scalable lighting reworks the bake). |
 | <a id="limit-max-lightmap-entries"></a>`MAX_LIGHTMAP_ENTRIES` | `4096` |  |
 | <a id="limit-max-surface-bake-files"></a>`MAX_SURFACE_BAKE_FILES` | `64` | Most files of one saved surface bake (each up to `MAX_TEXTURE_EDGE` rows of the container's width). |
-
-<a id="limits-project-model--manifest"></a>
-## `manifest.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-manifest-content-file-max-bytes"></a>`MANIFEST_CONTENT_FILE_MAX_BYTES` | `33554432` | The most bytes one content file of a Play build or an export may hold; the play content store takes it as its single-artifact cap. |
-| <a id="limit-runtime-content-manifest-max-bytes"></a>`RUNTIME_CONTENT_MANIFEST_MAX_BYTES` | `33554432` | The manifest document cap: the manifest is one file like the content files it lists, so it has their per-file cap. Asset rows, rigs and prefabs are still inline and grow with the game; a fixed cap below a file's would bound how many assets a game ships. |

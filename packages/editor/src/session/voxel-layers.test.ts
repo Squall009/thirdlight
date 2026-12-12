@@ -7,7 +7,7 @@ import { canonicalEditCommand, canonicalEditLayer, LAYER_HEIGHT_STEPS, VOXEL_ROL
 import { describe, expect, it } from 'vitest';
 
 import { voxelStrokeCommand } from './voxel-brush';
-import { addLayerArgs, brushLayerTarget, deleteArgs, dropArgs, LAYER_BRUSH_START, LAYER_RAISE_STEPS, layerRows, layerStrokeRequest, overNote, progressLine, renameArgs, stepArgs, switchArgs, targetLine, type StackLayer } from './voxel-layers';
+import { addLayerArgs, biomeTableArgs, brushLayerTarget, deleteArgs, dropArgs, LAYER_BRUSH_START, LAYER_RAISE_STEPS, layerRows, layerStrokeRequest, overNote, progressLine, renameArgs, stepArgs, switchArgs, targetLine, type StackLayer } from './voxel-layers';
 
 const layer = (id: number, kind: StackLayer['kind'], name: string, on = true): StackLayer => ({ id, kind, name, on, files: [] });
 /** A stack as a world is made one, with a height layer (4) and a paint layer (5) added. */
@@ -124,5 +124,35 @@ describe('what the panel says', () => {
     expect(progressLine({ columns: 0, regions: 0, ring: 0 })).toMatch(/^Compiled/);
     expect(progressLine({ columns: 70, regions: 2, ring: 5 })).toBe('Compiling 2 regions (70 chunk columns); the ground round the camera first.');
     expect(progressLine({ columns: 1, regions: 1, ring: 0 })).toBe('Compiling 1 region (1 chunk column); the ground round the camera is done.');
+  });
+});
+
+describe("a biome layer's brush", () => {
+  const BIOMES: StackLayer = { id: 7, kind: 'biome', name: 'Biomes', on: true, files: [], settings: { biomes: [{ id: 1, biome: 'meadow' }, { id: 3, biome: 'desert' }] } };
+  const STACK_B = [...STACK.slice(0, -1), BIOMES, STACK.at(-1)!];
+  const sel = { ...LAYER_BRUSH_START, selected: 7 };
+  it('paints the picked biome into the layer\'s map on the Paint rail only, by its id in the layer\'s table', () => {
+    expect(brushLayerTarget(STACK_B, sel, 'paint')).toBeNull();
+    expect(brushLayerTarget(STACK_B, { ...sel, biome: 'desert' }, 'paint')).toEqual({ kind: 'biome', layer: 7, biome: 'desert', id: 3 });
+    expect(brushLayerTarget(STACK_B, { ...sel, biome: 'desert' }, 'sculpt')).toBeNull();
+    expect(brushLayerTarget(STACK_B, { ...sel, biome: 'tundra' }, 'paint')).toEqual({ kind: 'biome', layer: 7, biome: 'tundra', id: null });
+    expect(brushLayerTarget(STACK_B, { ...sel, mask: true, erase: true }, 'paint')).toEqual({ kind: 'mask', layer: 7, erase: true });
+    expect(layerRows(STACK_B).find((r) => r.layer.id === 7)).toMatchObject({ manual: false, masked: true, deletable: false });
+    const paint = voxelStrokeCommand({ grid: 0, kind: 'paint', shape: 'sphere', across: 9, soft: false, cells: [[10, 4, 10], [10, 5, 10]], voxel: { material: 7, role: VOXEL_ROLE.terrain, wetness: 0 } })!;
+    const r = layerStrokeRequest('w', paint, { kind: 'biome', layer: 7, biome: 'desert', id: 3 })!;
+    expect(r.op).toBe('editLayer');
+    // One dab (the two cells share a column); the material the voxel brush holds is not the biome's.
+    expect(canonicalEditLayer(r.args['command'])).toMatchObject({ op: 'biome', layer: 7, biome: 3, dabs: [10.5, 10.5], rim: 0 });
+    expect(canonicalEditLayer(r.args['command']).material).toBeUndefined();
+    // A biome the table lacks: no stroke until it is added; a dig paints nothing.
+    expect(layerStrokeRequest('w', { mode: 'paint', points: [1, 1, 1], size: [1, 1, 1] }, { kind: 'biome', layer: 7, biome: 'tundra', id: null })).toBeNull();
+    expect(layerStrokeRequest('w', { mode: 'dig', points: [1, 1, 1], size: [1, 1, 1] }, { kind: 'biome', layer: 7, biome: 'desert', id: 3 })).toBeNull();
+  });
+  it('adds a biome the table lacks first (setVoxelLayer biomes, the held ones kept), and says so', () => {
+    expect(biomeTableArgs('w', STACK_B, { kind: 'biome', layer: 7, biome: 'tundra', id: null })).toEqual({ world: 'w', layer: 7, biomes: ['meadow', 'desert', 'tundra'] });
+    expect(biomeTableArgs('w', STACK_B, { kind: 'biome', layer: 7, biome: 'desert', id: 3 })).toBeNull();
+    expect(biomeTableArgs('w', STACK_B, { kind: 'paint', layer: 2, erase: false })).toBeNull();
+    expect(targetLine(STACK_B, { kind: 'biome', layer: 7, biome: 'tundra', id: null }, 'paint')).toBe("Strokes paint tundra into Biomes's map (the first stroke adds it to the layer's biomes).");
+    expect(targetLine(STACK_B, { kind: 'biome', layer: 7, biome: 'desert', id: 3 }, 'paint')).toBe("Strokes paint desert into Biomes's map.");
   });
 });

@@ -743,6 +743,8 @@ export class Projection {
       case 'setVoxelKit':
       // Dressings (read from the next full state).
       case 'setDressing':
+      // Biomes (read from the next full state).
+      case 'setBiome':
       // Physical profiles (read from the next full state).
       case 'setMaterialProfile':
       // UI documents and themes too.

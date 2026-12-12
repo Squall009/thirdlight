@@ -6,8 +6,9 @@
  * minutes and an edit's rebuild a few hundred milliseconds; here neither
  * holds up the backend's event loop.
  *
- * A full build bakes every node's bricks too, a few times the nodes' own
- * build: its bake jobs go to threads of this same file (`bake` messages),
+ * A full build's region columns go to threads of this same file (`column`
+ * messages, a column's nodes answered and written by the build as they
+ * land), and so do its bake jobs (`bake` messages),
  * so a world of kilometres bakes in minutes rather than most of an hour. A
  * world's fine levels bake on threads of this file too (`fine` messages, a
  * region column each), sent by the backend's far cache jobs, and so do the
@@ -17,7 +18,7 @@
  */
 import { parentPort } from 'node:worker_threads';
 
-import { bakeFarFineColumn, buildFarCacheInto, farSeaKey, FarWorldSource, foldLayerCache, foldLayerColumn, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarFineResult, type FarFineTask, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { bakeFarFineColumn, buildFarCacheInto, farBuildSummary, farColumnNodes, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, runLayerTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarColumnResult, type FarColumnRunner, type FarFineResult, type FarFineTask, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 import type { FarCacheTask } from './far-cache-runner';
 import { threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
@@ -25,6 +26,21 @@ import { threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-th
 /** A full build's bake jobs on threads of this file, answers as they land. */
 function threadedBake(): FarBakeRunner {
   return (tasks) => threadPoolRun<FarBakeTask, FarBakeResult>(new URL(import.meta.url), 'bake', tasks);
+}
+
+/** One region column of a full build, as a column thread takes it. */
+interface FarColumnTask {
+  readonly worldDir: string;
+  readonly rx: number;
+  readonly rz: number;
+  readonly minLevel: number;
+  readonly grids: ConstructorParameters<typeof FarWorldSource>[1];
+  readonly sea: ConstructorParameters<typeof FarWorldSource>[3];
+}
+
+/** A full build's region columns on threads of this file, answers as they land. */
+function threadedColumns(worldDir: string, grids: FarColumnTask['grids'], sea: FarColumnTask['sea']): FarColumnRunner {
+  return (columns, minLevel) => threadPoolRun<FarColumnTask, FarColumnResult>(new URL(import.meta.url), 'column', columns.map(([rx, rz]) => ({ worldDir, rx, rz, minLevel, grids, sea })));
 }
 
 /** The world a fine bake thread reads, kept while its jobs name the same folder. */
@@ -36,14 +52,26 @@ function answer(id: number, result: FarBakeResult | FarFineResult): void {
   parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarBakeResult | FarFineResult>, transfer);
 }
 
-parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask> | ThreadJob<LayerTask>) => {
+parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarColumnTask> | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask> | ThreadJob<LayerTask>) => {
   if (t.kind === 'layers') {
     const { id, task } = t as ThreadJob<LayerTask>;
     try {
-      const result = task.kind === 'column' ? foldLayerColumn(task) : foldLayerCache(task);
+      const result = runLayerTask(task);
       // The chunks' bytes are moved, not copied.
       const transfer = result.kind === 'column' ? result.chunks.flatMap((c) => (c.bytes === null ? [] : [c.bytes.buffer as ArrayBuffer])) : [];
       parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<LayerResult>, transfer);
+    } catch (e) {
+      parentPort!.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ThreadAnswer<never>);
+    }
+    return;
+  }
+  if (t.kind === 'column') {
+    // A region column read by a source of its own (what the source keeps of the column goes with it).
+    const { id, task } = t as ThreadJob<FarColumnTask>;
+    try {
+      const result = farColumnNodes(new FarWorldSource(task.worldDir, task.grids, true, task.sea ?? null), task.rx, task.rz, task.minLevel);
+      const transfer = [...new Set(result.levels.flatMap(([, entries]) => entries.flatMap((e) => ('stored' in e ? [e.stored.buffer as ArrayBuffer] : []))))];
+      parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarColumnResult>, transfer);
     } catch (e) {
       parentPort!.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ThreadAnswer<never>);
     }
@@ -78,8 +106,8 @@ parentPort?.on('message', (t: FarCacheTask | ThreadJob<FarBakeTask> | ThreadJob<
   void (async () => {
     try {
       if (job.kind === 'build') {
-        await buildFarCacheInto(job.worldDir, job.fresh, { bake: threadedBake(), grids: job.grids, sea: job.sea });
-        parentPort!.postMessage({ id: job.id, ok: true });
+        const r = await buildFarCacheInto(job.worldDir, job.fresh, { run: threadedColumns(job.worldDir, job.grids, job.sea), bake: threadedBake(), grids: job.grids, sea: job.sea, ...(job.from !== undefined ? { from: job.from } : {}), ...(job.stop !== undefined ? { stop: job.stop } : {}) });
+        parentPort!.postMessage({ id: job.id, ok: true, build: farBuildSummary(r) });
       } else {
         parentPort!.postMessage({
           id: job.id,

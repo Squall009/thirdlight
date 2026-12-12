@@ -59,7 +59,7 @@ import { ANSWERS_KEPT } from './voxel-world-answers';
 import type { VoxelCommandApplied, VoxelCommandResult, VoxelStepDirection, VoxelWorlds } from './voxel-worlds';
 import { CREATE_WORLD_OP, WorldCreations, type CreatedWorld } from './voxel-world-create';
 import { DELETE_WORLD_OP, RENAME_WORLD_OP, WorldNames, type DeletedWorld, type RenamedWorld } from './voxel-world-names';
-import { HeightmapImports, IMPORT_HEIGHTMAP_OP, type ImportedHeightmap } from './heightmap-import';
+import { HeightmapImports, IMPORT_BIOME_MAP_OP, IMPORT_HEIGHTMAP_OP, type ImportedHeightmap } from './heightmap-import';
 import type { HeightmapOpen } from './heightmap-source';
 
 /** A voxel stroke made with a project entry (one step with it). */
@@ -128,7 +128,7 @@ export class UndoTimeline {
 
   constructor(
     private readonly service: Pick<WorkspaceService, 'runCommand' | 'undoHistory' | 'dropRedoTail' | 'projectDir' | 'gameDir' | 'readCapturedV3'>,
-    private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo' | 'farInfo' | 'release' | 'renamed'>,
+    private readonly worlds: Pick<VoxelWorlds, 'command' | 'step' | 'strokeSide' | 'newestStroke' | 'clearRedo' | 'farInfo' | 'release' | 'renamed'> & { readonly layers?: Pick<VoxelWorlds['layers'], 'adopt'> },
     /** The Play session reading a world (a delete or rename of it is refused meanwhile). */
     playing?: (projectId: string, world: string) => string | null,
     /** The heightmap readers (the backend's decoders; absent: a heightmap start or import is refused). */
@@ -139,10 +139,14 @@ export class UndoTimeline {
       const captured = service.readCapturedV3(projectId);
       return captured.ok ? ((captured.read.content as { materials?: readonly MaterialDef[] }).materials ?? []) : [];
     };
+    const biomes = (projectId: string): readonly string[] => {
+      const captured = service.readCapturedV3(projectId);
+      return captured.ok ? ((captured.read.content as { biomes?: ReadonlyArray<{ biomeId: string }> }).biomes ?? []).map((b) => b.biomeId) : [];
+    };
     // A world's far cache is built at once after a new world or an import, as after any change (its first read would build it too).
     const written = (projectId: string, world: string): void => void worlds.farInfo(projectId, world).catch(() => undefined);
-    this.created = new WorldCreations({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, written, ...(open !== undefined ? { open } : {}) });
-    this.imports = new HeightmapImports({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, worlds, written, ...(open !== undefined ? { open } : {}), ...(playing !== undefined ? { playing } : {}) });
+    this.created = new WorldCreations({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, biomes, written, ...(open !== undefined ? { open } : {}) });
+    this.imports = new HeightmapImports({ projectDir: (projectId) => service.projectDir(projectId), gameDir: (projectId) => service.gameDir(projectId), materials, biomes, worlds, written, ...(open !== undefined ? { open } : {}), ...(playing !== undefined ? { playing } : {}) });
   }
 
   private line(projectId: string): Line {
@@ -189,8 +193,8 @@ export class UndoTimeline {
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'world', world: made.world, made });
         return result;
       }
-      if (envelope.op === IMPORT_HEIGHTMAP_OP) {
-        const { result, made } = await this.imports.import(projectId, envelope);
+      if (envelope.op === IMPORT_HEIGHTMAP_OP || envelope.op === IMPORT_BIOME_MAP_OP) {
+        const { result, made } = envelope.op === IMPORT_HEIGHTMAP_OP ? await this.imports.import(projectId, envelope) : await this.imports.importBiomes(projectId, envelope);
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'import', world: made.world, made });
         return result;
       }

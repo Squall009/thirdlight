@@ -19,8 +19,9 @@
  * A world's far cache (the far field's nodes, rebuilt by the workspace on
  * every change and built whole when missing) is served the same way under
  * `…/layers/focus` tells a layered world's compile where the Scene view looks;
- * `…/far`: its manifest and files, each file by range; `…/far/bake` pauses or
- * resumes the world's fine bake (the bake level is the scene's).
+ * `…/far`: its manifest and files, each file by range; `…/far/bake` pauses,
+ * resumes or cancels the world's far build and fine bake (the bake level is
+ * the scene's).
  *
  * Play reads the same worlds on the preview origin under its play's
  * locator (`reads`, see preview-routes.ts): the locator is the permission
@@ -210,8 +211,10 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
   };
 
   /**
-   * POST …/voxels/:world/far/bake {run} — pauses (false) or resumes (true) the world's fine bake (a background job, not
-   * the project's state: the bake level itself is the scene's, set by its commands); answers the far info with its state.
+   * POST …/voxels/:world/far/bake {run} | {cancel: true} — pauses (false) or resumes (true) the world's far work, its
+   * whole far build and its fine bake, or cancels a whole build under way (its folder removed; paused until resumed).
+   * Background jobs, not the project's state (the bake level itself is the scene's, set by its commands); answers the
+   * far info with its state.
    */
   const farBake = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
     const auth = requireAuth(req, projectId, false);
@@ -219,9 +222,10 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     const body = await readBody(req);
     if (!body.ok) return sendError(res, body.error);
     const strict = parseStrictJsonBytes(body.bytes);
-    const run = strict.ok ? (strict.value as { run?: unknown } | null)?.run : undefined;
-    if (typeof run !== 'boolean') return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"run": true | false}'));
-    const r = await worlds.fineBakeControl(projectId, world, run);
+    const asked = strict.ok ? (strict.value as { run?: unknown; cancel?: unknown } | null) : null;
+    const action = asked?.cancel === true && asked.run === undefined ? 'cancel' : typeof asked?.run === 'boolean' && asked.cancel === undefined ? (asked.run ? 'resume' : 'pause') : null;
+    if (action === null) return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"run": true | false} or {"cancel": true}'));
+    const r = await worlds.farBakeControl(projectId, world, action);
     sendJson(res, r.ok ? 200 : r.error.code === 'far_cache_building' ? 202 : statusFor(r.error.cls), r);
   };
 
@@ -276,6 +280,25 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, 200, { ok: true });
   };
 
+  /**
+   * GET …/voxels/:world/layers/biome?x&z[&layer] — what the world's biome layer (`layer`, else its topmost one on)
+   * does at world column (x, z) (cells): the biome there, the rule that won and why the earlier ones did not. A read.
+   */
+  const layerBiome = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, query: ReadonlyMap<string, string>): Promise<void> => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) return sendError(res, auth);
+    const int = (k: string): number | null => {
+      const v = query.get(k);
+      return v !== undefined && /^-?\d{1,9}$/.test(v) ? Number(v) : null;
+    };
+    const x = int('x');
+    const z = int('z');
+    const layer = query.has('layer') ? int('layer') : undefined;
+    if (x === null || z === null || layer === null || (layer !== undefined && layer < 0)) return sendError(res, sessionError('invalid_request', 'validation', 'the query is x and z (world cells, integers) and an optional layer id'));
+    const r = await worlds.layers.probe(projectId, world, x, z, layer);
+    sendJson(res, r.ok ? 200 : statusFor(r.error.cls), r);
+  };
+
   /** A voxel world command from the command route (envelope already parsed as strict JSON); the voxel query is answered beside them. */
   const command = async (res: ServerResponse, projectId: string, envelope: Record<string, unknown>): Promise<void> => {
     if (envelope.op === VOXEL_QUERY_OP) return query(res, projectId, envelope);
@@ -290,5 +313,5 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, statusFor(r.error.cls), r);
   };
 
-  return { info, region, plants, heldIds, farInfo, farRegion, farBake, layerFocus, layerStack, layerSelect, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
+  return { info, region, plants, heldIds, farInfo, farRegion, farBake, layerFocus, layerStack, layerSelect, layerBiome, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
 }

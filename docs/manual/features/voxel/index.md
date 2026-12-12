@@ -25,6 +25,9 @@ terrain and generated architecture: [the migration note](../migration.md#retired
    [Layers](layers.md): a world built as a stack of sculpt, height and paint
    layers, its splines and props, order deciding who wins, baked to plain
    voxels on export; the editor's Layers panel.
+   [Biomes](biomes.md): ground materials by rule (slope, height, ...), a
+   biome map imported with the heightmap so one import makes a world, the
+   biome brush.
 7. [Structures, openings and stairs](structures.md): buildings that write
    their own grid of a world.
 8. [Water bodies](water.md): lakes and ponds whose shore follows the

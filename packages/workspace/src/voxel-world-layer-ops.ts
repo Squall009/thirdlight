@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CellBox } from '@thirdlight/voxel';
+import type { BiomeProbe, CellBox } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
 import { adoptWorld, type LayerAdopted, type WorldMedia } from './voxel-layer-adopt';
 import { LayerCompiler, type LayerCompiled, type LayerRunnerStats } from './voxel-layer-runner';
@@ -22,7 +22,7 @@ import { LayerSplines } from './voxel-layer-splines';
 import type { WaterWorld } from './voxel-water';
 import type { LayerMediaZones, MediaTailWrites } from './voxel-layer-media';
 import type { WaterTableSpec } from './voxel-water-table';
-import { layerFolder, type VoxelLayer } from './voxel-world-layers';
+import { layerBiomesOf, layerFolder, type VoxelLayer } from './voxel-world-layers';
 import { changedRefusal, queued } from './voxel-world-open';
 import type { StagedFile, StagedOutcome } from './voxel-world-files';
 import { LAYER_COMPILE_OP, NO_CELLS, NO_STROKE, refuse, type OpenWorld, type VoxelCommandApplied, type VoxelCommandResult, type VoxelWorldError, type VoxelWorldsOptions, worldKey } from './voxel-world-answers';
@@ -44,10 +44,14 @@ export interface LayerWorldsHost {
   waterTable(w: OpenWorld): WaterTableSpec | null;
   /** The world's water and fog bodies as its scenes hold them now, and the world as the water reads it. */
   media(w: OpenWorld): Promise<WorldMedia>;
-  /** The far follow of changed world chunks, as after a stroke. */
-  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>): Promise<VoxelCommandApplied['far']>;
+  /** The far follow of changed world chunks, as after a stroke (`batch`: a compile batch's, gathered by the far follow's batch rule). */
+  farAfter(w: OpenWorld, before: number, chunks: ReadonlyArray<readonly [number, number, number]>, batch?: boolean): Promise<VoxelCommandApplied['far']>;
+  /** Builds the world's gathered far changes now (its compile settled). */
+  farFlush(w: OpenWorld): void;
   /** The splines the project's scenes write into the world now, in their objects' id order (the spline layer's source). */
   splines(w: OpenWorld): StackSplines;
+  /** The project's worlds this process has open now. */
+  openOf(projectId: string): OpenWorld[];
   /** Where the world's bodies keep their media through a compile (null: none). */
   mediaZones(w: OpenWorld): LayerMediaZones | null;
   /** The media tail over the columns a compile moved, written into the world grid in memory (null: no body met). */
@@ -75,6 +79,20 @@ export interface LayerStackView {
   readonly pending: { readonly columns: number; readonly regions: number; readonly ring: number };
 }
 
+/** What a world's biome layer does at one column (the Rules rail's probe): the biome resources its ids name, and the fold's choice read back. */
+export interface BiomeProbeView {
+  readonly ok: true;
+  readonly world: string;
+  /** The biome layer read (null: the world has no biome layer on). */
+  readonly layer: number | null;
+  readonly x: number;
+  readonly z: number;
+  /** The biome resource the column's own sample names, and the one the border blend gave the column (null: none). */
+  readonly own: string | null;
+  readonly biome: string | null;
+  readonly probe: BiomeProbe | null;
+}
+
 /** A compile's answer: what it wrote now, and the columns left queued for the runner. */
 export type LayerCompileAnswer = VoxelCommandApplied & { readonly layers: { readonly queued: number } };
 
@@ -97,16 +115,22 @@ export class VoxelWorldLayers {
     const why = (out: Exclude<StagedOutcome, { ok: true }>): string => (out.kind === 'external' ? `changed on disk outside this backend: ${out.changed.join(', ')}` : out.why);
     this.compiler = new LayerCompiler(
       {
-        queued: (w, fn) => queued(w, fn),
+        queued: (w, fn, holder) => queued(w, fn, holder),
         save: (w) => {
           const out = host.save(w);
           return out.ok ? out : { ok: false, why: why(out) };
         },
-        landed: async (w, c) => host.opts.onLayersCompiled?.(w.projectId, await this.answer(w, c, 0)),
+        landed: async (w, c) => {
+          const answer = await this.answer(w, c, 0, true);
+          // The compile's last batch: nothing more joins the far batch gathered.
+          if (this.compiler.pending(w).columns === 0) host.farFlush(w);
+          host.opts.onLayersCompiled?.(w.projectId, answer);
+        },
         run: (task) => (host.farJobs.layers ?? runLayerTaskHere)(task),
         threads: host.farJobs.layerThreads ?? 1,
         projectDir: (projectId) => host.opts.projectDir(projectId),
         splines: (w) => host.splines(w),
+        biomes: (w) => layerBiomesOf(host.opts.content?.(w.projectId)),
         mediaZones: (w) => host.mediaZones(w),
         tail: (w, box) => host.tail(w, box),
         seaFlips: (w, chunks) => host.seaFlips(w, chunks),
@@ -120,15 +144,16 @@ export class VoxelWorldLayers {
       nextStroke: () => host.nextStroke(),
       waterWorld: (w) => host.waterWorld(w),
       waterTable: (w) => host.waterTable(w),
-      farAfter: (w, before, chunks) => host.farAfter(w, before, chunks),
+      farAfter: (w, before, chunks, batch) => host.farAfter(w, before, chunks, batch),
       adopt: async (w) => {
         const out = await this.adoptHere(w);
         return out.ok ? null : out;
       },
       splines: (w) => host.splines(w),
+      biomes: (w) => layerBiomesOf(host.opts.content?.(w.projectId)),
       aside: (w, layer) => this.asidePath(w, layer),
     });
-    this.columns = new LayerColumnStrokes({ compiler: this.compiler, strokes: this.strokes, save: (w, files) => host.save(w, files), nextStroke: () => host.nextStroke(), splines: (w) => host.splines(w) });
+    this.columns = new LayerColumnStrokes({ compiler: this.compiler, strokes: this.strokes, save: (w, files) => host.save(w, files), nextStroke: () => host.nextStroke(), splines: (w) => host.splines(w), biomes: (w) => layerBiomesOf(host.opts.content?.(w.projectId)) });
     this.splines = new LayerSplines({ compiler: this.compiler, strokes: this.strokes, nextStroke: () => host.nextStroke() });
   }
 
@@ -144,10 +169,12 @@ export class VoxelWorldLayers {
     return join(root, this.token, `${this.asideNext++}-${w.name}-${layer}`);
   }
 
-  /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow). */
-  private async answer(w: OpenWorld, c: LayerCompiled | null, queuedColumns: number): Promise<LayerCompileAnswer> {
+  /** A compile's answer: the chunks it wrote, followed as a stroke's are (the far follow; `batch`: a batch's, by the batch rule). */
+  private async answer(w: OpenWorld, c: LayerCompiled | null, queuedColumns: number, batch = false): Promise<LayerCompileAnswer> {
     const chunks = c?.chunks ?? [];
-    const far = chunks.length === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks);
+    // A change whose columns are all queued wrote the world's revision with no chunk: the far follow is told (none
+    // gathered), so the batches that follow build on the cache as it was, not find it stale.
+    const far = chunks.length === 0 && queuedColumns === 0 ? null : await this.host.farAfter(w, w.manifest.revision - 1, chunks, batch || chunks.length === 0);
     return { ok: true, op: LAYER_COMPILE_OP, requestId: null, world: w.name, revision: w.manifest.revision, far, cells: c?.cells ?? 0, chunks, box: c?.box ?? NO_CELLS, parts: c?.parts ?? 0, materialSwaps: c?.materialSwaps ?? [], files: c?.files ?? [], undoable: w.history.length, redoable: w.redo.length, stroke: NO_STROKE, duplicated: false, ms: { apply: 0, save: 0 }, layers: { queued: queuedColumns } };
   }
 
@@ -218,6 +245,43 @@ export class VoxelWorldLayers {
     this.compiler.opened(w);
     if (out.misfits.length > 0) this.host.opts.onLayerMisfits?.(w.projectId, w.name, out.misfits);
     return out;
+  }
+
+  /**
+   * Biome resources of a project changed (made, edited, deleted, or a step of one): in its open layered worlds the
+   * region columns that read one of them (found from their biome grids' headers) are queued, inside each world's
+   * queue. Returns the region columns queued.
+   */
+  async biomesChanged(projectId: string, biomeIds: readonly string[]): Promise<number> {
+    let n = 0;
+    for (const w of this.host.openOf(projectId)) n += await queued(w, () => Promise.resolve(this.compiler.biomesChanged(w, biomeIds)));
+    return n;
+  }
+
+  /**
+   * What a world's biome layer (`layer`, else its topmost one switched on) does at world column (x, z): the biome the
+   * column takes, the rule that won and why the earlier ones did not, read on the composite below the layer by a fold
+   * job (on the far threads when the backend has them). Reads only.
+   */
+  async probe(projectId: string, world: string, x: number, z: number, layer?: number): Promise<BiomeProbeView | { ok: false; error: VoxelWorldError }> {
+    const w = await this.host.load(projectId, world);
+    if ('ok' in w) return w;
+    return queued(w, async (): Promise<BiomeProbeView | { ok: false; error: VoxelWorldError }> => {
+      const fresh = await this.host.refresh(w);
+      if (!Array.isArray(fresh)) return fresh;
+      const layers = w.manifest.layers ?? [];
+      const l = layer !== undefined ? layers.find((x2) => x2.id === layer) : [...layers].reverse().find((x2) => x2.kind === 'biome' && x2.on);
+      if (layer !== undefined && l === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${layer}`, '/layer');
+      if (l === undefined) return { ok: true, world: w.name, layer: null, x, z, own: null, biome: null, probe: null };
+      if (l.kind !== 'biome') return refuse('layer_wrong_kind', 'validation', `layer ${l.id} (${l.name}) is a ${l.kind} layer: the probe reads a biome layer`, '/layer');
+      const biomes = layerBiomesOf(this.host.opts.content?.(w.projectId));
+      const splines = layers.some((x2) => x2.kind === 'spline' && x2.on) ? this.host.splines(w).map((s) => s.definition) : [];
+      const m = w.manifest;
+      const r = await (this.host.farJobs.layers ?? runLayerTaskHere)({ kind: 'probe', worldDir: w.dir, world: { worldId: m.worldId, edge: m.edge, layout: m.layout, footprint: m.footprint }, layers, layer: l.id, x, z, splines, biomes });
+      if (r.kind !== 'probe') throw new Error('a probe job answered another kind');
+      const named = (id: number): string | null => l.settings.biomes.find((b) => b.id === id)?.biome ?? null;
+      return { ok: true, world: w.name, layer: l.id, x, z, own: named(r.probe.own), biome: named(r.probe.id), probe: r.probe };
+    });
   }
 
   /** The Scene view's camera over a world (world cells [x, z]; null: none): its layers compile nearest it first. */

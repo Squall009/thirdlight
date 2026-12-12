@@ -127,7 +127,7 @@ the exit next to the plane calls. See [input](input.md) for the maps.
    and [`editVoxels`](../reference/ops-detail-a-s.md#op-editVoxels) (the values
    above).
 2. Publish the script ([the script guide](scripts.md#through-the-api)) and
-   attach it with [`setBehaviorProperties`](../reference/ops-detail-a-s.md#op-setBehaviorProperties)
+   attach it with [`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties)
    `{"entityId": "<its object>", "behaviorId": "pipe-switch", "values": {"side_camera": "<side camera>", "depth": 0}}`.
 3. Play and drive it with `tl_input_exercise` (hold `move` to the left) and
    watch `tl_game_observe`: once `camera.live` names the side camera,

@@ -98,7 +98,7 @@ MCP's `tl_script_publish` sends to it, and so can any HTTP client.
    `x-thirdlight-offset: 0` and `x-thirdlight-total: <length>`, then send
    `stageId` instead of `container`. A visual script publishes with
    `graph: true` instead of either ([visual scripts](visual-scripts.md)).
-5. Attach it ([`setBehaviorProperties`](../reference/ops-detail-a-s.md#op-setBehaviorProperties)):
+5. Attach it ([`setBehaviorProperties`](../reference/ops-detail-s-w.md#op-setBehaviorProperties)):
    `{"entityId": "<object>", "behaviorId": "scorer", "values": {"kind": "gem", "every": 0.5}}`.
 6. Play and observe: `counters.score` grows by 25 every half second;
    `runtime.errors` in the diagnostics holds the script's log lines with

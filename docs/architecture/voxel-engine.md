@@ -161,7 +161,8 @@ page in the same commit.
 - **Derived data is never stored**: meshes, collision, navigation, light coverage, occupancy, detail pieces, the
   liquid and gas parts (§3), ground cover's points (§3 *Ground cover*) and open regions (region labels, chunk face connectivity, sky columns) are rebuilt in workers from voxels; the surface
   fields (§6 row 1) are computed from voxels when asked and kept nowhere. The one stored derivative is the **far cache** (levels 2 and up of the mips,
-  and baked bricks down to the world's bake level).
+  and baked bricks down to the world's bake level), built a region column at a time into files keyed by their content
+  (`columns/`, far cache format 7), so a build holds one column's nodes and makes only the columns whose key changed.
 - **The walk graph** (`@thirdlight/voxel` `walk-graph-cells.ts`, `walk-graph.ts`, `walk-graph-queries.ts`), derived
   where the world runs (the simulation's thread in Play and exports, the voxel world page's own), never stored: each
   storage chunk's standable cells (the derived navigation's: free, on a cell that supports) with their clearance
@@ -270,8 +271,10 @@ page in the same commit.
   cells written as something, cells dug to air), `height` (per 0.5 m column a delta, a target and a weight: the top
   surface moved to lerp(h, target, weight) + delta), `paint` (a material and a weight per column: the top surface's
   fill-role cells to the layer's depth), `spline` (the splines' writer over the composite below), `props` (the stamped
-  objects' overlay, composed at read, always the top row); `stamp`, `heightmap` and `biome` have rows the compile does
-  not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
+  objects' overlay, composed at read, always the top row), `heightmap` (an imported image's surface), `biome` (a
+  biome id per 1 m column, blended across its border with noise, each biome's first rule that holds on the composite
+  below giving the material of the top surface to its depth; a biome's rule change recompiles the regions whose grid
+  headers list it); `stamp` has a row the compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
   column's top surface only (an overhang's top, never the ground under it), every dither by one column hash. **Hand
   edits land only on manual layers** (`sculpt`, `height`, `paint`, `stamp`): `editVoxels` v8 names a sculpt `layer`
   (absent: the world's edit layer, the Hand edits sculpt layer made with the stack), `editLayer` v1 is a column stroke
@@ -282,8 +285,15 @@ page in the same commit.
   16 chunk columns compile inside the command, more go to the compile runner (`voxel-layer-runner.ts`: chunk-column
   fold jobs on the far cache's worker threads, nearest the Scene view's camera first on the moving-focus queue, the
   ring round the camera first, then 64 columns or 250 ms a batch, one staged write and the `voxelsChanged` feed a
-  batch). The media tail follows inside each batch's write: bodies' liquid and fog are carried through the fold and
-  followed round the columns that moved in more than material, so no batch lands a lake without its water. Region
+  batch; the next batch folds while one waits for the queue and is written, and a fold job reads each region file
+  through one descriptor, so a batch renamed over it never moves its offsets). The media tail follows inside each batch's write: bodies' liquid and fog are carried through the fold and
+  followed round the columns that moved in more than material, so no batch lands a lake without its water. The
+  followers go by batch in the same order: the plant tiles a batch's columns meet (a run takes at most
+  `PLANT_RUN_BATCH_COLUMNS`, 256, of the batches' columns, then the overlay write), the far follow in its own batches
+  (`FarFollow.addBatch`: `FAR_FOLLOW_BATCH_COLUMNS` 256 chunk columns or `FAR_FOLLOW_BATCH_MS` 10 s gathered, or the
+  compile settled; one rebuild coalesces its coarse levels; it reads the world's files hard-linked in the queue,
+  `voxel-far-snapshot.ts`, and runs outside it, so no batch or command waits behind it), and the page's far re-read (`FAR_REREAD_SLICE` nodes at
+  a time nearest the eye, on the moving-focus queue). Region
   keys are content (`compiled.json`: the evaluator's version, the stack's entries, the source digests in reach), never
   a revision; a region whose key does not match is compiled at open; a region only the base writes is a hard link to
   it. The selected layer's composite below is cached in the project cache (`LAYER_CACHE_BUDGET_BYTES`, 1 GiB a world).
@@ -343,8 +353,10 @@ page in the same commit.
   chunks it left and entered; the far build's columns and rows include the grids' boxes), so past its own rings a grid
   is drawn as far bricks a cell off. **A command's far rebuild follows its answer** (workspace `voxel-far-follow.ts`:
   an edit's or a structure step's world chunks gathered per world and built in one rebuild once no change came for
-  250 ms, `FAR_FOLLOW_SETTLE_MS` in `@thirdlight/voxel`, in the world's queue; the far route and an export build what
-  is gathered first; a structure move's rebuild lost with the process is not caught, D759). An open page follows it
+  250 ms, `FAR_FOLLOW_SETTLE_MS` in `@thirdlight/voxel`, on the world's files linked in its queue and built outside
+  it, recording the revision it read; whatever else writes the far cache, a whole build landing, a fine bake's
+  column, a sea change, takes a turn in the queue, `FarFollow.turn`; the far route and an export build what is
+  gathered first; a structure move's rebuild lost with the process is not caught, D759). An open page follows it
   the same way (editor `range-world.ts`: once its far field read the cache, it asks the far route that long after its
   last change and re-reads the far nodes over the changed chunks then; nothing near is derived for it, D761).
   **`ctx.voxels` sees structures by one rule: a point lies in a structure where the structure's own cell holding it is
