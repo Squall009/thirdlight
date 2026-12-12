@@ -476,7 +476,7 @@ the one large item on this host, capped; `df` before and after, deleted at 56.0'
 | 56.13 | done — design page §2 bullet + §6 row 9, manual `layers.md` (new) with `edits.md`, `splines.md`, `creating.md`, `world-editor.md`, index; demo answer `docs/requests/demo-2026-12-12.md`; docs check green, 4f06db130 |
 | 56.7 | moved to 56b (56a ran long); a stamp into a sculpt layer works, moving it later waits |
 | 56.14 | done — bounded far build (`voxel-far-build.ts`): columns written as made under content keys (`columns/`, format 7), levels a file group at a time, bricks as they land; keyed rebuild and resume; pause/cancel on the far bake route; 2 new unit tests; f76e543d6 |
-| 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; COMMIT |
+| 56.10 | done — followers by batch nearest first: far follow in its own batches (256 columns/10 s/settle), queued-only changes no longer leave it stale; plant tiles a bounded run per batches; page far re-read 64 nodes a slice nearest the eye; 3 new tests; 3b4801f6b |
 | 56.15–56.21 (56b) | not started |
 
 ## Results
