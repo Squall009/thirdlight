@@ -352,6 +352,7 @@ export class RuntimeInstance implements Runtime {
     // The start set's graph materials (the values scripts set per object).
     this.materials = new RuntimeMaterials(args.materialCatalog);
     this.materialIds = args.materialIds !== undefined ? new Set(args.materialIds) : null;
+    this.presentation.setEffectParameters(args.effectParameters);
     // `ctx.entity`: what the generic component access reads and writes in this runtime.
     this.entityAccess = new EntityAccess({
       doc: (id) => rt.scenes.entityDocument(id),

@@ -50,7 +50,7 @@ export interface EffectComponentLike {
 
 /** A presentation request (the runtime's `EffectRequest`). */
 export interface EffectRequestLike {
-  readonly op: 'play' | 'stop';
+  readonly op: 'play' | 'stop' | 'set';
   readonly effectId: string;
   readonly handle: number;
   readonly entityId: string | null;
@@ -182,6 +182,8 @@ interface Playing extends EffectPlayParts {
   entityId: string | null;
   /** An entity's own component play (kept while the entity exists; restarted by its signal). */
   component: boolean;
+  /** The overrides it was built or last changed with, and their key (a pooled play is reused for the same key). */
+  overrides: Readonly<Record<string, number | readonly number[] | string>> | null;
   params: string;
   /** GPU: living particles as last read back, and whether a read is in flight. */
   gpuLiving: number;
@@ -195,6 +197,25 @@ interface Playing extends EffectPlayParts {
 
 function paramsKey(p: Readonly<Record<string, unknown>> | null | undefined): string {
   return p === null || p === undefined ? '' : JSON.stringify(Object.keys(p).sort().map((k) => [k, p[k]]));
+}
+
+/** A new play's GPU read-back state: no particles read yet, no read in flight. */
+const NOT_READ = { gpuLiving: 0, gpuReading: false, gpuReadAt: 0 } as const;
+
+type ParamValues = Readonly<Record<string, number | readonly number[] | string>>;
+
+/** A script's play changed (`ctx.effects.setParams`): the values merged over what it plays with, before it begins as after. */
+function retunePlays(req: EffectRequestLike, playing: readonly Playing[], waiting: EffectStartBudget<Playing, ParamValues | null>): void {
+  const merged = (o: ParamValues | null): ParamValues => Object.freeze({ ...(o ?? {}), ...(req.params ?? {}) });
+  waiting.retune((w) => !w.component && w.handle === req.handle, merged);
+  for (const rec of playing) {
+    if (rec.component || rec.handle !== req.handle) continue;
+    rec.overrides = merged(rec.overrides);
+    // A pooled play is matched by this key: it now plays with the merged values.
+    rec.params = paramsKey(rec.overrides);
+    rec.cpu?.setParameters(req.params ?? {});
+    rec.gpu?.setParameters(req.params ?? {});
+  }
 }
 
 /** The models an effect's graphs sample on the CPU (mesh-surface shapes). */
@@ -294,10 +315,9 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       handle: 0,
       entityId: null,
       component: false,
+      overrides: params,
       params: paramsKey(params),
-      gpuLiving: 0,
-      gpuReading: false,
-      gpuReadAt: 0,
+      ...NOT_READ,
       finished: false,
       pending,
       hidden: false,
@@ -572,6 +592,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       }
     },
     request(req, objectOf) {
+      if (req.op === 'set') return retunePlays(req, playing, waiting);
       if (req.op === 'stop') {
         // No handle and no entity: a run restart stops every script play, and forgets its handle (the new run counts from 1 again).
         const all = req.handle === 0 && req.entityId === null;

@@ -496,16 +496,16 @@ export interface BehaviorAudio {
  * the simulation reads them back (replays do not depend on effects).
  */
 export interface EffectRequest {
-  readonly op: 'play' | 'stop';
-  /** play: the project effect; stop by entity: '' . */
+  readonly op: 'play' | 'stop' | 'set';
+  /** play and set: the project effect; stop by entity: '' . */
   readonly effectId: string;
-  /** play: the new play's handle (> 0); stop: the handle stopped (0 = every play on `entityId`; 0 without an entity: every script play, a run restart's). */
+  /** play: the new play's handle (> 0); stop: the handle stopped (0 = every play on `entityId`; 0 without an entity: every script play, a run restart's); set: the running play changed. */
   readonly handle: number;
   /** The entity it plays on (it follows the entity), or null (at `position` in world space). */
   readonly entityId: string | null;
   /** World position (no entity), or the offset from the entity (metres). */
   readonly position: readonly [number, number, number];
-  /** Overrides of the effect's public parameters (null = none). */
+  /** Overrides of the effect's public parameters (null = none); set: the new values, merged over the play's. */
   readonly params: Readonly<Record<string, number | readonly number[] | string>> | null;
   /** What asked: a script, the entity's `effect` component (its signal), or the engine's fluid effects (`fluid-effects.ts`). The character controller's gameplay hooks were deleted. */
   readonly source: 'script' | 'component' | 'fluid';
@@ -528,7 +528,23 @@ export interface BehaviorEffects {
    * @graphNode Stop effect
    */
   stop(target: number | string): void;
+  /**
+   * Change public parameters of a running play (`play`'s handle): the values are merged over the play's own, and its next
+   * particles read them (a rain's intensity, a fire's size). Refused, with nothing changed, for a handle this run did not
+   * hand out, a script stopped, or older than the run's newest `EFFECT_LIVE_HANDLES` plays (`unknown_handle`), a parameter its effect does not expose to objects (`unknown_param`:
+   * absent or private), or a value of the wrong type or out of its range, or more than 32 calls in one step (`invalid`). A play that ended by itself takes
+   * the change and shows nothing.
+   * @graphNode skip the values are named parameters of an effect, which a graph input cannot take yet
+   */
+  setParams(handle: number, values: Readonly<Record<string, number | readonly number[] | string>>): EffectParamsResult;
 }
+
+/** Why `ctx.effects.setParams` changed nothing. */
+export type EffectParamsRefusal = 'unknown_handle' | 'unknown_param' | 'invalid';
+
+/** `ctx.effects.setParams`' answer: the parameters changed, or why none was. */
+export type EffectParamsResult = { readonly ok: true; readonly changed: number } | { readonly ok: false; readonly reason: EffectParamsRefusal; readonly message: string };
+
 /**
  * One request to the renderer's projected decals (`ctx.decals`).
  * Presentation only, like {@link EffectRequest}: recorded in step order and

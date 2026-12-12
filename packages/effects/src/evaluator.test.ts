@@ -390,6 +390,25 @@ describe('values and parameters', () => {
     expect(priv.systems[0]!.count).toBe(3);
   });
 
+  it('a running instance takes new public parameters (the next burst reads them); private and undeclared keys stay', () => {
+    const g = graph(
+      { spawn: [{ type: 'spawn.burst', id: 'burst', data: { count: 1 } }], initialize: [{ type: 'init.lifetime', data: { min: 10, max: 10 } }] },
+      [{ id: 'n', type: 'value.parameter', data: { key: 'count' } }],
+      [{ from: 'n', to: 'burst', input: 'count' }],
+    );
+    const params: EffectDef['parameters'] = [{ key: 'count', type: 'float', default: 7 }, { key: 'hidden', type: 'float', default: 2, visibility: 'private' }];
+    const inst = new EffectInstance(effect([{ graph: g }], { parameters: params }));
+    inst.step(DT);
+    expect(inst.systems[0]!.count).toBe(7);
+    expect(inst.setParameters({ count: 12, hidden: 9, ghost: 1 })).toBe(1);
+    expect(inst.parameter('count')).toEqual([12]);
+    expect(inst.parameter('hidden')).toEqual([2]);
+    expect(inst.parameter('ghost')).toBeNull();
+    inst.restart();
+    inst.step(DT);
+    expect(inst.systems[0]!.count).toBe(12);
+  });
+
   it('a Random node is fixed per particle; maths and an age curve feed block inputs', () => {
     const g = graph(
       { spawn: [{ type: 'spawn.burst', data: { count: 50 } }], initialize: [{ type: 'init.lifetime', data: { min: 1, max: 1 } }, { type: 'init.size', id: 'size' }], update: [] },

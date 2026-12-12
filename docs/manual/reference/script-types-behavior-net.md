@@ -1,8 +1,62 @@
-# Script API types (from `BehaviorUi`)
+# Script API types (from `BehaviorNet`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-net"></a>
+## `BehaviorNet`
+
+```ts
+/**
+ * `ctx.net` — connections to the project's network endpoints. Events arrive as input: `events()` lists this
+ * step's in the order they arrived; a script that keeps a connection reads its `state`.
+ */
+export interface BehaviorNet {
+  /**
+   * Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's
+   * connection while it is connecting or open. `url`: the address, only for an endpoint whose address the player
+   * chooses (a server the player typed; absent: the endpoint's default). The engine accepts wss:// (in Play also
+   * ws:// to localhost or 127.0.0.1); another address arrives as an `error` and a `close` naming the rule. Null (said
+   * in the play log) for an id the project does not declare, a url for an endpoint with a fixed address, a url that
+   * is not a string, or another url while the endpoint's connection is connecting or open (close it first).
+   * @graphNode skip a connection is used from code
+   */
+  open(endpoint: string, options?: { readonly url?: string }): NetConnection | null;
+  /**
+   * The endpoint's latest connection (any state), or null when none was opened.
+   * @graphNode skip a connection is used from code
+   */
+  connection(endpoint: string): NetConnection | null;
+  /**
+   * This step's events (of one endpoint, or of all), in the order they arrived.
+   * @graphNode skip events carry bytes; read them from code
+   */
+  events(endpoint?: string): readonly NetEvent[];
+  /** The local clock and the round trips that feed each endpoint's estimate of its server's clock. */
+  readonly time: BehaviorNetTime;
+  /** The objects with a network identity (`netObject`), and the snapshots and paths that move them. */
+  readonly objects: BehaviorNetObjects;
+  /**
+   * The endpoint's server time now (ms on the server's clock: this step's local time plus the smoothed offset), or
+   * null before its first sample.
+   * @graphNode skip the clock is fed from code
+   */
+  serverTime(endpoint: string): number | null;
+  /**
+   * The endpoint's smoothed round trip (ms), or null before its first sample.
+   * @graphNode skip the clock is fed from code
+   */
+  rtt(endpoint: string): number | null;
+  /**
+   * Name the endpoint's messages for tools (the message list of a game observation, the playtest's waits): `decode`
+   * is given each message's bytes and direction ('in' or 'out') as it is received or sent and returns a short name,
+   * or null. Null removes it. A secret send is never shown to it. False for an undeclared endpoint.
+   * @graphNode skip a decoder is code
+   */
+  decoder(endpoint: string, decode: NetMessageDecoder | null): boolean;
+}
+```
 
 <a id="script-type-behavior-ui"></a>
 ## `BehaviorUi`
@@ -1251,101 +1305,5 @@ export interface InputRebindTarget {
   readonly action: string;
   readonly index: number;
   readonly part?: InputBindingPart;
-}
-```
-
-<a id="script-type-input-rebind-options"></a>
-## `InputRebindOptions`
-
-```ts
-/** Options of a listen-for-input rebind (`ctx.input.rebind`). */
-export interface InputRebindOptions {
-  /** Which of the action's bindings (its index in `bindings()`); absent: the first one of the device. */
-  readonly index?: number;
-  /** A composite binding's part (negative/positive, up/down/left/right). */
-  readonly part?: InputBindingPart;
-  /** The device to listen to (absent: the device used last). Keyboard and mouse listen together. */
-  readonly device?: InputDeviceKind;
-  /** When the input is already used in the same map: swap (default), refuse or allow. */
-  readonly policy?: RebindConflictPolicy;
-  /** The key that cancels listening (a KeyboardEvent.code; default Escape). */
-  readonly cancelKey?: string;
-  /** Seconds to listen before giving up (default 10; 1–60). */
-  readonly timeout?: number;
-}
-```
-
-<a id="script-type-health-event-record"></a>
-## `HealthEventRecord`
-
-```ts
-/** A change of an object's health (seen in the step after it happened). */
-export interface HealthEventRecord {
-  readonly type: 'damaged' | 'healed' | 'died';
-  /** The object whose health changed. */
-  readonly entity: string;
-  /** damaged/healed: how much it changed (died: 0). */
-  readonly amount: number;
-  /** Its health after the change. */
-  readonly current: number;
-  /** What caused it (an object id, or any text a script passed; '' when none). */
-  readonly source: string;
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-patrol-event-record"></a>
-## `PatrolEventRecord`
-
-```ts
-/** A patroller turned around (at a wall, a ledge, the end of its waypoints, or by a script). */
-export interface PatrolEventRecord {
-  readonly type: 'turned';
-  readonly entity: string;
-  readonly reason: 'wall' | 'ledge' | 'end' | 'script';
-  /** The direction it walks in now (a unit vector). */
-  readonly direction: readonly [number, number, number];
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-collect-event-record"></a>
-## `CollectEventRecord`
-
-```ts
-/** A collectible was collected (by the character) or came back. */
-export interface CollectEventRecord {
-  readonly type: 'collected' | 'restored';
-  readonly entity: string;
-  readonly counter: string;
-  /** collected: what it added (restored: 0). */
-  readonly amount: number;
-  /** collected: the object that collected it ('' on restored). */
-  readonly by: string;
-  readonly stepIndex: number;
-}
-```
-
-<a id="script-type-fluid-event-record"></a>
-## `FluidEventRecord`
-
-```ts
-/**
- * A body or character went into a fluid or came out of it (seen in the step after it happened, in `ctx.events` of
- * the scripts owning the object and in `ctx.water.events()`). Its lowest point is what crosses: a character's feet,
- * a gravity body's underside; it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
- * body bobbing at the surface does not go in and out.
- */
-export interface FluidEventRecord {
-  readonly type: 'fluidEnter' | 'fluidLeave';
-  /** The object. */
-  readonly entity: string;
-  /** The fluid's voxel material id. */
-  readonly material: number;
-  /** Where it crossed: its lowest point's x and z, the surface's height with the waves (world metres). */
-  readonly point: readonly [number, number, number];
-  /** Its speed along Y as it crossed (m/s; negative: falling in). */
-  readonly speed: number;
-  readonly stepIndex: number;
 }
 ```

@@ -381,7 +381,7 @@ export const TOOL_DETAILS = {
     'number/vector/colour fields of a block are also inputs of the same id fed by value nodes (value.float|vec3|color|parameter {key}|random|randomVec3|curve|gradient|attribute|time, ' +
     'math.*). Curve fields are [t0, v0, t1, v1, …] (t 0-1 ascending), gradient fields [t, r, g, b, a, …] (0-1). Edit a system graph with graphEdit {owner: {kind: "effect", ' +
     'id: "<effectId>/<systemId>"}, ops}. Objects play one with setComponent "effect" {effectId, playOnStart? (default true), params?: {<public key>: value}, signal? (restarts it), ' +
-    'stopSignal? (stops spawning)}. Components may name an effect too (their descriptors\' effect fields); scripts call ctx.effects.play(effectId, {position?, entityId?, params?}) → handle and ctx.effects.stop(handle | entityId). ' +
+    'stopSignal? (stops spawning)}. Components may name an effect too (their descriptors\' effect fields); scripts call ctx.effects.play(effectId, {position?, entityId?, params?}) → handle, ctx.effects.stop(handle | entityId) and ctx.effects.setParams(handle, {key: value}) (a running play). ' +
     'Play and exports draw them (WebGPU compute on WebGPU, the CPU executor on WebGL 2 with lower caps; see tl_diagnostics renderer.effects). The effects are in ' +
     'tl_content_query target="game" (effects). ' +
     'Script libraries (shared TypeScript/JSON modules any script imports as @lib/<libraryId>, e.g. import { rules } from "@lib/combat"): setScriptLibrary {libraryId, name? (required for a new one), ' +

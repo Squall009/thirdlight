@@ -372,6 +372,7 @@ export function instantiateRuntime(
     ...(variables !== undefined ? { variables } : {}),
     ...(snap.materialCatalog !== undefined ? { materialCatalog: snap.materialCatalog } : {}),
     ...(snap.materialIds !== undefined ? { materialIds: snap.materialIds } : {}),
+    ...(snap.effectParameters !== undefined ? { effectParameters: snap.effectParameters } : {}),
     ...(snap.saveSchema !== undefined ? { saveSchema: snap.saveSchema } : {}),
     ...(projectSettings !== undefined ? { projectSettings } : {}),
     environmentPresets: snap.environmentPresets ?? [],

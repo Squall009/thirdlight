@@ -542,6 +542,15 @@ export interface BehaviorEffects {
    * @graphNode Stop effect
    */
   stop(target: number | string): void;
+  /**
+   * Change public parameters of a running play (`play`'s handle): the values are merged over the play's own, and its next
+   * particles read them (a rain's intensity, a fire's size). Refused, with nothing changed, for a handle this run did not
+   * hand out, a script stopped, or older than the run's newest `EFFECT_LIVE_HANDLES` plays (`unknown_handle`), a parameter its effect does not expose to objects (`unknown_param`:
+   * absent or private), or a value of the wrong type or out of its range, or more than 32 calls in one step (`invalid`). A play that ended by itself takes
+   * the change and shows nothing.
+   * @graphNode skip the values are named parameters of an effect, which a graph input cannot take yet
+   */
+  setParams(handle: number, values: Readonly<Record<string, number | readonly number[] | string>>): EffectParamsResult;
 }
 ```
 
@@ -1101,59 +1110,5 @@ export interface BehaviorAssets {
    * @graphNode Assets error
    */
   error(handle: number): string;
-}
-```
-
-<a id="script-type-behavior-net"></a>
-## `BehaviorNet`
-
-```ts
-/**
- * `ctx.net` — connections to the project's network endpoints. Events arrive as input: `events()` lists this
- * step's in the order they arrived; a script that keeps a connection reads its `state`.
- */
-export interface BehaviorNet {
-  /**
-   * Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's
-   * connection while it is connecting or open. `url`: the address, only for an endpoint whose address the player
-   * chooses (a server the player typed; absent: the endpoint's default). The engine accepts wss:// (in Play also
-   * ws:// to localhost or 127.0.0.1); another address arrives as an `error` and a `close` naming the rule. Null (said
-   * in the play log) for an id the project does not declare, a url for an endpoint with a fixed address, a url that
-   * is not a string, or another url while the endpoint's connection is connecting or open (close it first).
-   * @graphNode skip a connection is used from code
-   */
-  open(endpoint: string, options?: { readonly url?: string }): NetConnection | null;
-  /**
-   * The endpoint's latest connection (any state), or null when none was opened.
-   * @graphNode skip a connection is used from code
-   */
-  connection(endpoint: string): NetConnection | null;
-  /**
-   * This step's events (of one endpoint, or of all), in the order they arrived.
-   * @graphNode skip events carry bytes; read them from code
-   */
-  events(endpoint?: string): readonly NetEvent[];
-  /** The local clock and the round trips that feed each endpoint's estimate of its server's clock. */
-  readonly time: BehaviorNetTime;
-  /** The objects with a network identity (`netObject`), and the snapshots and paths that move them. */
-  readonly objects: BehaviorNetObjects;
-  /**
-   * The endpoint's server time now (ms on the server's clock: this step's local time plus the smoothed offset), or
-   * null before its first sample.
-   * @graphNode skip the clock is fed from code
-   */
-  serverTime(endpoint: string): number | null;
-  /**
-   * The endpoint's smoothed round trip (ms), or null before its first sample.
-   * @graphNode skip the clock is fed from code
-   */
-  rtt(endpoint: string): number | null;
-  /**
-   * Name the endpoint's messages for tools (the message list of a game observation, the playtest's waits): `decode`
-   * is given each message's bytes and direction ('in' or 'out') as it is received or sent and returns a short name,
-   * or null. Null removes it. A secret send is never shown to it. False for an undeclared endpoint.
-   * @graphNode skip a decoder is code
-   */
-  decoder(endpoint: string, decode: NetMessageDecoder | null): boolean;
 }
 ```

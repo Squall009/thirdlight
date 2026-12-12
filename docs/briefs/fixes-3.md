@@ -19,7 +19,7 @@ for now (owner). Order: W1, U4 first (the owner's), then the rows top to bottom.
 | U3 | A virtual pad's frames (`tl_input_exercise`, playtests) set `anyPressed`, the last-used device and the glyphs, as a real pad does | TOP U3 | done — a pad step carries its fresh button (`press`, `button<i>`) and its use: the game's frame gets the pad as device once per exercise, the page's input owner `useVirtualPad()` (bindings, UI glyphs, observe) until a key; on a real Play page unverified (browser), 9d4ee0c9 |
 | G47 | An encoded PNG keeps only its KTX2 in the game folder (the source PNG not copied in beside it); existing pairs untouched | Temporal G47 | done — an upload's encoded publish files the cache's KTX2 as `<name>.ktx2`, a plain KTX2 version (no `convertedFrom`, no PNG held or filed); integrity, file check (cache cleared) and re-import work on it; a PNG already in the folder stays its source, 4c87f20e |
 | E87 | Play's diagnostics trim keeps the voxel world's row (drops other rows first) | Skyforge E87 | done — `runtime.voxelWorlds` is kept through the other lists, log lines and parts (the runtime's own fields too) and cut, oldest first, only before the errors, 9be77e93 |
-| D1 | `ctx.effects.setParams(handle, values)` changes a running effect's exposed parameters | demo | open |
+| D1 | `ctx.effects.setParams(handle, values)` changes a running effect's exposed parameters | demo | done — `setParams` → `{ok, changed}` or `unknown_handle`/`unknown_param`/`invalid` (snapshot `effectParameters` from the manifest); player merges onto the play (CPU instance, GPU slot row); look in a browser unverified, COMMIT |
 | D2 | Residency events (a region or chunk arriving, leaving) in `ctx.voxels.changes` | demo | open |
 | D3 | LOD screen sizes per stamped piece and per plant species (fields, absent = today's) | demo | open |
 | D4 | `interactor.strength` writable from scripts | demo | open |
@@ -63,4 +63,8 @@ lead follows):
 - G47 (built): only uploads change (the PNG is not the user's file there); a PNG already in the game folder imported with an
   encoding stays its source (deleting a user's file is not the import's call), and pairs made before stay pairs. A
   KTX2-only texture is re-encoded by uploading the image again; packing reads the KTX2 transcoded (reported re-encoded).
+- D1 (built): on the effect player and the snapshot's tables (as `materialCatalog`), no new path: a `set` request beside
+  play/stop. The runtime remembers a run's newest 1,024 script handles (a play that ends by itself is never told to the
+  simulation); a set changes no component play; a pooled play is reused under its merged values' key. No graph node
+  (values are named parameters). Without the table (a run not given it) only handles and value shapes are checked.
 - N12 is the smallest form: inputs and net events with their steps, nothing drawn; a larger replay stays noted.

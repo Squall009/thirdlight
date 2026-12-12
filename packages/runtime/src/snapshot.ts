@@ -22,9 +22,10 @@ import { runtimeDialogueDataProblem, validateSaveSchema, type RuntimeDialogueDat
 import { canonicalTimelines, validateTimelines, type TimelineAsset } from '@thirdlight/project-model';
 import { canonicalEventCues, validateEventCues, type EventCue } from '@thirdlight/project-model';
 import { materialCatalogProblem, type RuntimeMaterialCatalog } from './material-params';
+import { effectParametersProblem, type RuntimeEffectParameters } from './presentation-requests';
 export { deepFreeze } from '@thirdlight/shared';
 
-const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'materialIds', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue']);
+const WRAPPER_FIELDS = new Set(['snapshotId', 'projectId', 'revision', 'scene', 'tags', 'scenes', 'animators', 'prefabs', 'modelBounds', 'rigs', 'modelColliders', 'materialCatalog', 'effectParameters', 'materialIds', 'uiDocuments', 'modes', 'saveSchema', 'audioDurations', 'timelines', 'eventCues', 'sceneList', 'environmentPresets', 'dialogue']);
 const SCENE_ID_RE = ID_RE;
 
 /**
@@ -52,6 +53,7 @@ export function validateRuntimeSnapshot(
       rigs?: Readonly<Record<string, ModelRig>>;
       modelColliders?: ModelColliderTable;
       materialCatalog?: RuntimeMaterialCatalog;
+      effectParameters?: RuntimeEffectParameters;
       materialIds?: readonly string[];
       saveSchema?: SaveSchema;
       uiDocuments: readonly RuntimeUiDocumentRow[];
@@ -285,6 +287,10 @@ export function validateRuntimeSnapshot(
     if (problem !== null) return { error: { code: 'snapshot_invalid', reason: 'shape', path: '/materialCatalog', message: problem } };
     materialCatalog = (snap as { materialCatalog: RuntimeMaterialCatalog }).materialCatalog;
   }
+  // The optional effects' public parameters (ctx.effects.setParams).
+  const effectParameters = (snap as { effectParameters?: unknown }).effectParameters;
+  const effectProblem = effectParameters !== undefined ? effectParametersProblem(effectParameters) : null;
+  if (effectProblem !== null) return { error: { code: 'snapshot_invalid', reason: 'shape', path: '/effectParameters', message: effectProblem } };
   // The optional list of the game's materials (what a material swap may name).
   let materialIds: readonly string[] | undefined;
   const rawIds = (snap as { materialIds?: unknown }).materialIds;
@@ -419,7 +425,7 @@ export function validateRuntimeSnapshot(
     if (starts === 0) return bad('at least one scene must be a start scene');
     scenes = snap.scenes as RuntimeSceneRow[];
   }
-  return { scene, sceneVersion, snapshotId, projectId, revision, tags, scenes, animators, prefabs, modelBounds, audioDurations, ...(rigs !== undefined ? { rigs } : {}), ...(modelColliders !== undefined ? { modelColliders } : {}), ...(materialCatalog !== undefined ? { materialCatalog } : {}), ...(materialIds !== undefined ? { materialIds } : {}), uiDocuments, ...(saveSchema !== undefined ? { saveSchema } : {}), ...(timelines !== undefined ? { timelines } : {}), ...(eventCues !== undefined ? { eventCues } : {}), ...(sceneList !== undefined ? { sceneList } : {}), ...(modes !== undefined ? { modes } : {}), ...(environmentPresets !== undefined ? { environmentPresets } : {}), ...(dialogue !== undefined ? { dialogue } : {}) };
+  return { scene, sceneVersion, snapshotId, projectId, revision, tags, scenes, animators, prefabs, modelBounds, audioDurations, ...(rigs !== undefined ? { rigs } : {}), ...(modelColliders !== undefined ? { modelColliders } : {}), ...(materialCatalog !== undefined ? { materialCatalog } : {}), ...(effectParameters !== undefined ? { effectParameters: effectParameters as RuntimeEffectParameters } : {}), ...(materialIds !== undefined ? { materialIds } : {}), uiDocuments, ...(saveSchema !== undefined ? { saveSchema } : {}), ...(timelines !== undefined ? { timelines } : {}), ...(eventCues !== undefined ? { eventCues } : {}), ...(sceneList !== undefined ? { sceneList } : {}), ...(modes !== undefined ? { modes } : {}), ...(environmentPresets !== undefined ? { environmentPresets } : {}), ...(dialogue !== undefined ? { dialogue } : {}) };
 }
 
 function clipSceneMessage(errors: readonly (ModelErrorV2 | ModelErrorV3)[]): string {

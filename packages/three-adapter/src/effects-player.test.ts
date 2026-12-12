@@ -181,6 +181,41 @@ describe('effect player (CPU executor on WebGL 2)', () => {
     p.dispose();
   });
 
+  it('a script\'s set changes its own running play\'s parameters (the next loop reads them), not another play of the effect', () => {
+    // A looping burst whose count is the public parameter "count".
+    const g = graph({ spawn: [{ type: 'spawn.burst', data: { count: 1 } }], initialize: [{ type: 'init.lifetime', data: { min: 0.2, max: 0.2 } }], output: [{ type: 'output.billboard' }] }) as unknown as { nodes: { id: string; type: string; position: [number, number]; data?: Record<string, unknown> }[]; edges: { id: string; from: { node: string; port: string }; to: { node: string; port: string } }[] };
+    g.nodes.push({ id: 'n', type: 'value.parameter', position: [0, 0], data: { key: 'count' } });
+    g.edges.push({ id: 'pw', from: { node: 'n', port: 'value' }, to: { node: 'b0', port: 'count' } });
+    const PULSE: EffectDefLike = { ...fx('pulse', {}, { loop: true }), parameters: [{ key: 'count', type: 'float', default: 5 }], systems: [{ systemId: 's', name: 'S', maxParticles: 100, space: 'world', graph: g as never }] } as EffectDefLike;
+    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [PULSE], loadTexture: async () => null });
+    p.setRenderer(stubRenderer().r, 'webgl2');
+    const cam = camera();
+    p.request(play('pulse', 1), () => undefined);
+    p.request(play('pulse', 2, [5, 0, 0]), () => undefined);
+    p.update(1 / 30, cam);
+    expect(p.diagnostics().particles).toBe(10);
+    p.request({ op: 'set', effectId: 'pulse', handle: 1, entityId: null, position: [0, 0, 0], params: { count: 20 }, source: 'script' }, () => undefined);
+    // The next cycle (1 s): play 1 bursts 20, play 2 still 5.
+    for (let k = 0; k < 30; k++) p.update(1 / 30, cam);
+    const d = p.diagnostics();
+    expect(d.playing).toBe(2);
+    expect(d.particles).toBe(25);
+    p.dispose();
+  });
+
+  it('a GPU play\'s set rewrites its slot\'s parameter row (what the passes read at the next dispatch)', () => {
+    const PARAM: EffectDefLike = { ...FOUNTAIN, effectId: 'param', parameters: [{ key: 'size', type: 'float', default: 1 }, { key: 'tint', type: 'color', default: '#000000' }] } as EffectDefLike;
+    const gpu = new GpuEffectExecutor(PARAM as never, { capacityLimit: 1000, sortedSystems: new Set() });
+    const t = (gpu as unknown as { batch: { table: { floats: Float32Array; layout: { rows: number; params: Map<string, { row: number }> } } }; slot: number });
+    const at = (key: string): number => (t.slot * t.batch.table.layout.rows + t.batch.table.layout.params.get(key)!.row) * 4;
+    expect(t.batch.table.floats[at('size')]).toBe(1);
+    expect(gpu.setParameters({ size: 3 })).toBe(1);
+    expect(t.batch.table.floats[at('size')]).toBe(3);
+    expect(gpu.planner.parameter('size')).toEqual([3]);
+    expect(t.batch.table.floats[at('tint')]).toBe(0);
+    gpu.dispose();
+  });
+
   it('refuses plays past the total particle cap (capacities are capped per system first)', () => {
     const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BIG], loadTexture: async () => null });
     p.setRenderer(stubRenderer().r, 'webgl2');

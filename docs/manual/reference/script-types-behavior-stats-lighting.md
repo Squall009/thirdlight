@@ -1,8 +1,123 @@
-# Script API types (from `BehaviorDialogueHistoryEntry`)
+# Script API types (from `BehaviorStatsLighting`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-stats-lighting"></a>
+## `BehaviorStatsLighting`
+
+```ts
+/** The lighting the page draws, as `ctx.stats.lighting` reports it. */
+export interface BehaviorStatsLighting {
+  /** The quality level's lighting tier: low (saved light only, always on WebGL 2), medium or high (live). */
+  readonly tier: 'low' | 'medium' | 'high';
+  /** Whether the static surfaces' light is computed live on this device. */
+  readonly live: boolean;
+  /** Whether it has caught up: live, nothing left to light again; saved, the saved light read. */
+  readonly settled: boolean;
+  /**
+   * Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their
+   * settle count, nothing near still to be looked at; a brick waiting for a slot in the volume's pool is not waited
+   * for), and the near voxel materials' textures resident (or on a full pool's mean-colour fallback, counted); true where
+   * no volume is drawn and no texture set streams. What `ctx.scenes.ready` waits for besides
+   * the voxels drawn round the focus, until the scene was first ready after its load.
+   */
+  readonly nearSettled: boolean;
+}
+```
+
+<a id="script-type-behavior-stats-audio"></a>
+## `BehaviorStatsAudio`
+
+```ts
+/** Whether the page's sound is on (`ctx.stats.audio`). */
+export type BehaviorStatsAudio = 'locked' | 'unlocked' | 'blocked' | 'unsupported';
+```
+
+<a id="script-type-net-link-stats"></a>
+## `NetLinkStats`
+
+```ts
+/** One connection's counters (the endpoint's latest connection). */
+export interface NetLinkStats {
+  /** The endpoint id. */
+  readonly endpoint: string;
+  /** 'connecting', 'open', 'closing' or 'closed'. */
+  readonly state: NetConnectionState;
+  /** The smoothed round trip (ms) of the game's ping samples (`ctx.net.time.sample`), or null before the first. */
+  readonly rttMs: number | null;
+  /** Messages and bytes received since the connection opened. */
+  readonly messagesIn: number;
+  readonly bytesIn: number;
+  /** Messages and bytes sent since the connection opened. */
+  readonly messagesOut: number;
+  readonly bytesOut: number;
+  /** Messages and bytes each way over the last whole second of game time. */
+  readonly messagesInPerSecond: number;
+  readonly bytesInPerSecond: number;
+  readonly messagesOutPerSecond: number;
+  readonly bytesOutPerSecond: number;
+  /** Events that arrived and wait for a step (the step budget's queue). */
+  readonly queued: number;
+}
+```
+
+<a id="script-type-dialogue-variable-value"></a>
+## `DialogueVariableValue`
+
+```ts
+/** A value of a dialogue variable or binding. */
+export type DialogueVariableValue = number | string | boolean | null;
+```
+
+<a id="script-type-behavior-dialogue-state"></a>
+## `BehaviorDialogueState`
+
+```ts
+/** The conversation now. */
+export interface BehaviorDialogueState {
+  readonly conversation: number;
+  readonly dialogueId: string;
+  readonly nodeId: string;
+  /** line, choice, signal (waiting for resume), wait. */
+  readonly kind: 'line' | 'choice' | 'signal' | 'wait';
+  readonly speaker: string;
+  /** The line as shown (rich text; '' when not on a line). */
+  readonly text: string;
+  /** Visible characters of the line so far, and in all. */
+  readonly revealed: number;
+  readonly total: number;
+  /** The options shown, in order (a choice), as their texts. */
+  readonly options: readonly string[];
+}
+```
+
+<a id="script-type-behavior-dialogue-event"></a>
+## `BehaviorDialogueEvent`
+
+```ts
+/** One dialogue event (seen by scripts in the step after it happened). */
+export interface BehaviorDialogueEvent {
+  /** start, lineStart, lineEnd, choice (options shown), chosen, signal, end. */
+  readonly kind: 'start' | 'lineStart' | 'lineEnd' | 'choice' | 'chosen' | 'signal' | 'end';
+  /** The conversation (the number `start` returned). */
+  readonly conversation: number;
+  readonly dialogueId: string;
+  /** The node (a line, a choice, a signal; '' for start/end). */
+  readonly nodeId: string;
+  /** lineStart: the speaker id ('' for narration). */
+  readonly speaker: string;
+  /** lineStart: the line as shown (rich text); chosen: the option's text. */
+  readonly text: string;
+  /** signal: its name; end: why (end, stopped, loop). */
+  readonly name: string;
+  /** signal: its value. */
+  readonly value: string;
+  /** chosen: the option's index among those shown; else -1. */
+  readonly index: number;
+}
+```
 
 <a id="script-type-behavior-dialogue-history-entry"></a>
 ## `BehaviorDialogueHistoryEntry`
@@ -300,6 +415,14 @@ export interface InputBindingConflict {
 ```ts
 /** What happens when a new binding's input is already used by another action of the same map. */
 export type RebindConflictPolicy = 'swap' | 'refuse' | 'allow';
+```
+
+<a id="script-type-effect-params-refusal"></a>
+## `EffectParamsRefusal`
+
+```ts
+/** Why `ctx.effects.setParams` changed nothing. */
+export type EffectParamsRefusal = 'unknown_handle' | 'unknown_param' | 'invalid';
 ```
 
 <a id="script-type-debug-command-arg-spec"></a>

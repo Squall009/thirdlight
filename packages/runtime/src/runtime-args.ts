@@ -102,6 +102,8 @@ export interface RuntimeArgs {
   variables?: Readonly<Record<string, unknown>>;
   /** The graph materials' parameters (ctx.materials). */
   materialCatalog?: RuntimeMaterialCatalog;
+  /** Each shipped effect's public parameters (ctx.effects.setParams). */
+  effectParameters?: import('./presentation-requests').RuntimeEffectParameters;
   /** Every project material the game ships (what a material swap may name). */
   materialIds?: readonly string[];
   /** The project save schema and the stored project settings document. */

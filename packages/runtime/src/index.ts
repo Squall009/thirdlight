@@ -176,7 +176,7 @@ export {
 } from './registry';
 export { interpolateTransformInto } from './interp';
 export { cameraBlendOf, interpolateCameraPose, type CameraPoseLike } from './camera-brain';
-export { DECAL_SPAWN_LIMITS, PRESENTATION_MAX_REQUESTS_PER_STEP, prefabDecal } from './presentation-requests';
+export { DECAL_SPAWN_LIMITS, EFFECT_LIVE_HANDLES, PRESENTATION_MAX_REQUESTS_PER_STEP, effectParametersOf, effectParametersProblem, prefabDecal, type RuntimeEffectParameter, type RuntimeEffectParameters } from './presentation-requests';
 export { catchUpSteps, DROP_THROUGH_STEPS, EFFECT_MAX_QUEUED_REQUESTS, MAX_CATCHUP_SECONDS, SETTLE_PREROLL_STEPS, engineTimingSteps } from './runtime';
 export { instantiateRuntime } from './runtime-instantiate';
 // The per-step budget of 3D script queries; the pointer state the runtime keeps.
@@ -316,7 +316,7 @@ export type { BehaviorCollectible, BehaviorHealth, BehaviorHitbox, BehaviorPatro
 export { DEFAULT_RANDOM_SEED, MAX_RANDOM_STREAMS, randomSeedOf } from './random';
 export type { BehaviorRandom, BehaviorRandomStream } from './types';
 export { MAX_MESSAGES_PER_STEP } from './blocks';
-export type { AnimatorEventRecord, AudioFinishedEvent, AudioMusicOptions, AudioMusicState, AudioPlayOptions, AudioStingerOptions, BehaviorAnimatorControl, BehaviorAnimatorHandle, BehaviorAudio, BehaviorDecals, BehaviorEffects, BehaviorSave, DecalRequest, EffectRequest } from './types';
+export type { AnimatorEventRecord, AudioFinishedEvent, AudioMusicOptions, AudioMusicState, AudioPlayOptions, AudioStingerOptions, BehaviorAnimatorControl, BehaviorAnimatorHandle, BehaviorAudio, BehaviorDecals, BehaviorEffects, BehaviorSave, EffectParamsRefusal, EffectParamsResult, DecalRequest, EffectRequest } from './types';
 // The 3D kinematic character controller module.
 export { CHARACTER_3D_MODULE_ID, RUN_ACTION, character3DSpec, createCharacter3DModule, type Character3DStatus } from './character3d';
 export { character3DPhysicsOf } from './scene-set';

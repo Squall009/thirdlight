@@ -128,7 +128,12 @@ game component plays one). Scripts play and stop effects: `ctx.effects.play(effe
 entityId?, params?})` returns a handle (0 when refused: a bad id or more
 than 32 plays in one step) — with `entityId` the effect follows that object
 and `position` is an offset from it, else `position` is a world point —
-and `ctx.effects.stop(handle | entityId)` ends spawning. Visual scripts have
+and `ctx.effects.stop(handle | entityId)` ends spawning. `ctx.effects.setParams(handle, {key: value})`
+changes public parameters of a running play (merged over its own; the next particles read them: a rain's
+intensity, a fire's size) and answers `{ok: true, changed}` or `{ok: false, reason, message}`: `unknown_handle`
+(not handed out in this run, stopped by a script, or older than the run's newest 1,024 plays), `unknown_param`
+(the effect has no such public parameter) or `invalid` (a value of the wrong type or out of its range, more than
+32 calls in one step). Visual scripts have
 the same nodes (**Play effect**, **Stop effect**, category *Effects*; the
 entity defaults to the script's own object). All of these are presentation
 events: they are recorded in step order and played by the renderer, and the

@@ -34,10 +34,10 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (UiTheme to WindOctave)](types-u-w.md) | 36 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 16 sections |
-| [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 29 sections |
-| [Script API types (from `BehaviorUi`)](script-types-behavior-ui.md) | 54 sections |
-| [Script API types (from `BehaviorRandomStream`)](script-types-behavior-random-stream.md) | 51 sections |
-| [Script API types (from `BehaviorDialogueHistoryEntry`)](script-types-behavior-dialogue-history-entry.md) | 76 sections |
+| [Script API types (from `TriggerEventRecord`)](script-types-trigger-event-record.md) | 28 sections |
+| [Script API types (from `BehaviorNet`)](script-types-behavior-net.md) | 50 sections |
+| [Script API types (from `InputRebindOptions`)](script-types-input-rebind-options.md) | 51 sections |
+| [Script API types (from `BehaviorStatsLighting`)](script-types-behavior-stats-lighting.md) | 83 sections |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
 | [Graph: Animator override layer](graph-animator-layer.md) | Animator override layer, States |

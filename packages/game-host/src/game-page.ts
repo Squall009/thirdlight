@@ -50,6 +50,7 @@ import {
   uiDocumentsForRuntime,
   withDialogueUiDocument,
   materialCatalogOf,
+  effectParametersOf,
   modelBoundsFromAssetRows,
   physics3DConfigOf,
   resolveSnapshotHierarchy,
@@ -727,6 +728,8 @@ function runtimeSnapshotOf(authored: RuntimeSnapshot, content: RuntimeContent<Ga
     ...(manifest.modelColliders !== undefined ? { modelColliders: manifest.modelColliders } : {}),
     // The graph materials' parameters scripts set per object (ctx.materials).
     ...(materialCatalog !== undefined ? { materialCatalog } : {}),
+    // The effects' public parameters scripts change on a running play (ctx.effects.setParams).
+    ...(manifest.effects !== undefined && manifest.effects.length > 0 ? { effectParameters: effectParametersOf(manifest.effects as Parameters<typeof effectParametersOf>[0]) } : {}),
     // The materials a swap may name (every material the game ships).
     ...(manifest.materials !== undefined ? { materialIds: manifest.materials.map((m) => m.materialId) } : {}),
     ...(manifest.saveSchema !== undefined ? { saveSchema: manifest.saveSchema } : {}),

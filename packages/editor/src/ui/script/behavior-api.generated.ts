@@ -1297,6 +1297,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(target: string | number): void",
       "doc": "Stop spawning: a play's handle, or an object's id (every effect playing on it, its effect component included). Living particles finish their lifetimes."
+    },
+    {
+      "name": "setParams",
+      "kind": "method",
+      "detail": "(handle: number, values: Readonly<Record<string, string | number | readonly number[]>>): EffectParamsResult",
+      "doc": "Change public parameters of a running play (`play`'s handle): the values are merged over the play's own, and its next particles read them (a rain's intensity, a fire's size). Refused, with nothing changed, for a handle this run did not hand"
     }
   ],
   "BehaviorEntityHandle": [
@@ -1858,9 +1864,9 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
     {
       "name": "open",
       "kind": "method",
-      "detail": "(endpoint: string): NetConnection | null",
+      "detail": "(endpoint: string, options?: { readonly url?: string | undefined; } | undefined): NetConnection | null",
       "returns": "NetConnection",
-      "doc": "Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's connection while it is connecting or open. Null for an id the project does not declare (said in the play log)."
+      "doc": "Open a connection to an endpoint by its id (one of the project's network endpoints), or return the endpoint's connection while it is connecting or open. `url`: the address, only for an endpoint whose address the player chooses (a server the"
     },
     {
       "name": "connection",

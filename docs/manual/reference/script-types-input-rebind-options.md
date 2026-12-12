@@ -1,8 +1,104 @@
-# Script API types (from `BehaviorRandomStream`)
+# Script API types (from `InputRebindOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-input-rebind-options"></a>
+## `InputRebindOptions`
+
+```ts
+/** Options of a listen-for-input rebind (`ctx.input.rebind`). */
+export interface InputRebindOptions {
+  /** Which of the action's bindings (its index in `bindings()`); absent: the first one of the device. */
+  readonly index?: number;
+  /** A composite binding's part (negative/positive, up/down/left/right). */
+  readonly part?: InputBindingPart;
+  /** The device to listen to (absent: the device used last). Keyboard and mouse listen together. */
+  readonly device?: InputDeviceKind;
+  /** When the input is already used in the same map: swap (default), refuse or allow. */
+  readonly policy?: RebindConflictPolicy;
+  /** The key that cancels listening (a KeyboardEvent.code; default Escape). */
+  readonly cancelKey?: string;
+  /** Seconds to listen before giving up (default 10; 1–60). */
+  readonly timeout?: number;
+}
+```
+
+<a id="script-type-health-event-record"></a>
+## `HealthEventRecord`
+
+```ts
+/** A change of an object's health (seen in the step after it happened). */
+export interface HealthEventRecord {
+  readonly type: 'damaged' | 'healed' | 'died';
+  /** The object whose health changed. */
+  readonly entity: string;
+  /** damaged/healed: how much it changed (died: 0). */
+  readonly amount: number;
+  /** Its health after the change. */
+  readonly current: number;
+  /** What caused it (an object id, or any text a script passed; '' when none). */
+  readonly source: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-patrol-event-record"></a>
+## `PatrolEventRecord`
+
+```ts
+/** A patroller turned around (at a wall, a ledge, the end of its waypoints, or by a script). */
+export interface PatrolEventRecord {
+  readonly type: 'turned';
+  readonly entity: string;
+  readonly reason: 'wall' | 'ledge' | 'end' | 'script';
+  /** The direction it walks in now (a unit vector). */
+  readonly direction: readonly [number, number, number];
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-collect-event-record"></a>
+## `CollectEventRecord`
+
+```ts
+/** A collectible was collected (by the character) or came back. */
+export interface CollectEventRecord {
+  readonly type: 'collected' | 'restored';
+  readonly entity: string;
+  readonly counter: string;
+  /** collected: what it added (restored: 0). */
+  readonly amount: number;
+  /** collected: the object that collected it ('' on restored). */
+  readonly by: string;
+  readonly stepIndex: number;
+}
+```
+
+<a id="script-type-fluid-event-record"></a>
+## `FluidEventRecord`
+
+```ts
+/**
+ * A body or character went into a fluid or came out of it (seen in the step after it happened, in `ctx.events` of
+ * the scripts owning the object and in `ctx.water.events()`). Its lowest point is what crosses: a character's feet,
+ * a gravity body's underside; it counts as in a tenth of a metre under the cells' level and out a tenth over it, so a
+ * body bobbing at the surface does not go in and out.
+ */
+export interface FluidEventRecord {
+  readonly type: 'fluidEnter' | 'fluidLeave';
+  /** The object. */
+  readonly entity: string;
+  /** The fluid's voxel material id. */
+  readonly material: number;
+  /** Where it crossed: its lowest point's x and z, the surface's height with the waves (world metres). */
+  readonly point: readonly [number, number, number];
+  /** Its speed along Y as it crossed (m/s; negative: falling in). */
+  readonly speed: number;
+  readonly stepIndex: number;
+}
+```
 
 <a id="script-type-behavior-random-stream"></a>
 ## `BehaviorRandomStream`
@@ -187,6 +283,14 @@ export interface AudioMusicState {
   /** The music duck now (1 = not ducked). */
   readonly duck: number;
 }
+```
+
+<a id="script-type-effect-params-result"></a>
+## `EffectParamsResult`
+
+```ts
+/** `ctx.effects.setParams`' answer: the parameters changed, or why none was. */
+export type EffectParamsResult = { readonly ok: true; readonly changed: number } | { readonly ok: false; readonly reason: EffectParamsRefusal; readonly message: string };
 ```
 
 <a id="script-type-debug-command-options"></a>
@@ -1119,120 +1223,5 @@ export interface BehaviorStatsOcclusion {
   readonly tested: number;
   /** Draws left out of the view because something in front hides them. */
   readonly culled: number;
-}
-```
-
-<a id="script-type-behavior-stats-lighting"></a>
-## `BehaviorStatsLighting`
-
-```ts
-/** The lighting the page draws, as `ctx.stats.lighting` reports it. */
-export interface BehaviorStatsLighting {
-  /** The quality level's lighting tier: low (saved light only, always on WebGL 2), medium or high (live). */
-  readonly tier: 'low' | 'medium' | 'high';
-  /** Whether the static surfaces' light is computed live on this device. */
-  readonly live: boolean;
-  /** Whether it has caught up: live, nothing left to light again; saved, the saved light read. */
-  readonly settled: boolean;
-  /**
-   * Whether the voxel light round the camera has settled (the light volume's bricks within about 8 m lit to their
-   * settle count, nothing near still to be looked at; a brick waiting for a slot in the volume's pool is not waited
-   * for), and the near voxel materials' textures resident (or on a full pool's mean-colour fallback, counted); true where
-   * no volume is drawn and no texture set streams. What `ctx.scenes.ready` waits for besides
-   * the voxels drawn round the focus, until the scene was first ready after its load.
-   */
-  readonly nearSettled: boolean;
-}
-```
-
-<a id="script-type-behavior-stats-audio"></a>
-## `BehaviorStatsAudio`
-
-```ts
-/** Whether the page's sound is on (`ctx.stats.audio`). */
-export type BehaviorStatsAudio = 'locked' | 'unlocked' | 'blocked' | 'unsupported';
-```
-
-<a id="script-type-net-link-stats"></a>
-## `NetLinkStats`
-
-```ts
-/** One connection's counters (the endpoint's latest connection). */
-export interface NetLinkStats {
-  /** The endpoint id. */
-  readonly endpoint: string;
-  /** 'connecting', 'open', 'closing' or 'closed'. */
-  readonly state: NetConnectionState;
-  /** The smoothed round trip (ms) of the game's ping samples (`ctx.net.time.sample`), or null before the first. */
-  readonly rttMs: number | null;
-  /** Messages and bytes received since the connection opened. */
-  readonly messagesIn: number;
-  readonly bytesIn: number;
-  /** Messages and bytes sent since the connection opened. */
-  readonly messagesOut: number;
-  readonly bytesOut: number;
-  /** Messages and bytes each way over the last whole second of game time. */
-  readonly messagesInPerSecond: number;
-  readonly bytesInPerSecond: number;
-  readonly messagesOutPerSecond: number;
-  readonly bytesOutPerSecond: number;
-  /** Events that arrived and wait for a step (the step budget's queue). */
-  readonly queued: number;
-}
-```
-
-<a id="script-type-dialogue-variable-value"></a>
-## `DialogueVariableValue`
-
-```ts
-/** A value of a dialogue variable or binding. */
-export type DialogueVariableValue = number | string | boolean | null;
-```
-
-<a id="script-type-behavior-dialogue-state"></a>
-## `BehaviorDialogueState`
-
-```ts
-/** The conversation now. */
-export interface BehaviorDialogueState {
-  readonly conversation: number;
-  readonly dialogueId: string;
-  readonly nodeId: string;
-  /** line, choice, signal (waiting for resume), wait. */
-  readonly kind: 'line' | 'choice' | 'signal' | 'wait';
-  readonly speaker: string;
-  /** The line as shown (rich text; '' when not on a line). */
-  readonly text: string;
-  /** Visible characters of the line so far, and in all. */
-  readonly revealed: number;
-  readonly total: number;
-  /** The options shown, in order (a choice), as their texts. */
-  readonly options: readonly string[];
-}
-```
-
-<a id="script-type-behavior-dialogue-event"></a>
-## `BehaviorDialogueEvent`
-
-```ts
-/** One dialogue event (seen by scripts in the step after it happened). */
-export interface BehaviorDialogueEvent {
-  /** start, lineStart, lineEnd, choice (options shown), chosen, signal, end. */
-  readonly kind: 'start' | 'lineStart' | 'lineEnd' | 'choice' | 'chosen' | 'signal' | 'end';
-  /** The conversation (the number `start` returned). */
-  readonly conversation: number;
-  readonly dialogueId: string;
-  /** The node (a line, a choice, a signal; '' for start/end). */
-  readonly nodeId: string;
-  /** lineStart: the speaker id ('' for narration). */
-  readonly speaker: string;
-  /** lineStart: the line as shown (rich text); chosen: the option's text. */
-  readonly text: string;
-  /** signal: its name; end: why (end, stopped, loop). */
-  readonly name: string;
-  /** signal: its value. */
-  readonly value: string;
-  /** chosen: the option's index among those shown; else -1. */
-  readonly index: number;
 }
 ```
