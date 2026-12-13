@@ -1,6 +1,6 @@
 # Plan — phase 57: swappable character parts on one rig
 
-**Status: APPROVED 2026-12-13 by the owner (§7b defaults stand; the shared skeleton an option, P5).** Written from a read of main `07fb56c0` (56 merged; fix
+**Status: DONE + MERGED + DEPLOYED 2026-12-13 (8c80e749). APPROVED 2026-12-13 by the owner (§7b defaults stand; the shared skeleton an option, P5).** Written from a read of main `07fb56c0` (56 merged; fix
 batches 3 and 4 run before this phase, roadmap items 16–17) and of the TOP Reborn client's request C1
 (`~/projects/top-reborn-client/docs/engine-gap.md:517-563`, read only). The format and architecture questions (§7a)
 go to the independent reviewer, the owner's delegate for them (register 2026-12-07); the owner answers only §7b.
