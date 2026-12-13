@@ -1,6 +1,6 @@
 /**
  * A model asset's options in the Assets tab's side panel: the rig an
- * animation-only file's clips play on, the default materials of every
+ * animation-only file's clips play on, the rig a part is worn on, the default materials of every
  * placement, and its Stamp section (the two voxel materials its stamped
  * cells carry). Each change is one `setAssetOptions` command (one undo).
  *
@@ -11,6 +11,7 @@ import type { MaterialDef, ModelVoxelStamp } from '@thirdlight/project-model';
 
 import type { AssetView } from '../session/content-projection';
 import { ClipsForField } from './ClipsForField';
+import { PartForField } from './PartForField';
 import { MaterialMappingEditor } from './material/MaterialInspector';
 import { stampCleared, stampMaterialOptions, withStampMaterial } from '../session/model-stamp-edits';
 
@@ -21,6 +22,8 @@ export function ModelAssetOptions(p: {
   sourceMaterials: readonly string[];
   missingBones: (clipAssetId: string, rigAssetId: string) => Promise<string[] | null>;
   onClipsFor: (rig: string | null) => void;
+  /** Mark the model a part of a rig (null: not a part); resolves to the refusal to show. */
+  onPartFor: (rig: string | null) => Promise<string | null>;
   onMaterials: (mapping: Record<string, string> | null) => void;
   /** Import the model's file again with "extract textures" on or off. */
   onReimportExtract?: (path: string, extract: boolean) => void;
@@ -36,6 +39,7 @@ export function ModelAssetOptions(p: {
         onChange={p.onClipsFor}
         missingBones={p.missingBones}
       />
+      <PartForField assetId={p.asset.assetId} partFor={p.asset.partFor ?? null} onChange={p.onPartFor} />
       <MaterialMappingEditor label="Default materials (every placement)" sourceNames={p.sourceMaterials} mapping={p.asset.materials ?? null} materials={p.materials} onChange={p.onMaterials} />
       {p.onStamp !== undefined && <StampSection asset={p.asset} materials={p.materials} onStamp={p.onStamp} />}
     </>

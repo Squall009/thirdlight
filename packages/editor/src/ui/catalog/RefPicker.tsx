@@ -57,6 +57,8 @@ export interface RefPickerProps {
   aria: string;
   /** The index kinds offered (asset kinds such as `model`, resource kinds such as `prefab`). */
   kinds: readonly string[];
+  /** Only the parts of this rig asset (a character's slot). */
+  partFor?: string;
   /** The id chosen ('' or null: none). */
   value: string | null;
   onPick: (id: string) => void;
@@ -151,7 +153,7 @@ export function RefPicker(p: RefPickerProps): JSX.Element {
 }
 
 function RefPickerControl(p: RefPickerProps & { current: IndexEntryView | null | undefined }): JSX.Element {
-  const first = useIndexList({ kinds: p.kinds });
+  const first = useIndexList({ kinds: p.kinds, ...(p.partFor !== undefined ? { partFor: p.partFor } : {}) });
   const labelOf = p.label ?? defaultLabel(p.kinds);
   const value = p.value ?? '';
   const current = p.current;
@@ -190,7 +192,7 @@ function SearchPicker(p: RefPickerProps & { labelOf: (e: IndexEntryView) => stri
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLSpanElement | null>(null);
-  const list = useIndexList({ kinds: p.kinds, text }, open);
+  const list = useIndexList({ kinds: p.kinds, text, ...(p.partFor !== undefined ? { partFor: p.partFor } : {}) }, open);
   const value = p.value ?? '';
   const extra = p.extra ?? [];
   const noneRow = p.none !== null && p.none !== undefined ? 1 : 0;

@@ -16,7 +16,7 @@ export const parts: ComponentDescriptor = {
   category: 'Animation',
   value: obj('parts', 'Parts', 'The slots and the part worn in each.', [
     map('slots', 'Slots', `Slot → the part worn there (the slot names are the game's; any part of the rig fits any slot; at most ${PARTS_MAX_SLOTS}).`, 'Slot', obj('*', 'Slot', 'The part worn in this slot.', [
-      asset('asset', 'Part', 'A model whose Part for is this object\'s model (none: the slot is empty).', ['model'], { required: true, nullable: true }),
+      asset('asset', 'Part', 'A model whose Part for is this object\'s model (none: the slot is empty).', ['model'], { required: true, nullable: true, partOfModel: true }),
       bool('castShadow', 'Casts shadows', 'Off for small parts that need no shadow (it saves a draw a character in the shadow pass).', { default: true, omitDefault: true }),
     ]), { required: true, keyFormat: 'identifier', maxEntries: PARTS_MAX_SLOTS, default: {} }),
   ]),

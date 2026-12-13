@@ -17,7 +17,7 @@ import { ENV_STALE } from './environment-look';
 import { gpuMeasureTarget, type GpuMeasureTargetLike } from './gpu-measure-target';
 import { gpuPassHides } from './gpu-pass-hides';
 import type { LightingBakeLike, LightmapSet } from './lightmaps';
-import { EntityNode } from './render-graph';
+import { entityOfObject } from './render-graph';
 import type { ScenePreparations } from './scene-preparation';
 import { PaintChannelView } from './vertex-paint-channel-view';
 import { PATH_PAINT_ENTITY_KEY } from './vertex-paint-paths-view';
@@ -214,10 +214,7 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       return true;
     },
     entityObject: (entityId, create) => (state.disposed ? null : ((create === true ? graph.nodeFor(entityId) : graph.node(entityId)) ?? null)),
-    entityOf(object): string | null {
-      for (let o: THREE.Object3D | null = object; o !== null; o = o.parent) if (o instanceof EntityNode) return o.entityId;
-      return null;
-    },
+    entityOf: (object) => entityOfObject(object),
     occlusion: () => p.occlusion,
     setIsolation(ids): void {
       if (!state.disposed && p.isolation.set(ids)) opts.onChange?.();

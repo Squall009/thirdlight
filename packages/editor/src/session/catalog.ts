@@ -40,6 +40,8 @@ export interface IndexQuery {
   readonly labels?: readonly string[];
   /** Only the materials with every one of these badges (`materialBadges`). */
   readonly badges?: readonly string[];
+  /** Only the parts of this rig (model assets whose `partFor` names it). */
+  readonly partFor?: string;
   /** Only entries whose file is in this folder of the game folder (`""`: its top). */
   readonly folder?: string;
   /** With `folder`: its subfolders too. */
@@ -259,6 +261,7 @@ export class Catalog {
     if (q.referencing !== undefined) args['referencing'] = q.referencing;
     if (q.labels !== undefined && q.labels.length > 0) args['labels'] = [...q.labels];
     if (q.badges !== undefined && q.badges.length > 0) args['badges'] = [...q.badges];
+    if (q.partFor !== undefined) args['partFor'] = q.partFor;
     if (q.folder !== undefined) args['folder'] = q.folder;
     if (q.recursive === true) args['recursive'] = true;
     if (q.sort !== undefined) args['sort'] = q.sort;

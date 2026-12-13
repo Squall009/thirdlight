@@ -295,6 +295,7 @@ export function InspectorDock(props: InspectorDockProps): JSX.Element {
                 sourceMaterials={props.assets.assetSourceMaterials}
                 missingBones={props.animator.missingBones}
                 onClipsFor={(rig) => void props.animator.setAssetClipsFor(item.id, rig)}
+                onPartFor={(rig) => props.assets.assetOptions.setAssetPartFor(item.id, rig)}
                 onMaterials={(mapping) => void props.assets.assetOptions.setAssetMaterials(item.id, mapping)}
                 onReimportExtract={(path, extract) => void props.assets.reimportWithExtract(item.id, path, extract)}
                 onStamp={(args) => void props.assets.assetOptions.setModelStamp(args)}

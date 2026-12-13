@@ -29,6 +29,35 @@ export interface PartWritesTarget {
   failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }>;
 }
 
+/** An entity document as a scene hands it to the adapter. */
+interface PartsDocLike {
+  readonly id: string;
+  readonly components: object;
+}
+
+const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Whether `after` differs from `before` only in the parts it wears (an edit
+ * of a slot in the editor, its undo): the rig, every other component, its
+ * parent, tags and flags the same (a transform is followed apart from the
+ * document). Such a change is worn in place: the rig, its pose and its
+ * animator stay, and only the changed part comes or goes.
+ */
+export function partsOnlyChange(before: PartsDocLike | undefined, after: PartsDocLike | undefined): boolean {
+  if (before === undefined || after === undefined || before.id !== after.id) return false;
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (k !== 'components' && !sameValue((before as unknown as Record<string, unknown>)[k], (after as unknown as Record<string, unknown>)[k])) return false;
+  }
+  const a = before.components as Readonly<Record<string, unknown>>;
+  const b = after.components as Readonly<Record<string, unknown>>;
+  if (a['model'] === undefined) return false;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (k !== 'parts' && k !== 'transform' && !sameValue(a[k], b[k])) return false;
+  }
+  return !sameValue(a['parts'], b['parts']);
+}
+
 /** Codes of the parts' own failures (a model's load failures are reported where models are). */
 const PART_FAILURE = /^part_/;
 

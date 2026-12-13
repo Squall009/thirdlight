@@ -284,6 +284,9 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 57.6: the runtime checks parts against `partRigs` (part → rig) in the snapshot, built by the page from the build's model rows' `partFor`; without the table every part is refused (as swaps without `materialIds`).
 - 57.6: the page's `PartWritesSync` hands a changed object authored-then-written slots; part failures go once to the play's problems (`partProblem`), with `parts` in the adapter diagnostics and `tl_game_observe` (failures, at most 16 listed); 57.9 widens that section.
 - 57.7: prefabs, spawns and pools needed no new path: a copy's document carries the prefab's `parts` (the page realizes spawned copies from it), a linked override is the slot's own path (`components/parts/slots/<slot>/asset`), and a pooled copy is switched off, not removed, so its written slots stay.
+- 57.8: the slot picker asks the index for `partFor: <rig>` (a new `queryIndex` filter over the rig's referrers), from the descriptor's `partOfModel` on the slot's asset field; a new slot starts empty (`asset: null`), never at the first model.
+- 57.8: a slot edit alone is worn in place in the Scene view (`partsOnlyChange`, the rig, its pose and animator kept); any other change makes the object again as before. The model card's Skeleton field is the descriptor's (57.1), no custom panel.
+- 57.8: "Part for" shows the backend's refusal beside the field (`part_bones_missing`: the bones named); no editor-side bone read.
 - 57.7: fixed the v4 content check refusing `partFor` (and `clipsFor`) whenever the assets were unchanged (an `else` meant for v3 also ran on v4): `createPrefab` in a project with a part was refused.
 
 ## Progress
@@ -298,7 +301,8 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.5 | done — `character-lod.ts`: one `THREE.LOD` per character (levels = max, level k = min(k, n − 1)), rig `lod` settings on its radius, cull culls all; 4 tests; frames on the renderer unverified (57.11), d81113af7 |
 | 57.6 | done — `ctx.parts` (set, clear, get, slots, setMany; graph nodes), slots in entity access's written fields (digest, save, reset, worker frame), page sync, failures to problems/observe; 3 tests (page+worker), 0ef3e44ed |
 | 57.7 | done — prefab slots as defaults, slot overrides survive prefab edits, spawned/networked/pooled copies wear their slots (no new path); v4 `partFor`/`clipsFor` check fix; 2 tests (runtime+page, HTTP), 00292e38f |
-| 57.8–57.12 | not started (approved 2026-12-13) |
+| 57.8 | done — slot picker of the rig's parts only (`queryIndex partFor`), empty new slot, "Part for" field with the refusal shown, slot edits worn in place in the Scene view, picks on parts select the object; 4 tests (HTTP + Node); look unverified, COMMIT |
+| 57.9–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 

@@ -202,6 +202,8 @@ export interface ColorFieldDescriptor extends FieldBase {
 export interface AssetRefFieldDescriptor extends FieldBase {
   readonly type: 'assetRef';
   readonly kinds: readonly DescriptorAssetKind[];
+  /** Offers only the parts of the object's own model (models whose `partFor` names it). */
+  readonly partOfModel?: true;
 }
 export interface EntityRefFieldDescriptor extends FieldBase {
   readonly type: 'entityRef';

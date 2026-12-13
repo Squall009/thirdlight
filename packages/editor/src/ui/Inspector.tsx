@@ -231,7 +231,9 @@ export function Inspector({ entity, editAction, gizmoMode, onGizmoMode, registry
     else onComponentEdit(entity.id, c.name, patch, rebase);
   };
   // The inspected object's own model offers its bones (an animator's look-at chain).
-  const selfContext: FieldContext = entity === null ? fieldContext : { ...fieldContext, selfId: entity.id };
+  // Its model's parts are offered for a part slot.
+  const selfModel = (components['model'] as { asset?: { assetId?: unknown } } | undefined)?.asset?.assetId;
+  const selfContext: FieldContext = entity === null ? fieldContext : { ...fieldContext, selfId: entity.id, ...(typeof selfModel === 'string' ? { selfModel } : {}) };
   return (
     <div className="tl-panel tl-inspector">
       <div className="tl-panel__title">Inspector</div>
