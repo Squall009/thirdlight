@@ -69,6 +69,11 @@ export interface ModelComponent {
    * of a file shared with larger pieces switches at its own sizes (absent: the model's).
    */
   lod?: import('./model-lod').ModelLodSettings;
+  /**
+   * `shared`: its skinned meshes draw from one bone palette (one skeleton) instead of a skeleton copy each (absent:
+   * a copy each). A model that wears parts draws from one palette whatever this says (`parts.ts`).
+   */
+  skeleton?: import('./parts').ModelSkeletonMode;
 }
 
 /** Seven-type property value vocabulary. */
@@ -421,6 +426,11 @@ export interface AssetVersion {
   packedFrom?: PackedFrom;
   importRecipe: ImportRecipe;
   metrics: AssetMetrics;
+  /**
+   * Model only: the joint names of each skin of a skinned file, in skin order then joint order (`parts.ts`).
+   * Absent: not skinned, or imported before joints were recorded.
+   */
+  skin?: import('./parts').ModelSkinJoints[];
   importedAt: string;
   publishedRevision: number;
 }
@@ -539,6 +549,7 @@ export interface PrefabComponentsV4Extra {
   windZone?: EntityComponentsV3['windZone'];
   interactor?: EntityComponentsV3['interactor'];
   socketAttach?: EntityComponentsV3['socketAttach'];
+  parts?: EntityComponentsV3['parts'];
   spline?: EntityComponentsV3['spline'];
   architecture?: EntityComponentsV3['architecture'];
 }

@@ -259,13 +259,19 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 2026-12-13 (owner): plan APPROVED; all five §7b defaults stand; build it.
 - 57.0: the before bench runs on staging with `scene-shots` (its meter needs a voxel world: the bench project has an empty one) and a new `crowd` placer; no ground, so the frame is the characters, sky and post.
 - 57.0: (b) uses five 264-triangle figures so its triangles equal (a)'s: the difference is meshes, skeletons and mixers, not geometry.
+- 57.1: `setAssetOptions { partFor }` refuses `field_value` ("reimport it") when the part or rig version has no recorded `skin`, instead of reading the file again in a command.
+- 57.1: `MODEL_MAX_SKINS`/`MODEL_MAX_SKIN_JOINTS` moved to project-model's limits (the format owns them); asset-pipeline re-exports them through `@thirdlight/project-model/limits`.
+- 57.1: the skinned figure builder moved from `tools/perf/village-assets.ts` to `tests/support/skinned-figures.ts` (chain names, part ranges, skin order); `VILLAGE_VERSION` 3 so the cached village is made again.
+- 57.1: a slot's `asset` is required and nullable (an empty slot is `null`); `castShadow` is stored only when false; a worn part's `partFor` cannot be cleared (the slot check refuses it).
 
 ## Progress
 
 | Item | State |
 |---|---|
-| 57.0 | done — three r187 latest (nothing to assess), D1400–D1449 reserved, §2 confirmed, before bench (a)/(b) in Results, COMMIT57_0 |
-| 57.1–57.12 | not started (approved 2026-12-13) |
+| 57.0 | done — three r187 latest (nothing to assess), D1400–D1449 reserved, §2 confirmed, before bench (a)/(b) in Results, f0ba84ae7 |
+| 57.1 | done — `partFor`, `skin`, `parts`, `model.skeleton`; `part_bones_missing`; slot rig check; 4 HTTP + 6 unit tests, COMMIT57_1 |
+| 57.2 | not started |
+| 57.3–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 

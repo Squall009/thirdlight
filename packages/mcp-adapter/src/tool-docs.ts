@@ -313,7 +313,10 @@ export const TOOL_DETAILS = {
     'state ids are unique across layers), morphs?: [{target (a morph target name), parameter (a float param: its 0-1 value is the weight)}]}}; deleteAnimator {controllerId}; a model entity plays one ' +
     'with setComponent "animator" {controller, parameters?, startTime? (normalized 0-1), randomStart? (a start drawn from the random_seed and the object id), lookAt? {head: {bone, yaw, pitch (limits each way, degrees)}, neck?, chest?, target? (entity id) | point? [x,y,z], weight? 0-1, weightParameter? (float param), turnSpeed? deg/s (360)} (turns the head chain toward the target after the clips; scripts setLookTarget(id|null)/setLookPoint([x,y,z])/setLookWeight(w))}. An animation-only GLB (clips, no mesh needed) is marked with ' +
     'setAssetOptions {assetId, clipsFor: rigModelAssetId | null}; its clips then play on that model (matched by bone names) and ' +
-    'controllers may name them. The old modelAnimation idle/run/airborne component becomes an animator controller when the project ' +
+    'controllers may name them. Swappable parts: a skinned GLB made on a rig\'s skeleton is marked setAssetOptions {assetId, partFor: rigModelAssetId | null} ' +
+    '(refused part_bones_missing, naming the bones, when the part has a bone the rig lacks); an object with that model wears parts with setComponent "parts" ' +
+    '{slots: {<slot name>: {asset: partAssetId | null, castShadow?: false}}} (at most 32 slots; a slot names only parts of the object\'s model). ' +
+    'setComponent "model" {..., skeleton: "shared"} draws its skinned meshes from one bone palette (a model wearing parts always does). The old modelAnimation idle/run/airborne component becomes an animator controller when the project ' +
     'is opened. The player\'s animators get speed, grounded, velocityY and a landed trigger ' +
     'automatically; scripts use ctx.animator(entityId)?.set/trigger/state(layer?)/play(state, fade?, layer?, normalizedTime?). Input: setInput {input: {actions: [{name, type: ' +
     'button|axis1d|axis2d, map: gameplay|ui, bindings: [{kind: "key", code: KeyboardEvent.code} | {kind: "gamepadButton", button} | ' +

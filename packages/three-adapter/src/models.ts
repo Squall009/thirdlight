@@ -104,6 +104,8 @@ export interface SceneAdapterModelAsset {
   readonly materials?: Readonly<Record<string, string>>;
   /** An animation-only file whose clips play on this model asset's rig. */
   readonly clipsFor?: string;
+  /** A part worn on this model asset's rig (bound to its bones by name). */
+  readonly partFor?: string;
   /** The file's images extracted into texture assets (image index → texture assetId). */
   readonly textures?: Readonly<Record<string, string>>;
   /** The model's LOD group settings (switch points, cull size; absent: the defaults). */

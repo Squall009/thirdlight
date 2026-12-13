@@ -63,6 +63,7 @@ interface AssetLike {
   readonly versions: readonly { readonly version: number; readonly sourcePath?: string; readonly convertedFrom?: { readonly sourcePath?: string }; readonly packedFrom?: { readonly layers: readonly (readonly ({ readonly assetId?: string } | { readonly value: number })[])[] } }[];
   readonly materials?: Readonly<Record<string, string>>;
   readonly clipsFor?: string;
+  readonly partFor?: string;
 }
 
 const keyOf = (kind: string, id: string): string => `${kind}:${id}`;
@@ -102,6 +103,7 @@ function assetEntry(a: AssetLike, known: Known): IndexEntry {
   const refs = new Set<string>();
   for (const id of Object.values(a.materials ?? {})) if (known.has(id)) refs.add(id);
   if (a.clipsFor !== undefined && known.has(a.clipsFor)) refs.add(a.clipsFor);
+  if (a.partFor !== undefined && known.has(a.partFor)) refs.add(a.partFor);
   const current = a.versions.find((v) => v.version === a.currentVersion);
   for (const layer of current?.packedFrom?.layers ?? []) for (const c of layer) if ('assetId' in c && c.assetId !== undefined && known.has(c.assetId)) refs.add(c.assetId);
   const path = current?.sourcePath ?? current?.convertedFrom?.sourcePath ?? null;

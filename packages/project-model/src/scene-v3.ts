@@ -24,6 +24,7 @@ import { canonicalInteractor, validateInteractorComponent, type InteractorCompon
 import { canonicalVoxelPortal, validateVoxelPortalComponent, type VoxelPortalComponent } from './voxel-portal';
 import { canonicalWaterBody, validateWaterBodyComponent, type WaterBodyComponent } from './water-body';
 import { canonicalFogBody, validateFogBodyComponent, type FogBodyComponent } from './fog-body';
+import { canonicalParts, validatePartsComponent, type PartsComponent } from './parts';
 import { canonicalVoxelWorld, validateVoxelWorldComponent, type VoxelWorldComponent } from './voxel-world';
 import { canonicalVoxelStructure, checkSceneStructures, structureTransformProblem, validateVoxelStructureComponent, type VoxelStructureComponent } from './voxel-structure';
 import { canonicalWindZone, validateWindZoneComponent, type WindZoneComponent } from './wind';
@@ -164,7 +165,8 @@ const KNOWN_ENTITY_FIELDS = new Set(['id', 'name', 'parentId', 'parentPart', ...
 // `materialParams` (per-object overrides of graph-material parameters) is appended last.
 // `effect` (plays a visual effect from the entity) is appended after it.
 // No `camera`: the engine owns the view and scenes hold shots (`virtualCamera`); an older project's scene camera is upgraded on open.
-export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody'];
+export const V4_REGISTRY: readonly string[] = [...V3_REGISTRY.filter((c) => c !== 'camera'), 'instances', 'materials', 'fogVolume', 'animator', ...BLOCK_COMPONENT_NAMES, 'materialParams', 'effect', 'virtualCamera', 'cameraPath', 'blockLayer', 'blockFootprint', 'socketAttach', 'behaviorGroup', 'cameraRegion', 'probeVolume', 'terrain', 'spline', 'architecture', 'decal', 'vertexPaint', 'windZone', 'interactor', 'voxelWorld', 'voxelStructure', 'voxelPortal', 'waterBody', 'fogBody', 'parts'];
+// `parts` (the parts a model wears, by slot) after it.
 // `fogBody` (a box of fog whose gas voxels the backend writes) after it.
 // `waterBody` (a lake whose liquid voxels the backend writes from its seed and level) before it.
 // `voxelPortal` (open or shut state of a prop in a structure's opening) before it.
@@ -905,6 +907,10 @@ export function validateEntityComponentsV3(
     const clash = (['controller', 'mover', 'patrol', 'gravity'] as const).filter((c) => comps[c] !== undefined);
     if (clash.length > 0) errors.push(collisionConflict(path, `a networked transform moves the object from its server: it cannot also carry ${clash.join(', ')}`, ['netTransform', ...clash]));
   }
+  if (comps['parts'] !== undefined) {
+    validatePartsComponent(comps['parts'], `${path}/parts`, errors);
+    if (comps['model'] === undefined) errors.push(componentMissing(`${path}/parts`, 'model', 'parts are worn by a model: the object needs its model component (the rig)'));
+  }
   if (comps['animator'] !== undefined) {
     validateAnimatorComponent(comps['animator'], `${path}/animator`, errors);
     if (comps['model'] === undefined) errors.push(componentMissing(`${path}/animator`, 'model', 'an animator sits only on an entity with a model'));
@@ -1507,6 +1513,7 @@ export function canonicalComponentsV3(comps: Record<string, unknown>): EntityCom
   if (comps['voxelPortal'] !== undefined) components.voxelPortal = canonicalVoxelPortal(comps['voxelPortal'] as VoxelPortalComponent);
   if (comps['waterBody'] !== undefined) components.waterBody = canonicalWaterBody(comps['waterBody'] as WaterBodyComponent);
   if (comps['fogBody'] !== undefined) components.fogBody = canonicalFogBody(comps['fogBody'] as FogBodyComponent);
+  if (comps['parts'] !== undefined) components.parts = canonicalParts(comps['parts'] as PartsComponent);
   if (comps['instances'] !== undefined) {
     const i = comps['instances'] as { asset: { assetId: string; piece?: string }; buffer: string; count: number; castShadow?: boolean; receiveShadow?: boolean; chunkSize?: number; lightLayers?: number; densityStart?: number; densityEnd?: number; densityMin?: number; lodPerCopy?: boolean; localLights?: LocalLightMode; decalLayers?: number; paint?: InstancePaint; seeThrough?: boolean };
     components.instances = {

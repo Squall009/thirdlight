@@ -758,6 +758,23 @@ export {
   type SocketAttachComponent,
 } from './sockets';
 export {
+  MODEL_SKELETON_MODES,
+  PART_BONES_LISTED,
+  PART_SLOT_RE,
+  PARTS_FIELDS,
+  canonicalParts,
+  canonicalSkinJoints,
+  missingPartBones,
+  skinJointNames,
+  validateModelSkeleton,
+  validatePartsComponent,
+  validateSkinJoints,
+  type ModelSkeletonMode,
+  type ModelSkinJoints,
+  type PartSlot,
+  type PartsComponent,
+} from './parts';
+export {
   MODEL_RIG_LIMITS,
   glbHasSkins,
   readModelRig,

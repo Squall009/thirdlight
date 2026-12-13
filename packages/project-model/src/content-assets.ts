@@ -37,6 +37,7 @@ import { validateTextureStreamingField } from './texture-streaming';
 import { LOD_SCREEN_SIZES_MAX, canonicalModelLod, validateModelLodField } from './model-lod';
 import { validateModelOccluderField } from './model-occluders';
 import { canonicalVoxelStamp, validateVoxelStampField } from './model-stamp';
+import { canonicalSkinJoints, validateSkinJoints } from './parts';
 import {
   ASSET_LABEL_RE,
   ADDRESS_RE,
@@ -84,7 +85,7 @@ const METRIC_ORDER: Exclude<keyof AssetMetrics, 'bounds'>[] = [
 
 /** A header-only recipe (font, texture) has no `extensions` key. */
 const AUDIO_RECIPE_FIELDS = new Set(['profile', 'recipeVersion', 'toolchain']);
-const KNOWN_ASSET_FIELDS = new Set(['assetId', 'kind', 'displayName', 'currentVersion', 'versions', 'vertexColors', 'materials', 'extractTextures', 'textures', 'clipsFor', 'labels', 'address', 'loadType', 'preload', 'streaming', 'lod', 'occluder', 'voxelStamp']);
+const KNOWN_ASSET_FIELDS = new Set(['assetId', 'kind', 'displayName', 'currentVersion', 'versions', 'vertexColors', 'materials', 'extractTextures', 'textures', 'clipsFor', 'partFor', 'labels', 'address', 'loadType', 'preload', 'streaming', 'lod', 'occluder', 'voxelStamp']);
 const KNOWN_VERSION_FIELDS = new Set([
   'version',
   'sourceDigest',
@@ -94,6 +95,7 @@ const KNOWN_VERSION_FIELDS = new Set([
   'packedFrom',
   'importRecipe',
   'metrics',
+  'skin',
   'importedAt',
   'publishedRevision',
 ]);
@@ -425,6 +427,11 @@ function validateAssetVersion(v: unknown, path: string, errors: ModelErrorV2[], 
   else validateImportRecipe(v['importRecipe'], `${path}/importRecipe`, errors, kind);
   if (v['metrics'] === undefined) errors.push(fieldMissing(`${path}/metrics`, 'metrics'));
   else validateMetrics(v['metrics'], `${path}/metrics`, errors, kind);
+  // A skinned model's joint names, skin by skin (recorded at import).
+  if (v['skin'] !== undefined) {
+    if (kind !== 'model') errors.push(unexpectedField(`${path}/skin`, 'skin', 'only a model version has skins'));
+    else validateSkinJoints(v['skin'], `${path}/skin`, errors);
+  }
 
   const importedAt = v['importedAt'];
   if (importedAt === undefined) errors.push(fieldMissing(`${path}/importedAt`, 'importedAt'));
@@ -577,6 +584,12 @@ export function validateAsset(a: unknown, path: string, errors: ModelErrorV2[], 
     if (!v3 || kind !== 'model') errors.push(unexpectedField(`${path}/clipsFor`, 'clipsFor', 'only a v4 model asset has clipsFor'));
     else if (typeof clipsFor !== 'string' || !ID_RE_V2.test(clipsFor)) errors.push(fieldValue(`${path}/clipsFor`, clipsFor, 'a model assetId', 'clipsFor names the model asset whose rig these clips are for'));
   }
+  // A part of another model's rig (checked against the catalog in v4).
+  const partFor = a['partFor'];
+  if (partFor !== undefined) {
+    if (!v3 || kind !== 'model') errors.push(unexpectedField(`${path}/partFor`, 'partFor', 'only a v4 model asset has partFor'));
+    else if (typeof partFor !== 'string' || !ID_RE_V2.test(partFor)) errors.push(fieldValue(`${path}/partFor`, partFor, 'a model assetId', 'partFor names the model asset whose rig this part is worn on'));
+  }
   validateAudioLoadFields(a, path, errors, v3 && kind === 'audio');
   validateTextureStreamingField(a, path, errors, v3 && kind === 'texture');
   validateModelLodField(a, path, errors, v3 && kind === 'model');
@@ -698,6 +711,7 @@ function canonicalVersionV3(v: AssetVersionV3, kind: AssetKindV3): AssetVersionV
     ...head,
     importRecipe: canonicalRecipe(model.importRecipe),
     metrics: canonicalMetrics(model.metrics),
+    ...(model.skin !== undefined ? { skin: canonicalSkinJoints(model.skin) } : {}),
     ...tail,
   };
 }
@@ -716,6 +730,7 @@ export function canonicalAssetV3(a: AssetRecordV3): AssetRecordV3 {
     ...(a.extractTextures === true ? { extractTextures: true as const } : {}),
     ...(a.textures !== undefined ? { textures: canonicalImageMap(a.textures) } : {}),
     ...(a.clipsFor !== undefined ? { clipsFor: a.clipsFor } : {}),
+    ...(a.partFor !== undefined ? { partFor: a.partFor } : {}),
     ...(a.loadType !== undefined ? { loadType: a.loadType } : {}),
     ...(a.preload === false ? { preload: false as const } : {}),
     ...(typeof a.streaming === 'boolean' ? { streaming: a.streaming } : {}),

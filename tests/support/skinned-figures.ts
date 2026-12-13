@@ -1,0 +1,195 @@
+/**
+ * Skinned GLBs built in code (no binary fixture in the repo): a figure on a
+ * chain of joints, and parts and rigs made on the same chain.
+ *
+ * The chain: `jointCount` joints straight up, joint j at j × `segment` m
+ * (each a child of the one before, node 1 the root). The figure's mesh is a
+ * column of `sides`-sided rings from `from` to `to` (in joint units: 0 is the
+ * root joint, `jointCount` the top), every ring weighted to the two joints
+ * around it; its skin lists the chain's joints (or `skinOrder`, a permutation
+ * of the chain indices, so a part may list them in another order). An `idle`
+ * clip sways the chain (four keys a joint) unless `clip` is false.
+ *
+ * The rig a part is worn on, the part and the perf bench's figure are all
+ * this one builder, so their joints agree by construction (names, binds).
+ */
+import { glbBytes, mulberry32 } from '@thirdlight/shared';
+
+const FLOAT = 5126;
+const U16 = 5123;
+const U8 = 5121;
+const ARRAY = 34962;
+const ELEMENTS = 34963;
+
+/** Accessors and buffer views of one GLB under construction. */
+export class GlbData {
+  readonly views: Record<string, unknown>[] = [];
+  readonly accessors: Record<string, unknown>[] = [];
+  private readonly parts: Uint8Array[] = [];
+  private offset = 0;
+
+  view(data: Uint8Array, target?: number): number {
+    const pad = (4 - (data.length % 4)) % 4;
+    this.views.push({ buffer: 0, byteOffset: this.offset, byteLength: data.length, ...(target !== undefined ? { target } : {}) });
+    this.parts.push(data, new Uint8Array(pad));
+    this.offset += data.length + pad;
+    return this.views.length - 1;
+  }
+
+  accessor(a: ArrayBufferView, componentType: number, count: number, type: string, extra: Record<string, unknown> = {}, target?: number): number {
+    this.accessors.push({ bufferView: this.view(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), target), componentType, count, type, ...extra });
+    return this.accessors.length - 1;
+  }
+
+  bin(): Uint8Array {
+    const out = new Uint8Array(this.offset);
+    let at = 0;
+    for (const p of this.parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  }
+}
+
+/** A GLB's bytes from its JSON and binary chunk. */
+export function packGlbBytes(json: unknown, bin: Uint8Array): Uint8Array {
+  return glbBytes(JSON.stringify(json), bin);
+}
+
+/** The figure's clip length (s). */
+export const FIGURE_CLIP_SECONDS = 2;
+
+export interface SkinnedFigureOptions {
+  /** Seeds the clip's sway amplitudes. */
+  seed: number;
+  /** Joints in the chain (default 22). */
+  jointCount?: number;
+  /** The joints' names (default `joint<j>`). */
+  jointName?: (j: number) => string;
+  /** Height of the whole chain (m; default 1.6). */
+  height?: number;
+  sides?: number;
+  ringsPerJoint?: number;
+  /** The mesh's span in joint units (default the whole chain); `mesh: false` writes no mesh. */
+  from?: number;
+  to?: number;
+  mesh?: boolean;
+  /** `false`: no skin (a skeleton-only file has its nodes alone). */
+  skin?: boolean;
+  /** The skin's joints as chain indices in skin order (default the chain in order). */
+  skinOrder?: readonly number[];
+  /** `false`: no clip. */
+  clip?: boolean;
+  /** Ring radius (m) about the chain (default 0.18 + a wave). */
+  radius?: number;
+  generator?: string;
+  materialName?: string;
+}
+
+/** A skinned figure on a joint chain (see the module comment). */
+export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
+  const joints = o.jointCount ?? 22;
+  const name = o.jointName ?? ((j: number) => `joint${j}`);
+  const sides = o.sides ?? 10;
+  const ringsPerJoint = o.ringsPerJoint ?? 3;
+  const segment = (o.height ?? 1.6) / joints;
+  const from = o.from ?? 0;
+  const to = o.to ?? joints;
+  const withMesh = o.mesh !== false;
+  const withSkin = o.skin !== false;
+  const order = o.skinOrder ?? Array.from({ length: joints }, (_, j) => j);
+  // Chain index → its index in the skin's joint list.
+  const slot = new Map(order.map((j, k) => [j, k]));
+  const rnd = mulberry32(o.seed);
+  const g = new GlbData();
+  const nodes: Record<string, unknown>[] = [];
+  const meshes: Record<string, unknown>[] = [];
+  const top = joints * segment;
+  // Node 0 the mesh (when there is one), then the chain.
+  const first = withMesh ? 1 : 0;
+  if (withMesh) {
+    const rings = Math.max(1, Math.round((to - from) * ringsPerJoint));
+    const verts = (rings + 1) * (sides + 1);
+    const pos = new Float32Array(verts * 3);
+    const nrm = new Float32Array(verts * 3);
+    const jnt = new Uint8Array(verts * 4);
+    const wgt = new Float32Array(verts * 4);
+    let k = 0;
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    for (let r = 0; r <= rings; r += 1) {
+      const f = from + (r / rings) * (to - from);
+      const y = f * segment;
+      const j0 = Math.min(joints - 1, Math.floor(f));
+      const j1 = Math.min(joints - 1, j0 + 1);
+      const w1 = Math.min(1, Math.max(0, f - j0));
+      const rad = o.radius ?? 0.18 + 0.06 * Math.sin((f / joints) * Math.PI * 3);
+      yMin = Math.min(yMin, y);
+      yMax = Math.max(yMax, y);
+      for (let c = 0; c <= sides; c += 1) {
+        const a = (c / sides) * Math.PI * 2;
+        pos.set([Math.cos(a) * rad, y, Math.sin(a) * rad], k * 3);
+        nrm.set([Math.cos(a), 0, Math.sin(a)], k * 3);
+        jnt.set([slot.get(j0) ?? 0, slot.get(j1) ?? 0, 0, 0], k * 4);
+        wgt.set([1 - w1, w1, 0, 0], k * 4);
+        k += 1;
+      }
+    }
+    const idx = new Uint16Array(rings * sides * 6);
+    let i = 0;
+    for (let r = 0; r < rings; r += 1) {
+      for (let c = 0; c < sides; c += 1) {
+        const a = r * (sides + 1) + c;
+        const b = a + sides + 1;
+        idx.set([a, b, a + 1, b, b + 1, a + 1], i);
+        i += 6;
+      }
+    }
+    const reach = o.radius ?? 0.25;
+    const POS = g.accessor(pos, FLOAT, verts, 'VEC3', { min: [-reach, yMin, -reach], max: [reach, yMax, reach] }, ARRAY);
+    const NRM = g.accessor(nrm, FLOAT, verts, 'VEC3', {}, ARRAY);
+    const JNT = g.accessor(jnt, U8, verts, 'VEC4', {}, ARRAY);
+    const WGT = g.accessor(wgt, FLOAT, verts, 'VEC4', {}, ARRAY);
+    const IDX = g.accessor(idx, U16, idx.length, 'SCALAR', {}, ELEMENTS);
+    meshes.push({ name: 'figure', primitives: [{ attributes: { POSITION: POS, NORMAL: NRM, ...(withSkin ? { JOINTS_0: JNT, WEIGHTS_0: WGT } : {}) }, indices: IDX, material: 0 }] });
+    nodes.push({ name: 'figure', mesh: 0, ...(withSkin ? { skin: 0 } : {}) });
+  }
+  // Joint j sits at j × segment; its inverse bind matrix moves it back to the origin (column-major).
+  const ibm = new Float32Array(order.length * 16);
+  order.forEach((j, k) => ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -j * segment, 0, 1], k * 16));
+  const IBM = withSkin ? g.accessor(ibm, FLOAT, order.length, 'MAT4') : -1;
+  for (let j = 0; j < joints; j += 1) nodes.push({ name: name(j), ...(j > 0 ? { translation: [0, segment, 0] } : {}), ...(j + 1 < joints ? { children: [first + j + 1] } : {}) });
+  const samplers: Record<string, unknown>[] = [];
+  const channels: Record<string, unknown>[] = [];
+  if (o.clip !== false) {
+    const keys = [0, 0.5, 1, 1.5, 2].map((t) => (t * FIGURE_CLIP_SECONDS) / 2);
+    const TIMES = g.accessor(new Float32Array(keys), FLOAT, keys.length, 'SCALAR', { min: [0], max: [FIGURE_CLIP_SECONDS] });
+    for (let j = 0; j < joints; j += 1) {
+      const amp = (0.04 + rnd() * 0.06) * Math.PI;
+      const q = new Float32Array(keys.length * 4);
+      keys.forEach((_, n) => {
+        const ang = amp * Math.sin((n / (keys.length - 1)) * Math.PI * 2 + j * 0.4);
+        q.set([Math.sin(ang / 2), 0, 0, Math.cos(ang / 2)], n * 4);
+      });
+      samplers.push({ input: TIMES, output: g.accessor(q, FLOAT, keys.length, 'VEC4'), interpolation: 'LINEAR' });
+      channels.push({ sampler: j, target: { node: first + j, path: 'rotation' } });
+    }
+  }
+  const bin = g.bin();
+  return packGlbBytes(
+    {
+      asset: { version: '2.0', generator: o.generator ?? 'thirdlight test skinned figure' },
+      scene: 0,
+      scenes: [{ nodes: withMesh ? [0, 1] : [0] }],
+      nodes,
+      ...(withSkin ? { skins: [{ joints: order.map((j) => first + j), inverseBindMatrices: IBM, skeleton: first }] } : {}),
+      ...(withMesh ? { meshes, materials: [{ name: o.materialName ?? 'figure', pbrMetallicRoughness: { baseColorFactor: [0.75, 0.45, 0.3, 1], metallicFactor: 0, roughnessFactor: 0.7 } }] } : {}),
+      ...(channels.length > 0 ? { animations: [{ name: 'idle', samplers, channels }] } : {}),
+      accessors: g.accessors,
+      bufferViews: g.views,
+      buffers: [{ byteLength: bin.length }],
+    },
+    bin,
+  );
+}

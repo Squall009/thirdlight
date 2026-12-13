@@ -13,6 +13,7 @@
  */
 import { mulberry32 } from '@thirdlight/shared';
 import { noisePng, packGlb } from './assets';
+import { FIGURE_CLIP_SECONDS, skinnedFigureGlb } from '../../tests/support/skinned-figures';
 
 /** Accessors and buffer views of one GLB under construction. */
 class GlbData {
@@ -383,9 +384,6 @@ export function clumpKitGlb(seed: number, height = 0.8): Buffer {
   );
 }
 
-/** The figure's clip length (s). */
-export const FIGURE_CLIP_SECONDS = 2;
-
 /** The figure's animator controller: its `idle` clip looping (the sway every figure of a class plays). */
 export function figureController(assetId: string, controllerId: string): Record<string, unknown> {
   return { controllerId, name: 'Figure idle', parameters: [], states: [{ id: 'idle', name: 'Idle', motion: { kind: 'clip', clip: { assetId, clip: 'idle', duration: FIGURE_CLIP_SECONDS } }, speed: 1, loop: true }], transitions: [], entry: 'idle', events: [] };
@@ -393,88 +391,9 @@ export function figureController(assetId: string, controllerId: string): Record<
 
 /**
  * A skinned figure: a column of `sides`-sided rings, `joints` joints up a
- * chain (each `segment` m above its parent), every ring weighted to the two
- * joints around it, and an `idle` clip that sways the chain (four keys).
+ * chain, every ring weighted to the two joints around it, and an `idle` clip
+ * that sways the chain (the shared builder, `tests/support/skinned-figures.ts`).
  */
 export function figureGlb(seed: number, joints = 22, sides = 10, ringsPerJoint = 3): Buffer {
-  const rnd = mulberry32(seed);
-  const segment = 1.6 / joints;
-  const rings = joints * ringsPerJoint;
-  const verts = (rings + 1) * (sides + 1);
-  const pos = new Float32Array(verts * 3);
-  const nrm = new Float32Array(verts * 3);
-  const jnt = new Uint8Array(verts * 4);
-  const wgt = new Float32Array(verts * 4);
-  let k = 0;
-  for (let r = 0; r <= rings; r += 1) {
-    const y = (r / rings) * joints * segment;
-    const f = y / segment;
-    const j0 = Math.min(joints - 1, Math.floor(f));
-    const j1 = Math.min(joints - 1, j0 + 1);
-    const w1 = Math.min(1, Math.max(0, f - j0));
-    const rad = 0.18 + 0.06 * Math.sin((r / rings) * Math.PI * 3);
-    for (let c = 0; c <= sides; c += 1) {
-      const a = (c / sides) * Math.PI * 2;
-      pos.set([Math.cos(a) * rad, y, Math.sin(a) * rad], k * 3);
-      nrm.set([Math.cos(a), 0, Math.sin(a)], k * 3);
-      jnt.set([j0, j1, 0, 0], k * 4);
-      wgt.set([1 - w1, w1, 0, 0], k * 4);
-      k += 1;
-    }
-  }
-  const idx = new Uint16Array(rings * sides * 6);
-  let i = 0;
-  for (let r = 0; r < rings; r += 1) {
-    for (let c = 0; c < sides; c += 1) {
-      const a = r * (sides + 1) + c;
-      const b = a + sides + 1;
-      idx.set([a, b, a + 1, b, b + 1, a + 1], i);
-      i += 6;
-    }
-  }
-  const g = new GlbData();
-  const top = joints * segment;
-  const POS = g.accessor(pos, FLOAT, verts, 'VEC3', { min: [-0.25, 0, -0.25], max: [0.25, top, 0.25] }, ARRAY);
-  const NRM = g.accessor(nrm, FLOAT, verts, 'VEC3', {}, ARRAY);
-  const JNT = g.accessor(jnt, U8, verts, 'VEC4', {}, ARRAY);
-  const WGT = g.accessor(wgt, FLOAT, verts, 'VEC4', {}, ARRAY);
-  const IDX = g.accessor(idx, U16, idx.length, 'SCALAR', {}, ELEMENTS);
-  // Joint j sits at j × segment; its inverse bind matrix moves it back to the origin (column-major).
-  const ibm = new Float32Array(joints * 16);
-  for (let j = 0; j < joints; j += 1) ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -j * segment, 0, 1], j * 16);
-  const IBM = g.accessor(ibm, FLOAT, joints, 'MAT4');
-  // Nodes: 0 the mesh, 1.. the joint chain (each a child of the one before).
-  const nodes: Record<string, unknown>[] = [{ name: 'figure', mesh: 0, skin: 0 }];
-  for (let j = 0; j < joints; j += 1) nodes.push({ name: `joint${j}`, ...(j > 0 ? { translation: [0, segment, 0] } : {}), ...(j + 1 < joints ? { children: [j + 2] } : {}) });
-  const keys = [0, 0.5, 1, 1.5, 2].map((t) => (t * FIGURE_CLIP_SECONDS) / 2);
-  const TIMES = g.accessor(new Float32Array(keys), FLOAT, keys.length, 'SCALAR', { min: [0], max: [FIGURE_CLIP_SECONDS] });
-  const samplers: Record<string, unknown>[] = [];
-  const channels: Record<string, unknown>[] = [];
-  for (let j = 0; j < joints; j += 1) {
-    const amp = (0.04 + rnd() * 0.06) * Math.PI;
-    const q = new Float32Array(keys.length * 4);
-    keys.forEach((_, n) => {
-      const ang = amp * Math.sin((n / (keys.length - 1)) * Math.PI * 2 + j * 0.4);
-      q.set([Math.sin(ang / 2), 0, 0, Math.cos(ang / 2)], n * 4);
-    });
-    samplers.push({ input: TIMES, output: g.accessor(q, FLOAT, keys.length, 'VEC4'), interpolation: 'LINEAR' });
-    channels.push({ sampler: j, target: { node: j + 1, path: 'rotation' } });
-  }
-  const bin = g.bin();
-  return packGlb(
-    {
-      asset: { version: '2.0', generator: 'thirdlight perf village figure' },
-      scene: 0,
-      scenes: [{ nodes: [0, 1] }],
-      nodes,
-      skins: [{ joints: Array.from({ length: joints }, (_, j) => j + 1), inverseBindMatrices: IBM, skeleton: 1 }],
-      meshes: [{ name: 'figure', primitives: [{ attributes: { POSITION: POS, NORMAL: NRM, JOINTS_0: JNT, WEIGHTS_0: WGT }, indices: IDX, material: 0 }] }],
-      materials: [{ name: 'figure', pbrMetallicRoughness: { baseColorFactor: [0.75, 0.45, 0.3, 1], metallicFactor: 0, roughnessFactor: 0.7 } }],
-      animations: [{ name: 'idle', samplers, channels }],
-      accessors: g.accessors,
-      bufferViews: g.views,
-      buffers: [{ byteLength: bin.length }],
-    },
-    bin,
-  );
+  return Buffer.from(skinnedFigureGlb({ seed, jointCount: joints, sides, ringsPerJoint, generator: 'thirdlight perf village figure' }));
 }

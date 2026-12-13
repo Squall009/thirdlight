@@ -173,7 +173,7 @@ export function createSceneViewAssets(o: {
     const a = client.content.getAsset(assetId);
     const key = `${assetId}@${v.version}`;
     const hit = rows.get(key);
-    if (hit !== undefined && hit.materials === a?.materials && hit.textures === a?.textures && hit.vertexColors === a?.vertexColors && hit.clipsFor === a?.clipsFor && hit.lod === a?.lod && hit.occluder === a?.occluder && hit.stamped === (isStampedModelRow(a) ? true : undefined)) return hit;
+    if (hit !== undefined && hit.materials === a?.materials && hit.textures === a?.textures && hit.vertexColors === a?.vertexColors && hit.clipsFor === a?.clipsFor && hit.partFor === a?.partFor && hit.lod === a?.lod && hit.occluder === a?.occluder && hit.stamped === (isStampedModelRow(a) ? true : undefined)) return hit;
     const row: SceneAdapterModelAsset = {
       assetId,
       version: v.version,
@@ -181,6 +181,7 @@ export function createSceneViewAssets(o: {
       ...(a?.vertexColors !== undefined ? { vertexColors: a.vertexColors } : {}),
       ...(a?.materials !== undefined ? { materials: a.materials } : {}),
       ...(a?.clipsFor !== undefined ? { clipsFor: a.clipsFor } : {}),
+      ...(a?.partFor !== undefined ? { partFor: a.partFor } : {}),
       ...(a?.textures !== undefined ? { textures: a.textures } : {}),
       ...(a?.lod !== undefined ? { lod: a.lod } : {}),
       ...(a?.occluder !== undefined ? { occluder: a.occluder } : {}),
@@ -251,7 +252,7 @@ export function createSceneViewAssets(o: {
     files,
     assetKey: (assetId) => {
       const row = rowOf(assetId);
-      return row === undefined ? '' : JSON.stringify([row.version, row.vertexColors ?? null, row.materials ?? null, row.textures ?? null, row.clipsFor ?? null, row.lod ?? null, row.occluder ?? null]);
+      return row === undefined ? '' : JSON.stringify([row.version, row.vertexColors ?? null, row.materials ?? null, row.textures ?? null, row.clipsFor ?? null, row.partFor ?? null, row.lod ?? null, row.occluder ?? null]);
     },
     report,
     dispose() {

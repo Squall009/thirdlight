@@ -27,7 +27,7 @@ import type { PerfBackend } from './backend';
 import { figureController, figureGlb, propGlb, scatterKitGlb, type PropSpec } from './village-assets';
 
 /** Bump when the generated content changes (it keys the baseline). */
-export const VILLAGE_VERSION = 2;
+export const VILLAGE_VERSION = 3;
 export const VILLAGE_SEED = 28;
 
 /** The class's sizes (the plan below fills them exactly). */

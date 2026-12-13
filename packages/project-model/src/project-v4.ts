@@ -38,7 +38,8 @@ import { ID_RE_V2, colliderShapeParts, physicsRotationErrors, physicsScaleErrors
 import { fail, fieldMissing, fieldType, fieldValue, isPlainObject, isValidName, pointerSegment, unexpectedField, withFound } from './validate';
 import type { ModelErrorV3, ModelResultV3 } from './errors';
 import type { Manifest as M1Manifest } from './types';
-import type { ContentCatalogV3, ContentCatalogV4, SceneEntityV3, SceneV3, SceneV4 } from './types-v3';
+import type { AssetRecordV3, ContentCatalogV3, ContentCatalogV4, SceneEntityV3, SceneV3, SceneV4 } from './types-v3';
+import type { PartsComponent } from './parts';
 import { isFolderEntity } from './types-v3';
 import { materialOverrideErrors, resolveMaterial } from './materials';
 import { resolvedVoxelParts, type BindableMaterial } from './voxel-materials';
@@ -463,6 +464,8 @@ function prefabReferenceRules(content: ContentCatalogV4): readonly ModelErrorV3[
         else if (root?.shader !== 'decal') bad('decal/material', 'field_value', `a decal draws with a decal material ("${m.name}" is ${root?.shader ?? 'a broken instance'})`, 'a material whose shader is decal', c.decal.material);
       }
       if (c.audioSource !== undefined && soundKinds.get(c.audioSource.assetId) !== 'audio') bad('audioSource/assetId', 'asset_reference_missing', 'an audio source plays an audio asset of this project', 'an audio assetId', c.audioSource.assetId);
+      // A prefab's slots are its copies' defaults: parts of its own model.
+      if (c.parts !== undefined && c.model !== undefined) for (const x of partSlotErrors(c.parts, c.model.asset.assetId, assetsById(content), p + '/parts')) errors.push({ ...x, document: 'content' });
     });
   });
   prefabRefRules.set(prefabs, { key, errors });
@@ -558,7 +561,7 @@ const SCENE_RULE_SECTIONS = ['assets', 'prefabs', 'behaviors', 'tags', 'settings
 const composedScenes = new WeakMap<SceneV4, { key: readonly unknown[]; errors: readonly ModelErrorV3[] }>();
 
 function composeSceneRules(s: SceneV4, content: ContentCatalogV4, errors: ModelErrorV3[], projectRevision: number): void {
-  const assetById = derivedOf(content.assets, 'by-id', () => new Map(content.assets.map((a) => [a.assetId, a])));
+  const assetById = assetsById(content);
   const local: ModelErrorV3[] = [];
   // The v3 rules compare published revisions with the scene's revision; in
   // v4 the project revision (shared by all files) is the bound.
@@ -607,6 +610,9 @@ function composeSceneRules(s: SceneV4, content: ContentCatalogV4, errors: ModelE
       if (record === undefined) errors.push(sceneError(s.sceneId, withFound({ code: 'asset_reference_missing', path, message: 'a spline\'s pieces name no asset of the catalog', expected: 'an existing model assetId' }, p.asset.assetId)));
       else if (record.kind !== 'model') errors.push(sceneError(s.sceneId, withFound({ code: 'asset_kind_mismatch', path, reason: 'model', message: 'a spline repeats a model', expected: '"model"' }, record.kind)));
     });
+    // Every part an object wears is a part of its model (the rig).
+    const rig = e.components.model?.asset.assetId;
+    if (e.components.parts !== undefined && rig !== undefined) for (const x of partSlotErrors(e.components.parts, rig, assetById, `/entities/${i}/components/parts`)) errors.push(sceneError(s.sceneId, x));
     const inst = e.components.instances;
     if (inst === undefined) return;
     const record = assetById.get(inst.asset.assetId);
@@ -738,4 +744,21 @@ export function migrateProjectV3ToV4(manifest: M1Manifest, scene: SceneV3, conte
   const linked = upgradeToSchema8(model.content, model.scenes, steps);
   notes.push(...linked.notes);
   return { project: { manifest: manifestV2, content: linked.content as ContentCatalogV4, scenes: linked.scenes as SceneV4[] }, notes };
+}
+
+function assetsById(content: ContentCatalogV4): ReadonlyMap<string, AssetRecordV3> {
+  return derivedOf(content.assets, 'by-id', () => new Map(content.assets.map((a) => [a.assetId, a])));
+}
+
+/** A slot names a part of the rig `rig`: a model asset whose `partFor` is it. */
+function partSlotErrors(parts: PartsComponent, rig: string, assetById: ReadonlyMap<string, AssetRecordV3>, path: string): ModelErrorV3[] {
+  const out: ModelErrorV3[] = [];
+  for (const [slot, { asset }] of Object.entries(parts.slots)) {
+    if (asset === null) continue;
+    const record = assetById.get(asset);
+    const at = `${path}/slots/${pointerSegment(slot)}/asset`;
+    if (record === undefined || record.kind !== 'model') out.push(withFound({ code: 'asset_reference_missing', path: at, message: 'a slot wears a model asset of this project', expected: 'a model assetId' }, asset));
+    else if (record.partFor !== rig) out.push(withFound({ code: 'reference_missing', path: at, message: `the slot names "${asset}", which is not a part of this object's model "${rig}" (its Part for${record.partFor !== undefined ? ` is "${record.partFor}"` : ' is not set'})`, expected: `a model asset whose partFor is "${rig}"` }, asset));
+  }
+  return out;
 }

@@ -629,10 +629,11 @@ function scenePlaneRow(sc: unknown): { plane?: PlaneLock } {
  * A model row's settings beside its file: its LOD group, and its stamp materials (the game's voxel worlds read from them
  * which static objects their prop cells stand for). The materials ship only when `stamped`: the model file's stamp is
  * in the import cache. A model the stamp refused (too large) writes no cell, so its row must not say it does: its
- * objects keep their light shape and keep-clear box, and its model is drawn past the detail reach.
+ * objects keep their light shape and keep-clear box, and its model is drawn past the detail reach. A part names its
+ * rig (`partFor`).
  */
-function modelRowExtras(a: { readonly lod?: ManifestAssetInputV2['lod']; readonly voxelStamp?: ManifestAssetInputV2['voxelStamp'] }, stamped: boolean): Pick<ManifestAssetInputV2, 'lod' | 'voxelStamp'> {
-  return { ...(a.lod !== undefined ? { lod: a.lod } : {}), ...(a.voxelStamp !== undefined && stamped ? { voxelStamp: { ...a.voxelStamp } } : {}) };
+function modelRowExtras(a: { readonly partFor?: string; readonly lod?: ManifestAssetInputV2['lod']; readonly voxelStamp?: ManifestAssetInputV2['voxelStamp'] }, stamped: boolean): Pick<ManifestAssetInputV2, 'partFor' | 'lod' | 'voxelStamp'> {
+  return { ...(a.partFor !== undefined ? { partFor: a.partFor } : {}), ...(a.lod !== undefined ? { lod: a.lod } : {}), ...(a.voxelStamp !== undefined && stamped ? { voxelStamp: { ...a.voxelStamp } } : {}) };
 }
 
 /**

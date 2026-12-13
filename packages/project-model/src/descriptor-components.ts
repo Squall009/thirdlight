@@ -31,6 +31,7 @@ import { instancePaintField } from './vertex-paint-descriptor';
 import { MAX_MATERIAL_PARAMETERS, MAX_MATERIAL_SLOTS } from './materials';
 import { DEFAULT_COLLIDER_DEPTH, MAX_COLLIDER_DEPTH } from './shape-2d-3d';
 import { SOCKET_ATTACH_CONFLICTS, SOCKET_ATTACH_LIMITS } from './sockets';
+import { MODEL_SKELETON_MODES } from './parts';
 import { MODE_BLENDS, MODE_DEFAULTS, MODE_LIMITS, MODE_PHYSICS, MODE_UNGROUPED } from './modes';
 import { CAMERA_BLENDS, CAMERA_EXPOSURE_METERING, CAMERA_OCCLUSION_MODES, CAMERA_PATH_LIMITS, CAMERA_RAIL_MODES, CAMERA_REGION_DEFAULTS, CAMERA_REGION_LIMITS, VIRTUAL_CAMERA_DEFAULTS as VCD, VIRTUAL_CAMERA_LIMITS as VCL, VIRTUAL_CAMERA_RIGS } from './cameras';
 import { MAX_LEN } from './validate';
@@ -93,6 +94,7 @@ export const model: ComponentDescriptor = {
       list('screenSizes', 'Switch sizes', `Below each screen size (the share of the view's height the piece covers) the next level takes over; decreasing, each in (0, 1], 1-${LOD_SCREEN_SIZES_MAX}.`, num('*', 'Size', 'A screen size.', { min: 0, minExclusive: true, max: 1, step: 0.001 }), { minItems: 1, maxItems: LOD_SCREEN_SIZES_MAX }),
       num('cullSize', 'Cull size', 'Below this screen size the object is not drawn (absent: always drawn; less than 1).', { min: 0, minExclusive: true, max: 1, maxExclusive: true, step: 0.001 }),
     ]),
+    enm('skeleton', 'Skeleton', 'Shared: its skinned meshes draw from one bone palette (one skeleton for the whole model) instead of a copy each. A model wearing parts always shares one.', MODEL_SKELETON_MODES, { labels: { shared: 'Shared' } }),
   ]),
   add: { kind: 'pick', value: { asset: {} }, pick: ['asset/assetId'] },
   handles: [],

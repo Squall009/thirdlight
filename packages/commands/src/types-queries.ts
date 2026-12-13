@@ -47,6 +47,8 @@ export interface AssetSummary {
   voxelStamp?: import('@thirdlight/project-model').ModelVoxelStamp;
   /** Model only: an animation-only file whose clips play on this model asset's rig. */
   clipsFor?: string;
+  /** Model only: a part worn on this model asset's rig. */
+  partFor?: string;
   /** Model only: the "extract textures" import setting is on. */
   extractTextures?: true;
   /** Model only: the texture asset each extracted image of the file became (image index → assetId). */

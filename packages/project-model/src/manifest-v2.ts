@@ -260,6 +260,8 @@ export interface CapturedAssetV3 {
   textures?: Record<string, string>;
   /** Model only: an animation-only file whose clips play on this model asset's rig. */
   clipsFor?: string;
+  /** Model only: a part worn on this model asset's rig (`parts.ts`). */
+  partFor?: string;
   /** Model only: its LOD group settings (absent: the defaults). */
   lod?: import('./model-lod').ModelLodSettings;
   /** Model only: what of it counts as an occluder (absent: auto; `model-occluders.ts`). */
@@ -320,6 +322,8 @@ export interface ManifestAssetInputV2 {
   textures?: Record<string, string>;
   /** Model only: an animation-only file whose clips play on this model asset's rig. */
   clipsFor?: string;
+  /** Model only: a part worn on this model asset's rig (`parts.ts`). */
+  partFor?: string;
   /** Model only: its LOD group settings (absent: the defaults). */
   lod?: import('./model-lod').ModelLodSettings;
   /** Model only: what of it counts as an occluder (absent: auto; `model-occluders.ts`). */
@@ -695,6 +699,8 @@ export function captureContentViewV3(
       ...(record.materials !== undefined ? { materials: { ...record.materials } } : {}),
       ...(record.textures !== undefined ? { textures: { ...record.textures } } : {}),
       ...(record.clipsFor !== undefined ? { clipsFor: record.clipsFor } : {}),
+      // Set only (the digests of projects without parts are unchanged).
+      ...(record.kind === 'model' && record.partFor !== undefined ? { partFor: record.partFor } : {}),
       // Set only (the digests of projects without LOD settings are unchanged).
       ...(record.kind === 'model' && record.lod !== undefined ? { lod: lodCopy(record.lod) } : {}),
       // Set only (auto is the default: the digests of projects without the setting are unchanged).
@@ -825,6 +831,7 @@ export function manifestAssetRow(a: ManifestAssetInputV2): Record<string, unknow
     ...(a.materials !== undefined ? { materials: canonicalMaterialMapping(a.materials) } : {}),
     ...(a.textures !== undefined ? { textures: { ...a.textures } } : {}),
     ...(a.clipsFor !== undefined ? { clipsFor: a.clipsFor } : {}),
+    ...(a.partFor !== undefined && a.kind === 'model' ? { partFor: a.partFor } : {}),
     ...(a.lod !== undefined && a.kind === 'model' ? { lod: lodCopy(a.lod) } : {}),
     ...((a.occluder === 'occ' || a.occluder === 'none') && a.kind === 'model' ? { occluder: a.occluder } : {}),
     ...(a.voxelStamp !== undefined && a.kind === 'model' ? { voxelStamp: { ...a.voxelStamp } } : {}),

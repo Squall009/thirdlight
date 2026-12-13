@@ -11,6 +11,12 @@
  * clears it. The resulting-state check refuses a missing or non-model rig,
  * the asset itself and a rig that is itself clips-only.
  *
+ * `partFor` (model only, v4): marks a part (a skinned mesh made on another
+ * model's skeleton) worn in objects' `parts` slots; null clears it. Refused
+ * `part_bones_missing` when the part has a bone the rig lacks
+ * (`part-options.ts`); the resulting-state check refuses the rest as for
+ * `clipsFor`.
+ *
  * `loadType` and `preload` (audio only): how the game holds the file
  * (decode on load, decode while playing, stream; null = the default for its
  * length) and whether it is read with its scene (true, stored as absence) or
@@ -42,6 +48,7 @@
 import { canonicalModelLod, type ModelLodSettings, type ModelVoxelStamp } from '@thirdlight/project-model';
 
 import { assetKindMismatch, assetNotFound } from './errors';
+import { partBonesRefusal } from './part-options';
 import { contentOf, type OpInput } from './content-ops';
 import { deepClone, gateResultState, type OpOutcome } from './ops';
 import { assetKindOf } from './v3';
@@ -51,7 +58,7 @@ export function applySetAssetOptions(input: OpInput, args: SetAssetOptionsArgs):
   const catalog = contentOf(input.content);
   const existing = (catalog.assets as unknown as CommandAssetRecord[]).find((a) => a.assetId === args.assetId);
   if (existing === undefined) return { ok: false, error: assetNotFound(args.assetId) };
-  const modelOnly = args.vertexColors !== undefined || args.materials !== undefined || args.clipsFor !== undefined || args.lod !== undefined || args.occluder !== undefined || args.voxelStamp !== undefined;
+  const modelOnly = args.vertexColors !== undefined || args.materials !== undefined || args.clipsFor !== undefined || args.partFor !== undefined || args.lod !== undefined || args.occluder !== undefined || args.voxelStamp !== undefined;
   if (modelOnly && assetKindOf(existing) !== 'model') return { ok: false, error: assetKindMismatch(args.assetId, 'model', assetKindOf(existing)) };
   const audioOnly = args.loadType !== undefined || args.preload !== undefined;
   if (audioOnly && assetKindOf(existing) !== 'audio') return { ok: false, error: assetKindMismatch(args.assetId, 'audio', assetKindOf(existing)) };
@@ -69,6 +76,14 @@ export function applySetAssetOptions(input: OpInput, args: SetAssetOptionsArgs):
   if (args.clipsFor !== undefined) {
     const { clipsFor: _c, ...rest } = next as CommandAssetRecord & { clipsFor?: string };
     next = (args.clipsFor === null ? rest : { ...rest, clipsFor: args.clipsFor }) as CommandAssetRecord;
+  }
+  if (args.partFor !== undefined) {
+    const { partFor: _pf, ...rest } = next as CommandAssetRecord & { partFor?: string };
+    next = (args.partFor === null ? rest : { ...rest, partFor: args.partFor }) as CommandAssetRecord;
+    if (args.partFor !== null) {
+      const refused = partBonesRefusal(next, (catalog.assets as unknown as CommandAssetRecord[]).find((a) => a.assetId === args.partFor && assetKindOf(a) === 'model'));
+      if (refused !== null) return { ok: false, error: refused };
+    }
   }
   if (args.loadType !== undefined) {
     const { loadType: _l, ...rest } = next as CommandAssetRecord & { loadType?: string };

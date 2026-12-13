@@ -13,7 +13,7 @@
  * No I/O, no transport, no renderer: values in, values out.
  */
 
-import { CONTROLLER_FIELDS, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS, INTERACTOR_FIELDS, validateInteractorComponent, VOXEL_WORLD_FIELDS, validateVoxelWorldComponent, VOXEL_STRUCTURE_FIELDS, validateVoxelStructureComponent, VOXEL_PORTAL_FIELDS, validateVoxelPortalComponent, WATER_BODY_FIELDS, validateWaterBodyComponent, FOG_BODY_FIELDS, validateFogBodyComponent, validateDecalComponent, validateVertexPaintComponent, validateWindZoneComponent } from '@thirdlight/project-model';
+import { CONTROLLER_FIELDS, DECAL_FIELDS, VERTEX_PAINT_FIELDS, WIND_ZONE_FIELDS, INTERACTOR_FIELDS, validateInteractorComponent, VOXEL_WORLD_FIELDS, validateVoxelWorldComponent, VOXEL_STRUCTURE_FIELDS, validateVoxelStructureComponent, VOXEL_PORTAL_FIELDS, validateVoxelPortalComponent, WATER_BODY_FIELDS, validateWaterBodyComponent, FOG_BODY_FIELDS, validateFogBodyComponent, PARTS_FIELDS, validatePartsComponent, validateDecalComponent, validateVertexPaintComponent, validateWindZoneComponent } from '@thirdlight/project-model';
 import { CAMERA_PATH_FIELDS, CAMERA_REGION_FIELDS, VIRTUAL_CAMERA_FIELDS, validateCameraPathComponent, validateCameraRegionComponent, validateVirtualCameraComponent, validateProbeVolumeComponent } from '@thirdlight/project-model';
 import { validateRetiredValue } from '@thirdlight/project-model';
 import { ANIMATION_ROLE_KEYS, validateBehaviorGroupComponent } from '@thirdlight/project-model';
@@ -97,6 +97,8 @@ export const COMPONENT_FIELD_ORDER_V3: Record<V3OwnedComponent, readonly string[
   voxelPortal: VOXEL_PORTAL_FIELDS,
   waterBody: WATER_BODY_FIELDS,
   fogBody: FOG_BODY_FIELDS,
+  // The slots a model wears (project-model parts.ts; `slots` is replaced whole).
+  parts: PARTS_FIELDS,
 };
 
 /**
@@ -108,7 +110,7 @@ export const COMPONENT_FIELD_ORDER: Record<OwnedComponent, readonly string[]> = 
   box: ['size', 'material', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough'],
   camera: ['type', 'fovY', 'near', 'far'],
   // The piece of a multi-piece file is an Inspector field too.
-  model: ['asset', 'piece', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough', 'scatter', 'affectsLighting', 'stamp', 'stampNoCollide', 'lod'],
+  model: ['asset', 'piece', 'castShadow', 'receiveShadow', 'lightLayers', 'localLights', 'decalLayers', 'occluder', 'seeThrough', 'scatter', 'affectsLighting', 'stamp', 'stampNoCollide', 'lod', 'skeleton'],
   // The shape, the one-way flag, the collision layers, the plane lock and the 2D shapes' depth (all optional).
   collider: ['shape', 'oneWay', 'layers', 'plane', 'depth'],
   // The capsule, then the movement tuning (all optional; `null` goes back to the default).
@@ -184,6 +186,8 @@ export const V3_COMPONENTS: readonly V3OwnedComponent[] = [
   'voxelPortal',
   'waterBody',
   'fogBody',
+  // v4 scenes only.
+  'parts',
 ];
 
 /** Every component `setComponent` may address. */
@@ -295,6 +299,9 @@ export function validateV3ComponentValue(
       break;
     case 'fogBody':
       validateFogBodyComponent(value, path, errors as unknown as Parameters<typeof validateFogBodyComponent>[2]);
+      break;
+    case 'parts':
+      validatePartsComponent(value, path, errors as unknown as Parameters<typeof validatePartsComponent>[2]);
       break;
     case 'socketAttach':
       validateSocketAttachComponent(value, path, errors as unknown as Parameters<typeof validateSocketAttachComponent>[2]);

@@ -49,8 +49,7 @@ export const M2_GLTF_TOOLCHAIN = Object.freeze({ three: '0.186.0' });
  * still apply first.
  */
 /** Skinned models: skins per file, joints per skin, morph targets per primitive. */
-export const MODEL_MAX_SKINS = 4;
-export const MODEL_MAX_SKIN_JOINTS = 128;
+export { MODEL_MAX_SKINS, MODEL_MAX_SKIN_JOINTS } from '@thirdlight/project-model/limits';
 export const MODEL_MAX_MORPH_TARGETS = 32;
 
 export const ANIMATION_PROFILE_MAX_CLIPS = 8;
