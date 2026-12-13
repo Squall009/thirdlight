@@ -307,8 +307,8 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.6 | done — `ctx.parts` (set, clear, get, slots, setMany; graph nodes), slots in entity access's written fields (digest, save, reset, worker frame), page sync, failures to problems/observe; 3 tests (page+worker), 0ef3e44ed |
 | 57.7 | done — prefab slots as defaults, slot overrides survive prefab edits, spawned/networked/pooled copies wear their slots (no new path); v4 `partFor`/`clipsFor` check fix; 2 tests (runtime+page, HTTP), 00292e38f |
 | 57.8 | done — slot picker of the rig's parts only (`queryIndex partFor`), empty new slot, "Part for" field with the refusal shown, slot edits worn in place in the Scene view, picks on parts select the object; 4 tests (HTTP + Node); look unverified, 3f6f4b27f |
-| 57.9 | done — `tl_docs` component.parts/ctx.parts (reference regenerated), observe `parts` with drawnByLevel, culled, skeletonUpdates, draws; index `partFor` over MCP; 2 tests (MCP + real backend), COMMIT9 |
-| 57.10 | done — every part of a shipped rig ships (captured view), parts out of the simulation's rigs, the bind check (`part-binds.ts`, one rule with the page) into export warnings and Play Problems; static serve: 150 wearers, 1 fetch; 3 tests, COMMIT10 |
+| 57.9 | done — `tl_docs` component.parts/ctx.parts (reference regenerated), observe `parts` with drawnByLevel, culled, skeletonUpdates, draws; index `partFor` over MCP; 2 tests (MCP + real backend), b9cfc5e6e |
+| 57.10 | done — every part of a shipped rig ships (captured view), parts out of the simulation's rigs, the bind check (`part-binds.ts`, one rule with the page) into export warnings and Play Problems; static serve: 150 wearers, 1 fetch; 3 tests, 7ebf40d64 |
 | 57.11–57.12 | not started (approved 2026-12-13) |
 
 ## Results
