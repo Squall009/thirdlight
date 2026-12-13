@@ -13,7 +13,7 @@
  * The rig a part is worn on, the part and the perf bench's figure are all
  * this one builder, so their joints agree by construction (names, binds).
  */
-import { glbBytes, mulberry32 } from '@thirdlight/shared';
+import { glbBytes, invertMat4, mat4, mulMat4, mulberry32 } from '@thirdlight/shared';
 
 const FLOAT = 5126;
 const U16 = 5123;
@@ -81,6 +81,16 @@ export interface SkinnedFigureOptions {
   skinOrder?: readonly number[];
   /** `false`: no clip. */
   clip?: boolean;
+  /** Several meshes on the one skin, each its span in joint units (default one mesh, `from`–`to`). */
+  meshes?: readonly { readonly from: number; readonly to: number }[];
+  /**
+   * The whole bind moved: every inverse bind is IBM × C and the vertices are
+   * stored as C⁻¹ × p (column-major 4×4), so the file skins to the same place
+   * as one bound plainly.
+   */
+  bindTransform?: readonly number[];
+  /** One joint's inverse bind moved by an extra translation (no single transform then fits the chain's binds). */
+  bindOffset?: { readonly joint: number; readonly by: readonly [number, number, number] };
   /** Ring radius (m) about the chain (default 0.18 + a wave). */
   radius?: number;
   generator?: string;
@@ -105,21 +115,25 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
   const g = new GlbData();
   const nodes: Record<string, unknown>[] = [];
   const meshes: Record<string, unknown>[] = [];
-  const top = joints * segment;
-  // Node 0 the mesh (when there is one), then the chain.
-  const first = withMesh ? 1 : 0;
-  if (withMesh) {
-    const rings = Math.max(1, Math.round((to - from) * ringsPerJoint));
+  const spans = withMesh ? (o.meshes ?? [{ from, to }]) : [];
+  const bind = o.bindTransform;
+  const unbind = bind !== undefined ? invertMat4(mat4(), bind) : null;
+  // The mesh nodes first (when there are any), then the chain.
+  const first = spans.length;
+  spans.forEach((span, m) => {
+    const rings = Math.max(1, Math.round((span.to - span.from) * ringsPerJoint));
     const verts = (rings + 1) * (sides + 1);
     const pos = new Float32Array(verts * 3);
     const nrm = new Float32Array(verts * 3);
     const jnt = new Uint8Array(verts * 4);
     const wgt = new Float32Array(verts * 4);
     let k = 0;
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
     let yMin = Infinity;
     let yMax = -Infinity;
     for (let r = 0; r <= rings; r += 1) {
-      const f = from + (r / rings) * (to - from);
+      const f = span.from + (r / rings) * (span.to - span.from);
       const y = f * segment;
       const j0 = Math.min(joints - 1, Math.floor(f));
       const j1 = Math.min(joints - 1, j0 + 1);
@@ -129,8 +143,21 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
       yMax = Math.max(yMax, y);
       for (let c = 0; c <= sides; c += 1) {
         const a = (c / sides) * Math.PI * 2;
-        pos.set([Math.cos(a) * rad, y, Math.sin(a) * rad], k * 3);
-        nrm.set([Math.cos(a), 0, Math.sin(a)], k * 3);
+        let p = [Math.cos(a) * rad, y, Math.sin(a) * rad];
+        let n = [Math.cos(a), 0, Math.sin(a)];
+        if (unbind !== null) {
+          const u = unbind;
+          p = [0, 1, 2].map((i) => u[i]! * p[0]! + u[4 + i]! * p[1]! + u[8 + i]! * p[2]! + u[12 + i]!);
+          const nl = [0, 1, 2].map((i) => u[i]! * n[0]! + u[4 + i]! * n[1]! + u[8 + i]! * n[2]!);
+          const len = Math.hypot(nl[0]!, nl[1]!, nl[2]!) || 1;
+          n = nl.map((x) => x / len);
+        }
+        pos.set(p, k * 3);
+        nrm.set(n, k * 3);
+        for (let i = 0; i < 3; i += 1) {
+          lo[i] = Math.min(lo[i]!, pos[k * 3 + i]!);
+          hi[i] = Math.max(hi[i]!, pos[k * 3 + i]!);
+        }
         jnt.set([slot.get(j0) ?? 0, slot.get(j1) ?? 0, 0, 0], k * 4);
         wgt.set([1 - w1, w1, 0, 0], k * 4);
         k += 1;
@@ -146,18 +173,26 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
         i += 6;
       }
     }
+    // Plain figures keep the bounds they always wrote (the cached bench files are byte-stable).
     const reach = o.radius ?? 0.25;
-    const POS = g.accessor(pos, FLOAT, verts, 'VEC3', { min: [-reach, yMin, -reach], max: [reach, yMax, reach] }, ARRAY);
+    const bounds = unbind === null ? { min: [-reach, yMin, -reach], max: [reach, yMax, reach] } : { min: lo.map(Math.fround), max: hi.map(Math.fround) };
+    const POS = g.accessor(pos, FLOAT, verts, 'VEC3', bounds, ARRAY);
     const NRM = g.accessor(nrm, FLOAT, verts, 'VEC3', {}, ARRAY);
     const JNT = g.accessor(jnt, U8, verts, 'VEC4', {}, ARRAY);
     const WGT = g.accessor(wgt, FLOAT, verts, 'VEC4', {}, ARRAY);
     const IDX = g.accessor(idx, U16, idx.length, 'SCALAR', {}, ELEMENTS);
-    meshes.push({ name: 'figure', primitives: [{ attributes: { POSITION: POS, NORMAL: NRM, ...(withSkin ? { JOINTS_0: JNT, WEIGHTS_0: WGT } : {}) }, indices: IDX, material: 0 }] });
-    nodes.push({ name: 'figure', mesh: 0, ...(withSkin ? { skin: 0 } : {}) });
-  }
+    const meshName = spans.length === 1 ? 'figure' : `figure${m}`;
+    meshes.push({ name: meshName, primitives: [{ attributes: { POSITION: POS, NORMAL: NRM, ...(withSkin ? { JOINTS_0: JNT, WEIGHTS_0: WGT } : {}) }, indices: IDX, material: 0 }] });
+    nodes.push({ name: meshName, mesh: m, ...(withSkin ? { skin: 0 } : {}) });
+  });
   // Joint j sits at j × segment; its inverse bind matrix moves it back to the origin (column-major).
   const ibm = new Float32Array(order.length * 16);
-  order.forEach((j, k) => ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -j * segment, 0, 1], k * 16));
+  order.forEach((j, k) => {
+    let m: ArrayLike<number> = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -j * segment, 0, 1];
+    if (o.bindOffset !== undefined && o.bindOffset.joint === j) m = mulMat4(mat4(), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...o.bindOffset.by, 1], m);
+    if (bind !== undefined) m = mulMat4(mat4(), m, bind);
+    ibm.set(m, k * 16);
+  });
   const IBM = withSkin ? g.accessor(ibm, FLOAT, order.length, 'MAT4') : -1;
   for (let j = 0; j < joints; j += 1) nodes.push({ name: name(j), ...(j > 0 ? { translation: [0, segment, 0] } : {}), ...(j + 1 < joints ? { children: [first + j + 1] } : {}) });
   const samplers: Record<string, unknown>[] = [];
@@ -181,10 +216,10 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
     {
       asset: { version: '2.0', generator: o.generator ?? 'thirdlight test skinned figure' },
       scene: 0,
-      scenes: [{ nodes: withMesh ? [0, 1] : [0] }],
+      scenes: [{ nodes: [...spans.map((_, m) => m), first] }],
       nodes,
       ...(withSkin ? { skins: [{ joints: order.map((j) => first + j), inverseBindMatrices: IBM, skeleton: first }] } : {}),
-      ...(withMesh ? { meshes, materials: [{ name: o.materialName ?? 'figure', pbrMetallicRoughness: { baseColorFactor: [0.75, 0.45, 0.3, 1], metallicFactor: 0, roughnessFactor: 0.7 } }] } : {}),
+      ...(spans.length > 0 ? { meshes, materials: [{ name: o.materialName ?? 'figure', pbrMetallicRoughness: { baseColorFactor: [0.75, 0.45, 0.3, 1], metallicFactor: 0, roughnessFactor: 0.7 } }] } : {}),
       ...(channels.length > 0 ? { animations: [{ name: 'idle', samplers, channels }] } : {}),
       accessors: g.accessors,
       bufferViews: g.views,

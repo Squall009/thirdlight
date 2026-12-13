@@ -52,7 +52,8 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { M2_GLTF_EXTENSION_ALLOWLIST, MODEL_JSON_CHUNK_BYTES_MAX, modelNodePaths } from '@thirdlight/project-model';
+import { M2_GLTF_EXTENSION_ALLOWLIST, MODEL_JSON_CHUNK_BYTES_MAX, modelNodePaths, readModelSkins, type ModelSkinBones } from '@thirdlight/project-model';
+import { SKIN_INDEX_KEY } from './model-parts';
 import { sharedKtx2Loader } from './ktx2';
 import {
   visualLoadFailure,
@@ -220,6 +221,31 @@ function nameMeshesForPaint(gltf: GLTF, json: Readonly<Record<string, unknown>>)
   }
 }
 
+/**
+ * Mark each skinned mesh with the file's skin it is bound by (the shared
+ * skeleton orders its palette by skin), and read a file's skins when it has
+ * bones but no skinned mesh (three builds no skeleton for a skeleton file).
+ */
+function skinsOf(gltf: GLTF, json: Readonly<Record<string, unknown>>, bytes: Uint8Array): readonly ModelSkinBones[] | undefined {
+  const nodes = Array.isArray(json['nodes']) ? (json['nodes'] as { skin?: unknown }[]) : [];
+  let skinned = false;
+  try {
+    const assoc = gltf.parser.associations as Map<Object3D, { nodes?: number } | undefined>;
+    gltf.scene.traverse((o) => {
+      if ((o as { isSkinnedMesh?: boolean }).isSkinnedMesh !== true) return;
+      skinned = true;
+      const node = assoc.get(o)?.nodes ?? (o.parent !== null ? assoc.get(o.parent)?.nodes : undefined);
+      const skin = node !== undefined ? nodes[node]?.skin : undefined;
+      if (typeof skin === 'number') o.userData[SKIN_INDEX_KEY] = skin;
+    });
+  } catch {
+    /* the association map is the loader's own record: without it the meshes keep the hierarchy's order */
+  }
+  if (skinned) return undefined;
+  const read = readModelSkins(bytes);
+  return read.ok && read.skins.length > 0 ? read.skins : undefined;
+}
+
 /** Collect every GPU resource this load owns (scene graph + parser cache). */
 function collectOwned(gltf: GLTF): OwnedSets {
   const geometries = new Set<BufferGeometry>();
@@ -296,6 +322,7 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
       }
 
       nameMeshesForPaint(gltf, guard.json);
+      const skins = skinsOf(gltf, guard.json, bytes);
       const owned = collectOwned(gltf);
       // A material's copy of an asset's texture (a UV set or transform of its own) belongs to this load too.
       gltf.scene.traverse((o) => {
@@ -349,6 +376,7 @@ export function createGltfLoaderPort(options: GltfLoaderPortOptions = {}): GlbLo
         // SkeletonUtils.clone rebinds skinned meshes to the clone's own bones
         // (Object3D.clone would leave them driven by the original skeleton).
         createInstance: () => cloneSkinned(gltf.scene),
+        ...(skins !== undefined ? { skins } : {}),
         dispose: release,
         ownership: {
           geometries: owned.geometries.size,

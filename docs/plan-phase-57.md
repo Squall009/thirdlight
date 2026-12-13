@@ -267,6 +267,12 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 57.2: a model import header cached before skins were recorded (no `skin` list) is inspected again once; a model header now always holds the list (empty: no bones).
 - 57.2: a skeleton-only file is any mesh-less file with at least one node (bones alone, or with clips); its bones over 128 are refused by the skin joint cap; an unreadable inverse bind accessor (compressed) leaves the joints recorded and the binds to the page.
 - 57.2: a part's generated levels share the import cache key of the same file's unskinned conversion (`convertedFrom` unchanged); a `partFor` change does not remake levels until the next reimport.
+- 57.3: the option reaches the realization as `modelShared`: a model with `skeleton: 'shared'` or any object carrying `parts` (every slot empty too, so a first part never makes the rig again).
+- 57.3: palette entries are (bone, inverse bind within `PART_BIND_TOLERANCE` = 1e-3 relative); a mesh off palette order draws a geometry copy made once per (geometry, joint map), freed with the geometry.
+- 57.3: C is solved from the part's first joint (each palette entry of its name tried) and checked on every joint; each part mesh gets its own C.
+- 57.3: the loader marks each skinned mesh's skin index and reads a skeleton file's skins (`LoadedGlb.skins`); `fileRoot()` gives a part's parsed hierarchy, so its bones are never cloned.
+- 57.3: a part file's unskinned meshes are not worn; a part with no skinned mesh is refused `part_not_skinned`.
+- 57.3: the role-controller attach moved out of `createModelsRealization` (971 → 939 lines) to make room for the parts call.
 
 ## Progress
 
@@ -275,7 +281,8 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.0 | done — three r187 latest (nothing to assess), D1400–D1449 reserved, §2 confirmed, before bench (a)/(b) in Results, f0ba84ae7 |
 | 57.1 | done — `partFor`, `skin`, `parts`, `model.skeleton`; `part_bones_missing`; slot rig check; 4 HTTP + 6 unit tests, 6040c04ff |
 | 57.2 | done — `readModelSkins`; proposals and every publish path carry `skin`; skeleton-only GLBs import; part LODs keep the skin; 6 tests, 456396056 |
-| 57.3–57.12 | not started (approved 2026-12-13) |
+| 57.3 | done — `model.skeleton: 'shared'` and parts holders on one `Skeleton` (union palette), part prepare with joint remap and common C; 8 tests, COMMIT |
+| 57.4–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 

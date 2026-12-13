@@ -262,6 +262,8 @@ export interface ModelsRealizationContext {
   readonly modelPieces?: ReadonlyMap<string, string>;
   /** `model` entities with LOD switch points of their own (their component's `lod`, over the model's). */
   readonly modelLods?: ReadonlyMap<string, ModelLodSettings>;
+  /** `model` entities whose skinned meshes draw from one skeleton (absent: a skeleton copy per mesh). */
+  readonly modelShared?: ReadonlySet<string>;
   /** Project materials, and an entity's own material mapping. */
   readonly materialLibrary?: MaterialLibrary | null;
   readonly entityMaterials?: (entityId: string) => Readonly<Record<string, string>> | null;
@@ -308,6 +310,7 @@ export interface ModelsRealization {
     readonly models: ReadonlyMap<string, string>;
     readonly pieces?: ReadonlyMap<string, string>;
     readonly lods?: ReadonlyMap<string, ModelLodSettings>;
+    readonly shared?: ReadonlySet<string>;
     readonly animations: ReadonlyMap<string, { readonly assetId: string; readonly version: number }>;
     readonly instances: ReadonlyMap<string, InstanceSetRef>;
     readonly paints?: ReadonlyMap<string, readonly VertexPaintMesh[]>;
@@ -388,9 +391,9 @@ export interface InstanceSetRef {
 
 
 /** The instance options for a model row: its piece, vertex-colour mode, occluder, and LOD switch points (`lod`: a placement's own, over the model's). */
-function instanceOptionsOf(row: SceneAdapterModelAsset | undefined, piece: string | undefined, lod: ModelLodSettings | undefined): CreateInstanceOptions {
+function instanceOptionsOf(row: SceneAdapterModelAsset | undefined, piece: string | undefined, lod: ModelLodSettings | undefined, shared = false): CreateInstanceOptions {
   const levels = lod ?? row?.lod;
-  return { ...(piece !== undefined ? { piece } : {}), vertexColors: row?.vertexColors ?? 'data', ...(levels !== undefined ? { lod: levels } : {}), ...(row?.occluder !== undefined ? { occluder: row.occluder } : {}) };
+  return { ...(shared ? { skeleton: 'shared' as const } : {}), ...(piece !== undefined ? { piece } : {}), vertexColors: row?.vertexColors ?? 'data', ...(levels !== undefined ? { lod: levels } : {}), ...(row?.occluder !== undefined ? { occluder: row.occluder } : {}) };
 }
 
 // ---- block validation (fail-fast) ------------------
@@ -540,6 +543,43 @@ class ModelFileError extends Error {
   }
 }
 
+/**
+ * The committed mapping's stage 5–6 re-check (rule 7): a mismatching mapping
+ * is the hard `animation_role_unresolved` — the model renders statically at
+ * its committed transform, one bounded diagnostic, the run proceeds.
+ */
+function attachRoleController(
+  rec: AttachedModel,
+  entry: SceneAdapterModelAnimation | undefined,
+  version: number,
+  viewFor: () => AnimationRoleView | null,
+  crossfadeSeconds: number | undefined,
+  live: Set<AnimationRoleController>,
+): void {
+  if (entry === undefined || entry.version !== version) return;
+  // Pre-commit (no committed view yet): the constant neutral motion — the accepted pure selector then yields `idle`.
+  const controllerRes = createAnimationRoleController(rec.instance, () => viewFor() ?? { stepIndex: 0, playerMotion: { speed: 0, grounded: true } }, crossfadeSeconds);
+  if (controllerRes.ok !== true) {
+    rec.roleUnresolved = true;
+    rec.diagnosticCode = controllerRes.error.code;
+    return;
+  }
+  const setRes = controllerRes.controller.setRoles(entry.roles, entry.version);
+  if (setRes.ok === true) {
+    rec.controller = controllerRes.controller;
+    live.add(controllerRes.controller);
+    return;
+  }
+  // Mismatch: the model stays attached, static; the (action-less) controller is released.
+  rec.roleUnresolved = true;
+  rec.diagnosticCode = setRes.error.code;
+  try {
+    controllerRes.controller.dispose();
+  } catch {
+    /* best effort */
+  }
+}
+
 export function createModelsRealization(ctx: ModelsRealizationContext): {
   readonly ok: true;
   readonly realization: ModelsRealization;
@@ -591,6 +631,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   const instanceEntities = new Map(ctx.instanceEntities ?? []);
   const modelPieces = new Map(ctx.modelPieces ?? []);
   const modelLods = new Map(ctx.modelLods ?? []);
+  const modelShared = new Set(ctx.modelShared ?? []);
   const paintOn = ctx.vertexPaint !== false;
   const modelPaint = new Map(paintOn ? (ctx.modelPaint ?? []) : []);
   /** An instance set's paint as drawn (none with paint off). */
@@ -620,7 +661,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     const mapping = mappingFor(entityId, assetId);
     return lib !== undefined && lib !== null && mapping !== null ? lib.apply(root, mapping, ctx.entityMaterialParams?.(entityId) ?? null) : null;
   };
-  const instanceOptions = (assetId: string, piece: string | undefined, lod?: ModelLodSettings): CreateInstanceOptions => instanceOptionsOf(rowsByAsset.get(assetId), piece, lod);
+  const instanceOptions = (assetId: string, piece: string | undefined, lod?: ModelLodSettings, shared?: boolean): CreateInstanceOptions => instanceOptionsOf(rowsByAsset.get(assetId), piece, lod, shared);
   const attached = new Map<string, AttachedModel>(); // entityId → attached model
   const attachedSets = new Map<string, AttachedInstanceSet>(); // entityId → instanced meshes
   const liveControllers = new Set<AnimationRoleController>();
@@ -890,7 +931,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (paintPending(entityId)) continue;
       const holder = ctx.holderFor(entityId);
       if (holder === null) continue; // defensive: no holder — skip (bounded)
-      const created = resource.createInstance(instanceOptions(assetId, modelPieces.get(entityId), modelLods.get(entityId)));
+      const created = resource.createInstance(instanceOptions(assetId, modelPieces.get(entityId), modelLods.get(entityId), modelShared.has(entityId)));
       if (created.ok === false) {
         // Defensive residual (the loader already validated the hierarchy):
         // count as a hard failure of this entity's realization, keep going.
@@ -917,43 +958,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       attached.set(entityId, rec);
       rec.undoMaterials = applyMaterials(entityId, assetId, instance.root);
       ctx.onAttached?.(entityId, instance.root);
-      // The committed mapping's stage 5–6 re-check (rule 7):
-      // a mismatching mapping is the hard `animation_role_unresolved` —
-      // the model renders statically at its committed transform, one
-      // bounded diagnostic, the run proceeds.
       const anim = modelAnimationEntities.get(entityId);
-      if (anim !== undefined && anim.assetId === assetId) {
-        const entry = ctx.models.animation.find((a) => a.entityId === entityId);
-        if (entry !== undefined && entry.version === anim.version) {
-          // Pre-commit (no committed view yet): the constant neutral motion —
-          // the accepted pure selector then yields `idle`.
-          const controllerRes = createAnimationRoleController(
-            instance,
-            () => ctx.viewFor(entityId) ?? { stepIndex: 0, playerMotion: { speed: 0, grounded: true } },
-            ctx.models.crossfadeSeconds,
-          );
-          if (controllerRes.ok === true) {
-            const setRes = controllerRes.controller.setRoles(entry.roles, entry.version);
-            if (setRes.ok === true) {
-              rec.controller = controllerRes.controller;
-              liveControllers.add(controllerRes.controller);
-            } else {
-              // Mismatch: the model stays attached, static; the (action-less)
-              // controller is released.
-              rec.roleUnresolved = true;
-              rec.diagnosticCode = setRes.error.code;
-              try {
-                controllerRes.controller.dispose();
-              } catch {
-                /* best effort */
-              }
-            }
-          } else {
-            rec.roleUnresolved = true;
-            rec.diagnosticCode = controllerRes.error.code;
-          }
-        }
-      }
+      if (anim !== undefined && anim.assetId === assetId) attachRoleController(rec, ctx.models.animation.find((a) => a.entityId === entityId), anim.version, () => ctx.viewFor(entityId), ctx.models.crossfadeSeconds, liveControllers);
     }
     for (const [entityId, ref] of instanceEntities) {
       if (ref.assetId === assetId) attachInstanceSet(entityId, ref);
@@ -1403,6 +1409,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       for (const [id, assetId] of entities.models) modelEntities.set(id, assetId);
       for (const [id, piece] of entities.pieces ?? []) modelPieces.set(id, piece);
       for (const [id, lod] of entities.lods ?? []) modelLods.set(id, lod);
+      for (const id of entities.shared ?? []) modelShared.add(id);
       for (const [id, anim] of entities.animations) modelAnimationEntities.set(id, anim);
       for (const [id, ref] of entities.instances) instanceEntities.set(id, ref);
       if (paintOn) for (const [id, records] of entities.paints ?? []) modelPaint.set(id, records);
@@ -1426,6 +1433,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         instanceEntities.delete(id);
         modelPieces.delete(id);
         modelLods.delete(id);
+        modelShared.delete(id);
         modelPaint.delete(id);
         // Its file (and an animation-only file its animator played) is let go; freed once no one holds it.
         const holder = entityHolder(id);
