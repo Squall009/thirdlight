@@ -86,7 +86,11 @@ that part is not drawn. Default for the open choice of the request: **refused, n
 
 ### 3c. One palette, parts bound to it
 
-- A rig instance gets **one `THREE.Skeleton`** in the rig's bone order; its own skinned meshes are rebound to it
+- **The shared skeleton is an option (owner 2026-12-13), never the only path.** A character's `model` component
+  gains `skeleton?: 'shared'`; absent, its skinned meshes keep their own skeleton copies exactly as today (the same
+  code runs). A character that wears parts uses the shared skeleton whatever the field says (parts bind to it). Any
+  other skinned model, with its own separate skeleton, is placed in the same scene as before.
+- A rig instance with the shared skeleton gets **one `THREE.Skeleton`** in the rig's bone order; its own skinned meshes are rebound to it
   (undoing the per-mesh copies of `SkeletonUtils.js:413`). For a rig with several skins the palette is the union of
   their joints, skin by skin in skin order, then joint order; a bone that has two different inverse binds inside the
   rig gets two entries. One palette size per rig keeps one shader variant per material (§2).
@@ -145,6 +149,7 @@ reimport).
 | P1 | `partFor` on a model asset record | `content.assets`, manifest rows, the `.tlasset` sidecar | none: absent = not a part (as `clipsFor`) |
 | P2 | `skin: [{ joints: string[] }]` on a skinned model version's import record | `content.assets[].versions[]` | none: absent = not recorded yet |
 | P3 | `parts` component `{ slots }` | scenes and prefabs | none: appended last in `V4_REGISTRY`, every stored entity's canonical bytes unchanged |
+| P5 | `skeleton?: 'shared'` on the `model` component (owner 2026-12-13) | scenes and prefabs | none: absent = today's per-mesh skeletons, canonical bytes unchanged; the canonicalizer keeps it field by field |
 | P4 | A skeleton-only GLB (no mesh) accepted as a model, so one skeleton asset can serve several bodies; its bones from its skin, else its nodes in file order with rest-pose inverse binds | import inspection | none: a file refused before now passes; nothing stored changes |
 
 ## 5. Items (the contract)
@@ -159,7 +164,7 @@ time.
 | 57.0 | **Opening.** three.js check (assess only, against `three-upgrade-checklist.md`); `df` before and after; D-block reserved. §2 confirmed: the descriptor map's fit for slots; the render graph can hold one `THREE.LOD` per character over the rig and its parts with its one rule (§3d; if it cannot, stop and go back to the reviewer). **Before bench** at low, 720p with upscaling, 30 Hz cap, on the Iris Xe: (a) 150 one-mesh characters; (b) 150 × 5 separate skinned objects each with its own animator (today's only way to show five parts). Frame, GPU and main-thread times, draws, skeleton updates, and what the per-mesh, per-pass bone buffer writes (and the previous-bone buffer with motion vectors) cost there. Bench files under the cache folder. | the counts and the bench table in Results; recorded, never a gate |
 | 57.1 | **Formats and commands** (P1–P3). `partFor` through every place `clipsFor` goes (record, canonical form, manifest rows, sidecar, editor projection); `skin` on import records; the `parts` component, canonicalizer, `PARTS_MAX_SLOTS`, prefab list. `setAssetOptions { partFor }` with the joint check; `parts` refused when a slot names an asset that is not a part of the object's rig. | unit over HTTP: a part with a bone the rig lacks refused `part_bones_missing` naming it; a part of another rig refused in a slot; canonical bytes of an existing scene unchanged; each field kept by the canonicalizer; undo restores the record |
 | 57.2 | **Import** (P2, P4). The joint lists recorded by a pure reader beside `readModelRig` (`project-model/src/model-rig.ts`); skeleton-only rig files accepted (bones from the skin, else nodes in file order with rest-pose inverse binds); generated LODs for skinned nodes of assets with `partFor` only. | unit on real files: the recorded joints equal the file's skin; a skeleton-only file with a skin and one without (nodes only) both import, and the second's bones are its nodes in file order with inverse binds equal to the inverse rest pose; a file with nothing is still refused; a skinned part gets `_LOD1…` levels that keep `JOINTS_0`/`WEIGHTS_0` and the skin index, triangle counts falling by the ratios; a skinned model without `partFor` reimports byte for byte as before |
-| 57.3 | **One palette** (§3c, first half). Each rig instance's skinned meshes on one `Skeleton` (several skins: the union in skin order, then joint order; a bone with two inverse binds two entries); a skeleton-only rig's `Skeleton` built by `model-parts.ts`; the per-(part, rig) prepare with the joint remap; the common transform C solved into the part's `bindMatrix`. | unit in Node with three: every skinned mesh of a rig instance of three meshes has the identical skeleton object (the per-frame update count is read on the real renderer in 57.11 and observe); a part whose joints are in another order skins a shared seam vertex to the same position as the body's after a posed clip (`applyBoneTransform`, within 1e-5 m); a part exported with a scaled or rotated bind skins the seam vertex to the body's position; a part whose binds no single C fits fails `part_bind_mismatch` naming the bone |
+| 57.3 | **One palette** (§3c, first half). An option, not a change to every character: `model.skeleton: 'shared'` (P5), and every character wearing parts. Such a rig instance's skinned meshes on one `Skeleton` (several skins: the union in skin order, then joint order; a bone with two inverse binds two entries); a skeleton-only rig's `Skeleton` built by `model-parts.ts`; the per-(part, rig) prepare with the joint remap; the common transform C solved into the part's `bindMatrix`. | unit in Node with three: every skinned mesh of a rig instance of three meshes has the identical skeleton object (the per-frame update count is read on the real renderer in 57.11 and observe); a part whose joints are in another order skins a shared seam vertex to the same position as the body's after a posed clip (`applyBoneTransform`, within 1e-5 m); a part exported with a scaled or rotated bind skins the seam vertex to the body's position; a part whose binds no single C fits fails `part_bind_mismatch` naming the bone; a character without the option and without parts keeps one skeleton per skinned mesh as today (count), beside a shared one in the same scene |
 | 57.4 | **Parts on a character** (§3c, rest). `model-parts.ts`: add and remove part meshes under the entity node, the one sphere, materials and swaps, `castShadow`, old part kept until the new one is ready, held and released with the asset. | unit: a swap mid-clip leaves the mixer's action time and the animator player unchanged (same object); 150 characters wearing one part share one geometry (count); 1,000 swaps return the ownership ledger to its start; every part mesh carries the character's sphere; a part with an unknown bone draws nothing and is listed in `failures()` |
 | 57.5 | **LOD together** (§3d). One `THREE.LOD` per character: levels = max over the rig and worn parts, level k = each one's level min(k, its levels − 1), distances from the rig asset's `lod` settings on the character's sphere, rebuilt when a swap changes the level count; the cull size culls them all. | unit: the render graph holds one switch for a character of five parts; at a switch distance every part changes level in the same frame; a part with one level stays at it; wearing a part with more levels than the rig adds levels, taking it off removes them; a culled character draws no part |
 | 57.6 | **Simulation and `ctx.parts`** (§3e). Slot writes in entity access's written fields beside `swaps` (digest, save, reset, worker frame shared); `parts.ts` with the `ctx.parts` face, validation and graph nodes; the page loads on first use; failures to the play log, `failures()` and observe; `ctx.assets.load(partId)` documented for preloading. | unit, real runtime and worker: a recorded run with swaps replays with equal digests; a save holds the slots as it holds swaps and a load wears them again; a restart returns the authored slots; 600 sets in one step (150 × 4) accepted; refusals named; a socket on the hand bone rides unchanged through a swap; no digest change for a scene without parts written |
@@ -248,6 +253,10 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
   skeleton-only rigs defined; slots in entity access's written fields and saved; no ready event; no shared bone buffer
   node; the one `THREE.LOD` mechanism; generated skinned LODs for parts only; the part preview moved to §10.
 
+- 2026-12-13 (owner): the shared skeleton is an option (`model.skeleton: 'shared'`, P5), off by default; today's
+  per-mesh skeletons stay the default path and run unchanged; separate-skeleton skinned models keep working beside
+  shared ones in one scene; parts always use the shared one. §7b answers pending.
+
 ## Progress
 
 | Item | State |
@@ -259,6 +268,9 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 (empty until built)
 
 ## 10. Left out, noted for later
+
+- Many NPCs reusing one animation: characters sharing one pose (one skeleton or baked animation for a crowd),
+  beyond one skeleton per character (owner 2026-12-13 named large NPC crowds as the shared skeleton's use).
 
 - A shared bone buffer or instanced skinning (one part drawn across many characters), with a
   `three-upgrade-checklist.md` entry for the three hooks it needs; compute skinning once a frame for all passes (R5;
