@@ -182,7 +182,7 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     keyboard, the coarse-to-fine collision hand-over. DONE + merged 2026-12-13 (89aef4a1).
 18. **57 Swappable character parts** (owner, 2026-12-12; TOP Reborn C1; plan `docs/plan-phase-57.md`, APPROVED 2026-12-13): skinned
     parts from separate files on one rig, swapped by script. DONE + merged 2026-12-13 (8c80e749). Then stop for the owner.
-19. **58 Desktop export** (owner, 2026-12-13; plan `docs/plan-phase-58.md`, PROPOSED): a desktop build of a web export in
+19. **58 Desktop export** (owner, 2026-12-13; plan `docs/plan-phase-58.md`, APPROVED 2026-12-13): a desktop build of a web export in
     Electron, Windows (portable zip) and Linux (tar.gz, also the Steam Deck as a non-Steam game); no macOS (Mac players
     use the browser). From the export dialog and the admin export route (not MCP); old builds pruned.
 - **Held by the owner 2026-12-12** (large, maybe not needed): 55 Worlds and content on demand (the same requests'
