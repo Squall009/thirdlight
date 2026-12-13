@@ -312,7 +312,7 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.9 | done — `tl_docs` component.parts/ctx.parts (reference regenerated), observe `parts` with drawnByLevel, culled, skeletonUpdates, draws; index `partFor` over MCP; 2 tests (MCP + real backend), b9cfc5e6e |
 | 57.10 | done — every part of a shipped rig ships (captured view), parts out of the simulation's rigs, the bind check (`part-binds.ts`, one rule with the page) into export warnings and Play Problems; static serve: 150 wearers, 1 fetch; 3 tests, 7ebf40d64 |
 | 57.11 | done — 150 × 5 parts at low/720p/30 Hz: median 33.3 ms, page 11.6 ms (b: 18.7), poses 1.8 ms, 1,504 draws, 150 skeleton updates, 2,250 bone writes; no seam gap seen; 42120aa81 |
-| 57.12 | done — manual (animation: parts and the shared skeleton option; assets: Part for; prefabs), reference current, design page §6 gains the bone palette, register unchanged (owner rows stand), answer `requests/top-reborn-client-2026-12-13.md`; COMMIT |
+| 57.12 | done — manual (animation: parts and the shared skeleton option; assets: Part for; prefabs), reference current, design page §6 gains the bone palette, register unchanged (owner rows stand), answer `requests/top-reborn-client-2026-12-13.md`; ee8807d02 |
 
 ## Results
 
