@@ -283,6 +283,8 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 - 57.6: `parts.slots` is script-writable too (`ctx.entity(id).set('parts', { slots: { slot: { asset, castShadow? } | null } })`, queued as any set, null back to authored); `ctx.parts` writes apply at once; the script access pin moved.
 - 57.6: the runtime checks parts against `partRigs` (part → rig) in the snapshot, built by the page from the build's model rows' `partFor`; without the table every part is refused (as swaps without `materialIds`).
 - 57.6: the page's `PartWritesSync` hands a changed object authored-then-written slots; part failures go once to the play's problems (`partProblem`), with `parts` in the adapter diagnostics and `tl_game_observe` (failures, at most 16 listed); 57.9 widens that section.
+- 57.7: prefabs, spawns and pools needed no new path: a copy's document carries the prefab's `parts` (the page realizes spawned copies from it), a linked override is the slot's own path (`components/parts/slots/<slot>/asset`), and a pooled copy is switched off, not removed, so its written slots stay.
+- 57.7: fixed the v4 content check refusing `partFor` (and `clipsFor`) whenever the assets were unchanged (an `else` meant for v3 also ran on v4): `createPrefab` in a project with a part was refused.
 
 ## Progress
 
@@ -295,7 +297,8 @@ Reviewed 2026-12-12 by the independent reviewer: R1, R2 accepted; R3–R5 change
 | 57.4 | done — `character-parts.ts`: worn parts on the rig's skeleton, shared geometry, one sphere, materials, `castShadow`, old part kept while loading, holders; 6 tests, 6b901b722 |
 | 57.5 | done — `character-lod.ts`: one `THREE.LOD` per character (levels = max, level k = min(k, n − 1)), rig `lod` settings on its radius, cull culls all; 4 tests; frames on the renderer unverified (57.11), d81113af7 |
 | 57.6 | done — `ctx.parts` (set, clear, get, slots, setMany; graph nodes), slots in entity access's written fields (digest, save, reset, worker frame), page sync, failures to problems/observe; 3 tests (page+worker), 0ef3e44ed |
-| 57.7–57.12 | not started (approved 2026-12-13) |
+| 57.7 | done — prefab slots as defaults, slot overrides survive prefab edits, spawned/networked/pooled copies wear their slots (no new path); v4 `partFor`/`clipsFor` check fix; 2 tests (runtime+page, HTTP), COMMIT |
+| 57.8–57.12 | not started (approved 2026-12-13) |
 
 ## Results
 

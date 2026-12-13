@@ -351,8 +351,8 @@ function validateContentV3Value(doc: Record<string, unknown>, version: 3 | 4 = 3
   if (version === 4 && !same('assets', 'materials', 'graphs', 'effects', 'environment', 'input', 'animators', 'lighting', 'scenes')) {
     validateMaterialReferences(doc, errors, prev === undefined || !same('assets') || !sameIds(prev['materials'], doc['materials'], 'materialId'), prev !== undefined ? { same, materials: recordsOf(prev['materials']) } : undefined);
   }
-  else if (Array.isArray(doc['assets'])) {
-    // Clips-only assets are v4 data (v3 projects upgrade on open).
+  if (version !== 4 && Array.isArray(doc['assets'])) {
+    // Clips-only assets and parts are v4 data (v3 projects upgrade on open).
     (doc['assets'] as unknown[]).forEach((a, i) => {
       if (isPlainObject(a) && a['clipsFor'] !== undefined) errors.push(unexpectedField(`/assets/${i}/clipsFor`, 'clipsFor', 'clipsFor is v4 data'));
       if (isPlainObject(a) && a['partFor'] !== undefined) errors.push(unexpectedField(`/assets/${i}/partFor`, 'partFor', 'partFor is v4 data'));
