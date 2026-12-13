@@ -182,12 +182,16 @@ what each sits on: `docs/architecture/voxel-engine.md` §6):
     keyboard, the coarse-to-fine collision hand-over. DONE + merged 2026-12-13 (89aef4a1).
 18. **57 Swappable character parts** (owner, 2026-12-12; TOP Reborn C1; plan `docs/plan-phase-57.md`, APPROVED 2026-12-13): skinned
     parts from separate files on one rig, swapped by script. DONE + merged 2026-12-13 (8c80e749). Then stop for the owner.
+19. **58 Desktop export** (owner, 2026-12-13; plan `docs/plan-phase-58.md`, PROPOSED): a desktop build of a web export in
+    Electron, Windows (portable zip) and Linux (tar.gz, also the Steam Deck as a non-Steam game); no macOS (Mac players
+    use the browser). From the export dialog and the admin export route (not MCP); old builds pruned.
 - **Held by the owner 2026-12-12** (large, maybe not needed): 55 Worlds and content on demand (the same requests'
   N9; no plan yet: a world fetched on first entry and kept in the browser's storage by version, with load progress),
   and G33 curved/tapered construction. Cursed Night's requests are set aside for now.
 
 **The order sticks through 48 and the merge to main, which is the priority; nothing is inserted before it**
 (owner, 2026-11-26). Noted for after the merge (add a line here, do not start it):
+- **A reusable player app** (owner, 2026-12-13; plan-58 §10): one installed Electron player that opens any plain web export (a folder or a zip), so a desktop build need not carry Electron each time; also AppImage, a Windows `.exe` icon and signing.
 - **A crowd-drawing phase** (57.11, owner's default 57 §7b Q5): 150 characters × 5 parts hold 30 Hz at the median at low on the Iris Xe, but the tail misses and the page thread is 11.6 ms: still 1,504 draws and 2,250 bone buffer writes a frame (one a part mesh a pass). Instanced parts (one part drawn across many characters), a shared bone buffer and compute skinning once a frame for all passes (plan-57 §10).
 - **`voxel-layer-biome.test.ts` and `voxel-far-fine.test.ts` sit at their 30 s timeout** (57.1, 57.2): about 25 s alone, they time out among 100 files run together; a cached world or a split would keep them off the edge.
 - **The interaction field's GPU time on its own, and a scripted mover's body** (fixes-3 D6, D5): `renderer.interaction.pageTime` is the page's time of the field's stage; its GPU time is measured only together with the particles (one hide in the GPU measurement); and a scripted mover (an `interactor` without a body) is followed in fluids by its origin, with no way to name its depth or size.
