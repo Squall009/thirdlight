@@ -101,6 +101,18 @@ const ISOLATED_FILES: string[] = [
   // second compile declared and set `ambientOcclusion` in another place than the first: three's node state, process
   // wide, left by the files before it moves its order. The state was not traced; in a process of its own both start alike.
   'packages/three-adapter/src/voxel-material-looks.test.ts',
+  // Heavy for a moment, nothing kept: each raised its shared worker's resident memory by 350–960 MB (16,384 live
+  // spawns, the whole reference generated, every lit program compiled, a 600 m heightmap imported, ...) and the
+  // worker never gave it back, though its heap fell again after the file. Six workers each holding the highest file
+  // they had run took the shared project alone to 12.6 GB and the check to its 14 GB cap; in a process of its own the
+  // memory goes when the file ends.
+  'packages/runtime/src/spawn.test.ts',
+  'tools/gen-reference.test.mjs',
+  'packages/commands/src/create.test.ts',
+  'packages/voxel/src/structures/spline-writer.test.ts',
+  'packages/three-adapter/src/lit-texture-units.test.ts',
+  'packages/three-adapter/src/voxel-light-volume-sun.test.ts',
+  'tests/integration/voxel-world/heightmap-import-box.test.ts',
 ];
 const TEST_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const EXCLUDE = ['**/node_modules/**', '**/dist/**', 'archive/**', '.claude/**', ...(UNIT_SET === 'fast' ? slow : [])];
