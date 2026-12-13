@@ -3,9 +3,10 @@
  *
  * An object with a `parts` component wears, in each slot, a part asset made
  * for its model (the rig). Its rig instance draws from one skeleton; each worn
- * part is a group of skinned meshes on that skeleton, under the rig instance's
- * root (so it comes and goes with the rig, and the animator, which plays the
- * rig instance, is never touched by a swap).
+ * part is skinned meshes on that skeleton, in the character's one LOD with the
+ * rig's own (character-lod.ts), under the rig instance's root (so it comes and
+ * goes with the rig, and the animator, which plays the rig instance, is never
+ * touched by a swap).
  *
  * - A part is held (loaded on first use, freed with its last wearer) under a
  *   holder of the object's own, and prepared once per (part file, rig file):
@@ -21,10 +22,11 @@
  * - A part that cannot be worn (bones the rig lacks, binds that do not fit,
  *   made for another rig) draws nothing and is listed in `failures()`.
  */
-import type { PartSlot } from '@thirdlight/project-model';
+import type { ModelLodSettings, PartSlot } from '@thirdlight/project-model';
 import * as THREE from 'three';
 
-import { preparePart, rigSkeletonOf, shareRigSkeleton, wearPart, type PartPrepareResult, type PreparedPart, type RigSkeleton } from './model-parts';
+import { buildCharacterLod, copySkinned, takeRigMeshes, type CharacterLodMember, type RigLodMesh } from './character-lod';
+import { preparePart, rigSkeletonOf, shareRigSkeleton, wearPartMesh, type PartPrepareResult, type PreparedPart, type RigSkeleton } from './model-parts';
 import type { ModelInstance, PreparedVisualResource } from './visual';
 
 /**
@@ -32,6 +34,9 @@ import type { ModelInstance, PreparedVisualResource } from './visual';
  * radius): ordinary clips (a swing of the arms, a step) stay inside it.
  */
 export const CHARACTER_SPHERE_MARGIN = 0.25;
+
+/** `mesh.userData[CHARACTER_PART_KEY]`: the slot whose part this skinned mesh draws. */
+export const CHARACTER_PART_KEY = '__tlPart';
 
 /** What the realization gives the parts. */
 export interface CharacterPartsContext {
@@ -50,6 +55,8 @@ export interface CharacterPartsContext {
   applyMaterials(entityId: string, assetId: string, root: THREE.Object3D): (() => void) | null;
   /** New drawables of the object (render flags, run-time values, lightmaps go on here). */
   attached(entityId: string, root: THREE.Object3D): void;
+  /** The object's LOD settings (its own over its model's; absent: the defaults). */
+  lodOf(entityId: string): ModelLodSettings | undefined;
   /** The object's attached rig instance (null: none yet). */
   instanceOf(entityId: string): { readonly assetId: string; readonly instance: ModelInstance } | null;
 }
@@ -86,17 +93,19 @@ export interface CharacterParts {
   /** The parts that could not be worn, by part asset id. */
   failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }>;
   counters(): CharacterPartsCounters;
-  /** The worn part's group in a slot (null: nothing worn there now). */
-  wornIn(entityId: string, slot: string): THREE.Object3D | null;
+  /** The meshes the part worn in a slot draws now, over every level (empty: nothing worn there). */
+  wornIn(entityId: string, slot: string): readonly THREE.SkinnedMesh[];
   dispose(): void;
 }
 
 interface Worn {
   readonly assetId: string;
-  readonly group: THREE.Group;
-  readonly clones: THREE.Material[];
-  undo: (() => void) | null;
-  readonly bounds: THREE.Box3;
+  readonly part: PreparedPart;
+  /** The material copies it draws with, by the part file's material. */
+  readonly clones: Map<THREE.Material, THREE.Material>;
+  /** Its meshes in the character's LOD now (every level), and their material applies' undos. */
+  meshes: THREE.SkinnedMesh[];
+  undos: (() => void)[];
   readonly castShadow: boolean;
 }
 
@@ -108,7 +117,9 @@ interface Character {
   /** The rig's own bind bounds (empty for a skeleton file). */
   readonly rigBounds: THREE.Box3;
   readonly worn: Map<string, Worn>;
-  readonly group: THREE.Group;
+  /** The rig's skinned meshes (out of its file's LOD groups) and the character's one LOD. */
+  readonly rigMeshes: readonly RigLodMesh[];
+  lod: THREE.LOD | null;
 }
 
 /** The prepared parts by part file, then rig file (`assetId@version`). */
@@ -136,7 +147,8 @@ function rigBindBounds(instance: ModelInstance): THREE.Box3 {
   for (const mesh of skinnedUnder(instance.glbRoot)) {
     if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox();
     const b = mesh.geometry.boundingBox;
-    if (b !== null) box.union(b.clone().applyMatrix4(relativeTo(mesh.parent ?? mesh, instance.root).multiply(mesh.bindMatrix)));
+    // The bind matrix is the mesh's place in the file's root frame when it was bound.
+    if (b !== null) box.union(b.clone().applyMatrix4(mesh.bindMatrix));
   }
   return box;
 }
@@ -185,43 +197,53 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     const w = c.worn.get(slot);
     if (w === undefined) return;
     c.worn.delete(slot);
-    w.undo?.();
-    c.group.remove(w.group);
-    for (const m of w.clones) ctx.releaseMaterial(m);
-    w.clones.length = 0;
+    for (const undo of w.undos) undo();
+    for (const m of w.clones.values()) ctx.releaseMaterial(m);
+    w.clones.clear();
   }
 
-  function putOn(c: Character, slot: string, assetId: string, part: PreparedPart, castShadow: boolean): void {
-    const group = wearPart(part, c.rig, `part:${slot}`);
-    const clones: THREE.Material[] = [];
-    for (const mesh of group.children as THREE.SkinnedMesh[]) {
-      const own = mesh.material;
-      mesh.material = Array.isArray(own) ? own.map((m) => clone(m, clones)) : clone(own, clones);
-    }
-    takeOff(c, slot);
-    c.group.add(group);
-    const w: Worn = { assetId, group, clones, undo: ctx.applyMaterials(c.entityId, assetId, group), bounds: part.bounds, castShadow };
-    c.worn.set(slot, w);
-    ctx.attached(c.entityId, group);
-    if (!castShadow) for (const mesh of group.children) mesh.castShadow = false;
-  }
-
-  function clone(m: THREE.Material, into: THREE.Material[]): THREE.Material {
-    const c = ctx.cloneMaterial(m);
-    into.push(c);
+  function materialOf(w: Worn, m: THREE.Material): THREE.Material {
+    let c = w.clones.get(m);
+    if (c === undefined) w.clones.set(m, (c = ctx.cloneMaterial(m)));
     return c;
   }
 
-  /** Give every skinned mesh of the character its one sphere (in each mesh's frame). */
-  function placeSphere(c: Character): void {
-    const box = c.rigBounds.clone();
-    for (const w of c.worn.values()) box.union(w.bounds);
-    if (box.isEmpty()) return;
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    sphere.radius *= 1 + CHARACTER_SPHERE_MARGIN;
-    for (const mesh of skinnedUnder(c.instance.root)) {
-      mesh.boundingSphere = sphere.clone().applyMatrix4(relativeTo(mesh, c.instance.root).invert());
+  /** The character's one LOD over its rig and worn parts, made again (a part came, went or changed). */
+  function layout(c: Character): void {
+    for (const w of c.worn.values()) {
+      for (const undo of w.undos) undo();
+      w.undos = [];
+      w.meshes = [];
     }
+    c.lod?.removeFromParent();
+    const members: CharacterLodMember[] = c.rigMeshes.map((r) => {
+      let first = true;
+      return { level: r.level, levels: r.levels, make: () => (first ? ((first = false), r.mesh) : copySkinned(r.mesh)) };
+    });
+    for (const [slot, w] of c.worn) {
+      for (const p of w.part.meshes) {
+        members.push({ level: p.level, levels: p.levels, make: () => {
+          const mesh = wearPartMesh(p, c.rig, Array.isArray(p.material) ? p.material.map((m) => materialOf(w, m)) : materialOf(w, p.material));
+          mesh.userData[CHARACTER_PART_KEY] = slot;
+          w.meshes.push(mesh);
+          return mesh;
+        } });
+      }
+    }
+    const box = c.rigBounds.clone();
+    for (const w of c.worn.values()) box.union(w.part.bounds);
+    const sphere = box.isEmpty() ? new THREE.Sphere() : box.getBoundingSphere(new THREE.Sphere());
+    c.lod = buildCharacterLod(members, sphere.radius, ctx.lodOf(c.entityId));
+    c.instance.root.add(c.lod);
+    for (const w of c.worn.values()) for (const m of w.meshes) {
+      const undo = ctx.applyMaterials(c.entityId, w.assetId, m);
+      if (undo !== null) w.undos.push(undo);
+    }
+    ctx.attached(c.entityId, c.lod);
+    for (const w of c.worn.values()) if (!w.castShadow) for (const m of w.meshes) m.castShadow = false;
+    // One sphere, a margin over the bind bounds, on every skinned mesh of it (in each mesh's frame).
+    sphere.radius *= 1 + CHARACTER_SPHERE_MARGIN;
+    if (!box.isEmpty()) for (const mesh of skinnedUnder(c.instance.root)) mesh.boundingSphere = sphere.clone().applyMatrix4(relativeTo(mesh, c.instance.root).invert());
   }
 
   /** Wear what the object's slots name and is ready; take off what they no longer name. */
@@ -243,11 +265,11 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
         const resource = ctx.readyResource(s.asset);
         if (resource === undefined) continue;
         const part = wearable(c, s.asset, resource);
-        if (part !== null) putOn(c, slot, s.asset, part, castShadow);
-        else takeOff(c, slot);
+        takeOff(c, slot);
+        if (part !== null) c.worn.set(slot, { assetId: s.asset, part, clones: new Map(), meshes: [], undos: [], castShadow });
         changed = true;
       }
-      if (changed) placeSphere(c);
+      if (changed) layout(c);
     }
     updateHolds(entityId);
   }
@@ -269,10 +291,10 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     if (disposed || !slotsOf.has(entityId) || characters.has(entityId)) return;
     const rig = rigSkeletonOf(instance.glbRoot) ?? shareRigSkeleton(instance.glbRoot);
     if (rig === null) return;
-    const group = new THREE.Group();
-    group.name = 'parts';
-    instance.root.add(group);
-    characters.set(entityId, { entityId, rigAssetId, instance, rig, rigBounds: rigBindBounds(instance), worn: new Map(), group });
+    const rigBounds = rigBindBounds(instance);
+    const c: Character = { entityId, rigAssetId, instance, rig, rigBounds, worn: new Map(), rigMeshes: takeRigMeshes(instance.glbRoot), lod: null };
+    characters.set(entityId, c);
+    layout(c);
     sync(entityId);
   }
 
@@ -280,7 +302,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     const c = characters.get(entityId);
     if (c === undefined) return;
     for (const slot of [...c.worn.keys()]) takeOff(c, slot);
-    c.group.removeFromParent();
+    c.lod?.removeFromParent();
     characters.delete(entityId);
     updateHolds(entityId);
   }
@@ -288,14 +310,10 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
   return {
     setSlots(entityId, slots) {
       if (disposed) return;
-      if (slots === null) {
-        slotsOf.delete(entityId);
-        rigDetached(entityId);
-        return;
-      }
-      slotsOf.set(entityId, new Map(Object.entries(slots).map(([k, v]) => [k, { asset: v.asset, ...(v.castShadow === false ? { castShadow: false as const } : {}) }])));
+      if (slots === null) slotsOf.delete(entityId);
+      else slotsOf.set(entityId, new Map(Object.entries(slots).map(([k, v]) => [k, { asset: v.asset, ...(v.castShadow === false ? { castShadow: false as const } : {}) }])));
       // Worn from now on by a rig attached before it had slots.
-      const now = characters.has(entityId) ? null : ctx.instanceOf(entityId);
+      const now = characters.has(entityId) || slots === null ? null : ctx.instanceOf(entityId);
       if (now !== null) rigAttached(entityId, now.assetId, now.instance);
       sync(entityId);
     },
@@ -314,7 +332,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
     reapplyMaterials(entityId) {
       const c = characters.get(entityId);
       if (c === undefined) return;
-      for (const w of c.worn.values()) w.undo = ctx.applyMaterials(entityId, w.assetId, w.group);
+      for (const w of c.worn.values()) w.undos = w.meshes.flatMap((m) => ctx.applyMaterials(entityId, w.assetId, m) ?? []);
     },
     remove(entityId) {
       rigDetached(entityId);
@@ -330,8 +348,8 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
       for (const c of characters.values()) {
         for (const w of c.worn.values()) {
           worn += 1;
-          meshes += w.group.children.length;
-          materials += w.clones.length;
+          meshes += w.meshes.length;
+          materials += w.clones.size;
         }
         for (const [slot, s] of slotsOf.get(c.entityId) ?? []) if (s.asset !== null && c.worn.get(slot)?.assetId !== s.asset && !failed.has(s.asset)) loading += 1;
       }
@@ -339,7 +357,7 @@ export function createCharacterParts(ctx: CharacterPartsContext): CharacterParts
       for (const m of held.values()) holders += m.size;
       return { characters: characters.size, worn, meshes, materials, loading, holders, failed: failed.size };
     },
-    wornIn: (entityId, slot) => characters.get(entityId)?.worn.get(slot)?.group ?? null,
+    wornIn: (entityId, slot) => characters.get(entityId)?.worn.get(slot)?.meshes ?? [],
     dispose() {
       if (disposed) return;
       for (const id of [...characters.keys()]) rigDetached(id);

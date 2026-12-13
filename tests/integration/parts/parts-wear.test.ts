@@ -15,7 +15,7 @@
  */
 import * as THREE from 'three';
 import { createResourceManager } from '@thirdlight/runtime';
-import { createModelsRealization, type ModelsRealization, type SceneAdapterModelAsset } from '@thirdlight/three-adapter';
+import { CHARACTER_PART_KEY, createModelsRealization, type ModelsRealization, type SceneAdapterModelAsset } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { describe, expect, it } from 'vitest';
 
@@ -83,7 +83,7 @@ const skinnedOf = (root: THREE.Object3D): THREE.SkinnedMesh[] => {
   root.traverse((o) => void ((o as THREE.SkinnedMesh).isSkinnedMesh === true && out.push(o as THREE.SkinnedMesh)));
   return out;
 };
-const partMeshes = (root: THREE.Object3D): THREE.SkinnedMesh[] => skinnedOf(root).filter((m) => m.parent?.name.startsWith('part:') === true);
+const partMeshes = (root: THREE.Object3D): THREE.SkinnedMesh[] => skinnedOf(root).filter((m) => m.userData[CHARACTER_PART_KEY] !== undefined);
 const ticks = (n = 5): Promise<void> => new Promise((resolve) => setTimeout(resolve, n));
 
 describe('parts on a character', () => {
@@ -102,7 +102,7 @@ describe('parts on a character', () => {
     expect(action.time).toBe(time);
     expect(mixer.existingAction(before.animationClips()[0]!)).toBe(action);
     // The part follows the same skeleton the mixer poses.
-    expect(partMeshes(before.root)[0]!.skeleton).toBe(skinnedOf(before.glbRoot)[0]!.skeleton);
+    expect(new Set(skinnedOf(before.root).map((m) => m.skeleton)).size).toBe(1);
     r.dispose();
   });
 
@@ -143,7 +143,7 @@ describe('parts on a character', () => {
     expect(resources.observe().resident).toEqual(start.resident);
     expect(holders.get('c1')!.children[0]!.children.length).toBe(start.children);
     r.setParts('c1', null);
-    expect(r.partsCounters()).toMatchObject({ characters: 0, worn: 0, holders: 0 });
+    expect(r.partsCounters()).toMatchObject({ worn: 0, meshes: 0, materials: 0, holders: 0 });
     r.dispose();
   });
 

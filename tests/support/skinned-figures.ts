@@ -89,6 +89,11 @@ export interface SkinnedFigureOptions {
    * as one bound plainly.
    */
   bindTransform?: readonly number[];
+  /**
+   * Levels of detail: the mesh written `levels` times over the same span, as
+   * nodes `figure_LOD<l>` (each level half the sides of the one before, at least 3).
+   */
+  levels?: number;
   /** One joint's inverse bind moved by an extra translation (no single transform then fits the chain's binds). */
   bindOffset?: { readonly joint: number; readonly by: readonly [number, number, number] };
   /** Ring radius (m) about the chain (default 0.18 + a wave). */
@@ -101,7 +106,7 @@ export interface SkinnedFigureOptions {
 export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
   const joints = o.jointCount ?? 22;
   const name = o.jointName ?? ((j: number) => `joint${j}`);
-  const sides = o.sides ?? 10;
+  const baseSides = o.sides ?? 10;
   const ringsPerJoint = o.ringsPerJoint ?? 3;
   const segment = (o.height ?? 1.6) / joints;
   const from = o.from ?? 0;
@@ -115,12 +120,18 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
   const g = new GlbData();
   const nodes: Record<string, unknown>[] = [];
   const meshes: Record<string, unknown>[] = [];
-  const spans = withMesh ? (o.meshes ?? [{ from, to }]) : [];
+  const levelCount = o.levels ?? 1;
+  const spans: { from: number; to: number; level?: number }[] = !withMesh
+    ? []
+    : levelCount > 1
+      ? Array.from({ length: levelCount }, (_, level) => ({ from, to, level }))
+      : [...(o.meshes ?? [{ from, to }])];
   const bind = o.bindTransform;
   const unbind = bind !== undefined ? invertMat4(mat4(), bind) : null;
   // The mesh nodes first (when there are any), then the chain.
   const first = spans.length;
   spans.forEach((span, m) => {
+    const sides = span.level === undefined ? baseSides : Math.max(3, baseSides >> span.level);
     const rings = Math.max(1, Math.round((span.to - span.from) * ringsPerJoint));
     const verts = (rings + 1) * (sides + 1);
     const pos = new Float32Array(verts * 3);
@@ -181,7 +192,7 @@ export function skinnedFigureGlb(o: SkinnedFigureOptions): Uint8Array {
     const JNT = g.accessor(jnt, U8, verts, 'VEC4', {}, ARRAY);
     const WGT = g.accessor(wgt, FLOAT, verts, 'VEC4', {}, ARRAY);
     const IDX = g.accessor(idx, U16, idx.length, 'SCALAR', {}, ELEMENTS);
-    const meshName = spans.length === 1 ? 'figure' : `figure${m}`;
+    const meshName = span.level !== undefined ? `figure_LOD${span.level}` : spans.length === 1 ? 'figure' : `figure${m}`;
     meshes.push({ name: meshName, primitives: [{ attributes: { POSITION: POS, NORMAL: NRM, ...(withSkin ? { JOINTS_0: JNT, WEIGHTS_0: WGT } : {}) }, indices: IDX, material: 0 }] });
     nodes.push({ name: meshName, mesh: m, ...(withSkin ? { skin: 0 } : {}) });
   });

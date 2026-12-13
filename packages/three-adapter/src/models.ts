@@ -554,6 +554,24 @@ class ModelFileError extends Error {
   }
 }
 
+/** Every built instance set's copies by what they draw now, summed. */
+function sumInstanceStats(sets: Iterable<AttachedInstanceSet>): InstanceSetStats {
+  let copies = 0;
+  let inView = 0;
+  let culled = 0;
+  let thinned = 0;
+  const byLevel: number[] = [];
+  for (const set of sets) {
+    const st = set.built.stats();
+    copies += st.copies;
+    inView += st.inView;
+    culled += st.culled;
+    thinned += st.thinned;
+    st.byLevel.forEach((v, l) => (byLevel[l] = (byLevel[l] ?? 0) + v));
+  }
+  return { copies, inView, byLevel, culled, thinned };
+}
+
 /** One clone per resource material, shared by the placements (counted): `cloneOf` takes one, `releaseClone` gives it back. */
 function sharedMaterialClones(): { cloneOf(m: THREE.Material): THREE.Material; releaseClone(clone: THREE.Material): void } {
   const sharedClones = new Map<THREE.Material, { clone: THREE.Material; refs: number }>();
@@ -826,7 +844,8 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   };
   /** The parts objects wear (character-parts.ts). */
   const parts = createCharacterParts({ hold: holdAsset, release: (h) => void (resources.releaseHolder(h), ownHolders.delete(h)), holderOf: entityHolder, readyResource, partForOf: (a) => rowsByAsset.get(a)?.partFor,
-    cloneMaterial: cloneOf, releaseMaterial: releaseClone, applyMaterials, attached: (id, root) => ctx.onAttached?.(id, root), instanceOf: instanceOfEntity });
+    cloneMaterial: cloneOf, releaseMaterial: releaseClone, applyMaterials, attached: (id, root) => ctx.onAttached?.(id, root), instanceOf: instanceOfEntity,
+    lodOf: (id) => modelLods.get(id) ?? rowsByAsset.get(modelEntities.get(id) ?? '')?.lod });
 
   /** The texture assets models' extracted images are drawn from, held per file. */
   const imageHolds = ctx.models.loadTexture !== undefined ? textureHolds(resources, ctx.models.loadTexture) : null;
@@ -1376,22 +1395,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       return readyResource(clipAssetId)?.animationClips() ?? null;
     },
     instanceSet: (entityId) => attachedSets.get(entityId)?.built ?? null,
-    instanceStats: () => {
-      let copies = 0;
-      let inView = 0;
-      let culled = 0;
-      let thinned = 0;
-      const byLevel: number[] = [];
-      for (const set of attachedSets.values()) {
-        const st = set.built.stats();
-        copies += st.copies;
-        inView += st.inView;
-        culled += st.culled;
-        thinned += st.thinned;
-        st.byLevel.forEach((v, l) => (byLevel[l] = (byLevel[l] ?? 0) + v));
-      }
-      return { copies, inView, byLevel, culled, thinned };
-    },
+    instanceStats: () => sumInstanceStats(attachedSets.values()),
     instanceBuffer: (digest) => buffers.get(digest),
     failures(): ReadonlyMap<string, { readonly code: string; readonly message: string }> {
       const out = new Map<string, { code: string; message: string }>();
